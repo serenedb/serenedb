@@ -20,7 +20,6 @@
 
 #include "iresearch/common/sorting/clustered_sort.hpp"
 
-#include "iresearch/common/sorting/sorted_run.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
@@ -93,23 +92,27 @@ public:
 	std::unique_ptr<GlobalSourceState> state;
 };
 
-static std::vector<BoundOrderByNode> GetClusteredOrders(const std::vector<std::unique_ptr<Expression>> &partition_bys,
-                                                        const std::vector<BoundOrderByNode> &order_bys,
-                                                        const std::vector<std::unique_ptr<BaseStatistics>> &stats) {
+namespace {
+
+std::vector<BoundOrderByNode> GetClusteredOrders(const std::vector<std::unique_ptr<Expression>> &partition_bys,
+                                                 const std::vector<BoundOrderByNode> &order_bys,
+                                                 const std::vector<std::unique_ptr<BaseStatistics>> &stats) {
 	std::vector<BoundOrderByNode> partitions;
 	std::vector<BoundOrderByNode> orders;
 	HashedSort::GenerateOrderings(partitions, orders, partition_bys, order_bys, stats);
 	return orders;
 }
 
+} // namespace
+
 ClusteredSort::ClusteredSort(ClientContext &client, const std::vector<std::unique_ptr<Expression>> &partition_bys,
                              const Orders &order_bys, const Types &input_types,
                              const std::vector<std::unique_ptr<BaseStatistics>> &partition_stats,
-                             const idx_t estimated_cardinality, const bool require_payload)
+                             const idx_t estimated_cardinality)
     : SortStrategy(input_types), hashed(client, partition_bys, order_bys, input_types, partition_stats,
-                                        estimated_cardinality, require_payload, true),
-      ordered(client, GetClusteredOrders(partition_bys, order_bys, partition_stats), input_types, require_payload,
-              true, partition_bys.size()) {
+                                        estimated_cardinality, true),
+      ordered(client, GetClusteredOrders(partition_bys, order_bys, partition_stats), input_types, true,
+              partition_bys.size()) {
 	D_ASSERT(ordered.payload_types == hashed.payload_types);
 	D_ASSERT(ordered.sort_ids == hashed.sort_ids);
 	payload_types = hashed.payload_types;
@@ -128,27 +131,21 @@ void ClusteredSort::HashRuns(ExecutionContext &context, const std::span<FullSort
                              OperatorSinkInput &hashed_sink) const {
 	OperatorSinkNextBatchInput hashed_batch {hashed_sink.global_state, hashed_sink.local_state,
 	                                         hashed_sink.interrupt_state};
-	DataChunk input;
-	input.InitializeEmpty({payload_types.begin(), payload_types.begin() + NumericCast<int64_t>(scan_ids.size())});
 	for (auto &run : runs) {
 		hashed_sink.local_state.partition_info.batch_index = run.batch;
 		hashed.NextBatch(context, hashed_batch);
-		for (auto &chunk : run.rows->Chunks()) {
-			for (idx_t i = 0; i < input.ColumnCount(); ++i) {
-				input.data[i].Reference(chunk.data[i]);
-			}
-			input.SetChildCardinality(chunk.size());
-			hashed.Sink(context, input, hashed_sink);
+		for (const auto &chunk : run.rows->Chunks()) {
+			hashed.SinkPayload(context, chunk, hashed_sink);
 		}
 		run.rows.reset();
 	}
 }
 
-void ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &sink) const {
+std::unique_ptr<LocalSinkState> ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &sink) const {
 	auto &gstate = sink.global_state.Cast<ClusteredSortGlobalSinkState>();
 	auto &lstate = sink.local_state.Cast<ClusteredSortLocalSinkState>();
 	if (!lstate.ordered) {
-		return;
+		return nullptr;
 	}
 	lstate.hashed = hashed.GetLocalSinkState(context);
 	OperatorSinkInput hashed_sink {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
@@ -158,7 +155,7 @@ void ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &s
 	lstate.hashed->partition_info.batch_index = lstate.partition_info.batch_index;
 	OperatorSinkNextBatchInput hashed_batch {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
 	hashed.NextBatch(context, hashed_batch);
-	lstate.ordered.reset();
+	return std::move(lstate.ordered);
 }
 
 void ClusteredSort::HashRuns(ClientContext &client, const std::span<FullSort::Run> runs,
@@ -211,19 +208,23 @@ SinkResultType ClusteredSort::Sink(ExecutionContext &context, DataChunk &chunk, 
 	auto &gstate = sink.global_state.Cast<ClusteredSortGlobalSinkState>();
 	auto &lstate = sink.local_state.Cast<ClusteredSortLocalSinkState>();
 	lstate.has_rows = true;
-	if (!gstate.is_hashed) {
-		OperatorSinkInput ordered_sink {*gstate.ordered, *lstate.ordered, sink.interrupt_state};
-		if (ordered.TryCollect(chunk, ordered_sink)) {
-			if (ordered.GetCollectedSize(*lstate.ordered) > gstate.max_thread_size) {
-				gstate.Hash();
-			}
-			return SinkResultType::NEED_MORE_INPUT;
-		}
-		gstate.Hash();
+	if (gstate.is_hashed) {
+		MoveToHashed(context, sink);
+		OperatorSinkInput hashed_sink {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
+		return hashed.Sink(context, chunk, hashed_sink);
 	}
-	MoveToHashed(context, sink);
+	OperatorSinkInput ordered_sink {*gstate.ordered, *lstate.ordered, sink.interrupt_state};
+	const auto &payload = ordered.ComputePayload(chunk, *lstate.ordered);
+	if (ordered.TryCollect(ordered_sink)) {
+		if (ordered.GetCollectedSize(*lstate.ordered) > gstate.max_thread_size) {
+			gstate.Hash();
+		}
+		return SinkResultType::NEED_MORE_INPUT;
+	}
+	gstate.Hash();
+	const auto payload_owner = MoveToHashed(context, sink);
 	OperatorSinkInput hashed_sink {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
-	return hashed.Sink(context, chunk, hashed_sink);
+	return hashed.SinkPayload(context, payload, hashed_sink);
 }
 
 SinkCombineResultType ClusteredSort::Combine(ExecutionContext &context, OperatorSinkCombineInput &combine) const {
@@ -311,14 +312,6 @@ std::vector<idx_t> ClusteredSort::GetPartitionBegins(const idx_t hash_bin, Opera
 	auto &gsource = source.global_state.Cast<ClusteredSortGlobalSourceState>();
 	OperatorSourceInput chosen {*gsource.state, source.local_state, source.interrupt_state};
 	return gsource.sort.GetPartitionBegins(hash_bin, chosen);
-}
-
-SourceResultType ClusteredSort::MaterializeSortedRun(ExecutionContext &, idx_t, OperatorSourceInput &) const {
-	SDB_UNREACHABLE();
-}
-
-ClusteredSort::SortedRunPtr ClusteredSort::GetSortedRun(ClientContext &, idx_t, OperatorSourceInput &) const {
-	SDB_UNREACHABLE();
 }
 
 const ClusteredSort::ChunkRows &ClusteredSort::GetHashGroups(GlobalSourceState &gstate) const {

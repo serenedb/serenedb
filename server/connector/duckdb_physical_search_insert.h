@@ -55,6 +55,9 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
 
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return true; }
+  duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final {
+    return {false, DEFAULT_ROW_GROUP_SIZE};
+  }
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override;
   std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(

@@ -399,13 +399,13 @@ BENCHMARK(BM_OtelOrder)
   ->UseRealTime()
   ->Iterations(3);
 
-class OtelInput final : public duckdb::PresortedMergeInput {
+class OtelInput final : public irs::PresortedMergeInput {
  public:
   explicit OtelInput(bool composite) : _composite{composite} {}
 
   duckdb::idx_t Count() const override { return ts.size(); }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const override {
+  std::unique_ptr<irs::PresortedMergeReader> CreateReader() const override {
     return std::make_unique<Reader>(*this);
   }
 
@@ -413,7 +413,7 @@ class OtelInput final : public duckdb::PresortedMergeInput {
   std::vector<int64_t> ts;
 
  private:
-  class Reader final : public duckdb::PresortedMergeReader {
+  class Reader final : public irs::PresortedMergeReader {
    public:
     explicit Reader(const OtelInput& input) : _input{input} {}
 
@@ -511,7 +511,7 @@ void BM_PresortedMerge(benchmark::State& state) {
   types.push_back(duckdb::LogicalType::TIMESTAMP_TZ);
   modifiers.emplace_back(duckdb::OrderType::ASCENDING,
                          duckdb::OrderByNullType::NULLS_LAST);
-  std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> inputs{
+  std::vector<std::shared_ptr<irs::PresortedMergeInput>> inputs{
     data.inputs.begin(), data.inputs.end()};
   uint64_t peak_kb = 0;
   size_t runs = 0;
@@ -520,7 +520,7 @@ void BM_PresortedMerge(benchmark::State& state) {
     state.PauseTiming();
     const auto base_kb = ResetPeakKb();
     state.ResumeTiming();
-    duckdb::PresortedMerge merge{types, modifiers, inputs};
+    irs::PresortedMerge merge{types, modifiers, inputs};
     auto partition = merge.BeginPartition(threads > 1 ? threads * 4 : 1);
     for (duckdb::idx_t i = 0; i != inputs.size(); ++i) {
       merge.Sample(partition, i);
@@ -534,7 +534,7 @@ void BM_PresortedMerge(benchmark::State& state) {
     std::atomic<size_t> next{0};
     std::atomic<size_t> total{0};
     auto work = [&] {
-      std::vector<duckdb::PresortedRun> part;
+      std::vector<irs::PresortedRun> part;
       for (auto p = next++; p < partitions; p = next++) {
         part.clear();
         auto merge_state = merge.BeginMerge(p);
@@ -666,7 +666,7 @@ void BM_DuckDBSortPhases(benchmark::State& state) {
     for (size_t s = 0; s != kSegments; ++s) {
       duckdb::ThreadContext thread{context};
       duckdb::ExecutionContext execution{context, thread, nullptr};
-      auto local = sort->GetLocalSinkState(execution);
+      auto local = sort->GetLocalSinkState(execution, *global);
       for (size_t first = 0; first < kRowsPerSegment;
            first += STANDARD_VECTOR_SIZE) {
         const auto n =

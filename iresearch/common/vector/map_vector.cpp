@@ -1,9 +1,6 @@
-#include "iresearch/common/vector/array_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/struct_vector.hpp"
-#include "iresearch/common/type_visitor.hpp"
-#include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 
 namespace duckdb {
@@ -26,43 +23,6 @@ const Vector &MapVector::GetValues(const Vector &vector) {
 	return GetValues((Vector &)vector);
 }
 
-static void NormalizeIntervals(Vector &vector) {
-	switch (vector.GetType().InternalType()) {
-	case PhysicalType::INTERVAL: {
-		Vector normalized(vector.GetType(), vector.size());
-		UnaryExecutor::Execute<interval_t, interval_t>(vector, normalized, vector.size(),
-		                                               [](interval_t input) { return input.Normalize(); });
-		vector.Reference(normalized);
-		break;
-	}
-	case PhysicalType::STRUCT:
-		for (auto &child : StructVector::GetEntries(vector)) {
-			NormalizeIntervals(child);
-		}
-		break;
-	case PhysicalType::LIST:
-		NormalizeIntervals(ListVector::GetChildMutable(vector));
-		break;
-	case PhysicalType::ARRAY:
-		NormalizeIntervals(ArrayVector::GetChildMutable(vector));
-		break;
-	default:
-		break;
-	}
-}
-
-void MapVector::CreateKeySortKeys(const Vector &keys, Vector &result) {
-	const OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
-	if (!TypeVisitor::Contains(keys.GetType(), LogicalTypeId::INTERVAL)) {
-		CreateSortKeyHelpers::CreateSortKey(keys, modifiers, result);
-		return;
-	}
-	Vector normalized(keys.GetType(), keys.size());
-	normalized.Append(keys, keys.size(), VectorAppendMode::ALLOW_RESIZE);
-	NormalizeIntervals(normalized);
-	CreateSortKeyHelpers::CreateSortKey(normalized, modifiers, result);
-}
-
 MapValidityChecker::MapValidityChecker(const Vector &lists, const Vector &keys)
     : entries(lists.Values<list_entry_t>()), keys(keys), key_validity(keys.Validity()) {
 }
@@ -77,7 +37,8 @@ MapInvalidReason MapValidityChecker::CheckRow(idx_t row) {
 	if (check_duplicates) {
 		if (!sort_keys) {
 			sort_key_data = std::make_unique<Vector>(LogicalType::BLOB, keys.size());
-			MapVector::CreateKeySortKeys(keys, *sort_key_data);
+			CreateSortKeyHelpers::CreateSortKey(
+			    keys, OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST), *sort_key_data);
 			sort_keys = std::make_unique<VectorIterator<string_t>>(*sort_key_data);
 		}
 		seen.clear();

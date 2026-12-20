@@ -57,6 +57,7 @@
 #include <iresearch/types.hpp>
 #include <iresearch/utils/blocking_once.hpp>
 #include <iresearch/utils/containers/bitset.hpp>
+#include <iresearch/utils/ordering/top_k.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -398,6 +399,16 @@ class ScanBarrier {
   std::atomic<State> _state{State::Open};
 };
 
+struct BetterScore {
+  bool operator()(const irs::ScoreDoc& l,
+                  const irs::ScoreDoc& r) const noexcept {
+    if (l.score != r.score) {
+      return l.score > r.score;
+    }
+    return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
+  }
+};
+
 struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
   const ScanBindData* scan = nullptr;
   duckdb::ClientContext* client_context = nullptr;
@@ -573,7 +584,8 @@ struct ScanGlobalState final : public duckdb::GlobalTableFunctionState {
     ABSL_CACHELINE_ALIGNED std::atomic<irs::score_t> rescore_bar{
       std::numeric_limits<irs::score_t>::lowest()};
     ABSL_CACHELINE_ALIGNED absl::Mutex best_mutex;
-    std::vector<irs::ScoreDoc> best ABSL_GUARDED_BY(best_mutex);
+    std::optional<irs::ordering::TopValues<irs::ScoreDoc, BetterScore>> best
+      ABSL_GUARDED_BY(best_mutex);
     std::vector<irs::ScoreDoc> rescored ABSL_GUARDED_BY(best_mutex);
   };
   AnnState ann;
@@ -837,16 +849,6 @@ template<bool Scored>
 void RunStreamScan(duckdb::ClientContext& ctx,
                    duckdb::TableFunctionInput& input, ScanGlobalState& g,
                    StreamLocalState<Scored>& l, duckdb::DataChunk& output);
-
-struct BetterScore {
-  bool operator()(const irs::ScoreDoc& l,
-                  const irs::ScoreDoc& r) const noexcept {
-    if (l.score != r.score) {
-      return l.score > r.score;
-    }
-    return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
-  }
-};
 
 struct FetchedHits {
   std::unique_ptr<duckdb::DataChunk> chunk;

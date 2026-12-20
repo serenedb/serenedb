@@ -13,6 +13,7 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/vector_size.hpp"
 
+#include <algorithm>
 #include <bit>
 
 namespace duckdb {
@@ -28,6 +29,10 @@ public:
 	inline explicit TemplatedValidityData(idx_t count) : capacity(count) {
 		owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
 		SetAllValid(count);
+	}
+	TemplatedValidityData(const idx_t count, const V entry) : capacity(count) {
+		owned_data = std::make_unique_for_overwrite<V[]>(EntryCount(count));
+		std::fill_n(owned_data.get(), EntryCount(count), entry);
 	}
 	inline void SetAllValid(idx_t count) {
 		D_ASSERT(count <= capacity);
@@ -349,6 +354,11 @@ public:
 	}
 	inline void Initialize() {
 		Initialize(capacity);
+	}
+	void InitializeInvalid(const idx_t count) {
+		capacity = count;
+		validity_data = make_buffer<ValidityBuffer>(count, V(0));
+		validity_mask = validity_data->owned_data.get();
 	}
 	inline void Copy(const TemplatedValidityMask &other, idx_t count) {
 		capacity = count;

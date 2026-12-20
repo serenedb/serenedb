@@ -9,18 +9,23 @@
 #pragma once
 
 #include <array>
-#include "iresearch/common/atomic.hpp"
 #include "iresearch/common/helper.hpp"
-#include <absl/synchronization/mutex.h>
 #include <utility>
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include <vector>
 #include "iresearch/common/vector_operations/aggregate_executor.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/parallel/shared_steps.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
-#include <thread>
+#include <memory>
+#include <type_traits>
+
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/ordering/loser_tree.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace duckdb {
 
@@ -79,14 +84,12 @@ template <typename E = idx_t, typename O = idx_t, typename CMP = std::less<E>, u
 struct MergeSortTree {
 	using ElementType = E;
 	using OffsetType = O;
-	using Elements = std::vector<ElementType>;
-	using Offsets = std::vector<OffsetType>;
+	using Elements = irs::ScratchVector<ElementType>;
+	using Offsets = irs::ScratchVector<OffsetType>;
 	using Level = std::pair<Elements, Offsets>;
 	using Tree = std::vector<Level>;
 
 	using RunElement = std::pair<ElementType, idx_t>;
-	using RunElements = std::array<RunElement, F>;
-	using Games = std::array<RunElement, F - 1>;
 
 	static constexpr ElementType INVALID = std::numeric_limits<ElementType>::max();
 
@@ -94,7 +97,7 @@ struct MergeSortTree {
 		explicit CompareElements(const CMP &cmp) : cmp(cmp) {
 		}
 
-		bool operator()(const RunElement &lhs, const RunElement &rhs) {
+		bool operator()(const RunElement &lhs, const RunElement &rhs) const {
 			if (cmp(lhs.first, rhs.first)) {
 				return true;
 			}
@@ -106,6 +109,38 @@ struct MergeSortTree {
 
 		CMP cmp;
 	};
+
+	static constexpr bool HAS_WORDS = std::is_unsigned_v<ElementType> && std::is_same_v<CMP, std::less<ElementType>>;
+	using RunHead = std::conditional_t<HAS_WORDS, irs::ordering::InlineWords<2>, RunElement>;
+
+	struct CompareHeads {
+		static uint64_t Word(const RunHead &head)
+		    requires HAS_WORDS
+		{
+			return head.words[0];
+		}
+
+		bool operator()(const RunHead &lhs, const RunHead &rhs) const {
+			if constexpr (HAS_WORDS) {
+				return lhs < rhs;
+			} else {
+				return cmp(lhs, rhs);
+			}
+		}
+
+		CompareElements cmp;
+	};
+
+	static RunHead HeadOf(const ElementType &element, idx_t run) {
+		return {element, run};
+	}
+	static idx_t RunOf(const RunHead &head) {
+		if constexpr (HAS_WORDS) {
+			return head.words[1];
+		} else {
+			return head.second;
+		}
+	}
 
 	explicit MergeSortTree(const CMP &cmp = CMP()) : cmp(cmp) {
 	}
@@ -120,8 +155,6 @@ struct MergeSortTree {
 
 	Elements &Allocate(idx_t count);
 
-	//! Build the tree in parallel: every thread calls this and waits for the others at each level.
-	//! The wait is interruptible so that a failed run releases the waiting threads through the executor.
 	void Build(ClientContext &context);
 
 	//	{nth index, remainder}
@@ -144,118 +177,45 @@ struct MergeSortTree {
 	static constexpr auto CASCADING = C;
 
 protected:
-	//! Parallel build machinery
-	absl::Mutex build_lock;
-	std::atomic<idx_t> build_level;
-	std::atomic<idx_t> build_complete;
-	idx_t build_run;
-	idx_t build_run_length;
-	idx_t build_num_runs;
+	static constexpr idx_t SUBTREE_LEVELS = 3;
+	static constexpr idx_t SUBTREE_ROWS = F * F * F;
 
-	bool TryNextRun(idx_t &level_idx, idx_t &run_idx) {
-		const auto fanout = F;
-
-		absl::MutexLock stage_guard(build_lock);
-
-		// Finished with this level?
-		if (build_complete >= build_num_runs) {
-			++build_level;
-			if (build_level >= tree.size()) {
-				return false;
-			}
-
-			const auto count = LowestLevel().size();
-			build_run_length *= fanout;
-			build_num_runs = (count + build_run_length - 1) / build_run_length;
-			build_run = 0;
-			build_complete = 0;
-		}
-
-		// If all runs are in flight,
-		// yield until the next level is ready
-		if (build_run >= build_num_runs) {
-			return false;
-		}
-
-		level_idx = build_level;
-		run_idx = build_run++;
-
-		return true;
+	void PrepareBuild(const idx_t step_count) {
+		count = LowestLevel().size();
+		steps = std::make_unique<SharedSteps>(step_count);
 	}
 
-	void BuildRun(idx_t level_idx, idx_t run_idx);
-
-	RunElement StartGames(Games &losers, const RunElements &elements, const RunElement &sentinel) {
-		const auto elem_nodes = elements.size();
-		const auto game_nodes = losers.size();
-		Games winners;
-
-		//	Play the first round of games,
-		//	placing the losers at the bottom of the game
-		const auto base_offset = game_nodes / 2;
-		auto losers_base = losers.data() + base_offset;
-		auto winners_base = winners.data() + base_offset;
-
-		const auto base_count = elem_nodes / 2;
-		for (idx_t i = 0; i < base_count; ++i) {
-			const auto &e0 = elements[i * 2 + 0];
-			const auto &e1 = elements[i * 2 + 1];
-			if (cmp(e0, e1)) {
-				losers_base[i] = e1;
-				winners_base[i] = e0;
-			} else {
-				losers_base[i] = e0;
-				winners_base[i] = e1;
+	template <typename V>
+	void VisitRuns(const idx_t first_level, V &&visit) {
+		const auto levels = tree.size();
+		steps->Run(0, (count + SUBTREE_ROWS - 1) / SUBTREE_ROWS, [&](const idx_t subtree) {
+			const auto begin = subtree * SUBTREE_ROWS;
+			const auto end = MinValue<idx_t>(begin + SUBTREE_ROWS, count);
+			idx_t run_length = first_level ? FANOUT : 1;
+			for (auto level = first_level; level < MinValue<idx_t>(levels, SUBTREE_LEVELS + 1); ++level) {
+				visit(level, begin, end, run_length);
+				run_length *= FANOUT;
 			}
+		});
+		auto run_length = SUBTREE_ROWS;
+		for (idx_t level = SUBTREE_LEVELS + 1; level < levels; ++level) {
+			run_length *= FANOUT;
+			steps->Run(level - SUBTREE_LEVELS, (count + run_length - 1) / run_length, [&](const idx_t run) {
+				const auto begin = run * run_length;
+				visit(level, begin, MinValue<idx_t>(begin + run_length, count), run_length);
+			});
 		}
-
-		//	Fill in any byes
-		if (elem_nodes % 2) {
-			winners_base[base_count] = elements.back();
-			losers_base[base_count] = sentinel;
-		}
-
-		//	Pad to a power of 2
-		const auto base_size = (game_nodes + 1) / 2;
-		for (idx_t i = (elem_nodes + 1) / 2; i < base_size; ++i) {
-			winners_base[i] = sentinel;
-			losers_base[i] = sentinel;
-		}
-
-		//	Play the winners against each other
-		//	and stick the losers in the upper levels of the tournament tree
-		for (idx_t i = base_offset; i-- > 0;) {
-			//	Indexing backwards
-			const auto &e0 = winners[i * 2 + 1];
-			const auto &e1 = winners[i * 2 + 2];
-			if (cmp(e0, e1)) {
-				losers[i] = e1;
-				winners[i] = e0;
-			} else {
-				losers[i] = e0;
-				winners[i] = e1;
-			}
-		}
-
-		//	Return the final winner
-		return winners[0];
 	}
 
-	RunElement ReplayGames(Games &losers, idx_t slot_idx, const RunElement &insert_val) {
-		RunElement smallest = insert_val;
-		//	Start at a fake level below
-		auto idx = slot_idx + losers.size();
-		do {
-			// Parent index
-			idx = (idx - 1) / 2;
-			// swap if out of order
-			if (cmp(losers[idx], smallest)) {
-				std::swap(losers[idx], smallest);
-			}
-		} while (idx);
-
-		return smallest;
+	void BuildRuns(const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
+		for (auto run_begin = begin; run_begin < end; run_begin += run_length) {
+			BuildRun(level_idx, run_begin, run_length);
+		}
 	}
+	void BuildRun(idx_t level_idx, idx_t run_begin, idx_t run_length);
+
+	idx_t count = 0;
+	std::unique_ptr<SharedSteps> steps;
 
 	static idx_t LowestCascadingLevel() {
 		idx_t level = 0;
@@ -321,7 +281,7 @@ public:
 };
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-std::vector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
+irs::ScratchVector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
 	const auto fanout = F;
 	const auto cascading = C;
 	Elements lowest_level(count);
@@ -346,12 +306,7 @@ std::vector<E> &MergeSortTree<E, O, CMP, F, C>::Allocate(idx_t count) {
 		child_run_length = run_length;
 	}
 
-	//	Set up for parallel build
-	build_level = 1;
-	build_complete = 0;
-	build_run = 0;
-	build_run_length = fanout;
-	build_num_runs = (count + build_run_length - 1) / build_run_length;
+	PrepareBuild(tree.size());
 
 	return LowestLevel();
 }
@@ -360,65 +315,52 @@ template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
 void MergeSortTree<E, O, CMP, F, C>::Build(ClientContext &context) {
 	//	Fan in parent levels until we are at the top
 	//	Note that we don't build the top layer as that would just be all the data.
-	while (build_level.load() < tree.size()) {
-		//	A failed run never completes its level, so the waiting threads
-		//	leave through the interrupt that the executor raises for the failure
+	VisitRuns(1, [&](const idx_t level_idx, const idx_t begin, const idx_t end, const idx_t run_length) {
 		context.InterruptCheck();
-		idx_t level_idx;
-		idx_t run_idx;
-		if (TryNextRun(level_idx, run_idx)) {
-			BuildRun(level_idx, run_idx);
-		} else {
-			std::this_thread::yield();
-		}
-	}
+		BuildRuns(level_idx, begin, end, run_length);
+	});
 }
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
-void MergeSortTree<E, O, CMP, F, C>::BuildRun(idx_t level_idx, idx_t run_idx) {
-	//	Create each parent run by merging the child runs using a tournament tree
-	// 	https://en.wikipedia.org/wiki/K-way_merge_algorithm
+void MergeSortTree<E, O, CMP, F, C>::BuildRun(const idx_t level_idx, const idx_t child_base, const idx_t run_length) {
 	const auto fanout = F;
 	const auto cascading = C;
 
 	auto &elements = tree[level_idx].first;
 	auto &cascades = tree[level_idx].second;
 	const auto &child_level = tree[level_idx - 1];
-	const auto count = elements.size();
 
-	idx_t child_run_length = 1;
-	auto run_length = child_run_length * fanout;
-	for (idx_t l = 1; l < level_idx; ++l) {
-		child_run_length = run_length;
-		run_length *= fanout;
+	const auto child_run_length = run_length / fanout;
+	const auto run_end = MinValue<idx_t>(child_base + run_length, count);
+	if constexpr (std::is_trivially_copyable_v<ElementType>) {
+		if (child_run_length == 1 && cascades.empty()) {
+			std::copy_n(child_level.first.data() + child_base, run_end - child_base, elements.data() + child_base);
+			irs::ordering::UnstableSort(elements.data() + child_base, run_end - child_base, cmp.cmp);
+			return;
+		}
 	}
 
-	const RunElement SENTINEL(MergeSortTraits<ElementType>::SENTINEL(), MergeSortTraits<idx_t>::SENTINEL());
-
-	//	Position markers for scanning the children.
 	using Bounds = std::pair<OffsetType, OffsetType>;
 	std::array<Bounds, fanout> bounds;
-	//	Start with first element of each (sorted) child run
-	RunElements players;
-	const auto child_base = run_idx * run_length;
+	const auto ended = HeadOf(MergeSortTraits<ElementType>::SENTINEL(), MergeSortTraits<idx_t>::SENTINEL());
+	const auto head_of = [&](const idx_t child_run) {
+		const auto &child = bounds[child_run];
+		return child.first < child.second ? HeadOf(child_level.first[child.first], child_run) : ended;
+	};
 	for (idx_t child_run = 0; child_run < fanout; ++child_run) {
 		const auto child_idx = child_base + child_run * child_run_length;
 		bounds[child_run] = {OffsetType(MinValue<idx_t>(child_idx, count)),
 		                     OffsetType(MinValue<idx_t>(child_idx + child_run_length, count))};
-		if (bounds[child_run].first != bounds[child_run].second) {
-			players[child_run] = {child_level.first[child_idx], child_run};
-		} else {
-			//	Empty child
-			players[child_run] = SENTINEL;
-		}
 	}
 
-	//	Play the first round and extract the winner
-	Games games;
-	auto element_idx = child_base;
-	auto cascade_idx = fanout * run_idx * (run_length / cascading + 2);
-	auto winner = StartGames(games, players, SENTINEL);
-	while (winner != SENTINEL) {
+	auto cascade_idx = fanout * (child_base / run_length) * (run_length / cascading + 2);
+	const CompareHeads before {cmp};
+	std::array<RunHead, 2 * fanout> heads;
+	for (idx_t child_run = 0; child_run < fanout; ++child_run) {
+		heads[fanout + child_run] = head_of(child_run);
+	}
+	irs::ordering::BuildLosers(heads.data(), fanout, before);
+	for (auto element_idx = child_base; element_idx < run_end; ++element_idx) {
 		// Add fractional cascading pointers
 		// if we are on a fraction boundary
 		if (!cascades.empty() && element_idx % cascading == 0) {
@@ -427,18 +369,9 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(idx_t level_idx, idx_t run_idx) {
 			}
 		}
 
-		//	Insert new winner element into the current run
-		elements[element_idx++] = winner.first;
-		const auto child_run = winner.second;
-		auto &child_idx = bounds[child_run].first;
-		++child_idx;
-
-		//	Move to the next entry in the child run (if any)
-		if (child_idx < bounds[child_run].second) {
-			winner = ReplayGames(games, child_run, {child_level.first[child_idx], child_run});
-		} else {
-			winner = ReplayGames(games, child_run, SENTINEL);
-		}
+		const auto child_run = RunOf(heads[0]);
+		elements[element_idx] = child_level.first[bounds[child_run].first++];
+		irs::ordering::ReplayLosers(heads.data(), fanout, child_run, head_of(child_run), before);
 	}
 
 	// Add terminal cascade pointers to the end
@@ -449,8 +382,6 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(idx_t level_idx, idx_t run_idx) {
 			}
 		}
 	}
-
-	++build_complete;
 }
 
 template <typename E, typename O, typename CMP, uint64_t F, uint64_t C>
@@ -588,7 +519,6 @@ std::pair<idx_t, idx_t> MergeSortTree<E, O, CMP, F, C>::SelectNth(const SubFrame
 	const auto *level_data = tree[level_no].first.data();
 	++n;
 
-	const auto count = tree[level_no].first.size();
 	for (const auto limit = MinValue<idx_t>(result + FANOUT, count); result < limit; ++result) {
 		const auto v = level_data[result];
 		for (const auto &frame : frames) {

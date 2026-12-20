@@ -16,6 +16,7 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/storage/temporary_file_manager.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 
 namespace duckdb {
@@ -180,6 +181,9 @@ public:
 	}
 	void SetTemporaryDirectory(const std::string &new_dir) override {
 		return buffer_manager.SetTemporaryDirectory(new_dir);
+	}
+	std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(MemoryTag tag) override {
+		return buffer_manager.CreateTemporaryRunFile(tag);
 	}
 	bool HasTemporaryDirectory() const override {
 		return buffer_manager.HasTemporaryDirectory();

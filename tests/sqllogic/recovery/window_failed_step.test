@@ -22,6 +22,26 @@ statement error intentional debug error
 SELECT sum(c) FROM (SELECT count(DISTINCT v % 5000) OVER (ORDER BY i ROWS 1000 PRECEDING) AS c FROM steps);
 
 
+statement error intentional debug error
+SELECT sum(c) FROM (SELECT count(DISTINCT 'value ' || v % 50) OVER (ORDER BY i ROWS 1000 PRECEDING) AS c FROM steps);
+
+
+statement error intentional debug error
+SELECT sum(c) FROM (SELECT sum(DISTINCT v % 50) OVER (ORDER BY i ROWS 1000 PRECEDING) AS c FROM steps);
+
+
+statement error intentional debug error
+SELECT sum(r) FROM (SELECT rank(ORDER BY v) OVER (ORDER BY i ROWS 1000 PRECEDING) AS r FROM steps);
+
+
+statement error intentional debug error
+SELECT sum(f) FROM (SELECT first_value(v ORDER BY v) OVER (ORDER BY i ROWS 1000 PRECEDING) AS f FROM steps);
+
+
+statement error intentional debug error
+SELECT sum(m) FROM (SELECT median(v) OVER (ORDER BY i ROWS BETWEEN v % 5000 PRECEDING AND CURRENT ROW) AS m FROM steps);
+
+
 statement ok
 RESET sdb_faults;
 
@@ -31,3 +51,12 @@ SELECT max(r) AS largest, count(*) AS rows FROM (SELECT row_number() OVER (PARTI
 ----
 largest	rows
 120	600000
+
+
+query
+SELECT count(*) FILTER (WHERE f IS DISTINCT FROM expected) AS wrong, min(c) AS fewest, max(c) AS most
+FROM (SELECT first_value(v ORDER BY v) OVER w AS f, min(v) OVER w AS expected, count(DISTINCT 'value ' || v % 50) OVER w AS c
+      FROM steps WINDOW w AS (ORDER BY i ROWS 1000 PRECEDING)) q;
+----
+wrong	fewest	most
+0	1	50

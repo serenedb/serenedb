@@ -363,6 +363,12 @@
       "paths": ["iresearch/icu"]
     },
     {
+      "name": "ipnsort",
+      "url": "https://github.com/Voultapher/sort-research-rs",
+      "license": "Apache-2.0",
+      "files": ["iresearch/utils/ordering/LICENSE.ipnsort"]
+    },
+    {
       "name": "IResearch",
       "url": "https://github.com/iresearch-toolkit/iresearch",
       "license": "Apache-2.0",
@@ -453,13 +459,6 @@
       "paths": ["third_party/pcg"]
     },
     {
-      "name": "pdqsort",
-      "url": "https://github.com/orlp/pdqsort",
-      "license": "Zlib",
-      "files": ["third_party/pdqsort/LICENSE"],
-      "paths": ["third_party/pdqsort"]
-    },
-    {
       "name": "PostgreSQL",
       "url": "https://www.postgresql.org",
       "license": "PostgreSQL",
@@ -505,13 +504,6 @@
       "license": "Apache-2.0 OR MIT",
       "files": ["third_party/simdutf/LICENSE-APACHE", "third_party/simdutf/LICENSE-MIT"],
       "paths": ["third_party/simdutf"]
-    },
-    {
-      "name": "ska_sort",
-      "url": "https://github.com/skarupke/ska_sort",
-      "license": "BSL-1.0",
-      "files": ["third_party/ska_sort/LICENSE"],
-      "paths": ["third_party/ska_sort"]
     },
     {
       "name": "Snappy",
@@ -568,13 +560,6 @@
       "license": "MIT AND Unicode-DFS-2015",
       "files": ["third_party/utf8proc/LICENSE"],
       "paths": ["third_party/utf8proc"]
-    },
-    {
-      "name": "vergesort",
-      "url": "https://github.com/Morwenn/vergesort",
-      "license": "MIT",
-      "files": ["third_party/vergesort/LICENSE"],
-      "paths": ["third_party/vergesort"]
     },
     {
       "name": "wyhash",

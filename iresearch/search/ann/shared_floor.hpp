@@ -20,7 +20,6 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
@@ -31,6 +30,7 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 
 namespace irs::ann {
 
@@ -67,9 +67,8 @@ class SharedFloor {
       }
     }
     if (_lowers.size() >= (_ranked ? 2 * size_t{_k} : size_t{_k})) {
-      const auto kth = _lowers.begin() + (_k - 1);
-      absl::c_nth_element(_lowers, kth, std::greater{});
-      _floor.store(*kth, std::memory_order_release);
+      ordering::Select(_lowers.data(), _lowers.size(), _k - 1, std::greater{});
+      _floor.store(_lowers[_k - 1], std::memory_order_release);
       _lowers.resize(_k);
       _ranked = true;
     }

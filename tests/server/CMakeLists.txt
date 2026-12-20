@@ -18,7 +18,8 @@ add_library(
     frame_stream_test.cpp
     loser_tree_test.cpp
     presorted_merge_test.cpp
-    row_sort_test.cpp
+    key_columns_test.cpp
+    sort_test.cpp
     json_serde_test.cpp
     json_serde_types_test.cpp
     lifecycle_test.cpp

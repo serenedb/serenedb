@@ -31,6 +31,7 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/sorting/key_columns.hpp>
 #include <iresearch/common/sql_identifier.hpp>
 #include <iresearch/common/types/column/column_data_collection.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
@@ -1292,7 +1293,7 @@ void Writes::CheckRemovedKeys(duckdb::ClientContext& context,
         continue;
       }
       keys.assign(removed.keys.begin() + begin, removed.keys.end());
-      absl::c_sort(keys);
+      irs::SortTextsInPlace(keys);
       keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
       const TableRows rows{store, Related(store, w)};
       auto probe = rows.Probe(child.spec->key.field);
@@ -1418,7 +1419,7 @@ void Writes::CheckKeys(duckdb::ClientContext& context, const Store& store,
     KeyProbe existing{key_spec.key.field};
     existing.AddLive(live);
     add_own(existing);
-    absl::c_sort(keys);
+    irs::SortTextsInPlace(keys);
     std::optional<Duplicate> duplicate;
     if (const auto* proposed =
           arbiter ? arbiter->Proposed(key_spec.key.field) : nullptr) {
@@ -1496,7 +1497,7 @@ void Writes::CheckStatement(duckdb::ClientContext& context) {
       if (keys.empty()) {
         continue;
       }
-      absl::c_sort(keys);
+      irs::SortTextsInPlace(keys);
       keys.erase(std::unique(keys.begin(), keys.end()), keys.end());
       CheckReferences(context, role, w, w.keys[spec], keys);
       keys.clear();

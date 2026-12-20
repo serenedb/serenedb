@@ -16,6 +16,8 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/time_point.hpp"
+#include "iresearch/common/checked_integer.hpp"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
@@ -315,6 +317,12 @@ public:
 	                                           std::unique_ptr<FileBuffer> reusable_buffer, idx_t *eviction_size, bool keep);
 	idx_t DeleteTemporaryBuffer(block_id_t id);
 
+	std::unique_ptr<TemporaryRunFile>
+	CreateRunFile(std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data);
+	void AddRunFile(const TemporaryRunFile &file);
+	void RemoveRunFile(const TemporaryRunFile &file);
+	TemporaryFileCompressionAdaptivity &GetCompressionAdaptivity();
+
 	//! Get the list of temporary files and their sizes
 	std::vector<TemporaryFileInformation> GetTemporaryFiles();
 
@@ -360,6 +368,8 @@ private:
 	absl::Mutex manager_lock;
 	//! The set of active temporary file handles
 	TemporaryFileMap files;
+	irs::containers::FlatHashSet<const TemporaryRunFile *> run_files;
+	std::atomic<idx_t> next_run_file {0};
 	//! Map of block_id -> temporary file position
 	irs::containers::NodeHashMap<block_id_t, TemporaryFileIndex> used_blocks;
 	//! Map of TemporaryBufferSize -> manager of in-use temporary file indexes
@@ -373,6 +383,37 @@ private:
 	static constexpr idx_t COMPRESSION_ADAPTIVITIES = 64;
 	//! Class that oversees when/how much to compress
 	std::array<TemporaryFileCompressionAdaptivity, COMPRESSION_ADAPTIVITIES> compression_adaptivities;
+};
+
+class TemporaryRunFile {
+public:
+	struct Range {
+		idx_t offset;
+		idx_t stored_size;
+		idx_t size;
+
+		bool IsCompressed() const {
+			return stored_size != size;
+		}
+	};
+
+	TemporaryRunFile(DatabaseInstance &db, TemporaryFileManager &manager, std::unique_ptr<FileHandle> handle,
+	                 std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data);
+	~TemporaryRunFile();
+
+	Range Append(QueryContext context, data_ptr_t bytes, idx_t size);
+	void Read(QueryContext context, const Range &range, data_ptr_t to, AllocatedData &compressed) const;
+	void HintRead(const Range &range) const;
+
+	TemporaryFileInformation GetTemporaryFile() const;
+
+private:
+	DatabaseInstance &db;
+	TemporaryFileManager &manager;
+	const std::unique_ptr<FileHandle> handle;
+	std::atomic<CheckedInteger<idx_t, InternalException>> &evicted_data;
+	std::atomic<idx_t> size {0};
+	AllocatedData compressed;
 };
 
 //===--------------------------------------------------------------------===//

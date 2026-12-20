@@ -103,7 +103,7 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 		return;
 	}
 	data.group_limit.limit = limit;
-	if (limit != 0 && GroupedAggregateData::SortKeysMatchValues(data.groups)) {
+	if (limit != 0) {
 		aggregate->FuseTopN(0);
 	}
 }

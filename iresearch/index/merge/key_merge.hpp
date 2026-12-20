@@ -117,8 +117,7 @@ class KeyOrder {
   uint64_t CursorBytes(uint64_t rows) const noexcept;
 
   uint64_t PartitionBytes() const noexcept {
-    return STANDARD_VECTOR_SIZE *
-           (_key_row_bytes + sizeof(duckdb::PresortedRun));
+    return STANDARD_VECTOR_SIZE * (_key_row_bytes + sizeof(PresortedRun));
   }
 
   void Place(size_t partition, size_t input, uint64_t begin, uint64_t count);
@@ -131,8 +130,8 @@ class KeyOrder {
   bool _presorted;
   bool _permuted = false;
   uint64_t _rows = 0;
-  uint64_t _key_width = 0;
   uint64_t _key_bytes = 0;
+  uint64_t _sort_row_bytes = 0;
   uint64_t _key_row_bytes = 0;
   uint64_t _cursor_row_bytes = 0;
   uint64_t _expand_bytes = 0;
@@ -140,8 +139,8 @@ class KeyOrder {
   std::vector<duckdb::LogicalType> _types;
   std::vector<duckdb::OrderModifiers> _modifiers;
   std::vector<Phase> _phases;
-  std::optional<duckdb::PresortedMerge> _merge;
-  std::optional<duckdb::PresortedPartitionState> _partition;
+  std::optional<PresortedMerge> _merge;
+  std::optional<PresortedPartitionState> _partition;
   std::vector<uint64_t> _isolated;
   std::optional<MergeOrder> _order;
   std::vector<Part> _parts;
@@ -152,7 +151,7 @@ struct SortFootprint {
   uint64_t widest_column = 0;
   uint64_t widest_term = 0;
   uint64_t key_bytes = 0;
-  uint64_t key_width = 0;
+  uint64_t key_row_bytes = 0;
 };
 
 SortFootprint InputSortFootprint(const SegmentView& input,

@@ -44,6 +44,7 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -84,7 +85,18 @@ void SortEntries(const containers::FlatHashMap<K, uint32_t>& index,
   if (absl::c_is_sorted(sorted)) {
     return;
   }
-  absl::c_sort(sorted);
+  if constexpr (std::is_same_v<K, absl::uint128>) {
+    ordering::RadixSortInPlace(
+      std::span{keys}, ordering::TwoWords{[](absl::uint128 key, size_t depth) {
+        return depth == 0 ? absl::Uint128High64(key) : absl::Uint128Low64(key);
+      }});
+  } else {
+    ordering::RadixSortInPlace(
+      std::span{keys}, ordering::OneWord{[](K key) {
+        constexpr int kTop = std::numeric_limits<K>::digits - 1;
+        return static_cast<K>(key ^ (K{kSigned} << kTop));
+      }});
+  }
   const bool prefetches = IndexBytes(index) >= kLeastPrefetchedIndexBytes;
   ScratchVector<uint32_t> ranks(keys.size());
   for (uint32_t k = 0; k < keys.size(); ++k) {

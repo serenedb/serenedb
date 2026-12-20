@@ -1875,16 +1875,15 @@ void GroupedAggregateHashTable::CombineRows(TupleDataCollection &source, Vector 
 	source.Gather(row_locations, sel, count, buffers.group_columns.size(), buffers.hashes, incremental, nullptr);
 	FlatVector::SetSize(buffers.hashes, count);
 	const auto rows = FlatVector::GetData<data_ptr_t>(row_locations);
-	if (!sel.IsSet()) {
-		buffers.combined_rows = rows;
-		CombineRowsAt<false>(rows, count, nullptr, alive, offset);
-		return;
-	}
-	for (idx_t i = 0; i < count; i++) {
-		buffers.rows[i] = rows[sel.get_index_unsafe(i)];
-	}
-	buffers.combined_rows = buffers.rows;
-	CombineRowsAt<true>(buffers.rows, count, sel.data(), alive, offset);
+	irs::Resolve(sel.IsSet(), [&]<bool SPARSE> {
+		if constexpr (SPARSE) {
+			for (idx_t i = 0; i < count; i++) {
+				buffers.rows[i] = rows[sel.get_index_unsafe(i)];
+			}
+		}
+		buffers.combined_rows = SPARSE ? buffers.rows : rows;
+		CombineRowsAt<SPARSE>(buffers.combined_rows, count, sel.data(), alive, offset);
+	});
 }
 
 template <bool SPARSE>

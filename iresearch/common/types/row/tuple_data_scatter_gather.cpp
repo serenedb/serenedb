@@ -1,5 +1,4 @@
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/null_value.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
@@ -247,32 +246,6 @@ void TupleDataCollection::ComputeHeapSizes(Vector &heap_sizes_v, const Vector &s
 	}
 	default:
 		throw NotImplementedException("ComputeHeapSizes for %s", magic_enum::enum_name(source_v.GetType().id()));
-	}
-}
-
-void TupleDataCollection::SortKeyComputeHeapSizes(TupleDataChunkState &chunk_state, const DataChunk &new_chunk,
-                                                  const SelectionVector &append_sel, const idx_t append_count,
-                                                  const SortKeyType sort_key_type) {
-	D_ASSERT(sort_key_type != SortKeyType::INVALID);
-	D_ASSERT(!SortKeyUtils::IsConstantSize(sort_key_type));
-	D_ASSERT(new_chunk.ColumnCount() == 1);
-	if (new_chunk.data[0].GetType().id() != LogicalTypeId::BLOB) {
-		return;
-	}
-
-	const auto heap_sizes = FlatVector::GetDataMutable<idx_t>(chunk_state.heap_sizes);
-
-	const auto &source_vector_data = chunk_state.vector_data[0].unified;
-	const auto &source_sel = *source_vector_data.sel;
-	const auto &source_validity = source_vector_data.validity;
-	const auto source_data = UnifiedVectorFormat::GetData<string_t>(source_vector_data);
-
-	const auto inlined_size = SortKeyUtils::GetInlineLength(sort_key_type);
-	for (idx_t i = 0; i < append_count; i++) {
-		const auto source_idx = source_sel.get_index(append_sel.get_index(i));
-		const auto &string_size = source_data[source_idx].GetSize();
-		// If valid, and string cannot be inlined, we need to allocate heap space
-		heap_sizes[i] = (source_validity.RowIsValid(source_idx) & (string_size > inlined_size)) * string_size;
 	}
 }
 
@@ -654,32 +627,25 @@ void TupleDataCollection::Scatter(TupleDataChunkState &chunk_state, const DataCh
 	}
 #endif
 
-	if (layout.IsSortKeyLayout()) {
-		const auto &scatter_function = scatter_functions[0];
-		scatter_function.function(new_chunk.data[0], chunk_state.vector_data[0], append_sel, append_count, layout,
-		                          chunk_state.row_locations, chunk_state.heap_locations, 0,
-		                          chunk_state.vector_data[0].unified, scatter_function.child_functions);
-	} else {
-		const auto row_locations = FlatVector::GetData<data_ptr_t>(chunk_state.row_locations);
+	const auto row_locations = FlatVector::GetData<data_ptr_t>(chunk_state.row_locations);
 
-		// Set the validity mask for each row before inserting data
-		if (layout.CanHaveNull()) {
-			InitializeValidityMask(row_locations, append_count, ValidityBytes::SizeInBytes(layout.ColumnCount()));
-		}
+	// Set the validity mask for each row before inserting data
+	if (layout.CanHaveNull()) {
+		InitializeValidityMask(row_locations, append_count, ValidityBytes::SizeInBytes(layout.ColumnCount()));
+	}
 
-		if (!layout.AllConstant()) {
-			// Set the heap size for each row
-			const auto heap_size_offset = layout.GetHeapSizeOffset();
-			const auto heap_sizes = FlatVector::GetData<idx_t>(chunk_state.heap_sizes);
-			for (idx_t i = 0; i < append_count; i++) {
-				Store<idx_t>(heap_sizes[i], row_locations[i] + heap_size_offset);
-			}
+	if (!layout.AllConstant()) {
+		// Set the heap size for each row
+		const auto heap_size_offset = layout.GetHeapSizeOffset();
+		const auto heap_sizes = FlatVector::GetData<idx_t>(chunk_state.heap_sizes);
+		for (idx_t i = 0; i < append_count; i++) {
+			Store<idx_t>(heap_sizes[i], row_locations[i] + heap_size_offset);
 		}
+	}
 
-		// Write the data
-		for (const auto &col_idx : chunk_state.column_ids) {
-			Scatter(chunk_state, new_chunk.data[col_idx], col_idx, append_sel, append_count);
-		}
+	// Write the data
+	for (const auto &col_idx : chunk_state.column_ids) {
+		Scatter(chunk_state, new_chunk.data[col_idx], col_idx, append_sel, append_count);
 	}
 
 #ifdef DEBUG
@@ -793,48 +759,6 @@ static void TupleDataTemplatedScatter(const Vector &source, const TupleDataVecto
 				    source, source_format, append_sel, append_count, layout, row_locations, heap_locations, col_idx,
 				    dummy_arg, child_functions);
 			}
-		}
-	}
-}
-
-template <class T, SortKeyType SORT_KEY_TYPE>
-void TupleDataSortKeyScatter(const Vector &, const TupleDataVectorFormat &source_format,
-                             const SelectionVector &append_sel, const idx_t append_count, const TupleDataLayout &layout,
-                             Vector &row_locations, Vector &heap_locations, const idx_t, const UnifiedVectorFormat &,
-                             const std::vector<TupleDataScatterFunction> &) {
-	D_ASSERT(layout.IsSortKeyLayout());
-	D_ASSERT(layout.GetSortKeyType() == SORT_KEY_TYPE);
-	using SORT_KEY = SortKey<SORT_KEY_TYPE>;
-
-	// Source
-	const auto &source_data = source_format.unified;
-	const auto &source_sel = *source_data.sel;
-	const auto data = UnifiedVectorFormat::GetData<T>(source_data);
-	const auto &validity = source_data.validity;
-
-	// Target
-	const auto target_locations = FlatVector::GetDataMutable<SORT_KEY *>(row_locations);
-	const auto target_heap_locations = FlatVector::GetDataMutable<data_ptr_t>(heap_locations);
-
-	if (validity.CannotHaveNull()) {
-		// Fast path
-		if (!append_sel.IsSet() && !source_sel.IsSet()) {
-			for (idx_t i = 0; i < append_count; i++) {
-				target_locations[i]->Construct(data[i], target_heap_locations[i]);
-			}
-		} else {
-			for (idx_t i = 0; i < append_count; i++) {
-				const auto source_idx = source_sel.get_index(append_sel.get_index(i));
-				target_locations[i]->Construct(data[source_idx], target_heap_locations[i]);
-			}
-		}
-	} else {
-		for (idx_t i = 0; i < append_count; i++) {
-			const auto source_idx = source_sel.get_index(append_sel.get_index(i));
-			// validity.CannotHaveNull() may not be true when doing aggressive vector verification
-			// but the actual values should always all be valid
-			D_ASSERT(validity.RowIsValid(source_idx));
-			target_locations[i]->Construct(data[source_idx], target_heap_locations[i]);
 		}
 	}
 }
@@ -1261,34 +1185,6 @@ TupleDataScatterFunction TupleDataCollection::GetScatterFunction(const LogicalTy
 	return result;
 }
 
-template <class T>
-TupleDataScatterFunction GetSortKeyScatterFunctionInternal(SortKeyType sort_key_type) {
-	TupleDataScatterFunction result;
-	switch (sort_key_type) {
-#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
-	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
-		result.function = TupleDataSortKeyScatter<T, SortKeyType::SORT_KEY_TYPE>;                                      \
-		break;
-		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
-#undef DUCKDB_SORT_KEY_CASE
-	default:
-		throw NotImplementedException("GetSortKeyScatterFunction for %s", magic_enum::enum_name(sort_key_type));
-	}
-	return result;
-}
-
-TupleDataScatterFunction TupleDataCollection::GetSortKeyScatterFunction(const LogicalType &type,
-                                                                        SortKeyType sort_key_type) {
-	switch (type.id()) {
-	case LogicalTypeId::BIGINT:
-		return GetSortKeyScatterFunctionInternal<int64_t>(sort_key_type);
-	case LogicalTypeId::BLOB:
-		return GetSortKeyScatterFunctionInternal<string_t>(sort_key_type);
-	default:
-		throw NotImplementedException("TupleDataCollection::GetSortKeyScatterFunction for %s", type.ToString());
-	}
-}
-
 //-------------------------------------------------------------------------------
 // Gather
 //-------------------------------------------------------------------------------
@@ -1412,14 +1308,6 @@ static void TupleDataTemplatedGather(const TupleDataLayout &layout, Vector &row_
 			}
 		}
 	}
-}
-
-template <class T, SortKeyType SORT_KEY_TYPE>
-void TupleDataSortKeyGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
-                            const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
-                            const SelectionVector &target_sel, optional_ptr<Vector>,
-                            const std::vector<TupleDataGatherFunction> &) {
-	throw NotImplementedException("Unimplemented type for TupleDataSortKeyGather");
 }
 
 static void TupleDataStructGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
@@ -1891,34 +1779,6 @@ TupleDataGatherFunction TupleDataCollection::GetGatherFunction(const LogicalType
 		return TupleDataGatherFunction(function, std::move(child_functions));
 	}
 	return TupleDataGetGatherFunctionInternal(type, false);
-}
-
-template <class T>
-TupleDataGatherFunction GetSortKeyGatherFunctionInternal(SortKeyType sort_key_type) {
-	tuple_data_gather_function_t function = nullptr;
-	switch (sort_key_type) {
-#define DUCKDB_SORT_KEY_CASE(SORT_KEY_TYPE)                                                                            \
-	case SortKeyType::SORT_KEY_TYPE:                                                                                   \
-		function = TupleDataSortKeyGather<T, SortKeyType::SORT_KEY_TYPE>;                                              \
-		break;
-		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
-#undef DUCKDB_SORT_KEY_CASE
-	default:
-		throw NotImplementedException("GetSortKeyGatherFunction for %s", magic_enum::enum_name(sort_key_type));
-	}
-	return TupleDataGatherFunction(function);
-}
-
-TupleDataGatherFunction TupleDataCollection::GetSortKeyGatherFunction(const LogicalType &type,
-                                                                      SortKeyType sort_key_type) {
-	switch (type.id()) {
-	case LogicalTypeId::BIGINT:
-		return GetSortKeyGatherFunctionInternal<int64_t>(sort_key_type);
-	case LogicalTypeId::BLOB:
-		return GetSortKeyGatherFunctionInternal<string_t>(sort_key_type);
-	default:
-		throw NotImplementedException("TupleDataCollection::GetSortKeyGatherFunction for %s", type.ToString());
-	}
 }
 
 } // namespace duckdb

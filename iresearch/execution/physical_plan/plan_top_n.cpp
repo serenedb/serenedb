@@ -18,9 +18,6 @@ static bool TryLimitGroups(PhysicalOperator &plan, const LogicalTopN &op) {
 		return false;
 	}
 	auto &data = aggregate->grouped_aggregate_data;
-	if (!GroupedAggregateData::SortKeysMatchValues(data.groups)) {
-		return false;
-	}
 	GroupLimit group_limit;
 	group_limit.limit = limit;
 	for (auto &order : op.orders) {
@@ -29,8 +26,7 @@ static bool TryLimitGroups(PhysicalOperator &plan, const LogicalTopN &op) {
 		}
 		const auto source =
 		    PhysicalHashAggregate::AggregateColumn(plan, order.expression->Cast<BoundReferenceExpression>().Index());
-		if (!source.column.IsValid() ||
-		    !GroupedAggregateData::SortKeysMatchValues(order.expression->GetReturnType())) {
+		if (!source.column.IsValid()) {
 			return false;
 		}
 		group_limit.AddColumn(source.column.GetIndex(), order.type, order.null_order);

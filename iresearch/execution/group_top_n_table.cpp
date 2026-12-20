@@ -10,7 +10,6 @@
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
-#include "pdqsort.h"
 
 namespace duckdb {
 
@@ -69,33 +68,32 @@ public:
 	                std::unique_ptr<GroupedAggregateHashTable> table_p)
 	    : context(context_p), top_n(top_n_p), bound(bound_p), table(std::move(table_p)),
 	      maximum_capacity(RunCapacity(RunGroups(context, bound.Limit(), table->GetLayoutPtr()->GetRowWidth()))),
-	      buffer(BufferAllocator::Get(context), bound.SortKeyWidth(), bound.Limit()) {
+	      buffer(BufferAllocator::Get(context), bound.SortKeyWidth(), bound.Limit(), bound.Order()) {
 		new_groups.InitializeEmpty(top_n.group_types);
 		ordered.InitializeEmpty(bound.Types());
 	}
 
 	idx_t Count() const final {
-		return buffer.Keys().size();
+		return keys.size();
 	}
 
 	void Finish() final {
-		buffer.Finish(bound.Boundary());
-		PublishLimit();
+		keys = buffer.Finish(bound.Boundary());
+		PublishLast();
 	}
 
 	bool ShouldAbsorb(GroupTopNRun &other_p) final {
 		auto &other = other_p.Cast<GroupTopNKeyRun<CODEC>>();
-		if (buffer.Full() && other.buffer.Full()) {
-			return !(other.buffer.Keys().back() < buffer.Keys().back());
+		if (IsFull() && other.IsFull()) {
+			return !(other.keys.back() < keys.back());
 		}
 		return Count() >= other.Count();
 	}
 
 	void Merge(GroupTopNRun &other_p) final {
 		auto &other = other_p.Cast<GroupTopNKeyRun<CODEC>>();
-		auto &keys = buffer.Keys();
-		auto &other_keys = other.buffer.Keys();
-		if (other_keys.empty() || (buffer.Full() && keys.back() < other_keys.front())) {
+		auto &other_keys = other.keys;
+		if (other_keys.empty() || (IsFull() && keys.back() < other_keys.front())) {
 			return;
 		}
 		const auto limit = buffer.Limit();
@@ -103,6 +101,8 @@ public:
 		merged.reserve(MinValue<idx_t>(keys.size() + other_keys.size(), limit));
 		std::vector<idx_t> moved;
 		std::vector<data_ptr_t> moved_payloads;
+		moved.reserve(MinValue<idx_t>(other_keys.size(), limit));
+		moved_payloads.reserve(moved.capacity());
 		auto &layout = *table->GetLayoutPtr();
 		RowOperationsState row_state(*table->GetAggregateAllocator());
 		const auto batch = MinValue<idx_t>(limit, STANDARD_VECTOR_SIZE);
@@ -145,8 +145,9 @@ public:
 			}
 		}
 		table->AdoptAllocators(*other.table);
-		buffer.Replace(std::move(merged));
-		PublishLimit();
+		keys = std::move(merged);
+		buffer.Adopt(keys);
+		PublishLast();
 	}
 
 	idx_t Narrow(DataChunk &groups, SelectionVector &sel, idx_t admitted) final {
@@ -158,21 +159,24 @@ public:
 		const auto count = ordered.size();
 		D_ASSERT(count > buffer.Limit());
 		const auto encoded = buffer.Encode(ordered, bound.Order());
-		for (idx_t i = 0; i < count; i++) {
-			encoded[i].SetPayload(cast_uint64_to_pointer<data_t>(i));
+		idx_t runs = 1;
+		for (idx_t i = 1; i < count; i++) {
+			runs += !(encoded[i] == encoded[i - 1]);
 		}
-		const auto smallest = SmallestDistinct(encoded, count);
-		if (smallest == count) {
+		if (runs <= buffer.Limit()) {
+			return count;
+		}
+		const auto smallest = buffer.SmallestDistinct(count);
+		if (smallest.size() == count) {
 			return count;
 		}
 		static constexpr idx_t BITS = sizeof(uint64_t) * 8;
 		uint64_t kept[(STANDARD_VECTOR_SIZE + BITS - 1) / BITS] {};
-		for (idx_t i = 0; i < smallest; i++) {
-			const auto position = cast_pointer_to_uint64(encoded[i].GetPayload());
-			kept[position / BITS] |= uint64_t(1) << (position % BITS);
+		for (const auto &row : smallest) {
+			kept[row.row / BITS] |= uint64_t(1) << (row.row % BITS);
 		}
 		const auto selected = sel.SelectMask(kept, count, identity ? nullptr : &sel);
-		D_ASSERT(selected == smallest);
+		D_ASSERT(selected == smallest.size());
 		return selected;
 	}
 
@@ -190,7 +194,7 @@ public:
 			encoded[i].SetPayload(new_group_rows[i]);
 		}
 		if (buffer.Add(encoded, created)) {
-			PublishLimit();
+			bound.PublishKey(buffer.LimitBytes());
 		}
 		if (table->Capacity() >= maximum_capacity && table->Count() + STANDARD_VECTOR_SIZE > table->ResizeThreshold()) {
 			Rebuild();
@@ -200,7 +204,10 @@ public:
 
 	void Scan(idx_t offset, idx_t count, Vector &row_locations, const std::vector<column_t> &column_ids, DataChunk &result,
 	          std::vector<std::unique_ptr<Vector>> &cast_vectors) final {
-		GetRows(offset, count, FlatVector::GetDataMutable<data_ptr_t>(row_locations));
+		const auto locations = FlatVector::GetDataMutable<data_ptr_t>(row_locations);
+		for (idx_t i = 0; i < count; i++) {
+			locations[i] = keys[offset + i].GetPayload();
+		}
 		FlatVector::SetSize(row_locations, count);
 		table->GetPartitionedData().GetPartitions()[0]->Gather(row_locations, *FlatVector::IncrementalSelectionVector(),
 		                                                       count, column_ids, result,
@@ -208,12 +215,15 @@ public:
 	}
 
 private:
+	bool IsFull() const {
+		return keys.size() == buffer.Limit();
+	}
+
 	void Rebuild() {
-		buffer.Compact();
-		PublishLimit();
-		const auto count = Count();
-		rows.resize(count);
-		GetRows(0, count, rows.data());
+		rows.clear();
+		rows.reserve(buffer.Size());
+		buffer.VisitKeys([&](const Key &key) { rows.push_back(key.GetPayload()); });
+		const auto count = rows.size();
 		if (table->GetMaterializedCount() < COMPACTION_FACTOR * table->Capacity()) {
 			table->KeepRows(rows.data(), count);
 			return;
@@ -225,14 +235,8 @@ private:
 			copy->CopyRows(*table, rows.data(), count);
 			table = std::move(copy);
 		}
-		buffer.SetPayloads(rows.data());
-	}
-
-	void GetRows(idx_t offset, idx_t count, data_ptr_t *result) const {
-		auto &keys = buffer.Keys();
-		for (idx_t i = 0; i < count; i++) {
-			result[i] = keys[offset + i].GetPayload();
-		}
+		auto row = rows.begin();
+		buffer.VisitKeys([&](Key &key) { key.SetPayload(*row++); });
 	}
 
 	TupleDataChunkState &MovedRows() {
@@ -242,29 +246,9 @@ private:
 		return *moved_rows;
 	}
 
-	void PublishLimit() {
-		if (buffer.Full()) {
-			bound.PublishKey(buffer.LimitBytes());
-		}
-	}
-
-	idx_t SmallestDistinct(Key *first, idx_t count) {
-		const auto end = first + count;
-		const auto limit = buffer.Limit();
-		idx_t distinct = 0;
-		auto sorted = first;
-		for (auto window = limit + 1;; window *= 2) {
-			const auto last = first + MinValue(window, count);
-			duckdb_pdqsort::nth_element_branchless(sorted, last - 1, end);
-			duckdb_pdqsort::pdqsort_branchless(sorted, last);
-			for (; sorted != last; ++sorted) {
-				if ((sorted == first || *(sorted - 1) < *sorted) && ++distinct > limit) {
-					return NumericCast<idx_t>(sorted - first);
-				}
-			}
-			if (last == end) {
-				return count;
-			}
+	void PublishLast() {
+		if (IsFull()) {
+			bound.PublishKey(buffer.Bytes(keys.back()));
 		}
 	}
 
@@ -279,14 +263,14 @@ private:
 	std::unique_ptr<TupleDataChunkState> moved_rows;
 	std::vector<data_ptr_t> rows;
 	GroupSortKeyBuffer<CODEC> buffer;
+	std::vector<Key> keys;
 };
 
 std::unique_ptr<GroupTopNRun> CreateGroupTopNRun(ClientContext &context, const GroupTopNTable &top_n,
                                             GroupLimitBound &bound) {
 	auto table = CreateRunTable(context, top_n, RunCapacity(MinValue<idx_t>(bound.Limit(), STANDARD_VECTOR_SIZE)));
-	return CreateForSortKeyWidth<GroupTopNKeyRun, GroupTopNRun, SortKeyType::PAYLOAD_FIXED_16,
-	                             SortKeyType::PAYLOAD_FIXED_24, SortKeyType::PAYLOAD_FIXED_32>(
-	    bound.SortKeyWidth(), context, top_n, bound, std::move(table));
+	return CreateForSortKeyWidth<GroupTopNKeyRun, GroupTopNRun, true, 3>(bound.SortKeyWidth(), context, top_n, bound,
+	                                                                     std::move(table));
 }
 
 class GroupTopNGlobalSinkState : public GlobalSinkState {
@@ -340,19 +324,18 @@ public:
 	}
 
 	const std::vector<column_t> column_ids;
-	idx_t next;
+	std::atomic<idx_t> next;
 };
 
 class GroupTopNLocalSourceState : public LocalSourceState {
 public:
 	GroupTopNLocalSourceState(ExecutionContext &context, const GroupTopNTable &top_n)
-	    : layout(top_n.GetLayout().Copy()), aggregate_allocator(BufferAllocator::Get(context.client)),
+	    : aggregate_allocator(BufferAllocator::Get(context.client)),
 	      row_state(aggregate_allocator), rows(LogicalType::POINTER) {
 		scan_chunk.Initialize(BufferAllocator::Get(context.client), top_n.ScanChunkTypes());
 		cast_vectors.resize(top_n.group_types.size());
 	}
 
-	TupleDataLayout layout;
 	ArenaAllocator aggregate_allocator;
 	RowOperationsState row_state;
 	DataChunk scan_chunk;
@@ -370,6 +353,7 @@ GroupTopNTable::GroupTopNTable(GroupingSet &grouping_set_p, const GroupedAggrega
 void GroupTopNTable::AddParams(InsertionOrderPreservingMap<std::string> &result) const {
 	auto &group_limit = op.group_limit;
 	std::vector<PhysicalTopN::OrderParam> order_params;
+	order_params.reserve(group_limit.columns.size());
 	for (idx_t i = 0; i < group_limit.columns.size(); i++) {
 		order_params.emplace_back(op.groups[group_limit.columns[i]]->ToString(), group_limit.order[i].order_type);
 	}
@@ -475,7 +459,7 @@ std::unique_ptr<LocalSourceState> GroupTopNTable::GetLocalSourceState(ExecutionC
 
 void GroupTopNTable::ResetGlobalSourceState(ClientContext &, GlobalSourceState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<GroupTopNGlobalSourceState>();
-	gstate.next = offset;
+	gstate.next.store(offset, std::memory_order_relaxed);
 }
 
 void GroupTopNTable::ResetLocalSourceState(ExecutionContext &, LocalSourceState &lstate_p) const {
@@ -491,16 +475,17 @@ SourceResultType GroupTopNTable::GetData(ExecutionContext &, DataChunk &chunk, G
 	auto &gstate = input.global_state.Cast<GroupTopNGlobalSourceState>();
 	auto &lstate = input.local_state.Cast<GroupTopNLocalSourceState>();
 	const auto end = sink.output ? sink.output->Count() : 0;
-	if (gstate.next >= end) {
+	const auto begin = gstate.next.load(std::memory_order_relaxed);
+	if (begin >= end) {
 		return SourceResultType::FINISHED;
 	}
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, end - gstate.next);
+	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, end - begin);
 	auto &scan_chunk = lstate.scan_chunk;
 	scan_chunk.Reset();
-	sink.output->Scan(gstate.next, count, lstate.rows, gstate.column_ids, scan_chunk, lstate.cast_vectors);
-	gstate.next += count;
+	sink.output->Scan(begin, count, lstate.rows, gstate.column_ids, scan_chunk, lstate.cast_vectors);
+	gstate.next.store(begin + count, std::memory_order_relaxed);
 	scan_chunk.SetChildCardinality(count);
-	RowOperations::FinalizeStates(lstate.row_state, lstate.layout, lstate.rows, scan_chunk, group_types.size());
+	RowOperations::FinalizeStates(lstate.row_state, GetLayout(), lstate.rows, scan_chunk, group_types.size());
 	PopulateOutput(scan_chunk, chunk);
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
@@ -510,7 +495,7 @@ ProgressData GroupTopNTable::GetProgress(ClientContext &, GlobalSinkState &sink_
 	auto &gstate = gstate_p.Cast<GroupTopNGlobalSourceState>();
 	const auto end = sink.output ? sink.output->Count() : 0;
 	ProgressData progress;
-	progress.done = static_cast<double>(MinValue(gstate.next, end));
+	progress.done = static_cast<double>(MinValue(gstate.next.load(std::memory_order_relaxed), end));
 	progress.total = static_cast<double>(MaxValue<idx_t>(end, 1));
 	return progress;
 }

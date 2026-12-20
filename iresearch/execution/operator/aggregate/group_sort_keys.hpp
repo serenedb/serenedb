@@ -8,48 +8,77 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key.hpp"
+#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/common/types/string_heap.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-#include "pdqsort.h"
+#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/ordering/key_plan.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
+#include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
+#include <span>
+#include <type_traits>
+#include <utility>
 
 namespace duckdb {
 
-template <typename KEY>
-bool KeepSmallestKeys(std::vector<KEY> &keys, idx_t limit, bool may_repeat) {
-	while (true) {
-		if (keys.size() < limit) {
-			if (may_repeat) {
-				duckdb_pdqsort::pdqsort_branchless(keys.begin(), keys.end());
-				keys.erase(std::ranges::unique(keys).begin(), keys.end());
-			}
-			return false;
-		}
-		const auto end = keys.begin() + NumericCast<int64_t>(limit);
-		duckdb_pdqsort::nth_element_branchless(keys.begin(), end - 1, keys.end());
-		if (!may_repeat) {
-			break;
-		}
-		duckdb_pdqsort::pdqsort_branchless(keys.begin(), end);
-		const auto distinct_end = std::ranges::unique(keys.begin(), end).begin();
-		if (distinct_end == end) {
-			break;
-		}
-		keys.erase(distinct_end, end);
-	}
-	keys.resize(limit);
-	return true;
-}
+template <idx_t WORDS>
+struct FixedGroupSortKey : irs::ordering::InlineWords<WORDS> {
+	static constexpr bool IS_TEXT = false;
 
-template <SortKeyType TYPE>
+	template <typename H>
+	friend H AbslHashValue(H state, const FixedGroupSortKey &key) {
+		return H::combine_contiguous(std::move(state), key.words, WORDS);
+	}
+};
+
+struct StringGroupSortKey {
+	static constexpr bool IS_TEXT = true;
+
+	bool operator<(const StringGroupSortKey &other) const {
+		return key < other.key;
+	}
+
+	bool operator==(const StringGroupSortKey &other) const {
+		return key == other.key;
+	}
+
+	template <typename H>
+	friend H AbslHashValue(H state, const StringGroupSortKey &key) {
+		return H::combine(std::move(state), key.key.AsView());
+	}
+
+	string_t key;
+};
+
+template <typename KEY>
+struct GroupSortRowKey : KEY {
+	data_ptr_t GetPayload() const {
+		return row;
+	}
+
+	void SetPayload(data_ptr_t payload) {
+		row = payload;
+	}
+
+	data_ptr_t row;
+};
+
+template <idx_t WORDS, bool HAS_ROW>
 class FixedGroupSortKeys {
 public:
-	using Key = SortKey<TYPE>;
+	using Key = std::conditional_t<HAS_ROW, GroupSortRowKey<FixedGroupSortKey<WORDS>>, FixedGroupSortKey<WORDS>>;
 
 	FixedGroupSortKeys(Allocator &, idx_t width_p)
 	    : width(width_p), targets(std::make_unique_for_overwrite<data_ptr_t[]>(STANDARD_VECTOR_SIZE)) {
@@ -59,11 +88,11 @@ public:
 		const auto count = groups.size();
 		for (idx_t i = 0; i < count; i++) {
 			keys[i] = Key();
-			targets[i] = data_ptr_cast(&keys[i].part0);
+			targets[i] = data_ptr_cast(keys[i].words);
 		}
 		CreateSortKeyHelpers::CreateSortKey(groups, order, targets.get(), offsets);
 		for (idx_t i = 0; i < count; i++) {
-			keys[i].ByteSwap();
+			SwapBytes(keys[i]);
 		}
 	}
 
@@ -72,61 +101,43 @@ public:
 	}
 
 	string_t Bytes(const Key &key) {
-		for (idx_t i = 0; i < Key::PARTS; i++) {
-			Store<uint64_t>(BSwapIfLE((&key.part0)[i]), bytes + i * sizeof(uint64_t));
-		}
+		auto swapped = key;
+		SwapBytes(swapped);
+		memcpy(bytes, swapped.words, sizeof(bytes));
 		return string_t(const_char_ptr_cast(bytes), UnsafeNumericCast<uint32_t>(width));
 	}
 
 	Key FromBytes(string_t key_bytes) const {
 		Key key = Key();
-		data_ptr_t heap = nullptr;
-		key.Construct(key_bytes, heap);
+		memcpy(key.words, key_bytes.GetData(), MinValue<idx_t>(key_bytes.GetSize(), sizeof(key.words)));
+		SwapBytes(key);
 		return key;
 	}
 
-	void Compact(std::vector<Key> &, Key &) {
+	template <typename VISIT_KEYS>
+	void Compact(VISIT_KEYS &&) {
 	}
 
 private:
+	static void SwapBytes(Key &key) {
+		for (auto &word : key.words) {
+			word = BSwapIfLE(word);
+		}
+	}
+
 	const idx_t width;
 	std::unique_ptr<data_ptr_t[]> targets;
 	std::vector<idx_t> offsets;
-	data_t bytes[Key::INLINE_LENGTH];
+	data_t bytes[WORDS * sizeof(uint64_t)];
 };
 
-struct StringGroupSortKey {
-	bool operator<(const StringGroupSortKey &other) const {
-		return key < other.key;
-	}
-
-	bool operator==(const StringGroupSortKey &other) const {
-		return key == other.key;
-	}
-
-	string_t key;
-};
-
-struct StringGroupSortRowKey : StringGroupSortKey {
-	data_ptr_t GetPayload() const {
-		return row;
-	}
-
-	void SetPayload(const data_ptr_t &payload) {
-		row = payload;
-	}
-
-	data_ptr_t row;
-};
-
-template <typename KEY>
+template <bool HAS_ROW>
 class StringGroupSortKeys {
 public:
-	using Key = KEY;
+	using Key = std::conditional_t<HAS_ROW, GroupSortRowKey<StringGroupSortKey>, StringGroupSortKey>;
 
 	StringGroupSortKeys(Allocator &allocator_p, idx_t)
-	    : allocator(allocator_p), cache(allocator, LogicalType::BLOB), encoded(cache),
-	      heap(std::make_unique<StringHeap>(allocator)) {
+	    : allocator(allocator_p), cache(allocator, LogicalType::BLOB), encoded(cache), heap(allocator) {
 	}
 
 	void Encode(DataChunk &groups, const std::vector<OrderModifiers> &order, Key *keys) {
@@ -141,7 +152,7 @@ public:
 
 	Key Keep(const Key &key) {
 		auto kept = key;
-		kept.key = heap->AddBlob(key.key);
+		kept.key = heap.AddBlob(key.key);
 		return kept;
 	}
 
@@ -155,149 +166,310 @@ public:
 		return key;
 	}
 
-	void Compact(std::vector<Key> &keys, Key &limit_key) {
-		auto kept = std::make_unique<StringHeap>(allocator);
-		for (auto &key : keys) {
-			key.key = kept->AddBlob(key.key);
-		}
-		limit_key.key = kept->AddBlob(limit_key.key);
-		heap = std::move(kept);
+	template <typename VISIT_KEYS>
+	void Compact(VISIT_KEYS &&visit_keys) {
+		StringHeap kept(allocator);
+		visit_keys([&](Key &key) { key.key = kept.AddBlob(key.key); });
+		heap.Destroy();
+		heap.Move(kept);
 	}
 
 private:
 	Allocator &allocator;
 	VectorCache cache;
 	Vector encoded;
-	std::unique_ptr<StringHeap> heap;
+	StringHeap heap;
 };
 
-template <template <typename> typename IMPL, typename BASE, SortKeyType TYPE, SortKeyType... TYPES, typename... ARGS>
-std::unique_ptr<BASE> CreateForSortKeyWidth(idx_t width, ARGS &&... args) {
-	if (width <= SortKey<TYPE>::INLINE_LENGTH) {
-		return std::make_unique<IMPL<FixedGroupSortKeys<TYPE>>>(std::forward<ARGS>(args)...);
+template <uint32_t MOST_WORDS>
+struct SortKeyWords : irs::ByteKeys<MOST_WORDS + 1> {
+	static constexpr uint32_t TEXT = 0;
+
+	static constexpr uint32_t Of(const idx_t width) noexcept {
+		return width <= MOST_WORDS * sizeof(uint64_t)
+		           ? static_cast<uint32_t>((width + sizeof(uint64_t) - 1) / sizeof(uint64_t))
+		           : TEXT;
 	}
-	if constexpr (sizeof...(TYPES) == 0) {
-		using STRING_KEY = std::conditional_t<SortKey<TYPE>::HAS_PAYLOAD, StringGroupSortRowKey, StringGroupSortKey>;
-		return std::make_unique<IMPL<StringGroupSortKeys<STRING_KEY>>>(std::forward<ARGS>(args)...);
-	} else {
-		return CreateForSortKeyWidth<IMPL, BASE, TYPES...>(width, std::forward<ARGS>(args)...);
-	}
+};
+
+template <template <typename> typename IMPL, typename BASE, bool HAS_ROW, uint32_t MOST_WORDS, typename... ARGS>
+std::unique_ptr<BASE> CreateForSortKeyWidth(const idx_t width, ARGS &&... args) {
+	using Axis = SortKeyWords<MOST_WORDS>;
+	return irs::Resolve<Axis>(width, [&]<uint32_t WORDS> -> std::unique_ptr<BASE> {
+		if constexpr (WORDS == Axis::TEXT) {
+			return std::make_unique<IMPL<StringGroupSortKeys<HAS_ROW>>>(std::forward<ARGS>(args)...);
+		} else {
+			return std::make_unique<IMPL<FixedGroupSortKeys<WORDS, HAS_ROW>>>(std::forward<ARGS>(args)...);
+		}
+	});
 }
+
+template <typename KEY>
+class GroupSortKeySlots {
+public:
+	using Keys = irs::ScratchVector<KEY>;
+
+	struct Source {
+		idx_t word = 0;
+		bool behind_validity = false;
+	};
+
+	GroupSortKeySlots(const Keys &keys_p, const std::vector<OrderModifiers> &order)
+	    : keys(&keys_p), null_order(order[0].null_type) {
+	}
+
+	static std::vector<irs::ordering::KeyPart<Source>> Parts(const std::vector<OrderModifiers> &order) {
+		std::vector<irs::ordering::KeyPart<Source>> parts;
+		if constexpr (KEY::IS_TEXT) {
+			parts.push_back({.source = {}, .is_text = true});
+		} else {
+			constexpr irs::ordering::WordRange ANY {0, ~uint64_t(0), ~uint64_t(0)};
+			constexpr auto VALIDITY = uint64_t(1) << 56;
+			constexpr irs::ordering::WordRange FIRST {VALIDITY, 3 * VALIDITY - 1, 4 * VALIDITY - 1};
+			if (Words() > 1 && order.size() == 1) {
+				parts.push_back({.source = {.behind_validity = true}, .range = ANY});
+			}
+			for (idx_t word = 0; word < Words(); word++) {
+				parts.push_back({.source = {word}, .range = word == 0 ? FIRST : ANY});
+			}
+		}
+		return parts;
+	}
+
+	template <typename USE>
+	void With(const Source &source, USE &&use) const {
+		if constexpr (!KEY::IS_TEXT) {
+			if constexpr (Words() > 1) {
+				if (source.behind_validity) {
+					const data_t first_byte = 1;
+					const uint64_t null_byte = CreateSortKeyHelpers::IsNullSortKey(&first_byte, null_order) ? 1 : 2;
+					const uint64_t null_word = null_order == OrderByNullType::NULLS_FIRST ? 0 : ~uint64_t(0);
+					use([data = keys->data(), null_byte, null_word](uint64_t slot) {
+						const auto &words = data[slot].words;
+						const auto value = words[0] << 8 | words[1] >> 56;
+						return words[0] >> 56 == null_byte ? null_word : value;
+					});
+					return;
+				}
+			}
+			use([data = keys->data(), word = source.word](uint64_t slot) { return data[slot].words[word]; });
+		}
+	}
+
+	const string_t *Text(const Source &, uint64_t slot) const {
+		if constexpr (KEY::IS_TEXT) {
+			return &(*keys)[slot].key;
+		} else {
+			return nullptr;
+		}
+	}
+
+private:
+	static constexpr idx_t Words() {
+		return std::extent_v<decltype(KEY::words)>;
+	}
+
+	const Keys *keys;
+	OrderByNullType null_order;
+};
 
 template <typename CODEC>
 class GroupSortKeyBuffer {
 public:
 	using Key = typename CODEC::Key;
+	using WordRow = irs::ordering::WordRow;
 
-	GroupSortKeyBuffer(Allocator &allocator, idx_t width, idx_t limit_p)
-	    : codec(allocator, width), encoded(std::make_unique_for_overwrite<Key[]>(STANDARD_VECTOR_SIZE)),
-	      limit(limit_p), next_compaction(limit_p) {
+	GroupSortKeyBuffer(Allocator &allocator, idx_t width, idx_t limit_p, const std::vector<OrderModifiers> &order)
+	    : codec(allocator, width), encoded(STANDARD_VECTOR_SIZE), limit(limit_p),
+	      encoded_plan(Slots(encoded, order), Slots::Parts(order)), plan(Slots(slots, order), Slots::Parts(order)),
+	      smallest(limit, plan.SortKeys()), kept(0, SlotHash {&slots}, SlotEqual {&slots}) {
 	}
 
 	Key *Encode(DataChunk &groups, const std::vector<OrderModifiers> &order) {
-		codec.Encode(groups, order, encoded.get());
-		return encoded.get();
+		codec.Encode(groups, order, encoded.data());
+		return encoded.data();
 	}
 
-	bool Add(const Key *keys_to_add, idx_t count) {
-		bool compacted = false;
+	std::span<const WordRow> SmallestDistinct(const idx_t count) {
+		batch.resize(count);
 		for (idx_t i = 0; i < count; i++) {
-			if (full && !(keys_to_add[i] < limit_key)) {
+			batch[i].row = i;
+		}
+		const auto sort_keys = encoded_plan.SortKeys();
+		sort_keys.Load(batch.data(), count, 0);
+		spare.resize(count);
+		const auto rows = batch.data();
+		idx_t distinct = 0;
+		idx_t sorted = 0;
+		for (auto window = limit + 1;; window *= 2) {
+			const auto last = MinValue(window, count);
+			const auto size = last - sorted;
+			irs::ordering::SelectRows(rows + sorted, count - sorted, size - 1, sort_keys);
+			const auto *const in_order = irs::ordering::RadixSort(rows + sorted, spare.data(), size, sort_keys);
+			if (in_order != rows + sorted) {
+				std::copy_n(in_order, size, rows + sorted);
+			}
+			for (; sorted < last; sorted++) {
+				if ((sorted == 0 || !(encoded[rows[sorted - 1].row] == encoded[rows[sorted].row])) && ++distinct > limit) {
+					return {rows, sorted};
+				}
+			}
+			if (last == count) {
+				return {rows, count};
+			}
+		}
+	}
+
+	bool Add(const Key *added, idx_t count) {
+		batch.clear();
+		const auto full = smallest.Full();
+		const auto largest = full ? LimitKey() : Key();
+		for (idx_t i = 0; i < count; i++) {
+			if ((full && !(added[i] < largest)) || (may_repeat && kept.contains(added[i]))) {
 				continue;
 			}
-			keys.push_back(codec.Keep(keys_to_add[i]));
-			if (keys.size() >= next_compaction) {
-				Compact();
-				compacted = true;
+			const auto slot = TakeSlot();
+			slots[slot] = codec.Keep(added[i]);
+			if (may_repeat) {
+				kept.insert(slot);
 			}
+			batch.push_back({0, slot});
 		}
-		if (keys.size() / 2 >= limit) {
-			Compact();
-			compacted = true;
+		if (batch.empty()) {
+			return false;
 		}
-		return compacted && full;
+		plan.SortKeys().Load(batch.data(), batch.size(), 0);
+		const auto lowered = smallest.Add(batch, [&](uint64_t slot) {
+			if (may_repeat) {
+				kept.erase(UnsafeNumericCast<uint32_t>(slot));
+			}
+			free_slots.push_back(UnsafeNumericCast<uint32_t>(slot));
+		});
+		added_keys += batch.size();
+		if (added_keys >= MaxValue<idx_t>(2 * smallest.Size(), MINIMUM_COMPACTION_BATCH)) {
+			codec.Compact([&](auto &&visit) { VisitKeys(visit); });
+			added_keys = 0;
+		}
+		return lowered;
 	}
 
-	void Compact() {
-		if (KeepSmallestKeys(keys, limit, may_repeat)) {
-			full = true;
-			limit_key = keys.back();
-		}
-		codec.Compact(keys, limit_key);
-		next_compaction = NextCompaction(limit, keys.size());
-	}
-
-	void Finish(const SortKeyBoundary &boundary) {
-		std::string boundary_bytes;
-		if (boundary.Get(boundary_bytes)) {
-			const auto last = codec.FromBytes(string_t(boundary_bytes));
-			std::erase_if(keys, [&](const Key &key) { return last < key; });
-		}
-		KeepSmallestKeys(keys, limit, may_repeat);
-		duckdb_pdqsort::pdqsort_branchless(keys.begin(), keys.end());
-		full = keys.size() == limit;
-		if (full) {
-			limit_key = keys.back();
-		}
-	}
-
-	void Replace(std::vector<Key> sorted) {
-		D_ASSERT(sorted.size() <= limit);
-		keys = std::move(sorted);
-		full = keys.size() == limit;
-		if (full) {
-			limit_key = keys.back();
-		}
-		codec.Compact(keys, limit_key);
-		next_compaction = NextCompaction(limit, keys.size());
-	}
-
-	void Reset() {
-		keys.clear();
-		limit_key = Key();
-		codec.Compact(keys, limit_key);
-		full = false;
-		next_compaction = limit;
-	}
-
-	void SetPayloads(const data_ptr_t *payloads) {
-		for (idx_t i = 0; i < keys.size(); i++) {
-			keys[i].SetPayload(payloads[i]);
-		}
-	}
-
-	const std::vector<Key> &Keys() const {
-		return keys;
-	}
 	void MayRepeat() {
-		may_repeat = true;
+		if (std::exchange(may_repeat, true)) {
+			return;
+		}
+		smallest.VisitRows([&](uint64_t slot) { kept.insert(UnsafeNumericCast<uint32_t>(slot)); });
+	}
+
+	template <typename VISIT>
+	void VisitKeys(VISIT &&visit) {
+		smallest.VisitRows([&](uint64_t slot) { visit(slots[slot]); });
+	}
+
+	idx_t Size() const {
+		return smallest.Size();
 	}
 	bool Full() const {
-		return full;
+		return smallest.Full();
 	}
 	idx_t Limit() const {
 		return limit;
 	}
+	const Key &LimitKey() const {
+		return slots[smallest.Worst().row];
+	}
 	string_t LimitBytes() {
-		return codec.Bytes(limit_key);
+		return codec.Bytes(LimitKey());
+	}
+
+	std::vector<Key> Finish(const SortKeyBoundary &boundary) {
+		std::vector<Key> sorted;
+		sorted.reserve(smallest.Size());
+		for (auto &row : smallest.TakeSorted()) {
+			sorted.push_back(slots[row.row]);
+		}
+		std::string boundary_bytes;
+		if (boundary.Get(boundary_bytes)) {
+			const auto last = codec.FromBytes(string_t(boundary_bytes));
+			sorted.erase(absl::c_upper_bound(sorted, last), sorted.end());
+		}
+		return sorted;
+	}
+
+	void Reset() {
+		smallest.Clear();
+		kept.clear();
+		slots.clear();
+		free_slots.clear();
+		codec.Compact([](auto &&) {});
+		added_keys = 0;
+	}
+
+	string_t Bytes(const Key &key) {
+		return codec.Bytes(key);
+	}
+
+	void Adopt(std::vector<Key> &keys) {
+		codec.Compact([&](auto &&visit) { absl::c_for_each(keys, visit); });
 	}
 
 private:
-	static constexpr idx_t MINIMUM_COMPACTION_BATCH = 128;
+	using Slots = GroupSortKeySlots<Key>;
+	using Plan = irs::ordering::KeyPlan<Slots>;
 
-	static idx_t NextCompaction(idx_t limit, idx_t kept) {
-		const auto filled = MaxValue(limit, kept);
-		return filled + MinValue(MaxValue(filled, MINIMUM_COMPACTION_BATCH), NumericLimits<idx_t>::Maximum() - filled);
+	static constexpr idx_t MINIMUM_COMPACTION_BATCH = 4096;
+
+	struct SlotHash {
+		using is_transparent = void;
+
+		size_t operator()(uint32_t slot) const {
+			return (*this)((*slots)[slot]);
+		}
+		size_t operator()(const Key &key) const {
+			return absl::HashOf(key);
+		}
+
+		const typename Slots::Keys *slots;
+	};
+
+	struct SlotEqual {
+		using is_transparent = void;
+
+		bool operator()(uint32_t lhs, uint32_t rhs) const {
+			return lhs == rhs;
+		}
+		bool operator()(uint32_t slot, const Key &key) const {
+			return (*slots)[slot] == key;
+		}
+		bool operator()(const Key &key, uint32_t slot) const {
+			return (*slots)[slot] == key;
+		}
+
+		const typename Slots::Keys *slots;
+	};
+
+	uint32_t TakeSlot() {
+		if (free_slots.empty()) {
+			slots.emplace_back();
+			return UnsafeNumericCast<uint32_t>(slots.size() - 1);
+		}
+		const auto slot = free_slots.back();
+		free_slots.pop_back();
+		return slot;
 	}
 
 	CODEC codec;
-	std::unique_ptr<Key[]> encoded;
-	std::vector<Key> keys;
+	typename Slots::Keys encoded;
 	const idx_t limit;
-	idx_t next_compaction;
-	bool full = false;
+	typename Slots::Keys slots;
+	std::vector<uint32_t> free_slots;
+	Plan encoded_plan;
+	Plan plan;
+	irs::ordering::TopRows<typename Plan::Keys> smallest;
+	irs::ScratchVector<WordRow> batch;
+	irs::ScratchVector<WordRow> spare;
+	irs::containers::FlatHashSet<uint32_t, SlotHash, SlotEqual> kept;
 	bool may_repeat = false;
-	Key limit_key = Key();
+	idx_t added_keys = 0;
 };
 
 } // namespace duckdb

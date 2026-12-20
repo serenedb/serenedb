@@ -29,8 +29,6 @@ public:
 
 	NaturalSortGlobalSinkState(ClientContext &client, const NaturalSort &natural_sort);
 
-	ProgressData GetSinkProgress(ClientContext &context, const ProgressData source_progress) const;
-
 	//! System and query state
 	const NaturalSort &natural_sort;
 
@@ -46,22 +44,11 @@ NaturalSortGlobalSinkState::NaturalSortGlobalSinkState(ClientContext &client, co
     : natural_sort(natural_sort), count(0) {
 }
 
-ProgressData NaturalSortGlobalSinkState::GetSinkProgress(ClientContext &client, const ProgressData source) const {
-	// there is nothing to sort
-	return source;
-}
-
 SinkFinalizeType NaturalSort::Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const {
 	auto &gsink = finalize.global_state.Cast<NaturalSortGlobalSinkState>();
 
 	//	Did we get any data?
 	return gsink.count ? SinkFinalizeType::READY : SinkFinalizeType::NO_OUTPUT_POSSIBLE;
-}
-
-ProgressData NaturalSort::GetSinkProgress(ClientContext &client, GlobalSinkState &gstate,
-                                          const ProgressData source) const {
-	auto &gsink = gstate.Cast<NaturalSortGlobalSinkState>();
-	return gsink.GetSinkProgress(client, source);
 }
 
 //===--------------------------------------------------------------------===//
@@ -198,16 +185,6 @@ NaturalSort::HashGroupPtr NaturalSort::GetColumnData(idx_t hash_bin, OperatorSou
 	// OVER()
 	D_ASSERT(hash_bin == 0);
 	return std::move(hash_group.columns);
-}
-
-SourceResultType NaturalSort::MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
-                                                   OperatorSourceInput &source) const {
-	throw InternalException("NaturalSort does not implement sorted runs.");
-}
-
-NaturalSort::SortedRunPtr NaturalSort::GetSortedRun(ClientContext &client, idx_t hash_bin,
-                                                    OperatorSourceInput &source) const {
-	throw InternalException("NaturalSort does not implement sorted runs.");
 }
 
 } // namespace duckdb

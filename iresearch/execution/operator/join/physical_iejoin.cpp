@@ -5,7 +5,6 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/bit_utils.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/event.hpp"
@@ -20,6 +19,8 @@
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
+
+#include <optional>
 
 namespace duckdb {
 
@@ -103,10 +104,10 @@ public:
 
 	void Sink(ExecutionContext &context, DataChunk &input, IEJoinLocalState &lstate);
 
-	void Finalize(ClientContext &client, InterruptState &interrupt) {
+	void Finalize(ClientContext &client) {
 		// Sort the current input child
 		D_ASSERT(child < tables.size());
-		tables[child]->Finalize(client, interrupt);
+		tables[child]->Finalize(client);
 	};
 
 	void Materialize(Pipeline &pipeline, Event &event) {
@@ -170,7 +171,7 @@ SinkResultType PhysicalIEJoin::Sink(ExecutionContext &context, DataChunk &chunk,
 	gstate.Sink(context, chunk, lstate);
 
 	if (filter_pushdown && !gstate.skip_filter_pushdown && gstate.child == 1) {
-		filter_pushdown->Sink(lstate.table.keys, *lstate.local_filter_state);
+		filter_pushdown->Sink(lstate.table.join_keys.keys, *lstate.local_filter_state);
 	}
 
 	return SinkResultType::NEED_MORE_INPUT;
@@ -217,7 +218,7 @@ SinkFinalizeType PhysicalIEJoin::Finalize(Pipeline &pipeline, Event &event, Clie
 	}
 
 	// Clean up the current table
-	gstate.Finalize(client, input.interrupt_state);
+	gstate.Finalize(client);
 
 	// Move to the next input child
 	gstate.Materialize(pipeline, event);
@@ -398,16 +399,10 @@ IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin &op, Clien
 }
 
 void IEJoinGlobalSourceState::ExecuteLiTask(ClientContext &client) {
-	// We don't actually need the L1 column, just its sort key, which is in the sort blocks
-	l1->GetSortedRun(client);
-
 	li = IEJoinUnion::ExtractColumn(*l1, 1, BufferManager::GetBufferManager(client));
 }
 
 void IEJoinGlobalSourceState::ExecutePermutationTask(ClientContext &client) {
-	// We don't actually need the L2 column, just its sort key, which is in the sort blocks
-	l2->GetSortedRun(client);
-
 	// 6. compute the permutation array P of L2 w.r.t. L1
 	p = IEJoinUnion::ExtractColumn(*l2, 0, BufferManager::GetBufferManager(client));
 }
@@ -432,14 +427,8 @@ public:
 		auto &left_table = *ie_sink.tables[0];
 		auto &right_table = *ie_sink.tables[1];
 
-		left_iterator = left_table.CreateIteratorState();
-		right_iterator = right_table.CreateIteratorState();
-
-		left_table.InitializePayloadState(left_chunk_state);
-		right_table.InitializePayloadState(right_chunk_state);
-
-		left_scan_state = left_table.CreateScanState(client);
-		right_scan_state = right_table.CreateScanState(client);
+		left_reader.emplace(left_table);
+		right_reader.emplace(right_table);
 
 		if (op.predicate) {
 			pred_executor.AddExpression(*op.predicate);
@@ -520,6 +509,14 @@ public:
 	void ResolveInnerJoin(ExecutionContext &context, DataChunk &result);
 	//	Derive an SV that applies the remaining conditions
 	const SelectionVector *ApplyTailConditions();
+	void GatherLeft(const std::vector<idx_t> &positions, DataChunk &result) {
+		left_reader->rows.Forget();
+		left_reader->Gather(left_base, positions, result);
+	}
+	void GatherRight(const std::vector<idx_t> &positions, DataChunk &result) {
+		right_reader->rows.Forget();
+		right_reader->Gather(right_base, positions, result);
+	}
 	//	Combine the two payloads into a single chunk that can be used for projection or predicate evaluation
 	void MergePayloads(DataChunk &chunk);
 	//	Separate a merged chunk back into the two payloads.
@@ -566,20 +563,14 @@ public:
 	std::unique_ptr<IEJoinUnion> joiner;
 
 	idx_t left_base;
-	idx_t left_block_index;
-	std::unique_ptr<ExternalBlockIteratorState> left_iterator;
-	TupleDataChunkState left_chunk_state;
+	std::optional<PhysicalRangeJoin::SortedTableReader> left_reader;
 	std::vector<idx_t> lsel;
 	DataChunk lpayload;
-	std::unique_ptr<SortedRunScanState> left_scan_state;
 
 	idx_t right_base;
-	idx_t right_block_index;
-	std::unique_ptr<ExternalBlockIteratorState> right_iterator;
-	TupleDataChunkState right_chunk_state;
+	std::optional<PhysicalRangeJoin::SortedTableReader> right_reader;
 	std::vector<idx_t> rsel;
 	DataChunk rpayload;
-	std::unique_ptr<SortedRunScanState> right_scan_state;
 
 	// Trailing predicates
 	SelectionVector true_sel;
@@ -644,10 +635,7 @@ void IEJoinLocalSourceState::InitializeTask() {
 		break;
 	case IEJoinSourceStage::INNER:
 		//	The join can hit any block on either side
-		left_block_index = 0;
 		left_base = 0;
-
-		right_block_index = 0;
 		right_base = 0;
 
 		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, *gsource.li, *gsource.p, gsource.op.conditions, task->range);
@@ -655,27 +643,24 @@ void IEJoinLocalSourceState::InitializeTask() {
 		break;
 	case IEJoinSourceStage::OUTER:
 		if (task->thread_idx < gsource.left_outers) {
-			left_block_index = task->range.first;
-			left_base = left_table.BlockStart(left_block_index);
+			left_base = left_table.BlockStart(task->range.first);
 
 			left_matches = left_table.found_match.get() + left_base;
 			outer_idx = 0;
-			outer_count = left_table.BlockSize(left_block_index);
+			outer_count = left_table.BlockSize(task->range.first);
 		} else {
-			right_block_index = task->range.first;
-			right_base = right_table.BlockStart(right_block_index);
+			right_base = right_table.BlockStart(task->range.first);
 
 			right_matches = right_table.found_match.get() + right_base;
 			outer_idx = 0;
-			outer_count = right_table.BlockSize(right_block_index);
+			outer_count = right_table.BlockSize(task->range.first);
 		}
 		break;
 	case IEJoinSourceStage::ANTI:
-		left_block_index = task->range.first;
 		outer_idx = 0;
-		outer_count = left_table.BlockSize(left_block_index);
+		outer_count = left_table.BlockSize(task->range.first);
 		//	Skip any non-NULL entries in the block
-		left_base = left_table.BlockStart(left_block_index);
+		left_base = left_table.BlockStart(task->range.first);
 		right_base = left_table.count - left_table.has_null;
 		if (left_base < right_base) {
 			outer_idx = right_base - left_base;
@@ -733,11 +718,11 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 }
 
 void IEJoinLocalSourceState::ExecuteFinalizeL1Task(ExecutionContext &context, InterruptState &interrupt) {
-	gsource.l1->Finalize(context.client, interrupt);
+	gsource.l1->Finalize(context.client);
 }
 
 void IEJoinLocalSourceState::ExecuteMaterializeL1Task(ExecutionContext &context, InterruptState &interrupt) {
-	gsource.l1->MaterializeSortedRun(context, interrupt);
+	gsource.l1->sorted->Merge();
 }
 
 void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext &context, InterruptState &interrupt) {
@@ -755,11 +740,11 @@ void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext &context, Interr
 }
 
 void IEJoinLocalSourceState::ExecuteFinalizeL2Task(ExecutionContext &context, InterruptState &interrupt) {
-	gsource.l2->Finalize(context.client, interrupt);
+	gsource.l2->Finalize(context.client);
 }
 
 void IEJoinLocalSourceState::ExecuteMaterializeL2Task(ExecutionContext &context, InterruptState &interrupt) {
-	gsource.l2->MaterializeSortedRun(context, interrupt);
+	gsource.l2->sorted->Merge();
 }
 
 void IEJoinLocalSourceState::ExecuteTask(ExecutionContext &context, DataChunk &result, InterruptState &interrupt) {
@@ -974,14 +959,8 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext &context) {
 		// Apply any remaining filters
 		if (conditions.size() > 2 || op.predicate) {
 			//	Read all the LHS rows because we need to apply the filters to every possible match
-			left_table.Repin(*left_iterator);
-			op.SliceSortedPayload(lpayload, left_table, *left_iterator, left_chunk_state, left_block_index, lsel,
-			                      *left_scan_state);
-
-			auto &right_table = *ie_sink.tables[1];
-			right_table.Repin(*right_iterator);
-			op.SliceSortedPayload(rpayload, right_table, *right_iterator, right_chunk_state, right_block_index, rsel,
-			                      *right_scan_state);
+			GatherLeft(lsel, lpayload);
+			GatherRight(rsel, rpayload);
 
 			//	Apply any tail conditions
 			if (conditions.size() > 2) {
@@ -1035,9 +1014,7 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext &context) {
 			result_count = unique_count;
 
 			// Read the remaining unique rows
-			left_table.Repin(*left_iterator);
-			op.SliceSortedPayload(lpayload, left_table, *left_iterator, left_chunk_state, left_block_index, lsel,
-			                      *left_scan_state);
+			GatherLeft(lsel, lpayload);
 		}
 
 		//	Handle chunk boundaries: If we found a match for the last value
@@ -1133,9 +1110,7 @@ void IEJoinLocalSourceState::ResolveAntiJoin(ExecutionContext &context, DataChun
 		}
 
 		// 	Read the remaining unique rows
-		left_table.Repin(*left_iterator);
-		op.SliceSortedPayload(lpayload, left_table, *left_iterator, left_chunk_state, left_block_index, rsel,
-		                      *left_scan_state);
+		GatherLeft(rsel, lpayload);
 
 		result.Reference(lpayload);
 		result.Verify(context.client.db);
@@ -1162,9 +1137,7 @@ void IEJoinLocalSourceState::ResolveMarkJoin(ExecutionContext &context, DataChun
 	FindSimpleMatches(context, found_match);
 
 	//	Read the lhs rows
-	left_table.Repin(*left_iterator);
-	op.SliceSortedPayload(lpayload, left_table, *left_iterator, left_chunk_state, left_block_index, rsel,
-	                      *left_scan_state);
+	GatherLeft(rsel, lpayload);
 
 	//	Compute the residual keys
 	//	We know here that the two sort columns are not NULL, so the tail columns are all we need
@@ -1195,13 +1168,8 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 
 		// found matches: extract them
 
-		left_table.Repin(*left_iterator);
-		right_table.Repin(*right_iterator);
-
-		op.SliceSortedPayload(lpayload, left_table, *left_iterator, left_chunk_state, left_block_index, lsel,
-		                      *left_scan_state);
-		op.SliceSortedPayload(rpayload, right_table, *right_iterator, right_chunk_state, right_block_index, rsel,
-		                      *right_scan_state);
+		GatherLeft(lsel, lpayload);
+		GatherRight(rsel, rpayload);
 
 		const auto tail_sel = ApplyTailConditions();
 		auto predicate_sel = FlatVector::IncrementalSelectionVector();
@@ -1227,17 +1195,17 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 		op.ProjectResult(chunk, result);
 
 		// found matches: mark the found matches if required
-		const auto pair_index = [&](idx_t i) {
-			return tail_sel->get_index(predicate_sel->get_index(i));
-		};
-		if (left_table.found_match) {
+		const auto left_match = left_table.found_match ? &left_table.found_match[left_base] : nullptr;
+		const auto right_match = right_table.found_match ? &right_table.found_match[right_base] : nullptr;
+		if (left_match || right_match) {
 			for (idx_t i = 0; i < result_count; i++) {
-				StoreRacy(left_table.found_match[left_base + lsel[pair_index(i)]], true);
-			}
-		}
-		if (right_table.found_match) {
-			for (idx_t i = 0; i < result_count; i++) {
-				StoreRacy(right_table.found_match[right_base + rsel[pair_index(i)]], true);
+				const auto pair = tail_sel->get_index(predicate_sel->get_index(i));
+				if (left_match) {
+					StoreRacy(left_match[lsel[pair]], true);
+				}
+				if (right_match) {
+					StoreRacy(right_match[rsel[pair]], true);
+				}
 			}
 		}
 		result.Verify(context.client.db);
@@ -1479,26 +1447,11 @@ SourceResultType PhysicalIEJoin::GetDataInternal(ExecutionContext &context, Data
 	while (gsource.stage != IEJoinSourceStage::DONE && result.size() == 0) {
 		if (lsource.TaskFinished()) {
 			{
-				// Finish the current task, advance the stage if it was the last one, look for the next task and
-				// decide what to do without one, all under a single acquisition of the lock: the decision to block
-				// has to be made under the same lock as the failed search, or the unblock could slip in between
-				// and no one would ever wake this task up again.
 				absl::MutexLock guard(gsource.lock);
 				lsource.FinishTask();
 				if (!gsource.TryNextTaskLocked(lsource.task, lsource.task_local)) {
-					if (gsource.stage == IEJoinSourceStage::DONE) {
-						break;
-					}
-					if (lsource.produced) {
-						// The remaining tasks can only start once the other tasks of this stage have finished.
-						// This task has already handed rows to the sink, which may in turn be waiting for this task
-						// (e.g., a partitioned COPY cannot flush until every producer has combined), so blocking
-						// here could deadlock: let the tasks that are still running finish the join instead.
-						return SourceResultType::FINISHED;
-					}
-					// there are more tasks available, but we can't execute them yet
-					// block the source
-					return gsource.BlockSource(input.interrupt_state);
+					return gsource.BlockOrFinishSource(input.interrupt_state, gsource.stage != IEJoinSourceStage::DONE,
+					                                   lsource.produced);
 				}
 			}
 			// Set up the task outside the lock: it allocates per-task state
@@ -1526,11 +1479,7 @@ void IEJoinLocalSourceState::ExecuteLeftTask(ExecutionContext &context, DataChun
 		return;
 	}
 
-	auto &left_table = *ie_sink.tables[0];
-
-	left_table.Repin(*left_iterator);
-	op.SliceSortedPayload(lpayload, left_table, *left_iterator, left_chunk_state, left_block_index, outer_sel,
-	                      *left_scan_state);
+	GatherLeft(outer_sel, lpayload);
 
 	// Fill in NULLs to the right
 	chunk.Reset();
@@ -1559,10 +1508,7 @@ void IEJoinLocalSourceState::ExecuteRightTask(ExecutionContext &context, DataChu
 		return;
 	}
 
-	auto &right_table = *ie_sink.tables[1];
-	right_table.Repin(*right_iterator);
-	op.SliceSortedPayload(rpayload, right_table, *right_iterator, right_chunk_state, right_block_index, outer_sel,
-	                      *right_scan_state);
+	GatherRight(outer_sel, rpayload);
 
 	// Fill in NULLs to the left
 	chunk.Reset();
@@ -1595,11 +1541,7 @@ void IEJoinLocalSourceState::ExecuteAntiTask(ExecutionContext &context, DataChun
 		return;
 	}
 
-	auto &left_table = *ie_sink.tables[0];
-
-	left_table.Repin(*left_iterator);
-	op.SliceSortedPayload(result, left_table, *left_iterator, left_chunk_state, left_block_index, outer_sel,
-	                      *left_scan_state);
+	GatherLeft(outer_sel, result);
 	result.Verify(context.client.db);
 }
 
@@ -1620,10 +1562,7 @@ void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext &context, DataChun
 		return;
 	}
 
-	auto &left_table = *ie_sink.tables[0];
-	left_table.Repin(*left_iterator);
-	op.SliceSortedPayload(lpayload, left_table, *left_iterator, left_chunk_state, left_block_index, outer_sel,
-	                      *left_scan_state);
+	GatherLeft(outer_sel, lpayload);
 
 	// for the initial set of columns we just reference the left side
 	result.SetChildCardinality(lpayload.size());

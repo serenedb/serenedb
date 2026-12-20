@@ -102,11 +102,6 @@ public:
 	//! Gets the gather function for the given type
 	static TupleDataGatherFunction GetGatherFunction(const LogicalType &type);
 
-	//! Gets the scatter function for the given sort key type
-	static TupleDataScatterFunction GetSortKeyScatterFunction(const LogicalType &type, SortKeyType sort_key_type);
-	//! Gets the gather function for the given sort key type
-	static TupleDataGatherFunction GetSortKeyGatherFunction(const LogicalType &type, SortKeyType sort_key_type);
-
 	//! Initializes an Append state - useful for optimizing many appends made to the same tuple data collection
 	void InitializeAppend(TupleDataAppendState &append_state,
 	                      TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE);
@@ -140,10 +135,6 @@ public:
 	//! Computes heap sizes for the columns selected in chunk_state
 	static void ComputeHeapSizes(TupleDataChunkState &chunk_state, const DataChunk &new_chunk,
 	                             const SelectionVector &append_sel, const idx_t append_count);
-	//! Computes the heap sizes for a SortKey layout
-	static void SortKeyComputeHeapSizes(TupleDataChunkState &chunk_state, const DataChunk &new_chunk,
-	                                    const SelectionVector &append_sel, const idx_t append_count,
-	                                    const SortKeyType sort_key_type);
 	static idx_t TotalHeapSize(const TupleDataLayout &layout, const idx_t heap_sizes[], idx_t count);
 
 	void TakeRows(TupleDataAppendState &append_state, idx_t count);
@@ -223,8 +214,7 @@ public:
 	void InitializeScan(TupleDataParallelScanState &gstate, std::vector<column_t> column_ids,
 	                    TupleDataPinProperties properties = TupleDataPinProperties::UNPIN_AFTER_DONE) const;
 	//! Grab the chunk state for the given chunk index, returns the count of the chunk
-	idx_t FetchChunk(TupleDataScanState &state, idx_t chunk_idx, bool init_heap,
-	                 optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
+	idx_t FetchChunk(TupleDataScanState &state, idx_t chunk_idx, bool init_heap);
 	//! Scans a DataChunk from the TupleDataCollection
 	bool Scan(TupleDataScanState &state, DataChunk &result);
 	idx_t NextChunk(TupleDataScanState &state);

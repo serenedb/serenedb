@@ -15,7 +15,7 @@ namespace duckdb {
 class PartitionedSort : public SortStrategy {
 public:
 	PartitionedSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
-	                const OperatorPartitionInfo &partition_info, bool require_payload = false);
+	                const OperatorPartitionInfo &partition_info);
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -46,9 +46,7 @@ public:
 	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
 	                                       OperatorSourceInput &source) const override;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const override;
-	SourceResultType MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
-	                                      OperatorSourceInput &source) const override;
-	SortedRunPtr GetSortedRun(ClientContext &client, idx_t hash_bin, OperatorSourceInput &source) const override;
+	SortedGroup GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const override;
 
 private:
 	//! The partitions over which this is grouped (if any)

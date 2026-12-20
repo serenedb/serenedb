@@ -50,6 +50,7 @@ private:
 	std::vector<Point> points ABSL_GUARDED_BY(lock);
 	std::atomic<idx_t> producers {0};
 	std::atomic<idx_t> version {0};
+	std::atomic<uint64_t> key_prefix {~uint64_t(0)};
 	const std::shared_ptr<DynamicFilterData> dynamic_filter;
 	const OrderModifiers first_modifiers;
 	Vector first_value ABSL_GUARDED_BY(lock);

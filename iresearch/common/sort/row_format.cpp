@@ -1,0 +1,209 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/common/sorting/row_format.hpp"
+
+#include <algorithm>
+#include <bit>
+#include <cstring>
+#include <utility>
+
+#include "iresearch/common/types/row/tuple_data_allocator.hpp"
+#include "iresearch/common/vector/constant_vector.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/dispatch.hpp"
+
+namespace irs {
+namespace {
+
+using duckdb::data_ptr_t;
+using duckdb::FlatVector;
+using duckdb::TupleDataAllocator;
+
+std::shared_ptr<duckdb::TupleDataLayout> LayoutOf(const KeyedRows& rows) {
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
+  layout->Initialize(rows.Types(),
+                     duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+  return layout;
+}
+
+struct OverlapAxis : Axis<0u, 1u, 2u, 4u, 8u, 16u, 32u, 64u> {
+  static constexpr uint32_t Of(size_t width) noexcept {
+    return width > 2 * kKeys.back()
+             ? 0
+             : static_cast<uint32_t>(std::bit_ceil(width) / 2);
+  }
+};
+
+void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
+               size_t width) {
+  Resolve<OverlapAxis>(width, [&]<uint32_t Half> {
+    for (const auto& row : rows) {
+      const auto* const from = RowAt(row.row);
+      if constexpr (Half == 0) {
+        std::memcpy(to, from, width);
+      } else {
+        std::memcpy(to, from, Half);
+        std::memcpy(to + width - Half, from + width - Half, Half);
+      }
+      to += width;
+    }
+  });
+}
+
+}  // namespace
+
+RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
+  : _columns{rows},
+    _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY} {}
+
+RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
+  const auto keys = _columns.Keys().first(ranges.size());
+  std::vector<ordering::KeyPart<RowValues::Source>> parts;
+  parts.reserve(3 * keys.size());
+  for (size_t i = 0; i < keys.size(); ++i) {
+    const auto& modifiers = _columns.KeyModifiers()[i];
+    const KeyRange& range = ranges[i];
+    RowValues::Source source{
+      .offset = static_cast<uint32_t>(Layout().GetOffsets()[keys[i].column]),
+      .column = static_cast<uint32_t>(keys[i].column),
+      .type = _columns.KeyTypes()[i].InternalType(),
+      .has_null = range.has_null,
+      .nulls_first =
+        modifiers.null_type == duckdb::OrderByNullType::NULLS_FIRST,
+      .flip = FlipOf(modifiers),
+    };
+    const size_t words = OrderedWordsOf(source.type);
+    if (words == 0) {
+      parts.push_back({.source = source,
+                       .flip = source.flip,
+                       .is_text = true,
+                       .nulls_first = source.nulls_first});
+      continue;
+    }
+    if (range.has_null && !range.words[0].Empty()) {
+      source.part = RowValues::kNullRank;
+      parts.push_back({.source = source, .range = {0, 1, 1}});
+    }
+    for (uint32_t part = 0; part < words; ++part) {
+      source.part = part;
+      source.null_word = range.words[part].least;
+      parts.push_back({.source = source, .range = range.words[part]});
+    }
+  }
+  return Plan{RowValues{}, parts};
+}
+
+RowGatherer::RowGatherer(const RowFormat& format,
+                         std::vector<duckdb::column_t> columns)
+  : _format{format} {
+  duckdb::TupleDataCollection::InitializeChunkState(
+    _state, format.Columns().Types(), std::move(columns));
+}
+
+data_ptr_t* RowGatherer::Rows() {
+  return FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
+}
+
+void RowGatherer::Gather(size_t count, duckdb::DataChunk& to) {
+  const auto& all = *FlatVector::IncrementalSelectionVector();
+  duckdb::TupleDataCollection::ResetCachedCastVectors(_state,
+                                                      _state.column_ids);
+  _format.Rows().Gather(_state.row_locations, all, count, _state.column_ids, to,
+                        all, _state.cached_cast_vectors);
+  to.SetChildCardinality(count);
+}
+
+RowCopier::RowCopier(const RowFormat& format) : _format{format} {
+  duckdb::TupleDataCollection::InitializeChunkState(_state,
+                                                    format.Columns().Types());
+}
+
+size_t RowCopier::HeapBytes(std::span<const ordering::WordRow> rows) const {
+  if (_format.Layout().AllConstant()) {
+    return 0;
+  }
+  const size_t offset = _format.Layout().GetHeapSizeOffset();
+  size_t bytes = 0;
+  for (const auto& row : rows) {
+    bytes += duckdb::Load<duckdb::idx_t>(RowAt(row.row) + offset);
+  }
+  return bytes;
+}
+
+void RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
+                     data_ptr_t heap, uint64_t heap_address) {
+  SDB_ASSERT(rows.size() <= STANDARD_VECTOR_SIZE);
+  const size_t width = _format.Width();
+  CopyFixed(rows, to, width);
+  if (_format.Layout().AllConstant()) {
+    return;
+  }
+  auto* const locations =
+    FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
+  for (size_t i = 0; i < rows.size(); ++i) {
+    locations[i] = RowAt(rows[i].row);
+  }
+  _format.Rows().FindHeapPointers(_state, rows.size());
+  const auto* const sizes =
+    FlatVector::GetData<duckdb::idx_t>(_state.heap_sizes);
+  const auto* const from =
+    FlatVector::GetData<data_ptr_t>(_state.heap_locations);
+  auto* const moved = FlatVector::GetDataMutable<data_ptr_t>(_moved);
+  for (size_t i = 0; i < rows.size(); ++i) {
+    moved[i] = RowAt(heap_address);
+    if (sizes[i] != 0) {
+      std::memcpy(heap, from[i], sizes[i]);
+      heap += sizes[i];
+      heap_address += sizes[i];
+    }
+    locations[i] = to + i * width;
+  }
+  TupleDataAllocator::RecomputeHeapPointers(
+    _state.heap_locations, *FlatVector::IncrementalSelectionVector(), locations,
+    _moved, 0, rows.size(), _format.Layout(), 0);
+}
+
+void PointHeaps(const RowFormat& format, data_ptr_t rows, size_t count,
+                data_ptr_t heap) {
+  if (format.Layout().AllConstant()) {
+    return;
+  }
+  const auto pointer = [](data_ptr_t value) {
+    return duckdb::Vector{
+      duckdb::Value::POINTER(reinterpret_cast<uintptr_t>(value)),
+      duckdb::count_t{STANDARD_VECTOR_SIZE}};
+  };
+  auto written = pointer(nullptr);
+  auto read = pointer(heap);
+  std::array<data_ptr_t, STANDARD_VECTOR_SIZE> locations;
+  for (size_t begin = 0; begin < count; begin += locations.size()) {
+    const size_t size = std::min(count - begin, locations.size());
+    for (size_t i = 0; i < size; ++i) {
+      locations[i] = rows + (begin + i) * format.Width();
+    }
+    TupleDataAllocator::RecomputeHeapPointers(
+      written, *duckdb::ConstantVector::ZeroSelectionVector(), locations.data(),
+      read, 0, size, format.Layout(), 0);
+  }
+}
+
+}  // namespace irs

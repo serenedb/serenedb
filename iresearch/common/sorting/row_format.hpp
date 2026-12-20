@@ -1,0 +1,159 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <span>
+#include <vector>
+
+#include "iresearch/common/sorting/key_columns.hpp"
+#include "iresearch/common/sorting/keyed_rows.hpp"
+#include "iresearch/common/sorting/ordered_words.hpp"
+#include "iresearch/common/type_util.hpp"
+#include "iresearch/common/types.hpp"
+#include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "iresearch/common/types/row/tuple_data_layout.hpp"
+#include "iresearch/common/types/row/tuple_data_states.hpp"
+#include "iresearch/utils/ordering/key_plan.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
+
+namespace irs {
+
+inline duckdb::data_ptr_t RowAt(uint64_t row) {
+  return reinterpret_cast<duckdb::data_ptr_t>(row);
+}
+
+class RowValues {
+ public:
+  static constexpr uint32_t kNullRank = 2;
+
+  struct Source {
+    uint32_t offset = 0;
+    uint32_t column = 0;
+    uint32_t part = 0;
+    duckdb::PhysicalType type = duckdb::PhysicalType::INVALID;
+    bool has_null = false;
+    bool nulls_first = false;
+    uint64_t flip = 0;
+    uint64_t null_word = 0;
+  };
+
+  template<typename Use>
+  void With(const Source& source, Use&& use) const {
+    if (source.part == kNullRank) {
+      use([column = source.column,
+           nulls_first = source.nulls_first](uint64_t row) {
+        return uint64_t{IsValid(row, column) == nulls_first};
+      });
+      return;
+    }
+    duckdb::VisitPhysicalType(source.type, [&]<typename T>() {
+      if (source.part == 0) {
+        WithWords<0, T>(source, use);
+      } else if constexpr (kOrderedWords<T> == 2) {
+        WithWords<1, T>(source, use);
+      }
+    });
+  }
+
+  const void* Text(const Source& source, uint64_t row) const {
+    return source.has_null && !IsValid(row, source.column)
+             ? nullptr
+             : RowAt(row) + source.offset;
+  }
+
+ private:
+  static bool IsValid(uint64_t row, uint32_t column) {
+    return (RowAt(row)[column / 8] >> (column % 8) & 1) != 0;
+  }
+
+  template<size_t Part, typename T, typename Use>
+  static void WithWords(const Source& source, Use& use) {
+    const auto word_of = [offset = source.offset,
+                          flip = source.flip](uint64_t row) {
+      return OrderedWord<Part>(duckdb::Load<T>(RowAt(row) + offset)) ^ flip;
+    };
+    if (!source.has_null) {
+      use(word_of);
+      return;
+    }
+    use([word_of, column = source.column,
+         null_word = source.null_word](uint64_t row) {
+      return IsValid(row, column) ? word_of(row) : null_word;
+    });
+  }
+};
+
+class RowFormat {
+ public:
+  using Plan = ordering::KeyPlan<RowValues>;
+
+  RowFormat(duckdb::ClientContext& context, const KeyedRows& rows);
+
+  RowFormat(const RowFormat&) = delete;
+  RowFormat& operator=(const RowFormat&) = delete;
+
+  const KeyedRows& Columns() const { return _columns; }
+  const duckdb::TupleDataCollection& Rows() const { return _rows; }
+  const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
+  size_t Width() const { return Layout().GetRowWidth(); }
+
+  Plan PlanFor(std::span<const KeyRange> ranges) const;
+
+ private:
+  const KeyedRows& _columns;
+  duckdb::TupleDataCollection _rows;
+};
+
+class RowGatherer {
+ public:
+  RowGatherer(const RowFormat& format, std::vector<duckdb::column_t> columns);
+
+  duckdb::data_ptr_t* Rows();
+  void Gather(size_t count, duckdb::DataChunk& to);
+
+ private:
+  const RowFormat& _format;
+  duckdb::TupleDataChunkState _state;
+};
+
+class RowCopier {
+ public:
+  explicit RowCopier(const RowFormat& format);
+
+  size_t HeapBytes(std::span<const ordering::WordRow> rows) const;
+
+  void Copy(std::span<const ordering::WordRow> rows, duckdb::data_ptr_t to,
+            duckdb::data_ptr_t heap, uint64_t heap_address);
+
+ private:
+  const RowFormat& _format;
+  duckdb::TupleDataChunkState _state;
+  duckdb::Vector _moved{duckdb::LogicalType::POINTER};
+};
+
+void PointHeaps(const RowFormat& format, duckdb::data_ptr_t rows, size_t count,
+                duckdb::data_ptr_t heap);
+
+}  // namespace irs

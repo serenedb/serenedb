@@ -20,17 +20,20 @@
 
 #pragma once
 
+#include <atomic>
+#include <memory>
+#include <vector>
+
 #include "iresearch/common/allocator.hpp"
+#include "iresearch/common/sorting/hash_partition_table.hpp"
+#include "iresearch/common/sorting/hashed_sort.hpp"
 #include "iresearch/common/sorting/row_order_check.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
+#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/parallel/shared_steps.hpp"
 
-#include <absl/numeric/int128.h>
-
 namespace duckdb {
-
-class HashedSort;
 
 class HashBinTracker {
 public:
@@ -88,38 +91,6 @@ private:
 		STEP_COUNT
 	};
 
-	struct Partition {
-		hash_t hash;
-		idx_t count = 0;
-		idx_t begin = 0;
-	};
-
-	class PartitionTable {
-	public:
-		PartitionTable() : slots(INITIAL_SLOTS) {
-		}
-
-		uint32_t Find(hash_t hash);
-		void Prefetch(const hash_t hash) const {
-			__builtin_prefetch(&slots[hash & (slots.size() - 1)]);
-		}
-
-		std::vector<Partition> partitions;
-
-	private:
-		static constexpr idx_t INITIAL_SLOTS = 256;
-		static constexpr uint32_t EMPTY = std::numeric_limits<uint32_t>::max();
-
-		struct Slot {
-			hash_t hash = 0;
-			uint32_t partition = EMPTY;
-		};
-
-		Slot &FindSlot(hash_t hash);
-
-		std::vector<Slot> slots;
-	};
-
 	struct SortKeys {
 		std::vector<Vector> vectors;
 		std::vector<string_t> keys;
@@ -141,7 +112,6 @@ private:
 	};
 
 	bool HasOrder() const;
-	bool HasScalarOrder() const;
 	bool TryGroup();
 	void Allocate();
 	void Locate(idx_t unit);
@@ -154,13 +124,16 @@ private:
 	void Sort(idx_t unit);
 	void Finish(bool grouped);
 
-	template <class OP>
-	void ForEachRow(idx_t unit, OP &&operation) const;
+	template <typename Visit>
+	void ForEachRow(idx_t unit, Visit &&visit) const;
 	hash_t GetHash(idx_t row) const;
 	void Gather(TupleDataScanState &state, data_ptr_t *row_locations, idx_t count, DataChunk &chunk) const;
+	std::vector<LogicalType> KeyTypes(idx_t begin, idx_t end) const;
+	std::vector<OrderModifiers> KeyModifiers(idx_t begin, idx_t end) const;
+	template <typename Visit>
+	void GatherSortColumns(data_ptr_t *row_locations, idx_t count, Visit &&visit) const;
 	SortKeys CreateSortKeys(data_ptr_t *row_locations, idx_t count) const;
-	std::vector<absl::uint128> CreateSortItems(data_ptr_t *row_locations, idx_t count) const;
-	bool Check(RowOrderCheck &order_check, const DataChunk &chunk, idx_t partition_starts, bool is_sorted);
+	RowOrderCheck CreateOrderCheck(idx_t key_count) const;
 
 	ClientContext &client;
 	const HashedSort &hashed_sort;
@@ -188,9 +161,9 @@ private:
 	uint32_t *groups = nullptr;
 	data_ptr_t *ordered = nullptr;
 
-	std::vector<PartitionTable> tables;
+	std::vector<HashPartitionTable> tables;
 	std::vector<std::vector<idx_t>> positions;
-	std::vector<Partition> partitions;
+	std::vector<HashPartition> partitions;
 	std::vector<idx_t> sort_units;
 	idx_t largest = 0;
 	std::vector<std::unique_ptr<ColumnDataCollection>> collected;

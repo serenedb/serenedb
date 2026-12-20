@@ -13,7 +13,6 @@
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
 
 namespace duckdb {
 
@@ -148,11 +147,6 @@ struct TupleDataChunkState {
 		cached_cast_vector_cache.clear();
 		chunk_parts.clear();
 	}
-};
-
-struct SortKeyPayloadState {
-	TupleDataChunkState &sort_key_chunk_state;
-	SortKeyType sort_key_type;
 };
 
 struct TupleDataCursorSpace {

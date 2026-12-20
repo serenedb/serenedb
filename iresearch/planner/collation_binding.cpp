@@ -94,8 +94,9 @@ static std::vector<std::string> GetBitStringCollationFunctions(ClientContext &, 
 	return {"bitstring_byte_comparable"};
 }
 
-static std::vector<std::string> GetIntervalCollationFunctions(ClientContext &, const LogicalType &sql_type, CollationType) {
-	if (sql_type.id() != LogicalTypeId::INTERVAL) {
+static std::vector<std::string> GetIntervalCollationFunctions(ClientContext &, const LogicalType &sql_type,
+                                                              CollationType type) {
+	if (sql_type.id() != LogicalTypeId::INTERVAL || type == CollationType::SORT_KEY_COLLATIONS) {
 		return std::vector<std::string>();
 	}
 	return {"normalized_interval"};
@@ -126,24 +127,31 @@ static std::unique_ptr<Expression> ApplyCollationFunction(ClientContext &context
 	return function;
 }
 
-//! Pushes collations into STRUCT/TUPLE fields using invoke with a lambda that rebuilds the value and preserves NULLs.
-//! Evaluates the source once. Returns false if no fields require collation.
+//! Pushes collations into the fields of a STRUCT/TUPLE, or the tag and members of a UNION, using invoke with a lambda
+//! that rebuilds the value and preserves NULLs. Evaluates the source once. Returns false if no fields require collation.
 static bool PushStructCollation(ClientContext &context, std::unique_ptr<Expression> &source, const LogicalType &sql_type,
                                 CollationType type) {
 	const Identifier lambda_parameter("x");
 	auto lambda_parameter_expr = std::make_unique<BoundReferenceExpression>(lambda_parameter, sql_type, idx_t(0));
-	const bool is_tuple = sql_type.id() == LogicalTypeId::TUPLE;
+	const bool is_struct = sql_type.id() == LogicalTypeId::STRUCT;
+	const bool is_union = sql_type.id() == LogicalTypeId::UNION;
 	std::vector<std::unique_ptr<Expression>> fields;
 	FunctionBinder function_binder(context);
 
 	bool requires_collation = false;
 	auto &child_types = StructType::GetChildTypes(sql_type);
 	for (idx_t i = 0; i < child_types.size(); i++) {
+		const char *extract_function = "union_tag";
 		std::vector<std::unique_ptr<Expression>> arguments;
 		arguments.push_back(lambda_parameter_expr->Copy());
-		arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + 1))));
-		auto field = function_binder.BindScalarFunction(Identifier::DefaultSchema(),
-		                                                Identifier(is_tuple ? "struct_extract" : "struct_extract_at"),
+		if (!is_union) {
+			extract_function = is_struct ? "struct_extract_at" : "struct_extract";
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value::BIGINT(NumericCast<int64_t>(i + 1))));
+		} else if (i != 0) {
+			extract_function = "union_extract";
+			arguments.push_back(std::make_unique<BoundConstantExpression>(Value(child_types[i].first.GetIdentifierName())));
+		}
+		auto field = function_binder.BindScalarFunction(Identifier::DefaultSchema(), Identifier(extract_function),
 		                                                std::move(arguments));
 		// Wrap the extracted field in its collation functions, recursing into nested fields.
 		requires_collation |= CollationBinding::PushCollation(context, field, child_types[i].second, type);
@@ -157,7 +165,7 @@ static bool PushStructCollation(ClientContext &context, std::unique_ptr<Expressi
 
 	// Rebuild with the transformed field types, as the fields type can change
 	auto result = function_binder.BindScalarFunction(Identifier::DefaultSchema(),
-	                                                 Identifier(is_tuple ? "row" : "struct_pack"), std::move(fields));
+	                                                 Identifier(is_struct ? "struct_pack" : "row"), std::move(fields));
 	// A NULL struct must remain distinct from a struct containing only NULL fields.
 	auto is_null = std::make_unique<BoundOperatorExpression>(ExpressionType::OPERATOR_IS_NULL, LogicalType::BOOLEAN);
 	is_null->GetChildrenMutable().push_back(lambda_parameter_expr->Copy());
@@ -176,9 +184,9 @@ static bool PushStructCollation(ClientContext &context, std::unique_ptr<Expressi
 	return true;
 }
 
-//! Pushes a collation into a LIST/ARRAY type by wrapping the source in a list_transform that applies the collation to
-//! every element via a lambda. Returns false if the elements do not require collation, or if list_transform is not
-//! available (i.e. the core_functions extension is not loaded).
+//! Pushes a collation into a LIST/ARRAY type, or the entries of a MAP, by wrapping the source in a list_transform that
+//! applies the collation to every element via a lambda. Returns false if the elements do not require collation, or if
+//! list_transform is not available (i.e. the core_functions extension is not loaded).
 static bool PushNestedCollation(ClientContext &context, std::unique_ptr<Expression> &source, const LogicalType &child_type,
                                 CollationType type) {
 	// build a lambda body that applies the collation to the lambda parameter (a reference to the child element)
@@ -199,6 +207,9 @@ static bool PushNestedCollation(ClientContext &context, std::unique_ptr<Expressi
 	auto bound_lambda =
 	    std::make_unique<BoundLambdaExpression>(ExpressionType::LAMBDA, LogicalType::LAMBDA, std::move(lambda_body), idx_t(1));
 	bound_lambda->SetParameterNames({lambda_parameter});
+	if (source->GetReturnType().id() == LogicalTypeId::MAP) {
+		source = ApplyCollationFunction(context, "map_entries", std::move(source));
+	}
 	std::vector<std::unique_ptr<Expression>> children;
 	children.push_back(std::move(source));
 	children.push_back(std::move(bound_lambda));
@@ -216,18 +227,6 @@ static bool PushNestedCollation(ClientContext &context, std::unique_ptr<Expressi
 bool CollationBinding::PushCollation(ClientContext &context, std::unique_ptr<Expression> &source,
                                      const LogicalType &sql_type, CollationType type) {
 	StackDepth::Check();
-	// Leave collation of aliased structs, lists and arrays to the type-specific collations.
-	if (!sql_type.HasAlias()) {
-		if (StructType::IsStruct(sql_type)) {
-			return PushStructCollation(context, source, sql_type, type);
-		}
-		if (sql_type.id() == LogicalTypeId::LIST) {
-			return PushNestedCollation(context, source, ListType::GetChildType(sql_type), type);
-		}
-		if (sql_type.id() == LogicalTypeId::ARRAY) {
-			return PushNestedCollation(context, source, ArrayType::GetChildType(sql_type), type);
-		}
-	}
 	for (auto get_collation_functions : COLLATIONS) {
 		auto functions = get_collation_functions(context, sql_type, type);
 		if (functions.empty()) {
@@ -239,7 +238,19 @@ bool CollationBinding::PushCollation(ClientContext &context, std::unique_ptr<Exp
 		}
 		return true;
 	}
-	return false;
+	switch (sql_type.id()) {
+	case LogicalTypeId::STRUCT:
+	case LogicalTypeId::TUPLE:
+	case LogicalTypeId::UNION:
+		return PushStructCollation(context, source, sql_type, type);
+	case LogicalTypeId::LIST:
+	case LogicalTypeId::MAP:
+		return PushNestedCollation(context, source, ListType::GetChildType(sql_type), type);
+	case LogicalTypeId::ARRAY:
+		return PushNestedCollation(context, source, ArrayType::GetChildType(sql_type), type);
+	default:
+		return false;
+	}
 }
 
 } // namespace duckdb

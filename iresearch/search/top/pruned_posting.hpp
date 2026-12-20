@@ -36,6 +36,7 @@
 #include "iresearch/search/top/pruned_leaf.hpp"
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/empty.hpp"
+#include "iresearch/utils/ordering/top_k.hpp"
 
 namespace irs::top {
 
@@ -128,37 +129,29 @@ class PrunedPosting : public Root, public PrunedLeafBase<InputType, true> {
       }
     }
     std::sort(runs.begin(), runs.end(), std::greater<>{});
-    std::vector<std::pair<score_t, uint32_t>> best;
-    best.reserve(need);
+    ordering::TopValues<std::pair<score_t, uint32_t>> best{need};
     for (const auto& [run_score, r] : runs) {
-      if (best.size() == need && run_score <= best.front().first) {
+      if (best.Full() && run_score <= best.Worst().first) {
         break;
       }
       const auto end = std::min(blocks, (r + 1) * BlockIndex::kRun);
       for (auto b = r * BlockIndex::kRun; b != end; ++b) {
         const auto score = BoundScore(index.Bound(b));
-        if (score <= bar) {
-          continue;
-        }
-        if (best.size() != need) {
-          best.emplace_back(score, b);
-          std::push_heap(best.begin(), best.end(), std::greater<>{});
-        } else if (score > best.front().first) {
-          std::pop_heap(best.begin(), best.end(), std::greater<>{});
-          best.back() = {score, b};
-          std::push_heap(best.begin(), best.end(), std::greater<>{});
+        if (score > bar && (!best.Full() || score > best.Worst().first)) {
+          best.Take({score, b});
         }
       }
     }
     uint64_t docs = 0;
     std::vector<uint32_t> chosen;
-    chosen.reserve(best.size());
-    for (const auto& [score, b] : best) {
+    chosen.reserve(best.Size());
+    best.VisitValues([&](const std::pair<score_t, uint32_t>& block) {
+      const auto b = block.second;
       chosen.push_back(b);
       docs += b + 1 != blocks
                 ? doc_limits::kBlockSize
                 : this->Cost() - (blocks - 1) * doc_limits::kBlockSize;
-    }
+    });
     if (docs < k) {
       return kNone;
     }

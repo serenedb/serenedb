@@ -122,15 +122,25 @@ public:
 	      sample_rows(MinValue<idx_t>(count, threads * STANDARD_VECTOR_SIZE)) {
 	}
 
-	const Tree *ForBatch(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
+	const Tree *ForBatch(const AggregateInputData &aggr_input_data, const WindowPartitionInput &partition,
 	                     const SubFrames *frames, const idx_t count, const idx_t selects, const SubFrames &prevs) {
+		if (!Pays(frames, count, selects, prevs)) {
+			return nullptr;
+		}
+		auto &built = GetOrCreate(aggr_input_data, partition);
+		built.Build(partition.context, partition.interrupt_state);
+		return &built;
+	}
+
+private:
+	bool Pays(const SubFrames *frames, const idx_t count, const idx_t selects, const SubFrames &prevs) {
 		auto updating = count * selects * Costs::kFrameSelect;
 		auto previous = &prevs;
 		for (idx_t i = 0; i < count; ++i) {
 			const auto &frame = frames[i];
 			const auto width = FrameWidth(frame);
 			if (width > Costs::kWidestFrame) {
-				return GetOrCreate(aggr_input_data, partition);
+				return true;
 			}
 			if (Costs::Refills(*previous, frame)) {
 				const auto fill = width * Costs::kFill + Costs::kFillBase;
@@ -144,37 +154,33 @@ public:
 		const auto seen = rows.fetch_add(count, std::memory_order_relaxed) + count;
 		const auto reading = count * selects * Costs::kTreeSelect;
 		if (updating <= reading) {
-			return nullptr;
+			return false;
 		}
-		if (const auto existing = tree.load(std::memory_order_acquire)) {
-			return existing;
+		if (tree.load(std::memory_order_relaxed)) {
+			return true;
 		}
 		const auto excess = updating - reading;
-		if (excesses.fetch_add(excess, std::memory_order_relaxed) + excess <
-		    MaxValue(seen, sample_rows) * Costs::kTreeBuild) {
-			return nullptr;
-		}
-		return GetOrCreate(aggr_input_data, partition);
+		return excesses.fetch_add(excess, std::memory_order_relaxed) + excess >=
+		       MaxValue(seen, sample_rows) * Costs::kTreeBuild;
 	}
 
-private:
-	const Tree *GetOrCreate(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition) {
+	Tree &GetOrCreate(const AggregateInputData &aggr_input_data, const WindowPartitionInput &partition) {
 		if (const auto existing = tree.load(std::memory_order_acquire)) {
-			return existing;
+			return *existing;
 		}
 		absl::MutexLock guard(lock);
 		if (!owned) {
 			owned = std::make_unique<Tree>(aggr_input_data, partition);
 			tree.store(owned.get(), std::memory_order_release);
 		}
-		return owned.get();
+		return *owned;
 	}
 
 	const idx_t rows_per_task;
 	const idx_t sample_rows;
 	absl::Mutex lock;
 	std::unique_ptr<Tree> owned ABSL_GUARDED_BY(lock);
-	std::atomic<const Tree *> tree {nullptr};
+	std::atomic<Tree *> tree {nullptr};
 	std::atomic<idx_t> rows {0};
 	std::atomic<idx_t> excesses {0};
 };

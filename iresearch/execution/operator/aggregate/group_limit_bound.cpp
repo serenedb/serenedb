@@ -11,7 +11,7 @@ template <typename CODEC>
 class BufferedGroupBoundKeys final : public GroupBoundKeys {
 public:
 	BufferedGroupBoundKeys(Allocator &allocator, const GroupLimitBound &bound)
-	    : buffer(allocator, bound.SortKeyWidth(), bound.Limit()) {
+	    : buffer(allocator, bound.SortKeyWidth(), bound.Limit(), bound.Order()) {
 	}
 
 	bool Add(DataChunk &groups, const std::vector<OrderModifiers> &order) final {
@@ -37,6 +37,7 @@ GroupLimitBound::GroupLimitBound(const std::vector<LogicalType> &group_types, co
     : columns(unique_keys ? group_limit.KeyColumns(group_types.size()) : group_limit.columns),
       order(group_limit.KeyOrder(columns.size())), limit(group_limit.limit.GetIndex()),
       boundary(group_types[columns[0]], order[0], group_limit.filter) {
+	types.reserve(columns.size());
 	for (auto column : columns) {
 		types.push_back(group_types[column]);
 	}
@@ -44,9 +45,7 @@ GroupLimitBound::GroupLimitBound(const std::vector<LogicalType> &group_types, co
 }
 
 std::unique_ptr<GroupBoundKeys> GroupLimitBound::CreateKeys(Allocator &allocator) const {
-	return CreateForSortKeyWidth<BufferedGroupBoundKeys, GroupBoundKeys, SortKeyType::NO_PAYLOAD_FIXED_8,
-	                             SortKeyType::NO_PAYLOAD_FIXED_16, SortKeyType::NO_PAYLOAD_FIXED_24,
-	                             SortKeyType::NO_PAYLOAD_FIXED_32>(key_width, allocator, *this);
+	return CreateForSortKeyWidth<BufferedGroupBoundKeys, GroupBoundKeys, false, 4>(key_width, allocator, *this);
 }
 
 idx_t AdmittedGroups::Add(GroupedAggregateHashTable &table, DataChunk &groups, DataChunk &payload,
@@ -74,6 +73,8 @@ std::unique_ptr<GroupLimitBound> GroupLimitBound::TryCreate(const std::vector<Lo
 	}
 	GroupLimit prefix;
 	prefix.limit = group_limit.limit;
+	prefix.columns.reserve(group_limit.columns.size());
+	prefix.order.reserve(group_limit.columns.size());
 	prefix.filter = group_limit.filter;
 	for (idx_t i = 0; i < group_limit.columns.size() && group_limit.columns[i] < group_types.size(); i++) {
 		prefix.columns.push_back(group_limit.columns[i]);

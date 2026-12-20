@@ -244,7 +244,7 @@ struct GenericArgMinMaxState {
 
 	static void PrepareData(const Vector &by, Vector &extra_state, UnifiedVectorFormat &result) {
 		OrderModifiers modifiers(ORDER_TYPE, OrderByNullType::NULLS_LAST);
-		CreateSortKeyHelpers::CreateSortKeyWithValidity(by, extra_state, modifiers);
+		CreateSortKeyHelpers::CreateSortKeyWithValidity(by, extra_state, modifiers, by.size());
 		extra_state.ToUnifiedFormat(result);
 	}
 };
@@ -337,7 +337,7 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
 		// slice with a selection vector and generate sort keys
 		SelectionVector sel(assign_sel, assign_count);
 		Vector sliced_input(arg, sel, assign_count);
-		CreateSortKeyHelpers::CreateSortKey(sliced_input, modifiers, sort_key);
+		CreateSortKeyHelpers::CreateSortKey(sliced_input, modifiers, sort_key, SortKeyUse::RESTORE);
 		auto sort_key_data = FlatVector::GetData<string_t>(sort_key);
 
 		// now assign sort keys
@@ -633,11 +633,11 @@ public:
 	using V = typename VAL_TYPE::TYPE;
 	using K = typename ARG_TYPE::TYPE;
 
-	BinaryAggregateHeap<K, V, COMPARATOR> heap;
+	BestNValues<K, V, COMPARATOR> best;
 
 	bool is_initialized = false;
 	void Initialize(ArenaAllocator &allocator, idx_t nval) {
-		heap.Initialize(allocator, nval);
+		best.Initialize(allocator, nval);
 		is_initialized = true;
 	}
 };
@@ -645,72 +645,43 @@ public:
 //------------------------------------------------------------------------------
 // Operation
 //------------------------------------------------------------------------------
-template <class STATE>
-void ArgMinMaxNUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t input_count, Vector &state_vector,
-                      idx_t count) {
-	D_ASSERT(aggr_input.bind_data);
-	const auto &bind_data = aggr_input.bind_data->Cast<ArgMinMaxFunctionData>();
-
-	auto &val_vector = inputs[0];
-	auto &arg_vector = inputs[1];
-	auto &n_vector = inputs[2];
-
-	UnifiedVectorFormat val_format;
-	UnifiedVectorFormat arg_format;
-	UnifiedVectorFormat n_format;
-	UnifiedVectorFormat state_format;
-
-	auto val_extra_state = STATE::VAL_TYPE::CreateExtraState();
-	auto arg_extra_state = STATE::ARG_TYPE::CreateExtraState();
-
-	STATE::VAL_TYPE::PrepareData(val_vector, val_extra_state, val_format, bind_data.nulls_last);
-	STATE::ARG_TYPE::PrepareData(arg_vector, arg_extra_state, arg_format, bind_data.nulls_last);
-
-	n_vector.ToUnifiedFormat(n_format);
-	state_vector.ToUnifiedFormat(state_format);
-
-	auto states = UnifiedVectorFormat::GetData<STATE *>(state_format);
-
-	for (idx_t i = 0; i < count; i++) {
-		const auto arg_idx = arg_format.sel->get_index(i);
-		const auto val_idx = val_format.sel->get_index(i);
-
-		if (bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL &&
-		    (!arg_format.validity.RowIsValid(arg_idx) || !val_format.validity.RowIsValid(val_idx))) {
-			continue;
-		}
-		if (bind_data.null_handling == ArgMinMaxNullHandling::HANDLE_ARG_NULL &&
-		    !val_format.validity.RowIsValid(val_idx)) {
-			continue;
-		}
-
-		const auto state_idx = state_format.sel->get_index(i);
-		auto &state = *states[state_idx];
-
-		// Initialize the heap if necessary and add the input to the heap
-		if (!state.is_initialized) {
-			const auto nidx = n_format.sel->get_index(i);
-			if (!n_format.validity.RowIsValid(nidx)) {
-				throw InvalidInputException("Invalid input for arg_min/arg_max: n value cannot be NULL");
-			}
-			const auto nval = UnifiedVectorFormat::GetData<int64_t>(n_format)[nidx];
-			if (nval <= 0) {
-				throw InvalidInputException("Invalid input for arg_min/arg_max: n value must be > 0");
-			}
-			if (nval >= MIN_MAX_N_MAX_VALUE) {
-				throw InvalidInputException("Invalid input for arg_min/arg_max: n value must be < %d",
-				                            MIN_MAX_N_MAX_VALUE);
-			}
-			state.Initialize(aggr_input.allocator, UnsafeNumericCast<idx_t>(nval));
-		}
-
-		// Now add the input to the heap
-		auto arg_val = STATE::ARG_TYPE::Create(arg_format, arg_idx);
-		auto val_val = STATE::VAL_TYPE::Create(val_format, val_idx);
-
-		state.heap.Insert(aggr_input.allocator, arg_val, val_val);
+template <typename STATE>
+struct ArgMinMaxNRows {
+	ArgMinMaxNRows(Vector inputs[], AggregateInputData &aggr_input) : allocator(aggr_input.allocator) {
+		D_ASSERT(aggr_input.bind_data);
+		const auto &bind_data = aggr_input.bind_data->Cast<ArgMinMaxFunctionData>();
+		skips_arg_nulls = bind_data.null_handling == ArgMinMaxNullHandling::IGNORE_ANY_NULL;
+		skips_val_nulls = skips_arg_nulls || bind_data.null_handling == ArgMinMaxNullHandling::HANDLE_ARG_NULL;
+		STATE::VAL_TYPE::PrepareData(inputs[0], val_extra_state, vals, bind_data.nulls_last);
+		STATE::ARG_TYPE::PrepareData(inputs[1], arg_extra_state, args, bind_data.nulls_last);
+		inputs[2].ToUnifiedFormat(counts);
 	}
-}
+
+	void Insert(STATE &state, const idx_t row) {
+		const auto arg_idx = args.sel->get_index(row);
+		const auto val_idx = vals.sel->get_index(row);
+		if ((skips_arg_nulls && !args.validity.RowIsValid(arg_idx)) ||
+		    (skips_val_nulls && !vals.validity.RowIsValid(val_idx))) {
+			return;
+		}
+		if (!state.is_initialized) {
+			MinMaxNOperation::InitializeState(state, counts, row, allocator, "arg_min/arg_max");
+		}
+		const auto arg = STATE::ARG_TYPE::Create(args, arg_idx);
+		if (!state.best.Rejects(arg)) {
+			state.best.Insert(allocator, arg, STATE::VAL_TYPE::Create(vals, val_idx));
+		}
+	}
+
+	ArenaAllocator &allocator;
+	bool skips_arg_nulls;
+	bool skips_val_nulls;
+	typename STATE::VAL_TYPE::EXTRA_STATE val_extra_state = STATE::VAL_TYPE::CreateExtraState();
+	typename STATE::ARG_TYPE::EXTRA_STATE arg_extra_state = STATE::ARG_TYPE::CreateExtraState();
+	UnifiedVectorFormat vals;
+	UnifiedVectorFormat args;
+	UnifiedVectorFormat counts;
+};
 
 //------------------------------------------------------------------------------
 // Bind
@@ -718,15 +689,7 @@ void ArgMinMaxNUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t inp
 template <class VAL_TYPE, class ARG_TYPE, class COMPARATOR>
 void SpecializeArgMinMaxNFunction(BoundAggregateFunction &function) {
 	using STATE = ArgMinMaxNState<VAL_TYPE, ARG_TYPE, COMPARATOR>;
-	using OP = MinMaxNOperation;
-
-	function.SetStateSizeCallback(AggregateFunction::StateSize<STATE>);
-	function.SetStateInitCallback(AggregateFunction::StateInitialize<STATE, OP, AggregateDestructorType::LEGACY>);
-	function.SetStateCombineCallback(AggregateFunction::StateCombine<STATE, OP>);
-	function.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, OP>);
-
-	function.SetStateFinalizeCallback(MinMaxNOperation::Finalize<STATE>);
-	function.SetStateUpdateCallback(ArgMinMaxNUpdate<STATE>);
+	MinMaxNOperation::SetCallbacks<STATE, ArgMinMaxNRows<STATE>>(function);
 }
 
 template <class VAL_TYPE, class COMPARATOR>
@@ -760,7 +723,7 @@ void SpecializeArgMinMaxNFunction(PhysicalType arg_type, BoundAggregateFunction 
 		if (MinMaxWidenedValue::CanWiden(arg_type)) {
 			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxWidenedValue, COMPARATOR>(function);
 		} else {
-			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFallbackValue, COMPARATOR>(function);
+			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFallbackValue<SortKeyUse::COMPARE>, COMPARATOR>(function);
 		}
 		break;
 	}
@@ -785,58 +748,45 @@ void SpecializeArgMinMaxNFunction(PhysicalType val_type, PhysicalType arg_type, 
 		SpecializeArgMinMaxNFunction<MinMaxFixedValue<double>, COMPARATOR>(arg_type, function);
 		break;
 	default:
-		SpecializeArgMinMaxNFunction<MinMaxFallbackValue, COMPARATOR>(arg_type, function);
+		SpecializeArgMinMaxNFunction<MinMaxFallbackValue<SortKeyUse::RESTORE>, COMPARATOR>(arg_type, function);
 		break;
 	}
-}
-
-template <class VAL_TYPE, class ARG_TYPE, class COMPARATOR>
-void SpecializeArgMinMaxNullNFunction(BoundAggregateFunction &function) {
-	using STATE = ArgMinMaxNState<VAL_TYPE, ARG_TYPE, COMPARATOR>;
-	using OP = MinMaxNOperation;
-
-	function.SetStateSizeCallback(AggregateFunction::StateSize<STATE>);
-	function.SetStateInitCallback(AggregateFunction::StateInitialize<STATE, OP, AggregateDestructorType::LEGACY>);
-	function.SetStateCombineCallback(AggregateFunction::StateCombine<STATE, OP>);
-	function.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, OP>);
-	function.SetStateFinalizeCallback(MinMaxNOperation::Finalize<STATE>);
-	function.SetStateUpdateCallback(ArgMinMaxNUpdate<STATE>);
 }
 
 template <class VAL_TYPE, bool NULLS_LAST, class COMPARATOR>
 void SpecializeArgMinMaxNullNFunction(PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (arg_type) {
 	case PhysicalType::VARCHAR:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFallbackValue, COMPARATOR>(function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFallbackValue<SortKeyUse::COMPARE>, COMPARATOR>(function);
 		break;
 	case PhysicalType::INT32:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, COMPARATOR>(function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	case PhysicalType::INT64:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<int64_t, NULLS_LAST>, COMPARATOR>(function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<int64_t, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	case PhysicalType::FLOAT:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<float, NULLS_LAST>, COMPARATOR>(function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<float, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	case PhysicalType::DOUBLE:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<double, NULLS_LAST>, COMPARATOR>(function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<double, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	case PhysicalType::INT128:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<hugeint_t, NULLS_LAST>, COMPARATOR>(function);
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<hugeint_t, NULLS_LAST>, COMPARATOR>(function);
 		break;
 	case PhysicalType::UINT128:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<uhugeint_t, NULLS_LAST>, COMPARATOR>(
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<uhugeint_t, NULLS_LAST>, COMPARATOR>(
 		    function);
 		break;
 	case PhysicalType::INTERVAL:
-		SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFixedValueOrNull<interval_t, NULLS_LAST>, COMPARATOR>(
+		SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFixedValueOrNull<interval_t, NULLS_LAST>, COMPARATOR>(
 		    function);
 		break;
 	default:
 		if (MinMaxWidenedValue::CanWiden(arg_type)) {
-			SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxWidenedValueOrNull<NULLS_LAST>, COMPARATOR>(function);
+			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxWidenedValueOrNull<NULLS_LAST>, COMPARATOR>(function);
 		} else {
-			SpecializeArgMinMaxNullNFunction<VAL_TYPE, MinMaxFallbackValue, COMPARATOR>(function);
+			SpecializeArgMinMaxNFunction<VAL_TYPE, MinMaxFallbackValue<SortKeyUse::COMPARE>, COMPARATOR>(function);
 		}
 		break;
 	}
@@ -846,7 +796,8 @@ template <bool NULLS_LAST, class COMPARATOR>
 void SpecializeArgMinMaxNullNFunction(PhysicalType val_type, PhysicalType arg_type, BoundAggregateFunction &function) {
 	switch (val_type) {
 	case PhysicalType::VARCHAR:
-		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST, COMPARATOR>(arg_type, function);
+		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue<SortKeyUse::RESTORE>, NULLS_LAST, COMPARATOR>(arg_type,
+		                                                                                                  function);
 		break;
 	case PhysicalType::INT32:
 		SpecializeArgMinMaxNullNFunction<MinMaxFixedValueOrNull<int32_t, NULLS_LAST>, NULLS_LAST, COMPARATOR>(arg_type,
@@ -865,7 +816,8 @@ void SpecializeArgMinMaxNullNFunction(PhysicalType val_type, PhysicalType arg_ty
 		                                                                                                     function);
 		break;
 	default:
-		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue, NULLS_LAST, COMPARATOR>(arg_type, function);
+		SpecializeArgMinMaxNullNFunction<MinMaxFallbackValue<SortKeyUse::RESTORE>, NULLS_LAST, COMPARATOR>(arg_type,
+		                                                                                                  function);
 		break;
 	}
 }

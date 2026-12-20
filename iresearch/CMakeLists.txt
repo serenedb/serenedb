@@ -37,11 +37,8 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
         ${CMAKE_SOURCE_DIR}/third_party/pcg
-        ${CMAKE_SOURCE_DIR}/third_party/pdqsort
-        ${CMAKE_SOURCE_DIR}/third_party/ska_sort
         ${CMAKE_SOURCE_DIR}/third_party/tdigest
         ${CMAKE_SOURCE_DIR}/third_party/utf8proc/include
-        ${CMAKE_SOURCE_DIR}/third_party/vergesort
 )
 target_compile_definitions(duckdb_deps INTERFACE MAGIC_ENUM_RANGE_MAX=255)
 target_link_libraries(

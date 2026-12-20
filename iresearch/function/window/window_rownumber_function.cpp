@@ -49,7 +49,7 @@ public:
 	WindowRowNumberLocalState(ExecutionContext &context, const WindowRowNumberGlobalState &grstate)
 	    : WindowExecutorLocalState(context, grstate), grstate(grstate) {
 		if (grstate.token_tree) {
-			local_tree = grstate.token_tree->GetLocalState(context);
+			local_tree.emplace(context, *grstate.token_tree);
 		}
 	}
 
@@ -62,25 +62,22 @@ public:
 	//! The corresponding global peer state
 	const WindowRowNumberGlobalState &grstate;
 	//! The optional sorting state for secondary sorts
-	std::unique_ptr<LocalSinkState> local_tree;
+	std::optional<WindowIndexSort::Local> local_tree;
 };
 
 void WindowRowNumberLocalState::Sinker(ExecutionContext &context, DataChunk &sink_chunk, DataChunk &coll_chunk,
                                        idx_t input_idx, OperatorSinkInput &sink) {
 	auto &local_tree = sink.local_state.Cast<WindowRowNumberLocalState>().local_tree;
 	if (local_tree) {
-		auto &local_tokens = local_tree->Cast<WindowMergeSortTreeLocalState>();
-		local_tokens.Sink(context, sink_chunk, input_idx, nullptr, 0, sink.interrupt_state);
+		local_tree->Sink(context, sink_chunk, input_idx, nullptr, 0, sink.interrupt_state);
 	}
 }
 
 void WindowRowNumberLocalState::Finalizer(ExecutionContext &context, CollectionPtr collection,
                                           OperatorSinkInput &sink) {
-	auto &local_tree = sink.local_state.Cast<WindowRowNumberLocalState>().local_tree;
-	if (local_tree) {
-		auto &local_tokens = local_tree->Cast<WindowMergeSortTreeLocalState>();
-		local_tokens.Finalize(context, sink.interrupt_state);
-		local_tokens.window_tree.Build(context.client);
+	auto &token_tree = sink.global_state.Cast<WindowRowNumberGlobalState>().token_tree;
+	if (token_tree) {
+		token_tree->Build(context, sink.interrupt_state);
 	}
 }
 

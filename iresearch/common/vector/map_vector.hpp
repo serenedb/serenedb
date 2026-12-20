@@ -24,7 +24,6 @@ struct MapVector {
 	DUCKDB_API static const Vector &GetValues(const Vector &vector);
 	DUCKDB_API static Vector &GetKeys(Vector &vector);
 	DUCKDB_API static Vector &GetValues(Vector &vector);
-	DUCKDB_API static void CreateKeySortKeys(const Vector &keys, Vector &result);
 	DUCKDB_API static MapInvalidReason
 	CheckMapValidity(const Vector &map, idx_t count,
 	                 const SelectionVector &sel = *FlatVector::IncrementalSelectionVector());

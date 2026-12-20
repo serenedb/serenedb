@@ -73,9 +73,8 @@ public:
 	//! Unpins the data
 	void Unpin();
 	//! Get the partitions in this PartitionedTupleData
-	std::vector<std::unique_ptr<TupleDataCollection>> &GetPartitions();
-	const std::vector<std::unique_ptr<TupleDataCollection>> &GetPartitions() const {
-		return partitions;
+	auto &GetPartitions(this auto &self) {
+		return self.partitions;
 	}
 	//! Get the data of this PartitionedTupleData as a single unpartitioned TupleDataCollection
 	std::unique_ptr<TupleDataCollection> GetUnpartitioned();

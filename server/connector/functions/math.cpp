@@ -1028,7 +1028,8 @@ void ClampSortKeyFunction(duckdb::DataChunk& args,
     }
     args.data[c].ToUnifiedFormat(formats[c]);
     duckdb::CreateSortKeyHelpers::CreateSortKey(args.data[c], local.modifiers,
-                                                local.keys.data[c]);
+                                                local.keys.data[c],
+                                                duckdb::SortKeyUse::RESTORE);
   }
   auto value_keys = local.keys.data[0].Values<duckdb::string_t>();
   auto min_keys = local.keys.data[1].Values<duckdb::string_t>();

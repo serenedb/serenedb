@@ -8,10 +8,11 @@
 
 #pragma once
 
-#include "iresearch/common/types/row/block_iterator.hpp"
-#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/common/sorting/sort.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
+#include "iresearch/common/sorting/sorted_rows.hpp"
+#include "iresearch/execution/operator/join/physical_comparison_join.hpp"
+
+#include <span>
 
 namespace duckdb {
 
@@ -20,6 +21,23 @@ namespace duckdb {
 class PhysicalRangeJoin : public PhysicalComparisonJoin {
 public:
 	class GlobalSortedTable;
+
+	class JoinKeys {
+	public:
+		JoinKeys(ClientContext &client, const PhysicalComparisonJoin &op, idx_t child);
+
+		idx_t Compute(DataChunk &input, Vector &primary);
+
+		//! Holds a vector of incoming sorting columns
+		DataChunk keys;
+
+	private:
+		// Merge the NULLs of all non-DISTINCT predicates into the primary so they sort to the end.
+		idx_t MergeNulls(Vector &primary);
+
+		const PhysicalComparisonJoin &op;
+		ExpressionExecutor executor;
+	};
 
 	class LocalSortedTable {
 	public:
@@ -32,20 +50,13 @@ public:
 		GlobalSortedTable &global_table;
 		//! The local sort state
 		std::unique_ptr<LocalSinkState> local_sink;
-		//! Local copy of the sorting expression executor
-		ExpressionExecutor executor;
-		//! Holds a vector of incoming sorting columns
-		DataChunk keys;
+		JoinKeys join_keys;
 		//! The sort data
 		DataChunk sort_chunk;
 		//! The number of NULL values
 		idx_t has_null;
 		//! The total number of rows
 		idx_t count;
-
-	private:
-		// Merge the NULLs of all non-DISTINCT predicates into the primary so they sort to the end.
-		idx_t MergeNulls(Vector &primary, const std::vector<JoinCondition> &conditions);
 	};
 
 	class GlobalSortedTable {
@@ -58,7 +69,7 @@ public:
 		}
 
 		inline idx_t BlockCount() const {
-			return sorted->key_data->ChunkCount();
+			return (count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
 		}
 
 		inline idx_t BlockStart(idx_t i) const {
@@ -73,53 +84,18 @@ public:
 			return i < BlockCount() ? MinValue<idx_t>(STANDARD_VECTOR_SIZE, count - BlockStart(i)) : 0;
 		}
 
-		inline SortKeyType GetSortKeyType() const {
-			return sorted->key_data->GetLayout().GetSortKeyType();
-		}
-
 		void InitializeMatches();
 
 		//! Combine local states
 		void Combine(ExecutionContext &context, LocalSortedTable &ltable);
 		void ResetForReuse(ClientContext &client);
-		//! Prepare for sorting.
-		void Finalize(ClientContext &client, InterruptState &interrupt);
+		void Finalize(ClientContext &client);
+		void Finalize(ClientContext &client, std::span<const irs::KeyRange> ranges);
 		//! Schedules the materialisation process.
 		void Materialize(Pipeline &pipeline, Event &event);
-		//! Single-threaded materialisation.
-		void Materialize(ExecutionContext &context, InterruptState &interrupt);
-		//! Parallel materialisation.
-		void MaterializeSortedRun(ExecutionContext &context, InterruptState &interrupt);
-		//! Parallel materialisation finish.
-		void GetSortedRun(ClientContext &client);
-		//! Materialize an empty sorted run.
-		void MaterializeEmpty(ClientContext &client);
-
-		//! Create an iteration state
-		std::unique_ptr<ExternalBlockIteratorState> CreateIteratorState() {
-			auto state = std::make_unique<ExternalBlockIteratorState>(*sorted->key_data, sorted->payload_data.get());
-
-			// Unless we do this, we will only get values from the first chunk
-			Repin(*state);
-
-			return state;
-		}
-		//! Reset the pins for an iterator so we release memory in a timely manner
-		static void Repin(ExternalBlockIteratorState &iter) {
-			iter.SetKeepPinned(true);
-			iter.SetPinPayload(true);
-		}
-		//! Create an iteration state
-		std::unique_ptr<SortedRunScanState> CreateScanState(ClientContext &client) {
-			return std::make_unique<SortedRunScanState>(client, *sort);
-		}
-		//! Initialize a payload scanning state
-		void InitializePayloadState(TupleDataChunkState &state) {
-			sorted->payload_data->InitializeChunkState(state);
-		}
-
 		//! The hosting operator
 		const PhysicalComparisonJoin &op;
+		const std::vector<LogicalType> payload_types;
 		//! The sort description
 		std::unique_ptr<Sort> sort;
 		//! The shared sort state
@@ -128,14 +104,23 @@ public:
 		std::atomic<idx_t> has_null;
 		//! The total number of rows in the RHS
 		std::atomic<idx_t> count;
-		//! The number of materialisation tasks completed in parallel
-		std::atomic<idx_t> tasks_completed;
-		//! The shared materialisation state
-		std::unique_ptr<GlobalSourceState> global_source;
-		//! The materialized data
-		std::unique_ptr<SortedRun> sorted;
+		std::unique_ptr<irs::SortedRows> sorted;
 		//! A bool indicating for each tuple in the RHS if they found a match (only used in FULL OUTER JOIN)
 		std::unique_ptr<bool[]> found_match;
+	};
+
+	class SortedTableReader {
+	public:
+		explicit SortedTableReader(const GlobalSortedTable &table);
+
+		void Gather(idx_t begin, std::span<const idx_t> positions, DataChunk &result);
+		void Scan(idx_t begin, idx_t count, DataChunk &result);
+
+		irs::SortedRows::Reader rows;
+
+	private:
+		irs::RowGatherer gatherer;
+		SelectionVector repeated;
 	};
 
 public:
@@ -155,10 +140,6 @@ public:
 	// Compare conditions for priority
 	static bool LessThan(const JoinCondition &a, const JoinCondition &b);
 
-	// Gather the result values and slice the payload columns to those values.
-	static void SliceSortedPayload(DataChunk &chunk, GlobalSortedTable &table, ExternalBlockIteratorState &state,
-	                               TupleDataChunkState &chunk_state, const idx_t chunk_idx,
-	                               const std::vector<idx_t> &result, SortedRunScanState &scan_state);
 	// Apply a tail condition to the current selection
 	static idx_t SelectJoinTail(const ExpressionType &condition, const Vector &left, const Vector &right,
 	                            const SelectionVector *sel, idx_t count, SelectionVector *true_sel);

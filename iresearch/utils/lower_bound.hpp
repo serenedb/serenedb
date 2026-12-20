@@ -214,12 +214,12 @@ IRS_FORCE_INLINE size_t PartitionIndex(size_t lo, size_t hi, Pred&& pred) {
 }
 
 template<typename Pred>
-IRS_FORCE_INLINE size_t GallopIndex(size_t from, size_t hi, Pred&& pred) {
+IRS_FORCE_INLINE size_t GallopIndex(size_t from, size_t hi, Pred&& pred,
+                                    size_t step = 1) {
   if (from >= hi || !pred(from)) {
     return from;
   }
   size_t lo = from + 1;
-  size_t step = 1;
   while (lo + step - 1 < hi && pred(lo + step - 1)) {
     lo += step;
     step *= 2;

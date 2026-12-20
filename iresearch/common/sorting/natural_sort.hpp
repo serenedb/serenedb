@@ -16,7 +16,6 @@ class NaturalSort : public SortStrategy {
 public:
 	using Types = std::vector<LogicalType>;
 	using HashGroupPtr = std::unique_ptr<ColumnDataCollection>;
-	using SortedRunPtr = std::unique_ptr<SortedRun>;
 
 	explicit NaturalSort(const Types &payload_types);
 
@@ -29,8 +28,6 @@ public:
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const override;
-	ProgressData GetSinkProgress(ClientContext &context, GlobalSinkState &gstate,
-	                             const ProgressData source_progress) const override;
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -47,10 +44,6 @@ public:
 	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
 	                                       OperatorSourceInput &source) const override;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const override;
-
-	SourceResultType MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
-	                                      OperatorSourceInput &source) const override;
-	SortedRunPtr GetSortedRun(ClientContext &client, idx_t hash_bin, OperatorSourceInput &source) const override;
 
 	const ChunkRows &GetHashGroups(GlobalSourceState &global_state) const override;
 };

@@ -63,17 +63,11 @@ private:
 		constexpr U INFINITE = std::bit_cast<U>(std::numeric_limits<F>::infinity());
 		const auto bits = std::bit_cast<U>(x);
 		const auto magnitude = static_cast<U>(bits & ~SIGN);
-		if (static_cast<U>(magnitude - 1) >= static_cast<U>(INFINITE - 1)) [[unlikely]] {
-			if (magnitude == 0) {
-				return SIGN;
-			}
-			if (magnitude > INFINITE) {
-				return ~U(0);
-			}
-			return bits & SIGN ? U(0) : static_cast<U>(~U(0) - 1);
-		}
-		return static_cast<U>(bits ^
-		                      (static_cast<U>(static_cast<std::make_signed_t<U>>(bits) >> (sizeof(U) * 8 - 1)) | SIGN));
+		const auto negative = static_cast<U>(static_cast<std::make_signed_t<U>>(bits) >> (sizeof(U) * 8 - 1));
+		auto key = static_cast<U>(bits ^ (negative | SIGN));
+		key = magnitude == 0 ? SIGN : key;
+		key = magnitude == INFINITE ? static_cast<U>(~negative & (~U(0) - 1)) : key;
+		return magnitude > INFINITE ? static_cast<U>(~U(0)) : key;
 	}
 
 	template <class F, class U>

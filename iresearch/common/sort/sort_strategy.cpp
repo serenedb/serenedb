@@ -5,8 +5,43 @@
 #include "iresearch/common/sorting/natural_sort.hpp"
 #include "iresearch/common/sorting/partitioned_sort.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/utils/system_compiler.hpp"
+
+#include <absl/algorithm/container.h>
+
+#include <utility>
 
 namespace duckdb {
+
+SortPayload::SortPayload(ClientContext &client, const std::vector<LogicalType> &types,
+                         const std::vector<std::unique_ptr<Expression>> &sort_exprs)
+    : executor(client) {
+	std::vector<LogicalType> sort_types;
+	sort_types.reserve(sort_exprs.size());
+	for (const auto &expr : sort_exprs) {
+		sort_types.push_back(expr->GetReturnType());
+		executor.AddExpression(*expr);
+	}
+	computed.Initialize(client, sort_types);
+	rows.InitializeEmpty(types);
+}
+
+DataChunk &SortPayload::Compute(DataChunk &input) {
+	rows.Reset();
+	for (idx_t i = 0; i < input.ColumnCount(); ++i) {
+		rows.data[i].Reference(input.data[i]);
+	}
+	if (computed.ColumnCount()) {
+		computed.Reset();
+		executor.Execute(input, computed);
+		for (idx_t i = 0; i < computed.ColumnCount(); ++i) {
+			rows.data[input.ColumnCount() + i].Reference(computed.data[i]);
+		}
+	}
+	rows.SetChildCardinality(input.size());
+	return rows;
+}
 
 //===--------------------------------------------------------------------===//
 // SortStrategy
@@ -18,6 +53,10 @@ SortStrategy::SortStrategy(const Types &input_types) : payload_types(input_types
 	}
 }
 
+ProgressData SortStrategy::GetSinkProgress(ClientContext &, GlobalSinkState &, const ProgressData source_progress) const {
+	return source_progress;
+}
+
 void SortStrategy::Synchronize(ClientContext &client, const GlobalSinkState &source, GlobalSinkState &target) const {
 }
 
@@ -25,6 +64,45 @@ void SortStrategy::SortColumnData(ExecutionContext &context, hash_t hash_bin,
                                   OperatorSinkFinalizeInput &finalize) const {
 	//	Nothing to sort
 	return;
+}
+
+SortStrategy::SortedGroup SortStrategy::GetSortedGroup(idx_t, GlobalSinkState &) const {
+	SDB_UNREACHABLE();
+}
+
+void SortStrategy::AddSortColumns(std::vector<BoundOrderByNode> &orders) {
+	//	We have to compute ordering expressions ourselves and materialise them.
+	//	To do this, we scan the orders and add generate extra payload columns that we can reference.
+	sort_ids.reserve(orders.size());
+	for (auto &order : orders) {
+		if (order.expression->GetExpressionClass() == ExpressionClass::BOUND_REF) {
+			sort_ids.push_back(order.expression->Cast<BoundReferenceExpression>().Index());
+			continue;
+		}
+		const auto type = order.expression->GetReturnType();
+		const auto column = payload_types.size();
+		sort_exprs.push_back(std::exchange(order.expression, std::make_unique<BoundReferenceExpression>(type, column)));
+		sort_ids.push_back(column);
+		payload_types.push_back(type);
+	}
+}
+
+std::unique_ptr<Sort> SortStrategy::CreateSort(ClientContext &client, const std::vector<BoundOrderByNode> &orders,
+                                               const bool in_scan_order) const {
+	std::vector<BoundOrderByNode> keys;
+	keys.reserve(orders.size() + in_scan_order);
+	for (const auto &order : orders) {
+		keys.emplace_back(order.Copy());
+	}
+	auto types = payload_types;
+	std::vector<idx_t> projection_map(types.size());
+	absl::c_iota(projection_map, 0);
+	if (in_scan_order) {
+		keys.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST,
+		                  std::make_unique<BoundReferenceExpression>(LogicalType::BIGINT, types.size()));
+		types.push_back(LogicalType::BIGINT);
+	}
+	return std::make_unique<Sort>(client, keys, types, projection_map);
 }
 
 std::vector<idx_t> SortStrategy::GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const {
@@ -41,19 +119,19 @@ std::unique_ptr<SortStrategy> SortStrategy::Factory(ClientContext &client,
                                                const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
                                                const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats,
                                                const OperatorPartitionInfo &partition_info, idx_t estimated_cardinality,
-                                               bool require_payload, bool for_window) {
+                                               bool for_window) {
 	const auto may_be_ordered =
 	    for_window && (partition_info.RequiresBatchIndex() || TaskScheduler::QueryThreads(client) == 1);
 	if (partition_info.RequiresPartitionColumns()) {
-		return std::make_unique<PartitionedSort>(client, order_bys, payload_types, partition_info, require_payload);
+		return std::make_unique<PartitionedSort>(client, order_bys, payload_types, partition_info);
 	} else if (!partition_bys.empty() && may_be_ordered) {
 		return std::make_unique<ClusteredSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-		                                       estimated_cardinality, require_payload);
+		                                       estimated_cardinality);
 	} else if (!partition_bys.empty()) {
 		return std::make_unique<HashedSort>(client, partition_bys, order_bys, payload_types, partitions_stats,
-		                             estimated_cardinality, require_payload, for_window);
+		                             estimated_cardinality, for_window);
 	} else if (!order_bys.empty()) {
-		return std::make_unique<FullSort>(client, order_bys, payload_types, require_payload, may_be_ordered);
+		return std::make_unique<FullSort>(client, order_bys, payload_types, may_be_ordered);
 	} else {
 		return std::make_unique<NaturalSort>(payload_types);
 	}

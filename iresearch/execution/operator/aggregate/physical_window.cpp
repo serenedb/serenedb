@@ -65,11 +65,6 @@ public:
 
 	ExecutorGlobalStates &GetGlobalStates(ClientContext &client);
 
-	//! The number of chunks in the group
-	inline idx_t ChunkCount() const {
-		return blocks;
-	}
-
 	// The total number of tasks we will execute per thread
 	inline idx_t GetTaskCount() const {
 		return GetThreadCount() * (uint8_t(WindowGroupStage::DONE) - uint8_t(WindowGroupStage::SORT));
@@ -94,13 +89,15 @@ public:
 		absl::MutexLock prepare_guard(lock);
 		switch (stage.load()) {
 		case WindowGroupStage::SORT:
-			if (sorted == blocks) {
+			if (sorted == planned_blocks) {
 				stage = WindowGroupStage::MATERIALIZE;
 				return true;
 			}
 			return false;
 		case WindowGroupStage::MATERIALIZE:
-			if (materialized == blocks && rows.get()) {
+			if (materialized == planned_blocks && rows.get()) {
+				blocks = rows->ChunkCount();
+				D_ASSERT(blocks >= planned_blocks);
 				stage = WindowGroupStage::MASK;
 				return true;
 			}
@@ -146,8 +143,9 @@ public:
 		if (task.stage == group_stage) {
 			task.thread_idx = next_task % group_threads;
 			task.group_idx = group_idx;
-			task.begin_idx = task.thread_idx * per_thread;
-			task.end_idx = MinValue<idx_t>(task.begin_idx + per_thread, ChunkCount());
+			const auto task_blocks = task.stage < WindowGroupStage::MASK ? planned_blocks : blocks;
+			task.begin_idx = task.thread_idx * task_blocks / group_threads;
+			task.end_idx = (task.thread_idx + 1) * task_blocks / group_threads;
 			++next_task;
 			return true;
 		}
@@ -161,6 +159,7 @@ public:
 	HashGroupPtr rows;
 	//! The size of the group
 	idx_t count = 0;
+	const idx_t planned_blocks;
 	//! The number of blocks in the group
 	idx_t blocks = 0;
 	std::vector<idx_t> partition_begins;
@@ -183,9 +182,6 @@ public:
 	const idx_t bin_idx;
 	//! Single threading lock
 	absl::Mutex lock;
-	//! The the number of blocks per thread.
-	idx_t per_thread = 0;
-	//! The the number of blocks per thread.
 	idx_t group_threads = 0;
 	//! The next task to process
 	idx_t next_task = 0;
@@ -322,8 +318,7 @@ WindowGlobalSinkState::WindowGlobalSinkState(const PhysicalWindow &op, ClientCon
 	}
 
 	sort_strategy = SortStrategy::Factory(client, wexpr.Partitions(), wexpr.OrderBy(), op.children[0].get().GetTypes(),
-	                                      wexpr.PartitionsStats(), op.partition_info, op.estimated_cardinality, false,
-	                                      true);
+	                                      wexpr.PartitionsStats(), op.partition_info, op.estimated_cardinality, true);
 	strategy_sink = sort_strategy->GetGlobalSinkState(client);
 
 	for (const auto &expr : WindowSharedExpressions::GetSortedExpressions(shared.coll_shared)) {
@@ -441,6 +436,7 @@ public:
 	std::vector<WindowHashGroupPtr> window_hash_groups;
 	//! The total number of blocks to process;
 	idx_t total_blocks = 0;
+	idx_t total_rows = 0;
 	//! The sorted list of (blocks, group_idx) pairs
 	std::vector<PartitionBlock> partition_blocks;
 	//! The ordered set of active groups
@@ -491,8 +487,9 @@ WindowGlobalSourceState::WindowGlobalSourceState(ClientContext &client, WindowGl
 
 		const idx_t group_idx = window_hash_groups.size();
 		auto window_hash_group = std::make_unique<WindowHashGroup>(gsink, hash_groups[bin_idx], group_idx, bin_idx);
-		window_hash_group->batch_base = total_blocks;
+		window_hash_group->batch_base = total_rows;
 		total_blocks += block_count;
+		total_rows += hash_groups[bin_idx].count;
 
 		window_hash_groups.emplace_back(std::move(window_hash_group));
 	}
@@ -511,7 +508,7 @@ void WindowGlobalSourceState::CreateTaskList() {
 		if (!window_hash_group) {
 			continue;
 		}
-		partition_blocks.emplace_back(window_hash_group->blocks, group_idx);
+		partition_blocks.emplace_back(window_hash_group->planned_blocks, group_idx);
 	}
 	absl::c_sort(partition_blocks, std::greater<PartitionBlock>());
 
@@ -533,7 +530,7 @@ void WindowGlobalSourceState::CreateTaskList() {
 
 WindowHashGroup::WindowHashGroup(WindowGlobalSinkState &gsink, const ChunkRow &chunk_row, idx_t group_idx,
                                  idx_t bin_idx)
-    : gsink(gsink), count(chunk_row.count), blocks(chunk_row.chunks), stage(WindowGroupStage::SORT),
+    : gsink(gsink), count(chunk_row.count), planned_blocks(chunk_row.chunks), stage(WindowGroupStage::SORT),
       group_idx(group_idx), bin_idx(bin_idx), sorted(0), materialized(0), masked(0), sunk(0), finalized(0),
       completed(0), batch_base(0) {
 	// There are three types of partitions:
@@ -578,8 +575,7 @@ void WindowHashGroup::AllocateMasks() {
 
 	//	Allocate masks inside the lock
 	const auto initialize = [&](ValidityMask &mask) {
-		mask.Initialize(count);
-		mask.SetAllInvalid(count);
+		mask.InitializeInvalid(count);
 		mask.SetValidUnsafe(0);
 		for (const auto begin : partition_begins) {
 			mask.SetValidUnsafe(begin);
@@ -773,9 +769,8 @@ protected:
 	DataChunk eval_chunk;
 };
 
-idx_t WindowHashGroup::InitTasks(idx_t per_thread_p) {
-	per_thread = per_thread_p;
-	group_threads = BinValue(ChunkCount(), per_thread);
+idx_t WindowHashGroup::InitTasks(idx_t per_thread) {
+	group_threads = BinValue(planned_blocks, per_thread);
 	thread_states.resize(GetThreadCount());
 
 	return GetTaskCount();
@@ -812,7 +807,7 @@ void WindowLocalSourceState::Materialize(ExecutionContext &context, InterruptSta
 
 	// 	There is no good place to read the column data,
 	//	and if we do it twice we can split the results.
-	if (window_hash_group->materialized >= window_hash_group->blocks) {
+	if (window_hash_group->materialized >= window_hash_group->planned_blocks) {
 		absl::MutexLock prepare_guard(window_hash_group->lock);
 		auto &rows = window_hash_group->rows;
 		if (!rows) {
@@ -980,14 +975,7 @@ SourceResultType WindowGlobalSourceState::AssignTask(TaskPtr &task, Task &task_l
 	if (TryNextTask(task, task_local)) {
 		return SourceResultType::HAVE_MORE_OUTPUT;
 	}
-	if (!HasMoreTasks()) {
-		// no more tasks - exit
-		UnblockTasks();
-		return SourceResultType::FINISHED;
-	}
-	// there are more tasks available, but we can't execute them yet
-	// block the source
-	return BlockSource(interrupt);
+	return BlockOrFinishSource(interrupt, HasMoreTasks(), false);
 }
 
 bool WindowGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {

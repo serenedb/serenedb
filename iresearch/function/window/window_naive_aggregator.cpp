@@ -73,7 +73,7 @@ public:
 	void Evaluate(ExecutionContext &context, const WindowNaiveGlobalState &gsink, const DataChunk &bounds,
 	              Vector &result, idx_t count, idx_t row_idx);
 
-	std::unique_ptr<LocalSinkState> arg_order;
+	std::optional<WindowIndexSort::Local> arg_order;
 
 protected:
 	void OrderRows(const WindowNaiveGlobalState &gsink);
@@ -112,10 +112,11 @@ protected:
 
 WindowNaiveLocalState::WindowNaiveLocalState(ExecutionContext &context, const WindowNaiveAggregator &aggregator,
                                              const WindowNaiveGlobalState &gstate)
-    : WindowAggregatorLocalState(context),
-      arg_order(gstate.arg_order ? gstate.arg_order->GetLocalState(context) : nullptr), aggregator(aggregator),
-      state(aggregator.state_size * STANDARD_VECTOR_SIZE),
+    : WindowAggregatorLocalState(context), aggregator(aggregator), state(aggregator.state_size * STANDARD_VECTOR_SIZE),
       statef(LogicalType::POINTER), statep((LogicalType::POINTER)), flush_count(0), hashes(LogicalType::HASH) {
+	if (gstate.arg_order) {
+		arg_order.emplace(context, *gstate.arg_order);
+	}
 	InitSubFrames(frames, aggregator.exclude_mode);
 
 	update_sel.Initialize();
@@ -329,8 +330,7 @@ void WindowNaiveAggregator::Sink(ExecutionContext &context, DataChunk &sink_chun
 
 	auto &arg_order = sink.local_state.Cast<WindowNaiveLocalState>().arg_order;
 	if (arg_order) {
-		auto &order_state = arg_order->Cast<WindowMergeSortTreeLocalState>();
-		order_state.Sink(context, sink_chunk, input_idx, nullptr, 0, sink.interrupt_state);
+		arg_order->Sink(context, sink_chunk, input_idx, nullptr, 0, sink.interrupt_state);
 	}
 }
 
@@ -338,9 +338,9 @@ void WindowNaiveAggregator::Finalize(ExecutionContext &context, CollectionPtr co
                                      OperatorSinkInput &sink) {
 	WindowAggregator::Finalize(context, collection, stats, sink);
 
-	auto &arg_order = sink.local_state.Cast<WindowNaiveLocalState>().arg_order;
+	auto &arg_order = sink.global_state.Cast<WindowNaiveGlobalState>().arg_order;
 	if (arg_order) {
-		arg_order->Cast<WindowMergeSortTreeLocalState>().Finalize(context, sink.interrupt_state);
+		arg_order->Finalize(context, sink.interrupt_state);
 	}
 }
 

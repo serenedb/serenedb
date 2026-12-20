@@ -49,6 +49,18 @@ statement ok
 DELETE FROM placed WHERE i % 11 = 3;
 
 
+statement ok
+CREATE TABLE swapped (i INTEGER, short INTEGER, long INTEGER, whole INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO swapped SELECT i, i // 7, i // 1000, i // 170000 FROM range(170503, 330000) t(i);
+
+
+statement ok
+INSERT INTO swapped SELECT i, i // 7, i // 1000, i // 170000 FROM range(170503) t(i);
+
+
 foreach threads 1 8
 
 
@@ -65,7 +77,14 @@ a	first_b
 13	22
 
 
-foreach source,key crossing,p placed,few placed,many placed,rising placed,falling
+foreach external false true
+
+
+statement ok
+SET debug_force_external = ${external};
+
+
+foreach source,key crossing,p placed,few placed,many placed,rising placed,falling swapped,short swapped,long swapped,whole
 
 
 query
@@ -92,6 +111,13 @@ endloop
 
 
 endloop
+
+
+endloop
+
+
+statement ok
+SET debug_force_external = false;
 
 
 statement ok

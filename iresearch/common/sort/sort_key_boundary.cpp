@@ -1,5 +1,6 @@
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 
+#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
@@ -10,6 +11,16 @@
 #include <span>
 
 namespace duckdb {
+
+namespace {
+
+uint64_t KeyPrefix(string_t key) {
+	uint64_t prefix = 0;
+	memcpy(&prefix, key.GetData(), MinValue<idx_t>(key.GetSize(), sizeof(prefix)));
+	return BSwapIfLE(prefix);
+}
+
+} // namespace
 
 SortKeyBoundary::SortKeyBoundary(const LogicalType &first_type, OrderModifiers first_modifiers_p,
                                  std::shared_ptr<DynamicFilterData> dynamic_filter_p)
@@ -25,6 +36,10 @@ bool SortKeyBoundary::Get(std::string &result) const {
 }
 
 bool SortKeyBoundary::Update(string_t new_key) {
+	const auto prefix = KeyPrefix(new_key);
+	if (prefix > key_prefix.load(std::memory_order_relaxed)) {
+		return false;
+	}
 	Value value;
 	{
 		const absl::MutexLock guard {lock};
@@ -33,6 +48,7 @@ bool SortKeyBoundary::Update(string_t new_key) {
 		}
 		key = new_key.GetString();
 		is_set = true;
+		key_prefix.store(prefix, std::memory_order_relaxed);
 		version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 		if (!dynamic_filter) {
 			return true;
@@ -105,6 +121,7 @@ void SortKeyBoundary::Reset() {
 	const absl::MutexLock guard {lock};
 	key.clear();
 	is_set = false;
+	key_prefix.store(~uint64_t(0), std::memory_order_relaxed);
 	reports.clear();
 	dynamic_value = Value();
 	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);

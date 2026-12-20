@@ -29,7 +29,7 @@ struct ListSearchState : public FunctionLocalState {
 	}
 
 	bool UseMap(const Vector &list_vec, const PhysicalType type, const idx_t rows) {
-		if (list_vec.GetVectorType() != VectorType::CONSTANT_VECTOR || type == PhysicalType::INTERVAL) {
+		if (list_vec.GetVectorType() != VectorType::CONSTANT_VECTOR) {
 			return false;
 		}
 		if (built || type == PhysicalType::STRUCT || type == PhysicalType::LIST || type == PhysicalType::ARRAY ||

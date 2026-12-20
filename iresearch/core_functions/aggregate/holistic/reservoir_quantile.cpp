@@ -5,6 +5,7 @@
 #include "iresearch/execution/reservoir_sample.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 #include "iresearch/planner/expression.hpp"
+#include "iresearch/utils/ordering/select.hpp"
 #include <queue>
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
@@ -158,6 +159,12 @@ struct ReservoirQuantileOperation {
 	}
 };
 
+template <typename T>
+void SelectOffset(T *values, const idx_t count, const idx_t offset) {
+	irs::ordering::Select(values, count, offset,
+	                      [](const T &lhs, const T &rhs) { return LessThan::Operation(lhs, rhs); });
+}
+
 struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
 	template <class T, class STATE>
 	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
@@ -171,7 +178,7 @@ struct ReservoirQuantileScalarOperation : public ReservoirQuantileOperation {
 		auto v_t = state.v;
 		D_ASSERT(bind_data.quantiles.size() == 1);
 		auto offset = (idx_t)((double)(state.pos - 1) * bind_data.quantiles[0]);
-		std::nth_element(v_t, v_t + offset, v_t + state.pos);
+		SelectOffset(v_t, state.pos, offset);
 		target = v_t[offset];
 	}
 };
@@ -241,7 +248,7 @@ struct ReservoirQuantileListOperation : public ReservoirQuantileOperation {
 		for (size_t q = 0; q < entry.length; ++q) {
 			const auto &quantile = bind_data.quantiles[q];
 			auto offset = (idx_t)((double)(state.pos - 1) * quantile);
-			std::nth_element(v_t, v_t + offset, v_t + state.pos);
+			SelectOffset(v_t, state.pos, offset);
 			rdata[ridx + q] = v_t[offset];
 		}
 

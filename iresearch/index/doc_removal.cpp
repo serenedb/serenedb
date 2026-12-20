@@ -33,6 +33,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/ordering/radix_sort.hpp"
 
 namespace irs {
 namespace {
@@ -296,9 +297,9 @@ void MapRows(std::span<const DocMap> maps, std::span<const uint64_t> rows,
       return;
     }
     if (maps[next].targets) {
-      absl::c_sort(mapped, [](const MappedRow& lhs, const MappedRow& rhs) {
-        return lhs.row < rhs.row;
-      });
+      ordering::RadixSortInPlace(
+        std::span{mapped},
+        ordering::OneWord{[](const MappedRow& row) { return row.row; }});
     }
     out(maps[next], mapped);
     mapped.clear();

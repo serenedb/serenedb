@@ -27,6 +27,9 @@
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/search/top/make.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/ordering/radix_sort.hpp>
+#include <iresearch/utils/ordering/select.hpp>
+#include <iresearch/utils/ordering/unstable_sort.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <numeric>
 
@@ -78,8 +81,7 @@ void PublishHits(ScanGlobalState& g, TopKLocalState& l) {
   auto hits = l.collector ? l.hit_slice.first(l.collector->AcceptedCount())
                           : l.hit_slice.first(0);
   if (hits.size() > t.limit) {
-    std::nth_element(hits.begin(), hits.begin() + t.limit, hits.end(),
-                     BetterScore{});
+    irs::ordering::Select(hits.data(), hits.size(), t.limit, BetterScore{});
     hits = hits.first(t.limit);
   }
   t.accepted[l.worker].store(static_cast<uint32_t>(hits.size()),
@@ -99,7 +101,7 @@ void Merge(ScanGlobalState& g, TopKLocalState& l) {
   std::span<irs::ScoreDoc> all{t.hits.data(), total};
   const auto want = static_cast<size_t>(t.limit);
   if (all.size() > want) {
-    std::nth_element(all.begin(), all.begin() + want, all.end(), BetterScore{});
+    irs::ordering::Select(all.data(), all.size(), want, BetterScore{});
     all = all.first(want);
   }
   t.answer.assign(all.begin(), all.end());
@@ -354,11 +356,12 @@ void BuildAnswer(duckdb::ClientContext& ctx, ScanGlobalState& g,
   };
   const auto want = static_cast<size_t>(t.limit);
   if (l.answer_order.size() > want) {
-    std::nth_element(l.answer_order.begin(), l.answer_order.begin() + want,
-                     l.answer_order.end(), better);
+    irs::ordering::Select(l.answer_order.data(), l.answer_order.size(), want,
+                          better);
     l.answer_order.resize(want);
   }
-  absl::c_sort(l.answer_order, better);
+  irs::ordering::UnstableSort(l.answer_order.data(), l.answer_order.size(),
+                              better);
   if (t.offset != 0) {
     l.answer_order.erase(l.answer_order.begin(),
                          l.answer_order.begin() +
@@ -386,9 +389,10 @@ void EmitNext(RankedLocalState& l, duckdb::DataChunk& output) {
 }  // namespace
 
 void SortByAddress(std::span<irs::ScoreDoc> hits) {
-  absl::c_sort(hits, [](const irs::ScoreDoc& l, const irs::ScoreDoc& r) {
-    return std::pair{l.segment_idx, l.doc} < std::pair{r.segment_idx, r.doc};
-  });
+  irs::ordering::RadixSortInPlace(
+    hits, irs::ordering::OneWord{[](const irs::ScoreDoc& hit) {
+      return uint64_t{hit.segment_idx} << 32 | static_cast<uint32_t>(hit.doc);
+    }});
 }
 
 std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(

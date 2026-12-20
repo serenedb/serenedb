@@ -29,7 +29,6 @@
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
-#include <iresearch/common/vector_operations/unary_executor.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/function/create_sort_key.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
@@ -139,7 +138,7 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   }
   auto& allocator = duckdb::Allocator::Get(*_context);
   prepared.input.Initialize(allocator, types);
-  prepared.encoder.emplace(allocator, types);
+  prepared.encoder.emplace(parts);
   prepared.keys.Initialize(allocator, {duckdb::LogicalType::BLOB});
 }
 
@@ -194,34 +193,10 @@ std::optional<std::string> ConstraintKeyText(
   return out;
 }
 
-KeyEncoder::KeyEncoder(duckdb::Allocator& allocator,
-                       const std::vector<duckdb::LogicalType>& types)
-  : _modifiers(types.size(), kKeyOrder) {
-  std::vector<duckdb::LogicalType> intervals;
-  for (size_t i = 0; i != types.size(); ++i) {
-    if (types[i].id() == duckdb::LogicalTypeId::INTERVAL) {
-      _intervals.push_back(i);
-      intervals.push_back(types[i]);
-    }
-  }
-  if (!intervals.empty()) {
-    _normalized.Initialize(allocator, intervals);
-  }
-}
+KeyEncoder::KeyEncoder(size_t parts) : _modifiers(parts, kKeyOrder) {}
 
 void KeyEncoder::Encode(duckdb::DataChunk& input, duckdb::Vector& keys) {
   const auto count = input.size();
-  if (!_intervals.empty()) {
-    _normalized.Reset();
-    for (size_t i = 0; i != _intervals.size(); ++i) {
-      auto& column = input.data[_intervals[i]];
-      auto& normalized = _normalized.data[i];
-      duckdb::UnaryExecutor::Execute<duckdb::interval_t, duckdb::interval_t>(
-        column, normalized, count,
-        [](duckdb::interval_t value) { return value.Normalize(); });
-      column.Reference(normalized);
-    }
-  }
   duckdb::CreateSortKeyHelpers::CreateSortKey(input, _modifiers, keys);
   for (auto& column : input.data) {
     column.ToUnifiedFormat(_format);

@@ -81,76 +81,24 @@ struct IEJoinUnion {
 		}
 	}
 
-	template <typename T>
-	static inline bool Compare(const T &lhs, const T &rhs, const bool strict) {
-		const bool less_than = lhs < rhs;
-		if (!less_than && !strict) {
-			return !(rhs < lhs);
-		}
-		return less_than;
-	}
-
 	static idx_t AppendKey(ExecutionContext &context, InterruptState &interrupt, SortedTable &table,
 	                       ExpressionExecutor &executor, SortedTable &marked, int64_t increment, int64_t rid,
 	                       const ChunkRange &range);
 
 	static std::unique_ptr<ColumnDataCollection> ExtractColumn(SortedTable &table, idx_t col_idx,
-	                                                      BufferManager &buffer_manager) {
-		auto &collection = *table.sorted->payload_data;
-		std::vector<column_t> scan_ids(1, col_idx);
-		TupleDataScanState scan_state;
-		collection.InitializeScan(scan_state, scan_ids);
-
-		DataChunk payload;
-		collection.InitializeScanChunk(scan_state, payload);
-
-		auto result = std::make_unique<ColumnDataCollection>(buffer_manager, payload.GetTypes());
-		ColumnDataAppendState append_state;
-		result->InitializeAppend(append_state);
-		while (collection.Scan(scan_state, payload)) {
-			result->Append(append_state, payload);
-		}
-
-		return result;
-	}
+	                                                      BufferManager &buffer_manager);
 
 	class UnionIterator {
 	public:
-		UnionIterator(SortedTable &table, bool strict) : state(table.CreateIteratorState()), strict(strict) {
+		explicit UnionIterator(SortedTable &table) : rows(*table.sorted) {
 		}
 
-		inline idx_t GetIndex() const {
-			return index;
+		const irs::ordering::WordRow &operator*() {
+			return rows.At(index);
 		}
 
-		inline void SetIndex(idx_t i) {
-			index = i;
-		}
-
-		inline idx_t GetChunkIndex() const {
-			idx_t chunk_idx;
-			idx_t tuple_idx;
-			state->RandomAccess(chunk_idx, tuple_idx, index);
-			return chunk_idx;
-		}
-
-		inline void SetChunkIndex(idx_t chunk_idx) {
-			index = state->GetDivisor() * chunk_idx;
-		}
-
-		UnionIterator &operator++() {
-			++index;
-			return *this;
-		}
-
-		void Repin() {
-			state->SetKeepPinned(true);
-			state->SetPinPayload(true);
-		}
-
-		std::unique_ptr<ExternalBlockIteratorState> state;
+		irs::SortedRows::Reader rows;
 		idx_t index = 0;
-		const bool strict;
 	};
 
 	IEJoinUnion(SortedTable &l2, ColumnDataCollection &li, ColumnDataCollection &p,
@@ -162,18 +110,13 @@ struct IEJoinUnion {
 
 	//! Start the current row.
 	//! Returns false if there are no more rows to process
-	template <SortKeyType SORT_KEY_TYPE>
 	bool NextRow();
-
-	//! NextRow pointer to member for the sort key type.
-	using next_row_t = bool (duckdb::IEJoinUnion::*)();
-	next_row_t next_row_func;
 
 	//! Finish this row and move to the next one.
 	//! Returns false if there are no more rows to process
 	bool FinishRow() {
 		++i;
-		return (this->*next_row_func)();
+		return NextRow();
 	}
 
 	//! Inverted loop
@@ -193,8 +136,10 @@ struct IEJoinUnion {
 	idx_t i;
 	idx_t n_j;
 	idx_t j;
-	std::unique_ptr<UnionIterator> op2;
-	std::unique_ptr<UnionIterator> off2;
+	const irs::RowFormat::Plan::Keys keys;
+	const bool strict;
+	UnionIterator op2;
+	UnionIterator off2;
 	int64_t lrid = std::numeric_limits<int64_t>::max();
 
 	//! ANTI JOIN bookmark

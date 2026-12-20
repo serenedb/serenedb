@@ -5,6 +5,7 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/common/clustered_aggregate.hpp"
 #include <utility>
 #include "iresearch/common/types/string_type.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -12,192 +13,71 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/enums/order_type.hpp"
+#include "iresearch/function/aggregate/arena_value.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-#include "pdqsort.h"
-#include <new>
+#include "iresearch/utils/ordering/loser_tree.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
+
+#include <absl/container/fixed_array.h>
+
+#include <type_traits>
 
 namespace duckdb {
 
 //! The min/max/arg_min/arg_max "n" aggregates require the requested n to be strictly smaller than this value
 static constexpr int64_t MIN_MAX_N_MAX_VALUE = 1000000;
 
-// For basic types
-template <class T>
-struct HeapEntry {
-	T value;
-
-	void Assign(ArenaAllocator &allocator, const T &val) {
-		value = val;
+struct NoValue {
+	void Assign(ArenaAllocator &allocator, const NoValue &val) {
 	}
 };
 
-// For strings that require arena allocation
-template <>
-struct HeapEntry<string_t> {
-	string_t value;
-	uint32_t capacity;
-	data_ptr_t allocated_data;
+template <typename K, typename COMPARATOR>
+struct BestNKeys {
+	struct Node {
+		K key;
+		uint32_t slot;
+	};
 
-	HeapEntry() : value(), capacity(0), allocated_data(nullptr) {
-	}
-
-	// Not copyable
-	HeapEntry(const HeapEntry &other) = delete;
-	HeapEntry &operator=(const HeapEntry &other) = delete;
-
-	// But movable
-	HeapEntry(HeapEntry &&other) noexcept : value(other.value), capacity(other.capacity) {
-		allocated_data = other.allocated_data;
-		other.allocated_data = nullptr;
-	}
-
-	HeapEntry &operator=(HeapEntry &&other) noexcept {
-		value = other.value;
-		capacity = other.capacity;
-		allocated_data = other.allocated_data;
-		other.allocated_data = nullptr;
-		return *this;
-	}
-
-	void Assign(ArenaAllocator &allocator, const string_t &new_val) {
-		if (new_val.IsInlined()) {
-			value = new_val;
-			return;
-		}
-
-		// Short path for first assignment
-		if (allocated_data == nullptr) {
-			auto new_size = UnsafeNumericCast<uint32_t>(new_val.GetSize());
-			auto new_capacity = NextPowerOfTwo(new_size);
-			if (new_capacity > string_t::MAX_STRING_SIZE) {
-				throw ObjectSizeException("Resulting string/blob too large!");
-			}
-			capacity = UnsafeNumericCast<uint32_t>(new_capacity);
-			allocated_data = allocator.Allocate(capacity);
-			memcpy(allocated_data, new_val.GetData(), new_size);
-			value = string_t(const_char_ptr_cast(allocated_data), new_size);
-			return;
-		}
-
-		// double allocation until value fits
-		if (capacity < new_val.GetSize()) {
-			auto old_size = capacity;
-			auto new_size = UnsafeNumericCast<uint32_t>(new_val.GetSize());
-			auto new_capacity = NextPowerOfTwo(new_size);
-			if (new_capacity > string_t::MAX_STRING_SIZE) {
-				throw ObjectSizeException("Resulting string/blob too large!");
-			}
-			do {
-				capacity *= 2;
-			} while (capacity < new_val.GetSize());
-			allocated_data = allocator.Reallocate(allocated_data, old_size, capacity);
-		}
-		auto new_size = UnsafeNumericCast<uint32_t>(new_val.GetSize());
-		memcpy(allocated_data, new_val.GetData(), new_size);
-		value = string_t(const_char_ptr_cast(allocated_data), new_size);
-	}
-};
-
-template <class T, class T_COMPARATOR>
-class UnaryAggregateHeap {
-public:
-	UnaryAggregateHeap() = default;
-
-	UnaryAggregateHeap(ArenaAllocator &allocator, idx_t capacity_p) {
-		Initialize(allocator, capacity_p);
-	}
-
-	void Initialize(ArenaAllocator &allocator, const idx_t capacity_p) {
-		capacity = capacity_p;
-		auto ptr = allocator.AllocateAligned(capacity * sizeof(HeapEntry<T>));
-		memset(ptr, 0, capacity * sizeof(HeapEntry<T>));
-		heap = reinterpret_cast<HeapEntry<T> *>(ptr);
-		size = 0;
-	}
-
-	bool IsEmpty() const {
-		return size == 0;
-	}
-	idx_t Size() const {
-		return size;
-	}
-	idx_t Capacity() const {
-		return capacity;
-	}
-
-	void Insert(ArenaAllocator &allocator, const T &value) {
-		D_ASSERT(capacity != 0); // must be initialized
-
-		// If the heap is not full, insert the value into a new slot
-		if (size < capacity) {
-			heap[size++].Assign(allocator, value);
-			std::push_heap(heap, heap + size, Compare());
-			if (size == capacity) {
-				worst = heap[0].value;
-			}
-		}
-		// If the heap is full, check if the value is greater than the smallest value in the heap
-		// If it is, assign the new value to the slot and re-heapify
-		else if (T_COMPARATOR::Operation(value, worst)) {
-			std::pop_heap(heap, heap + size, Compare());
-			heap[size - 1].Assign(allocator, value);
-			std::push_heap(heap, heap + size, Compare());
-			worst = heap[0].value;
-		}
-		D_ASSERT(std::is_heap(heap, heap + size, Compare()));
-	}
-
-	void Insert(ArenaAllocator &allocator, const UnaryAggregateHeap &other) {
-		for (idx_t slot = 0; slot < other.Size(); slot++) {
-			Insert(allocator, other.heap[slot].value);
-		}
-	}
-
-	HeapEntry<T> *SortAndGetHeap() {
-		duckdb_pdqsort::pdqsort_branchless(heap, heap + size, Compare());
-		return heap;
-	}
-
-	static const T &GetValue(const HeapEntry<T> &slot) {
-		return slot.value;
-	}
-
-private:
-	struct Compare {
-		bool operator()(const HeapEntry<T> &left, const HeapEntry<T> &right) const {
-			return T_COMPARATOR::Operation(left.value, right.value);
+	struct WorstFirst {
+		bool operator()(const Node &other, const Node &current) const {
+			return COMPARATOR::Operation(current.key, other.key);
 		}
 	};
 
-	idx_t capacity;
-	HeapEntry<T> *heap;
-	idx_t size;
-	T worst;
-};
-
-struct List {
-	uint32_t capacity;
-	uint32_t size;
-	List *next;
-};
-
-template <class K, class V, class K_COMPARATOR>
-class BinaryAggregateHeap {
-	using STORAGE_TYPE = std::pair<HeapEntry<K>, HeapEntry<V>>;
-
-public:
-	BinaryAggregateHeap() = default;
-
-	BinaryAggregateHeap(ArenaAllocator &allocator, idx_t capacity_p) {
-		Initialize(allocator, capacity_p);
+	static void BuildTree(Node *nodes, const idx_t count) {
+		absl::FixedArray<Node> losers(2 * count);
+		std::copy_n(nodes, count, losers.data() + count);
+		irs::ordering::BuildLosers(losers.data(), count, WorstFirst());
+		std::copy_n(losers.data(), count, nodes);
 	}
 
+	static void Sort(Node *nodes, const idx_t count) {
+		irs::ordering::UnstableSort(nodes, count, [](const Node &lhs, const Node &rhs) {
+			return COMPARATOR::Operation(lhs.key, rhs.key);
+		});
+	}
+};
+
+template <typename K, typename V, typename COMPARATOR>
+class BestNValues {
+	using Keys = BestNKeys<K, COMPARATOR>;
+	using Node = typename Keys::Node;
+
+	static constexpr bool OWNS_KEYS = std::is_same_v<K, string_t>;
+	static constexpr bool HAS_VALUES = !std::is_same_v<V, NoValue>;
+
+	using Value = std::conditional_t<HAS_VALUES, ArenaValue<V>, NoValue>;
+
+public:
 	void Initialize(ArenaAllocator &allocator, const idx_t capacity_p) {
 		capacity = capacity_p;
-		allocated_capacity = 0;
-		heap = nullptr;
+		allocated = 0;
 		size = 0;
+		nodes = nullptr;
+		keys = nullptr;
+		values = nullptr;
 	}
 
 	bool IsEmpty() const {
@@ -210,84 +90,99 @@ public:
 		return capacity;
 	}
 
-	void Insert(ArenaAllocator &allocator, const K &key, const V &value) {
-		D_ASSERT(capacity != 0); // must be initialized
+	bool Rejects(const K &key) const {
+		return size == capacity && !COMPARATOR::Operation(key, worst);
+	}
 
-		// If the heap is not full, insert the value into a new slot
-		if (size < capacity) {
-			if (size == allocated_capacity) {
-				Grow(allocator);
+	void Insert(ArenaAllocator &allocator, const K &key, const V &value = V()) {
+		D_ASSERT(capacity != 0 && !Rejects(key));
+		if (size == capacity) {
+			const auto slot = nodes[0].slot;
+			irs::ordering::ReplayLosers(nodes, capacity, slot, Store(allocator, slot, key, value),
+			                            typename Keys::WorstFirst());
+			worst = nodes[0].key;
+			return;
+		}
+		if (size == allocated) {
+			Grow(allocator);
+		}
+		nodes[size] = Store(allocator, UnsafeNumericCast<uint32_t>(size), key, value);
+		if (++size == capacity) {
+			Keys::BuildTree(nodes, capacity);
+			worst = nodes[0].key;
+		}
+	}
+
+	void Insert(ArenaAllocator &allocator, const BestNValues &other) {
+		for (idx_t i = 0; i < other.size; i++) {
+			const auto &node = other.nodes[i];
+			if (Rejects(node.key)) {
+				continue;
 			}
-			heap[size].first.Assign(allocator, key);
-			heap[size].second.Assign(allocator, value);
-			size++;
-			std::push_heap(heap, heap + size, Compare());
-			if (size == capacity) {
-				worst = heap[0].first.value;
+			if constexpr (HAS_VALUES) {
+				Insert(allocator, node.key, other.values[node.slot].value);
+			} else {
+				Insert(allocator, node.key);
 			}
 		}
-		// If the heap is full, check if the value is greater than the smallest value in the heap
-		// If it is, assign the new value to the slot and re-heapify
-		else if (K_COMPARATOR::Operation(key, worst)) {
-			std::pop_heap(heap, heap + size, Compare());
-			heap[size - 1].first.Assign(allocator, key);
-			heap[size - 1].second.Assign(allocator, value);
-			std::push_heap(heap, heap + size, Compare());
-			worst = heap[0].first.value;
+	}
+
+	template <typename OP>
+	void VisitSorted(OP &&operation) {
+		Keys::Sort(nodes, size);
+		for (idx_t i = 0; i < size; i++) {
+			if constexpr (HAS_VALUES) {
+				operation(values[nodes[i].slot].value);
+			} else {
+				operation(nodes[i].key);
+			}
 		}
-		D_ASSERT(std::is_heap(heap, heap + size, Compare()));
-	}
-
-	void Insert(ArenaAllocator &allocator, const BinaryAggregateHeap &other) {
-		for (idx_t slot = 0; slot < other.Size(); slot++) {
-			Insert(allocator, other.heap[slot].first.value, other.heap[slot].second.value);
-		}
-	}
-
-	STORAGE_TYPE *SortAndGetHeap() {
-		duckdb_pdqsort::pdqsort_branchless(heap, heap + size, Compare());
-		return heap;
-	}
-
-	static const V &GetValue(const STORAGE_TYPE &slot) {
-		return slot.second.value;
 	}
 
 private:
-	void Grow(ArenaAllocator &allocator) {
-		D_ASSERT(allocated_capacity < capacity);
-		const auto old_allocated_capacity = allocated_capacity;
-		if (allocated_capacity == 0) {
-			allocated_capacity = 1;
-		} else if (allocated_capacity > capacity / 2) {
-			allocated_capacity = capacity;
+	Node Store(ArenaAllocator &allocator, const uint32_t slot, const K &key, const V &value) {
+		if constexpr (HAS_VALUES) {
+			values[slot].Assign(allocator, value);
+		}
+		if constexpr (OWNS_KEYS) {
+			keys[slot].Assign(allocator, key);
+			return {keys[slot].value, slot};
 		} else {
-			if (!TryMultiplyOperator::Operation(allocated_capacity, static_cast<idx_t>(2), allocated_capacity)) {
-				throw OutOfRangeException("Overflow of 'allocated_capacity' in BinaryAggregateHeap::Grow");
-			}
+			return {key, slot};
 		}
-
-		const auto old_size = old_allocated_capacity * sizeof(STORAGE_TYPE);
-		idx_t new_size;
-		if (!TryMultiplyOperator::Operation(allocated_capacity, static_cast<idx_t>(sizeof(STORAGE_TYPE)), new_size)) {
-			throw OutOfRangeException("Overflow of 'new_size' in BinaryAggregateHeap::Grow");
-		}
-		auto ptr = heap ? allocator.ReallocateAligned(reinterpret_cast<data_ptr_t>(heap), old_size, new_size)
-		                : allocator.AllocateAligned(new_size);
-		memset(ptr + old_size, 0, new_size - old_size);
-		heap = reinterpret_cast<STORAGE_TYPE *>(ptr);
 	}
 
-	struct Compare {
-		bool operator()(const STORAGE_TYPE &left, const STORAGE_TYPE &right) const {
-			return K_COMPARATOR::Operation(left.first.value, right.first.value);
+	void Grow(ArenaAllocator &allocator) {
+		static constexpr idx_t FIRST_SIZE = 4;
+		const auto grown = MinValue(capacity, MaxValue(2 * allocated, FIRST_SIZE));
+		GrowArray(allocator, nodes, grown);
+		if constexpr (OWNS_KEYS) {
+			GrowArray(allocator, keys, grown);
 		}
-	};
+		if constexpr (HAS_VALUES) {
+			GrowArray(allocator, values, grown);
+		}
+		allocated = grown;
+	}
+
+	template <typename T>
+	void GrowArray(ArenaAllocator &allocator, T *&items, const idx_t grown) {
+		const auto old_size = allocated * sizeof(T);
+		const auto new_size = grown * sizeof(T);
+		auto ptr = items ? allocator.ReallocateAligned(reinterpret_cast<data_ptr_t>(items), old_size, new_size)
+		                 : allocator.AllocateAligned(new_size);
+		if constexpr (std::is_same_v<T, ArenaValue<string_t>>) {
+			memset(ptr + old_size, 0, new_size - old_size);
+		}
+		items = reinterpret_cast<T *>(ptr);
+	}
 
 	idx_t capacity = 0;
-	idx_t allocated_capacity = 0;
-	STORAGE_TYPE *heap = nullptr;
+	idx_t allocated = 0;
 	idx_t size = 0;
+	Node *nodes = nullptr;
+	ArenaValue<K> *keys = nullptr;
+	Value *values = nullptr;
 	K worst;
 };
 
@@ -364,6 +259,7 @@ struct MinMaxStringValue {
 };
 
 // Use sort key to serialize/deserialize values
+template <SortKeyUse USE>
 struct MinMaxFallbackValue {
 	using TYPE = string_t;
 	using EXTRA_STATE = Vector;
@@ -386,7 +282,7 @@ struct MinMaxFallbackValue {
 	                        const bool nulls_last) {
 		auto order_by_null_type = nulls_last ? OrderByNullType::NULLS_LAST : OrderByNullType::NULLS_FIRST;
 		const OrderModifiers modifiers(OrderType::ASCENDING, order_by_null_type);
-		CreateSortKeyHelpers::CreateSortKeyWithValidity(input, extra_state, modifiers);
+		CreateSortKeyHelpers::CreateSortKeyWithValidity(input, extra_state, modifiers, input.size(), USE);
 		input.Flatten();
 		extra_state.ToUnifiedFormat(format);
 	}
@@ -536,13 +432,12 @@ struct MinMaxNOperation {
 		}
 
 		if (!target.is_initialized) {
-			target.Initialize(aggr_input.allocator, source.heap.Capacity());
-		} else if (source.heap.Capacity() != target.heap.Capacity()) {
+			target.Initialize(aggr_input.allocator, source.best.Capacity());
+		} else if (source.best.Capacity() != target.best.Capacity()) {
 			throw InvalidInputException("Mismatched n values in min/max/arg_min/arg_max");
 		}
 
-		// Merge the heaps
-		target.heap.Insert(aggr_input.allocator, source.heap);
+		target.best.Insert(aggr_input.allocator, source.best);
 	}
 
 	template <class STATE>
@@ -564,7 +459,7 @@ struct MinMaxNOperation {
 		for (idx_t i = 0; i < count; i++) {
 			const auto state_idx = state_format.sel->get_index(i);
 			auto &state = *states[state_idx];
-			new_entries += state.heap.Size();
+			new_entries += state.best.Size();
 		}
 
 		// Resize the list vector to fit the new entries
@@ -578,7 +473,7 @@ struct MinMaxNOperation {
 			const auto state_idx = state_format.sel->get_index(i);
 			auto &state = *states[state_idx];
 
-			if (!state.is_initialized || state.heap.IsEmpty()) {
+			if (!state.is_initialized || state.best.IsEmpty()) {
 				result_data.WriteNull();
 				continue;
 			}
@@ -586,15 +481,12 @@ struct MinMaxNOperation {
 			// Add the entries to the list vector
 			list_entry_t list_entry;
 			list_entry.offset = current_offset;
-			list_entry.length = state.heap.Size();
+			list_entry.length = state.best.Size();
 			result_data.WriteValue(list_entry);
 
-			// Turn the heap into a sorted list, invalidating the heap property
-			auto heap = state.heap.SortAndGetHeap();
-
-			for (idx_t slot = 0; slot < state.heap.Size(); slot++) {
-				STATE::VAL_TYPE::Assign(child_data, current_offset++, state.heap.GetValue(heap[slot]), nulls_last);
-			}
+			state.best.VisitSorted([&](const auto &value) {
+				STATE::VAL_TYPE::Assign(child_data, current_offset++, value, nulls_last);
+			});
 		}
 
 		D_ASSERT(current_offset == old_len + new_entries);
@@ -609,6 +501,59 @@ struct MinMaxNOperation {
 
 	static bool IgnoreNull() {
 		return true;
+	}
+
+	template <typename STATE>
+	IRS_NO_INLINE static void InitializeState(STATE &state, const UnifiedVectorFormat &n_format, const idx_t row,
+	                                          ArenaAllocator &allocator, const char *function_name) {
+		const auto n_idx = n_format.sel->get_index(row);
+		if (!n_format.validity.RowIsValid(n_idx)) {
+			throw InvalidInputException("Invalid input for %s: n value cannot be NULL", function_name);
+		}
+		const auto n = UnifiedVectorFormat::GetData<int64_t>(n_format)[n_idx];
+		if (n <= 0) {
+			throw InvalidInputException("Invalid input for %s: n value must be > 0", function_name);
+		}
+		if (n >= MIN_MAX_N_MAX_VALUE) {
+			throw InvalidInputException("Invalid input for %s: n value must be < %d", function_name,
+			                            MIN_MAX_N_MAX_VALUE);
+		}
+		state.Initialize(allocator, UnsafeNumericCast<idx_t>(n));
+	}
+
+	template <typename STATE, typename ROWS>
+	static void Update(Vector inputs[], AggregateInputData &aggr_input, idx_t, Vector &state_vector, idx_t count) {
+		ROWS rows(inputs, aggr_input);
+		UnifiedVectorFormat state_format;
+		state_vector.ToUnifiedFormat(state_format);
+		const auto states = UnifiedVectorFormat::GetData<STATE *>(state_format);
+		for (idx_t i = 0; i < count; i++) {
+			rows.Insert(*states[state_format.sel->get_index(i)], i);
+		}
+	}
+
+	template <typename STATE, typename ROWS>
+	static void ClusterUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t, const ClusteredAggr &clustered,
+	                          idx_t) {
+		ROWS rows(inputs, aggr_input);
+		for (const auto &run : clustered.runs()) {
+			auto &state = *reinterpret_cast<STATE *>(run.state);
+			for (idx_t i = 0; i < run.count; i++) {
+				rows.Insert(state, run.sel ? run.sel[i] : i);
+			}
+		}
+	}
+
+	template <typename STATE, typename ROWS, typename FUNCTION>
+	static void SetCallbacks(FUNCTION &function) {
+		function.SetStateSizeCallback(AggregateFunction::StateSize<STATE>);
+		function.SetStateInitCallback(
+		    AggregateFunction::StateInitialize<STATE, MinMaxNOperation, AggregateDestructorType::LEGACY>);
+		function.SetStateUpdateCallback(Update<STATE, ROWS>);
+		function.SetStateClusterUpdateCallback(ClusterUpdate<STATE, ROWS>);
+		function.SetStateCombineCallback(AggregateFunction::StateCombine<STATE, MinMaxNOperation>);
+		function.SetStateFinalizeCallback(Finalize<STATE>);
+		function.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, MinMaxNOperation>);
 	}
 };
 

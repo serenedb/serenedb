@@ -332,7 +332,7 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 void PhysicalHashAggregate::FuseTopN(idx_t offset) {
 	auto &data = grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
-	D_ASSERT(group_limit.limit.GetIndex() != 0 && GroupedAggregateData::SortKeysMatchValues(data.groups));
+	D_ASSERT(group_limit.limit.GetIndex() != 0);
 	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
 	group_limit.columns = group_limit.KeyColumns(data.groups.size());
 	group_limit.order = group_limit.KeyOrder(group_limit.columns.size());

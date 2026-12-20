@@ -854,6 +854,11 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	}
 }
 
+std::unique_ptr<TemporaryRunFile> StandardBufferManager::CreateTemporaryRunFile(MemoryTag tag) {
+	RequireTemporaryDirectory();
+	return temporary_directory.handle->GetTempFile().CreateRunFile(evicted_data_per_tag[uint8_t(tag)]);
+}
+
 bool StandardBufferManager::HasTemporaryDirectory() const {
 	absl::MutexLock guard(temporary_directory.lock);
 	return !temporary_directory.path.empty();

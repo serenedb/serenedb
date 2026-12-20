@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/planner/bound_query_node.hpp"
 
@@ -33,7 +32,6 @@ public:
 	//! Dynamic table filter (if any)
 	std::shared_ptr<DynamicFilterData> dynamic_filter;
 	std::vector<idx_t> projections;
-	SortKeyType sort_key_type;
 
 public:
 	// Source interface

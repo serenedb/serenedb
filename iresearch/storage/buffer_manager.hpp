@@ -19,6 +19,7 @@
 namespace duckdb {
 class BlockMemory;
 class Allocator;
+class TemporaryRunFile;
 class AsyncTask;
 class BufferPool;
 class TemporaryMemoryManager;
@@ -135,6 +136,7 @@ public:
 	virtual void SetTemporaryDirectory(const std::string &new_dir);
 	//! Returns true, if the path to the temporary file directory is not empty.
 	virtual bool HasTemporaryDirectory() const;
+	virtual std::unique_ptr<TemporaryRunFile> CreateTemporaryRunFile(MemoryTag tag);
 
 	//! Construct a managed buffer.
 	virtual std::unique_ptr<FileBuffer> ConstructManagedBuffer(idx_t size, idx_t block_header_size,

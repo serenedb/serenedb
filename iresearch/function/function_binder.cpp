@@ -1157,18 +1157,22 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 		break;
 	}
 	case LogicalTypeId::LIST:
+	case LogicalTypeId::MAP:
 	case LogicalTypeId::ARRAY: {
-		auto &source_child = source_type.id() == LogicalTypeId::LIST ? ListType::GetChildType(source_type)
-		                                                             : ArrayType::GetChildType(source_type);
-		auto &target_child = target.id() == LogicalTypeId::LIST    ? ListType::GetChildType(target)
+		const bool target_is_list = target.id() == LogicalTypeId::LIST || target.id() == LogicalTypeId::MAP;
+		auto &source_child = source_type.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(source_type)
+		                                                              : ListType::GetChildType(source_type);
+		auto &target_child = target_is_list                        ? ListType::GetChildType(target)
 		                     : target.id() == LogicalTypeId::ARRAY ? ArrayType::GetChildType(target)
 		                                                           : source_child;
 		ExtractCollationFromType(source_child, target_child, collations);
 		break;
 	}
 	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
-		auto &target_type = StructType::IsStruct(target) && target.HasParameters() ? target : source_type;
+	case LogicalTypeId::TUPLE:
+	case LogicalTypeId::UNION: {
+		const bool target_has_fields = StructType::IsStruct(target) || target.id() == LogicalTypeId::UNION;
+		auto &target_type = target_has_fields && target.HasParameters() ? target : source_type;
 		auto &source_children = StructType::GetChildTypes(source_type);
 		auto &target_children = StructType::GetChildTypes(target_type);
 
@@ -1215,17 +1219,24 @@ static LogicalType ApplyCollationToType(const LogicalType &type, const FunctionC
 		return collations.collation.empty() ? type : LogicalType::VARCHAR_COLLATION(collations.collation);
 	case LogicalTypeId::LIST:
 		return LogicalType::LIST(ApplyCollationToType(ListType::GetChildType(type), collations));
+	case LogicalTypeId::MAP:
+		return LogicalType::MAP(ApplyCollationToType(ListType::GetChildType(type), collations));
 	case LogicalTypeId::ARRAY:
 		return LogicalType::ARRAY(ApplyCollationToType(ArrayType::GetChildType(type), collations),
 		                          ArrayType::GetSize(type));
 	case LogicalTypeId::STRUCT:
-	case LogicalTypeId::TUPLE: {
+	case LogicalTypeId::TUPLE:
+	case LogicalTypeId::UNION: {
 		auto children = StructType::GetChildTypes(type);
 		for (idx_t i = 0; i < children.size(); i++) {
 			auto entry = collations.fields.find(CollationFieldName(type, i));
 			if (entry != collations.fields.end()) {
 				children[i].second = ApplyCollationToType(children[i].second, *entry->second);
 			}
+		}
+		if (type.id() == LogicalTypeId::UNION) {
+			children.erase(children.begin());
+			return LogicalType::UNION(std::move(children));
 		}
 		return StructType::IsUnnamed(type) ? LogicalType::TUPLE(std::move(children))
 		                                   : LogicalType::STRUCT(std::move(children));

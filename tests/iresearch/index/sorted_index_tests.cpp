@@ -29,7 +29,7 @@
 #include <array>
 #include <cstdlib>
 #include <functional>
-#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/sorting/key_columns.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
@@ -562,9 +562,8 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   constexpr uint32_t kDocs = 20000;
   const std::vector<irs::SortKey> spec{{{.column = kTypedColumn}}};
   const auto key_bytes =
-    duckdb::RowSort::Bytes(
-      duckdb::TupleDataLayout::GetSortKeyWidth(duckdb::LogicalType::BIGINT), 1,
-      0) +
+    irs::KeyColumns::kSortingBytes +
+    irs::KeyColumns::ColumnBytes(duckdb::LogicalType::BIGINT) +
     sizeof(uint32_t);
   for (const bool sorted : {false, true}) {
     SCOPED_TRACE(sorted);
@@ -595,7 +594,7 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_within_the_limit) {
   }
 }
 
-TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
+TEST_P(SortedIndexTestCase, a_sorted_writer_counts_its_sort_by_several_keys) {
   constexpr size_t kLimit = size_t{256} << 10;
   constexpr uint32_t kDocs = 20000;
   constexpr irs::field_id kKeys = 3;
@@ -603,12 +602,10 @@ TEST_P(SortedIndexTestCase, a_sorted_writer_counts_the_arena_of_wide_keys) {
   for (irs::field_id k = 0; k != kKeys; ++k) {
     spec.push_back({.column = kTypedColumn + k});
   }
-  const auto width = kKeys * duckdb::TupleDataLayout::GetSortKeyWidth(
-                               duckdb::LogicalType::BIGINT);
   const auto row_bytes =
-    kKeys * sizeof(int64_t) +
-    sizeof(duckdb::SortKey<duckdb::SortKeyType::PAYLOAD_VARIABLE_32>) + width +
-    sizeof(uint32_t);
+    kKeys * (sizeof(int64_t) +
+             irs::KeyColumns::ColumnBytes(duckdb::LogicalType::BIGINT)) +
+    irs::KeyColumns::kSortingBytes + sizeof(uint32_t);
   auto options = WriterOptions(DEFAULT_ROW_GROUP_SIZE, SketchedColumns, spec);
   options.limits.memory = kLimit;
   const auto dir = MemoryDir();

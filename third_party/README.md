@@ -32,8 +32,7 @@ fork introduces, on our version branch.
 `fastText`, `llhttp`, `magic_enum`.
 
 11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
-`fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,
-`tdigest`, `utf8proc`, `vergesort`.
+`fsst`, `jaro_winkler`, `parquet`, `pcg`, `shapelib`, `tdigest`, `utf8proc`.
 
 3 directories in-tree as DuckDB itself keeps them, in its layout, include
 spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`

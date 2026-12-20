@@ -1,5 +1,6 @@
 #include "iresearch/storage/table/row_group_reorderer.hpp"
 
+#include "iresearch/common/bswap.hpp"
 #include "iresearch/common/type_util.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/statistics/numeric_stats.hpp"
@@ -48,6 +49,13 @@ bool Encode(const BaseStatistics &stats, bool min, OrderModifiers modifiers, dat
 		return VisitPhysicalType(stats.GetType().InternalType(),
 		                         [&]<class T>() { return EncodeNumeric<T>(stats, min, modifiers, key); });
 	}
+}
+
+RowGroupOrderKey InWordOrder(RowGroupOrderKey bytes) {
+	for (auto &word : bytes.words) {
+		word = BSwapIfLE(word);
+	}
+	return bytes;
 }
 
 struct RowGroupOffsetEntry {
@@ -257,11 +265,10 @@ RowGroupOrderKey RowGroupOrderKeys::Get(const BaseStatistics &stats, OrderByStat
                                         OrderByNullType null_order) {
 	auto key = RowGroupOrderKey();
 	if (!Encode(stats, order_by == OrderByStatistics::MIN, OrderModifiers(order_type, null_order),
-	            data_ptr_cast(&key.part0))) {
+	            data_ptr_cast(key.words))) {
 		return Null(null_order);
 	}
-	key.ByteSwap();
-	return key;
+	return InWordOrder(key);
 }
 
 RowGroupOrderKey RowGroupOrderKeys::Get(const Value &value, OrderType order_type, OrderByNullType null_order) {
@@ -275,28 +282,26 @@ RowGroupOrderKey RowGroupOrderKeys::Get(const Value &value, OrderType order_type
 		auto &str = StringValue::Get(value);
 		const string_t prefix(str.data(), UnsafeNumericCast<uint32_t>(MinValue<idx_t>(str.size(), STRING_PREFIX_SIZE)));
 		CreateSortKeyHelpers::CreateSortKey(value.type(), const_data_ptr_cast(&prefix), modifiers,
-		                                    data_ptr_cast(&key.part0));
+		                                    data_ptr_cast(key.words));
 	} else {
 		VisitPhysicalType(value.type().InternalType(), [&]<class T>() {
 			const auto data = value.GetValueUnsafe<T>();
 			CreateSortKeyHelpers::CreateSortKey(value.type(), const_data_ptr_cast(&data), modifiers,
-			                                    data_ptr_cast(&key.part0));
+			                                    data_ptr_cast(key.words));
 		});
 	}
-	key.ByteSwap();
-	return key;
+	return InWordOrder(key);
 }
 
 RowGroupOrderKey RowGroupOrderKeys::Null(OrderByNullType null_order) {
 	auto key = RowGroupOrderKey();
 	CreateSortKeyHelpers::CreateSortKey(LogicalType::SQLNULL, nullptr, OrderModifiers(OrderType::ASCENDING, null_order),
-	                                    data_ptr_cast(&key.part0));
-	key.ByteSwap();
-	return key;
+	                                    data_ptr_cast(key.words));
+	return InWordOrder(key);
 }
 
 bool RowGroupOrderKeys::IsNull(const RowGroupOrderKey &key, OrderByNullType null_order) {
-	const auto first_byte = static_cast<data_t>(key.part0 >> 56);
+	const auto first_byte = static_cast<data_t>(key.words[0] >> 56);
 	return CreateSortKeyHelpers::IsNullSortKey(&first_byte, null_order);
 }
 

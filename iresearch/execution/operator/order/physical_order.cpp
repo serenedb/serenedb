@@ -9,11 +9,11 @@ namespace duckdb {
 
 PhysicalOrder::PhysicalOrder(PhysicalPlan &physical_plan, ClientContext &context,
                              const std::vector<LogicalType> &input_types, std::vector<LogicalType> types,
-                             std::vector<BoundOrderByNode> orders, std::vector<idx_t> projections, idx_t estimated_cardinality,
-                             bool is_index_sort_p)
+                             std::vector<BoundOrderByNode> orders, std::vector<idx_t> projections,
+                             idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::ORDER_BY, std::move(types), estimated_cardinality),
-      orders(std::move(orders)), projections(std::move(projections)), is_index_sort(is_index_sort_p),
-      sort(context, this->orders, input_types, this->projections, is_index_sort) {
+      orders(std::move(orders)), projections(std::move(projections)),
+      sort(context, this->orders, input_types, this->projections) {
 }
 
 //===--------------------------------------------------------------------===//
@@ -51,7 +51,7 @@ SinkResultType PhysicalOrder::Sink(ExecutionContext &context, DataChunk &chunk, 
 	auto &gstate = input.global_state.Cast<OrderGlobalSinkState>();
 	auto &lstate = input.local_state.Cast<OrderLocalSinkState>();
 	if (!lstate.state) {
-		lstate.state = gstate.sort.GetLocalSinkState(context);
+		lstate.state = gstate.sort.GetLocalSinkState(context, *gstate.state);
 	}
 	OperatorSinkInput sort_input {*gstate.state, *lstate.state, input.interrupt_state};
 	return gstate.sort.Sink(context, chunk, sort_input);
@@ -85,8 +85,8 @@ ProgressData PhysicalOrder::GetSinkProgress(ClientContext &context, GlobalSinkSt
 //===--------------------------------------------------------------------===//
 class OrderGlobalSourceState : public GlobalSourceState {
 public:
-	explicit OrderGlobalSourceState(ClientContext &context, OrderGlobalSinkState &sink)
-	    : sort(sink.sort), state(sort.GetGlobalSourceState(context, *sink.state)) {
+	OrderGlobalSourceState(ClientContext &context, OrderGlobalSinkState &sink, optional_idx batch_size)
+	    : sort(sink.sort), state(sort.GetGlobalSourceState(context, *sink.state, batch_size)) {
 	}
 
 public:
@@ -116,7 +116,13 @@ std::unique_ptr<LocalSourceState> PhysicalOrder::GetLocalSourceState(ExecutionCo
 }
 
 std::unique_ptr<GlobalSourceState> PhysicalOrder::GetGlobalSourceState(ClientContext &context) const {
-	return std::make_unique<OrderGlobalSourceState>(context, sink_state->Cast<OrderGlobalSinkState>());
+	return GetGlobalSourceState(context, OperatorPartitionInfo::NoPartitionInfo());
+}
+
+std::unique_ptr<GlobalSourceState>
+PhysicalOrder::GetGlobalSourceState(ClientContext &context, const OperatorPartitionInfo &partition_info) const {
+	return std::make_unique<OrderGlobalSourceState>(context, sink_state->Cast<OrderGlobalSinkState>(),
+	                                                partition_info.preferred_batch_size);
 }
 
 SourceResultType PhysicalOrder::GetDataInternal(ExecutionContext &context, DataChunk &chunk,

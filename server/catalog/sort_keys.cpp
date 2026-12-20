@@ -64,8 +64,9 @@ std::vector<SortKey> ResolveSortKeys(
     std::unique_ptr<duckdb::Expression> probe =
       std::make_unique<duckdb::BoundReferenceExpression>(column.Type(),
                                                          duckdb::storage_t{0});
-    if (duckdb::ExpressionBinder::PushCollation(context, probe,
-                                                column.Type())) {
+    if (duckdb::ExpressionBinder::PushCollation(
+          context, probe, column.Type(),
+          duckdb::CollationType::SORT_KEY_COLLATIONS)) {
       if (column.Type().id() == duckdb::LogicalTypeId::VARCHAR) {
         std::string collation{duckdb::StringType::GetCollation(column.Type())};
         if (collation.empty()) {

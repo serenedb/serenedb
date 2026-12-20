@@ -871,14 +871,13 @@ TEST(InverterScatterTest, RemapFoldedDuplicateKeys) {
 }
 
 template<typename... T>
-size_t CapacityBytes(const std::vector<T>&... buffers) {
-  return ((buffers.capacity() * sizeof(T)) + ...);
+size_t CapacityBytes(const ScratchVector<T>&... scratch) {
+  return ((scratch.capacity() * sizeof(T)) + ...);
 }
 
 size_t ReorderBytes(const ScatterScratch& scratch) {
-  return CapacityBytes(scratch.doc_keys, scratch.doc_keys_alt, scratch.doc_pos,
-                       scratch.doc_pos_alt, scratch.occurrences,
-                       scratch.occurrences_alt, scratch.radix_counts);
+  return CapacityBytes(scratch.sorted_docs, scratch.sorted_positions,
+                       scratch.sorted_occurrences);
 }
 
 TEST(InverterScatterTest, RemapScratchStaysWithinItsBound) {

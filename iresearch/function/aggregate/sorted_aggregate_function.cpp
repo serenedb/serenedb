@@ -419,7 +419,7 @@ struct SortedAggregateFunction {
 
 		auto &sort = order_bind.sort;
 		auto global_sink = sort->GetGlobalSinkState(client);
-		auto local_sink = sort->GetLocalSinkState(context);
+		auto local_sink = sort->GetLocalSinkState(context, *global_sink);
 
 		//	Go through the states accumulating values to sort until we hit the sort threshold
 		idx_t unsorted_count = 0;
@@ -509,7 +509,7 @@ struct SortedAggregateFunction {
 
 			//	Create a new sort
 			global_sink = sort->GetGlobalSinkState(client);
-			local_sink = sort->GetLocalSinkState(context);
+			local_sink = sort->GetLocalSinkState(context, *global_sink);
 			unsorted_count = 0;
 		}
 

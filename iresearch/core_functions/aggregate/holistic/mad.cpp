@@ -242,13 +242,13 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 			if (!tree) {
 				window_state.UpdateFrames(partition, data, included, frames);
 			}
-			const auto n = tree ? tree->FrameRanges(partition, frames, ranges) : window_state.values.Size();
+			const auto n = tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
 			if (!n) {
 				rmask.Set(ridx, false);
 				continue;
 			}
 
-			med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(data, frames, n, result, quantile)
+			med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(data, ranges, frames.size(), n, result, quantile)
 			           : window_state.template WindowScalar<MEDIAN_TYPE, false>(n, result, quantile, bind_data.desc);
 
 			QuantileInterpolator<false> interp(quantile, n, false);

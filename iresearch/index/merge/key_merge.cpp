@@ -22,10 +22,10 @@
 
 #include <algorithm>
 #include <iresearch/common/fault_points.hpp>
-#include <iresearch/common/sorting/row_sort.hpp>
+#include <iresearch/common/sorting/key_columns.hpp>
+#include <iresearch/common/sorting/sorted_runs.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/common/types/row/tuple_data_layout.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/common/types/value.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -55,7 +55,7 @@
 namespace irs {
 namespace {
 
-class SegmentKeyReader final : public duckdb::PresortedMergeReader {
+class SegmentKeyReader final : public PresortedMergeReader {
  public:
   SegmentKeyReader(const SegmentView& reader, std::span<const KeyColumn> keys,
                    duckdb::ObjectCache* cache)
@@ -165,15 +165,28 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
   std::vector<std::unique_ptr<Column>> _columns;
 };
 
-class SegmentKeys final : public duckdb::PresortedMergeInput {
+class SegmentKeys final : public PresortedMergeInput {
  public:
   SegmentKeys(const SegmentView& reader, std::span<const KeyColumn> keys,
               duckdb::ObjectCache* cache)
     : _reader{reader}, _keys{keys}, _cache{cache} {}
 
-  duckdb::idx_t Count() const final { return _reader.Docs(); }
+  uint64_t Count() const final { return _reader.Docs(); }
 
-  std::unique_ptr<duckdb::PresortedMergeReader> CreateReader() const final {
+  KeyRange Range(size_t column, const duckdb::LogicalType& type,
+                 const duckdb::OrderModifiers& modifiers) const final {
+    const auto& key = _keys[column];
+    const auto* reader = _reader.Column(key.id);
+    if (!reader) {
+      return {.words = {}, .has_null = true};
+    }
+    const auto& statistics = reader->MergedStatistics();
+    auto range = KeyRange::Of(type, modifiers, &statistics);
+    range.has_null |= reader->RowCount() < _reader.Docs();
+    return range;
+  }
+
+  std::unique_ptr<PresortedMergeReader> CreateReader() const final {
     return std::make_unique<SegmentKeyReader>(_reader, _keys, _cache);
   }
 
@@ -187,14 +200,16 @@ class SortedRunsItem final : public MergeItem {
  public:
   SortedRunsItem(MergeDocMap& doc_map, std::vector<KeyColumn> keys,
                  const std::vector<duckdb::LogicalType>& types,
-                 std::vector<duckdb::OrderModifiers> modifiers, uint64_t rows,
-                 duckdb::ObjectCache* cache, MergeOrder& order)
+                 std::span<const duckdb::OrderModifiers> modifiers,
+                 uint64_t rows, duckdb::ObjectCache* cache, MergeOrder& order)
     : _doc_map{doc_map},
       _keys{std::move(keys)},
       _cache{cache},
       _order{order},
       _rows{rows},
-      _sort{std::in_place, types, std::move(modifiers), rows},
+      _sort{std::in_place, types, modifiers, rows,
+            KeyColumns::TextOwner::Columns},
+      _runs{std::in_place, *_sort, rows},
       _live(STANDARD_VECTOR_SIZE + doc_limits::kDocsSlack) {
     _chunk.InitializeEmpty(types);
   }
@@ -268,20 +283,21 @@ class SortedRunsItem final : public MergeItem {
   }
 
   void SortRun() {
-    _sort->SortRun();
+    _runs->SortRun();
     _sorted = _appended;
   }
 
   void Merge() {
     const auto count = std::min(_rows - _merged, kMergeStepRows);
     const auto written =
-      _sort->MergeRuns(std::span{_permutation}.subspan(_merged, count));
+      _runs->Merge(std::span{_permutation}.subspan(_merged, count));
     SDB_ASSERT(written == count);
     for (auto row = _merged; row != _merged + written; ++row) {
       _rank_rows[_permutation[row]] = static_cast<uint32_t>(row);
     }
     _merged += written;
     if (_merged == _rows) {
+      _runs.reset();
       _sort.reset();
       _phase = Phase::Assign;
     }
@@ -321,7 +337,8 @@ class SortedRunsItem final : public MergeItem {
   duckdb::ObjectCache* _cache;
   MergeOrder& _order;
   uint64_t _rows;
-  std::optional<duckdb::RowSort> _sort;
+  std::optional<KeyColumns> _sort;
+  std::optional<SortedRuns> _runs;
   duckdb::DataChunk _chunk;
   std::vector<duckdb::sel_t> _live;
   std::optional<SegmentKeyReader> _reader;
@@ -388,12 +405,11 @@ class KeyOrder::ConcatItem final : public MergeItem {
 
 class KeyOrder::ExpandItem final : public MergeItem {
  public:
-  ExpandItem(KeyOrder& order, const duckdb::PresortedMerge& merge,
-             size_t partition)
+  ExpandItem(KeyOrder& order, const PresortedMerge& merge, size_t partition)
     : _order{order},
       _merge{merge},
       _partition{partition},
-      _state{merge.BeginMerge(partition)} {}
+      _state(merge.BeginMerge(partition)) {}
 
   bool Step() final {
     if (_run == _runs.size()) {
@@ -425,10 +441,10 @@ class KeyOrder::ExpandItem final : public MergeItem {
 
  private:
   KeyOrder& _order;
-  const duckdb::PresortedMerge& _merge;
+  const PresortedMerge& _merge;
   size_t _partition;
-  duckdb::PresortedMergeState _state;
-  std::vector<duckdb::PresortedRun> _runs;
+  PresortedMergeState _state;
+  std::vector<PresortedRun> _runs;
   size_t _run = 0;
   uint64_t _offset = 0;
 };
@@ -491,20 +507,11 @@ void KeyOrder::Begin(size_t partitions) {
     }
   }
   for (const auto& key : _keys) {
-    const auto width = duckdb::TupleDataLayout::GetSortKeyWidth(key.type);
-    _key_width = _key_width == duckdb::DConstants::INVALID_INDEX ||
-                     width == duckdb::DConstants::INVALID_INDEX
-                   ? duckdb::DConstants::INVALID_INDEX
-                   : _key_width + width;
+    _sort_row_bytes += KeyColumns::ColumnBytes(key.type);
   }
   _key_row_bytes = docs == 0 ? 0 : math::DivCeil64(_key_bytes, docs);
-  const auto out_of_line = [&] -> uint64_t {
-    if (_key_width == duckdb::DConstants::INVALID_INDEX) {
-      return _key_row_bytes;
-    }
-    return _key_width > duckdb::string_t::INLINE_LENGTH ? _key_width : 0;
-  }();
-  _cursor_row_bytes = sizeof(duckdb::string_t) + out_of_line;
+  _cursor_row_bytes =
+    KeyColumns::kSortingBytes + 2 * (_sort_row_bytes + _key_row_bytes);
   const auto inputs = static_cast<uint32_t>(_doc_map.size());
   const Phase init{
     .kind = PhaseKind::Init,
@@ -533,7 +540,7 @@ void KeyOrder::Begin(size_t partitions) {
     };
     return;
   }
-  std::vector<std::shared_ptr<duckdb::PresortedMergeInput>> keys;
+  std::vector<std::shared_ptr<PresortedMergeInput>> keys;
   for (const auto& input : _doc_map) {
     keys.emplace_back(
       std::make_shared<SegmentKeys>(*input.reader, _keys, _cache));
@@ -619,8 +626,8 @@ KeyOrder::ItemMemory KeyOrder::Memory(size_t phase, size_t index) const {
     case PhaseKind::SortRuns: {
       const auto permutation = _rows * sizeof(uint32_t);
       return {
-        .open = duckdb::RowSort::Bytes(_key_width, _rows, _key_bytes) +
-                2 * permutation,
+        .open = _rows * (KeyColumns::kSortingBytes + _sort_row_bytes) +
+                _key_bytes + 3 * permutation,
         .held = permutation,
       };
     }
@@ -646,16 +653,26 @@ void KeyOrder::Place(size_t partition, size_t input, uint64_t begin,
   auto& part = _parts[partition];
   auto& remap = _doc_map[input].remap;
   auto& span = part.spans[input];
-  auto mask = MakeGenericDocsMask(Reader(input));
+  const auto place = [&](uint64_t row) {
+    auto& doc = remap.id_map[row];
+    SDB_ASSERT(doc_limits::eof(doc));
+    _order->Set(part.next, input);
+    doc = part.next;
+    span.first = std::min(span.first, part.next);
+    span.last = part.next++;
+  };
+  const auto* deleted = Reader(input).Deleted();
+  if (!deleted || deleted->Empty()) {
+    for (auto row = begin; row != begin + count; ++row) {
+      place(row);
+    }
+    return;
+  }
+  auto mask = MakeGenericDocsMask(deleted);
   VisitLive(mask, begin, begin + count,
             [&](uint32_t window, std::span<const uint32_t> live) {
               for (const auto offset : live) {
-                auto& doc = remap.id_map[window + offset];
-                SDB_ASSERT(doc_limits::eof(doc));
-                _order->Set(part.next, input);
-                doc = part.next;
-                span.first = std::min(span.first, part.next);
-                span.last = part.next++;
+                place(uint64_t{window} + offset);
               }
             });
 }
@@ -686,7 +703,6 @@ void KeyOrder::IsolateInputs() {
 
 SortFootprint InputSortFootprint(const SegmentView& input,
                                  std::span<const SortKey> spec) {
-  constexpr auto kVariable = duckdb::DConstants::INVALID_INDEX;
   SortFootprint footprint{.rows = input.Docs()};
   const auto& columns = input.Base().Reader();
   uint64_t null_row = 0;
@@ -702,10 +718,7 @@ SortFootprint InputSortFootprint(const SegmentView& input,
     if (!column) {
       continue;
     }
-    const auto width = duckdb::TupleDataLayout::GetSortKeyWidth(column->Type());
-    footprint.key_width = footprint.key_width == kVariable || width == kVariable
-                            ? kVariable
-                            : footprint.key_width + width;
+    footprint.key_row_bytes += KeyColumns::ColumnBytes(column->Type());
     footprint.key_bytes += columns.DecodedBytes(key.column);
   }
   footprint.widest_term = InputTermBuffer(input);
@@ -730,20 +743,20 @@ void AddSortFootprint(SortFootprint& total,
   total.widest_column += input.widest_column;
   total.widest_term += input.widest_term;
   total.key_bytes += input.key_bytes;
-  total.key_width = std::max(total.key_width, input.key_width);
+  total.key_row_bytes = std::max(total.key_row_bytes, input.key_row_bytes);
 }
 
 uint64_t PermutedMergeBytes(const SortFootprint& total) noexcept {
-  constexpr uint64_t kOrderRowBytes =
-    2 * sizeof(uint32_t) + sizeof(doc_id_t) + sizeof(uint16_t);
+  constexpr uint64_t kOrderRowBytes = KeyColumns::kSortingBytes +
+                                      3 * sizeof(uint32_t) + sizeof(doc_id_t) +
+                                      sizeof(uint16_t);
   constexpr uint64_t kKeptRowBytes =
     sizeof(uint32_t) + 2 * sizeof(doc_id_t) + sizeof(uint16_t);
-  if (total.key_width == 0) {
+  if (total.key_row_bytes == 0) {
     return 0;
   }
   const auto order =
-    duckdb::RowSort::Bytes(total.key_width, total.rows, total.key_bytes) +
-    total.rows * kOrderRowBytes;
+    total.rows * (total.key_row_bytes + kOrderRowBytes) + total.key_bytes;
   const auto kept = total.rows * kKeptRowBytes +
                     std::max(total.widest_column, total.widest_term);
   return std::max(order, kept);

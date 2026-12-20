@@ -1,0 +1,138 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#pragma once
+
+#include <absl/synchronization/mutex.h>
+
+#include <atomic>
+#include <cstddef>
+#include <list>
+#include <memory>
+#include <optional>
+#include <vector>
+
+#include "iresearch/common/sorting/row_format.hpp"
+#include "iresearch/common/sorting/row_merge.hpp"
+#include "iresearch/common/sorting/row_pieces.hpp"
+#include "iresearch/common/sorting/spilled_run.hpp"
+#include "iresearch/main/client_context.hpp"
+#include "iresearch/storage/temporary_memory_manager.hpp"
+
+namespace irs {
+
+class RowSorter {
+ public:
+  RowSorter(duckdb::ClientContext& context, const RowFormat& format);
+
+  RowSorter(const RowSorter&) = delete;
+  RowSorter& operator=(const RowSorter&) = delete;
+
+  struct Local {
+    explicit Local(const RowSorter& sorter)
+      : unit{sorter._format, sorter._allocator} {}
+
+    RowUnit unit;
+    std::vector<std::weak_ptr<const SortedPiece>> unjoined;
+    std::shared_ptr<duckdb::TemporaryRunFile> file;
+  };
+
+  void Append(Local& local, duckdb::DataChunk& rows);
+  void Finish(Local& local);
+
+  std::vector<KeyRange> Ranges() const;
+
+  size_t Rows() const { return _rows.load(std::memory_order_relaxed); }
+  size_t SortedRows() const {
+    return _sorted_rows.load(std::memory_order_relaxed);
+  }
+
+  struct Merging {
+    std::unique_ptr<RowMerge> merge;
+    std::unique_ptr<duckdb::TemporaryMemoryState> memory;
+    size_t threads = 0;
+    size_t page_bytes = 0;
+    size_t room = 0;
+  };
+
+  Merging StartMerge(size_t exact_rows = 0);
+
+ private:
+  struct SpillJob {
+    std::unique_ptr<RowMerge> merge;
+    size_t page_bytes;
+    size_t bytes;
+    std::vector<std::vector<SpilledPage>> pages;
+    size_t next;
+    size_t left;
+  };
+
+  struct SpillPart {
+    std::shared_ptr<SpillJob> job;
+    size_t part;
+  };
+
+  size_t UnitBytes() const;
+  size_t PageBytes() const;
+  size_t CollectingBytes() const;
+  size_t MergingBytes() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t PartRowsOf(size_t runs) const;
+  MergeParts PartsOf(size_t exact_rows) const
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t Fewest() const;
+
+  void AddPiece(Local& local, SortedPiece piece);
+  void JoinPieces(Local& local, size_t least);
+  SortedPieces TakeUnjoined(Local& local, size_t& bytes);
+  void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void StartSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void JoinRuns() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  std::optional<SpillPart> TakePart() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  void Help(Local& local);
+  void WritePart(Local& local, const SpillPart& part);
+  void FinishJob(const std::shared_ptr<SpillJob>& job)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+
+  duckdb::ClientContext& _context;
+  const RowFormat& _format;
+  duckdb::Allocator& _allocator;
+  const size_t _threads;
+  const bool _can_spill;
+  const bool _always_spills;
+  const size_t _most_pieces;
+  std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
+  std::atomic<size_t> _rows{0};
+  std::atomic<size_t> _sorted_rows{0};
+
+  mutable absl::Mutex _mutex;
+  SortedPieces _pieces ABSL_GUARDED_BY(_mutex);
+  SpilledRuns _runs ABSL_GUARDED_BY(_mutex);
+  std::list<std::shared_ptr<SpillJob>> _jobs ABSL_GUARDED_BY(_mutex);
+  size_t _used ABSL_GUARDED_BY(_mutex) = 0;
+  size_t _spilling ABSL_GUARDED_BY(_mutex) = 0;
+  size_t _started_runs ABSL_GUARDED_BY(_mutex) = 0;
+  bool _joins ABSL_GUARDED_BY(_mutex) = false;
+  bool _failed ABSL_GUARDED_BY(_mutex) = false;
+};
+
+}  // namespace irs

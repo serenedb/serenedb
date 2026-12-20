@@ -1,0 +1,100 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include "iresearch/common/sorting/key_chunk.hpp"
+
+#include <utility>
+
+#include "iresearch/utils/assert.hpp"
+
+namespace irs {
+namespace {
+
+KeyLayout::Plan MakePlan(std::span<const duckdb::LogicalType> types,
+                         std::span<const duckdb::OrderModifiers> modifiers,
+                         std::span<const KeyRange> ranges) {
+  KeyColumns columns{types, modifiers, 1, KeyColumns::TextOwner::Columns};
+  for (size_t i = 0; i < ranges.size(); ++i) {
+    columns.Expect(i, ranges[i]);
+  }
+  std::vector<ordering::KeyPart<ChunkValues::Source>> parts;
+  for (const auto& part : columns.KeyParts()) {
+    parts.push_back({
+      .source = {.part = static_cast<uint32_t>(parts.size())},
+      .range = part.range,
+      .flip = part.flip,
+      .is_text = part.is_text,
+      .nulls_first = part.nulls_first,
+    });
+  }
+  return KeyLayout::Plan{ChunkValues{}, parts};
+}
+
+}  // namespace
+
+KeyChunk::KeyChunk(std::span<const duckdb::LogicalType> types,
+                   std::span<const duckdb::OrderModifiers> modifiers,
+                   std::span<const KeyRange> ranges, size_t capacity)
+  : _keys{types, modifiers, capacity, KeyColumns::TextOwner::Columns},
+    _items{std::make_unique_for_overwrite<ordering::WordRow[]>(capacity)} {
+  SDB_ASSERT(capacity <= kRows);
+  for (size_t i = 0; i < ranges.size(); ++i) {
+    _keys.Expect(i, ranges[i]);
+  }
+}
+
+void KeyChunk::Restart(size_t input, uint64_t first) {
+  _keys.Clear();
+  _input = input;
+  _first = first;
+}
+
+void KeyChunk::Append(const duckdb::DataChunk& keys) {
+  const size_t before = _keys.Rows();
+  _keys.Append(keys);
+  _sources.clear();
+  _keys.VisitParts(
+    [&](const auto& part, size_t) { _sources.push_back(part.source); });
+  const auto address = reinterpret_cast<uintptr_t>(this);
+  for (size_t at = before; at < _keys.Rows(); ++at) {
+    _items[at].row = address | at;
+  }
+}
+
+KeyLayout::KeyLayout(std::vector<duckdb::LogicalType> types,
+                     std::vector<duckdb::OrderModifiers> modifiers,
+                     std::vector<KeyRange> ranges)
+  : _types{std::move(types)},
+    _modifiers{std::move(modifiers)},
+    _ranges{std::move(ranges)},
+    _plan{MakePlan(_types, _modifiers, _ranges)} {}
+
+std::unique_ptr<KeyChunk> KeyLayout::MakeChunk(size_t capacity) const {
+  return std::make_unique<KeyChunk>(_types, _modifiers, _ranges, capacity);
+}
+
+void KeyLayout::Append(KeyChunk& chunk, const duckdb::DataChunk& keys) const {
+  const size_t before = chunk.Items().size();
+  chunk.Append(keys);
+  const auto added = chunk.Items().subspan(before);
+  SortKeys().Load(added.data(), added.size(), 0);
+}
+
+}  // namespace irs

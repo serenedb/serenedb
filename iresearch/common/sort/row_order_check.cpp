@@ -20,62 +20,112 @@
 
 #include "iresearch/common/sorting/row_order_check.hpp"
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
+#include <algorithm>
 
 namespace duckdb {
 
-template <class OP>
-idx_t RowOrderCheck::Compare(const Vector &values, OP &&compare) {
-	Vector prev(values, 0, pairs);
-	Vector curr(values, 1, pairs + 1);
-	if (all) {
-		return compare(prev, curr, nullptr);
-	}
-	prev.Slice(peers, count);
-	curr.Slice(peers, count);
-	return compare(prev, curr, &peers);
+RowOrderCheck::RowOrderCheck(std::span<const LogicalType> types, std::span<const OrderModifiers> modifiers,
+                             std::span<const column_t> columns_p, const idx_t partition_keys_p)
+    : columns(columns_p.begin(), columns_p.end()), partition_keys(partition_keys_p),
+      keys(types, modifiers, 0, irs::KeyColumns::TextOwner::Caller) {
+	key_values.InitializeEmpty(types);
 }
 
-idx_t RowOrderCheck::KeepPeers(const Vector &values) {
-	if (count) {
-		count = Compare(values, [&](const Vector &prev, const Vector &curr, optional_ptr<const SelectionVector> sel) {
-			return VectorOperations::NotDistinctFrom(prev, curr, sel, count, &matches, nullptr);
-		});
-		std::swap(peers, matches);
-		all = false;
+void RowOrderCheck::Add(const DataChunk &rows) {
+	for (idx_t i = 0; i < columns.size(); ++i) {
+		key_values.data[i].Reference(rows.data[columns[i]]);
 	}
-	return count;
+	key_values.SetChildCardinality(rows.size());
+	keys.Append(key_values);
+
+	const auto compared = keys.Rows();
+	pairs = compared ? compared - 1 : 0;
+	std::fill_n(steps.begin(), pairs, int8_t(0));
+	keys.VisitParts([&](const auto &part, const idx_t column) {
+		if (!HasPeers()) {
+			return;
+		}
+		const auto step = column < partition_keys ? PARTITION_STEP : ORDER_STEP;
+		if (part.is_text) {
+			AddSteps(part, step);
+		} else {
+			AddSteps(part.source.words, step);
+		}
+	});
+
+	uint32_t counts[4] {};
+	for (idx_t i = 0; i < pairs; ++i) {
+		counts[0] += steps[i] == -PARTITION_STEP;
+		counts[1] += steps[i] == PARTITION_STEP;
+		counts[2] += steps[i] == -ORDER_STEP;
+		counts[3] += steps[i] == ORDER_STEP;
+	}
+	partitions = {counts[0], counts[1]};
+	orders = {counts[2], counts[3]};
 }
 
-idx_t RowOrderCheck::CountBreaks(const std::vector<BoundOrderByNode> &orders, const std::vector<column_t> &order_ids,
-                                 const idx_t first_order, const DataChunk &rows) {
-	idx_t breaks = 0;
-	for (auto i = first_order; i < orders.size() && count; ++i) {
-		const auto &values = rows.data[order_ids[i]];
-		const auto ascending = orders[i].type == OrderType::ASCENDING;
-		const auto nulls_are_largest = ascending == (orders[i].null_order == OrderByNullType::NULLS_LAST);
-		if (!nulls_are_largest && values.Validity().CanHaveNull()) {
-			if (values.GetVectorType() == VectorType::FLAT_VECTOR &&
-			    FlatVector::Validity(values).CheckAllInvalid(rows.size())) {
-				continue;
+bool RowOrderCheck::HasPeers() const {
+	uint8_t has_peers = 0;
+	for (idx_t i = 0; i < pairs; ++i) {
+		has_peers |= steps[i] == 0;
+	}
+	return has_peers != 0;
+}
+
+void RowOrderCheck::AddSteps(const uint64_t *words, const int8_t step) {
+	const auto count = pairs;
+	auto *IRS_RESTRICT const known = steps.data();
+	for (idx_t i = 0; i < count; ++i) {
+		const auto found = static_cast<int8_t>(((words[i] > words[i + 1]) - (words[i] < words[i + 1])) * step);
+		known[i] = known[i] ? known[i] : found;
+	}
+}
+
+void RowOrderCheck::AddSteps(const irs::ordering::KeyPart<irs::KeyArrays::Source> &text, const int8_t step) {
+	const auto texts = text.source.texts;
+	const auto nulls = text.source.nulls;
+	for (idx_t i = 0; i < pairs; ++i) {
+		if (steps[i]) {
+			continue;
+		}
+		const bool before_is_null = nulls && nulls[i];
+		const bool after_is_null = nulls && nulls[i + 1];
+		if (before_is_null || after_is_null) {
+			if (before_is_null != after_is_null) {
+				steps[i] = before_is_null == text.nulls_first ? -step : step;
 			}
-			return rows.size();
+			continue;
 		}
-		const auto found =
-		    Compare(values, [&](const Vector &prev, const Vector &curr, optional_ptr<const SelectionVector> sel) {
-			    return ascending ? VectorOperations::DistinctGreaterThan(prev, curr, sel, count, &matches, nullptr)
-			                     : VectorOperations::DistinctLessThan(prev, curr, sel, count, &matches, nullptr);
-		    });
-		if (found) {
-			break_begin = matches.get_index(0) + 1;
-			breaks += found;
-		}
-		if (i + 1 < orders.size() && breaks <= 1) {
-			KeepPeers(values);
+		const auto order = texts[i].AsView().compare(texts[i + 1].AsView());
+		if (order) {
+			steps[i] = (order > 0) == (text.flip == 0) ? step : -step;
 		}
 	}
-	return breaks;
+}
+
+idx_t RowOrderCheck::BreakBegin(const bool flips_partitions) const {
+	const int8_t partition_down = flips_partitions ? -PARTITION_STEP : PARTITION_STEP;
+	idx_t begin = 1;
+	while (begin <= pairs && steps[begin - 1] != partition_down && steps[begin - 1] != ORDER_STEP) {
+		++begin;
+	}
+	return begin;
+}
+
+idx_t RowOrderCheck::FirstKeyEnd() const {
+	idx_t end = 1;
+	while (end <= pairs && IsPeer(end)) {
+		++end;
+	}
+	return end;
+}
+
+idx_t RowOrderCheck::LastKeyBegin() const {
+	auto begin = pairs;
+	while (begin && IsPeer(begin)) {
+		--begin;
+	}
+	return begin;
 }
 
 } // namespace duckdb

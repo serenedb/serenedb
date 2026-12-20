@@ -1043,6 +1043,13 @@ void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr
 #endif
 }
 
+void LocalFileSystem::HintRead(FileHandle &handle, idx_t location, idx_t nr_bytes) {
+#ifdef __linux__
+	::posix_fadvise(handle.Cast<UnixFileHandle>().fd, NumericCast<off_t>(location), NumericCast<off_t>(nr_bytes),
+	                POSIX_FADV_WILLNEED);
+#endif
+}
+
 void LocalFileSystem::SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
 	if (SyncMode(FileOpener::TryGetDatabase(opener)) == FileSyncMode::NONE) {
 		return;
@@ -2050,6 +2057,9 @@ void LocalFileSystem::FileSync(FileHandle &handle) {
 }
 
 void LocalFileSystem::HintWriteback(FileHandle &handle, idx_t location, idx_t nr_bytes) {
+}
+
+void LocalFileSystem::HintRead(FileHandle &handle, idx_t location, idx_t nr_bytes) {
 }
 
 void LocalFileSystem::SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <cstddef>
 #include <memory>
 #include <new>
 #include <type_traits>
@@ -40,5 +41,14 @@ struct DefaultInitAllocator : std::allocator<T> {
 
 template<typename T>
 using ScratchVector = std::vector<T, DefaultInitAllocator<T>>;
+
+template<typename T>
+T* RoomFor(ScratchVector<T>& scratch, size_t size) {
+  if (scratch.size() < size) {
+    scratch.clear();
+    scratch.resize(size);
+  }
+  return scratch.data();
+}
 
 }  // namespace irs

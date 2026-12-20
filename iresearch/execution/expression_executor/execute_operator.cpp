@@ -6,9 +6,9 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
+#include "iresearch/function/create_sort_key.hpp"
 
 #include <absl/container/flat_hash_set.h>
 
@@ -75,6 +75,8 @@ bool InSetSupportsType(const LogicalType &type) {
 }
 
 struct InState : public ExpressionState {
+	static inline const OrderModifiers KEY_ORDER {OrderType::ASCENDING, OrderByNullType::NULLS_LAST};
+
 	InState(const Expression &expr, ExpressionExecutorState &root) : ExpressionState(expr, root) {
 	}
 
@@ -97,7 +99,7 @@ struct InState : public ExpressionState {
 			values.Append(value, VectorAppendMode::ALLOW_RESIZE);
 		}
 		keys = std::make_unique<Vector>(LogicalType::BLOB, values.size());
-		MapVector::CreateKeySortKeys(values, *keys);
+		CreateSortKeyHelpers::CreateSortKey(values, KEY_ORDER, *keys);
 		auto list_keys = keys->Values<string_t>();
 		auto validity = values.Validity();
 		for (idx_t i = 0; i < values.size(); i++) {
@@ -169,7 +171,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 
 		if (in_state.use_set && left.GetVectorType() != VectorType::CONSTANT_VECTOR) {
 			Vector left_keys(LogicalType::BLOB, count);
-			MapVector::CreateKeySortKeys(left, left_keys);
+			CreateSortKeyHelpers::CreateSortKey(left, InState::KEY_ORDER, left_keys);
 			auto keys = left_keys.Values<string_t>();
 			auto validity = left.Validity();
 			const bool in = expression_type == ExpressionType::COMPARE_IN;

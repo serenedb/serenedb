@@ -21,17 +21,16 @@
 #include "iresearch/common/sorting/hash_grouping.hpp"
 
 #include "iresearch/common/radix_partitioning.hpp"
-#include "iresearch/common/sorting/hashed_sort.hpp"
-#include "iresearch/common/sorting/scalar_sort_key.hpp"
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/types/row/tuple_data_iterator.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 #include <absl/algorithm/container.h>
-#include <pdqsort.h>
 
-#include <array>
-#include <functional>
+#include <algorithm>
+#include <span>
 
 namespace duckdb {
 
@@ -76,32 +75,6 @@ bool HashBinTracker::HasSingleHash(const idx_t bin) const {
 	return is_active && bin < bins.size() && bins[bin].all == bins[bin].any;
 }
 
-HashGrouping::PartitionTable::Slot &HashGrouping::PartitionTable::FindSlot(const hash_t hash) {
-	const auto mask = slots.size() - 1;
-	auto slot = hash & mask;
-	while (slots[slot].partition != EMPTY && slots[slot].hash != hash) {
-		slot = (slot + 1) & mask;
-	}
-	return slots[slot];
-}
-
-uint32_t HashGrouping::PartitionTable::Find(const hash_t hash) {
-	auto &slot = FindSlot(hash);
-	if (slot.partition != EMPTY) {
-		return slot.partition;
-	}
-	const auto partition = static_cast<uint32_t>(partitions.size());
-	slot = {hash, partition};
-	partitions.emplace_back(hash);
-	if (partitions.size() * 2 > slots.size()) {
-		slots.assign(slots.size() * 4, Slot());
-		for (uint32_t i = 0; i <= partition; ++i) {
-			FindSlot(partitions[i].hash) = {partitions[i].hash, i};
-		}
-	}
-	return partition;
-}
-
 HashGrouping::HashGrouping(ClientContext &client, const HashedSort &hashed_sort, TupleDataCollection &rows,
                            std::vector<Batch> batches_p, const idx_t max_sort_rows, const bool has_single_hash)
     : client(client), hashed_sort(hashed_sort), rows(rows), batches(std::move(batches_p)),
@@ -125,12 +98,6 @@ bool HashGrouping::HasOrder() const {
 	return hashed_sort.orders.size() > hashed_sort.partition_key_count;
 }
 
-bool HashGrouping::HasScalarOrder() const {
-	const auto order_idx = hashed_sort.partition_key_count;
-	return hashed_sort.orders.size() == order_idx + 1 &&
-	       ScalarSortKey::Supports(hashed_sort.payload_types[hashed_sort.sort_ids[order_idx]]);
-}
-
 bool HashGrouping::TryGroup() {
 	steps.Run(SAMPLE, 1, [&](idx_t) { Sample(); });
 	if (needs_sort) {
@@ -150,7 +117,7 @@ bool HashGrouping::TryGroup() {
 	if (!unordered) {
 		return true;
 	}
-	if (largest > max_sort_rows || !HasScalarOrder()) {
+	if (largest > max_sort_rows) {
 		return false;
 	}
 	steps.Run(SORT, sort_units.size() - 1, [&](const idx_t unit) { Sort(unit); });
@@ -204,17 +171,22 @@ void HashGrouping::OrderBatches() {
 		}
 		const auto sort_keys = CreateSortKeys(ends.data(), ends.size());
 
+		struct KeyedBatch {
+			string_t first;
+			Batch batch;
+		};
 		const auto may_read_backwards = batches.size() > 1 || units > 1;
-		std::vector<std::pair<string_t, Batch>> keyed;
+		std::vector<KeyedBatch> keyed;
 		keyed.reserve(batches.size());
 		for (idx_t i = 0; i < batches.size(); ++i) {
 			const auto &first = sort_keys.keys[2 * i];
 			const auto &last = sort_keys.keys[2 * i + 1];
 			batches[i].backwards = may_read_backwards && last < first;
-			keyed.emplace_back(batches[i].backwards ? last : first, batches[i]);
+			keyed.push_back({batches[i].backwards ? last : first, batches[i]});
 		}
-		absl::c_stable_sort(keyed, [](const auto &lhs, const auto &rhs) { return lhs.first < rhs.first; });
-		absl::c_transform(keyed, batches.begin(), [](const auto &batch) { return batch.second; });
+		absl::c_stable_sort(keyed,
+		                    [](const KeyedBatch &lhs, const KeyedBatch &rhs) { return lhs.first < rhs.first; });
+		absl::c_transform(keyed, batches.begin(), [](const KeyedBatch &keyed_batch) { return keyed_batch.batch; });
 	}
 
 	batch_begins.reserve(batches.size());
@@ -240,7 +212,7 @@ void HashGrouping::Sample() {
 	const auto sample_rows = MinValue(iterator.GetCurrentChunkCount(), SAMPLE_ROWS);
 	const auto sort_keys = CreateSortKeys(sample, sample_rows);
 
-	PartitionTable table;
+	HashPartitionTable table;
 	std::vector<idx_t> last_rows;
 	idx_t most = 0;
 	Breaks between_rows;
@@ -261,12 +233,12 @@ void HashGrouping::Sample() {
 	const auto has_peers = between_peers.pairs * 8 >= sample_rows;
 	if ((has_peers ? between_peers : between_rows).IsUnordered()) {
 		unordered = true;
-		needs_sort = !HasScalarOrder() || count * most / sample_rows > max_sort_rows;
+		needs_sort = count * most / sample_rows > max_sort_rows;
 	}
 }
 
-template <class OP>
-void HashGrouping::ForEachRow(const idx_t unit, OP &&operation) const {
+template <typename Visit>
+void HashGrouping::ForEachRow(const idx_t unit, Visit &&visit) const {
 	auto position = unit * unit_rows;
 	const auto end = MinValue(position + unit_rows, count);
 	auto batch_idx = static_cast<idx_t>(absl::c_upper_bound(batch_begins, position) - batch_begins.begin() - 1);
@@ -277,11 +249,11 @@ void HashGrouping::ForEachRow(const idx_t unit, OP &&operation) const {
 		position += stop - offset;
 		if (batch.backwards) {
 			for (; offset < stop; ++offset) {
-				operation(batch.end - 1 - offset, ~idx_t(0));
+				visit(batch.end - 1 - offset, ~idx_t(0));
 			}
 		} else {
 			for (; offset < stop; ++offset) {
-				operation(batch.begin + offset, idx_t(1));
+				visit(batch.begin + offset, idx_t(1));
 			}
 		}
 		++batch_idx;
@@ -296,30 +268,33 @@ void HashGrouping::Group(const idx_t unit) {
 		table.partitions[partition].count = MinValue(unit_rows, count - unit * unit_rows);
 		return;
 	}
-	ForEachRow(unit, [&](const idx_t row, const idx_t step) {
-		__builtin_prefetch(locations[MinValue(row + step * 2 * PREFETCH_ROWS, count - 1)] + hash_offset);
-		table.Prefetch(GetHash(MinValue(row + step * PREFETCH_ROWS, count - 1)));
-		const auto hash = GetHash(row);
+	const auto last_row = count - 1;
+	const auto hash_at = hash_offset;
+	const data_ptr_t *const IRS_RESTRICT row_locations = locations;
+	uint32_t *const IRS_RESTRICT row_groups = groups;
+	ForEachRow(unit, [&](const idx_t row, const idx_t step) IRS_FORCE_INLINE {
+		__builtin_prefetch(row_locations[MinValue(row + step * 2 * PREFETCH_ROWS, last_row)] + hash_at);
+		table.Prefetch(Load<hash_t>(row_locations[MinValue(row + step * PREFETCH_ROWS, last_row)] + hash_at));
+		const auto hash = Load<hash_t>(row_locations[row] + hash_at);
 		if (hash != last_hash) {
 			partition = table.Find(hash);
 			last_hash = hash;
 		}
-		groups[row] = partition;
+		row_groups[row] = partition;
 		++table.partitions[partition].count;
 	});
 }
 
 void HashGrouping::Merge() {
 	auto &merged = tables[0];
-	positions[0].resize(merged.partitions.size());
-	std::vector<std::vector<uint32_t>> merged_ids(units);
+	const auto first_unit_partitions = merged.partitions.size();
 	for (idx_t unit = 1; unit < units; ++unit) {
+		auto &ids = positions[unit];
+		ids.reserve(tables[unit].partitions.size());
 		for (const auto &partition : tables[unit].partitions) {
 			const auto id = merged.Find(partition.hash);
-			auto &target = merged.partitions[id];
-			merged_ids[unit].push_back(id);
-			positions[unit].push_back(target.count);
-			target.count += partition.count;
+			merged.partitions[id].count += partition.count;
+			ids.push_back(id);
 		}
 	}
 	partitions = std::move(merged.partitions);
@@ -327,6 +302,7 @@ void HashGrouping::Merge() {
 	idx_t begin = 0;
 	idx_t unit_begin = 0;
 	sort_units.push_back(0);
+	irs::ScratchVector<idx_t> ends(partitions.size());
 	for (idx_t i = 0; i < partitions.size(); ++i) {
 		auto &partition = partitions[i];
 		if (begin - unit_begin >= unit_rows) {
@@ -335,27 +311,36 @@ void HashGrouping::Merge() {
 		}
 		partition.begin = begin;
 		begin += partition.count;
+		ends[i] = begin;
 		largest = MaxValue(largest, partition.count);
 	}
 	sort_units.push_back(partitions.size());
 
-	for (idx_t i = 0; i < positions[0].size(); ++i) {
-		positions[0][i] = partitions[i].begin;
-	}
-	for (idx_t unit = 1; unit < units; ++unit) {
-		for (idx_t i = 0; i < positions[unit].size(); ++i) {
-			positions[unit][i] += partitions[merged_ids[unit][i]].begin;
+	for (auto unit = units; unit-- > 1;) {
+		auto &next = positions[unit];
+		for (idx_t i = 0; i < next.size(); ++i) {
+			auto &end = ends[next[i]];
+			end -= tables[unit].partitions[i].count;
+			next[i] = end;
 		}
+	}
+	positions[0].reserve(first_unit_partitions);
+	for (const auto &partition : std::span(partitions).first(first_unit_partitions)) {
+		positions[0].push_back(partition.begin);
 	}
 }
 
 void HashGrouping::Place(const idx_t unit) {
-	const auto next = positions[unit].data();
+	const data_ptr_t *const IRS_RESTRICT from = locations;
+	const uint32_t *const IRS_RESTRICT row_groups = groups;
+	data_ptr_t *const IRS_RESTRICT to = ordered;
+	idx_t *const IRS_RESTRICT next = positions[unit].data();
 	if (has_single_hash) {
-		ForEachRow(unit, [&](const idx_t row, idx_t) { ordered[next[0]++] = locations[row]; });
+		auto position = next[0];
+		ForEachRow(unit, [&](const idx_t row, idx_t) IRS_FORCE_INLINE { to[position++] = from[row]; });
 		return;
 	}
-	ForEachRow(unit, [&](const idx_t row, idx_t) { ordered[next[groups[row]]++] = locations[row]; });
+	ForEachRow(unit, [&](const idx_t row, idx_t) IRS_FORCE_INLINE { to[next[row_groups[row]]++] = from[row]; });
 }
 
 void HashGrouping::Gather(TupleDataScanState &state, data_ptr_t *row_locations, const idx_t count,
@@ -375,74 +360,55 @@ void HashGrouping::Gather(TupleDataScanState &state, data_ptr_t *row_locations, 
 	chunk.SetChildCardinality(count);
 }
 
-HashGrouping::SortKeys HashGrouping::CreateSortKeys(data_ptr_t *row_locations, const idx_t count) const {
-	std::vector<column_t> columns;
+std::vector<LogicalType> HashGrouping::KeyTypes(const idx_t begin, const idx_t end) const {
+	std::vector<LogicalType> types;
+	types.reserve(end - begin);
+	for (auto i = begin; i < end; ++i) {
+		types.push_back(hashed_sort.payload_types[hashed_sort.sort_ids[i]]);
+	}
+	return types;
+}
+
+std::vector<OrderModifiers> HashGrouping::KeyModifiers(const idx_t begin, const idx_t end) const {
 	std::vector<OrderModifiers> modifiers;
-	for (auto i = hashed_sort.partition_key_count; i < hashed_sort.orders.size(); ++i) {
-		columns.push_back(hashed_sort.sort_ids[i]);
+	modifiers.reserve(end - begin);
+	for (auto i = begin; i < end; ++i) {
 		modifiers.emplace_back(hashed_sort.orders[i].type, hashed_sort.orders[i].null_order);
 	}
+	return modifiers;
+}
+
+template <typename Visit>
+void HashGrouping::GatherSortColumns(data_ptr_t *row_locations, const idx_t count, Visit &&visit) const {
+	const auto &sort_ids = hashed_sort.sort_ids;
+	std::vector<column_t> columns(sort_ids.begin() + NumericCast<int64_t>(hashed_sort.partition_key_count),
+	                              sort_ids.end());
 	TupleDataScanState state;
 	rows.InitializeScan(state, std::move(columns), TupleDataPinProperties::ALREADY_PINNED);
 	DataChunk chunk;
 	rows.InitializeScanChunk(state, chunk);
-
-	SortKeys result;
-	result.keys.reserve(count);
 	for (idx_t row = 0; row < count; row += chunk.size()) {
 		Gather(state, row_locations + row, MinValue<idx_t>(count - row, STANDARD_VECTOR_SIZE), chunk);
+		visit(chunk);
+	}
+}
+
+HashGrouping::SortKeys HashGrouping::CreateSortKeys(data_ptr_t *row_locations, const idx_t count) const {
+	const auto modifiers = KeyModifiers(hashed_sort.partition_key_count, hashed_sort.orders.size());
+	SortKeys result;
+	result.keys.reserve(count);
+	GatherSortColumns(row_locations, count, [&](DataChunk &chunk) {
 		auto &key_vector = result.vectors.emplace_back(LogicalType::BLOB);
 		CreateSortKeyHelpers::CreateSortKey(chunk, modifiers, key_vector);
 		const auto chunk_keys = FlatVector::GetData<string_t>(key_vector);
 		result.keys.insert(result.keys.end(), chunk_keys, chunk_keys + chunk.size());
-	}
+	});
 	return result;
 }
 
-std::vector<absl::uint128> HashGrouping::CreateSortItems(data_ptr_t *row_locations, const idx_t count) const {
-	const auto &order = hashed_sort.orders[hashed_sort.partition_key_count];
-	TupleDataScanState state;
-	rows.InitializeScan(state, {hashed_sort.sort_ids[hashed_sort.partition_key_count]},
-	                    TupleDataPinProperties::ALREADY_PINNED);
-	DataChunk chunk;
-	rows.InitializeScanChunk(state, chunk);
-
-	const auto flip = order.type == OrderType::DESCENDING ? ~uint64_t(0) : uint64_t(0);
-	const uint64_t null_rank = order.null_order == OrderByNullType::NULLS_LAST;
-	std::array<uint64_t, STANDARD_VECTOR_SIZE> keys;
-	std::vector<absl::uint128> items;
-	items.reserve(count);
-	for (idx_t row = 0; row < count; row += chunk.size()) {
-		Gather(state, row_locations + row, MinValue<idx_t>(count - row, STANDARD_VECTOR_SIZE), chunk);
-		ScalarSortKey::Create(chunk.data[0], chunk.size(), keys.data());
-		const auto &validity = FlatVector::Validity(chunk.data[0]);
-		for (idx_t i = 0; i < chunk.size(); ++i) {
-			const auto is_valid = validity.RowIsValid(i);
-			const auto rank = is_valid ? 1 - null_rank : null_rank;
-			const auto key = is_valid ? keys[i] ^ flip : 0;
-			items.push_back(absl::MakeUint128(rank << 32 | key >> 32, key << 32 | (row + i)));
-		}
-	}
-	return items;
-}
-
-bool HashGrouping::Check(RowOrderCheck &order_check, const DataChunk &chunk, const idx_t partition_starts,
-                         const bool is_sorted) {
-	order_check.Reset(chunk.size());
-	idx_t peers = 0;
-	for (const auto key_id : hashed_sort.partition_key_ids) {
-		peers = order_check.KeepPeers(chunk.data[key_id]);
-	}
-	if (peers + partition_starts + 1 != chunk.size()) {
-		(is_sorted ? sorted_collided : collided) = true;
-		return false;
-	}
-	if (!is_sorted &&
-	    order_check.CountBreaks(hashed_sort.orders, hashed_sort.sort_ids, hashed_sort.partition_key_count, chunk)) {
-		unordered = true;
-		return false;
-	}
-	return true;
+RowOrderCheck HashGrouping::CreateOrderCheck(const idx_t key_count) const {
+	return {KeyTypes(0, key_count), KeyModifiers(0, key_count), std::span(hashed_sort.sort_ids).first(key_count),
+	        hashed_sort.partition_key_count};
 }
 
 void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
@@ -460,24 +426,32 @@ void HashGrouping::Collect(const idx_t unit, const bool is_sorted) {
 	ColumnDataAppendState append_state;
 	collection->InitializeAppend(append_state);
 
-	RowOrderCheck order_check;
-	const auto starts_after = [](const idx_t row, const Partition &partition) { return row < partition.begin; };
-	auto next = absl::c_upper_bound(partitions, begin, starts_after);
+	auto order_check = CreateOrderCheck(is_sorted ? hashed_sort.partition_key_count : hashed_sort.orders.size());
+	const auto begins_before = [](const HashPartition &partition, const idx_t row) { return partition.begin < row; };
+	auto next = absl::c_lower_bound(partitions, begin, begins_before);
+	const auto continues = next == partitions.end() || next->begin != begin;
+	if (continues) {
+		Gather(state, ordered + begin - 1, 1, chunk);
+		order_check.Compare(chunk);
+	}
 	for (auto row = begin; row < end; row += chunk.size()) {
 		const auto chunk_rows = MinValue<idx_t>(end - row, STANDARD_VECTOR_SIZE);
-		if (next != partitions.end() && next->begin == row) {
-			++next;
-		}
-		if (std::prev(next)->begin != row) {
-			Gather(state, ordered + row - 1, 2, chunk);
-			if (!Check(order_check, chunk, 0, is_sorted)) {
-				return;
-			}
-		}
 		const auto first = next;
-		next = std::upper_bound(first, partitions.end(), row + chunk_rows - 1, starts_after);
+		next = std::lower_bound(first, partitions.end(), row + chunk_rows, begins_before);
+		auto partition_steps = static_cast<idx_t>(next - first);
 		Gather(state, ordered + row, chunk_rows, chunk);
-		if (!Check(order_check, chunk, static_cast<idx_t>(next - first), is_sorted)) {
+		if (continues || row != begin) {
+			order_check.CompareNext(chunk);
+		} else {
+			order_check.Compare(chunk);
+			--partition_steps;
+		}
+		if (order_check.Partitions().up + order_check.Partitions().down != partition_steps) {
+			(is_sorted ? sorted_collided : collided) = true;
+			return;
+		}
+		if (order_check.Orders().down) {
+			unordered = true;
 			return;
 		}
 		collection->Append(append_state, chunk);
@@ -491,19 +465,27 @@ void HashGrouping::Sort(const idx_t unit) {
 	const auto begin = first->begin;
 	const auto end = std::prev(last)->begin + std::prev(last)->count;
 
-	auto items = CreateSortItems(ordered + begin, end - begin);
-	for (auto partition = first; partition != last; ++partition) {
-		const auto from = items.begin() + NumericCast<int64_t>(partition->begin - begin);
-		const auto to = from + NumericCast<int64_t>(partition->count);
-		duckdb_pdqsort::pdqsort_branchless(from, to, std::less<>());
-	}
+	const auto key_begin = hashed_sort.partition_key_count;
+	const auto key_end = hashed_sort.orders.size();
+	irs::KeyColumns keys(KeyTypes(key_begin, key_end), KeyModifiers(key_begin, key_end), end - begin,
+	                     irs::KeyColumns::TextOwner::Caller);
+	GatherSortColumns(ordered + begin, end - begin, [&](const DataChunk &chunk) { keys.Append(chunk); });
+	irs::KeyColumns::Sorter sorter(keys);
 
-	std::vector<data_ptr_t> sorted;
-	sorted.reserve(items.size());
-	for (const auto &item : items) {
-		sorted.push_back(ordered[begin + static_cast<uint32_t>(absl::Uint128Low64(item))]);
+	irs::ScratchVector<uint32_t> scratch;
+	for (auto partition = first; partition != last; ++partition) {
+		const auto from = partition->begin - begin;
+		const auto order = irs::RoomFor(scratch, partition->count);
+		if (sorter.Sort(from, from + partition->count, order)) {
+			continue;
+		}
+		const auto partition_rows = ordered + partition->begin;
+		const auto unsorted = locations + partition->begin;
+		std::copy_n(partition_rows, partition->count, unsorted);
+		for (idx_t i = 0; i < partition->count; ++i) {
+			partition_rows[i] = unsorted[order[i]];
+		}
 	}
-	absl::c_copy(sorted, ordered + begin);
 }
 
 void HashGrouping::Finish(const bool grouped) {

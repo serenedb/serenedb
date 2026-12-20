@@ -45,6 +45,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::codecs::text {
@@ -64,12 +65,8 @@ struct SegmentEntries {
 };
 
 struct SortScratch {
-  struct Key {
-    uint64_t prefix;
-    uint32_t entry;
-  };
-
-  std::vector<Key> order;
+  ScratchVector<ordering::WordRow> rows;
+  std::span<const ordering::WordRow> order;
   std::vector<uint32_t> remap;
   std::vector<duckdb::string_t> sorted;
 };

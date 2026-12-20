@@ -1,346 +1,137 @@
 #include "iresearch/common/sorting/sort.hpp"
+
+#include "iresearch/common/sorting/row_merge.hpp"
+#include "iresearch/common/sorting/row_sorter.hpp"
+#include "iresearch/common/types/batched_data_collection.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
+#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
-#include "iresearch/common/sorting/sort_key.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
-#include "iresearch/common/sorting/sorted_run_merger.hpp"
-#include "iresearch/common/types/batched_data_collection.hpp"
-#include "iresearch/common/types/row/tuple_data_collection.hpp"
-#include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/function/function_binder.hpp"
-#include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/planner/expression/bound_reference_expression.hpp"
-#include "iresearch/storage/temporary_memory_manager.hpp"
-
 #include <absl/algorithm/container.h>
-#include <absl/strings/str_cat.h>
-#include <mutex>
+
+#include <array>
+#include <optional>
 
 namespace duckdb {
 
-Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> &orders,
-           const std::vector<LogicalType> &input_types, std::vector<idx_t> projection_map, bool is_index_sort_p)
-    : client_context(client_context_p), key_layout(std::make_shared<TupleDataLayout>()),
-      payload_layout(std::make_shared<TupleDataLayout>()), is_index_sort(is_index_sort_p) {
-	// Convert orders to a single "create_sort_key" expression (and corresponding "decode_sort_key")
-	FunctionBinder binder(client_context);
-	std::vector<std::unique_ptr<Expression>> create_children;
-	create_children.reserve(orders.size() * 2);
-	child_list_t<LogicalType> decode_columns;
-	decode_columns.reserve(orders.size());
-	std::vector<OrderModifiers> decode_modifiers;
-	decode_modifiers.reserve(orders.size());
-	for (idx_t col_idx = 0; col_idx < orders.size(); col_idx++) {
-		const auto &order = orders[col_idx];
-		const auto order_modifier = order.GetOrderModifier();
-
-		// Create: for each column we have two arguments: 1. the column, 2. sort specifier
-		create_children.emplace_back(order.expression->Copy());
-		create_children.emplace_back(std::make_unique<BoundConstantExpression>(Value(order_modifier)));
-
-		// Decode: bind field types directly and use the same modifiers as the encoder
-		decode_columns.emplace_back(absl::StrCat("c", col_idx), order.expression->GetReturnType());
-		decode_modifiers.push_back(OrderModifiers::Parse(order_modifier));
-	}
-
-	ErrorData error;
-	create_sort_key =
-	    binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(create_children), error);
-	if (!create_sort_key) {
-		throw InternalException("Unable to bind create_sort_key in Sort::Sort");
-	}
-
-	auto sort_key_reference =
-	    std::make_unique<BoundReferenceExpression>(create_sort_key->GetReturnType(), static_cast<storage_t>(0));
-	decode_sort_key =
-	    DecodeSortKeyFun::Bind(std::move(sort_key_reference), std::move(decode_columns), std::move(decode_modifiers));
-
-	// For convenience, we fill the projection map if it is empty
+Sort::Projection::Projection(const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map)
+    : payload_column(input_types.size()) {
+	const auto add = [&](idx_t input_column) {
+		auto &column = payload_column[input_column];
+		if (!column) {
+			column = payload.size();
+			payload.push_back(input_column);
+		}
+		output.push_back(*column);
+	};
 	if (projection_map.empty()) {
-		projection_map.reserve(input_types.size());
-		for (idx_t col_idx = 0; col_idx < input_types.size(); col_idx++) {
-			projection_map.push_back(col_idx);
+		for (idx_t i = 0; i < input_types.size(); i++) {
+			add(i);
 		}
+	} else {
+		absl::c_for_each(projection_map, add);
 	}
+}
 
-	// We need to output this many columns, reserve
-	output_projection_columns.reserve(projection_map.size());
-
-	// Create mapping from input column to key (so we won't duplicate columns in key/payload)
-	irs::containers::NodeHashMap<idx_t, idx_t> input_column_to_key;
-	for (idx_t key_idx = 0; key_idx < orders.size(); key_idx++) {
-		const auto &key_order_expr = *orders[key_idx].expression;
-		if (key_order_expr.GetExpressionClass() == ExpressionClass::BOUND_REF) {
-			input_column_to_key.emplace(key_order_expr.Cast<BoundReferenceExpression>().Index(), key_idx);
-		}
+std::vector<LogicalType> Sort::Projection::PayloadTypes(const std::vector<LogicalType> &input_types) const {
+	std::vector<LogicalType> types;
+	types.reserve(payload.size());
+	for (const auto input_column : payload) {
+		types.push_back(input_types[input_column]);
 	}
+	return types;
+}
 
-	// Construct payload layout (excluding columns that also appear as key)
-	std::vector<LogicalType> payload_types;
-	for (idx_t output_col_idx = 0; output_col_idx < projection_map.size(); output_col_idx++) {
-		const auto &input_col_idx = projection_map[output_col_idx];
-		const auto it = input_column_to_key.find(input_col_idx);
-		if (it != input_column_to_key.end()) {
-			// Projected column also appears as a key, just reference it
-			output_projection_columns.push_back({false, it->second, output_col_idx});
-		} else {
-			// Projected column does not appear as a key, add to payload layout
-			output_projection_columns.push_back({true, payload_types.size(), output_col_idx});
-			payload_types.push_back(input_types[input_col_idx]);
-			input_projection_map.push_back(input_col_idx);
-		}
+Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> &orders,
+           const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map)
+    : client_context(client_context_p), projection(input_types, projection_map),
+      rows(orders, projection.PayloadTypes(input_types),
+           [&](size_t input_column) { return projection.payload_column[input_column]; }),
+      format(client_context, rows) {
+	order_expressions.reserve(orders.size());
+	for (auto &order : orders) {
+		order_expressions.push_back(order.expression->Copy());
 	}
-	payload_layout->Initialize(payload_types, TupleDataValidityType::CAN_HAVE_NULL_VALUES);
-
-	// Sort the output projection columns so we're gathering the columns in order
-	absl::c_sort(output_projection_columns, [](const SortProjectionColumn &lhs, const SortProjectionColumn &rhs) {
-		if (lhs.is_payload == rhs.is_payload) {
-			return lhs.layout_col_idx < rhs.layout_col_idx;
-		}
-		return lhs.is_payload < rhs.is_payload;
-	});
-
-	// Finally, initialize the key layout (now that we know whether we have a payload)
-	key_layout->Initialize(orders, create_sort_key->GetReturnType(), !payload_types.empty());
 }
 
 //===--------------------------------------------------------------------===//
 // Sink
 //===--------------------------------------------------------------------===//
-class SortLocalSinkState : public LocalSinkState {
-public:
-	SortLocalSinkState(const Sort &sort, ClientContext &context)
-	    : maximum_run_size(0), external(false), key_executor(context, *sort.create_sort_key) {
-		key.Initialize(context, {sort.create_sort_key->GetReturnType()});
-		payload.Initialize(context, sort.payload_layout->GetTypes());
-	}
-
-public:
-	void InitializeSortedRun(const Sort &sort, ClientContext &context) {
-		D_ASSERT(!sorted_run);
-		sorted_run = std::make_unique<SortedRun>(context, sort, false);
-	}
-
-public:
-	//! The sorted run that we're appending to
-	std::unique_ptr<SortedRun> sorted_run;
-	//! The current maximum run size (in bytes, retrieved from global state)
-	idx_t maximum_run_size;
-	//! Whether this is an external sort (retrieved from global state)
-	bool external;
-
-	ExpressionExecutor key_executor;
-	DataChunk key;
-	DataChunk payload;
-};
-
 class SortGlobalSinkState : public GlobalSinkState {
 public:
-	explicit SortGlobalSinkState(ClientContext &context)
-	    : num_threads(TaskScheduler::QueryThreads(context)),
-	      temporary_memory_state(TemporaryMemoryManager::Get(context).Register(context)), sorted_tuples(0),
-	      sunk_tuples(0), external(Settings::Get<DebugForceExternalSetting>(context)), any_combined(false),
-	      total_count(0), partition_size(0) {
+	SortGlobalSinkState(ClientContext &context, const irs::RowFormat &format) : sorter(context, format) {
 	}
 
-public:
-	void UpdateLocalState(SortLocalSinkState &lstate) const {
-		lstate.maximum_run_size = temporary_memory_state->GetReservation() / num_threads;
-		lstate.external = external;
-	}
-
-	void TryIncreaseReservation(ClientContext &context, SortLocalSinkState &lstate, bool is_index_sort,
-	                            const std::unique_lock<absl::Mutex> &guard) {
-		D_ASSERT(!external);
-
-		// If we already got less than we requested last time, have to go external
-		if (temporary_memory_state->GetReservation() < temporary_memory_state->GetRemainingSize()) {
-			if (!any_combined) {
-				external = true;
-			}
-			return;
-		}
-
-		// Double until it fits
-		auto required = num_threads * lstate.sorted_run->SizeInBytes();
-		if (is_index_sort) {
-			required *= 4; // Index creation is pretty intense, so we are very conservative here
-		}
-		auto request = temporary_memory_state->GetRemainingSize() * 2;
-		while (request < required) {
-			request *= 2;
-		}
-
-		// Send the request
-		temporary_memory_state->SetRemainingSizeAndUpdateReservation(context, request);
-
-		// If we got less than we required, we have to go external
-		if (temporary_memory_state->GetReservation() < required) {
-			if (!any_combined) {
-				external = true;
-			}
-		}
-	}
-
-	void AddSortedRun(SortLocalSinkState &lstate) {
-		const absl::MutexLock guard(lock);
-		sorted_runs.push_back(std::move(lstate.sorted_run));
-		sorted_tuples += sorted_runs.back()->Count();
-	}
-
-public:
-	//! Total number of threads
-	const idx_t num_threads;
-	//! Temporary memory state for managing this sort's memory usage
-	std::unique_ptr<TemporaryMemoryState> temporary_memory_state;
-	//! Runs that have been sorted locally before being appended to this global state
-	std::vector<std::unique_ptr<SortedRun>> sorted_runs;
-	//! Sorted tuple count (for progress)
-	std::atomic<idx_t> sorted_tuples;
-	//! Sunk tuple count (for progress)
-	std::atomic<idx_t> sunk_tuples;
+	irs::RowSorter sorter;
 	//! Keeps the sink progress monotonic
 	MonotonicProgress sink_progress;
-
-	//! Whether this is an external sort
-	std::atomic<bool> external;
-	//! Whether any thread has called Combine yet
-	bool any_combined;
-
-	//! Total count (for the source phase)
-	idx_t total_count;
-	//! Partition size (for the source phase)
-	idx_t partition_size;
 };
 
-std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &context) const {
-	return std::make_unique<SortLocalSinkState>(*this, context.client);
-}
+class SortLocalSinkState : public LocalSinkState {
+public:
+	SortLocalSinkState(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &order_expressions,
+	                   const irs::KeyedRows &columns, const irs::RowSorter &sorter)
+	    : executor(context, order_expressions), sorter_local(sorter) {
+		order_values.Initialize(context, columns.OrderTypes());
+		columns.Initialize(BufferAllocator::Get(context), rows);
+	}
+
+	ExpressionExecutor executor;
+	DataChunk order_values;
+	DataChunk rows;
+	irs::RowSorter::Local sorter_local;
+};
 
 std::unique_ptr<GlobalSinkState> Sort::GetGlobalSinkState(ClientContext &context) const {
-	return std::make_unique<SortGlobalSinkState>(context);
+	return std::make_unique<SortGlobalSinkState>(context, format);
 }
 
-//! Returns true if the Sink call is done (either because run size is small or because run was finalized)
-static bool TryFinishSink(SortGlobalSinkState &gstate, SortLocalSinkState &lstate, std::unique_lock<absl::Mutex> &guard) {
-	// Check if we exceed the limit
-	const auto sorted_run_size = lstate.sorted_run->SizeInBytes();
-	if (sorted_run_size < lstate.maximum_run_size) {
-		return true; // Sink is done
-	}
-
-	// Run size exceeds the limit. If external, the limit will never be updated, so we need to sort
-	if (lstate.external) {
-		// Finalize, i.e., sort, the run lock-free
-		if (guard.owns_lock()) {
-			guard.unlock();
-		}
-		lstate.sorted_run->Finalize(true);
-
-		// Append to global state (grabs lock)
-		gstate.AddSortedRun(lstate);
-		return true; // Sink is done
-	}
-
-	return false; // Sink is not done yet
+std::unique_ptr<LocalSinkState> Sort::GetLocalSinkState(ExecutionContext &context, GlobalSinkState &gstate) const {
+	return std::make_unique<SortLocalSinkState>(context.client, order_expressions, rows,
+	                                            gstate.Cast<SortGlobalSinkState>().sorter);
 }
 
-SinkResultType Sort::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
+SinkResultType Sort::Sink(ExecutionContext &, DataChunk &chunk, OperatorSinkInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSinkState>();
 	auto &lstate = input.local_state.Cast<SortLocalSinkState>();
-
-	if (!lstate.sorted_run) {
-		lstate.InitializeSortedRun(*this, context.client);
-		gstate.UpdateLocalState(lstate);
-	}
-
-	// Sink data into sorted run
-	lstate.key.Reset();
-	lstate.payload.Reset();
-	lstate.key_executor.Execute(chunk, lstate.key);
-	lstate.payload.ReferenceColumns(chunk, input_projection_map);
-	lstate.sorted_run->Sink(lstate.key, lstate.payload);
-	gstate.sunk_tuples.fetch_add(chunk.size(), std::memory_order_relaxed);
-
-	// Try to finish this call to Sink
-	std::unique_lock<absl::Mutex> guard;
-	if (lstate.external) {
-		lstate.maximum_run_size = gstate.temporary_memory_state->GetReservation() / gstate.num_threads;
-	}
-	if (TryFinishSink(gstate, lstate, guard)) {
+	if (chunk.size() == 0) {
 		return SinkResultType::NEED_MORE_INPUT;
 	}
-
-	// Grab the lock, update the local state, and see if we can finish now
-	guard = std::unique_lock<absl::Mutex>(gstate.lock);
-	gstate.UpdateLocalState(lstate);
-	if (TryFinishSink(gstate, lstate, guard)) {
-		return SinkResultType::NEED_MORE_INPUT;
+	lstate.order_values.Reset();
+	lstate.executor.Execute(chunk, lstate.order_values);
+	lstate.rows.Reset();
+	for (idx_t i = 0; i < projection.payload.size(); i++) {
+		lstate.rows.data[i].Reference(chunk.data[projection.payload[i]]);
 	}
-
-	// Still no, this thread must try to increase the limit
-	gstate.TryIncreaseReservation(context.client, lstate, is_index_sort, guard);
-	gstate.UpdateLocalState(lstate);
-	guard.unlock(); // Can unlock now, local state is definitely up-to-date
-
-	// This can return false if we somehow still don't have enough memory
-	// We'll likely run into an OOM exception
-	TryFinishSink(gstate, lstate, guard);
-
+	rows.ReferenceKeys(lstate.order_values, projection.payload.size(), lstate.rows);
+	lstate.rows.SetChildCardinality(chunk.size());
+	gstate.sorter.Append(lstate.sorter_local, lstate.rows);
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
-SinkCombineResultType Sort::Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const {
+SinkCombineResultType Sort::Combine(ExecutionContext &, OperatorSinkCombineInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSinkState>();
-	auto &lstate = input.local_state.Cast<SortLocalSinkState>();
-
-	if (!lstate.sorted_run) {
-		return SinkCombineResultType::FINISHED;
-	}
-
-	// Set any_combined under lock
-	std::unique_lock<absl::Mutex> guard {gstate.lock};
-	gstate.any_combined = true;
-	guard.unlock();
-
-	// Do the final local sort (lock-free)
-	lstate.sorted_run->Finalize(gstate.external);
-
-	// Append to global state (grabs lock)
-	gstate.AddSortedRun(lstate);
-
+	gstate.sorter.Finish(input.local_state.Cast<SortLocalSinkState>().sorter_local);
 	return SinkCombineResultType::FINISHED;
 }
 
 SinkFinalizeType Sort::Finalize(ClientContext &context, OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSinkState>();
-	if (gstate.sorted_runs.empty()) {
+	if (gstate.sorter.Rows() == 0) {
 		return SinkFinalizeType::NO_OUTPUT_POSSIBLE;
 	}
-
-	idx_t maximum_run_count = 0;
-	for (const auto &sorted_run : gstate.sorted_runs) {
-		gstate.total_count += sorted_run->Count();
-		maximum_run_count = MaxValue(maximum_run_count, sorted_run->Count());
-	}
-	if (context.config.verify_parallelism) {
-		gstate.partition_size = STANDARD_VECTOR_SIZE;
-	} else {
-		gstate.partition_size = MinValue<idx_t>(gstate.total_count, DEFAULT_ROW_GROUP_SIZE);
-	}
-
 	return SinkFinalizeType::READY;
 }
 
-ProgressData Sort::GetSinkProgress(ClientContext &context, GlobalSinkState &gstate_p,
+ProgressData Sort::GetSinkProgress(ClientContext &, GlobalSinkState &gstate_p,
                                    const ProgressData source_progress) const {
 	auto &gstate = gstate_p.Cast<SortGlobalSinkState>();
-	return GetSinkProgress(source_progress, gstate.sorted_tuples, gstate.sunk_tuples, gstate.sink_progress);
+	return GetSinkProgress(source_progress, gstate.sorter.SortedRows(), gstate.sorter.Rows(), gstate.sink_progress);
 }
 
 idx_t Sort::GetSortedCount(GlobalSinkState &gstate) const {
-	return gstate.Cast<SortGlobalSinkState>().sorted_tuples;
+	return gstate.Cast<SortGlobalSinkState>().sorter.SortedRows();
 }
 
 ProgressData Sort::GetSinkProgress(const ProgressData &source_progress, idx_t sorted_count, idx_t sunk_count,
@@ -370,34 +161,33 @@ ProgressData Sort::GetSinkProgress(const ProgressData &source_progress, idx_t so
 //===--------------------------------------------------------------------===//
 class SortGlobalSourceState : public GlobalSourceState {
 public:
-	SortGlobalSourceState(const Sort &sort, ClientContext &context, SortGlobalSinkState &sink_p)
-	    : sink(sink_p), merger(sort, std::move(sink.sorted_runs), sink.partition_size, sink.external, false,
-	                           sink.temporary_memory_state->GetReservation()),
-	      merger_global_state(merger.total_count == 0 ? nullptr : merger.GetGlobalSourceState(context)), registered(0) {
+	SortGlobalSourceState(irs::RowSorter &sorter, idx_t exact_rows)
+	    : total_rows(sorter.Rows()),
+	      merging(total_rows == 0 ? irs::RowSorter::Merging {} : sorter.StartMerge(exact_rows)),
+	      parts(merging.merge ? merging.merge->Parts() : 0), unfinished_parts(parts) {
 	}
 
-public:
 	idx_t MaxThreads() override {
-		return merger_global_state ? merger_global_state->MaxThreads() : 1;
+		return MaxValue<idx_t>(MinValue<idx_t>(parts, merging.threads), 1);
 	}
 
-	void Destroy() {
-		if (!merger_global_state) {
-			return;
+	bool IsFinished() const {
+		return scanned_rows.load(std::memory_order_relaxed) == total_rows;
+	}
+
+	void FinishPart() {
+		if (unfinished_parts.fetch_sub(1, std::memory_order_acq_rel) == 1) {
+			merging.merge.reset();
+			merging.memory.reset();
 		}
-		const absl::MutexLock guard {merger_global_state->lock};
-		merger.sorted_runs.clear();
-		sink.temporary_memory_state.reset();
 	}
 
-public:
-	//! The global sink state
-	SortGlobalSinkState &sink;
-	//! Sorted run merger and associated global state
-	SortedRunMerger merger;
-	std::unique_ptr<GlobalSourceState> merger_global_state;
-	//! How many local states have been registered
-	std::atomic<idx_t> registered;
+	const idx_t total_rows;
+	irs::RowSorter::Merging merging;
+	const idx_t parts;
+	std::atomic<idx_t> next_part {0};
+	std::atomic<idx_t> unfinished_parts;
+	std::atomic<idx_t> scanned_rows {0};
 
 	//! Materialized column data (optional)
 	std::unique_ptr<BatchedDataCollection> column_data;
@@ -405,57 +195,69 @@ public:
 
 class SortLocalSourceState : public LocalSourceState {
 public:
-	SortLocalSourceState(const Sort &sort, ExecutionContext &context, SortGlobalSourceState &gstate)
-	    : merger_local_state(gstate.merger.total_count == 0
-	                             ? nullptr
-	                             : gstate.merger.GetLocalSourceState(context, *gstate.merger_global_state)) {
-		gstate.registered++;
+	SortLocalSourceState(const irs::RowFormat &format, const std::vector<column_t> &columns) : gatherer(format, columns) {
 	}
 
-public:
-	std::unique_ptr<LocalSourceState> merger_local_state;
+	idx_t part = 0;
+	std::optional<irs::RowMerge::Scan> scan;
+	std::array<irs::ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
+	irs::RowGatherer gatherer;
 };
 
-std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &context, GlobalSourceState &gstate) const {
-	return std::make_unique<SortLocalSourceState>(*this, context, gstate.Cast<SortGlobalSourceState>());
-}
-
-std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink) const {
-	return std::make_unique<SortGlobalSourceState>(*this, context, sink.Cast<SortGlobalSinkState>());
-}
-
-SourceResultType Sort::GetData(ExecutionContext &context, DataChunk &chunk, OperatorSourceInput &input) const {
-	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
-	if (gstate.merger.total_count == 0) {
-		return SourceResultType::FINISHED;
+std::unique_ptr<GlobalSourceState> Sort::GetGlobalSourceState(ClientContext &context, GlobalSinkState &sink,
+                                                              optional_idx batch_size) const {
+	idx_t exact_rows = 0;
+	if (context.config.verify_parallelism) {
+		exact_rows = STANDARD_VECTOR_SIZE;
+	} else if (batch_size.IsValid() && batch_size.GetIndex() != 0) {
+		const auto rows = MinValue<idx_t>(batch_size.GetIndex(), DEFAULT_ROW_GROUP_SIZE);
+		exact_rows = DEFAULT_ROW_GROUP_SIZE / rows * rows;
 	}
+	return std::make_unique<SortGlobalSourceState>(sink.Cast<SortGlobalSinkState>().sorter, exact_rows);
+}
+
+std::unique_ptr<LocalSourceState> Sort::GetLocalSourceState(ExecutionContext &, GlobalSourceState &) const {
+	return std::make_unique<SortLocalSourceState>(format, projection.output);
+}
+
+SourceResultType Sort::GetData(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
+	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
 	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
-	OperatorSourceInput merger_input {*gstate.merger_global_state, *lstate.merger_local_state, input.interrupt_state};
-	const auto res = gstate.merger.GetData(context, chunk, merger_input);
-	if (res == SourceResultType::FINISHED) {
-		lstate.merger_local_state.reset();
-		if (--gstate.registered == 0) {
-			gstate.Destroy();
+	idx_t count = 0;
+	while (count == 0) {
+		if (!lstate.scan) {
+			lstate.part = gstate.next_part.fetch_add(1, std::memory_order_relaxed);
+			if (lstate.part >= gstate.parts) {
+				return SourceResultType::FINISHED;
+			}
+			lstate.scan.emplace(*gstate.merging.merge, lstate.part);
+		}
+		count = lstate.scan->Next(lstate.rows);
+		if (count == 0) {
+			lstate.scan.reset();
+			gstate.FinishPart();
 		}
 	}
-	return res;
-}
-
-ProgressData Sort::GetProgress(ClientContext &context, GlobalSourceState &gstate_p) const {
-	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
-	if (gstate.merger.total_count == 0) {
-		return ProgressData {};
+	const auto locations = lstate.gatherer.Rows();
+	for (idx_t i = 0; i < count; i++) {
+		locations[i] = irs::RowAt(lstate.rows[i].row);
 	}
-	return gstate.merger.GetProgress(context, *gstate.merger_global_state);
+	lstate.gatherer.Gather(count, chunk);
+	gstate.scanned_rows.fetch_add(count, std::memory_order_relaxed);
+	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
-OperatorPartitionData Sort::GetPartitionData(ExecutionContext &context, DataChunk &chunk, GlobalSourceState &gstate_p,
-                                             LocalSourceState &lstate_p,
-                                             const OperatorPartitionInfo &partition_info) const {
+ProgressData Sort::GetProgress(ClientContext &, GlobalSourceState &gstate_p) const {
 	auto &gstate = gstate_p.Cast<SortGlobalSourceState>();
-	auto &lstate = lstate_p.Cast<SortLocalSourceState>();
-	return gstate.merger.GetPartitionData(context, chunk, *gstate.merger_global_state, *lstate.merger_local_state,
-	                                      partition_info);
+	ProgressData progress;
+	progress.done = static_cast<double>(gstate.scanned_rows.load(std::memory_order_relaxed));
+	progress.total = static_cast<double>(gstate.total_rows);
+	return progress;
+}
+
+OperatorPartitionData Sort::GetPartitionData(ExecutionContext &, DataChunk &, GlobalSourceState &,
+                                             LocalSourceState &lstate, const OperatorPartitionInfo &) const {
+	return OperatorPartitionData(lstate.Cast<SortLocalSourceState>().part);
 }
 
 //===--------------------------------------------------------------------===//
@@ -463,61 +265,31 @@ OperatorPartitionData Sort::GetPartitionData(ExecutionContext &context, DataChun
 //===--------------------------------------------------------------------===//
 SourceResultType Sort::MaterializeColumnData(ExecutionContext &context, OperatorSourceInput &input) const {
 	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
-
-	// Derive output types
 	std::vector<LogicalType> types;
-	types.resize(output_projection_columns.size());
-	for (auto &opc : output_projection_columns) {
-		const auto &type = opc.is_payload
-		                       ? payload_layout->GetTypes()[opc.layout_col_idx]
-		                       : StructType::GetChildType(decode_sort_key->GetReturnType(), opc.layout_col_idx);
-		types[opc.output_col_idx] = type;
+	types.reserve(projection.output.size());
+	for (const auto column : projection.output) {
+		types.push_back(rows.Types()[column]);
 	}
-
-	// Initialize scan chunk
 	DataChunk chunk;
 	chunk.Initialize(context.client, types);
-
-	// Initialize local output collection
 	auto local_column_data =
 	    std::make_unique<BatchedDataCollection>(context.client, types, ColumnDataAllocatorType::BUFFER_MANAGER_ALLOCATOR);
-
 	while (true) {
 		// Check for interrupts since this could be a long-running task
 		context.client.InterruptCheck();
-		// Scan a chunk
 		chunk.Reset();
-		GetData(context, chunk, input);
-		if (chunk.size() == 0) {
+		if (GetData(context, chunk, input) == SourceResultType::FINISHED) {
 			break;
 		}
-		// Append to the output collection
-		const auto batch_index =
-		    GetPartitionData(context, chunk, input.global_state, input.local_state, OperatorPartitionInfo())
-		        .batch_index;
-		local_column_data->Append(chunk, batch_index);
+		local_column_data->Append(chunk, input.local_state.Cast<SortLocalSourceState>().part);
 	}
-
-	// Merge into global output collection
-	{
-		const absl::MutexLock guard {gstate.lock};
-		if (!gstate.column_data) {
-			gstate.column_data = std::move(local_column_data);
-		} else {
-			gstate.column_data->Merge(*local_column_data);
-		}
+	const absl::MutexLock guard {gstate.lock};
+	if (!gstate.column_data) {
+		gstate.column_data = std::move(local_column_data);
+	} else {
+		gstate.column_data->Merge(*local_column_data);
 	}
-
-	// Destroy local state before returning
-	input.local_state.Cast<SortLocalSourceState>().merger_local_state.reset();
-
-	// Return type indicates whether materialization is done
-	if (gstate.merger.total_count == 0 || gstate.merger.IsFinished(*gstate.merger_global_state)) {
-		// Destroy global state before returning
-		gstate.Destroy();
-		return SourceResultType::FINISHED;
-	}
-	return SourceResultType::HAVE_MORE_OUTPUT;
+	return gstate.IsFinished() ? SourceResultType::FINISHED : SourceResultType::HAVE_MORE_OUTPUT;
 }
 
 std::unique_ptr<ColumnDataCollection> Sort::GetColumnData(OperatorSourceInput &input) const {
@@ -526,22 +298,13 @@ std::unique_ptr<ColumnDataCollection> Sort::GetColumnData(OperatorSourceInput &i
 	return gstate.column_data->FetchCollection();
 }
 
-SourceResultType Sort::MaterializeSortedRun(ExecutionContext &context, OperatorSourceInput &input) const {
-	auto &gstate = input.global_state.Cast<SortGlobalSourceState>();
-	if (gstate.merger.total_count == 0) {
-		return SourceResultType::FINISHED;
-	}
-	auto &lstate = input.local_state.Cast<SortLocalSourceState>();
-	OperatorSourceInput merger_input {*gstate.merger_global_state, *lstate.merger_local_state, input.interrupt_state};
-	return gstate.merger.MaterializeSortedRun(context, merger_input);
+std::vector<irs::KeyRange> Sort::GetKeyRanges(GlobalSinkState &sink) const {
+	return sink.Cast<SortGlobalSinkState>().sorter.Ranges();
 }
 
-std::unique_ptr<SortedRun> Sort::GetSortedRun(GlobalSourceState &global_state) {
-	auto &gstate = global_state.Cast<SortGlobalSourceState>();
-	if (gstate.merger.total_count == 0) {
-		return nullptr;
-	}
-	return gstate.merger.GetSortedRun(*gstate.merger_global_state);
+std::unique_ptr<irs::SortedRows> Sort::GetSortedRows(ClientContext &context, GlobalSinkState &sink,
+                                                     std::span<const irs::KeyRange> ranges) const {
+	return std::make_unique<irs::SortedRows>(context, format, sink.Cast<SortGlobalSinkState>().sorter, ranges);
 }
 
 } // namespace duckdb

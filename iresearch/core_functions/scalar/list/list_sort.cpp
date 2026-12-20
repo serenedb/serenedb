@@ -16,14 +16,14 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/settings.hpp"
-#include "iresearch/common/bswap.hpp"
+#include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/planner/expression_binder.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
-#include <span>
+#include <array>
+#include <optional>
 
 namespace duckdb {
 
@@ -119,62 +119,30 @@ std::unique_ptr<FunctionData> ListSortBindData::Deserialize(Deserializer &deseri
 ListSortBindData::~ListSortBindData() {
 }
 
-struct ListSortEntry {
-	static constexpr idx_t PREFIX_SIZE = 2 * sizeof(uint64_t);
-
-	ListSortEntry() = default;
-	ListSortEntry(const string_t &key, sel_t index_p)
-	    : length(UnsafeNumericCast<uint32_t>(key.GetSize())), index(index_p) {
-		data_t prefix[PREFIX_SIZE] = {};
-		memcpy(prefix, key.GetData(), MinValue<idx_t>(length, PREFIX_SIZE));
-		high = BSwapIfLE(Load<uint64_t>(prefix));
-		low = BSwapIfLE(Load<uint64_t>(prefix + sizeof(uint64_t)));
-	}
-
-	uint64_t high;
-	uint64_t low;
-	uint32_t length;
-	sel_t index;
-};
-
-static bool ListSortLess(const ListSortEntry &l, const ListSortEntry &r, const std::vector<string_t> &keys) {
-	if (l.high != r.high) {
-		return l.high < r.high;
-	}
-	if (l.low != r.low) {
-		return l.low < r.low;
-	}
-	if (l.length > ListSortEntry::PREFIX_SIZE && r.length > ListSortEntry::PREFIX_SIZE) {
-		const auto rest = MinValue(l.length, r.length) - ListSortEntry::PREFIX_SIZE;
-		const auto cmp = memcmp(keys[l.index].GetData() + ListSortEntry::PREFIX_SIZE,
-		                        keys[r.index].GetData() + ListSortEntry::PREFIX_SIZE, rest);
-		if (cmp != 0) {
-			return cmp < 0;
-		}
-	}
-	if (l.length != r.length) {
-		return l.length < r.length;
-	}
-	return l.index < r.index;
-}
-
 struct ListSortLocalState : public FunctionLocalState {
 	ListSortLocalState(ExpressionState &state, const ListSortBindData &info)
-	    : key_is_element(info.sort_key->GetExpressionClass() == ExpressionClass::BOUND_REF), key_executor(state) {
+	    : key_is_element(info.sort_key->GetExpressionClass() == ExpressionClass::BOUND_REF), key_executor(state),
+	      key_types {info.sort_key->GetReturnType(), LogicalType::UINTEGER},
+	      keys(key_types,
+	           std::array {OrderModifiers(info.order_type, info.null_order),
+	                       OrderModifiers(OrderType::ASCENDING, OrderByNullType::NULLS_FIRST)},
+	           0, irs::KeyColumns::TextOwner::Caller) {
 		if (!key_is_element) {
 			key_executor.AddExpression(*info.sort_key);
 			key_input.InitializeEmpty(info.types);
 		}
+		key_chunk.Initialize(state.GetAllocator(), key_types, {false, true});
 	}
 
-	bool key_is_element;
+	const bool key_is_element;
 	ExpressionExecutor key_executor;
 	DataChunk key_input;
-	std::vector<sel_t> positions;
-	std::vector<string_t> keys;
+	const std::array<LogicalType, 2> key_types;
+	DataChunk key_chunk;
 	std::vector<Vector> key_vectors;
-	std::vector<ListSortEntry> entries;
-	std::vector<sel_t> order;
+	irs::KeyColumns keys;
+	irs::ScratchVector<sel_t> positions;
+	irs::ScratchVector<sel_t> order;
 };
 
 static std::unique_ptr<FunctionLocalState>
@@ -182,35 +150,45 @@ ListSortInitLocalState(ExpressionState &state, const BoundFunctionExpression &ex
 	return std::make_unique<ListSortLocalState>(state, bind_data->Cast<ListSortBindData>());
 }
 
-static void CreateListSortKeys(ListSortLocalState &lstate, const ListSortBindData &info, const Vector &child) {
-	const OrderModifiers modifiers(info.order_type, info.null_order);
-	const auto total = lstate.positions.size();
-	lstate.keys.resize(total);
+namespace {
+
+Vector ListSortKeyValues(ListSortLocalState &lstate, const ListSortBindData &info, const Vector &elements,
+                         const idx_t count) {
+	if (lstate.key_is_element) {
+		return Vector::Ref(elements);
+	}
+	auto &key_input = lstate.key_input;
+	key_input.Reset();
+	key_input.data[0].Reference(Value(info.types[0]), count_t(count));
+	key_input.data[1].Reference(elements);
+	key_input.data[2].Reference(Value(info.types[2]), count_t(count));
+	key_input.SetCardinalityUnsafe(count);
+	Vector values(info.sort_key->GetReturnType(), count);
+	lstate.key_executor.ExecuteExpression(key_input, values);
+	return values;
+}
+
+void CreateListSortKeys(ListSortLocalState &lstate, const ListSortBindData &info, const Vector &child,
+                        const idx_t total) {
+	auto &key_chunk = lstate.key_chunk;
+	lstate.keys.Clear();
 	lstate.key_vectors.clear();
 	for (idx_t start = 0; start < total; start += STANDARD_VECTOR_SIZE) {
 		const auto batch = MinValue<idx_t>(STANDARD_VECTOR_SIZE, total - start);
 		const SelectionVector batch_sel(lstate.positions.data() + start, batch);
-		Vector elements(child, batch_sel, batch);
-		auto &batch_keys = lstate.key_vectors.emplace_back(LogicalType::BLOB, batch);
-		if (lstate.key_is_element) {
-			CreateSortKeyHelpers::CreateSortKey(elements, batch, modifiers, batch_keys);
-		} else {
-			auto &key_input = lstate.key_input;
-			key_input.Reset();
-			key_input.data[0].Reference(Value(info.types[0]), count_t(batch));
-			key_input.data[1].Reference(elements);
-			key_input.data[2].Reference(Value(info.types[2]), count_t(batch));
-			key_input.SetCardinalityUnsafe(batch);
-			Vector key_values(info.sort_key->GetReturnType(), batch);
-			lstate.key_executor.ExecuteExpression(key_input, key_values);
-			CreateSortKeyHelpers::CreateSortKey(key_values, batch, modifiers, batch_keys);
-		}
-		const auto batch_values = batch_keys.Values<string_t>();
+		key_chunk.Reset();
+		key_chunk.data[0].Reference(
+		    lstate.key_vectors.emplace_back(ListSortKeyValues(lstate, info, Vector(child, batch_sel, batch), batch)));
+		auto place = FlatVector::Writer<uint32_t>(key_chunk.data[1], batch);
 		for (idx_t i = 0; i < batch; i++) {
-			lstate.keys[start + i] = batch_values[i].GetValue();
+			place.WriteValue(UnsafeNumericCast<uint32_t>(start + i));
 		}
+		key_chunk.SetChildCardinality(batch);
+		lstate.keys.Append(key_chunk);
 	}
 }
+
+} // namespace
 
 static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	D_ASSERT(args.ColumnCount() >= 1 && args.ColumnCount() <= 3);
@@ -231,8 +209,14 @@ static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &re
 	auto &child = ListVector::GetChild(input_lists);
 	auto list_entries = input_lists.Values<list_entry_t>();
 
-	auto &positions = lstate.positions;
-	positions.clear();
+	idx_t total = 0;
+	for (idx_t i = 0; i < count; i++) {
+		if (auto entry = list_entries[i]; entry.IsValid()) {
+			total += entry.GetValue().length;
+		}
+	}
+	const auto positions = irs::RoomFor(lstate.positions, total);
+	idx_t list_start = 0;
 	for (idx_t i = 0; i < count; i++) {
 		auto entry = list_entries[i];
 		if (!entry.IsValid()) {
@@ -240,33 +224,23 @@ static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &re
 		}
 		const auto &list = entry.GetValue();
 		for (idx_t k = 0; k < list.length; k++) {
-			positions.push_back(UnsafeNumericCast<sel_t>(list.offset + k));
+			positions[list_start + k] = UnsafeNumericCast<sel_t>(list.offset + k);
 		}
+		list_start += list.length;
 	}
-	const auto total = positions.size();
-	CreateListSortKeys(lstate, info, child);
+	CreateListSortKeys(lstate, info, child, total);
 
-	const auto &keys = lstate.keys;
-	auto &entries = lstate.entries;
-	entries.resize(total);
-	for (idx_t k = 0; k < total; k++) {
-		entries[k] = ListSortEntry(keys[k], UnsafeNumericCast<sel_t>(k));
-	}
-	idx_t list_start = 0;
+	const auto order = irs::RoomFor(lstate.order, total);
+	irs::KeyColumns::Sorter sorter(lstate.keys);
+	list_start = 0;
 	for (idx_t i = 0; i < count; i++) {
 		auto entry = list_entries[i];
 		if (!entry.IsValid()) {
 			continue;
 		}
 		const auto length = entry.GetValue().length;
-		absl::c_sort(std::span {entries}.subspan(list_start, length),
-		             [&](const ListSortEntry &l, const ListSortEntry &r) { return ListSortLess(l, r, keys); });
+		sorter.Sort(list_start, list_start + length, order + list_start);
 		list_start += length;
-	}
-	auto &order = lstate.order;
-	order.resize(total);
-	for (idx_t k = 0; k < total; k++) {
-		order[k] = entries[k].index;
 	}
 
 	const auto result_offset = ListVector::GetListSize(result);
@@ -284,7 +258,7 @@ static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &re
 			}
 			const auto length = entry.GetValue().length;
 			for (idx_t k = 0; k < length; k++) {
-				grades.WriteValue(UnsafeNumericCast<int64_t>(order[list_start + k] - list_start + 1));
+				grades.WriteValue(UnsafeNumericCast<int64_t>(order[list_start + k] + 1));
 			}
 			result_lists.WriteValue(list_entry_t(result_offset + list_start, length));
 			list_start += length;
@@ -292,10 +266,19 @@ static void ListSortFunction(DataChunk &args, ExpressionState &state, Vector &re
 		return;
 	}
 
-	for (auto &position : order) {
-		position = positions[position];
+	list_start = 0;
+	for (idx_t i = 0; i < count; i++) {
+		auto entry = list_entries[i];
+		if (!entry.IsValid()) {
+			continue;
+		}
+		const auto &list = entry.GetValue();
+		for (idx_t k = 0; k < list.length; k++) {
+			order[list_start + k] += UnsafeNumericCast<sel_t>(list.offset);
+		}
+		list_start += list.length;
 	}
-	ListVector::Append(result, child, SelectionVector(order.data(), total), total);
+	ListVector::Append(result, child, SelectionVector(order, total), total);
 	auto result_lists = FlatVector::Writer<list_entry_t>(result, count);
 	list_start = 0;
 	for (idx_t i = 0; i < count; i++) {

@@ -1,7 +1,6 @@
 #include "iresearch/common/sorting/partitioned_sort.hpp"
 #include "iresearch/common/types/value_map.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/sorting/sorted_run.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -83,15 +82,14 @@ public:
 // PartitionedSort
 //===--------------------------------------------------------------------===//
 PartitionedSort::PartitionedSort(ClientContext &client, const std::vector<BoundOrderByNode> &order_bys,
-                                 const Types &payload_types, const OperatorPartitionInfo &partition_info,
-                                 bool require_payload)
+                                 const Types &payload_types, const OperatorPartitionInfo &partition_info)
     : SortStrategy(payload_types), partition_info(partition_info) {
 	//	Pipeline does the partitioning for us, so leave them out
 	std::vector<std::unique_ptr<Expression>> unpartitioned;
 	std::vector<std::unique_ptr<BaseStatistics>> unpartitioned_stats;
 	OperatorPartitionInfo unpartitioned_info;
 	child_strategy = SortStrategy::Factory(client, unpartitioned, order_bys, payload_types, unpartitioned_stats,
-	                                       unpartitioned_info, 0, require_payload);
+	                                       unpartitioned_info, 0);
 
 	this->payload_types = child_strategy->payload_types;
 	scan_ids = child_strategy->scan_ids;
@@ -298,29 +296,9 @@ PartitionedSort::HashGroupPtr PartitionedSort::GetColumnData(idx_t hash_bin, Ope
 	return child_strategy.GetColumnData(0, child_source);
 }
 
-//===--------------------------------------------------------------------===//
-// MaterializeSortedRun
-//===--------------------------------------------------------------------===//
-SourceResultType PartitionedSort::MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
-                                                       OperatorSourceInput &source) const {
-	auto &gsource = source.global_state.Cast<PartitionedSortGlobalSourceState>();
-
-	auto &child_strategy = gsource.gsink.child_strategy;
-
-	OperatorSourceInput child_source {*gsource.child_sources[hash_bin], source.local_state, source.interrupt_state};
-	return child_strategy.MaterializeSortedRun(context, 0, child_source);
-}
-
-//===--------------------------------------------------------------------===//
-// GetSortedRun
-//===--------------------------------------------------------------------===//
-PartitionedSort::SortedRunPtr PartitionedSort::GetSortedRun(ClientContext &client, idx_t hash_bin,
-                                                            OperatorSourceInput &source) const {
-	auto &gsource = source.global_state.Cast<PartitionedSortGlobalSourceState>();
-	auto &child_strategy = gsource.gsink.child_strategy;
-
-	OperatorSourceInput child_source {*gsource.child_sources[hash_bin], source.local_state, source.interrupt_state};
-	return child_strategy.GetSortedRun(client, 0, child_source);
+SortStrategy::SortedGroup PartitionedSort::GetSortedGroup(idx_t hash_bin, GlobalSinkState &gstate) const {
+	auto &gsink = gstate.Cast<PartitionedSortGlobalSinkState>();
+	return child_strategy->GetSortedGroup(0, *gsink.bin_sinks[hash_bin]);
 }
 
 }; // namespace duckdb

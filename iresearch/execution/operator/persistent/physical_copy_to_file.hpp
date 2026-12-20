@@ -148,6 +148,10 @@ public:
 
 	//! If the data should be sorted
 	std::vector<BoundOrderByNode> order_columns;
+
+	OperatorPartitionInfo RequiredPartitionInfo() const override {
+		return {false, batch_size.IsValid() ? batch_size : optional_idx(DEFAULT_ROW_GROUP_SIZE)};
+	}
 };
 
 } // namespace duckdb

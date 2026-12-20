@@ -208,18 +208,20 @@ struct QuantileScalarOperation : public QuantileOperation {
 		D_ASSERT(gstate && gstate->window_tree);
 		const auto tree = gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
 		                                                DISCRETE ? 1 : 2, window_state.prevs);
+		typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
 		for (idx_t ridx = 0; ridx < count; ++ridx) {
 			const auto &frames = subframes_per_row[ridx];
 			if (!tree) {
 				window_state.UpdateFrames(partition, data, included, frames);
 			}
-			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			const auto n = tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
 			if (!n) {
 				rmask.Set(ridx, false);
 				continue;
 			}
 
-			rdata[ridx] = tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(data, frames, n, result, quantile)
+			rdata[ridx] = tree ? tree->template WindowScalar<RESULT_TYPE, DISCRETE>(data, ranges, frames.size(), n,
+			                                                                        result, quantile)
 			                   : window_state.template WindowScalar<RESULT_TYPE, DISCRETE>(n, result, quantile,
 			                                                                              bind_data.desc);
 		}
@@ -234,7 +236,7 @@ static void QuantileSortKeyUpdate(Vector inputs[], AggregateInputData &aggr_inpu
 	D_ASSERT(input_count >= 1);
 	Vector sort_keys(LogicalType::BLOB);
 	const OrderModifiers modifiers(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
-	CreateSortKeyHelpers::CreateSortKeyWithValidity(inputs[0], sort_keys, modifiers, count);
+	CreateSortKeyHelpers::CreateSortKeyWithValidity(inputs[0], sort_keys, modifiers, count, SortKeyUse::RESTORE);
 	ListUpdateFunction<true>(&sort_keys, aggr_input_data, 1, states, count);
 }
 
@@ -250,7 +252,7 @@ static void QuantileCollatedSortKeyUpdate(Vector inputs[], AggregateInputData &a
 	pair.data[1].Reference(value);
 	pair.SetChildCardinality(count);
 	Vector sort_keys(LogicalType::BLOB);
-	CreateSortKeyHelpers::CreateSortKey(pair, modifiers, sort_keys);
+	CreateSortKeyHelpers::CreateSortKey(pair, modifiers, sort_keys, SortKeyUse::RESTORE);
 	UnifiedVectorFormat format;
 	value.ToUnifiedFormat(format);
 	auto &validity = FlatVector::ValidityMutable(sort_keys);
@@ -373,19 +375,21 @@ struct QuantileListOperation : QuantileOperation {
 		const auto tree =
 		    gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
 		                                  bind_data.quantiles.size() * (DISCRETE ? 1 : 2), window_state.prevs);
+		typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
 		for (idx_t lidx = 0; lidx < count; ++lidx) {
 			const auto &frames = subframes_per_row[lidx];
 			if (!tree) {
 				window_state.UpdateFrames(partition, data, included, frames);
 			}
-			const auto n = tree ? tree->FrameSize(partition, frames) : window_state.values.Size();
+			const auto n = tree ? tree->FrameRanges(frames, ranges) : window_state.values.Size();
 			if (!n) {
 				lmask.Set(lidx, false);
 				continue;
 			}
 
 			WriteQuantileList<CHILD_TYPE>(list, lidx, bind_data, [&](const QuantileValue &quantile, Vector &result) {
-				return tree ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(data, frames, n, result, quantile)
+				return tree ? tree->template WindowScalar<CHILD_TYPE, DISCRETE>(data, ranges, frames.size(), n, result,
+				                                                                quantile)
 				            : window_state.template WindowScalar<CHILD_TYPE, DISCRETE>(n, result, quantile,
 				                                                                      bind_data.desc);
 			});

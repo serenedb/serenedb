@@ -11,6 +11,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [Abseil](https://abseil.io): `third_party/abseil-cpp/LICENSE`
 * [Apache Parquet](https://parquet.apache.org): `third_party/parquet/LICENSE`
 * [Google Benchmark](https://github.com/google/benchmark): `third_party/benchmark/LICENSE`
+* [ipnsort](https://github.com/Voultapher/sort-research-rs): `iresearch/utils/ordering/LICENSE.ipnsort`
 * [IResearch](https://github.com/iresearch-toolkit/iresearch): `iresearch/LICENSE`
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
 * [S2 Geometry](https://s2geometry.io): `third_party/s2geometry/LICENSE`, `third_party/s2geometry/NOTICE`
@@ -61,7 +62,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 ### BSL-1.0
 
 * [Boost](https://www.boost.org): `third_party/boost/LICENSE_1_0.txt`
-* [ska_sort](https://github.com/skarupke/ska_sort): `third_party/ska_sort/LICENSE`
 
 ### LGPL-2.1-or-later
 
@@ -98,7 +98,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`
 * [PCG](https://www.pcg-random.org): `third_party/pcg/LICENSE`
 * [shapelib](https://github.com/OSGeo/shapelib): `third_party/shapelib/LICENSE-MIT`
-* [vergesort](https://github.com/Morwenn/vergesort): `third_party/vergesort/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`
 
 ### MIT AND Unicode-DFS-2015
@@ -119,7 +118,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### Zlib
 
-* [pdqsort](https://github.com/orlp/pdqsort): `third_party/pdqsort/LICENSE`
 * [zlib-ng](https://github.com/zlib-ng/zlib-ng): `third_party/zlib-ng/LICENSE.md`
 
 <!-- End of the generated section. -->

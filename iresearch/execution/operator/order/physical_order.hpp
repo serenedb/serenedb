@@ -25,11 +25,10 @@ public:
 public:
 	PhysicalOrder(PhysicalPlan &physical_plan, ClientContext &context, const std::vector<LogicalType> &input_types,
 	              std::vector<LogicalType> types, std::vector<BoundOrderByNode> orders, std::vector<idx_t> projections,
-	              idx_t estimated_cardinality, bool is_index_sort = false);
+	              idx_t estimated_cardinality);
 
 	std::vector<BoundOrderByNode> orders;
 	std::vector<idx_t> projections;
-	bool is_index_sort;
 	Sort sort;
 
 public:
@@ -39,6 +38,8 @@ public:
 	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
 	                                                 GlobalSourceState &gstate) const override;
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
+	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context,
+	                                                        const OperatorPartitionInfo &partition_info) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
 	                                 OperatorSourceInput &input) const override;
 	OperatorPartitionData GetPartitionData(ExecutionContext &context, DataChunk &chunk, GlobalSourceState &gstate,

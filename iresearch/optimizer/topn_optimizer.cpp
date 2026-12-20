@@ -118,8 +118,7 @@ static optional_ptr<LogicalAggregate> GroupLimitAggregate(LogicalOperator &op) {
 	auto &aggregate = child->Cast<LogicalAggregate>();
 	D_ASSERT(!aggregate.group_limit.limit.IsValid());
 	if (!GroupedAggregateData::CanLimitGroups(aggregate.groups, aggregate.expressions, aggregate.grouping_sets,
-	                                          !aggregate.grouping_functions.empty()) ||
-	    !GroupedAggregateData::SortKeysMatchValues(aggregate.groups)) {
+	                                          !aggregate.grouping_functions.empty())) {
 		return nullptr;
 	}
 	return aggregate;
@@ -208,8 +207,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 		return false;
 	}
 	auto &distinct = op.children[0]->Cast<LogicalDistinct>();
-	if (distinct.distinct_type != DistinctType::DISTINCT ||
-	    !GroupedAggregateData::SortKeysMatchValues(distinct.distinct_targets)) {
+	if (distinct.distinct_type != DistinctType::DISTINCT) {
 		return false;
 	}
 	auto &targets = distinct.distinct_targets;
@@ -248,7 +246,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	optional_idx leading;
 	for (auto &node : op.orders) {
 		const auto column = OrderColumn(op, *node.expression, *aggregate);
-		if (!column.IsValid() || !GroupedAggregateData::SortKeysMatchValues(node.expression->GetReturnType())) {
+		if (!column.IsValid()) {
 			return false;
 		}
 		if (!leading.IsValid()) {

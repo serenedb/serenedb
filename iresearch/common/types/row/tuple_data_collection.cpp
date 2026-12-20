@@ -59,17 +59,12 @@ void TupleDataCollection::Initialize() {
 	}
 	this->count = 0;
 	this->data_size = 0;
-	if (layout.IsSortKeyLayout()) {
-		scatter_functions.emplace_back(GetSortKeyScatterFunction(layout.GetTypes()[0], layout.GetSortKeyType()));
-		gather_functions.emplace_back(GetSortKeyGatherFunction(layout.GetTypes()[0], layout.GetSortKeyType()));
-	} else {
-		scatter_functions.reserve(layout.ColumnCount());
-		gather_functions.reserve(layout.ColumnCount());
-		for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
-			auto &type = layout.GetTypes()[col_idx];
-			scatter_functions.emplace_back(GetScatterFunction(type));
-			gather_functions.emplace_back(GetGatherFunction(type));
-		}
+	scatter_functions.reserve(layout.ColumnCount());
+	gather_functions.reserve(layout.ColumnCount());
+	for (idx_t col_idx = 0; col_idx < layout.ColumnCount(); col_idx++) {
+		auto &type = layout.GetTypes()[col_idx];
+		scatter_functions.emplace_back(GetScatterFunction(type));
+		gather_functions.emplace_back(GetGatherFunction(type));
 	}
 }
 
@@ -344,12 +339,7 @@ void TupleDataCollection::AppendUnified(TupleDataAppendState &append_state, Data
 
 	auto &chunk_state = append_state.chunk_state;
 	if (!layout.AllConstant()) {
-		if (layout.IsSortKeyLayout()) {
-			TupleDataCollection::SortKeyComputeHeapSizes(chunk_state, new_chunk, append_sel, actual_append_count,
-			                                             layout.GetSortKeyType());
-		} else {
-			TupleDataCollection::ComputeHeapSizes(chunk_state, new_chunk, append_sel, actual_append_count);
-		}
+		TupleDataCollection::ComputeHeapSizes(chunk_state, new_chunk, append_sel, actual_append_count);
 	}
 
 	TakeRows(append_state, actual_append_count);
@@ -692,13 +682,11 @@ void TupleDataCollection::InitializeScan(TupleDataParallelScanState &state, std:
 	InitializeScan(state.scan_state, std::move(column_ids), properties);
 }
 
-idx_t TupleDataCollection::FetchChunk(TupleDataScanState &state, idx_t chunk_idx, bool init_heap,
-                                      optional_ptr<SortKeyPayloadState> sort_key_payload_state) {
+idx_t TupleDataCollection::FetchChunk(TupleDataScanState &state, idx_t chunk_idx, bool init_heap) {
 	for (idx_t segment_idx = 0; segment_idx < segments.size(); segment_idx++) {
 		auto &segment = *segments[segment_idx];
 		if (chunk_idx < segment.ChunkCount()) {
-			segment.allocator->InitializeChunkState(segment, state.pin_state, state.chunk_state, chunk_idx, init_heap,
-			                                        sort_key_payload_state);
+			segment.allocator->InitializeChunkState(segment, state.pin_state, state.chunk_state, chunk_idx, init_heap);
 			return segment.chunks[chunk_idx]->count;
 		}
 		chunk_idx -= segment.ChunkCount();
@@ -756,7 +744,7 @@ bool TupleDataCollection::Scan(TupleDataParallelScanState &gstate, TupleDataLoca
 		}
 	}
 	if (segment_index_before != DConstants::INVALID_INDEX && segment_index_before != lstate.segment_index) {
-		FinalizePinState(lstate.pin_state, *segments[lstate.segment_index]);
+		FinalizePinState(lstate.pin_state, *segments[segment_index_before]);
 	}
 	ScanAtIndex(lstate.pin_state, lstate.chunk_state, gstate.scan_state.chunk_state.column_ids, lstate.segment_index,
 	            lstate.chunk_index, result);

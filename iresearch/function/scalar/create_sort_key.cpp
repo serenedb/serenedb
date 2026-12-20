@@ -19,6 +19,7 @@
 #include "iresearch/planner/expression_binder.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 namespace duckdb {
 
@@ -230,6 +231,15 @@ struct SortKeyConstantOperator {
 			result_value = Radix::DecodeData<T>(input);
 		}
 		return sizeof(T);
+	}
+};
+
+template <SortKeyUse USE>
+struct SortKeyIntervalOperator : SortKeyConstantOperator<interval_t> {
+	template <bool FLIP_BYTES>
+	static idx_t Encode(data_ptr_t result, TYPE input) {
+		return SortKeyConstantOperator::Encode<FLIP_BYTES>(result,
+		                                                   USE == SortKeyUse::COMPARE ? input.Normalize() : input);
 	}
 };
 
@@ -604,8 +614,9 @@ void GetSortKeyLength(SortKeyVectorData &vector_data, SortKeyLengthInfo &result)
 // Construct Sort Key
 //===--------------------------------------------------------------------===//
 struct SortKeyConstructInfo {
-	SortKeyConstructInfo(OrderModifiers modifiers_p, std::vector<idx_t> &offsets, data_ptr_t *result_data)
-	    : modifiers(modifiers_p), offsets(offsets), result_data(result_data) {
+	SortKeyConstructInfo(OrderModifiers modifiers_p, std::vector<idx_t> &offsets, data_ptr_t *result_data,
+	                     const SortKeyUse use)
+	    : modifiers(modifiers_p), offsets(offsets), result_data(result_data), use(use) {
 		flip_bytes = modifiers.order_type == OrderType::DESCENDING;
 	}
 
@@ -613,6 +624,7 @@ struct SortKeyConstructInfo {
 	std::vector<idx_t> &offsets;
 	data_ptr_t *result_data;
 	bool flip_bytes;
+	SortKeyUse use;
 };
 
 static void ConstructSortKeyRecursive(SortKeyVectorData &vector_data, SortKeyChunk chunk, SortKeyConstructInfo &info);
@@ -771,7 +783,9 @@ void ConstructSortKeyRecursive(SortKeyVectorData &vector_data, SortKeyChunk chun
 		TemplatedConstructSortKey<SortKeyConstantOperator<double>>(vector_data, chunk, info);
 		break;
 	case PhysicalType::INTERVAL:
-		TemplatedConstructSortKey<SortKeyConstantOperator<interval_t>>(vector_data, chunk, info);
+		irs::Resolve(info.use, [&]<SortKeyUse USE> {
+			TemplatedConstructSortKey<SortKeyIntervalOperator<USE>>(vector_data, chunk, info);
+		});
 		break;
 	case PhysicalType::UINT128:
 		TemplatedConstructSortKey<SortKeyConstantOperator<uhugeint_t>>(vector_data, chunk, info);
@@ -870,7 +884,7 @@ void FinalizeSortData(Vector &result, idx_t size, const SortKeyLengthInfo &key_l
 
 void CreateSortKeyInternal(std::vector<std::unique_ptr<SortKeyVectorData>> &sort_key_data,
                            const std::vector<OrderModifiers> &modifiers, const bool &all_constant, Vector &result,
-                           idx_t row_count) {
+                           idx_t row_count, const SortKeyUse use) {
 	// two phases
 	// a) get the length of the final sorted key
 	// b) allocate the sorted key and construct
@@ -887,7 +901,7 @@ void CreateSortKeyInternal(std::vector<std::unique_ptr<SortKeyVectorData>> &sort
 	offsets.resize(row_count, 0);
 	// now construct the sort keys
 	for (idx_t c = 0; c < sort_key_data.size(); c++) {
-		SortKeyConstructInfo info(modifiers[c], offsets, data_pointers.get());
+		SortKeyConstructInfo info(modifiers[c], offsets, data_pointers.get(), use);
 		ConstructSortKey(*sort_key_data[c], info);
 	}
 	FinalizeSortData(result, row_count, key_lengths, offsets);
@@ -975,7 +989,9 @@ idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType &type, const_data_pt
 	const auto flip = modifiers.order_type == OrderType::DESCENDING;
 	const auto out = result + 1;
 	return 1 + VisitPhysicalType<true>(type.InternalType(), [&]<class T>() {
-		       if constexpr (!std::is_same_v<T, string_t>) {
+		       if constexpr (std::is_same_v<T, interval_t>) {
+			       return EncodeSortKeyValue<SortKeyIntervalOperator<SortKeyUse::COMPARE>>(value, flip, out);
+		       } else if constexpr (!std::is_same_v<T, string_t>) {
 			       return EncodeSortKeyValue<SortKeyConstantOperator<T>>(value, flip, out);
 		       } else if (type.id() == LogicalTypeId::VARCHAR) {
 			       return EncodeSortKeyValue<SortKeyVarcharOperator>(value, flip, out);
@@ -991,57 +1007,39 @@ void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const std::vector<Ord
 	offsets.assign(input.size(), 0);
 	for (idx_t c = 0; c < modifiers.size(); c++) {
 		SortKeyVectorData vector_data(input.data[c], input.size(), modifiers[c]);
-		SortKeyConstructInfo info(modifiers[c], offsets, targets);
+		SortKeyConstructInfo info(modifiers[c], offsets, targets, SortKeyUse::COMPARE);
 		ConstructSortKey(vector_data, info);
 	}
 }
 
-void CreateSortKeyHelpers::CreateSortKey(const Vector &input, OrderModifiers order_modifier, Vector &result) {
-	// prepare the sort key data
-	const auto input_count = input.size();
-	std::vector<OrderModifiers> modifiers {order_modifier};
-	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
-	sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
-
-	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
+void CreateSortKeyHelpers::CreateSortKey(const Vector &input, OrderModifiers order_modifier, Vector &result,
+                                         const SortKeyUse use) {
+	CreateSortKey(input, input.size(), order_modifier, result, use);
 }
 
-void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result) {
+void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, Vector &result,
+                                         const SortKeyUse use) {
 	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
+	sort_key_data.reserve(modifiers.size());
 	D_ASSERT(modifiers.size() == input.ColumnCount());
 	for (idx_t r = 0; r < modifiers.size(); r++) {
 		sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input.data[r], input.size(), modifiers[r]));
 	}
-	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input.size());
+	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input.size(), use);
 }
 
 void CreateSortKeyHelpers::CreateSortKey(const Vector &input, idx_t input_count, OrderModifiers order_modifier,
-                                         Vector &result) {
+                                         Vector &result, const SortKeyUse use) {
 	std::vector<OrderModifiers> modifiers {order_modifier};
 	std::vector<std::unique_ptr<SortKeyVectorData>> sort_key_data;
 	sort_key_data.push_back(std::make_unique<SortKeyVectorData>(input, input_count, order_modifier));
-	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count);
+	CreateSortKeyInternal(sort_key_data, modifiers, false, result, input_count, use);
 }
 
 void CreateSortKeyHelpers::CreateSortKeyWithValidity(const Vector &input, Vector &result,
-                                                     const OrderModifiers &modifiers) {
-	CreateSortKey(input, modifiers, result);
-	UnifiedVectorFormat format;
-	input.ToUnifiedFormat(format);
-	auto &validity = FlatVector::ValidityMutable(result);
-
-	const auto count = input.size();
-	for (idx_t i = 0; i < count; i++) {
-		auto idx = format.sel->get_index(i);
-		if (!format.validity.RowIsValid(idx)) {
-			validity.SetInvalid(i);
-		}
-	}
-}
-
-void CreateSortKeyHelpers::CreateSortKeyWithValidity(const Vector &input, Vector &result,
-                                                     const OrderModifiers &modifiers, idx_t count) {
-	CreateSortKey(input, count, modifiers, result);
+                                                     const OrderModifiers &modifiers, idx_t count,
+                                                     const SortKeyUse use) {
+	CreateSortKey(input, count, modifiers, result, use);
 	UnifiedVectorFormat format;
 	input.ToUnifiedFormat(format);
 	auto &validity = FlatVector::ValidityMutable(result);
@@ -1062,7 +1060,8 @@ static void CreateSortKeyFunction(DataChunk &args, ExpressionState &state, Vecto
 	for (idx_t c = 0; c < args.ColumnCount(); c += 2) {
 		sort_key_data.push_back(std::make_unique<SortKeyVectorData>(args.data[c], args.size(), bind_data.modifiers[c / 2]));
 	}
-	CreateSortKeyInternal(sort_key_data, bind_data.modifiers, bind_data.all_constant, result, args.size());
+	CreateSortKeyInternal(sort_key_data, bind_data.modifiers, bind_data.all_constant, result, args.size(),
+	                      SortKeyUse::COMPARE);
 #ifdef D_ASSERT_IS_ENABLED
 	AssertSortKeyRoundTrip(sort_key_data, bind_data.modifiers, result, args.size());
 #endif

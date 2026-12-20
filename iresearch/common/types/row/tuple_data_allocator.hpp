@@ -88,8 +88,7 @@ public:
 	void ReleasePreviousBlocks(TupleDataPinState &pin_state, TupleDataSegment &segment);
 	//! Initializes a chunk, making its pointers valid
 	void InitializeChunkState(TupleDataSegment &segment, TupleDataPinState &pin_state, TupleDataChunkState &chunk_state,
-	                          idx_t chunk_idx, bool init_heap,
-	                          optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
+	                          idx_t chunk_idx, bool init_heap);
 	static void RecomputeHeapPointers(Vector &old_heap_ptrs, const SelectionVector &old_heap_sel,
 	                                  const data_ptr_t row_locations[], Vector &new_heap_ptrs, const idx_t offset,
 	                                  const idx_t count, const TupleDataLayout &layout, const idx_t base_col_offset);
@@ -111,8 +110,7 @@ public:
 private:
 	//! Internal function for InitializeChunkState
 	void InitializeChunkStateInternal(TupleDataPinState &pin_state, TupleDataChunkState &chunk_state, bool init_heap,
-	                                  std::vector<std::reference_wrapper<TupleDataChunkPart>> &parts,
-	                                  optional_ptr<SortKeyPayloadState> sort_key_payload_state = nullptr);
+	                                  std::vector<std::reference_wrapper<TupleDataChunkPart>> &parts);
 	//! Internal function for ReleaseOrStoreHandles
 	static void ReleaseOrStoreHandlesInternal(TupleDataSegment &segment,
 	                                          arena_vector<BufferHandle> &pinned_row_handles,

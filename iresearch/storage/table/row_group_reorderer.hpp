@@ -8,17 +8,17 @@
 
 #pragma once
 
-#include "iresearch/common/sorting/sort_key.hpp"
 #include "iresearch/common/optionally_owned_ptr.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 
 #include <functional>
 
 namespace duckdb {
 
-using RowGroupOrderKey = SortKey<SortKeyType::NO_PAYLOAD_FIXED_24>;
+using RowGroupOrderKey = irs::ordering::InlineWords<3>;
 
 struct RowGroupOrderKeys {
 	static RowGroupOrderKey Get(const BaseStatistics &stats, OrderByStatistics order_by, OrderType order_type,

@@ -1004,7 +1004,7 @@ TEST(HnswPanoramaDistTest, PrunesOnlyRowsThatCannotBeatTheThreshold) {
       for (uint32_t j = 0; j < d; ++j) {
         base[i * d + j] = draw(j);
       }
-      norms[i] = faiss::fvec_norm_L2sqr(base.data() + i * d, d);
+      norms[i] = irs::NormL2Sqr(base.data() + i * d, d);
     }
     for (size_t qi = 0; qi < 8; ++qi) {
       std::vector<float> query(d);

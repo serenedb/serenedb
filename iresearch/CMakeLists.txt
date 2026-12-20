@@ -229,6 +229,6 @@ target_link_libraries(duckdb_static PUBLIC ${extensions})
 
 target_link_libraries(
     iresearch
-    PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static faiss s2
+    PUBLIC OpenSSL::Crypto OpenSSL::SSL fasttext-static s2 sdb::blas
     PRIVATE stemmer-static llhttp
 )

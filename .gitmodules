@@ -72,10 +72,6 @@
 	path = third_party/zstd
 	url = https://github.com/serenedb/zstd.git
 	shallow = true
-[submodule "third_party/faiss"]
-	path = third_party/faiss
-	url = https://github.com/serenedb/faiss.git
-	shallow = true
 [submodule "third_party/yaclib"]
 	path = third_party/yaclib
 	url = https://github.com/YACLib/YACLib.git

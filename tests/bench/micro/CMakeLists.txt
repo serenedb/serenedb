@@ -10,7 +10,6 @@ target_link_libraries(
         iresearch-test-engine
         simdutf
         simdjson
-        faiss
 )
 target_include_directories(
     serenedb-bench-micro

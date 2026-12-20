@@ -120,7 +120,13 @@ add_library(
     formats/formats_test_case_base.cpp
     formats/hnsw/hnsw_test.cpp
     formats/ivf/centroids_test.cpp
+    formats/ivf/fast_scan_test.cpp
+    formats/ivf/kmeans_test.cpp
+    formats/ivf/knn_test.cpp
+    formats/ivf/pq_codebook_test.cpp
     formats/ivf/quantizer_test.cpp
+    formats/ivf/random_test.cpp
+    formats/ivf/scalar_codec_test.cpp
     formats/posting/block_codec_test.cpp
     formats/posting_alloc_test.cpp
     formats/sparse_bitmap_test.cpp
@@ -157,6 +163,7 @@ add_library(
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
+    index/vector_kernels_test.cpp
     parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     search/all_filter_tests.cpp

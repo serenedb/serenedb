@@ -676,7 +676,7 @@ idx_t FullSort::GetCollectedSize(const LocalSinkState &lstate) const {
 	return lstate.Cast<FullSortLocalSinkState>().CollectedSize();
 }
 
-std::vector<FullSort::Run> FullSort::TakeRuns(GlobalSinkState &sink, const optional_ptr<LocalSinkState> owner) const {
+std::vector<FullSort::Run> FullSort::TakeRuns(GlobalSinkState &sink, optional_ptr<LocalSinkState> owner) const {
 	auto &gstate = sink.Cast<FullSortGlobalSinkState>();
 	if (owner) {
 		owner->Cast<FullSortLocalSinkState>().FinishRuns(gstate);

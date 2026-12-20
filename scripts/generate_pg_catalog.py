@@ -41,19 +41,21 @@ server/pg/catalog/views/<schema>/<view>.cpp (view bodies SereneDB writes) and
 in scripts/pg_catalog/privileges.py (which PostgreSQL object type each of
 DuckDB's catalog entry types is, where SereneDB keeps it, and what each
 predefined role allows).
-Those outputs are server/pg/catalog/generated/*.gen.inc,
+Those outputs live in third_party/postgres-cmake, at the paths that the code
+including them spells: server/pg/catalog/generated/*.gen.inc,
 iresearch/pg/catalog/generated/*.gen.inc, iresearch/catalog/privileges.hpp and
 iresearch/common/enums/role_capability.hpp.
 
-Three outputs come from this repository alone: generated/registry.gen.inc,
-which registers each file in server/pg/catalog/tables, table_functions and
-views, and generated/table_declarations.gen.inc and view_declarations.gen.inc,
-which declare what those files define. docs/reference/postgresql-compatibility/data-types.md
+Three outputs come from this repository alone and stay in
+server/pg/catalog/generated: registry.gen.inc, which registers each file in
+server/pg/catalog/tables, table_functions and views, and
+table_declarations.gen.inc and view_declarations.gen.inc, which declare what
+those files define. docs/reference/postgresql-compatibility/data-types.md
 must list every PostgreSQL type. --check verifies every output is current
 without writing anything; without the third_party/postgres submodule it checks
 only those three, and not whether the type page lists every PostgreSQL type.
 
-server/pg/catalog/generated/generated_from names the PostgreSQL commit the
+third_party/postgres-cmake/generated_from names the PostgreSQL commit the
 outputs come from, and --check fails while the submodule points elsewhere, with
 or without its checkout. The submodule is upstream PostgreSQL and is not
 checked out by default: `git submodule update --init --checkout
@@ -67,11 +69,11 @@ import sys
 import generated_from
 from pg_catalog import (builtins, claims, control, functions, privileges,
                         relations, roles, source, time_zones, views)
-from pg_catalog.common import GENERATED_DIR, REPO_ROOT, write
+from pg_catalog.common import PG_OUTPUT_DIR, REPO_ROOT, write
 from pg_catalog.generator import Generator
 
 SUBMODULE = 'third_party/postgres'
-STAMP = os.path.join(GENERATED_DIR, 'generated_from')
+STAMP = os.path.join(PG_OUTPUT_DIR, 'generated_from')
 
 
 def outputs():

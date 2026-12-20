@@ -3701,8 +3701,8 @@ bool wkt_reader::try_parse(geometry &out, const char *buf_arg, const char *end_a
 	error = nullptr;
 
 	// These need to be set by the caller
-	D_ASSERT(buf != nullptr);
-	D_ASSERT(end != nullptr);
+	D_ASSERT(buf);
+	D_ASSERT(end);
 
 	geometry *root = &out;
 	geometry *geom = root;
@@ -4272,7 +4272,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 			const auto parent = geom->get_parent();
 
 			if (stack_depth == 0) {
-				D_ASSERT(parent == nullptr);
+				D_ASSERT(!parent);
 				if (pos == end) {
 					return true;
 				}
@@ -4280,7 +4280,7 @@ bool wkb_reader::try_parse(geometry &out, const char *buf_ptr, const char *end_p
 				return false;
 			}
 
-			D_ASSERT(parent != nullptr);
+			D_ASSERT(parent);
 
 			// Check that we are of the right type
 			const auto ptype = parent->get_type();

@@ -26,7 +26,10 @@ add_library(iresearch STATIC parser/lucene_lexer.cpp parser/lucene_parser.cpp)
 add_library(duckdb_deps INTERFACE)
 target_include_directories(
     duckdb_deps
-    INTERFACE ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
+    INTERFACE
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
 )
 target_include_directories(
     duckdb_deps
@@ -86,7 +89,10 @@ add_subdirectory(runtime)
 
 target_include_directories(
     iresearch
-    PUBLIC ${CMAKE_SOURCE_DIR} ${CMAKE_BINARY_DIR}
+    PUBLIC
+        ${CMAKE_SOURCE_DIR}
+        ${CMAKE_BINARY_DIR}
+        ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
 )
 target_include_directories(
     iresearch

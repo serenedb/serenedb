@@ -473,7 +473,7 @@ public:
 
 	void append_part(geometry *part) {
 		D_ASSERT(is_multi_part() || type == geometry_type::INVALID);
-		D_ASSERT(part != nullptr);
+		D_ASSERT(part);
 
 		const auto tail = get_last_part();
 		if (tail == nullptr) {

@@ -25,9 +25,10 @@ fork introduces, on our version branch.
 
 31 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
 
-4 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
-`openssl-cmake`. Three of them carry generated per-arch config headers:
-`jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
+5 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
+`openssl-cmake`, `postgres-cmake`. Three of them carry generated per-arch
+config headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`;
+`postgres-cmake` carries the code generated from PostgreSQL.
 
 3 directories in-tree rather than submodules -- historical, to be fixed:
 `fastText`, `llhttp`, `magic_enum`.
@@ -47,6 +48,8 @@ Bump the submodule pointer onto a newer version branch. Four need more.
 ## PostgreSQL
 
 Nothing builds from `third_party/postgres`: it is upstream PostgreSQL at a release tag, the source `scripts/generate_pg_catalog.py` generates the system catalogs from and `tests/pg_regress` takes PostgreSQL's regression suite from. A plain checkout leaves it out (`update = none`); `git submodule update --init --checkout third_party/postgres` fetches it. After moving the gitlink to a newer tag, run `scripts/generate_pg_catalog.py`: it regenerates the catalogs and records the commit they come from, and pre-commit fails while that record and the gitlink disagree, without fetching the submodule.
+
+`postgres-cmake` holds what that script generates from PostgreSQL, laid out at the paths the code including it spells (`server/pg/catalog/generated/keywords.gen.inc` is included as `pg/catalog/generated/keywords.gen.inc`, `iresearch/catalog/privileges.hpp` as itself), and the build puts it on the include path beside `server/` and the repository root. The three outputs generated from this repository alone stay in `server/pg/catalog/generated/`.
 
 ## OpenSSL
 

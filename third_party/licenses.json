@@ -463,7 +463,8 @@
       "name": "PostgreSQL",
       "url": "https://www.postgresql.org",
       "license": "PostgreSQL",
-      "files": ["resources/licenses/postgresql/COPYRIGHT"]
+      "files": ["resources/licenses/postgresql/COPYRIGHT"],
+      "paths": ["third_party/postgres-cmake"]
     },
     {
       "name": "RE2",

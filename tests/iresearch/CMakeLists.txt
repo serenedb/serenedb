@@ -103,6 +103,7 @@ add_library(
     duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
+    duckdb/wire_format_tests.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp

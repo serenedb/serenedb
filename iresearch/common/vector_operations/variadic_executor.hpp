@@ -8,7 +8,6 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/vector_operations/scalar_executor.hpp"
 
@@ -93,11 +92,7 @@ private:
 
 	template <class... ARGS>
 	struct ExecutePolicy {
-#if !DUCKDB_SMALLER_BINARY(variadic_executor_flat)
 		static constexpr bool SPECIALIZE_FLAT = SpecializeFlat<ARGS...>();
-#else
-		static constexpr bool SPECIALIZE_FLAT = false;
-#endif
 		static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
 		static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = false;
 		static constexpr bool PRESERVE_RESULT_VALIDITY = false;
@@ -105,19 +100,10 @@ private:
 
 	template <class... ARGS>
 	struct SelectPolicy {
-#if !DUCKDB_SMALLER_BINARY(variadic_executor_select_flat)
 		static constexpr uint64_t SPECIALIZED_MASKS = SpecializeFlat<ARGS...>() ? 1 : 0;
 		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS =
 		    sizeof...(ARGS) == 3 && SpecializeFlat<ARGS...>() ? uint64_t(1) << 6 : 0;
-#else
-		static constexpr uint64_t SPECIALIZED_MASKS = 0;
-		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0;
-#endif
-#if !DUCKDB_SMALLER_BINARY(variadic_executor_select_flags)
 		static constexpr bool SPECIALIZE_OUTPUTS = true;
-#else
-		static constexpr bool SPECIALIZE_OUTPUTS = false;
-#endif
 	};
 
 	template <size_t N, size_t... Is>

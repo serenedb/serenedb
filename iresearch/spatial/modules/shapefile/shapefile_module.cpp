@@ -914,15 +914,14 @@ struct ST_ReadSHP {
 	}
 
 	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-		auto &table_name = input.table_name;
-		// Check if the table name ends with .shp
-		if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".shp")) {
+		const auto &table_name = input.name.Name();
+		if (!table_name.EndsWith(".shp")) {
 			return nullptr;
 		}
 
 		auto table_function = std::make_unique<TableFunctionRef>();
 		std::vector<std::unique_ptr<ParsedExpression>> children;
-		children.push_back(ConstantExpression::FromValue(Value(table_name)));
+		children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
 		table_function->function = std::make_unique<FunctionExpression>("ST_ReadSHP", std::move(children));
 		return std::move(table_function);
 	}
@@ -993,7 +992,7 @@ struct Shapefile_Meta {
 		auto file_list = multi_file_reader->CreateFileList(context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
 
 		for (auto &file : file_list->Files()) {
-			if (absl::EndsWith(absl::AsciiStrToLower(file.path), ".shp")) {
+			if (absl::EndsWithIgnoreCase(file.path, ".shp")) {
 				result->files.push_back(file);
 			}
 		}

@@ -13,7 +13,7 @@
 
 namespace duckdb {
 
-#if defined(__linux__) && !defined(DUCKDB_WASM)
+#if defined(__linux__)
 
 namespace {
 

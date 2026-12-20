@@ -74,7 +74,7 @@ private:
 public:
 	virtual std::unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info);
 	virtual std::unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info);
-	virtual void UndoAlter(ClientContext &context, AlterInfo &info);
+	void UndoAlter(ClientContext &context, AlterInfo &info);
 	virtual void Rollback(CatalogEntry &prev_entry);
 	static bool CreatedObject(const CatalogEntry &prev_entry);
 	//! Called by the statement that drops this entry, before the drop is installed

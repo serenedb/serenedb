@@ -122,6 +122,8 @@ VectorDataIndex ColumnDataCollectionSegment::AllocateStringHeap(idx_t size, Chun
 	const auto allocation_size = AlignValue(size);
 	allocator->AllocateData(allocation_size, meta_data.block_id, meta_data.offset, &append_state.current_chunk_state);
 	total_allocated += allocation_size;
+	memset(allocator->GetDataPointer(append_state.current_chunk_state, meta_data.block_id, meta_data.offset) + size, 0,
+	       allocation_size - size);
 
 	chunk_meta.block_ids.insert(meta_data.block_id);
 

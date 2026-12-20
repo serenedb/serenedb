@@ -931,6 +931,7 @@ static void TupleDataListScatter(const Vector &source, const TupleDataVectorForm
 			target_heap_location += sizeof(uint64_t);
 		} else {
 			D_ASSERT(layout.CanHaveNull());
+			Store<data_ptr_t>(nullptr, target_locations[i] + offset_in_row);
 			ValidityBytes(target_locations[i], layout.ColumnCount()).SetInvalidUnsafe(entry_idx, idx_in_entry);
 		}
 	}
@@ -981,6 +982,7 @@ static void TupleDataArrayScatter(const Vector &source, const TupleDataVectorFor
 			target_heap_location += sizeof(uint64_t);
 		} else {
 			D_ASSERT(layout.CanHaveNull());
+			Store<data_ptr_t>(nullptr, target_locations[i] + offset_in_row);
 			ValidityBytes(target_locations[i], layout.ColumnCount()).SetInvalidUnsafe(entry_idx, idx_in_entry);
 		}
 	}

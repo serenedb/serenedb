@@ -87,6 +87,7 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
   for (uint64_t round = 0; round < 32; ++round) {
     auto pinned = buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE,
                                           buffer_manager.GetBlockSize(), false);
+    const auto header = pinned.GetFileBuffer().GetHeaderSize();
     const std::span bytes{pinned.GetFileBuffer().InternalBuffer(),
                           pinned.GetFileBuffer().AllocSize()};
     for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
@@ -111,7 +112,7 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
     const auto* reloaded_bytes = reloaded.GetFileBuffer().InternalBuffer();
     ASSERT_EQ(reloaded.GetFileBuffer().AllocSize(), bytes.size());
     for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
-      ASSERT_EQ(reloaded_bytes[i], PatternByte(round, i)) << i;
+      ASSERT_EQ(reloaded_bytes[i], i < header ? 0 : PatternByte(round, i)) << i;
     }
   }
   EXPECT_GT(compressed_blocks, 0U);

@@ -82,6 +82,27 @@ void LogicalOperatorVisitor::RemapProjectionMap(std::vector<ProjectionIndex> &pr
 	projection_map = std::move(new_projection_map);
 }
 
+ChildSelection::ChildSelection(LogicalOperator &op, idx_t child_index)
+    : ChildSelection(op, child_index, op.children[child_index]) {
+}
+
+ChildSelection::ChildSelection(LogicalOperator &op, idx_t child_index,
+                               const std::unique_ptr<LogicalOperator> &new_child_p)
+    : projection_map(LogicalOperatorVisitor::GetProjectionMap(op, child_index)), new_child(new_child_p) {
+	if (projection_map && projection_map->empty()) {
+		projection_map = nullptr;
+	}
+	if (projection_map) {
+		bindings_before = op.children[child_index]->GetColumnBindings();
+	}
+}
+
+void ChildSelection::Restore() {
+	if (projection_map) {
+		LogicalOperatorVisitor::RemapProjectionMap(*projection_map, bindings_before, new_child->GetColumnBindings());
+	}
+}
+
 void LogicalOperatorVisitor::VisitChildOfOperatorWithProjectionMap(std::unique_ptr<LogicalOperator> &child,
                                                                    std::vector<ProjectionIndex> &projection_map) {
 	const auto child_bindings_before = child->GetColumnBindings();

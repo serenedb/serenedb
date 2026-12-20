@@ -27,11 +27,12 @@ bool StatisticsPropagator::HandleJoinNeverMatches(LogicalJoin &join, std::unique
 		return true;
 	case JoinType::RIGHT_ANTI:
 	case JoinType::ANTI: {
+		const auto columns = join.GetColumnBindings();
 		if (join.join_type == JoinType::RIGHT_ANTI) {
 			std::swap(join.children[0], join.children[1]);
 		}
 		// If the filter is always false or Null, just return the left child.
-		node_ptr = std::move(join.children[0]);
+		node_ptr = LogicalFilter::SelectColumns(std::move(join.children[0]), columns);
 		types_resolved = false;
 		return true;
 	}
@@ -58,6 +59,7 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, std::uniqu
 	switch (join.join_type) {
 	case JoinType::RIGHT_SEMI:
 	case JoinType::SEMI: {
+		const auto columns = join.GetColumnBindings();
 		if (join.join_type == JoinType::RIGHT_SEMI) {
 			std::swap(join.children[0], join.children[1]);
 		}
@@ -71,15 +73,16 @@ bool StatisticsPropagator::HandleJoinAlwaysMatches(LogicalJoin &join, std::uniqu
 		limit->AddChild(std::move(join.children[1]));
 		auto cross_product = LogicalCrossProduct::Create(std::move(join.children[0]), std::move(limit));
 		cross_product->SetEstimatedCardinality(join.estimated_cardinality);
-		node_ptr = std::move(cross_product);
+		node_ptr = LogicalFilter::SelectColumns(std::move(cross_product), columns);
 		types_resolved = false;
 		return true;
 	}
 	case JoinType::INNER: {
 		// inner, replace with cross product
+		const auto columns = join.GetColumnBindings();
 		auto cross_product = LogicalCrossProduct::Create(std::move(join.children[0]), std::move(join.children[1]));
 		cross_product->SetEstimatedCardinality(join.estimated_cardinality);
-		node_ptr = std::move(cross_product);
+		node_ptr = LogicalFilter::SelectColumns(std::move(cross_product), columns);
 		types_resolved = false;
 		return true;
 	}

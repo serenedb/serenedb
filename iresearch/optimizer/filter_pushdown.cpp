@@ -348,15 +348,9 @@ std::unique_ptr<LogicalOperator> FilterPushdown::FinishPushdown(std::unique_ptr<
 }
 
 void FilterPushdown::RewriteChild(LogicalOperator &op, idx_t child_idx) {
-	auto &child = op.children[child_idx];
-	auto projection_map = LogicalOperatorVisitor::GetProjectionMap(op, child_idx);
-	if (!projection_map || projection_map->empty()) {
-		child = Rewrite(std::move(child));
-		return;
-	}
-	const auto bindings_before = child->GetColumnBindings();
-	child = Rewrite(std::move(child));
-	LogicalOperatorVisitor::RemapProjectionMap(*projection_map, bindings_before, child->GetColumnBindings());
+	ChildSelection selection(op, child_idx);
+	op.children[child_idx] = Rewrite(std::move(op.children[child_idx]));
+	selection.Restore();
 }
 
 void FilterPushdown::Filter::ExtractBindings() {

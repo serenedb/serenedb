@@ -71,4 +71,20 @@ protected:
 	virtual std::unique_ptr<Expression> VisitReplace(BoundWindowExpression &expr, std::unique_ptr<Expression> *expr_ptr);
 	virtual std::unique_ptr<Expression> VisitReplace(BoundUnnestExpression &expr, std::unique_ptr<Expression> *expr_ptr);
 };
+
+class ChildSelection {
+public:
+	ChildSelection(LogicalOperator &op, idx_t child_index);
+	ChildSelection(LogicalOperator &op, idx_t child_index, const std::unique_ptr<LogicalOperator> &new_child);
+
+	bool IsSet() const {
+		return projection_map;
+	}
+	void Restore();
+
+private:
+	optional_ptr<std::vector<ProjectionIndex>> projection_map;
+	const std::unique_ptr<LogicalOperator> &new_child;
+	std::vector<ColumnBinding> bindings_before;
+};
 } // namespace duckdb

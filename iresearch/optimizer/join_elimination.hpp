@@ -67,12 +67,6 @@ public:
 	}
 };
 
-struct ChildSelection {
-	std::vector<ProjectionIndex> &projection_map;
-	std::unique_ptr<LogicalOperator> &child;
-	std::vector<ColumnBinding> child_bindings;
-};
-
 class JoinElimination : public LogicalOperatorVisitor {
 public:
 	JoinElimination() : referenced_tables(own_referenced_tables), positions(own_positions) {
@@ -105,7 +99,7 @@ public:
 	}
 
 private:
-	void AddSelection(LogicalOperator &op, idx_t child_idx, std::unique_ptr<LogicalOperator> &child);
+	void AddSelection(LogicalOperator &op, idx_t child_idx, const std::unique_ptr<LogicalOperator> &new_child);
 	std::unique_ptr<LogicalOperator> TryEliminateJoin();
 	bool CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_idx);
 	// void ExtractDistinctReferences(vector<Expression> &expressions, idx_t target_table_index);

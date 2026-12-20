@@ -12,6 +12,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/logical_operator.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/list.hpp"
 
 namespace duckdb {
@@ -447,8 +448,13 @@ void QueryGraphManager::ClearExtractedExpressions() {
 }
 
 std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(std::unique_ptr<LogicalOperator> plan) {
+	if (plan->children.size() == 1) {
+		ChildSelection selection(*plan, 0);
+		plan->children[0] = Reconstruct(std::move(plan->children[0]));
+		selection.Restore();
+		return plan;
+	}
 	// now we have to rewrite the plan
-	bool root_is_join = plan->children.size() > 1;
 	ClearExtractedExpressions();
 
 	irs::containers::NodeHashSet<RelationIndex> bindings;
@@ -489,25 +495,7 @@ std::unique_ptr<LogicalOperator> QueryGraphManager::Reconstruct(std::unique_ptr<
 		}
 	}
 
-	// find the first join in the relation to know where to place this node
-	if (root_is_join) {
-		// first node is the join, return it immediately
-		return std::move(join_tree.op);
-	}
-	D_ASSERT(plan->children.size() == 1);
-	// have to move up through the relations
-	auto op = plan.get();
-	auto parent = plan.get();
-	while (op->type != LogicalOperatorType::LOGICAL_CROSS_PRODUCT &&
-	       op->type != LogicalOperatorType::LOGICAL_COMPARISON_JOIN &&
-	       op->type != LogicalOperatorType::LOGICAL_ASOF_JOIN) {
-		D_ASSERT(op->children.size() == 1);
-		parent = op;
-		op = op->children[0].get();
-	}
-	// have to replace at this node
-	parent->children[0] = std::move(join_tree.op);
-	return plan;
+	return std::move(join_tree.op);
 }
 
 static JoinCondition MaybeInvertConditions(std::unique_ptr<Expression> condition, bool invert) {

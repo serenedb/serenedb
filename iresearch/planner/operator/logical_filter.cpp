@@ -1,6 +1,8 @@
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
 
+#include <absl/algorithm/container.h>
+
 namespace duckdb {
 
 LogicalFilter::LogicalFilter(std::unique_ptr<Expression> expression) : LogicalOperator(LogicalOperatorType::LOGICAL_FILTER) {
@@ -50,6 +52,30 @@ bool LogicalFilter::SplitPredicates(std::vector<std::unique_ptr<Expression>> &ex
 		}
 	}
 	return found_conjunction;
+}
+
+std::unique_ptr<LogicalOperator> LogicalFilter::SelectColumns(std::unique_ptr<LogicalOperator> op,
+                                                              const std::vector<ColumnBinding> &columns) {
+	const auto bindings = op->GetColumnBindings();
+	if (bindings == columns) {
+		return op;
+	}
+	std::vector<ProjectionIndex> projection_map;
+	projection_map.reserve(columns.size());
+	for (auto &column : columns) {
+		auto entry = absl::c_find(bindings, column);
+		if (entry == bindings.end()) {
+			return op;
+		}
+		projection_map.emplace_back(NumericCast<idx_t>(entry - bindings.begin()));
+	}
+	auto filter = std::make_unique<LogicalFilter>();
+	filter->projection_map = std::move(projection_map);
+	if (op->has_estimated_cardinality) {
+		filter->SetEstimatedCardinality(op->estimated_cardinality);
+	}
+	filter->children.push_back(std::move(op));
+	return filter;
 }
 
 } // namespace duckdb

@@ -271,10 +271,11 @@ void JoinElimination::OptimizeInternal(std::unique_ptr<LogicalOperator> op) {
 	references.clear();
 }
 
-void JoinElimination::AddSelection(LogicalOperator &op, idx_t child_idx, std::unique_ptr<LogicalOperator> &child) {
-	auto projection_map = GetProjectionMap(op, child_idx);
-	if (projection_map && !projection_map->empty()) {
-		selections.emplace_back(*projection_map, child, op.children[child_idx]->GetColumnBindings());
+void JoinElimination::AddSelection(LogicalOperator &op, idx_t child_idx,
+                                   const std::unique_ptr<LogicalOperator> &new_child) {
+	ChildSelection selection(op, child_idx, new_child);
+	if (selection.IsSet()) {
+		selections.push_back(std::move(selection));
 	}
 }
 
@@ -304,8 +305,7 @@ std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 	}
 	if (removed_join) {
 		for (; !selections.empty(); selections.pop_back()) {
-			auto &selection = selections.back();
-			RemapProjectionMap(selection.projection_map, selection.child_bindings, selection.child->GetColumnBindings());
+			selections.back().Restore();
 		}
 	}
 	return std::move(pipe_info.root);

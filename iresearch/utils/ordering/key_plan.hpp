@@ -21,6 +21,7 @@
 #pragma once
 
 #include <algorithm>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -31,6 +32,7 @@
 #include "iresearch/utils/ordering/key_bits.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/text_words.hpp"
+#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs::ordering {
 
@@ -39,6 +41,7 @@ struct KeyPart {
   Source source;
   WordRange range;
   uint64_t flip = 0;
+  size_t shared = 0;
   bool is_text = false;
   bool nulls_first = false;
 };
@@ -63,6 +66,7 @@ class KeyPlan {
         .text = part.source,
         .flip = part.flip,
         .null_word = part.nulls_first ? 0 : ~uint64_t{0},
+        .shared = part.shared,
         .is_text = true,
       });
     }
@@ -87,7 +91,7 @@ class KeyPlan {
     }
 
     size_t Next(const WordRow& item, size_t depth) const {
-      return _plan->GoesOn(item.word, depth) ? depth + 1
+      return _plan->GoesOn(item.word, depth) ? depth + kTextStep
                                              : DepthOf(StepOf(depth) + 1);
     }
 
@@ -104,14 +108,26 @@ class KeyPlan {
       if (!step.is_text) {
         return depth;
       }
-      const size_t known = (depth & kWithin) * kTextStep;
+      const size_t known = step.BytesAt(depth);
       const std::string_view first = _plan->TextOf(step, items[0].row);
       size_t shared = first.size();
       for (size_t i = 1; i < n && shared > known; ++i) {
         const std::string_view text = _plan->TextOf(step, items[i].row);
         shared = SharedBytes(first, text, known, std::min(shared, text.size()));
       }
-      return shared > known ? depth + (shared - known) / kTextStep : depth;
+      return shared > known ? depth + shared - known : depth;
+    }
+
+    size_t CloserDepth(const WordRow& item, uint64_t varying, size_t n,
+                       size_t depth) const {
+      if (std::bit_width(varying) >=
+            tuning::kTextBitsPerRowBit * std::bit_width(n) ||
+          !_plan->GoesOn(item.word, depth)) {
+        return depth;
+      }
+      const size_t shared = static_cast<size_t>(std::countl_zero(varying)) / 8;
+      const uint64_t word = item.word ^ _plan->_steps[StepOf(depth)].flip;
+      return depth + std::min(shared, BytesBeforeZero(word));
     }
 
     std::string_view Text(uint64_t row, size_t depth) const {
@@ -127,7 +143,8 @@ class KeyPlan {
               size_t depth) const {
       while (true) {
         if (_plan->GoesOn(lhs.word, depth)) {
-          const size_t known = ((depth & kWithin) + 1) * kTextStep;
+          const size_t known =
+            _plan->_steps[StepOf(depth)].BytesAt(depth) + kTextStep;
           const int order =
             Text(lhs.row, depth)
               .substr(known)
@@ -173,9 +190,12 @@ class KeyPlan {
     Source text{};
     uint64_t flip = 0;
     uint64_t null_word = 0;
+    size_t shared = 0;
     size_t begin = 0;
     size_t end = 0;
     bool is_text = false;
+
+    size_t BytesAt(size_t depth) const { return shared + (depth & kWithin); }
   };
 
   static size_t StepOf(size_t depth) { return depth >> kShift; }
@@ -199,7 +219,7 @@ class KeyPlan {
   void LoadWords(WordRow* items, size_t n, size_t depth) const {
     const Step& step = _steps[StepOf(depth)];
     if (step.is_text) {
-      const size_t at = depth & kWithin;
+      const size_t at = step.BytesAt(depth);
       if (at == 0) {
         LoadTexts(step, items, n, FirstTextWord);
       } else {

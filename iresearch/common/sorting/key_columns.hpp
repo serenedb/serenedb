@@ -20,12 +20,15 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <utility>
 #include <vector>
 
 #include "iresearch/common/types.hpp"
@@ -41,6 +44,7 @@
 #include "iresearch/utils/ordering/key_plan.hpp"
 #include "iresearch/utils/ordering/position_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
+#include "iresearch/utils/ordering/text_words.hpp"
 
 namespace irs {
 
@@ -76,8 +80,32 @@ inline uint64_t FlipOf(const duckdb::OrderModifiers& modifiers) {
                                                                : 0;
 }
 
+struct SharedText {
+  static constexpr size_t kMost = 256;
+
+  std::string bytes;
+  bool has_text = false;
+
+  bool Differs() const { return has_text && bytes.empty(); }
+
+  void Clear() {
+    bytes.clear();
+    has_text = false;
+  }
+
+  void Add(std::string_view text) {
+    if (std::exchange(has_text, true)) {
+      bytes.resize(ordering::SharedBytes(bytes, text, 0,
+                                         std::min(bytes.size(), text.size())));
+    } else {
+      bytes = text.substr(0, kMost);
+    }
+  }
+};
+
 struct KeyRange {
   std::array<ordering::WordRange, 2> words;
+  SharedText shared;
   bool has_null = false;
 
   static KeyRange Of(const duckdb::LogicalType& type,
@@ -114,7 +142,7 @@ class KeyColumns {
   void Clear();
 
   size_t Rows() const { return _rows; }
-  std::vector<KeyRange> Ranges() const;
+  std::vector<KeyRange> Ranges();
 
   template<typename Visit>
   void VisitParts(Visit visit) const {
@@ -149,7 +177,7 @@ class KeyColumns {
       }
     }
   }
-  Parts KeyParts() const;
+  Parts KeyParts();
 
   class Sorter {
    public:
@@ -194,6 +222,7 @@ class KeyColumns {
     }
 
     void Clear();
+    void ForgetShared();
 
     duckdb::PhysicalType type;
     duckdb::OrderModifiers modifiers;
@@ -209,12 +238,15 @@ class KeyColumns {
     ScratchVector<uint64_t> null_ranks;
     ScratchVector<duckdb::string_t> texts;
     ScratchVector<uint8_t> nulls;
+    SharedText shared;
+    size_t shared_rows = 0;
     std::string kept_text;
   };
 
   void MakeRoom(size_t rows);
   void AppendFixed(Column& column, const duckdb::Vector& values, size_t count);
   void AppendText(Column& column, const duckdb::Vector& values, size_t count);
+  const SharedText& Share(Column& column) const;
 
   std::vector<Column> _columns;
   duckdb::DataChunk _encoded;

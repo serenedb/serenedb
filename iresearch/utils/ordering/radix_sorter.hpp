@@ -111,6 +111,11 @@ class RadixSorter {
       depth = _keys.SkipShared(items, n, depth);
       varying = Varying(items, n, depth);
     }
+    if (const size_t closer = _keys.GoCloser(items, varying, n, depth);
+        closer != depth) {
+      depth = closer;
+      varying = Varying(items, n, depth);
+    }
     T* const sorted = varying == 0
                         ? items
                         : SortInCache(items, spare, n, depth, varying, levels);
@@ -228,6 +233,11 @@ class RadixSorter {
         return Deliver(items, wanted, n);
       }
       depth = _keys.SkipShared(items, n, depth);
+      split = CountTopBits(items, n, depth, ends);
+    }
+    if (const size_t closer = _keys.GoCloser(items, split.varying, n, depth);
+        closer != depth) {
+      depth = closer;
       split = CountTopBits(items, n, depth, ends);
     }
     const uint32_t top = Top(split.varying);

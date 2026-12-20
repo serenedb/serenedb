@@ -973,10 +973,19 @@ static void AssertSortKeyRoundTrip(std::vector<std::unique_ptr<SortKeyVectorData
 
 } // namespace
 
-template <class OP>
-static idx_t EncodeSortKeyValue(const_data_ptr_t value, bool flip_bytes, data_ptr_t result) {
-	const auto input = Load<typename OP::TYPE>(value);
-	return flip_bytes ? OP::template Encode<true>(result, input) : OP::template Encode<false>(result, input);
+template <typename VISIT>
+static idx_t VisitSortKeyOperator(const LogicalType &type, VISIT &&visit) {
+	return VisitPhysicalType<true>(type.InternalType(), [&]<class T>() {
+		if constexpr (std::is_same_v<T, interval_t>) {
+			return visit.template operator()<SortKeyIntervalOperator<SortKeyUse::COMPARE>>();
+		} else if constexpr (!std::is_same_v<T, string_t>) {
+			return visit.template operator()<SortKeyConstantOperator<T>>();
+		} else if (type.id() == LogicalTypeId::VARCHAR) {
+			return visit.template operator()<SortKeyVarcharOperator>();
+		} else {
+			return visit.template operator()<SortKeyBlobOperator>();
+		}
+	});
 }
 
 idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
@@ -986,19 +995,25 @@ idx_t CreateSortKeyHelpers::CreateSortKey(const LogicalType &type, const_data_pt
 		return 1;
 	}
 	result[0] = SortKeyVectorData::ValidByte(modifiers.null_type);
-	const auto flip = modifiers.order_type == OrderType::DESCENDING;
-	const auto out = result + 1;
-	return 1 + VisitPhysicalType<true>(type.InternalType(), [&]<class T>() {
-		       if constexpr (std::is_same_v<T, interval_t>) {
-			       return EncodeSortKeyValue<SortKeyIntervalOperator<SortKeyUse::COMPARE>>(value, flip, out);
-		       } else if constexpr (!std::is_same_v<T, string_t>) {
-			       return EncodeSortKeyValue<SortKeyConstantOperator<T>>(value, flip, out);
-		       } else if (type.id() == LogicalTypeId::VARCHAR) {
-			       return EncodeSortKeyValue<SortKeyVarcharOperator>(value, flip, out);
-		       } else {
-			       return EncodeSortKeyValue<SortKeyBlobOperator>(value, flip, out);
-		       }
+	return 1 + VisitSortKeyOperator(type, [&]<class OP>() {
+		       const auto input = Load<typename OP::TYPE>(value);
+		       return modifiers.order_type == OrderType::DESCENDING ? OP::template Encode<true>(result + 1, input)
+		                                                            : OP::template Encode<false>(result + 1, input);
 	       });
+}
+
+void CreateSortKeyHelpers::AppendSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
+                                         std::string &key) {
+	const auto begin = key.size();
+	auto end = begin + 1;
+	if (value) {
+		end += VisitSortKeyOperator(
+		    type, [&]<class OP>() { return OP::GetEncodeLength(Load<typename OP::TYPE>(value)); });
+	}
+	key.resize_and_overwrite(end, [&](char *data, size_t) {
+		CreateSortKey(type, value, modifiers, data_ptr_cast(data) + begin);
+		return end;
+	});
 }
 
 void CreateSortKeyHelpers::CreateSortKey(DataChunk &input, const std::vector<OrderModifiers> &modifiers, data_ptr_t *targets,

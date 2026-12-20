@@ -128,16 +128,22 @@ struct TopNode {
 template<typename Keys>
 struct WorstRowFirst {
   [[no_unique_address]] Keys keys;
-  size_t depth = 0;
+  size_t depth;
+  bool last;
 
-  static uint64_t Word(TopNode node) { return ~node.words[0]; }
+  explicit WorstRowFirst(Keys keys, size_t depth = 0)
+    : keys{keys}, depth{depth}, last{keys.LastForAll(depth)} {}
+
+  static uint64_t Rank(TopNode node) { return ~node.words[0]; }
+
+  bool Undecided(TopNode lhs, TopNode rhs) const {
+    return !last && lhs.words[0] == rhs.words[0];
+  }
 
   bool operator()(TopNode other, TopNode current) const {
-    if (other.words[0] != current.words[0]) {
-      return other.words[0] > current.words[0];
-    }
-    return !keys.LastForAll(depth) &&
-           keys.LessFrom(depth)(current.Row(), other.Row());
+    return Undecided(other, current)
+             ? keys.LessFrom(depth)(current.Row(), other.Row())
+             : Rank(other) < Rank(current);
   }
 };
 

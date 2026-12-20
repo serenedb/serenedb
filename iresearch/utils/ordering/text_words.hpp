@@ -74,10 +74,16 @@ IRS_FORCE_INLINE inline uint64_t BytesFrom(std::string_view text,
 }  // namespace detail
 
 IRS_FORCE_INLINE inline uint64_t TextWord(std::string_view text, size_t at) {
-  const size_t offset = std::min(at * kTextStep, text.size());
+  const size_t offset = std::min(at, text.size());
   const size_t left = text.size() - offset;
   return (detail::BytesFrom(text, offset) & ~uint64_t{0xFF}) |
          (std::min(left, kTextStep + 1) + 1);
+}
+
+inline size_t BytesBeforeZero(uint64_t word) {
+  constexpr uint64_t kLow = 0x7F7F7F7F7F7F7F7F;
+  const uint64_t zeros = ~(((word & kLow) + kLow) | word | kLow);
+  return static_cast<size_t>(std::countl_zero(zeros)) / 8;
 }
 
 IRS_FORCE_INLINE inline std::string_view TextAt(const void* string) {
@@ -96,24 +102,39 @@ IRS_FORCE_INLINE inline uint64_t FirstTextWord(const void* string) {
   return (bytes & ~uint64_t{0xFF}) | (std::min(text.size(), kTextStep + 1) + 1);
 }
 
-inline size_t SharedBytes(std::string_view lhs, std::string_view rhs,
-                          size_t known, size_t size) {
-  constexpr size_t kWord = sizeof(uint64_t);
-  const auto differing = [&](size_t at) {
-    return detail::LoadRaw<uint64_t>(lhs.data() + at) ^
-           detail::LoadRaw<uint64_t>(rhs.data() + at);
-  };
-  const auto first_of = [](uint64_t word) {
-    return static_cast<size_t>(std::countr_zero(word)) / 8;
-  };
-  for (; known + kWord <= size; known += kWord) {
-    if (const uint64_t word = differing(known); word != 0) {
-      return known + first_of(word);
+namespace detail {
+
+template<typename Word>
+IRS_FORCE_INLINE inline size_t SharedFrom(std::string_view lhs,
+                                          std::string_view rhs, size_t at) {
+  const Word differing =
+    LoadRaw<Word>(lhs.data() + at) ^ LoadRaw<Word>(rhs.data() + at);
+  return at + static_cast<size_t>(std::countr_zero(differing)) / 8;
+}
+
+template<typename Word>
+IRS_FORCE_INLINE inline size_t SharedByWords(std::string_view lhs,
+                                             std::string_view rhs, size_t known,
+                                             size_t size) {
+  for (; known + sizeof(Word) <= size; known += sizeof(Word)) {
+    const size_t shared = SharedFrom<Word>(lhs, rhs, known);
+    if (shared != known + sizeof(Word)) {
+      return shared;
     }
   }
-  if (known < size && size >= kWord) {
-    const uint64_t word = differing(size - kWord);
-    return word == 0 ? size : size - kWord + first_of(word);
+  return known >= size ? known
+                       : SharedFrom<Word>(lhs, rhs, size - sizeof(Word));
+}
+
+}  // namespace detail
+
+inline size_t SharedBytes(std::string_view lhs, std::string_view rhs,
+                          size_t known, size_t size) {
+  if (size >= sizeof(uint64_t)) {
+    return detail::SharedByWords<uint64_t>(lhs, rhs, known, size);
+  }
+  if (size >= sizeof(uint32_t)) {
+    return detail::SharedByWords<uint32_t>(lhs, rhs, known, size);
   }
   while (known < size && lhs[known] == rhs[known]) {
     ++known;

@@ -72,6 +72,7 @@ class SortedMerge {
       _keys{source.SortKeys()},
       _depth{source.Depth()},
       _less{_keys.LessFrom(_depth)},
+      _tied_words_are_equal{_keys.LastForAll(_depth)},
       _fewest{fewest},
       _slot{SlotRows(source.Inputs(), fewest)},
       _cursors(source.Inputs()) {
@@ -103,6 +104,10 @@ class SortedMerge {
       }
       if (!_has_tree) {
         BuildTree();
+      }
+      if (const std::span<const Item> sorted = NextStretches();
+          !sorted.empty()) {
+        return {.items = sorted};
       }
       if (const MergedRows<Item> stretch = NextStretch(); !stretch.Empty()) {
         return stretch;
@@ -161,16 +166,18 @@ class SortedMerge {
   struct HeadOrder {
     const SortedMerge& merge;
 
-    static uint64_t Word(RunHead head) { return head.word; }
+    static unsigned __int128 Rank(RunHead head) {
+      return static_cast<unsigned __int128>(head.word) << 64 | head.run;
+    }
+
+    bool Undecided(RunHead lhs, RunHead rhs) const {
+      return !merge._tied_words_are_equal && lhs.word == rhs.word;
+    }
 
     bool operator()(RunHead lhs, RunHead rhs) const {
-      if (lhs.word != rhs.word) {
-        return lhs.word < rhs.word;
-      }
-      if (((lhs.run | rhs.run) & RunHead::kDone) != 0) {
-        return lhs.run < rhs.run;
-      }
-      return merge.HeadBefore(lhs.run, rhs.run);
+      return Undecided(lhs, rhs) && ((lhs.run | rhs.run) & RunHead::kDone) == 0
+               ? merge.HeadBefore(lhs.run, rhs.run)
+               : Rank(lhs) < Rank(rhs);
     }
   };
 
@@ -379,22 +386,21 @@ class SortedMerge {
                });
   }
 
-  size_t CountBefore(size_t run, const RunHead& limit) const {
+  template<typename Count>
+  size_t CountBeforeOthers(size_t run, Count count) const {
     const size_t input = _open[run];
+    const RunHead limit = _tree.RunnerUp(run, RunHead::Finished(run));
     const Item* const least =
       _waiting.empty() ? nullptr : &_waiting.front().least;
     if (!limit.Done()) {
       const size_t rival = _open[limit.Run()];
       const Item& head = *_cursors[rival].next;
       if (!least || _less(head, *least)) {
-        return GallopFrom(input, BeforeItem(input, head, rival));
+        return count(BeforeItem(input, head, rival));
       }
     }
-    if (least) {
-      return GallopFrom(input,
-                        [&](const Item& item) { return _less(item, *least); });
-    }
-    return _source.Known(input) - _cursors[input].row;
+    return count(
+      [&](const Item& item) { return !least || _less(item, *least); });
   }
 
   bool Blocked(size_t run) const {
@@ -507,8 +513,11 @@ class SortedMerge {
       stretches += !_source.Continues(sorted[i - 1], sorted[i]);
     }
     stretches = std::min(stretches, 2 * (size - _largest_share) + 1);
-    constexpr size_t kLongStretch = tuning::kWindowStretch * 5 / 4;
-    _stays_in_windows = size < stretches * kLongStretch;
+    const size_t cost = size + _open.size() * tuning::kOpenInputCost;
+    _stays_in_windows = cost < stretches * tuning::kStretchCost;
+    _window_cost =
+      std::min(static_cast<double>(cost) / static_cast<double>(size),
+               tuning::kMostWindowCost);
     _gave_window = true;
     return sorted;
   }
@@ -520,8 +529,12 @@ class SortedMerge {
       if (!_stays_in_windows) {
         StartStretches();
       }
-    } else if (_given != 0) {
-      FinishStretch();
+    } else {
+      if (const size_t count = std::exchange(_given, 0); count != 0) {
+        Advance(_open[_run], count);
+        _tree.Replay(_run, Head(_run));
+      }
+      WatchStretches();
     }
   }
 
@@ -549,9 +562,45 @@ class SortedMerge {
   }
 
   void BuildTree() {
-    _last = _open.size();
     _tree.Build(_open.size(), [&](size_t run) { return Head(run); });
     _has_tree = true;
+  }
+
+  std::span<const Item> NextStretches() {
+    Item* const items = RoomFor(_taken, tuning::kWindowTotal);
+    size_t size = 0;
+    size_t stretches = 0;
+    while (size != tuning::kWindowTotal) {
+      const RunHead& winner = _tree.Winner();
+      if (winner.Done() || Blocked(winner.Run())) {
+        break;
+      }
+      const size_t run = winner.Run();
+      Cursor& cursor = _cursors[_open[run]];
+      const size_t left = cursor.Left();
+      const size_t before = CountBeforeOthers(run, [&](auto is_before) {
+        return GallopIndex(
+          1, left, [&](size_t i) { return is_before(cursor.next[i]); });
+      });
+      if (before == left && before >= tuning::kWindowStretch) {
+        break;
+      }
+      const size_t count = std::min(before, tuning::kWindowTotal - size);
+      detail::CopyItems(items + size, cursor.next, count);
+      size += count;
+      ++stretches;
+      if (count == left) {
+        _run = run;
+        _given = count;
+        break;
+      }
+      cursor.next += count;
+      cursor.row += count;
+      _tree.Replay(run, Head(run));
+    }
+    _watch.rows += size;
+    _watch.stretches += stretches;
+    return {items, size};
   }
 
   MergedRows<Item> NextStretch() {
@@ -560,11 +609,11 @@ class SortedMerge {
       return {};
     }
     _run = winner.Run();
-    _given =
-      _run == _last
-        ? CountBefore(_run, _tree.RunnerUp(_run, RunHead::Finished(_run)))
-        : 1;
     const size_t input = _open[_run];
+    _given = CountBeforeOthers(
+      _run, [&](auto is_before) { return GallopFrom(input, is_before); });
+    _watch.rows += _given;
+    ++_watch.stretches;
     return {
       .items = {},
       .input = input,
@@ -573,18 +622,12 @@ class SortedMerge {
     };
   }
 
-  void FinishStretch() {
-    constexpr size_t kWatched = 64;
-    const size_t count = std::exchange(_given, 0);
-    Advance(_open[_run], count);
-    _tree.Replay(_run, Head(_run));
-    _watch.rows += count;
-    _watch.stretches += _run != _last;
-    _last = _run;
-    if (_watch.stretches < kWatched) {
+  void WatchStretches() {
+    if (_watch.stretches < tuning::kStretchesWatched) {
       return;
     }
-    if (_watch.rows < kWatched * tuning::kWindowStretch) {
+    if (static_cast<double>(_watch.rows) * _window_cost <
+        static_cast<double>(_watch.stretches * tuning::kStretchCost)) {
       _in_windows = true;
       _has_tree = false;
     } else {
@@ -597,6 +640,7 @@ class SortedMerge {
   size_t _depth;
   [[no_unique_address]] decltype(std::declval<const Keys&>().LessFrom(
     size_t{0})) _less;
+  bool _tied_words_are_equal;
   size_t _fewest;
   size_t _slot;
   size_t _slots = 0;
@@ -612,8 +656,8 @@ class SortedMerge {
   size_t _largest_share = 0;
   LoserTree<RunHead, HeadOrder> _tree{HeadOrder{*this}};
   StretchWatch _watch;
+  double _window_cost = tuning::kMostWindowCost;
   size_t _run = 0;
-  size_t _last = 0;
   size_t _given = 0;
   bool _has_tree = false;
   bool _in_windows = true;

@@ -69,6 +69,11 @@ struct InlineKeys {
   size_t SkipShared(T*, size_t, size_t depth) const {
     return depth + 1;
   }
+
+  template<typename T, typename Word>
+  size_t GoCloser(T*, const Word&, size_t, size_t depth) const {
+    return depth;
+  }
 };
 
 struct SteppedRows {
@@ -168,6 +173,18 @@ class CachedWord {
     return next;
   }
 
+  size_t GoCloser(WordRow* items, uint64_t varying, size_t n,
+                  size_t depth) const {
+    if constexpr (requires { _rows.CloserDepth(*items, varying, n, depth); }) {
+      const size_t closer = _rows.CloserDepth(*items, varying, n, depth);
+      if (closer != depth) {
+        Load(items, n, closer);
+      }
+      return closer;
+    }
+    return depth;
+  }
+
   bool Last(const WordRow& item, size_t depth) const {
     return _rows.Last(item, depth);
   }
@@ -175,9 +192,10 @@ class CachedWord {
   bool LastForAll(size_t depth) const { return _rows.LastForAll(depth); }
 
   auto LessFrom(size_t depth) const {
-    return [rows = _rows, depth](const WordRow& lhs, const WordRow& rhs) {
-      return lhs.word != rhs.word ? lhs.word < rhs.word
-                                  : rows.Less(lhs, rhs, depth);
+    return [rows = _rows, depth, last = LastForAll(depth)](
+             const WordRow& lhs, const WordRow& rhs) {
+      return last || lhs.word != rhs.word ? lhs.word < rhs.word
+                                          : rows.Less(lhs, rhs, depth);
     };
   }
 

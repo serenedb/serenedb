@@ -453,22 +453,10 @@ AggregateFunction MaxFunction::GetFunction() {
 namespace {
 
 template <class A, class COMPARATOR>
-class MinMaxNState {
-public:
+struct MinMaxNState {
 	using VAL_TYPE = A;
-	using T = typename VAL_TYPE::TYPE;
 
-	BestNValues<T, NoValue, COMPARATOR> best;
-	bool is_initialized = false;
-
-	void Initialize(ArenaAllocator &allocator, idx_t nval) {
-		best.Initialize(allocator, nval);
-		is_initialized = true;
-	}
-
-	static T GetValue(T val) {
-		return val;
-	}
+	BestNValues<typename VAL_TYPE::TYPE, NoValue, COMPARATOR> best;
 };
 
 template <typename STATE>
@@ -483,8 +471,8 @@ struct MinMaxNRows {
 		if (!values.validity.RowIsValid(idx)) {
 			return;
 		}
-		if (!state.is_initialized) {
-			MinMaxNOperation::InitializeState(state, counts, row, allocator, "MIN/MAX");
+		if (!state.best.IsInitialized()) {
+			MinMaxNOperation::InitializeState(state, counts, row, "MIN/MAX");
 		}
 		const auto value = STATE::VAL_TYPE::Create(values, idx);
 		if (!state.best.Rejects(value)) {

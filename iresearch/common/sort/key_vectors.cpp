@@ -53,6 +53,7 @@ KeyVectors::Plan PlanOf(std::span<const KeyVectors::Column> columns,
       parts.push_back({
         .source = {.column = i},
         .flip = column.flip,
+        .shared = ranges[i].shared.bytes.size(),
         .is_text = true,
         .nulls_first = column.nulls_first,
       });

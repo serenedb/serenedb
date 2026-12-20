@@ -44,6 +44,8 @@ struct ComparedKeys : OneWordKeys {
     return 0;
   }
 
+  bool LastForAll(size_t) const { return false; }
+
   Less LessFrom(size_t) const { return less; }
 };
 

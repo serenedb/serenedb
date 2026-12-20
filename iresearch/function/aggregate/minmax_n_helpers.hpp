@@ -28,10 +28,9 @@ namespace duckdb {
 //! The min/max/arg_min/arg_max "n" aggregates require the requested n to be strictly smaller than this value
 static constexpr int64_t MIN_MAX_N_MAX_VALUE = 1000000;
 
-struct NoValue {
-	void Assign(ArenaAllocator &allocator, const NoValue &val) {
-	}
-};
+struct NoKeys {};
+
+struct NoValue {};
 
 template <typename K, typename COMPARATOR>
 struct BestNKeys {
@@ -47,7 +46,7 @@ struct BestNKeys {
 	};
 
 	static void BuildTree(Node *nodes, const idx_t count) {
-		absl::FixedArray<Node> losers(2 * count);
+		absl::FixedArray<Node, 64> losers(2 * count);
 		std::copy_n(nodes, count, losers.data() + count);
 		irs::ordering::BuildLosers(losers.data(), count, WorstFirst());
 		std::copy_n(losers.data(), count, nodes);
@@ -68,18 +67,18 @@ class BestNValues {
 	static constexpr bool OWNS_KEYS = std::is_same_v<K, string_t>;
 	static constexpr bool HAS_VALUES = !std::is_same_v<V, NoValue>;
 
-	using Value = std::conditional_t<HAS_VALUES, ArenaValue<V>, NoValue>;
+	using OwnedKeys = std::conditional_t<OWNS_KEYS, ArenaValue<K> *, NoKeys>;
+	using Values = std::conditional_t<HAS_VALUES, ArenaValue<V> *, NoValue>;
 
 public:
-	void Initialize(ArenaAllocator &allocator, const idx_t capacity_p) {
-		capacity = capacity_p;
-		allocated = 0;
-		size = 0;
-		nodes = nullptr;
-		keys = nullptr;
-		values = nullptr;
+	void Initialize(const idx_t capacity_p) {
+		D_ASSERT(!IsInitialized());
+		capacity = UnsafeNumericCast<uint32_t>(capacity_p);
 	}
 
+	bool IsInitialized() const {
+		return capacity != 0;
+	}
 	bool IsEmpty() const {
 		return size == 0;
 	}
@@ -95,7 +94,7 @@ public:
 	}
 
 	void Insert(ArenaAllocator &allocator, const K &key, const V &value = V()) {
-		D_ASSERT(capacity != 0 && !Rejects(key));
+		D_ASSERT(IsInitialized() && !Rejects(key));
 		if (size == capacity) {
 			const auto slot = nodes[0].slot;
 			irs::ordering::ReplayLosers(nodes, capacity, slot, Store(allocator, slot, key, value),
@@ -106,7 +105,7 @@ public:
 		if (size == allocated) {
 			Grow(allocator);
 		}
-		nodes[size] = Store(allocator, UnsafeNumericCast<uint32_t>(size), key, value);
+		nodes[size] = Store(allocator, size, key, value);
 		if (++size == capacity) {
 			Keys::BuildTree(nodes, capacity);
 			worst = nodes[0].key;
@@ -153,7 +152,7 @@ private:
 	}
 
 	void Grow(ArenaAllocator &allocator) {
-		static constexpr idx_t FIRST_SIZE = 4;
+		static constexpr uint32_t FIRST_SIZE = 16;
 		const auto grown = MinValue(capacity, MaxValue(2 * allocated, FIRST_SIZE));
 		GrowArray(allocator, nodes, grown);
 		if constexpr (OWNS_KEYS) {
@@ -177,13 +176,13 @@ private:
 		items = reinterpret_cast<T *>(ptr);
 	}
 
-	idx_t capacity = 0;
-	idx_t allocated = 0;
-	idx_t size = 0;
 	Node *nodes = nullptr;
-	ArenaValue<K> *keys = nullptr;
-	Value *values = nullptr;
+	[[no_unique_address]] OwnedKeys keys {};
+	[[no_unique_address]] Values values {};
 	K worst;
+	uint32_t capacity = 0;
+	uint32_t allocated = 0;
+	uint32_t size = 0;
 };
 
 enum class ArgMinMaxNullHandling { IGNORE_ANY_NULL, HANDLE_ARG_NULL, HANDLE_ANY_NULL };
@@ -426,13 +425,13 @@ struct MinMaxWidenedValueOrNull : MinMaxFixedValueOrNull<int64_t, NULLS_LAST> {
 struct MinMaxNOperation {
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &aggr_input) {
-		if (!source.is_initialized) {
+		if (!source.best.IsInitialized()) {
 			// source is empty, nothing to do
 			return;
 		}
 
-		if (!target.is_initialized) {
-			target.Initialize(aggr_input.allocator, source.best.Capacity());
+		if (!target.best.IsInitialized()) {
+			target.best.Initialize(source.best.Capacity());
 		} else if (source.best.Capacity() != target.best.Capacity()) {
 			throw InvalidInputException("Mismatched n values in min/max/arg_min/arg_max");
 		}
@@ -473,7 +472,7 @@ struct MinMaxNOperation {
 			const auto state_idx = state_format.sel->get_index(i);
 			auto &state = *states[state_idx];
 
-			if (!state.is_initialized || state.best.IsEmpty()) {
+			if (state.best.IsEmpty()) {
 				result_data.WriteNull();
 				continue;
 			}
@@ -494,18 +493,13 @@ struct MinMaxNOperation {
 		result.Verify();
 	}
 
-	template <class STATE>
-	static void Destroy(STATE &state, AggregateInputData &aggr_input_data) {
-		state.~STATE();
-	}
-
 	static bool IgnoreNull() {
 		return true;
 	}
 
 	template <typename STATE>
 	IRS_NO_INLINE static void InitializeState(STATE &state, const UnifiedVectorFormat &n_format, const idx_t row,
-	                                          ArenaAllocator &allocator, const char *function_name) {
+	                                          const char *function_name) {
 		const auto n_idx = n_format.sel->get_index(row);
 		if (!n_format.validity.RowIsValid(n_idx)) {
 			throw InvalidInputException("Invalid input for %s: n value cannot be NULL", function_name);
@@ -518,7 +512,7 @@ struct MinMaxNOperation {
 			throw InvalidInputException("Invalid input for %s: n value must be < %d", function_name,
 			                            MIN_MAX_N_MAX_VALUE);
 		}
-		state.Initialize(allocator, UnsafeNumericCast<idx_t>(n));
+		state.best.Initialize(UnsafeNumericCast<idx_t>(n));
 	}
 
 	template <typename STATE, typename ROWS>
@@ -547,13 +541,11 @@ struct MinMaxNOperation {
 	template <typename STATE, typename ROWS, typename FUNCTION>
 	static void SetCallbacks(FUNCTION &function) {
 		function.SetStateSizeCallback(AggregateFunction::StateSize<STATE>);
-		function.SetStateInitCallback(
-		    AggregateFunction::StateInitialize<STATE, MinMaxNOperation, AggregateDestructorType::LEGACY>);
+		function.SetStateInitCallback(AggregateFunction::StateInitialize<STATE, MinMaxNOperation>);
 		function.SetStateUpdateCallback(Update<STATE, ROWS>);
 		function.SetStateClusterUpdateCallback(ClusterUpdate<STATE, ROWS>);
 		function.SetStateCombineCallback(AggregateFunction::StateCombine<STATE, MinMaxNOperation>);
 		function.SetStateFinalizeCallback(Finalize<STATE>);
-		function.SetStateDestructorCallback(AggregateFunction::StateDestroy<STATE, MinMaxNOperation>);
 	}
 };
 

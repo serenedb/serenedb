@@ -95,6 +95,7 @@ RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
     if (words == 0) {
       parts.push_back({.source = source,
                        .flip = source.flip,
+                       .shared = range.shared.bytes.size(),
                        .is_text = true,
                        .nulls_first = source.nulls_first});
       continue;

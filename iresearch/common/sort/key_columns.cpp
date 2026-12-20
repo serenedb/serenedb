@@ -275,10 +275,29 @@ void KeyColumns::AppendText(Column& column, const duckdb::Vector& values,
   }
 }
 
+const SharedText& KeyColumns::Share(Column& column) const {
+  const duckdb::string_t* const texts = column.texts.data();
+  const uint8_t* const nulls = column.has_null ? column.nulls.data() : nullptr;
+  size_t row = column.shared_rows;
+  for (; row < _rows && !column.shared.Differs(); ++row) {
+    if (!nulls || nulls[row] == 0) {
+      column.shared.Add(texts[row].AsView());
+    }
+  }
+  column.shared_rows = row;
+  return column.shared;
+}
+
+void KeyColumns::Column::ForgetShared() {
+  shared.Clear();
+  shared_rows = 0;
+}
+
 void KeyColumns::Column::Clear() {
   const bool keeps_ranks = !is_text && expected.has_null;
   has_value = keeps_ranks;
   has_null = keeps_ranks;
+  ForgetShared();
   ranges = expected.words;
   for (size_t part = 0; part < ranges.size(); ++part) {
     null_words[part] =
@@ -296,6 +315,7 @@ void KeyColumns::KeepLast() {
       if (column.has_null) {
         column.nulls[0] = column.nulls[last];
       }
+      column.ForgetShared();
       continue;
     }
     for (size_t part = 0; part < column.words_per_row; ++part) {
@@ -341,6 +361,7 @@ KeyRange KeyRange::Of(const duckdb::LogicalType& type,
     .has_null = !statistics || statistics->CanHaveNull(),
   };
   if (!duckdb::TypeIsConstantSize(type.InternalType())) {
+    range.shared.has_text = true;
     return range;
   }
   duckdb::VisitPhysicalType(type.InternalType(), [&]<typename T>() {
@@ -363,21 +384,33 @@ void KeyRange::Add(const KeyRange& other) {
   for (size_t part = 0; part < words.size(); ++part) {
     words[part].Add(other.words[part]);
   }
+  if (other.shared.has_text) {
+    shared.Add(other.shared.bytes);
+  }
   has_null |= other.has_null;
 }
 
-KeyColumns::Parts KeyColumns::KeyParts() const {
+KeyColumns::Parts KeyColumns::KeyParts() {
   Parts parts;
   parts.reserve(3 * _columns.size());
-  VisitParts([&](const auto& part, size_t) { parts.push_back(part); });
+  VisitParts([&](auto part, size_t column) {
+    if (part.is_text) {
+      part.shared = Share(_columns[column]).bytes.size();
+    }
+    parts.push_back(part);
+  });
   return parts;
 }
 
-std::vector<KeyRange> KeyColumns::Ranges() const {
+std::vector<KeyRange> KeyColumns::Ranges() {
   std::vector<KeyRange> ranges;
   ranges.reserve(_columns.size());
-  for (const Column& column : _columns) {
-    ranges.push_back({.words = column.ranges, .has_null = column.has_null});
+  for (Column& column : _columns) {
+    ranges.push_back({
+      .words = column.ranges,
+      .shared = column.is_text ? Share(column) : SharedText{},
+      .has_null = column.has_null,
+    });
   }
   return ranges;
 }

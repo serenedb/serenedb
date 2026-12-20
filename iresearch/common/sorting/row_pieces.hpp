@@ -113,6 +113,7 @@ class RowUnit {
   duckdb::Allocator& _allocator;
   duckdb::AllocatedData _rows;
   size_t _capacity = 0;
+  size_t _expected = 0;
   size_t _size = 0;
   RowHeap _heap;
   duckdb::TupleDataChunkState _state;

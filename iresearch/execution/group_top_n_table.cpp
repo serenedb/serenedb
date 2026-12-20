@@ -158,25 +158,14 @@ public:
 		}
 		const auto count = ordered.size();
 		D_ASSERT(count > buffer.Limit());
-		const auto encoded = buffer.Encode(ordered, bound.Order());
-		idx_t runs = 1;
-		for (idx_t i = 1; i < count; i++) {
-			runs += !(encoded[i] == encoded[i - 1]);
-		}
-		if (runs <= buffer.Limit()) {
+		buffer.Encode(ordered, bound.Order());
+		validity_t smallest[ValidityMask::STANDARD_ENTRY_COUNT] {};
+		const auto kept = buffer.MarkSmallest(count, smallest);
+		if (kept == count) {
 			return count;
 		}
-		const auto smallest = buffer.SmallestDistinct(count);
-		if (smallest.size() == count) {
-			return count;
-		}
-		static constexpr idx_t BITS = sizeof(uint64_t) * 8;
-		uint64_t kept[(STANDARD_VECTOR_SIZE + BITS - 1) / BITS] {};
-		for (const auto &row : smallest) {
-			kept[row.row / BITS] |= uint64_t(1) << (row.row % BITS);
-		}
-		const auto selected = sel.SelectMask(kept, count, identity ? nullptr : &sel);
-		D_ASSERT(selected == smallest.size());
+		const auto selected = sel.SelectMask(smallest, count, identity ? nullptr : &sel);
+		D_ASSERT(selected == kept);
 		return selected;
 	}
 

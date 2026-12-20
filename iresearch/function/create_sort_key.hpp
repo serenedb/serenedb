@@ -60,6 +60,8 @@ struct CreateSortKeyHelpers {
 	                          std::vector<idx_t> &offsets);
 	static idx_t CreateSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
 	                           data_ptr_t result);
+	static void AppendSortKey(const LogicalType &type, const_data_ptr_t value, OrderModifiers modifiers,
+	                          std::string &key);
 	static void CreateSortKey(const Vector &input, OrderModifiers modifiers, Vector &result,
 	                          SortKeyUse use = SortKeyUse::COMPARE);
 	static void CreateSortKey(const Vector &input, idx_t count, OrderModifiers modifiers, Vector &result,

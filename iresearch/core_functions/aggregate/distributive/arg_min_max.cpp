@@ -625,21 +625,11 @@ void AddArgMinMaxFunctions(AggregateFunctionSet &fun, const ArgMinMaxNullHandlin
 //------------------------------------------------------------------------------
 
 template <class A, class B, class COMPARATOR>
-class ArgMinMaxNState {
-public:
+struct ArgMinMaxNState {
 	using VAL_TYPE = A;
 	using ARG_TYPE = B;
 
-	using V = typename VAL_TYPE::TYPE;
-	using K = typename ARG_TYPE::TYPE;
-
-	BestNValues<K, V, COMPARATOR> best;
-
-	bool is_initialized = false;
-	void Initialize(ArenaAllocator &allocator, idx_t nval) {
-		best.Initialize(allocator, nval);
-		is_initialized = true;
-	}
+	BestNValues<typename ARG_TYPE::TYPE, typename VAL_TYPE::TYPE, COMPARATOR> best;
 };
 
 //------------------------------------------------------------------------------
@@ -664,8 +654,8 @@ struct ArgMinMaxNRows {
 		    (skips_val_nulls && !vals.validity.RowIsValid(val_idx))) {
 			return;
 		}
-		if (!state.is_initialized) {
-			MinMaxNOperation::InitializeState(state, counts, row, allocator, "arg_min/arg_max");
+		if (!state.best.IsInitialized()) {
+			MinMaxNOperation::InitializeState(state, counts, row, "arg_min/arg_max");
 		}
 		const auto arg = STATE::ARG_TYPE::Create(args, arg_idx);
 		if (!state.best.Rejects(arg)) {

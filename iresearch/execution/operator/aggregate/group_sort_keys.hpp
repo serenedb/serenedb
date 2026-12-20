@@ -290,32 +290,49 @@ public:
 		return encoded.data();
 	}
 
-	std::span<const WordRow> SmallestDistinct(const idx_t count) {
-		batch.resize(count);
-		for (idx_t i = 0; i < count; i++) {
-			batch[i].row = i;
+	idx_t MarkSmallest(const idx_t count, uint64_t *marked) {
+		batch.clear();
+		run_ends.resize(count);
+		for (idx_t begin = 0; begin < count;) {
+			auto end = begin + 1;
+			while (end < count && encoded[end] == encoded[begin]) {
+				end++;
+			}
+			batch.push_back({0, begin});
+			run_ends[begin] = UnsafeNumericCast<uint32_t>(end);
+			begin = end;
+		}
+		const auto runs = batch.size();
+		if (runs <= limit) {
+			return count;
 		}
 		const auto sort_keys = encoded_plan.SortKeys();
-		sort_keys.Load(batch.data(), count, 0);
-		spare.resize(count);
-		const auto rows = batch.data();
+		sort_keys.Load(batch.data(), runs, 0);
+		spare.resize(runs);
+		idx_t rows = 0;
 		idx_t distinct = 0;
 		idx_t sorted = 0;
 		for (auto window = limit + 1;; window *= 2) {
-			const auto last = MinValue(window, count);
+			const auto last = MinValue<idx_t>(window, runs);
 			const auto size = last - sorted;
-			irs::ordering::SelectRows(rows + sorted, count - sorted, size - 1, sort_keys);
-			const auto *const in_order = irs::ordering::RadixSort(rows + sorted, spare.data(), size, sort_keys);
-			if (in_order != rows + sorted) {
-				std::copy_n(in_order, size, rows + sorted);
+			const auto next = batch.data() + sorted;
+			irs::ordering::SelectRows(next, runs - sorted, size - 1, sort_keys);
+			const auto *const in_order = irs::ordering::RadixSort(next, spare.data(), size, sort_keys);
+			if (in_order != next) {
+				std::copy_n(in_order, size, next);
 			}
 			for (; sorted < last; sorted++) {
-				if ((sorted == 0 || !(encoded[rows[sorted - 1].row] == encoded[rows[sorted].row])) && ++distinct > limit) {
-					return {rows, sorted};
+				const auto begin = batch[sorted].row;
+				if ((sorted == 0 || !(encoded[batch[sorted - 1].row] == encoded[begin])) && ++distinct > limit) {
+					return rows;
 				}
+				for (auto row = begin; row < run_ends[begin]; row++) {
+					marked[row / 64] |= uint64_t(1) << (row % 64);
+				}
+				rows += run_ends[begin] - begin;
 			}
-			if (last == count) {
-				return {rows, count};
+			if (last == runs) {
+				return count;
 			}
 		}
 	}
@@ -467,6 +484,7 @@ private:
 	irs::ordering::TopRows<typename Plan::Keys> smallest;
 	irs::ScratchVector<WordRow> batch;
 	irs::ScratchVector<WordRow> spare;
+	irs::ScratchVector<uint32_t> run_ends;
 	irs::containers::FlatHashSet<uint32_t, SlotHash, SlotEqual> kept;
 	bool may_repeat = false;
 	idx_t added_keys = 0;

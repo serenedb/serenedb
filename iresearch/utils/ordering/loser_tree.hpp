@@ -84,19 +84,22 @@ IRS_FORCE_INLINE void SwapNodes(Node& a, Node& b, bool swap) {
 }
 
 template<typename Node, typename Before>
+IRS_FORCE_INLINE bool Precedes(const Node& lhs, const Node& rhs,
+                               const Before& before) {
+  if constexpr (requires { before.Rank(lhs); }) {
+    if (!before.Undecided(lhs, rhs)) [[likely]] {
+      return before.Rank(lhs) < before.Rank(rhs);
+    }
+  }
+  return before(lhs, rhs);
+}
+
+template<typename Node, typename Before>
 void BuildLosers(Node* nodes, size_t leaves, const Before& before) {
   for (size_t at = leaves; at-- > 1;) {
     Node winner = nodes[2 * at];
     Node loser = nodes[2 * at + 1];
-    bool swap;
-    if constexpr (requires { before.Word(winner); }) {
-      swap = before.Word(loser) < before.Word(winner);
-      if (before.Word(loser) == before.Word(winner)) [[unlikely]] {
-        swap = before(loser, winner);
-      }
-    } else {
-      swap = before(loser, winner);
-    }
+    const bool swap = Precedes(loser, winner, before);
     SwapNodes(winner, loser, swap);
     nodes[at] = winner;
     nodes[leaves + at] = loser;
@@ -127,16 +130,15 @@ template<typename Node, typename Before>
 IRS_FORCE_INLINE void ReplayLosers(Node* nodes, size_t leaves, size_t leaf,
                                    Node current, const Before& before) {
   size_t at = (leaves + leaf) >> 1;
-  if constexpr (requires { before.Word(current); }) {
+  if constexpr (requires { before.Rank(current); }) {
     for (; at != 0; at >>= 1) {
       const Node other = nodes[at];
-      const uint64_t word = before.Word(current);
-      const uint64_t other_word = before.Word(other);
-      if (other_word == word) [[unlikely]] {
+      if (before.Undecided(other, current)) [[unlikely]] {
         return ReplayTiedPath(nodes, at, current, before);
       }
-      SelectNode(nodes[at], other_word < word, current, other);
-      SelectNode(current, other_word < word, other, current);
+      const bool wins = before.Rank(other) < before.Rank(current);
+      SelectNode(nodes[at], wins, current, other);
+      SelectNode(current, wins, other, current);
     }
     nodes[0] = current;
   } else {
@@ -202,9 +204,8 @@ class LoserTree {
     }
     Node best = _nodes[at];
     while ((at >>= 1) != 0) {
-      if (_before(_nodes[at], best)) {
-        best = _nodes[at];
-      }
+      const Node other = _nodes[at];
+      SelectNode(best, Precedes(other, best, _before), other, best);
     }
     return best;
   }

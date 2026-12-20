@@ -49,7 +49,7 @@ KeyedRows::KeyedRows(std::span<const duckdb::BoundOrderByNode> orders,
       _key_types.push_back(duckdb::LogicalType::BLOB);
       _key_modifiers.emplace_back(duckdb::OrderType::ASCENDING,
                                   duckdb::OrderByNullType::NULLS_FIRST);
-      _key_ranges.push_back({});
+      _key_ranges.push_back({.shared = {.has_text = true}});
       continue;
     }
     _key_types.push_back(type);

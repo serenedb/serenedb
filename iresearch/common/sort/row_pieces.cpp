@@ -95,7 +95,8 @@ void RowUnit::MakeRoom(size_t rows) {
   if (rows <= _capacity) {
     return;
   }
-  _capacity = std::min(std::max(rows, 2 * _capacity), kMostRows);
+  _capacity =
+    std::min(std::max({rows, 2 * _capacity, _expected}), kMostRows);
   const size_t bytes = _capacity * _format.Width();
   if (_rows.IsSet()) {
     _rows.Reallocate(bytes);
@@ -165,7 +166,7 @@ SortedPiece RowUnit::Sort() {
     piece = MoveRows(order, _keys.Ranges());
     _heap = {};
   } else {
-    if (2 * _size < _capacity) {
+    if (_capacity - _size > STANDARD_VECTOR_SIZE) {
       _rows.Reallocate(_size * width);
     }
     piece = {
@@ -183,7 +184,7 @@ SortedPiece RowUnit::Sort() {
     }
   }
   _keys.Clear();
-  _size = 0;
+  _expected = std::exchange(_size, 0) + STANDARD_VECTOR_SIZE;
   return piece;
 }
 

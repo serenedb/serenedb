@@ -41,7 +41,7 @@ using irs::ordering::WordRow;
 
 class TopNHeap {
 public:
-	TopNHeap(ClientContext &context, const PhysicalTopN &op);
+	TopNHeap(ClientContext &context, const PhysicalTopN &op, const irs::KeyedRows &columns);
 
 	void Sink(DataChunk &input, SortKeyBoundary &boundary);
 	void Combine(TopNHeap &other);
@@ -57,7 +57,7 @@ private:
 	void Compact();
 	void Publish(SortKeyBoundary &boundary);
 	void PublishQuantiles(SortKeyBoundary &boundary);
-	std::string KeyBytes(idx_t row) const;
+	const std::string &KeyBytes(idx_t row);
 
 	idx_t CompactionThreshold() const {
 		return MaxValue<idx_t>(STANDARD_VECTOR_SIZE * 5ULL, 2ULL * heap_size);
@@ -70,7 +70,7 @@ private:
 private:
 	Allocator &allocator;
 	const std::vector<idx_t> &projections;
-	const irs::KeyedRows columns;
+	const irs::KeyedRows &columns;
 	const idx_t heap_size;
 
 	ExpressionExecutor executor;
@@ -87,19 +87,19 @@ private:
 	KeyVectors row_keys;
 	irs::ordering::TopRows<KeyVectors::Keys> best;
 	std::vector<WordRow> sorted;
+	std::string key_bytes;
 
 	//! This heap's slot among the shared boundary's producers, and the size at which it next reports there
 	idx_t producer = DConstants::INVALID_INDEX;
 	idx_t next_contribution;
 };
 
-TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op)
-    : allocator(BufferAllocator::Get(context)), projections(op.projections),
-      columns(op.orders, op.children[0].get().types, [](size_t input) { return input; }),
+TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op, const irs::KeyedRows &columns_p)
+    : allocator(BufferAllocator::Get(context)), projections(op.projections), columns(columns_p),
       heap_size(op.limit + op.offset), executor(context),
       boundary_filter(allocator, columns.OrderTypes(), columns.OrderModifiers()), passed_sel(STANDARD_VECTOR_SIZE),
       added_sel(STANDARD_VECTOR_SIZE), input_keys(columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()),
-      input_items(std::make_unique_for_overwrite<WordRow[]>(STANDARD_VECTOR_SIZE)), rows(std::make_unique<DataChunk>()),
+      input_items(std::make_unique_for_overwrite<WordRow[]>(STANDARD_VECTOR_SIZE)),
       row_keys(columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()), best(heap_size, row_keys.SortKeys()),
       next_contribution(MaxValue<idx_t>(heap_size / 16, 1)) {
 	for (const auto &order : op.orders) {
@@ -107,7 +107,6 @@ TopNHeap::TopNHeap(ClientContext &context, const PhysicalTopN &op)
 	}
 	sort_chunk.Initialize(allocator, columns.OrderTypes());
 	columns.Initialize(allocator, input_rows);
-	rows->Initialize(allocator, columns.Types(), InitialCapacity());
 }
 
 void TopNHeap::SetKeys(KeyVectors &keys, const DataChunk &chunk) const {
@@ -161,6 +160,10 @@ void TopNHeap::Sink(DataChunk &input, SortKeyBoundary &boundary) {
 }
 
 bool TopNHeap::Append(const DataChunk &source, std::span<const WordRow> added) {
+	if (!rows) {
+		rows = std::make_unique<DataChunk>();
+		rows->Initialize(allocator, columns.Types(), InitialCapacity());
+	}
 	const auto first = rows->size();
 	std::array<WordRow, STANDARD_VECTOR_SIZE> appended;
 	for (idx_t i = 0; i < added.size(); i++) {
@@ -191,26 +194,25 @@ void TopNHeap::Compact() {
 	});
 }
 
-std::string TopNHeap::KeyBytes(idx_t row) const {
-	std::string bytes;
+const std::string &TopNHeap::KeyBytes(idx_t row) {
+	key_bytes.clear();
 	for (idx_t i = 0; i < columns.Keys().size(); i++) {
 		const auto &key = columns.Keys()[i];
-		auto &column = rows->data[key.column];
+		const auto &column = rows->data[key.column];
 		if (key.is_encoded) {
-			bytes += FlatVector::GetData<string_t>(column)[row].AsView();
+			key_bytes += FlatVector::GetData<string_t>(column)[row].AsView();
 			continue;
 		}
-		const Vector value(column, row, row + 1);
-		Vector encoded(LogicalType::BLOB, 1);
-		CreateSortKeyHelpers::CreateSortKey(value, 1, columns.OrderModifiers()[i], encoded);
-		bytes += FlatVector::GetData<string_t>(encoded)[0].AsView();
+		const auto &type = column.GetType();
+		const auto is_valid = FlatVector::Validity(column).RowIsValid(row);
+		const auto value = FlatVector::GetData(column) + row * GetTypeIdSize(type.InternalType());
+		CreateSortKeyHelpers::AppendSortKey(type, is_valid ? value : nullptr, columns.OrderModifiers()[i], key_bytes);
 	}
-	return bytes;
+	return key_bytes;
 }
 
 void TopNHeap::Publish(SortKeyBoundary &boundary) {
-	const auto bytes = KeyBytes(best.Worst().row);
-	boundary.Update(string_t(bytes));
+	boundary.Update(string_t(KeyBytes(best.Worst().row)));
 }
 
 void TopNHeap::PublishQuantiles(SortKeyBoundary &boundary) {
@@ -244,11 +246,9 @@ void TopNHeap::Combine(TopNHeap &other) {
 	if (other.sorted.empty()) {
 		return;
 	}
-	if (best.Size() == 0) {
-		rows.swap(other.rows);
-		SetKeys(row_keys, *rows);
-		best.Add(other.sorted);
-		return;
+	if (!sorted.empty()) {
+		best.Add(sorted);
+		sorted.clear();
 	}
 	const auto keys = row_keys.KeyRows();
 	const auto other_keys = other.row_keys.KeyRows();
@@ -271,7 +271,9 @@ void TopNHeap::Combine(TopNHeap &other) {
 }
 
 void TopNHeap::Finalize() {
-	sorted = best.TakeSorted();
+	if (best.Size() != 0) {
+		sorted = best.TakeSorted();
+	}
 }
 
 std::vector<sel_t> TopNHeap::ScanOrder(idx_t offset) const {
@@ -294,34 +296,36 @@ void TopNHeap::Scan(sel_t *order, idx_t count, DataChunk &chunk) const {
 
 class TopNGlobalSinkState : public GlobalSinkState {
 public:
-	TopNGlobalSinkState(ClientContext &context, const PhysicalTopN &op)
-	    : heap(context, op),
+	explicit TopNGlobalSinkState(const PhysicalTopN &op)
+	    : columns(op.orders, op.children[0].get().types, [](size_t input) { return input; }),
 	      boundary_value(op.orders[0].expression->GetReturnType(),
 	                     OrderModifiers(op.orders[0].type, op.orders[0].null_order), op.dynamic_filter) {
 	}
 
+	const irs::KeyedRows columns;
 	absl::Mutex lock;
-	TopNHeap heap;
+	std::unique_ptr<TopNHeap> heap;
 	SortKeyBoundary boundary_value;
 };
 
 class TopNLocalSinkState : public LocalSinkState {
 public:
-	TopNLocalSinkState(ExecutionContext &context, const PhysicalTopN &op) : heap(context.client, op) {
+	TopNLocalSinkState(ClientContext &context, const PhysicalTopN &op)
+	    : heap(std::make_unique<TopNHeap>(context, op, op.sink_state->Cast<TopNGlobalSinkState>().columns)) {
 	}
 
-	TopNHeap heap;
+	std::unique_ptr<TopNHeap> heap;
 };
 
 std::unique_ptr<LocalSinkState> PhysicalTopN::GetLocalSinkState(ExecutionContext &context) const {
-	return std::make_unique<TopNLocalSinkState>(context, *this);
+	return std::make_unique<TopNLocalSinkState>(context.client, *this);
 }
 
-std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(ClientContext &context) const {
+std::unique_ptr<GlobalSinkState> PhysicalTopN::GetGlobalSinkState(ClientContext &) const {
 	if (dynamic_filter) {
 		dynamic_filter->Reset();
 	}
-	return std::make_unique<TopNGlobalSinkState>(context, *this);
+	return std::make_unique<TopNGlobalSinkState>(*this);
 }
 
 //===--------------------------------------------------------------------===//
@@ -331,7 +335,7 @@ SinkResultType PhysicalTopN::Sink(ExecutionContext &context, DataChunk &chunk, O
 	// append to the local sink state
 	auto &gstate = input.global_state.Cast<TopNGlobalSinkState>();
 	auto &sink = input.local_state.Cast<TopNLocalSinkState>();
-	sink.heap.Sink(chunk, gstate.boundary_value);
+	sink.heap->Sink(chunk, gstate.boundary_value);
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -342,9 +346,13 @@ SinkCombineResultType PhysicalTopN::Combine(ExecutionContext &context, OperatorS
 	auto &gstate = input.global_state.Cast<TopNGlobalSinkState>();
 	auto &lstate = input.local_state.Cast<TopNLocalSinkState>();
 
-	lstate.heap.Finalize();
+	lstate.heap->Finalize();
 	absl::MutexLock guard(gstate.lock);
-	gstate.heap.Combine(lstate.heap);
+	if (gstate.heap) {
+		gstate.heap->Combine(*lstate.heap);
+	} else {
+		gstate.heap = std::move(lstate.heap);
+	}
 
 	return SinkCombineResultType::FINISHED;
 }
@@ -355,7 +363,9 @@ SinkCombineResultType PhysicalTopN::Combine(ExecutionContext &context, OperatorS
 SinkFinalizeType PhysicalTopN::Finalize(Pipeline &pipeline, Event &event, ClientContext &context,
                                         OperatorSinkFinalizeInput &input) const {
 	auto &gstate = input.global_state.Cast<TopNGlobalSinkState>();
-	gstate.heap.Finalize();
+	if (gstate.heap) {
+		gstate.heap->Finalize();
+	}
 	return SinkFinalizeType::READY;
 }
 
@@ -371,7 +381,7 @@ public:
 
 class TopNGlobalSourceState : public GlobalSourceState {
 public:
-	TopNGlobalSourceState(const TopNHeap &heap, idx_t offset) : order(heap.ScanOrder(offset)) {
+	explicit TopNGlobalSourceState(std::vector<sel_t> order) : order(std::move(order)) {
 	}
 
 	idx_t MaxThreads() override {
@@ -389,7 +399,8 @@ public:
 };
 
 std::unique_ptr<GlobalSourceState> PhysicalTopN::GetGlobalSourceState(ClientContext &context) const {
-	return std::make_unique<TopNGlobalSourceState>(sink_state->Cast<TopNGlobalSinkState>().heap, offset);
+	const auto &heap = sink_state->Cast<TopNGlobalSinkState>().heap;
+	return std::make_unique<TopNGlobalSourceState>(heap ? heap->ScanOrder(offset) : std::vector<sel_t>());
 }
 
 ProgressData PhysicalTopN::GetProgress(ClientContext &context, GlobalSourceState &gstate) const {
@@ -426,7 +437,7 @@ SourceResultType PhysicalTopN::GetDataInternal(ExecutionContext &context, DataCh
 		return SourceResultType::FINISHED;
 	}
 	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, gstate.order.size() - lstate.pos);
-	sink.heap.Scan(gstate.order.data() + lstate.pos, count, chunk);
+	sink.heap->Scan(gstate.order.data() + lstate.pos, count, chunk);
 	lstate.pos += STANDARD_VECTOR_SIZE;
 	gstate.rows_scanned.fetch_add(count, std::memory_order_relaxed);
 	return SourceResultType::HAVE_MORE_OUTPUT;

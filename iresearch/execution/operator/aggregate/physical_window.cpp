@@ -629,19 +629,19 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	                                      sort_ids.begin() + NumericCast<int64_t>(order_end));
 	const auto key_count = order_begin - scan_begin;
 	WindowCollectionChunkScanner scanner(collection, scan_cols, block_begin);
-	const auto first_entry = scanner.Scanned() / ValidityMask::BITS_PER_VALUE;
+	const auto own_begin = scanner.Scanned() / ValidityMask::BITS_PER_VALUE + 1;
 	scanner.Seek(block_end);
-	const auto last_entry = (scanner.Scanned() - 1) / ValidityMask::BITS_PER_VALUE;
+	const auto own_count = MaxValue((scanner.Scanned() - 1) / ValidityMask::BITS_PER_VALUE, own_begin) - own_begin;
 	const auto set_start = [&](ValidityMask &mask, const idx_t row_idx) {
 		idx_t entry_idx;
 		idx_t shift;
 		mask.GetEntryIndex(row_idx, entry_idx, shift);
 		auto &entry = mask.GetValidityEntryUnsafe(entry_idx);
 		const auto start = validity_t(1) << shift;
-		if (entry_idx == first_entry || entry_idx == last_entry) {
-			std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
-		} else {
+		if (entry_idx - own_begin < own_count) {
 			entry |= start;
+		} else {
+			std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
 		}
 	};
 	irs::containers::NodeHashMap<idx_t, DataChunk> prefixes;

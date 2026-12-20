@@ -400,7 +400,6 @@ struct SortedAggregateFunction {
 		};
 		const auto destroy_inner = [&] {
 			if (std::exchange(has_inner, false) && destructor) {
-				agg_state_vec.SetVectorType(states.GetVectorType());
 				destructor(agg_state_vec, aggr_bind_info, 1);
 			}
 		};

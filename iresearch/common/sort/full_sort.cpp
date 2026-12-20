@@ -701,6 +701,7 @@ std::vector<FullSort::Run> FullSort::TakeRuns(GlobalSinkState &sink) const {
 	std::vector<Run> taken;
 	{
 		absl::MutexLock guard(gstate.lock);
+		taken.reserve(gstate.runs.size());
 		for (const auto &run : gstate.runs) {
 			taken.emplace_back(run->batch, run->ordinal, std::move(run->rows));
 		}

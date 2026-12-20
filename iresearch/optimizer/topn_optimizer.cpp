@@ -212,7 +212,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 		return false;
 	}
 	auto &targets = distinct.distinct_targets;
-	std::vector<idx_t> columns;
+	optional_idx leading;
 	for (auto &node : op.orders) {
 		if (node.expression->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 			return false;
@@ -225,11 +225,13 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 		if (target == targets.end()) {
 			return false;
 		}
-		columns.push_back(NumericCast<idx_t>(target - targets.begin()));
+		if (!leading.IsValid()) {
+			leading = NumericCast<idx_t>(target - targets.begin());
+		}
 	}
 	auto &first = op.orders[0];
 	auto &group_limit = distinct.group_limit;
-	group_limit.AddColumn(columns[0], first.type, first.null_order);
+	group_limit.AddColumn(leading.GetIndex(), first.type, first.null_order);
 	group_limit.filter =
 	    PushGroupFilter(context, distinct, first.expression->Cast<BoundColumnRefExpression>().Binding(),
 	                    first.expression->GetReturnType(), BoundComparison(first.type),
@@ -242,19 +244,22 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	if (!aggregate) {
 		return PushdownDistinctOrderBound(op);
 	}
-	std::vector<idx_t> columns;
+	optional_idx leading;
 	for (auto &node : op.orders) {
 		const auto column = OrderColumn(op, *node.expression, *aggregate);
 		if (!column.IsValid() || !GroupedAggregateData::SortKeysMatchValues(node.expression->GetReturnType())) {
 			return false;
 		}
-		columns.push_back(column.GetIndex());
+		if (!leading.IsValid()) {
+			leading = column;
+		}
 	}
-	if (columns[0] < aggregate->groups.size()) {
+	const auto group = leading.GetIndex();
+	if (group < aggregate->groups.size()) {
 		auto &first = op.orders[0];
 		auto &group_limit = aggregate->group_limit;
-		group_limit.AddColumn(columns[0], first.type, first.null_order);
-		group_limit.filter = PushGroupFilter(context, *aggregate, columns[0], BoundComparison(first.type),
+		group_limit.AddColumn(group, first.type, first.null_order);
+		group_limit.filter = PushGroupFilter(context, *aggregate, group, BoundComparison(first.type),
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
 	}
 	return true;

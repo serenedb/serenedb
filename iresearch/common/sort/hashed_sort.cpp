@@ -12,8 +12,7 @@
 #include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
-#include <absl/algorithm/container.h>
-#include <functional>
+#include <algorithm>
 
 namespace duckdb {
 
@@ -57,12 +56,12 @@ struct HashedSortBatchEnd {
 
 class BatchEndSplitter : public PartitionedTupleDataRepartitionKeyTracker {
 public:
-	BatchEndSplitter(std::vector<HashedSortBatchEnd> &ends_p, const idx_t from_bits_p, const idx_t to_bits_p,
+	BatchEndSplitter(std::vector<HashedSortBatchEnd> &ends_p, const idx_t from_bits_p, const PartitionedTupleData &target_p,
 	                 std::unique_ptr<RepartitionKeyTracker> key_tracker_p)
-	    : ends(ends_p), from_bits(from_bits_p), to_bits(to_bits_p), key_tracker(std::move(key_tracker_p)) {
-		const std::vector<idx_t> no_rows(RadixPartitioning::NumberOfPartitions(to_bits));
+	    : ends(ends_p), from_bits(from_bits_p), target(target_p), key_tracker(std::move(key_tracker_p)) {
+		split.reserve(ends.size());
 		for (const auto &end : ends) {
-			split.emplace_back(end.batch, no_rows);
+			split.emplace_back(end.batch, std::vector<idx_t>(RadixPartitioning::NumberOfPartitions(target.GetRadixBits())));
 		}
 	}
 
@@ -75,36 +74,45 @@ public:
 		const auto source = RadixPartitioning::ApplyMask(hashes[0], from_bits);
 		if (source != partition) {
 			partition = source;
-			row = 0;
-			end = 0;
+			partition_rows = 0;
+			split_count = 0;
 		}
-		for (idx_t i = 0; i < count; ++i, ++row) {
-			while (end < ends.size() && ends[end].rows[partition] <= row) {
-				++end;
+		const auto chunk_begin = partition_rows;
+		partition_rows += count;
+		const auto first = split_count;
+		while (split_count < ends.size() && ends[split_count].rows[partition] <= partition_rows) {
+			++split_count;
+		}
+		if (split_count == first) {
+			return;
+		}
+
+		const auto to_bits = target.GetRadixBits();
+		const auto fanout = RadixPartitioning::NumberOfPartitions(to_bits - from_bits);
+		const auto offset = NumericCast<int64_t>(partition * fanout);
+		auto rows = target.GetRowCounts(target_append);
+		auto row = partition_rows;
+		for (auto i = split_count; i-- > first;) {
+			for (const auto end = ends[i].rows[partition]; row > end; --row) {
+				--rows[RadixPartitioning::ApplyMask(hashes[row - chunk_begin - 1], to_bits)];
 			}
-			if (end == ends.size()) {
-				return;
-			}
-			++split[end].rows[RadixPartitioning::ApplyMask(hashes[i], to_bits)];
+			std::copy_n(rows.begin() + offset, fanout, split[i].rows.begin() + offset);
 		}
 	}
 
 	void Finish() {
-		for (idx_t i = 1; i < split.size(); ++i) {
-			absl::c_transform(split[i].rows, split[i - 1].rows, split[i].rows.begin(), std::plus<idx_t>());
-		}
 		ends = std::move(split);
 	}
 
 private:
 	std::vector<HashedSortBatchEnd> &ends;
 	const idx_t from_bits;
-	const idx_t to_bits;
+	const PartitionedTupleData &target;
 	const std::unique_ptr<RepartitionKeyTracker> key_tracker;
 	std::vector<HashedSortBatchEnd> split;
 	idx_t partition = DConstants::INVALID_INDEX;
-	idx_t row = 0;
-	idx_t end = 0;
+	idx_t partition_rows = 0;
+	idx_t split_count = 0;
 };
 
 //===--------------------------------------------------------------------===//
@@ -234,7 +242,7 @@ void HashedSortGlobalSinkState::Repartition(GroupingPartition &local_partition, 
 	if (batch_ends.empty()) {
 		local_partition->Repartition(client, *new_partition, key_tracker.get());
 	} else {
-		BatchEndSplitter splitter(batch_ends, local_partition->GetRadixBits(), new_bits, std::move(key_tracker));
+		BatchEndSplitter splitter(batch_ends, local_partition->GetRadixBits(), *new_partition, std::move(key_tracker));
 		local_partition->Repartition(client, *new_partition, &splitter);
 		splitter.Finish();
 	}

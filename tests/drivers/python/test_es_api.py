@@ -261,7 +261,9 @@ def test_cat_indices(conn, index):
 
 
 def _bulk(conn, index, payload, refresh=False):
-    path = f"/{index}/_bulk" + ("?refresh=true" if refresh else "")
+    path = f"/{index}/_bulk" if index else "/_bulk"
+    if refresh:
+        path += "?refresh=true"
     conn.request(
         "POST",
         path,
@@ -599,6 +601,7 @@ def test_es9_empty_id(client, index, op):
     {"delete": {}},
     {"delete": {"_id": None}},
     {"index": {"_id": "é" * 257}},
+    {"index": {"_id": "a" * 513}},
     {"create": {"_id": "a" * 513}},
     {"create": {"_id": "bad", "if_primary_term": 4}},
     {"index": {"_id": "bad", "if_seq_no": 5}},
@@ -684,16 +687,68 @@ def test_bulk_ordered_ids_and_blank_lines(conn, index, bare):
     payload = "\r\n\r\n".join(
         f'{{"{op}":{{{target}"_id":{key}  }}}}\r\n{{"year":{i}}}'
         for i, (op, key, _) in enumerate(records)) + "\r\n\r\n"
-    conn.request("POST", "/_bulk" if bare else f"/{index}/_bulk", body=payload,
-                 headers={"Content-Type": "application/x-ndjson"})
-    response = conn.getresponse()
-    body = json.loads(response.read())
-    assert response.status == 200 and not body["errors"]
+    status, body = _bulk(conn, None if bare else index, payload)
+    assert status == 200 and not body["errors"]
     for row, (op, _, key) in zip(body["items"], records, strict=True):
         assert row[op]["_id"] == key
         assert row[op]["_index"] == index
         assert row[op]["status"] == 201
     assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == len(records)
+
+
+@pytest.mark.parametrize("bare", [False, True])
+@pytest.mark.parametrize("op", ["index", "create"])
+def test_bulk_action_whitespace(conn, client, index, bare, op):
+    keys = ["a", "has spaces", "x" * 12, "y" * 13, 'a","_index":"b',
+            "a\\b", "é", "z" * 512]
+    target = {"_index": index} if bare else {}
+    lines = []
+    for i, key in enumerate(keys):
+        metadata = {op: {"_id": key, **target}}
+        spaces = (", ", " : ") if i % 4 < 2 else (",", ":")
+        lines.append("\t" + json.dumps(metadata, separators=spaces) + " ")
+        lines.append(json.dumps({"title": key, "year": i}))
+    generated = json.dumps({op: target}, separators=(", ", " : "))
+    lines.extend([generated, "{}", generated, "{}"])
+    payload = "\r\n".join(lines) + "\r\n"
+    status, body = _bulk(conn, None if bare else index, payload)
+    assert status == 200 and not body["errors"]
+    ids = [row[op]["_id"] for row in body["items"]]
+    assert ids[:-2] == keys
+    assert ids[-1] != ids[-2] and len(ids[-1]) == len(ids[-2]) == 20
+    docs = client.mget(index=index, ids=ids)["docs"]
+    assert [doc["_source"] for doc in docs] == [
+        json.loads(line) for line in lines[1::2]]
+
+
+@pytest.mark.parametrize("bad", [
+    r'{"index":{"_id":"a\q"}}',
+    '{"index":{"_id":"a\tb"}}',
+    '{"index":{"_id":"a","bogus":"b"}}',
+    '{"index":{"_id":"b"}} {"index":{"_id":"c"}}',
+])
+def test_bulk_invalid_action_after_valid_id(conn, index, bad):
+    status, body = _bulk(conn, index, '{"index":{"_id":"a"}}\n{}\n' + bad + '\n{}\n')
+    assert status == 400
+    assert "line [3]" in body["error"]["reason"]
+    assert _request(conn, "GET", f"/{index}/_count")[1]["count"] == 0
+
+
+def test_bulk_partial_document_does_not_fill_next_row(client, index):
+    reply = client.bulk(index=index, refresh=True, operations=[
+        {"index": {"_id": "a"}}, {"title": "kept", "year": 2001},
+        {"index": {"_id": "b"}}, {"title": "discard", "year": "broken"},
+        {"index": {"_id": "c"}}, {"year": 2003},
+    ])
+    assert [row["index"]["status"] for row in reply["items"]] == [201, 400, 201]
+    assert client.count(index=index, query={"match": {"title": "discard"}})["count"] == 0
+    assert client.count(index=index, query={"match": {"title": "kept"}})["count"] == 1
+
+
+def test_bulk_only_blank_lines(conn, index):
+    status, body = _bulk(conn, index, "\r\n\n")
+    assert status == 400
+    assert "no requests added" in body["error"]["reason"]
 
 
 def test_bulk_bare_url_id_roundtrip(client, index):
@@ -957,11 +1012,8 @@ def test_bulk_bare_url_with_line_index(conn, index):
         '{"index":{"_index":"%s","_id":"li1"}}\n{"year":1}\n'
         '{"index":{"_index":"%s","_id":"li2"}}\n{"year":2}\n'
     ) % (index, index)
-    conn.request("POST", "/_bulk", body=payload,
-                 headers={"Content-Type": "application/x-ndjson"})
-    response = conn.getresponse()
-    body = json.loads(response.read())
-    assert response.status == 200, body
+    status, body = _bulk(conn, None, payload)
+    assert status == 200, body
     assert len(body["items"]) == 2
 
     conn.request("POST", "/_bulk", body='{"index":{}}\n{"f":1}\n')

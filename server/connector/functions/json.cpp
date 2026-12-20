@@ -62,6 +62,7 @@
 #include <utility>
 #include <vector>
 
+#include "connector/common.h"
 #include "connector/functions/function_alias.h"
 
 namespace sdb::connector {
@@ -158,12 +159,6 @@ std::string_view CheckText(std::string_view text) {
     ThrowNulText();
   }
   return text;
-}
-
-void SetString(duckdb::Vector& vector, duckdb::idx_t row,
-               std::string_view text) {
-  duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vector)[row] =
-    duckdb::StringVector::AddString(vector, text);
 }
 
 void JsonInFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,

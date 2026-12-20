@@ -31,12 +31,14 @@
 #include <vector>
 
 #include "connector/functions/es.h"
+#include "pg/connection_context.h"
 
 namespace {
 
 enum class Shape {
   Generated,
   Explicit,
+  Spaced,
   Mixed,
 };
 
@@ -59,6 +61,9 @@ Bulk Documents(size_t bytes, Shape shape) {
     const auto id = bulk.rows++;
     if (shape == Shape::Generated) {
       bulk.body += "{\"index\":{}}\n";
+    } else if (shape == Shape::Spaced) {
+      absl::StrAppend(&bulk.body, R"({ "index" : { "_id" : "v-)", id,
+                      "\" , \"_index\" : \"bench_bulk\" } }\r\n");
     } else {
       const auto action = kActions[shape == Shape::Mixed ? id % 3 : 0];
       absl::StrAppend(&bulk.body, "{\"", action, R"(":{"_id":")", id, "\"}}\n");
@@ -72,27 +77,55 @@ Bulk Documents(size_t bytes, Shape shape) {
   return bulk;
 }
 
-void BulkScan(benchmark::State& state, Shape shape) {
-  duckdb::Connection connection{irs::Runtime::Get().Db()};
-  const auto bulk = Documents(state.range(0) * 1024, shape);
-  auto query = connection.Prepare(absl::StrCat(
-    "SELECT count(year) FROM es_bulk('bench_bulk', '", bulk.body, "')"));
-  if (query->HasError()) {
-    state.SkipWithError(query->GetError());
+void Scan(benchmark::State& state, duckdb::PreparedStatement& query,
+          int64_t rows) {
+  if (query.HasError()) {
+    state.SkipWithError(query.GetError());
     return;
   }
   for (auto _ : state) {
-    auto result = query->Execute();
+    auto result = query.Execute();
     if (result->HasError()) {
       state.SkipWithError(result->GetError());
       break;
     }
     auto row = result->Fetch();
-    if (!row || row->GetValue(0, 0).GetValue<int64_t>() != bulk.rows) {
+    if (!row || row->GetValue(0, 0).GetValue<int64_t>() != rows) {
       state.SkipWithError("Wrong number of mapped documents");
       break;
     }
   }
+}
+
+void BulkScan(benchmark::State& state, Shape shape) {
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  const auto bulk = Documents(state.range(0) * 1024, shape);
+  auto query = connection.Prepare(absl::StrCat(
+    "SELECT count(year) FROM es_bulk('bench_bulk', '", bulk.body, "')"));
+  Scan(state, *query, bulk.rows);
+  bulk.Report(state);
+}
+
+void BulkSource(benchmark::State& state, Shape shape) {
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
+  auto bulk = Documents(state.range(0) * 1024, shape);
+  const auto bytes = bulk.body.size();
+  bulk.body.resize(bytes + simdjson::SIMDJSON_PADDING);
+  std::vector<std::vector<sdb::connector::EsBulkItem>> items;
+  const sdb::connector::EsBulkInput input{
+    .body = {bulk.body.data(), bytes},
+    .limit = bulk.body.data() + bulk.body.size(),
+    .items = &items,
+    .bytes = bytes,
+    .require_index = shape == Shape::Spaced};
+  auto query = connection.Prepare(
+    absl::StrCat("SELECT count(year) FROM es_bulk_source('bench_bulk', ",
+                 sdb::connector::EsBulkIsParallel(bytes) ? "true)" : "false)"));
+  auto& session = sdb::ConnectionContext::Get(*connection.context);
+  session.SetSideChannel(&input);
+  Scan(state, *query, bulk.rows);
+  session.SetSideChannel<const sdb::connector::EsBulkInput>(nullptr);
+  bulk.body.resize(bytes);
   bulk.Report(state);
 }
 
@@ -205,14 +238,16 @@ void Sizes(benchmark::Benchmark* bench) {
   bench->ArgName("KiB")->Arg(64)->Arg(8192)->Arg(19 * 1024)->UseRealTime();
 }
 
-BENCHMARK_CAPTURE(BulkScan, generated, Shape::Generated)
-  ->Apply(Sizes)
-  ->Threads(1)
-  ->Threads(8);
-BENCHMARK_CAPTURE(BulkScan, explicit_id, Shape::Explicit)
-  ->Apply(Sizes)
-  ->Threads(1)
-  ->Threads(8);
+void ScanSizes(benchmark::Benchmark* bench) {
+  Sizes(bench);
+  bench->Threads(1)->Threads(8);
+}
+
+BENCHMARK_CAPTURE(BulkScan, generated, Shape::Generated)->Apply(ScanSizes);
+BENCHMARK_CAPTURE(BulkScan, explicit_id, Shape::Explicit)->Apply(ScanSizes);
+BENCHMARK_CAPTURE(BulkSource, generated, Shape::Generated)->Apply(ScanSizes);
+BENCHMARK_CAPTURE(BulkSource, explicit_id, Shape::Explicit)->Apply(ScanSizes);
+BENCHMARK_CAPTURE(BulkSource, spaced, Shape::Spaced)->Apply(ScanSizes);
 BENCHMARK_CAPTURE(BulkMetadata, generated, Shape::Generated)->Apply(Sizes);
 BENCHMARK_CAPTURE(BulkMetadata, explicit_id, Shape::Explicit)->Apply(Sizes);
 BENCHMARK_CAPTURE(BulkMetadata, mixed, Shape::Mixed)->Apply(Sizes);

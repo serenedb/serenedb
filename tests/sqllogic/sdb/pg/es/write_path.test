@@ -114,9 +114,37 @@ a-2/3	1
 αβ	2
 a"b	3
 
+query
+SELECT _id, n FROM es_bulk('slt_es_w', ' { "create" : { "_index" : "slt_es_w", "_id" : "x" } }
+{"n":1}
+ { "create" : { "_index" : "slt_es_w", "_id" : "a b" } }
+{"n":2}
+ { "create" : { "_index" : "slt_es_w", "_id" : "a\u0022b" } }
+{"n":3}
+{"index":{"_id":12}}
+{"n":4}
+{"index":{"_id":123}}
+{"n":5}') ORDER BY n;
+----
+_id	n
+x	1
+a b	2
+a"b	3
+12	4
+123	5
+
 statement error (?i)if _id is specified it must not be empty
 SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":""}}
 {}');
+
+query
+SELECT count(title), count(n), count(flag) FROM es_bulk('slt_es_w',
+  repeat('{"index":{}}' || chr(10) || '{"title":"short","flag":true}' || chr(10) ||
+         '{"index":{}}' || chr(10) || '{"n":4,"title":null}' || chr(10) ||
+         '{"index":{}}' || chr(10) || '{}' || chr(10), 1500));
+----
+count	count	count
+1500	1500	1500
 
 statement error (?i)must be no longer than 512
 SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"' || repeat('x', 513) || '"}}' || chr(10) || '{}');
@@ -130,6 +158,9 @@ SELECT * FROM es_bulk('slt_es_w', chr(13) || chr(10) || chr(10));
 
 statement error (?i)no requests added
 SELECT * FROM es_bulk('slt_es_w', '');
+
+statement error (?i)no requests added
+EXPLAIN SELECT * FROM es_bulk('slt_es_w', '');
 
 statement error (?i)request body is required
 SELECT * FROM es_doc('slt_es_w', 'empty', '');

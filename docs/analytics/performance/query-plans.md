@@ -83,6 +83,8 @@ The time of each operator is its **cumulative** wall-clock time. When several th
 
 The text output leaves out the time of each optimizer and planner step. `EXPLAIN (ANALYZE, FORMAT json)` gives them in its `optimizer`, `planner` and `physical_planner` fields.
 
+In parentheses, `ANALYZE` takes a Boolean value, `true`, `false`, `on`, `off`, `1` or `0`, and without one it is `true`: `EXPLAIN (ANALYZE false)` shows the plan without running the query, as `EXPLAIN` does.
+
 For reads of several files, such as a set of Parquet files, the output includes the names of the files.
 
 Here is `EXPLAIN ANALYZE` on a join. The output starts with the `Total Time` of the query, followed by the tree of operators with their times and the rows each produced (the times change from run to run):

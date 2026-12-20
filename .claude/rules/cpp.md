@@ -78,7 +78,8 @@ By theme, the most useful first.
 | Standard formats (CSV, JSON, Parquet, Arrow, ...) | Polars; for CSV [csveee](https://github.com/ackxolotl/csveee); for Parquet [Pivot](https://github.com/pivotlake/pivot) and [vortex-parquet](https://github.com/spiraldb/vortex-parquet); ClickHouse, DuckDB, arrow-rs with DataFusion, Arrow, Velox |
 | Our own column format and its encodings | Vortex and the other projects of [spiraldb](https://github.com/spiraldb) (Scandal, FastLanes, OnPair, FSST, ALP, binned, PivCo), [pcodec](https://github.com/pcodec/pcodec), [CWIDA](https://github.com/cwida) (FastLanes, ALP, FSST, FSST+, C3), ClickHouse, DuckDB, [Nimble](https://github.com/facebookincubator/nimble), [BtrBlocks](https://github.com/maxi-k/btrblocks), Lance |
 | Search: index format, queries, text analysis | [infino](https://github.com/infino-ai/infino), [luxir](https://github.com/luxir-search/luxir), tantivy and now and then [ParadeDB's fork](https://github.com/paradedb/tantivy) of it, Lucene (the first one for text analysis), Quickwit |
-| Vector search | Qdrant, CWIDA (PDX, SuperKMeans, DuckIR), infino |
+| Vector search | Qdrant, CWIDA (PDX, SuperKMeans, DuckIR), [unum-cloud](https://github.com/unum-cloud) (USearch, with [NumKong](https://github.com/ashvardanian/NumKong), formerly SimSIMD), infino |
+| Kernels: strings, hashing, numeric and distance math, thread pools | [unum-cloud](https://github.com/unum-cloud) and its author's [own projects](https://github.com/ashvardanian) (StringZilla, NumKong, ForkUnion, less_slow.cpp) |
 | Graph queries and algorithms | CWIDA's DuckPGQ, [LadybugDB](https://github.com/LadybugDB/ladybug) (formerly Kùzu), [GAP's reference kernels](https://github.com/sbeamer/gapbs) as the ceiling for algorithms, [LAGraph](https://github.com/GraphBLAS/LAGraph), [NetworKit](https://github.com/networkit/networkit), DuckDB's extensions onager, DuckGQL and petgraph; only to run against: Neo4j with GDS, Memgraph, ArangoDB |
 
 - DuckDB means its extensions too: always check whether a core or a [community](https://github.com/duckdb/community-extensions) one does the job already, and how.
@@ -98,6 +99,7 @@ By theme, the most useful first.
 | Our own column format and its encodings | ClickBench, SearchBench and [Public BI](https://github.com/cwida/public_bi_benchmark) (real user tables): file size, loading and cold reads |
 | Search | SearchBench (logs, with aggregations and joins), search-benchmark-game (full-text queries) |
 | Vector search | vectorbench |
+| Kernels | [StringWars](https://github.com/ashvardanian/StringWars) for strings, and the benchmarks each library ships |
 | Graph queries and algorithms | graphbench, LDBC SNB, Graphalytics, GAP |
 | Small transactions | pgbench |
 | One operator or kernel | microbenchmarks, when an end-to-end number needs explaining or a kernel needs tuning. [DuckDB's](https://github.com/duckdb/duckdb/tree/main/benchmark/micro) are a good source of cases, and [#3005](https://github.com/serenedb/serenedb/issues/3005) plans to bring them here |

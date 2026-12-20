@@ -1,3 +1,4 @@
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/json/json_executors.hpp"
 
 namespace duckdb {
@@ -15,6 +16,7 @@ static bool JSONFuzzyEquals(const JSONNode &haystack, const JSONNode &needle) {
 	// Fuzzy equality (contained in)
 	switch (needle.type) {
 	case JSONValueType::ARRAY:
+		StackDepth::Check();
 		for (auto &needle_child : needle.Elements()) {
 			bool found = false;
 			for (auto &haystack_child : haystack.Elements()) {
@@ -29,6 +31,7 @@ static bool JSONFuzzyEquals(const JSONNode &haystack, const JSONNode &needle) {
 		}
 		return true;
 	case JSONValueType::OBJECT:
+		StackDepth::Check();
 		for (auto &key : needle.Keys()) {
 			auto haystack_child = haystack.Get(key.GetString());
 			if (!haystack_child || !JSONFuzzyEquals(*haystack_child, *(&key + 1))) {
@@ -48,6 +51,7 @@ static bool JSONContains(const JSONNode &haystack, const JSONNode &needle) {
 
 	switch (haystack.type) {
 	case JSONValueType::ARRAY:
+		StackDepth::Check();
 		for (auto &child_haystack : haystack.Elements()) {
 			if (JSONContains(child_haystack, needle)) {
 				return true;
@@ -55,6 +59,7 @@ static bool JSONContains(const JSONNode &haystack, const JSONNode &needle) {
 		}
 		return false;
 	case JSONValueType::OBJECT:
+		StackDepth::Check();
 		for (auto &key : haystack.Keys()) {
 			if (JSONContains(*(&key + 1), needle)) {
 				return true;

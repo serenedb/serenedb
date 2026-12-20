@@ -62,6 +62,11 @@ SELECT lower(repeat('İ', 16)), lower('İ' || repeat('AbCdEfGh', 3) || 'İ'), up
 iiiiiiiiiiiiiiii	iabcdefghabcdefghabcdefghi	ßßßßßßßßß	IXXXXXXXXXXXXXXXXX	kkkkkabcdefghi	ȺAAAAAAAAAȾ	ⱥaaaaaaaaaⱦ
 
 query
+SELECT lower(repeat(chr(8490), 5)), upper(repeat(chr(305), 7)), lower(repeat(chr(570), 6)) = repeat(chr(11365), 6), upper(repeat(chr(11365), 4)) = repeat(chr(570), 4)
+----
+kkkkk	IIIIIII	t	t
+
+query
 SELECT lower('ABCDEFG'), upper('abcdefgh'), lower('@[`{AZaz'), upper('@[`{AZaz'), lower('HELLO WORLD, THIS IS ASCII ONLY'), upper(repeat('xY', 33))
 ----
 abcdefg	ABCDEFGH	@[`{azaz	@[`{AZAZ	hello world, this is ascii only	XYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXYXY

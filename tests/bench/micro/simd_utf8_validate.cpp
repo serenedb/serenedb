@@ -19,8 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 // Microbench: UTF-8 validation (bool). Decision 3 from the SIMD string-encoding
-// task -- simdutf::validate_utf8 vs simdjson::validate_utf8, with
-// irs::utf8_utils::Analyze as the baseline.
+// task -- simdutf::validate_utf8 vs simdjson::validate_utf8.
 
 #include <benchmark/benchmark.h>
 #include <simdjson.h>

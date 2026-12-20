@@ -289,7 +289,7 @@ IRS_FORCE_INLINE size_t ScanSimple(const byte_type* b, size_t n, size_t pos,
       classify::MoveMask((block & uint8_t{0xC0}) != uint8_t{0x80}) &
       (full ? ~uint32_t{0} : classify::LowBits(remaining));
     uint32_t complex =
-      classify::ClassifyNibbleClassesBlock(block, kComplexLeads).first & starts;
+      classify::ClassifyNibbleClassesBlock(block, kComplexLeads) & starts;
     if (pos == 0) {
       moved = (starts & ~complex & 1) != 0;
       starts &= ~uint32_t{1};

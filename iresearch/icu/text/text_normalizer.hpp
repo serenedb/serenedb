@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/utils/utf8_utils.hpp"
+
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -18,6 +20,8 @@ namespace duckdb {
 namespace text {
 
 enum class NormalizationForm : uint8_t { NFC, NFD, NFKC, NFKD, NFKC_CF };
+
+enum class Normality : uint8_t { CLEAN, NORMALIZED, DENORMALIZED };
 
 class Normalizer {
 public:
@@ -30,7 +34,11 @@ public:
 		return size * (form == NormalizationForm::NFC || form == NormalizationForm::NFD ? 3 : 11);
 	}
 	static size_t Normalize(NormalizationForm form, std::string_view input, char *output);
-	static bool IsNormalized(NormalizationForm form, std::string_view input);
+	IRS_FORCE_INLINE static bool IsNormalized(NormalizationForm form, std::string_view input) {
+		return (form != NormalizationForm::NFKC_CF && irs::utf8_utils::IsAscii(input.data(), input.size())) ||
+		       GetNormality(form, input) != Normality::DENORMALIZED;
+	}
+	static Normality GetNormality(NormalizationForm form, std::string_view input);
 
 	static constexpr size_t StripMarksBound(size_t size) {
 		return 2 * size;

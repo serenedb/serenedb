@@ -20,6 +20,7 @@
 
 #include "iresearch/utils/jaro_winkler.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -33,16 +34,14 @@ constexpr double kPrefixWeight = 0.1;
 constexpr int64_t kWordBits = 64;
 constexpr size_t kAlphabet = 256;
 
-uint8_t Byte(char c) noexcept { return static_cast<uint8_t>(c); }
-
 int64_t Words(int64_t size) noexcept {
   return (size + kWordBits - 1) / kWordBits;
 }
 
 void SetMasks(std::string_view text, uint64_t* masks) noexcept {
   for (size_t i = 0; i < text.size(); ++i) {
-    masks[(i / kWordBits) * kAlphabet + Byte(text[i])] |= uint64_t{1}
-                                                          << (i % kWordBits);
+    masks[(i / kWordBits) * kAlphabet + static_cast<uint8_t>(text[i])] |=
+      uint64_t{1} << (i % kWordBits);
   }
 }
 
@@ -117,7 +116,7 @@ Matches MatchWord(const uint64_t* masks, std::string_view p, std::string_view t,
     bound + 1 >= kWordBits ? ~uint64_t{0} : (uint64_t{1} << (bound + 1)) - 1;
   const auto size = static_cast<int64_t>(t.size());
   for (int64_t j = 0; j < size; ++j) {
-    const uint64_t match = masks[Byte(t[j])] & window & ~p_flag;
+    const uint64_t match = masks[static_cast<uint8_t>(t[j])] & window & ~p_flag;
     p_flag |= match & (0 - match);
     t_flag |= static_cast<uint64_t>(match != 0) << j;
     window = j < bound ? (window << 1) | 1 : window << 1;
@@ -132,7 +131,7 @@ Matches MatchWord(const uint64_t* masks, std::string_view p, std::string_view t,
     transpositions +=
       p[std::countr_zero(p_flag)] != t[std::countr_zero(t_flag)];
   }
-  return {common, transpositions};
+  return {.common = common, .transpositions = transpositions};
 }
 
 Matches MatchBlock(const uint64_t* masks, std::string_view p,
@@ -146,7 +145,7 @@ Matches MatchBlock(const uint64_t* masks, std::string_view p,
   for (int64_t j = 0; j < t_size; ++j) {
     const int64_t lo = std::max<int64_t>(0, j - bound);
     const int64_t hi = std::min<int64_t>(p_size - 1, j + bound);
-    const auto byte = Byte(t[j]);
+    const auto byte = static_cast<uint8_t>(t[j]);
     for (int64_t w = lo / kWordBits; w <= hi / kWordBits; ++w) {
       uint64_t match = masks[w * kAlphabet + byte] & ~p_flag[w];
       if (w == lo / kWordBits) {
@@ -183,7 +182,7 @@ Matches MatchBlock(const uint64_t* masks, std::string_view p,
       p_bits &= p_bits - 1;
     }
   }
-  return {common, transpositions};
+  return {.common = common, .transpositions = transpositions};
 }
 
 double Jaro(std::string_view p, std::string_view t, double score_cutoff,
@@ -199,12 +198,11 @@ double Jaro(std::string_view p, std::string_view t, double score_cutoff,
   const int64_t bound = TrimToBound(p, t);
   int64_t prefix = 0;
   if (!pattern_masks) {
-    prefix =
-      std::mismatch(p.begin(), p.end(), t.begin(), t.end()).first - p.begin();
+    prefix = absl::c_mismatch(p, t).first - p.begin();
     p.remove_prefix(static_cast<size_t>(prefix));
     t.remove_prefix(static_cast<size_t>(prefix));
   }
-  Matches matches{prefix, 0};
+  Matches matches{.common = prefix, .transpositions = 0};
   if (!p.empty() && !t.empty()) {
     bool rejected = false;
     if (p.size() <= kWordBits && t.size() <= kWordBits) {

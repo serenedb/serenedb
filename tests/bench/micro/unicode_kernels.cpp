@@ -25,7 +25,6 @@
 #include <cstdint>
 #include <initializer_list>
 #include <iresearch/analysis/text/classify/block_masks.hpp>
-#include <iresearch/analysis/text/normalize/normalize.hpp>
 #include <iresearch/analysis/text/segment/sentences.hpp>
 #include <iresearch/analysis/text/words/split_by_non_alpha.hpp>
 #include <iresearch/analysis/text/words/unicode.hpp>
@@ -46,7 +45,7 @@ using namespace irs::analysis;
 
 constexpr size_t kCorpusBytes = 1u << 20;
 constexpr size_t kDocumentBytes = 2048;
-constexpr auto kForm = normalize::Form::NFC;
+constexpr auto kForm = duckdb::text::NormalizationForm::NFC;
 
 using Values = std::vector<std::string>;
 
@@ -177,7 +176,8 @@ Corpus MakeCorpus(const Script& script) {
     document += separator;
     if (document.size() >= kDocumentBytes) {
       total += document.size();
-      std::string normalized(normalize::Bound<kForm>(document.size()), '\0');
+      std::string normalized(
+        duckdb::text::Normalizer::Utf8Bound(kForm, document.size()), '\0');
       normalized.resize(duckdb::text::Normalizer::Normalize(kForm, document,
                                                             normalized.data()));
       corpus.normalized.push_back(std::move(normalized));
@@ -355,16 +355,19 @@ void BmNewlines(benchmark::State& state, const Values& values) {
 
 void BmFold(benchmark::State& state, const Values& values) {
   std::string out(duckdb::text::CaseMap::FoldBound(MaxSize(values)), '\0');
+  bool expanded = false;
   for (auto _ : state) {
     for (const auto& v : values) {
-      benchmark::DoNotOptimize(duckdb::text::CaseMap::Fold(v, out.data()));
+      benchmark::DoNotOptimize(
+        duckdb::text::CaseMap::Fold(v, out.data(), expanded));
     }
   }
   SetBytes(state, values);
 }
 
 void BmNorm(benchmark::State& state, const Values& values) {
-  std::string out(normalize::Bound<kForm>(MaxSize(values)), '\0');
+  std::string out(duckdb::text::Normalizer::Utf8Bound(kForm, MaxSize(values)),
+                  '\0');
   for (auto _ : state) {
     for (const auto& v : values) {
       benchmark::DoNotOptimize(
@@ -378,7 +381,7 @@ void BmQuickCheck(benchmark::State& state, const Values& values) {
   size_t hits = 0;
   for (auto _ : state) {
     for (const auto& v : values) {
-      hits += normalize::Denormalized<kForm>(v.data(), v.size());
+      hits += !duckdb::text::Normalizer::IsNormalized(kForm, v);
     }
   }
   benchmark::DoNotOptimize(hits);

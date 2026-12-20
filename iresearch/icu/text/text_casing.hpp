@@ -34,11 +34,7 @@ public:
 	static constexpr size_t FoldBound(size_t size) {
 		return 3 * size + FOLD_BLOCK;
 	}
-	static size_t Fold(std::string_view input, char *output);
 	static size_t Fold(std::string_view input, char *output, bool &expanded);
-
-	static uint32_t SimpleLower(uint32_t c);
-	static uint32_t SimpleUpper(uint32_t c);
 
 	static bool IsCaseIgnorable(uint32_t c);
 	static bool IsInvariant(CaseMapping mapping, CaseLocale locale, CaseFolding folding, uint32_t c);

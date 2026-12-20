@@ -27,8 +27,9 @@
 #include <cstring>
 
 namespace duckdb {
+namespace {
 
-static void ReverseBytes(const char *input, idx_t size, char *output) {
+void ReverseBytes(const char *input, idx_t size, char *output) {
 	idx_t i = 0;
 	for (; i + 8 <= size; i += 8) {
 		uint64_t word;
@@ -40,6 +41,8 @@ static void ReverseBytes(const char *input, idx_t size, char *output) {
 		output[size - i - 1] = input[i];
 	}
 }
+
+} // namespace
 
 void FastReverse::Reverse(const char *input, idx_t size, char *output) {
 	if (irs::utf8_utils::AsciiPrefix(input, size) == size) {

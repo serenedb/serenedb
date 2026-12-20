@@ -2,15 +2,16 @@
 #include "iresearch/utils/jaro_winkler.hpp"
 
 namespace duckdb {
+namespace {
 
 template <bool WINKLER>
-static double Similarity(const string_t &s1, const string_t &s2, double score_cutoff) {
+double Similarity(const string_t &s1, const string_t &s2, double score_cutoff) {
 	return WINKLER ? irs::JaroWinklerSimilarity(s1.AsView(), s2.AsView(), score_cutoff)
 	               : irs::JaroSimilarity(s1.AsView(), s2.AsView(), score_cutoff);
 }
 
 template <bool WINKLER>
-static void CachedFunction(Vector &constant, Vector &other, Vector &result, DataChunk &args) {
+void CachedFunction(Vector &constant, Vector &other, Vector &result, DataChunk &args) {
 	auto val = constant.GetValue(0);
 	if (val.IsNull()) {
 		auto &result_validity = FlatVector::ValidityMutable(result);
@@ -34,7 +35,7 @@ static void CachedFunction(Vector &constant, Vector &other, Vector &result, Data
 }
 
 template <bool WINKLER>
-static void TemplatedJaroWinklerFunction(DataChunk &args, ExpressionState &, Vector &result) {
+void TemplatedJaroWinklerFunction(DataChunk &args, ExpressionState &, Vector &result) {
 	bool arg0_constant = args.data[0].GetVectorType() == VectorType::CONSTANT_VECTOR;
 	bool arg1_constant = args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR;
 	if (!(arg0_constant ^ arg1_constant)) {
@@ -56,6 +57,8 @@ static void TemplatedJaroWinklerFunction(DataChunk &args, ExpressionState &, Vec
 		CachedFunction<WINKLER>(args.data[1], args.data[0], result, args);
 	}
 }
+
+} // namespace
 
 ScalarFunctionSet JaroSimilarityFun::GetFunctions() {
 	ScalarFunctionSet jaro;

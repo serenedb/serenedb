@@ -1406,23 +1406,12 @@ Tokenizer::ptr MakeTextGrapheme() {
     tests::MakeCtx());
 }
 
-Tokenizer::ptr MakeTextSeparate(TextTokenizer::Options::Separate separate) {
-  return TextTokenizer::Make({.separate = separate,
+template<TextTokenizer::Options::Separate Separate>
+Tokenizer::ptr MakeTextSeparate() {
+  return TextTokenizer::Make({.separate = Separate,
                               .accept = TextTokenizer::Options::Accept::Any,
                               .convert = Case::None},
                              tests::MakeCtx());
-}
-
-Tokenizer::ptr MakeTextSentence() {
-  return MakeTextSeparate(TextTokenizer::Options::Separate::Sentence);
-}
-
-Tokenizer::ptr MakeTextLine() {
-  return MakeTextSeparate(TextTokenizer::Options::Separate::Line);
-}
-
-Tokenizer::ptr MakeTextParagraph() {
-  return MakeTextSeparate(TextTokenizer::Options::Separate::Paragraph);
 }
 
 Tokenizer::ptr MakeIcuText() {
@@ -1863,11 +1852,17 @@ TOKENIZER_BENCH(text_grapheme, MakeTextGrapheme, TextCorpus);
 TOKENIZER_BENCH(text_grapheme_cjk, MakeTextGrapheme, CjkCorpus);
 BENCHMARK_CAPTURE(BM_Fill, text_grapheme_prose, &MakeTextGrapheme, &ProseCorpus)
   ->Unit(benchmark::kMillisecond);
-BENCHMARK_CAPTURE(BM_Fill, text_sentence, &MakeTextSentence, &ProseCorpus)
+BENCHMARK_CAPTURE(BM_Fill, text_sentence,
+                  &MakeTextSeparate<TextTokenizer::Options::Separate::Sentence>,
+                  &ProseCorpus)
   ->Unit(benchmark::kMillisecond);
-BENCHMARK_CAPTURE(BM_Fill, text_line, &MakeTextLine, &ProseCorpus)
+BENCHMARK_CAPTURE(BM_Fill, text_line,
+                  &MakeTextSeparate<TextTokenizer::Options::Separate::Line>,
+                  &ProseCorpus)
   ->Unit(benchmark::kMillisecond);
-BENCHMARK_CAPTURE(BM_Fill, text_paragraph, &MakeTextParagraph, &ProseCorpus)
+BENCHMARK_CAPTURE(
+  BM_Fill, text_paragraph,
+  &MakeTextSeparate<TextTokenizer::Options::Separate::Paragraph>, &ProseCorpus)
   ->Unit(benchmark::kMillisecond);
 BENCHMARK_CAPTURE(BM_Fill, norm_nfc_prose, &MakeNormNfc, &ProseCorpus)
   ->Unit(benchmark::kMillisecond);

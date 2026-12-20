@@ -30,7 +30,7 @@
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/icu/text/text_casing.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/icu/text/text_utf8.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <random>
 #include <vector>
 
@@ -414,7 +414,7 @@ std::string ReferenceNorm(
     opts.form == NormForm::NfkcCf ? NormalizationForm::NFKC : form;
   std::vector<uint32_t> chars;
   std::vector<uint32_t> token;
-  duckdb::text::DecodeUtf8(value, chars);
+  irs::utf8_utils::DecodeReplacing(value, chars);
   Normalizer::Normalize(form, chars.data(), chars.size(), token);
   const auto language = opts.locale.GetLanguage();
   const bool turkic = language == "tr" || language == "az";
@@ -449,7 +449,7 @@ std::string ReferenceNorm(
     token.swap(chars);
   }
   std::string out;
-  duckdb::text::AppendUtf8(token.data(), token.size(), out);
+  irs::utf8_utils::FromUTF32(token, out);
   return out;
 }
 

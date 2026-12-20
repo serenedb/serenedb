@@ -430,7 +430,8 @@ TEST(words_unicode_test, sz_dense_runs) {
 }
 
 std::vector<Span> ReferenceSegments(std::string_view text) {
-  using namespace irs::analysis::words;
+  namespace words = irs::analysis::words;
+  using enum words::WbProp;
   struct Char {
     uint32_t begin;
     uint8_t prop;
@@ -441,16 +442,16 @@ std::vector<Span> ReferenceSegments(std::string_view text) {
   const auto* end = begin + text.size();
   for (const auto* it = begin; it != end;) {
     const auto offset = static_cast<uint32_t>(it - begin);
-    const uint8_t props = WbLookup(irs::utf8_utils::ToChar32(it, end));
-    chars.push_back({offset, static_cast<uint8_t>(props & kWbPropMask),
-                     (props & kWbExtPictFlag) != 0});
+    const uint8_t props = words::WbLookup(irs::utf8_utils::ToChar32(it, end));
+    chars.emplace_back(offset, static_cast<uint8_t>(props & words::kWbPropMask),
+                       (props & words::kWbExtPictFlag) != 0);
   }
   const auto n = static_cast<int64_t>(chars.size());
-  const auto prop = [&](int64_t i) -> int {
+  const auto prop = [&](int64_t i) -> int32_t {
     return i < 0 || i >= n ? -1 : chars[i].prop;
   };
   const auto ignored = [&](int64_t i) {
-    const int p = prop(i);
+    const int32_t p = prop(i);
     return p == kExtend || p == kFormat || p == kZWJ;
   };
   const auto back = [&](int64_t i) {
@@ -465,19 +466,19 @@ std::vector<Span> ReferenceSegments(std::string_view text) {
     }
     return i;
   };
-  const auto ah = [](int p) { return p == kALetter || p == kHebrew; };
-  const auto mid_letter = [](int p) {
+  const auto ah = [](int32_t p) { return p == kALetter || p == kHebrew; };
+  const auto mid_letter = [](int32_t p) {
     return p == kMidLetter || p == kMidNumLet || p == kSingleQuote;
   };
-  const auto mid_num = [](int p) {
+  const auto mid_num = [](int32_t p) {
     return p == kMidNum || p == kMidNumLet || p == kSingleQuote;
   };
-  const auto newline = [](int p) {
+  const auto newline = [](int32_t p) {
     return p == kCR || p == kLF || p == kNewline;
   };
   const auto breaks = [&](int64_t i) {
-    const int before = prop(i - 1);
-    const int after = prop(i);
+    const int32_t before = prop(i - 1);
+    const int32_t after = prop(i);
     if (before == kCR && after == kLF) {
       return false;
     }
@@ -494,9 +495,9 @@ std::vector<Span> ReferenceSegments(std::string_view text) {
       return false;
     }
     const int64_t a = back(i - 1);
-    const int pa = prop(a);
-    const int pa2 = prop(back(a - 1));
-    const int pc = prop(forward(i + 1));
+    const int32_t pa = prop(a);
+    const int32_t pa2 = prop(back(a - 1));
+    const int32_t pc = prop(forward(i + 1));
     if ((ah(pa) && ah(after)) || (ah(pa) && mid_letter(after) && ah(pc)) ||
         (ah(pa2) && mid_letter(pa) && ah(after)) ||
         (pa == kHebrew && after == kSingleQuote) ||

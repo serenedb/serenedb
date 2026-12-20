@@ -1,3 +1,4 @@
+#include "iresearch/analysis/text/case/case.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -460,9 +461,9 @@ struct ILikeBuffer {
 	}
 
 	string_t Lower(string_t input) {
-		auto capacity = 2 * input.GetSize();
-		auto result = Reserve(capacity);
-		auto lower_size = LowerCase(input.GetData(), input.GetSize(), result, capacity);
+		auto result = Reserve(irs::analysis::casing::CaseConvertUtf8Bound(input.GetSize()));
+		auto lower_size =
+		    irs::analysis::casing::CaseConvertUtf8<true>(input.AsView(), reinterpret_cast<irs::byte_type *>(result));
 		return string_t(result, UnsafeNumericCast<uint32_t>(lower_size));
 	}
 

@@ -21,7 +21,6 @@
 #pragma once
 
 #include <absl/strings/ascii.h>
-#include <util/utf.h>
 
 #include <array>
 #include <bit>
@@ -42,10 +41,10 @@ namespace irs::analysis::casing {
 template<bool ToLower, typename Bytes>
 IRS_FORCE_INLINE inline Bytes CaseConvertAscii(Bytes b) noexcept {
   constexpr uint8_t kLo = ToLower ? 'A' : 'a';
-  using Signed = decltype(b == b);
   const auto shifted = b + static_cast<uint8_t>(0x80 - kLo);
-  const auto hit = std::bit_cast<Bytes>(std::bit_cast<Signed>(shifted) <
-                                        static_cast<int8_t>(-0x80 + 26));
+  const auto hit =
+    std::bit_cast<Bytes>(std::bit_cast<simd::Vec<int8_t, simd::kLanes<Bytes>>>(
+                           shifted) < static_cast<int8_t>(-0x80 + 26));
   return b ^ (hit & uint8_t{0x20});
 }
 
@@ -170,21 +169,49 @@ inline constexpr auto kTwoByteCase = [] {
   return table;
 }();
 
+template<bool ToLower>
+inline constexpr auto kThreeByteUnchanged = [] {
+  std::array<uint64_t, 0x10000 / 64 / 64> blocks{};
+  for (uint32_t block = 0x800 / 64; block < 0x10000 / 64; ++block) {
+    if (block < 0xD800 / 64 || block >= 0xE000 / 64) {
+      blocks[block / 64] |= uint64_t{1} << (block % 64);
+    }
+  }
+  const auto clear = [&](const auto& table) {
+    for (const auto& m : table) {
+      if (m.cp >= 0x800 && m.cp < 0x10000 && m.to != m.cp) {
+        blocks[m.cp / 64 / 64] &= ~(uint64_t{1} << (m.cp / 64 % 64));
+      }
+    }
+  };
+  if constexpr (ToLower) {
+    clear(utf8_utils::kSimpleLowerTable);
+  } else {
+    clear(utf8_utils::kSimpleUpperTable);
+  }
+  return blocks;
+}();
+
 struct ScriptBlock {
   classify::Block bytes;
   uint32_t prefix;
 };
 
 IRS_FORCE_INLINE inline bool IsScriptLead(byte_type b) noexcept {
-  return b == 0xC3 || (b & 0xFE) == 0xD0;
+  return b == 0xC3 || (b & 0xFE) == 0xCC || (b & 0xFE) == 0xD0;
 }
 
 IRS_FORCE_INLINE inline bool IsGreekLead(byte_type b) noexcept {
   return (b & 0xFE) == 0xCE;
 }
 
+IRS_FORCE_INLINE inline bool IsCyrillicLead(byte_type b) noexcept {
+  return (b & 0xFE) == 0xD0;
+}
+
 enum class Script : uint8_t {
   LatinCyrillic,
+  Cyrillic,
   Greek,
 };
 
@@ -192,6 +219,47 @@ IRS_FORCE_INLINE inline classify::Cmp InRange(classify::Block b, uint8_t lo,
                                               uint8_t hi) noexcept {
   return std::bit_cast<classify::Cmp>(b + static_cast<uint8_t>(0x80 - lo)) <
          static_cast<int8_t>(hi - lo - 127);
+}
+
+IRS_FORCE_INLINE inline uint32_t ValidPrefix(classify::Cmp valid) noexcept {
+  return simd::AllLanes(valid)
+           ? static_cast<uint32_t>(classify::kClassifyBlock)
+           : static_cast<uint32_t>(std::countr_one(classify::MoveMask(valid)));
+}
+
+IRS_FORCE_INLINE inline ScriptBlock LowerCyrillicBlock(
+  classify::Block b, classify::Block prev, classify::Block next) noexcept {
+  using classify::Block;
+  using classify::Cmp;
+  const auto bytes = [](Cmp c)
+                       IRS_FORCE_INLINE { return std::bit_cast<Block>(c); };
+  static constexpr std::array<byte_type, 16> kAfterD0{
+    0, 0, 0, 0, 0, 0, 0, 0, 0x10, 0x20, 0xE0, 0, 0, 0, 0, 0};
+  static constexpr std::array<byte_type, 16> kPromote{
+    0, 0, 0, 0, 0, 0, 0, 0, 0x01, 0, 0x01, 0, 0, 0, 0, 0};
+  const Cmp ascii = std::bit_cast<Cmp>(b) >= int8_t{0};
+  const Cmp cont = (b & uint8_t{0xC0}) == uint8_t{0x80};
+  const Cmp next_cont = (next & uint8_t{0xC0}) == uint8_t{0x80};
+  const Cmp d0 = b == uint8_t{0xD0};
+  const Cmp d1 = b == uint8_t{0xD1};
+  const Cmp lead = d0 | d1;
+  const Cmp after_d0 = prev == uint8_t{0xD0};
+  Block delta =
+    simd::Lookup16(simd::Load<simd::U8x16>(kAfterD0.data()), b >> 4) &
+    bytes(after_d0);
+  delta |= simd::Lookup16(simd::Load<simd::U8x16>(kPromote.data()), next >> 4) &
+           bytes(d0);
+  delta |= bytes(InRange(b, 'A', 'Z')) & uint8_t{0x20};
+  const Cmp whole = (lead == next_cont) & (ascii | lead | cont) &
+                    ~(d1 & (next >= uint8_t{0xA0}));
+  if (simd::AllLanes(whole)) {
+    return {b + delta, static_cast<uint32_t>(classify::kClassifyBlock)};
+  }
+  const Cmp after_lead = (prev | uint8_t{0x01}) == uint8_t{0xD1};
+  return {
+    b + delta,
+    ValidPrefix(ascii | (cont & after_lead & (after_d0 | (b < uint8_t{0xA0}))) |
+                (lead & next_cont & (d0 | (next < uint8_t{0xA0}))))};
 }
 
 template<bool ToLower, bool Fold = false>
@@ -209,6 +277,22 @@ IRS_FORCE_INLINE inline ScriptBlock ConvertScriptBlock(
   const Cmp d0 = b == uint8_t{0xD0};
   const Cmp d1 = b == uint8_t{0xD1};
   const Cmp lead = (c3 | d0 | d1) & next_cont;
+  const auto prefix = [&](Cmp valid) IRS_FORCE_INLINE {
+    if (simd::AllLanes(valid)) {
+      return static_cast<uint32_t>(classify::kClassifyBlock);
+    }
+    const Cmp cd = b == uint8_t{0xCD};
+    const Cmp after_cd = cont & (prev == uint8_t{0xCD});
+    Cmp marks =
+      (cont & (prev == uint8_t{0xCC})) | (after_cd & (b < uint8_t{0xB0})) |
+      (((b == uint8_t{0xCC}) | (cd & (next < uint8_t{0xB0}))) & next_cont);
+    if constexpr (!ToLower || Fold) {
+      marks &=
+        ~((after_cd & (b == uint8_t{0x85})) | (cd & (next == uint8_t{0x85})));
+    }
+    return static_cast<uint32_t>(
+      std::countr_one(classify::MoveMask(valid | marks)));
+  };
   if constexpr (ToLower) {
     static constexpr std::array<byte_type, 16> kRowByLow{0x08, 0x0C, 0, 0x04};
     static constexpr std::array<byte_type, 16> kRowByHigh{
@@ -234,10 +318,9 @@ IRS_FORCE_INLINE inline ScriptBlock ConvertScriptBlock(
       irregular = after_c3 & (b == uint8_t{0x9F});
       lead_irregular = c3 & (next == uint8_t{0x9F});
     }
-    const uint32_t valid =
-      classify::MoveMask(ascii | (cont & (row != uint8_t{0}) & ~irregular) |
-                         (lead & ~lead_irregular));
-    return {b + delta, static_cast<uint32_t>(std::countr_one(valid))};
+    return {b + delta,
+            prefix(ascii | (cont & (row != uint8_t{0}) & ~irregular) |
+                   (lead & ~lead_irregular))};
   } else {
     const Cmp after_c3 = cont & (prev == uint8_t{0xC3});
     const Cmp after_d0 = cont & (prev == uint8_t{0xD0});
@@ -256,13 +339,49 @@ IRS_FORCE_INLINE inline ScriptBlock ConvertScriptBlock(
     delta += bytes(after_d1 & (b >= uint8_t{0xA0}) &
                    ((b & uint8_t{0x01}) != uint8_t{0})) &
              uint8_t{0xFF};
-    const uint32_t valid = classify::MoveMask(
-      ascii |
-      ((after_c3 | after_d0 | after_d1) & ~(after_c3 & (b == uint8_t{0xBF}))) |
-      (lead & ~(c3 & (next == uint8_t{0xBF}))));
-    return {b + delta, static_cast<uint32_t>(std::countr_one(valid))};
+    return {b + delta, prefix(ascii |
+                              ((after_c3 | after_d0 | after_d1) &
+                               ~(after_c3 & (b == uint8_t{0xBF}))) |
+                              (lead & ~(c3 & (next == uint8_t{0xBF}))))};
   }
 }
+
+inline constexpr byte_type kGreekAlpha = 0x01;
+inline constexpr byte_type kGreekShift = 0x02;
+inline constexpr byte_type kGreekSigma = 0x04;
+inline constexpr byte_type kGreekCeKeep = 0x38;
+inline constexpr byte_type kGreekCfKeep = 0x40;
+
+struct GreekClasses {
+  std::array<byte_type, 16> lo{};
+  std::array<byte_type, 16> hi{};
+};
+
+template<bool Fold>
+inline constexpr GreekClasses kGreekClasses = [] {
+  GreekClasses classes;
+  const auto rect = [&](byte_type bit, uint32_t hi, uint32_t lo_from,
+                        uint32_t lo_to) {
+    classes.hi[hi] |= bit;
+    for (uint32_t lo = lo_from; lo <= lo_to; ++lo) {
+      classes.lo[lo] |= bit;
+    }
+  };
+  rect(kGreekAlpha, 0x9, 0x1, 0xF);
+  rect(kGreekShift, 0xA, 0x0, 0xB);
+  classes.lo[0x2] &= ~kGreekShift;
+  rect(kGreekCeKeep & 0x08, 0xA, 0xC, 0xF);
+  rect(kGreekCeKeep & 0x10, 0xB, 0x1, 0xF);
+  if constexpr (!Fold) {
+    rect(kGreekCeKeep & 0x20, 0x9, 0x0, 0x0);
+    rect(kGreekCeKeep & 0x20, 0xB, 0x0, 0x0);
+  }
+  rect(kGreekCfKeep, 0x8, 0x0, 0xE);
+  if constexpr (Fold) {
+    rect(kGreekSigma, 0x8, 0x2, 0x2);
+  }
+  return classes;
+}();
 
 template<bool Fold>
 IRS_FORCE_INLINE inline ScriptBlock LowerGreekBlock(
@@ -271,37 +390,24 @@ IRS_FORCE_INLINE inline ScriptBlock LowerGreekBlock(
   using classify::Cmp;
   const auto bytes = [](Cmp c)
                        IRS_FORCE_INLINE { return std::bit_cast<Block>(c); };
-  const Cmp ascii = std::bit_cast<Cmp>(b) >= int8_t{0};
-  const Cmp cont = (b & uint8_t{0xC0}) == uint8_t{0x80};
-  const Cmp after_ce = cont & (prev == uint8_t{0xCE});
-  const Cmp after_cf = cont & (prev == uint8_t{0xCF});
-  const auto ce_alpha = [](Block c)
-                          IRS_FORCE_INLINE { return InRange(c, 0x91, 0x9F); };
-  const auto ce_shift = [](Block c) IRS_FORCE_INLINE {
-    return InRange(c, 0xA0, 0xAB) & (c != uint8_t{0xA2});
-  };
-  const auto ce_keep = [](Block c) IRS_FORCE_INLINE {
-    Cmp keep = InRange(c, 0xAC, 0xAF) | InRange(c, 0xB1, 0xBF);
-    if constexpr (!Fold) {
-      keep |= (c | uint8_t{0x20}) == uint8_t{0xB0};
-    }
-    return keep;
-  };
-  const auto cf_keep = [](Block c)
-                         IRS_FORCE_INLINE { return InRange(c, 0x80, 0x8E); };
-  Block delta = bytes(after_ce & ce_alpha(b)) & uint8_t{0x20};
-  delta |= bytes(after_ce & ce_shift(b)) & uint8_t{0xE0};
+  constexpr byte_type kCe = kGreekAlpha | kGreekShift | kGreekCeKeep;
+  constexpr byte_type kCf = kGreekSigma | kGreekCfKeep;
+  static_assert(kGreekAlpha == 0x01 && kGreekShift == 0x02 &&
+                kGreekSigma == 0x04);
+  static constexpr std::array<byte_type, 16> kDelta{0, 0x20, 0xE0, 0, 0x01};
+  const auto& classes = kGreekClasses<Fold>;
+  const Block second = classify::LookupNibbles(classes.lo, classes.hi, b) &
+                       ((bytes(prev == uint8_t{0xCE}) & kCe) |
+                        (bytes(prev == uint8_t{0xCF}) & kCf));
+  const Block first =
+    classify::LookupNibbles(classes.lo, classes.hi, next) &
+    ((bytes(b == uint8_t{0xCE}) & kCe) | (bytes(b == uint8_t{0xCF}) & kCf));
+  Block delta = simd::Lookup16(simd::Load<simd::U8x16>(kDelta.data()),
+                               second & uint8_t{0x07});
+  delta |= bytes((first & kGreekShift) != uint8_t{0}) & uint8_t{0x01};
   delta |= bytes(InRange(b, 'A', 'Z')) & uint8_t{0x20};
-  delta |= bytes((b == uint8_t{0xCE}) & ce_shift(next)) & uint8_t{0x01};
-  if constexpr (Fold) {
-    delta |= bytes(after_cf & (b == uint8_t{0x82})) & uint8_t{0x01};
-  }
-  const uint32_t valid = classify::MoveMask(
-    ascii | (after_ce & (ce_alpha(b) | ce_shift(b) | ce_keep(b))) |
-    (after_cf & cf_keep(b)) |
-    ((b == uint8_t{0xCE}) & (ce_alpha(next) | ce_shift(next) | ce_keep(next))) |
-    ((b == uint8_t{0xCF}) & cf_keep(next)));
-  return {b + delta, static_cast<uint32_t>(std::countr_one(valid))};
+  const Cmp ascii = std::bit_cast<Cmp>(b) >= int8_t{0};
+  return {b + delta, ValidPrefix(ascii | ((second | first) != uint8_t{0}))};
 }
 
 template<bool ToLower, bool Fold = false, Script S = Script::LatinCyrillic,
@@ -315,12 +421,15 @@ IRS_FORCE_INLINE inline size_t ConvertScriptRun(const byte_type* in,
   const auto convert = [](Block b, Block prev, Block next) IRS_FORCE_INLINE {
     if constexpr (S == Script::Greek) {
       return LowerGreekBlock<Fold>(b, prev, next);
+    } else if constexpr (S == Script::Cyrillic) {
+      return LowerCyrillicBlock(b, prev, next);
     } else {
       return ConvertScriptBlock<ToLower, Fold>(b, prev, next);
     }
   };
-  SDB_ASSERT(size != 0 &&
-             (S == Script::Greek ? IsGreekLead(in[0]) : IsScriptLead(in[0])));
+  SDB_ASSERT(size != 0 && (S == Script::Greek      ? IsGreekLead(in[0])
+                           : S == Script::Cyrillic ? IsCyrillicLead(in[0])
+                                                   : IsScriptLead(in[0])));
   const auto shift_in = [](Block b, byte_type first) IRS_FORCE_INLINE {
     return __builtin_shufflevector(
       b, Block{} + first, 32, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14,
@@ -361,64 +470,115 @@ IRS_FORCE_INLINE inline size_t ConvertScriptRun(const byte_type* in,
   return pos + prefix;
 }
 
+template<bool ToLower, size_t Bytes>
+IRS_FORCE_INLINE inline size_t ConvertAsciiLane(const byte_type* in,
+                                                byte_type* out) noexcept {
+  const auto lane = simd::Load<simd::Vec<uint8_t, Bytes>>(in);
+  simd::Store(out, CaseConvertAscii<ToLower>(lane));
+  if (!simd::AnyHighBit(lane)) {
+    return Bytes;
+  }
+  return static_cast<size_t>(std::countr_zero(
+    simd::MoveMask(std::bit_cast<simd::Vec<int8_t, Bytes>>(lane) < 0)));
+}
+
+template<bool ToLower>
+IRS_FORCE_INLINE inline size_t ConvertAsciiRun(const byte_type* one_to_one,
+                                               const byte_type* it,
+                                               const byte_type* end,
+                                               byte_type* out) noexcept {
+  constexpr size_t kWord = 8;
+  const auto remaining = static_cast<size_t>(end - it);
+  if (remaining >= classify::kClassifyBlock) {
+    return ConvertAsciiLane<ToLower, classify::kClassifyBlock>(it, out);
+  }
+  if (remaining >= 2 * kWord) {
+    return ConvertAsciiLane<ToLower, 2 * kWord>(it, out);
+  }
+  if (remaining >= kWord) {
+    return ConvertAsciiLane<ToLower, kWord>(it, out);
+  }
+  const auto back = kWord - remaining;
+  if (static_cast<size_t>(it - one_to_one) >= back) {
+    const auto word = simd::Load<simd::U8x8>(end - kWord);
+    if (!simd::AnyHighBit(word)) {
+      simd::Store(out - back, CaseConvertAscii<ToLower>(word));
+      return remaining;
+    }
+  }
+  size_t ascii = 0;
+  do {
+    const auto c = static_cast<char>(it[ascii]);
+    out[ascii] = static_cast<byte_type>(ToLower ? absl::ascii_tolower(c)
+                                                : absl::ascii_toupper(c));
+  } while (++ascii < remaining && it[ascii] < 0x80);
+  return ascii;
+}
+
 template<bool ToLower>
 size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
   static_assert(utf8_utils::kSimpleCaseMaxUtf8Growth <= 1);
   auto* out = dst;
   const auto* it = reinterpret_cast<const byte_type*>(in.data());
   const auto* end = it + in.size();
+  const auto* one_to_one = it;
   const bool scripts = in.size() >= classify::kClassifyBlock;
   while (it != end) {
-    if (*it < 0x80) {
-      if (static_cast<size_t>(end - it) < classify::kClassifyBlock) {
-        const auto c = static_cast<char>(*it++);
-        *out++ = static_cast<byte_type>(ToLower ? absl::ascii_tolower(c)
-                                                : absl::ascii_toupper(c));
-        continue;
-      }
-      const auto block = classify::Load(it);
-      const auto folded = CaseConvertAscii<ToLower>(block);
-      std::memcpy(out, &folded, sizeof folded);
-      const auto high =
-        classify::MoveMask(std::bit_cast<classify::Cmp>(block) < 0);
-      if (high == 0) {
-        it += classify::kClassifyBlock;
-        out += classify::kClassifyBlock;
-        continue;
-      }
-      const auto ascii = std::countr_zero(high);
+    const auto lead = *it;
+    if (lead < 0x80) {
+      const auto ascii = ConvertAsciiRun<ToLower>(one_to_one, it, end, out);
       it += ascii;
       out += ascii;
+      continue;
     }
-    if (scripts && (IsScriptLead(*it) || (ToLower && IsGreekLead(*it)))) {
-      const auto remaining = static_cast<size_t>(end - it);
-      size_t run = 0;
-      if (IsScriptLead(*it)) {
-        run = ConvertScriptRun<ToLower>(it, remaining, out);
-      } else if constexpr (ToLower) {
-        run = ConvertScriptRun<true, false, Script::Greek>(it, remaining, out);
+    if (lead < 0xE0) {
+      if (scripts && (IsScriptLead(lead) || (ToLower && IsGreekLead(lead)))) {
+        const auto remaining = static_cast<size_t>(end - it);
+        size_t run = 0;
+        if constexpr (ToLower) {
+          if (IsCyrillicLead(lead)) {
+            run = ConvertScriptRun<true, false, Script::Cyrillic>(it, remaining,
+                                                                  out);
+          } else if (IsGreekLead(lead)) {
+            run =
+              ConvertScriptRun<true, false, Script::Greek>(it, remaining, out);
+          }
+        }
+        if (run == 0 && IsScriptLead(lead)) {
+          run = ConvertScriptRun<ToLower>(it, remaining, out);
+        }
+        if (run != 0) {
+          it += run;
+          out += run;
+          continue;
+        }
       }
-      if (run != 0) {
-        it += run;
-        out += run;
-        continue;
+      if (lead >= 0xC2 && end - it >= 2 && utf8_utils::IsContinuation(it[1])) {
+        const uint16_t mapped =
+          kTwoByteCase<ToLower>[((lead & 0x1F) << 6) | (it[1] & 0x3F)];
+        if (mapped != 0) {
+          out[0] = static_cast<byte_type>(mapped >> 8);
+          out[1] = static_cast<byte_type>(mapped);
+          it += 2;
+          out += 2;
+          continue;
+        }
       }
-    }
-    if (*it >= 0xC2 && *it < 0xE0 && end - it >= 2 &&
-        irs::utf8_utils::IsContinuation(it[1])) {
-      const uint16_t mapped =
-        kTwoByteCase<ToLower>[((it[0] & 0x1F) << 6) | (it[1] & 0x3F)];
-      if (mapped != 0) {
-        out[0] = static_cast<byte_type>(mapped >> 8);
-        out[1] = static_cast<byte_type>(mapped);
-        it += 2;
-        out += 2;
+    } else if (lead < 0xF0 && end - it >= 3 &&
+               utf8_utils::IsContinuation(it[1]) &&
+               utf8_utils::IsContinuation(it[2])) {
+      const uint32_t block = ((lead & 0x0F) << 6) | (it[1] & 0x3F);
+      if ((kThreeByteUnchanged<ToLower>[block / 64] >> (block % 64)) & 1) {
+        std::memcpy(out, it, 3);
+        it += 3;
+        out += 3;
         continue;
       }
     }
     const auto* cp_start = it;
     uint32_t cp = utf8_utils::ToChar32(it, end);
-    if (cp > re2::Runemax) [[unlikely]] {
+    one_to_one = it;
+    if (cp > utf8_utils::kMaxChar32) [[unlikely]] {
       const auto size = static_cast<size_t>(it - cp_start);
       std::memcpy(out, cp_start, size);
       out += size;
@@ -429,8 +589,7 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
     } else {
       cp = utf8_utils::CharToUpperSimple(cp);
     }
-    const re2::Rune rune = cp;
-    out += re2::runetochar(reinterpret_cast<char*>(out), &rune);
+    out += utf8_utils::FromChar32(cp, out);
   }
   return out - dst;
 }

@@ -37,7 +37,28 @@ inline idx_t Utf8CharacterCount(const char *input, idx_t n) {
 	}
 	return n - continuation;
 }
-idx_t LowerCase(const char *input_data, idx_t input_length, char *result_data, idx_t result_capacity);
+template <typename Write>
+string_t WriteBoundedString(StringHeap &heap, size_t size, size_t bound, Write &&write) {
+	if (size <= string_t::INLINE_LENGTH) {
+		char local[64];
+		SDB_ASSERT(bound <= sizeof(local));
+		return heap.AddBlob(local, write(local));
+	}
+	auto &arena = heap.GetAllocator();
+	auto data = arena.Allocate(bound);
+	const size_t length = write(char_ptr_cast(data));
+	SDB_ASSERT(length <= bound);
+	if (length <= string_t::INLINE_LENGTH) {
+		const string_t result(const_char_ptr_cast(data), UnsafeNumericCast<uint32_t>(length));
+		arena.ShrinkHead(bound);
+		return result;
+	}
+	if (length > string_t::MAX_STRING_SIZE) {
+		string_t::ThrowTooLarge(length);
+	}
+	arena.ShrinkHead(bound - length);
+	return string_t(const_char_ptr_cast(data), UnsafeNumericCast<uint32_t>(length));
+}
 idx_t FindStrInStr(const string_t &haystack_s, const string_t &needle_s);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,

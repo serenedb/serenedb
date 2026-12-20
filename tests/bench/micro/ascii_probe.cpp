@@ -73,7 +73,7 @@ Corpus MakeCorpus(size_t len, ptrdiff_t unicode_at) {
 IRS_FORCE_INLINE bool IsAsciiValue(const duckdb::string_t& v) noexcept {
   const auto size = static_cast<uint32_t>(v.GetSize());
   const char* data = v.GetData();
-  return size <= 16 ? irs::analysis::classify::IsAsciiShort(data, size)
+  return size <= 16 ? irs::utf8_utils::IsAsciiShort(data, size)
                     : simdutf::validate_ascii(data, size);
 }
 

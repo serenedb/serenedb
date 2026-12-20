@@ -25,19 +25,20 @@
 #include "iresearch/utils/utf8_character_utils.hpp"
 
 namespace duckdb {
+namespace {
 
-static bool IsSpaceSeparator(int32_t codepoint) {
+bool IsSpaceSeparator(int32_t codepoint) {
 	return irs::utf8_utils::CharGeneralCategory(static_cast<uint32_t>(codepoint)) ==
 	       irs::utf8_utils::GeneralCategory('Z', 's');
 }
 
-static bool IsSpaceSeparator(const char *data, idx_t size) {
+bool IsSpaceSeparator(const char *data, idx_t size) {
 	int32_t codepoint;
 	DecodeCodepoint(data, size, codepoint);
 	return IsSpaceSeparator(codepoint);
 }
 
-static idx_t LeftTrimEnd(const char *data, idx_t size) {
+idx_t LeftTrimEnd(const char *data, idx_t size) {
 	idx_t begin = 0;
 	while (begin < size) {
 		auto c = static_cast<unsigned char>(data[begin]);
@@ -58,7 +59,7 @@ static idx_t LeftTrimEnd(const char *data, idx_t size) {
 	return begin;
 }
 
-static idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
+idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
 	idx_t end = size;
 	while (end > begin) {
 		auto c = static_cast<unsigned char>(data[end - 1]);
@@ -80,6 +81,8 @@ static idx_t RightTrimBegin(const char *data, idx_t begin, idx_t size) {
 	}
 	return end;
 }
+
+} // namespace
 
 void FastTrim::Execute(const Vector &input, Vector &result, bool ltrim, bool rtrim) {
 	StringVector::AddHeapReference(result, input);

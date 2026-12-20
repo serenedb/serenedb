@@ -21,7 +21,6 @@
 #include "normalizing_tokenizer.hpp"
 
 #include "iresearch/analysis/text/case/case.hpp"
-#include "iresearch/analysis/text/normalize/normalize.hpp"
 #include "iresearch/analysis/token_batch.hpp"
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
@@ -32,7 +31,9 @@ namespace {
 
 using duckdb::text::CaseFolding;
 using duckdb::text::CaseMapping;
+using duckdb::text::Normality;
 using duckdb::text::NormalizationForm;
+using duckdb::text::Normalizer;
 
 class TermOutput final : public duckdb::text::TransformOutput {
  public:
@@ -50,11 +51,11 @@ class TermOutput final : public duckdb::text::TransformOutput {
   ArenaTerm& _term;
 };
 
-template<normalize::Form Form>
+template<NormalizationForm Form>
 void ComposeInto(std::string_view in, std::string& out) {
-  out.resize_and_overwrite(normalize::Bound<Form>(in.size()),
+  out.resize_and_overwrite(Normalizer::Utf8Bound(Form, in.size()),
                            [&](char* p, size_t) IRS_FORCE_INLINE {
-                             return normalize::Compose<Form>(in, p);
+                             return Normalizer::Normalize(Form, in, p);
                            });
 }
 
@@ -210,17 +211,16 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
                                            Sink& sink) {
   constexpr auto kForm =
     F == NormForm::Nfkc ? NormalizationForm::NFKC : NormalizationForm::NFC;
-  const char* data = raw.GetData();
-  const uint32_t size = raw.GetSize();
-  std::string_view bytes{data, size};
-  const auto normality = normalize::NormalityOf<kForm>(data, size);
-  const bool compose = normality == normalize::Normality::Denormalized;
+  std::string_view bytes = raw.AsView();
+  const auto normality = Normalizer::GetNormality(kForm, bytes);
+  const bool compose = normality == Normality::DENORMALIZED;
   if constexpr (C == Case::None) {
     if (compose) {
-      sink.template Emit<Layout>(normalize::Bound<kForm>(bytes.size()),
+      sink.template Emit<Layout>(Normalizer::Utf8Bound(kForm, bytes.size()),
                                  [&](byte_type* out) IRS_FORCE_INLINE {
-                                   return normalize::Compose<kForm>(
-                                     bytes, reinterpret_cast<char*>(out));
+                                   return Normalizer::Normalize(
+                                     kForm, bytes,
+                                     reinterpret_cast<char*>(out));
                                  });
       return true;
     }
@@ -232,16 +232,15 @@ bool NormalizingTokenizer::FastUnicodeEmit(const duckdb::string_t& raw,
     bytes = _norm_buf;
   }
   sink.template Emit<Layout>(
-    normalize::Bound<kForm>(CaseBound<C>(bytes.size())),
+    Normalizer::Utf8Bound(kForm, CaseBound<C>(bytes.size())),
     [&](byte_type* out) IRS_FORCE_INLINE {
       bool expanded = false;
       const auto n = ConvertCase<C>(bytes, out, expanded);
-      if (normality == normalize::Normality::Clean && !expanded) {
+      if (normality == Normality::CLEAN && !expanded) {
         return n;
       }
       const std::string_view converted{reinterpret_cast<const char*>(out), n};
-      if (!normalize::Denormalized<kForm>(converted.data(), converted.size()))
-        [[likely]] {
+      if (Normalizer::IsNormalized(kForm, converted)) [[likely]] {
         return n;
       }
       ComposeInto<kForm>(converted, _norm_buf);
@@ -267,10 +266,10 @@ bool NormalizingTokenizer::DecomposedEmit(const duckdb::string_t& raw,
       });
     bytes = _norm_buf;
   }
-  sink.template Emit<Layout>(normalize::Bound<kForm>(bytes.size()),
+  sink.template Emit<Layout>(Normalizer::Utf8Bound(kForm, bytes.size()),
                              [&](byte_type* out) IRS_FORCE_INLINE {
-                               return normalize::Compose<kForm>(
-                                 bytes, reinterpret_cast<char*>(out));
+                               return Normalizer::Normalize(
+                                 kForm, bytes, reinterpret_cast<char*>(out));
                              });
   return true;
 }

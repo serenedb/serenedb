@@ -167,6 +167,38 @@ IRS_FORCE_INLINE uint32_t CountTrue(const V& lanes) noexcept {
   }
 }
 
+template<typename V>
+IRS_FORCE_INLINE bool AnyLane(const V& lanes) noexcept {
+  using Bytes = Vec<uint8_t, sizeof(V)>;
+  if constexpr (kNativeMoveMask) {
+    return MoveMask(std::bit_cast<Bytes>(lanes) != uint8_t{0}) != 0;
+  } else {
+    return __builtin_reduce_max(std::bit_cast<Bytes>(lanes)) != 0;
+  }
+}
+
+template<typename V>
+IRS_FORCE_INLINE bool AllLanes(const V& lanes) noexcept {
+  if constexpr (kNativeMoveMask) {
+    using Bits = MaskBits<sizeof(V)>;
+    return MoveMask(std::bit_cast<Vec<int8_t, sizeof(V)>>(lanes) < 0) ==
+           static_cast<Bits>(~Bits{0});
+  } else {
+    return __builtin_reduce_min(
+             Opaque(std::bit_cast<Vec<uint8_t, sizeof(V)>>(lanes))) != 0;
+  }
+}
+
+template<typename V>
+IRS_FORCE_INLINE bool AnyHighBit(const V& bytes) noexcept {
+  if constexpr (kNativeMoveMask) {
+    return MoveMask(std::bit_cast<Vec<int8_t, sizeof(V)>>(bytes) < 0) != 0;
+  } else {
+    return __builtin_reduce_max(
+             std::bit_cast<Vec<uint8_t, sizeof(V)>>(bytes)) >= 0x80;
+  }
+}
+
 IRS_FORCE_INLINE inline U8x16 Lookup16(U8x16 table, U8x16 index) noexcept {
 #if defined(__SSSE3__)
   return std::bit_cast<U8x16>(_mm_shuffle_epi8(std::bit_cast<__m128i>(table),

@@ -19,22 +19,27 @@ idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint) {
 
 namespace {
 
-void StripAccentsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	D_ASSERT(args.ColumnCount() == 1);
-	std::string buffer;
-	UnaryExecutor::Execute<string_t, string_t>(args.data[0], result, args.size(), [&](string_t input) {
+struct StripAccentsOperator {
+	template <typename INPUT_TYPE, typename RESULT_TYPE>
+	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
 		const auto view = input.AsView();
 		if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
 			return input;
 		}
-		buffer.resize_and_overwrite(text::Normalizer::StripMarksBound(view.size()), [&](char *data, size_t) {
-			return text::Normalizer::StripMarks(view, data);
-		});
-		if (buffer == view) {
-			return input;
-		}
-		return StringVector::AddString(result, buffer);
-	});
+		bool unchanged = false;
+		auto stripped =
+		    WriteBoundedString(heap, view.size(), text::Normalizer::StripMarksBound(view.size()), [&](char *output) {
+			    const auto length = text::Normalizer::StripMarks(view, output);
+			    unchanged = std::string_view {output, length} == view;
+			    return unchanged ? 0 : length;
+		    });
+		return unchanged ? input : stripped;
+	}
+};
+
+void StripAccentsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
+	D_ASSERT(args.ColumnCount() == 1);
+	UnaryExecutor::ExecuteString<string_t, string_t, StripAccentsOperator>(args.data[0], result);
 	StringVector::AddHeapReference(result, args.data[0]);
 }
 

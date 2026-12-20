@@ -1,7 +1,6 @@
 #include "iresearch/icu/text/text_break_iterator.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/icu/text/text_utf8.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 #include <string>
@@ -153,7 +152,7 @@ int64_t BreakIterator::Preceding(size_t offset) {
 			start--;
 		}
 		auto index = start;
-		DecodeUtf8(data, size, index);
+		irs::utf8_utils::DecodeReplacing(data, size, index);
 		if (index > adjusted) {
 			adjusted = start;
 		}
@@ -191,7 +190,7 @@ BreakIterator::Boundary BreakIterator::HandleNext(int64_t from, bool &dictionary
 		return {DONE, 0};
 	}
 	auto &categories = *rules->categories;
-	int64_t c = DecodeUtf8(data, size, index);
+	int64_t c = irs::utf8_utils::DecodeReplacing(data, size, index);
 	int64_t position = from;
 	int32_t status_index = 0;
 	uint32_t dictionary_count = 0;
@@ -227,14 +226,14 @@ BreakIterator::Boundary BreakIterator::HandleNext(int64_t from, bool &dictionary
 			break;
 		}
 		if (mode == RunMode::RUN) {
-			c = index < size ? static_cast<int64_t>(DecodeUtf8(data, size, index)) : -1;
+			c = index < size ? static_cast<int64_t>(irs::utf8_utils::DecodeReplacing(data, size, index)) : -1;
 		} else if (mode == RunMode::START) {
 			mode = RunMode::RUN;
 		}
 	}
 	if (position == from) {
 		index = static_cast<size_t>(from);
-		DecodeUtf8(data, size, index);
+		irs::utf8_utils::DecodeReplacing(data, size, index);
 		position = static_cast<int64_t>(index);
 		status_index = 0;
 	}
@@ -290,7 +289,7 @@ int64_t BreakIterator::NativeLength(int64_t start, int64_t end) const {
 	int64_t length = 0;
 	auto index = static_cast<size_t>(start);
 	while (index < static_cast<size_t>(end) && length < 2) {
-		length += Utf16Length(DecodeUtf8(data, size, index));
+		length += irs::utf8_utils::Utf16LengthFromChar32(irs::utf8_utils::DecodeReplacing(data, size, index));
 	}
 	return length;
 }
@@ -341,11 +340,11 @@ size_t BreakIterator::PreviousCodePoint(size_t position, uint32_t &c) const {
 		start--;
 	}
 	auto index = start;
-	c = DecodeUtf8(data, position, index);
+	c = irs::utf8_utils::DecodeReplacing(data, position, index);
 	if (index == position) {
 		return start;
 	}
-	c = REPLACEMENT_CHARACTER;
+	c = irs::utf8_utils::kReplacementChar32;
 	return position - 1;
 }
 
@@ -383,7 +382,7 @@ bool BreakIterator::IsException(int64_t boundary) const {
 	auto walked = TrieResult::INTERMEDIATE_VALUE;
 	auto index = static_cast<size_t>(best_position);
 	while (index < size) {
-		walked = forward.Next(DecodeUtf8(data, size, index));
+		walked = forward.Next(irs::utf8_utils::DecodeReplacing(data, size, index));
 		if (!TrieHasNext(walked)) {
 			break;
 		}

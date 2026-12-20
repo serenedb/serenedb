@@ -22,13 +22,12 @@
 #include <util/utf.h>
 
 #include <fstream>
-#include <iresearch/analysis/text/normalize/normalize.hpp>
 #include <iresearch/icu/text/text_casing.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
-#include <iresearch/icu/text/text_utf8.hpp>
 #include <iresearch/utils/utf8_character_utils.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
+#include <magic_enum/magic_enum.hpp>
 #include <random>
 #include <sstream>
 #include <string>
@@ -57,15 +56,18 @@ std::string Normalize(std::string_view text, NormalizationForm form) {
 std::string NormalizeCodePoints(std::string_view text, NormalizationForm form) {
   std::vector<uint32_t> chars;
   std::vector<uint32_t> normalized;
-  duckdb::text::DecodeUtf8(text, chars);
+  irs::utf8_utils::DecodeReplacing(text, chars);
   Normalizer::Normalize(form, chars.data(), chars.size(), normalized);
   std::string out;
-  duckdb::text::AppendUtf8(normalized.data(), normalized.size(), out);
+  irs::utf8_utils::FromUTF32(normalized, out);
   return out;
 }
 
-bool IsNormalized(std::string_view text, NormalizationForm form) {
-  return Normalizer::IsNormalized(form, text);
+std::string Fold(std::string_view text) {
+  std::string out(CaseMap::FoldBound(text.size()), '\0');
+  bool expanded = false;
+  out.resize(CaseMap::Fold(text, out.data(), expanded));
+  return out;
 }
 
 std::string Utf8(uint32_t cp) {
@@ -133,12 +135,12 @@ TEST(normalize_utf8_test, normalization_test_conformance) {
     if (actual != expected) {
       ++failures;
       EXPECT_EQ(expected, actual)
-        << "form: " << static_cast<int>(form) << " line: " << c.line;
+        << "form: " << magic_enum::enum_name(form) << " line: " << c.line;
     }
-    if (IsNormalized(input, form) != (input == expected)) {
+    if (Normalizer::IsNormalized(form, input) != (input == expected)) {
       ++failures;
-      EXPECT_EQ(input == expected, IsNormalized(input, form))
-        << "form: " << static_cast<int>(form) << " line: " << c.line;
+      EXPECT_EQ(input == expected, Normalizer::IsNormalized(form, input))
+        << "form: " << magic_enum::enum_name(form) << " line: " << c.line;
     }
   };
   for (const auto& c : cases) {
@@ -171,10 +173,11 @@ TEST(normalize_utf8_test, part1_unlisted_codepoints_are_normalization_inert) {
     const auto text = Utf8(cp);
     for (const auto form : {NormalizationForm::NFC, NormalizationForm::NFD,
                             NormalizationForm::NFKC, NormalizationForm::NFKD}) {
-      if (!IsNormalized(text, form) || Normalize(text, form) != text) {
+      if (!Normalizer::IsNormalized(form, text) ||
+          Normalize(text, form) != text) {
         ++failures;
         ADD_FAILURE() << "cp: " << std::hex << cp
-                      << " form: " << static_cast<int>(form);
+                      << " form: " << magic_enum::enum_name(form);
       }
     }
   }
@@ -198,7 +201,7 @@ TEST(normalize_utf8_test, matches_code_points_and_bound) {
               actual.size() > Normalizer::Utf8Bound(form, text.size())) {
             ++failures;
             ADD_FAILURE() << "cp: " << std::hex << cp
-                          << " form: " << static_cast<int>(form);
+                          << " form: " << magic_enum::enum_name(form);
           }
         }
       }
@@ -228,7 +231,7 @@ TEST(normalize_utf8_test, invalid_bytes_pass_through) {
           }
         }
         EXPECT_EQ(expected, Normalize(text, form))
-          << "form: " << static_cast<int>(form) << " text: " << text;
+          << "form: " << magic_enum::enum_name(form) << " text: " << text;
       }
     }
   }
@@ -281,11 +284,11 @@ TEST(normalize_utf8_test, random_mixes_match_code_points) {
         }
       }
       const auto actual = Normalize(text, form);
-      const bool normalized = IsNormalized(text, form);
+      const bool normalized = Normalizer::IsNormalized(form, text);
       if (actual != expected || normalized != (actual == text)) {
         ++failures;
         ADD_FAILURE() << "iteration: " << iteration
-                      << " form: " << static_cast<int>(form);
+                      << " form: " << magic_enum::enum_name(form);
       }
     }
   }
@@ -328,18 +331,13 @@ TEST(normalize_utf8_test, strip_marks) {
 }
 
 TEST(fold_utf8_test, matches_code_points_and_bound) {
-  const auto fold = [](std::string_view text) {
-    std::string out(CaseMap::FoldBound(text.size()), '\0');
-    out.resize(CaseMap::Fold(text, out.data()));
-    return out;
-  };
   const auto reference = [](std::string_view text) {
     std::vector<uint32_t> chars;
     std::vector<uint32_t> folded;
-    duckdb::text::DecodeUtf8(text, chars);
+    irs::utf8_utils::DecodeReplacing(text, chars);
     CaseMap::Fold(CaseFolding::DEFAULT, chars.data(), chars.size(), folded);
     std::string out;
-    duckdb::text::AppendUtf8(folded.data(), folded.size(), out);
+    irs::utf8_utils::FromUTF32(folded, out);
     return out;
   };
   size_t failures = 0;
@@ -349,7 +347,7 @@ TEST(fold_utf8_test, matches_code_points_and_bound) {
       continue;
     }
     const auto text = Utf8(cp);
-    const auto actual = fold(text);
+    const auto actual = Fold(text);
     if (actual != reference(text) ||
         actual.size() > CaseMap::FoldBound(text.size())) {
       ++failures;
@@ -357,9 +355,9 @@ TEST(fold_utf8_test, matches_code_points_and_bound) {
     }
     all += text;
   }
-  EXPECT_EQ(reference(all), fold(all));
+  EXPECT_EQ(reference(all), Fold(all));
   EXPECT_EQ("strasse \xFF ss \xC3 \xCE\xB9\xCC\x88\xCC\x81",
-            fold("STRASSE \xFF \xC3\x9F \xC3 \xCE\x90"));
+            Fold("STRASSE \xFF \xC3\x9F \xC3 \xCE\x90"));
   EXPECT_EQ(0u, failures);
 }
 
@@ -381,28 +379,73 @@ TEST(fold_utf8_test, reports_expansions) {
   EXPECT_TRUE(expands(std::string(40, 'a') + "\xE1\xBA\x9E"));
 }
 
-TEST(normalize_utf8_test, normality_of) {
-  using irs::analysis::normalize::Normality;
-  using irs::analysis::normalize::NormalityOf;
+TEST(normalize_utf8_test, normality) {
+  using duckdb::text::Normality;
   const auto nfc = [](std::string_view text) {
-    return NormalityOf<NormalizationForm::NFC>(text.data(), text.size());
+    return Normalizer::GetNormality(NormalizationForm::NFC, text);
   };
-  EXPECT_EQ(Normality::Clean, nfc(""));
-  EXPECT_EQ(Normality::Clean, nfc("plain ascii"));
-  EXPECT_EQ(Normality::Clean, nfc("\xD0\x96\xD0\xB8\xD0\xB7\xD0\xBD\xD1\x8C "
+  EXPECT_EQ(Normality::CLEAN, nfc(""));
+  EXPECT_EQ(Normality::CLEAN, nfc("plain ascii"));
+  EXPECT_EQ(Normality::CLEAN, nfc("\xD0\x96\xD0\xB8\xD0\xB7\xD0\xBD\xD1\x8C "
                                   "\xCE\x91\xCE\xBB\xCF\x86\xCE\xAC"));
-  EXPECT_EQ(Normality::Normalized, nfc("H\xCC\xB1"));
-  EXPECT_EQ(Normality::Denormalized, nfc("e\xCC\x81"));
-  EXPECT_EQ(Normality::Normalized, nfc(std::string(50, 'x') + "H\xCC\xB1"));
-  EXPECT_EQ(Normality::Denormalized, nfc(std::string(50, 'x') + "e\xCC\x81"));
+  EXPECT_EQ(Normality::CLEAN, nfc("\xED\x95\x9C\xEA\xB5\xAD\xEC\x96\xB4"));
+  EXPECT_EQ(Normality::CLEAN, nfc("\xC3"
+                                  "A"));
+  EXPECT_EQ(Normality::NORMALIZED, nfc("H\xCC\xB1"));
+  EXPECT_EQ(Normality::NORMALIZED, nfc("e\xCC"
+                                       "A"));
+  EXPECT_EQ(Normality::DENORMALIZED, nfc("e\xCC\x81"));
+  EXPECT_EQ(Normality::NORMALIZED, nfc(std::string(50, 'x') + "H\xCC\xB1"));
+  EXPECT_EQ(Normality::DENORMALIZED, nfc(std::string(50, 'x') + "e\xCC\x81"));
+  EXPECT_EQ(Normality::DENORMALIZED,
+            Normalizer::GetNormality(NormalizationForm::NFKC_CF, "Plain"));
+  EXPECT_EQ(Normality::CLEAN,
+            Normalizer::GetNormality(NormalizationForm::NFKC_CF, "plain"));
+}
+
+TEST(normalize_utf8_test, clean_exactly_when_every_code_point_passes) {
+  size_t failures = 0;
+  for (const auto form : kForms) {
+    for (uint32_t cp = 0x80; cp < 0x110000 && failures <= 20; ++cp) {
+      if (cp >= 0xD800 && cp <= 0xDFFF) {
+        continue;
+      }
+      const bool clean = Normalizer::GetNormality(form, Utf8(cp)) ==
+                         duckdb::text::Normality::CLEAN;
+      if (clean != Normalizer::IsInert(form, cp)) {
+        ++failures;
+        ADD_FAILURE() << "form: " << magic_enum::enum_name(form)
+                      << " cp: " << std::hex << cp;
+      }
+    }
+  }
+  EXPECT_EQ(0u, failures);
+}
+
+TEST(normalize_utf8_test, one_to_one_case_maps_keep_code_points_passing) {
+  size_t failures = 0;
+  std::vector<uint32_t> folded;
+  for (const auto form : {NormalizationForm::NFC, NormalizationForm::NFKC}) {
+    for (uint32_t cp = 0; cp < 0x110000 && failures <= 20; ++cp) {
+      if ((cp >= 0xD800 && cp <= 0xDFFF) || !Normalizer::IsInert(form, cp)) {
+        continue;
+      }
+      CaseMap::Fold(CaseFolding::DEFAULT, &cp, 1, folded);
+      for (const auto mapped : {irs::utf8_utils::CharToLowerSimple(cp),
+                                irs::utf8_utils::CharToUpperSimple(cp),
+                                folded.size() == 1 ? folded[0] : cp}) {
+        if (!Normalizer::IsInert(form, mapped)) {
+          ++failures;
+          ADD_FAILURE() << "form: " << magic_enum::enum_name(form)
+                        << " cp: " << std::hex << cp << " mapped: " << mapped;
+        }
+      }
+    }
+  }
+  EXPECT_EQ(0u, failures);
 }
 
 TEST(fold_utf8_test, random_mixes_match_code_points) {
-  const auto fold = [](std::string_view text) {
-    std::string out(CaseMap::FoldBound(text.size()), '\0');
-    out.resize(CaseMap::Fold(text, out.data()));
-    return out;
-  };
   const auto reference = [](std::string_view text) {
     std::string out;
     for (size_t i = 0; i < text.size();) {
@@ -410,9 +453,9 @@ TEST(fold_utf8_test, random_mixes_match_code_points) {
         irs::utf8_utils::ValidPrefixLength(text.data() + i, text.size() - i);
       std::vector<uint32_t> chars;
       std::vector<uint32_t> folded;
-      duckdb::text::DecodeUtf8(text.substr(i, run), chars);
+      irs::utf8_utils::DecodeReplacing(text.substr(i, run), chars);
       CaseMap::Fold(CaseFolding::DEFAULT, chars.data(), chars.size(), folded);
-      duckdb::text::AppendUtf8(folded.data(), folded.size(), out);
+      irs::utf8_utils::FromUTF32(folded, out);
       i += run;
       if (i < text.size()) {
         const auto length = irs::utf8_utils::InvalidSequenceLength(
@@ -482,7 +525,7 @@ TEST(fold_utf8_test, random_mixes_match_code_points) {
         text.append(pieces[rng() % std::size(pieces)]);
       }
     }
-    if (fold(text) != reference(text)) {
+    if (Fold(text) != reference(text)) {
       ++failures;
       ADD_FAILURE() << "iteration: " << iteration;
     }
@@ -498,18 +541,16 @@ void CheckClassify() {
   size_t failures = 0;
   for (const auto& c : cases) {
     for (const auto& s : c.columns) {
-      const bool normalized = IsNormalized(s, Form);
-      const bool denormalized =
-        irs::analysis::normalize::Denormalized<Form>(s.data(), s.size());
+      const bool normalized = Normalizer::IsNormalized(Form, s);
+      const bool denormalized = Normalize(s, Form) != s;
       if (normalized != !denormalized) {
         ++failures;
         EXPECT_EQ(normalized, !denormalized) << "line: " << c.line;
       }
       const std::string padded =
         std::string(37, '.') + s + std::string(29, '.');
-      if (IsNormalized(padded, Form) !=
-          !irs::analysis::normalize::Denormalized<Form>(padded.data(),
-                                                        padded.size())) {
+      if (Normalizer::IsNormalized(Form, padded) !=
+          (Normalize(padded, Form) == padded)) {
         ++failures;
         ADD_FAILURE() << "padded, line: " << c.line;
       }
@@ -540,9 +581,8 @@ void CheckQuickCheckEveryCodepoint() {
       text.assign(prefix);
       text.append(c);
       text.append(suffix);
-      if (IsNormalized(text, Form) ==
-          irs::analysis::normalize::Denormalized<Form>(text.data(),
-                                                       text.size())) {
+      if (Normalizer::IsNormalized(Form, text) !=
+          (Normalize(text, Form) == text)) {
         ++failures;
         ADD_FAILURE() << "cp: " << std::hex << cp << " size: " << std::dec
                       << text.size();

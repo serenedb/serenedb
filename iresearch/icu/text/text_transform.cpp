@@ -1,6 +1,6 @@
 #include "iresearch/icu/text/text_transform.hpp"
 
-#include "iresearch/icu/text/text_utf8.hpp"
+#include "iresearch/utils/utf8_character_utils.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
 #include "iresearch/common/assert.hpp"
@@ -88,7 +88,7 @@ uint64_t LowerMask(uint64_t word) {
 void Decode(const uint8_t *bytes, size_t begin, size_t end, std::vector<uint32_t> &output) {
 	output.clear();
 	while (begin < end) {
-		output.push_back(DecodeUtf8(bytes, end, begin));
+		output.push_back(irs::utf8_utils::DecodeReplacing(bytes, end, begin));
 	}
 }
 
@@ -108,7 +108,7 @@ uint32_t PrecedingContext(const uint8_t *text, size_t end) {
 			begin--;
 		}
 		auto cursor = begin;
-		auto c = DecodeUtf8(text, end, cursor);
+		auto c = irs::utf8_utils::DecodeReplacing(text, end, cursor);
 		if (!CaseMap::IsCaseIgnorable(c)) {
 			return c;
 		}
@@ -213,8 +213,8 @@ Transform::Classified Transform::Classify(const uint8_t *bytes, size_t size, siz
 		uint32_t mapped = tables->two_byte[c];
 		return {c, mapped == Tables::UNSTABLE ? UNSTABLE : mapped};
 	}
-	c = DecodeUtf8(bytes, size, position);
-	return {c, c == REPLACEMENT_CHARACTER || IsWideStable(c) ? c : UNSTABLE};
+	c = irs::utf8_utils::DecodeReplacing(bytes, size, position);
+	return {c, c == irs::utf8_utils::kReplacementChar32 || IsWideStable(c) ? c : UNSTABLE};
 }
 
 uint32_t Transform::StableMapping(uint32_t c, TransformBuffer &buffer, std::span<const uint32_t> keep) const {
@@ -300,12 +300,12 @@ void Transform::MapCase(TransformBuffer &buffer, uint32_t before, uint32_t after
 		break;
 	case CaseMapping::SIMPLE_LOWER:
 		for (auto &c : text) {
-			c = CaseMap::SimpleLower(c);
+			c = irs::utf8_utils::CharToLowerSimple(c);
 		}
 		break;
 	case CaseMapping::SIMPLE_UPPER:
 		for (auto &c : text) {
-			c = CaseMap::SimpleUpper(c);
+			c = irs::utf8_utils::CharToUpperSimple(c);
 		}
 		break;
 	}
@@ -317,7 +317,7 @@ size_t Transform::ApplyWhole(std::string_view input, TransformOutput &output, Tr
 	MapNormalized(buffer, NO_CONTEXT, NO_CONTEXT, options.keep_marks);
 	size_t needed = 0;
 	for (auto c : buffer.text) {
-		needed += Utf8Length(c);
+		needed += irs::utf8_utils::LengthFromChar32(c);
 	}
 	if (needed > output.capacity) {
 		output.Grow(0, needed);
@@ -325,7 +325,7 @@ size_t Transform::ApplyWhole(std::string_view input, TransformOutput &output, Tr
 	auto out = reinterpret_cast<uint8_t *>(output.data);
 	size_t length = 0;
 	for (auto c : buffer.text) {
-		length += EncodeUtf8(c, out + length);
+		length += irs::utf8_utils::FromChar32(c, out + length);
 	}
 	return length;
 }
@@ -350,8 +350,8 @@ size_t Transform::Apply(std::string_view input, TransformOutput &output, Transfo
 		}
 	};
 	auto write = [&](uint32_t mapped) {
-		ensure(Utf8Length(mapped));
-		length += EncodeUtf8(mapped, out + length);
+		ensure(irs::utf8_utils::LengthFromChar32(mapped));
+		length += irs::utf8_utils::FromChar32(mapped, out + length);
 	};
 	auto starter = size;
 	size_t starter_output = 0;
@@ -411,12 +411,12 @@ size_t Transform::Apply(std::string_view input, TransformOutput &output, Transfo
 			}
 		} else {
 			auto next = position;
-			c = DecodeUtf8(bytes, size, next);
+			c = irs::utf8_utils::DecodeReplacing(bytes, size, next);
 			position = next;
-			if (c == REPLACEMENT_CHARACTER || IsWideStable(c)) {
+			if (c == irs::utf8_utils::kReplacementChar32 || IsWideStable(c)) {
 				starter = begin;
 				starter_output = length;
-				if (c == REPLACEMENT_CHARACTER) {
+				if (c == irs::utf8_utils::kReplacementChar32) {
 					write(c);
 				} else {
 					ensure(position - begin);
@@ -463,7 +463,7 @@ size_t Transform::Apply(std::string_view input, TransformOutput &output, Transfo
 		MapNormalized(buffer, before, after, options.keep_marks);
 		ensure(4 * buffer.text.size());
 		for (auto mapped : buffer.text) {
-			length += EncodeUtf8(mapped, out + length);
+			length += irs::utf8_utils::FromChar32(mapped, out + length);
 		}
 		starter = size;
 	}

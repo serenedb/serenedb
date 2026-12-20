@@ -15,6 +15,7 @@ recovery:recovery/duckdb/copy/parquet/batched_write/lineitem_memory_usage.test_s
 recovery:recovery/duckdb/join/asof/test_asof_join_merge.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/join/external/many_external_joins.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/join/external/simple_external_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/duckdb/join/hash_join/hash_join_dict_surviving_external_probe.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/json/test_json_copy_tpch.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/logging/file_system_logging_attach_deadlock.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/match_recognize/test_match_recognize_limits.test	issue	temporary files hold buffer bytes nothing wrote (#1883)

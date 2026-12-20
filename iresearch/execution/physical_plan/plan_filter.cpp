@@ -1,18 +1,74 @@
+#include "iresearch/execution/group_pruning.hpp"
+#include "iresearch/execution/operator/aggregate/physical_hash_aggregate.hpp"
 #include "iresearch/execution/operator/filter/physical_filter.hpp"
 #include "iresearch/execution/operator/projection/physical_projection.hpp"
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/optimizer/matcher/expression_matcher.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 
 namespace duckdb {
 
+static void TrySetMinimum(PhysicalOperator &plan, const std::vector<std::unique_ptr<Expression>> &filters) {
+	auto aggregate = PhysicalHashAggregate::GetLimitable(plan);
+	if (!aggregate) {
+		return;
+	}
+	auto &data = aggregate->grouped_aggregate_data;
+	for (auto &filter : filters) {
+		if (!BoundComparisonExpression::IsComparison(*filter)) {
+			continue;
+		}
+		auto &comparison = filter->Cast<BoundFunctionExpression>();
+		auto type = comparison.GetExpressionType();
+		std::reference_wrapper<const Expression> column = BoundComparisonExpression::Left(comparison);
+		std::reference_wrapper<const Expression> bound = BoundComparisonExpression::Right(comparison);
+		if (column.get().GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
+			std::swap(column, bound);
+			type = FlipComparisonExpression(type);
+		}
+		if (column.get().GetExpressionType() != ExpressionType::BOUND_REF ||
+		    bound.get().GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+			continue;
+		}
+		const auto &value = bound.get().Cast<BoundConstantExpression>().GetValue();
+		if (value.IsNull()) {
+			continue;
+		}
+		const auto source =
+		    PhysicalHashAggregate::AggregateColumn(plan, column.get().Cast<BoundReferenceExpression>().Index());
+		if (!source.column.IsValid() || source.decompressed || source.column.GetIndex() < data.groups.size() ||
+		    source.column.GetIndex() >= data.groups.size() + data.aggregates.size()) {
+			continue;
+		}
+		const auto index = source.column.GetIndex() - data.groups.size();
+		if (data.minimum_aggregate.IsValid() && data.minimum_aggregate.GetIndex() != index) {
+			continue;
+		}
+		const auto &aggregate = data.aggregates[index]->Cast<BoundAggregateExpression>();
+		const auto pruned = PrunedValue::Of(aggregate.Function(), aggregate.BindInfo().get());
+		const auto minimum = pruned ? pruned->Minimum(type, value) : std::nullopt;
+		if (!minimum || (pruned->Adds() && *minimum <= 0)) {
+			continue;
+		}
+		if (!data.minimum_aggregate.IsValid() || *minimum > data.minimum) {
+			data.minimum_aggregate = index;
+			data.minimum = *minimum;
+			data.minimum_comparison = type;
+			data.minimum_value = value;
+		}
+	}
+}
+
 PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalFilter &op) {
 	D_ASSERT(op.children.size() == 1);
 	std::reference_wrapper<PhysicalOperator> plan = CreatePlan(*op.children[0]);
+	TrySetMinimum(plan, op.expressions);
 	if (!op.expressions.empty()) {
 		// create a filter if there is anything to filter
 		auto &filter = Make<PhysicalFilter>(plan.get().GetTypes(), std::move(op.expressions), op.estimated_cardinality);

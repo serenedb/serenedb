@@ -194,6 +194,11 @@ idx_t PartitionedTupleData::TakeHashedRows(PartitionedTupleDataAppendState &stat
 	return total_heap_size;
 }
 
+void PartitionedTupleData::AppendRows(PartitionedTupleDataAppendState &state, TupleDataChunkState &input,
+                                      const idx_t count) {
+	Append(state, input, count, radix_bits);
+}
+
 void PartitionedTupleData::FlushAppendState(PartitionedTupleDataAppendState &state) {
 	for (idx_t partition_index = 0; partition_index < partitions.size(); partition_index++) {
 		FinishAppend(state, partition_index);

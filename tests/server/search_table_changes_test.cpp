@@ -199,10 +199,10 @@ TEST_F(SearchTableChanges, DeleteChunksJoin) {
 }
 
 TEST_F(SearchTableChanges, PositionsKeepTheirSegments) {
-  const auto last = irs::doc_limits::eof() - 1;
+  const auto last = irs::doc_limits::kEOF - 1;
   const std::vector<uint64_t> positions{
     MakeRowPosition(3, last - 1), MakeRowPosition(3, last),
-    MakeRowPosition(4, irs::doc_limits::min()), MakeRowPosition(3, 2)};
+    MakeRowPosition(4, irs::doc_limits::kMin), MakeRowPosition(3, 2)};
   const auto removal = Removal(positions);
   std::vector<uint32_t> indexes;
   for (const auto& group : removal->groups) {
@@ -213,13 +213,13 @@ TEST_F(SearchTableChanges, PositionsKeepTheirSegments) {
     Positions(*removal),
     (std::vector<uint64_t>{MakeRowPosition(3, 2), MakeRowPosition(3, last - 1),
                            MakeRowPosition(3, last),
-                           MakeRowPosition(4, irs::doc_limits::min())}));
+                           MakeRowPosition(4, irs::doc_limits::kMin)}));
 }
 
 TEST_F(SearchTableChanges, AMillionRowDeleteFreezesToAFewBytes) {
   irs::DocRemovalBuilder positions;
   std::vector<uint64_t> chunk(STANDARD_VECTOR_SIZE);
-  uint64_t next = MakeRowPosition(5, irs::doc_limits::min());
+  uint64_t next = MakeRowPosition(5, irs::doc_limits::kMin);
   for (size_t rows = 0; rows < 1000000; rows += chunk.size()) {
     for (auto& position : chunk) {
       position = next++;

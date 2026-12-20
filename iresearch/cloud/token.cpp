@@ -20,7 +20,6 @@
 
 #include "iresearch/cloud/token.hpp"
 
-#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 #include <openssl/err.h>
 #include <openssl/evp.h>
@@ -118,10 +117,6 @@ std::string FormEncode(std::string_view value) {
   std::string out;
   aws::AppendUriEncoded(out, value, true);
   return out;
-}
-
-std::string Base64Url(std::string_view bytes) {
-  return absl::WebSafeBase64Escape(bytes);
 }
 
 std::string SignRs256(std::string_view private_key_pem,

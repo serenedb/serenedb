@@ -474,7 +474,7 @@ public:
 			return FilterPropagateResult::NO_PRUNING_POSSIBLE;
 		}
 		if (version != cached_version) {
-			absl::MutexLock lock(filter_data->lock);
+			absl::ReaderMutexLock lock(filter_data->lock);
 			cached_version = filter_data->version.load(std::memory_order_relaxed);
 			cached_constant = filter_data->constant;
 			compiled.reset();

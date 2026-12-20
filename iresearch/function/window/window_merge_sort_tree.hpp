@@ -15,7 +15,7 @@
 
 namespace duckdb {
 
-enum class WindowMergeSortStage : uint8_t { INIT, COMBINE, FINALIZE, SORTED, FINISH, FINISHED };
+enum class WindowMergeSortStage : uint8_t { INIT, COMBINE, FINALIZE, MATERIALIZE, MEASURE, SORTED, FINISH, FINISHED };
 
 class WindowMergeSortTree;
 
@@ -30,6 +30,7 @@ public:
 	void Finalize(ExecutionContext &context, InterruptState &interrupt);
 	//! Process sorted leaf data
 	virtual void BuildLeaves() = 0;
+	std::pair<idx_t, idx_t> LeafBlocks() const;
 
 	//! The index tree we are building
 	WindowMergeSortTree &window_tree;
@@ -82,6 +83,7 @@ public:
 	std::unique_ptr<Sort> sort;
 	//! The sorted data
 	GlobalSortStatePtr global_sink;
+	std::unique_ptr<GlobalSourceState> sort_source;
 	//! The resulting sorted data
 	std::unique_ptr<ColumnDataCollection> sorted;
 	//! Finalize guard

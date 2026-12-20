@@ -45,11 +45,8 @@ class PostingsStream : public PostingsCursor {
  public:
   PostingsStream(const duckdb::InputFile* doc_in,
                  const duckdb::InputFile* pos_in,
-                 const duckdb::InputFile* pay_in, bool has_score_bounds)
-    : _doc_in{doc_in},
-      _pos_in{pos_in},
-      _pay_in{pay_in},
-      _has_score_bounds{has_score_bounds} {
+                 const duckdb::InputFile* pay_in)
+    : _doc_in{doc_in}, _pos_in{pos_in}, _pay_in{pay_in} {
     if (_doc_in) {
       _file_in = InputType{*_doc_in};
       _file_in.ReadAheadUntil(_doc_in->GetSize(),
@@ -57,30 +54,25 @@ class PostingsStream : public PostingsCursor {
     }
   }
 
-  void Reset(const PostingMeta& meta) final {
-    _max_in_leaf = doc_limits::invalid();
+  void Reset(const PostingMeta& meta, const PostingPositions& positions) final {
+    _max_in_leaf = meta.first - 1;
     _left_in_leaf = 0;
     _left_in_list = 0;
     if (meta.docs_count == 0) {
       return;
     }
-    if (meta.docs_count == 1) {
-      const auto doc = doc_limits::min() + meta.doc_delta;
-      *(std::end(_docs) - 1) = doc;
+    if (IsInline(meta)) {
       if constexpr (IteratorTraits::Frequency()) {
-        *(std::end(_freqs) - 1) = meta.freq;
+        _left_in_leaf =
+          InlineDocs<true>(meta, std::end(_docs), std::end(_freqs));
+      } else {
+        _left_in_leaf = InlineDocs<false>(meta, std::end(_docs), nullptr);
       }
-      _left_in_leaf = 1;
-      _max_in_leaf = doc;
+      _max_in_leaf = meta.last;
     } else {
       SDB_ASSERT(_doc_in);
       _file_in.Seek(meta.doc_start);
-
-      auto& in = In();
       PrefetchDocs(*_doc_in, meta);
-      if (meta.docs_count <= doc_limits::kBlockSize) {
-        SkipScoreBounds(_has_score_bounds, in);
-      }
       _left_in_list = meta.docs_count;
     }
 
@@ -88,7 +80,8 @@ class PostingsStream : public PostingsCursor {
       const DocState state{
         .pos_in = _pos_in,
         .pay_in = _pay_in,
-        .term_state = &meta,
+        .positions = &positions,
+        .freq = meta.freq,
         .enc_buf = _enc_buf,
         .scan = true,
       };
@@ -173,10 +166,9 @@ class PostingsStream : public PostingsCursor {
   const duckdb::InputFile* _pay_in;
   InputType _file_in;
   [[no_unique_address]] utils::Need<IteratorTraits::Position(), Position> _pos;
-  doc_id_t _max_in_leaf = doc_limits::invalid();
+  doc_id_t _max_in_leaf = doc_limits::kInvalid;
   uint32_t _left_in_leaf = 0;
   uint32_t _left_in_list = 0;
-  bool _has_score_bounds;
 };
 
 }  // namespace irs

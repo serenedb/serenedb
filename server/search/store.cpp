@@ -416,7 +416,7 @@ irs::SegmentLimits Store::Limits() const noexcept {
   irs::SegmentLimits limits;
   if (const auto docs = _segment_docs_max.load(std::memory_order_relaxed);
       docs != 0) {
-    limits.docs = std::min<irs::doc_id_t>(docs, irs::doc_limits::kMaxDocs);
+    limits.docs = std::min<uint32_t>(docs, irs::doc_limits::kMaxDocs);
   }
   if (!IsSearchTable()) {
     SDB_IF_FAILURE("segment_1000_docs_max") { limits.docs = 1000; }
@@ -665,7 +665,7 @@ bool Store::WriteOutLocked() {
   uint64_t docs = 0;
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
-    if (docs > irs::kMergeDocsMax ||
+    if (docs > irs::doc_limits::kMaxDocs ||
         (!_sort.empty() && i == irs::kSortedMergeInputsMax)) {
       SDB_ASSERT(i != 0);
       memory.end = pieces[i]->first;
@@ -741,8 +741,8 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
         types.push_back(column->Type());
       }
     }
-    rows.chunks = (uint64_t{entry->Docs()} + STANDARD_VECTOR_SIZE - 1) /
-                  STANDARD_VECTOR_SIZE;
+    const uint32_t docs = entry->Docs();
+    rows.chunks = (docs + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
     rows.scan = [entry, readers = std::move(readers),
                  types = std::move(types)](ChunkVisit visit) {
       irs::ReadContext ctx{entry->segment->Reader()};
@@ -753,9 +753,9 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
       }
       duckdb::DataChunk chunk;
       chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
-      for (irs::doc_id_t first = 0; first < entry->Docs();) {
+      for (uint32_t first = 0; first < entry->Docs();) {
         const auto count =
-          std::min<irs::doc_id_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
+          std::min<uint32_t>(entry->Docs() - first, STANDARD_VECTOR_SIZE);
         chunk.Reset();
         for (size_t i = 0; i < readers.size(); ++i) {
           readers[i]->Scan(scans[i], chunk.data[i], count);
@@ -1218,7 +1218,8 @@ irs::WrittenSegment Store::ReplayPiece(
       rows += chunk.rows->size();
     }
   }
-  const auto docs = piece.session.Writer() ? piece.session.Writer()->Docs() : 0;
+  const uint64_t docs =
+    piece.session.Writer() ? piece.session.Writer()->Docs() : 0;
   SDB_ENSURE(docs == rows, "table ", _id, ": ", rows,
              " rows of its WAL indexed into ", docs, " documents");
   return piece.session.Seal();

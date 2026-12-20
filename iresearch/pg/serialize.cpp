@@ -1691,13 +1691,10 @@ struct GeometryRender : StringRender {
   using StringRender::StringRender;
   size_t Size(duckdb::idx_t idx) const { return 2 * At(idx).size(); }
   char* Write(duckdb::idx_t idx, char* out) const {
-    static constexpr char kHexUpper[] = "0123456789ABCDEF";
-    for (const char c : At(idx)) {
-      const auto byte = static_cast<unsigned char>(c);
-      *out++ = kHexUpper[byte >> 4U];
-      *out++ = kHexUpper[byte & 0x0FU];
-    }
-    return out;
+    const auto bytes = At(idx);
+    absl::BytesToHexStringInternal<true>(
+      reinterpret_cast<const unsigned char*>(bytes.data()), out, bytes.size());
+    return out + 2 * bytes.size();
   }
 };
 

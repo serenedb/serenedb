@@ -33,7 +33,7 @@ class SinglePosting : public Root {
   void Prepare(const PostingMeta& meta, const SegmentView& segment,
                const TermReader& field, const irs::detail::ScoreArgs& args) {
     SDB_ASSERT(meta.docs_count == 1);
-    _doc = doc_limits::min() + meta.doc_delta;
+    _doc = meta.first;
     _score = irs::detail::SingleDocScore(segment, field, _doc, meta.freq, args);
   }
 
@@ -44,13 +44,45 @@ class SinglePosting : public Root {
     }
     docs[0] = _doc;
     scores[0] = _score;
-    _doc = doc_limits::invalid();
+    _doc = doc_limits::kInvalid;
     return 1;
   }
 
  private:
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   score_t _score = 0;
+};
+
+class InlinePosting : public Root {
+ public:
+  void Prepare(const PostingMeta& meta, const SegmentView& segment,
+               const TermReader& field, const irs::detail::ScoreArgs& args) {
+    SDB_ASSERT(IsInline(meta) && meta.docs_count > 1);
+    _len = irs::detail::InlineScores(segment, field, meta, args, _docs.data(),
+                                     _scores);
+    _at = 0;
+  }
+
+  uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* docs,
+               score_t* scores) final {
+    auto at = _at;
+    while (at != _len && _docs[at] < min) {
+      ++at;
+    }
+    uint32_t n = 0;
+    for (; at != _len && _docs[at] < max; ++at, ++n) {
+      docs[n] = _docs[at];
+      scores[n] = _scores[at];
+    }
+    _at = at;
+    return n;
+  }
+
+ private:
+  DocsBuf _docs;
+  score_t _scores[doc_limits::kBlockSize];
+  uint32_t _len = 0;
+  uint32_t _at = 0;
 };
 
 }  // namespace irs::hits

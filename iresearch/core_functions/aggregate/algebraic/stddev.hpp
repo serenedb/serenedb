@@ -26,6 +26,8 @@ struct StddevState {
 // Streaming approximate standard deviation using Welford's
 // method, DOI: 10.2307/1266577
 struct STDDevBaseOperation {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class INPUT_TYPE, class STATE>
 	static void Execute(STATE &state, const INPUT_TYPE &input) {
 		// update running mean and d^2

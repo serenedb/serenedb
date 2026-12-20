@@ -24,14 +24,14 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/numbers.h>
+#include <absl/strings/resize_and_overwrite.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <openssl/evp.h>
 #include <openssl/rand.h>
-#include <openssl/sha.h>
 
 #include <cstring>
-#include <iresearch/utils/hmac.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
@@ -104,20 +104,21 @@ bool Printable(std::string_view nonce) {
     nonce, [](char c) { return c >= 0x21 && c <= 0x7e && c != ','; });
 }
 
-std::span<const uint8_t> Bytes(std::string_view text) {
-  return {reinterpret_cast<const uint8_t*>(text.data()), text.size()};
-}
-
-std::string_view Chars(std::span<const uint8_t> bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
-
-std::string Md5Hex(std::string_view data) {
-  unsigned char digest[16];
-  unsigned int length = 0;
-  EVP_Digest(data.data(), data.size(), digest, &length, EVP_md5(), nullptr);
-  return absl::BytesToHexString(
-    {reinterpret_cast<const char*>(digest), sizeof(digest)});
+std::string Md5Password(std::string_view first, std::string_view second) {
+  constexpr std::string_view kPrefix = "md5";
+  Md5 hash;
+  hash.Update(first);
+  hash.Update(second);
+  const auto digest = hash.Finish();
+  std::string password;
+  absl::StringResizeAndOverwrite(
+    password, kPrefix.size() + 2 * digest.size(), [&](char* out, size_t size) {
+      std::memcpy(out, kPrefix.data(), kPrefix.size());
+      absl::BytesToHexStringInternal(digest.data(), out + kPrefix.size(),
+                                     digest.size());
+      return size;
+    });
+  return password;
 }
 
 std::optional<std::string_view> Attr(std::string_view message, char key) {
@@ -303,9 +304,9 @@ std::string SaslPrep(std::string_view password) {
 }
 
 ScramKey ScramHash(std::span<const uint8_t> data) {
-  ScramKey out{};
-  SHA256(data.data(), data.size(), out.data());
-  return out;
+  irs::Sha256 hash;
+  hash.Update(std::as_bytes(data));
+  return hash.Finish();
 }
 
 bool DeriveScramSecret(std::string_view password, std::span<const uint8_t> salt,
@@ -326,13 +327,12 @@ bool DeriveScramSecret(std::string_view password, std::span<const uint8_t> salt,
 
 std::string BuildMd5Verifier(std::string_view username,
                              std::string_view password) {
-  return absl::StrCat("md5", Md5Hex(absl::StrCat(password, username)));
+  return Md5Password(password, username);
 }
 
 std::string BuildMd5Response(std::string_view stored_md5,
                              std::span<const uint8_t> salt) {
-  return absl::StrCat("md5",
-                      Md5Hex(absl::StrCat(stored_md5.substr(3), Chars(salt))));
+  return Md5Password(stored_md5.substr(3), AsChars(salt));
 }
 
 ScramClient::ScramClient(std::string_view password, std::string_view client_key,
@@ -346,7 +346,7 @@ std::optional<std::string> ScramClient::ClientFirst(bool bind_channel,
   if (!RandomBytes(raw)) {
     return std::nullopt;
   }
-  _client_nonce = absl::Base64Escape(Chars(raw));
+  _client_nonce = absl::Base64Escape(AsChars(raw));
   _client_first_bare = absl::StrCat("n=,r=", _client_nonce);
   _bound = bind_channel;
   if (bind_channel) {
@@ -388,7 +388,8 @@ std::optional<std::string> ScramClient::ServerFirst(
     std::memcpy(secret.client_key.data(), _client_key.data(), kScramKeyLen);
     std::memcpy(secret.server_key.data(), _server_key.data(), kScramKeyLen);
     secret.stored_key = ScramHash(secret.client_key);
-  } else if (!DeriveScramSecret(_password, Bytes(*salt), iterations, secret)) {
+  } else if (!DeriveScramSecret(_password, AsBytes(*salt), iterations,
+                                secret)) {
     error = "could not calculate client proof";
     return std::nullopt;
   }
@@ -403,7 +404,7 @@ std::optional<std::string> ScramClient::ServerFirst(
     proof[i] = secret.client_key[i] ^ signature[i];
   }
   _expected_server_signature = HmacSha256(secret.server_key, auth_message);
-  return absl::StrCat(without_proof, ",p=", absl::Base64Escape(Chars(proof)));
+  return absl::StrCat(without_proof, ",p=", absl::Base64Escape(AsChars(proof)));
 }
 
 bool ScramClient::ServerFinal(std::string_view server_final,
@@ -420,7 +421,7 @@ bool ScramClient::ServerFinal(std::string_view server_final,
     error = "malformed SCRAM message (invalid server signature)";
     return false;
   }
-  if (!ConstantTimeEqual(Bytes(*signature), *_expected_server_signature)) {
+  if (!ConstantTimeEqual(AsBytes(*signature), *_expected_server_signature)) {
     error = "incorrect server signature";
     return false;
   }
@@ -522,7 +523,8 @@ std::optional<std::string> ScramServer::ClientFirst(
     return std::nullopt;
   }
   _client_first_bare = bare;
-  _nonce = absl::StrCat(*client_nonce, absl::Base64Escape(Chars(server_nonce)));
+  _nonce =
+    absl::StrCat(*client_nonce, absl::Base64Escape(AsChars(server_nonce)));
   _server_first =
     absl::StrCat("r=", _nonce, ",s=", absl::Base64Escape(_verifier.salt),
                  ",i=", _verifier.iterations);
@@ -589,9 +591,8 @@ ScramServer::Proof ScramServer::ClientFinal(std::string_view message,
   if (!ConstantTimeEqual(ScramHash(_client_key), _verifier.stored_key)) {
     return Proof::Invalid;
   }
-  server_final = absl::StrCat(
-    "v=",
-    absl::Base64Escape(Chars(HmacSha256(_verifier.server_key, auth_message))));
+  server_final = absl::StrCat("v=", absl::Base64Escape(AsChars(HmacSha256(
+                                      _verifier.server_key, auth_message))));
   return Proof::Valid;
 }
 

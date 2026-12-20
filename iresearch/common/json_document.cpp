@@ -23,6 +23,7 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <bit>
 #ifdef __BMI2__
@@ -883,11 +884,10 @@ static optional_idx JSONEscapeUnit(const char *data, idx_t len, idx_t pos) {
 	}
 	idx_t unit = 0;
 	for (idx_t i = pos + 2; i < pos + 6; i++) {
-		const int digit = Blob::HEX_MAP[static_cast<uint8_t>(data[i])];
-		if (digit < 0) {
+		if (!absl::IsHexDigit(data[i])) {
 			return optional_idx();
 		}
-		unit = unit * 16 + static_cast<idx_t>(digit);
+		unit = unit * 16 + static_cast<idx_t>(absl::HexDigitValue(data[i]));
 	}
 	return unit;
 }

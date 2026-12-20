@@ -139,9 +139,12 @@ void AggregateStateFinalize(DataChunk &input, ExpressionState &state_p, Vector &
 	auto &layout = local_state.layout;
 
 	auto count = input.size();
+	AggregateStateInput state_input(bind_data.aggr, bind_data.bind_data.get());
 	auto state_vec_writer = FlatVector::Writer<data_ptr_t>(local_state.addresses, count);
 	for (idx_t i = 0; i < count; i++) {
-		state_vec_writer.WriteValue(local_state.state_buffer.get() + i * layout.total_state_size);
+		data_ptr_t state = local_state.state_buffer.get() + i * layout.total_state_size;
+		bind_data.aggr.GetStateInitCallback()(state_input, &state, 1);
+		state_vec_writer.WriteValue(state);
 	}
 
 	AggregateStateSerialization::DeserializeStates(bind_data.aggr, layout, input.data[0], count,
@@ -214,10 +217,10 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 		                    local_state.allocator);
 	};
 	try {
-		bind_data.aggr.GetStateCombineCallback()(local_state.addresses0, local_state.addresses1, aggr_input_data,
+		bind_data.aggr.GetStateCombineCallback()(local_state.addresses1, local_state.addresses0, aggr_input_data,
 		                                         count);
 		AggregateStateSerialization::SerializeStates(bind_data.aggr, bind_data.bind_data.get(), layout,
-		                                             local_state.addresses1, count, result, local_state.allocator, 0);
+		                                             local_state.addresses0, count, result, local_state.allocator, 0);
 	} catch (...) {
 		destroy_states();
 		throw;

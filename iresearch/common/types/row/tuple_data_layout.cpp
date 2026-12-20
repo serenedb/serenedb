@@ -1,6 +1,5 @@
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/sorting/sort_key.hpp"
 
 namespace duckdb {
@@ -252,18 +251,6 @@ SortKeyType TupleDataLayout::GetSortKeyType(idx_t sort_width, const LogicalType 
 	if (sort_width != DConstants::INVALID_INDEX && has_payload) {
 		row_width += 8;
 	}
-#if DUCKDB_SMALLER_BINARY(sort_key_layouts)
-	// Round the key up to the nearest layout that DUCKDB_FOR_EACH_SORT_KEY_TYPE still keeps. A key
-	// without payload widens to the 32-byte one rather than falling back to the variable-size key,
-	// which would cost far more than the wider row: a variable-size key compares through the heap.
-	if (has_payload) {
-		if (row_width > 24) {
-			row_width = DConstants::INVALID_INDEX;
-		}
-	} else if (row_width > 8 && row_width <= 32) {
-		row_width = 32;
-	}
-#endif
 	if (row_width <= 8) {
 		D_ASSERT(!has_payload);
 		return SortKeyType::NO_PAYLOAD_FIXED_8;

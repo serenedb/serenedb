@@ -83,9 +83,10 @@ size_t DecompressClipped(const Decoder& decoder, const uint8_t* in,
 
 }  // namespace detail
 
-inline size_t Decompress(const Decoder& decoder, const uint8_t* in,
-                         size_t in_size, uint8_t* out,
-                         size_t capacity) noexcept {
+IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
+                                          const uint8_t* in, size_t in_size,
+                                          uint8_t* out,
+                                          size_t capacity) noexcept {
   const uint8_t* const end = in + in_size;
   uint8_t* const begin = out;
   if (capacity >= 64 && in_size >= 8) {

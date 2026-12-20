@@ -26,6 +26,8 @@
 #include <limits>
 #include <memory>
 
+#include "iresearch/utils/shared.hpp"
+
 namespace irs::fsst12 {
 
 inline constexpr size_t kMaxSymbols = 4096;
@@ -79,9 +81,10 @@ inline void Put(const Decoder& decoder, uint32_t code, uint8_t* out,
 
 }  // namespace detail
 
-inline size_t Decompress(const Decoder& decoder, const uint8_t* in,
-                         size_t in_size, uint8_t* out,
-                         size_t capacity) noexcept {
+IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
+                                          const uint8_t* in, size_t in_size,
+                                          uint8_t* out,
+                                          size_t capacity) noexcept {
   size_t pos = 0;
   size_t size = 0;
   while (size + 16 <= capacity && pos + 4 < in_size) {

@@ -640,4 +640,53 @@ IRS_FORCE_INLINE void ScanCarry(V& v, V& carry) noexcept {
   AddCarry(v, carry);
 }
 
+#if defined(__x86_64__)
+template<int kScale>
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline U64x8 Gather64(const void* base,
+                                                         U64x8 index) noexcept {
+  return __builtin_bit_cast(
+    U64x8,
+    _mm512_i64gather_epi64(__builtin_bit_cast(__m512i, index), base, kScale));
+}
+
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline void Scatter64(void* base,
+                                                         U64x8 index,
+                                                         U64x8 value) noexcept {
+  _mm512_i64scatter_epi64(base, __builtin_bit_cast(__m512i, index),
+                          __builtin_bit_cast(__m512i, value), 1);
+}
+
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline U64x8 ExpandLoad64(
+  U64x8 into, uint8_t mask, const uint64_t* from) noexcept {
+  return __builtin_bit_cast(
+    U64x8, _mm512_mask_expandloadu_epi64(__builtin_bit_cast(__m512i, into),
+                                         mask, from));
+}
+
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline void CompressStore64(
+  uint64_t* to, uint8_t mask, U64x8 value) noexcept {
+  _mm512_mask_compressstoreu_epi64(to, mask,
+                                   __builtin_bit_cast(__m512i, value));
+}
+
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline uint8_t EqualMask64(
+  U64x8 a, U64x8 b) noexcept {
+  return _mm512_cmpeq_epi64_mask(__builtin_bit_cast(__m512i, a),
+                                 __builtin_bit_cast(__m512i, b));
+}
+
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline uint8_t LessMask64(U64x8 a,
+                                                             U64x8 b) noexcept {
+  return _mm512_cmplt_epu64_mask(__builtin_bit_cast(__m512i, a),
+                                 __builtin_bit_cast(__m512i, b));
+}
+
+IRS_TARGET_AVX512 IRS_FORCE_INLINE inline U64x8 Blend64(uint8_t mask, U64x8 a,
+                                                        U64x8 b) noexcept {
+  return __builtin_bit_cast(
+    U64x8, _mm512_mask_mov_epi64(__builtin_bit_cast(__m512i, a), mask,
+                                 __builtin_bit_cast(__m512i, b)));
+}
+#endif
+
 }  // namespace irs::simd

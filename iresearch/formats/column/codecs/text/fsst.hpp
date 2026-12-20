@@ -65,7 +65,7 @@ struct Fsst8 {
                          const size_t* lengths,
                          const unsigned char* const* strings, size_t capacity,
                          unsigned char* out, size_t* out_lengths,
-                         unsigned char** out_strings) noexcept {
+                         unsigned char** out_strings) {
     return irs::fsst::Compress(encoder, n, lengths, strings, capacity, out,
                                out_lengths, out_strings);
   }

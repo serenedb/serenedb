@@ -20,37 +20,30 @@
 
 #include "iresearch/utils/fsst12.hpp"
 
-#include <absl/hash/hash.h>
-
 #include <algorithm>
 #include <bit>
-#include <queue>
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/fsst_train.hpp"
 
 namespace irs::fsst12 {
 namespace {
 
+using absl::little_endian::Load64;
+using fsst::detail::kCorruptSymbol;
+using fsst::detail::kMaxLength;
+using fsst::detail::kVersion;
+
 constexpr uint32_t kCodeMax = 4096;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
-constexpr uint32_t kMaxLength = 8;
 constexpr uint32_t kHashSize = 1 << 14;
 constexpr uint32_t kGclFree = (15U << 28) | (kCodeMask << 16);
 constexpr size_t kSampleTarget = size_t{1} << 17;
 constexpr int64_t kSampleMax = 2 * int64_t{kSampleTarget};
-constexpr uint64_t kVersion = 20190218;
-constexpr uint64_t kCorruptSymbol = 32774747032022883ULL;
 
 constexpr uint64_t Hash(uint64_t w) noexcept {
   return (w * 2971215073ULL) ^ ((w * 2971215073ULL) >> 13);
-}
-
-uint64_t Load64(const uint8_t* p) noexcept {
-  uint64_t v;
-  std::memcpy(&v, p, sizeof(v));
-  return v;
 }
 
 struct Symbol {
@@ -161,71 +154,7 @@ struct Map {
   uint16_t len_histo[8] = {};
 };
 
-struct Counters {
-  uint8_t count1_high[kCodeMax];
-  uint8_t count1_low[kCodeMax];
-  uint8_t count2_high[kCodeMax][kCodeMax / 2];
-  uint8_t count2_low[kCodeMax][kCodeMax];
-
-  void Count1Inc(uint32_t pos) noexcept {
-    if (!count1_low[pos]++) {
-      ++count1_high[pos];
-    }
-  }
-
-  void Count2Inc(uint32_t pos1, uint32_t pos2) noexcept {
-    if (!count2_low[pos1][pos2]++) {
-      count2_high[pos1][pos2 >> 1] += 1 << ((pos2 & 1) << 2);
-    }
-  }
-
-  uint32_t Count1Next(uint32_t& pos) const noexcept {
-    uint64_t high = Load64(&count1_high[pos]);
-    const uint32_t zero = high ? (std::countr_zero(high) >> 3) : 7;
-    high = (high >> (zero << 3)) & 255;
-    if ((pos += zero) >= kCodeMax || !high) {
-      return 0;
-    }
-    const uint64_t low = count1_low[pos];
-    if (low) {
-      --high;
-    }
-    return static_cast<uint32_t>((high << 8) + low);
-  }
-
-  uint32_t Count2Next(uint32_t pos1, uint32_t& pos2) const noexcept {
-    uint64_t high = Load64(&count2_high[pos1][pos2 >> 1]);
-    high >>= (pos2 & 1) << 2;
-    const uint32_t zero =
-      high ? (std::countr_zero(high) >> 2) : (15 - (pos2 & 1));
-    high = (high >> (zero << 2)) & 15;
-    if ((pos2 += zero) >= kCodeMax || !high) {
-      return 0;
-    }
-    const uint64_t low = count2_low[pos1][pos2];
-    if (low) {
-      --high;
-    }
-    return static_cast<uint32_t>((high << 8) + low);
-  }
-};
-
-struct Candidate {
-  Symbol symbol;
-  uint32_t gain = 0;
-};
-
-struct CandidateEq {
-  bool operator()(const Candidate& a, const Candidate& b) const noexcept {
-    return a.symbol.num == b.symbol.num && Length(a.symbol) == Length(b.symbol);
-  }
-};
-
-struct CandidateHash {
-  size_t operator()(const Candidate& c) const noexcept {
-    return absl::HashOf(c.symbol.num, Length(c.symbol));
-  }
-};
+using Counters = fsst::detail::Counters<kCodeMax>;
 
 int64_t MakeSample(std::vector<size_t>& sample, size_t n,
                    const size_t* lengths) {
@@ -276,7 +205,7 @@ class Builder {
     auto best = std::make_unique<Map>();
     int64_t best_gain = -std::max(_param, kSampleMax);
     for (_frac = 14;; _frac += 38) {
-      std::memset(&_counters, 0, sizeof(Counters));
+      _counters.Clear1();
       const int64_t gain = CompressCount(*map);
       if (gain >= best_gain) {
         *best = *map;
@@ -286,6 +215,7 @@ class Builder {
         break;
       }
       MakeMap(*map);
+      _counters.Clear2();
     }
     return best;
   }
@@ -348,16 +278,7 @@ class Builder {
     return gain;
   }
 
-  void AddOrInc(const Symbol& s, uint32_t count) {
-    const uint32_t gain = Length(s) * count;
-    const auto [it, inserted] = _candidates.insert({.symbol = s, .gain = gain});
-    if (!inserted) {
-      const_cast<Candidate&>(*it).gain += gain;
-    }
-  }
-
   void MakeMap(Map& map) {
-    _candidates.clear();
     for (uint32_t pos1 = 0; pos1 < map.count; ++pos1) {
       const uint32_t cnt1 = _counters.Count1Next(pos1);
       if (!cnt1) {
@@ -365,36 +286,16 @@ class Builder {
       }
       const Symbol s1 = map.symbols[pos1];
       if (Length(s1) > 1) {
-        AddOrInc(s1, cnt1);
+        _candidates.Add(s1, cnt1);
       }
       if (_frac >= 128 || Length(s1) == kMaxLength) {
         continue;
       }
-      for (uint32_t pos2 = 0; pos2 < map.count; ++pos2) {
-        const uint32_t cnt2 = _counters.Count2Next(pos1, pos2);
-        if (!cnt2) {
-          continue;
-        }
-        AddOrInc(Concat(s1, map.symbols[pos2]), cnt2);
-      }
+      _counters.ForEachCount2(pos1, [&](uint32_t pos2, uint32_t cnt2) {
+        _candidates.Add(Concat(s1, map.symbols[pos2]), cnt2);
+      });
     }
-    const auto lower = [](const Candidate& a, const Candidate& b) {
-      if (a.gain != b.gain) {
-        return a.gain < b.gain;
-      }
-      if (a.symbol.num != b.symbol.num) {
-        return a.symbol.num > b.symbol.num;
-      }
-      return Length(a.symbol) < Length(b.symbol);
-    };
-    std::priority_queue<Candidate, std::vector<Candidate>, decltype(lower)>
-      queue{lower,
-            std::vector<Candidate>{_candidates.begin(), _candidates.end()}};
-    map.Clear();
-    while (map.count < kCodeMax && !queue.empty()) {
-      map.Add(queue.top().symbol);
-      queue.pop();
-    }
+    _candidates.Pick(map, kCodeMax);
   }
 
   int64_t _param;
@@ -402,7 +303,7 @@ class Builder {
   const size_t* _lengths;
   const uint8_t* const* _strings;
   Counters& _counters;
-  containers::FlatHashSet<Candidate, CandidateHash, CandidateEq> _candidates;
+  fsst::detail::Candidates<Symbol> _candidates;
   uint64_t _frac = 128;
 };
 
@@ -421,7 +322,7 @@ EncoderPtr Train(size_t n, const size_t* lengths,
                  const uint8_t* const* strings) {
   std::vector<size_t> sample;
   const int64_t param = MakeSample(sample, n ? n : 1, lengths);
-  auto counters = std::make_unique_for_overwrite<Counters>();
+  auto counters = std::make_unique<Counters>();
   EncoderPtr encoder{new Encoder};
   encoder->map = Builder{param, sample, lengths, strings, *counters}.Build();
   return encoder;

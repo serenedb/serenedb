@@ -20,41 +20,37 @@
 
 #include "iresearch/utils/fsst.hpp"
 
-#include <absl/hash/hash.h>
-
 #include <algorithm>
 #include <array>
-#include <queue>
+#include <bit>
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/fsst_train.hpp"
+#include "iresearch/utils/simd.hpp"
 
 namespace irs::fsst {
 namespace {
+
+using absl::little_endian::Load64;
+using detail::kCorruptSymbol;
+using detail::kMaxLength;
+using detail::kVersion;
 
 constexpr uint32_t kCodeBase = 256;
 constexpr uint32_t kCodeMax = 512;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
 constexpr uint32_t kLenBits = 12;
-constexpr uint32_t kMaxLength = 8;
 constexpr uint32_t kHashSize = 1024;
 constexpr uint64_t kIclFree =
   (uint64_t{15} << 28) | (uint64_t{kCodeMask} << 16);
 constexpr size_t kSampleTarget = size_t{1} << 14;
 constexpr size_t kSampleMax = 2 * kSampleTarget;
 constexpr size_t kSampleLine = 512;
-constexpr uint64_t kVersion = 20190218;
-constexpr uint64_t kCorruptSymbol = 32774747032022883ULL;
 
 constexpr uint64_t Hash(uint64_t w) noexcept {
   return (w * 2971215073ULL) ^ ((w * 2971215073ULL) >> 15);
-}
-
-IRS_FORCE_INLINE uint64_t Load64(const uint8_t* p) noexcept {
-  uint64_t v;
-  std::memcpy(&v, p, sizeof(v));
-  return v;
 }
 
 struct Symbol {
@@ -106,23 +102,6 @@ Symbol Concat(const Symbol& a, const Symbol& b) noexcept {
   return {.num = (b.num << (8 * Length(a))) | a.num,
           .icl = Icl(kCodeMask, length)};
 }
-
-struct Candidate {
-  Symbol symbol;
-  uint32_t gain = 0;
-};
-
-struct CandidateEq {
-  bool operator()(const Candidate& a, const Candidate& b) const noexcept {
-    return a.symbol.num == b.symbol.num && Length(a.symbol) == Length(b.symbol);
-  }
-};
-
-struct CandidateHash {
-  size_t operator()(const Candidate& c) const noexcept {
-    return absl::HashOf(c.symbol.num, Length(c.symbol));
-  }
-};
 
 struct Table {
   Table() {
@@ -267,64 +246,7 @@ struct Table {
   uint16_t len_histo[9] = {};
 };
 
-struct Counters {
-  uint8_t count1_high[kCodeMax];
-  uint8_t count1_low[kCodeMax];
-  uint8_t count2_high[kCodeMax][kCodeMax / 2];
-  uint8_t count2_low[kCodeMax][kCodeMax];
-
-  void Count1Set(uint32_t pos, uint16_t value) noexcept {
-    count1_low[pos] = static_cast<uint8_t>(value & 255);
-    count1_high[pos] = static_cast<uint8_t>(value >> 8);
-  }
-
-  void Count1Inc(uint32_t pos) noexcept {
-    if (!count1_low[pos]++) {
-      ++count1_high[pos];
-    }
-  }
-
-  void Count2Inc(uint32_t pos1, uint32_t pos2) noexcept {
-    if (!count2_low[pos1][pos2]++) {
-      count2_high[pos1][pos2 >> 1] += 1 << ((pos2 & 1) << 2);
-    }
-  }
-
-  uint32_t Count1Next(uint32_t& pos) const noexcept {
-    uint64_t high = Load64(&count1_high[pos]);
-    const uint32_t zero = high ? (std::countr_zero(high) >> 3) : 7;
-    high = (high >> (zero << 3)) & 255;
-    if ((pos += zero) >= kCodeMax || !high) {
-      return 0;
-    }
-    const uint32_t low = count1_low[pos];
-    if (low) {
-      --high;
-    }
-    return static_cast<uint32_t>((high << 8) + low);
-  }
-
-  uint32_t Count2Next(uint32_t pos1, uint32_t& pos2) const noexcept {
-    uint64_t high = Load64(&count2_high[pos1][pos2 >> 1]);
-    high >>= (pos2 & 1) << 2;
-    const uint32_t zero =
-      high ? (std::countr_zero(high) >> 2) : (15 - (pos2 & 1));
-    high = (high >> (zero << 2)) & 15;
-    if ((pos2 += zero) >= kCodeMax || !high) {
-      return 0;
-    }
-    const uint32_t low = count2_low[pos1][pos2];
-    if (low) {
-      --high;
-    }
-    return static_cast<uint32_t>((high << 8) + low);
-  }
-
-  void Clear1() noexcept {
-    std::memset(count1_high, 0, sizeof(count1_high));
-    std::memset(count1_low, 0, sizeof(count1_low));
-  }
-};
+using Counters = detail::Counters<kCodeMax>;
 
 struct Sample {
   std::vector<const uint8_t*> lines;
@@ -435,18 +357,12 @@ struct Builder {
   }
 
   void AddOrInc(Symbol s, uint64_t count) {
-    if (count < (5 * frac) / 128) {
-      return;
-    }
-    const auto gain = static_cast<uint32_t>(count * Length(s));
-    const auto [it, inserted] = candidates.insert({.symbol = s, .gain = gain});
-    if (!inserted) {
-      const_cast<Candidate&>(*it).gain += gain;
+    if (count >= (5 * frac) / 128) {
+      candidates.Add(s, static_cast<uint32_t>(count));
     }
   }
 
   void MakeTable(Table& st) {
-    candidates.clear();
     const uint32_t terminator = st.count ? kCodeBase : st.terminator;
     counters.Count1Set(terminator, 65535);
     const auto terminator_char = static_cast<char>(st.terminator);
@@ -461,40 +377,20 @@ struct Builder {
           static_cast<char>(First(s1)) == terminator_char) {
         continue;
       }
-      for (uint32_t pos2 = 0; pos2 < kCodeBase + st.count; ++pos2) {
-        const uint32_t cnt2 = counters.Count2Next(pos1, pos2);
-        if (!cnt2) {
-          continue;
-        }
+      counters.ForEachCount2(pos1, [&](uint32_t pos2, uint32_t cnt2) {
         const Symbol s2 = st.symbols[pos2];
         if (static_cast<char>(First(s2)) != terminator_char) {
           AddOrInc(Concat(s1, s2), cnt2);
         }
-      }
+      });
     }
-    const auto lower = [](const Candidate& a, const Candidate& b) {
-      if (a.gain != b.gain) {
-        return a.gain < b.gain;
-      }
-      if (a.symbol.num != b.symbol.num) {
-        return a.symbol.num > b.symbol.num;
-      }
-      return Length(a.symbol) < Length(b.symbol);
-    };
-    std::priority_queue<Candidate, std::vector<Candidate>, decltype(lower)>
-      queue{lower,
-            std::vector<Candidate>{candidates.begin(), candidates.end()}};
-    st.Clear();
-    while (st.count < kMaxSymbols && !queue.empty()) {
-      st.Add(queue.top().symbol);
-      queue.pop();
-    }
+    candidates.Pick(st, kMaxSymbols);
   }
 
   const Sample& sample;
   Counters& counters;
   Table& table;
-  containers::FlatHashSet<Candidate, CandidateHash, CandidateEq> candidates;
+  detail::Candidates<Symbol> candidates;
   size_t frac = 128;
 };
 
@@ -536,24 +432,19 @@ EncoderPtr Train(size_t n, const size_t* lengths,
                  const uint8_t* const* strings) {
   SDB_ASSERT(n > 0);
   const Sample sample = MakeSample(n, lengths, strings);
-  auto counters = std::make_unique_for_overwrite<Counters>();
+  auto counters = std::make_unique<Counters>();
   auto work = std::make_unique<Table>();
   work->terminator = Terminator(sample);
   Builder builder{sample, *counters, *work};
   int best_gain = -static_cast<int>(kSampleMax);
-  uint8_t best_counters[2 * kCodeMax];
+  Counters::Count1 best_counters;
   Symbol best_symbols[kCodeMax - kCodeBase];
   uint16_t best_count = 0;
   for (builder.frac = 8;; builder.frac += 30) {
-    if (builder.frac < 128) {
-      std::memset(counters.get(), 0, sizeof(Counters));
-    } else {
-      counters->Clear1();
-    }
+    counters->Clear1();
     const int gain = builder.CompressCount();
     if (gain >= best_gain) {
-      std::memcpy(best_counters, counters->count1_high, kCodeMax);
-      std::memcpy(best_counters + kCodeMax, counters->count1_low, kCodeMax);
+      counters->Save1(best_counters);
       best_count = work->count;
       std::memcpy(best_symbols, work->symbols + kCodeBase,
                   best_count * sizeof(Symbol));
@@ -563,6 +454,7 @@ EncoderPtr Train(size_t n, const size_t* lengths,
       break;
     }
     builder.MakeTable(*work);
+    counters->Clear2();
   }
   EncoderPtr encoder{new Encoder};
   Table& best = encoder->table;
@@ -571,8 +463,7 @@ EncoderPtr Train(size_t n, const size_t* lengths,
   std::memcpy(best.symbols + kCodeBase, best_symbols,
               best_count * sizeof(Symbol));
   work.reset();
-  std::memcpy(counters->count1_high, best_counters, kCodeMax);
-  std::memcpy(counters->count1_low, best_counters + kCodeMax, kCodeMax);
+  counters->Restore1(best_counters);
   builder.MakeTable(best);
   best.Finalize();
   encoder->byte_lim = static_cast<uint8_t>(best.count - best.len_histo[0]);
@@ -791,11 +682,10 @@ class Lanes {
   uint8_t _terminator;
 };
 
-}  // namespace
-
-size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
-                const uint8_t* const* strings, size_t capacity, uint8_t* out,
-                size_t* out_lengths, uint8_t** out_strings) noexcept {
+size_t CompressScalar(const Encoder& encoder, size_t n, const size_t* lengths,
+                      const uint8_t* const* strings, size_t capacity,
+                      uint8_t* out, size_t* out_lengths,
+                      uint8_t** out_strings) noexcept {
   if (n >= kLanes) {
     size_t worst = 0;
     for (size_t i = 0; i < n; ++i) {
@@ -816,6 +706,295 @@ size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
   }
   return CompressAll<false, false>(encoder, n, lengths, strings, capacity, out,
                                    out_lengths, out_strings);
+}
+
+#if defined(__x86_64__)
+constexpr size_t kJobs = 512;
+constexpr size_t kJobLine = 511;
+constexpr uint64_t kStageIn = uint64_t{1} << 18;
+constexpr uint64_t kStageOut = uint64_t{1} << 19;
+
+constexpr uint64_t Job(uint64_t out, uint64_t pos, uint64_t end,
+                       uint64_t cur) noexcept {
+  return out | (pos << 19) | (end << 28) | (cur << 46);
+}
+
+constexpr uint64_t JobOut(uint64_t job) noexcept {
+  return job & (kStageOut - 1);
+}
+
+constexpr uint64_t JobPos(uint64_t job) noexcept {
+  return (job >> 19) & (kJobs - 1);
+}
+
+constexpr uint64_t JobEnd(uint64_t job) noexcept {
+  return (job >> 28) & (kStageIn - 1);
+}
+
+constexpr uint64_t JobCur(uint64_t job) noexcept { return job >> 46; }
+
+template<size_t kUnroll>
+IRS_TARGET_AVX512 IRS_FORCE_INLINE void JobStep(
+  const Table& table, uint8_t* code_base, const uint8_t* stage,
+  std::array<simd::U64x8, kUnroll>& jobs) noexcept {
+  using V = simd::U64x8;
+  const auto* hash = reinterpret_cast<const uint8_t*>(table.hash);
+  V word[kUnroll];
+  V code[kUnroll];
+  V pos[kUnroll];
+  V icl[kUnroll];
+  V num[kUnroll];
+  for (size_t k = 0; k < kUnroll; ++k) {
+    word[k] = simd::Gather64<1>(stage, jobs[k] >> 46);
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    code[k] = simd::Gather64<2>(table.short_codes, word[k] & 0xFFFF);
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    pos[k] = (word[k] & 0xFFFFFF) * 2971215073ULL;
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    pos[k] = ((pos[k] ^ (pos[k] >> 15)) & (kHashSize - 1)) << 4;
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    icl[k] = simd::Gather64<1>(hash + 8, pos[k]);
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    num[k] = simd::Gather64<1>(hash, pos[k]);
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    const V kept = (V{} + ~uint64_t{0}) >> (icl[k] & 0xFF);
+    const uint8_t match = simd::EqualMask64(num[k], word[k] & kept) &
+                          simd::LessMask64(icl[k], V{} + kIclFree);
+    code[k] = simd::Blend64(match, code[k], icl[k] >> 16);
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    simd::Scatter64(code_base, jobs[k] & (kStageOut - 1),
+                    ((word[k] & 0xFF) << 8) | (code[k] & 0xFF));
+  }
+  for (size_t k = 0; k < kUnroll; ++k) {
+    const V c = code[k] & 0xFFFF;
+    jobs[k] += ((c >> kLenBits) << 46) + 1 + ((c >> 8) & 1);
+  }
+}
+
+IRS_TARGET_AVX512 size_t CompressJobs512(const Table& table, uint8_t* code_base,
+                                         const uint8_t* stage,
+                                         const uint64_t* input,
+                                         uint64_t* output, size_t n) noexcept {
+  using V = simd::U64x8;
+  SDB_ASSERT(n >= 3 * 8 && n <= kJobs);
+  const uint64_t* const end = input + n;
+  std::array<V, 3> jobs{};
+  std::array<uint8_t, 3> load = {255, 255, 255};
+  std::array<uint32_t, 3> delta = {8, 8, 8};
+  while (input + delta[0] + delta[1] + delta[2] < end) {
+    for (size_t k = 0; k < 3; ++k) {
+      jobs[k] = simd::ExpandLoad64(jobs[k], load[k], input);
+      input += delta[k];
+    }
+    JobStep(table, code_base, stage, jobs);
+    for (size_t k = 0; k < 3; ++k) {
+      load[k] =
+        simd::EqualMask64(jobs[k] >> 46, (jobs[k] >> 28) & (kStageIn - 1));
+      delta[k] = static_cast<uint32_t>(std::popcount(load[k]));
+      simd::CompressStore64(output, load[k], jobs[k]);
+      output += delta[k];
+    }
+  }
+  const auto processed = static_cast<size_t>(n - (end - input));
+  for (size_t k = 3; k-- > 0;) {
+    const auto unfinished = static_cast<uint8_t>(~load[k]);
+    simd::CompressStore64(output, unfinished, jobs[k]);
+    output += std::popcount(unfinished);
+  }
+  return processed;
+}
+
+class Staged {
+ public:
+  Staged(const Encoder& encoder, uint8_t* stage, uint8_t* code_base) noexcept
+    : _table{encoder.table},
+      _stage{stage},
+      _code_base{code_base},
+      _terminator{static_cast<uint8_t>(encoder.table.terminator)} {}
+
+  size_t Run(size_t n, const size_t* lengths, const uint8_t* const* strings,
+             size_t capacity, uint8_t* dst, size_t* out_lengths,
+             uint8_t** out_strings) noexcept {
+    uint8_t* const lim = dst + capacity;
+    size_t line = 0;
+    size_t in_off = 0;
+    size_t out_off = 0;
+    size_t batch = 0;
+    size_t empty = 0;
+    size_t budget = capacity;
+    while (line < n && out_off <= kStageOut) {
+      const size_t prev = line;
+      size_t cur_off = 0;
+      if (lengths[line] * 2 + 7 > budget) {
+        break;
+      }
+      budget -= lengths[line] * 2;
+      out_strings[line] = nullptr;
+      out_lengths[line] = 0;
+      do {
+        do {
+          const size_t chunk = lengths[line] - cur_off;
+          const uint64_t job = Job(out_off, batch, in_off + chunk, in_off);
+          out_off += 7 + 2 * chunk;
+          if (out_off > kStageOut) {
+            break;
+          }
+          _input[batch] = job;
+          _job_line[batch] = line;
+          if (chunk == 0) {
+            ++empty;
+          } else {
+            std::memcpy(_stage + in_off, strings[line] + cur_off, chunk);
+            in_off += chunk;
+            cur_off += chunk;
+            _stage[in_off++] = _terminator;
+          }
+          if (++batch == kJobs) {
+            break;
+          }
+        } while (cur_off < lengths[line]);
+        if (batch == kJobs || out_off > kStageOut || ++line >= n ||
+            lengths[line] * 2 + 7 > budget) {
+          std::memset(_stage + in_off, 0, sizeof(uint64_t));
+          Flush(batch, empty);
+          for (size_t i = 0; i < batch; ++i) {
+            const size_t row = _job_line[i];
+            const size_t size = JobEnd(_input[i]);
+            if (!out_strings[row]) {
+              out_strings[row] = dst;
+            }
+            out_lengths[row] += size;
+            std::memcpy(dst, _code_base + JobOut(_input[i]), size);
+            dst += size;
+          }
+          in_off = out_off = batch = empty = 0;
+          budget = static_cast<size_t>(lim - dst);
+        }
+      } while (line == prev && out_off <= kStageOut);
+    }
+    return line;
+  }
+
+ private:
+  void Flush(size_t batch, size_t empty) noexcept {
+    if (batch - empty >= 32) {
+      uint16_t order[kJobs + 1] = {};
+      for (size_t i = 0; i < batch; ++i) {
+        ++order[kJobs - (JobEnd(_input[i]) - JobCur(_input[i]))];
+      }
+      for (size_t i = 1; i <= kJobs; ++i) {
+        order[i] += order[i - 1];
+      }
+      uint64_t sorted[kJobs];
+      for (size_t i = 0; i < batch; ++i) {
+        const size_t length = JobEnd(_input[i]) - JobCur(_input[i]);
+        sorted[order[kJobLine - length]++] = _input[i];
+      }
+      size_t done = CompressJobs512(_table, _code_base, _stage, sorted, _output,
+                                    batch - empty);
+      for (; done < batch; ++done) {
+        _output[done] = sorted[done];
+      }
+    } else {
+      std::memcpy(_output, _input, batch * sizeof(uint64_t));
+    }
+    for (size_t i = 0; i < batch; ++i) {
+      uint64_t job = _output[i];
+      uint64_t out_off = JobOut(job);
+      if (JobCur(job) < JobEnd(job)) {
+        const uint8_t* cur = _stage + JobCur(job);
+        const uint8_t* const end = _stage + JobEnd(job);
+        uint8_t* out = _code_base + out_off;
+        while (cur < end) {
+          Step(_table, cur, out);
+        }
+        out_off = static_cast<uint64_t>(out - _code_base);
+      }
+      const uint64_t start = JobOut(_input[JobPos(job)]);
+      _input[JobPos(job)] = Job(start, JobPos(job), out_off - start, 0);
+    }
+  }
+
+  const Table& _table;
+  uint8_t* _stage;
+  uint8_t* _code_base;
+  uint8_t _terminator;
+  uint64_t _input[kJobs];
+  uint64_t _output[kJobs];
+  size_t _job_line[kJobs];
+};
+
+size_t Compress512(const Encoder& encoder, size_t n, const size_t* lengths,
+                   const uint8_t* const* strings, size_t capacity, uint8_t* out,
+                   size_t* out_lengths, uint8_t** out_strings) {
+  size_t in_bytes = 0;
+  size_t out_bytes = 0;
+  for (size_t i = 0; i < n; ++i) {
+    if (lengths[i] <= kJobLine) {
+      in_bytes += lengths[i] + 1;
+      out_bytes += 2 * lengths[i] + 7;
+    }
+  }
+  in_bytes = std::min<size_t>(in_bytes, kStageIn) + sizeof(uint64_t);
+  out_bytes = std::min<size_t>(out_bytes, kStageOut);
+  const auto stage =
+    std::make_unique_for_overwrite<uint8_t[]>(in_bytes + out_bytes);
+  const uint8_t* const begin = out;
+  size_t done = 0;
+  while (done < n) {
+    const bool fits = lengths[done] <= kJobLine;
+    size_t end = done + 1;
+    while (end < n && (lengths[end] <= kJobLine) == fits) {
+      ++end;
+    }
+    const size_t count = end - done;
+    const auto budget = capacity - static_cast<size_t>(out - begin);
+    const size_t compressed =
+      fits
+        ? Staged{encoder, stage.get(), stage.get() + in_bytes}.Run(
+            count, lengths + done, strings + done, budget, out,
+            out_lengths + done, out_strings + done)
+        : CompressScalar(encoder, count, lengths + done, strings + done, budget,
+                         out, out_lengths + done, out_strings + done);
+    if (compressed > 0) {
+      out =
+        out_strings[done + compressed - 1] + out_lengths[done + compressed - 1];
+    }
+    done += compressed;
+    if (compressed < count) {
+      break;
+    }
+  }
+  return done;
+}
+#endif
+
+}  // namespace
+
+size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
+                const uint8_t* const* strings, size_t capacity, uint8_t* out,
+                size_t* out_lengths, uint8_t** out_strings) {
+#if defined(__x86_64__)
+  if (HasAvx512()) {
+    size_t total = 0;
+    for (size_t i = 0; i < n; ++i) {
+      total += lengths[i];
+    }
+    if (total > n * 12 && (n > 64 || total > (size_t{1} << 15))) {
+      return Compress512(encoder, n, lengths, strings, capacity, out,
+                         out_lengths, out_strings);
+    }
+  }
+#endif
+  return CompressScalar(encoder, n, lengths, strings, capacity, out,
+                        out_lengths, out_strings);
 }
 
 uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept {
@@ -851,6 +1030,33 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept {
     decoder.lengths[code++] = 8;
   }
   return static_cast<uint32_t>(pos);
+}
+
+size_t detail::DecompressClipped(const Decoder& decoder, const uint8_t* in,
+                                 const uint8_t* end, uint8_t* begin,
+                                 size_t size, size_t capacity) noexcept {
+  while (in < end) {
+    const uint8_t code = *in++;
+    if (code != kEscape) {
+      const size_t length = decoder.lengths[code];
+      const auto* symbol =
+        reinterpret_cast<const uint8_t*>(&decoder.symbols[code]);
+      for (size_t i = 0; i < length && size + i < capacity; ++i) {
+        begin[size + i] = symbol[i];
+      }
+      size += length;
+    } else {
+      if (in == end) {
+        return kCorrupt;
+      }
+      if (size < capacity) {
+        begin[size] = *in;
+      }
+      ++in;
+      ++size;
+    }
+  }
+  return size;
 }
 
 }  // namespace irs::fsst

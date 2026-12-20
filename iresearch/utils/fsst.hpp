@@ -59,7 +59,7 @@ size_t Export(const Encoder& encoder, uint8_t* out) noexcept;
 
 size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
                 const uint8_t* const* strings, size_t capacity, uint8_t* out,
-                size_t* out_lengths, uint8_t** out_strings) noexcept;
+                size_t* out_lengths, uint8_t** out_strings);
 
 uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept;
 
@@ -77,6 +77,10 @@ IRS_FORCE_INLINE inline void Put(const Decoder& decoder, uint8_t code,
   out += decoder.lengths[code];
 }
 
+size_t DecompressClipped(const Decoder& decoder, const uint8_t* in,
+                         const uint8_t* end, uint8_t* begin, size_t size,
+                         size_t capacity) noexcept;
+
 }  // namespace detail
 
 inline size_t Decompress(const Decoder& decoder, const uint8_t* in,
@@ -91,10 +95,20 @@ inline size_t Decompress(const Decoder& decoder, const uint8_t* in,
       uint64_t block;
       std::memcpy(&block, in, sizeof(block));
       const uint64_t escapes = detail::EscapeMask(block);
-      if (!escapes) {
+      if (!escapes) [[likely]] {
         for (size_t k = 0; k < 8; ++k) {
           detail::Put(decoder, static_cast<uint8_t>(block >> (8 * k)), out);
         }
+        in += 8;
+        continue;
+      }
+      if ((static_cast<uint32_t>(block) & static_cast<uint32_t>(block >> 32) &
+           0x00FF00FFU) == 0x00FF00FFU) {
+        out[0] = static_cast<uint8_t>(block >> 8);
+        out[1] = static_cast<uint8_t>(block >> 24);
+        out[2] = static_cast<uint8_t>(block >> 40);
+        out[3] = static_cast<uint8_t>(block >> 56);
+        out += 4;
         in += 8;
         continue;
       }
@@ -110,8 +124,11 @@ inline size_t Decompress(const Decoder& decoder, const uint8_t* in,
       in += first + 2;
     }
   }
-  const auto left = [&] { return static_cast<size_t>(out - begin); };
-  while (in < end && left() + 8 <= capacity) {
+  const auto size = static_cast<size_t>(out - begin);
+  if (static_cast<size_t>(end - in) * 8 > capacity - size) {
+    return detail::DecompressClipped(decoder, in, end, begin, size, capacity);
+  }
+  while (in < end) {
     const uint8_t code = *in++;
     if (code != kEscape) {
       detail::Put(decoder, code, out);
@@ -122,29 +139,7 @@ inline size_t Decompress(const Decoder& decoder, const uint8_t* in,
       *out++ = *in++;
     }
   }
-  size_t size = left();
-  while (in < end) {
-    const uint8_t code = *in++;
-    if (code != kEscape) {
-      const size_t length = decoder.lengths[code];
-      const auto* symbol =
-        reinterpret_cast<const uint8_t*>(&decoder.symbols[code]);
-      for (size_t i = 0; i < length && size + i < capacity; ++i) {
-        begin[size + i] = symbol[i];
-      }
-      size += length;
-    } else {
-      if (in == end) {
-        return kCorrupt;
-      }
-      if (size < capacity) {
-        begin[size] = *in;
-      }
-      ++in;
-      ++size;
-    }
-  }
-  return size;
+  return static_cast<size_t>(out - begin);
 }
 
 inline size_t DecompressPrefix(const Decoder& decoder, const uint8_t* in,

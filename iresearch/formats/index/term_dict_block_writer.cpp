@@ -35,6 +35,7 @@
 #include "iresearch/formats/index/term_dict_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/bytes_utils.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs::term_dict {
 namespace {
@@ -278,11 +279,12 @@ void Clear(BlockBuilder& block) noexcept {
 
 std::vector<const byte_type*> SampleStarts(const bstring& arena,
                                            std::span<const size_t> lengths) {
-  std::vector<const byte_type*> starts(lengths.size());
+  std::vector<const byte_type*> starts;
+  starts.reserve(lengths.size());
   const auto* start = arena.data();
-  for (size_t i = 0; i != lengths.size(); ++i) {
-    starts[i] = start;
-    start += lengths[i];
+  for (const size_t length : lengths) {
+    starts.push_back(start);
+    start += length;
   }
   return starts;
 }
@@ -291,15 +293,17 @@ bool Compresses(const fsst::Encoder& encoder, const bstring& arena,
                 std::span<const size_t> lengths, uint64_t table_size) {
   auto starts = SampleStarts(arena, lengths);
   const uint64_t raw = arena.size();
-  bstring out(7 + 2 * raw, 0);
-  std::vector<size_t> out_lengths(lengths.size());
-  std::vector<unsigned char*> out_starts(lengths.size());
+  ScratchVector<byte_type> out(7 + 2 * raw);
+  ScratchVector<size_t> out_lengths(lengths.size());
+  ScratchVector<byte_type*> out_starts(lengths.size());
   const size_t done = fsst::Compress(encoder, lengths.size(), lengths.data(),
                                      starts.data(), out.size(), out.data(),
                                      out_lengths.data(), out_starts.data());
+  if (done != lengths.size()) {
+    return false;
+  }
   const uint64_t coded = absl::c_accumulate(out_lengths, uint64_t{0});
-  return done == lengths.size() &&
-         raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
+  return raw * 100 >= coded * kFsstMinRatioPct + table_size * 100;
 }
 
 void AppendEntry(VarColumns& columns, bool restart, size_t lcp,

@@ -42,7 +42,8 @@ SUFFIX_SERVICES = {
     "_chscan": ("clickhouse",),
 }
 DEPENDS = {"iceberg": ("minio",)}
-DATA_SERVICES = {"${RESOURCES}/tests/iceberg": "iceberg-data", "${TEST_RESOURCES}": "resources"}
+DATA_SERVICES = {"${RESOURCES}/tests/iceberg": "iceberg-data",
+                 "${RESOURCES}/tests/pdf": "pdf-data", "${TEST_RESOURCES}": "resources"}
 TEST_RESOURCES = "tests/resources"
 DUCKDB_S3_BUCKETS = ("test-bucket", "test-bucket-2", "test-bucket-public")
 DUCKDB_S3_PRESIGNED = {
@@ -237,6 +238,9 @@ class ServiceSet:
 
     def _start_iceberg_data(self):
         subprocess.run([str(REPO / "scripts" / "ensure_iceberg_fixture.sh")], check=True)
+
+    def _start_pdf_data(self):
+        subprocess.run([str(REPO / "scripts" / "ensure_pdf_fixture.sh")], check=True, timeout=300)
 
     def _start_resources(self):
         check_out(REPO, TEST_RESOURCES)

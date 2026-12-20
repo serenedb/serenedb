@@ -56,6 +56,10 @@ The `sdb_functions()` table function lists every function built into the server.
 
 Besides the columns above, `sdb_functions()` has a `parameters` column with the parameter names and a `description` column with a short description of the function, where one exists.
 
+## PDF Functions
+
+[PDF functions](pdf.md#read-page-text) read text, positioned fragments, tables, and metadata from PDF files and create or modify PDF documents.
+
 ## Nested Functions
 
 SereneDB has seven [nested data types](../types/index.md#nested--composite-types). The table links each one to its type page and to the page with its functions:

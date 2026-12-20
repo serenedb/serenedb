@@ -85,7 +85,7 @@ std::vector<std::string> CreateIndexInfo::ExpressionsToList() const {
 }
 
 std::string CreateIndexInfo::ExpressionsToString() const {
-	return absl::StrJoin(std::views::iota(idx_t{0}, parsed_expressions.size()), ", ",
+	return absl::StrJoin(std::views::iota(size_t{0}, parsed_expressions.size()), ", ",
 	                     [this](std::string *out, idx_t i) { ExpressionToSQL(out, *this, i); });
 }
 

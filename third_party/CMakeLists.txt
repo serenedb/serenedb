@@ -458,6 +458,11 @@ sdb_add_module(fmt)
 
 sdb_add_module(libxml2 DIR libxml2-cmake)
 
+if(NOT IRESEARCH_BENCH)
+    sdb_add_module(freetype DIR freetype-cmake)
+    sdb_add_module(podofo DIR podofo-cmake NO_WARNINGS)
+endif()
+
 ################################################################################
 ## cmark-gfm
 ################################################################################

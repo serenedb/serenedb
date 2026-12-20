@@ -2188,9 +2188,9 @@ void PgWireSession::DescribePortal(Portal& portal) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
     return;
   }
-  const auto plan =
+  portal.plan =
     ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
-  auto& prepared = *plan;
+  auto& prepared = *portal.plan;
   const auto return_type = prepared.GetStatementProperties().return_type;
   if (return_type != duckdb::StatementReturnType::QUERY_RESULT) {
     WriteEmptyFrame(this->_send, PQ_MSG_NO_DATA);
@@ -2222,17 +2222,24 @@ PlanPtr PgWireSession::ResolvePlan(Statement& stmt, const PlanPtr& plan,
                         ? DeclaredNumericParamType(*plan, stmt, i, values)
                         : ResolveExpectedType(*plan, stmt.TypeHints(), i));
   }
-  if (auto cached = stmt.Resolution(plan, hints)) {
-    return cached;
+  auto result = stmt.Resolution(plan, hints);
+  if (!result) {
+    auto resolved =
+      PrepareInternal(stmt.Source()->Copy(), &hints, stmt.Entry(), true);
+    if (resolved->HasError()) {
+      return plan;
+    }
+    result = PlanPtr{std::move(resolved)};
+    if (plan == stmt.Plan()) {
+      stmt.SetResolution(hints, result);
+    }
   }
-  auto resolved = PrepareInternal(stmt.Source()->Copy(), &hints, stmt.Entry(),
-                                  /*custom=*/true);
-  if (resolved->HasError()) {
-    return plan;
-  }
-  PlanPtr result{std::move(resolved)};
-  if (plan == stmt.Plan()) {
-    stmt.SetResolution(std::move(hints), result);
+  if (!values.empty() &&
+      !result->GetStatementProperties().bound_all_parameters) {
+    auto resolved = PrepareInternal(stmt.Source()->Copy(), &hints, stmt.Entry(),
+                                    true, values);
+    ThrowIfError(*resolved);
+    result = PlanPtr{std::move(resolved)};
   }
   return result;
 }
@@ -2242,14 +2249,17 @@ std::unique_ptr<duckdb::PreparedStatement> PgWireSession::PrepareInternal(
   duckdb::optional_ptr<
     const duckdb::case_insensitive_map_t<duckdb::LogicalType>>
     hints,
-  const std::shared_ptr<duckdb::PreparedStatementEntry>& entry, bool custom) {
+  const std::shared_ptr<duckdb::PreparedStatementEntry>& entry, bool custom,
+  std::span<const duckdb::Value> values) {
   const auto internal = _connection_ctx->InternalStatements();
+  if (custom) {
+    return _conn->context->PrepareCustomPlan(entry, std::move(statement), hints,
+                                             values);
+  }
   if (!entry) {
     return _conn->Prepare(std::move(statement), hints);
   }
-  return custom ? _conn->context->PrepareCustomPlan(entry, std::move(statement),
-                                                    hints)
-                : _conn->context->Replan(entry, std::move(statement), hints);
+  return _conn->context->Replan(entry, std::move(statement), hints);
 }
 
 void PgWireSession::HandleDescribe(std::string_view payload) {
@@ -2369,9 +2379,13 @@ void PgWireSession::PlanPortal(Portal& portal) {
   // session's own, so the portal's plan is revalidated here too, not only at
   // Bind. Nothing to re-plan once the portal is driving: the pipeline is
   // already running against the plan it started with.
+  const auto previous = portal.stmt->Plan();
   RevalidatePlan(*portal.stmt);
-  portal.plan = ResolvePlan(*portal.stmt, portal.stmt->Plan(),
-                            portal.bind_info.param_values);
+  if (previous != portal.stmt->Plan()) {
+    portal.plan = portal.stmt->Plan();
+  }
+  portal.plan =
+    ResolvePlan(*portal.stmt, portal.plan, portal.bind_info.param_values);
   if (!portal.stmt->DescribedShapeMatches(*portal.plan)) {
     // PG's plancache guard (fixed_result): a re-plan changed the row type
     // away from the one the client was last told, and it has not asked

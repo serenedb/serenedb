@@ -208,6 +208,7 @@ list(
     inet
     spatial
     markdown
+    pdf
     clickhouse_scanner
     arrow
 )
@@ -221,6 +222,7 @@ add_subdirectory(autocomplete)
 add_subdirectory(inet)
 add_subdirectory(spatial)
 add_subdirectory(markdown)
+add_subdirectory(pdf)
 add_subdirectory(clickhouse)
 add_subdirectory(arrow)
 add_subdirectory(shell)

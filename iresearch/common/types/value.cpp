@@ -1792,7 +1792,7 @@ std::string Value::NestedToSQLString(const Value &value, const std::function<std
 		auto &struct_values = StructValue::GetChildren(value);
 		// a single-element tuple needs a trailing comma to round-trip: (1,) - otherwise (1) is just grouping
 		return absl::StrCat(is_unnamed ? "(" : "{",
-		                    absl::StrJoin(std::views::iota(idx_t {0}, struct_values.size()), ", ",
+		                    absl::StrJoin(std::views::iota(size_t {0}, struct_values.size()), ", ",
 		                                  [&](std::string *out, idx_t i) {
 			                                  if (!is_unnamed) {
 				                                  SQLStringFormatter()(out, child_types[i].first);

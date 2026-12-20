@@ -42,6 +42,7 @@ add_library(
     network_pg_startup_test.cpp
     network_proxy_protocol_test.cpp
     network_router_test.cpp
+    pdf_layout_test.cpp
     pointer_union_test.cpp
     query_prepared_cache_test.cpp
     query_result_on_finished_test.cpp

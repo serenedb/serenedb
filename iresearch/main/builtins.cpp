@@ -51,6 +51,7 @@ void DatabaseInstance::RegisterBuiltins() {
 	RegisterAzure(builtins);
 	RegisterSpatial(builtins);
 	RegisterMarkdown(builtins);
+	RegisterPdf(builtins);
 	RegisterClickhouseScanner(builtins);
 	RegisterArrow(builtins);
 #endif

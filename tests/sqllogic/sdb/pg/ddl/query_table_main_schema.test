@@ -1,0 +1,21 @@
+statement ok
+CREATE SCHEMA main;
+
+statement ok
+CREATE TABLE main.src AS SELECT 1 AS x;
+
+statement ok
+CREATE TABLE public.src AS SELECT 2 AS x;
+
+query
+SELECT x FROM query_table('main.src');
+----
+x
+1
+
+query
+SELECT x FROM query_table(['main.src', 'public.src']) ORDER BY x;
+----
+x
+1
+2

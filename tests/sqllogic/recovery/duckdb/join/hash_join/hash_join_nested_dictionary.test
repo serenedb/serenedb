@@ -247,7 +247,7 @@ statement ok
 SET threads=1;
 
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 # Representation checks require the nested payload on the build side.
 statement ok

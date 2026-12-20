@@ -904,8 +904,6 @@ void IEJoinLocalSourceState::SplitPayloads(DataChunk &chunk) {
 	//	Extract the payloads from a merged chunk
 	auto &op = gsource.op;
 	const auto left_cols = op.children[0].get().GetTypes().size();
-	lpayload.Reset();
-	rpayload.Reset();
 	for (column_t col_idx = 0; col_idx < chunk.ColumnCount(); ++col_idx) {
 		if (col_idx < left_cols) {
 			lpayload.data[col_idx].Reference(chunk.data[col_idx]);
@@ -913,6 +911,8 @@ void IEJoinLocalSourceState::SplitPayloads(DataChunk &chunk) {
 			rpayload.data[col_idx - left_cols].Reference(chunk.data[col_idx]);
 		}
 	}
+	lpayload.SetCardinalityUnsafe(chunk.size());
+	rpayload.SetCardinalityUnsafe(chunk.size());
 }
 
 const SelectionVector *IEJoinLocalSourceState::ApplyArbitraryPredicate(DataChunk &chunk) {
@@ -985,9 +985,17 @@ void IEJoinLocalSourceState::ResolveSimpleJoin(ExecutionContext &context) {
 
 			//	Apply any tail conditions
 			if (conditions.size() > 2) {
-				//	Strip out remaining left side duplicates
 				auto sel = ApplyTailConditions();
-				result_count = FilterSemiJoin(sel);
+				if (op.predicate) {
+					result_count = lpayload.size();
+					for (idx_t i = 0; i < result_count; ++i) {
+						lsel[i] = lsel[sel->get_index(i)];
+					}
+					lsel.resize(result_count);
+				} else {
+					//	Strip out remaining left side duplicates
+					result_count = FilterSemiJoin(sel);
+				}
 
 				//	If we filtered out everything, go back for more
 				if (result_count == 0) {
@@ -1195,7 +1203,8 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 		op.SliceSortedPayload(rpayload, right_table, *right_iterator, right_chunk_state, right_block_index, rsel,
 		                      *right_scan_state);
 
-		auto sel = ApplyTailConditions();
+		const auto tail_sel = ApplyTailConditions();
+		auto predicate_sel = FlatVector::IncrementalSelectionVector();
 
 		//	If we filtered out everything, go back for more
 		result_count = lpayload.size();
@@ -1206,7 +1215,7 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 		//	Apply any arbitrary predicate
 		MergePayloads(chunk);
 		if (op.predicate) {
-			sel = ApplyArbitraryPredicate(chunk);
+			predicate_sel = ApplyArbitraryPredicate(chunk);
 			result_count = chunk.size();
 			if (!result_count) {
 				continue;
@@ -1218,14 +1227,17 @@ void IEJoinLocalSourceState::ResolveComplexJoin(ExecutionContext &context, DataC
 		op.ProjectResult(chunk, result);
 
 		// found matches: mark the found matches if required
+		const auto pair_index = [&](idx_t i) {
+			return tail_sel->get_index(predicate_sel->get_index(i));
+		};
 		if (left_table.found_match) {
 			for (idx_t i = 0; i < result_count; i++) {
-				StoreRacy(left_table.found_match[left_base + lsel[sel->get_index(i)]], true);
+				StoreRacy(left_table.found_match[left_base + lsel[pair_index(i)]], true);
 			}
 		}
 		if (right_table.found_match) {
 			for (idx_t i = 0; i < result_count; i++) {
-				StoreRacy(right_table.found_match[right_base + rsel[sel->get_index(i)]], true);
+				StoreRacy(right_table.found_match[right_base + rsel[pair_index(i)]], true);
 			}
 		}
 		result.Verify(context.client.db);

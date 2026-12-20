@@ -6,7 +6,7 @@ control substitution on
 # description: Shared hash join emission preserves dictionaries across matched and unmatched rows
 
 statement ok
-SET enable_caching_operators=false;
+SET debug_enable_caching_operators=false;
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side,join_filter_pushdown,statistics_propagation,compressed_materialization';

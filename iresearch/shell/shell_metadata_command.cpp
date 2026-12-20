@@ -518,6 +518,15 @@ MetadataResult DisplaySchemas(ShellState &state, const std::vector<std::string> 
 	return MetadataResult::SUCCESS;
 }
 
+MetadataResult EditQuery(ShellState &state, const std::vector<std::string> &args) {
+	if (state.safe_mode) {
+		state.Print(PrintOutput::STDERR, ".edit cannot be used in -safe mode\n");
+		return MetadataResult::FAIL;
+	}
+	state.Print(PrintOutput::STDERR, "Command \"edit\" is unsupported in the current version of the CLI\n");
+	return MetadataResult::FAIL;
+}
+
 MetadataResult RunShellCommand(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
 		state.Print(PrintOutput::STDERR, ".sh/.system cannot be used in -safe mode\n");
@@ -840,6 +849,10 @@ MetadataResult SetPager(ShellState &state, const std::vector<std::string> &args)
 	} else if (args[1] == "automatic") {
 		state.pager_mode = PagerMode::PAGER_AUTOMATIC;
 	} else {
+		if (state.safe_mode) {
+			state.Print(PrintOutput::STDERR, ".pager cannot be used in -safe mode\n");
+			return MetadataResult::FAIL;
+		}
 		state.pager_command = args[1];
 	}
 	return MetadataResult::SUCCESS;
@@ -879,7 +892,7 @@ static const MetadataCommand metadata_commands[] = {
     },
     {"display_colors", 0, DisplayColors, "[bold|underline]", "Display all terminal colors and their names", 0, ""},
     {"echo", 2, ToggleEcho, "on|off", "Turn command echo on or off", 3, ""},
-    {"edit", 0, nullptr, "", "Opens an external text editor to edit a query.", 0,
+    {"edit", 0, EditQuery, "", "Opens an external text editor to edit a query.", 0,
      "Notes:\n\t* The editor is read from the environment variables\n\t  {ENV}EDITOR, EDITOR, VISUAL in-order\n\t* "
      "If "
      "none of these are set, the default editor is vi\n\t* \\e can be used as an alias for .edit"},

@@ -78,7 +78,9 @@ What lives in a server's catalog or session needs a server: the `pg_catalog` and
 
 ## Safe mode
 
-`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+`--safe`, or `.safe_mode` inside a session, turns off everything that reaches outside the engine: file and network access from SQL (reading and writing files, `COPY`, remote URLs), the dot commands `.shell`, `.system`, `.edit`, `.read`, `.import`, `.output`, `.once`, `.cd` and `.log`, and the backslash commands `\e`, `\i`, `\o`, `\g` with a file and `\copy`. It also locks the configuration for the rest of the session. The built-in documentation keeps working, since it is part of the binary, so `serenedb shell --safe -c ".docs <topic>"` gives a script or an agent the docs and nothing else.
+
+Safe mode prints results directly to the terminal, even if a pager was enabled earlier or set through `SDB_PAGER` or `PAGER`. The shell refuses `.pager <command>` in safe mode.
 
 To let a session read and write a few locations only, allow them first and switch safe mode on afterwards:
 

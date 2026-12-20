@@ -986,6 +986,14 @@ def test_echo_command(shell, command):
     result = test.run()
     result.check_stdout('42')
 
+def test_edit_from_a_script(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".edit")
+    )
+    result = test.run()
+    result.check_stderr('Command "edit" is unsupported')
+
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_system_pwd_command(shell):
     test = (

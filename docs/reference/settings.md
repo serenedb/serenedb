@@ -635,8 +635,8 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `sdb_rendering` | How values in text-format results are written. `postgres` writes them as PostgreSQL does, such as `{1,2}` and `t`. `duckdb` writes them as a cast to `VARCHAR` does, such as `[1, 2]` and `true`. Binary-format results do not change, and `COPY` takes its own `RENDERING` option. | `VARCHAR` | `SESSION` | `user` | `postgres` |
 | `search_path` | The schemas searched, in order, for names written without a schema, separated by commas. | `VARCHAR` | `SESSION` | `user` | `"$user", public` |
 | `server_encoding` | The character set encoding of the server. | `VARCHAR` | read-only | `internal` | `UTF8` |
-| `server_version` | The PostgreSQL version the server reports to clients. | `VARCHAR` | read-only | `internal` | `18.6` |
-| `server_version_num` | The PostgreSQL version the server reports, as a number. | `INTEGER` | read-only | `internal` | `180006` |
+| `server_version` | The PostgreSQL version the server reports to clients. | `VARCHAR` | read-only | `internal` | `18.7` |
+| `server_version_num` | The PostgreSQL version the server reports, as a number. | `INTEGER` | read-only | `internal` | `180007` |
 | `session_authorization` | The user of the session, as `SET SESSION AUTHORIZATION` sets it. | `VARCHAR` | `SESSION` | `user` | the user who connected |
 | `session_replication_role` | Which triggers fire. `origin` and `local` fire the triggers enabled with `ENABLE TRIGGER`. `replica` fires only those enabled with `ENABLE REPLICA TRIGGER` and skips foreign key checks. Triggers enabled with `ENABLE ALWAYS` fire in every role, and the apply worker of a subscription runs as `replica`. | `VARCHAR` | `SESSION` | `superuser` | `origin` |
 | `standard_conforming_strings` | Accepted for PostgreSQL compatibility. Backslashes in `'...'` strings are ordinary characters, and `off` gives a warning that it is not enforced. | `BOOLEAN` | `SESSION` | `user` | `on` |

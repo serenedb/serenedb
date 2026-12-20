@@ -542,13 +542,6 @@
       "paths": ["third_party/tdigest"]
     },
     {
-      "name": "TCMalloc",
-      "url": "https://github.com/google/tcmalloc",
-      "license": "Apache-2.0",
-      "files": ["third_party/tcmalloc/LICENSE"],
-      "paths": ["third_party/tcmalloc"]
-    },
-    {
       "name": "TPC-DS dsdgen",
       "url": "https://www.tpc.org/tpcds",
       "license": "LicenseRef-TPC-EULA",

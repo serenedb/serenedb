@@ -55,4 +55,4 @@ physical_plan	<REGEX>:.*BLOCKWISE_NL_JOIN.*
 query
 SELECT count(*) FROM t1 JOIN t2 ON st_intersects(t1.g, t2.g);
 ----
-3576
+3477

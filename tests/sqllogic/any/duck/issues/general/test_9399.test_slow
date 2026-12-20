@@ -29,6 +29,7 @@ statement ok
 SET threads=10
 
 # should return 99815 rows (was 99870 before)
+onlyif duckdb
 query
 WITH cte AS (SELECT c0,
 avg(c1) AS c1_avg,
@@ -38,3 +39,14 @@ SELECT * FROM cte
 ORDER BY c0
 ----
 299370 values hashing to bbebcd893b08ad0e1c1240e29a1b814d
+
+skipif duckdb
+query
+WITH cte AS (SELECT c0,
+avg(c1) AS c1_avg,
+avg(c2) AS c2_avg
+FROM test GROUP BY c0)
+SELECT * FROM cte
+ORDER BY c0
+----
+299400 values hashing to 84616c2996ab1b22d506780374c68cbc

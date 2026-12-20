@@ -52,16 +52,26 @@ which declare what those files define. docs/reference/postgresql-compatibility/d
 must list every PostgreSQL type. --check verifies every output is current
 without writing anything; without the third_party/postgres submodule it checks
 only those three, and not whether the type page lists every PostgreSQL type.
+
+server/pg/catalog/generated/generated_from names the PostgreSQL commit the
+outputs come from, and --check fails while the submodule points elsewhere, with
+or without its checkout. The submodule is upstream PostgreSQL and is not
+checked out by default: `git submodule update --init --checkout
+third_party/postgres` fetches it.
 """
 
 import argparse
 import os
 import sys
 
+import generated_from
 from pg_catalog import (builtins, claims, control, functions, privileges,
                         relations, roles, source, time_zones, views)
-from pg_catalog.common import REPO_ROOT, write
+from pg_catalog.common import GENERATED_DIR, REPO_ROOT, write
 from pg_catalog.generator import Generator
+
+SUBMODULE = 'third_party/postgres'
+STAMP = os.path.join(GENERATED_DIR, 'generated_from')
 
 
 def outputs():
@@ -88,7 +98,8 @@ def main():
     args = parser.parse_args()
     if not args.check and not source.available():
         parser.error('third_party/postgres has no catalog sources; run '
-                     'git submodule update --init third_party/postgres')
+                     'git submodule update --init --checkout '
+                     'third_party/postgres')
     texts = outputs()
     if args.check:
         stale = [path for path, text in texts.items()
@@ -96,9 +107,12 @@ def main():
         for path in stale:
             print(f'{os.path.relpath(path, REPO_ROOT)} is stale; rerun '
                   f'scripts/generate_pg_catalog.py', file=sys.stderr)
-        return 1 if stale else 0
+        moved = generated_from.check(STAMP, SUBMODULE,
+                                     'scripts/generate_pg_catalog.py')
+        return 1 if stale or moved else 0
     for path, text in texts.items():
         write(path, text)
+    generated_from.write(STAMP, SUBMODULE)
     return 0
 
 

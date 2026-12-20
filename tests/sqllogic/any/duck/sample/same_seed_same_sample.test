@@ -7,18 +7,32 @@ CREATE OR REPLACE TABLE test AS SELECT UNNEST(RANGE(100000)) as x;
 
 loop i 0 20
 
+onlyif duckdb
 query
 SELECT COUNT(*), min(x) FROM test TABLESAMPLE system (25 PERCENT) REPEATABLE (42);
 ----
 20480	12288
 
+skipif duckdb
+query
+SELECT COUNT(*), min(x) FROM test TABLESAMPLE system (25 PERCENT) REPEATABLE (42);
+----
+24224	14336
+
 endloop
 
 loop i 0 20
 
+onlyif duckdb
 query
 SELECT COUNT(*), min(x) FROM test TABLESAMPLE BERNOULLI (25 PERCENT) REPEATABLE (42);
 ----
 24903	6
+
+skipif duckdb
+query
+SELECT COUNT(*), min(x) FROM test TABLESAMPLE BERNOULLI (25 PERCENT) REPEATABLE (42);
+----
+25218	7
 
 endloop

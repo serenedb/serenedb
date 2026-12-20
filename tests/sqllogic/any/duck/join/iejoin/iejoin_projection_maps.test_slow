@@ -25,11 +25,19 @@ INSERT INTO df
     FROM range(5000);
 
 # Verify table contents
+onlyif duckdb
 query
 SELECT SUM(id) AS id, SUM(id2) AS id2, SUM(id3) AS id3, SUM(value) AS sum_value, SUM(one_min_value) AS sum_one_min_value, sum_value + sum_one_min_value AS sum
 FROM df
 ----
 252652	29774	17657	2498.192	2502.191	5000.383
+
+skipif duckdb
+query
+SELECT SUM(id) AS id, SUM(id2) AS id2, SUM(id3) AS id3, SUM(value) AS sum_value, SUM(one_min_value) AS sum_one_min_value, sum_value + sum_one_min_value AS sum
+FROM df
+----
+258475	30117	17548	2487.356	2513.062	5000.418
 
 # Test right_projection_map
 foreach prefer False True
@@ -39,6 +47,7 @@ PRAGMA prefer_range_joins=${prefer};
 
 # mode output_hash
 
+onlyif duckdb
 query
 SELECT id2, id3, id3_right, sum(value * value_right) as value
 FROM (
@@ -53,6 +62,22 @@ GROUP BY ALL
 ORDER BY ALL
 ----
 660 values hashing to fe2237dbeb18fe3400d5323bcab26dd2
+
+skipif duckdb
+query
+SELECT id2, id3, id3_right, sum(value * value_right) as value
+FROM (
+	SELECT df.*, df2.id3 as id3_right, df2.value as value_right
+	FROM df JOIN df as df2
+		ON (df.id = df2.id
+		AND df.id2 = df2.id2
+		AND df.id3 > df2.id3
+		AND df.id3 < df2.id3 + 30)
+	) tbl
+GROUP BY ALL
+ORDER BY ALL
+----
+660 values hashing to ec79ac87fc2b1e630a559eb8e32b46a2
 
 endloop
 

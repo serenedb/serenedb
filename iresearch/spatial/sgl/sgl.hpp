@@ -10,13 +10,8 @@
 #include <cstring>
 #include <limits>
 
-#ifdef DUCKDB_SPATIAL_EXTENSION
 #include "iresearch/common/assert.hpp"
 #define SGL_ASSERT(x) D_ASSERT(x)
-#else
-#include <cassert>
-#define SGL_ASSERT(x) assert(x)
-#endif
 
 //======================================================================================================================
 // Allocator

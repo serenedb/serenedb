@@ -106,7 +106,6 @@ jobs:
           paths=()
           [[ " $SUITE_ARGS " == *" --suite croaring "* ]] && paths+=(third_party/croaring)
           [[ " $SUITE_ARGS " == *" --suite re2 "* ]] && paths+=(third_party/re2)
-          [[ " $SUITE_ARGS " == *pg-regress* ]] && paths+=(third_party/postgres)
           if ((${#paths[@]})); then
             git submodule update --init --depth=1 -- "${paths[@]}"
           fi

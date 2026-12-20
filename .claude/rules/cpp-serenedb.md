@@ -18,6 +18,8 @@ DuckDB and its extensions are part of `iresearch/`, and their code is our code n
 - What you change there leaves as our code, with our types, containers, errors and names. That is the function or class you work on, not the file around it: a larger rewrite is a PR of its own.
 - Its wrappers and aliases of `std` types (`duckdb::vector`, `unique_ptr`, `make_uniq`, `string`, `mutex`, ...) are gone; its own types are used only where its APIs take them.
 - A bug in it is fixed here. Look first whether upstream DuckDB has fixed it, and port that fix. Upstream's newer work is ported by theme, one issue each ([the list](https://github.com/serenedb/serenedb/issues/3266)): as our code, with its tests, and the PR names the upstream commits.
+- In those issues an unticked item is to do. Tick it when work starts and name the PR; once it is merged, or found not needed, move it to the issue's collapsed Done comment.
+- The lists are extended mechanically, from git: every upstream change after our fork points, on main and the release branches (not release-only work), including the upstreams of the libraries DuckDB bundled. What we already have goes straight to Done; code we dropped together with its tests is not tracked.
 
 ## Files
 

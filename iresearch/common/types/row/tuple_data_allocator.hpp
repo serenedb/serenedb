@@ -74,6 +74,8 @@ public:
 	idx_t RowBlockCount() const;
 	//! Number of heap blocks
 	idx_t HeapBlockCount() const;
+	//! Bytes of the row and heap blocks, including their unused capacity
+	idx_t GetBlockAllocationSize() const;
 	//! Sets the partition index of this tuple data allocator
 	void SetPartitionIndex(idx_t index);
 	//! Gets the partition index of this tuple data allocator

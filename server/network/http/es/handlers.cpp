@@ -1139,7 +1139,7 @@ class RootHandler final : public HttpHandler {
                         http::HttpResponseWriter& writer) override {
     WriteJson(writer, HttpStatus::Ok,
               R"({"name":"serenedb","cluster_name":"serenedb","version":{)"
-              R"("number":"8.11.0","build_flavor":"default"},)"
+              R"("number":"9.6.0","build_flavor":"default"},)"
               R"("tagline":"You Know, for Search"})");
     co_return {};
   }

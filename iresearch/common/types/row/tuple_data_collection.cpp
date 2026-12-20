@@ -7,6 +7,7 @@
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 
 #include "iresearch/common/printer.hpp"
+#include "iresearch/common/reference_map.hpp"
 #include "iresearch/common/row_operations/row_operations.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/common/types/row/tuple_data_allocator.hpp"
@@ -114,6 +115,24 @@ idx_t TupleDataCollection::ChunkCount() const {
 
 idx_t TupleDataCollection::SizeInBytes() const {
 	return data_size + stl_allocator->AllocationSize();
+}
+
+idx_t TupleDataCollection::GetBlockAllocationSize() const {
+	if (segments.empty() || (segments.size() == 1 && segments[0] && segments[0]->allocator == allocator)) {
+		return allocator->GetBlockAllocationSize();
+	}
+	reference_set_t<TupleDataAllocator> allocators;
+	allocators.insert(*allocator);
+	for (const auto &segment : segments) {
+		if (segment) {
+			allocators.insert(*segment->allocator);
+		}
+	}
+	idx_t result = 0;
+	for (auto &entry : allocators) {
+		result += entry.get().GetBlockAllocationSize();
+	}
+	return result;
 }
 
 void TupleDataCollection::Unpin() {

@@ -708,8 +708,10 @@ std::unique_ptr<LogicalOperator> LateMaterialization::Optimize(std::unique_ptr<L
 	default:
 		break;
 	}
-	for (auto &child : op->children) {
-		child = Optimize(std::move(child));
+	for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
+		ChildSelection selection(*op, child_idx);
+		op->children[child_idx] = Optimize(std::move(op->children[child_idx]));
+		selection.Restore();
 	}
 	LogicalProjection::TryInlineChild(*op, final_projections);
 	return op;

@@ -13,6 +13,7 @@
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
@@ -99,9 +100,9 @@ std::string HivePartitioning::EscapeValue(std::string_view input) {
 	}
 	// percent-encode the first character so the value gets its own directory while still unescaping back to the
 	// original value
-	static constexpr const char *HEX_DIGIT = "0123456789ABCDEF";
 	const auto first = static_cast<unsigned char>(result[0]);
-	const char percent_encoded[] = {'%', HEX_DIGIT[first >> 4], HEX_DIGIT[first & 15]};
+	char percent_encoded[3] = {'%'};
+	absl::BytesToHexStringInternal<true>(&first, percent_encoded + 1, 1);
 	return absl::StrCat(std::string_view(percent_encoded, sizeof(percent_encoded)), std::string_view(result).substr(1));
 }
 

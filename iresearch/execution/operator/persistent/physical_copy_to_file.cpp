@@ -2681,9 +2681,10 @@ std::vector<std::vector<Value>> PartitionedCopyState::FinishTask(const Partition
 	}
 
 	if (hash_group_completed) {
+		std::unique_ptr<PartitionedCopyHashGroup> completed_hash_group;
 		absl::MutexLock global_guard(lock);
 		std::erase(active_groups, group_idx);
-		finished_hash_group.reset();
+		completed_hash_group = std::move(finished_hash_group);
 	}
 	return partitions_to_finalize;
 }

@@ -93,9 +93,11 @@ add_library(
     cloud/httpfs_test.cpp
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/bitpacking_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/parquet_decoder_tests.cpp
     duckdb/row_lexer_tests.cpp
     duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
@@ -183,6 +185,7 @@ add_library(
     search/idf_test.cpp
     search/index_reader_test.cpp
     search/indri_dirichlet_test.cpp
+    search/inline_posting_test.cpp
     search/levenshtein_filter_test.cpp
     search/lm_test.cpp
     search/masked_leaf_test.cpp
@@ -205,6 +208,7 @@ add_library(
     search/raw_tf_test.cpp
     search/regexp_filter_test.cpp
     search/score_constant_test.cpp
+    search/score_filter_test.cpp
     search/score_prune_norm_merge_test.cpp
     search/score_prune_scoring_test.cpp
     search/score_prune_test.cpp
@@ -226,10 +230,12 @@ add_library(
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
     utils/bit_utils_tests.cpp
+    utils/bitpack_test.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
     utils/lazy_test.cpp
     utils/compression_test.cpp
+    utils/crypto_hash_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
     utils/json_leaf_test.cpp
@@ -241,6 +247,7 @@ add_library(
     utils/numeric_utils_test.cpp
     utils/object_pool_tests.cpp
     utils/pg_errcodes_test.cpp
+    utils/ranked_multiset_test.cpp
     utils/re2_literal_finder_test.cpp
     utils/re2_owned_dfa_test.cpp
     utils/re2_required_literal_test.cpp
@@ -251,6 +258,7 @@ add_library(
     network/io_thread_pool_test.cpp
     network/stream_test.cpp
     network/stream_tls_test.cpp
+    parallel/shared_steps_test.cpp
     pg/client_test.cpp
     pg/conninfo_test.cpp
     pg/frame_reader_test.cpp
@@ -259,10 +267,12 @@ add_library(
     pg/wire_test.cpp
     utils/number_of_cores_test.cpp
     utils/registry_test.cpp
+    utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
     utils/string_tests.cpp
     utils/utf8_utils_test.cpp
+    utils/wavelet_matrix_test.cpp
     utils/wildcard_utils_test.cpp
     utils/wkb_parser_test.cpp
     utils/write_helpers.cpp

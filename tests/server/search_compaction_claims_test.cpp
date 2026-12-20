@@ -110,8 +110,7 @@ TEST_F(CompactionClaimsTest, AClaimTakesAtMostTheInputsMax) {
 }
 
 TEST_F(CompactionClaimsTest, AClaimStaysWithinTheDocsAMergeTakes) {
-  const ::tests::EmptySegment most{
-    static_cast<irs::doc_id_t>(irs::kMergeDocsMax - 1)};
+  const ::tests::EmptySegment most{irs::doc_limits::kMaxDocs - 1};
   const ::tests::EmptySegment one{1};
   const ::tests::EmptySegment past{1};
   const std::vector<irs::SegmentView> segments{most, one, past};
@@ -134,7 +133,7 @@ TEST_F(CompactionClaimsTest, ASingleSegmentWithDeletesIsRewritten) {
     ASSERT_EQ(1, before.size());
     files = ::tests::FilesOf(before[0], before[0].Base().Files().kinds).size();
     irs::DocRemovalBuilder removal;
-    removal.Add(0, irs::doc_limits::min());
+    removal.Add(0, irs::doc_limits::kMin);
     _dir.Remove(*std::move(removal).Finish(before));
   }
   EXPECT_EQ(0, _dir.RemoveReleased());

@@ -15,6 +15,7 @@
 #include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
@@ -125,10 +126,18 @@ static std::string ExtractIcebergScanPath(const std::string &sql) {
 	return sql.substr(start, end - start);
 }
 
+static std::vector<Identifier> ParseEntryName(const std::string &input_string, const char *kind) {
+	auto qualified_name = QualifiedName::ParseComponents(input_string);
+	if (qualified_name.empty() || absl::c_any_of(qualified_name, [](const Identifier &part) { return part.empty(); })) {
+		throw InvalidInputException("Invalid %s name '%s': empty identifier", kind, input_string);
+	}
+	return qualified_name;
+}
+
 optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &retriever, std::string &input_string,
                                                        AclMode use) {
 	auto &context = retriever.GetContext();
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
+	auto qualified_name = ParseEntryName(input_string, "table");
 	auto default_db = DatabaseManager::GetDefaultDatabase(context);
 	auto &catalog = Catalog::GetCatalog(context, Identifier(default_db));
 	switch (qualified_name.size()) {
@@ -162,7 +171,7 @@ optional_ptr<CatalogEntry> IcebergUtils::GetTableEntry(CatalogEntryRetriever &re
 
 optional_ptr<SchemaCatalogEntry> IcebergUtils::GetSchemaEntry(CatalogEntryRetriever &retriever, std::string &input_string,
                                                               AclMode use) {
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
+	auto qualified_name = ParseEntryName(input_string, "schema");
 	auto default_db = DatabaseManager::GetDefaultDatabase(retriever.GetContext());
 
 	switch (qualified_name.size()) {

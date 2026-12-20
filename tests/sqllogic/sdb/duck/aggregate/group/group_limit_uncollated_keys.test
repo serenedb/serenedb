@@ -1,0 +1,293 @@
+show-column-names false
+control comparemode duckdb
+
+# description: interval keys inside a MAP, a UNION or an exported list or struct state, which sort by their spelling but group by their value, and inside casts to CREATE TYPE types, which the binder collates, keep every group and every row of the result under ORDER BY or LIMIT, and so do MAP, ARRAY and UNION keys without them
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE mv AS
+SELECT CASE WHEN i % 2 = 0 THEN MAP {1: INTERVAL 30 DAY} ELSE MAP {1: INTERVAL 1 MONTH} END m FROM range(4096) t(i)
+
+statement ok
+CREATE TABLE mo AS
+SELECT CASE WHEN i < 2048 THEN MAP {1: INTERVAL 1 MONTH} ELSE MAP {1: INTERVAL 45 DAY} END m, i % 2 AS x
+FROM range(4096) t(i)
+
+query
+SELECT m, count(*) FROM mo GROUP BY m, x ORDER BY m LIMIT 1
+----
+{"(1,\\"45 days\\")"}	1024
+
+query
+SELECT m, count(*) FROM mo GROUP BY m ORDER BY m LIMIT 1
+----
+{"(1,\\"45 days\\")"}	2048
+
+query
+SELECT DISTINCT m FROM mo ORDER BY m LIMIT 1
+----
+{"(1,\\"45 days\\")"}
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT m, count(*) FROM mo GROUP BY m, x ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT m, count(*) FROM mo GROUP BY m, x ORDER BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT DISTINCT m FROM mo ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT DISTINCT m FROM mo ORDER BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+statement ok
+CREATE TABLE uv AS
+SELECT union_value(d := CASE WHEN i % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END) u FROM range(4096) t(i)
+
+statement ok
+CREATE TYPE interval_struct AS STRUCT(d INTERVAL)
+
+statement ok
+CREATE TABLE sv (s interval_struct)
+
+statement ok
+INSERT INTO sv SELECT {'d': CASE WHEN i % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END} FROM range(4096) t(i)
+
+query
+SELECT count(*) FROM mv GROUP BY m ORDER BY m LIMIT 1
+----
+4096
+
+query
+SELECT count(*) FROM mv GROUP BY m LIMIT 1
+----
+4096
+
+query
+SELECT count(*) FROM uv GROUP BY u ORDER BY u LIMIT 1
+----
+4096
+
+query
+SELECT count(*) FROM uv GROUP BY u LIMIT 1
+----
+4096
+
+query
+EXPLAIN SELECT count(*) FROM uv GROUP BY u LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
+
+query
+SELECT count(*) FROM sv GROUP BY s ORDER BY s LIMIT 1
+----
+4096
+
+query
+SELECT count(*) FROM sv GROUP BY s LIMIT 1
+----
+4096
+
+query
+EXPLAIN SELECT count(*) FROM mv GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT count(*) FROM mv GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT count(*) FROM uv GROUP BY u ORDER BY u LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT count(*) FROM uv GROUP BY u ORDER BY u LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT count(*) FROM mv GROUP BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
+
+query
+EXPLAIN SELECT count(*) FROM sv GROUP BY s LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+
+statement ok
+CREATE TYPE interval_list AS INTERVAL[]
+
+statement ok
+CREATE TABLE iv AS SELECT CASE WHEN i % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END d FROM range(4096) t(i)
+
+query
+SELECT count(*) FROM iv GROUP BY [d]::interval_list LIMIT 1
+----
+4096
+
+query
+SELECT c FROM (SELECT {'o': {'d': d}::interval_struct} AS s, count(*) AS c FROM iv GROUP BY s LIMIT 1)
+----
+4096
+
+query
+EXPLAIN SELECT count(*) FROM iv GROUP BY [d]::interval_list LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+
+query
+EXPLAIN SELECT c FROM (SELECT {'o': {'d': d}::interval_struct} AS s, count(*) AS c FROM iv GROUP BY s LIMIT 1)
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+
+query
+EXPLAIN SELECT m, count(*) FROM (SELECT MAP {1: '12:00:00+01'::TIMETZ} AS m) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT m, count(*) FROM (SELECT MAP {1: '12:00:00+01'::TIMETZ} AS m) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT m, count(*) FROM (SELECT MAP {1: '101'::BIT} AS m) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT m, count(*) FROM (SELECT MAP {1: '101'::BIT} AS m) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+query
+EXPLAIN SELECT m, count(*) FROM (SELECT MAP {1: 1::VARIANT} AS m) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+EXPLAIN SELECT m, count(*) FROM (SELECT MAP {1: 1::VARIANT} AS m) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*TOP_N.*HASH_GROUP_BY.*
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE mv_split AS
+SELECT CASE WHEN i < 245760 THEN MAP {1: INTERVAL 1 MONTH} ELSE MAP {1: INTERVAL 30 DAY} END m
+FROM range(491520) t(i)
+
+query
+SELECT count(*), sum(c) FROM (SELECT m, count(*) c FROM mv_split GROUP BY m ORDER BY m LIMIT 2)
+----
+1	491520
+
+query
+SELECT count(*), sum(c) FROM (SELECT m, count(*) c FROM mv_split GROUP BY m LIMIT 2)
+----
+1	491520
+
+statement ok
+CREATE TABLE ivs AS SELECT i % 2 AS g, CASE WHEN i % 2 = 0 THEN INTERVAL 30 DAY ELSE INTERVAL 1 MONTH END AS d FROM range(4096) t(i)
+
+query
+SELECT count(*) FROM (SELECT g, list(d ORDER BY d) EXPORT_STATE AS st FROM ivs GROUP BY g) GROUP BY st LIMIT 1
+----
+2
+
+query
+EXPLAIN SELECT count(*) FROM (SELECT g, list(d ORDER BY d) EXPORT_STATE AS st FROM ivs GROUP BY g) GROUP BY st LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
+
+query
+SELECT count(*) FROM (SELECT g, avg(d) EXPORT_STATE AS st FROM ivs GROUP BY g) GROUP BY st LIMIT 1
+----
+2
+
+query
+EXPLAIN SELECT count(*) FROM (SELECT g, avg(d) EXPORT_STATE AS st FROM ivs GROUP BY g) GROUP BY st LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 1.*
+
+query
+SELECT count(*), sum(c) FROM (SELECT m, count(*) AS c FROM (SELECT MAP {d: 1} AS m FROM iv) GROUP BY m ORDER BY m LIMIT 1)
+----
+1	4096
+
+query
+EXPLAIN SELECT m, count(*) AS c FROM (SELECT MAP {d: 1} AS m FROM iv) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+SELECT count(*), sum(c) FROM (SELECT m, count(*) AS c FROM (SELECT MAP {1: [d]} AS m FROM iv) GROUP BY m ORDER BY m LIMIT 1)
+----
+1	4096
+
+query
+EXPLAIN SELECT m, count(*) AS c FROM (SELECT MAP {1: [d]} AS m FROM iv) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+SELECT count(*), sum(c) FROM (SELECT m, count(*) AS c FROM (SELECT MAP {1: [d, d]::INTERVAL[2]} AS m FROM iv) GROUP BY m ORDER BY m LIMIT 1)
+----
+1	4096
+
+query
+EXPLAIN SELECT m, count(*) AS c FROM (SELECT MAP {1: [d, d]::INTERVAL[2]} AS m FROM iv) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<!REGEX>:.*(Group Limit|HASH_GROUP_BY.*Top:).*
+
+query
+SELECT m, count(*) AS c FROM (SELECT MAP {i % 3: i % 5} AS m FROM range(4096) t(i)) GROUP BY m ORDER BY m LIMIT 1
+----
+{"(0,0)"}	274
+
+query
+EXPLAIN SELECT m, count(*) AS c FROM (SELECT MAP {i % 3: i % 5} AS m FROM range(4096) t(i)) GROUP BY m ORDER BY m LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+
+query
+SELECT a, count(*) AS c FROM (SELECT [i % 3, i % 5]::INTEGER[2] AS a FROM range(4096) t(i)) GROUP BY a ORDER BY a LIMIT 1
+----
+{0,0}	274
+
+query
+EXPLAIN SELECT a, count(*) AS c FROM (SELECT [i % 3, i % 5]::INTEGER[2] AS a FROM range(4096) t(i)) GROUP BY a ORDER BY a LIMIT 1
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 1.*
+
+query
+SELECT count(*), sum(c) FROM (SELECT u, count(*) AS c FROM (SELECT union_value(x := i % 3) AS u FROM range(4096) t(i)) GROUP BY u LIMIT 3)
+----
+3	4096
+
+query
+EXPLAIN SELECT u, count(*) AS c FROM (SELECT union_value(x := i % 3) AS u FROM range(4096) t(i)) GROUP BY u LIMIT 3
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 3.*

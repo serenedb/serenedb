@@ -116,8 +116,10 @@ inline std::unique_ptr<PostingsCursor> MaskPostings(
 inline std::unique_ptr<PostingsCursor> MaskPostings(
   const irs::SegmentView& segment, const irs::TermReader& field,
   const irs::PostingMeta& meta,
-  irs::IndexFeatures features = irs::IndexFeatures::None) {
-  return MaskPostings(segment, PostingsOf(field, meta, features), features);
+  irs::IndexFeatures features = irs::IndexFeatures::None,
+  const irs::PostingPositions& positions = {}) {
+  return MaskPostings(segment, PostingsOf(field, meta, features, positions),
+                      features);
 }
 
 class IndexTestBase : public virtual TestParamBase<index_test_context> {
@@ -132,7 +134,7 @@ class IndexTestBase : public virtual TestParamBase<index_test_context> {
   const index_t& index() const { return _index; }
   index_t& index() { return _index; }
 
-  irs::doc_id_t GetPostingsBlockSize() const;
+  uint32_t GetPostingsBlockSize() const;
 
   irs::SegmentSession open_writer(const IndexDir& dir,
                                   OpenMode mode = kOmCreate,

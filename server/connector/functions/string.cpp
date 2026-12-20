@@ -27,7 +27,6 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <fast_float/fast_float.h>
-#include <openssl/evp.h>
 #include <re2/re2.h>
 #include <simdutf.h>
 #include <util/utf.h>
@@ -52,6 +51,7 @@
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/utf8_utils.hpp>
@@ -1420,21 +1420,20 @@ void Crc32cFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-template<const EVP_MD* (*Digest)()>
+template<typename Hash>
 void ShaFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                  duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, duckdb::string_t>(
     args.data[0], result, args.size(), [&](duckdb::string_t data) {
-      std::array<unsigned char, EVP_MAX_MD_SIZE> digest{};
-      unsigned int size = 0;
-      if (EVP_Digest(data.GetData(), data.GetSize(), digest.data(), &size,
-                     Digest(), nullptr) != 1) {
-        THROW_SQL_ERROR(
-          ERR_CODE(ERRCODE_INTERNAL_ERROR),
-          ERR_MSG("could not compute ", EVP_MD_get0_name(Digest()), " hash"));
-      }
-      return duckdb::StringVector::AddStringOrBlob(
-        result, reinterpret_cast<const char*>(digest.data()), size);
+      Hash hash;
+      hash.Update(data.AsView());
+      auto digest =
+        duckdb::StringVector::EmptyString(result, Hash::kDigestSize);
+      hash.Finish(std::span<uint8_t, Hash::kDigestSize>{
+        reinterpret_cast<uint8_t*>(digest.GetDataWriteable()),
+        Hash::kDigestSize});
+      digest.Finalize();
+      return digest;
     });
 }
 
@@ -1982,11 +1981,11 @@ void RegisterPgStringFunctions(duckdb::DatabaseInstance& db) {
   loader.AddFunction(duckdb::ScalarFunction{
     "crc32c", {blob}, duckdb::LogicalType::BIGINT, Crc32cFunction});
   loader.AddFunction(
-    duckdb::ScalarFunction{"sha224", {blob}, blob, ShaFunction<EVP_sha224>});
+    duckdb::ScalarFunction{"sha224", {blob}, blob, ShaFunction<irs::Sha224>});
   loader.AddFunction(
-    duckdb::ScalarFunction{"sha384", {blob}, blob, ShaFunction<EVP_sha384>});
+    duckdb::ScalarFunction{"sha384", {blob}, blob, ShaFunction<irs::Sha384>});
   loader.AddFunction(
-    duckdb::ScalarFunction{"sha512", {blob}, blob, ShaFunction<EVP_sha512>});
+    duckdb::ScalarFunction{"sha512", {blob}, blob, ShaFunction<irs::Sha512>});
 
   {
     duckdb::ScalarFunctionSet set{"parse_ident"};

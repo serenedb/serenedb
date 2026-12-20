@@ -87,7 +87,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     CheckQuery(MakeFilter(kUnregisteredFieldId, "A"), Docs{}, Costs{0}, rdr);
 
     // search : single term
-    CheckQuery(MakeFilter(kNameId, "A"), Docs{1}, Costs{1}, rdr);
+    CheckQuery(MakeFilter(kNameId, "A"), Docs{0}, Costs{1}, rdr);
 
     {
       irs::ByTerm q = MakeFilter(kNameId, "A");
@@ -102,8 +102,8 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     // search : all terms
     CheckQuery(
       MakeFilter(kSameId, "xyz"),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       Costs{32}, rdr);
 
     // search : empty result
@@ -260,7 +260,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{21};
+      std::vector<irs::doc_id_t> expected{20};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -284,7 +284,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{22};
+      std::vector<irs::doc_id_t> expected{21};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -307,7 +307,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{13};
+      std::vector<irs::doc_id_t> expected{12};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -331,7 +331,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{13};
+      std::vector<irs::doc_id_t> expected{12};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -354,7 +354,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 5, 7, 9, 10};
+      std::vector<irs::doc_id_t> expected{0, 4, 6, 8, 9};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -378,7 +378,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 5, 7, 9, 10};
+      std::vector<irs::doc_id_t> expected{0, 4, 6, 8, 9};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -401,7 +401,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 5, 7, 9, 10};
+      std::vector<irs::doc_id_t> expected{0, 4, 6, 8, 9};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -425,7 +425,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
 
       tests::PreparedFilter prepared{query, rdr};
 
-      std::vector<irs::doc_id_t> expected{1, 5, 7, 9, 10};
+      std::vector<irs::doc_id_t> expected{0, 4, 6, 8, 9};
       std::vector<irs::doc_id_t> actual;
 
       for (size_t i = 0, n = rdr.size(); i < n; ++i) {
@@ -470,7 +470,7 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
         finish_docs_with_term += term->docs_with_term;
       };
 
-      std::set<irs::doc_id_t> expected{31, 32};
+      std::set<irs::doc_id_t> expected{30, 31};
       tests::PreparedFilter prep{filter, rdr, &scorer};
       irs::ColumnArgsFetcher fetcher;
       auto docs = prep.ExecuteScored(0, fetcher);
@@ -517,13 +517,13 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     CheckQuery(MakeFilter(kUnregisteredFieldId, "A"), Docs{}, rdr);
 
     // search : single term
-    CheckQuery(MakeFilter(kNameId, "A"), Docs{1}, rdr);
+    CheckQuery(MakeFilter(kNameId, "A"), Docs{0}, rdr);
 
     // search : all terms
     CheckQuery(
       MakeFilter(kSameId, "xyz"),
-      Docs{1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15, 16,
-           17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32},
+      Docs{0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10, 11, 12, 13, 14, 15,
+           16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31},
       rdr);
 
     // search : empty result
@@ -553,11 +553,11 @@ class TermFilterTestCase : public tests::FilterTestCaseBase {
     }
 
     auto rdr = open_reader();
-    CheckQuery(MakeFilter(kFieldsSchemaId, "FirstName"), Docs{28, 167, 194},
+    CheckQuery(MakeFilter(kFieldsSchemaId, "FirstName"), Docs{27, 166, 193},
                rdr);
 
     // address to the [SDD-179]
-    CheckQuery(MakeFilter(kNameSchemaId, "Product"), Docs{32}, rdr);
+    CheckQuery(MakeFilter(kNameSchemaId, "Product"), Docs{31}, rdr);
   }
 
   void ByTermNoCollector() {

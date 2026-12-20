@@ -75,7 +75,7 @@ class SplitDict {
     std::string_view root;
     const SegmentNorms* norms;
     ScorerPtr scorer;
-    doc_id_t docs;
+    uint32_t docs;
     MergedDocOrder order;
     MergeMemory* memory = nullptr;
   };

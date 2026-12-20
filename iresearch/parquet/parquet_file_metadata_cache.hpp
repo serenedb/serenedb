@@ -21,12 +21,12 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/timestamp.hpp"
+#include "iresearch/utils/crypto_hash.hpp"
 #include <memory>
 
 namespace duckdb {
 struct CachingFileHandle;
 class ClientContext;
-class EncryptionUtil;
 class ParquetEncryptionConfig;
 
 enum class ParquetCacheValidity { VALID, INVALID, UNKNOWN };
@@ -51,9 +51,11 @@ struct ParquetFooterView {
 
 class ParquetFileMetadataCache : public ObjectCacheEntry {
 public:
+	using EncryptionKeyHash = irs::Digest<irs::Sha256::kDigestSize>;
+
 	ParquetFileMetadataCache(std::unique_ptr<ParquetFooterView> footer, CachingFileHandle &handle,
 	                         std::unique_ptr<GeoParquetFileMetadata> geo_metadata, bool encrypted,
-	                         std::string encryption_key_hash, idx_t footer_size);
+	                         const EncryptionKeyHash &encryption_key_hash, idx_t footer_size);
 	~ParquetFileMetadataCache() override = default;
 
 	//! The decoded footer, and its root
@@ -67,7 +69,7 @@ public:
 	const duckdb_parquet::FileCryptoMetaData *crypto_metadata;
 	//! SHA256 fingerprint of the footer encryption key used to decrypt the cached metadata
 	//! Here we store the hash of the key to avoid key leak
-	std::string encryption_key_hash;
+	EncryptionKeyHash encryption_key_hash;
 
 	//! Parquet footer size
 	idx_t footer_size;
@@ -79,9 +81,8 @@ public:
 
 	bool IsEncrypted() const;
 	bool CanUseMetadataStatistics(const std::shared_ptr<ParquetEncryptionConfig> &encryption_config,
-	                              optional_ptr<const std::string> encryption_key_hash = nullptr) const;
-	static std::string CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config,
-	                                      const EncryptionUtil &encryption_util);
+	                              optional_ptr<const EncryptionKeyHash> encryption_key_hash = nullptr) const;
+	static EncryptionKeyHash CreateEncryptionKeyHash(const ParquetEncryptionConfig &encryption_config);
 	bool IsValid(CachingFileHandle &new_handle) const;
 	//! Return if a cache entry is valid.
 	ParquetCacheValidity IsValid(const OpenFileInfo &info, ClientContext &context) const;

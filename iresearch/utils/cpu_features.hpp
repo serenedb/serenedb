@@ -45,6 +45,8 @@
 #if !defined(__ARM_FEATURE_DOTPROD)
 #define IRS_DOTPROD_DISPATCH 1
 #endif
+#define IRS_TARGET_I8MM __attribute__((target("i8mm")))
+#define IRS_TARGET_SVE __attribute__((target("sve")))
 #else
 #define IRS_TARGET_DOTPROD
 #endif
@@ -57,6 +59,7 @@ struct CpuFeatures {
   bool avx512_vpopcntdq = false;
   bool avx512_vnni = false;
   bool dotprod = false;
+  bool i8mm = false;
   bool sve = false;
   bool sve2 = false;
   uint32_t sve_bytes = 0;
@@ -80,6 +83,8 @@ inline bool HasAvx512Vpopcntdq() noexcept {
 inline bool HasAvx512Vnni() noexcept { return GetCpuFeatures().avx512_vnni; }
 
 inline bool HasDotprod() noexcept { return GetCpuFeatures().dotprod; }
+
+inline bool HasI8mm() noexcept { return GetCpuFeatures().i8mm; }
 
 inline bool HasSve() noexcept { return GetCpuFeatures().sve; }
 

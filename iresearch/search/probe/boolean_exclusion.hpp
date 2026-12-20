@@ -52,9 +52,7 @@ Node::ptr ExclusionMaker<Scoring, P>::Make(const BooleanQuery& query,
   const uint64_t docs_count = segment.Docs();
   uint64_t lead = detail::IncludeCandidates(must, must_filters, segment);
   if (no_must && min_match != 0) {
-    lead = std::min(docs_count,
-                    detail::LeadCandidates(should, should_filters,
-                                           static_cast<doc_id_t>(docs_count)));
+    lead = std::min(docs_count, detail::LeadCandidates(should, should_filters));
   }
   const auto reach = std::max<uint64_t>(
     1, docs_count == 0 ? 0 : interrogations * lead / docs_count);

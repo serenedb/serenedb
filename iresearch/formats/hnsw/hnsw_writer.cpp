@@ -730,12 +730,11 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   std::vector<uint32_t> remap(src_rows, kHnswInvalidNode);
   uint64_t rank = 0;
   auto mask = MakeGenericDocsMask(donor.reader->Deleted());
-  const auto end = static_cast<doc_id_t>(src_rows + doc_limits::min());
-  VisitLive(mask, doc_limits::min(), end,
-            [&](doc_id_t window, std::span<const uint32_t> live) {
+  VisitLive(mask, doc_limits::kMin, src_rows,
+            [&](uint32_t window, std::span<const uint32_t> live) {
               const auto base = donor.out_base + rank;
               if (base + live.size() <= rows) {
-                auto* out = remap.data() + (window - doc_limits::min());
+                auto* out = remap.data() + window;
                 for (size_t i = 0; i != live.size(); ++i) {
                   out[live[i]] = static_cast<uint32_t>(base + i);
                 }

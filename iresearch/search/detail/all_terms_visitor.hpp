@@ -35,8 +35,13 @@ template<typename State>
 class AllTermsVisitor : public FilterVisitor, util::Noncopyable {
  public:
   AllTermsVisitor(State& state, BlendedTermsCollector* collector,
-                  uint32_t thread, const byte_type* stats) noexcept
-    : _state{state}, _collector{collector}, _stats{stats}, _thread{thread} {}
+                  uint32_t thread, const byte_type* stats,
+                  bool positions = false) noexcept
+    : _state{state},
+      _collector{collector},
+      _stats{stats},
+      _thread{thread},
+      _positions{positions} {}
 
   void Prepare(const SegmentView&, const TermReader& field,
                TermIterator& terms) noexcept final {
@@ -52,7 +57,11 @@ class AllTermsVisitor : public FilterVisitor, util::Noncopyable {
       _collector->Collect(_thread, _terms->value(), meta);
     }
 
-    _state.Push(meta, boost, _stats);
+    if (_positions) {
+      _state.Push(meta, _terms->positions(), boost, _stats);
+    } else {
+      _state.Push(meta, boost, _stats);
+    }
     return true;
   }
 
@@ -61,6 +70,7 @@ class AllTermsVisitor : public FilterVisitor, util::Noncopyable {
   BlendedTermsCollector* _collector;
   const byte_type* _stats;
   uint32_t _thread;
+  bool _positions;
   TermIterator* _terms{};
 };
 

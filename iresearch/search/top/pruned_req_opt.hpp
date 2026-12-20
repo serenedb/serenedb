@@ -53,6 +53,8 @@ class PrunedReqOpt : public Root {
   PrunedReqOpt(PrunedReqOpt&&) = delete;
   PrunedReqOpt& operator=(PrunedReqOpt&&) = delete;
 
+  score_t OutsideMax() const noexcept final { return _optional.RootMax(); }
+
   void Run(doc_id_t min, doc_id_t max, LoserScoreCollector& collector) final {
     for (auto doc = _lead.Seek(min); doc < max;) {
       const auto threshold = collector.ScoreThreshold();

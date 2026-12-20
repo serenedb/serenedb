@@ -33,8 +33,7 @@ public:
 	explicit DictionaryDecoder(ColumnReader &reader);
 
 public:
-	void InitializeDictionary(idx_t dictionary_size, optional_ptr<const TableFilter> filter,
-	                          optional_ptr<TableFilterState> filter_state, bool has_defines);
+	void InitializeDictionary(idx_t dictionary_size, optional_ptr<TableFilterState> filter_state, bool has_defines);
 	void InitializePage();
 	idx_t Read(uint8_t *defines, idx_t read_count, Vector &result, idx_t result_offset);
 	void Skip(uint8_t *defines, idx_t skip_count);

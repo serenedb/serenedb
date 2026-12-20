@@ -102,7 +102,7 @@ public:
 			return row_offset - chunk_count;
 		}
 		bool Sliced() const {
-			return slices != nullptr;
+			return static_cast<bool>(slices);
 		}
 		idx_t PendingRows() const {
 			return RowCount() - row_offset;
@@ -134,7 +134,6 @@ public:
 		GroupedAggregateHashTable &ht;
 		std::unique_ptr<TupleDataCollection> &data;
 		ValidityMask &alive;
-		const bool keep_pinned;
 		std::unique_ptr<PartitionedTupleData> slices;
 		optional_ptr<TupleDataCollection> current;
 		TupleDataScanState scan_state;
@@ -144,6 +143,7 @@ public:
 		idx_t slice_offset = 0;
 		idx_t slice_chunks = 0;
 		idx_t group_count = 0;
+		const bool keep_pinned;
 		bool rescans = false;
 	};
 

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <bit>
+
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/result_modifier.hpp"
@@ -39,14 +41,21 @@ enum WindowBounds : uint8_t {
 	FRAME_END
 };
 
-// C++ 11 won't do this automatically...
-struct WindowBoundsHash {
-	inline uint64_t operator()(const WindowBounds &value) const {
-		return value;
+class WindowBoundsSet {
+public:
+	void insert(WindowBounds bound) {
+		members |= uint32_t(1) << bound;
 	}
-};
+	idx_t count(WindowBounds bound) const {
+		return (members >> bound) & 1;
+	}
+	idx_t size() const {
+		return idx_t(std::popcount(members));
+	}
 
-using WindowBoundsSet = irs::containers::NodeHashSet<WindowBounds, WindowBoundsHash>;
+private:
+	uint32_t members = 0;
+};
 
 struct WindowFunctionInfo {
 	DUCKDB_API virtual ~WindowFunctionInfo();

@@ -4,9 +4,12 @@
 #include <string>
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/simd.hpp"
 
 #include <absl/algorithm/container.h>
+#include <array>
 #include <bit>
 #include <span>
 
@@ -25,107 +28,51 @@ SelectionData::SelectionData(idx_t count) {
 SelectionData::~SelectionData() = default;
 
 namespace {
-struct BooleanSelectionTable {
-	sel_t positions[256][8] {};
-	uint8_t counts[256] {};
+constexpr idx_t WORD_ROWS = 64;
 
-	constexpr BooleanSelectionTable() {
-		for (idx_t mask = 0; mask < 256; mask++) {
-			for (idx_t bit = 0; bit < 8; bit++) {
-				if (mask & (1U << bit)) {
-					positions[mask][counts[mask]++] = static_cast<sel_t>(bit);
-				}
-			}
+template <bool MAPPED>
+uint64_t MatchMask(const bool *matches, const sel_t *selection, const idx_t first) {
+	using Flags = irs::simd::U8x32;
+	std::array<bool, WORD_ROWS> mapped;
+	const auto *flags = matches + first;
+	if constexpr (MAPPED) {
+		for (idx_t i = 0; i < WORD_ROWS; i++) {
+			mapped[i] = matches[selection[first + i]];
 		}
+		flags = mapped.data();
 	}
-};
-
-constexpr BooleanSelectionTable BOOLEAN_SELECTION_TABLE;
-
-struct SelectedBooleanValues {
-	const bool *matches;
-	const sel_t *selection;
-
-	bool operator[](idx_t index) const {
-		return matches[selection[index]];
-	}
-	SelectedBooleanValues operator+(idx_t offset) const {
-		return {matches, selection + offset};
-	}
-};
-
-template <class T>
-uint64_t BooleanSelectionWord(T matches) {
-	// Pack values without depending on bool's object representation.
-	uint8_t bytes[8];
-	for (idx_t i = 0; i < 8; i++) {
-		bytes[i] = matches[i];
-	}
-	return BSwapIfBE(Load<uint64_t>(bytes));
+	const auto low = irs::simd::MoveMask(irs::simd::Load<Flags>(flags) != 0);
+	const auto high = irs::simd::MoveMask(irs::simd::Load<Flags>(flags + sizeof(Flags)) != 0);
+	return uint64_t(low) | (uint64_t(high) << sizeof(Flags));
 }
 
-template <class T>
-uint8_t BooleanSelectionMask(T matches) {
-	// Pack eight 0/1 bytes into their corresponding bits.
-	const auto word = BooleanSelectionWord(matches);
-	return static_cast<uint8_t>((word * UINT64_C(0x0102040810204080)) >> 56);
-}
-
-void WriteBooleanSelection(sel_t *result, sel_t base, uint8_t mask) {
-	// Stage the positions so the compiler can vectorize the writes.
-	sel_t positions[8];
-	for (idx_t j = 0; j < 8; j++) {
-		positions[j] = base + BOOLEAN_SELECTION_TABLE.positions[mask][j];
-	}
-	memcpy(result, positions, sizeof(positions));
-}
-
-template <class T, bool MATCH>
-idx_t SelectFromBooleanLoop(T matches, idx_t count, sel_t *result, idx_t offset) {
-	idx_t result_count = 0;
-	idx_t i = 0;
-	for (; i + 8 <= count; i += 8) {
-		const auto mask = BooleanSelectionMask(matches + i) ^ (MATCH ? 0 : 255);
-		const auto base = UnsafeNumericCast<sel_t>(offset + i);
-		WriteBooleanSelection(result + result_count, base, mask);
-		result_count += BOOLEAN_SELECTION_TABLE.counts[mask];
-	}
-	for (; i < count; i++) {
-		result[result_count] = UnsafeNumericCast<sel_t>(offset + i);
-		result_count += MATCH ? matches[i] : !matches[i];
-	}
-	return result_count;
-}
-
-template <class T>
-idx_t PartitionFromBooleanLoop(T matches, idx_t count, sel_t *true_result, sel_t *false_result, idx_t offset) {
+template <bool MAPPED, bool HAS_TRUE, bool HAS_FALSE>
+idx_t SelectMatches(const bool *matches, const sel_t *selection, const idx_t count, sel_t *true_result,
+                    sel_t *false_result, const idx_t offset) {
 	idx_t true_count = 0;
 	idx_t i = 0;
-	for (; i + 8 <= count; i += 8) {
-		const auto mask = BooleanSelectionMask(matches + i);
+	for (; i + WORD_ROWS <= count; i += WORD_ROWS) {
+		const auto mask = MatchMask<MAPPED>(matches, selection, i);
 		const auto base = UnsafeNumericCast<sel_t>(offset + i);
-		const auto false_count = i - true_count;
-		WriteBooleanSelection(true_result + true_count, base, mask);
-		WriteBooleanSelection(false_result + false_count, base, mask ^ 255);
-		true_count += BOOLEAN_SELECTION_TABLE.counts[mask];
+		if constexpr (HAS_TRUE) {
+			irs::MaterializeBits(base, mask, true_result + true_count);
+		}
+		if constexpr (HAS_FALSE) {
+			irs::MaterializeBits(base, ~mask, false_result + (i - true_count));
+		}
+		true_count += UnsafeNumericCast<idx_t>(std::popcount(mask));
 	}
 	for (; i < count; i++) {
-		true_result[true_count] = UnsafeNumericCast<sel_t>(offset + i);
-		false_result[i - true_count] = UnsafeNumericCast<sel_t>(offset + i);
-		true_count += matches[i];
+		const auto row = UnsafeNumericCast<sel_t>(offset + i);
+		if constexpr (HAS_TRUE) {
+			true_result[true_count] = row;
+		}
+		if constexpr (HAS_FALSE) {
+			false_result[i - true_count] = row;
+		}
+		true_count += matches[MAPPED ? selection[i] : i];
 	}
 	return true_count;
-}
-
-template <class T>
-idx_t SelectFromBooleanInternal(T matches, idx_t count, sel_t *true_result, sel_t *false_result, idx_t offset) {
-	if (!false_result) {
-		return SelectFromBooleanLoop<T, true>(matches, count, true_result, offset);
-	}
-	if (!true_result) {
-		return count - SelectFromBooleanLoop<T, false>(matches, count, false_result, offset);
-	}
-	return PartitionFromBooleanLoop(matches, count, true_result, false_result, offset);
 }
 } // namespace
 
@@ -150,11 +97,15 @@ idx_t SelectionVector::SelectFromBoolean(const bool *matches, optional_ptr<const
 	}
 	auto true_result = true_sel ? true_sel->data() : nullptr;
 	auto false_result = false_sel ? false_sel->data() : nullptr;
-	if (indexed) {
-		return SelectFromBooleanInternal(SelectedBooleanValues {matches, match_sel->data()}, count, true_result,
-		                                 false_result, offset);
-	}
-	return SelectFromBooleanInternal(matches, count, true_result, false_result, offset);
+	const auto selection = indexed ? match_sel->data() : nullptr;
+	return irs::Resolve(selection, [&]<bool MAPPED> {
+		return irs::Resolve(true_result, [&]<bool HAS_TRUE> {
+			return irs::Resolve(false_result, [&]<bool HAS_FALSE> {
+				return SelectMatches<MAPPED, HAS_TRUE, HAS_FALSE>(matches, selection, count, true_result, false_result,
+				                                                  offset);
+			});
+		});
+	});
 }
 
 void SelectionVector::Sort(idx_t count) {
@@ -187,7 +138,6 @@ idx_t SelectionVector::SliceInPlace(const SelectionVector &source, idx_t count) 
 namespace {
 
 constexpr idx_t SPARSE_WORD_ROWS = 4;
-constexpr idx_t WORD_ROWS = 64;
 
 template <bool MAPPED, idx_t SPARSE_ROWS>
 idx_t SelectMaskRows(const uint64_t *mask, idx_t count, sel_t *result, const sel_t *source) {

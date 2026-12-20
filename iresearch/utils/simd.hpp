@@ -564,27 +564,42 @@ IRS_FORCE_INLINE inline U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
 #endif
 }
 
-IRS_FORCE_INLINE inline void BroadcastLast(U32x8& out,
-                                           const U32x8& v) noexcept {
-  out = SpreadLane(v, 7);
+template<typename V>
+IRS_FORCE_INLINE void BroadcastLast(V& out, const V& v) noexcept {
+  if constexpr (std::is_same_v<V, U32x8>) {
+    out = SpreadLane(v, 7);
+  } else {
+    [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+      out = __builtin_shufflevector(v, v, (void(I), kLanes<V> - 1)...);
+    }(std::make_index_sequence<kLanes<V>>{});
+  }
 }
 
-IRS_FORCE_INLINE inline void BroadcastLast(U32x16& out,
-                                           const U32x16& v) noexcept {
-  out = __builtin_shufflevector(v, v, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
-                                15, 15, 15, 15, 15, 15);
+template<size_t kShift, typename V>
+IRS_FORCE_INLINE V ShiftLanesUp(const V& v) noexcept {
+  constexpr size_t kN = kLanes<V>;
+  constexpr size_t kHalf = 16 / sizeof(Element<V>);
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(
+      V{}, v, (I % kHalf < kShift ? size_t{0} : kN + I - kShift)...);
+  }(std::make_index_sequence<kN>{});
 }
 
-IRS_FORCE_INLINE inline void BroadcastLast(U64x4& out,
-                                           const U64x4& v) noexcept {
-  out = __builtin_shufflevector(v, v, 3, 3, 3, 3);
-}
-
-IRS_FORCE_INLINE inline void InclusiveScan(U32x8& v) noexcept {
-  const U32x8 zero{};
-  v += __builtin_shufflevector(zero, v, 0, 8, 9, 10, 0, 12, 13, 14);
-  v += __builtin_shufflevector(zero, v, 0, 0, 8, 9, 0, 0, 12, 13);
-  v += SpreadLane(v, 3) & U32x8{0, 0, 0, 0, ~0U, ~0U, ~0U, ~0U};
+template<typename V>
+  requires(sizeof(V) == sizeof(U8x32))
+IRS_FORCE_INLINE void InclusiveScan(V& v) noexcept {
+  constexpr size_t kHalf = kLanes<V> / 2;
+  [&]<size_t... S>(std::index_sequence<S...>) IRS_FORCE_INLINE {
+    ((v += ShiftLanesUp<size_t{1} << S>(v)), ...);
+  }(std::make_index_sequence<std::countr_zero(kHalf)>{});
+  if constexpr (std::is_same_v<V, U32x8>) {
+    v += SpreadLane(v, 3) & U32x8{0, 0, 0, 0, ~0U, ~0U, ~0U, ~0U};
+  } else {
+    v += [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+      return __builtin_shufflevector(
+        V{}, v, (I < kHalf ? size_t{0} : kLanes<V> + kHalf - 1)...);
+    }(std::make_index_sequence<kLanes<V>>{});
+  }
 }
 
 IRS_FORCE_INLINE inline void InclusiveScan(U32x16& v) noexcept {
@@ -609,48 +624,6 @@ IRS_FORCE_INLINE inline void InclusiveScanByQuarters(U32x16& v) noexcept {
                                23, 27, 27, 27, 27);
   v += __builtin_shufflevector(zero, v, 0, 0, 0, 0, 0, 0, 0, 0, 19, 19, 19, 19,
                                23, 23, 23, 23);
-}
-
-IRS_FORCE_INLINE inline void InclusiveScan(U64x4& v) noexcept {
-  const U64x4 zero{};
-  v += __builtin_shufflevector(zero, v, 0, 4, 0, 6);
-  v += __builtin_shufflevector(zero, v, 0, 0, 5, 5);
-}
-
-template<typename V>
-concept NarrowLanes = sizeof(Element<V>) < sizeof(uint32_t);
-
-template<size_t kShift, typename V>
-IRS_FORCE_INLINE V ShiftLanesUp(const V& v) noexcept {
-  constexpr size_t kN = kLanes<V>;
-  constexpr size_t kHalf = 16 / sizeof(Element<V>);
-  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-    return __builtin_shufflevector(
-      V{}, v, (I % kHalf < kShift ? size_t{0} : kN + I - kShift)...);
-  }(std::make_index_sequence<kN>{});
-}
-
-template<NarrowLanes V>
-IRS_FORCE_INLINE void BroadcastLast(V& out, const V& v) noexcept {
-  out = [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-    return __builtin_shufflevector(v, v, (void(I), kLanes<V> - 1)...);
-  }(std::make_index_sequence<kLanes<V>>{});
-}
-
-template<NarrowLanes V>
-IRS_FORCE_INLINE void InclusiveScan(V& v) noexcept {
-  static_assert(sizeof(V) == sizeof(U8x32));
-  v += ShiftLanesUp<1>(v);
-  v += ShiftLanesUp<2>(v);
-  v += ShiftLanesUp<4>(v);
-  if constexpr (sizeof(Element<V>) == 1) {
-    v += ShiftLanesUp<8>(v);
-  }
-  constexpr size_t kHalf = kLanes<V> / 2;
-  v += [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
-    return __builtin_shufflevector(
-      V{}, v, (I < kHalf ? size_t{0} : kLanes<V> + kHalf - 1)...);
-  }(std::make_index_sequence<kLanes<V>>{});
 }
 
 template<typename V>

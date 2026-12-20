@@ -329,10 +329,6 @@ inline GenericDocsMask MakeGenericDocsMask(
   return MakeGenericDocsMask(segment.Deleted());
 }
 
-inline doc_id_t LiveEnd(const SegmentView& segment) noexcept {
-  return segment.Docs();
-}
-
 template<typename Visit>
 void VisitLive(GenericDocsMask& mask, doc_id_t begin, doc_id_t end,
                Visit&& visit) {

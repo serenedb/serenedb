@@ -57,6 +57,7 @@ struct CpuFeatures {
   bool avx512 = false;
   bool avx512_vbmi2 = false;
   bool avx512_vpopcntdq = false;
+  bool avx512_bitalg = false;
   bool avx512_vnni = false;
   bool dotprod = false;
   bool i8mm = false;

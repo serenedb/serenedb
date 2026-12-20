@@ -152,10 +152,14 @@ matched
 257
 
 query
-EXPLAIN SELECT id FROM curve_wide_idx WHERE x = 0 AND y = 0 AND z = 0 AND w BETWEEN 121 AND 124;
+EXPLAIN (FORMAT compact) SELECT id FROM curve_wide_idx WHERE x = 0 AND y = 0 AND z = 0 AND w BETWEEN 121 AND 124;
 ----
 QUERY PLAN
-<slt:ignore>Granular Range<slt:ignore>
+IRESEARCH_SCAN (est=26) Index: curve_wide_idx; Lookup: search; Column Filter: (x = 0), ((w >= 121) AND (w <= 124)); Projections: id
+  Index Filter:
+    Or
+      Terms {Field: "sdb_curve(\\"row\\"(x, y, z, w))(numeric)"; Values: '\\xf0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x1\\x11\\x10\\x1', '\\xf0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x1\\x11\\x11\\x0'}
+      Granular Range {Field: "sdb_curve(\\"row\\"(x, y, z, w))(numeric)"; Range: >=\\xf0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x1\\x11\\x10\\x10, <=\\xf0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x1\\x11\\x10\\x11}
 
 query
 SELECT id FROM curve_wide_idx WHERE x = 0 AND y = 0 AND z = 0 AND w BETWEEN 121 AND 124 ORDER BY id;
@@ -185,6 +189,12 @@ id
 122
 123
 124
+
+query
+EXPLAIN (FORMAT compact) SELECT id FROM curve_wide_idx WHERE w BETWEEN 120 AND 125;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=51) Index: curve_wide_idx; Lookup: search; Projections: id; Column Filter: ((w >= 120) AND (w <= 125))
 
 query
 SELECT count(*) AS matched FROM curve_wide_idx WHERE w BETWEEN 120 AND 125;
@@ -243,12 +253,51 @@ statement ok
 VACUUM (FLUSH_TABLE) curve_narrow;
 
 query
+EXPLAIN (FORMAT compact) SELECT id FROM curve_narrow_idx
+WHERE sdb_curve(ROW(x, y)) @@ ts_between(ROW(10, 4087), ROW(10, 4087), true, true);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=163) Index: curve_narrow_idx; Lookup: search; Column Filter: ((x >= 10) AND (x <= 10)), ((y >= 4087) AND (y <= 4087)); Projections: id
+  Index Filter:
+    Term {Field: "sdb_curve(\\"row\\"(x, y))(numeric)"; Value: \\xc0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0\\x0UU\\x9d}
+
+query
+SELECT id FROM curve_narrow_idx
+WHERE sdb_curve(ROW(x, y)) @@ ts_between(ROW(10, 4087), ROW(10, 4087), true, true);
+----
+id
+10
+
+query
 SELECT count(*) AS n, min(id) AS first_id, max(id) AS last_id
 FROM curve_narrow_idx
 WHERE sdb_curve(ROW(x, y)) @@ ts_between(ROW(10, 3987), ROW(110, 4087), true, true);
 ----
 n	first_id	last_id
 101	10	110
+
+statement error
+SELECT id FROM curve_narrow_idx WHERE sdb_curve(ROW(x, y), kind := 'hilbert')
+  @@ ts_between(ROW(10, 4087), ROW(10, 4087), true, true);
+----
+db error: ERROR: sdb_curve() @@ needs an index on the same sdb_curve() call
+HINT: Query the index relation and repeat the indexed call with the same coordinates and options.
+
+
+statement error
+SELECT id FROM curve_narrow_idx WHERE sdb_curve(ROW(x, y))
+  @@ ts_between(ROW(1, 2, 3), ROW(4, 5, 6), true, true);
+----
+db error: ERROR: ts_between bounds of a sdb_curve() must be ROWs of 2 values, got TUPLE(INTEGER, INTEGER, INTEGER)
+
+
+statement error
+SELECT id FROM curve_narrow_idx WHERE id = 1 OR sdb_curve(ROW(x, y))
+  @@ ts_between(ROW(10, 4087), ROW(10, 4087), true, true);
+----
+db error: ERROR: sdb_curve() @@ is supported only as a top-level AND condition
+HINT: Move it out of OR / NOT, or compare the coordinates directly.
+
 
 statement ok
 CREATE TABLE curve_hosts(id INTEGER PRIMARY KEY, ip INET, metric INTEGER);

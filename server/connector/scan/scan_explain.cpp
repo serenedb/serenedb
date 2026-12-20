@@ -69,7 +69,7 @@ void AppendTypeSuffix(std::string& name, const duckdb::LogicalType& type) {
   }
 }
 
-std::string_view DictSuffix(irs::DictRef dict) {
+std::string_view DictSuffix(irs::DictRef dict, bool is_curve) {
   const bool json_leaves = irs::IsJson(dict.layout);
   switch (dict.member) {
     case irs::DictMember::Nulls:
@@ -82,7 +82,7 @@ std::string_view DictSuffix(irs::DictRef dict) {
     case irs::DictMember::True:
       return json_leaves ? "(bool)" : "";
     case irs::DictMember::Numbers:
-      return json_leaves ? "(numeric)" : "";
+      return json_leaves || is_curve ? "(numeric)" : "";
     case irs::DictMember::Strings:
       return {};
   }
@@ -122,7 +122,8 @@ auto MakeFieldNameResolver(const ScanBindData& bind_data) {
     if (lookup.entry) {
       const auto& entry = *lookup.entry;
       if (col_id == lookup.entry_field_id) {
-        if (const auto suffix = DictSuffix(dict); !suffix.empty()) {
+        if (const auto suffix = DictSuffix(dict, entry.curve.has_value());
+            !suffix.empty()) {
           return absl::StrCat(base, suffix);
         }
         const auto expr_type_id = config.ExpressionType(col_id).id();

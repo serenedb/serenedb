@@ -83,6 +83,38 @@ def test_headers_requirements_and_assertions_keep_their_request():
                         ("count", {"index": "test"}, {}, None, [])]
 
 
+@pytest.mark.parametrize("method", ["POST", "PUT"])
+@pytest.mark.parametrize("index,path", [(None, "/_bulk"), ("spec_bulk", "/spec_bulk/_bulk")])
+def test_raw_bulk_sends_the_selected_verb_scope_and_query(method, index, path):
+    client = SimpleNamespace(perform_request=lambda verb, url, **kwargs: (verb, url, kwargs))
+    body = [{"delete": {"_id": "missing"}}]
+    query = {"refresh": "invalid", "require_data_stream": True}
+    request = bulk.raw_bulk(client, {}, body, method=method, index=index, **query)
+    assert request == (method, path, {"body": body, "params": query, "headers": {
+        "Accept": "application/json", "Content-Type": "application/x-ndjson"}})
+
+
+def test_raw_bulk_keeps_the_requested_content_type_and_rejects_unknown_methods():
+    client = SimpleNamespace(perform_request=lambda *args, **kwargs: kwargs)
+    body = "{}\n"
+    actual = bulk.raw_bulk(client, {"Content-Type": "application/json"}, body)
+    assert actual["headers"]["Content-Type"] == "application/json" and actual["body"] == body
+    with pytest.raises(ValueError, match="unsupported bulk method"):
+        bulk.raw_bulk(client, {}, body, method="DELETE")
+
+
+def test_successful_bulk_needs_http_200_and_requested_empty_lists_must_be_present():
+    params = {"body": [{"index": {"_id": "x"}}, {"size": 1}]}
+    [request] = bulk.requests([{"do": {"bulk": params}}, {"match": {"items.0.index.executed_pipelines": []}}], VERSION)
+    response = {"items": [{"index": {"status": 201, "executed_pipelines": []}}]}
+    assert not bulk.validate(200, response, request.catch, request.checks, {})
+    assert set(bulk.validate(201, response, request.catch, request.checks, {})) == {0}
+    expected = bulk.project(200, response, "bulk", params, {})
+    del response["items"][0]["index"]["executed_pipelines"]
+    assert set(bulk.validate(200, response, request.catch, request.checks, {})) == {1}
+    assert bulk.project(200, response, "bulk", params, {}) != expected
+
+
 @pytest.mark.parametrize("status,catch,passes", [
     (400, "bad_request", True), (404, "bad_request", False), (404, "missing", True),
     (200, "/line/", False), (400, r"/line \[3\]/", True), (400, r"/line \[4\]/", False),

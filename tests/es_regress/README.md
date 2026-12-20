@@ -6,6 +6,12 @@ a fresh serened. The reference must pass every assertion in the
 and [feeder cases](feeder.yml). The latter cover explicit mappings, mixed writes,
 deletes through the Python client's `parallel_bulk` and partial failure.
 
+The [specification cases](spec.yml) cover the bulk methods, paths and selected
+query parameters in [Elastic's 9.6 specification](https://github.com/elastic/elasticsearch-specification/blob/77dcdc72e12598512cc23603abdd2b26259b9076/output/openapi/elasticsearch-openapi.json).
+They extend the [OpenSearch missing-delete example](https://github.com/opensearch-project/opensearch-api-specification/blob/99746bb7a192b7e96b1dbf988eb745d7cb5cb419/tests/default/_core/bulk.yaml)
+to both URLs and check the remaining documents. Elasticsearch is the sole
+reference for all three groups. A rejected write must leave no document behind.
+
 ## Run
 
 Install Docker and the [Python driver dependencies](../drivers/python/requirements.txt).

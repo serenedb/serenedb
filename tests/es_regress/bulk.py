@@ -17,7 +17,8 @@ REVISION = "652adcbb4f0ec11fa3948fb0a1a1192149dcc5cf"
 UPSTREAM = (f"https://raw.githubusercontent.com/elastic/elasticsearch/{REVISION}/"
             "rest-api-spec/src/yamlRestTest/resources/rest-api-spec/test/bulk")
 APIS = {"bulk", "cluster.health", "count", "get", "index", "indices.create", "indices.get",
-        "indices.put_alias", "indices.stats", "search", "parallel_bulk"}
+        "indices.put_alias", "indices.refresh", "indices.stats", "search", "parallel_bulk"}
+LOCAL_CASES = ("feeder", "spec")
 MISSING = object()
 
 
@@ -62,9 +63,10 @@ def cases():
                 yield f"{name}.{i}", title, steps
     if count != 21:
         raise ValueError(f"expected 21 upstream sections, got {count}")
-    feeder = yaml.safe_load((HERE / "feeder.yml").read_text())
-    for i, (title, steps) in enumerate(feeder.items(), 1):
-        yield f"feeder.{i}", title, steps
+    for name in LOCAL_CASES:
+        sections = yaml.safe_load((HERE / f"{name}.yml").read_text())
+        for i, (title, steps) in enumerate(sections.items(), 1):
+            yield f"{name}.{i}", title, steps
 
 
 def requests(steps, version):
@@ -85,8 +87,10 @@ def requests(steps, version):
             catch = args.pop("catch", None)
             headers = args.pop("headers", {})
             (api, params), = args.items()
-            if api not in APIS or (headers and (api != "bulk" or set(params) != {"body"})):
+            if api not in APIS or (headers and api != "bulk"):
                 raise ValueError(f"unsupported request: {spec}")
+            if api == "bulk" and catch is None:
+                catch = "ok"
             grouped.append(Request(api, params, headers, catch, []))
         elif op in ("match", "contains", "gte", "lte", "is_false", "set"):
             grouped[-1].checks.append((op, spec))
@@ -130,7 +134,7 @@ def validate(status, body, catch, checks, stash):
         reason = lookup(body, "error.reason")
         ok = 400 <= status < 500 and isinstance(reason, str) and re.search(catch[1:-1], reason)
     else:
-        ok = status == {"missing": 404, "bad_request": 400}[catch]
+        ok = status == {"ok": 200, "missing": 404, "bad_request": 400}[catch]
     if not ok:
         errors[0] = f"HTTP {status}, expected {catch or 'success'}"
     for i, (op, spec) in enumerate(checks, 1):
@@ -160,6 +164,14 @@ def validate(status, body, catch, checks, stash):
     return errors
 
 
+def raw_bulk(client, headers, body, method="POST", index=None, **query):
+    if method not in ("POST", "PUT"):
+        raise ValueError(f"unsupported bulk method: {method}")
+    path = "/_bulk" if index is None else f"/{index}/_bulk"
+    return client.perform_request(method, path, body=body, params=query, headers={
+        "Accept": "application/json", "Content-Type": "application/x-ndjson", **headers})
+
+
 def call(client, api, params, headers):
     from elasticsearch import ApiError, helpers
 
@@ -167,9 +179,8 @@ def call(client, api, params, headers):
         if api == "parallel_bulk":
             results = list(helpers.parallel_bulk(client, raise_on_error=False, **params))
             return None, {"errors": any(not ok for ok, _ in results), "items": [item for _, item in results]}
-        if headers:
-            response = client.perform_request("POST", "/_bulk", headers={"Accept": "application/json", **headers},
-                                              body=params["body"])
+        if api == "bulk" and (headers or "method" in params):
+            response = raw_bulk(client, headers, **params)
         else:
             response = operator.attrgetter(api)(client)(**params)
     except ApiError as exc:
@@ -190,7 +201,8 @@ def operations(body):
 
 def fields(body):
     output = {key: body[key] for key in ("_index", "_id", "status", "result", "found", "_source",
-                                        "errors", "count", "acknowledged", "shards_acknowledged", "index")
+                                        "errors", "count", "acknowledged", "shards_acknowledged", "index",
+                                        "executed_pipelines")
               if key in body}
     if "error" in body:
         error = body["error"]
@@ -301,7 +313,8 @@ def compare(reference, serened, version, out, known):
     for name, title, steps in cases():
         sections += 1
         commands = requests(steps, version)
-        group = groups["feeder" if name.startswith("feeder.") else "upstream"]
+        source = name.partition(".")[0]
+        group = groups[source if source in LOCAL_CASES else "upstream"]
         print(f"{name} {title}", flush=True)
         reference_rows = reference_run(reference, name, commands)
         rows = zip(commands, reference_rows, execute(serened, commands), strict=True)

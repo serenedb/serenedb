@@ -43,7 +43,7 @@ INSERT INTO my_datalake.default_${__DATABASE__}.tbl_types VALUES(1, DEFAULT);
 query
 SELECT * FROM my_datalake.default_${__DATABASE__}.tbl_types;
 ----
-1	d3fa46ce-71c2-4e76-8935-9842f9a909d6
+1	cfc548bf-df8e-424c-99a6-72ac95b2dcc4
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.tbl_types;

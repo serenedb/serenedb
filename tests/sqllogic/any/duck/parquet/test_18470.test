@@ -27,7 +27,6 @@ COPY (
     FROM generate_series(1, 100)
 ) TO '${__TEST_DIR__}/20250102.parquet' (FORMAT PARQUET);
 
-onlyif duckdb
 query
 SELECT filename = '${__TEST_DIR__}/20250101.parquet', *
 FROM read_parquet('${__TEST_DIR__}/2025010*.parquet')
@@ -36,13 +35,3 @@ AND column1 = 72
 LIMIT 10;
 ----
 t	72	text_value_66
-
-skipif duckdb
-query
-SELECT filename = '${__TEST_DIR__}/20250101.parquet', *
-FROM read_parquet('${__TEST_DIR__}/2025010*.parquet')
-WHERE filename >= '${__TEST_DIR__}/20250101.parquet'
-AND column1 = 243
-LIMIT 10;
-----
-t	243	text_value_88

@@ -15,7 +15,7 @@ struct RandomState {
 	RandomState() {
 	}
 
-	absl::random_internal::pcg32_2018_engine pcg;
+	absl::random_internal::pcg32_oneseq_engine pcg;
 };
 
 RandomEngine::RandomEngine(int64_t seed) {

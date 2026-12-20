@@ -983,7 +983,7 @@ ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
 
 void ArrangeHosts(ConnInfo& conninfo, uint64_t seed, bool any_session) {
   if (conninfo.load_balance_hosts) {
-    absl::random_internal::pcg32_2018_engine rng{seed};
+    absl::random_internal::pcg32_oneseq_engine rng{seed};
     irs::Shuffle<size_t>(conninfo.hosts, rng);
   }
   if (any_session &&

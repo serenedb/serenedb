@@ -131,7 +131,7 @@ query
 SELECT count(*) AS n FROM read_parquet('${__TEST_DIR__}/psp.parquet') USING SAMPLE 10% (system, 7);
 ----
 n
-8192
+2048
 
 
 statement ok
@@ -142,14 +142,14 @@ query
 SELECT count(*) AS n FROM read_parquet('${__TEST_DIR__}/psp.parquet') USING SAMPLE 10% (system, 7);
 ----
 n
-8192
+2048
 
 
 query
 SELECT count(*) AS n FROM read_parquet('${__TEST_DIR__}/psp.parquet') USING SAMPLE 10% (system, 7);
 ----
 n
-8192
+2048
 
 
 query

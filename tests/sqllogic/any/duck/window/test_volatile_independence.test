@@ -6,7 +6,6 @@ show-column-names false
 statement ok
 SELECT setseed(0.8675309);
 
-onlyif duckdb
 query
 SELECT
 	list(random()) OVER (ORDER BY id),
@@ -16,17 +15,6 @@ FROM range(3) t(id);
 {0.5232026142836782}	0.985522684201432
 {0.5232026142836782,0.47754610640283557}	0.985522684201432
 {0.5232026142836782,0.47754610640283557,0.6947716273694302}	0.985522684201432
-
-skipif duckdb
-query
-SELECT
-	list(random()) OVER (ORDER BY id),
-	max(random()) OVER (ORDER BY id)
-FROM range(3) t(id);
-----
-{0.5669574488800364}	0.8615822389637368
-{0.5669574488800364,0.3980926418828095}	0.8615822389637368
-{0.5669574488800364,0.3980926418828095,0.3954548395178945}	0.8615822389637368
 
 # Identical volatile window expressions must not be CSE'd (issue #23367)
 # any_value(uuid()) called twice should produce two independent UUIDs per partition

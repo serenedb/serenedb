@@ -27,12 +27,12 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <iresearch/common/bitpacking.hpp>
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/typedefs.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <type_traits>
@@ -143,12 +143,17 @@ class FrameReader {
  protected:
   static constexpr uint64_t kNearShare = 32;
   static constexpr uint64_t kScanCacheDivisor = 2;
+  static constexpr size_t kPage = 4096;
+  static constexpr size_t kReadAhead = 2 * kPage;
+  static constexpr size_t kReadAheadAgain = 3 * kReadAhead;
+  static constexpr duckdb::idx_t kLeastOrderedRows = 128;
 
   struct PackedBlock {
     const uint8_t* packed = nullptr;
     uint64_t base = 0;
     uint64_t step = 0;
-    unsigned bits = 0;
+    uint32_t values = 0;
+    uint8_t bits = 0;
     bool delta = false;
   };
 
@@ -390,6 +395,22 @@ class FrameReader {
     return src + (row - m.frame.first_entry) * _f.stored;
   }
 
+  void ReadAhead(uint64_t row, uint64_t rows, const uint8_t* stored,
+                 size_t size) noexcept {
+    if (_leaf != ByteCodec::None || size > kPage) {
+      return;
+    }
+    const auto at = static_cast<size_t>(stored - _base);
+    const auto until = std::min<size_t>(at + size + kReadAhead,
+                                        size_t{_f.off_data} + _f.data_size);
+    auto ahead = row == _next ? _ahead : at + kReadAheadAgain;
+    for (; ahead < until; ahead += ABSL_CACHELINE_SIZE) {
+      __builtin_prefetch(_base + ahead);
+    }
+    _ahead = ahead;
+    _next = row + rows;
+  }
+
   Item SourceItem(uint64_t row) {
     const auto f = FrameOf(row);
     const auto at = static_cast<uint32_t>(row - uint64_t{f} * _per_frame);
@@ -510,9 +531,7 @@ class FrameReader {
       } else if (i + 1 != count && NearInBlock(row, rows[i + 1])) {
         value = self.Get(row);
       } else {
-        value = self.Scaled(UnpackValue<U>(
-          block.packed, block.bits, static_cast<uint32_t>(row % kBlockValues),
-          static_cast<U>(block.base)));
+        value = self.Scaled(ValueOf<U>(block, row % kBlockValues));
       }
       out[offset + sel.get_index(i)] = value;
     }
@@ -634,140 +653,84 @@ class FrameReader {
       ++end;
     }
     const bool decoded =
-      (end - i) * 2 >= kBlockValues || NearInBlock(self._fetched, row);
+      end - i >= kLeastOrderedRows || NearInBlock(self._fetched, row);
     self._fetched = rows[end - 1];
-    if (decoded) {
+    if (decoded || !self.OpenSteps(row)) {
       self.Seek(row);
       for (auto k = i; k < end; ++k) {
         out[offset + sel.get_index(k)] = self.At(rows[k]);
       }
       return end - i;
     }
-    if (self._steps_block != row - row % kBlockValues) {
-      self.LoadSteps(row);
-    }
     for (auto k = i; k < end; ++k) {
-      out[offset + sel.get_index(k)] = self.Scaled(self.SummedTo(rows[k]));
+      out[offset + sel.get_index(k)] =
+        self.Scaled(bitpack::StepValue(*self._steps, rows[k] % kBlockValues));
     }
     return end - i;
   }
 
-  IRS_NO_INLINE void LoadSteps(uint64_t row) {
+  [[nodiscard]] bool OpenSteps(uint64_t row) {
     const uint64_t first = row - row % kBlockValues;
+    if (_steps_block == first) {
+      return true;
+    }
     const auto block = BlockAt(row);
-    _block.resize(kBlockValues);
-    Unpack<U>(
-      block.bits,
-      BlockWords<U>(block.packed, block.bits,
-                    std::min<uint64_t>(kBlockValues, _f.row_count - first)),
-      _block.data(), U{0});
+    if (block.values != kBlockValues) {
+      return false;
+    }
+    if (!_steps) {
+      _steps = std::make_unique_for_overwrite<bitpack::StepLanes<U>>();
+    }
+    bitpack::SumSteps(block.packed, block.bits, static_cast<U>(block.base),
+                      static_cast<U>(block.step), *_steps);
     _steps_block = first;
-    _steps_summed = 0;
-    _steps_sum = 0;
-  }
-
-  U SummedTo(uint64_t row) {
-    SDB_ASSERT(_steps_block == row - row % kBlockValues);
-    const auto block = BlockAt(row);
-    const auto index = static_cast<size_t>(row % kBlockValues);
-    if (index + 1 < _steps_summed) {
-      _steps_summed = 0;
-      _steps_sum = 0;
-    }
-    U sum = _steps_sum;
-    const U* steps = _block.data();
-    for (size_t j = _steps_summed; j <= index; ++j) {
-      sum = static_cast<U>(sum + steps[j]);
-    }
-    _steps_sum = sum;
-    _steps_summed = index + 1;
-    return static_cast<U>(static_cast<U>(block.base) +
-                          static_cast<U>(index) * static_cast<U>(block.step) +
-                          sum);
+    return true;
   }
 
   void UnpackBlock(uint64_t first, uint64_t rows, U* out) {
     const auto block = BlockAt(first);
-    const auto base = static_cast<U>(block.base);
-    if (!block.delta) {
-      const auto* words = BlockWords<U>(block.packed, block.bits, rows);
-      if (rows == kBlockValues) {
-        Unpack<U>(block.bits, words, out, base);
-        return;
-      }
-      _steps_block = kNoRow;
-      _block.resize(kBlockValues);
-      Unpack<U>(block.bits, words, _block.data(), base);
-      std::memcpy(out, _block.data(), rows * sizeof(U));
-      return;
+    SDB_ASSERT(rows == block.values);
+    ReadAhead(first, rows, block.packed,
+              bitpack::PackedBytes(rows, block.bits));
+    if (block.delta) {
+      bitpack::UnpackSteps(block.packed, rows, block.bits,
+                           static_cast<U>(block.base),
+                           static_cast<U>(block.step), out);
+    } else {
+      bitpack::UnpackBlock(block.packed, rows, block.bits,
+                           static_cast<U>(block.base), out);
     }
-    const auto step = static_cast<U>(block.step);
-    if (block.bits == 0) {
-      auto value = base;
-      for (uint64_t i = 0; i < rows; ++i) {
-        out[i] = value;
-        value = static_cast<U>(value + step);
-      }
-      return;
-    }
-    _steps_block = kNoRow;
-    _block.resize(kBlockValues);
-    Unpack<U>(block.bits, BlockWords<U>(block.packed, block.bits, rows),
-              _block.data(), U{0});
-    PrefixSum<U, U, true>(reinterpret_cast<const uint8_t*>(_block.data()), rows,
-                          static_cast<U>(base - step), step, out);
+  }
+
+  template<typename V>
+  IRS_FORCE_INLINE static V ValueOf(const PackedBlock& block,
+                                    size_t index) noexcept {
+    return static_cast<V>(
+      static_cast<V>(block.base) +
+      bitpack::BlockValue<V>(block.packed, block.values, block.bits, index));
   }
 
   IRS_FORCE_INLINE T FetchPacked(this auto& self, uint64_t row, uint64_t next) {
     const auto block = self.BlockAt(row);
-    const auto index = static_cast<uint32_t>(row % kBlockValues);
-    const auto base = static_cast<U>(block.base);
+    const auto index = static_cast<size_t>(row % kBlockValues);
     if (block.bits == 0) {
-      return self.Scaled(static_cast<U>(base + static_cast<U>(index) *
-                                                 static_cast<U>(block.step)));
+      return self.Scaled(
+        static_cast<U>(static_cast<U>(block.base) +
+                       static_cast<U>(index) * static_cast<U>(block.step)));
     }
     if (block.delta) {
       const bool decoded = (next != kNoRow && NearInBlock(row, next)) ||
                            NearInBlock(self._fetched, row);
       self._fetched = row;
-      if (decoded) {
+      if (decoded || !self.OpenSteps(row)) {
         return self.Get(row);
       }
-      if (self._steps_block != row - index) {
-        self.LoadSteps(row);
-      }
-      return self.Scaled(self.SummedTo(row));
+      return self.Scaled(bitpack::StepValue(*self._steps, index));
     }
     if (next != kNoRow && NearInBlock(row, next)) {
       return self.Get(row);
     }
-    return self.Scaled(UnpackValue<U>(block.packed, block.bits, index, base));
-  }
-
-  template<typename W>
-  static const W* Words(const uint8_t* packed) noexcept {
-    SDB_ASSERT(reinterpret_cast<uintptr_t>(packed) % alignof(W) == 0);
-    return reinterpret_cast<const W*>(packed);
-  }
-
-  template<typename V>
-  const LaneWord<V>* BlockWords(const uint8_t* packed, unsigned bits,
-                                size_t values) {
-    if (values == kBlockValues) {
-      return Words<LaneWord<V>>(packed);
-    }
-    if (bits == 0) {
-      return nullptr;
-    }
-    const auto stored = PackedBytes<V>(bits, values);
-    const auto whole = PackedBytes(bits);
-    if (_words.size() * sizeof(uint64_t) < whole) {
-      _words.resize(whole / sizeof(uint64_t));
-    }
-    auto* words = reinterpret_cast<uint8_t*>(_words.data());
-    std::memcpy(words, packed, stored);
-    std::memset(words + stored, 0, whole - stored);
-    return reinterpret_cast<const LaneWord<V>*>(words);
+    return self.Scaled(ValueOf<U>(block, index));
   }
 
   template<typename V>
@@ -787,7 +750,7 @@ class FrameReader {
       const auto base = duckdb::Load<V>(bases + b * sizeof(V));
       const bool stepped = (kind & kBlockDelta) != 0;
       unsigned bits = kind;
-      V from = base;
+      V from = 0;
       if (stepped) {
         if (!(count > 1 && off + sizeof(uint64_t) <= len)) [[unlikely]] {
           ThrowCorrupted("numeric", "blocks are inconsistent");
@@ -805,27 +768,14 @@ class FrameReader {
         }
         bits = kind & kBlockDeltaBits;
       }
-      const auto stored =
-        count == kBlockValues
-          ? PackedBytes(bits)
-          : duckdb::BitpackingPrimitives::GetRequiredSize(count, bits);
+      const auto stored = bitpack::PackedBytes(count, bits);
       if (!(bits <= kMaxBits<V> && off + stored <= len)) [[unlikely]] {
         ThrowCorrupted("numeric", "blocks are inconsistent");
       }
-      if (count == kBlockValues) {
-        Unpack<V>(bits, Words<LaneWord<V>>(src + off), block, from);
-      } else {
-        duckdb::BitpackingPrimitives::UnPackBufferWithFrame<V>(
-          reinterpret_cast<duckdb::data_ptr_t>(block), src + off, count, bits,
-          from);
-      }
       if (stepped) {
-        V value = base;
-        block[0] = value;
-        for (size_t i = 1; i < count; ++i) {
-          value = static_cast<V>(value + block[i]);
-          block[i] = value;
-        }
+        bitpack::UnpackSteps(src + off, count, bits, base, from, block);
+      } else {
+        bitpack::UnpackBlock(src + off, count, bits, base, block);
       }
       off += stored;
     }
@@ -841,6 +791,7 @@ class FrameReader {
   uint64_t _begin = 0;
   uint64_t _end = 0;
   uint64_t _next = 0;
+  size_t _ahead = _f.off_data;
   bool _scan = false;
   const uint8_t* _view = nullptr;
   std::shared_ptr<DecodedFrame> _held;
@@ -850,10 +801,8 @@ class FrameReader {
   const uint8_t* _source = nullptr;
   uint32_t _source_opens = 0;
   uint64_t _fetched = std::numeric_limits<uint64_t>::max();
-  ScratchVector<U> _block;
+  std::unique_ptr<bitpack::StepLanes<U>> _steps;
   uint64_t _steps_block = kNoRow;
-  size_t _steps_summed = 0;
-  U _steps_sum = 0;
   uint8_t _code_base_bytes = sizeof(uint32_t);
 
  private:
@@ -864,6 +813,10 @@ class FrameReader {
     const auto m = Meta(f);
     const auto rows = EndRow(f) - m.frame.first_entry;
     const auto blocks = (rows + kBlockValues - 1) / kBlockValues;
+    const auto values = [&](size_t b) {
+      return static_cast<uint32_t>(
+        std::min<uint64_t>(kBlockValues, rows - b * kBlockValues));
+    };
     const auto* src = Data(m);
     const bool stepped = _shape == Shape::Plain || _shape == Shape::Delta;
     if (stepped && m.frame.raw_len == 0) {
@@ -875,6 +828,7 @@ class FrameReader {
           .packed = src,
           .base = start,
           .step = step,
+          .values = values(b),
           .bits = 0,
           .delta = true,
         };
@@ -894,7 +848,7 @@ class FrameReader {
     V bases[kBitpackingFrameRows / kBlockValues];
     WidenAdd<V>(src, blocks, static_cast<uint8_t>(base_bytes), origin, bases);
     for (size_t b = 0; b < blocks; ++b) {
-      unsigned bits = widths[b];
+      uint8_t bits = widths[b];
       const bool delta = stepped && (bits & kBlockDelta) != 0;
       uint64_t step = 0;
       if (delta) {
@@ -915,11 +869,11 @@ class FrameReader {
         .packed = src + off,
         .base = bases[b],
         .step = step,
+        .values = values(b),
         .bits = bits,
         .delta = delta,
       };
-      off += PackedBytes<V>(
-        bits, std::min<uint64_t>(kBlockValues, rows - b * kBlockValues));
+      off += bitpack::PackedBytes(values(b), bits);
     }
     if (off != m.frame.raw_len) [[unlikely]] {
       ThrowCorrupted("numeric", "blocks are inconsistent");
@@ -936,7 +890,6 @@ class FrameReader {
   ScratchVector<U> _rows;
   ScratchVector<uint8_t> _raw;
   ScratchVector<uint8_t> _shuffled;
-  ScratchVector<uint64_t> _words;
   BitpackingFrame _bitpacking;
   uint32_t _bitpacking_frame = kNoFrame;
   uint32_t _bounds_frame = kNoFrame;

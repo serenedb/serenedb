@@ -54,23 +54,13 @@ inline constexpr unsigned kWordBits = 8 * sizeof(Word);
 template<typename Word, size_t kLanes>
 using Row = simd::Vec<Word, kLanes>;
 
-struct StoreRow {
-  template<typename V>
-  IRS_FORCE_INLINE void operator()(byte_type* out,
-                                   const V& row) const noexcept {
-    simd::Store(out, row);
-  }
-};
-
 template<typename Word, size_t kLanes, unsigned W,
-         size_t kRowBytes = kLanes * sizeof(Word),
-         unsigned kRows = kWordBits<Word>, typename Source,
-         typename Sink = StoreRow>
-IRS_FORCE_INLINE void PackRows(byte_type* IRS_RESTRICT out, Source&& source,
-                               Sink&& sink = {}) noexcept {
+         size_t kRowBytes = kLanes * sizeof(Word), typename Source>
+IRS_FORCE_INLINE void PackRows(byte_type* IRS_RESTRICT out,
+                               Source&& source) noexcept {
   using V = Row<Word, kLanes>;
   constexpr unsigned kBits = kWordBits<Word>;
-  static_assert(W <= kBits && kRows * W % kBits == 0);
+  static_assert(W <= kBits);
   if constexpr (W != 0) {
     V word{};
     [&]<unsigned... J>(std::integer_sequence<unsigned, J...>) IRS_FORCE_INLINE {
@@ -85,30 +75,29 @@ IRS_FORCE_INLINE void PackRows(byte_type* IRS_RESTRICT out, Source&& source,
            word |= v << kShift;
          }
          if constexpr (kShift + W >= kBits) {
-           sink(out + kBit / kBits * kRowBytes, word);
+           simd::Store(out + kBit / kBits * kRowBytes, word);
            if constexpr (kShift + W > kBits) {
              word = v >> (kBits - kShift);
            }
          }
        }()),
        ...);
-    }(std::make_integer_sequence<unsigned, kRows>{});
+    }(std::make_integer_sequence<unsigned, kBits>{});
   }
 }
 
 template<typename Word, size_t kLanes, unsigned W,
-         size_t kRowBytes = kLanes * sizeof(Word),
-         unsigned kRows = kWordBits<Word>, bool kMask = true, typename Visit>
+         size_t kRowBytes = kLanes * sizeof(Word), typename Visit>
 IRS_FORCE_INLINE void UnpackRows(const byte_type* IRS_RESTRICT in,
                                  Visit&& visit) noexcept {
   using V = Row<Word, kLanes>;
   constexpr unsigned kBits = kWordBits<Word>;
-  static_assert(W <= kBits && kRows * W % kBits == 0);
+  static_assert(W <= kBits);
   if constexpr (W == 0) {
     const V zero{};
     [&]<unsigned... J>(std::integer_sequence<unsigned, J...>) IRS_FORCE_INLINE {
       (visit.template operator()<J>(zero), ...);
-    }(std::make_integer_sequence<unsigned, kRows>{});
+    }(std::make_integer_sequence<unsigned, kBits>{});
   } else {
     V word;
     std::memcpy(&word, in, sizeof(word));
@@ -117,20 +106,20 @@ IRS_FORCE_INLINE void UnpackRows(const byte_type* IRS_RESTRICT in,
          constexpr unsigned kBit = J * W;
          constexpr unsigned kShift = kBit % kBits;
          V v = word >> kShift;
-         if constexpr (kShift + W >= kBits && J + 1 != kRows) {
+         if constexpr (kShift + W >= kBits && J + 1 != kBits) {
            std::memcpy(&word, in + (kBit / kBits + 1) * kRowBytes,
                        sizeof(word));
          }
          if constexpr (kShift + W > kBits) {
            v |= word << (kBits - kShift);
          }
-         if constexpr (kMask && kShift + W != kBits) {
+         if constexpr (kShift + W != kBits) {
            v &= LowMask<Word, W>();
          }
          visit.template operator()<J>(v);
        }()),
        ...);
-    }(std::make_integer_sequence<unsigned, kRows>{});
+    }(std::make_integer_sequence<unsigned, kBits>{});
   }
 }
 

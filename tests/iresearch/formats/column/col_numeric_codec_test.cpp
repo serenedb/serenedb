@@ -712,6 +712,54 @@ TEST_F(ColNumericCodecTest, AlpGathersSelectRowsInsideTheirVectors) {
   }
 }
 
+TEST_F(ColNumericCodecTest, AlpIntegersAroundTheHalfOfADoubleReadBack) {
+  constexpr uint64_t kVector = irs::codecs::alp::kVectorSize;
+  constexpr uint64_t kRows = 20 * kVector + 300;
+  constexpr int64_t kDigits = 10'000 / 16;
+  constexpr int64_t kEdge = (int64_t{1} << 51) / kDigits / 2 * 2;
+  const Gen around = [](uint64_t g) -> std::optional<int64_t> {
+    constexpr int64_t kOffsets[] = {-20'000, -4096, 0, 4096, 20'000};
+    const auto vector = g / kVector;
+    const auto near = kOffsets[vector % std::size(kOffsets)] +
+                      static_cast<int64_t>(Mix(g) % 4096) * 2 - 4096;
+    return vector % 2 == 0 ? kEdge + near : -kEdge + near;
+  };
+  const Gen beyond = [](uint64_t g) -> std::optional<int64_t> {
+    return static_cast<int64_t>(1 + Mix(g) % 100) << 55;
+  };
+  for (const auto& type :
+       {duckdb::LogicalType::DOUBLE, duckdb::LogicalType::FLOAT}) {
+    for (const auto& gen : {around, beyond}) {
+      SCOPED_TRACE(duckdb::LogicalType{type}.ToString());
+      tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+      Write(dir, type, {}, kRows, kRows, gen, COMPRESSION_ALP);
+      Verify(dir, type, kRows, gen);
+      irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+      const auto* col = r.Column(kField);
+      ASSERT_NE(col, nullptr);
+      EXPECT_EQ(col->DataBlocks().front().codec->type, COMPRESSION_ALP);
+    }
+  }
+}
+
+TEST_F(ColNumericCodecTest, AutoWeighsAlpByEveryRow) {
+  constexpr uint64_t kRows = 3000;
+  const auto type = duckdb::LogicalType::DOUBLE;
+  const Gen few = [](uint64_t g) -> std::optional<int64_t> {
+    return static_cast<int64_t>(Mix(Mix(g) % 700) % 1'000'000);
+  };
+  const auto stored = [&](duckdb::CompressionType codec) {
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    Write(dir, type, {}, kRows, kRows, few, codec);
+    Verify(dir, type, kRows, few);
+    irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+    return r.Column(kField)->DataBlocks().front().byte_size;
+  };
+  const auto dictionary = stored(COMPRESSION_COL_DICT);
+  ASSERT_LT(dictionary, stored(COMPRESSION_ALP));
+  EXPECT_LE(stored(COMPRESSION_AUTO), dictionary);
+}
+
 TEST_F(ColNumericCodecTest,
        AlpBatchesReadNearRowsOneByOneBeforeTheirLastVector) {
   constexpr uint64_t kVector = irs::codecs::alp::kVectorSize;
@@ -2791,7 +2839,7 @@ TEST_F(ColNumericCodecTest, RunValuesInOrderStoreDifferences) {
   EXPECT_LT(bytes(uneven), 2000U);
 }
 
-TEST_F(ColNumericCodecTest, RunValuesOneBitShortOfAWordStoreWholeWords) {
+TEST_F(ColNumericCodecTest, RunValuesOneBitShortOfAWordSaveThatBit) {
   constexpr uint64_t kRuns = 3 * 1024 + 350;
   constexpr uint64_t kRows = 2 * kRuns;
   const auto type = duckdb::LogicalType::BIGINT;
@@ -2802,7 +2850,8 @@ TEST_F(ColNumericCodecTest, RunValuesOneBitShortOfAWordStoreWholeWords) {
   Write(dir, type, {}, kRows, 16384, gen, COMPRESSION_RLE);
   Verify(dir, type, kRows, gen);
   EXPECT_EQ(Transforms(dir), std::vector<std::string>{"rle_bitpacking/none"});
-  EXPECT_GE(NumericBytes(dir), kRuns * sizeof(int64_t));
+  EXPECT_GE(NumericBytes(dir), kRuns * 63 / 8);
+  EXPECT_LT(NumericBytes(dir), kRuns * sizeof(int64_t));
 }
 
 TEST_F(ColNumericCodecTest, ARunThatCoversAVectorReadsAsAConstant) {
@@ -3231,6 +3280,31 @@ TEST_F(ColNumericCodecTest, FullWidthIntegersUnderBitpackingStoreOneRawFrame) {
       }
     }
   }
+}
+
+TEST_F(ColNumericCodecTest, WholeByteValuesStayPlainWhenOnlyTheTailWouldPack) {
+  constexpr uint64_t kRows = 52 * 1024 + 412;
+  const Gen offsets = [](uint64_t g) -> std::optional<int64_t> {
+    return static_cast<int64_t>(Mix(g) % 50'000);
+  };
+  const Gen repeated = [](uint64_t g) -> std::optional<int64_t> {
+    return static_cast<int64_t>(Mix(Mix(g) % 60'000));
+  };
+  const auto expect = [&](const duckdb::LogicalType& type, const Gen& gen,
+                          duckdb::CompressionType codec,
+                          const std::string& transform) {
+    SCOPED_TRACE(type.ToString());
+    tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+    Write(dir, type, {}, kRows, kRows, gen, codec);
+    Verify(dir, type, kRows, gen);
+    EXPECT_EQ(Transforms(dir), std::vector<std::string>{transform});
+  };
+  expect(duckdb::LogicalType::INTEGER, offsets, COMPRESSION_BITPACKING,
+         "for/none");
+  expect(duckdb::LogicalType::BIGINT, offsets, COMPRESSION_BITPACKING,
+         "for/none");
+  expect(duckdb::LogicalType::BIGINT, repeated, COMPRESSION_COL_DICT,
+         "dict/none");
 }
 
 TEST_F(ColNumericCodecTest, ReadsAcrossTheEndOfARawFrameReadBothFrames) {
@@ -4400,11 +4474,11 @@ TEST_F(ColNumericCodecTest, DamagedFrameTablesAndFramesAreRejected) {
            put_header(b);
            return;
          }
-         off += irs::codecs::numeric::PackedBytes<uint64_t>(
-           width & irs::codecs::kBlockDelta
-             ? width & irs::codecs::kBlockDeltaBits
-             : width,
-           irs::codecs::numeric::kBlockValues);
+         off +=
+           irs::bitpack::PackedBytes(irs::codecs::numeric::kBlockValues,
+                                     width & irs::codecs::kBlockDelta
+                                       ? width & irs::codecs::kBlockDeltaBits
+                                       : width);
        }
        FAIL() << "no block keeps its own step";
      },
@@ -4649,19 +4723,6 @@ TEST_F(ColNumericCodecTest, SegmentsWithOffsetsOutsideTheirBytesAreRejected) {
        const auto first =
          duckdb::Load<uint32_t>(block + end - sizeof(uint32_t));
        duckdb::Store(first, block + end - 2 * sizeof(uint32_t));
-     },
-     "Corrupted ALP segment: vector offsets do not describe a data range"},
-    {"an alp vector whose packed values start unaligned",
-     duckdb::LogicalType::DOUBLE, COMPRESSION_ALP, decimals,
-     [](duckdb::data_ptr_t block, uint64_t) {
-       const auto end = duckdb::Load<uint32_t>(block);
-       const auto first =
-         duckdb::Load<uint32_t>(block + end - sizeof(uint32_t));
-       const auto second =
-         duckdb::Load<uint32_t>(block + end - 2 * sizeof(uint32_t));
-       ASSERT_GT(first, sizeof(uint32_t));
-       std::memmove(block + first - 1, block + first, second - first);
-       duckdb::Store<uint32_t>(first - 1, block + end - sizeof(uint32_t));
      },
      "Corrupted ALP segment: vector offsets do not describe a data range"},
     {"alprd vectors that end inside the dictionary",
@@ -5104,67 +5165,6 @@ TEST(ColNumericKernelsTest, ExpandsRunsFromAnyRowOverAnyCount) {
         EXPECT_EQ(out[take], U{0x5a});
         ASSERT_EQ(std::memcmp(out.data(), rows.data() + row, take * sizeof(U)),
                   0);
-      }
-    }
-  };
-  check.template operator()<uint8_t>();
-  check.template operator()<uint16_t>();
-  check.template operator()<uint32_t>();
-  check.template operator()<uint64_t>();
-}
-
-TEST(ColNumericKernelsTest, PacksEveryWidthOfEveryType) {
-  const auto check = []<typename U>() {
-    using Word = irs::codecs::numeric::LaneWord<U>;
-    constexpr auto kValues = irs::codecs::numeric::kBlockValues;
-    constexpr auto kMaxBits = irs::codecs::numeric::kMaxBits<U>;
-    for (unsigned bits = 0; bits <= kMaxBits; ++bits) {
-      SCOPED_TRACE(testing::Message() << sizeof(U) << " " << bits);
-      const auto mask = bits == kMaxBits
-                          ? static_cast<U>(~U{0})
-                          : static_cast<U>((uint64_t{1} << bits) - 1);
-      const auto base = static_cast<U>(Mix(bits + 77 * sizeof(U)));
-      std::vector<U> values(kValues);
-      for (size_t i = 0; i != kValues; ++i) {
-        values[i] =
-          static_cast<U>(base + (static_cast<U>(Mix(i * 131 + bits)) & mask));
-      }
-      values[1] = base;
-      values[2] = static_cast<U>(base + mask);
-      std::vector<Word> packed(
-        irs::codecs::numeric::PackedBytes(bits) / sizeof(Word) +
-          irs::codecs::numeric::kLanes<U>,
-        Word{0});
-      irs::codecs::numeric::Pack<U>(bits, values.data(), packed.data(), base);
-      std::vector<U> unpacked(kValues, static_cast<U>(~base));
-      irs::codecs::numeric::Unpack<U>(bits, packed.data(), unpacked.data(),
-                                      base);
-      ASSERT_EQ(unpacked, values);
-      for (const bool avx512 : {false, true}) {
-        if (avx512 && !irs::codecs::numeric::PacksWithAvx512<U>()) {
-          continue;
-        }
-        const auto* packers =
-          avx512 ? irs::codecs::numeric::kPackBlocksOf<U, true>.data()
-                 : irs::codecs::numeric::kPackBlocksOf<U, false>.data();
-        std::vector<Word> repacked(packed.size(), Word{0});
-        packers[bits](values.data(), repacked.data(), base);
-        ASSERT_EQ(repacked, packed) << (avx512 ? "avx512" : "baseline");
-        if (avx512 && !irs::HasAvx512Vbmi2()) {
-          continue;
-        }
-        const auto* kernels =
-          avx512 ? irs::codecs::numeric::kUnpackBlocksOf<U, true>.data()
-                 : irs::codecs::numeric::kUnpackBlocksOf<U, false>.data();
-        std::fill(unpacked.begin(), unpacked.end(), static_cast<U>(~base));
-        kernels[bits](packed.data(), unpacked.data(), base);
-        ASSERT_EQ(unpacked, values) << (avx512 ? "avx512" : "baseline");
-      }
-      const auto* bytes = reinterpret_cast<const uint8_t*>(packed.data());
-      for (uint32_t i = 0; i < kValues; i += 37) {
-        ASSERT_EQ(irs::codecs::numeric::UnpackValue<U>(bytes, bits, i, base),
-                  values[i])
-          << i;
       }
     }
   };

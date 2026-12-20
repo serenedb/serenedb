@@ -276,14 +276,17 @@ void CheckValuesFromAnyBit() {
         tests::GuardedMemory guarded{bytes + 1};
         auto* input = guarded.Last(bytes);
         std::memcpy(input, stream.data() + begin / 8, bytes);
-        std::vector<T> decoded(count + 1, static_cast<T>(kCanary));
-        duckdb::bitpacking::UnpackValues<T>(input, begin % 8, decoded.data(),
-                                            count, width);
-        for (idx_t i = 0; i < count; ++i) {
-          ASSERT_EQ(LowBits(values[first + i], width), decoded[i])
-            << "value " << i;
+        for (const auto frame : {T{0}, static_cast<T>(rng())}) {
+          std::vector<T> decoded(count + 1, static_cast<T>(kCanary));
+          duckdb::bitpacking::UnpackValues<T>(input, begin % 8, decoded.data(),
+                                              count, width, frame);
+          for (idx_t i = 0; i < count; ++i) {
+            ASSERT_EQ(static_cast<T>(LowBits(values[first + i], width) + frame),
+                      decoded[i])
+              << "value " << i;
+          }
+          ASSERT_EQ(static_cast<T>(kCanary), decoded[count]);
         }
-        ASSERT_EQ(static_cast<T>(kCanary), decoded[count]);
       }
     }
   }

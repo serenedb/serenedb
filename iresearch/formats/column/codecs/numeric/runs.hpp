@@ -525,8 +525,8 @@ class RunsReader final : public FrameReader<T> {
     }
     const auto runs = static_cast<uint32_t>(m.base);
     const size_t blocks = (runs + kBlockValues - 1) / kBlockValues;
-    _values.resize(blocks * kBlockValues + kRunPad);
-    _ends.resize(blocks * kBlockValues);
+    _values.resize(size_t{runs} + kRunPad);
+    _ends.resize(runs);
     const auto* src = this->Data(m);
     const auto lengths =
       this->UnpackStream(src, m.frame.raw_len, 0, runs, _values.data());
@@ -536,9 +536,7 @@ class RunsReader final : public FrameReader<T> {
       ThrowCorrupted("numeric", "runs are inconsistent");
     }
     _length_bound = LengthBound(src + lengths, blocks);
-    _values.resize(size_t{runs} + kRunPad);
     std::fill_n(_values.data() + runs, kRunPad, U{});
-    _ends.resize(runs);
     EndRuns(reinterpret_cast<const uint8_t*>(_ends.data()), sizeof(uint32_t),
             rows);
   }

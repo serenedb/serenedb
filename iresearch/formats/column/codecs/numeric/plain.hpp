@@ -268,8 +268,9 @@ class PlainReader final : public FrameReader<T> {
     const auto end = this->EndRow(f);
     if (For() && !this->Shuffled()) {
       const auto rows = std::min<uint64_t>(count, end - row);
-      WidenAdd(this->Source(f, this->Meta(f), row), rows, this->_f.stored,
-               static_cast<U>(_own.base), out);
+      const auto* source = this->Source(f, this->Meta(f), row);
+      this->ReadAhead(row, rows, source, rows * this->_f.stored);
+      WidenAdd(source, rows, this->_f.stored, static_cast<U>(_own.base), out);
       return rows;
     }
     if (this->FirstRow(f) != row || end - row > count) {

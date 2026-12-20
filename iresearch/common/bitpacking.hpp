@@ -281,11 +281,12 @@ void UnpackOneGroup(const_data_ptr_t IRS_RESTRICT in, T *IRS_RESTRICT out, uint3
 }
 
 template <class T>
-void UnpackValues(const_data_ptr_t IRS_RESTRICT in, uint32_t bit, T *IRS_RESTRICT out, idx_t count, uint32_t width) {
+void UnpackValues(const_data_ptr_t IRS_RESTRICT in, uint32_t bit, T *IRS_RESTRICT out, idx_t count, uint32_t width,
+                  T frame = 0) {
 	static_assert(std::is_unsigned_v<T>);
 	CheckWidth<T>(width);
 	if (width == 0) {
-		std::fill_n(out, count, T(0));
+		std::fill_n(out, count, frame);
 		return;
 	}
 	const idx_t bytes = (bit + count * width + 7) / 8;
@@ -300,19 +301,19 @@ void UnpackValues(const_data_ptr_t IRS_RESTRICT in, uint32_t bit, T *IRS_RESTRIC
 		if (shift + width > 64) {
 			value |= uint64_t(in[first + sizeof(low)]) << (64 - shift);
 		}
-		out[head] = static_cast<T>(value & mask);
+		out[head] = static_cast<T>((value & mask) + frame);
 	}
 	constexpr idx_t STEP = irs::bitpack::kWindow;
 	const auto *from = in + (bit + head * width) / 8;
 	const auto kernel = KERNELS<T>[width].unpack;
 	const idx_t tail = (count - head) % STEP;
 	const idx_t body = count - head - tail;
-	kernel(from, out + head, body, T(0));
+	kernel(from, out + head, body, frame);
 	if (tail != 0) {
 		uint8_t packed[STEP * sizeof(T)] = {};
 		T values[STEP];
 		std::memcpy(packed, from + body * width / 8, (tail * width + 7) / 8);
-		kernel(packed, values, STEP, T(0));
+		kernel(packed, values, STEP, frame);
 		std::memcpy(out + head + body, values, tail * sizeof(T));
 	}
 }

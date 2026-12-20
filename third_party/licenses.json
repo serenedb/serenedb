@@ -318,6 +318,13 @@
       "paths": ["third_party/fmt"]
     },
     {
+      "name": "FreeType",
+      "url": "https://freetype.org",
+      "license": "FTL",
+      "files": ["third_party/freetype/LICENSE.TXT", "third_party/freetype/docs/FTL.TXT", "resources/licenses/pdf/FREETYPE_THIRD_PARTY.txt"],
+      "paths": ["third_party/freetype", "third_party/freetype-cmake"]
+    },
+    {
       "name": "FSST",
       "url": "https://github.com/cwida/fsst",
       "license": "MIT",
@@ -458,6 +465,13 @@
       "license": "Zlib",
       "files": ["third_party/pdqsort/LICENSE"],
       "paths": ["third_party/pdqsort"]
+    },
+    {
+      "name": "PoDoFo",
+      "url": "https://github.com/podofo/podofo",
+      "license": "MPL-2.0",
+      "files": ["third_party/podofo/COPYING.MPL", "third_party/podofo/NOTICE", "resources/licenses/pdf/THIRD_PARTY.txt", "third_party/podofo/3rdparty/chromium/pdfium/LICENSE", "third_party/podofo/3rdparty/chromium/numerics/LICENSE", "third_party/podofo/src/podofo/private/LiberaLean/LICENSE.txt"],
+      "paths": ["third_party/podofo", "third_party/podofo-cmake"]
     },
     {
       "name": "PostgreSQL",

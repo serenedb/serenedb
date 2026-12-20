@@ -10,6 +10,8 @@
 
 #include "iresearch/common/constants.hpp"
 
+#include <langinfo.h>
+
 // <langinfo.h>, pulled in by libc++ locale support, defines ERA as a macro
 #ifdef ERA
 #undef ERA

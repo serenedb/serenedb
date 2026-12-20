@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
+
 #include <sys/syscall.h>
 
 #include <cstddef>
@@ -34,8 +36,6 @@
 #if defined(__GLIBC__) && SDB_STATIC
 #include <nss.h>
 #endif
-
-#if defined(__linux__) && (defined(__x86_64__) || defined(__aarch64__))
 
 namespace irs {
 namespace {

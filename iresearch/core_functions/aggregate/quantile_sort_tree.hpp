@@ -461,7 +461,7 @@ private:
 	template <typename E>
 	void RunBuildTask(const BuildTask &task, const std::unique_ptr<E[]> &sorted_rows, std::unique_ptr<E[]> &ranks,
 	                  std::unique_ptr<E[]> &scratch) {
-		const auto count = wavelet.Size();
+		const idx_t count = wavelet.Size();
 		const auto begin = task.chunk * kBuildChunk;
 		const auto end = MinValue(begin + kBuildChunk, count);
 		auto current = task.level % 2 ? scratch.get() : ranks.get();
@@ -625,7 +625,7 @@ struct QuantileSortTree {
 
 	template <size_t M>
 	std::array<INPUT_TYPE, M> SelectValues(QuantileCursor<INPUT_TYPE> &data, const Ranges &ranges, idx_t count,
-	                                       const std::array<idx_t, M> &ranks) const {
+	                                       const std::array<size_t, M> &ranks) const {
 		const auto positions = index_tree->wavelet.Select(ranges, count, ranks);
 		std::array<INPUT_TYPE, M> values;
 		for (idx_t m = 0; m < M; ++m) {
@@ -647,9 +647,9 @@ struct QuantileSortTree {
 		index_tree->FrameRanges(frames, ranges);
 		std::array<INPUT_TYPE, 2> dest;
 		if (interp.CRN == interp.FRN) {
-			dest[0] = SelectValues(data, ranges, frames.size(), std::array {interp.FRN})[0];
+			dest[0] = SelectValues(data, ranges, frames.size(), std::array<size_t, 1> {interp.FRN})[0];
 		} else {
-			dest = SelectValues(data, ranges, frames.size(), std::array {interp.FRN, interp.CRN});
+			dest = SelectValues(data, ranges, frames.size(), std::array<size_t, 2> {interp.FRN, interp.CRN});
 		}
 		return interp.template Extract<INPUT_TYPE, RESULT_TYPE>(dest.data(), result);
 	}

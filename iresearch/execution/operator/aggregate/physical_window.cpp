@@ -615,7 +615,7 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 
 	//	Set up the partition compare structs
 	const auto order_begin = gsink.op.partition_info.RequiresPartitionColumns() ? 0 : wexpr.Partitions().size();
-	auto order_end = order_begin;
+	idx_t order_end = order_begin;
 	for (auto &order_mask : order_masks) {
 		order_end = MaxValue(order_end, order_mask.first);
 	}

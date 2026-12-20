@@ -275,7 +275,7 @@ class OrderedNormItem final : public MergeItem {
       _open = true;
     }
     if (_row != _rows.size()) {
-      const auto n = std::min(_rows.size() - _row, kMergeStepRows);
+      const auto n = std::min<uint64_t>(_rows.size() - _row, kMergeStepRows);
       if (_planned.min == _planned.max) {
         _writer->WriteRepeated(n, _planned.min);
       } else {
@@ -342,7 +342,8 @@ class PermutedNormItem final : public MergeItem {
     }
     if (_row != _permutation.size()) {
       SDB_ASSERT(constant || _live.values.size() == _permutation.size());
-      const auto n = std::min(_permutation.size() - _row, kMergeStepRows);
+      const auto n =
+        std::min<uint64_t>(_permutation.size() - _row, kMergeStepRows);
       if (constant) {
         _writer->WriteRepeated(n, _planned.min);
       } else {

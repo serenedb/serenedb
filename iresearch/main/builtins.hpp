@@ -41,6 +41,7 @@ void RegisterInet(BuiltinFunctions &loader);
 void RegisterJson(BuiltinFunctions &loader);
 void RegisterMarkdown(BuiltinFunctions &loader);
 void RegisterParquet(BuiltinFunctions &loader);
+void RegisterPdf(BuiltinFunctions &loader);
 void RegisterPostgresScanner(BuiltinFunctions &loader);
 void RegisterSpatial(BuiltinFunctions &loader);
 void RegisterTpcds(BuiltinFunctions &loader);

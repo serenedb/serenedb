@@ -1,0 +1,86 @@
+control substitution on
+
+statement ok
+CREATE ROLE pdf_file_reader;
+
+
+statement ok
+SET ROLE pdf_file_reader;
+
+
+statement error
+SELECT * FROM read_pdf('${RESOURCES}/tests/pdf/basic/text.pdf');
+----
+db error: ERROR: permission denied to access "<slt:ignore>/text.pdf"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+statement error
+SELECT pdf_to_text('${RESOURCES}/tests/pdf/basic/text.pdf');
+----
+db error: ERROR: permission denied to access "<slt:ignore>/text.pdf"
+DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
+
+
+statement error
+SELECT write_pdf('restricted', '${__TEST_DIR__}/restricted.pdf');
+----
+db error: ERROR: permission denied to access "<slt:ignore>/restricted.pdf"
+DETAIL: Only roles with privileges of the "pg_write_server_files" role may write to server files and URLs.
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT pg_read_server_files TO pdf_file_reader;
+
+
+statement ok
+SET ROLE pdf_file_reader;
+
+
+query
+SELECT count(*) AS pages FROM read_pdf('${RESOURCES}/tests/pdf/basic/text.pdf');
+----
+pages
+2
+
+
+statement error
+SELECT pdf_pages('${RESOURCES}/tests/pdf/basic/text.pdf', '${__TEST_DIR__}/restricted.pdf', '1');
+----
+db error: ERROR: permission denied to access "<slt:ignore>/restricted.pdf"
+DETAIL: Only roles with privileges of the "pg_write_server_files" role may write to server files and URLs.
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT pg_write_server_files TO pdf_file_reader;
+
+
+statement ok
+SET ROLE pdf_file_reader;
+
+
+statement ok
+SELECT write_pdf('allowed', '${__TEST_DIR__}/allowed.pdf');
+
+
+query
+SELECT text FROM read_pdf('${__TEST_DIR__}/allowed.pdf');
+----
+text
+allowed
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP ROLE pdf_file_reader;

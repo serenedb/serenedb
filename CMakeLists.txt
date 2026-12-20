@@ -656,6 +656,9 @@ endif()
 ################################################################################
 
 include(GNUInstallDirs)
+if(NOT IRESEARCH_BENCH)
+    include(PdfNotices)
+endif()
 install(
     FILES ${CMAKE_SOURCE_DIR}/LICENSE
     DESTINATION ${CMAKE_INSTALL_DOCDIR}

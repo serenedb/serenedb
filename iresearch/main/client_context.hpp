@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <span>
+
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/catalog/role_graph.hpp"
@@ -299,7 +301,8 @@ public:
 	       optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr);
 	DUCKDB_API std::unique_ptr<PreparedStatement>
 	PrepareCustomPlan(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
-	                  optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr);
+	                  optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr,
+	                  std::span<const Value> parameter_values = {});
 	//! Deallocate the prepared statement with the given name - does nothing if it does not exist
 	DUCKDB_API void RemovePreparedStatement(const std::string &name);
 	DUCKDB_API std::shared_ptr<PreparedStatementEntry> RegisterPreparedStatement(const Identifier &name,
@@ -429,10 +432,11 @@ private:
 	std::unique_ptr<PreparedStatement>
 	PrepareInternal(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,
 	                optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints = nullptr,
-	                optional_ptr<const Identifier> name = nullptr);
+	                optional_ptr<const Identifier> name = nullptr, std::span<const Value> parameter_values = {});
 	std::unique_ptr<PreparedStatement>
 	PrepareOf(const std::shared_ptr<PreparedStatementEntry> &entry, std::unique_ptr<SQLStatement> statement,
-	          optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom);
+	          optional_ptr<const case_insensitive_map_t<LogicalType>> parameter_type_hints, bool custom,
+	          std::span<const Value> parameter_values = {});
 
 	std::unique_ptr<ClientContextLock> LockContext();
 

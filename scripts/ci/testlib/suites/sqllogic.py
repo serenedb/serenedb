@@ -187,7 +187,7 @@ def service_fixture_names(path, biglake):
 def service_factories(biglake):
     factories = {}
     for name in ("minio", "azurite", "iceberg", "ollama", "kev", "postgres", "clickhouse",
-                 "iceberg-data", "resources", "biglake"):
+                 "iceberg-data", "pdf-data", "resources", "biglake"):
         factories[f"svc:{name}"] = (lambda n: lambda ctx: ServicesFixture(ctx, [n]))(name)
     return factories
 

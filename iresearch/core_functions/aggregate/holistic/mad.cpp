@@ -296,11 +296,11 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 				const auto right_count = n - left_count;
 				const auto k = interp.FRN;
 				auto pair = [&](idx_t i) {
-					const auto values = select(std::array {left_count - i - 1, left_count + k - i});
+					const auto values = select(std::array<size_t, 2> {left_count - i - 1, left_count + k - i});
 					return std::array {mad(values[0]), mad(values[1])};
 				};
 				auto left = [&](idx_t i) {
-					return mad(select(std::array {left_count - i - 1})[0]);
+					return mad(select(std::array<size_t, 1> {left_count - i - 1})[0]);
 				};
 
 				std::array<RESULT_TYPE, 2> dest;

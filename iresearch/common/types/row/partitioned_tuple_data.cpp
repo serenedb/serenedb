@@ -384,7 +384,7 @@ std::vector<idx_t> PartitionedTupleData::GetRowCounts(const PartitionedTupleData
 	std::vector<idx_t> counts;
 	counts.reserve(partitions.size());
 	for (idx_t i = 0; i < partitions.size(); ++i) {
-		counts.push_back(partitions[i]->Count() + state.cursors[i].rows.Uncommitted() / layout.GetRowWidth());
+		counts.push_back(GetRowCount(state, i));
 	}
 	return counts;
 }

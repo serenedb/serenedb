@@ -231,7 +231,7 @@ bool TopN::PushdownDistinctOrderBound(LogicalTopN &op) {
 	}
 	auto &first = op.orders[0];
 	auto &group_limit = distinct.group_limit;
-	group_limit.AddColumn(leading.GetIndex(), first.type, first.null_order);
+	group_limit.filter_column = leading.GetIndex();
 	group_limit.filter =
 	    PushGroupFilter(context, distinct, first.expression->Cast<BoundColumnRefExpression>().Binding(),
 	                    first.expression->GetReturnType(), BoundComparison(first.type),
@@ -258,7 +258,7 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 	if (group < aggregate->groups.size()) {
 		auto &first = op.orders[0];
 		auto &group_limit = aggregate->group_limit;
-		group_limit.AddColumn(group, first.type, first.null_order);
+		group_limit.filter_column = group;
 		group_limit.filter = PushGroupFilter(context, *aggregate, group, BoundComparison(first.type),
 		                                     first.null_order == OrderByNullType::NULLS_FIRST);
 	}

@@ -21,6 +21,7 @@ struct GroupLimit {
 	std::vector<idx_t> columns;
 	std::vector<OrderModifiers> order;
 	std::shared_ptr<DynamicFilterData> filter;
+	idx_t filter_column = 0;
 
 	void AddColumn(idx_t column, OrderType order_type, OrderByNullType null_type) {
 		if (!absl::c_linear_search(columns, column)) {
@@ -32,10 +33,7 @@ struct GroupLimit {
 		return absl::c_any_of(columns, [&](idx_t column) { return column >= group_count; });
 	}
 	optional_idx FilterColumn() const {
-		if (!filter) {
-			return optional_idx();
-		}
-		return optional_idx(columns.empty() ? 0 : columns[0]);
+		return filter ? optional_idx(filter_column) : optional_idx();
 	}
 	std::vector<idx_t> KeyColumns(idx_t group_count) const {
 		auto result = columns;

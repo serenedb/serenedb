@@ -151,9 +151,8 @@ void ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &s
 		return;
 	}
 	lstate.hashed = hashed.GetLocalSinkState(context);
-	OperatorSinkInput ordered_sink {*gstate.ordered, *lstate.ordered, sink.interrupt_state};
 	OperatorSinkInput hashed_sink {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
-	auto runs = ordered.TakeRuns(ordered_sink);
+	auto runs = ordered.TakeRuns(*gstate.ordered, *lstate.ordered);
 	HashRuns(context, runs, hashed_sink);
 
 	lstate.hashed->partition_info.batch_index = lstate.partition_info.batch_index;
@@ -253,9 +252,9 @@ SinkFinalizeType ClusteredSort::Finalize(ClientContext &client, OperatorSinkFina
 	D_ASSERT(gstate.is_hashed || ordered.IsOrdered(*gstate.ordered));
 	if (gstate.is_hashed) {
 		auto runs = ordered.TakeRuns(*gstate.ordered);
-		const auto threads = TaskScheduler::QueryThreads(client);
 		const auto row_count =
 		    absl::c_accumulate(runs, idx_t(0), [](const idx_t sum, const auto &run) { return sum + run.rows->Count(); });
+		const auto rows_per_task = row_count / TaskScheduler::QueryThreads(client);
 		TaskExecutor executor(client);
 		for (auto begin = runs.begin(); begin != runs.end();) {
 			idx_t rows = 0;
@@ -263,7 +262,7 @@ SinkFinalizeType ClusteredSort::Finalize(ClientContext &client, OperatorSinkFina
 			do {
 				rows += end->rows->Count();
 				++end;
-			} while (end != runs.end() && (rows < row_count / threads || end->batch == std::prev(end)->batch));
+			} while (end != runs.end() && (rows < rows_per_task || end->batch == std::prev(end)->batch));
 			executor.ScheduleTask(
 			    std::make_unique<HashRunsTask>(executor, client, *this, std::span(begin, end), *gstate.hashed));
 			begin = end;

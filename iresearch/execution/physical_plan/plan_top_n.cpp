@@ -37,10 +37,15 @@ static bool TryLimitGroups(PhysicalOperator &plan, const LogicalTopN &op) {
 	}
 	if (data.group_limit.FilterColumn() == group_limit.columns[0]) {
 		group_limit.filter = std::move(data.group_limit.filter);
+		group_limit.filter_column = group_limit.columns[0];
 	}
 	data.group_limit = std::move(group_limit);
-	return !data.group_limit.RanksByAggregate(data.groups.size()) &&
-	       data.group_limit.columns.size() == data.groups.size() && aggregate->TryFuseTopN(op.offset);
+	if (data.group_limit.RanksByAggregate(data.groups.size()) ||
+	    data.group_limit.columns.size() != data.groups.size()) {
+		return false;
+	}
+	aggregate->FuseTopN(op.offset);
+	return true;
 }
 
 static std::vector<idx_t> RebaseColumns(const std::vector<ProjectionIndex> &columns, LogicalOperator &from,

@@ -89,14 +89,20 @@ public:
 
 		const auto to_bits = target.GetRadixBits();
 		const auto fanout = RadixPartitioning::NumberOfPartitions(to_bits - from_bits);
-		const auto offset = NumericCast<int64_t>(partition * fanout);
-		auto rows = target.GetRowCounts(target_append);
+		const auto offset = partition * fanout;
+		const auto last_rows = split[split_count - 1].rows.data();
+		for (idx_t i = offset; i < offset + fanout; ++i) {
+			last_rows[i] = target.GetRowCount(target_append, i);
+		}
 		auto row = partition_rows;
 		for (auto i = split_count; i-- > first;) {
+			const auto rows = split[i].rows.data();
+			if (i + 1 < split_count) {
+				std::copy_n(split[i + 1].rows.data() + offset, fanout, rows + offset);
+			}
 			for (const auto end = ends[i].rows[partition]; row > end; --row) {
 				--rows[RadixPartitioning::ApplyMask(hashes[row - chunk_begin - 1], to_bits)];
 			}
-			std::copy_n(rows.begin() + offset, fanout, split[i].rows.begin() + offset);
 		}
 	}
 
@@ -553,9 +559,6 @@ SinkResultType HashedSort::Sink(ExecutionContext &context, DataChunk &input_chun
 	// OVER(PARTITION BY...)
 	auto &hash_vector = payload_chunk.data.back();
 	lstate.Hash(input_chunk, hash_vector);
-	for (idx_t col_idx = 0; col_idx < input_chunk.ColumnCount(); ++col_idx) {
-		payload_chunk.data[col_idx].Reference(input_chunk.data[col_idx]);
-	}
 
 	// Update HLL state with hashes if necessary
 	if (lstate.hll) {

@@ -329,20 +329,16 @@ void PhysicalHashAggregate::SetMultiScan(GlobalSinkState &state) {
 	}
 }
 
-bool PhysicalHashAggregate::TryFuseTopN(idx_t offset) {
+void PhysicalHashAggregate::FuseTopN(idx_t offset) {
 	auto &data = grouped_aggregate_data;
 	auto &group_limit = data.group_limit;
-	const auto limit = group_limit.limit.GetIndex();
-	if (limit == 0 || !GroupedAggregateData::SortKeysMatchValues(data.groups)) {
-		return false;
-	}
+	D_ASSERT(group_limit.limit.GetIndex() != 0 && GroupedAggregateData::SortKeysMatchValues(data.groups));
 	D_ASSERT(groupings.size() == 1 && !groupings[0].HasDistinct());
 	group_limit.columns = group_limit.KeyColumns(data.groups.size());
 	group_limit.order = group_limit.KeyOrder(group_limit.columns.size());
 	auto &grouping = groupings[0];
 	const auto group_validity = grouping.Table().group_validity;
 	grouping.table_data.emplace<GroupTopNTable>(grouping_sets[0], data, group_validity, offset);
-	return true;
 }
 
 optional_ptr<PhysicalHashAggregate> PhysicalHashAggregate::GetLimitable(PhysicalOperator &plan) {

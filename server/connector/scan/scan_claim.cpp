@@ -47,17 +47,14 @@ namespace sdb::connector {
 
 SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
-  : row_group_size{row_group_size}, docs{segment.Docs()} {
+  : row_group_size{row_group_size}, docs(segment.Docs()) {
   starts = segment.Base().Reader().RowGroupStarts();
 }
 
 uint64_t DeletedRows(const irs::SegmentView& segment, uint64_t begin,
                      uint64_t end) {
   const auto* mask = segment.Deleted();
-  return mask ? mask->CountInRange(
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + begin),
-                  static_cast<irs::doc_id_t>(irs::doc_limits::min() + end))
-              : 0;
+  return mask ? mask->CountInRange(begin, end) : 0;
 }
 
 UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
@@ -69,11 +66,11 @@ UnitRows ScanGlobalState::RowsOf(const ScanUnit& unit) const noexcept {
 
 irs::DocRange ScanGlobalState::RangeOf(const ScanUnit& unit) const noexcept {
   const auto rows = RowsOf(unit);
+  const irs::doc_id_t begin = rows.begin;
+  const irs::doc_id_t end = rows.end;
   return {
-    .begin = irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.begin),
-    .end = rows.end == reader[unit.seg].Docs()
-             ? irs::doc_limits::eof()
-             : irs::doc_limits::min() + static_cast<irs::doc_id_t>(rows.end),
+    .begin = begin,
+    .end = rows.end == reader[unit.seg].Docs() ? irs::doc_limits::kEOF : end,
   };
 }
 

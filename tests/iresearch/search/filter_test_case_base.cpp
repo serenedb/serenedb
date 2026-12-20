@@ -34,7 +34,7 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
                                std::span<const irs::SegmentView> index,
                                const irs::Scorer* scorer,
                                const irs::AttributeProvider* ctx,
-                               CollectMode mode)
+                               CollectMode mode, bool needs_terms)
   : _scorer{scorer} {
   _queries.reserve(index.size());
 
@@ -46,10 +46,12 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
 
   if (!collects) {
     for (const auto& sub : index) {
-      _queries.emplace_back(filter.PrepareSegment(sub, {
-                                                         .collector = nullptr,
-                                                         .ctx = ctx,
-                                                       }));
+      _queries.emplace_back(
+        filter.PrepareSegment(sub, {
+                                     .collector = nullptr,
+                                     .ctx = ctx,
+                                     .needs_terms = needs_terms,
+                                   }));
     }
     return;
   }
@@ -75,6 +77,7 @@ PreparedFilter::PreparedFilter(const irs::Filter& filter,
                                    .collector = _collector->Get(),
                                    .ctx = ctx,
                                    .thread = seg++ % threads,
+                                   .needs_terms = needs_terms,
                                  }));
   }
   _collector->Finish();
@@ -119,7 +122,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
 
     // seek to eof
     ASSERT_TRUE(
-      irs::doc_limits::eof(prepared.Execute(i)->Seek(irs::doc_limits::eof())));
+      irs::doc_limits::eof(prepared.Execute(i)->Seek(irs::doc_limits::kEOF)));
   }
 }
 
@@ -187,7 +190,7 @@ void FilterTestCaseBase::GetQueryResult(const PreparedFilter& prepared,
     // seek to eof
     irs::ColumnArgsFetcher eof_fetcher;
     ASSERT_TRUE(irs::doc_limits::eof(
-      prepared.ExecuteScored(i, eof_fetcher)->Seek(irs::doc_limits::eof())));
+      prepared.ExecuteScored(i, eof_fetcher)->Seek(irs::doc_limits::kEOF)));
     ++i;
   }
 }

@@ -115,7 +115,7 @@ void Append(irs::SegmentWriter::Batch& doc, irs::field_id id,
   duckdb::Vector v{type, 1};
   v.SetValue(0, value);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc.DocId()) - irs::doc_limits::min(), v, 1);
+  cw.Append(static_cast<uint32_t>(doc.DocId()), v, 1);
 }
 
 std::vector<int64_t> KeysOf(Layout layout, size_t segment) {

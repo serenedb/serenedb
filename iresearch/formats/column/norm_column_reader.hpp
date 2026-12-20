@@ -36,6 +36,8 @@
 namespace irs {
 
 inline constexpr uint32_t kNormWindowShift = 16;
+inline constexpr doc_id_t kNormWindowDocs = doc_id_t{1} << kNormWindowShift;
+static_assert(kNormWindowDocs <= doc_limits::kHeadroom);
 
 struct NormRegion {
   const byte_type* base = nullptr;
@@ -58,7 +60,7 @@ struct NormRegion {
   size_t page = 0;
   uintptr_t first_page = 0;
 
-  IRS_FORCE_INLINE uint32_t Slot(doc_id_t doc) const noexcept {
+  IRS_FORCE_INLINE uint32_t Slot(uint32_t doc) const noexcept {
     switch (bits) {
       case 0:
         return value;

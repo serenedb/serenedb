@@ -176,7 +176,11 @@ if(IRESEARCH_BENCH)
         json/json_deserializer.cpp
     )
     target_link_libraries(json_serializer PUBLIC duckdb_static)
-    target_link_libraries(iresearch PUBLIC json_serializer)
+    target_link_libraries(
+        iresearch
+        PUBLIC json_serializer OpenSSL::Crypto OpenSSL::SSL
+        PRIVATE llhttp
+    )
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR

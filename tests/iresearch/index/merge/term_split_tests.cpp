@@ -460,8 +460,8 @@ TEST_P(TermSplitStatisticsTest, SplitDictionariesKeepTheStatisticsOfWholeOnes) {
     auto stats = DictionaryStats(*merged);
     if (threads == 1) {
       whole = std::move(stats);
-      ASSERT_TRUE(absl::StrContains(whole, " root "));
-      ASSERT_TRUE(absl::StrContains(whole, " bound "));
+      ASSERT_TRUE(absl::StrContains(whole, " run "));
+      ASSERT_TRUE(absl::StrContains(whole, " best "));
       continue;
     }
     std::vector<std::string_view> lhs = absl::StrSplit(whole, '\n');

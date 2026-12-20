@@ -44,17 +44,16 @@ struct DocMap {
   uint64_t source = 0;
   uint64_t target = 0;
   std::shared_ptr<const DocumentMask> mask;
-  doc_id_t rank_begin = 0;
-  doc_id_t rank_end = 0;
-  doc_id_t base = doc_limits::min();
+  uint32_t rank_begin = 0;
+  uint32_t rank_end = 0;
+  uint32_t base = doc_limits::kMin;
   std::shared_ptr<const std::vector<doc_id_t>> targets;
 };
 
-inline doc_id_t TargetOf(const DocMap& map, uint64_t rank) noexcept {
+inline uint32_t TargetOf(const DocMap& map, uint32_t rank) noexcept {
   SDB_ASSERT(map.rank_begin <= rank && rank < map.rank_end);
   const auto offset = rank - map.rank_begin;
-  return map.targets ? (*map.targets)[offset]
-                     : static_cast<doc_id_t>(map.base + offset);
+  return map.targets ? (*map.targets)[offset] : map.base + offset;
 }
 
 void AppendDocMaps(const DocMap& window, std::span<const doc_id_t> docs,

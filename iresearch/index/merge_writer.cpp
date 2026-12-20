@@ -53,26 +53,25 @@ namespace {
 
 const MergeWriter::FlushProgress kProgressNoop = [] { return true; };
 
-doc_id_t PrepareInputs(MergeDocMap& inputs, MergedFieldMap& fields,
+uint32_t PrepareInputs(MergeDocMap& inputs, MergedFieldMap& fields,
                        IndexFeatures& index_features,
                        const IndexFieldOptions* field_options) {
-  doc_id_t base_id = doc_limits::min();
+  uint32_t docs = 0;
   for (auto& input : inputs) {
     const auto& reader = *input.reader;
-    SDB_ENSURE(
-      base_id - doc_limits::min() + reader.LiveDocs() <= doc_limits::kMaxDocs,
-      "a merge into one segment of more than ", doc_limits::kMaxDocs,
-      " documents");
-    input.remap.base_id = base_id;
+    SDB_ENSURE(reader.LiveDocs() <= doc_limits::kMaxDocs - docs,
+               "a merge into one segment of more than ", doc_limits::kMaxDocs,
+               " documents");
+    input.remap.base_id = docs;
     if (reader.HasDeletes()) {
       const auto remap = RemapDocs(input);
       while (remap->Step()) {
       }
     }
-    base_id += static_cast<doc_id_t>(reader.LiveDocs());
+    docs += reader.LiveDocs();
     ComputeFieldMeta(fields, index_features, reader, field_options);
   }
-  return base_id - doc_limits::min();
+  return docs;
 }
 
 MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,

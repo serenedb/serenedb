@@ -196,6 +196,9 @@ class PhraseVariadicPos {
     if (_count == 1) [[likely]] {
       return Settle(_begin[0].Next());
     }
+    if (doc_limits::eof(_doc)) [[unlikely]] {
+      return _doc;
+    }
     return Settle(Converge(_doc + 1));
   }
 
@@ -250,7 +253,7 @@ class PhraseVariadicPos {
         SinkTop({.doc = doc, .leaf = top.leaf});
       }
     }
-    return doc_limits::eof();
+    return doc_limits::kEOF;
   }
 
   void SinkTop(Entry item) noexcept {
@@ -313,7 +316,7 @@ class PhraseVariadicPos {
   containers::Fixed<uint32_t> _stack;
   size_t _live_count = 0;
   uint32_t _count;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::detail

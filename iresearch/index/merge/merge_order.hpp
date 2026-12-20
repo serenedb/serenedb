@@ -27,14 +27,10 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
-#include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
 inline constexpr size_t kSortedMergeInputsMax = 1024;
-
-inline constexpr uint64_t kMergeDocsMax =
-  doc_limits::eof() - doc_limits::min() - (uint64_t{1} << 16);
 
 class MergeOrder {
  public:

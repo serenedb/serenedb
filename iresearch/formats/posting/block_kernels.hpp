@@ -240,7 +240,7 @@ void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
     }
     if constexpr (B > kMaxWholeWindowWidth) {
       const uint32_t from = groups * bitpack::kWindow;
-      UnpackRest<B, 0>(in, from, len, out);
+      UnpackRest<B, 0>(in, from, len, reinterpret_cast<uint32_t*>(out));
       prev = carry[0];
       for (uint32_t i = from; i != len; ++i) {
         prev += out[i] + 1;
@@ -248,7 +248,7 @@ void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
       }
     }
   } else {
-    UnpackHorizontal<B, 0>(in, len, out);
+    UnpackHorizontal<B, 0>(in, len, reinterpret_cast<uint32_t*>(out));
     ScanDocs(out, len, prev);
   }
 }

@@ -90,7 +90,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [Faiss](https://github.com/facebookresearch/faiss): `third_party/faiss/LICENSE`
 * [fastText](https://github.com/facebookresearch/fastText): `third_party/fastText/LICENSE`
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
-* [FSST](https://github.com/cwida/fsst): `third_party/fsst/LICENSE`
+* [FSST](https://github.com/cwida/fsst): `iresearch/utils/LICENSE.fsst`
 * [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
 * [Jaro-Winkler](https://github.com/maxbachmann/jarowinkler-cpp): `third_party/jaro_winkler/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`

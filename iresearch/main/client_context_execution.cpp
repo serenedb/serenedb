@@ -15,6 +15,7 @@
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context_state.hpp"
 #include "iresearch/main/client_data.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/main/error_manager.hpp"
@@ -22,7 +23,6 @@
 #include "iresearch/main/query_profiler.hpp"
 #include "iresearch/main/query_result.hpp"
 #include "iresearch/main/result_format.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
@@ -51,10 +51,13 @@ void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &
 		absl::MutexLock guard(query_progress_lock);
 		query_progress.Initialize();
 	}
-	// Set query deadline if max_execution_time is configured
-	auto max_execution_time = Settings::Get<MaxExecutionTimeSetting>(*this);
-	if (max_execution_time > 0) {
-		query_deadline = NumericCast<idx_t>(TimePoint::Now() + TimePoint::FromNanos(max_execution_time * 1000000));
+	Value statement_timeout;
+	const auto timeout_ms =
+	    TryGetCurrentSetting(NoCheck, "statement_timeout", statement_timeout)
+	        ? DBConfig::ParseDurationMillis("statement_timeout", StringValue::Get(statement_timeout), 1)
+	        : 0;
+	if (timeout_ms > 0) {
+		query_deadline = NumericCast<idx_t>(TimePoint::Now() + TimePoint::FromNanos(timeout_ms * 1000000));
 	} else {
 		query_deadline.SetInvalid();
 	}

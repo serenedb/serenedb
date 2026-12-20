@@ -905,6 +905,17 @@ def test_a_test_of_the_fork_s_own_speed_runs_on_serened_only(conv, tmp_path):
     assert out.rule == "sdb" and not out.drop
 
 
+@pytest.mark.parametrize("rel, duck", [
+    ("optimizer/t.test", ["SET max_execution_time=10000;", "SELECT 1", "RESET max_execution_time"]),
+    ("window/test_window_filtered_count.test_slow", None),
+])
+def test_duckdbs_max_execution_time_is_serened_statement_timeout(conv, tmp_path, rel, duck):
+    out = convert_text(conv, tmp_path, "statement ok\nSET max_execution_time=10000;\n\nquery I\nSELECT 1\n----\n1\n\n"
+                                       "statement ok\nRESET max_execution_time\n", rel)
+    assert sql_of(conv, out) == ["SET statement_timeout=10000;", "SELECT 1", "RESET statement_timeout"]
+    assert duck is None or sql_of(conv, out, duck=True) == duck
+
+
 @pytest.mark.parametrize("sql, what", [
     ("LOAD httpfs", "`LOAD`"),
     ("INSTALL httpfs", "`INSTALL`"),

@@ -192,7 +192,7 @@ AREAS = [
     ("table_function/duckdb_dialects.test", "drop",
      "DuckDB's SQL dialects (`duckdb_dialects()`, `current_dialect`), which serened doesn't have"),
     ("window/test_window_filtered_count.test_slow", "sdb",
-     "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's max_execution_time"),
+     "the fork's running count of a filtered frame: DuckDB 2.0.1 counts row by row, past the file's statement timeout"),
     ("window/test_window_tpcds.test", "sdb",
      "serened's avg returns double precision (serenedb/serenedb#1435) and its DECIMAL without a precision prints "
      "ten fractional digits"),
@@ -891,6 +891,7 @@ SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
 SETTING = re.compile(r"^\s*(?:SET|RESET|PRAGMA)\s+(?:(GLOBAL|SESSION|LOCAL)\s+)?\"?(\w+)", re.I)
+MAX_EXECUTION_TIME = re.compile(r"^(\s*(?:SET|RESET)\s+(?:(?:GLOBAL|SESSION|LOCAL)\s+)?)max_execution_time\b", re.I)
 EXTENSION_STATEMENT = re.compile(r"^\s*(?:EXPLAIN\s*(?:\([^)]*\))?\s*(?:ANALY[SZ]E\s+)?)?"
                                  r"(LOAD|INSTALL|FORCE\s+INSTALL|UPDATE\s+EXTENSIONS)\b", re.I)
 EXTENSION_SETTINGS = frozenset((
@@ -2162,6 +2163,10 @@ class Converter:
                 return []
             o = self.sql_record(r, "statement", "statement ok", r.sql, conn=conn)
             o.tags.add("setup")
+            timeout = MAX_EXECUTION_TIME.sub(r"\1statement_timeout", o.sql)
+            if timeout != o.sql:
+                self.change(r.line, "DuckDB's `max_execution_time` is serened's `statement_timeout`")
+                retargeted(o, timeout)
             return [o]
         if mode in ("error", "maybe"):
             header, block = self.error_expectation(r, r.expected or [], "statement " + mode)

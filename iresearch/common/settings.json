@@ -912,14 +912,6 @@
         "context": "user"
     },
     {
-        "name": "max_execution_time",
-        "description": "The maximum execution time per query in milliseconds (0 = no limit).",
-        "type": "BIGINT",
-        "default_scope": "local",
-        "default_value": "0",
-        "context": "user"
-    },
-    {
         "name": "max_memory",
         "description": "The maximum memory of the system (e.g. 1GB).",
         "type": "VARCHAR",

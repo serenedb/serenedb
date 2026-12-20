@@ -38,7 +38,7 @@
     {"cat":"function","q":"json_each","expect":["/docs/reference/sql/functions/json","/docs/reference/postgresql-compatibility/sql"]},
     {"cat":"function","q":"string_split","expect":["/docs/reference/sql/functions/text"]},
     {"cat":"function","q":"tan","expect":["/docs/reference/sql/functions/numeric","/docs/reference/postgresql-compatibility/sql"]},
-    {"cat":"setting","q":"max_execution_time","expect":["/docs/reference/settings"]},
+    {"cat":"setting","q":"lock_timeout","expect":["/docs/reference/settings"]},
     {"cat":"command","q":".rows","expect":["/docs/reference/cli/serenedb-shell"]},
     {"cat":"setting","q":"enable_server_cert_verification","expect":["/docs/reference/settings"]},
     {"cat":"setting","q":"parquet_prefetch_column_gap","expect":["/docs/reference/settings"]},

@@ -14,7 +14,7 @@ statement ok
 SET enable_optimizer=true;
 
 statement ok
-SET max_execution_time=10000;
+SET statement_timeout=10000;
 
 statement ok
 CREATE TABLE vertices AS SELECT i::INTEGER AS id FROM range(100) t(i);
@@ -295,4 +295,4 @@ SELECT count(*) FROM owners input, LATERAL (
 18
 
 statement ok
-RESET max_execution_time;
+RESET statement_timeout;

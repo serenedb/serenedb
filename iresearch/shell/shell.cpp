@@ -1109,7 +1109,6 @@ SuccessState ShellState::ExecuteStatement(std::unique_ptr<duckdb::SQLStatement> 
 	// analyze the query result so we know how long/wide the result will be
 	auto render_state = stream ? RenderQueryResult(*renderer, *stream) : RenderQueryResult(*renderer, res);
 	if (stream && stream->HasError()) {
-		// the query failed after it started streaming rows (e.g. a division by zero, or max_execution_time)
 		PrintDatabaseError(stream->GetError());
 		return SuccessState::FAILURE;
 	}
@@ -3916,7 +3915,7 @@ void ShellState::PrintAgentHelp(PrintOutput output, bool startup) {
 	          " chars (.maxcellwidth N); the footer has the row count and, when the whole result was read, an "
 	          "order-independent hash of it; errors are JSON on stderr; a query that reads over ",
 	          ESTIMATE_MIN_ROWS, " rows gets an estimate line and progress lines on stderr\n",
-	          "tips: SET max_execution_time=<ms> bounds a query; DESCRIBE <query> gives the result columns without "
+	          "tips: SET statement_timeout=<ms> bounds a query; DESCRIBE <query> gives the result columns without "
 	          "running it; SUMMARIZE <table>; .tables; sdb_functions() has descriptions and examples\n",
 	          "switches: -agent / -no-agent force the mode, and so does ", EnvironmentVariable("AGENT_MODE"),
 	          "=1 / 0 in the environment (the flags win); an output mode flag (-csv, -json, ...) leaves it off; "

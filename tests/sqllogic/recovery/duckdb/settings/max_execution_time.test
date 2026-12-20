@@ -1,49 +1,47 @@
 show-column-names false
 control comparemode duckdb
 
-# description: Test max_execution_time setting
-
 # verify default is 0 (no limit)
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
 0
 
 # set and verify
 statement ok
-SET max_execution_time=5000
+SET statement_timeout=5000
 
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
-5000
+5s
 
 # reset and verify
 statement ok
-RESET max_execution_time
+RESET statement_timeout
 
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
 0
 
 # test that setting appears in duckdb_settings()
 query
-SELECT name, value, input_type FROM sdb_settings() WHERE name = 'max_execution_time'
+SELECT name, value, input_type FROM sdb_settings() WHERE name = 'statement_timeout'
 ----
-max_execution_time	0	BIGINT
+statement_timeout	0	VARCHAR
 
 statement ok
-SET max_execution_time=100000
+SET statement_timeout=100000
 
 query
-SELECT name, value, input_type FROM sdb_settings() WHERE name = 'max_execution_time'
+SELECT name, value, input_type FROM sdb_settings() WHERE name = 'statement_timeout'
 ----
-max_execution_time	100000	BIGINT
+statement_timeout	100s	VARCHAR
 
 # test timeout triggers (50ms timeout on slow cross-product query)
 statement ok
-SET max_execution_time=50
+SET statement_timeout=50
 
 # serened words a timeout as PostgreSQL's statement_timeout does
 statement error
@@ -54,21 +52,21 @@ db error: ERROR: canceling statement due to statement timeout
 
 # increase timeout so RESET can succeed  
 statement ok
-SET max_execution_time=5000
+SET statement_timeout=5000
 
 # verify the increased timeout
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
-5000
+5s
 
 # now reset should work fine
 statement ok
-RESET max_execution_time
+RESET statement_timeout
 
 # verify reset worked
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
 0
 
@@ -78,7 +76,7 @@ SELECT 1
 
 # Recursive CTE (tight loop in ExecuteRecursivePipelines)
 statement ok
-SET max_execution_time=100
+SET statement_timeout=100
 
 # as above
 statement error
@@ -93,11 +91,11 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-SET max_execution_time=5000
+SET statement_timeout=5000
 
 # Complex aggregation with many groups (hash table operations)
 statement ok
-SET max_execution_time=50
+SET statement_timeout=50
 
 # as above
 statement error
@@ -107,11 +105,11 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-SET max_execution_time=5000
+SET statement_timeout=5000
 
 # Large sort operation
 statement ok
-SET max_execution_time=50
+SET statement_timeout=50
 
 # as above
 statement error
@@ -121,11 +119,11 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-SET max_execution_time=5000
+SET statement_timeout=5000
 
 # Window functions with partitioning (creates many partitions)
 statement ok
-SET max_execution_time=50
+SET statement_timeout=50
 
 # as above
 statement error
@@ -135,11 +133,11 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-SET max_execution_time=5000
+SET statement_timeout=5000
 
 # Complex expression evaluation (nested CASE statements)
 statement ok
-SET max_execution_time=50
+SET statement_timeout=50
 
 # as above
 statement error
@@ -159,11 +157,11 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-SET max_execution_time=5000
+SET statement_timeout=5000
 
 # DISTINCT with many unique values (hash table)
 statement ok
-SET max_execution_time=50
+SET statement_timeout=50
 
 # as above
 statement error
@@ -181,43 +179,43 @@ db error: ERROR: canceling statement due to statement timeout
 
 
 statement ok
-RESET max_execution_time
+RESET statement_timeout
 
 # Verify everything works without timeout
 statement ok
 SELECT COUNT(*) FROM range(1000)
 
 statement ok
-SET GLOBAL max_execution_time=5000
+SET GLOBAL statement_timeout=5000
 
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
-5000
+5s
 
 # local override takes precedence over global
 statement ok
-SET max_execution_time=9000
+SET statement_timeout=9000
 
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
-9000
+9s
 
 # reset local, global value should be visible again
 statement ok
-RESET max_execution_time
+RESET statement_timeout
 
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
-5000
+5s
 
 # reset global back to default
 statement ok
-SET GLOBAL max_execution_time=0
+SET GLOBAL statement_timeout=0
 
 query
-SELECT current_setting('max_execution_time')
+SELECT current_setting('statement_timeout')
 ----
 0

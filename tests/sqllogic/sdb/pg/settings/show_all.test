@@ -163,7 +163,6 @@ logging_level	<slt:ignore>	Determines which 'severity' of log messages will be l
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
 match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RECOGNIZE explores for a single match, before it refuses the pattern (0 = no limit). A match is never refused below what matching the pattern without backtracking would take.
-max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
 max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.
@@ -485,7 +484,6 @@ logging_level	<slt:ignore>	Determines which 'severity' of log messages will be l
 logging_mode	<slt:ignore>	Determines which types of log messages are logged.
 logging_storage	<slt:ignore>	Set the logging storage, options are 'memory', 'stdout', 'file', '<custom>'.
 match_recognize_max_states	1000000	The maximum number of pattern states MATCH_RECOGNIZE explores for a single match, before it refuses the pattern (0 = no limit). A match is never refused below what matching the pattern without backtracking would take.
-max_execution_time	0	The maximum execution time per query in milliseconds (0 = no limit).
 max_identifier_length	63	Shows the maximum identifier length. SereneDB keeps longer identifiers in full.
 max_index_keys	32	Shows the maximum number of index keys. Clients read it as the bound of index and constraint key arrays, such as pg_index.indkey and pg_constraint.conkey.
 max_logical_replication_workers	<slt:ignore>	How many logical replication workers run at once: each subscription's apply worker and each table synchronization worker takes one. Server-wide, superuser only.

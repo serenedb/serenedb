@@ -215,6 +215,8 @@ public:
 	DUCKDB_API void CheckLock(const Identifier &name);
 
 	DUCKDB_API static idx_t ParseMemoryLimit(const std::string &arg);
+	DUCKDB_API static int64_t ParseDurationMillis(std::string_view name, std::string_view text, double unitless_ms);
+	DUCKDB_API static std::string FormatDurationMillis(int64_t ms);
 
 	//! Sets the disabled compression methods
 	DUCKDB_API void SetDisabledCompressionMethods(const std::vector<CompressionType> &disabled_compression_methods);

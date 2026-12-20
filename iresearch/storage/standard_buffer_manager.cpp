@@ -880,27 +880,6 @@ const char *StandardBufferManager::InMemoryWarning() {
 	       "\nOr set SET temp_directory='/path/to/tmp.tmp'";
 }
 
-bool StandardBufferManager::TryBeginTemporaryWrite() {
-	absl::MutexLock guard(close_lock);
-	if (closing) {
-		return false;
-	}
-	active_temporary_writes++;
-	return true;
-}
-
-void StandardBufferManager::EndTemporaryWrite() {
-	absl::MutexLock guard(close_lock);
-	active_temporary_writes--;
-}
-
-void StandardBufferManager::Close() {
-	absl::MutexLock guard(close_lock);
-	closing = true;
-	close_lock.Await(absl::Condition(
-	    +[](const idx_t *writes) { return *writes == 0; }, &active_temporary_writes));
-}
-
 Allocator &BufferAllocator::Get(ClientContext &context) {
 	return BufferManager::GetBufferManager(context).GetBufferAllocator();
 }

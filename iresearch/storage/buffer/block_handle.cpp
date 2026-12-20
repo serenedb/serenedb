@@ -258,12 +258,6 @@ std::unique_ptr<FileBuffer> BlockMemory::UnloadAndTakeBlock(BlockLock &l, QueryC
 		absl::Cleanup restore = [&] {
 			SetState(BlockState::BLOCK_LOADED);
 		};
-		if (!buffer_manager.TryBeginTemporaryWrite()) {
-			return nullptr;
-		}
-		absl::Cleanup finish = [&] {
-			buffer_manager.EndTemporaryWrite();
-		};
 		SDB_PARK_ONCE_ON_FAILURE("block_unload_before_temporary_write");
 		if (must_write) {
 			buffer_manager.WriteTemporaryBuffer(context, GetMemoryTag(), BlockId(), *GetBuffer(), GetUsedSize());

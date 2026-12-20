@@ -77,18 +77,14 @@ DatabaseInstance::~DatabaseInstance() {
 	scheduler.reset();
 	db_manager.reset();
 
-	if (buffer_manager) {
-		buffer_manager->Close();
-	}
-
-	// stop the log manager, after this point Logger calls are unsafe.
-	log_manager.reset();
-
+	result_set_manager.reset();
 	if (memory_file_system) {
 		memory_file_system->Clear();
 	}
 	external_file_cache.reset();
-	result_set_manager.reset();
+
+	// stop the log manager, after this point Logger calls are unsafe.
+	log_manager.reset();
 
 	buffer_manager.reset();
 

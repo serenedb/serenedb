@@ -124,10 +124,6 @@ public:
 
 	bool HasTemporaryDirectory() const final;
 
-	bool TryBeginTemporaryWrite() final;
-	void EndTemporaryWrite() final;
-	void Close() final;
-
 protected:
 	//! Helper
 	BufferPoolReservation EvictBlocksOrThrow(QueryContext context, MemoryTag tag, idx_t memory_delta,
@@ -225,9 +221,6 @@ protected:
 	const uint64_t run_copy_names;
 	//! Set once the temporary directory was found without copies that have a name, before it was used
 	std::atomic<bool> no_copies {false};
-	absl::Mutex close_lock;
-	bool closing ABSL_GUARDED_BY(close_lock) = false;
-	idx_t active_temporary_writes ABSL_GUARDED_BY(close_lock) = 0;
 };
 
 } // namespace duckdb

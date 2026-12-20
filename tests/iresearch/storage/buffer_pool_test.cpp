@@ -35,6 +35,7 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/heap.hpp>
 #include <iresearch/common/owning_string_map.hpp>
+#include <iresearch/common/types/column/column_data_allocator.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
@@ -1016,22 +1017,6 @@ TEST_F(BufferPoolTest, ABlockGivesUpItsContentsWithItsHandle) {
   }
 }
 
-TEST_F(BufferPoolTest, AClosedDatabaseWritesNoTemporaryFiles) {
-  auto db = Open("db");
-  EvictEverything();
-  auto block = MakeBlock(db, kMiB, false);
-  Buffers(db).Close();
-  auto& memory = block->GetMemory();
-  {
-    auto lock = memory.GetLock();
-    memory.Unload(lock);
-  }
-  EXPECT_FALSE(memory.IsUnloaded());
-  EXPECT_FALSE(memory.HasTemporaryFile());
-  EXPECT_TRUE(Buffers(db).Pin(block).IsValid());
-  EXPECT_FALSE(BufferPool::Get().ReclaimMemory(kMiB));
-}
-
 TEST_F(BufferPoolTest, MemoryAndSpillStatisticsCoverTheSameDatabases) {
   auto first = Open("first");
   auto second = Open("second");
@@ -1295,24 +1280,37 @@ TEST_F(BufferPoolTest, AnAllocationWaitsForTheEvictionThatRuns) {
   EXPECT_TRUE(block->GetMemory().IsUnloaded());
 }
 
-TEST_F(BufferPoolTest, AClosingDatabaseWaitsForTheWriteOfItsBlock) {
+TEST_F(BufferPoolTest, DatabaseCloseWaitsForItsSpillingResultBlock) {
   std::optional<duckdb::DuckDB> db = Open("db");
   const MemoryLimit limit{6 * kMiB};
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
-  auto block = MakeBlock(*db, 4 * kMiB, false);
+  duckdb::ColumnDataAllocator result{
+    Buffers(*db),
+    duckdb::ColumnDataCollectionLifetime::THROW_ERROR_AFTER_DATABASE_CLOSES};
+  std::weak_ptr<duckdb::BlockHandle> block;
+  {
+    duckdb::ChunkManagementState state;
+    uint32_t id, offset;
+    result.AllocateData(4 * kMiB, id, offset, &state);
+    std::memset(result.GetDataPointer(state, id, offset), 0, 4 * kMiB);
+    block = state.handles.at(id).GetBlockHandle();
+  }
+  ASSERT_FALSE(block.expired());
   ASSERT_TRUE(duckdb::FaultPoints::Arm(kBeforeWrite));
   auto evictor = std::async(std::launch::async, [] {
     return duckdb::BufferAllocator::Get().Allocate(3 * kMiB);
   });
   AwaitParked();
-  auto stop_writes =
-    std::async(std::launch::async, [&] { Buffers(*db).Close(); });
-  EXPECT_TRUE(Waits(stop_writes));
-  auto close = std::async(std::launch::async, [&] {
-    block.reset();
-    stop_writes.wait();
-    db.reset();
-  });
+  auto close = std::async(std::launch::async, [&] { db.reset(); });
+  const auto deadline =
+    std::chrono::steady_clock::now() + std::chrono::seconds(10);
+  while (!block.expired() && std::chrono::steady_clock::now() < deadline) {
+    if (close.wait_for(std::chrono::milliseconds(1)) ==
+        std::future_status::ready) {
+      break;
+    }
+  }
+  EXPECT_TRUE(block.expired());
   EXPECT_TRUE(Waits(close));
   ReleaseParked();
   close.get();

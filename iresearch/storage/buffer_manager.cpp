@@ -116,14 +116,4 @@ void BufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	throw NotImplementedException("This type of BufferManager does not support 'DeleteTemporaryFile");
 }
 
-bool BufferManager::TryBeginTemporaryWrite() {
-	return true;
-}
-
-void BufferManager::EndTemporaryWrite() {
-}
-
-void BufferManager::Close() {
-}
-
 } // namespace duckdb

@@ -212,6 +212,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
     std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
     irs::IndexFeatures features = irs::IndexFeatures::None;
     irs::field_id tokenizer_column = irs::field_limits::invalid();
+    uint32_t curve_code_size = 0;
   };
   const FieldTokenizer& TokenizerOf(irs::field_id field_id) const;
   duckdb::LogicalTypeId ResolveTermType(irs::field_id field_id,

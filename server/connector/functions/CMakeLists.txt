@@ -5,6 +5,7 @@ target_sources(
         backup.cpp
         catalog_introspect.cpp
         encode_key.cpp
+        curve.cpp
         es.cpp
         formatting.cpp
         function_alias.cpp

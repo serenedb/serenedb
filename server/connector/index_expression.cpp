@@ -71,6 +71,8 @@ void ClearSource(duckdb::Expression& expr) {
   }
 }
 
+}  // namespace
+
 std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
   const duckdb::Expression& expr, duckdb::idx_t table_id,
   std::span<const ColumnId> col_index_to_id, duckdb::ClientContext& context) {
@@ -90,8 +92,6 @@ std::unique_ptr<duckdb::Expression> NormalizeBoundExpression(
     });
   return copy;
 }
-
-}  // namespace
 
 std::unique_ptr<duckdb::Expression> ResolveOverChunk(
   const duckdb::Expression& bound_expr, const duckdb::DataChunk& chunk,

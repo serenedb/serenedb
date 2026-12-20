@@ -18,7 +18,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExpressionGet &op) {
 		return expr_scan;
 	}
 
-	auto &allocator = Allocator::DefaultAllocator();
+	auto &allocator = Allocator::Get(context);
 	// simple expression scan (i.e. no subqueries to evaluate and no prepared statement parameters)
 	// we can evaluate all the expressions right now and turn this into a chunk collection scan
 	auto &chunk_scan = Make<PhysicalColumnDataScan>(op.types, PhysicalOperatorType::COLUMN_DATA_SCAN,

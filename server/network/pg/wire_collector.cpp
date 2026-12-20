@@ -92,7 +92,7 @@ bool RenderColumns(duckdb::ClientContext& context, const WireSinkContext& ctx,
                                                  : types[column]);
   }
   if (any) {
-    lstate.text.Initialize(duckdb::Allocator::DefaultAllocator(), text_types);
+    lstate.text.Initialize(duckdb::Allocator::Get(context), text_types);
   }
   return any;
 }

@@ -83,15 +83,15 @@ RecursiveCTEKeyDeltaState::RecursiveCTEKeyDeltaState(ClientContext &context, con
       matched_addresses(LogicalType::POINTER), finalize_addresses(LogicalType::POINTER),
       found_groups(STANDARD_VECTOR_SIZE), missing_groups(STANDARD_VECTOR_SIZE), changed_groups(STANDARD_VECTOR_SIZE),
       changed_column_groups(STANDARD_VECTOR_SIZE), equal_groups_a(STANDARD_VECTOR_SIZE),
-      equal_groups_b(STANDARD_VECTOR_SIZE), arena(Allocator::DefaultAllocator()), row_state(arena) {
-	selected_keys.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
-	aggregate_rows.Initialize(Allocator::DefaultAllocator(), op.aggregate_types);
-	updated_aggregate_rows.Initialize(Allocator::DefaultAllocator(), op.aggregate_types);
-	result_rows.Initialize(Allocator::DefaultAllocator(), op.GetTypes());
-	previous_state_rows.Initialize(Allocator::DefaultAllocator(), GetPreviousStateTypes(op));
-	changed_rows.Initialize(Allocator::DefaultAllocator(), op.GetTypes());
-	previous_scan_rows.Initialize(Allocator::DefaultAllocator(), GetPreviousStateTypes(op));
-	key_scan_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
+      equal_groups_b(STANDARD_VECTOR_SIZE), arena(Allocator::Get(context)), row_state(arena) {
+	selected_keys.Initialize(Allocator::Get(context), op.hash_key_types);
+	aggregate_rows.Initialize(Allocator::Get(context), op.aggregate_types);
+	updated_aggregate_rows.Initialize(Allocator::Get(context), op.aggregate_types);
+	result_rows.Initialize(Allocator::Get(context), op.GetTypes());
+	previous_state_rows.Initialize(Allocator::Get(context), GetPreviousStateTypes(op));
+	changed_rows.Initialize(Allocator::Get(context), op.GetTypes());
+	previous_scan_rows.Initialize(Allocator::Get(context), GetPreviousStateTypes(op));
+	key_scan_rows.Initialize(Allocator::Get(context), op.hash_key_types);
 	std::vector<LogicalType> comparison_types;
 	comparison_types.reserve(op.payload_types.size() * 2);
 	comparison_types.insert(comparison_types.end(), op.payload_types.begin(), op.payload_types.end());

@@ -515,7 +515,7 @@ static void FlattenDictColumn(CachingOperatorState &state, DataChunk &cache, idx
 static void AppendToCache(CachingOperatorState &state, DataChunk &source, ClientContext &client_context) {
 	if (!state.cached_chunk) {
 		state.cached_chunk = std::make_unique<DataChunk>();
-		state.cached_chunk->Initialize(Allocator::DefaultAllocator(), source.GetTypes());
+		state.cached_chunk->Initialize(Allocator::Get(client_context), source.GetTypes());
 	}
 	auto &cache = *state.cached_chunk;
 	if (cache.size() == 0 && !state.dict_cache_active && ChunkHasAccumulableDictionary(source)) {
@@ -588,13 +588,13 @@ static void RewrapDictColumns(CachingOperatorState &state, DataChunk &chunk, idx
 static void FlushCacheToChunk(CachingOperatorState &state, DataChunk &chunk, ClientContext &client_context) {
 	if (!state.dict_cache_active) {
 		chunk.Move(*state.cached_chunk);
-		state.cached_chunk->Initialize(Allocator::DefaultAllocator(), chunk.GetTypes());
+		state.cached_chunk->Initialize(Allocator::Get(client_context), chunk.GetTypes());
 		return;
 	}
 	const idx_t count = state.cached_chunk->size();
 	chunk.Move(*state.cached_chunk);
 	RewrapDictColumns(state, chunk, count);
-	state.cached_chunk->Initialize(Allocator::DefaultAllocator(), chunk.GetTypes());
+	state.cached_chunk->Initialize(Allocator::Get(client_context), chunk.GetTypes());
 	state.ResetDictCache();
 }
 
@@ -604,7 +604,7 @@ OperatorResultType CachingPhysicalOperator::Execute(ExecutionContext &context, D
 
 	if (state.initialized && state.must_return_continuation_chunk) {
 		chunk.Move(*state.cached_chunk);
-		state.cached_chunk->Initialize(Allocator::DefaultAllocator(), chunk.GetTypes());
+		state.cached_chunk->Initialize(Allocator::Get(context.client), chunk.GetTypes());
 		if (state.cached_result == OperatorResultType::BLOCKED && chunk.size() > 0) {
 			// In case of BLOCKED, first the chunk + HAVE_MORE_OUTPUT, then blocking
 			// This should currently be forbidden, so the assertion, but HAVE_MORE_OUTPUT is also a valid solution

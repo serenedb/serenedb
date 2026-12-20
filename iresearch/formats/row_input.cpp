@@ -468,7 +468,7 @@ RowInput::RowInput(ClientContext &context, CSVBufferManager &manager, const std:
 	auto &handle = manager.file_handle->Handle();
 	const auto cached = CachingFileSystemWrapper::CachingHandle(handle);
 	if (!stream && (FileSystem::IsRemoteFile(path) || (cached && cached->CacheAllowed()))) {
-		remote = std::make_shared<RemoteRowSource>(handle, size, Allocator::DefaultAllocator(),
+		remote = std::make_shared<RemoteRowSource>(handle, size, Allocator::Get(context),
 		                                          TaskScheduler::GetScheduler(context), context);
 		return;
 	}

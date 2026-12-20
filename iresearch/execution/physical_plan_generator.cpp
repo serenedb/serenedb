@@ -58,7 +58,7 @@ PhysicalOperator &PhysicalPlanGenerator::ResolveAndPlan(std::unique_ptr<LogicalO
 
 std::unique_ptr<PhysicalPlan> PhysicalPlanGenerator::PlanInternal(LogicalOperator &op) {
 	if (!physical_plan) {
-		physical_plan = std::make_unique<PhysicalPlan>(Allocator::DefaultAllocator());
+		physical_plan = std::make_unique<PhysicalPlan>(Allocator::Get(context));
 	}
 	op.estimated_cardinality = op.EstimateCardinality(context);
 	physical_plan->SetRoot(CreatePlan(op));

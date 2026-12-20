@@ -91,7 +91,7 @@ public:
 		for (auto &expression : bind.cast_expressions) {
 			types.push_back(expression->GetReturnType());
 		}
-		cast_chunk.Initialize(Allocator::DefaultAllocator(), types);
+		cast_chunk.Initialize(Allocator::Get(context), types);
 	}
 
 	void Encode(DataChunk &chunk, message::Buffer &out) final {

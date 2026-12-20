@@ -254,7 +254,7 @@ void LogicalOperator::Verify(ClientContext &context) {
 		if (expressions[expr_idx]->HasParameter()) {
 			continue;
 		}
-		MemoryStream stream(Allocator::DefaultAllocator());
+		MemoryStream stream(Allocator::Get(context));
 		// We are serializing a query plan
 		try {
 			SerializationOptions options;
@@ -307,7 +307,7 @@ std::vector<TableIndex> LogicalOperator::GetTableIndex() const {
 }
 
 std::unique_ptr<LogicalOperator> LogicalOperator::Copy(ClientContext &context) const {
-	MemoryStream stream(Allocator::DefaultAllocator());
+	MemoryStream stream(Allocator::Get(context));
 	SerializationOptions options;
 	options.storage_compatibility = StorageCompatibility::SereneDBLatest();
 	BinarySerializer serializer(stream, options);

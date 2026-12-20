@@ -206,7 +206,7 @@ void InitRowSource(duckdb::ClientContext& context,
   if (plan) {
     absl::c_copy(plan->carried, std::back_inserter(source.copied));
   }
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  auto& allocator = duckdb::Allocator::Get(context);
   source.chunk.Initialize(allocator, types);
   source.run.InitializeEmpty(types);
   if (target.added.empty()) {

@@ -88,16 +88,16 @@ void AggregateStateSpilling::ExportStates(ClientContext &context, const TupleDat
 	const auto column_count = layout.ColumnCount();
 
 	DataChunk group_chunk;
-	group_chunk.Initialize(Allocator::DefaultAllocator(), layout.GetTypes());
+	group_chunk.Initialize(Allocator::Get(context), layout.GetTypes());
 	DataChunk exported_chunk;
-	exported_chunk.Initialize(Allocator::DefaultAllocator(), exported_types);
+	exported_chunk.Initialize(Allocator::Get(context), exported_types);
 
 	Vector state_addresses(LogicalType::POINTER);
 	auto state_address_data = FlatVector::GetDataMutable<data_ptr_t>(state_addresses);
 
 	const auto hash_col_idx = layout.ColumnCount() - 1;
 	DataChunk target_chunk;
-	target_chunk.Initialize(Allocator::DefaultAllocator(), exported_types);
+	target_chunk.Initialize(Allocator::Get(context), exported_types);
 	SelectionVector sel(STANDARD_VECTOR_SIZE);
 
 	TupleDataScanState scan_state;
@@ -175,9 +175,9 @@ void AggregateStateSpilling::ImportStates(ClientContext &context, const std::sha
 	const auto column_count = layout->ColumnCount();
 
 	DataChunk exported_chunk;
-	exported_chunk.Initialize(Allocator::DefaultAllocator(), exported.Types());
+	exported_chunk.Initialize(Allocator::Get(context), exported.Types());
 	DataChunk group_chunk;
-	group_chunk.Initialize(Allocator::DefaultAllocator(), layout->GetTypes());
+	group_chunk.Initialize(Allocator::Get(context), layout->GetTypes());
 
 	// scratch buffer holding one vector of deserialized states, packed consecutively
 	idx_t max_state_size = 0;

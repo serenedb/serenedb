@@ -39,7 +39,7 @@ public:
 };
 
 std::unique_ptr<OperatorState> PhysicalExpressionScan::GetOperatorState(ExecutionContext &context) const {
-	return std::make_unique<ExpressionScanState>(Allocator::DefaultAllocator(), *this);
+	return std::make_unique<ExpressionScanState>(Allocator::Get(context.client), *this);
 }
 
 OperatorResultType PhysicalExpressionScan::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
@@ -76,7 +76,7 @@ void PhysicalExpressionScan::EvaluateExpression(ClientContext &context, idx_t ex
 		EvaluateExpressionInternal(context, expression_idx, child_chunk, result, *temp_chunk_ptr);
 	} else {
 		DataChunk temp_chunk;
-		temp_chunk.Initialize(Allocator::DefaultAllocator(), GetTypes());
+		temp_chunk.Initialize(Allocator::Get(context), GetTypes());
 		EvaluateExpressionInternal(context, expression_idx, child_chunk, result, temp_chunk);
 	}
 }

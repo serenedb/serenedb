@@ -174,7 +174,7 @@ BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 	std::vector<LogicalType> return_types = {LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR,
 	                                    LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR};
 	DataChunk output;
-	output.Initialize(Allocator::DefaultAllocator(), return_types);
+	output.Initialize(Allocator::Get(context), return_types);
 
 	auto collection = std::make_unique<ColumnDataCollection>(context, return_types);
 	ColumnDataAppendState append_state;

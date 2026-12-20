@@ -361,7 +361,7 @@ WindowBoundariesState::WindowBoundariesState(ExecutionContext &context, const Wi
       has_preceding_range(HasPrecedingRange(gstate.executor.wexpr)),
       has_following_range(HasFollowingRange(gstate.executor.wexpr)), range_idx(gstate.executor.range_idx) {
 	std::vector<LogicalType> bounds_types(8, LogicalType(LogicalTypeId::UBIGINT));
-	bounds.Initialize(Allocator::DefaultAllocator(), bounds_types);
+	bounds.Initialize(Allocator::Get(context.client), bounds_types);
 }
 
 void WindowBoundariesState::Finalize(CollectionPtr collection) {

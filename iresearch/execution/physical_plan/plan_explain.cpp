@@ -56,7 +56,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalExplain &op) {
 		}
 	}
 
-	auto &allocator = Allocator::DefaultAllocator();
+	auto &allocator = Allocator::Get(context);
 	auto collection = std::make_unique<ColumnDataCollection>(context, op.types, ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
 
 	DataChunk chunk;

@@ -680,15 +680,20 @@ TEST_F(BufferPoolTest, MemoryPressureStartsWithTheRequestingDatabase) {
 }
 
 TEST_F(BufferPoolTest, AllocatedDataCanOutliveItsRequestingDatabase) {
-  duckdb::AllocatedData data;
+  duckdb::AllocatedData plain;
+  duckdb::AllocatedData pooled;
   {
     auto db = Open("db");
     duckdb::Connection connection{db};
-    data = duckdb::BufferAllocator::Get(*connection.context).Allocate(kMiB);
-    data.get()[0] = 42;
+    auto& context = *connection.context;
+    plain = duckdb::Allocator::Get(std::as_const(context)).Allocate(kKiB);
+    pooled = duckdb::BufferAllocator::Get(context).Allocate(kMiB);
+    plain.get()[0] = pooled.get()[0] = 42;
   }
-  data.Reallocate(2 * kMiB);
-  EXPECT_EQ(42, data.get()[0]);
+  for (auto* data : {&plain, &pooled}) {
+    data->Reallocate(2 * data->GetSize());
+    EXPECT_EQ(42, data->get()[0]);
+  }
 }
 
 TEST_F(BufferPoolTest, ConcurrentCreatorsReturnTheSamePersistentObject) {

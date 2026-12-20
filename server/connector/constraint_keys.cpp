@@ -137,7 +137,7 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
     prepared.executor.AddExpression(*part);
     prepared.parts.push_back(std::move(part));
   }
-  auto& allocator = duckdb::Allocator::DefaultAllocator();
+  auto& allocator = duckdb::Allocator::Get(*_context);
   prepared.input.Initialize(allocator, types);
   prepared.encoder.emplace(allocator, types);
   prepared.keys.Initialize(allocator, {duckdb::LogicalType::BLOB});

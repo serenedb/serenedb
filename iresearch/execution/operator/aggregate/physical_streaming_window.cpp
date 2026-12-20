@@ -124,7 +124,7 @@ public:
 		void UpdateEachRow(const ValidityArray &selected, idx_t count, Vector &result);
 	};
 
-	explicit StreamingWindowState(ClientContext &client) : initialized(false), allocator(Allocator::DefaultAllocator()) {
+	explicit StreamingWindowState(ClientContext &client) : initialized(false), allocator(Allocator::Get(client)) {
 	}
 
 	~StreamingWindowState() override {

@@ -40,7 +40,7 @@ void DataChunk::InitializeEmpty(std::span<const LogicalType> types) {
 }
 
 void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types, idx_t capacity_p) {
-	Initialize(Allocator::DefaultAllocator(), types, capacity_p);
+	Initialize(Allocator::Get(context), types, capacity_p);
 }
 
 void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, idx_t capacity_p) {
@@ -50,7 +50,7 @@ void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> ty
 
 void DataChunk::Initialize(ClientContext &context, std::span<const LogicalType> types, const std::vector<bool> &initialize,
                            idx_t capacity_p) {
-	Initialize(Allocator::DefaultAllocator(), types, initialize, capacity_p);
+	Initialize(Allocator::Get(context), types, initialize, capacity_p);
 }
 
 void DataChunk::Initialize(Allocator &allocator, std::span<const LogicalType> types, const std::vector<bool> &initialize,

@@ -472,7 +472,7 @@ class ColCodecPathsTest : public TestBase {
     duckdb::ExpressionExecutor executor{context, expr};
     duckdb::DataChunk chunk;
     const LogicalType types[] = {c.type};
-    chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+    chunk.Initialize(duckdb::Allocator::Get(context), types);
     for (uint64_t pos = 0; pos < rows.size(); pos += STANDARD_VECTOR_SIZE) {
       const auto take =
         std::min<uint64_t>(rows.size() - pos, STANDARD_VECTOR_SIZE);

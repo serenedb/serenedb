@@ -81,7 +81,7 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 		}
 	}
 
-	payload_rows.Initialize(Allocator::DefaultAllocator(), aggr_input_types);
+	payload_rows.Initialize(Allocator::Get(context), aggr_input_types);
 	for (auto &comparison : op.payload_comparisons) {
 		if (comparison) {
 			payload_comparison_executors.push_back(std::make_unique<ExpressionExecutor>(context, *comparison));
@@ -95,7 +95,7 @@ RecursiveCTEState::RecursiveCTEState(ClientContext &context, const PhysicalRecur
 		ht = CreateUsingKeyHashTable();
 		for (auto &spec : op.partial_key_index_specs) {
 			partial_key_indexes.push_back(
-			    std::make_unique<RecursiveCTEPartialKeyIndex>(Allocator::DefaultAllocator(), op.hash_key_types, spec.Indices()));
+			    std::make_unique<RecursiveCTEPartialKeyIndex>(Allocator::Get(context), op.hash_key_types, spec.Indices()));
 		}
 		if (!op.union_all) {
 			can_preaggregate_using_key = true;
@@ -395,11 +395,11 @@ public:
 			for (auto &normalizer : op.key_normalizers) {
 				key_executor->AddExpression(*normalizer);
 			}
-			raw_keys.Initialize(Allocator::DefaultAllocator(), op.distinct_types);
+			raw_keys.Initialize(Allocator::Get(context), op.distinct_types);
 		}
-		keys.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
-		payload.Initialize(Allocator::DefaultAllocator(), aggregate_input_types);
-		input.Initialize(Allocator::DefaultAllocator(), op.internal_types);
+		keys.Initialize(Allocator::Get(context), op.hash_key_types);
+		payload.Initialize(Allocator::Get(context), aggregate_input_types);
+		input.Initialize(Allocator::Get(context), op.internal_types);
 	}
 
 	RecursiveCTELocalPreaggregationDecision Classify(ColumnDataCollection &candidates) {
@@ -491,7 +491,7 @@ public:
 			output->InitializeAppend(append_state);
 		}
 		if (!op.using_key && !op.union_all) {
-			partition_chunk.Initialize(Allocator::DefaultAllocator(), op.GetTypes());
+			partition_chunk.Initialize(Allocator::Get(context), op.GetTypes());
 		}
 	}
 
@@ -732,7 +732,7 @@ void RecursiveCTEState::PromoteDistinctState(ClientContext &context, idx_t parti
 
 	RecursiveCTELocalState migration_state(context, op);
 	DataChunk groups;
-	groups.Initialize(Allocator::DefaultAllocator(), op.distinct_types);
+	groups.Initialize(Allocator::Get(context), op.distinct_types);
 	DataChunk payload;
 	AggregateHTScanState scan_state;
 	ht->InitializeScan(scan_state);
@@ -1174,9 +1174,9 @@ public:
 class RecursiveCTEStateScanLocalState : public LocalSourceState {
 public:
 	RecursiveCTEStateScanLocalState(ClientContext &context, const PhysicalRecursiveCTE &op)
-	    : found_groups(STANDARD_VECTOR_SIZE), arena(Allocator::DefaultAllocator()), row_state(arena) {
-		distinct_rows.Initialize(Allocator::DefaultAllocator(), op.hash_key_types);
-		aggregate_rows.Initialize(Allocator::DefaultAllocator(), op.aggregate_types);
+	    : found_groups(STANDARD_VECTOR_SIZE), arena(Allocator::Get(context)), row_state(arena) {
+		distinct_rows.Initialize(Allocator::Get(context), op.hash_key_types);
+		aggregate_rows.Initialize(Allocator::Get(context), op.aggregate_types);
 	}
 
 	DataChunk distinct_rows;

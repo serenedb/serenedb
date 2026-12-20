@@ -110,7 +110,7 @@ private:
 
 HashedSortGlobalSinkState::HashedSortGlobalSinkState(ClientContext &client, const HashedSort &hashed_sort)
     : client(client), hashed_sort(hashed_sort), buffer_manager(BufferManager::GetBufferManager(client)),
-      allocator(Allocator::DefaultAllocator()), fixed_bits(0), max_bits(1), count(0) {
+      allocator(Allocator::Get(client)), fixed_bits(0), max_bits(1), count(0) {
 	if (hashed_sort.can_bypass_single_key_sort) {
 		single_key_tracker = std::make_unique<PartitionKeyTracker>(allocator, hashed_sort.partition_key_types);
 	}
@@ -405,7 +405,7 @@ public:
 };
 
 HashedSortLocalSinkState::HashedSortLocalSinkState(ExecutionContext &context, const HashedSort &hashed_sort)
-    : hashed_sort(hashed_sort), allocator(Allocator::DefaultAllocator()), hash_exec(context.client),
+    : hashed_sort(hashed_sort), allocator(Allocator::Get(context.client)), hash_exec(context.client),
       sort_exec(context.client) {
 	std::vector<LogicalType> group_types;
 	group_types.reserve(hashed_sort.partitions.size());

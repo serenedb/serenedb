@@ -872,8 +872,8 @@ void GrowExportedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 		}
 		auto &source = *exported[old_idx];
 		if (chunk.data.empty()) {
-			chunk.Initialize(Allocator::DefaultAllocator(), source.Types());
-			target_chunk.Initialize(Allocator::DefaultAllocator(), source.Types());
+			chunk.Initialize(Allocator::Get(context), source.Types());
+			target_chunk.Initialize(Allocator::Get(context), source.Types());
 		}
 		ColumnDataScanState scan_state;
 		source.InitializeScan(scan_state, ColumnDataScanProperties::DISALLOW_ZERO_COPY);
@@ -924,7 +924,7 @@ void ExportAbandonedData(ClientContext &context, RadixHTGlobalSinkState &gstate,
 		lstate.abandoned_exported_data.resize(partition_count);
 	}
 	auto exported_radix_bits = RadixPartitioning::RadixBitsOfPowerOfTwo(lstate.abandoned_exported_data.size());
-	ArenaAllocator scratch_allocator(Allocator::DefaultAllocator());
+	ArenaAllocator scratch_allocator(Allocator::Get(context));
 	auto &partitions = lstate.abandoned_data->GetPartitions();
 	for (idx_t partition_idx = 0; partition_idx < partition_count; partition_idx++) {
 		auto &partition = *partitions[partition_idx];

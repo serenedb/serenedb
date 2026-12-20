@@ -104,6 +104,9 @@ public:
 	DUCKDB_API AllocatedData TryAllocateHuge(idx_t size);
 
 	DUCKDB_API static Allocator &DefaultAllocator();
+	DUCKDB_API static Allocator &Get(const ClientContext &) {
+		return DefaultAllocator();
+	}
 
 private:
 	Allocator &Owner() noexcept;

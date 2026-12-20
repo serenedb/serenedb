@@ -115,7 +115,7 @@ std::string StringDecompressFunctionName() {
 
 struct StringDecompressLocalState : public FunctionLocalState {
 public:
-	explicit StringDecompressLocalState(ClientContext &context) : allocator(Allocator::DefaultAllocator()) {
+	explicit StringDecompressLocalState(ClientContext &context) : allocator(Allocator::Get(context)) {
 	}
 
 	static std::unique_ptr<FunctionLocalState> Init(ExpressionState &state, const BoundFunctionExpression &expr,

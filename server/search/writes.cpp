@@ -204,7 +204,7 @@ void ForEachRowKey(duckdb::ClientContext& context, duckdb::idx_t table_id,
   connector::FullScanner scanner{segment,  projections,   {},   {},
                                  &context, filter_states, false};
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), types);
+  chunk.Initialize(duckdb::Allocator::Get(context), types);
   duckdb::SelectionVector rows{STANDARD_VECTOR_SIZE};
   const uint64_t docs_count = segment.Docs();
   uint64_t window = 0;

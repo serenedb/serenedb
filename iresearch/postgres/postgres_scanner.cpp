@@ -330,9 +330,9 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientC
 			pg_res = transaction.QueryWithoutTransaction(bind_data.sql, bind_data.params);
 		}
 		std::vector<LogicalType> rowcount_types {LogicalType::BIGINT};
-		auto materialized = std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), rowcount_types);
+		auto materialized = std::make_unique<ColumnDataCollection>(Allocator::Get(context), rowcount_types);
 		DataChunk rowcount_chunk;
-		rowcount_chunk.Initialize(Allocator::DefaultAllocator(), rowcount_types);
+		rowcount_chunk.Initialize(Allocator::Get(context), rowcount_types);
 		rowcount_chunk.SetChildCardinality(1);
 		int64_t *vec_data = FlatVector::GetDataMutable<int64_t>(rowcount_chunk.data[0]);
 		vec_data[0] = pg_res->AffectedRows();
@@ -375,9 +375,9 @@ static std::unique_ptr<GlobalTableFunctionState> PostgresInitGlobalState(ClientC
 		for (auto column_id : input.column_ids) {
 			types.push_back(column_id == COLUMN_IDENTIFIER_ROW_ID ? LogicalType::BIGINT : bind_data.types[column_id]);
 		}
-		auto materialized = std::make_unique<ColumnDataCollection>(Allocator::DefaultAllocator(), types);
+		auto materialized = std::make_unique<ColumnDataCollection>(Allocator::Get(context), types);
 		DataChunk scan_chunk;
-		scan_chunk.Initialize(Allocator::DefaultAllocator(), types);
+		scan_chunk.Initialize(Allocator::Get(context), types);
 
 		auto local_state = GetLocalState(context, input, *result);
 		auto &lstate = local_state->Cast<PostgresLocalState>();

@@ -1467,7 +1467,7 @@ ScanStructure::ScanStructure(JoinHashTable &ht_p, TupleDataChunkState &key_state
 		}
 
 		// initialize chunks ONCE
-		residual_state->Initialize(Allocator::DefaultAllocator(), eval_types, initialize_columns);
+		residual_state->Initialize(Allocator::Get(ht.context), eval_types, initialize_columns);
 	}
 }
 

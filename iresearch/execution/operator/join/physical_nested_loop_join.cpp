@@ -223,7 +223,7 @@ public:
 			rhs_executor.AddExpression(cond.GetRHS());
 			condition_types.push_back(cond.GetRHS().GetReturnType());
 		}
-		right_condition.Initialize(Allocator::DefaultAllocator(), condition_types);
+		right_condition.Initialize(Allocator::Get(context.client), condition_types);
 		ResetState(gstate);
 	}
 
@@ -342,7 +342,7 @@ public:
 			lhs_executor.AddExpression(cond.GetLHS());
 			condition_types.push_back(cond.GetLHS().GetReturnType());
 		}
-		auto &allocator = Allocator::DefaultAllocator();
+		auto &allocator = Allocator::Get(context);
 		left_condition.Initialize(allocator, condition_types);
 		right_condition.Initialize(allocator, condition_types);
 		right_payload.Initialize(allocator, op.children[1].get().GetTypes());

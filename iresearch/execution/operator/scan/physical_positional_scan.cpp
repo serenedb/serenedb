@@ -58,7 +58,7 @@ public:
 	PositionalTableScanner(ExecutionContext &context, PhysicalOperator &table_p, GlobalSourceState &gstate_p)
 	    : table(table_p), global_state(gstate_p), source_count(0), source_offset(0), exhausted(false) {
 		local_state = table.GetLocalSourceState(context, gstate_p);
-		source.Initialize(Allocator::DefaultAllocator(), table.types);
+		source.Initialize(Allocator::Get(context.client), table.types);
 	}
 
 	idx_t Refill(ExecutionContext &context) {

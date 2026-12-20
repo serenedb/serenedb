@@ -344,7 +344,7 @@ void Planner::VerifyPlan(ClientContext &context, std::unique_ptr<LogicalOperator
 
 	// format (de)serialization of this operator
 	try {
-		MemoryStream stream(Allocator::DefaultAllocator());
+		MemoryStream stream(Allocator::Get(context));
 
 		SerializationOptions options;
 		options.storage_compatibility = StorageCompatibility::SereneDBLatest();

@@ -38,7 +38,7 @@ ColumnDataAllocator::ColumnDataAllocator(ClientContext &context, ColumnDataAlloc
 		}
 		break;
 	case ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR:
-		alloc.allocator = &Allocator::DefaultAllocator();
+		alloc.allocator = &Allocator::Get(context);
 		break;
 	default:
 		throw InternalException("Unrecognized column data allocator type");

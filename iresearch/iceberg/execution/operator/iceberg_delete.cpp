@@ -250,7 +250,7 @@ void IcebergDelete::WritePositionalDeleteFile(ClientContext &context, IcebergDel
 
 	// generate the physical copy to file
 	auto copy_return_types = GetCopyFunctionReturnLogicalTypes(CopyFunctionReturnType::WRITTEN_FILE_STATISTICS);
-	PhysicalPlan plan(Allocator::DefaultAllocator());
+	PhysicalPlan plan(Allocator::Get(context));
 
 	ThreadContext thread_context(context);
 	ExecutionContext execution_context(context, thread_context, nullptr);

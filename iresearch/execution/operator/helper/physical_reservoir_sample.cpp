@@ -37,7 +37,7 @@ public:
 };
 
 std::unique_ptr<GlobalSinkState> PhysicalReservoirSample::GetGlobalSinkState(ClientContext &context) const {
-	return std::make_unique<SampleGlobalSinkState>(Allocator::DefaultAllocator(), *options);
+	return std::make_unique<SampleGlobalSinkState>(Allocator::Get(context), *options);
 }
 
 SinkResultType PhysicalReservoirSample::Sink(ExecutionContext &context, DataChunk &chunk,
@@ -47,7 +47,7 @@ SinkResultType PhysicalReservoirSample::Sink(ExecutionContext &context, DataChun
 	absl::MutexLock glock(global_state.lock);
 	if (!global_state.sample) {
 		// always gather full thread percentage
-		auto &allocator = Allocator::DefaultAllocator();
+		auto &allocator = Allocator::Get(context.client);
 		if (options->is_percentage) {
 			double percentage = options->sample_size.GetValue<double>();
 			if (percentage == 0) {

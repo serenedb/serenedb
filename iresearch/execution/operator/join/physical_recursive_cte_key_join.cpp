@@ -132,20 +132,20 @@ public:
 	      matched_input_sel(STANDARD_VECTOR_SIZE), candidate_input_sel(STANDARD_VECTOR_SIZE),
 	      candidate_match_sel(STANDARD_VECTOR_SIZE), candidate_addresses(LogicalType::POINTER),
 	      matched_addresses(LogicalType::POINTER), probe_hashes(LogicalType::HASH),
-	      key_formats(op.Layout().ProbeKeyTypes().size()), arena(Allocator::DefaultAllocator()), row_state(arena) {
-		probe_keys.Initialize(Allocator::DefaultAllocator(), op.Layout().ProbeKeyTypes());
+	      key_formats(op.Layout().ProbeKeyTypes().size()), arena(Allocator::Get(context)), row_state(arena) {
+		probe_keys.Initialize(Allocator::Get(context), op.Layout().ProbeKeyTypes());
 		if (!op.Layout().ProbeKeyNormalizers().empty()) {
 			probe_key_executor = std::make_unique<ExpressionExecutor>(context);
-			raw_probe_keys.Initialize(Allocator::DefaultAllocator(), op.Layout().RawProbeKeyTypes());
+			raw_probe_keys.Initialize(Allocator::Get(context), op.Layout().RawProbeKeyTypes());
 			for (auto &normalizer : op.Layout().ProbeKeyNormalizers()) {
 				probe_key_executor->AddExpression(*normalizer);
 			}
 		}
-		lookup_keys.Initialize(Allocator::DefaultAllocator(), op.Layout().ProbeKeyTypes());
-		candidate_keys.Initialize(Allocator::DefaultAllocator(), op.Layout().KeyTypes());
-		state_keys.Initialize(Allocator::DefaultAllocator(), op.Layout().KeyTypes());
-		aggregate_rows.Initialize(Allocator::DefaultAllocator(), op.Layout().StateScan().aggregate_types);
-		state_rows.Initialize(Allocator::DefaultAllocator(), op.Layout().StateScan().GetTypes());
+		lookup_keys.Initialize(Allocator::Get(context), op.Layout().ProbeKeyTypes());
+		candidate_keys.Initialize(Allocator::Get(context), op.Layout().KeyTypes());
+		state_keys.Initialize(Allocator::Get(context), op.Layout().KeyTypes());
+		aggregate_rows.Initialize(Allocator::Get(context), op.Layout().StateScan().aggregate_types);
+		state_rows.Initialize(Allocator::Get(context), op.Layout().StateScan().GetTypes());
 	}
 
 	OperatorResultType Execute(DataChunk &input, DataChunk &output, const RecursiveCTEKeyJoinLayout &layout,

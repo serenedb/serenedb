@@ -1558,7 +1558,7 @@ static std::string EvaluatePartitionPath(ClientContext &context, const PhysicalC
 		types.push_back(op.expected_types[col_idx]);
 	}
 	DataChunk partition_values;
-	partition_values.Initialize(Allocator::DefaultAllocator(), types, 1);
+	partition_values.Initialize(Allocator::Get(context), types, 1);
 	for (idx_t i = 0; i < values.size(); i++) {
 		partition_values.data[i].Append(values[i]);
 	}

@@ -4,7 +4,7 @@ namespace duckdb {
 
 WindowAggregateStates::WindowAggregateStates(ClientContext &client, const AggregateObject &aggr)
     : client(client), aggr(aggr), state_size(aggr.function.GetStateSize(aggr.GetFunctionData())),
-      allocator(Allocator::DefaultAllocator()) {
+      allocator(Allocator::Get(client)) {
 }
 
 void WindowAggregateStates::Initialize(idx_t count) {

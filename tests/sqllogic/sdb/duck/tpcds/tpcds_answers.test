@@ -1,0 +1,13 @@
+show-column-names false
+control comparemode duckdb
+
+# description: TPC-DS answers cover the scale factors whose results are embedded
+
+query
+SELECT scale_factor, count(*), count(DISTINCT query_nr), min(query_nr), max(query_nr)
+FROM tpcds_answers()
+GROUP BY scale_factor
+ORDER BY scale_factor
+----
+0.01	99	99	1	99
+1	99	99	1	99

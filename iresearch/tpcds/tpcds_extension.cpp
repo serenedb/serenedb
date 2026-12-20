@@ -26,6 +26,8 @@ struct DSDGenFunctionData : public TableFunctionData {
 	std::string suffix;
 	bool overwrite = false;
 	bool keys = false;
+	uint32_t children = 1;
+	std::optional<uint32_t> step;
 };
 
 struct DSDGenGlobalState : public GlobalTableFunctionState {
@@ -73,8 +75,13 @@ static std::unique_ptr<FunctionData> DsdgenBind(ClientContext &context, TableFun
 			result->overwrite = kv.second.GetValue<bool>();
 		} else if (kv.first == "keys") {
 			result->keys = kv.second.GetValue<bool>();
+		} else if (kv.first == "children") {
+			result->children = UIntegerValue::Get(kv.second);
+		} else if (kv.first == "step") {
+			result->step = UIntegerValue::Get(kv.second);
 		}
 	}
+	tpcds::DSDGenWrapper::ValidateSteps(result->children, result->step);
 	if (input.binder) {
 		auto &catalog = Catalog::GetCatalog(context, result->catalog);
 		auto &properties = input.binder->GetStatementProperties();
@@ -100,9 +107,12 @@ static void DsdgenFunction(ClientContext &context, TableFunctionInput &data_p, D
 		return;
 	}
 	if (!state.schema_created) {
-		tpcds::DSDGenWrapper::CreateTPCDSSchema(context, data.catalog, data.schema, data.suffix, data.keys,
-		                                        data.overwrite);
-		auto generator = tpcds::CreateDSDGenGenerator(context, data.sf, data.catalog, data.schema, data.suffix);
+		if (!data.step || *data.step < data.children) {
+			tpcds::DSDGenWrapper::CreateTPCDSSchema(context, data.catalog, data.schema, data.suffix, data.keys,
+			                                        data.overwrite, static_cast<bool>(data.step));
+		}
+		auto generator = tpcds::CreateDSDGenGenerator(context, data.sf, data.catalog, data.schema, data.suffix,
+		                                              data.children, data.step);
 		{
 			absl::MutexLock guard(state.generator_lock);
 			state.generator = std::move(generator);
@@ -253,7 +263,7 @@ static std::unique_ptr<FunctionData> TPCDSQueryAnswerBind(ClientContext &context
 static void TPCDSQueryAnswerFunction(ClientContext &context, TableFunctionInput &data_p, DataChunk &output) {
 	auto &data = data_p.global_state->Cast<TPCDSData>();
 	idx_t tpcds_queries = tpcds::DSDGenWrapper::QueriesCount();
-	std::vector<double> scale_factors {1, 10};
+	std::vector<double> scale_factors {0.01, 1};
 	idx_t total_answers = tpcds_queries * scale_factors.size();
 	if (data.offset >= total_answers) {
 		// finished returning values
@@ -303,7 +313,9 @@ void RegisterTpcds(BuiltinFunctions &loader) {
 		    .Add("keys", LogicalType::BOOLEAN)
 		    .Add("catalog", LogicalType::VARCHAR)
 		    .Add("schema", LogicalType::VARCHAR)
-		    .Add("suffix", LogicalType::VARCHAR);
+		    .Add("suffix", LogicalType::VARCHAR)
+		    .Add("children", LogicalType::UINTEGER)
+		    .Add("step", LogicalType::UINTEGER);
 	});
 	dsdgen_func.call_return_type = StatementReturnType::NOTHING;
 	dsdgen_func.table_scan_progress = DsdgenProgress;

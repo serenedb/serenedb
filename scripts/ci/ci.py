@@ -19,7 +19,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
 
 import services  # noqa: E402
-from testlib import store  # noqa: E402
+from testlib import gitlinks, store  # noqa: E402
 from testlib.config import CONFIGS  # noqa: E402
 from testlib.scheduler import BAD  # noqa: E402
 
@@ -502,6 +502,7 @@ def in_build_image(bundle, *cmd):
 
 def cmd_coverage_report(args):
     arch = platform.machine()
+    gitlinks.check_out(ROOT, gitlinks.git(ROOT, "merge-base", args.base, "HEAD", check=True).stdout.strip())
     bundle = fetched(args.config, arch, args.digest)
     out = ROOT / "out" / f"coverage-{args.config}"
     shutil.rmtree(out, ignore_errors=True)

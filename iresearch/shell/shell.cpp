@@ -2842,11 +2842,7 @@ int ShellState::DoMetaCommand(const std::string &zLine) {
 		auto &command = *metadata_command;
 		MetadataResult result = MetadataResult::PRINT_USAGE;
 		try {
-			if (!command.callback) {
-				Print(PrintOutput::STDERR, absl::StrCat("Command \"", command.command,
-				                                        "\" is unsupported in the current version of the CLI\n"));
-				result = MetadataResult::FAIL;
-			} else if (command.argument_count == 0 || command.argument_count == args.size()) {
+			if (command.argument_count == 0 || command.argument_count == args.size()) {
 				result = command.callback(*this, args);
 			}
 			if (result == MetadataResult::PRINT_USAGE) {

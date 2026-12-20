@@ -57,6 +57,7 @@ def _interactive(
     rows: int = 50,
     env: dict[str, str] | None = None,
     timeout: float = 30.0,
+    returncode: int = 0,
 ) -> str:
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 200, 0, 0))
@@ -86,7 +87,7 @@ def _interactive(
         elif process.poll() is not None:
             break
     os.close(master)
-    assert process.wait(timeout=timeout) == 0, output.decode(errors="replace")
+    assert process.wait(timeout=timeout) == returncode, output.decode(errors="replace")
     return output.decode(errors="replace")
 
 
@@ -174,6 +175,18 @@ def test_safe_mode_disables_a_configured_pager() -> None:
     )
     assert "paged:" not in output, output
     assert "2172" in output, output
+
+
+def test_safe_mode_starts_no_editor(tmp_path: Path) -> None:
+    marker = tmp_path / "editor-ran"
+    output = _interactive(
+        [".safe_mode", "SELECT 1;", ".edit", "\\e"],
+        env={"SDB_EDITOR": f"touch {marker}"},
+        returncode=1,
+    )
+    assert not marker.exists(), output
+    assert ".edit cannot be used in -safe mode" in output, output
+    assert "\\e cannot be used in -safe mode" in output, output
 
 
 @pytest.mark.parametrize("highlight", ["on", "off"])

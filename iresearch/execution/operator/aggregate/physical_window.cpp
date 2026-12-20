@@ -10,8 +10,10 @@
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
+#include "iresearch/utils/dispatch.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -517,16 +519,8 @@ void WindowGlobalSourceState::CreateTaskList() {
 	const auto threads = TaskScheduler::QueryThreads(client);
 
 	const auto &max_block = partition_blocks.front();
-
-	// To compute masks in parallel, we need to have the row count of the number of chunks per thread
-	// be a multiple of the mask entry size.  Usually, this is not a problem because
-	// STANDARD_VECTOR_SIZE >> ValidityMask::BITS_PER_VALUE, but if STANDARD_VECTOR_SIZE is say 2,
-	// we need to align the chunk count to the mask width.
-	const auto aligned_scale = MaxValue<idx_t>(ValidityMask::BITS_PER_VALUE / STANDARD_VECTOR_SIZE, 1);
-	const auto aligned_count = WindowHashGroup::BinValue(max_block.first, aligned_scale);
-	const auto aligned_share = total_blocks / (aligned_scale * threads * TASKS_PER_THREAD);
 	const auto per_thread =
-	    aligned_scale * MaxValue(WindowHashGroup::BinValue(aligned_count, threads), aligned_share);
+	    MaxValue(WindowHashGroup::BinValue(max_block.first, threads), total_blocks / (threads * TASKS_PER_THREAD));
 	if (!per_thread) {
 		throw InternalException("No blocks per thread! %ld threads, %ld groups, %ld blocks, %ld hash group", threads,
 		                        partition_blocks.size(), max_block.first, max_block.second);
@@ -616,19 +610,6 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 
 	AllocateMasks();
 
-	const auto shares_entries = blocks != BinValue<idx_t>(count, STANDARD_VECTOR_SIZE);
-	const auto set_start = [&](ValidityMask &mask, const idx_t row_idx) {
-		if (shares_entries) {
-			idx_t entry_idx;
-			idx_t shift;
-			mask.GetEntryIndex(row_idx, entry_idx, shift);
-			std::atomic_ref(mask.GetValidityEntryUnsafe(entry_idx))
-			    .fetch_or(validity_t(1) << shift, std::memory_order_relaxed);
-		} else {
-			mask.SetValidUnsafe(row_idx);
-		}
-	};
-
 	//	If we are not sorting, then only the partition boundaries are needed.
 	const auto &wexpr = gsink.op.select_list[gsink.op.order_idx]->Cast<BoundWindowExpression>();
 
@@ -636,7 +617,7 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	const auto order_begin = gsink.op.partition_info.RequiresPartitionColumns() ? 0 : wexpr.Partitions().size();
 	auto order_end = order_begin;
 	for (auto &order_mask : order_masks) {
-		order_end = MaxValue(order_end, order_mask.first);
+		order_end = MaxValue<idx_t>(order_end, order_mask.first);
 	}
 	const auto scan_begin = partition_begins.empty() ? 0 : order_begin;
 	if (order_end == scan_begin) {
@@ -650,6 +631,25 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	                                      sort_ids.begin() + NumericCast<int64_t>(order_end));
 	const auto key_count = order_begin - scan_begin;
 	WindowCollectionChunkScanner scanner(collection, scan_cols, block_begin);
+	const auto own_begin = AlignValue<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
+	scanner.Seek(block_end);
+	const auto own_end = AlignValueFloor<idx_t, ValidityMask::BITS_PER_VALUE>(scanner.Scanned());
+	const auto set_starts = [](ValidityMask &mask, const bool shared, const idx_t start_count, auto &&row_of) {
+		irs::Resolve(shared, [&]<bool SHARED> IRS_FORCE_INLINE {
+			for (idx_t i = 0; i < start_count; ++i) {
+				idx_t entry_idx;
+				idx_t shift;
+				mask.GetEntryIndex(row_of(i), entry_idx, shift);
+				auto &entry = mask.GetValidityEntryUnsafe(entry_idx);
+				const auto start = validity_t(1) << shift;
+				if constexpr (SHARED) {
+					std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
+				} else {
+					entry |= start;
+				}
+			}
+		});
+	};
 	irs::containers::NodeHashMap<idx_t, DataChunk> prefixes;
 	for (auto &order_mask : order_masks) {
 		D_ASSERT(order_mask.first >= order_begin);
@@ -663,17 +663,19 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	WindowDeltaScanner(collection, block_begin, block_end, scan_cols, key_count,
 	                   [&](const idx_t row_idx, DataChunk &prev, DataChunk &curr, const idx_t ndistinct,
 	                       SelectionVector &distinct, const SelectionVector &matching) {
+		                   const auto count = MinValue<idx_t>(prev.size(), curr.size());
+		                   const auto shared = row_idx < own_begin || row_idx + count > own_end;
+
 		                   //	Process the partition boundaries
-		                   for (idx_t i = 0; i < ndistinct; ++i) {
-			                   const idx_t curr_index = row_idx + distinct.get_index(i);
-			                   set_start(partition_mask, curr_index);
-			                   for (auto &order_mask : order_masks) {
-				                   set_start(order_mask.second, curr_index);
-			                   }
+		                   const auto partition_start = [&](const idx_t i) IRS_FORCE_INLINE {
+			                   return row_idx + distinct.get_index(i);
+		                   };
+		                   set_starts(partition_mask, shared, ndistinct, partition_start);
+		                   for (auto &order_mask : order_masks) {
+			                   set_starts(order_mask.second, shared, ndistinct, partition_start);
 		                   }
 
 		                   //	Process the peers with each partition
-		                   const auto count = MinValue<idx_t>(prev.size(), curr.size());
 		                   const auto nmatch = count - ndistinct;
 		                   if (!nmatch) {
 			                   return;
@@ -699,10 +701,9 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 			                   }
 			                   const auto m = VectorOperations::DistinctFrom(order_curr, order_prev, nullptr, nmatch,
 			                                                                 &distinct, nullptr);
-			                   for (idx_t i = 0; i < m; ++i) {
-				                   const idx_t curr_index = row_idx + matching.get_index(distinct.get_index(i));
-				                   set_start(order_mask.second, curr_index);
-			                   }
+			                   set_starts(order_mask.second, shared, m, [&](const idx_t i) IRS_FORCE_INLINE {
+				                   return row_idx + matching.get_index(distinct.get_index(i));
+			                   });
 		                   }
 	                   });
 }
@@ -1008,13 +1009,14 @@ bool WindowGlobalSourceState::TryNextTask(TaskPtr &task, Task &task_local) {
 		return true;
 	};
 
-	if (task && window_hash_groups[task->group_idx] && try_group(task->group_idx)) {
+	const auto last_group = task ? task->group_idx : DConstants::INVALID_INDEX;
+	if (task && window_hash_groups[last_group] && try_group(last_group)) {
 		return true;
 	}
 
 	//	Run through the active groups looking for one that can assign a task
-	for (const auto &group_idx : active_groups) {
-		if (try_group(group_idx)) {
+	for (const auto group_idx : active_groups) {
+		if (group_idx != last_group && try_group(group_idx)) {
 			return true;
 		}
 	}
@@ -1227,12 +1229,11 @@ SourceResultType PhysicalWindow::GetDataInternal(ExecutionContext &context, Data
 				return assigned;
 			}
 		}
-		try {
-			lsource.ExecuteTask(context, chunk, source.interrupt_state);
-		} catch (...) {
+		absl::Cleanup stop = [&] {
 			gsource.stopped = true;
-			throw;
-		}
+		};
+		lsource.ExecuteTask(context, chunk, source.interrupt_state);
+		std::move(stop).Cancel();
 	}
 
 	if (chunk.size() == 0) {

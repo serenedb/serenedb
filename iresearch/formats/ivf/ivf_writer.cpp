@@ -41,6 +41,7 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
+#include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -53,13 +54,6 @@ namespace {
 constexpr uint32_t kDefaultClusterIters = 25;
 constexpr uint64_t kMinCentroidTrainSample = 256;
 constexpr uint32_t kTrainSeed = 0x51ED270Bu;
-
-struct DocRowView {
-  const doc_id_t* docs;
-  size_t n;
-  size_t size() const noexcept { return n; }
-  uint32_t operator[](size_t i) const noexcept { return docs[i]; }
-};
 
 }  // namespace
 
@@ -335,7 +329,7 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
   for (size_t b = 0; b < n;) {
     const auto m = std::min<size_t>(STANDARD_VECTOR_SIZE, n - b);
     auto& out_vec = scratch.Reset();
-    column_internal::GatherRows(*_vectors, scan, DocRowView{docs.data() + b, m},
+    column_internal::GatherRows(*_vectors, scan, DocRows{{docs.data() + b, m}},
                                 out_vec, /*out_offset=*/0,
                                 /*whole_output=*/true);
     float* vecs = duckdb::FlatVector::GetDataMutable<float>(

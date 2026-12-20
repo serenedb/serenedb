@@ -163,7 +163,7 @@ public:
 		bool decompressed = false;
 	};
 	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
-	bool TryFuseTopN(idx_t offset);
+	void FuseTopN(idx_t offset);
 
 private:
 	//! When we only have distinct aggregates, we can delay adding groups to the main ht

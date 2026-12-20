@@ -38,12 +38,6 @@ uint64_t Anchors(uint64_t count) noexcept {
   return count == 0 ? 0 : (count - 1) / kRecordAnchor;
 }
 
-uint64_t Holes(const PostingMeta& meta) noexcept {
-  const uint32_t span = meta.last - meta.first;
-  SDB_ASSERT(span >= meta.docs_count - 1);
-  return span - (meta.docs_count - 1);
-}
-
 uint64_t InlineSpanOf(const PostingMeta& meta) noexcept {
   if (meta.docs_count == 2) {
     return Holes(meta) << 1;

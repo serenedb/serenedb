@@ -199,3 +199,26 @@ SELECT k, sum(v) AS s FROM changing GROUP BY k ORDER BY s DESC LIMIT 1
 
 statement ok
 DEALLOCATE top_sum
+
+statement ok
+CREATE TABLE late_amounts AS SELECT (i % 750000) * 100000000000 + 7 AS k, (i * 7919 + 13) % 1001 AS x, i % 13 AS s FROM range(1500000) r(i)
+
+query
+SELECT count(*), max(a) FROM (SELECT k, sum(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k)
+----
+750000	1683
+
+query
+SELECT count(*), max(a) FROM (SELECT k, sum(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k ORDER BY a DESC NULLS FIRST LIMIT 1)
+----
+1	1683
+
+query
+SELECT count(*), max(a) FROM (SELECT k, max(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k ORDER BY a DESC NULLS FIRST LIMIT 1)
+----
+1	1000
+
+query
+SELECT count(*), max(a) FROM (SELECT k, min(x) FILTER (WHERE s > 3) AS a FROM late_amounts GROUP BY k ORDER BY a NULLS FIRST LIMIT 1)
+----
+1	1

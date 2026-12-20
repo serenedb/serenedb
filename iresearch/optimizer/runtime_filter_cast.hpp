@@ -32,13 +32,11 @@ struct RuntimeFilterCastUtil {
 	                                             const LogicalType &runtime_type);
 	//! Whether evaluating the pushed runtime filter requires reconstructing the pushed expression
 	//! on top of the projected scan value
-	static bool RequiresRuntimeFilterExpressionReconstruction(const JoinFilterPushdownColumn &column,
-	                                                          const LogicalType &runtime_type);
+	static bool RequiresRuntimeFilterExpressionReconstruction(const JoinFilterPushdownColumn &column);
 	//! Build the input expression for evaluating a pushed runtime filter on top of the raw scan column:
 	//! a copy of the bound input expression, with potentially failing casts made non-throwing.
 	//! Set `preserves_cast_errors` when a default (non-try) cast in the chain can fail.
-	static std::unique_ptr<Expression> CreateRuntimeFilterInputExpression(ClientContext &context,
-	                                                                 const JoinFilterPushdownColumn &column,
+	static std::unique_ptr<Expression> CreateRuntimeFilterInputExpression(const JoinFilterPushdownColumn &column,
 	                                                                 bool &preserves_cast_errors);
 };
 

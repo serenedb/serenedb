@@ -136,8 +136,7 @@ void PreparePlain(Plain& leaf, const Term& term, const TermReader* field,
                   const duckdb::InputFile* doc) {
   const auto& own = FieldOf(term, field);
   const auto& meta = CookieOf(term);
-  leaf.Prepare(meta, doc, LayoutOf(own), meta.docs_count != 1 && BoundsOf(own),
-               meta.docs_count != 1 && FreqOf(own));
+  leaf.Prepare(meta, doc, LayoutOf(own), BoundsOf(own), FreqOf(own));
 }
 
 template<typename Leaf, typename Term>
@@ -145,9 +144,7 @@ void PrepareScored(Leaf& leaf, const Term& term, const TermReader* field,
                    const duckdb::InputFile* doc, const TermScoring& scoring) {
   const auto clause = ClauseOf(term, field, scoring.scorer, scoring.boost);
   SDB_ASSERT(clause.state.reader != nullptr);
-  const auto& meta = clause.state.cookie;
-  leaf.Prepare(meta, doc,
-               meta.docs_count != 1 && BoundsOf(*clause.state.reader),
+  leaf.Prepare(clause.state.cookie, doc, BoundsOf(*clause.state.reader),
                *scoring.recipe.segment, *clause.state.reader,
                scoring.recipe.Args(clause.stats, clause.boost));
 }
@@ -218,19 +215,18 @@ Result BuildWindowMix(std::span<const Term> terms, const TermReader* field,
       }
       const auto& own = FieldOf(terms[i], field);
       const auto& meta = CookieOf(terms[i]);
-      const auto bounds = meta.docs_count != 1 && BoundsOf(own);
       if constexpr (kScores<Scoring>) {
         const auto clause =
           ClauseOf(terms[i], field, scoring.scorer, scoring.boost);
         if (clause.stats.stats != nullptr) {
           leaf = fill::Erased{std::make_unique<fill::Impl<Leaf>>(
-            meta, doc, bounds, *scoring.recipe.segment, own,
+            meta, doc, BoundsOf(own), *scoring.recipe.segment, own,
             scoring.recipe.Args(clause.stats, clause.boost))};
           return;
         }
       }
       leaf = fill::Erased{std::make_unique<fill::Impl<Plain>>(
-        meta, doc, LayoutOf(own), bounds, meta.docs_count != 1 && FreqOf(own))};
+        meta, doc, LayoutOf(own), BoundsOf(own), FreqOf(own))};
     });
 }
 
@@ -241,11 +237,11 @@ fill::Node::ptr ScoredTermOf(const PostingClause& term,
   const auto& own = *term.state.reader;
   const auto* const doc = DocOf(own);
   const auto& meta = term.state.cookie;
-  const auto bounds = meta.docs_count != 1 && BoundsOf(own);
+  const auto bounds = BoundsOf(own);
   if (term.stats.stats == nullptr) {
     return Resolve<P>(doc, [&]<typename Input> -> fill::Node::ptr {
       return std::make_unique<fill::Impl<PlainFillScored<Input>>>(
-        meta, doc, LayoutOf(own), bounds, meta.docs_count != 1 && FreqOf(own));
+        meta, doc, LayoutOf(own), bounds, FreqOf(own));
     });
   }
   return ResolveFillScored<fill::Node::ptr, P>(

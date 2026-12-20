@@ -13,7 +13,7 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-from . import report
+from . import gitlinks, report
 from .config import CONFIGS, Build, cpu_count, memory_gb
 from .scheduler import INTERRUPTED_EXIT, Context, Scheduler, Unit, install_signal_handlers
 from .suites import load_skips
@@ -211,31 +211,14 @@ def build_units(ctx, args, suites, skips):
     return units
 
 
-def _git(repo, *args, check=True):
-    return subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True,
-                          check=check)
-
-
 def changed_files(base):
-    merge_base = _git(ROOT, "merge-base", base, "HEAD").stdout.strip()
-    names = _git(ROOT, "diff", "--name-only", "--diff-filter=AMR", merge_base,
-                 "HEAD").stdout.splitlines()
-    raw = _git(ROOT, "diff", "--raw", "--no-abbrev", merge_base, "HEAD", "--", "third_party")
-    for line in raw.stdout.splitlines():
-        meta, _, path = line.partition("\t")
-        fields = meta.split()
-        if len(fields) < 4 or fields[0] != ":160000" or fields[1] != "160000":
-            continue
-        old, new = fields[2], fields[3]
-        sub = ROOT / path
-        if _git(sub, "cat-file", "-e", f"{old}^{{commit}}", check=False).returncode != 0:
-            _git(sub, "fetch", "-q", "--no-tags", "--depth=1", "origin", old, check=False)
-        diff = _git(sub, "diff", "--name-only", "--diff-filter=AMR", old, new, check=False)
-        if diff.returncode != 0:
-            print(f"cannot diff {path} {old[:12]}..{new[:12]}; its changed tests are not picked",
-                  file=sys.stderr)
-            continue
-        names += [f"{path}/{n}" for n in diff.stdout.splitlines()]
+    merge_base = gitlinks.git(ROOT, "merge-base", base, "HEAD", check=True).stdout.strip()
+    names = gitlinks.git(ROOT, "diff", "--name-only", "--diff-filter=AMR", merge_base, "HEAD",
+                         check=True).stdout.splitlines()
+    for path, old, new in gitlinks.changed(ROOT, merge_base):
+        diff = gitlinks.diff(ROOT, path, old, new, "--name-only", "--diff-filter=AMR")
+        if diff is not None:
+            names += [f"{path}/{n}" for n in diff.splitlines()]
     return names
 
 

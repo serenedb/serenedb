@@ -5,6 +5,10 @@
 #include "iresearch/planner/operator/logical_cteref.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_materialized_cte.hpp"
+#include "iresearch/utils/containers/flat_hash_map.hpp"
+
+#include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 
 namespace duckdb {
 
@@ -69,7 +73,7 @@ void JoinFilterPushdownOptimizer::GenerateCTEFilters(LogicalMaterializedCTE &cte
 	}
 	cte.children[0]->ResolveOperatorTypes();
 	auto bindings = cte.children[0]->GetColumnBindings();
-	irs::containers::NodeHashMap<TableIndex, idx_t> consumer_indexes;
+	irs::containers::FlatHashMap<TableIndex, idx_t> consumer_indexes;
 	for (auto &ref : references) {
 		auto &consumer = ref.get();
 		if (consumer.is_recurring || consumer.correlated_columns != 0 ||
@@ -79,7 +83,7 @@ void JoinFilterPushdownOptimizer::GenerateCTEFilters(LogicalMaterializedCTE &cte
 		}
 	}
 
-	reference_map_t<LogicalGet, std::map<ProjectionIndex, std::vector<CTEFilterContribution>>> contributions;
+	reference_map_t<LogicalGet, absl::btree_map<ProjectionIndex, std::vector<CTEFilterContribution>>> contributions;
 	for (auto &join_ref : joins) {
 		auto &join = join_ref.get();
 		if (!CanGenerateJoinFilters(join)) {
@@ -107,15 +111,12 @@ void JoinFilterPushdownOptimizer::GenerateCTEFilters(LogicalMaterializedCTE &cte
 			}
 			for (auto &column : target.second) {
 				column.probe_column_index = bindings.at(column.probe_column_index.column_index.GetIndex());
-				std::vector<JoinFilterPushdownColumn> producer_columns;
-				producer_columns.push_back(std::move(column));
-				std::vector<PushdownFilterTarget> scans;
-				GetPushdownFilterTargets(*cte.children[0], producer_columns, scans);
-				for (auto &scan : scans) {
-					for (auto &scan_column : scan.columns) {
-						auto index = scan_column.probe_column_index.column_index;
-						contributions[scan.get][index].push_back({join, consumer->second, std::move(scan_column)});
-					}
+			}
+			for (auto &scan : GetPushdownFilterTargets(*cte.children[0], target.second)) {
+				auto &scan_contributions = contributions[scan.get];
+				for (auto &column : scan.columns) {
+					const auto index = column.probe_column_index.column_index;
+					scan_contributions[index].emplace_back(join, consumer->second, std::move(column));
 				}
 			}
 		}
@@ -127,7 +128,7 @@ void JoinFilterPushdownOptimizer::GenerateCTEFilters(LogicalMaterializedCTE &cte
 			for (auto &contribution : entry.second) {
 				covered[contribution.consumer_idx] = true;
 			}
-			if (std::find(covered.begin(), covered.end(), false) != covered.end()) {
+			if (absl::c_linear_search(covered, false)) {
 				continue;
 			}
 			if (!get.dynamic_filters) {

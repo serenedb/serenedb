@@ -23,6 +23,8 @@
 #include "iresearch/common/sorting/full_sort.hpp"
 #include "iresearch/common/sorting/hashed_sort.hpp"
 
+#include <span>
+
 namespace duckdb {
 
 class ClusteredSort : public SortStrategy {
@@ -55,7 +57,10 @@ public:
 	SortedRunPtr GetSortedRun(ClientContext &client, idx_t hash_bin, OperatorSourceInput &source) const override;
 	const ChunkRows &GetHashGroups(GlobalSourceState &gstate) const override;
 
+	void HashRuns(ClientContext &client, std::span<FullSort::Run> runs, GlobalSinkState &hashed_state) const;
+
 private:
+	void HashRuns(ExecutionContext &context, std::span<FullSort::Run> runs, OperatorSinkInput &hashed_sink) const;
 	void MoveToHashed(ExecutionContext &context, OperatorSinkInput &sink) const;
 
 	const HashedSort hashed;

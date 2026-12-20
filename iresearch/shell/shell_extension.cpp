@@ -42,8 +42,7 @@ static std::unique_ptr<FunctionData> GetEnvBind(BindScalarFunctionInput &input) 
 }
 
 std::unique_ptr<TableRef> ShellScanLastResult(ClientContext &context, ReplacementScanInput &input) {
-	auto &table_name = input.table_name;
-	if (table_name != "_" || !duckdb_shell::ShellState::GetReference()) {
+	if (input.name.Name() != "_" || !duckdb_shell::ShellState::GetReference()) {
 		return nullptr;
 	}
 	auto &state = duckdb_shell::ShellState::Get();

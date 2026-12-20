@@ -40,6 +40,7 @@
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/blocking_once.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs {
 
@@ -110,7 +111,7 @@ class ColumnMerger {
  private:
   struct KeptRows {
     BlockingOnce once;
-    std::vector<duckdb::sel_t> rows;
+    ScratchVector<duckdb::sel_t> rows;
     std::vector<uint32_t> starts;
   };
 

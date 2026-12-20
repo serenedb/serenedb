@@ -29,6 +29,8 @@
 #include <array>
 #include <atomic>
 #include <bit>
+#include <cmath>
+#include <limits>
 #include <memory>
 #include <span>
 #include <stdlib.h>
@@ -288,9 +290,27 @@ struct QuantileIncluded {
 };
 
 template <typename T>
+struct OrderedBits {
+	using Type = std::conditional_t<sizeof(T) == sizeof(int32_t), int32_t, int64_t>;
+
+	static Type Of(const T value) {
+		return FlipNegative(std::bit_cast<Type>(std::isnan(value) ? std::numeric_limits<T>::quiet_NaN() : value));
+	}
+	static T Value(const Type bits) {
+		return std::bit_cast<T>(FlipNegative(bits));
+	}
+
+private:
+	static Type FlipNegative(const Type bits) {
+		return bits < 0 ? bits ^ std::numeric_limits<Type>::max() : bits;
+	}
+};
+
+template <typename T>
 class QuantileIndexTree : public WindowMergeSortTree {
 public:
 	static constexpr bool kKeepsValues = !std::is_same_v<T, string_t>;
+	static constexpr bool kSortsBits = std::is_floating_point_v<T>;
 	static constexpr idx_t kMaxFrames = 3;
 	using Range = irs::WaveletMatrix::Range;
 	using Ranges = std::array<Range, kMaxFrames>;
@@ -313,6 +333,13 @@ public:
 	}
 
 	std::unique_ptr<LocalSinkState> GetLocalState(ExecutionContext &context) final;
+
+	static LogicalType KeyType(const LogicalType &type) {
+		if constexpr (kSortsBits) {
+			return sizeof(T) == sizeof(int32_t) ? LogicalType::INTEGER : LogicalType::BIGINT;
+		}
+		return type;
+	}
 
 	bool Narrow() const {
 		return scan_types.back() == LogicalType::INTEGER;
@@ -422,11 +449,23 @@ private:
 		const auto end = (task + 1) * chunks / slots.size();
 		WindowCollectionChunkScanner scanner(inputs, input_ids, begin);
 		SelectionVector filter_sel(STANDARD_VECTOR_SIZE);
+		DataChunk bits;
+		if constexpr (kSortsBits) {
+			bits.Initialize(context.client, std::array {scan_types[0]});
+		}
+		auto &keys = kSortsBits ? bits : scanner.chunk;
 		for (auto chunk = begin; chunk < end && scanner.Scan(); ++chunk) {
 			auto &input = scanner.chunk;
 			const auto row_idx = scanner.state.current_row_index;
+			if constexpr (kSortsBits) {
+				bits.Reset();
+				std::ranges::transform(std::span {FlatVector::GetData<T>(input.data[0]), input.size()},
+				                       FlatVector::GetDataMutable<typename OrderedBits<T>::Type>(bits.data[0]),
+				                       OrderedBits<T>::Of);
+				bits.SetChildCardinality(input.size());
+			}
 			if (!filtered) {
-				slot.Sink(context, input, row_idx, nullptr, 0, interrupt);
+				slot.Sink(context, keys, row_idx, nullptr, 0, interrupt);
 				continue;
 			}
 			const auto &validity = FlatVector::Validity(input.data[0]);
@@ -437,7 +476,7 @@ private:
 					included.Set(row_idx + i);
 				}
 			}
-			slot.Sink(context, input, row_idx, filter_sel, selected, interrupt);
+			slot.Sink(context, keys, row_idx, filter_sel, selected, interrupt);
 		}
 	}
 
@@ -577,7 +616,10 @@ public:
 				absl::c_copy(std::span {FlatVector::GetData<int64_t>(scanner.chunk.data[1]), count},
 				             tree.rows64.get() + rank);
 			}
-			if constexpr (QuantileIndexTree<T>::kKeepsValues) {
+			if constexpr (QuantileIndexTree<T>::kSortsBits) {
+				const auto bits = FlatVector::GetData<typename OrderedBits<T>::Type>(scanner.chunk.data[0]);
+				std::ranges::transform(std::span {bits, count}, tree.values.get() + rank, OrderedBits<T>::Value);
+			} else if constexpr (QuantileIndexTree<T>::kKeepsValues) {
 				absl::c_copy(std::span {FlatVector::GetData<T>(scanner.chunk.data[0]), count}, tree.values.get() + rank);
 			}
 			rank += count;
@@ -599,7 +641,7 @@ struct QuantileSortTree {
 	QuantileSortTree(AggregateInputData &aggr_input_data, const WindowPartitionInput &partition) {
 		// only the leading input column is sorted on - see QuantileCursor
 		D_ASSERT(!partition.column_ids.empty());
-		const auto &type = partition.inputs->Types()[partition.column_ids[0]];
+		const auto type = QuantileIndexTree<INPUT_TYPE>::KeyType(partition.inputs->Types()[partition.column_ids[0]]);
 
 		// Sort on the single argument
 		auto &bind_data = aggr_input_data.bind_data->Cast<QuantileBindData>();

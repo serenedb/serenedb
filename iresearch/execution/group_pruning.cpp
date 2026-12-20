@@ -205,7 +205,7 @@ void TopCandidates::Reset(const idx_t partition_rows) {
 		amounts = std::make_unique_for_overwrite<int64_t[]>(capacity);
 	}
 	row_count = 0;
-	retained = 0;
+	known_count = 0;
 	next_compaction = FirstCompaction();
 	filtering = false;
 	distinct = true;
@@ -221,7 +221,7 @@ void TopCandidates::Offer(const data_ptr_t group_rows[], const data_ptr_t row_lo
 	idx_t offered = 0;
 	if (filtering) {
 		const auto floor = pruning.Floor();
-		const auto minimum = floor + (pruning.DropsTies(floor) && retained >= pruning.limit);
+		const auto minimum = floor + (pruning.DropsTies(floor) && known_count >= pruning.limit);
 		pruning.Resolve(pruning.KeptUnset(), [&](const auto amount_of) {
 			for (idx_t i = 0; i < count; i++) {
 				const auto row = group_rows[i];
@@ -268,21 +268,29 @@ void TopCandidates::Compact() {
 	const auto floor = pruning.Floor();
 	const auto drops_ties = pruning.DropsTies(floor);
 	const auto minimum = floor + drops_ties;
-	retained = 0;
-	pruning.Resolve(pruning.KeptUnset(), [&](const auto amount_of) {
+	const auto unset = pruning.KeptUnset();
+	idx_t kept = 0;
+	idx_t known = 0;
+	pruning.Resolve(unset, [&](const auto amount_of) {
 		for (idx_t i = 0; i < count; i++) {
 			const auto row = begin[i];
-			begin[i] = begin[retained];
-			begin[retained] = row;
-			retained += amount_of(row) >= minimum;
+			const auto amount = amount_of(row);
+			const auto keeps = amount >= minimum;
+			begin[i] = begin[kept];
+			begin[kept] = row;
+			kept += keeps;
+			known += keeps && amount != unset;
 		}
-		for (idx_t i = retained; drops_ties && i < count && retained < pruning.limit; i++) {
+		for (idx_t i = kept; drops_ties && i < count && known < pruning.limit; i++) {
 			const auto row = begin[i];
-			begin[retained] = row;
-			retained += amount_of(row) == floor;
+			const auto ties = amount_of(row) == floor;
+			begin[kept] = row;
+			kept += ties;
+			known += ties;
 		}
 	});
-	row_count = retained;
+	row_count = kept;
+	known_count = known;
 	filtering = true;
 }
 

@@ -24,7 +24,11 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
+#include "iresearch/parallel/task_executor.hpp"
+#include "iresearch/parallel/thread_context.hpp"
 #include "iresearch/utils/system_compiler.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -35,29 +39,16 @@ public:
 	      ordered(ordered_sort.GetGlobalSinkState(client)), client(client), hashed_sort(hashed_sort),
 	      ordered_sort(ordered_sort) {
 		if (Settings::Get<DebugForceExternalSetting>(client)) {
-			TryHash();
+			Hash();
 		}
 	}
 
-	bool TryHash() {
+	void Hash() {
 		absl::MutexLock guard(lock);
-		if (is_combined) {
-			return false;
-		}
 		if (!is_hashed) {
 			hashed = hashed_sort.GetGlobalSinkState(client);
 			is_hashed = true;
 		}
-		return true;
-	}
-
-	bool TryCombineOrdered() {
-		if (!ordered_sort.IsOrdered(*ordered)) {
-			TryHash();
-		}
-		absl::MutexLock guard(lock);
-		is_combined = !is_hashed;
-		return is_combined;
 	}
 
 	const SortStrategy &ChosenSort() const {
@@ -80,7 +71,6 @@ private:
 	const HashedSort &hashed_sort;
 	const FullSort &ordered_sort;
 	absl::Mutex lock;
-	bool is_combined = false;
 };
 
 class ClusteredSortLocalSinkState : public LocalSinkState {
@@ -134,21 +124,14 @@ std::unique_ptr<LocalSinkState> ClusteredSort::GetLocalSinkState(ExecutionContex
 	return std::make_unique<ClusteredSortLocalSinkState>(ordered.GetLocalSinkState(context));
 }
 
-void ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &sink) const {
-	auto &gstate = sink.global_state.Cast<ClusteredSortGlobalSinkState>();
-	auto &lstate = sink.local_state.Cast<ClusteredSortLocalSinkState>();
-	if (!lstate.ordered) {
-		return;
-	}
-	lstate.hashed = hashed.GetLocalSinkState(context);
-	OperatorSinkInput ordered_sink {*gstate.ordered, *lstate.ordered, sink.interrupt_state};
-	OperatorSinkInput hashed_sink {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
-	OperatorSinkNextBatchInput hashed_batch {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
-
+void ClusteredSort::HashRuns(ExecutionContext &context, const std::span<FullSort::Run> runs,
+                             OperatorSinkInput &hashed_sink) const {
+	OperatorSinkNextBatchInput hashed_batch {hashed_sink.global_state, hashed_sink.local_state,
+	                                         hashed_sink.interrupt_state};
 	DataChunk input;
 	input.InitializeEmpty({payload_types.begin(), payload_types.begin() + NumericCast<int64_t>(scan_ids.size())});
-	for (auto &run : ordered.TakeRuns(ordered_sink)) {
-		lstate.hashed->partition_info.batch_index = run.batch;
+	for (auto &run : runs) {
+		hashed_sink.local_state.partition_info.batch_index = run.batch;
 		hashed.NextBatch(context, hashed_batch);
 		for (auto &chunk : run.rows->Chunks()) {
 			for (idx_t i = 0; i < input.ColumnCount(); ++i) {
@@ -159,10 +142,58 @@ void ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &s
 		}
 		run.rows.reset();
 	}
+}
+
+void ClusteredSort::MoveToHashed(ExecutionContext &context, OperatorSinkInput &sink) const {
+	auto &gstate = sink.global_state.Cast<ClusteredSortGlobalSinkState>();
+	auto &lstate = sink.local_state.Cast<ClusteredSortLocalSinkState>();
+	if (!lstate.ordered) {
+		return;
+	}
+	lstate.hashed = hashed.GetLocalSinkState(context);
+	OperatorSinkInput ordered_sink {*gstate.ordered, *lstate.ordered, sink.interrupt_state};
+	OperatorSinkInput hashed_sink {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
+	auto runs = ordered.TakeRuns(ordered_sink);
+	HashRuns(context, runs, hashed_sink);
+
 	lstate.hashed->partition_info.batch_index = lstate.partition_info.batch_index;
+	OperatorSinkNextBatchInput hashed_batch {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
 	hashed.NextBatch(context, hashed_batch);
 	lstate.ordered.reset();
 }
+
+void ClusteredSort::HashRuns(ClientContext &client, const std::span<FullSort::Run> runs,
+                             GlobalSinkState &hashed_state) const {
+	ThreadContext thread(client);
+	ExecutionContext context(client, thread, nullptr);
+	InterruptState interrupt;
+	const auto local_state = hashed.GetLocalSinkState(context);
+	OperatorSinkInput sink {hashed_state, *local_state, interrupt};
+	HashRuns(context, runs, sink);
+	OperatorSinkCombineInput combine {hashed_state, *local_state, interrupt};
+	hashed.Combine(context, combine);
+}
+
+class HashRunsTask : public BaseExecutorTask {
+public:
+	HashRunsTask(TaskExecutor &executor, ClientContext &client, const ClusteredSort &sort,
+	             const std::span<FullSort::Run> runs, GlobalSinkState &hashed_state)
+	    : BaseExecutorTask(executor), client(client), sort(sort), runs(runs), hashed_state(hashed_state) {
+	}
+
+	void ExecuteTask() final {
+		sort.HashRuns(client, runs, hashed_state);
+	}
+	std::string TaskType() const final {
+		return "HashRunsTask";
+	}
+
+private:
+	ClientContext &client;
+	const ClusteredSort &sort;
+	const std::span<FullSort::Run> runs;
+	GlobalSinkState &hashed_state;
+};
 
 SinkNextBatchType ClusteredSort::NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &batch) const {
 	auto &gstate = batch.global_state.Cast<ClusteredSortGlobalSinkState>();
@@ -185,13 +216,11 @@ SinkResultType ClusteredSort::Sink(ExecutionContext &context, DataChunk &chunk, 
 		OperatorSinkInput ordered_sink {*gstate.ordered, *lstate.ordered, sink.interrupt_state};
 		if (ordered.TryCollect(chunk, ordered_sink)) {
 			if (ordered.GetCollectedSize(*lstate.ordered) > gstate.max_thread_size) {
-				gstate.TryHash();
+				gstate.Hash();
 			}
 			return SinkResultType::NEED_MORE_INPUT;
 		}
-		if (!gstate.TryHash()) {
-			return ordered.Sink(context, chunk, ordered_sink);
-		}
+		gstate.Hash();
 	}
 	MoveToHashed(context, sink);
 	OperatorSinkInput hashed_sink {*gstate.hashed, *lstate.hashed, sink.interrupt_state};
@@ -208,10 +237,11 @@ SinkCombineResultType ClusteredSort::Combine(ExecutionContext &context, Operator
 		OperatorSinkNextBatchInput last_batch {*gstate.ordered, *lstate.ordered, combine.interrupt_state};
 		ordered.NextBatch(context, last_batch);
 	}
-	if (gstate.TryCombineOrdered()) {
+	if (!gstate.is_hashed && ordered.IsOrdered(*gstate.ordered)) {
 		OperatorSinkCombineInput ordered_combine {*gstate.ordered, *lstate.ordered, combine.interrupt_state};
 		return ordered.Combine(context, ordered_combine);
 	}
+	gstate.Hash();
 	OperatorSinkInput sink {gstate, lstate, combine.interrupt_state};
 	MoveToHashed(context, sink);
 	OperatorSinkCombineInput hashed_combine {*gstate.hashed, *lstate.hashed, combine.interrupt_state};
@@ -220,6 +250,26 @@ SinkCombineResultType ClusteredSort::Combine(ExecutionContext &context, Operator
 
 SinkFinalizeType ClusteredSort::Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const {
 	const auto &gstate = finalize.global_state.Cast<ClusteredSortGlobalSinkState>();
+	D_ASSERT(gstate.is_hashed || ordered.IsOrdered(*gstate.ordered));
+	if (gstate.is_hashed) {
+		auto runs = ordered.TakeRuns(*gstate.ordered);
+		const auto threads = TaskScheduler::QueryThreads(client);
+		const auto row_count =
+		    absl::c_accumulate(runs, idx_t(0), [](const idx_t sum, const auto &run) { return sum + run.rows->Count(); });
+		TaskExecutor executor(client);
+		for (auto begin = runs.begin(); begin != runs.end();) {
+			idx_t rows = 0;
+			auto end = begin;
+			do {
+				rows += end->rows->Count();
+				++end;
+			} while (end != runs.end() && (rows < row_count / threads || end->batch == std::prev(end)->batch));
+			executor.ScheduleTask(
+			    std::make_unique<HashRunsTask>(executor, client, *this, std::span(begin, end), *gstate.hashed));
+			begin = end;
+		}
+		executor.WorkOnTasks();
+	}
 	OperatorSinkFinalizeInput chosen {gstate.ChosenState(), finalize.interrupt_state};
 	return gstate.ChosenSort().Finalize(client, chosen);
 }

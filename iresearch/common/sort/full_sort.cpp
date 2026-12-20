@@ -696,6 +696,22 @@ std::vector<FullSort::Run> FullSort::TakeRuns(OperatorSinkInput &sink) const {
 	return taken;
 }
 
+std::vector<FullSort::Run> FullSort::TakeRuns(GlobalSinkState &sink) const {
+	auto &gstate = sink.Cast<FullSortGlobalSinkState>();
+	std::vector<Run> taken;
+	{
+		absl::MutexLock guard(gstate.lock);
+		for (const auto &run : gstate.runs) {
+			taken.emplace_back(run->batch, run->ordinal, std::move(run->rows));
+		}
+		gstate.runs.clear();
+	}
+	absl::c_sort(taken, [](const Run &lhs, const Run &rhs) {
+		return std::tie(lhs.batch, lhs.ordinal) < std::tie(rhs.batch, rhs.ordinal);
+	});
+	return taken;
+}
+
 bool FullSort::TryCollect(DataChunk &input_chunk, OperatorSinkInput &sink) const {
 	auto &gstate = sink.global_state.Cast<FullSortGlobalSinkState>();
 	auto &lstate = sink.local_state.Cast<FullSortLocalSinkState>();

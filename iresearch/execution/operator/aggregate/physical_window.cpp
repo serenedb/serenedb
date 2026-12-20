@@ -517,16 +517,8 @@ void WindowGlobalSourceState::CreateTaskList() {
 	const auto threads = TaskScheduler::QueryThreads(client);
 
 	const auto &max_block = partition_blocks.front();
-
-	// To compute masks in parallel, we need to have the row count of the number of chunks per thread
-	// be a multiple of the mask entry size.  Usually, this is not a problem because
-	// STANDARD_VECTOR_SIZE >> ValidityMask::BITS_PER_VALUE, but if STANDARD_VECTOR_SIZE is say 2,
-	// we need to align the chunk count to the mask width.
-	const auto aligned_scale = MaxValue<idx_t>(ValidityMask::BITS_PER_VALUE / STANDARD_VECTOR_SIZE, 1);
-	const auto aligned_count = WindowHashGroup::BinValue(max_block.first, aligned_scale);
-	const auto aligned_share = total_blocks / (aligned_scale * threads * TASKS_PER_THREAD);
 	const auto per_thread =
-	    aligned_scale * MaxValue(WindowHashGroup::BinValue(aligned_count, threads), aligned_share);
+	    MaxValue(WindowHashGroup::BinValue(max_block.first, threads), total_blocks / (threads * TASKS_PER_THREAD));
 	if (!per_thread) {
 		throw InternalException("No blocks per thread! %ld threads, %ld groups, %ld blocks, %ld hash group", threads,
 		                        partition_blocks.size(), max_block.first, max_block.second);
@@ -616,19 +608,6 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 
 	AllocateMasks();
 
-	const auto shares_entries = blocks != BinValue<idx_t>(count, STANDARD_VECTOR_SIZE);
-	const auto set_start = [&](ValidityMask &mask, const idx_t row_idx) {
-		if (shares_entries) {
-			idx_t entry_idx;
-			idx_t shift;
-			mask.GetEntryIndex(row_idx, entry_idx, shift);
-			std::atomic_ref(mask.GetValidityEntryUnsafe(entry_idx))
-			    .fetch_or(validity_t(1) << shift, std::memory_order_relaxed);
-		} else {
-			mask.SetValidUnsafe(row_idx);
-		}
-	};
-
 	//	If we are not sorting, then only the partition boundaries are needed.
 	const auto &wexpr = gsink.op.select_list[gsink.op.order_idx]->Cast<BoundWindowExpression>();
 
@@ -650,6 +629,21 @@ void WindowHashGroup::ComputeMasks(const idx_t block_begin, const idx_t block_en
 	                                      sort_ids.begin() + NumericCast<int64_t>(order_end));
 	const auto key_count = order_begin - scan_begin;
 	WindowCollectionChunkScanner scanner(collection, scan_cols, block_begin);
+	const auto first_entry = scanner.Scanned() / ValidityMask::BITS_PER_VALUE;
+	scanner.Seek(block_end);
+	const auto last_entry = (scanner.Scanned() - 1) / ValidityMask::BITS_PER_VALUE;
+	const auto set_start = [&](ValidityMask &mask, const idx_t row_idx) {
+		idx_t entry_idx;
+		idx_t shift;
+		mask.GetEntryIndex(row_idx, entry_idx, shift);
+		auto &entry = mask.GetValidityEntryUnsafe(entry_idx);
+		const auto start = validity_t(1) << shift;
+		if (entry_idx == first_entry || entry_idx == last_entry) {
+			std::atomic_ref(entry).fetch_or(start, std::memory_order_relaxed);
+		} else {
+			entry |= start;
+		}
+	};
 	irs::containers::NodeHashMap<idx_t, DataChunk> prefixes;
 	for (auto &order_mask : order_masks) {
 		D_ASSERT(order_mask.first >= order_begin);

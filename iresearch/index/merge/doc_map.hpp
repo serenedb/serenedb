@@ -37,25 +37,21 @@ enum class MergedDocOrder : uint8_t {
 };
 
 struct DocRemap {
-  doc_id_t base_id = doc_limits::invalid();
+  doc_id_t base_id = doc_limits::kInvalid;
   std::vector<doc_id_t> id_map;
 
-  bool IsMasked(doc_id_t src) const noexcept {
-    SDB_ASSERT(id_map.empty() || src < id_map.size());
-    return !id_map.empty() && doc_limits::eof(id_map[src]);
+  bool IsMasked(uint32_t src) const noexcept {
+    return doc_limits::eof(Remap(src));
   }
 
-  doc_id_t Remap(doc_id_t src) const noexcept {
-    if (!id_map.empty()) {
-      SDB_ASSERT(src < id_map.size());
-      return id_map[src];
-    }
-    return base_id + (src - doc_limits::min());
+  doc_id_t Remap(uint32_t src) const noexcept {
+    SDB_ASSERT(src < id_map.size());
+    return id_map[src];
   }
 };
 
 inline uint64_t IdMapBytes(const SegmentView& reader) noexcept {
-  return (reader.Docs() + uint64_t{doc_limits::min()}) * sizeof(doc_id_t);
+  return reader.Docs() * sizeof(doc_id_t);
 }
 
 struct MergeInput {

@@ -39,6 +39,8 @@ struct ConstantInit {
 
 template <class REDUCE_OP, class INIT_OP>
 struct EmptyValAggregate : public ClusteredStateCopy {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class INPUT_TYPE, class STATE>
 	static void UpdateClusteredLocal(STATE &local, const INPUT_TYPE &input) {
 		local.is_set = true;

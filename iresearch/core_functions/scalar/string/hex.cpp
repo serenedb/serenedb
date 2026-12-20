@@ -6,35 +6,31 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/core_functions/scalar/hex_digits.hpp"
 #include "iresearch/core_functions/scalar/string_functions.hpp"
+
+#include <absl/base/internal/endian.h>
+#include <absl/strings/escaping.h>
 
 namespace duckdb {
 
 static void WriteHexBytes(uint64_t x, char *&output, idx_t buffer_size) {
+	unsigned char bytes[8];
+	absl::big_endian::Store64(bytes, x);
 	char digits[16];
-	WriteHexDigits16<true>(x, digits);
+	absl::BytesToHexStringInternal<true>(bytes, digits, sizeof(bytes));
 	memcpy(output, digits + 16 - buffer_size, buffer_size);
 	output += buffer_size;
 }
 
 template <class T>
 static void WriteHugeIntHexBytes(T x, char *&output, idx_t buffer_size) {
-	idx_t offset = buffer_size * 4;
-	auto upper = x.upper;
-	auto lower = x.lower;
-
-	for (; offset >= 68; offset -= 4) {
-		uint8_t byte = (upper >> (offset - 68)) & 0x0F;
-		*output = Blob::HEX_TABLE[byte];
-		output++;
-	}
-
-	for (; offset >= 4; offset -= 4) {
-		uint8_t byte = (lower >> (offset - 4)) & 0x0F;
-		*output = Blob::HEX_TABLE[byte];
-		output++;
-	}
+	unsigned char bytes[16];
+	absl::big_endian::Store64(bytes, static_cast<uint64_t>(x.upper));
+	absl::big_endian::Store64(bytes + 8, x.lower);
+	char digits[32];
+	absl::BytesToHexStringInternal<true>(bytes, digits, sizeof(bytes));
+	memcpy(output, digits + 32 - buffer_size, buffer_size);
+	output += buffer_size;
 }
 
 static void WriteBinBytes(uint64_t x, char *&output, idx_t buffer_size) {
@@ -72,12 +68,7 @@ struct HexStrOperator {
 		auto target = heap.EmptyString(size * 2);
 		auto output = target.GetDataWriteable();
 
-		for (idx_t i = 0; i < size; ++i) {
-			*output = Blob::HEX_TABLE[(data[i] >> 4) & 0x0F];
-			output++;
-			*output = Blob::HEX_TABLE[data[i] & 0x0F];
-			output++;
-		}
+		absl::BytesToHexStringInternal<true>(reinterpret_cast<const unsigned char *>(data), output, size);
 
 		target.Finalize();
 		return target;

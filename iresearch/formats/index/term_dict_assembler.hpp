@@ -37,7 +37,9 @@ namespace irs::term_dict {
 
 struct TermCursor {
   template<typename OnTerm>
-  void Consume(bytes_view term, const PostingMeta& meta, OnTerm&& on_term) {
+  void Consume(bytes_view term, const PostingRecord& posting,
+               OnTerm&& on_term) {
+    const auto& meta = posting.meta;
     const bool freq = IsSubsetOf(IndexFeatures::Freq, features);
     if (freq) {
       total_freq += meta.freq;
@@ -49,7 +51,7 @@ struct TermCursor {
     if (!freq) {
       total_freq += meta.docs_count;
     }
-    on_term(term, meta);
+    on_term(term, posting);
   }
 
   template<typename OnTerm>
@@ -60,23 +62,23 @@ struct TermCursor {
           return true;
         }
         --budget;
-        meta = {};
+        record = {};
         postings = &terms->postings();
-        pw.OpenTerm(meta);
+        pw.OpenTerm(record);
       }
-      if (!pw.WriteDocs(*postings, meta, tee, budget)) {
+      if (!pw.WriteDocs(*postings, record, tee, budget)) {
         return false;
       }
-      pw.CloseTerm(meta);
+      pw.CloseTerm(record);
       postings = nullptr;
-      Consume(terms->value(), meta, on_term);
+      Consume(terms->value(), record, on_term);
     }
     return false;
   }
 
   TermOnlyIterator* terms = nullptr;
   TermPostings* postings = nullptr;
-  PostingMeta meta;
+  PostingRecord record;
   DocTee tee;
   IndexFeatures features = IndexFeatures::None;
   uint64_t total_freq = 0;
@@ -91,16 +93,16 @@ struct BlockAssembler {
 struct DictTerms {
   uint64_t count = 0;
   bstring min;
-  PostingMeta single;
+  PostingRecord single;
 };
 
 inline bool CountTerm(DictTerms& terms, bytes_view term,
-                      const PostingMeta& meta) {
+                      const PostingRecord& record) {
   if (terms.count++ != 0) {
     return false;
   }
   terms.min.assign(term);
-  terms.single = meta;
+  terms.single = record;
   return true;
 }
 
@@ -117,10 +119,11 @@ inline void BeginPostings(PostingsWriter& pw, const FieldProperties& props,
 }
 
 inline TermCursor StartTerms(BlockAssembler& assembler,
+                             const PostingsWriter& pw,
                              const BasicTermReader& reader,
                              const FieldProperties& props, uint32_t width,
                              const DictFsst* fsst, DocTee tee) {
-  assembler.records.Start(props.index_features);
+  assembler.records.Start(props.index_features, pw.HasScoreBounds());
   if (fsst) {
     assembler.encoder.StartField(*fsst, width);
   } else {
@@ -134,27 +137,28 @@ inline TermCursor StartTerms(BlockAssembler& assembler,
 }
 
 inline bool AppendTerm(BlockAssembler& assembler, bytes_view prefix,
-                       bytes_view term, const PostingMeta& meta, bool owns) {
+                       bytes_view term, const PostingRecord& record,
+                       bool owns) {
   auto& run = assembler.records.Open();
-  const auto staged = run.Stage(meta);
+  const auto staged = run.Stage(record);
   const uint64_t records = assembler.records.Bytes() + run.SizeOf(staged);
   if (!assembler.encoder.Append(prefix, term, records, owns)) {
     return false;
   }
-  run.Commit(meta, staged);
+  run.Commit(record, staged);
   return true;
 }
 
 template<typename Owns, typename Cut>
 void AppendOrCut(BlockAssembler& assembler, bytes_view prefix, bytes_view term,
-                 const PostingMeta& meta, Owns&& owns, Cut&& cut) {
-  if (AppendTerm(assembler, prefix, term, meta, owns())) {
+                 const PostingRecord& record, Owns&& owns, Cut&& cut) {
+  if (AppendTerm(assembler, prefix, term, record, owns())) {
     return;
   }
   SDB_ASSERT(!assembler.encoder.Empty());
   cut();
   [[maybe_unused]] const bool appended =
-    AppendTerm(assembler, prefix, term, meta, owns());
+    AppendTerm(assembler, prefix, term, record, owns());
   SDB_ASSERT(appended);
 }
 

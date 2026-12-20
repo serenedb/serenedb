@@ -742,8 +742,7 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
   EXPECT_FALSE(words.doc->IsResident(long_list.doc_start, 1));
   irs::PrefetchPostingHeads(*terms_query, 2);
   EXPECT_TRUE(words.doc->IsResident(long_list.doc_start, 1));
-  EXPECT_TRUE(
-    words.doc->IsResident(long_list.doc_start + long_list.doc_delta, 1));
+  EXPECT_TRUE(words.doc->IsResident(long_list.doc_start + long_list.index, 1));
   EXPECT_TRUE(words.doc->IsResident(short_list.doc_start, 1));
 
   irs::ByPhrase phrase;
@@ -754,12 +753,16 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto phrase_query = phrase.PrepareSegment(segment, {});
   const auto [text, quick] = meta(kText, "quick");
+  const auto quick_pos =
+    segment.Field(kText)
+      ->LookupRecord(irs::ViewCast<irs::byte_type>(std::string_view{"quick"}))
+      .pos;
   ASSERT_NE(nullptr, text.pos);
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*phrase_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 
   irs::ByPrefix prefix;
   *prefix.mutable_field_id() = kWords;
@@ -779,10 +782,10 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
     irs::ViewCast<irs::byte_type>(std::string_view{"fox"});
   const auto variadic_query = variadic.PrepareSegment(segment, {});
   DropCachedBlocks(cache);
-  EXPECT_FALSE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_FALSE(text.pos->IsResident(quick_pos.pos_start, 1));
   irs::PrefetchPostingHeads(*variadic_query, 1);
   EXPECT_TRUE(text.doc->IsResident(quick.doc_start, 1));
-  EXPECT_TRUE(text.pos->IsResident(quick.pos_start, 1));
+  EXPECT_TRUE(text.pos->IsResident(quick_pos.pos_start, 1));
 }
 
 TEST(ObjectStoreIndexTest, random_reads_fetch_only_their_blocks) {
@@ -827,23 +830,24 @@ TEST(ObjectStoreIndexTest, a_long_one_time_read_fetches_every_block_in_runs) {
 struct LeafSink {
   static constexpr bool kOrdered = true;
 
-  void Run(uint64_t prev, uint32_t len) {
+  void Run(irs::doc_id_t prev, uint32_t len) {
     for (uint32_t i = 1; i <= len; ++i) {
-      docs.push_back(static_cast<irs::doc_id_t>(prev + i));
+      docs.push_back(prev + i);
     }
   }
 
-  void Bitset(uint64_t prev, const irs::UnalignedWord* bits, uint32_t words,
-              uint64_t) {
+  void Bitset(irs::doc_id_t prev, const irs::UnalignedWord* bits,
+              uint32_t words, irs::doc_id_t) {
     positions.push_back(in->Position());
+    const auto origin = irs::block_codec::BitsetBase(prev);
     for (uint32_t i = 0; i != words * 64; ++i) {
       if ((bits[i / 64] >> (i % 64)) & 1) {
-        docs.push_back(static_cast<irs::doc_id_t>(prev + 1 + i));
+        docs.push_back(origin + i);
       }
     }
   }
 
-  void Doc(size_t doc) { docs.push_back(static_cast<irs::doc_id_t>(doc)); }
+  void Doc(irs::doc_id_t doc) { docs.push_back(doc); }
 
   const duckdb::InputFileReader* in = nullptr;
   std::vector<irs::doc_id_t> docs;
@@ -870,7 +874,7 @@ TEST(ObjectStoreIndexTest,
   uint32_t buf[irs::block_io::kEncWords];
   duckdb::MemoryStream leaves;
   irs::block_io::WriteTailDelta(kLen, leaves, sparse.data(),
-                                irs::doc_limits::invalid(), buf);
+                                irs::doc_limits::kInvalid, buf);
   irs::block_io::WriteTail(kLen, leaves, freqs.data(), buf);
   const auto bitset_at = leaves.GetPosition();
   irs::block_io::WriteTailDelta(kLen, leaves, dense.data(), sparse.back(), buf);
@@ -902,7 +906,7 @@ TEST(ObjectStoreIndexTest,
   irs::DocsBuf docs;
   LeafSink sink{.in = &in};
   irs::detail::ReadPosting(meta, in, enc.data, holes.data, docs,
-                           /*has_score_bounds=*/false, /*has_freq=*/true, sink);
+                           /*has_freq=*/true, sink);
 
   auto expected = sparse;
   expected.insert(expected.end(), dense.begin(), dense.end());

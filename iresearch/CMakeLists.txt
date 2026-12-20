@@ -33,15 +33,12 @@ target_include_directories(
     SYSTEM
     INTERFACE
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
-        ${CMAKE_SOURCE_DIR}/third_party/fastpforlib
         ${CMAKE_SOURCE_DIR}/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
-        ${CMAKE_SOURCE_DIR}/third_party/mbedtls/include
         ${CMAKE_SOURCE_DIR}/third_party/pcg
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
         ${CMAKE_SOURCE_DIR}/third_party/ska_sort
-        ${CMAKE_SOURCE_DIR}/third_party/skiplist
         ${CMAKE_SOURCE_DIR}/third_party/tdigest
         ${CMAKE_SOURCE_DIR}/third_party/utf8proc/include
         ${CMAKE_SOURCE_DIR}/third_party/vergesort
@@ -61,6 +58,7 @@ target_link_libraries(
         FastFloat::fast_float
         fmt::fmt
         lz4_static
+        OpenSSL::Crypto
         re2::re2
         simdjson
         simdutf
@@ -162,9 +160,6 @@ add_library(
     ${ALL_OBJECT_FILES}
     $<TARGET_OBJECTS:duckdb_fsst>
     $<TARGET_OBJECTS:duckdb_utf8proc>
-    $<TARGET_OBJECTS:duckdb_fastpforlib>
-    $<TARGET_OBJECTS:duckdb_skiplistlib>
-    $<TARGET_OBJECTS:duckdb_mbedtls>
 )
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)
 unset(ALL_OBJECT_FILES)
@@ -181,7 +176,11 @@ if(IRESEARCH_BENCH)
         json/json_deserializer.cpp
     )
     target_link_libraries(json_serializer PUBLIC duckdb_static)
-    target_link_libraries(iresearch PUBLIC json_serializer)
+    target_link_libraries(
+        iresearch
+        PUBLIC json_serializer OpenSSL::Crypto OpenSSL::SSL
+        PRIVATE llhttp
+    )
     target_compile_definitions(
         iresearch
         PUBLIC IRESEARCH_NO_GEO IRESEARCH_NO_VECTOR

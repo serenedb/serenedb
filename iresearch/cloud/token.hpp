@@ -62,8 +62,6 @@ http::Response Get(const http::Options& options, std::string_view url,
 
 std::string FormEncode(std::string_view value);
 
-std::string Base64Url(std::string_view bytes);
-
 std::string SignRs256(std::string_view private_key_pem,
                       std::string_view message);
 

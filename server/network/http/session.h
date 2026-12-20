@@ -43,6 +43,7 @@
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -412,7 +413,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     }
   }
 
-  bool KnownLogin(const Sha256Digest& digest) const {
+  bool KnownLogin(const irs::Digest<irs::Sha256::kDigestSize>& digest) const {
     return _identity.role &&
            irs::pg::ConstantTimeEqual(digest, _authorization_digest) &&
            _login_auth_epoch == catalog::Transactions::Get().AuthEpoch() &&
@@ -473,7 +474,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
   std::string _run_as;
   std::string _conn_run_as;
   bool _conn_checked = false;
-  Sha256Digest _authorization_digest{};
+  irs::Digest<irs::Sha256::kDigestSize> _authorization_digest{};
   uint64_t _login_auth_epoch = 0;
   int64_t _login_valid_until = 0;
 };

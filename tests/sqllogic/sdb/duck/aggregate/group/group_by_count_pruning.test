@@ -1,0 +1,423 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under ORDER BY count(*) DESC with a LIMIT, or under HAVING count(*) > C, skips the rows of groups whose counts cannot reach the limit or C and returns the same groups as without skipping: from the start of a partition, with the floor every thread takes from its own table at the end of its input, or once the counts seen so far make it worthwhile, with states that need a destructor, at one, two and four threads, in partitions sliced from the start when no count stands out or after merging their first rows unsliced, with or without skipping by then, with string keys whose table starts small and grows once it fills, with a group whose count ties the n-th place under a count-only order, with the top groups among the first rows of a partition that is sliced after them, with groups whose rows lie so far apart that a partition's sample misses them and its bins would keep most rows, and from nothing again in every iteration of a recursive CTE
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE skew AS
+SELECT k, k % 7 AS v, 'value ' || (k % 13) || ' of a string' AS s
+FROM (
+	SELECT j AS k FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+	UNION ALL
+	SELECT 1000 + i AS k FROM range(200000) r(i)
+)
+
+statement ok
+CREATE TABLE threshold AS SELECT 23000 AS c
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > 23000
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) >= 23000
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) >= 23000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING 23000 < count(*)
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
+
+query
+EXPLAIN SELECT k, count(v) FROM skew GROUP BY k HAVING count(v) > 100 AND count(v) > 23000 AND sum(v) > 0
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
+
+query
+EXPLAIN SELECT k, c FROM (SELECT k, count(*) AS c FROM skew GROUP BY k) WHERE c > 23000
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) >= 5000000000
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) >= 5000000000.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > 9223372036854775807
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) + max(v) > 23000
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > (SELECT c FROM threshold)
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) < 23000
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY k HAVING count(*) > -5
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, max(v) FROM skew GROUP BY k HAVING max(v) > 5
+----
+physical_plan	<REGEX>:.*Having: max\([^)]*\) > 5.*
+
+query
+EXPLAIN SELECT k, avg(v) FROM skew GROUP BY k HAVING avg(v) > 5
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, count(DISTINCT v) FROM skew GROUP BY k HAVING count(DISTINCT v) > 3
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) > 3.*
+
+statement ok
+SET disabled_optimizers TO 'distinct_aggregate_rewrite'
+
+query
+EXPLAIN SELECT k, count(DISTINCT v) FROM skew GROUP BY k HAVING count(DISTINCT v) > 3
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+statement ok
+SET disabled_optimizers TO ''
+
+query
+EXPLAIN SELECT k, count(*) FROM skew GROUP BY GROUPING SETS ((k), ()) HAVING count(*) > 23000
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, count(*), GROUPING(k) FROM skew GROUP BY k HAVING count(*) > 23000
+----
+physical_plan	<!REGEX>:.*Having:.*
+
+query
+EXPLAIN SELECT k, count(*), string_agg(s, ',' ORDER BY s) FROM skew GROUP BY k HAVING count(*) > 23000
+----
+physical_plan	<REGEX>:.*Having: count_star\(\) > 23000.*
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort top_counts
+SELECT k, count(*) AS c FROM skew GROUP BY k ORDER BY c DESC LIMIT 10
+----
+
+query nosort top_counts_states
+SELECT k, count(*) AS c, max(s) AS m FROM skew GROUP BY k ORDER BY c DESC LIMIT 10
+----
+
+query nosort top_counts_key
+SELECT k, count(*) AS c, sum(v) AS t FROM skew GROUP BY k ORDER BY c DESC, k LIMIT 12
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query
+SELECT k, count(*) AS c FROM skew GROUP BY k ORDER BY c DESC LIMIT 10
+----
+39	23900
+38	23800
+37	23700
+36	23600
+35	23500
+34	23400
+33	23300
+32	23200
+31	23100
+30	23000
+
+query nosort top_counts
+SELECT k, count(*) AS c FROM skew GROUP BY k ORDER BY c DESC LIMIT 10
+----
+
+query nosort top_counts_states
+SELECT k, count(*) AS c, max(s) AS m FROM skew GROUP BY k ORDER BY c DESC LIMIT 10
+----
+
+query nosort top_counts_key
+SELECT k, count(*) AS c, sum(v) AS t FROM skew GROUP BY k ORDER BY c DESC, k LIMIT 12
+----
+
+query nosort having_above
+SELECT k, count(*), max(s) FROM skew GROUP BY k HAVING count(*) > (SELECT c FROM threshold) ORDER BY k
+----
+
+query nosort having_above
+SELECT k, count(*), max(s) FROM skew GROUP BY k HAVING count(*) > 23000 ORDER BY k
+----
+
+query nosort having_ordered
+SELECT k, count(*), md5(string_agg(s, ',' ORDER BY s)) FROM skew GROUP BY k HAVING count(*) > (SELECT c FROM threshold) ORDER BY k
+----
+
+query nosort having_ordered
+SELECT k, count(*), md5(string_agg(s, ',' ORDER BY s)) FROM skew GROUP BY k HAVING count(*) > 23000 ORDER BY k
+----
+
+query
+SELECT count(*), min(c) FROM (SELECT k, count(*) AS c FROM skew GROUP BY k HAVING count(*) >= 23000)
+----
+10	23000
+
+query
+SELECT count(*) FROM (SELECT k FROM skew GROUP BY k HAVING count(*) > 23900)
+----
+0
+
+query
+SELECT count(*) FROM (SELECT k FROM skew GROUP BY k HAVING count(*) > 5000000000)
+----
+0
+
+query
+SELECT count(*), sum(c) FROM (SELECT k, count(CASE WHEN v = 0 THEN NULL ELSE v END) AS c FROM skew GROUP BY k HAVING count(CASE WHEN v = 0 THEN NULL ELSE v END) > 20000)
+----
+34	747500
+
+query
+WITH RECURSIVE q(i, k) AS (SELECT 0, range % 1000 FROM range(100000) UNION ALL SELECT i + 1, k // 2 FROM (SELECT i, k, count(*) AS c FROM q GROUP BY i, k ORDER BY c DESC, k LIMIT 600) t WHERE i < 3) SELECT i, count(*), count(DISTINCT k) FROM q GROUP BY i ORDER BY i
+----
+0	100000	1000
+1	600	300
+2	300	150
+3	150	75
+
+query
+WITH RECURSIVE q(i, k) AS (SELECT 0, range % 1000 FROM range(100000) UNION ALL SELECT i + 1, k // 2 FROM (SELECT i, k FROM q GROUP BY i, k HAVING count(*) >= 2) t WHERE i < 3) SELECT i, count(*), count(DISTINCT k) FROM q GROUP BY i ORDER BY i
+----
+0	100000	1000
+1	1000	500
+2	500	250
+3	250	125
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE wide_skew AS
+SELECT k, k % 7 AS v, 'value ' || (k % 13) || ' of a string' AS s
+FROM (
+	SELECT j AS k FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+	UNION ALL
+	SELECT 1000 + i AS k FROM range(3000000) r(i)
+)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort wide_top_counts
+SELECT k, count(*) AS c, max(s) AS m FROM wide_skew GROUP BY k ORDER BY c DESC LIMIT 10
+----
+
+query nosort wide_top_counts_key
+SELECT k, count(*) AS c FROM wide_skew GROUP BY k ORDER BY c DESC, k LIMIT 12
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort wide_top_counts
+SELECT k, count(*) AS c, max(s) AS m FROM wide_skew GROUP BY k ORDER BY c DESC LIMIT 10
+----
+
+query nosort wide_top_counts_key
+SELECT k, count(*) AS c FROM wide_skew GROUP BY k ORDER BY c DESC, k LIMIT 12
+----
+
+query nosort wide_having
+SELECT k, count(*), max(s) FROM wide_skew GROUP BY k HAVING count(*) > (SELECT c FROM threshold) ORDER BY k
+----
+
+query nosort wide_having
+SELECT k, count(*), max(s) FROM wide_skew GROUP BY k HAVING count(*) > 23000 ORDER BY k
+----
+
+query nosort wide_having_ordered
+SELECT k, count(*), md5(string_agg(s, ',' ORDER BY s)) FROM wide_skew GROUP BY k HAVING count(*) > (SELECT c FROM threshold) ORDER BY k
+----
+
+query nosort wide_having_ordered
+SELECT k, count(*), md5(string_agg(s, ',' ORDER BY s)) FROM wide_skew GROUP BY k HAVING count(*) > 23000 ORDER BY k
+----
+
+statement ok
+SET threads = 2
+
+statement ok
+CREATE TABLE pairs AS
+SELECT k, 'value ' || (k % 13) || ' of a string' AS s
+FROM (
+	SELECT range % 1400000 AS k FROM range(2800000)
+	UNION ALL
+	SELECT 2000000 + range % 10 AS k FROM range(300)
+)
+
+query
+SELECT k, count(*), max(s) FROM pairs GROUP BY k HAVING count(*) >= 24 ORDER BY k
+----
+2000000	30	value 2 of a string
+2000001	30	value 3 of a string
+2000002	30	value 4 of a string
+2000003	30	value 5 of a string
+2000004	30	value 6 of a string
+2000005	30	value 7 of a string
+2000006	30	value 8 of a string
+2000007	30	value 9 of a string
+2000008	30	value 10 of a string
+2000009	30	value 11 of a string
+
+query
+SELECT k, count(*) AS c, max(s) AS m FROM pairs GROUP BY k ORDER BY c DESC, k LIMIT 12
+----
+2000000	30	value 2 of a string
+2000001	30	value 3 of a string
+2000002	30	value 4 of a string
+2000003	30	value 5 of a string
+2000004	30	value 6 of a string
+2000005	30	value 7 of a string
+2000006	30	value 8 of a string
+2000007	30	value 9 of a string
+2000008	30	value 10 of a string
+2000009	30	value 11 of a string
+0	2	value 0 of a string
+1	2	value 1 of a string
+
+query
+SELECT count(*), sum(c) FROM (SELECT k, count(*) AS c FROM pairs GROUP BY k ORDER BY c DESC, k LIMIT 1000)
+----
+1000	2280
+
+statement ok
+CREATE TABLE pairs_s AS SELECT 'key ' || k AS k, s FROM pairs
+
+query
+SELECT k, count(*) AS c, max(s) AS m FROM pairs_s GROUP BY k ORDER BY c DESC, k LIMIT 12
+----
+key 2000000	30	value 2 of a string
+key 2000001	30	value 3 of a string
+key 2000002	30	value 4 of a string
+key 2000003	30	value 5 of a string
+key 2000004	30	value 6 of a string
+key 2000005	30	value 7 of a string
+key 2000006	30	value 8 of a string
+key 2000007	30	value 9 of a string
+key 2000008	30	value 10 of a string
+key 2000009	30	value 11 of a string
+key 0	2	value 0 of a string
+key 1	2	value 1 of a string
+
+query
+SELECT k, count(*) FROM pairs_s GROUP BY k HAVING count(*) >= 24 ORDER BY k
+----
+key 2000000	30
+key 2000001	30
+key 2000002	30
+key 2000003	30
+key 2000004	30
+key 2000005	30
+key 2000006	30
+key 2000007	30
+key 2000008	30
+key 2000009	30
+
+statement ok
+CREATE TABLE heavy_pairs AS
+SELECT range % 2000000 AS k FROM range(4000000)
+UNION ALL
+SELECT 3000000 + range // 64 AS k FROM range(128000)
+UNION ALL
+SELECT 4000000 + range // 500 AS k FROM range(5000)
+
+query
+SELECT count(*), sum(c) FROM (SELECT k, count(*) AS c FROM heavy_pairs GROUP BY k ORDER BY c DESC LIMIT 10)
+----
+10	5000
+
+query
+SELECT count(*), sum(c), min(k), max(k) FROM (SELECT k, count(*) AS c FROM heavy_pairs GROUP BY k ORDER BY c DESC, k LIMIT 100)
+----
+100	10760	3000000	4000009
+
+query
+SELECT k, count(*) FROM (SELECT CASE WHEN range < 10000 THEN range WHEN range < 10003 THEN 100000 ELSE 100001 END AS k FROM range(10005) UNION ALL SELECT 10000 + range AS k FROM range(10000)) GROUP BY k ORDER BY count(*) DESC LIMIT 2
+----
+100000	3
+100001	2
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE top_in_first_rows AS
+SELECT CASE WHEN range < 9 THEN -1
+	WHEN range % 5000 BETWEEN 2000 AND 2004 THEN -1000 - range // 5000
+	WHEN range % 10 = 9 THEN range - 1
+	ELSE range END AS k
+FROM range(3200000)
+
+loop i 0 3
+
+query
+SELECT k, count(*) AS c FROM top_in_first_rows GROUP BY k ORDER BY c DESC LIMIT 1
+----
+-1	9
+
+query
+SELECT count(*), sum(c), max(c) FROM (SELECT k, count(*) AS c FROM top_in_first_rows GROUP BY k ORDER BY c DESC LIMIT 5)
+----
+5	29	9
+
+endloop
+
+statement ok
+SET threads = 2
+
+statement ok
+CREATE TABLE far_pairs AS
+SELECT range % 1400000 AS k, range AS v FROM range(2800000)
+UNION ALL
+SELECT 1399997 + range AS k, range AS v FROM range(3)
+
+loop i 0 3
+
+query
+SELECT k, count(*) AS c, median(v)::BIGINT AS m FROM far_pairs GROUP BY k ORDER BY c DESC, k LIMIT 3
+----
+1399997	3	1399997
+1399998	3	1399998
+1399999	3	1399999
+
+query
+SELECT count(*), sum(c), sum(m)::BIGINT FROM (SELECT k, count(*) AS c, median(v) AS m FROM far_pairs GROUP BY k HAVING count(*) > 1)
+----
+1400000	2800003	1959997200000
+
+query
+SELECT count(*), sum(c) FROM (SELECT k, count(*) AS c, median(v) AS m FROM far_pairs GROUP BY k ORDER BY c DESC LIMIT 5)
+----
+5	13
+
+endloop

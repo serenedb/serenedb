@@ -318,6 +318,7 @@ class PhraseTermVisitor final : public FilterVisitor,
       _visited_terms->emplace_back(term.data(), term.size());
     }
     _state.metas.emplace_back(meta);
+    _state.positions.emplace_back(_terms->positions());
     if (_boosted) {
       _state.boosts.emplace_back(boost);
     }
@@ -550,6 +551,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
   }
 
   state.metas.reserve(counts.terms);
+  state.positions.reserve(counts.terms);
   const bool boosted = counts.boosted && !is_ord_empty && !column;
   if (boosted) {
     state.boosts.reserve(counts.terms);
@@ -573,6 +575,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
             collector->Term(ctx.thread, counter_idx).Collect(meta);
           }
           state.metas.emplace_back(meta);
+          state.positions.emplace_back(terms->positions());
           if (boosted) {
             state.boosts.emplace_back(kNoBoost);
           }
@@ -589,6 +592,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
               collector->Term(ctx.thread, counter_idx + i).Collect(meta);
             }
             state.metas.emplace_back(meta);
+            state.positions.emplace_back(terms->positions());
             if (boosted) {
               state.boosts.emplace_back(kNoBoost);
             }
@@ -629,7 +633,7 @@ QueryBuilder::ptr PhrasePrepareSegment(const SegmentView& segment,
 
   if (phrase_size == 1 && state.metas.size() == 1) {
     return MakeTermQuery(segment, state.reader, state.metas.front(), ctx.boost,
-                         ctx.Record());
+                         ctx.Record(), false, state.positions.front());
   }
 
   auto positions = MakePositions(options);

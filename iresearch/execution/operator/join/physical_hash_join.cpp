@@ -2197,9 +2197,7 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(ExecutionContext &context, 
 
 	if (sink.external && !state.initialized) {
 		// some initialization for external hash join
-		if (!sink.probe_spill) {
-			sink.InitializeProbeSpill();
-		}
+		sink.InitializeProbeSpill();
 		state.spill_state = sink.probe_spill->RegisterThread();
 		state.initialized = true;
 	}
@@ -2427,8 +2425,8 @@ void HashJoinGlobalSourceState::Initialize(HashJoinGlobalSinkState &sink) {
 		return;
 	}
 
-	// Finalize the probe spill
-	if (sink.probe_spill) {
+	if (sink.external) {
+		sink.InitializeProbeSpill();
 		sink.probe_spill->Finalize();
 	}
 

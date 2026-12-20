@@ -63,7 +63,7 @@ class MergeWriter : public util::Noncopyable {
 
   WrittenSegment FlushPiece(uint64_t id);
 
-  doc_id_t Base(size_t i) const noexcept {
+  uint32_t Base(size_t i) const noexcept {
     SDB_ASSERT(i < _readers.size());
     return _readers[i].remap.base_id;
   }

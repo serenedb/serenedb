@@ -118,7 +118,7 @@ Top TopOf(const PositionalIndex& index, const irs::Filter& filter,
                                .prune = prune,
                                .bounds = prune,
                                .k = static_cast<uint32_t>(tests::kTop)});
-    top->Run(irs::doc_limits::min(), irs::doc_limits::eof(), collector);
+    top->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF, collector);
   }
   Top out{.reached = collector.TotalMatches()};
   for (size_t j = 0; j != collector.AcceptedCount(); ++j) {

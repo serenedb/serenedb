@@ -40,10 +40,12 @@ struct SegmentInfo {
 };
 
 SegmentInfo Info(const SegmentView& segment) noexcept {
+  const uint32_t docs = segment.Docs();
+  const uint32_t live = segment.LiveDocs();
   return {
     .id = segment.Id(),
-    .docs_count = segment.Docs(),
-    .live_docs_count = segment.LiveDocs(),
+    .docs_count = docs,
+    .live_docs_count = live,
     .byte_size = segment.Base().Bytes(),
   };
 }

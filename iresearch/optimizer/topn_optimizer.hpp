@@ -32,7 +32,8 @@ public:
 	static bool CanOptimize(LogicalOperator &op, optional_ptr<ClientContext> context = nullptr);
 	static std::shared_ptr<DynamicFilterData> PushDynamicFilterIntoScans(ClientContext &context, LogicalOperator &child,
 	                                                                ColumnBinding binding, const LogicalType &type,
-	                                                                bool nulls_first, ExpressionType comparison_type);
+	                                                                bool nulls_first, ExpressionType comparison_type,
+	                                                                bool from_group_bound = false);
 
 private:
 	void PushdownDynamicFilters(LogicalTopN &op);

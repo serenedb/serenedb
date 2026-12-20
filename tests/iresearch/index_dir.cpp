@@ -63,7 +63,7 @@ std::shared_ptr<const irs::IndexFieldOptions> FieldOptions(
 }
 
 irs::WrittenSegment MakeSegment(
-  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  uint64_t id, uint32_t docs, uint32_t live, uint64_t bytes,
   std::unique_ptr<const irs::SegmentReader> columns) {
   SDB_ASSERT(live <= docs);
   if (!columns) {
@@ -77,15 +77,14 @@ irs::WrittenSegment MakeSegment(
   };
   if (live != docs) {
     irs::DocumentMaskBuilder deleted;
-    deleted.AddRange(irs::doc_limits::min(),
-                     irs::doc_limits::min() + (docs - live));
+    deleted.AddRange(irs::doc_limits::kMin, (docs - live));
     written.deleted =
       std::make_shared<const irs::DocumentMask>(std::move(deleted).Finish());
   }
   return written;
 }
 
-EmptySegment::EmptySegment(irs::doc_id_t docs)
+EmptySegment::EmptySegment(uint32_t docs)
   : irs::WrittenSegment{MakeSegment(0, docs, docs, 0)},
     irs::SegmentView{*segment, nullptr, nullptr, 0} {}
 

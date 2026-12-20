@@ -144,6 +144,27 @@ def test_signatures_match_the_aws_examples():
     assert signature(listed) == "34b48302e7b5fa45bde8084f4b7868a86f0a534bc59db6670ed5711ef69dc6f7"
 
 
+def test_a_link_to_a_file_is_signed_in_its_query(monkeypatch):
+    seen = []
+    monkeypatch.setattr(store, "_signature", lambda *args: seen.append(args) or "signed")
+    now = datetime.datetime(2013, 5, 24, tzinfo=datetime.timezone.utc)
+    link = store.signed_url("examplebucket.s3.amazonaws.com", "/a b.txt", "us-east-1",
+                            ("EXAMPLE-KEY-ID", "secret", "session/+"), now, 86400)
+    query = ("X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Credential=EXAMPLE-KEY-ID%2F20130524%2Fus-east-1%2Fs3%2Faws4_request"
+             "&X-Amz-Date=20130524T000000Z&X-Amz-Expires=86400&X-Amz-Security-Token=session%2F%2B"
+             "&X-Amz-SignedHeaders=host")
+    assert link == f"https://examplebucket.s3.amazonaws.com/a%20b.txt?{query}&X-Amz-Signature=signed"
+    assert seen == [("secret", "20130524T000000Z", "20130524/us-east-1/s3/aws4_request",
+                     f"GET\n/a%20b.txt\n{query}\nhost:examplebucket.s3.amazonaws.com\n\nhost\nUNSIGNED-PAYLOAD")]
+
+
+def test_a_link_matches_the_aws_example(monkeypatch):
+    now = datetime.datetime(2013, 5, 24, tzinfo=datetime.timezone.utc)
+    link = store.signed_url("examplebucket.s3.amazonaws.com", "/test.txt", "us-east-1",
+                            ("AKIAIOSFODNN7" + "EXAMPLE", AWS_EXAMPLE_CREDENTIALS[1], None), now, 86400)
+    assert link.endswith("&X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404")
+
+
 @pytest.fixture
 def s3(monkeypatch):
     monkeypatch.setenv("SDB_STORE_S3", "s3://ci-store/pre?region=eu-central-1")

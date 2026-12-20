@@ -52,7 +52,7 @@ class BitsetDocs {
 
  private:
   detail::BitsetStorage _set;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 }  // namespace irs::fill

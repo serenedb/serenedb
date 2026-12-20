@@ -31,11 +31,13 @@ namespace irs {
 struct TermReader;
 
 struct TermState {
-  TermState(const TermReader* reader, const PostingMeta& cookie)
-    : reader{reader}, cookie{cookie} {}
+  TermState(const TermReader* reader, const PostingMeta& cookie,
+            const PostingPositions& positions = {})
+    : reader{reader}, cookie{cookie}, positions{positions} {}
 
   const TermReader* reader;
   PostingMeta cookie;
+  PostingPositions positions;
 };
 
 namespace detail {

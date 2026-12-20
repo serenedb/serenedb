@@ -105,11 +105,10 @@ uint64_t FlushOrderBytes(std::span<const SortKey> spec,
          duckdb::RowSort::Bytes(width, rows, key_bytes);
 }
 
-void DocOrder::MaskRows(DocumentMaskBuilder& mask, size_t from,
-                        size_t to) const {
+void DocOrder::MaskRows(DocumentMaskBuilder& mask, uint32_t from,
+                        uint32_t to) const {
   if (Empty()) {
-    mask.AddRange(static_cast<doc_id_t>(from + doc_limits::min()),
-                  static_cast<doc_id_t>(to + doc_limits::min()));
+    mask.AddRange(from, to);
     return;
   }
   for (auto row = from; row != to; ++row) {
@@ -123,7 +122,7 @@ DocOrder MakeDocOrder(std::vector<uint32_t> new2old) {
     return order;
   }
   order.old2doc.resize(new2old.size());
-  for (auto doc = doc_limits::min(); const auto old : new2old) {
+  for (auto doc = doc_limits::kMin; const auto old : new2old) {
     order.old2doc[old] = doc++;
   }
   order.new2old = std::move(new2old);

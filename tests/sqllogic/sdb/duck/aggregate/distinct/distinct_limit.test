@@ -87,8 +87,7 @@ EXPLAIN SELECT i % 100, first(i) FROM range(1000000) t(i) GROUP BY 1 LIMIT 10
 ----
 physical_plan	<REGEX>:.*HASH_GROUP_BY.*
 
-# EXPLAIN: DISTINCT + ORDER BY uses TOP_N
 query
 EXPLAIN SELECT DISTINCT i % 100 AS v FROM range(1000000) t(i) ORDER BY v LIMIT 10
 ----
-physical_plan	<REGEX>:.*TOP_N.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 10.*

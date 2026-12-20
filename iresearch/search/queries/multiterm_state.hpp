@@ -22,7 +22,11 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
+#include <numeric>
 #include <span>
+#include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/resolve.hpp"
@@ -58,14 +62,50 @@ class MultiTermState {
     _terms.emplace_back(cookie, boost, stats);
   }
 
+  void Push(const PostingMeta& cookie, const PostingPositions& positions,
+            score_t boost, const byte_type* stats = nullptr) {
+    SDB_ASSERT(_positions.size() == _terms.size());
+    Push(cookie, boost, stats);
+    _positions.push_back(positions);
+  }
+
   auto& Terms() noexcept { return _terms; }
   const auto& Terms() const noexcept { return _terms; }
   auto TermsSize() const { return _terms.size(); }
+
+  template<typename Less>
+  void Sort(Less&& less) {
+    if (_positions.empty()) {
+      absl::c_sort(_terms, less);
+      return;
+    }
+    SDB_ASSERT(_positions.size() == _terms.size());
+    std::vector<uint32_t> order(_terms.size());
+    std::iota(order.begin(), order.end(), uint32_t{0});
+    absl::c_sort(order, [&](uint32_t l, uint32_t r) {
+      return less(_terms[l], _terms[r]);
+    });
+    std::vector<Entry> terms;
+    std::vector<PostingPositions> positions;
+    terms.reserve(order.size());
+    positions.reserve(order.size());
+    for (const auto i : order) {
+      terms.push_back(_terms[i]);
+      positions.push_back(_positions[i]);
+    }
+    absl::c_copy(terms, _terms.begin());
+    absl::c_copy(positions, _positions.begin());
+  }
+
+  const PostingPositions* PositionsAt(size_t i) const noexcept {
+    return i < _positions.size() ? &_positions[i] : nullptr;
+  }
 
  private:
   const TermReader* _reader = nullptr;
 
   std::vector<Entry> _terms;
+  std::vector<PostingPositions> _positions;
   bool _range_postings = false;
 };
 

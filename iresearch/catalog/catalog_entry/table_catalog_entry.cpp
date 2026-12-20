@@ -314,7 +314,7 @@ static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEnt
 	physical_index_set_t bound_columns;
 	CheckBinder generated_check_binder(*binder, context, table.name, table.GetColumns(), bound_columns);
 	for (auto &col : table.GetColumns().Logical()) {
-		if (!col.Generated()) {
+		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
 			continue;
 		}
 		D_ASSERT(col.Type().id() != LogicalTypeId::ANY);

@@ -50,7 +50,7 @@ struct SegmentEntry {
   uint64_t Id() const noexcept { return files.id; }
 
   SegmentFiles files;
-  doc_id_t rows = 0;
+  uint32_t rows = 0;
   duckdb::StorageVersion version = duckdb::StorageVersion::INVALID;
 };
 
@@ -64,7 +64,7 @@ class Segment {
 
   Segment(const std::shared_ptr<const SegmentDirectory>& directory,
           const SegmentEntry& entry);
-  Segment(uint64_t id, doc_id_t docs, uint64_t bytes,
+  Segment(uint64_t id, uint32_t docs, uint64_t bytes,
           std::shared_ptr<const SegmentReader>&& reader);
   Segment(Private, std::shared_ptr<const SegmentDirectory> directory,
           const Parts& parts, const SegmentEntry& entry,
@@ -80,7 +80,7 @@ class Segment {
   std::shared_ptr<const Segment> Reopen() const;
 
   uint64_t Id() const noexcept { return _entry.Id(); }
-  doc_id_t Docs() const noexcept { return _entry.rows; }
+  uint32_t Docs() const noexcept { return _entry.rows; }
   const SegmentFiles& Files() const noexcept { return _entry.files; }
   const SegmentEntry& Entry() const noexcept { return _entry; }
   uint64_t Bytes() const noexcept { return _bytes; }
@@ -106,7 +106,7 @@ class Segment {
  private:
   friend std::shared_ptr<const Segment> OpenWritten(
     const std::shared_ptr<const SegmentDirectory>& directory,
-    FileTracker& tracker, uint64_t id, doc_id_t docs,
+    FileTracker& tracker, uint64_t id, uint32_t docs,
     std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
 
   std::shared_ptr<const SegmentDirectory> _directory;
@@ -118,7 +118,7 @@ class Segment {
 
 std::shared_ptr<const Segment> OpenWritten(
   const std::shared_ptr<const SegmentDirectory>& directory,
-  FileTracker& tracker, uint64_t id, doc_id_t docs,
+  FileTracker& tracker, uint64_t id, uint32_t docs,
   std::shared_ptr<SegmentReader>&& columns, IndexInputs index, KeptPart kept);
 
 }  // namespace irs

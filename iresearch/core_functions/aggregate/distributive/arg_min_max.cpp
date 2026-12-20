@@ -32,7 +32,7 @@ struct ArgMinMaxValueAssign<string_t> {
 	idx_t alloc_size;
 
 	void Assign(string_t &target, string_t new_value, AggregateInputData &aggregate_input_data) {
-		if (new_value.IsInlined()) {
+		if (new_value.IsInlined() || aggregate_input_data.borrow_strings) {
 			target = new_value;
 			alloc_size = 0;
 		} else {
@@ -113,6 +113,8 @@ struct ArgMinMaxSortKeyState : ArgMinMaxState<string_t, string_t> {
 
 template <class COMPARATOR>
 struct ArgMinMaxBase {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class A_TYPE, class B_TYPE, class STATE>
 	static void Assign(STATE &state, const A_TYPE &x, const B_TYPE &y, const bool x_null, const bool y_null,
 	                   AggregateInputData &aggregate_input_data) {
@@ -185,9 +187,11 @@ struct ArgMinMaxBase {
 			return;
 		}
 
-		if (!target.is_set || !target.value_is_valid ||
-		    (source.value_is_valid && COMPARATOR::Operation(source.value, target.value))) {
-			Assign(target, source.arg, source.value, !source.arg_is_valid, false, aggregate_input_data);
+		if (!target.is_set ||
+		    (source.value_is_valid &&
+		     (!target.value_is_valid || COMPARATOR::Operation(source.value, target.value)))) {
+			Assign(target, source.arg, source.value, !source.arg_is_valid, !source.value_is_valid,
+			       aggregate_input_data);
 			target.is_set = true;
 		}
 	}
@@ -350,8 +354,9 @@ struct VectorArgMinMaxBase : ArgMinMaxBase<COMPARATOR> {
 		if (!source.is_set) {
 			return;
 		}
-		if (!target.is_set || !target.value_is_valid ||
-		    (source.value_is_valid && COMPARATOR::Operation(source.value, target.value))) {
+		if (!target.is_set ||
+		    (source.value_is_valid &&
+		     (!target.value_is_valid || COMPARATOR::Operation(source.value, target.value)))) {
 			target.value_is_valid = source.value_is_valid;
 			if (target.value_is_valid) {
 				target.AssignBy(source.value, aggregate_input_data);

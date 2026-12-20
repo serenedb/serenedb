@@ -242,7 +242,6 @@ jobs:
         with:
           ref: ${{ inputs.PR_SHA || github.sha }}
           fetch-depth: 1
-          submodules: true
           clean: false
 
       - name: Clean the checkout

@@ -507,8 +507,12 @@ void Optimizer::RunBuiltInOptimizers() {
 	});
 
 	RunOptimizer(OptimizerType::JOIN_ELIMINATION, [&]() {
-		JoinElimination join_elimination;
-		plan = join_elimination.Optimize(std::move(plan));
+		bool removed_join;
+		do {
+			JoinElimination join_elimination;
+			plan = join_elimination.Optimize(std::move(plan));
+			removed_join = join_elimination.RemovedJoin();
+		} while (removed_join);
 	});
 
 	RunOptimizer(OptimizerType::REDUNDANT_ORDER_KEYS, [&]() {

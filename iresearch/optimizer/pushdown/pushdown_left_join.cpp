@@ -150,7 +150,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(std::unique_pt
 		}
 	});
 	right_pushdown.GenerateFilters();
-	op->children[0] = left_pushdown.Rewrite(std::move(op->children[0]));
+	left_pushdown.RewriteChild(*op, 0);
 
 	bool has_unsatisfiable_condition = false;
 
@@ -178,7 +178,7 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(std::unique_pt
 			right = std::make_unique<LogicalEmptyResult>(std::move(right));
 		}
 	} else {
-		op->children[1] = right_pushdown.Rewrite(std::move(op->children[1]));
+		right_pushdown.RewriteChild(*op, 1);
 	}
 
 	for (auto &filter : remaining_filters) {

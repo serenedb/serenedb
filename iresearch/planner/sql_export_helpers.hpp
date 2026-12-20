@@ -40,6 +40,15 @@ struct SQLExportHelpers {
 		if (!right) {
 			return left;
 		}
+		if (left->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+			left->Cast<ConjunctionExpression>().AddExpression(std::move(right));
+			return left;
+		}
+		if (right->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+			auto &children = right->Cast<ConjunctionExpression>().GetChildrenMutable();
+			children.insert(children.begin(), std::move(left));
+			return right;
+		}
 		return std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(left), std::move(right));
 	}
 

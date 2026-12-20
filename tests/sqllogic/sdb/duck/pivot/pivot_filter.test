@@ -10,3 +10,15 @@ PIVOT (VALUES ('a', 1), ('a', 5), ('b', 7)) t(k, n) ON k USING sum(n) FILTER (WH
 ----
 a	b
 6	NULL
+
+query
+PIVOT (VALUES ('a', 1), ('a', 5), ('b', 7)) t(k, n) ON k USING sum(n) FILTER (WHERE n > 1 AND n < 6);
+----
+a	b
+5	NULL
+
+query
+PIVOT (VALUES ('a', 'x', 1), ('a', 'y', 5), ('b', 'x', 7)) t(k, j, n) ON k, j USING sum(n) FILTER (WHERE n > 1);
+----
+a_x	a_y	b_x	b_y
+NULL	5	7	NULL

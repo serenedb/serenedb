@@ -5,8 +5,10 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/storage/buffer/buffer_pool_reservation.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 #include <absl/container/inlined_vector.h>
+#include <absl/hash/hash.h>
 
 #include <algorithm>
 #include <mutex>
@@ -18,6 +20,8 @@ public:
 	using Key = std::pair<irs::TypeInfo::type_id, std::string>;
 	using KeyView = std::pair<irs::TypeInfo::type_id, std::string_view>;
 
+	std::shared_ptr<void> GetPersistent(KeyView key) const;
+	std::shared_ptr<void> InsertPersistent(Key key, std::shared_ptr<void> value);
 	std::shared_ptr<ObjectCacheEntry> Get(KeyView key);
 	void Put(Key key, std::shared_ptr<ObjectCacheEntry> value);
 	void Delete(KeyView key);
@@ -26,15 +30,45 @@ public:
 	bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &freed);
 
 private:
+	struct KeyHash {
+		using is_transparent = void;
+
+		size_t operator()(KeyView key) const noexcept {
+			return absl::HashOf(key);
+		}
+	};
+
+	struct KeyEqual {
+		using is_transparent = void;
+
+		bool operator()(KeyView lhs, KeyView rhs) const noexcept {
+			return lhs == rhs;
+		}
+	};
+
+	using PersistentObjects = irs::containers::NodeHashMap<Key, std::shared_ptr<void>, KeyHash, KeyEqual>;
 	using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
 
 	void Resize(idx_t bytes);
 	idx_t EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep = 0);
 
+	mutable absl::Mutex persistent_mutex;
+	PersistentObjects persistent ABSL_GUARDED_BY(persistent_mutex);
 	mutable absl::Mutex mutex;
 	Lru lru;
 	TempBufferPoolReservation reservation {MemoryTag::OBJECT_CACHE, 0};
 };
+
+std::shared_ptr<void> ObjectCache::GetPersistent(KeyView key) const {
+	const absl::ReaderMutexLock guard(persistent_mutex);
+	const auto entry = persistent.find(key);
+	return entry == persistent.end() ? nullptr : entry->second;
+}
+
+std::shared_ptr<void> ObjectCache::InsertPersistent(Key key, std::shared_ptr<void> value) {
+	const absl::MutexLock guard(persistent_mutex);
+	return persistent.try_emplace(std::move(key), std::move(value)).first->second;
+}
 
 std::shared_ptr<ObjectCacheEntry> ObjectCache::Get(KeyView key) {
 	const absl::MutexLock lock(mutex);
@@ -105,6 +139,11 @@ void ObjectCache::Delete(KeyView key) {
 }
 
 void ObjectCache::Clear() {
+	{
+		PersistentObjects dropped;
+		const absl::MutexLock guard(persistent_mutex);
+		persistent.swap(dropped);
+	}
 	Lru::Entries removed;
 	const absl::MutexLock lock(mutex);
 	lru.Clear(removed);
@@ -159,6 +198,16 @@ void GlobalObjectCache::Unregister(const std::shared_ptr<ObjectCache> &cache) {
 
 ObjectCache &GlobalObjectCache::SelectCache(const DatabaseInstance &db, const Scope *scope) {
 	return scope ? *scope->cache : *db.object_cache;
+}
+
+std::shared_ptr<void> GlobalObjectCache::GetPersistent(const DatabaseInstance &db, irs::TypeInfo::type_id type,
+                                                      std::string_view key) {
+	return SelectCache(db).GetPersistent({type, key});
+}
+
+std::shared_ptr<void> GlobalObjectCache::InsertPersistent(const DatabaseInstance &db, irs::TypeInfo::type_id type,
+                                                         std::string key, std::shared_ptr<void> value) {
+	return SelectCache(db).InsertPersistent({type, std::move(key)}, std::move(value));
 }
 
 std::shared_ptr<ObjectCacheEntry> GlobalObjectCache::GetObject(const DatabaseInstance &db, const Scope *scope,

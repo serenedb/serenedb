@@ -71,7 +71,6 @@ DatabaseInstance::~DatabaseInstance() {
 	}
 	// destroy child elements
 	connection_manager.reset();
-	objects.Clear();
 	GlobalObjectCache::Get().Unregister(object_cache);
 	shared_object_cache.reset();
 	if (external_file_cache) {

@@ -666,6 +666,58 @@ TEST_F(BufferPoolTest, AllocatedDataCanOutliveItsRequestingDatabase) {
   EXPECT_EQ(42, data.get()[0]);
 }
 
+TEST_F(BufferPoolTest, ConcurrentCreatorsReturnTheSamePersistentObject) {
+  struct Entry {
+    Entry() = default;
+    explicit Entry(std::barrier<>& ready) { ready.arrive_and_wait(); }
+  };
+
+  auto db = Open("db");
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  std::barrier<> ready{2};
+  const auto create = [&] {
+    return cache.GetOrCreate<Entry>(*db.instance, {}, ready);
+  };
+  auto concurrent = std::async(std::launch::async, create);
+  const auto entry = create();
+  ASSERT_NE(nullptr, entry);
+  EXPECT_EQ(entry, concurrent.get());
+  EXPECT_EQ(entry, cache.Get<Entry>(*db.instance));
+  EXPECT_EQ(entry, cache.GetOrCreate<Entry>(*db.instance));
+}
+
+TEST_F(BufferPoolTest, PersistentObjectsSurviveEvictionUntilDatabaseClose) {
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  auto other = Open("other");
+  std::weak_ptr<std::string> object;
+  {
+    auto db = Open("db");
+    auto& instance = *db.instance;
+    EvictEverything();
+    const auto bytes = cache.GetCurrentMemory();
+    const auto entries = cache.GetEntryCount(instance);
+    object = cache.GetOrCreate<std::string>(instance, "same", "value");
+    EXPECT_FALSE(cache.Get<std::string>(*other.instance, "same"));
+    EXPECT_FALSE(cache.Get<std::string>(instance, "different"));
+    EXPECT_FALSE(cache.Get<int>(instance, "same"));
+    const auto number = cache.GetOrCreate<int>(instance, "same", 42);
+    ASSERT_NE(nullptr, number);
+    EXPECT_EQ(42, *number);
+    EXPECT_EQ(bytes, cache.GetCurrentMemory());
+    EXPECT_EQ(entries, cache.GetEntryCount(instance));
+
+    cache.Put(instance, "same", std::make_shared<CachedObject>(kKiB));
+    EXPECT_EQ(kKiB, cache.EvictToReduceMemory(kKiB, instance));
+    EXPECT_FALSE(cache.Get<CachedObject>(instance, "same"));
+    ASSERT_FALSE(object.expired());
+    EXPECT_EQ(object.lock(), cache.Get<std::string>(instance, "same"));
+    EXPECT_EQ("value",
+              *cache.GetOrCreate<std::string>(instance, "same", "new"));
+    EXPECT_EQ(number, cache.Get<int>(instance, "same"));
+  }
+  EXPECT_TRUE(object.expired());
+}
+
 TEST_F(BufferPoolTest, DatabasesDoNotShareParquetKeysOrMetadata) {
   auto first = Open("first");
   std::optional<duckdb::DuckDB> second = Open("second");

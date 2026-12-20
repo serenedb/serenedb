@@ -18,6 +18,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <string>
@@ -57,17 +58,35 @@ public:
 
 	static GlobalObjectCache &Get();
 
-	template <typename T>
+	template <std::derived_from<ObjectCacheEntry> T>
 	std::shared_ptr<T> Get(const DatabaseInstance &db, std::string_view key, const Scope *scope = nullptr) {
 		return irs::utils::downCast<T>(GetObject(db, scope, irs::Type<T>::id(), key));
 	}
 
 	template <typename T>
+		requires (!std::derived_from<T, ObjectCacheEntry>)
+	std::shared_ptr<T> Get(const DatabaseInstance &db, std::string_view key = {}) {
+		return std::static_pointer_cast<T>(GetPersistent(db, irs::Type<T>::id(), key));
+	}
+
+	template <typename T, typename... Args>
+		requires (!std::derived_from<T, ObjectCacheEntry>)
+	std::shared_ptr<T> GetOrCreate(const DatabaseInstance &db, std::string_view key = {}, Args &&...args) {
+		if (auto object = Get<T>(db, key)) {
+			return object;
+		}
+		std::string owned_key {key};
+		auto created = std::make_shared<T>(std::forward<Args>(args)...);
+		return std::static_pointer_cast<T>(
+		    InsertPersistent(db, irs::Type<T>::id(), std::move(owned_key), std::move(created)));
+	}
+
+	template <std::derived_from<ObjectCacheEntry> T>
 	void Put(const DatabaseInstance &db, std::string key, std::shared_ptr<T> value, const Scope *scope = nullptr) {
 		PutObject(db, scope, irs::Type<T>::id(), std::move(key), std::move(value));
 	}
 
-	template <typename T>
+	template <std::derived_from<ObjectCacheEntry> T>
 	void Delete(const DatabaseInstance &db, std::string_view key, const Scope *scope = nullptr) {
 		DeleteObject(db, scope, irs::Type<T>::id(), key);
 	}
@@ -105,6 +124,9 @@ private:
 	std::shared_ptr<ObjectCache> Register();
 	void Unregister(const std::shared_ptr<ObjectCache> &cache);
 	static ObjectCache &SelectCache(const DatabaseInstance &db, const Scope *scope = nullptr);
+	std::shared_ptr<void> GetPersistent(const DatabaseInstance &db, irs::TypeInfo::type_id type, std::string_view key);
+	std::shared_ptr<void> InsertPersistent(const DatabaseInstance &db, irs::TypeInfo::type_id type, std::string key,
+	                                       std::shared_ptr<void> value);
 	std::shared_ptr<ObjectCacheEntry> GetObject(const DatabaseInstance &db, const Scope *scope,
 	                                            irs::TypeInfo::type_id type, std::string_view key);
 	void PutObject(const DatabaseInstance &db, const Scope *scope, irs::TypeInfo::type_id type, std::string key,

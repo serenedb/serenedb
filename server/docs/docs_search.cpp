@@ -56,6 +56,7 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/scorers/scorer.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -78,7 +79,6 @@
 namespace sdb::docs {
 namespace {
 
-constexpr std::string_view kIndexKey = "sdb_docs_index";
 constexpr std::string_view kEllipsis = "\xE2\x80\xA6";
 constexpr std::string_view kSpaces = " \t\n\v\f\r";
 
@@ -250,8 +250,6 @@ class DocsIndex {
       _docs{db, GetDocsIndex()},
       _objects{db, GetObjectsIndex()} {}
 
-  static std::string ObjectType() { return std::string{kIndexKey}; }
-
   const search::StoreVersion& Docs() const noexcept { return _docs.Version(); }
   const Layout& Fields() const noexcept { return _layout; }
   const search::StoreVersion& Objects() const noexcept {
@@ -276,7 +274,7 @@ std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }
-  return db.GetObjects().GetOrCreate<DocsIndex>(kIndexKey, db);
+  return duckdb::GlobalObjectCache::Get().GetOrCreate<DocsIndex>(db, {}, db);
 }
 
 template<typename Body>

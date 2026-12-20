@@ -46,14 +46,6 @@ public:
 	idx_t GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count);
 	TableCatalogEntry &GetErrorsTable(ClientContext &context);
 	TableCatalogEntry &GetScansTable(ClientContext &context);
-
-	static std::string ObjectType() {
-		return "csv_rejects_table_cache";
-	}
-
-private:
-	//! Current File Index being used in the query
-	//! Current Query ID being executed
 };
 
 } // namespace duckdb

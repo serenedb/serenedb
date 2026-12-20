@@ -23,18 +23,16 @@
 #include "iresearch/common/types.hpp"
 #include <vector>
 #include "iresearch/function/function.hpp"
+#include "iresearch/main/client_context.hpp"
 #include "iresearch/parquet/thrift_tools.hpp"
-
-namespace duckdb {
-class ClientContext;
-} // namespace duckdb
+#include "iresearch/storage/object_cache.hpp"
 
 using duckdb_parquet::ColumnChunk;
 
 namespace duckdb {
 
 ParquetKeys &ParquetKeys::Get(ClientContext &context) {
-	return *context.db->GetObjects().GetOrCreate<ParquetKeys>(ParquetKeys::ObjectType());
+	return *GlobalObjectCache::Get().GetOrCreate<ParquetKeys>(*context.db);
 }
 
 void ParquetKeys::AddKey(const std::string &key_name, const std::string &key) {
@@ -48,10 +46,6 @@ bool ParquetKeys::HasKey(const std::string &key_name) const {
 const std::string &ParquetKeys::GetKey(const std::string &key_name) const {
 	D_ASSERT(HasKey(key_name));
 	return keys.at(key_name);
-}
-
-std::string ParquetKeys::ObjectType() {
-	return "parquet_keys";
 }
 
 ParquetAdditionalAuthenticatedData::ParquetAdditionalAuthenticatedData(Allocator &allocator)

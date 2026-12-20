@@ -13,7 +13,6 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/database_objects.hpp"
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 
@@ -65,9 +64,6 @@ public:
 	DUCKDB_API ExternalFileCache &GetExternalFileCache();
 	DUCKDB_API ResultSetManager &GetResultSetManager();
 	DUCKDB_API TaskScheduler &GetScheduler();
-	DatabaseObjects &GetObjects() {
-		return objects;
-	}
 	DUCKDB_API SharedObjectCache &GetSharedObjectCache();
 	DUCKDB_API ConnectionManager &GetConnectionManager();
 	DUCKDB_API ValidChecker &GetValidChecker();
@@ -106,7 +102,6 @@ private:
 	std::unique_ptr<ExternalResourceTypeRegistry> external_resource_type_registry;
 	std::unique_ptr<ExternalResourcesManager> external_resources_manager;
 	std::unique_ptr<TaskScheduler> scheduler;
-	DatabaseObjects objects;
 	std::shared_ptr<ObjectCache> object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
 	std::unique_ptr<ConnectionManager> connection_manager;

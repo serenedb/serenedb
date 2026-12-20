@@ -42,9 +42,6 @@ public:
 	bool HasKey(const std::string &key_name) const;
 	const std::string &GetKey(const std::string &key_name) const;
 
-public:
-	static std::string ObjectType();
-
 private:
 	irs::containers::NodeHashMap<std::string, std::string> keys;
 };

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include "iresearch/utils/shared.hpp"
+
 #include <absl/strings/str_cat.h>
 
 #include <string>
@@ -33,6 +35,9 @@
 namespace duckdb {
 
 std::string DuckDBPlatform() { // NOLINT: allow definition in header
+#ifdef DUCKDB_CUSTOM_PLATFORM
+	return IRS_TO_STRING(DUCKDB_CUSTOM_PLATFORM);
+#else
 	std::string_view os = "linux";
 #if INTPTR_MAX == INT64_MAX
 	std::string_view arch = "amd64";
@@ -67,6 +72,7 @@ std::string DuckDBPlatform() { // NOLINT: allow definition in header
 	postfix = "_mingw";
 #endif
 	return absl::StrCat(os, "_", arch, postfix);
+#endif
 }
 
 } // namespace duckdb

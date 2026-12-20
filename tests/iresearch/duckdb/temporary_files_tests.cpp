@@ -25,10 +25,15 @@
 #include <cstdint>
 #include <cstring>
 #include <filesystem>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/file_system.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/common/query_context.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/row/tuple_data_collection.hpp>
+#include <iresearch/common/types/row/tuple_data_layout.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/main/config.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/buffer/temporary_file_information.hpp>
@@ -59,6 +64,14 @@ void EvictAll(duckdb::BufferManager& buffer_manager) {
 
 uint8_t PatternByte(uint64_t round, duckdb::idx_t offset) {
   return static_cast<uint8_t>(round + offset / 4096);
+}
+
+uint8_t NoiseByte(duckdb::idx_t offset) {
+  auto x = (offset + 1) * 0x9E3779B97F4A7C15ULL;
+  x ^= x >> 29;
+  x *= 0xBF58476D1CE4E5B9ULL;
+  x ^= x >> 32;
+  return static_cast<uint8_t>(x | 1);
 }
 
 }  // namespace
@@ -170,4 +183,81 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
   reject({size, header, header - 1});
   reject({size, header, allocation + 1});
   reject({size, header, allocation - 1});
+}
+
+TEST_F(TemporaryFilesTest, SpilledBlockHeaderIsZeroed) {
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
+  auto pinned = buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE,
+                                        buffer_manager.GetBlockSize(), false);
+  const auto header = pinned.GetFileBuffer().GetHeaderSize();
+  const std::span bytes{pinned.GetFileBuffer().InternalBuffer(),
+                        pinned.GetFileBuffer().AllocSize()};
+  for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
+    bytes[i] = NoiseByte(i);
+  }
+  auto block = pinned.GetBlockHandle();
+  pinned.Destroy();
+  EvictAll(buffer_manager);
+
+  const auto files = buffer_manager.GetTemporaryFiles();
+  ASSERT_EQ(files.size(), 1U);
+  auto handle = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_READ);
+  ASSERT_EQ(handle->GetFileSize(), bytes.size());
+  std::vector<uint8_t> written(bytes.size());
+  handle->Read(written.data(), written.size(), 0);
+  for (duckdb::idx_t i = 0; i < written.size(); ++i) {
+    ASSERT_EQ(written[i], i < header ? 0 : NoiseByte(i)) << i;
+  }
+
+  auto reloaded = buffer_manager.Pin(block);
+  const auto* reloaded_bytes = reloaded.GetFileBuffer().InternalBuffer();
+  for (duckdb::idx_t i = header; i < bytes.size(); ++i) {
+    ASSERT_EQ(reloaded_bytes[i], NoiseByte(i)) << i;
+  }
+}
+
+TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {
+  auto db = OpenDatabase(test_dir());
+  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
+  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
+  auto layout = std::make_shared<duckdb::TupleDataLayout>();
+  layout->Initialize({duckdb::LogicalType::BIGINT},
+                     duckdb::TupleDataValidityType::CAN_HAVE_NULL_VALUES);
+  duckdb::TupleDataCollection rows{buffer_manager, layout,
+                                   duckdb::MemoryTag::HASH_TABLE};
+  constexpr duckdb::idx_t kRows = 100;
+  {
+    duckdb::TupleDataAppendState append_state;
+    rows.InitializeAppend(append_state);
+    duckdb::DataChunk chunk;
+    chunk.Initialize(duckdb::Allocator::DefaultAllocator(),
+                     {duckdb::LogicalType::BIGINT});
+    for (duckdb::idx_t i = 0; i < kRows; ++i) {
+      chunk.data[0].SetValue(
+        i, duckdb::Value::BIGINT(static_cast<int64_t>(i * 7)));
+    }
+    chunk.SetCardinalityUnsafe(kRows);
+    rows.Append(append_state, chunk);
+    rows.FinishAppend(append_state);
+  }
+  EvictAll(buffer_manager);
+
+  const auto files = buffer_manager.GetTemporaryFiles();
+  ASSERT_EQ(files.size(), 1U);
+  auto handle = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_READ);
+  EXPECT_EQ(handle->GetFileSize(), duckdb::Storage::DEFAULT_BLOCK_HEADER_SIZE +
+                                     kRows * layout->GetRowWidth());
+
+  duckdb::TupleDataScanState scan_state;
+  rows.InitializeScan(scan_state);
+  duckdb::DataChunk result;
+  rows.InitializeScanChunk(scan_state, result);
+  ASSERT_TRUE(rows.Scan(scan_state, result));
+  ASSERT_EQ(result.size(), kRows);
+  for (duckdb::idx_t i = 0; i < kRows; ++i) {
+    EXPECT_EQ(result.GetValue(0, i).GetValue<int64_t>(),
+              static_cast<int64_t>(i * 7));
+  }
 }

@@ -5,7 +5,7 @@
 namespace duckdb {
 
 TupleDataLayout::TupleDataLayout()
-    : sort_key_type(SortKeyType::INVALID), flag_width(0), data_width(0), aggr_width(0), row_width(0),
+    : sort_key_type(SortKeyType::INVALID), flag_width(0), data_width(0), columns_end(0), aggr_width(0), row_width(0),
       all_constant(true), heap_size_offset(0), validity_type(TupleDataValidityType::CAN_HAVE_NULL_VALUES) {
 }
 
@@ -22,6 +22,7 @@ TupleDataLayout TupleDataLayout::Copy() const {
 	}
 	result.flag_width = this->flag_width;
 	result.data_width = this->data_width;
+	result.columns_end = this->columns_end;
 	result.aggr_width = this->aggr_width;
 	result.sort_width = this->sort_width;
 	result.sort_skippable_bytes = this->sort_skippable_bytes;
@@ -100,6 +101,8 @@ void TupleDataLayout::Initialize(std::vector<LogicalType> types_p, Aggregates ag
 			row_width += sizeof(idx_t);
 		}
 	}
+
+	columns_end = row_width;
 
 	// Alignment padding for aggregates
 	const auto align = !aggregates_p.empty();

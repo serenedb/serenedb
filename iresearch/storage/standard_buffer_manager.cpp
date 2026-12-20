@@ -644,9 +644,9 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	RequireTemporaryDirectory();
 
 	const auto block_header_size = buffer.GetHeaderSize();
+	memset(buffer.InternalBuffer(), 0, block_header_size);
 	auto stored_size = buffer.AllocSize();
 	if (used_size.IsValid()) {
-		memset(buffer.InternalBuffer(), 0, block_header_size);
 		stored_size = block_header_size + std::min(used_size.GetIndex(), buffer.Size());
 	}
 

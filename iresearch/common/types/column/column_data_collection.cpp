@@ -349,6 +349,7 @@ static void TemplatedColumnDataCopy(ColumnDataMetaData &meta_data, const Unified
 			// all data here is still uninitialized
 			// initialize the validity mask to set all to valid
 			result_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+			memset(base_ptr + append_count * OP::TypeSize(), 0, (STANDARD_VECTOR_SIZE - append_count) * OP::TypeSize());
 		}
 		if (source_data.validity.CannotHaveNull()) {
 			// Fast path: all valid
@@ -461,6 +462,8 @@ bool ColumnDataCopyCompressedStrings(ColumnDataMetaData &meta_data, const Vector
 		// all data here is still uninitialized
 		// initialize the validity mask to set all to valid
 		target_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+		memset(base_ptr + vector_remaining * sizeof(string_t), 0,
+		       (STANDARD_VECTOR_SIZE - vector_remaining) * sizeof(string_t));
 	}
 
 	// now write the compressed data
@@ -679,6 +682,8 @@ void ColumnDataCopy<string_t>(ColumnDataMetaData &meta_data, const UnifiedVector
 				// all data here is still uninitialized
 				// initialize the validity mask to set all to valid
 				target_validity.SetAllValid(STANDARD_VECTOR_SIZE);
+				memset(base_ptr + append_count * sizeof(string_t), 0,
+				       (STANDARD_VECTOR_SIZE - append_count) * sizeof(string_t));
 			}
 
 			auto target_entries = reinterpret_cast<string_t *>(base_ptr);

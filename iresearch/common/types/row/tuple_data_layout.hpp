@@ -87,6 +87,9 @@ public:
 	inline idx_t GetDataWidth() const {
 		return data_width;
 	}
+	inline idx_t GetColumnsEnd() const {
+		return columns_end;
+	}
 	//! Returns the offset to the start of the aggregates
 	inline idx_t GetAggrOffset() const {
 		return flag_width + data_width;
@@ -155,6 +158,7 @@ private:
 	idx_t flag_width;
 	//! The width of the data portion
 	idx_t data_width;
+	idx_t columns_end;
 	//! The width of the aggregate state portion
 	idx_t aggr_width;
 	//! The width of the sort key

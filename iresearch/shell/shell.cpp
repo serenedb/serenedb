@@ -81,7 +81,7 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
-#include "highlighting.hpp"
+#include "linenoise/highlighting.hpp"
 #include "iresearch/shell/shell_extension.hpp"
 #include <ctype.h>
 #include <algorithm>
@@ -109,9 +109,9 @@
 #include <sys/stat.h>
 
 #ifdef HAVE_LINENOISE
-#include "linenoise.h"
+#include "linenoise/linenoise.h"
 #endif
-#include "terminal.hpp"
+#include "linenoise/terminal.hpp"
 
 #include "iresearch/duckdb.hpp"
 #include "iresearch/shell/shell_renderer.hpp"

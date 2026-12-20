@@ -1,12 +1,4 @@
-set(LINENOISE_DIR ${CMAKE_SOURCE_DIR}/third_party/linenoise)
-set(LINENOISE_FILES
-    ${LINENOISE_DIR}/highlighting.cpp
-    ${LINENOISE_DIR}/history.cpp
-    ${LINENOISE_DIR}/linenoise.cpp
-    ${LINENOISE_DIR}/linenoise-c.cpp
-    ${LINENOISE_DIR}/rendering.cpp
-    ${LINENOISE_DIR}/terminal.cpp)
-set_property(SOURCE ${LINENOISE_FILES} APPEND PROPERTY COMPILE_OPTIONS ${SDB_NO_COVERAGE_FLAGS})
+add_subdirectory(${CMAKE_SOURCE_DIR}/third_party/linenoise ${CMAKE_CURRENT_BINARY_DIR}/linenoise)
 
 add_library(
   duckdb_shell STATIC
@@ -27,9 +19,9 @@ add_library(
   shell_progress_bar.cpp
   shell_render_table_metadata.cpp
   shell_windows.cpp
-  ${LINENOISE_FILES})
+  ${SHELL_SOURCES})
 target_compile_definitions(
   duckdb_shell PRIVATE HAVE_LINENOISE=1
                        SERENEDB_SHELL_VERSION="${SERENEDB_VERSION}")
-target_include_directories(duckdb_shell PRIVATE ${LINENOISE_DIR}/include)
+target_include_directories(duckdb_shell PRIVATE ${CMAKE_SOURCE_DIR}/third_party/linenoise/include)
 target_link_libraries(duckdb_shell PUBLIC duckdb_static)

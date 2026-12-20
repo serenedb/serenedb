@@ -1,6 +1,6 @@
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
-#include "terminal.hpp"
+#include "linenoise/terminal.hpp"
 
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>

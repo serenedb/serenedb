@@ -56,6 +56,11 @@ Port DuckDB's newer changes to these directories, as the other upstream changes
 are, through the upstream triage issues. The directories keep DuckDB's layout
 and include spellings, so a change is compared file by file with DuckDB's
 `extension/tpch/dbgen`, `extension/tpcds/dsdgen` and `tools/shell/linenoise`.
+One difference: the headers DuckDB keeps directly in `dsdgen`'s and `linenoise`'s
+`include/` sit in `include/dsdgen/` and `include/linenoise/`, as `dbgen`'s sit in
+`include/dbgen/`, so our code includes them by the library's name and none of
+their bare names reach its include paths. Their own files reach them by DuckDB's
+spellings, through a private include path.
 `linenoise` is formatted as DuckDB formats it, by clang-format 11.0.1 with DuckDB's
 `.clang-format`, which it keeps; DuckDB leaves `dbgen` and `dsdgen` unformatted,
 and so do we.

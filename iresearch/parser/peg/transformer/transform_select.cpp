@@ -565,6 +565,9 @@ PivotColumn PEGTransformerFactory::TransformPivotValueList(PEGTransformer &trans
 		result.pivot_expressions.push_back(std::move(pivot_expression));
 		return result;
 	}
+	if (func_expr.GetArguments().empty()) {
+		throw ParserException(func_expr.GetQueryLocation(), "PIVOT requires at least one expression");
+	}
 	// Unpack row() only when IN list entries are tuples (multi-value).
 	// For scalar IN entries like IN ('xx'), keep row() as a single compound expression
 	// so pivot_expressions.size() matches entry.values.size() (both 1).

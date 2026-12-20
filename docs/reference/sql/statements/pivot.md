@@ -160,8 +160,7 @@ The full syntax diagram is below, but the SQL Standard `PIVOT` syntax can be sum
 
 <SqlLogicTest id="reference/sql/statements/pivot/example_015" hideResult />
 
-Unlike the simplified syntax, the `IN` clause must be specified for each column to be pivoted.
-If you are interested in dynamic pivoting, the simplified syntax is recommended.
+Each `FOR` clause requires at least one expression and an `IN` list. A row such as `(city, year)` takes pairs of values in its `IN` list. An empty `row()` is invalid. Use the simplified syntax for dynamic pivoting.
 
 Note that no commas separate the expressions in the `FOR` clause, but that `value` and `GROUP BY` expressions must be comma-separated!
 

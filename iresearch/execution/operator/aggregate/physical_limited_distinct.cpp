@@ -47,7 +47,7 @@ struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
 	LimitedDistinctGlobalSinkState(const PhysicalLimitedDistinct &op, ClientContext &context) : limit_reached(false) {
 		auto aggregate_objects = GetAggregateObjects(op.aggregates);
 		auto payload_types = GetPayloadTypes(op.aggregates);
-		ht = std::make_unique<GroupedAggregateHashTable>(context, Allocator::Get(context), op.group_types, payload_types,
+		ht = std::make_unique<GroupedAggregateHashTable>(context, Allocator::DefaultAllocator(), op.group_types, payload_types,
 		                                          aggregate_objects);
 	}
 
@@ -59,7 +59,7 @@ struct LimitedDistinctGlobalSinkState : public GlobalSinkState {
 struct LimitedDistinctLocalSinkState : public LocalSinkState {
 	LimitedDistinctLocalSinkState(const PhysicalLimitedDistinct &op, ExecutionContext &context)
 	    : group_executor(context.client, op.groups), payload_executor(context.client) {
-		auto &allocator = Allocator::Get(context.client);
+		auto &allocator = Allocator::DefaultAllocator();
 
 		auto aggregate_objects = GetAggregateObjects(op.aggregates);
 		auto payload_types = GetPayloadTypes(op.aggregates);
@@ -160,7 +160,7 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
 	LimitedDistinctGlobalSourceState(const PhysicalLimitedDistinct &op, ClientContext &context)
 	    : initialized(false), total_rows(op.sink_state->Cast<LimitedDistinctGlobalSinkState>().ht->Count()),
 	      rows_scanned(0) {
-		group_chunk.Initialize(Allocator::Get(context), op.group_types);
+		group_chunk.Initialize(Allocator::DefaultAllocator(), op.group_types);
 
 		std::vector<LogicalType> payload_types;
 		for (auto &aggr_expr : op.aggregates) {
@@ -168,7 +168,7 @@ struct LimitedDistinctGlobalSourceState : public GlobalSourceState {
 			payload_types.push_back(aggr.GetReturnType());
 		}
 		if (!payload_types.empty()) {
-			payload_chunk.Initialize(Allocator::Get(context), payload_types);
+			payload_chunk.Initialize(Allocator::DefaultAllocator(), payload_types);
 		}
 	}
 

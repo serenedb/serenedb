@@ -16,6 +16,7 @@
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/parallel/callback_async_task.hpp"
+#include "iresearch/utils/assert.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -48,16 +49,14 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t 
                                                                      std::unique_ptr<FileBuffer> &&source,
                                                                      FileBufferType type) {
 	std::unique_ptr<FileBuffer> result;
-	if (type == FileBufferType::BLOCK) {
-		throw InternalException("ConstructManagedBuffer cannot be used to construct blocks");
-	}
+	SDB_ASSERT(type != FileBufferType::BLOCK);
 	if (source && source->OwnsInternalBuffer()) {
 		auto tmp = std::move(source);
 		D_ASSERT(tmp->AllocSize() == BufferManager::GetAllocSize(size + block_header_size));
 		result = std::make_unique<FileBuffer>(*tmp, type, block_header_size);
 	} else {
 		// non re-usable buffer (or mmap-backed, which we cannot rewrite): allocate a new buffer
-		result = std::make_unique<FileBuffer>(BlockAllocator::Get(db), type, size, block_header_size);
+		result = std::make_unique<FileBuffer>(BlockAllocator::Get(), type, size, block_header_size);
 	}
 	result->Initialize(DBConfig::GetConfig(db).options.debug_initialize);
 	return result;
@@ -69,6 +68,7 @@ void StandardBufferManager::SetTemporaryDirectory(const std::string &new_dir) {
 		throw NotImplementedException("Cannot switch temporary directory after the current one has been used");
 	}
 	temporary_directory.path = new_dir;
+	no_copies.store(false, std::memory_order_relaxed);
 }
 
 StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string tmp)
@@ -81,9 +81,6 @@ StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string t
 	const auto swap_limit = DBConfig::GetConfig(db).options.maximum_swap_space;
 	if (swap_limit != DConstants::INVALID_INDEX) {
 		temporary_directory.maximum_swap_space = swap_limit;
-	}
-	for (idx_t i = 0; i < MEMORY_TAG_COUNT; i++) {
-		evicted_data_per_tag[i] = 0;
 	}
 }
 
@@ -212,7 +209,8 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterUnloadedMemory(idx_t
 }
 
 bool StandardBufferManager::TemporaryDirectoryReachable() {
-	return HasTemporaryDirectory() && !FileSystem::GetFileSystem(db).IsDisabledForPath(temporary_directory.path);
+	const auto path = GetTemporaryDirectory();
+	return !path.empty() && !FileSystem::GetFileSystem(db).IsDisabledForPath(path);
 }
 
 bool StandardBufferManager::CopiesAllowed() {
@@ -236,7 +234,7 @@ optional_ptr<BlockCopyStore> StandardBufferManager::FindCopies() {
 		return nullptr;
 	}
 	auto &fs = FileSystem::GetFileSystem(db);
-	if (!fs.DirectoryExists(fs.JoinPath(temporary_directory.path, BlockCopyStore::DIRECTORY))) {
+	if (!fs.DirectoryExists(fs.JoinPath(GetTemporaryDirectory(), BlockCopyStore::DIRECTORY))) {
 		no_copies.store(true, std::memory_order_relaxed);
 		return nullptr;
 	}
@@ -499,7 +497,7 @@ BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, std
 void StandardBufferManager::VerifyZeroReaders(BlockLock &lock, BlockMemory &memory) {
 #ifdef DUCKDB_DEBUG_DESTROY_BLOCKS
 	std::unique_ptr<FileBuffer> replacement_buffer;
-	auto &block_allocator = BlockAllocator::Get(db);
+	auto &block_allocator = BlockAllocator::Get();
 	auto &buffer = memory.GetBuffer(lock);
 	auto block_header_size = buffer->GetHeaderSize();
 	auto alloc_size = buffer->AllocSize() - block_header_size;
@@ -603,25 +601,15 @@ void StandardBufferManager::SetSwapLimit(optional_idx limit) {
 }
 
 std::vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const {
-	idx_t named_copies = 0;
-	{
-		absl::MutexLock guard(temporary_directory.lock);
-		if (temporary_directory.handle) {
-			named_copies = temporary_directory.handle->GetCopies().Bytes();
-		}
-	}
 	std::vector<MemoryInformation> result;
 	for (idx_t k = 0; k < MEMORY_TAG_COUNT; k++) {
 		MemoryInformation info;
 		info.tag = MemoryTag(k);
 		info.size = buffer_pool.Account(MemoryTag(k)).Used();
-		info.evicted_data = evicted_data_per_tag[k].load();
-		if (info.tag == MemoryTag::EXTERNAL_FILE_CACHE) {
-			info.evicted_data += named_copies;
-		}
+		info.evicted_data = buffer_pool.evicted_data_per_tag[k].load();
 		info.evictions = buffer_pool.GetEvictions(MemoryTag(k));
-		info.temporary_writes = temporary_writes_per_tag[k].load(std::memory_order_relaxed);
-		info.temporary_reads = temporary_reads_per_tag[k].load(std::memory_order_relaxed);
+		info.temporary_writes = buffer_pool.temporary_writes_per_tag[k].load(std::memory_order_relaxed);
+		info.temporary_reads = buffer_pool.temporary_reads_per_tag[k].load(std::memory_order_relaxed);
 		result.push_back(info);
 	}
 	return result;
@@ -634,12 +622,12 @@ std::string StandardBufferManager::GetTemporaryPath(block_id_t id) {
 }
 
 void StandardBufferManager::RequireTemporaryDirectory() {
+	absl::MutexLock guard(temporary_directory.lock);
 	if (temporary_directory.path.empty()) {
 		throw InvalidInputException(
 		    "Out-of-memory: cannot write buffer because no temporary directory is specified!\nTo enable "
 		    "temporary buffer eviction set a temporary directory using PRAGMA temp_directory='/path/to/tmp.tmp'");
 	}
-	absl::MutexLock guard(temporary_directory.lock);
 	if (!temporary_directory.handle) {
 		// temp directory has not been created yet: initialize it
 		temporary_directory.handle = std::make_unique<TemporaryDirectoryHandle>(
@@ -657,8 +645,8 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
 		idx_t eviction_size =
 		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, used_size);
-		evicted_data_per_tag[uint8_t(tag)] += eviction_size;
-		temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
+		buffer_pool.evicted_data_per_tag[uint8_t(tag)] += eviction_size;
+		buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (context.GetClientContext()) {
 			QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(eviction_size);
 		}
@@ -694,8 +682,8 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 		fs.RemoveFile(path);
 		throw;
 	}
-	evicted_data_per_tag[uint8_t(tag)] += buffer.AllocSize();
-	temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
+	buffer_pool.evicted_data_per_tag[uint8_t(tag)] += buffer.AllocSize();
+	buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 	if (context.GetClientContext()) {
 		QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(buffer.AllocSize() + header_size);
 	}
@@ -716,7 +704,7 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 		if (!copies.TryWrite(context, copy_name, buffer, copy_limit - MinValue(copy_limit, unnamed))) {
 			return false;
 		}
-		temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
+		buffer_pool.temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		return true;
 	}
 	const auto size = buffer.AllocSize();
@@ -732,11 +720,9 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryContext context, MemoryTag tag,
                                                                   BlockHandle &block,
                                                                   std::unique_ptr<FileBuffer> reusable_buffer) {
-	D_ASSERT(!temporary_directory.path.empty());
+	SDB_ASSERT(HasTemporaryDirectory());
+	SDB_ASSERT(temporary_directory.handle);
 	auto id = block.BlockId();
-	if (!temporary_directory.handle) {
-		throw InternalException("ReadTemporaryBuffer called but temporary directory has not been instantiated yet");
-	}
 	auto &memory = block.GetMemory();
 	if (memory.GetCopyName().IsSet()) {
 		auto &copies = temporary_directory.handle->GetCopies();
@@ -748,7 +734,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 		auto buffer = copies.Read(context, memory.GetCopyName(), memory.GetBufferType(), memory.GetMemoryUsage(),
 		                          std::move(reusable_buffer));
 		if (buffer) {
-			temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
+			buffer_pool.temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		}
 		return buffer;
 	}
@@ -759,9 +745,9 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 		idx_t eviction_size = 0;
 		auto buffer = temporary_directory.handle->GetTempFile().ReadTemporaryBuffer(
 		    context, id, std::move(reusable_buffer), &eviction_size, keep);
-		temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
+		buffer_pool.temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (!keep) {
-			evicted_data_per_tag[uint8_t(tag)] -= eviction_size;
+			buffer_pool.evicted_data_per_tag[uint8_t(tag)] -= eviction_size;
 		}
 		return buffer;
 	}
@@ -797,7 +783,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	buffer->Read(context, *handle, offset);
 
 	handle.reset();
-	temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
+	buffer_pool.temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 
 	// Delete the file and return the buffer.
 	// DeleteTemporaryFile already decrements evicted_data_per_tag for the .block path; do not
@@ -812,10 +798,6 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 		return;
 	}
 	auto id = memory.BlockId();
-	if (temporary_directory.path.empty()) {
-		// no temporary directory specified: nothing to delete
-		return;
-	}
 	{
 		absl::MutexLock guard(temporary_directory.lock);
 		if (!temporary_directory.handle) {
@@ -832,7 +814,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	// check if we should delete the file from the shared pool of files, or from the general file system
 	if (temporary_directory.handle->GetTempFile().HasTemporaryBuffer(id)) {
 		idx_t eviction_size = temporary_directory.handle->GetTempFile().DeleteTemporaryBuffer(id);
-		evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= eviction_size;
+		buffer_pool.evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= eviction_size;
 		if (memory.KeepsCopy()) {
 			copy_bytes.fetch_sub(memory.GetMemoryUsage(), std::memory_order_relaxed);
 		}
@@ -844,7 +826,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	auto path = GetTemporaryPath(id);
 	auto metadata = fs.GetStatsIfExists(path);
 	if (metadata) {
-		evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= memory.GetMemoryUsage();
+		buffer_pool.evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= memory.GetMemoryUsage();
 		fs.RemoveFile(path);
 		temporary_directory.handle->GetTempFile().DecreaseSizeOnDisk(NumericCast<idx_t>(metadata->file_size));
 	}
@@ -861,7 +843,8 @@ BlockManager &StandardBufferManager::GetTemporaryBlockManager() {
 
 std::vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles() {
 	std::vector<TemporaryFileInformation> result;
-	if (temporary_directory.path.empty()) {
+	const auto directory = GetTemporaryDirectory();
+	if (directory.empty()) {
 		return result;
 	}
 	{
@@ -871,7 +854,7 @@ std::vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles()
 		}
 	}
 	auto &fs = FileSystem::GetFileSystem(db);
-	fs.ListFiles(temporary_directory.path, [&](const std::string &name, bool is_dir) {
+	fs.ListFiles(directory, [&](const std::string &name, bool is_dir) {
 		if (is_dir) {
 			return;
 		}
@@ -880,7 +863,7 @@ std::vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles()
 		}
 
 		// Another process or thread can delete the file before we can get its file size.
-		auto path = fs.JoinPath(temporary_directory.path, name);
+		auto path = fs.JoinPath(directory, name);
 		auto metadata = fs.GetStatsIfExists(path);
 		if (!metadata) {
 			return;
@@ -895,7 +878,7 @@ std::vector<TemporaryFileInformation> StandardBufferManager::GetTemporaryFiles()
 }
 
 const char *StandardBufferManager::InMemoryWarning() {
-	if (!temporary_directory.path.empty()) {
+	if (HasTemporaryDirectory()) {
 		return "";
 	}
 	return "\nDatabase is launched in in-memory mode and no temporary directory is specified."
@@ -942,7 +925,7 @@ void StandardBufferManager::Close() {
 }
 
 Allocator &BufferAllocator::Get(ClientContext &context) {
-	return Get(DatabaseInstance::GetDatabase(context));
+	return BufferManager::GetBufferManager(context).GetBufferAllocator();
 }
 
 Allocator &BufferAllocator::Get(DatabaseInstance &db) {

@@ -77,7 +77,7 @@ optional_ptr<ClientContext> ExpressionExecutor::GetContextPtr() {
 
 Allocator &ExpressionExecutor::GetAllocator() {
 	auto client = GetContextPtr();
-	return client ? Allocator::Get(*client) : Allocator::DefaultAllocator();
+	return client ? Allocator::DefaultAllocator() : Allocator::DefaultAllocator();
 }
 
 void ExpressionExecutor::AddExpression(const Expression &expr) {

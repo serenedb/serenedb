@@ -8,6 +8,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/storage/block_manager.hpp"
 #include "iresearch/storage/storage_info.hpp"
+#include "iresearch/utils/assert.hpp"
 
 #include <cstring>
 
@@ -79,10 +80,7 @@ void FileBuffer::ReallocBuffer(idx_t new_size) {
 		new_buffer = allocator.AllocateData(new_size);
 	}
 
-	// FIXME: should we throw one of our exceptions here?
-	if (!new_buffer) {
-		throw std::bad_alloc();
-	}
+	SDB_ASSERT(new_buffer);
 
 	internal_buffer = new_buffer;
 	internal_size = new_size;

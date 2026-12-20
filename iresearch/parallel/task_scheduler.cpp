@@ -151,7 +151,6 @@ void TaskScheduler::Join() {
 TaskScheduler::~TaskScheduler() {
 	try {
 		Join();
-		BlockAllocator::Get(db).FlushAll();
 	} catch (...) {
 		// nothing we can do in the destructor if this fails
 	}
@@ -780,7 +779,7 @@ int64_t TaskScheduler::IdleWaitMicros(SchedulerWorker &worker) {
 }
 
 void TaskScheduler::IdleTimeout(SchedulerWorker &worker) {
-	const auto &block_allocator = BlockAllocator::Get(db);
+	const auto &block_allocator = BlockAllocator::Get();
 	if (!block_allocator.SupportsFlush() || worker.idle_phase >= 2) {
 		worker.idle_phase = 2;
 		return;
@@ -875,7 +874,7 @@ void TaskScheduler::WorkerLoop(std::atomic<bool> *marker, bool spare) {
 }
 
 void TaskScheduler::FlushThread() {
-	const auto &block_allocator = BlockAllocator::Get(db);
+	const auto &block_allocator = BlockAllocator::Get();
 	if (block_allocator.SupportsFlush()) {
 		block_allocator.ThreadFlush(Settings::Get<AllocatorBackgroundThreadsSetting>(db), 0, pool->NumberOfThreads());
 		Heap::ThreadIdle();

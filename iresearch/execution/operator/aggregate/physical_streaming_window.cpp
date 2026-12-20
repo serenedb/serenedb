@@ -118,7 +118,7 @@ public:
 		Vector addresses;
 	};
 
-	explicit StreamingWindowState(ClientContext &client) : initialized(false), allocator(Allocator::Get(client)) {
+	explicit StreamingWindowState(ClientContext &client) : initialized(false), allocator(Allocator::DefaultAllocator()) {
 	}
 
 	~StreamingWindowState() override {

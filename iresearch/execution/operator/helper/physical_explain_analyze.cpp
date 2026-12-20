@@ -68,7 +68,7 @@ SinkFinalizeType PhysicalExplainAnalyze::Finalize(Pipeline &pipeline, Event &eve
 	auto analyzed_plan = profiler.ToString(format);
 
 	DataChunk chunk;
-	chunk.Initialize(Allocator::Get(context), types);
+	chunk.Initialize(Allocator::DefaultAllocator(), types);
 	if (types.size() == 1) {
 		auto renderer = TreeRenderer::CreateRenderer(context, format);
 		AppendExplainOutput(analyzed_plan, renderer && renderer->RendersLines(), chunk, gstate.collection);

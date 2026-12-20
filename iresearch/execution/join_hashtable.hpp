@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/types/column/column_data_consumer.hpp"

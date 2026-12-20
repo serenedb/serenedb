@@ -10,8 +10,8 @@
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/object_cache.hpp"
 #include "iresearch/storage/temporary_memory_manager.hpp"
+#include "iresearch/utils/system_compiler.hpp"
 
-#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
 #include <absl/cleanup/cleanup.h>
@@ -20,36 +20,38 @@
 
 namespace duckdb {
 
-static constexpr idx_t REMOTE_FILE_QUEUE_TYPE = 1;
+namespace {
 
-static idx_t EvictionQueueTypeIdx(const BlockMemory &memory) {
+struct QueueGroup {
+	idx_t first;
+	idx_t count;
+	const char *name;
+
+	constexpr idx_t End() const noexcept {
+		return first + count;
+	}
+};
+
+constexpr QueueGroup kBlocks {0, 1, "BLOCK_AND_EXTERNAL_FILE"};
+constexpr QueueGroup kRemoteFiles {kBlocks.End(), 1, "REMOTE_FILE"};
+constexpr QueueGroup kManagedBuffers {kRemoteFiles.End(), 6, "MANAGED_BUFFER"};
+constexpr QueueGroup kTinyBuffers {kManagedBuffers.End(), 1, "TINY_BUFFER"};
+constexpr std::array kQueueGroups {kBlocks, kRemoteFiles, kManagedBuffers, kTinyBuffers};
+
+const QueueGroup &QueueGroupFor(const BlockMemory &memory) {
 	switch (memory.GetBufferType()) {
 	case FileBufferType::BLOCK:
-		return 0; // Evict these first (cheap, just free)
+		return kBlocks;
 	case FileBufferType::EXTERNAL_FILE:
-		return memory.KeepsCopy() ? REMOTE_FILE_QUEUE_TYPE : 0;
+		return memory.KeepsCopy() ? kRemoteFiles : kBlocks;
 	case FileBufferType::MANAGED_BUFFER:
-		return 2; // Then these (have to write to storage)
+		return kManagedBuffers;
 	case FileBufferType::TINY_BUFFER:
-		return 3; // Evict tiny buffers last (last resort)
-	default:
-		throw InternalException("Unknown FileBufferType in EvictionQueueTypeIdx");
+		return kTinyBuffers;
 	}
+	SDB_UNREACHABLE();
 }
 
-static std::vector<FileBufferType> EvictionQueueTypeIdxToFileBufferTypes(const idx_t &queue_type_idx) {
-	switch (queue_type_idx) {
-	case 0:
-		return {FileBufferType::BLOCK, FileBufferType::EXTERNAL_FILE};
-	case REMOTE_FILE_QUEUE_TYPE:
-		return {FileBufferType::EXTERNAL_FILE};
-	case 2:
-		return {FileBufferType::MANAGED_BUFFER};
-	case 3:
-		return {FileBufferType::TINY_BUFFER};
-	default:
-		throw InternalException("Unknown queue type index in EvictionQueueTypeIdxToFileBufferTypes");
-	}
 }
 
 //! A clock over the loaded blocks of one type and priority. Pins and unpins never touch it: a block joins it once
@@ -58,8 +60,7 @@ static std::vector<FileBufferType> EvictionQueueTypeIdxToFileBufferTypes(const i
 //! free blocks at once take different locks; eviction goes around the stripes in turn.
 struct EvictionQueue {
 public:
-	EvictionQueue(const std::vector<FileBufferType> &file_buffer_types_p, bool counts_bytes_p)
-	    : file_buffer_types(file_buffer_types_p), counts_bytes(counts_bytes_p) {
+	explicit EvictionQueue(bool counts_bytes_p) : counts_bytes(counts_bytes_p) {
 	}
 
 	void Add(BlockMemory &memory) {
@@ -126,6 +127,7 @@ public:
 					// A block being destroyed waits for the lock to leave the queue, and cannot be locked anymore.
 					auto victim = memory->weak_from_this().lock();
 					if (victim) {
+						next_stripe.fetch_add(1, std::memory_order_relaxed);
 						return victim;
 					}
 				}
@@ -136,9 +138,6 @@ public:
 		return nullptr;
 	}
 
-	bool HasFileBufferType(const FileBufferType &type) const {
-		return absl::c_linear_search(file_buffer_types, type);
-	}
 	idx_t GetApproximateSize() const {
 		idx_t result = 0;
 		for (auto &stripe : stripes) {
@@ -157,10 +156,6 @@ public:
 		}
 		return result;
 	}
-
-public:
-	//! The type of the buffers in this queue (for verification only)
-	const std::vector<FileBufferType> file_buffer_types;
 
 private:
 	static constexpr idx_t STRIPES = 64;
@@ -197,19 +192,20 @@ Allocator &BufferAllocator::Get() {
 }
 
 BufferPool::BufferPool()
-    : eviction_queue_sizes({BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE, REMOTE_FILE_QUEUE_SIZE, MANAGED_BUFFER_QUEUE_SIZE,
-                            TINY_BUFFER_QUEUE_SIZE}),
+    : root([](idx_t bytes, const DatabaseInstance *requester, ClientContext *client) {
+	      return Get().ReclaimMemory(bytes, requester, client);
+      }),
       tag_accounts(MakeTagAccounts(root, std::make_index_sequence<MEMORY_TAG_COUNT>())),
       buffer_allocator(Account(MemoryTag::ALLOCATOR)),
       allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(BlockAllocator::Get()) {
 	root.SetLimit(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal()));
-	for (idx_t queue_type_idx = 0; queue_type_idx < EVICTION_QUEUE_TYPES; queue_type_idx++) {
-		const auto types = EvictionQueueTypeIdxToFileBufferTypes(queue_type_idx);
-		const auto &type_queue_size = eviction_queue_sizes[queue_type_idx];
-		for (idx_t queue_idx = 0; queue_idx < type_queue_size; queue_idx++) {
-			queues.push_back(std::make_unique<EvictionQueue>(types, queue_type_idx == REMOTE_FILE_QUEUE_TYPE));
+	queues.reserve(kQueueGroups.back().End());
+	for (const auto &group : kQueueGroups) {
+		SDB_ASSERT(group.first == queues.size());
+		for (idx_t i = group.first; i < group.End(); ++i) {
+			queues.push_back(std::make_unique<EvictionQueue>(i == kRemoteFiles.first));
 		}
 	}
 }
@@ -218,6 +214,7 @@ void BufferPool::OpenDatabase(DBConfig &config) {
 	absl::MutexLock guard(limit_lock);
 	const DBConfigOptions defaults;
 	auto &options = config.options;
+	block_allocator.ValidateSize(options.block_allocator_size);
 	const bool first = open_databases == 0;
 	if (first && options.maximum_memory == defaults.maximum_memory) {
 		options.maximum_memory = DBConfig::DefaultMaxMemory(*config.file_system);
@@ -232,9 +229,7 @@ void BufferPool::OpenDatabase(DBConfig &config) {
 	if (first || options.external_file_cache_min_memory != defaults.external_file_cache_min_memory) {
 		SetExternalFileCacheMinMemory(options.external_file_cache_min_memory);
 	}
-	if (options.block_allocator_size > block_allocator.GetPhysicalMemorySize()) {
-		block_allocator.Resize(options.block_allocator_size);
-	}
+	block_allocator.Resize(options.block_allocator_size, true);
 	options.maximum_memory = GetMaxMemory();
 	open_databases++;
 }
@@ -243,6 +238,7 @@ void BufferPool::CloseDatabase() {
 	absl::MutexLock guard(limit_lock);
 	D_ASSERT(open_databases > 0);
 	if (--open_databases == 0) {
+		block_allocator.FlushAll();
 		Heap::SetBackgroundThreads(false);
 	}
 }
@@ -269,30 +265,16 @@ idx_t BufferPool::GetEvictions(MemoryTag tag) const {
 }
 
 EvictionQueue &BufferPool::GetEvictionQueueForBlockMemory(const BlockMemory &memory) {
-	const auto &handle_buffer_type = memory.GetBufferType();
-
-	// Get offset into eviction queues for this FileBufferType
-	idx_t queue_index = 0;
-	const auto handle_queue_type_idx = EvictionQueueTypeIdx(memory);
-	for (idx_t type_idx = 0; type_idx < handle_queue_type_idx; type_idx++) {
-		queue_index += eviction_queue_sizes[type_idx];
-	}
-
-	const auto &queue_size = eviction_queue_sizes[handle_queue_type_idx];
-	// Adjust if eviction_queue_idx is set (idx == 0 -> add at back, idx >= queue_size -> add at front)
-	auto eviction_queue_idx = memory.GetEvictionQueueIndex();
-	if (eviction_queue_idx < queue_size) {
-		queue_index += queue_size - eviction_queue_idx - 1;
-	}
-
-	D_ASSERT(queues[queue_index]->HasFileBufferType(handle_buffer_type));
-	return *queues[queue_index];
+	const auto &group = QueueGroupFor(memory);
+	const auto priority = memory.GetEvictionQueueIndex();
+	const auto index = priority < group.count ? group.End() - priority - 1 : group.first;
+	return *queues[index];
 }
 
-bool BufferPool::ReclaimMemory(idx_t bytes, const DatabaseInstance *requester) {
+bool BufferPool::ReclaimMemory(idx_t bytes, const DatabaseInstance *requester, ClientContext *client) {
 	FlushOnBulkDeallocation();
 	try {
-		return EvictAny(QueryContext(), bytes, requester);
+		return EvictAny(QueryContext(client), bytes, requester);
 	} catch (const IOException &e) {
 		throw OutOfMemoryException("failed to free %s of memory: %s", StringUtil::BytesToHumanReadableString(bytes),
 		                           ErrorData(e).RawMessage());
@@ -328,58 +310,79 @@ BufferPool::EvictionResult BufferPool::EvictBlocks(const DatabaseInstance &reque
 		}
 	}
 	r.size = extra_memory;
-	if (extra_memory > allocator_bulk_deallocation_flush_threshold) {
-		FlushAllocator(extra_memory);
-	}
+	FlushAfterAllocation(extra_memory);
 	return {true, std::move(r)};
+}
+
+void BufferPool::FlushAfterAllocation(idx_t bytes) {
+	if (bytes > allocator_bulk_deallocation_flush_threshold) {
+		FlushAllocator(bytes);
+	}
+}
+
+uint64_t BufferPool::EvictionProgress::Generation() const {
+	return state.load(std::memory_order_acquire) / kGeneration;
+}
+
+void BufferPool::EvictionProgress::Begin() {
+	state.fetch_add(1, std::memory_order_relaxed);
+}
+
+void BufferPool::EvictionProgress::Finish(bool reclaimed) {
+	state.fetch_add((reclaimed ? kGeneration : 0) - 1, std::memory_order_release);
+	state.notify_all();
+}
+
+bool BufferPool::EvictionProgress::Await(uint64_t generation) const {
+	while (true) {
+		const auto now = state.load(std::memory_order_acquire);
+		if (now / kGeneration != generation) {
+			return true;
+		}
+		if (now % kGeneration == 0) {
+			return false;
+		}
+		state.wait(now, std::memory_order_acquire);
+	}
 }
 
 bool BufferPool::EvictAny(QueryContext context, idx_t bytes, const DatabaseInstance *requester, idx_t reuse_size,
                           std::unique_ptr<FileBuffer> *buffer) {
-	// Evict object cache, which is usually used to cache metadata and configs, when flushing buffer blocks alone is not
-	// enough to limit overall memory consumption.
-	return EvictOrAwait(context, bytes, reuse_size, buffer) ||
-	       GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester) != 0;
-}
-
-bool BufferPool::EvictOrAwait(QueryContext context, idx_t bytes, idx_t reuse_size,
-                              std::unique_ptr<FileBuffer> *buffer) {
-	const auto before = eviction_progress.load(std::memory_order_acquire);
-	if (EvictQueues(context, bytes, reuse_size, buffer) != 0) {
+	EvictionRequest request {context, reuse_size, buffer, {}};
+	const auto generation = eviction_progress.Generation();
+	if (EvictQueues(request, bytes) || eviction_progress.Await(generation)) {
 		return true;
 	}
-	while (true) {
-		const auto now = eviction_progress.load(std::memory_order_acquire);
-		if (now / FINISHED_EVICTION != before / FINISHED_EVICTION) {
-			return true;
-		}
-		if (now % FINISHED_EVICTION == 0) {
-			return false;
-		}
-		eviction_progress.wait(now, std::memory_order_acquire);
+	auto &cache = GlobalObjectCache::Get();
+	auto client = context.GetClientContext();
+	using Handle = GlobalObjectCache::Handle;
+	if (cache.EvictToReduceMemory(bytes, client ? Handle(*client) : requester ? Handle(*requester) : Handle())) {
+		return true;
 	}
+	if (request.spill_error) {
+		std::rethrow_exception(request.spill_error);
+	}
+	return false;
 }
 
-idx_t BufferPool::EvictQueues(QueryContext context, idx_t bytes, idx_t reuse_size,
-                              std::unique_ptr<FileBuffer> *buffer) {
-	auto &remote_files = *queues[BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE];
+idx_t BufferPool::EvictQueues(EvictionRequest &request, idx_t bytes) {
+	auto &remote_files = *queues[kRemoteFiles.first];
 	const auto remote_floor = GetExternalFileCacheMinMemory();
 	idx_t freed = 0;
 	for (auto &queue : queues) {
 		const auto keep = queue.get() == &remote_files ? remote_floor : 0;
-		freed += EvictQueue(context, *queue, bytes - freed, keep, reuse_size, buffer);
-		if (freed >= bytes || (buffer && *buffer)) {
+		freed += EvictQueue(request, *queue, bytes - freed, keep);
+		if (freed >= bytes || (request.buffer && *request.buffer)) {
 			return freed;
 		}
 	}
 	if (remote_floor > 0 && remote_files.GetBytes() > 0) {
-		freed += EvictQueue(context, remote_files, bytes - freed, 0, reuse_size, buffer);
+		freed += EvictQueue(request, remote_files, bytes - freed, 0);
 	}
 	return freed;
 }
 
-idx_t BufferPool::EvictQueue(QueryContext context, EvictionQueue &queue, idx_t bytes, idx_t keep, idx_t reuse_size,
-                             std::unique_ptr<FileBuffer> *buffer) {
+idx_t BufferPool::EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep) {
 	idx_t freed = 0;
 	idx_t budget = DConstants::INVALID_INDEX;
 	while (freed < bytes && (keep == 0 || queue.GetBytes() > keep)) {
@@ -391,26 +394,28 @@ idx_t BufferPool::EvictQueue(QueryContext context, EvictionQueue &queue, idx_t b
 		if (!lock || !victim->CanUnload()) {
 			continue;
 		}
-		eviction_progress.fetch_add(RUNNING_EVICTION, std::memory_order_relaxed);
-		absl::Cleanup finish = [&] {
-			eviction_progress.fetch_add(FINISHED_EVICTION - RUNNING_EVICTION, std::memory_order_release);
-			eviction_progress.notify_all();
-		};
+		bool reclaimed = false;
+		eviction_progress.Begin();
+		absl::Cleanup finish = [&] { eviction_progress.Finish(reclaimed); };
 		const auto size = victim->GetMemoryUsage();
-		const auto &victim_buffer = *victim->GetBuffer(lock);
-		if (buffer && victim_buffer.OwnsInternalBuffer() && victim_buffer.AllocSize() == reuse_size) {
-			// we can re-use the memory directly
-			*buffer = victim->UnloadAndTakeBlock(lock, context);
-			if (*buffer) {
-				CountEviction(*victim);
-				return freed + size;
+		std::unique_ptr<FileBuffer> unloaded;
+		try {
+			unloaded = victim->UnloadAndTakeBlock(lock, request.context);
+		} catch (const OutOfMemoryException &) {
+			if (!request.spill_error) {
+				request.spill_error = std::current_exception();
 			}
 			continue;
 		}
-		victim->Unload(lock, context);
-		if (victim->IsUnloaded()) {
-			CountEviction(*victim);
-			freed += size;
+		if (!unloaded) {
+			continue;
+		}
+		reclaimed = true;
+		CountEviction(*victim);
+		freed += size;
+		if (request.buffer && unloaded->OwnsInternalBuffer() && unloaded->AllocSize() == request.reuse_size) {
+			*request.buffer = std::move(unloaded);
+			break;
 		}
 	}
 	return freed;
@@ -451,8 +456,8 @@ void BufferPool::ChangeLimit(idx_t limit, const char *exception_postscript) {
 	};
 	// evict again
 	shrink();
-	std::move(restore).Cancel();
 	GlobalObjectCache::Get().FollowMemoryLimit(limit);
+	std::move(restore).Cancel();
 }
 
 void BufferPool::SetAllocatorBulkDeallocationFlushThreshold(idx_t threshold) {
@@ -509,20 +514,12 @@ void BufferPool::FlushOnBulkDeallocation() {
 }
 
 std::vector<EvictionQueueInformation> BufferPool::GetEvictionQueueInfo() const {
-	static const char *QUEUE_TYPE_NAMES[] = {"BLOCK_AND_EXTERNAL_FILE", "REMOTE_FILE", "MANAGED_BUFFER", "TINY_BUFFER"};
 	std::vector<EvictionQueueInformation> result;
-	idx_t global_queue_index = 0;
-	for (idx_t type_idx = 0; type_idx < EVICTION_QUEUE_TYPES; type_idx++) {
-		const auto &type_queue_size = eviction_queue_sizes[type_idx];
-		for (idx_t local_queue_idx = 0; local_queue_idx < type_queue_size; local_queue_idx++) {
-			auto &queue = *queues[global_queue_index];
-			EvictionQueueInformation info;
-			info.queue_index = global_queue_index;
-			info.queue_type = QUEUE_TYPE_NAMES[type_idx];
-			info.approximate_size = queue.GetApproximateSize();
-			info.total_insertions = queue.GetTotalInsertions();
-			result.push_back(std::move(info));
-			global_queue_index++;
+	result.reserve(queues.size());
+	for (const auto &group : kQueueGroups) {
+		for (idx_t i = group.first; i < group.End(); ++i) {
+			const auto &queue = *queues[i];
+			result.emplace_back(i, group.name, queue.GetApproximateSize(), queue.GetTotalInsertions());
 		}
 	}
 	return result;

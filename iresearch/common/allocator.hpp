@@ -70,20 +70,26 @@ protected:
 };
 
 class Allocator final : public AllocatorBase {
+	friend class AllocatedData;
+	friend class ArenaAllocator;
+	friend class ClientBufferManager;
 	friend class StandardBufferManager;
 
 public:
 	// 281TB ought to be enough for anybody
 	static constexpr const idx_t MAXIMUM_ALLOC_SIZE = 281474976710656ULL;
+	static void CheckAllocationSize(idx_t size) {
+		if (!size || size >= MAXIMUM_ALLOC_SIZE) [[unlikely]] {
+			ThrowAllocationSizeError(size);
+		}
+	}
 
-	Allocator() noexcept : budget(gUnlimitedBudget) {
+	Allocator() noexcept = default;
+	explicit Allocator(SharedBudget &budget_p) noexcept : budget(&budget_p) {
 	}
-	explicit Allocator(BudgetRef budget_p) noexcept : budget(budget_p) {
-	}
-	Allocator(const Allocator &) = delete;
 	Allocator &operator=(const Allocator &) = delete;
 
-	BudgetRef Budget() const noexcept {
+	SharedBudget *Budget() const noexcept {
 		return budget;
 	}
 
@@ -92,37 +98,35 @@ public:
 	DUCKDB_API data_ptr_t ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t new_size);
 
 	AllocatedData Allocate(idx_t size) {
-		return AllocatedData(owner, AllocateData(size), size);
+		return AllocatedData(*this, AllocateData(size), size);
 	}
 	//! Allocate normally, requesting huge-page backing where supported. Advice failure is ignored.
 	DUCKDB_API AllocatedData TryAllocateHuge(idx_t size);
 
-	static Allocator &Get(ClientContext &) {
-		return DefaultAllocator();
-	}
-	static Allocator &Get(DatabaseInstance &) {
-		return DefaultAllocator();
-	}
-
 	DUCKDB_API static Allocator &DefaultAllocator();
 
 private:
-	Allocator(Allocator &root, const DatabaseInstance &db) noexcept
-	    : budget(root.Budget()), owner(root), requester(&db) {
+	Allocator &Owner() noexcept;
+	data_ptr_t Resize(data_ptr_t pointer, idx_t old_size, idx_t size);
+	Allocator(const Allocator &) noexcept = default;
+	[[noreturn]] static void ThrowAllocationSizeError(idx_t size);
+
+	Allocator(Allocator &root, const DatabaseInstance &db, ClientContext *context = nullptr) noexcept
+	    : budget(root.Budget()), requester(&db), client(context) {
 	}
 
-	bool IsCounted() const noexcept {
-		return budget != BudgetRef(gUnlimitedBudget);
-	}
-
-	BudgetRef budget;
-	Allocator &owner = *this;
+	SharedBudget *budget = nullptr;
 	const DatabaseInstance *requester = nullptr;
+	ClientContext *client = nullptr;
 };
 
 template <class T>
 T *AllocateArray(idx_t size) {
-	return (T *)Allocator::DefaultAllocator().AllocateData(size * sizeof(T));
+	idx_t bytes;
+	if (__builtin_mul_overflow(size, sizeof(T), &bytes)) [[unlikely]] {
+		throw std::bad_array_new_length();
+	}
+	return reinterpret_cast<T *>(Allocator::DefaultAllocator().AllocateData(bytes));
 }
 
 template <class T>
@@ -132,8 +136,14 @@ void DeleteArray(T *ptr, idx_t size) {
 
 template <typename T, typename... ARGS>
 T *AllocateObject(ARGS &&... args) {
-	auto data = Allocator::DefaultAllocator().AllocateData(sizeof(T));
-	return new (data) T(std::forward<ARGS>(args)...);
+	auto &allocator = Allocator::DefaultAllocator();
+	auto data = allocator.AllocateData(sizeof(T));
+	try {
+		return new (data) T(std::forward<ARGS>(args)...);
+	} catch (...) {
+		allocator.FreeData(data, sizeof(T));
+		throw;
+	}
 }
 
 template <typename T>

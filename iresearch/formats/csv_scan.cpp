@@ -659,7 +659,7 @@ CsvScan::~CsvScan() {
 
 void CsvScan::Prepare() {
 	prepared = true;
-	scratch_chunk.Initialize(Allocator::Get(global.context), std::vector<LogicalType> {LogicalType::VARCHAR});
+	scratch_chunk.Initialize(Allocator::DefaultAllocator(), std::vector<LogicalType> {LogicalType::VARCHAR});
 	fused_casts = global.protocol && global.lean_batches;
 	decoders.resize(global.columns.size());
 	parse_slots.resize(global.columns.size());
@@ -709,7 +709,7 @@ void CsvScan::ReserveParseRows(idx_t rows) {
 	parse_rows =
 	    decoded_text_shared ? STANDARD_VECTOR_SIZE : MinValue<idx_t>(NextPowerOfTwo(rows), STANDARD_VECTOR_SIZE);
 	parse_chunk.Destroy();
-	parse_chunk.Initialize(Allocator::Get(global.context), std::vector<LogicalType>(parse_slot_count, LogicalType::VARCHAR),
+	parse_chunk.Initialize(Allocator::DefaultAllocator(), std::vector<LogicalType>(parse_slot_count, LogicalType::VARCHAR),
 	                       parse_rows);
 }
 

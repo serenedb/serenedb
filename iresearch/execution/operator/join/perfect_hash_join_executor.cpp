@@ -255,7 +255,7 @@ bool PerfectHashJoinExecutor::TemplatedFillSelectionVectorBuild(const Vector &so
 class PerfectHashJoinState : public OperatorState {
 public:
 	PerfectHashJoinState(ClientContext &context, const PhysicalHashJoin &join) : probe_executor(context) {
-		join_keys.Initialize(Allocator::Get(context), join.condition_types);
+		join_keys.Initialize(Allocator::DefaultAllocator(), join.condition_types);
 		for (auto &cond : join.conditions) {
 			probe_executor.AddExpression(cond.GetLHS());
 		}

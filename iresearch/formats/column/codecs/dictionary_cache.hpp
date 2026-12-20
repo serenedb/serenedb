@@ -42,7 +42,7 @@ class DecodedDictionary final : public duckdb::ObjectCacheEntry {
                     uint64_t bytes) noexcept
     : _dictionary{std::move(dictionary)}, _bytes{bytes} {}
 
-  duckdb::optional_idx GetEstimatedCacheMemory() const final { return _bytes; }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes; }
 
   const duckdb::buffer_ptr<duckdb::DictionaryEntry>& Dictionary()
     const noexcept {
@@ -59,9 +59,7 @@ class DecodedFrame final : public duckdb::ObjectCacheEntry {
   explicit DecodedFrame(ScratchVector<uint8_t> bytes) noexcept
     : _bytes{std::move(bytes)} {}
 
-  duckdb::optional_idx GetEstimatedCacheMemory() const final {
-    return _bytes.size();
-  }
+  duckdb::idx_t GetEstimatedCacheMemory() const final { return _bytes.size(); }
 
   std::span<const uint8_t> Bytes() const noexcept { return _bytes; }
 

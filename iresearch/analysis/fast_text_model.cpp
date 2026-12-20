@@ -35,7 +35,7 @@ size_t MatrixBytes(const std::shared_ptr<const fasttext::DenseMatrix>& m) {
 
 }  // namespace
 
-duckdb::optional_idx Model::GetEstimatedCacheMemory() const {
+duckdb::idx_t Model::GetEstimatedCacheMemory() const {
   return MatrixBytes(getInputMatrix()) + MatrixBytes(getOutputMatrix());
 }
 

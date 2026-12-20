@@ -32,8 +32,8 @@ namespace {
 
 void EncodeKeyFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
-  KeyEncoder{duckdb::Allocator::Get(state.GetContext()), args.GetTypes()}
-    .Encode(args, result);
+  KeyEncoder{duckdb::Allocator::DefaultAllocator(), args.GetTypes()}.Encode(
+    args, result);
 }
 
 }  // namespace

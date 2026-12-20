@@ -24,16 +24,20 @@ ParquetFileMetadataCache::ParquetFileMetadataCache(std::unique_ptr<ParquetFooter
       footer_size(footer_size), validation(handle.GetValidationInfo()) {
 }
 
-optional_idx ParquetFileMetadataCache::GetEstimatedCacheMemory() const {
-	// Base memory consumption
-	idx_t memory = sizeof(*this);
+idx_t ParquetFileMetadataCache::GetEstimatedCacheMemory() const {
+	return UnaccountedMemory() + footer->arena.AllocationSize() + footer->crypto_bytes.len +
+	       (footer->copy.GetAllocator() && footer->copy.GetAllocator()->Budget() ? footer->size : 0);
+}
 
-	memory += sizeof(ParquetFooterView) + footer->size + footer->arena.SizeInBytes();
+idx_t ParquetFileMetadataCache::UnaccountedMemory() const {
+	idx_t memory = sizeof(*this) + sizeof(ParquetFooterView);
+	if (!footer->copy.GetAllocator() || !footer->copy.GetAllocator()->Budget()) {
+		memory += footer->size;
+	}
 	if (geo_metadata) {
 		memory +=
 		    sizeof(GeoParquetFileMetadata) + geo_metadata->GetColumnMeta().size() * sizeof(GeoParquetColumnMetadata);
 	}
-	memory += footer->crypto_bytes.len;
 
 	memory += validation.version_tag.size();
 

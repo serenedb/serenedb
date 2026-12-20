@@ -60,7 +60,7 @@ CsvSniffScanner::CsvSniffScanner(std::shared_ptr<CSVBufferManager> buffer_manage
 	global = std::make_unique<CsvScanGlobal>(context, state_machine->options, std::move(source));
 	scan = std::make_unique<CsvScan>(*global);
 	scan->Start(0);
-	auto &allocator = Allocator::Get(context);
+	auto &allocator = Allocator::DefaultAllocator();
 	chunk.Initialize(allocator, types);
 	part.Initialize(allocator, types);
 }
@@ -147,7 +147,7 @@ CsvColumnCounter::CsvColumnCounter(std::shared_ptr<CSVBufferManager> buffer_mana
 		start = 0;
 	}
 	source = std::make_unique<CsvSniffSource>(*buffer_manager);
-	ranges = std::make_unique<RowRanges>(Allocator::Get(buffer_manager->context), *source, 0, NumericLimits<idx_t>::Maximum(),
+	ranges = std::make_unique<RowRanges>(Allocator::DefaultAllocator(), *source, 0, NumericLimits<idx_t>::Maximum(),
 	                              DConstants::INVALID_INDEX);
 	window = std::make_unique<RowWindow>(*ranges);
 	window->StartViews(start);

@@ -32,7 +32,7 @@ static void SetJemallocCTL(const char *name) {
 
 template <class T>
 static T GetJemallocCTL(const char *name) {
-	T result;
+	T result {};
 	size_t len = sizeof(T);
 	JemallocCTL(name, &result, &len, nullptr, 0);
 	return result;

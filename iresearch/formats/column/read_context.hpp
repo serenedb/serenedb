@@ -61,11 +61,15 @@ class ReadContext final : public BlockManager {
   void SetReadAhead(bool read_ahead) noexcept { _read_ahead = read_ahead; }
   bool MergeRead() const noexcept { return _merge_read; }
   void SetMergeRead(bool merge_read) noexcept { _merge_read = merge_read; }
-  const duckdb::GlobalObjectCache::Scope* Cache() const noexcept {
+  const duckdb::GlobalObjectCache::Handle& Cache() const noexcept {
     return _cache;
   }
+  void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
+    _cache = std::move(cache);
+  }
   void SetCache(const duckdb::GlobalObjectCache::Scope* cache) noexcept {
-    _cache = cache;
+    using Handle = duckdb::GlobalObjectCache::Handle;
+    _cache = cache ? Handle{*cache} : Handle{*_db};
   }
   bool Streams() const noexcept { return _merge_read && _streams; }
   void SetStreams(bool streams) noexcept { _streams = streams; }
@@ -82,8 +86,7 @@ class ReadContext final : public BlockManager {
     uint64_t cache_id = 0;
     uint64_t file_offset = 0;
     std::atomic<bool>* touched = nullptr;
-    const duckdb::DatabaseInstance* db = nullptr;
-    const duckdb::GlobalObjectCache::Scope* cache = nullptr;
+    duckdb::GlobalObjectCache::Handle cache;
     bool streams = false;
   };
 
@@ -109,7 +112,7 @@ class ReadContext final : public BlockManager {
   bool _random_access = false;
   bool _read_ahead = true;
   bool _merge_read = false;
-  const duckdb::GlobalObjectCache::Scope* _cache = nullptr;
+  duckdb::GlobalObjectCache::Handle _cache;
   bool _streams = false;
 };
 

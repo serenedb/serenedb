@@ -200,7 +200,7 @@ int64_t CachingFileSystemWrapper::Read(FileHandle &handle, void *buffer, int64_t
 		auto &wrapper = handle.Cast<CachingFileHandleWrapper>();
 		if (!wrapper.ahead) {
 			auto &db = caching_handle->GetDatabase();
-			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::Get(db),
+			wrapper.ahead_source = std::make_unique<RemoteRowSource>(handle, caching_handle->GetFileSize(), Allocator::DefaultAllocator(),
 			                                                  TaskScheduler::GetScheduler(db));
 			wrapper.ahead = wrapper.ahead_source->Cursor();
 		}

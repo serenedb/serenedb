@@ -56,7 +56,7 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(ClientContext &
 	    std::make_unique<ColumnDataCollection>(context, result_types, ColumnDataAllocatorType::IN_MEMORY_ALLOCATOR);
 	if (exported.IsSuccess()) {
 		DataChunk chunk;
-		chunk.Initialize(Allocator::Get(context), result_types);
+		chunk.Initialize(Allocator::DefaultAllocator(), result_types);
 		if (keyed) {
 			chunk.data[0].Append(Value("sql"));
 		}

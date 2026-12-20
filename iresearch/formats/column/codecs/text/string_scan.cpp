@@ -48,7 +48,7 @@ std::shared_ptr<DecodedDictionary> CachedDictionary(
     return nullptr;
   }
   return duckdb::GlobalObjectCache::Get().Get<DecodedDictionary>(
-    *slot.db, SegmentCacheKey(slot.cache_id, slot.file_offset), slot.cache);
+    slot.cache, SegmentCacheKey(slot.cache_id, slot.file_offset));
 }
 
 std::string_view SymbolTable(const ColumnSegment& segment, const Header& h,

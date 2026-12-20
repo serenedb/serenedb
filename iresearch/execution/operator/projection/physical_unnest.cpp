@@ -30,7 +30,7 @@ public:
 		}
 		null_counts.resize(list_data_types.size());
 
-		auto &allocator = Allocator::Get(context);
+		auto &allocator = Allocator::DefaultAllocator();
 		list_data.Initialize(allocator, list_data_types);
 
 		list_vector_data.resize(list_data.ColumnCount());

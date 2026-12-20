@@ -20,10 +20,9 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <iresearch/utils/crypto_hash.hpp>
 #include <memory>
+#include <string_view>
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
@@ -38,10 +37,9 @@ Tokenizer::ptr MakeSynonyms(const typename Owner::Options& options,
   Md5 hash;
   hash.Update(options.synonyms_text);
   const auto hex = ToHex(hash.Finish());
-  const auto key =
-    absl::StrCat(Owner::State::ObjectType(), ":", std::string_view{hex});
   auto state = ctx.cache.GetOrBuild<typename Owner::State>(
-    key, [&] { return Owner::MakeState(options.synonyms_text); });
+    std::string_view{hex},
+    [&] { return Owner::MakeState(options.synonyms_text); });
   return std::make_unique<Owner>(std::move(state));
 }
 

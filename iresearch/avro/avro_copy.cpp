@@ -1137,7 +1137,7 @@ private:
 };
 
 std::unique_ptr<CopyRowsEncoder> WriteAvroBindData::MakeEncoder(ClientContext &context) const {
-	return std::make_unique<AvroCopyEncoder>(Allocator::Get(context), *this);
+	return std::make_unique<AvroCopyEncoder>(Allocator::DefaultAllocator(), *this);
 }
 
 std::unique_ptr<FunctionData> WriteAvroBind(ClientContext &context, CopyFunctionBindInput &input,

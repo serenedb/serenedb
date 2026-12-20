@@ -441,7 +441,7 @@ WindowBoundariesState::WindowBoundariesState(ExecutionContext &context, const Wi
 	}
 
 	std::vector<LogicalType> bounds_types(8, LogicalType(LogicalTypeId::UBIGINT));
-	bounds.Initialize(Allocator::Get(context.client), bounds_types);
+	bounds.Initialize(Allocator::DefaultAllocator(), bounds_types);
 }
 
 void WindowBoundariesState::Finalize(CollectionPtr collection) {

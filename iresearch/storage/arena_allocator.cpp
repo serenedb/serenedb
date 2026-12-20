@@ -17,6 +17,7 @@ ArenaAllocator::~ArenaAllocator() {
 }
 
 void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
+	Allocator::CheckAllocationSize(min_size);
 	// start off with either (1) initial capacity (if we have no block) or (2) capacity of the previous block
 	idx_t capacity = head ? std::bit_floor(head->maximum_size + sizeof(ArenaChunk)) : initial_capacity;
 	// capacity of the previous block can be bigger than the max capacity if we allocate len > max capacity
@@ -28,11 +29,7 @@ void ArenaAllocator::AllocateNewBlock(idx_t min_size) {
 	if (capacity < ARENA_ALLOCATOR_MAX_CAPACITY) {
 		capacity *= 2;
 	}
-	// we double the size until we can fit `len`
-	// this is generally only relevant if len is very large
-	while (capacity < min_size) {
-		capacity *= 2;
-	}
+	capacity = MaxValue(capacity, std::bit_ceil(min_size));
 	if (capacity < min_size + sizeof(ArenaChunk)) {
 		capacity += sizeof(ArenaChunk);
 	}
@@ -59,6 +56,10 @@ void ArenaAllocator::FreeChunks(ArenaChunk *chunk) {
 }
 
 data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size, idx_t size) {
+	if (!pointer) {
+		D_ASSERT(old_size == 0);
+		return Allocate(size);
+	}
 	if (old_size == size) {
 		// nothing to do
 		return pointer;
@@ -77,12 +78,7 @@ data_ptr_t ArenaAllocator::Reallocate(data_ptr_t pointer, idx_t old_size, idx_t 
 }
 
 data_ptr_t ArenaAllocator::ReallocateAligned(data_ptr_t pointer, idx_t old_size, idx_t size) {
-	AlignNext();
-	return Reallocate(pointer, old_size, AlignValue<idx_t>(size));
-}
-
-void ArenaAllocator::FreeAll() {
-	Destroy();
+	return Reallocate(pointer, old_size, AlignAllocation(size));
 }
 
 void ArenaAllocator::FreeOlderChunks() {

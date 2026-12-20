@@ -250,7 +250,7 @@ void TupleDataCollection::InitializeAppend(TupleDataAppendState &append_state, s
 void TupleDataCollection::InitializeAppend(TupleDataPinState &pin_state, TupleDataPinProperties properties) {
 	pin_state.properties = properties;
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 }
 
@@ -430,7 +430,7 @@ void TupleDataCollection::CommitCursor(TupleDataCursor &cursor) {
 
 void TupleDataCollection::AdvanceCursor(TupleDataPinState &pin_state, TupleDataCursor &cursor, const idx_t heap_size) {
 	if (segments.empty()) {
-		segments.emplace_back(stl_allocator->MakeUnsafePtr<TupleDataSegment>(allocator));
+		segments.emplace_back(stl_allocator->MakePtr<TupleDataSegment>(allocator));
 	}
 	CommitCursor(cursor);
 	auto &segment = *segments.back();

@@ -90,7 +90,7 @@ std::unique_ptr<PerfectAggregateHashTable> PhysicalPerfectHashAggregate::CreateH
 class PerfectHashAggregateGlobalState : public GlobalSinkState {
 public:
 	PerfectHashAggregateGlobalState(const PhysicalPerfectHashAggregate &op, ClientContext &context)
-	    : ht(op.CreateHT(Allocator::Get(context), context)) {
+	    : ht(op.CreateHT(Allocator::DefaultAllocator(), context)) {
 	}
 
 	//! The lock for updating the global aggregate state
@@ -157,7 +157,7 @@ SinkResultType PhysicalPerfectHashAggregate::Sink(ExecutionContext &context, Dat
 	D_ASSERT(aggregate_input_chunk.ColumnCount() == 0 || group_chunk.size() == aggregate_input_chunk.size());
 
 	if (!lstate.ht) {
-		lstate.ht = CreateHT(Allocator::Get(context.client), context.client);
+		lstate.ht = CreateHT(Allocator::DefaultAllocator(), context.client);
 	}
 	lstate.ht->AddChunk(group_chunk, aggregate_input_chunk);
 	return SinkResultType::NEED_MORE_INPUT;

@@ -19,7 +19,7 @@ void ClientBoxRendererContext::CastToVarchar(DataChunk &source, DataChunk &resul
 }
 
 Allocator &ClientBoxRendererContext::GetAllocator() {
-	return Allocator::Get(context);
+	return Allocator::DefaultAllocator();
 }
 
 } // namespace duckdb

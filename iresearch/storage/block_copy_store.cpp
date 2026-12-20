@@ -37,6 +37,10 @@ std::string BlockCopyStore::PathOf(const BlockCopyName &name) const {
 	return FileSystem::GetFileSystem(db).JoinPath(directory, name.ToString());
 }
 
+BlockCopyStore::~BlockCopyStore() {
+	BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] -= bytes;
+}
+
 void BlockCopyStore::Load(idx_t limit) {
 	auto &fs = FileSystem::GetFileSystem(db);
 	if (!fs.DirectoryExists(directory)) {
@@ -94,6 +98,7 @@ void BlockCopyStore::Load(idx_t limit) {
 		auto &copy = found[kept];
 		entries.emplace(copy.name, Entry {copy.size, 0, 0, unheld.insert(unheld.end(), copy.name)});
 	}
+	BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += total;
 	bytes = total;
 }
 
@@ -109,6 +114,7 @@ void BlockCopyStore::EraseLocked(Entries::iterator entry) {
 		unheld.erase(entry->second.unheld);
 	}
 	bytes -= entry->second.size;
+	BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] -= entry->second.size;
 	files.DecreaseSizeOnDisk(entry->second.size);
 	entries.erase(entry);
 }
@@ -195,6 +201,7 @@ bool BlockCopyStore::TryWrite(QueryContext context, const BlockCopyName &name, F
 		}
 		files.ReserveSizeOnDisk(size);
 		bytes += size;
+		BufferPool::Get().evicted_data_per_tag[uint8_t(MemoryTag::EXTERNAL_FILE_CACHE)] += size;
 		write = ++writes;
 		entries.emplace(name, Entry {size, 1, write, unheld.end()});
 	}

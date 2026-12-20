@@ -23,7 +23,6 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/memory_file_system.hpp"
@@ -61,7 +60,6 @@ DBConfig::~DBConfig() {
 
 DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::DATABASE) {
 	config.is_user_config = false;
-	object_cache = GlobalObjectCache::Get().Register();
 }
 
 DatabaseInstance::~DatabaseInstance() {
@@ -71,7 +69,7 @@ DatabaseInstance::~DatabaseInstance() {
 	}
 	// destroy child elements
 	connection_manager.reset();
-	GlobalObjectCache::Get().Unregister(object_cache);
+	object_cache.Close();
 	shared_object_cache.reset();
 	if (external_file_cache) {
 		external_file_cache->StopFetching();
@@ -94,7 +92,6 @@ DatabaseInstance::~DatabaseInstance() {
 
 	buffer_manager.reset();
 
-	BlockAllocator::Get().FlushAll();
 	if (registered_with_buffer_pool) {
 		BufferPool::Get().CloseDatabase();
 	}
@@ -197,6 +194,8 @@ std::shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(Clien
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
 	InitializeInstance(nullptr, user_config);
 	StartScheduler();
+	BufferPool::Get().OpenDatabase(config);
+	registered_with_buffer_pool = true;
 }
 
 void DatabaseInstance::StartScheduler() {
@@ -653,8 +652,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	if (new_config.secret_manager) {
 		config.secret_manager = std::move(new_config.secret_manager);
 	}
-	BufferPool::Get().OpenDatabase(config);
-	registered_with_buffer_pool = true;
 	if (new_config.options.maximum_threads == DConstants::INVALID_INDEX) {
 		config.options.maximum_threads =
 		    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);

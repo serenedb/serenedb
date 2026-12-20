@@ -8,7 +8,8 @@
 
 #pragma once
 
-#include <concepts>
+#include <absl/cleanup/cleanup.h>
+
 #include <cstring>
 #include <map>
 #include <utility>
@@ -16,7 +17,6 @@
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/string_map_set.hpp"
-#include "iresearch/storage/arena_allocator.hpp"
 
 namespace duckdb {
 
@@ -33,27 +33,18 @@ class OwningStringMap {
   using const_iterator = typename STRING_MAP_TYPE::const_iterator;
 
  public:
-  template<std::derived_from<AllocatorBase> A>
-  explicit OwningStringMap(A& allocator)
-    : allocator(allocator), is_arena(std::same_as<A, ArenaAllocator>) {}
+  explicit OwningStringMap(AllocatorBase& allocator) : allocator(allocator) {}
+  OwningStringMap(const OwningStringMap&) = delete;
+  OwningStringMap& operator=(const OwningStringMap&) = delete;
   ~OwningStringMap() { Destroy(); }
 
   std::pair<iterator, bool> insert(
     value_type entry) {  // NOLINT: match std style
-    if (entry.first.IsInlined()) {
-      return map.insert(std::move(entry));
-    } else {
-      return map.insert(
-        std::make_pair(CopyString(entry.first), std::move(entry.second)));
-    }
+    return emplace(std::move(entry));
   }
   std::pair<iterator, bool> emplace(
     value_type&& entry) {  // NOLINT: match std style
-    auto it = find(entry.first);
-    if (it != end()) {
-      return std::make_pair(it, false);
-    }
-    return insert(std::move(entry));
+    return TryEmplace(entry.first, std::move(entry.second));
   }
   size_type erase(const key_type& k) {  // NOLINT: match std style
     auto entry = map.find(k);
@@ -96,19 +87,11 @@ class OwningStringMap {
     return map.find(k);
   }
 
-  mapped_type& operator[](const key_type& k) { return GetOrCreate(k); }
-  mapped_type& operator[](key_type&& k) { return GetOrCreate(std::move(k)); }
-
- private:
-  inline string_t GetInsertionString(string_t input_str) {
-    if (input_str.IsInlined()) {
-      // inlined strings can be inserted directly
-      return input_str;
-    } else {
-      return CopyString(input_str);
-    }
+  mapped_type& operator[](const key_type& key) {
+    return TryEmplace(key).first->second;
   }
 
+ private:
   inline string_t CopyString(string_t input_str) {
     D_ASSERT(!input_str.IsInlined());
     // if the string is not inlined we need to allocate space for it
@@ -120,34 +103,39 @@ class OwningStringMap {
     return string_t(char_ptr_cast(string_memory), input_str_size);
   }
 
-  mapped_type& GetOrCreate(key_type k) {
-    auto entry = map.find(k);
-    if (entry != map.end()) {
-      return entry->second;
+  template<typename... Args>
+  std::pair<iterator, bool> TryEmplace(const key_type& key, Args&&... args) {
+    if (key.IsInlined()) {
+      return map.try_emplace(key, std::forward<Args>(args)...);
     }
-    auto result = insert(std::make_pair(k, mapped_type()));
-    return result.first->second;
+    if (auto it = map.find(key); it != map.end()) {
+      return {it, false};
+    }
+    const auto owned = CopyString(key);
+    absl::Cleanup release = [&] { DestroyString(owned); };
+    auto result = map.try_emplace(owned, std::forward<Args>(args)...);
+    if (result.second) {
+      std::move(release).Cancel();
+    }
+    return result;
   }
 
   void DestroyString(const string_t& str) const {
-    if (is_arena || str.IsInlined()) {
+    if (str.IsInlined()) {
       return;
     }
     allocator.FreeData(data_ptr_cast(str.GetDataWriteable()), str.GetSize());
   }
 
   void Destroy() {
-    if (!is_arena) {
-      for (auto& str : map) {
-        DestroyString(str.first);
-      }
+    for (const auto& str : map) {
+      DestroyString(str.first);
     }
     map.clear();
   }
 
  private:
   AllocatorBase& allocator;
-  const bool is_arena;
   STRING_MAP_TYPE map;
 };
 

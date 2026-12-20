@@ -332,7 +332,7 @@ public:
 		}
 		slot.get() = std::make_unique<BoundReferenceExpression>(domain.type, 0);
 		executor = std::make_unique<ExpressionExecutor>(context, *expression);
-		input.Initialize(Allocator::Get(context), std::vector<LogicalType> {domain.type});
+		input.Initialize(Allocator::DefaultAllocator(), std::vector<LogicalType> {domain.type});
 	}
 
 	const LogicalType &ResultType() const {

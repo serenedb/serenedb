@@ -307,13 +307,13 @@ class FrameReader {
       return Data(m);
     }
     ScratchVector<uint8_t> admitted;
-    if (_slot.db && Admitted()) {
+    if (_slot.cache && Admitted()) {
       if (_segment_key.empty()) {
         _segment_key = SegmentCacheKey(_slot.cache_id, _slot.file_offset);
       }
       FrameCacheKey(_segment_key, frame, _key);
       auto& cache = duckdb::GlobalObjectCache::Get();
-      if (auto hit = cache.Get<DecodedFrame>(*_slot.db, _key, _slot.cache);
+      if (auto hit = cache.template Get<DecodedFrame>(_slot.cache, _key);
           hit && hit->Bytes().size() == m.frame.raw_len) {
         held = std::move(hit);
         return held->Bytes().data();
@@ -344,7 +344,7 @@ class FrameReader {
     }
     if (!admitted.empty()) {
       held = std::make_shared<DecodedFrame>(std::move(admitted));
-      duckdb::GlobalObjectCache::Get().Put(*_slot.db, _key, held, _slot.cache);
+      duckdb::GlobalObjectCache::Get().Put(_slot.cache, _key, held);
     }
     return dst;
   }

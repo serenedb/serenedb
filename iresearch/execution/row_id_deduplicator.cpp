@@ -12,7 +12,7 @@ RowIdDeduplicator::RowIdDeduplicator(ClientContext &context, std::vector<Logical
 		throw InternalException("Cannot deduplicate an empty row ID");
 	}
 	row_id_chunk.InitializeEmpty(row_id_types);
-	hash_table = std::make_unique<GroupedAggregateHashTable>(context, Allocator::Get(context), row_id_types);
+	hash_table = std::make_unique<GroupedAggregateHashTable>(context, Allocator::DefaultAllocator(), row_id_types);
 }
 
 RowIdDeduplicator::~RowIdDeduplicator() {

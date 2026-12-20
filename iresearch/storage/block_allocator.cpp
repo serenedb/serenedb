@@ -196,10 +196,7 @@ static data_ptr_t CheckAllocation(void *pointer, const idx_t size) {
 }
 
 static void CheckUnpooledAllocation(const idx_t size) {
-	if (size >= Allocator::MAXIMUM_ALLOC_SIZE) {
-		throw InternalException("Requested allocation size of %llu is out of range - maximum allocation size is %llu",
-		                        size, Allocator::MAXIMUM_ALLOC_SIZE);
-	}
+	Allocator::CheckAllocationSize(size);
 	SDB_IF_FAILURE("unpooled_allocation_failure") {
 		CheckAllocation(nullptr, size);
 	}
@@ -219,8 +216,23 @@ data_ptr_t BlockAllocator::ReallocateUnpooled(const data_ptr_t pointer, const id
 	return CheckAllocation(std::realloc(pointer, new_size), new_size);
 }
 
-void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
+void BlockAllocator::ValidateSize(idx_t bytes) const {
+	if (bytes > virtual_memory_size || DivBlockSize(bytes) > std::numeric_limits<uint32_t>::max()) {
+		throw InvalidInputException("The \"block_allocator_size\" setting cannot be greater than the virtual memory "
+		                            "size (virtual memory size: %llu)", virtual_memory_size);
+	}
+}
+
+void BlockAllocator::Resize(idx_t bytes) {
+	ValidateSize(bytes);
+	Resize(bytes, false);
+}
+
+void BlockAllocator::Resize(const idx_t new_physical_memory_size, bool grow_only) {
 	absl::MutexLock guard(physical_memory_lock);
+	if (grow_only && new_physical_memory_size <= physical_memory_size) {
+		return;
+	}
 
 	if (new_physical_memory_size != 0 && !IsActive()) {
 		virtual_memory_space = AllocateVirtualMemory(virtual_memory_size);
@@ -233,20 +245,15 @@ void BlockAllocator::Resize(const idx_t new_physical_memory_size) {
 		throw InvalidInputException("The \"block_allocator_size\" setting cannot be reduced (current: %llu)",
 		                            physical_memory_size.load());
 	}
-	if (new_physical_memory_size > virtual_memory_size) {
-		throw InvalidInputException("The \"block_allocator_size\" setting cannot be greater than the virtual memory "
-		                            "size (virtual memory size: %llu)",
-		                            virtual_memory_size);
-	}
 
 	// Enqueue block IDs efficiently in batches
 	uint32_t block_ids[STANDARD_VECTOR_SIZE];
 	const auto start = NumericCast<uint32_t>(DivBlockSize(physical_memory_size));
 	const auto end = NumericCast<uint32_t>(DivBlockSize(new_physical_memory_size));
-	for (auto block_id = start; block_id < end; block_id += STANDARD_VECTOR_SIZE) {
+	for (idx_t block_id = start; block_id < end; block_id += STANDARD_VECTOR_SIZE) {
 		const auto next = MinValue<idx_t>(end - block_id, STANDARD_VECTOR_SIZE);
 		for (uint32_t i = 0; i < next; i++) {
-			block_ids[i] = block_id + i;
+			block_ids[i] = static_cast<uint32_t>(block_id + i);
 		}
 		untouched->q.enqueue_bulk(block_ids, next);
 	}
@@ -268,8 +275,8 @@ bool BlockAllocator::IsEnabled() const {
 }
 
 bool BlockAllocator::IsInPool(const data_ptr_t pointer) const {
-	const auto virtual_memory_space_loaded = virtual_memory_space.load(std::memory_order_relaxed);
-	return pointer >= virtual_memory_space_loaded && pointer < virtual_memory_space_loaded + virtual_memory_size;
+	const auto base = reinterpret_cast<uintptr_t>(virtual_memory_space.load(std::memory_order_relaxed));
+	return base && reinterpret_cast<uintptr_t>(pointer) - base < virtual_memory_size;
 }
 
 idx_t BlockAllocator::ModuloBlockSize(const idx_t n) const {
@@ -307,7 +314,7 @@ data_ptr_t BlockAllocator::AllocateData(const idx_t size) const {
 
 void BlockAllocator::FreeData(const data_ptr_t pointer, const idx_t size) const {
 	deallocated_since_flush.fetch_add(size, std::memory_order_relaxed);
-	if (!IsActive() || !IsInPool(pointer)) {
+	if (!IsInPool(pointer)) {
 		return FreeUnpooled(pointer);
 	}
 	D_ASSERT(size == block_size);
@@ -375,7 +382,7 @@ void BlockAllocator::AddDeallocated(const idx_t size) const {
 }
 
 void BlockAllocator::FreeInternal(const idx_t extra_memory) const {
-	auto count = DivBlockSize(extra_memory);
+	auto count = DivBlockSize(MinValue(extra_memory, GetPhysicalMemorySize()));
 	std::vector<uint32_t> to_free_buffer;
 	to_free_buffer.resize(count);
 	count = touched->q.try_dequeue_bulk(to_free_buffer.begin(), count);

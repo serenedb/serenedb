@@ -45,7 +45,7 @@ AggregateFilterData::AggregateFilterData(ClientContext &context, const Expressio
 	if (payload_types.empty()) {
 		return;
 	}
-	filtered_payload.Initialize(Allocator::Get(context), payload_types);
+	filtered_payload.Initialize(Allocator::DefaultAllocator(), payload_types);
 }
 
 idx_t AggregateFilterData::ApplyFilter(DataChunk &payload) {

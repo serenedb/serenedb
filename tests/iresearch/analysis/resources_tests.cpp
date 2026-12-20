@@ -74,7 +74,7 @@ TEST_F(SharedResourcesTest, stopwords_digest_distinguishes_word_boundaries) {
 TEST_F(SharedResourcesTest, resource_dies_with_last_user_and_is_accounted) {
   const auto before = pool.GetUsedMemory();
   auto a = Stopwords({"aaaaaaaaaa", "bbbbbbbbbb"});
-  const auto bytes = a->GetEstimatedCacheMemory().GetIndex();
+  const auto bytes = a->GetEstimatedCacheMemory();
   ASSERT_GT(bytes, 0u);
   EXPECT_EQ(before + bytes, pool.GetUsedMemory());
   EXPECT_EQ(bytes, cache.GetMemoryUsage());
@@ -131,11 +131,19 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
   auto second = TokenizerPool::Acquire(pool_a, nullptr);
   auto* first_raw = first.get();
   auto* second_raw = second.get();
+  const auto before = pool.GetUsedMemory();
   first.reset();
+  const auto one = object_cache.GetCurrentMemory();
+  EXPECT_GT(one, 0);
+  EXPECT_EQ(before + one, pool.GetUsedMemory());
   second.reset();
+  EXPECT_EQ(2 * one, object_cache.GetCurrentMemory());
+  EXPECT_EQ(before + 2 * one, pool.GetUsedMemory());
   EXPECT_EQ(2u, pool_a->IdleCount());
   const auto second_again = TokenizerPool::Acquire(pool_a, nullptr);
+  EXPECT_EQ(one, object_cache.GetCurrentMemory());
   const auto first_again = TokenizerPool::Acquire(pool_a, nullptr);
+  EXPECT_EQ(before, pool.GetUsedMemory());
   EXPECT_EQ(second_raw, second_again.get());
   EXPECT_EQ(first_raw, first_again.get());
   EXPECT_EQ(0u, pool_a->IdleCount());

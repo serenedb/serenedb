@@ -500,11 +500,9 @@ struct DictionaryScan final : SegmentScanState {
     const auto bytes = entries.CacheBytes();
     auto& cache = duckdb::GlobalObjectCache::Get();
     if (cache.CanAdmit(bytes)) {
-      cache.Put(
-        *cache_slot.db,
-        SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
-        std::make_shared<DecodedDictionary>(entries.dictionary, bytes),
-        cache_slot.cache);
+      cache.Put(cache_slot.cache,
+                SegmentCacheKey(cache_slot.cache_id, cache_slot.file_offset),
+                std::make_shared<DecodedDictionary>(entries.dictionary, bytes));
     }
   }
 

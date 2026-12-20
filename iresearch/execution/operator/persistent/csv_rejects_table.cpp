@@ -47,7 +47,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
 	if (rejects_scan_exist || rejects_error_exist) {
-		if (auto existing = cache.Get<CSVRejectsTable>(*context.db, key)) {
+		if (auto existing = cache.Get<CSVRejectsTable>(context, key)) {
 			return existing;
 		}
 		throw BinderException(absl::StrCat(
@@ -60,7 +60,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
 
-	return cache.GetOrCreate<CSVRejectsTable>(*context.db, key, rejects_scan, rejects_error);
+	return cache.GetOrCreate<CSVRejectsTable>(context, key, rejects_scan, rejects_error);
 }
 
 idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count) {

@@ -14,6 +14,7 @@
 #include "iresearch/common/file_buffer.hpp"
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/query_context.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/storage/block_allocator.hpp"
@@ -21,9 +22,11 @@
 #include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
 
+#include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
 
 #include <array>
+#include <exception>
 #include <vector>
 
 namespace duckdb {
@@ -34,15 +37,18 @@ struct EvictionQueue;
 //! The BufferPool is in charge of handling memory management for every database of the process. It defines the memory
 //! limit and implements priority eviction among all users of the pool.
 class BufferPool {
+	friend class absl::NoDestructor<BufferPool>;
+	friend class Allocator;
 	friend class BlockMemory;
 	friend class BlockHandle;
 	friend class BlockManager;
+	friend class BlockCopyStore;
 	friend class BufferManager;
 	friend class StandardBufferManager;
 
-public:
 	BufferPool();
 
+public:
 	static BufferPool &Get();
 
 	void OpenDatabase(DBConfig &config);
@@ -68,7 +74,7 @@ public:
 	Allocator &GetBufferAllocator() {
 		return buffer_allocator;
 	}
-	bool ReclaimMemory(idx_t bytes, const DatabaseInstance *requester = nullptr);
+	bool ReclaimMemory(idx_t bytes, const DatabaseInstance *requester = nullptr, ClientContext *client = nullptr);
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
@@ -95,10 +101,14 @@ private:
 	                           std::unique_ptr<FileBuffer> *buffer = nullptr);
 	bool EvictAny(QueryContext context, idx_t bytes, const DatabaseInstance *requester = nullptr,
 	              idx_t reuse_size = 0, std::unique_ptr<FileBuffer> *buffer = nullptr);
-	bool EvictOrAwait(QueryContext context, idx_t bytes, idx_t reuse_size, std::unique_ptr<FileBuffer> *buffer);
-	idx_t EvictQueues(QueryContext context, idx_t bytes, idx_t reuse_size, std::unique_ptr<FileBuffer> *buffer);
-	idx_t EvictQueue(QueryContext context, EvictionQueue &queue, idx_t bytes, idx_t keep, idx_t reuse_size,
-	                 std::unique_ptr<FileBuffer> *buffer);
+	struct EvictionRequest {
+		QueryContext context;
+		idx_t reuse_size;
+		std::unique_ptr<FileBuffer> *buffer;
+		std::exception_ptr spill_error;
+	};
+	idx_t EvictQueues(EvictionRequest &request, idx_t bytes);
+	idx_t EvictQueue(EvictionRequest &request, EvictionQueue &queue, idx_t bytes, idx_t keep);
 	bool ShrinkTo(idx_t limit);
 	void ChangeLimit(idx_t limit, const char *exception_postscript) ABSL_EXCLUSIVE_LOCKS_REQUIRED(limit_lock);
 
@@ -106,6 +116,7 @@ private:
 	void FlushAllocator(optional_idx extra_memory = optional_idx());
 	//! Flush the allocator if the memory freed since the last flush could push resident memory past the limit
 	void FlushOnBulkDeallocation();
+	void FlushAfterAllocation(idx_t bytes);
 	//! Freed memory that has to accumulate before the allocator is flushed
 	idx_t GetBulkDeallocationFlushThreshold() const;
 
@@ -118,17 +129,6 @@ private:
 	void CountEviction(const BlockMemory &memory);
 	//! Gets the eviction queue for the specified type
 	EvictionQueue &GetEvictionQueueForBlockMemory(const BlockMemory &memory);
-
-	//! How many eviction queue types we have (BLOCK and EXTERNAL_FILE go into same queue, except EXTERNAL_FILE blocks
-	//! that keep a copy, the blocks of remote files)
-	static constexpr idx_t EVICTION_QUEUE_TYPES = 4;
-	//! How many eviction queues we have for the different FileBufferTypes
-	static constexpr idx_t BLOCK_AND_EXTERNAL_FILE_QUEUE_SIZE = 1;
-	static constexpr idx_t REMOTE_FILE_QUEUE_SIZE = 1;
-	static constexpr idx_t MANAGED_BUFFER_QUEUE_SIZE = 6;
-	static constexpr idx_t TINY_BUFFER_QUEUE_SIZE = 1;
-	//! Mapping and priority order for the eviction queues
-	const std::array<idx_t, EVICTION_QUEUE_TYPES> eviction_queue_sizes;
 
 	//! The lock for changing the memory limit
 	absl::Mutex limit_lock;
@@ -149,9 +149,21 @@ private:
 	//! The block allocator
 	BlockAllocator &block_allocator;
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evictions_per_tag {};
-	static constexpr uint64_t RUNNING_EVICTION = 1;
-	static constexpr uint64_t FINISHED_EVICTION = uint64_t(1) << 32;
-	ABSL_CACHELINE_ALIGNED std::atomic<uint64_t> eviction_progress {0};
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evicted_data_per_tag {};
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_writes_per_tag {};
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};
+	class ABSL_CACHELINE_ALIGNED EvictionProgress {
+	public:
+		uint64_t Generation() const;
+		void Begin();
+		void Finish(bool reclaimed);
+		bool Await(uint64_t generation) const;
+
+	private:
+		static constexpr uint64_t kGeneration = uint64_t(1) << 32;
+		std::atomic<uint64_t> state {0};
+	};
+	EvictionProgress eviction_progress;
 };
 
 } // namespace duckdb

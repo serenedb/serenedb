@@ -1871,7 +1871,7 @@ void SearchTableEntry::VerifyExistingRows(
   const duckdb::BoundConstraint& constraint) const {
   const auto projections = ConstrainedColumns(_columns, constraint);
   duckdb::DataChunk chunk;
-  chunk.Initialize(duckdb::Allocator::Get(context), GetTypes());
+  chunk.Initialize(duckdb::Allocator::DefaultAllocator(), GetTypes());
   irs::ColFilterStateCache filter_states;
   duckdb::SelectionVector live_rows{STANDARD_VECTOR_SIZE +
                                     irs::doc_limits::kDocsSlack};

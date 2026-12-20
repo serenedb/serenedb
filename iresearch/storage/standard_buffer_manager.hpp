@@ -102,7 +102,8 @@ public:
 	//! Returns a list of all temporary files
 	std::vector<TemporaryFileInformation> GetTemporaryFiles() final;
 
-	const std::string &GetTemporaryDirectory() const final {
+	std::string GetTemporaryDirectory() const final {
+		const absl::ReaderMutexLock guard(temporary_directory.lock);
 		return temporary_directory.path;
 	}
 
@@ -222,11 +223,6 @@ protected:
 	ABSL_CACHELINE_ALIGNED std::atomic<block_id_t> temporary_id;
 	//! Block manager for temp data
 	ABSL_CACHELINE_ALIGNED std::unique_ptr<BlockManager> temp_block_manager;
-	//! Temporary evicted memory data per tag
-	std::atomic<CheckedInteger<idx_t, InternalException>> evicted_data_per_tag[MEMORY_TAG_COUNT];
-	//! Buffers written to and read back from temporary files per tag, since start
-	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_writes_per_tag {};
-	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};
 	//! The bytes of the copies without a name that blocks keep in temporary files
 	std::atomic<idx_t> copy_bytes {0};
 	const uint64_t run_copy_names;

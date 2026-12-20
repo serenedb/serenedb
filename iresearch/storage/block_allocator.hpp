@@ -9,6 +9,7 @@
 #pragma once
 
 #include "iresearch/common/atomic.hpp"
+#include <absl/base/no_destructor.h>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/optional_idx.hpp"
 #include <memory>
@@ -16,20 +17,19 @@
 
 namespace duckdb {
 
-class DatabaseInstance;
 struct BlockQueue;
 
 class BlockAllocator {
+	friend class absl::NoDestructor<BlockAllocator>;
 	friend class BlockAllocatorThreadLocalState;
+	friend class BufferPool;
 
-public:
 	BlockAllocator(idx_t block_size, idx_t virtual_memory_size);
+	void ValidateSize(idx_t bytes) const;
+	void Resize(idx_t bytes, bool grow_only);
 
 public:
 	static BlockAllocator &Get();
-	static BlockAllocator &Get(DatabaseInstance &) {
-		return Get();
-	}
 
 	static data_ptr_t AllocateUnpooled(idx_t size);
 	static void FreeUnpooled(data_ptr_t pointer);

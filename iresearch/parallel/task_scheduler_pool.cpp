@@ -355,9 +355,8 @@ void TaskSchedulerPool::RelaunchThreads(TaskScheduler &scheduler, bool destroy) 
 	}
 	current_thread_count = threads.size() + external_threads;
 	scheduler.SetTargetThreads(threads.size());
-	// on destroy the scheduler flushes once after every pool is joined
 	if (!destroy) {
-		BlockAllocator::Get(db).FlushAll();
+		BlockAllocator::Get().FlushAll();
 	}
 }
 

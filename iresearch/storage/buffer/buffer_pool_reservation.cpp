@@ -30,7 +30,7 @@ void BufferPoolReservation::Resize(idx_t new_size) {
 	}
 	auto &account = BufferPool::Get().Account(tag);
 	if (new_size > size) {
-		account.Overdraw(new_size - size);
+		account.Charge(new_size - size);
 	} else {
 		account.Free(size - new_size);
 	}

@@ -18,6 +18,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/main/client_data.hpp"
 #include "iresearch/main/client_context.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/logging/logger.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/main/settings.hpp"
@@ -173,7 +174,7 @@ BoundStatement Binder::BindDescribeQuery(ShowRef &ref) {
 	std::vector<LogicalType> return_types = {LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR,
 	                                    LogicalType::VARCHAR, LogicalType::VARCHAR, LogicalType::VARCHAR};
 	DataChunk output;
-	output.Initialize(Allocator::Get(context), return_types);
+	output.Initialize(Allocator::DefaultAllocator(), return_types);
 
 	auto collection = std::make_unique<ColumnDataCollection>(context, return_types);
 	ColumnDataAppendState append_state;

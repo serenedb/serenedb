@@ -58,8 +58,7 @@ public:
 	DUCKDB_API data_ptr_t Reallocate(data_ptr_t pointer, idx_t old_size, idx_t size);
 
 	data_ptr_t AllocateAligned(idx_t size) {
-		AlignNext();
-		return Allocate(AlignValue<idx_t>(size));
+		return Allocate(AlignAllocation(size));
 	}
 	DUCKDB_API data_ptr_t ReallocateAligned(data_ptr_t pointer, idx_t old_size, idx_t size);
 
@@ -91,7 +90,6 @@ public:
 		ASAN_POISON_MEMORY_REGION(position, head->maximum_size);
 	}
 	//! Like Reset, but also destroys the current chunk, so no memory stays allocated
-	DUCKDB_API void FreeAll();
 	DUCKDB_API void Destroy();
 	DUCKDB_API void Move(ArenaAllocator &allocator);
 
@@ -123,11 +121,6 @@ public:
 		return arena_ptr<T>(Make<T>(std::forward<ARGS>(args)...));
 	}
 
-	template <class T, class... ARGS>
-	arena_ptr<T> MakeUnsafePtr(ARGS &&... args) {
-		return arena_ptr<T>(Make<T>(std::forward<ARGS>(args)...));
-	}
-
 	String MakeString(const char *data, const size_t len) {
 		data_ptr_t mem = nullptr;
 
@@ -148,6 +141,14 @@ public:
 	}
 
 private:
+	idx_t AlignAllocation(idx_t size) {
+		if (size) {
+			Allocator::CheckAllocationSize(size);
+		}
+		AlignNext();
+		return AlignValue(size);
+	}
+
 	void AllocateNewBlock(idx_t min_size);
 	void FreeChunks(ArenaChunk *chunk);
 	void FreeOlderChunks();
@@ -161,7 +162,7 @@ private:
 	//! The total allocated size
 	idx_t allocated_size = 0;
 	//! Internal allocator that is used by the arena allocator
-	Allocator &allocator;
+	Allocator allocator;
 	idx_t initial_capacity;
 };
 

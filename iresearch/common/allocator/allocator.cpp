@@ -5,6 +5,8 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/utils/assert.hpp"
 
 #include <cstdint>
 
@@ -23,10 +25,8 @@ AllocatedData::AllocatedData() : allocator(nullptr), pointer(nullptr), allocated
 }
 
 AllocatedData::AllocatedData(Allocator &allocator, data_ptr_t pointer, idx_t allocated_size)
-    : allocator(&allocator), pointer(pointer), allocated_size(allocated_size) {
-	if (!pointer) {
-		throw InternalException("AllocatedData object constructed with nullptr");
-	}
+    : allocator(&allocator.Owner()), pointer(pointer), allocated_size(allocated_size) {
+	SDB_ASSERT(pointer);
 }
 AllocatedData::~AllocatedData() {
 	Reset();
@@ -101,26 +101,16 @@ AllocatedData Allocator::TryAllocateHuge(idx_t size) {
 	return result;
 }
 
-static void CheckAllocationSize(idx_t size) {
-	if (size >= Allocator::MAXIMUM_ALLOC_SIZE) {
-		throw InternalException("Requested allocation size of %llu is out of range - maximum allocation size is %llu",
-		                        size, Allocator::MAXIMUM_ALLOC_SIZE);
-	}
+void Allocator::ThrowAllocationSizeError(idx_t size) {
+	throw InternalException("Requested allocation size of %llu is out of range [1, %llu]", size, MAXIMUM_ALLOC_SIZE - 1);
+}
+
+Allocator &Allocator::Owner() noexcept {
+	return requester ? BufferAllocator::Get() : *this;
 }
 
 data_ptr_t Allocator::AllocateData(idx_t size) {
-	D_ASSERT(size > 0);
-	CheckAllocationSize(size);
-	if (!IsCounted()) {
-		return BlockAllocator::AllocateUnpooled(size);
-	}
-	budget.Charge(size, requester);
-	absl::Cleanup release = [&] {
-		budget.Free(size);
-	};
-	const auto result = BlockAllocator::Get().AllocateData(size);
-	std::move(release).Cancel();
-	return result;
+	return budget ? Resize(nullptr, 0, size) : BlockAllocator::AllocateUnpooled(size);
 }
 
 void Allocator::FreeData(data_ptr_t pointer, idx_t size) {
@@ -128,36 +118,37 @@ void Allocator::FreeData(data_ptr_t pointer, idx_t size) {
 		return;
 	}
 	D_ASSERT(size > 0);
-	if (!IsCounted()) {
+	if (!budget) {
 		BlockAllocator::FreeUnpooled(pointer);
 		return;
 	}
 	BlockAllocator::Get().FreeData(pointer, size);
-	budget.Free(size);
+	budget->Free(size);
 }
 
 data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t size) {
 	if (!pointer) {
 		return nullptr;
 	}
+	return budget ? Resize(pointer, old_size, size) : BlockAllocator::ReallocateUnpooled(pointer, size);
+}
+
+data_ptr_t Allocator::Resize(data_ptr_t pointer, idx_t old_size, idx_t size) {
 	CheckAllocationSize(size);
-	if (!IsCounted()) {
-		return BlockAllocator::ReallocateUnpooled(pointer, size);
+	auto &blocks = BlockAllocator::Get();
+	if (size <= old_size) {
+		const auto result = blocks.ReallocateData(pointer, old_size, size);
+		budget->Free(old_size - size);
+		return result;
 	}
-	const auto grown = size > old_size ? size - old_size : 0;
-	if (grown != 0) {
-		budget.Charge(grown, requester);
-	}
-	absl::Cleanup release = [&] {
-		if (grown != 0) {
-			budget.Free(grown);
-		}
-	};
-	const auto result = BlockAllocator::Get().ReallocateData(pointer, old_size, size);
+	const auto growth = size - old_size;
+	auto &pool = BufferPool::Get();
+	pool.FlushOnBulkDeallocation();
+	budget->Charge(growth, requester, client);
+	absl::Cleanup release = [&] { budget->Free(growth); };
+	pool.FlushAfterAllocation(growth);
+	const auto result = pointer ? blocks.ReallocateData(pointer, old_size, size) : blocks.AllocateData(size);
 	std::move(release).Cancel();
-	if (size < old_size) {
-		budget.Free(old_size - size);
-	}
 	return result;
 }
 

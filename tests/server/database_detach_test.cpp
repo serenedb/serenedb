@@ -31,12 +31,41 @@
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <optional>
 #include <thread>
 
 #include "app/embedded.h"
 
 namespace {
+
+TEST(DatabaseDetach, ObjectCachesFollowTheSelectedDatabase) {
+  struct Entry final : duckdb::ObjectCacheEntry {
+    duckdb::idx_t GetEstimatedCacheMemory() const final { return 64; }
+  };
+  auto admin = irs::Runtime::Get().CreateConnection();
+  ASSERT_FALSE(admin->Query("CREATE DATABASE cache_a")->HasError());
+  ASSERT_FALSE(admin->Query("CREATE DATABASE cache_b")->HasError());
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  std::weak_ptr<int> dropped;
+  {
+    auto a = irs::Runtime::Get().CreateConnection();
+    auto b = irs::Runtime::Get().CreateConnection();
+    ASSERT_FALSE(a->Query("USE cache_a")->HasError());
+    ASSERT_FALSE(b->Query("USE cache_b")->HasError());
+    dropped = cache.GetOrCreate<int>(*a->context, "key", 1);
+    EXPECT_FALSE(cache.Get<int>(*b->context, "key"));
+    cache.Put(*a->context, "key", std::make_shared<Entry>());
+    cache.Put(*b->context, "key", std::make_shared<Entry>());
+    EXPECT_EQ(64, cache.EvictToReduceMemory(64, *b->context));
+    EXPECT_TRUE(cache.Get<Entry>(*a->context, "key"));
+    EXPECT_FALSE(cache.Get<Entry>(*b->context, "key"));
+  }
+  EXPECT_FALSE(dropped.expired());
+  ASSERT_FALSE(admin->Query("DROP DATABASE cache_a")->HasError());
+  EXPECT_TRUE(dropped.expired());
+  ASSERT_FALSE(admin->Query("DROP DATABASE cache_b")->HasError());
+}
 
 TEST(DatabaseDetach, ClosesAfterAReaderDropsItsReference) {
   auto con = irs::Runtime::Get().CreateConnection();

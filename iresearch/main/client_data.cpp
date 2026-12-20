@@ -42,7 +42,8 @@ private:
 class ClientBufferManager : public BufferManager {
 public:
 	explicit ClientBufferManager(ClientContext &context_p, BufferManager &buffer_manager_p)
-	    : context(context_p), buffer_manager(buffer_manager_p) {
+	    : context(context_p), buffer_manager(buffer_manager_p),
+	      buffer_allocator(BufferAllocator::Get(), *context_p.db, &context_p) {
 	}
 
 public:
@@ -64,7 +65,7 @@ public:
 		return result;
 	}
 	BufferHandle Allocate(MemoryTag tag, idx_t block_size, bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(tag, block_size, can_destroy);
+		auto result = buffer_manager.Allocate(context, tag, block_size, can_destroy);
 		// Track allocation based on actual allocated size from the handle
 		if (result.GetBlockHandle()) {
 			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
@@ -72,7 +73,7 @@ public:
 		return result;
 	}
 	BufferHandle Allocate(MemoryTag tag, BlockManager *block_manager, bool can_destroy = true) override {
-		auto result = buffer_manager.Allocate(tag, block_manager, can_destroy);
+		auto result = buffer_manager.Allocate(context, tag, block_manager, can_destroy);
 		// Track allocation based on actual allocated size from the handle
 		if (result.GetBlockHandle()) {
 			TrackMemoryAllocation(result.GetBlockHandle()->GetMemory().GetMemoryUsage());
@@ -95,7 +96,7 @@ public:
 		return result;
 	}
 	BufferHandle Pin(std::shared_ptr<BlockHandle> &handle) override {
-		return Pin(QueryContext(), handle);
+		return Pin(context, handle);
 	}
 	BufferHandle Pin(const QueryContext &context, std::shared_ptr<BlockHandle> &handle) override {
 		return buffer_manager.Pin(context, handle);
@@ -151,7 +152,7 @@ public:
 	}
 
 	Allocator &GetBufferAllocator() override {
-		return buffer_manager.GetBufferAllocator();
+		return buffer_allocator;
 	}
 	void ReserveMemory(idx_t size) override {
 		return buffer_manager.ReserveMemory(size);
@@ -175,7 +176,7 @@ public:
 	std::vector<TemporaryFileInformation> GetTemporaryFiles() override {
 		return buffer_manager.GetTemporaryFiles();
 	}
-	const std::string &GetTemporaryDirectory() const override {
+	std::string GetTemporaryDirectory() const override {
 		return buffer_manager.GetTemporaryDirectory();
 	}
 	void SetTemporaryDirectory(const std::string &new_dir) override {
@@ -243,6 +244,7 @@ private:
 
 	ClientContext &context;
 	BufferManager &buffer_manager;
+	Allocator buffer_allocator;
 };
 
 ClientData::ClientData(ClientContext &context, std::shared_ptr<AttachedDatabase> shared_temporary_objects)
@@ -250,7 +252,7 @@ ClientData::ClientData(ClientContext &context, std::shared_ptr<AttachedDatabase>
       catalog_search_path(std::make_unique<CatalogSearchPath>(context)) {
 	auto &db = DatabaseInstance::GetDatabase(context);
 
-	default_database = DatabaseManager::Get(db).GetDefaultDatabase();
+	SetDefaultDatabase(db, DatabaseManager::Get(db).GetDefaultDatabase());
 	if (Settings::Get<PreserveIdentifierCaseSetting>(context) != IdentifierCaseMode::PRESERVE_CASE) {
 		prepared_statements = identifier_map_t<std::shared_ptr<PreparedStatementEntry>>(0, IdentifierHashFunction(true),
 		                                                                           IdentifierEquality(true));
@@ -267,6 +269,12 @@ ClientData::ClientData(ClientContext &context, std::shared_ptr<AttachedDatabase>
 		temporary_objects->oid = DatabaseManager::Get(db).NextOid();
 		temporary_objects->Initialize();
 	}
+}
+
+void ClientData::SetDefaultDatabase(DatabaseInstance &db, const Identifier &name) {
+	default_database = name;
+	auto attached = db.GetDatabaseManager().GetDatabase(name);
+	object_cache = attached ? GlobalObjectCache::Handle(*attached) : GlobalObjectCache::Handle(db);
 }
 
 ClientData::~ClientData() {

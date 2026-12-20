@@ -3557,8 +3557,9 @@ TEST_F(ColNumericCodecTest, ScansLeaveHalfTheFrameCacheToPointReads) {
     cache.Delete<irs::codecs::DecodedFrame>(Db(), key);
   });
   ASSERT_EQ(CachedBytes(r, *col), 0u);
-  const auto limit = cache.GetMaxMemory();
-  const absl::Cleanup restore = [&] { cache.SetMaxMemory(limit); };
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   cache.SetMaxMemory(2 * cache.GetCurrentMemory() + frames);
   scan();
   EXPECT_GT(CachedBytes(r, *col), 0u);

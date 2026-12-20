@@ -1746,7 +1746,9 @@ TEST_F(ColCodecsTest, BatchedPointReadsCopyTheirValuesWhenTheCacheHasNoRoom) {
   };
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
-  const absl::Cleanup restore = [&] { cache.SetMaxMemory(room); };
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   std::vector<uint32_t> rows;
   for (uint64_t g = 7; g < kRows * 6 / 10; g += 79) {
     rows.push_back(g);
@@ -1799,7 +1801,9 @@ TEST_F(ColCodecsTest,
   };
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
-  const absl::Cleanup restore = [&] { cache.SetMaxMemory(room); };
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   for (const auto codec : {COMPRESSION_DICT_FSST, COMPRESSION_COL_DICT_FSST12,
                            COMPRESSION_DICT_LZ4}) {
     SCOPED_TRACE(Written(codec));
@@ -1864,7 +1868,9 @@ TEST_F(ColCodecsTest, RowReadsDecodeTheSharedBytesOfEarlierEntries) {
   };
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
-  const absl::Cleanup restore = [&] { cache.SetMaxMemory(room); };
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   for (const auto codec :
        {COMPRESSION_FSST, COMPRESSION_COL_FSST12, COMPRESSION_DICT_FSST,
         COMPRESSION_COL_DICT_FSST12}) {
@@ -2597,8 +2603,12 @@ TEST_F(ColCodecsTest, MergeReadsCacheInTheMergesOwnCache) {
   const auto cached = [&](const duckdb::GlobalObjectCache::Scope* scope) {
     size_t count = 0;
     for (const auto& key : keys) {
-      count +=
-        global.Get<irs::codecs::DecodedDictionary>(Db(), key, scope) ? 1 : 0;
+      count += global.Get<irs::codecs::DecodedDictionary>(
+                 scope ? duckdb::GlobalObjectCache::Handle{*scope}
+                       : duckdb::GlobalObjectCache::Handle{Db()},
+                 key)
+                 ? 1
+                 : 0;
     }
     return count;
   };
@@ -3553,7 +3563,9 @@ TEST_F(ColCodecsTest,
       std::move(args), nullptr)};
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
-  const absl::Cleanup restore = [&] { cache.SetMaxMemory(room); };
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   struct Kind {
     const char* name;
     const duckdb::ExpressionFilter* filter;
@@ -6615,7 +6627,9 @@ TEST_F(ColCodecsTest, LazyFiltersOfEveryDictionaryCodecMatchTheValues) {
       std::move(args), nullptr)};
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
-  const absl::Cleanup restore = [&] { cache.SetMaxMemory(room); };
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   duckdb::Connection con{_db};
   for (const auto codec : kDictionaryCodecs) {
     SCOPED_TRACE(duckdb::CompressionTypeToString(codec));
@@ -6729,7 +6743,9 @@ TEST_F(ColCodecsTest,
   };
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto room = cache.GetMaxMemory();
-  const absl::Cleanup restore = [&] { cache.SetMaxMemory(room); };
+  const absl::Cleanup restore = [&cache, previous = cache.ExplicitMaxMemory()] {
+    cache.SetMaxMemory(previous);
+  };
   std::vector<uint32_t> spread;
   for (uint32_t g = 7; g < kRows * 6 / 10; g += 79) {
     spread.push_back(g);

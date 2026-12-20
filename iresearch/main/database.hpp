@@ -15,6 +15,7 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/main/valid_checker.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 namespace duckdb {
 class LocalDatabaseFileSystem;
@@ -102,7 +103,7 @@ private:
 	std::unique_ptr<ExternalResourceTypeRegistry> external_resource_type_registry;
 	std::unique_ptr<ExternalResourcesManager> external_resources_manager;
 	std::unique_ptr<TaskScheduler> scheduler;
-	std::shared_ptr<ObjectCache> object_cache;
+	GlobalObjectCache::Scope object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
 	std::unique_ptr<ConnectionManager> connection_manager;
 	ValidChecker db_validity;

@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
 #include <streambuf>
@@ -44,22 +42,17 @@ class TextBuf final : public std::streambuf {
 class Model final : public fasttext::ImmutableFastText,
                     public duckdb::ObjectCacheEntry {
  public:
-  static constexpr std::string_view ObjectType() {
-    return "sdb_fasttext_model";
-  }
-
   explicit Model(const std::string& location) { loadModel(location); }
 
-  duckdb::optional_idx GetEstimatedCacheMemory() const final;
+  duckdb::idx_t GetEstimatedCacheMemory() const final;
 };
 
 template<typename T>
 std::shared_ptr<const T> GetOrBuildModel(duckdb::SharedObjectCache& cache,
                                          const std::string& location) {
   try {
-    const auto key = absl::StrCat(Model::ObjectType(), ":", location);
     auto model = cache.GetOrBuild<Model>(
-      key, [&] { return std::make_unique<Model>(location); });
+      location, [&] { return std::make_unique<Model>(location); });
     const T* raw = model.get();
     return std::shared_ptr<const T>{std::move(model), raw};
   } catch (const std::exception& e) {

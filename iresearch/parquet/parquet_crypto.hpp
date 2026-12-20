@@ -18,6 +18,7 @@
 #include "iresearch/common/optional_idx.hpp"
 #include <memory>
 #include "iresearch/common/typedefs.hpp"
+#include <absl/synchronization/mutex.h>
 #include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
@@ -35,15 +36,15 @@ class BufferedFileWriter;
 
 class ParquetKeys {
 public:
-	static ParquetKeys &Get(ClientContext &context);
+	static std::shared_ptr<ParquetKeys> Get(ClientContext &context);
 
 public:
 	void AddKey(const std::string &key_name, const std::string &key);
-	bool HasKey(const std::string &key_name) const;
-	const std::string &GetKey(const std::string &key_name) const;
+	std::string GetKey(const std::string &key_name) const;
 
 private:
-	irs::containers::NodeHashMap<std::string, std::string> keys;
+	mutable absl::Mutex mutex;
+	irs::containers::NodeHashMap<std::string, std::string> keys ABSL_GUARDED_BY(mutex);
 };
 
 struct CryptoMetaData {

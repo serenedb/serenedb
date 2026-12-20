@@ -18,9 +18,12 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
 #include <cmath>
 #include <limits>
 #include <queue>
+#include <span>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
@@ -120,11 +123,16 @@ constexpr float kTightStart[9] = {0.0f,  0.15f, 0.20f, 0.52f, 0.59f,
 
 constexpr double kExEps = 1e-5;
 
+struct NextStep {
+  float t;
+  size_t dim;
+};
+
 float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
   const size_t ex_bits = nb_bits - 1;
   constexpr int kNEnum = 10;
   const int max_code = (1 << ex_bits) - 1;
-  const float max_o = *std::max_element(o_abs, o_abs + d);
+  const float max_o = *absl::c_max_element(std::span{o_abs, d});
   const float t_end = static_cast<float>(max_code + kNEnum) / max_o;
   const float t_start = t_end * kTightStart[ex_bits];
   std::vector<float> inv_o_abs(d);
@@ -141,22 +149,24 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
     numerator += (cur + 0.5f) * o_abs[i];
   }
   float inv_sqrt_denom = 1.0f / std::sqrt(sqr_denominator);
-  std::vector<std::pair<float, size_t>> storage;
+  const auto later = [](const NextStep& a, const NextStep& b) {
+    return b.t < a.t || (!(a.t < b.t) && b.dim < a.dim);
+  };
+  std::vector<NextStep> storage;
   storage.reserve(d);
-  std::priority_queue<std::pair<float, size_t>,
-                      std::vector<std::pair<float, size_t>>, std::greater<>>
-    next_t(std::greater<>(), std::move(storage));
+  std::priority_queue<NextStep, std::vector<NextStep>, decltype(later)> next_t(
+    later, std::move(storage));
   for (size_t i = 0; i < d; ++i) {
     const float t_next = static_cast<float>(cur_o_bar[i] + 1) * inv_o_abs[i];
     if (t_next < t_end) {
-      next_t.emplace(t_next, i);
+      next_t.push({t_next, i});
     }
   }
   float max_ip = 0.0f;
   float t = 0.0f;
   while (!next_t.empty()) {
-    const float cur_t = next_t.top().first;
-    const size_t update_id = next_t.top().second;
+    const float cur_t = next_t.top().t;
+    const size_t update_id = next_t.top().dim;
     next_t.pop();
     cur_o_bar[update_id]++;
     const int update_o_bar = cur_o_bar[update_id];
@@ -175,7 +185,7 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
       const float t_next =
         static_cast<float>(update_o_bar + 1) * inv_o_abs[update_id];
       if (t_next < t_end) {
-        next_t.emplace(t_next, update_id);
+        next_t.push({t_next, update_id});
       }
     }
   }
@@ -722,9 +732,8 @@ class RaBitQuantizerWriter final : public QuantizerWriter {
       }
       set(sq, nib);
     }
-    const SignBitFactorsWithError f =
-      VectorFactors(_rotated.data(), _lay.rd, _centroid.data(), kL2,
-                    /*compute_error=*/_lay.ex_bits > 0);
+    const SignBitFactorsWithError f = VectorFactors(
+      _rotated.data(), _lay.rd, _centroid.data(), kL2, _lay.ex_bits > 0);
     if (_lay.ex_bits == 0) {
       std::memcpy(aux, &f, sizeof(SignBitFactors));
     } else {

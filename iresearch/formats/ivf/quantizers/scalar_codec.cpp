@@ -25,10 +25,6 @@
 #include <cmath>
 #include <cstring>
 
-#if defined(__x86_64__)
-#include <immintrin.h>
-#endif
-
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/simd.hpp"
@@ -296,7 +292,7 @@ template<ScalarLevel L, VectorQuantization K, bool L2>
 IRS_FORCE_INLINE void ScoreRowsFrom(const ScalarState& s,
                                     const ScalarRows& rows, size_t n,
                                     float* out) noexcept {
-  if (rows.ids != nullptr) {
+  if (rows.ids) {
     ScoreRows<L, K, L2>(s, RowsOf<true>{rows.base, rows.stride, rows.ids}, n,
                         out);
   } else {
@@ -349,7 +345,7 @@ IRS_FORCE_INLINE void Sq8Four(const Sq8Weights& w, const uint8_t* const* codes,
   const float* b = w.b.data();
   const size_t d = w.d;
   const bool l2 = w.l2;
-  const bool uniform_l2 = w.UniformL2();
+  const bool uniform_l2 = UniformL2(w);
   const auto step = [&](F va, F vb, const B* bytes) IRS_FORCE_INLINE {
     for (size_t k = 0; k < 4; k++) {
       const I ci = __builtin_convertvector(bytes[k], I);
@@ -428,19 +424,11 @@ IRS_TARGET_AVX512_VNNI void Sq8FourVnni(const Sq8Weights& w,
                                         float* out) noexcept {
   const int8_t* uq = w.uq.data();
   const size_t d = w.d;
-  const __m512i zero = _mm512_setzero_si512();
   for (int k = 0; k < 4; k++) {
-    __m512i dot = _mm512_setzero_si512();
-    __m512i sc = _mm512_setzero_si512();
-    size_t i = 0;
-    for (; i + 64 <= d; i += 64) {
-      const __m512i cv = _mm512_loadu_si512(codes[k] + i);
-      const __m512i qv = _mm512_loadu_si512(uq + i);
-      dot = _mm512_dpbusd_epi32(dot, cv, qv);
-      sc = _mm512_add_epi64(sc, _mm512_sad_epu8(cv, zero));
-    }
-    int64_t idot = _mm512_reduce_add_epi32(dot);
-    int64_t isum = _mm512_reduce_add_epi64(sc);
+    const auto bytes = simd::DotBytes(codes[k], uq, d);
+    size_t i = bytes.end;
+    int64_t idot = bytes.dot;
+    int64_t isum = bytes.sum;
     for (; i < d; i++) {
       idot += int64_t{codes[k][i]} * int64_t{uq[i]};
       isum += int64_t{codes[k][i]};
@@ -732,7 +720,7 @@ void Sq8FourBase(const Sq8Weights& w, const uint8_t* const* codes,
 Sq8FourFn Sq8FourKernel(const Sq8Weights& w) noexcept {
 #if defined(__x86_64__)
   if (HasAvx512()) {
-    return w.IntIp() && HasAvx512Vnni() ? &Sq8FourVnni : &Sq8Four512;
+    return IntIp(w) && HasAvx512Vnni() ? &Sq8FourVnni : &Sq8Four512;
   }
 #endif
   return &Sq8FourBase;

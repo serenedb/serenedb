@@ -974,8 +974,26 @@ TEST(rabitq_quantizer_test, block_errors_are_finite_and_non_negative) {
   }
 }
 
-class rabitq_code_width_test
-  : public ::testing::TestWithParam<std::tuple<uint32_t, uint32_t>> {};
+namespace {
+
+struct CodeWidth {
+  uint32_t d;
+  uint32_t nb_bits;
+};
+
+std::vector<CodeWidth> CodeWidths() {
+  std::vector<CodeWidth> out;
+  for (const uint32_t d : {4U, 8U, 16U, 32U, 128U}) {
+    for (const uint32_t nb_bits : {2U, 3U, 9U}) {
+      out.push_back({d, nb_bits});
+    }
+  }
+  return out;
+}
+
+}  // namespace
+
+class rabitq_code_width_test : public ::testing::TestWithParam<CodeWidth> {};
 
 TEST_P(rabitq_code_width_test, multibit_ranking_holds) {
   const auto [d, nb_bits] = GetParam();
@@ -995,9 +1013,7 @@ TEST_P(rabitq_code_width_test, multibit_ranking_holds) {
 }
 
 INSTANTIATE_TEST_SUITE_P(dims_and_bits, rabitq_code_width_test,
-                         ::testing::Combine(::testing::Values(4u, 8u, 16u, 32u,
-                                                              128u),
-                                            ::testing::Values(2u, 3u, 9u)));
+                         ::testing::ValuesIn(CodeWidths()));
 
 TEST(rabitq_quantizer_test, multibit_selective_refine_above_pool) {
   constexpr uint32_t d = 8;

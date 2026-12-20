@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/ivf/quantizers/pq_codebook.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -212,8 +214,7 @@ void TrainPq(PqCodebook& pq, const float* x, size_t n, uint32_t niter) {
                   pq.dsub * sizeof(float));
     }
     const auto trained = TrainLloyd(slice.data(), n, pq.dsub, pq.ksub, params);
-    std::copy(trained.begin(), trained.end(),
-              pq.centroids.begin() + sub * stride);
+    absl::c_copy(trained, pq.centroids.begin() + sub * stride);
   }
   TransposePqCentroids(pq);
 }

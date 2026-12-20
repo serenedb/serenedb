@@ -18,10 +18,10 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <algorithm>
+#include <absl/algorithm/container.h>
+
 #include <cmath>
 #include <iresearch/formats/ivf/random.hpp>
-#include <numeric>
 #include <vector>
 
 #include "tests_shared.hpp"
@@ -33,9 +33,9 @@ TEST(vector_random_test, permutation_holds_every_index_once) {
     std::vector<int32_t> perm(n);
     irs::RandomPermutation(perm, 42);
     std::vector<int32_t> sorted = perm;
-    std::sort(sorted.begin(), sorted.end());
+    absl::c_sort(sorted);
     std::vector<int32_t> want(n);
-    std::iota(want.begin(), want.end(), 0);
+    absl::c_iota(want, 0);
     EXPECT_EQ(sorted, want);
     std::vector<int32_t> again(n);
     irs::RandomPermutation(again, 42);

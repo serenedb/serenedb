@@ -184,8 +184,8 @@ IRS_FORCE_INLINE void NearestBlas(const float* x, size_t nx, const float* y,
   }
   for (size_t i0 = 0; i0 < nx; i0 += kQueryBlock) {
     const size_t i1 = std::min(i0 + kQueryBlock, nx);
-    std::fill(dis + i0, dis + i1, L2 ? kFar : kLow);
-    std::fill(ids + i0, ids + i1, int64_t{-1});
+    std::fill_n(dis + i0, i1 - i0, L2 ? kFar : kLow);
+    std::fill_n(ids + i0, i1 - i0, int64_t{-1});
     for (size_t j0 = 0; j0 < ny; j0 += kBaseBlock) {
       const size_t j1 = std::min(j0 + kBaseBlock, ny);
       ProductsBlock(x + i0 * d, y + j0 * d, d, i1 - i0, j1 - j0, block.data());
@@ -221,8 +221,8 @@ IRS_FORCE_INLINE void NearestL2Blocked(const float* x, size_t nx,
   const auto minus2 = F32<W>{} - 2.f;
   for (size_t i0 = 0; i0 < nx; i0 += kQueryBlock) {
     const size_t i1 = std::min(i0 + kQueryBlock, nx);
-    std::fill(dis + i0, dis + i1, kFar);
-    std::fill(ids + i0, ids + i1, int64_t{-1});
+    std::fill_n(dis + i0, i1 - i0, kFar);
+    std::fill_n(ids + i0, i1 - i0, int64_t{-1});
     for (size_t j0 = 0; j0 < ny; j0 += kBaseBlock) {
       const size_t j1 = std::min(j0 + kBaseBlock, ny);
       ProductsBlock(x + i0 * d, y + j0 * d, d, i1 - i0, j1 - j0, block.data());
@@ -400,8 +400,8 @@ IRS_FORCE_INLINE void NearestL2Fused(const float* x, size_t nx, const float* y,
   for (size_t i = 0; i < ny; i++) {
     y_norms[i] = SmallNormL2Sqr<kPairHadd>(y + i * kDim, kDim);
   }
-  std::fill(dis, dis + nx, kFar);
-  std::fill(ids, ids + nx, int64_t{-1});
+  std::fill_n(dis, nx, kFar);
+  std::fill_n(ids, nx, int64_t{-1});
   ScratchVector<float> yt(kDim * ny);
   for (size_t j = 0; j < kDim; j++) {
     for (size_t i = 0; i < ny; i++) {

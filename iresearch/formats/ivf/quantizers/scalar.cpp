@@ -251,7 +251,7 @@ class ScalarQuantizerCodeBound final : public QuantizerCodeBound {
   ScalarQuantizerCodeBound(const ScalarCodec& sq, std::span<const float> query,
                            VectorMetric metric)
     : _l2{metric == VectorMetric::L2Sqr} {
-    TrainSq8(sq, query.data(), _l2, /*integer=*/false, _weights);
+    TrainSq8(sq, query.data(), _l2, false, _weights);
     const size_t d = sq.d;
     const bool uniform = sq.quant == VectorQuantization::USQ8;
     const float* vmin = sq.trained.data();
@@ -553,7 +553,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
     SDB_ASSERT(query.size() == _cb->Sq().d);
     _own_query.assign(query.begin(), query.end());
     _query = _own_query;
-    PrepareFast(_query, /*integer=*/false);
+    PrepareFast(_query, false);
     if (_dc) {
       _dc->SetQuery(_own_query.data());
     }
@@ -621,7 +621,7 @@ class ScalarQuantizerReader final : public QuantizerReader {
     }
     double var = weighted / 12.0;
     if (const double unit = uniform ? vdiff[0] / 255.0 : 1.0;
-        _fast && _weights.IntIp() && unit > 0) {
+        _fast && IntIp(_weights) && unit > 0) {
       const double t = _weights.int_dot_scale / unit;
       const double mid = _weights.int_sum_scale / unit;
       double rounding = 0;

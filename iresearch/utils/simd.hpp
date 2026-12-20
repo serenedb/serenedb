@@ -576,6 +576,28 @@ using Dots = QuadDots;
 using Dots = PairDots;
 #endif
 
+#if defined(__x86_64__)
+struct ByteDot {
+  int64_t dot;
+  int64_t sum;
+  size_t end;
+};
+
+IRS_TARGET_AVX512_VNNI IRS_FORCE_INLINE inline ByteDot DotBytes(
+  const uint8_t* a, const int8_t* b, size_t n) noexcept {
+  const __m512i zero = _mm512_setzero_si512();
+  __m512i dot = _mm512_setzero_si512();
+  __m512i sum = _mm512_setzero_si512();
+  size_t i = 0;
+  for (; i + 64 <= n; i += 64) {
+    const __m512i av = _mm512_loadu_si512(a + i);
+    dot = _mm512_dpbusd_epi32(dot, av, _mm512_loadu_si512(b + i));
+    sum = _mm512_add_epi64(sum, _mm512_sad_epu8(av, zero));
+  }
+  return {_mm512_reduce_add_epi32(dot), _mm512_reduce_add_epi64(sum), i};
+}
+#endif
+
 IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
                                      const I32x8& index) noexcept {
 #if defined(__AVX2__)

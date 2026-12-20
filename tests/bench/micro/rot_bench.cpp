@@ -435,14 +435,18 @@ int Main(int argc, char** argv) {
         static_cast<int8_t>(std::nearbyint(a[size_t{r} * d + c] / gScale[r]));
     }
   }
-  const std::pair<const char*, Fn> fns[] = {{"row", Row},
-                                            {"half2", HalfRotate<HalfDot2>},
-                                            {"half512", HalfRotate<HalfDot512>},
-                                            {"byte512", ByteRotate},
-                                            {"byte256", ByteRotate256},
-                                            {"bytevnni", ByteRotateVnni},
-                                            {"vnni256", ByteRotateVnni256},
-                                            {"madd256", ByteRotateMadd256}};
+  struct Kernel {
+    const char* name;
+    Fn fn;
+  };
+  const Kernel fns[] = {{"row", Row},
+                        {"half2", HalfRotate<HalfDot2>},
+                        {"half512", HalfRotate<HalfDot512>},
+                        {"byte512", ByteRotate},
+                        {"byte256", ByteRotate256},
+                        {"bytevnni", ByteRotateVnni},
+                        {"vnni256", ByteRotateVnni256},
+                        {"madd256", ByteRotateMadd256}};
   for (const size_t threads : {size_t{1}, size_t{8}, size_t{32}, size_t{96}}) {
     for (const auto& [name, fn] : fns) {
       Run(fn, a, d, threads, 5);

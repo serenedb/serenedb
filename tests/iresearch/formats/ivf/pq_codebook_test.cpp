@@ -129,16 +129,15 @@ void CheckCodebook(uint32_t d, uint32_t m, uint32_t nbits) {
 }
 
 TEST(pq_codebook_test, codes_pick_the_nearest_centroid_for_every_subspace) {
-  for (const auto [d, m] : {std::pair{16U, 16U},
-                            {16U, 8U},
-                            {24U, 8U},
-                            {32U, 8U},
-                            {64U, 8U},
-                            {48U, 4U},
-                            {64U, 4U},
-                            {96U, 3U},
-                            {128U, 4U},
-                            {64U, 2U}}) {
+  struct Shape {
+    uint32_t d;
+    uint32_t m;
+  };
+  constexpr Shape kShapes[] = {
+    {16, 16}, {16, 8}, {24, 8}, {32, 8},  {64, 8},
+    {48, 4},  {64, 4}, {96, 3}, {128, 4}, {64, 2},
+  };
+  for (const auto [d, m] : kShapes) {
     ASSERT_NO_FATAL_FAILURE(CheckCodebook(d, m, 4));
     ASSERT_NO_FATAL_FAILURE(CheckCodebook(d, m, 8));
   }

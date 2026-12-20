@@ -93,7 +93,7 @@ void MatrixQr(int m, int n, float* a) {
     }
     Gemm("T", "N", ib, ib, rows, 1.0f, vp.data(), rows, vp.data(), rows, 0.0f,
          g.data(), ib);
-    std::fill(t.begin(), t.begin() + static_cast<size_t>(ib) * ib, 0.0f);
+    std::fill_n(t.begin(), static_cast<size_t>(ib) * ib, 0.0f);
     for (int c = 0; c < ib; ++c) {
       const float tc = tau[kb + c];
       t[c + static_cast<size_t>(c) * ib] = tc;
@@ -175,7 +175,7 @@ void MatrixQr(int m, int n, float* a) {
     Gemm("N", "N", rows, n, ib, -1.0f, vp.data(), rows, tw.data(), ib, 1.0f,
          qsub, m);
   }
-  std::copy(q.begin(), q.end(), a);
+  absl::c_copy(q, a);
 }
 
 void ApplyRotation(const float* rotation, size_t d, size_t n, const float* in,

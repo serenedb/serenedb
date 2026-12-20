@@ -256,7 +256,7 @@ TEST(scalar_codec_test, sq8_weights_score_like_the_decoded_vectors) {
           const auto q = Normal(d, 7 * d);
           irs::quantizers::Sq8Weights w;
           irs::quantizers::TrainSq8(sq, q.data(), l2, integer, w);
-          EXPECT_EQ(w.IntIp(), integer && !l2);
+          EXPECT_EQ(irs::quantizers::IntIp(w), integer && !l2);
           std::vector<float> out(n);
           irs::quantizers::ScoreSq8(
             w, [&](size_t i) { return codes.data() + i * d; }, n, out.data());
@@ -265,7 +265,8 @@ TEST(scalar_codec_test, sq8_weights_score_like_the_decoded_vectors) {
             const double ref =
               Reference(sq, q.data(), codes.data() + i * d, l2, scale);
             const double want = l2 ? -ref : ref;
-            const double tol = (w.IntIp() ? 1e-2 : 1e-4) * scale;
+            const double tol =
+              (irs::quantizers::IntIp(w) ? 1e-2 : 1e-4) * scale;
             EXPECT_NEAR(out[i], want, tol)
               << int(kind) << " d=" << d << " l2=" << l2 << " int=" << integer;
           }
@@ -277,7 +278,7 @@ TEST(scalar_codec_test, sq8_weights_score_like_the_decoded_vectors) {
   const std::vector<float> flat(32, 0.5f);
   irs::quantizers::Sq8Weights w;
   irs::quantizers::TrainSq8(sq, flat.data(), false, true, w);
-  EXPECT_FALSE(w.IntIp());
+  EXPECT_FALSE(irs::quantizers::IntIp(w));
 }
 
 }  // namespace

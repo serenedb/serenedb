@@ -25,9 +25,8 @@
 
 #include "tests_shared.hpp"
 
+namespace irs::quantizers {
 namespace {
-
-using namespace irs::quantizers;
 
 TEST(fast_scan_test, packed_nibbles_match_row_packing) {
   std::mt19937 rng{3};
@@ -108,3 +107,4 @@ TEST(fast_scan_test, accumulate_sums_the_quantized_table) {
 }
 
 }  // namespace
+}  // namespace irs::quantizers

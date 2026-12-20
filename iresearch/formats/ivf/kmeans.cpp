@@ -20,6 +20,8 @@
 
 #include "iresearch/formats/ivf/kmeans.hpp"
 
+#include <absl/algorithm/container.h>
+
 #include <algorithm>
 #include <cmath>
 #include <cstring>
@@ -460,7 +462,7 @@ std::vector<float> TrainLloyd(const float* x, size_t n, size_t d, size_t k,
       for (size_t j = 0; j < n; j++) {
         obj += dis[j];
       }
-      std::fill(hassign.begin(), hassign.end(), 0.f);
+      absl::c_fill(hassign, 0.f);
       ComputeCentroids(d, k, n, x, assign.data(), hassign.data(),
                        centroids.data());
       SplitClusters(d, k, n, hassign.data(), centroids.data());
@@ -559,7 +561,7 @@ std::vector<float> TrainSuperKMeans(const float* x, size_t n_in, size_t d_in,
                                     assignments.data(), d_prime,
                                     ad_coeff.data(), scratch);
     }
-    std::fill(hassign.begin(), hassign.end(), 0.0f);
+    absl::c_fill(hassign, 0.0f);
     for (int i = 0; i < n; ++i) {
       labels[i] = static_cast<int64_t>(assignments[i]);
     }

@@ -84,10 +84,15 @@ struct Sq8Weights {
   float int_dot_scale = 0;
   float int_sum_scale = 0;
   float int_bias = 0;
-
-  bool IntIp() const noexcept { return !l2 && !uq.empty(); }
-  bool UniformL2() const noexcept { return l2 && b.empty(); }
 };
+
+inline bool IntIp(const Sq8Weights& w) noexcept {
+  return !w.l2 && !w.uq.empty();
+}
+
+inline bool UniformL2(const Sq8Weights& w) noexcept {
+  return w.l2 && w.b.empty();
+}
 
 void TrainSq8(const ScalarCodec& sq, const float* query, bool l2, bool integer,
               Sq8Weights& w);

@@ -31,7 +31,7 @@ if [[ -f "$SCRIPT_DIR/.venv/bin/activate" ]]; then
 	. "$SCRIPT_DIR/.venv/bin/activate"
 fi
 
-for mod in pytest pytest_asyncio yaml psycopg psycopg2 asyncpg opentelemetry.proto google.protobuf sqlalchemy; do
+for mod in pytest pytest_asyncio yaml psycopg psycopg2 asyncpg opentelemetry.proto google.protobuf sqlalchemy elasticsearch; do
 	if ! python3 -c "import $mod" 2>/dev/null; then
 		echo "[python] module $mod is missing; install $SCRIPT_DIR/requirements.txt" >&2
 		exit 1

@@ -122,8 +122,8 @@ void ExpectSelects(const irs::WaveletMatrix& matrix,
     if (!total) {
       continue;
     }
-    const auto k = rng() % total;
-    const auto other = rng() % total;
+    const uint64_t k = rng() % total;
+    const uint64_t other = rng() % total;
     ASSERT_EQ(matrix.Select(ranges, count, k),
               Expected(values, ranges, count, k))
       << "size " << values.size() << " ranges " << count << " k " << k;

@@ -113,6 +113,7 @@ std::unique_ptr<LogicalOperator> RowNumberRewriter::RewriteGet(std::unique_ptr<L
 
 	// Add virtual row_number column to the LogicalGet
 	if (get.projection_ids.empty()) {
+		get.projection_ids.reserve(get.GetColumnIds().size() + 1);
 		for (const auto index : ProjectionIndex::GetIndexes(get.GetColumnIds().size())) {
 			get.projection_ids.push_back(index);
 		}

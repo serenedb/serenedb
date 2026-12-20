@@ -8,6 +8,7 @@
 
 #pragma once
 
+#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/operator/logical_order.hpp"
@@ -38,8 +39,8 @@ private:
 private:
 	void GetLimitAndOffset(const LogicalLimit &logical_limit, optional_idx &row_limit, optional_idx &row_offset) const;
 	optional_ptr<LogicalOrder> FindLogicalOrder(const LogicalLimit &logical_limit) const;
-	static optional_ptr<LogicalGet> FindLogicalGet(LogicalOperator &child, const BoundColumnRefExpression &key,
-	                                               ColumnIndex &column_index, bool from_group_bound = false);
+	static optional_ptr<LogicalGet> FindOrderedScan(const std::vector<PushdownFilterTarget> &scans,
+	                                                ColumnIndex &column_index);
 	// row_limit, row_offset, primary_order, logical_get, logical_limit
 	std::unique_ptr<RowGroupOrderOptions>
 	CreateRowGroupReordererOptions(optional_idx row_limit, optional_idx row_offset,

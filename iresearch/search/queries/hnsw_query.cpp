@@ -111,12 +111,12 @@ struct HnswCodeDist {
 
 struct HnswColumnDist {
   detail::RawVectorReader* reader;
-  std::vector<doc_id_t>* docs;
 
   void Batch(std::span<const uint32_t> ids, score_t* out,
              score_t = kHnswNoThreshold) {
-    docs->assign(ids.begin(), ids.end());
-    reader->ComputeDistances(*docs, {out, ids.size()});
+    reader->ComputeDistances(
+      {reinterpret_cast<const doc_id_t*>(ids.data()), ids.size()},
+      {out, ids.size()});
   }
 };
 
@@ -798,8 +798,7 @@ void HnswQuery::ScanColumn(HnswSearchScratch& s) const {
   const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
   detail::RawVectorReader reader{*_exact, _segment.Base().Reader(), _d};
   reader.SetQuery(_query, _metric);
-  std::vector<doc_id_t> docs;
-  HnswColumnDist dist{.reader = &reader, .docs = &docs};
+  HnswColumnDist dist{.reader = &reader};
   HnswScanTopK(IndexDocs(*_inner, nullptr, docs_count), _data->graph, dist, _ef,
                s);
 }

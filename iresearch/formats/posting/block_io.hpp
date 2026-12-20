@@ -196,22 +196,6 @@ IRS_FORCE_INLINE const UnalignedWord* StableBitset(const FillLeaf& leaf,
   return leaf.bitset;
 }
 
-IRS_FORCE_INLINE inline doc_id_t* MaterializeBitset(
-  doc_id_t prev, const UnalignedWord* IRS_RESTRICT bitset, uint32_t words,
-  doc_id_t* IRS_RESTRICT out) {
-  SDB_ASSERT(words != 0);
-  constexpr auto kBits = BitsRequired<uint64_t>();
-  const auto base = block_codec::BitsetBase(prev);
-  uint64_t word = bitset[0];
-  for (uint32_t i = 0;;) {
-    out = MaterializeBits(base + i * kBits, word, out);
-    if (++i == words) {
-      return out;
-    }
-    word = bitset[i];
-  }
-}
-
 IRS_FORCE_INLINE inline bool HoleToken(uint32_t token) noexcept {
   using block_codec::Code;
   using block_codec::DeltaEncoding;

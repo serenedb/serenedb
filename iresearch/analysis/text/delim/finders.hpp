@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 #include <re2/byte_set_finder.h>
 #include <re2/multi_literal_finder.h>
 
@@ -269,7 +270,8 @@ struct OneStringFinder {
   explicit OneStringFinder(bstring&& delimiter) : delim{std::move(delimiter)} {
     SDB_ASSERT(delim.size() >= 2 && delim.size() <= kLongNeedleThreshold);
     std::memcpy(&prefix, delim.data(), delim.size());
-    mask = ~uint64_t{0} >> (8 * (sizeof(uint64_t) - delim.size()));
+    mask = absl::little_endian::FromHost64(
+      ~uint64_t{0} >> (8 * (sizeof(uint64_t) - delim.size())));
   }
 
   template<typename OnDelim>

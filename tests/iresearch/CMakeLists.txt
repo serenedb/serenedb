@@ -93,6 +93,7 @@ add_library(
     cloud/httpfs_test.cpp
     cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/adaptive_filter_tests.cpp
     duckdb/bitpacking_tests.cpp
     duckdb/catalog_less_instance_tests.cpp
     duckdb/checked_arithmetic_tests.cpp
@@ -102,6 +103,7 @@ add_library(
     duckdb/table_function_tests.cpp
     duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
+    duckdb/wire_format_tests.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp

@@ -370,7 +370,7 @@ class PrunedLeafBase : protected detail::PostingLeaf<InputType, kPrunedShape> {
   }
 
   IRS_FORCE_INLINE doc_id_t LeafSpan() const noexcept {
-    return _last - (_base == this->_before ? doc_limits::kInvalid : _base);
+    return this->LeafSpanFrom(_base);
   }
 
   template<typename Visitor>
@@ -502,21 +502,25 @@ class PrunedProbeBase : public PrunedLeafBase<InputType, false> {
   template<typename Visit>
   IRS_FORCE_INLINE void Members(const doc_id_t* docs, uint32_t n,
                                 Visit&& visit) {
-    ForEachLeafOf(docs, n, [&](uint32_t i) IRS_FORCE_INLINE {
-      const auto doc = docs[i];
+    EachDoc(docs, n, visit, [&](doc_id_t doc) IRS_FORCE_INLINE {
       _doc = _leaf.Find(std::begin(_docs), _base, doc);
-      const bool hit = _doc == doc;
-      DecodeLazyFreqs(hit);
-      visit(i, doc, hit, _freqs.data[_leaf.Index()]);
-      return i + 1;
+      return _doc == doc;
     });
   }
 
   template<typename Visit>
   IRS_FORCE_INLINE void Tests(const doc_id_t* docs, uint32_t n, Visit&& visit) {
+    EachDoc(docs, n, visit, [&](doc_id_t doc) IRS_FORCE_INLINE {
+      return _leaf.Test(std::begin(_docs), _base, doc, _doc);
+    });
+  }
+
+  template<typename Visit, typename Lookup>
+  IRS_FORCE_INLINE void EachDoc(const doc_id_t* docs, uint32_t n, Visit& visit,
+                                Lookup&& lookup) {
     ForEachLeafOf(docs, n, [&](uint32_t i) IRS_FORCE_INLINE {
       const auto doc = docs[i];
-      const bool hit = _leaf.Test(std::begin(_docs), _base, doc, _doc);
+      const bool hit = lookup(doc);
       DecodeLazyFreqs(hit);
       visit(i, doc, hit, _freqs.data[_leaf.Index()]);
       return i + 1;

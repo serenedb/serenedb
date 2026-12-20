@@ -35,10 +35,12 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type, float &se
 	static constexpr float MIN_MAX_THRESHOLD = 0.9f;
 	static constexpr float BF_THRESHOLD = 0.5f;
 	static constexpr float PRF_THRESHOLD = 0.5f;
+	static constexpr float IN_THRESHOLD = 0.5f;
 
 	static constexpr idx_t MIN_MAX_CHECK_N = 6;
 	static constexpr idx_t BF_CHECK_N = 6;
 	static constexpr idx_t PRF_CHECK_N = 6;
+	static constexpr idx_t IN_CHECK_N = 6;
 
 	switch (type) {
 	case SelectivityOptionalFilterType::MIN_MAX:
@@ -52,6 +54,10 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type, float &se
 	case SelectivityOptionalFilterType::PRF:
 		selectivity_threshold = PRF_THRESHOLD;
 		n_vectors_to_check = PRF_CHECK_N;
+		return;
+	case SelectivityOptionalFilterType::IN_FILTER:
+		selectivity_threshold = IN_THRESHOLD;
+		n_vectors_to_check = IN_CHECK_N;
 		return;
 	default:
 		throw NotImplementedException("GetThresholdAndVectorsToCheck");
@@ -82,6 +88,7 @@ std::unique_ptr<Expression> CreateSelectivityOptionalFilterExpression(std::uniqu
                                                                  float selectivity_threshold,
                                                                  idx_t n_vectors_to_check) {
 	auto function = SelectivityOptionalFilterScalarFun::GetFunction(target_type);
+	SetPropertiesOfFilter(function, child_expr);
 	auto bind_data = std::make_unique<SelectivityOptionalFilterFunctionData>(std::move(child_expr), selectivity_threshold,
 	                                                                  n_vectors_to_check);
 	return CreateSingleArgumentFunctionExpression(function, target_type, std::move(bind_data));
@@ -122,7 +129,8 @@ void TableFilterFunctionSerialize(Serializer &serializer, const optional_ptr<Fun
 std::unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 	auto key_type = function.GetArguments().empty() ? LogicalType::ANY : function.GetArguments()[0];
 	if (function.GetName() == BloomFilterScalarFun::NAME) {
-		return std::make_unique<BloomFilterFunctionData>(nullptr, false, std::string(), key_type, 0.0f, idx_t(0));
+		return std::make_unique<BloomFilterFunctionData>(std::shared_ptr<const BloomFilter>(), false, std::string(), key_type, 0.0f,
+		                                          idx_t(0));
 	}
 	if (function.GetName() == PrefixRangeScalarFun::NAME) {
 		return std::make_unique<PrefixRangeFunctionData>(nullptr, true, std::string(), key_type, 0.0f, idx_t(0));

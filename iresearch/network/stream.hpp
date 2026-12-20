@@ -29,6 +29,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/network/asio_ns.hpp>
 #include <iresearch/network/io_executor.hpp>
 #include <limits>
@@ -183,6 +184,7 @@ class Stream final {
     _write_armed.store(true, std::memory_order_relaxed);
     auto done = [this, handler = std::forward<Handler>(handler)](
                   const asio_ns::error_code& ec, size_t written) mutable {
+      SDB_PARK_ONCE_ON_FAILURE("pause_write_completed");
       _sent += written;
       if (_ssl != nullptr) {
         _inflight.clear();

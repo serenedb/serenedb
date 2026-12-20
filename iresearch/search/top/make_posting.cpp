@@ -39,13 +39,6 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
   const auto args = posting.Args(&ctx.fetcher);
-  if (meta.docs_count == 1) {
-    return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
-      auto root = std::make_unique<SinglePosting<decltype(table)>>(table);
-      root->Prepare(meta, segment, own, args);
-      return root;
-    });
-  }
   const auto* const doc = irs::detail::DocOf(own);
   if (const auto value = irs::detail::ConstantOf(segment, own, args)) {
     return lead::ResolvePostingDocs<Root::ptr>(
@@ -56,9 +49,8 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
   }
   if (IsInline(meta)) {
     return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
-      auto root = std::make_unique<InlinePosting<decltype(table)>>(table);
-      root->Prepare(meta, segment, own, args);
-      return root;
+      return std::make_unique<InlinePosting<decltype(table)>>(
+        table, meta, segment, own, args);
     });
   }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {

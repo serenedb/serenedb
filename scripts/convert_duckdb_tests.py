@@ -189,6 +189,8 @@ AREAS = [
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),
+    ("copy/parquet/required_dictionary_page_boundary.test", "sdb",
+     "serened's Parquet reader reads no page index and has no parquet_use_page_index setting"),
     ("table_function/duckdb_dialects.test", "drop",
      "DuckDB's SQL dialects (`duckdb_dialects()`, `current_dialect`), which serened doesn't have"),
     ("window/test_window_filtered_count.test_slow", "sdb",

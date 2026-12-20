@@ -278,7 +278,7 @@ Root::ptr Family::Make(const MultiTermQuery& query, const Context& ctx) {
   const auto& state = query.State();
   const auto* const scorer = query.Stats(ScoredOf(ctx)).scorer;
   const std::span<const MultiTermState::Entry> terms{state.Terms()};
-  SDB_ASSERT(terms.size() > 1, "one term prepares as a term query");
+  SDB_ASSERT(terms.size() > 1);
   if (ctx.prune && query.MergeType() == ScoreMergeType::Max &&
       IsConstantScore(scorer)) {
     return irs::detail::PlanConstant<Family>(

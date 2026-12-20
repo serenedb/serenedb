@@ -65,14 +65,12 @@ static irs::http::Response MakeRequest(ClientContext &context, const IcebergView
 static std::unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &context, TableFunctionBindInput &input,
                                                         std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto input_string = input.inputs[0].ToString();
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
-
-	if (qualified_name.size() != 3) {
+	const auto view_name = IcebergUtils::ParseFullName(input_string);
+	if (!view_name) {
 		throw InvalidInputException("Expected fully qualified view name (catalog.schema.view), got: %s", input_string);
 	}
 
-	EntryLookupInfo view_lookup(CatalogType::VIEW_ENTRY,
-	                            QualifiedName(qualified_name[0], qualified_name[1], qualified_name[2]));
+	EntryLookupInfo view_lookup(CatalogType::VIEW_ENTRY, *view_name);
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto catalog_entry = retriever.GetEntry(AclMode::NoRights, view_lookup, OnEntryNotFound::THROW_EXCEPTION);
@@ -89,7 +87,7 @@ static std::unique_ptr<FunctionData> IcebergViewMetadataBind(ClientContext &cont
 	auto &ic_catalog = view_catalog.Cast<IcebergCatalog>();
 	auto &ic_schema = view_entry.ParentSchema(context).Cast<IcebergSchemaEntry>();
 
-	auto ret = std::make_unique<IcebergViewMetadataBindData>(ic_catalog, ic_schema, qualified_name[2].GetIdentifierName());
+	auto ret = std::make_unique<IcebergViewMetadataBindData>(ic_catalog, ic_schema, view_name->Name().GetIdentifierName());
 
 	// metadata_location
 	names.push_back("metadata_location");

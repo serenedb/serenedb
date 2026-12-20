@@ -512,22 +512,33 @@ CREATE TABLE ordered_aggs AS SELECT (range % 5000) * 1000003 AS k, range AS v FR
 query
 EXPLAIN SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY s LIMIT 3
 ----
-physical_plan	<!REGEX>:.*Group Limit.*
+physical_plan	<REGEX>:.*Group Limit: 3.*
 
-query II
-SELECT count(*), count(s) FROM (SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY s LIMIT 3)
+query
+SELECT k, left(s, 14) FROM (SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY s LIMIT 3) ORDER BY s
 ----
-3	3
+0	0,5000,10000,1
+1000003	1,5001,10001,1
+10000030	10,5010,10010,
+
+query
+SELECT k, left(s, 14), right(d, 14) FROM (SELECT k, string_agg(v::VARCHAR, ',' ORDER BY v) AS s, string_agg(v::VARCHAR, ',' ORDER BY v DESC) AS d FROM ordered_aggs GROUP BY k ORDER BY d DESC LIMIT 3) ORDER BY d DESC
+----
+4999014997	4999,9999,1499	4999,9999,4999
+4998014994	4998,9998,1499	4998,9998,4998
+4997014991	4997,9997,1499	4997,9997,4997
 
 query II
 SELECT count(*), count(s) FROM (SELECT k, list(v ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY k, s LIMIT 3)
 ----
 3	3
 
-query II
-SELECT count(*), count(s) FROM (SELECT k, count(*) AS c, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY c DESC, s LIMIT 3)
+query
+SELECT k, c, left(s, 14) FROM (SELECT k, count(*) AS c, string_agg(v::VARCHAR, ',' ORDER BY v) AS s FROM ordered_aggs GROUP BY k ORDER BY c DESC, s LIMIT 3) ORDER BY s
 ----
-3	3
+0	20	0,5000,10000,1
+1000003	20	1,5001,10001,1
+10000030	20	10,5010,10010,
 
 statement ok
 CREATE TABLE union_keys AS SELECT (range % 1000) * 1000003 AS k FROM range(4000000)

@@ -131,22 +131,16 @@ class VectorChain : public Root {
         if (!cluster.NextRun()) {
           break;
         }
-        auto n = Widen<Errors>(batch, floor, cluster.RunDocs(),
-                               cluster.RunScores(), cluster.RunErrors());
+        const auto docs = cluster.RunDocs();
+        auto n = irs::detail::FilterSpread<Errors>(
+          docs.data(), cluster.RunScores().data(), cluster.RunErrors().data(),
+          _width, floor, static_cast<uint32_t>(docs.size()), batch.docs, _block,
+          batch.spread);
         FetchAndScore(_fetcher, _score, batch.docs, batch.scores, n);
         n = Spread(batch, n);
         collector.Append(batch.docs, batch.scores, batch.spread, n);
       }
     }
-  }
-
-  template<bool Errors>
-  uint32_t Widen(Batch& batch, score_t floor, std::span<const doc_id_t> docs,
-                 std::span<const score_t> scores,
-                 std::span<const score_t> errors) {
-    return irs::detail::FilterSpread<Errors>(
-      docs.data(), scores.data(), errors.data(), _width, floor,
-      static_cast<uint32_t>(docs.size()), batch.docs, _block, batch.spread);
   }
 
   uint32_t Spread(Batch& batch, uint32_t n) {

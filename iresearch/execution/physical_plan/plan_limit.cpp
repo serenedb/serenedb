@@ -97,13 +97,15 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 	if (!aggregate) {
 		return;
 	}
-	auto &group_limit = aggregate->grouped_aggregate_data.group_limit;
-	if (!group_limit.limit.IsValid() &&
+	auto &data = aggregate->grouped_aggregate_data;
+	if (!data.group_limit.limit.IsValid() &&
 	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
 		return;
 	}
-	group_limit.limit = limit;
-	aggregate->TryFuseTopN(0);
+	data.group_limit.limit = limit;
+	if (limit != 0 && GroupedAggregateData::SortKeysMatchValues(data.groups)) {
+		aggregate->FuseTopN(0);
+	}
 }
 
 static PhysicalOperator &CreateLimitedDistinct(PhysicalPlanGenerator &generator, PhysicalHashAggregate &hash_aggregate,

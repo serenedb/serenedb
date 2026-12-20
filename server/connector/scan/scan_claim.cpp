@@ -47,7 +47,7 @@ namespace sdb::connector {
 
 SegmentRowGroups::SegmentRowGroups(const irs::SegmentView& segment,
                                    uint64_t row_group_size)
-  : row_group_size{row_group_size}, docs(segment.Docs()) {
+  : row_group_size{row_group_size}, docs{segment.Docs()} {
   starts = segment.Base().Reader().RowGroupStarts();
 }
 

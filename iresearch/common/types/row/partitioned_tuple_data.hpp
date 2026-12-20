@@ -83,10 +83,15 @@ public:
 	idx_t Count() const;
 	//! Get the size (in bytes) of this PartitionedTupleData
 	idx_t SizeInBytes() const;
+	//! Bytes allocated for the partitions' blocks, including their unused capacity
+	idx_t GetAllocatedSizeInBytes() const;
 	//! Get the number of partitions of this PartitionedTupleData
 	idx_t PartitionCount() const;
 	//! Get the count and size of the largest partition
 	void GetSizesAndCounts(std::vector<idx_t> &partition_sizes, std::vector<idx_t> &partition_counts) const;
+	idx_t GetRowCount(const PartitionedTupleDataAppendState &state, const idx_t partition) const {
+		return partitions[partition]->Count() + state.cursors[partition].rows.Uncommitted() / layout.GetRowWidth();
+	}
 	std::vector<idx_t> GetRowCounts(const PartitionedTupleDataAppendState &state) const;
 
 private:

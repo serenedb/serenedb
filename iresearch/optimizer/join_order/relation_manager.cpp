@@ -388,13 +388,19 @@ static std::optional<RelationStats> CombineNonReorderableStats(LogicalOperator &
 	return result;
 }
 
+static void OptimizeChild(JoinOrderOptimizer &optimizer, LogicalOperator &op, idx_t child_idx, RelationStats &stats) {
+	LogicalOperatorVisitor::RewriteChild(op, child_idx, [&](std::unique_ptr<LogicalOperator> &child) {
+		child = optimizer.Optimize(std::move(child), &stats);
+	});
+}
+
 bool RelationManager::AddRelationWithChildren(JoinOrderOptimizer &optimizer, LogicalOperator &op,
                                               LogicalOperator &input_op, optional_ptr<LogicalOperator> parent,
                                               RelationStats &child_stats, optional_ptr<LogicalOperator> limit_op,
                                               std::vector<std::reference_wrapper<LogicalOperator>> &datasource_filters) {
 	D_ASSERT(!op.children.empty());
 	auto child_optimizer = optimizer.CreateChildOptimizer();
-	op.children[0] = child_optimizer.Optimize(std::move(op.children[0]), &child_stats);
+	OptimizeChild(child_optimizer, op, 0, child_stats);
 	std::vector<std::reference_wrapper<const RelationStats>> children_stats {child_stats};
 	auto operator_stats = RelationStatisticsHelper::ExtractOperatorStats(op, context, children_stats);
 	if (!operator_stats) {
@@ -409,9 +415,22 @@ bool RelationManager::AddRelationWithChildren(JoinOrderOptimizer &optimizer, Log
 	return AddRelation(input_op, parent, *operator_stats);
 }
 
+static bool PassesThrough(const LogicalOperator &op) {
+	return op.children.size() == 1 && !OperatorNeedsRelation(op.type) && !OperatorIsNonReorderable(op.type);
+}
+
 bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
                                            std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
                                            optional_ptr<LogicalOperator> parent) {
+	ChildSelections selections;
+	const auto can_reorder = ExtractRelations(optimizer, input_op, filter_operators, parent, selections);
+	selections.Restore();
+	return can_reorder;
+}
+
+bool RelationManager::ExtractRelations(JoinOrderOptimizer &optimizer, LogicalOperator &input_op,
+                                       std::vector<std::reference_wrapper<LogicalOperator>> &filter_operators,
+                                       optional_ptr<LogicalOperator> parent, ChildSelections &selections) {
 	StackDepth::Check();
 	in_recursive_cte = !optimizer.recursive_cte_indexes.empty();
 	optional_ptr<LogicalOperator> op = &input_op;
@@ -419,7 +438,8 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 	optional_ptr<LogicalOperator> limit_op = nullptr;
 	// pass through single child operators (but never past a non-reorderable op such as a DML node, which
 	// must be preserved as its own relation rather than skipped over and dropped during reconstruction)
-	while (op->children.size() == 1 && !OperatorNeedsRelation(op->type) && !OperatorIsNonReorderable(op->type)) {
+	while (PassesThrough(*op)) {
+		selections.Add({*op, 0});
 		if (op->type == LogicalOperatorType::LOGICAL_FILTER) {
 			if (HasNonReorderableChild(*op, in_recursive_cte)) {
 				datasource_filters.push_back(*op);
@@ -454,10 +474,10 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		// for this reason, we just start a new JoinOptimizer pass in each of the children of the join
 		// stats.cardinality will be initiated to highest cardinality of the children.
 		std::vector<RelationStats> children_stats;
-		for (auto &child : op->children) {
+		for (idx_t child_idx = 0; child_idx < op->children.size(); child_idx++) {
 			auto stats = RelationStats();
 			auto child_optimizer = optimizer.CreateChildOptimizer();
-			child = child_optimizer.Optimize(std::move(child), &stats);
+			OptimizeChild(child_optimizer, *op, child_idx, stats);
 			children_stats.push_back(stats);
 		}
 
@@ -479,7 +499,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		// optimize children
 		RelationStats child_stats;
 		auto child_optimizer = optimizer.CreateChildOptimizer();
-		op->children[0] = child_optimizer.Optimize(std::move(op->children[0]), &child_stats);
+		OptimizeChild(child_optimizer, *op, 0, child_stats);
 		auto &aggr = op->Cast<LogicalAggregate>();
 		auto operator_stats = RelationStatisticsHelper::ExtractAggregationStats(aggr, child_stats);
 		if (!operator_stats) {
@@ -499,7 +519,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		// optimize children
 		RelationStats child_stats;
 		auto child_optimizer = optimizer.CreateChildOptimizer();
-		op->children[0] = child_optimizer.Optimize(std::move(op->children[0]), &child_stats);
+		OptimizeChild(child_optimizer, *op, 0, child_stats);
 		auto &window = op->Cast<LogicalWindow>();
 		auto operator_stats = RelationStatisticsHelper::ExtractWindowStats(window, child_stats);
 		if (!operator_stats) {
@@ -539,7 +559,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 			RelationStats child_stats;
 			// optimize the child and copy the stats
 			auto child_optimizer = optimizer.CreateChildOptimizer();
-			op->children[1] = child_optimizer.Optimize(std::move(op->children[1]), &child_stats);
+			OptimizeChild(child_optimizer, *op, 1, child_stats);
 			if (!AddRelation(*op->children[1], op, child_stats)) {
 				return false;
 			}
@@ -598,7 +618,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		RelationStats child_stats;
 		// optimize the child and copy the stats
 		auto child_optimizer = optimizer.CreateChildOptimizer();
-		op->children[0] = child_optimizer.Optimize(std::move(op->children[0]), &child_stats);
+		OptimizeChild(child_optimizer, *op, 0, child_stats);
 		auto &proj = op->Cast<LogicalProjection>();
 		// Projection can create columns so we need to add them here
 		auto proj_stats = RelationStatisticsHelper::ExtractProjectionStats(proj, child_stats);
@@ -627,7 +647,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		RelationStats lhs_stats;
 		// optimize the lhs child and copy the stats
 		auto lhs_optimizer = optimizer.CreateChildOptimizer();
-		op->children[0] = lhs_optimizer.Optimize(std::move(op->children[0]), &lhs_stats);
+		OptimizeChild(lhs_optimizer, *op, 0, lhs_stats);
 		// optimize the rhs child
 		auto rhs_optimizer = optimizer.CreateChildOptimizer();
 		auto table_index = op->Cast<LogicalCTE>().table_index;
@@ -637,7 +657,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		const auto added_recursive = op->type == LogicalOperatorType::LOGICAL_RECURSIVE_CTE &&
 		                             rhs_optimizer.recursive_cte_indexes.insert(table_index).second;
 		RelationStats rhs_stats;
-		op->children[1] = rhs_optimizer.Optimize(std::move(op->children[1]), &rhs_stats);
+		OptimizeChild(rhs_optimizer, *op, 1, rhs_stats);
 		if (added_stats) {
 			rhs_optimizer.RemoveMaterializedCTEStats(table_index);
 		}
@@ -708,7 +728,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		// optimize LHS (duplicate-eliminated) child
 		RelationStats lhs_stats;
 		auto lhs_optimizer = optimizer.CreateChildOptimizer();
-		op->children[0] = lhs_optimizer.Optimize(std::move(op->children[0]), &lhs_stats);
+		OptimizeChild(lhs_optimizer, *op, 0, lhs_stats);
 
 		// create dummy aggregation for the duplicate elimination
 		auto dummy_aggr = std::make_unique<LogicalAggregate>(TableIndex(DConstants::INVALID_INDEX - 1), TableIndex(),
@@ -728,7 +748,7 @@ bool RelationManager::ExtractJoinRelations(JoinOrderOptimizer &optimizer, Logica
 		RelationStats rhs_stats;
 		auto rhs_optimizer = optimizer.CreateChildOptimizer();
 		rhs_optimizer.AddDelimScanStats(*lhs_delim_stats);
-		op->children[1] = rhs_optimizer.Optimize(std::move(op->children[1]), rhs_stats);
+		OptimizeChild(rhs_optimizer, *op, 1, rhs_stats);
 
 		RelationStats dj_stats;
 		switch (delim_join.join_type) {

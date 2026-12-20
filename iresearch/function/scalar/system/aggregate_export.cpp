@@ -26,6 +26,7 @@
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
@@ -81,6 +82,18 @@ static void DestroyExportStates(const BoundAggregateFunction &aggr, optional_ptr
 	}
 	AggregateInputData aggr_input_data(aggr, bind_data, allocator);
 	aggr.GetStateDestructorCallback()(states, aggr_input_data, count);
+}
+
+void InitializeExportStates(const BoundAggregateFunction &aggr, optional_ptr<FunctionData> bind_data, data_ptr_t states,
+                            const idx_t state_size, Vector &addresses, const idx_t count) {
+	{
+		auto writer = FlatVector::Writer<data_ptr_t>(addresses, count);
+		for (idx_t i = 0; i < count; i++) {
+			writer.WriteValue(states + i * state_size);
+		}
+	}
+	AggregateStateInput state_input(aggr, bind_data.get());
+	aggr.GetStateInitCallback()(state_input, FlatVector::GetDataMutable<data_ptr_t>(addresses), count);
 }
 
 struct CombineState : public FunctionLocalState {
@@ -139,13 +152,8 @@ void AggregateStateFinalize(DataChunk &input, ExpressionState &state_p, Vector &
 	auto &layout = local_state.layout;
 
 	auto count = input.size();
-	AggregateStateInput state_input(bind_data.aggr, bind_data.bind_data.get());
-	auto state_vec_writer = FlatVector::Writer<data_ptr_t>(local_state.addresses, count);
-	for (idx_t i = 0; i < count; i++) {
-		data_ptr_t state = local_state.state_buffer.get() + i * layout.total_state_size;
-		bind_data.aggr.GetStateInitCallback()(state_input, &state, 1);
-		state_vec_writer.WriteValue(state);
-	}
+	InitializeExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer.get(),
+	                       layout.total_state_size, local_state.addresses, count);
 
 	AggregateStateSerialization::DeserializeStates(bind_data.aggr, layout, input.data[0], count,
 	                                               local_state.state_buffer.get(), local_state.allocator,
@@ -186,17 +194,10 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 	auto validity1 = input.data[1].Validity();
 
 	// Initialize both state buffers and build address vectors for all rows
-	AggregateStateInput state_input(bind_data.aggr, bind_data.bind_data.get());
-	auto state0_writer = FlatVector::Writer<data_ptr_t>(local_state.addresses0, count);
-	auto state1_writer = FlatVector::Writer<data_ptr_t>(local_state.addresses1, count);
-	for (idx_t i = 0; i < count; i++) {
-		data_ptr_t ptr0 = local_state.state_buffer0.get() + i * layout.total_state_size;
-		data_ptr_t ptr1 = local_state.state_buffer1.get() + i * layout.total_state_size;
-		bind_data.aggr.GetStateInitCallback()(state_input, &ptr0, 1);
-		bind_data.aggr.GetStateInitCallback()(state_input, &ptr1, 1);
-		state0_writer.WriteValue(ptr0);
-		state1_writer.WriteValue(ptr1);
-	}
+	InitializeExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer0.get(),
+	                       layout.total_state_size, local_state.addresses0, count);
+	InitializeExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.state_buffer1.get(),
+	                       layout.total_state_size, local_state.addresses1, count);
 
 	// Deserialize both inputs — null rows are skipped by LoadOp, keeping the initialized empty state
 	AggregateStateSerialization::DeserializeStates(bind_data.aggr, layout, input.data[0], count,
@@ -210,22 +211,15 @@ void AggregateStateCombine(DataChunk &input, ExpressionState &state_p, Vector &r
 	                                   AggregateCombineType::ALLOW_DESTRUCTIVE);
 	// the combine/serialize may throw (e.g. combining approx_top_k states with different k) - always destroy the
 	// scratch states so their owned heap is not leaked
-	auto destroy_states = [&]() {
+	const absl::Cleanup destroy_states = [&] {
 		DestroyExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.addresses0, count,
 		                    local_state.allocator);
 		DestroyExportStates(bind_data.aggr, bind_data.bind_data.get(), local_state.addresses1, count,
 		                    local_state.allocator);
 	};
-	try {
-		bind_data.aggr.GetStateCombineCallback()(local_state.addresses1, local_state.addresses0, aggr_input_data,
-		                                         count);
-		AggregateStateSerialization::SerializeStates(bind_data.aggr, bind_data.bind_data.get(), layout,
-		                                             local_state.addresses0, count, result, local_state.allocator, 0);
-	} catch (...) {
-		destroy_states();
-		throw;
-	}
-	destroy_states();
+	bind_data.aggr.GetStateCombineCallback()(local_state.addresses1, local_state.addresses0, aggr_input_data, count);
+	AggregateStateSerialization::SerializeStates(bind_data.aggr, bind_data.bind_data.get(), layout,
+	                                             local_state.addresses0, count, result, local_state.allocator, 0);
 
 	// Rows where both inputs were NULL produce no meaningful combined state — mark result as NULL
 	for (idx_t i = 0; i < count; i++) {

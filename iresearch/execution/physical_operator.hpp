@@ -96,6 +96,11 @@ public:
 		return false;
 	}
 
+	//! Initialize the vectors this operator uses for its output
+	virtual void InitializeOutputChunk(Allocator &allocator, DataChunk &chunk) const {
+		chunk.Initialize(allocator, types);
+	}
+
 	//! Functions to help decide how to set up pipeline dependencies
 	idx_t EstimatedThreadCount() const;
 	bool CanSaturateThreads(ClientContext &context) const;
@@ -106,7 +111,7 @@ public:
 	// Operator interface
 	virtual std::unique_ptr<OperatorState> GetOperatorState(ExecutionContext &context) const;
 	virtual std::unique_ptr<GlobalOperatorState> GetGlobalOperatorState(ClientContext &context) const;
-	virtual bool ResetGlobalOperatorState(ClientContext &context, GlobalOperatorState &state) const;
+	bool ResetGlobalOperatorState(ClientContext &context, GlobalOperatorState &state) const;
 	virtual OperatorResultType Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
 	                                   GlobalOperatorState &gstate, OperatorState &state) const;
 	virtual OperatorFinalizeResultType FinalExecute(ExecutionContext &context, DataChunk &chunk,
@@ -261,7 +266,6 @@ public:
 	// Pipeline construction
 	virtual std::vector<std::reference_wrapper<const PhysicalOperator>> GetSources() const;
 	bool AllSourcesSupport(const OperatorPartitionInfo &partition_info) const;
-	bool AllSourcesSupportBatchIndex() const;
 
 	virtual void BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline);
 

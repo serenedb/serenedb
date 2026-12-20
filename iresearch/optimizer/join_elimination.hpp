@@ -50,6 +50,7 @@ public:
 	// if have outer table columns then cannot elimination
 	bool has_filter = false;
 	bool inner_referenced_above = false;
+	bool outer_distinct_above = false;
 
 	optional_ptr<LogicalOperator> join_parent = nullptr;
 	idx_t join_index = 0;
@@ -86,14 +87,20 @@ public:
 	void OptimizeInternal(std::unique_ptr<LogicalOperator> op);
 	std::unique_ptr<Expression> VisitReplace(BoundColumnRefExpression &expr, std::unique_ptr<Expression> *expr_ptr) override;
 
-	std::unique_ptr<JoinElimination> CreateChildren(LogicalOperator &child_root) {
+	bool RemovedJoin() const {
+		return removed_join;
+	}
+
+	std::unique_ptr<JoinElimination> CreateChildren(LogicalOperator &op, idx_t child_idx) {
 		auto result = std::make_unique<JoinElimination>(referenced_tables, positions);
-		result->pipe_info = pipe_info.CreateChild(positions, child_root);
+		result->pipe_info = pipe_info.CreateChild(positions, *op.children[child_idx]);
+		result->selections.Add({op, child_idx, result->pipe_info.root});
 		return result;
 	}
 
 private:
 	std::unique_ptr<LogicalOperator> TryEliminateJoin();
+	bool CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_idx);
 	// void ExtractDistinctReferences(vector<Expression> &expressions, idx_t target_table_index);
 	bool ContainDistinctGroup(std::vector<ColumnBinding> &exprs);
 
@@ -103,6 +110,8 @@ private:
 	PlanPositions own_positions;
 	PlanPositions &positions;
 	std::vector<TableIndex> references;
+	ChildSelections selections;
+	bool removed_join = false;
 
 	optional_ptr<LogicalOperator> children_root;
 	std::vector<std::unique_ptr<JoinElimination>> children;

@@ -42,6 +42,12 @@ select approx_top_k(i, 0) from range(5) t(i)
 statement error k value must be > 0
 select approx_top_k(i, -1) from range(5) t(i)
 
+statement error k value must be > 0
+select approx_top_k(i, 0 order by i) from range(5) t(i)
+
+statement error k value must be > 0
+select g, approx_top_k(i, 0 order by i) from range(50) t(i), range(5) s(g) group by g
+
 statement error k value must be < 1000000
 select approx_top_k(i, 999999999999999) from range(5) t(i)
 

@@ -4,7 +4,6 @@
 
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 
 #include <absl/algorithm/container.h>
@@ -13,11 +12,7 @@ namespace duckdb {
 
 using ValidityBytes = TupleDataLayout::ValidityBytes;
 
-#if DUCKDB_SMALLER_BINARY(row_matcher_validity)
-template <bool NO_MATCH_SEL, class T, class OP>
-#else
 template <bool NO_MATCH_SEL, class T, class OP, bool LHS_ALL_VALID, bool RHS_ALL_VALID>
-#endif
 static idx_t TemplatedMatchLoop(const TupleDataVectorFormat &lhs_format, SelectionVector &sel, const idx_t count,
                                 const TupleDataLayout &rhs_layout, Vector &rhs_row_locations, const idx_t col_idx,
                                 SelectionVector *no_match_sel, idx_t &no_match_count) {
@@ -27,11 +22,6 @@ static idx_t TemplatedMatchLoop(const TupleDataVectorFormat &lhs_format, Selecti
 	const auto &lhs_sel = *lhs_format.unified.sel;
 	const auto lhs_data = UnifiedVectorFormat::GetData<T>(lhs_format.unified);
 	const auto &lhs_validity = lhs_format.unified.validity;
-
-#if DUCKDB_SMALLER_BINARY(row_matcher_validity)
-	const auto LHS_ALL_VALID = lhs_validity.CannotHaveNull();
-	const auto RHS_ALL_VALID = rhs_layout.CannotHaveNull();
-#endif
 
 	// RHS
 	const auto rhs_locations = FlatVector::GetData<data_ptr_t>(rhs_row_locations);
@@ -67,10 +57,6 @@ template <bool NO_MATCH_SEL, class T, class OP>
 static idx_t TemplatedMatch(Vector &, const TupleDataVectorFormat &lhs_format, SelectionVector &sel, const idx_t count,
                             const TupleDataLayout &rhs_layout, Vector &rhs_row_locations, const idx_t col_idx,
                             const std::vector<MatchFunction> &, SelectionVector *no_match_sel, idx_t &no_match_count) {
-#if DUCKDB_SMALLER_BINARY(row_matcher_validity)
-	return TemplatedMatchLoop<NO_MATCH_SEL, T, OP>(lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx,
-	                                               no_match_sel, no_match_count);
-#else
 	if (lhs_format.unified.validity.CannotHaveNull()) {
 		if (rhs_layout.CannotHaveNull()) {
 			return TemplatedMatchLoop<NO_MATCH_SEL, T, OP, true, true>(
@@ -88,7 +74,6 @@ static idx_t TemplatedMatch(Vector &, const TupleDataVectorFormat &lhs_format, S
 			    lhs_format, sel, count, rhs_layout, rhs_row_locations, col_idx, no_match_sel, no_match_count);
 		}
 	}
-#endif
 }
 
 template <bool NO_MATCH_SEL, class OP>

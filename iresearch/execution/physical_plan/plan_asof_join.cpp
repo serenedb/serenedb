@@ -14,12 +14,15 @@
 #include "iresearch/execution/physical_plan_generator.hpp"
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/expression/bound_aggregate_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_window_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_conjunction_expression.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -37,8 +40,15 @@ static std::unique_ptr<Expression> CreatePredicateFromConditions(const std::vect
 	return BoundConjunctionExpression::Create(ExpressionType::CONJUNCTION_AND, std::move(predicates));
 }
 
-optional_ptr<PhysicalOperator>
-PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOperator &probe, PhysicalOperator &build) {
+static bool HasOnlyReferenceChildren(const Expression &aggregate) {
+	return absl::c_all_of(aggregate.Cast<BoundAggregateExpression>().GetChildren(), [](const auto &child) {
+		return child->GetExpressionClass() == ExpressionClass::BOUND_REF;
+	});
+}
+
+optional_ptr<PhysicalOperator> PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op,
+                                                                       PhysicalOperator &probe, PhysicalOperator &build,
+                                                                       const idx_t join_cardinality) {
 	// Plan a inverse nested loop join, then aggregate the values to choose the optimal match for each probe row.
 	// Use a row number primary key to handle duplicate probe values.
 	// aggregate the fields to produce at most one match per probe row,
@@ -140,6 +150,7 @@ PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOpera
 		case ExpressionType::COMPARE_EQUAL:
 		case ExpressionType::COMPARE_NOTEQUAL:
 		case ExpressionType::COMPARE_DISTINCT_FROM:
+		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 			break;
 		default:
 			//	Unsupported NLJ comparison
@@ -205,6 +216,9 @@ PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOpera
 		    GetBuiltinAggregateFunction(context, FirstFun::Name, {col_type})->Bind(context, std::move(aggr_children));
 
 		D_ASSERT(col_type == aggr_expr->GetReturnType());
+		if (!HasOnlyReferenceChildren(*aggr_expr)) {
+			return nullptr;
+		}
 		aggregates.emplace_back(std::move(aggr_expr));
 	}
 
@@ -235,6 +249,9 @@ PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOpera
 		auto aggr_expr = function_binder.BindAggregateFunction(bound_function, std::move(aggr_children), nullptr,
 		                                                       AggregateType::NON_DISTINCT);
 		D_ASSERT(col_type == aggr_expr->GetReturnType());
+		if (!HasOnlyReferenceChildren(*aggr_expr)) {
+			return nullptr;
+		}
 		aggregates.emplace_back(std::move(aggr_expr));
 	}
 
@@ -252,15 +269,14 @@ PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOpera
 	auto window_types = probe.GetTypes();
 	window_types.emplace_back(pk_type);
 
-	const auto probe_cardinality = op.EstimateCardinality(context);
-	auto &window = Make<PhysicalStreamingWindow>(window_types, std::move(window_select), probe_cardinality);
+	auto &window = Make<PhysicalStreamingWindow>(window_types, std::move(window_select), join_cardinality);
 	window.children.emplace_back(probe);
 
 	auto &join = Make<PhysicalNestedLoopJoin>(join_op, build, window, std::move(join_op.conditions), join_op.join_type,
-	                                          probe_cardinality);
+	                                          join_cardinality);
 
 	// Plan a projection of the compare column
-	auto &comp_proj = Make<PhysicalProjection>(std::move(comp_types), std::move(comp_list), probe_cardinality);
+	auto &comp_proj = Make<PhysicalProjection>(std::move(comp_types), std::move(comp_list), join_cardinality);
 	comp_proj.children.emplace_back(join);
 
 	// Plan an aggregation on the output of the join, grouping by key;
@@ -271,7 +287,7 @@ PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOpera
 	groups.emplace_back(std::move(pk_ref));
 
 	auto &aggr =
-	    Make<PhysicalHashAggregate>(context, aggr_types, std::move(aggregates), std::move(groups), probe_cardinality);
+	    Make<PhysicalHashAggregate>(context, aggr_types, std::move(aggregates), std::move(groups), join_cardinality);
 	aggr.children.emplace_back(comp_proj);
 
 	// Project away primary/grouping key
@@ -283,7 +299,7 @@ PhysicalPlanGenerator::PlanAsOfLoopJoin(LogicalComparisonJoin &op, PhysicalOpera
 		project_list.emplace_back(std::move(col_ref));
 	}
 
-	auto &proj = Make<PhysicalProjection>(op.types, std::move(project_list), probe_cardinality);
+	auto &proj = Make<PhysicalProjection>(op.types, std::move(project_list), join_cardinality);
 	proj.children.emplace_back(aggr);
 	return proj;
 }
@@ -318,6 +334,8 @@ static idx_t ValidateAsOfConditions(LogicalComparisonJoin &op, std::vector<idx_t
 }
 
 PhysicalOperator &PhysicalPlanGenerator::PlanAsOfJoin(LogicalComparisonJoin &op) {
+	// The sorted ASOF operator emits the full left payload in child order. Pruning left projection maps are
+	// honored by ExtractPrunedJoinProjection, which wraps the operator in an explicit projection.
 	// If we have a predicate and its a "simple" join, then we can just plan a regular join
 	switch (op.join_type) {
 	case JoinType::SEMI:
@@ -337,6 +355,7 @@ PhysicalOperator &PhysicalPlanGenerator::PlanAsOfJoin(LogicalComparisonJoin &op)
 	D_ASSERT(op.children.size() == 2);
 	idx_t lhs_cardinality = op.children[0]->EstimateCardinality(context);
 	idx_t rhs_cardinality = op.children[1]->EstimateCardinality(context);
+	const idx_t join_cardinality = op.EstimateCardinality(context);
 	auto &left = CreatePlan(*op.children[0]);
 	auto &right = CreatePlan(*op.children[1]);
 
@@ -350,9 +369,13 @@ PhysicalOperator &PhysicalPlanGenerator::PlanAsOfJoin(LogicalComparisonJoin &op)
 	if (!force_asof_join || has_predicate) {
 		const idx_t asof_join_threshold = Settings::Get<AsofLoopJoinThresholdSetting>(context);
 		if (has_predicate || (op.children[0]->has_estimated_cardinality && lhs_cardinality < asof_join_threshold)) {
-			auto result = PlanAsOfLoopJoin(op, left, right);
+			auto result = PlanAsOfLoopJoin(op, left, right, join_cardinality);
 			if (result) {
 				return *result;
+			}
+			if (has_predicate) {
+				throw NotImplementedException("Unsupported ASOF JOIN: the join predicate cannot be evaluated together "
+				                              "with these join conditions");
 			}
 		}
 
@@ -374,7 +397,11 @@ PhysicalOperator &PhysicalPlanGenerator::PlanAsOfJoin(LogicalComparisonJoin &op)
 			rhs_partition_cols.clear();
 		}
 
-		return Make<PhysicalAsOfJoin>(op, left, right, lhs_partition_cols, rhs_partition_cols);
+		// The sorted operator always emits the full left input width. A pruning left
+		// projection map is applied through a projection above the join instead.
+		auto pruned = ExtractPrunedJoinProjection(op, left, right, true, false);
+		auto &asof_join = Make<PhysicalAsOfJoin>(op, left, right, lhs_partition_cols, rhs_partition_cols);
+		return RestorePrunedJoinProjection(op, asof_join, std::move(pruned));
 	}
 
 	return *PlanAsOfInequalityJoin(op, left, right, lhs_cardinality, rhs_cardinality);

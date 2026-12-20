@@ -22,10 +22,10 @@
 
 #pragma once
 
-#include <algorithm>
 #include <cstdint>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -76,6 +76,12 @@ constexpr PostingShape ShapeOf(const PostingMeta& meta) noexcept {
 
 constexpr bool IsInline(const PostingMeta& meta) noexcept {
   return ShapeOf(meta) != PostingShape::Stream;
+}
+
+constexpr uint64_t Holes(const PostingMeta& meta) noexcept {
+  const uint32_t span = meta.last - meta.first;
+  SDB_ASSERT(span >= meta.docs_count - 1);
+  return span - (meta.docs_count - 1);
 }
 
 constexpr uint32_t PairFreq(const PostingMeta& meta) noexcept {

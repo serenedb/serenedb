@@ -7,6 +7,7 @@
 #endif
 #include "fmt/format-inl.h"
 
+#include <absl/base/internal/endian.h>
 #include <bit>
 #include <cstdint>
 #include <cstring>
@@ -140,29 +141,18 @@ template <class ARCH, class T>
 	out[point] = '.';
 }
 
-[[gnu::always_inline]] inline char *WriteSignedExponent(char *out, int exponent) {
-	const uint64_t sign = exponent < 0 ? '-' : '+';
+template <bool SIGNED_EXPONENT>
+[[gnu::always_inline]] inline char *WriteExponent(char *out, int exponent) {
 	const auto k = static_cast<uint32_t>(exponent < 0 ? -exponent : exponent);
 	const uint32_t hundreds = (k * 5243) >> 19;
-	uint16_t two;
-	memcpy(&two, TABLES.digit_pairs + (k - hundreds * 100) * 2, 2);
-	const uint32_t drop = 8 * static_cast<uint32_t>(k < 100);
-	const uint32_t text = (('0' + hundreds) | (static_cast<uint32_t>(two) << 8)) >> drop;
-	const uint64_t word = uint64_t('e') | sign << 8 | static_cast<uint64_t>(text) << 16;
-	memcpy(out, &word, 8);
-	return out + 5 - static_cast<int>(drop >> 3);
-}
-
-[[gnu::always_inline]] inline char *WritePlainExponent(char *out, int exponent) {
-	const auto k = static_cast<uint32_t>(exponent < 0 ? -exponent : exponent);
-	const uint32_t hundreds = (k * 5243) >> 19;
-	uint16_t two;
-	memcpy(&two, TABLES.digit_pairs + (k - hundreds * 100) * 2, 2);
-	const int length = 1 + (k >= 10) + (k >= 100);
+	const auto two = absl::little_endian::Load16(TABLES.digit_pairs + (k - hundreds * 100) * 2);
+	const int length = 1 + (SIGNED_EXPONENT || k >= 10) + (k >= 100);
 	const uint64_t text = (('0' + hundreds) | (static_cast<uint64_t>(two) << 8)) >> (8 * (3 - length));
-	const uint64_t word = exponent < 0 ? uint64_t('e') | uint64_t('-') << 8 | text << 16 : uint64_t('e') | text << 8;
-	memcpy(out, &word, 8);
-	return out + 1 + (exponent < 0) + length;
+	const bool with_sign = SIGNED_EXPONENT || exponent < 0;
+	const uint64_t sign = exponent < 0 ? '-' : '+';
+	const uint64_t word = with_sign ? uint64_t('e') | sign << 8 | text << 16 : uint64_t('e') | text << 8;
+	absl::little_endian::Store64(out, word);
+	return out + 1 + with_sign + length;
 }
 
 template <class FORM>
@@ -234,11 +224,7 @@ template <class FORM, class ARCH, class T>
 	}
 	WriteWithPoint(out, digits, 1);
 	char *end = out + count + (count > 1);
-	if constexpr (LAYOUT::SIGNED_EXPONENT) {
-		return WriteSignedExponent(end, point - 1);
-	} else {
-		return WritePlainExponent(end, point - 1);
-	}
+	return WriteExponent<LAYOUT::SIGNED_EXPONENT>(end, point - 1);
 }
 
 template <class FORM, class ARCH, class T>

@@ -1,5 +1,7 @@
 #if defined(_WIN32) || defined(WIN32)
 #include <io.h>
+#include <process.h>
+#define getpid _getpid
 #else
 #include <sys/stat.h>
 #include <sys/types.h>
@@ -186,7 +188,11 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 			// instead we display the list of suggestions
 			// but first, complete up to the longest common prefix (like shell behavior)
 			const std::string_view first = completions[0].completion;
+			// only consider the completed part - the text after the cursor is shared by all completions
 			idx_t common_len = first.size();
+			for (auto &completion : completions) {
+				common_len = MinValue<idx_t>(common_len, completion.cursor_pos);
+			}
 			for (idx_t i = 1; i < completions.size(); i++) {
 				auto &other = completions[i].completion;
 				idx_t min_len = MinValue<idx_t>(common_len, other.size());
@@ -198,11 +204,15 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				}
 				common_len = j;
 			}
-			if (common_len > (idx_t)len) {
-				// there is a common prefix longer than the current input - apply it
-				const auto nwritten = CopyCompletionToBuffer(buf, buflen, first.substr(0, common_len));
-				pos = nwritten;
-				len = nwritten;
+			if (common_len > (idx_t)pos) {
+				// there is a common prefix longer than the input before the cursor - apply it
+				const auto prefix_len = MinValue<idx_t>(common_len, buflen - 1);
+				const auto suffix_len = MinValue<idx_t>(len - pos, buflen - 1 - prefix_len);
+				memmove(buf + prefix_len, buf + pos, suffix_len);
+				memcpy(buf, first.data(), prefix_len);
+				len = prefix_len + suffix_len;
+				buf[len] = '\0';
+				pos = prefix_len;
 			}
 			completion_idx = completion_list.selected;
 			render_completion_suggestion = true;
@@ -364,8 +374,9 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 				next_key.action = KEY_NULL;
 			}
 			/* Update buffer and return */
-			const auto nwritten = CopyCompletionToBuffer(buf, buflen, accepted_completion.completion);
-			pos = accepted_completion.cursor_pos;
+			const auto nwritten =
+			    MinValue<size_t>(CopyCompletionToBuffer(buf, buflen, accepted_completion.completion), buflen - 1);
+			pos = MinValue<idx_t>(accepted_completion.cursor_pos, nwritten);
 			len = nwritten;
 		}
 	}
@@ -854,7 +865,6 @@ void Linenoise::EditSwapCharacter() {
 	if (pos == 0 || len < 2) {
 		return;
 	}
-	char temp_buffer[128];
 	if (pos + 1 > len) {
 		pos = PrevChar();
 	}
@@ -862,9 +872,9 @@ void Linenoise::EditSwapCharacter() {
 	int next_pos = NextChar();
 	int prev_char_size = pos - prev_pos;
 	int cur_char_size = next_pos - pos;
-	memcpy(temp_buffer, buf + prev_pos, prev_char_size);
+	std::string temp_buffer(buf + prev_pos, prev_char_size);
 	memmove(buf + prev_pos, buf + pos, cur_char_size);
-	memcpy(buf + prev_pos + cur_char_size, temp_buffer, prev_char_size);
+	memcpy(buf + prev_pos + cur_char_size, temp_buffer.c_str(), prev_char_size);
 	pos = next_pos;
 	RefreshLine();
 }
@@ -1010,6 +1020,10 @@ void Linenoise::AcceptSearch() {
 		auto match = search_matches[search_index];
 		auto history_entry = History::GetEntry(match.history_index);
 		auto history_len = strlen(history_entry);
+		if (history_len >= buflen) {
+			CancelSearch();
+			return;
+		}
 		memcpy(buf, history_entry, history_len);
 		buf[history_len] = '\0';
 		pos = match.match_end;

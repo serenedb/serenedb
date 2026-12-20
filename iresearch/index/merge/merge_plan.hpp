@@ -187,7 +187,7 @@ class MergePlan {
 
   const MergeProfile& Profile() const noexcept { return _profile; }
 
-  doc_id_t Docs() const noexcept { return _docs; }
+  uint32_t Docs() const noexcept { return _docs; }
 
   std::shared_ptr<SegmentReader> TakeColumns() noexcept {
     return std::move(_col_reader);
@@ -289,7 +289,7 @@ class MergePlan {
   size_t _threads = 1;
   MergeMemory _memory;
   MergeProfile _profile;
-  doc_id_t _docs = 0;
+  uint32_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};
   MergedFieldMap _field_meta_map;
   std::unique_ptr<KeyOrder> _key_order;

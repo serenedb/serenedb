@@ -15,12 +15,14 @@ void WindowAggregateStates::Initialize(idx_t count) {
 	auto state_ptr = states.data();
 
 	statef = std::make_unique<Vector>(LogicalType::POINTER, count);
-	auto state_f_data = FlatVector::Writer<data_ptr_t>(*statef, count);
-	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
-	for (idx_t i = 0; i < count; ++i, state_ptr += state_size) {
-		state_f_data.WriteValue(state_ptr);
-		aggr.function.GetStateInitCallback()(state_input, &state_ptr, 1);
+	{
+		auto state_f_data = FlatVector::Writer<data_ptr_t>(*statef, count);
+		for (idx_t i = 0; i < count; ++i, state_ptr += state_size) {
+			state_f_data.WriteValue(state_ptr);
+		}
 	}
+	AggregateStateInput state_input(aggr.function, aggr.GetFunctionData());
+	aggr.function.GetStateInitCallback()(state_input, GetData(), count);
 
 	// Prevent conversion of results to constants
 	statef->SetVectorType(VectorType::FLAT_VECTOR);

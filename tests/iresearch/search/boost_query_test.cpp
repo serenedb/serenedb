@@ -178,7 +178,7 @@ TEST_P(BoostQueryTestCase, RequiredExcludesNonMatchingDocs) {
 
   for (auto& [score, doc, _] : hits) {
     EXPECT_FALSE(irs::doc_limits::eof(doc));
-    EXPECT_NE(irs::doc_limits::invalid(), doc);
+    EXPECT_TRUE(irs::doc_limits::valid(doc));
     EXPECT_GT(score, 0.f);
   }
 }

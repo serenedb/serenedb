@@ -52,6 +52,11 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               std::forward<decltype(rest)>(rest)...);
       });
   }
+  if (IsInline(meta)) {
+    auto root = std::make_unique<InlinePosting>();
+    root->Prepare(meta, segment, own, args);
+    return root;
+  }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
     auto root = std::make_unique<Posting<Input, utils::Empty, utils::Empty>>(
       std::piecewise_construct, std::forward_as_tuple(),

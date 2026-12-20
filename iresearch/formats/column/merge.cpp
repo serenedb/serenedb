@@ -204,9 +204,7 @@ std::span<duckdb::sel_t> ColumnMerger::KeptFor(size_t si, uint64_t pos) {
       const auto begin = w * STANDARD_VECTOR_SIZE;
       const auto count = static_cast<uint32_t>(
         std::min<uint64_t>(docs - begin, STANDARD_VECTOR_SIZE));
-      kept.rows.resize(
-        at + mask.FillLive(static_cast<doc_id_t>(begin + doc_limits::min()),
-                           count, kept.rows.data() + at));
+      kept.rows.resize(at + mask.FillLive(begin, count, kept.rows.data() + at));
       kept.starts.push_back(static_cast<uint32_t>(kept.rows.size()));
     }
     SDB_ASSERT(kept.rows.size() == source.alive_count);

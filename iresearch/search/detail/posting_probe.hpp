@@ -59,7 +59,9 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
                IndexFeatures layout, bool bounds) {
     this->SetFreqLen(FeaturesHaveFreq(layout));
     if (!this->OpenList(meta, doc_in, layout, bounds)) {
-      _doc = _last = doc_limits::min() + meta.doc_delta;
+      this->SetInline(meta);
+      _len = meta.docs_count;
+      _kind = ShapeOf(meta) == PostingShape::Range ? Kind::Run : Kind::DocsTail;
     }
   }
 
@@ -69,7 +71,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
     }
 
     if (_last < target && !ReadTo(target)) [[unlikely]] {
-      return _doc = doc_limits::eof();
+      return _doc = doc_limits::kEOF;
     }
 
     if (_kind == Kind::DocsBlock) [[likely]] {
@@ -81,15 +83,75 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
       const auto* const end = std::cend(_docs);
       const auto* const it = ScanNotBelow(end - _len, end, target);
       _len = static_cast<uint32_t>(end - it);
-      return _doc = it != end ? *it : doc_limits::eof();
+      return _doc = it != end ? *it : doc_limits::kEOF;
     }
 
+    const auto first = _cursor.base + 1;
     if (_kind == Kind::Bitset) {
-      return ProbeBitset(target);
+      return ProbeBitset(std::max(target, first));
     }
 
     SDB_ASSERT(_kind == Kind::Run);
-    return _doc = target;
+    return _doc = std::max(target, first);
+  }
+
+  uint32_t CountMembers(const doc_id_t* docs, uint32_t n) {
+    uint32_t blocks[kBlock];
+    const auto landings = n != 0 ? this->Landings(docs, n, blocks) : 0;
+    uint32_t landed = 0;
+    uint32_t hits = 0;
+    for (uint32_t i = 0; i != n;) {
+      if (docs[i] > _last) {
+        if (landed != landings) {
+          this->LandOn(blocks[landed++],
+                       [this](doc_id_t prev)
+                         IRS_FORCE_INLINE { ReadLeaf(prev); });
+        } else if (!ReadTo(docs[i])) {
+          _doc = doc_limits::kEOF;
+          return hits;
+        }
+      }
+      if (docs[i] <= _cursor.base) [[unlikely]] {
+        ++i;
+        continue;
+      }
+      SDB_ASSERT(docs[i] <= _last);
+      const auto last = _last;
+      switch (_kind) {
+        case Kind::DocsBlock:
+          do {
+            const auto doc = docs[i];
+            hits += static_cast<uint32_t>(
+              *BranchlessLowerBound<kBlock>(std::begin(_docs), doc) == doc);
+          } while (++i != n && docs[i] <= last);
+          break;
+        case Kind::Bitset: {
+          const auto origin = block_codec::BitsetBase(_cursor.base);
+          do {
+            const auto bit = docs[i] - origin;
+            hits += static_cast<uint32_t>(
+              (_bitset[bit / kBits] >> (bit % kBits)) & 1);
+          } while (++i != n && docs[i] <= last);
+          break;
+        }
+        case Kind::Run:
+          do {
+            ++hits;
+          } while (++i != n && docs[i] <= last);
+          break;
+        default: {
+          SDB_ASSERT(_kind == Kind::DocsTail);
+          const auto* const end = std::cend(_docs);
+          const auto* const first = end - _len;
+          do {
+            const auto doc = docs[i];
+            hits += static_cast<uint32_t>(
+              *LeafLowerBound<kBlock>(first, end, doc) == doc);
+          } while (++i != n && docs[i] <= last);
+        }
+      }
+    }
+    return hits;
   }
 
   uint32_t Drop(doc_id_t* IRS_RESTRICT docs, score_t* IRS_RESTRICT scores,
@@ -105,7 +167,7 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
                        [this](doc_id_t prev)
                          IRS_FORCE_INLINE { ReadLeaf(prev); });
         } else if (!ReadTo(docs[i])) {
-          _doc = doc_limits::eof();
+          _doc = doc_limits::kEOF;
           for (; i != n; ++i) {
             docs[kept] = docs[i];
             scores[kept] = scores[i];
@@ -135,12 +197,13 @@ class PostingProbe : public PostingLeaf<InputType, kProbeShape> {
  private:
   doc_id_t ProbeBitset(doc_id_t target) noexcept {
     SDB_ASSERT(target > _cursor.base);
-    const auto bit = target - _cursor.base - 1;
+    const auto origin = block_codec::BitsetBase(_cursor.base);
+    const auto bit = target - origin;
     const auto w = bit / kBits;
     if (const auto word = _bitset[w] >> (bit % kBits); word != 0) {
       return _doc = target + std::countr_zero(word);
     }
-    return _cursor.base + 1 + (w + 1) * kBits;
+    return origin + (w + 1) * kBits;
   }
 
   void ReadLeaf(doc_id_t prev) {

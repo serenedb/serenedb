@@ -1,0 +1,147 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under ORDER BY count(*) DESC with a LIMIT, or under HAVING count(*) > C, over keys that almost never repeat finds the few that do: with fewer and with more repeated keys than the limit, with ties cut by the limit, ordered by the key within a count, under an OFFSET, with states that need a destructor, at two threads and in the larger partitions of four
+
+statement ok
+SET threads = 2
+
+statement ok
+CREATE TABLE near_unique AS
+SELECT range AS k, range % 100 AS v FROM range(700000)
+UNION ALL
+SELECT range * 100000 AS k, 1000 + range AS v FROM range(4)
+
+query
+SELECT count(*), sum(c), min(c), max(c), sum(s) FILTER (WHERE c = 2), max(m) FROM (
+	SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_unique GROUP BY k ORDER BY c DESC LIMIT 10
+)
+----
+10	14	1	2	4006	1003
+
+query
+SELECT count(*), sum(c), min(c), max(c) FROM (
+	SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_unique GROUP BY k ORDER BY c DESC LIMIT 3
+)
+----
+3	6	2	2
+
+query
+SELECT count(*), sum(c), sum(s) FROM (
+	SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_unique GROUP BY k ORDER BY c DESC LIMIT 4
+)
+----
+4	8	4006
+
+query
+SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_unique GROUP BY k ORDER BY c DESC, k LIMIT 6
+----
+0	2	1000	1000
+100000	2	1001	1001
+200000	2	1002	1002
+300000	2	1003	1003
+1	1	1	1
+2	1	2	2
+
+query
+SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_unique GROUP BY k ORDER BY c DESC, k LIMIT 3 OFFSET 2
+----
+200000	2	1002	1002
+300000	2	1003	1003
+1	1	1	1
+
+query
+SELECT k, count(*), sum(v), max(v) FROM near_unique GROUP BY k HAVING count(*) > 1 ORDER BY k
+----
+0	2	1000	1000
+100000	2	1001	1001
+200000	2	1002	1002
+300000	2	1003	1003
+
+query
+SELECT k, count(*), median(v), sum(v) FROM near_unique GROUP BY k HAVING count(*) >= 2 ORDER BY k
+----
+0	2	500.0	1000
+100000	2	500.5	1001
+200000	2	501.0	1002
+300000	2	501.5	1003
+
+query
+SELECT count(*), sum(c), sum(s) FILTER (WHERE c = 2) FROM (
+	SELECT k, count(*) AS c, median(v) AS m, sum(v) AS s FROM near_unique GROUP BY k ORDER BY c DESC LIMIT 5
+)
+----
+5	9	4006
+
+query
+SELECT count(*) FROM (SELECT k, count(*), sum(v), max(v) FROM near_unique GROUP BY k HAVING count(*) > 2)
+----
+0
+
+statement ok
+INSERT INTO near_unique SELECT 555555, 7 FROM range(2)
+
+query
+SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_unique GROUP BY k ORDER BY c DESC LIMIT 1
+----
+555555	3	69	55
+
+query
+SELECT count(*), sum(c), max(c) FROM (
+	SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_unique GROUP BY k ORDER BY c DESC LIMIT 4
+)
+----
+4	9	3
+
+statement ok
+CREATE TABLE near_pairs AS
+SELECT range % 700000 AS k, range AS v FROM range(1400000)
+UNION ALL
+SELECT 5 + range * 1000 AS k, range AS v FROM range(3)
+
+query
+SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_pairs GROUP BY k ORDER BY c DESC, k LIMIT 5
+----
+5	3	700010	700005
+1005	3	702011	701005
+2005	3	704012	702005
+0	2	700000	700000
+1	2	700002	700001
+
+query
+SELECT count(*), sum(c), max(c) FROM (
+	SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_pairs GROUP BY k ORDER BY c DESC LIMIT 5
+)
+----
+5	13	3
+
+query
+SELECT count(*), sum(c), sum(s) FROM (
+	SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM near_pairs GROUP BY k HAVING count(*) > 2
+)
+----
+3	9	2106033
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE wide_near_unique AS
+SELECT range AS k, range % 100 AS v FROM range(2500000)
+UNION ALL
+SELECT range * 500000 AS k, 1000 + range AS v FROM range(4)
+
+query
+SELECT count(*), sum(c), min(c), max(c), sum(s) FILTER (WHERE c = 2) FROM (
+	SELECT k, count(*) AS c, sum(v) AS s, max(v) AS m FROM wide_near_unique GROUP BY k ORDER BY c DESC LIMIT 10
+)
+----
+10	14	1	2	4006
+
+query
+SELECT k, count(*), sum(v), max(v) FROM wide_near_unique GROUP BY k HAVING count(*) > 1 ORDER BY k
+----
+0	2	1000	1000
+500000	2	1001	1001
+1000000	2	1002	1002
+1500000	2	1003	1003

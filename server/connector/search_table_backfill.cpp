@@ -306,8 +306,7 @@ uint64_t FeedSegment(duckdb::ClientContext& context,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
       if (source.executor) {
-        const auto first =
-          static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
+        const uint32_t first = row;
         auto flags =
           duckdb::FlatVector::Writer<bool>(source.visible, chunk.size());
         for (duckdb::idx_t i = 0; i < chunk.size(); ++i) {
@@ -522,10 +521,7 @@ void AppendReplacements(const Slice& slice,
     const auto& segment = *piece.segment;
     const auto* mask = piece.segment->Deleted();
     const auto removed = [&](uint64_t from, uint64_t to) -> uint64_t {
-      return mask ? mask->CountInRange(
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + from),
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + to))
-                  : 0;
+      return mask ? mask->CountInRange(from, to) : 0;
     };
     const uint64_t begin = piece.begin - removed(0, piece.begin);
     const uint64_t live =
@@ -537,13 +533,16 @@ void AppendReplacements(const Slice& slice,
       const uint64_t docs = flushed.segment->Docs();
       const auto take = std::min(live - rank, docs - used);
       const std::span<const irs::doc_id_t> fed_docs = flushed.fed_docs;
+      const uint32_t rank_begin = rank;
+      const uint32_t rank_end = rank + take;
+      const uint32_t base = used;
       irs::AppendDocMaps(
         {
           .source = segment.Id(),
           .mask = piece.entry->deleted,
-          .rank_begin = static_cast<irs::doc_id_t>(rank),
-          .rank_end = static_cast<irs::doc_id_t>(rank + take),
-          .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
+          .rank_begin = rank_begin,
+          .rank_end = rank_end,
+          .base = base,
         },
         fed_docs.empty() ? fed_docs : fed_docs.subspan(used, take),
         out[first + i].absorbed);
@@ -872,10 +871,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
                  uint64_t count, std::span<const duckdb::sel_t> live) {
   const auto add = [&](uint64_t first, uint64_t end) {
-    positions.AddRange(
-      static_cast<uint32_t>(index),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + first),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + end));
+    positions.AddRange(index, first, end);
   };
   if (live.empty()) {
     add(row, row + count);
@@ -915,16 +911,15 @@ void RewritePatches(duckdb::ClientContext& context,
       std::array<irs::MaskRun, 64> runs;
       while (const auto count = cursor.ReadRuns(runs)) {
         for (const auto& run : std::span{runs}.first(count)) {
-          ScanLiveRows(
-            context, reader.Segments()[index], run.min - irs::doc_limits::min(),
-            run.max + 1 - irs::doc_limits::min(), source->projections,
-            source->filter_states, source->live, source->chunk,
-            [&](duckdb::DataChunk& chunk, uint64_t row,
-                std::span<const duckdb::sel_t> live) {
-              rows.Append(context, table, chunk);
-              AddLiveRows(positions, index, row, chunk.size(), live);
-              return true;
-            });
+          ScanLiveRows(context, reader.Segments()[index], run.min, run.max + 1,
+                       source->projections, source->filter_states, source->live,
+                       source->chunk,
+                       [&](duckdb::DataChunk& chunk, uint64_t row,
+                           std::span<const duckdb::sel_t> live) {
+                         rows.Append(context, table, chunk);
+                         AddLiveRows(positions, index, row, chunk.size(), live);
+                         return true;
+                       });
         }
       }
     });

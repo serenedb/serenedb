@@ -38,6 +38,36 @@ void ConjunctionExpression::AddExpression(std::unique_ptr<ParsedExpression> expr
 	}
 }
 
+std::unique_ptr<ParsedExpression> ConjunctionExpression::Conjoin(std::unique_ptr<ParsedExpression> left,
+                                                                 std::unique_ptr<ParsedExpression> right) {
+	if (!left) {
+		return right;
+	}
+	if (!right) {
+		return left;
+	}
+	if (left->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+		left->Cast<ConjunctionExpression>().AddExpression(std::move(right));
+		return left;
+	}
+	if (right->GetExpressionType() == ExpressionType::CONJUNCTION_AND) {
+		auto &children = right->Cast<ConjunctionExpression>().children;
+		children.insert(children.begin(), std::move(left));
+		return right;
+	}
+	return std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(left), std::move(right));
+}
+
+std::unique_ptr<ParsedExpression> ConjunctionExpression::Conjoin(std::vector<std::unique_ptr<ParsedExpression>> predicates) {
+	if (predicates.empty()) {
+		return nullptr;
+	}
+	if (predicates.size() == 1) {
+		return std::move(predicates[0]);
+	}
+	return std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(predicates));
+}
+
 std::string ConjunctionExpression::ToString() const {
 	return ToString<ConjunctionExpression, ParsedExpression>(*this);
 }

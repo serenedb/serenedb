@@ -135,7 +135,6 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(LogicalPlanSQLExportConte
 		BoundColumnRefExpression column(field.type, field.source_binding);
 		predicates.push_back(entry.Filter().ToExpression(column));
 	}
-	auto conjunction = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND);
 	auto ordinal = LogicalPlanSQLExportHelpers::CollectExpressions(get).size();
 	for (auto &predicate : predicates) {
 		auto exported = BoundExpressionSQLExporter::ExportAtPath(
@@ -143,12 +142,8 @@ LogicalPlanSQLExportResult LogicalGet::ExportSQLSource(LogicalPlanSQLExportConte
 		if (exported.HasError()) {
 			return LogicalPlanSQLExportResult::Failure(exported);
 		}
-		conjunction->AddExpression(std::move(exported.GetValue()));
-	}
-	if (conjunction->GetChildren().size() == 1) {
-		select->where_clause = std::move(conjunction->GetChildrenMutable()[0]);
-	} else if (!conjunction->GetChildren().empty()) {
-		select->where_clause = std::move(conjunction);
+		select->where_clause =
+		    ConjunctionExpression::Conjoin(std::move(select->where_clause), std::move(exported.GetValue()));
 	}
 	LogicalPlanSQLExportHelpers::SetChildScope(*select, std::move(source), plain);
 	return LogicalPlanSQLExportResult::Success({std::move(select), std::move(fields.GetValue())});
@@ -239,7 +234,7 @@ LogicalPlanSQLExportResult LogicalSecureView::ToSQL(LogicalPlanSQLExportContext 
 			return LogicalPlanSQLExportResult::Failure(predicate);
 		}
 		select->where_clause =
-		    SQLExportHelpers::Conjoin(std::move(select->where_clause), std::move(predicate.GetValue()));
+		    ConjunctionExpression::Conjoin(std::move(select->where_clause), std::move(predicate.GetValue()));
 	}
 
 	return LogicalPlanSQLExportResult::Success({std::move(select), std::move(fields.GetValue())});

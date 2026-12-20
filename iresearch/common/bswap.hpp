@@ -14,8 +14,6 @@
 
 namespace duckdb {
 
-static_assert(std::endian::native == std::endian::little, "SereneDB builds only for little-endian platforms");
-
 template <class T>
 inline T BSwap(T x) {
 	if constexpr (std::is_floating_point_v<T>) {

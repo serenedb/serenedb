@@ -1195,7 +1195,7 @@ static uint32_t ParseVerticesInternal(WKBReader &reader, GeometryExtent &extent,
 	// Issue a single .Reserve() for all vertices, to minimize bounds checking overhead
 	const auto ptr = const_data_ptr_cast(reader.Reserve(vert_count * sizeof(VERTEX_TYPE)));
 	for (uint32_t vert_idx = 0; vert_idx < vert_count; vert_idx++) {
-		VERTEX_TYPE vertex = Load<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
+		const auto vertex = LoadLE<VERTEX_TYPE>(ptr + vert_idx * sizeof(VERTEX_TYPE));
 		if (check_nan && vertex.AllNan()) {
 			continue;
 		}

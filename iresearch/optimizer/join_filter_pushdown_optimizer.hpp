@@ -11,11 +11,13 @@
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/column_binding_map.hpp"
+#include "iresearch/execution/operator/join/join_filter_pushdown.hpp"
 
 namespace duckdb {
 class Optimizer;
-struct JoinFilterPushdownColumn;
-struct PushdownFilterTarget;
+class LogicalCTERef;
+
+enum class EqualityPropagation { DISABLED, ENABLED };
 
 //! The JoinFilterPushdownOptimizer links comparison joins to data sources to enable dynamic execution-time filter
 //! pushdown
@@ -24,20 +26,33 @@ public:
 	explicit JoinFilterPushdownOptimizer(Optimizer &optimizer);
 
 public:
+	void Optimize(LogicalOperator &op);
 	void VisitOperator(LogicalOperator &op) override;
-	static void GetPushdownFilterTargets(LogicalOperator &op, std::vector<JoinFilterPushdownColumn> columns,
-	                                     std::vector<PushdownFilterTarget> &targets, bool for_scan_order = false,
-	                                     bool stop_at_breakers = false);
-	static void GetBoundFilterTargets(LogicalOperator &producer, std::vector<JoinFilterPushdownColumn> columns,
+	//! Find scan targets independently for each column, allowing both NULL-retaining and NULL-rejecting filters.
+	//! Equality propagation can return multiple equivalent columns per scan; single-column callers leave it disabled.
+	//! Only the join filter pushdown continues into secure views (cross_secure_views): the other callers act on what
+	//! they find, e.g. a target's estimated cardinality, which must not depend on a view's contents
+	static void GetPushdownFilterTargets(LogicalOperator &op, const std::vector<JoinFilterPushdownColumn> &columns,
+	                                     std::vector<PushdownFilterTarget> &targets,
+	                                     EqualityPropagation equality_propagation = EqualityPropagation::DISABLED,
+	                                     bool cross_secure_views = false, bool for_scan_order = false);
+	//! Find the scans of the pipeline that a group by or DISTINCT reads from, for the bound it sets while it reads them
+	static void GetBoundFilterTargets(LogicalOperator &producer, const std::vector<JoinFilterPushdownColumn> &columns,
 	                                  std::vector<PushdownFilterTarget> &targets, bool for_scan_order);
 
 	static bool IsFiltering(const LogicalOperator &op, reference_map_t<const LogicalOperator, bool> &filtering);
 
 private:
+	void CollectCTEFilters(LogicalOperator &op);
+	void GenerateCTEFilters(LogicalMaterializedCTE &cte);
 	void GenerateJoinFilters(LogicalComparisonJoin &join);
+	static bool CanGenerateJoinFilters(const LogicalComparisonJoin &join);
+	static void GetCTEFilterTargets(LogicalOperator &op, const std::vector<JoinFilterPushdownColumn> &columns,
+	                                reference_map_t<LogicalCTERef, std::vector<JoinFilterPushdownColumn>> &targets);
 
 private:
 	Optimizer &optimizer;
 	reference_map_t<const LogicalOperator, bool> filtering;
+	reference_map_t<LogicalComparisonJoin, std::vector<JoinFilterPushdownFilter>> cte_filters;
 };
 } // namespace duckdb

@@ -1,4 +1,3 @@
-#include "iresearch/execution/operator/join/perfect_hash_join_executor.hpp"
 #include "iresearch/execution/operator/join/physical_blockwise_nl_join.hpp"
 #include "iresearch/execution/operator/join/physical_cross_product.hpp"
 #include "iresearch/execution/operator/join/physical_hash_join.hpp"

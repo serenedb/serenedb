@@ -105,6 +105,37 @@ bool PipelineSchedule::HasCycle() const {
 	return !GetCycle().empty();
 }
 
+bool PipelineSchedule::DependsOn(idx_t dependent, idx_t dependency) const {
+	D_ASSERT(dependent < stages.size() && dependency < stages.size());
+	std::vector<bool> visited(stages.size(), false);
+	std::vector<idx_t> pending {dependent};
+	while (!pending.empty()) {
+		auto current = pending.back();
+		pending.pop_back();
+		if (current == dependency) {
+			return true;
+		}
+		if (visited[current]) {
+			continue;
+		}
+		visited[current] = true;
+		for (auto child : stages[current].dependencies) {
+			pending.push_back(child);
+		}
+	}
+	return false;
+}
+
+bool PipelineSchedule::TryAddDependency(idx_t dependent, idx_t dependency) {
+	if (dependent == dependency || DependsOn(dependency, dependent)) {
+		return false;
+	}
+	if (!DependsOn(dependent, dependency)) {
+		stages[dependent].dependencies.push_back(dependency);
+	}
+	return true;
+}
+
 static PipelineScheduleStageStack AddBasePipeline(PipelineSchedule &result, const std::shared_ptr<Pipeline> &pipeline) {
 	auto initialize = AddStage(result, PipelineScheduleStageType::INITIALIZE, pipeline);
 	auto execute = AddStage(result, PipelineScheduleStageType::EXECUTE, pipeline);
@@ -242,6 +273,10 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::s
 		meta_pipeline->GetMetaPipelines(children, false, true);
 		for (auto &child1 : children) {
 			if (child1->Type() != MetaPipelineType::JOIN_BUILD) {
+				continue;
+			}
+			// Small builds can finalize without coordinating memory reservations with their siblings.
+			if (child1->GetSink()->children[1].get().estimated_cardinality < 1000000) {
 				continue;
 			}
 			auto child1_entry = stage_map.find(*child1->GetBasePipeline());

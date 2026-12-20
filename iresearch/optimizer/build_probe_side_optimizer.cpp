@@ -117,9 +117,10 @@ static idx_t MaxDynamicFilterTargetCardinality(LogicalOperator &op, const Expres
 		return 0;
 	}
 
-	std::vector<JoinFilterPushdownColumn> columns {std::move(column)};
+	std::vector<JoinFilterPushdownColumn> columns;
+	columns.push_back(std::move(column));
 	std::vector<PushdownFilterTarget> targets;
-	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(op, std::move(columns), targets);
+	JoinFilterPushdownOptimizer::GetPushdownFilterTargets(op, columns, targets, EqualityPropagation::ENABLED);
 
 	// Dynamic filters are applied at the scan target found here. Estimate the work that the
 	// filter can avoid at that point, even if later filters reduce the cardinality at the join.
@@ -221,7 +222,7 @@ double BuildProbeSideOptimizer::GetBuildSize(std::vector<LogicalType> types, con
 	// This is a not a smooth cost function, so instead we do the average, which is ~3 * sizeof(ht_entry_t)
 	row_width += 3 * sizeof(ht_entry_t);
 
-	return static_cast<double>(row_width * cardinality);
+	return MaxValue<double>(static_cast<double>(row_width) * static_cast<double>(cardinality), sizeof(ht_entry_t));
 }
 
 bool BuildProbeSideOptimizer::ChildHasJoins(LogicalOperator &op) {

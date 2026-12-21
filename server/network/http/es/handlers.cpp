@@ -45,6 +45,7 @@
 #include <yaclib/lazy/make.hpp>
 
 #include "connector/functions/es.h"
+#include "connector/functions/es_bulk.h"
 #include "connector/functions/es_write.h"
 #include "network/http/common.h"
 #include "network/http/es/common.h"

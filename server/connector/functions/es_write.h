@@ -21,17 +21,49 @@
 #pragma once
 
 #include <iresearch/catalog/role_graph.hpp>
-#include <iresearch/function/table_function.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/parser/statement/delete_statement.hpp>
 #include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/planner/expression/bound_parameter_data.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/task.hpp>
 
-#include "connector/functions/es.h"
+#include "connector/functions/es_bulk.h"
 
 namespace sdb::connector {
+
+struct EsPendingInserts {
+  std::vector<EsWriteItem*> items;
+  size_t bytes = 0;
+};
+
+struct EsWriteGroup {
+  using Ids = irs::containers::FlatHashSet<std::string_view>;
+
+  EsPendingInserts inserts;
+  EsPendingInserts creates;
+  std::vector<EsWriteItem*> deletes;
+  Ids ids;
+};
+
+class EsWriteGroups {
+ public:
+  explicit EsWriteGroups(std::span<EsWriteItem> items);
+
+  EsWriteGroup* Next();
+
+ private:
+  using Groups = irs::containers::FlatHashMap<std::string_view,
+                                              std::unique_ptr<EsWriteGroup>>;
+  std::span<EsWriteItem> _items;
+  size_t _position = 0;
+  EsWriteGroup _first;
+  Groups _other;
+  std::optional<Groups::iterator> _next;
+  EsWriteGroup* _full = nullptr;
+};
 
 enum class EsInsertMode : uint8_t {
   Insert,
@@ -47,11 +79,6 @@ struct EsInsert {
   std::string Key() const;
   std::unique_ptr<duckdb::InsertStatement> Statement(
     const EsBulkInput* input = nullptr) const;
-};
-
-struct EsGroupedSource final : duckdb::TableFunctionInfo {
-  explicit EsGroupedSource(const EsBulkInput& input) : input{input} {}
-  const EsBulkInput& input;
 };
 
 struct EsBulkResult {

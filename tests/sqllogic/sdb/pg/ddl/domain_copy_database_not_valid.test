@@ -1,0 +1,122 @@
+# COPY FROM DATABASE copies the rows a domain's NOT VALID constraint lets stay, and the constraint stays NOT VALID
+# in the target; COPY FROM DATABASE (SCHEMA) copies it as well.
+
+control substitution on
+
+statement ok
+DROP DATABASE IF EXISTS dcdnv_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS dcdnv_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE IF EXISTS dcdnv_sch_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE dcdnv_src_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE dcdnv_dst_${__DATABASE__};
+
+
+statement ok
+CREATE DATABASE dcdnv_sch_${__DATABASE__};
+
+
+statement ok
+USE dcdnv_src_${__DATABASE__};
+
+
+statement ok
+CREATE DOMAIN dcdnv_d AS int4 CONSTRAINT dcdnv_small CHECK (VALUE < 100);
+
+
+statement ok
+CREATE TABLE dcdnv_t (id int4, v dcdnv_d);
+
+
+statement ok
+INSERT INTO dcdnv_t VALUES (1, -5), (2, 7);
+
+
+statement ok
+ALTER DOMAIN dcdnv_d ADD CONSTRAINT dcdnv_pos CHECK (VALUE > 0) NOT VALID;
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE dcdnv_src_${__DATABASE__} TO dcdnv_dst_${__DATABASE__};
+
+
+statement ok
+COPY FROM DATABASE dcdnv_src_${__DATABASE__} TO dcdnv_sch_${__DATABASE__} (SCHEMA);
+
+
+statement ok
+USE dcdnv_dst_${__DATABASE__};
+
+
+query
+SELECT id, v FROM dcdnv_t ORDER BY id;
+----
+id	v
+1	-5
+2	7
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conname LIKE 'dcdnv_%' ORDER BY conname;
+----
+conname	convalidated
+dcdnv_pos	f
+dcdnv_small	t
+
+statement error
+INSERT INTO dcdnv_t VALUES (3, -1);
+----
+db error: ERROR: value for domain dcdnv_d violates check constraint "dcdnv_pos"
+
+
+statement error
+INSERT INTO dcdnv_t VALUES (3, 200);
+----
+db error: ERROR: value for domain dcdnv_d violates check constraint "dcdnv_small"
+
+
+statement ok
+USE dcdnv_sch_${__DATABASE__};
+
+
+query
+SELECT conname, convalidated FROM pg_constraint WHERE conname LIKE 'dcdnv_%' ORDER BY conname;
+----
+conname	convalidated
+dcdnv_pos	f
+dcdnv_small	t
+
+statement error
+INSERT INTO dcdnv_t VALUES (3, -1);
+----
+db error: ERROR: value for domain dcdnv_d violates check constraint "dcdnv_pos"
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dcdnv_src_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dcdnv_dst_${__DATABASE__};
+
+
+statement ok
+DROP DATABASE dcdnv_sch_${__DATABASE__};

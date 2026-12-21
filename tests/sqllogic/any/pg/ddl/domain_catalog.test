@@ -312,3 +312,26 @@ SELECT obj_description('d_cmt'::regtype, 'pg_type') IS NULL AS n;
 ----
 n
 t
+
+# COMMENT ON DOMAIN refuses a type that is not a domain, as ALTER DOMAIN does; COMMENT ON TYPE takes a domain too.
+
+statement ok
+CREATE TYPE d_cmt_enum AS ENUM ('a', 'b');
+
+statement error db error: ERROR: "?d_cmt_enum"? is not a domain
+COMMENT ON DOMAIN d_cmt_enum IS 'x';
+
+query
+SELECT obj_description('d_cmt_enum'::regtype, 'pg_type') IS NULL AS n;
+----
+n
+t
+
+statement ok
+COMMENT ON TYPE d_cmt IS 'positive';
+
+query
+SELECT obj_description('d_cmt'::regtype, 'pg_type') AS d;
+----
+d
+positive

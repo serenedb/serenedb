@@ -1,0 +1,21 @@
+# The native HTTP client has no libcurl option length limit. A large proxy username must stay intact.
+statement ok
+SET http_retries = 0;
+
+statement ok
+SET http_proxy_username = repeat('x', 8000001);
+
+query
+SELECT length(current_setting('http_proxy_username')) AS username_length;
+----
+username_length
+8000001
+
+# An invalid proxy port must still fail before the client tries to connect.
+statement ok
+SET GLOBAL http_proxy = 'http://127.0.0.1:65536';
+
+statement error
+SELECT * FROM read_blob('http://127.0.0.1:1/curl-option-check');
+----
+db error: ERROR: Failed to parse http_proxy '127.0.0.1:65536' into a host and port

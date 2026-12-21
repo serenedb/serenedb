@@ -1,4 +1,4 @@
-ARG POSTGRES_VERSION=18.7
+ARG POSTGRES_VERSION=18.6
 
 FROM postgres:${POSTGRES_VERSION} AS pgdg
 RUN apt-get update \
@@ -9,10 +9,10 @@ RUN apt-get update \
 
 FROM pgdg AS regress
 ARG POSTGRES_VERSION
-ADD --checksum=sha256:441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd \
+ADD --checksum=sha256:555610c24d53e4316da5b7d3fc25c279d96856d5e0e23ee308c328c5fa881d9f \
     https://ftp.postgresql.org/pub/source/v${POSTGRES_VERSION}/postgresql-${POSTGRES_VERSION}.tar.bz2 /tmp/postgresql.tar.bz2
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends bzip2 gcc libc6-dev libicu-dev "postgresql-server-dev-18=${PG_VERSION}" \
+    && apt-get install -y --no-install-recommends bzip2 gcc libc6-dev "postgresql-server-dev-18=${PG_VERSION}" \
     && tar -xjf /tmp/postgresql.tar.bz2 -C /tmp postgresql-${POSTGRES_VERSION}/src/test/regress/regress.c \
     && gcc -O2 -fPIC -shared -I"$(pg_config --includedir-server)" -o /tmp/regress.so \
        /tmp/postgresql-${POSTGRES_VERSION}/src/test/regress/regress.c

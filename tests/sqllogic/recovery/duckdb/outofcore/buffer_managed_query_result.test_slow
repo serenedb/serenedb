@@ -1,3 +1,7 @@
+# A streaming wire query can succeed without spilling. The shell's duckbox mode keeps the
+# full result in the buffer manager, so a failed read after table creation tests the limit.
+# The original success cases both disabled insertion order. Both settings need to spill.
+
 control substitution on
 
 # description: Test that query results can be spilled

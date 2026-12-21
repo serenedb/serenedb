@@ -1,5 +1,6 @@
 control substitution on
 
+# SET GLOBAL gives each wire protocol a private server. A cache hit could hide the wrong password.
 include proxy.inc
 
 statement ok
@@ -27,6 +28,7 @@ rows
 
 endloop
 
+# The proxy must reject bad credentials with 407 before Azurite sees the request.
 statement ok
 SET azure_proxy_password = 'wrong';
 

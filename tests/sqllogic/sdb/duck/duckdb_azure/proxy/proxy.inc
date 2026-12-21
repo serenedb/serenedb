@@ -1,3 +1,6 @@
+# The _azure tests supply Azurite but no proxy on ports 3128 or 3129.
+# Only the test proxy can reach the private CSV through the .invalid hostnames.
+# The rows alias gives both schemes the same column label for the 60,175-row check.
 system async ok
 cd '$__TEST_DIR__' && python3 - <<'PY'
 from base64 import b64encode

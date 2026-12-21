@@ -1,5 +1,6 @@
 control substitution on
 
+# The settings case runs on both wire protocols. Disable file caching so both URI schemes reach the proxy.
 include proxy.inc
 
 statement ok

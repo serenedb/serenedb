@@ -43,6 +43,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/posix.hpp>
 #include <string>
 #include <vector>
 
@@ -229,8 +230,9 @@ bool AppendFile(std::string& key, std::string_view path) {
   if (::stat(std::string{path}.c_str(), &info) != 0) {
     return false;
   }
+  const auto modified = ModificationTime(info);
   absl::StrAppend(&key, path, ":", info.st_ino, ":", info.st_size, ":",
-                  info.st_mtim.tv_sec, ".", info.st_mtim.tv_nsec);
+                  modified.tv_sec, ".", modified.tv_nsec);
   return true;
 }
 

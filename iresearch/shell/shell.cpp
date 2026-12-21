@@ -122,6 +122,7 @@
 #include "iresearch/main/error_manager.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/utils/posix.hpp"
 
 #include <tuple>
 #include <utility>
@@ -873,11 +874,9 @@ static void InterruptHandler(int NotUsed) {
 void ShellState::StartInterruptWatcher() {
 #if !defined(_WIN32) && !defined(WIN32)
 	int ends[2];
-	if (pipe(ends) != 0) {
+	if (!irs::OpenPipe(ends)) {
 		return;
 	}
-	fcntl(ends[0], F_SETFD, FD_CLOEXEC);
-	fcntl(ends[1], F_SETFD, FD_CLOEXEC);
 	fcntl(ends[1], F_SETFL, O_NONBLOCK);
 	interrupt_pipe[0] = ends[0];
 	interrupt_watcher = std::thread([this, read_end = ends[0]] {

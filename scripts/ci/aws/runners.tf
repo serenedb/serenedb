@@ -6,7 +6,7 @@ locals {
     }
   }
 
-  bench_machines = jsondecode(file("${path.module}/../bench_machines.json"))
+  bench_machines = jsondecode(file("${path.module}/../bench_machines.json")).machines
 
   ubuntu_ami = {
     x64   = "ubuntu/images/hvm-ssd-gp3/ubuntu-noble-24.04-amd64-server-*"

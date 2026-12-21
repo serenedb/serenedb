@@ -181,12 +181,7 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(CatalogEntryRetriever 
 				    pivot_value.values[pivot_value_idx++].DefaultCastAs(LogicalType::VARCHAR));
 				auto comp_expr = std::make_unique<ComparisonExpression>(ExpressionType::COMPARE_NOT_DISTINCT_FROM,
 				                                                 std::move(column_ref), std::move(constant_value));
-				if (filter) {
-					filter = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(filter),
-					                                          std::move(comp_expr));
-				} else {
-					filter = std::move(comp_expr);
-				}
+				filter = ConjunctionExpression::Conjoin(std::move(filter), std::move(comp_expr));
 			}
 		}
 		for (auto &aggregate : ref.aggregates) {
@@ -196,8 +191,9 @@ static std::unique_ptr<SelectNode> PivotFilteredAggregate(CatalogEntryRetriever 
 			ExtractPivotAggregateExpression(retriever, copied_aggr, aggregates);
 			D_ASSERT(aggregates.size() == 1);
 
-			auto &aggr = aggregates[0].get().Cast<FunctionExpression>();
-			aggr.FilterMutable() = filter->Copy();
+			auto &aggregate_filter = aggregates[0].get().FilterMutable();
+			aggregate_filter = ConjunctionExpression::Conjoin(
+			    std::move(aggregate_filter), aggregate == ref.aggregates.back() ? std::move(filter) : filter->Copy());
 			auto &aggr_name = aggregate->GetAlias();
 			// if there are multiple aggregates specified we add the name of the aggregate as well
 			auto name = ref.aggregates.size() > 1 || !aggr_name.empty()
@@ -981,12 +977,7 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 			// if we are running with EXCLUDE NULLS we need to add an IS NOT NULL filter
 			auto colref = std::make_unique<ColumnRefExpression>(unnest_name);
 			auto filter = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(colref));
-			if (where_clause) {
-				where_clause = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND,
-				                                                std::move(where_clause), std::move(filter));
-			} else {
-				where_clause = std::move(filter);
-			}
+			where_clause = ConjunctionExpression::Conjoin(std::move(where_clause), std::move(filter));
 		}
 	}
 	return result_node;

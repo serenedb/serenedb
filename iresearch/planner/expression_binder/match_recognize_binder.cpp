@@ -971,15 +971,9 @@ BindResult MatchRecognizeMeasureBinder::BindOverMatch(FunctionExpression &expr, 
 	if (!scope.empty()) {
 		auto classified = symbols.find(*scope.begin());
 		D_ASSERT(classified != symbols.end());
-		in_match = std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(in_match),
-		                                            ClassifierMatches(state, classified->second));
+		in_match = ConjunctionExpression::Conjoin(std::move(in_match), ClassifierMatches(state, classified->second));
 	}
-	if (expr.FilterMutable()) {
-		window->FilterMutable() = std::make_unique<ConjunctionExpression>(
-		    ExpressionType::CONJUNCTION_AND, std::move(expr.FilterMutable()), std::move(in_match));
-	} else {
-		window->FilterMutable() = std::move(in_match);
-	}
+	window->FilterMutable() = ConjunctionExpression::Conjoin(std::move(expr.FilterMutable()), std::move(in_match));
 	ScopeToMatch(context, state, *window, config, running);
 
 	// the frame above already restricts the rows, so the values are not masked as well

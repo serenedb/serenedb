@@ -1645,7 +1645,7 @@ int Linenoise::Edit() {
 		case CTRL_J:
 		case ENTER: { /* enter */
 #ifdef LINENOISE_EDITOR
-			if (len > 0) {
+			if (len > 0 && !duckdb_shell::ShellState::Get().safe_mode) {
 				// check if this contains ".edit"
 
 				// scroll back to last newline

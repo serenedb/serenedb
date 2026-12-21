@@ -456,6 +456,8 @@ Expression:
   by_value: true
   rules:
     - Expression
+    - ExplainOptionValue
+    - ExplainBooleanKeyword
     - ColumnDefaultExpr
     - SingleExpression
     - BaseExpression

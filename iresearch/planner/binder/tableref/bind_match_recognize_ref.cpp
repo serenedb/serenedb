@@ -837,9 +837,7 @@ static std::unique_ptr<SelectNode> BuildOutputNode(const MatchRecognizeConfig &c
 		if (config.rows_per_match == MatchRecognizeRows::MATCH_RECOGNIZE_ROWS_ALL_OMIT_EMPTY) {
 			auto not_empty = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_NOT,
 			                                               MatchRecognizeStateField(state_column, "is_empty"));
-			keep = keep ? std::unique_ptr<ParsedExpression>(std::make_unique<ConjunctionExpression>(
-			                  ExpressionType::CONJUNCTION_AND, std::move(keep), std::move(not_empty)))
-			            : std::unique_ptr<ParsedExpression>(std::move(not_empty));
+			keep = ConjunctionExpression::Conjoin(std::move(keep), std::move(not_empty));
 		}
 		output_node->where_clause = std::move(keep);
 	} else {

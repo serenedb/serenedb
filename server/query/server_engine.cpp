@@ -136,10 +136,6 @@ void ConfigureServerDBConfig(duckdb::DBConfig& config) {
   config.SetOptionByName(
     "secret_directory",
     duckdb::Value{duckdb::FileSystem::JoinPath(layout.temp, "secrets")});
-  // DuckDB's own auto-detect uses std::thread::hardware_concurrency(), which
-  // ignores cgroup CPU limits and would over-thread in a container. Pin it to
-  // our cgroup-aware logical core count when unset, and publish the resolved
-  // value into the flag.
   auto threads = absl::GetFlag(FLAGS_cpu_threads);
   if (threads == 0) {
     threads = std::min<uint64_t>(irs::CountLogicalCores(),

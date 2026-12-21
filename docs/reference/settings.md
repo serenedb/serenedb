@@ -123,7 +123,7 @@ A member of `pg_read_all_settings` reads `temp_directory`, and fails to read `hb
 
 ## Memory limit
 
-`max_memory`, also named `memory_limit`, caps the memory that queries reserve: 80% of the machine's memory by default. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
+`max_memory`, also named `memory_limit`, caps the memory that queries reserve: by default 80% of the machine's memory, or of the memory limit of the server's container or `systemd` unit when that is lower. Some operations use memory beyond it, such as the data a query is working on and its results. It takes a size, such as `10GB`, or a share of the machine's memory, such as `50%`. Its scope is `GLOBAL`:
 
 <SqlLogicTest id="reference/settings/memory_limit" />
 
@@ -137,7 +137,7 @@ If the operating system stops the server for using too much memory, set the limi
 
 ## Threads
 
-`threads` caps the threads the queries of a session run on: the number of CPU cores by default. `SET GLOBAL threads` changes the size of the server's thread pool:
+`threads` caps the threads the queries of a session run on: the number of CPU cores by default. Here and in the other defaults that depend on it, that is the number of cores the server may use: a CPU quota or CPU set of its container or `systemd` unit, its CPU affinity and the `SLURM_CPUS_ON_NODE` environment variable lower it, and a quota of 1.5 cores counts as 2. `SET GLOBAL threads` changes the size of the server's thread pool:
 
 <SqlLogicTest id="reference/settings/threads_global" />
 

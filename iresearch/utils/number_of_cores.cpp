@@ -26,9 +26,10 @@
 #include <unistd.h>
 
 #include <algorithm>
-#include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <fstream>
+#include <iresearch/utils/cgroup.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/number_of_cores.hpp>
 #include <optional>
@@ -57,38 +58,15 @@ int64_t OnlineCores() {
   return hc > 0 ? static_cast<int64_t>(hc) : int64_t{1};
 }
 
-// CFS CPU quota as whole cores, rounded up (1.5 cores -> 2);
-// 0 = no quota. cgroup v2 unified first, then v1.
-int64_t CfsQuotaCores() {
-  // v2: /sys/fs/cgroup/cpu.max = "<quota> <period>" | "max <period>".
-  {
-    std::ifstream f("/sys/fs/cgroup/cpu.max");
-    std::string line;
-    if (std::getline(f, line)) {
-      const std::vector<std::string_view> parts = absl::StrSplit(
-        absl::StripAsciiWhitespace(line), ' ', absl::SkipEmpty());
-      if (parts.size() == 2 && parts[0] != "max") {
-        const auto period = ParseNumber<int64_t>(parts[1]);
-        const auto quota = ParseNumber<int64_t>(parts[0]);
-        if (period && *period > 0 && quota && *quota > 0) {
-          return static_cast<int64_t>(std::ceil(static_cast<double>(*quota) /
-                                                static_cast<double>(*period)));
-        }
-      }
-    }
+int64_t CpuQuota() {
+  const int64_t cgroup = irs::CgroupCpuQuota();
+  const char* allotted = std::getenv("SLURM_CPUS_ON_NODE");
+  const int64_t slurm =
+    allotted ? ParseNumber<int64_t>(allotted).value_or(0) : int64_t{0};
+  if (slurm <= 0) {
+    return cgroup;
   }
-  // v1: cpu.cfs_quota_us / cpu.cfs_period_us (quota -1 => unlimited).
-  for (const char* dir : {"/sys/fs/cgroup/cpu", "/sys/fs/cgroup/cpu,cpuacct"}) {
-    int64_t quota = -1;
-    int64_t period = 0;
-    std::ifstream qf(absl::StrCat(dir, "/cpu.cfs_quota_us"));
-    std::ifstream pf(absl::StrCat(dir, "/cpu.cfs_period_us"));
-    if (qf >> quota && pf >> period && quota > 0 && period > 0) {
-      return static_cast<int64_t>(
-        std::ceil(static_cast<double>(quota) / static_cast<double>(period)));
-    }
-  }
-  return 0;
+  return cgroup != 0 ? std::min(cgroup, slurm) : slurm;
 }
 
 // Parse a kernel "0-3,7" cpu list into the set of logical cpu ids.
@@ -193,7 +171,7 @@ CpuCoreMap() {
 }
 
 int64_t NumberOfCoresImpl() {
-  return irs::CountLogicalCores(OnlineCores(), CfsQuotaCores(),
+  return irs::CountLogicalCores(OnlineCores(), CpuQuota(),
                                 static_cast<int64_t>(AllowedCpuSet().size()));
 }
 
@@ -264,7 +242,7 @@ int64_t CountPhysicalCores() {
       // cgroup-aware logical count.
       return CountLogicalCores();
     }
-    return CountPhysicalCores(map, AllowedCpuSet(), CfsQuotaCores());
+    return CountPhysicalCores(map, AllowedCpuSet(), CpuQuota());
   }();
   return kCached;
 }

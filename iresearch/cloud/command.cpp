@@ -202,29 +202,6 @@ std::string Env(const char* name) {
   return value ? std::string{value} : std::string{};
 }
 
-std::optional<std::string> ReadFile(const std::string& path) {
-  const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
-  if (fd < 0) {
-    return std::nullopt;
-  }
-  absl::Cleanup close_file = [&] { ::close(fd); };
-  std::string content;
-  char buffer[16 * 1024];
-  while (true) {
-    const auto read = ::read(fd, buffer, sizeof(buffer));
-    if (read == 0) {
-      return content;
-    }
-    if (read < 0) {
-      if (errno == EINTR) {
-        continue;
-      }
-      return std::nullopt;
-    }
-    content.append(buffer, static_cast<size_t>(read));
-  }
-}
-
 std::string HomePath(std::string_view relative) {
   auto home = Env("HOME");
   if (home.empty()) {

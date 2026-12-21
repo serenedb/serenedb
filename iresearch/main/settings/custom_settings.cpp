@@ -43,6 +43,7 @@
 #include "iresearch/function/variant/variant_shredding.hpp"
 #include "iresearch/storage/statistics/variant_stats.hpp"
 #include "iresearch/storage/block_allocator.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -89,16 +90,6 @@ static idx_t ParseMemoryLimitOrPercentage(const std::string &input, BASE &&get_b
 		return NumericLimits<idx_t>::Maximum();
 	}
 	return LossyNumericCast<idx_t>(result);
-}
-
-//! The available system memory. The config's filesystem is not set until the database starts, but
-//! options can be configured before that, so fall back to a temporary local filesystem.
-static idx_t GetAvailableSystemMemory(DBConfig &config) {
-	if (config.file_system) {
-		return DBConfig::GetSystemAvailableMemory(*config.file_system);
-	}
-	auto local_fs = FileSystem::CreateLocal();
-	return DBConfig::GetSystemAvailableMemory(*local_fs);
 }
 
 static idx_t ParseSizeOrZero(const Value &input) {
@@ -1048,7 +1039,7 @@ void HTTPProxySetting::ResetGlobal(DatabaseInstance *, DBConfig &config) {
 void MaxMemorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	// a percentage is relative to the system memory, since resolving it against maximum_memory would be circular
 	auto maximum_memory =
-	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return GetAvailableSystemMemory(config); });
+	    ParseMemoryLimitOrPercentage(input.ToString(), [&]() { return DBConfig::GetSystemAvailableMemory(); });
 	if (db) {
 		BufferManager::GetBufferManager(*db).SetMemoryLimit(maximum_memory);
 		db->GetObjectCache().FollowMemoryLimit(maximum_memory);
@@ -1521,7 +1512,7 @@ void ThreadsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Val
 
 void ThreadsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	idx_t new_maximum_threads =
-	    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
+	    std::min<idx_t>(irs::CountLogicalCores(), TaskScheduler::MAX_WORKERS);
 	if (db) {
 		TaskScheduler::GetScheduler(*db).SetThreads(new_maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
 	}

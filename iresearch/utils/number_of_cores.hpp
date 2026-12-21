@@ -28,8 +28,9 @@
 namespace irs {
 
 /// Number of CPU cores available to this process: the host's online CPUs
-/// clamped by any cgroup CFS quota and cpuset (so a Docker `--cpus=N` /
-/// `--cpuset-cpus` limit is respected, not the host's full core count).
+/// clamped by any cgroup CFS quota, cpuset, affinity and Slurm allocation (so
+/// a Docker `--cpus=N` / `--cpuset-cpus` limit is respected, not the host's
+/// full core count).
 int64_t CountLogicalCores();
 
 /// Combine the host's online CPU count with container limits: a CFS CPU quota

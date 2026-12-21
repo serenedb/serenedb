@@ -42,6 +42,7 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/crypto_hash.hpp>
+#include <iresearch/utils/read_file.hpp>
 #include <utility>
 #include <vector>
 
@@ -139,7 +140,7 @@ class Certificate final : public cloud::TokenSource {
     : _tenant{std::move(tenant)},
       _client{std::move(client)},
       _proxy{std::move(proxy)} {
-    auto content = cloud::ReadFile(path);
+    auto content = ReadFile(path);
     if (!content) {
       throw duckdb::IOException("Could not read the client certificate '%s'",
                                 path);
@@ -234,7 +235,7 @@ class Workload final : public cloud::TokenSource {
                   "AZURE_TENANT_ID, AZURE_CLIENT_ID and "
                   "AZURE_FEDERATED_TOKEN_FILE must be set");
     }
-    auto assertion = cloud::ReadFile(file);
+    auto assertion = ReadFile(file);
     if (!assertion) {
       Unavailable("Workload identity",
                   absl::StrCat("cannot read the token file '", file, "'"));

@@ -36,6 +36,7 @@
 #include "iresearch/storage/standard_buffer_manager.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
+#include "iresearch/utils/number_of_cores.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -195,7 +196,7 @@ void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
 
 void DatabaseInstance::StartScheduler() {
 	scheduler->SetThreads(config.options.maximum_threads, Settings::Get<ExternalThreadsSetting>(config));
-	scheduler->SetAsyncThreads(DBConfig::GetSystemMaxAsyncThreads(*config.file_system));
+	scheduler->SetAsyncThreads(DBConfig::GetSystemMaxAsyncThreads());
 	scheduler->RelaunchThreads();
 }
 
@@ -671,7 +672,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	}
 	if (new_config.options.maximum_threads == DConstants::INVALID_INDEX) {
 		config.options.maximum_threads =
-		    MinValue<idx_t>(config.GetSystemMaxThreads(*config.file_system), TaskScheduler::MAX_WORKERS);
+		    std::min<idx_t>(irs::CountLogicalCores(), TaskScheduler::MAX_WORKERS);
 	}
 	config.allocator = std::move(new_config.allocator);
 	if (!config.allocator) {
@@ -681,7 +682,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	if (!config.block_allocator) {
 		auto default_block_size = Settings::Get<DefaultBlockSizeSetting>(config);
 		config.block_allocator = std::make_unique<BlockAllocator>(
-		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
+		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory() * 8 / 10,
 		    config.options.block_allocator_size);
 	}
 	config.hidden_settings = std::move(new_config.hidden_settings);

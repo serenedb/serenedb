@@ -1,0 +1,82 @@
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[3]
+sys.path[:0] = [str(ROOT / "scripts" / "ci")]
+
+import bench_cloud  # noqa: E402
+import ci  # noqa: E402
+
+REG = {
+    "machines": {"a.small": {"arch": "x64"}, "b.large": {"arch": "x64"}, "g.arm": {"arch": "arm64"}},
+    "benchmarks": {"tpch": ["a.small", "g.arm"], "clickbench": ["a.small", "b.large", "g.arm"]},
+}
+
+
+def test_a_target_is_a_pr_or_any_ref_of_the_repository():
+    asked = []
+
+    def api(path):
+        asked.append(path)
+        return {"head": {"sha": "f" * 40}} if "/pulls/" in path else {"sha": "e" * 40}
+
+    assert bench_cloud.resolve("#123", "o/r", api) == ("f" * 40, "123")
+    assert bench_cloud.resolve(" #45 ", "o/r", api) == ("f" * 40, "45")
+    assert bench_cloud.resolve("202612", "o/r", api) == ("e" * 40, "")
+    assert bench_cloud.resolve("v26.12.1", "o/r", api) == ("e" * 40, "")
+    assert bench_cloud.resolve("1234567abc", "o/r", api) == ("e" * 40, "")
+    assert asked == ["repos/o/r/pulls/123", "repos/o/r/pulls/45", "repos/o/r/commits/202612",
+                     "repos/o/r/commits/v26.12.1", "repos/o/r/commits/1234567abc"]
+    with pytest.raises(SystemExit, match="nothing to benchmark"):
+        bench_cloud.resolve("  ", "o/r", api)
+
+
+def test_the_runs_are_the_benchmarks_machines_times_its_scales():
+    runs = bench_cloud.plan(REG, "tpch", "all", "ci 10 ci")
+    assert runs == [{"machine": "a.small", "arch": "x64", "scale": "ci"},
+                    {"machine": "a.small", "arch": "x64", "scale": "10"},
+                    {"machine": "g.arm", "arch": "arm64", "scale": "ci"},
+                    {"machine": "g.arm", "arch": "arm64", "scale": "10"}]
+    assert bench_cloud.plan(REG, "clickbench", "b.large b.large", "ci") == [
+        {"machine": "b.large", "arch": "x64", "scale": "ci"}]
+    with pytest.raises(SystemExit, match="tpch runs on a.small, g.arm, or all of them, not b.large"):
+        bench_cloud.plan(REG, "tpch", "a.small b.large", "ci")
+    assert bench_cloud.plan(REG, "tpch", "ALL a.small", "ci") == bench_cloud.plan(REG, "tpch", "all", "ci")
+    with pytest.raises(SystemExit, match="vectorbench has no machines"):
+        bench_cloud.plan(REG, "vectorbench", "all", "ci")
+    with pytest.raises(SystemExit, match="no scale"):
+        bench_cloud.plan(REG, "tpch", "all", " ")
+
+
+def test_the_plan_prints_the_outputs_of_the_workflow(monkeypatch, capsys):
+    monkeypatch.setattr(bench_cloud, "registry", lambda: REG)
+    monkeypatch.setattr(bench_cloud, "gh_api", lambda path: {"head": {"sha": "abc"}})
+    assert bench_cloud.main(["--target", "#7", "--repo", "o/r", "--benchmark", "tpch", "--machines", "g.arm"]) == 0
+    out = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    run = '[{"machine":"g.arm","arch":"arm64","scale":"ci"}]'
+    assert out == {"sha": "abc", "pr": "7", "matrix": run, "arm64": run, "x64": "[]"}
+
+
+def test_every_benchmark_machine_list_is_in_the_registry_the_workflow_reads():
+    reg = bench_cloud.registry()
+    for name, machines in reg["benchmarks"].items():
+        assert bench_cloud.plan(reg, name, "all", "ci"), name
+
+
+def test_results_measured_on_aws_stay_out_of_the_history_of_our_boxes(tmp_path, monkeypatch):
+    bench_dir = tmp_path / "test-bench-1of1" / "bench"
+    (bench_dir / "tpch").mkdir(parents=True)
+    (bench_dir.parent / "meta.json").write_text(json.dumps({"sha": "abc", "branch": "main", "arch": "x86_64",
+                                                            "started": 0}))
+    (bench_dir / "summary.json").write_text(json.dumps({"info": {"box": {"host": "ip-10-0-0-1"}, "head": {}}}))
+    (bench_dir / "tpch" / "cases.jsonl").write_text(json.dumps({"case": "Q01"}) + "\n")
+    names = []
+    monkeypatch.setattr(ci.store, "jsonl_to_parquet", lambda src, dest: Path(dest).write_text(""))
+    monkeypatch.setattr(ci.store, "put", lambda name, src: names.append(name))
+    ci.main(["bench-results", "--dir", str(bench_dir), "--run", "7-1-10-c6a.metal", "--prefix", "bench/cloud/tpch"])
+    ci.main(["bench-results", "--dir", str(bench_dir), "--run", "8-1"])
+    assert names == ["bench/cloud/tpch/1970-01-01/7-1-10-c6a.metal-main-x86_64-cases.parquet",
+                     "bench/1970-01-01/8-1-main-x86_64-cases.parquet"]

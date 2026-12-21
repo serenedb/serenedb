@@ -1073,5 +1073,9 @@ def test_benchmark_definitions_are_no_build_input_but_their_tools_are():
     assert not ci._is_build_input("tests/bench/search-benchmark-game/bench.py")
     assert not ci._is_build_input("tests/bench/README.md")
     assert not ci._is_build_input("scripts/ci/bench.sh")
+    for path in ("scripts/ci/bench_machines.json", "scripts/ci/bench_cloud.py", "scripts/ci/bench_cloud.sh",
+                 "scripts/ci/bench_trigger.py", "scripts/ci/clickbench_result.py", "scripts/ci/aws/runners.tf",
+                 "scripts/ci/aws/templates/user-data.sh", "scripts/ci/tests/test_bench.py"):
+        assert not ci._is_build_input(path), path
     assert ci._is_build_input("tests/bench/search-benchmark-game/build_index.cpp")
     assert "bin/search-benchmark-game-query" in ci.BUNDLE_PATHS

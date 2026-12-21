@@ -2849,7 +2849,7 @@ bool AppendJsonPath(std::string_view text, irs::bstring& path) {
   duckdb::JSONPath parsed;
   duckdb::JSONCommon::ParsePath(text.data(), text.size(), false, false, parsed);
   for (const auto& step : parsed.steps) {
-    if (step.type == duckdb::JSONPathStepType::KEY && !step.fold) {
+    if (step.type == duckdb::JSONPathStepType::KEY) {
       irs::AppendKeyStep(path, step.key);
     } else if (step.type == duckdb::JSONPathStepType::ELEMENTS) {
       irs::AppendArrayStep(path);
@@ -2863,12 +2863,9 @@ bool AppendJsonPath(std::string_view text, irs::bstring& path) {
 bool AppendAccessorSteps(const duckdb::BoundFunctionExpression& func,
                          JsonAccessor accessor, irs::bstring& path) {
   const auto& args = func.GetChildren();
-  if (args.size() < 2) {
-    return false;
-  }
   if (accessor == JsonAccessor::Key || accessor == JsonAccessor::KeyText) {
-    const auto* key =
-      args.size() == 2 ? TryGetUnmodifiedConstant(*args[1]) : nullptr;
+    SDB_ASSERT(args.size() == 2);
+    const auto* key = TryGetUnmodifiedConstant(*args[1]);
     if (!key || key->IsNull() ||
         key->type().id() != duckdb::LogicalTypeId::VARCHAR) {
       return false;

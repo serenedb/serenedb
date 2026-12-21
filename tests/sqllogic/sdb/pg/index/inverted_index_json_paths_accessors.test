@@ -67,6 +67,69 @@ SELECT id FROM jpx_idx WHERE (doc #> '{}') IS NULL;
 id
 4
 
+# The text of a path is no path, wherever it stands.
+query
+SELECT id FROM jpx_idx WHERE ((doc->>'list')::JSON[]) IS NOT NULL;
+----
+id
+
+statement error
+SELECT id FROM jpx_idx WHERE (doc->>'list')::JSON[] @@ 'x';
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+query
+SELECT id FROM jpx_idx WHERE 'fox' @@ (doc->'t')::TSQUERY ORDER BY id;
+----
+id
+1
+2
+
+statement error
+SELECT id FROM jpx_idx WHERE 'fox' @@ (doc->>'t')::TSQUERY;
+----
+db error: ERROR: @@ searches the strings of an indexed JSON column, not the text of a path
+HINT: Write -> in place of ->> and #> in place of #>>, or index the text as an expression, as in USING inverted ((doc ->> 'key') dict).
+
+
+statement error
+SELECT id FROM jpx_idx WHERE NOT ('fox' @@ (doc->'t')::TSQUERY);
+----
+db error: ERROR: negations are not supported in @@ conditions on a path of a JSON column
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
+
+
+statement error
+SELECT id FROM jpx_idx WHERE NOT (upper(name) @@ 'ANN');
+----
+db error: ERROR: @@ requires an inverted-indexed column on one side
+HINT: Use: <indexed_col> @@ <tsquery_expr>, or query through the index relation (FROM <index_name>). CREATE INDEX ... USING inverted(<col>) if none exists.
+
+
+# A key given when the statement runs.
+statement ok
+PREPARE jpx_key AS
+SELECT id FROM jpx_idx WHERE (doc->$1)::DOUBLE = 1 ORDER BY id;
+
+query
+EXECUTE jpx_key('n');
+----
+id
+1
+3
+
+query
+EXECUTE jpx_key('nope');
+----
+id
+
+query
+EXECUTE jpx_key(NULL);
+----
+id
+
 # A negated group with a path is checked on each row, unless it holds a
 # condition only the index can answer.
 query
@@ -157,6 +220,82 @@ SELECT ts_dict_agg(doc->'t') FROM jpx_idx;
 ----
 db error: ERROR: ts_dict_agg() argument must be an indexed column
 
+
+# Text that holds JSON itself is read again on each row.
+statement ok
+CREATE TABLE jpx_text (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpx_text_idx ON jpx_text USING inverted (id, doc jpx_en);
+
+statement ok
+INSERT INTO jpx_text VALUES
+  (1, '{"j": "{\"c\": \"deep\"}"}'),
+  (2, '{"j": {"c": "deep"}}'),
+  (3, '{"c": "deep"}');
+
+query
+SELECT id FROM jpx_text_idx WHERE (doc->>'j')->>'$.c' = 'deep' ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+DROP TABLE jpx_text;
+
+# A JSONPath quotes and escapes keys as JSON does.
+statement ok
+CREATE TABLE jpx_quoted (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jpx_quoted_idx ON jpx_quoted USING inverted (id, doc jpx_en);
+
+statement ok
+INSERT INTO jpx_quoted VALUES
+  (1, '{"a.b": "v"}'),
+  (2, '{"a": {"b": "v"}}'),
+  (3, '{"q\"uote": "v"}'),
+  (4, '{"back\\slash": "v"}'),
+  (5, '{"$": "v"}');
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."a.b"') @@ 'v';
+----
+id
+1
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."a"."b"') @@ 'v';
+----
+id
+2
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."q\"uote"') @@ 'v';
+----
+id
+3
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."back\\slash"') @@ 'v';
+----
+id
+4
+
+query
+SELECT id FROM jpx_quoted_idx
+WHERE json_extract(doc::VARCHAR, '$."$"') @@ 'v';
+----
+id
+5
+
+statement ok
+DROP TABLE jpx_quoted;
 
 statement ok
 DROP TABLE jpx;

@@ -24,6 +24,8 @@
 #include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/explain/explanation.hpp>
+#include <iresearch/search/explain/plan.hpp>
 #include <iresearch/search/explain/stats.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -48,7 +50,9 @@
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <memory>
+#include <optional>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "filter_test_case_base.hpp"
@@ -255,6 +259,24 @@ class NamedCollector final : public irs::PrepareCollector {
 };
 
 template<typename Filter>
+constexpr bool kNamesNoTerms = !std::is_same_v<Filter, irs::ByTerm> &&
+                               !std::is_same_v<Filter, irs::ByPhrase> &&
+                               !std::is_same_v<Filter, irs::ByNGramSimilarity>;
+
+class TermsCollector final : public irs::PrepareCollector {
+ public:
+  TermsCollector() noexcept : PrepareCollector{&irs::ForceConstScore()} {}
+
+  void Finish(irs::StatsArena&) final {}
+  void Describe(const irs::FieldRef& field, TermAt term,
+                irs::explain::StatsIndex& out) const final {
+    EXPECT_EQ(kName, field);
+    EXPECT_TRUE(term(0).empty());
+    PrepareCollector::Describe(field, term, out);
+  }
+};
+
+template<typename Filter>
 class FieldFilterTest : public PathFilterTest {};
 
 using FieldFilters =
@@ -287,6 +309,29 @@ TYPED_TEST(FieldFilterTest, ResolvesAndExplainsItsPath) {
   static_cast<const irs::Filter&>(filter).ExplainStats(&collector, stats);
   ASSERT_EQ(1, stats.size());
   EXPECT_EQ(kName, stats.begin()->second.field);
+  if constexpr (kNamesNoTerms<TypeParam>) {
+    const TermsCollector terms;
+    static_cast<const irs::Filter&>(filter).ExplainStats(&terms, stats);
+  }
+}
+
+TEST_F(PathFilterTest, AnExplanationWithoutStatisticsNamesThePath) {
+  const auto filter = Term(kName, "apple");
+  const irs::BM25 scorer;
+  const tests::PreparedFilter prepared{
+    *filter,
+    Segments().Segments(),
+    &scorer,
+    nullptr,
+    tests::PreparedFilter::CollectMode::Single,
+    true};
+  const auto* query = prepared.Query(0);
+  ASSERT_NE(nullptr, query);
+  const irs::explain::StatsIndex none;
+  const auto plan = irs::explain::MakePlan(*query, scorer, none, *filter);
+  const auto node = plan->Explain(0, std::nullopt);
+  EXPECT_EQ(kRoot, node.subject.field);
+  EXPECT_EQ(irs::bytes_view{kName.path}, node.subject.path);
 }
 
 TEST_F(PathFilterTest, PrefetchesNothingOfAnAbsentPath) {
@@ -369,6 +414,23 @@ TEST(PathFilterRulesTest, ARequiredPathDropsTheExclusionOfItsOwnNulls) {
   EXPECT_EQ(0, Excluded(*excluding_nulls_of(kName)));
   EXPECT_EQ(1, Excluded(*excluding_nulls_of(kNick)));
   EXPECT_EQ(1, Excluded(*excluding_nulls_of({.id = kRoot})));
+  EXPECT_EQ(1, Excluded(*excluding_nulls_of({})));
+}
+
+TEST(PathFilterRulesTest, PatternsJoinOnOnePathOnly) {
+  const auto joined = [](irs::Filter::ptr first, irs::Filter::ptr second) {
+    auto filter = All(std::move(first), std::move(second));
+    irs::Optimize(filter,
+                  {.scored = false, .fuse_acceptor_intersections = true});
+    return Clauses(*filter, irs::Occur::Must);
+  };
+  const auto pattern = [](const irs::FieldRef& field) {
+    return irs::CreateByWildcard(field, kStrings, Bytes("a%e"));
+  };
+  EXPECT_EQ(1, joined(Prefix(kName, "ap"), pattern(kName)));
+  EXPECT_EQ(2, joined(Prefix(kNick, "ap"), pattern(kName)));
+  EXPECT_EQ(1, joined(Term(kName, "apple"), pattern(kName)));
+  EXPECT_EQ(2, joined(Term(kNick, "apple"), pattern(kName)));
 }
 
 TEST(PathFilterRulesTest, AnEmptyPhraseCollectsNothing) {

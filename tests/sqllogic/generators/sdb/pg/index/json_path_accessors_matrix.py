@@ -20,6 +20,12 @@ ACCESSORS = [
     "doc->'a'->>'c'",
     "doc #>> '{a,c}'",
     "(doc->'a')::VARCHAR->>'$.c'",
+    "json_extract_path_text(doc, 'a', 'c')",
+    "json_extract_path_text(doc, 'a', '0')",
+    "json_extract_path(doc)->>'a'",
+    "doc #>> ARRAY['a', NULL]",
+    "json_extract_string(doc::VARCHAR, '')",
+    "raw::JSON->>'a'",
     "json_extract_string(doc::VARCHAR, '$')",
     "doc #>> '{}'",
     "json_extract_path_text(doc)",
@@ -94,7 +100,7 @@ def check_all():
 
 
 COLUMNS = ("id INTEGER PRIMARY KEY, doc JSON, name VARCHAR, names VARCHAR[], "
-           "other JSON")
+           "other JSON, raw VARCHAR")
 t.dictionary("jpc_kw", "keyword() WITH (frequency)")
 t.table("jpc", COLUMNS)
 t.table("jpc_plain", COLUMNS)
@@ -105,8 +111,9 @@ for batch in range(3):
         name = rng.choice(["'a'", "'b'", "'0'", "NULL"])
         names = rng.choice(["ARRAY['a']", "ARRAY['a', 'c']", "ARRAY['b']",
                             "NULL"])
-        rows.append(f"({batch * 30 + i}, {document()}, {name}, {names}, "
-                    f"{document()})")
+        doc = document()
+        rows.append(f"({batch * 30 + i}, {doc}, {name}, {names}, "
+                    f"{document()}, {doc})")
     t.insert("jpc", rows)
     t.insert("jpc_plain", rows)
     t.statement("VACUUM (FLUSH_INDEX) jpc_idx")

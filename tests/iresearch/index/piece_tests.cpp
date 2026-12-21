@@ -657,6 +657,14 @@ TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   }
 }
 
+TEST(PieceTest, APieceOfNoPiecesIsEmpty) {
+  ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const ::tests::IndexOptions options;
+  MergeWriter writer{dir.Directory(), options.Writer()};
+  EXPECT_EQ(nullptr,
+            writer.FlushPiece(NextSegmentId(dir.SegmentIds())).segment);
+}
+
 TEST(PieceTest, AbortedPieceRemovesItsFiles) {
   ::tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {

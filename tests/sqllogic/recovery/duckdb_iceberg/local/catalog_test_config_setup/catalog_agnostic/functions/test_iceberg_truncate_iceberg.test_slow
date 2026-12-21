@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -172,18 +170,18 @@ SELECT iceberg_truncate(1, 'e' || chr(769));
 ----
 e
 
-# ---- BLOB: first L bytes ----
+# PostgreSQL bytea text uses a single hex prefix for the first L bytes.
 
 query
 SELECT iceberg_truncate(2, from_hex('01020304')::BLOB);
 ----
-\\x01\\x02
+\\x0102
 
 # Width >= length returns the full blob
 query
 SELECT iceberg_truncate(10, from_hex('0102')::BLOB);
 ----
-\\x01\\x02
+\\x0102
 
 # ---- Result is always a multiple of W for integers ----
 

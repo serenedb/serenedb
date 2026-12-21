@@ -123,7 +123,7 @@ INSERT INTO t_decimal VALUES (0.00, 5.00);
 statement ok
 INSERT INTO t_decimal VALUES (NULL, 7.00);
 
-# ieee_floating_point_ops = false is serened's default: a division by zero fails, as in PostgreSQL
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = false;
 

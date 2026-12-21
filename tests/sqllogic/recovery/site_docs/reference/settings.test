@@ -492,37 +492,6 @@ PRAGMA enable_optimizer;
 statement ok
 RESET SESSION enable_optimizer;
 
-# DOCS_TEST: division_by_zero
-
-# DOCS_TEST_BODY
-
-statement error
-SELECT 1.0 / 0.0 AS a;
-----
-db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
-
-
-# DOCS_TEST: ieee_floating_point_ops
-
-# DOCS_TEST_BODY
-
-statement ok
-SET ieee_floating_point_ops = true;
-
-query
-SELECT
-    1.0 / 0.0 AS a,
-    0.0 / 0.0 AS b,
-    -1.0 / 0.0 AS c;
-----
-a	b	c
-Infinity	NaN	-Infinity
-
-# DOCS_TEST_END
-
-statement ok
-RESET ieee_floating_point_ops;
-
 # DOCS_TEST: null_order
 
 # DOCS_TEST_BODY

@@ -47,11 +47,13 @@ EXECUTE part_rebound('hour')
 23	t
 NULL	t
 
+onlyif duckdb
 statement ok
 SET integer_division = true
 
 statement ok
 PREPARE half_hour AS SELECT date_part($1, ts) / 2 AS h, getvariable('unset') IS NULL AS s FROM export_dates ORDER BY id
 
+onlyif duckdb
 statement ok
 RESET integer_division

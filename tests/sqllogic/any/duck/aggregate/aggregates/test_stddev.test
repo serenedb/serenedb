@@ -160,34 +160,67 @@ select var_pop(a) from (values (1e301), (-1e301)) tbl(a)
 ----
 Infinity
 
-# serened fails a division by zero, as PostgreSQL does: ieee_floating_point_ops = true gives the infinities below on both engines
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = true;
 
 # infinity values produce nan variance/stddev (IEEE-754 compliant)
+onlyif duckdb
 query
 select stddev(a) from (values (1.0/0.0), (2.0)) tbl(a)
 ----
 NaN
 
+skipif duckdb
+query
+select stddev(a) from (values ('Infinity'::DOUBLE), (2.0)) tbl(a)
+----
+NaN
+
+onlyif duckdb
 query
 select var_samp(a) from (values (1.0/0.0), (2.0)) tbl(a)
 ----
 NaN
 
+skipif duckdb
+query
+select var_samp(a) from (values ('Infinity'::DOUBLE), (2.0)) tbl(a)
+----
+NaN
+
+onlyif duckdb
 query
 select var_pop(a) from (values (1.0/0.0), (2.0)) tbl(a)
 ----
 NaN
 
+skipif duckdb
+query
+select var_pop(a) from (values ('Infinity'::DOUBLE), (2.0)) tbl(a)
+----
+NaN
+
+onlyif duckdb
 query
 select stddev(a) from (values (-1.0/0.0), (2.0)) tbl(a)
 ----
 NaN
 
+skipif duckdb
+query
+select stddev(a) from (values ('-Infinity'::DOUBLE), (2.0)) tbl(a)
+----
+NaN
+
 # summarize should not throw on infinity values
+onlyif duckdb
 statement ok
 CREATE TABLE inf_test AS SELECT 1.0/0.0 AS inf_col, 2.0 AS normal_col UNION ALL SELECT 2.0, 3.0;
+
+skipif duckdb
+statement ok
+CREATE TABLE inf_test AS SELECT 'Infinity'::DOUBLE AS inf_col, 2.0 AS normal_col UNION ALL SELECT 2.0, 3.0;
 
 statement ok
 SUMMARIZE inf_test;

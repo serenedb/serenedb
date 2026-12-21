@@ -43,12 +43,8 @@ f
 statement ok
 DROP TABLE negative_zero;
 
-# ieee_floating_point_ops = true is DuckDB's default; serened's default fails the division by zero below, as PostgreSQL does
 statement ok
-SET ieee_floating_point_ops = true;
-
-statement ok
-SELECT signbit(1.0 / 0.0);
+SELECT signbit('Infinity'::DOUBLE);
 
 statement ok
 DROP TABLE floats

@@ -212,16 +212,7 @@ Setting `enable_optimizer` to `false` turns the whole optimizer off. Its scope i
 
 <SqlLogicTest id="reference/settings/pragma_optimizer" />
 
-## IEEE floating-point operation semantics
-
-A division by zero fails with a `Division by zero` error:
-
-<SqlLogicTest id="reference/settings/division_by_zero" hideResult />
-
-With `ieee_floating_point_ops` on, floating-point math follows IEEE 754. A division by zero returns `Infinity`, `NaN` or `-Infinity`:
-
-<SqlLogicTest id="reference/settings/ieee_floating_point_ops" />
-
+<a id="ieee-floating-point-operation-semantics"></a>
 <a id="collations"></a>
 <a id="default-ordering-for-nulls"></a>
 <a id="ordering-by-non-integer-literals"></a>
@@ -873,9 +864,7 @@ Settings that fit none of the groups above.
 | `external_threads` | The number of threads outside the server's own pool that run its tasks: always `0`. | `UBIGINT` | read-only | `internal` | `0` |
 | `geometry_always_xy` | Reads coordinates as x and y whatever axis order the coordinate reference system defines, such as latitude first. | `BOOLEAN` | `SESSION` | `superuser` | `NULL` |
 | `httpfs_connection_caching` | Keeps HTTP connections open between requests to the same server. Off, every request opens its own connection. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
-| `ieee_floating_point_ops` | Follows IEEE 754 for floating-point math. Dividing by zero returns `Infinity`, `-Infinity` or `NaN`, and functions such as `ln` and `sqrt` return `NaN` or an infinity for an argument outside their domain. Off, these fail. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `ignore_unknown_crs` | Ignores unknown coordinate reference systems when geometry types are created or geospatial data is imported. | `BOOLEAN` | `SESSION` | `user` | `off` |
-| `integer_division` | Whether `/` between two integers divides as integers. On, `5 / 2` is `2`. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `integer_overflow` | What integer `+`, `-`, `*` and unary minus do when the result does not fit its type. `ERROR` raises an error, and `WRAP` keeps the low bits of the result. | `VARCHAR` | `SESSION` | `user` | `ERROR` |
 | `merge_http_secret_into_s3_request` | Adds the parameters of an `http` secret to S3 requests. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `perfect_ht_threshold` | The key width in bits, from 0 to 32, up to which a `GROUP BY` may use a perfect hash table. | `UBIGINT` | `SESSION` | `user` | `12` |

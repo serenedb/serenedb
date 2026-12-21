@@ -449,9 +449,6 @@ NULL
 24
 785
 
-statement ok
-SET ieee_floating_point_ops = false;
-
 statement error
 select asin(-2);
 ----
@@ -498,23 +495,23 @@ select atanh(1), atanh(-1);
 ----
 Infinity	-Infinity
 
-statement ok
-SET ieee_floating_point_ops = true;
-
-query
+statement error
 select asin(2), acos(2), atanh(2), atanh(1), atanh(-1);
 ----
-NaN	NaN	NaN	Infinity	-Infinity
+db error: ERROR: ASIN is undefined outside [-1,1]
 
-query
+
+statement error
 select sin('inf'::DOUBLE), cos('inf'::DOUBLE), tan('inf'::DOUBLE), cot('inf'::DOUBLE);
 ----
-NaN	NaN	NaN	NaN
+db error: ERROR: input value inf is out of range for numeric function
 
-query
+
+statement error
 select cot(0::DOUBLE), cot(-0::DOUBLE);
 ----
-Infinity	-Infinity
+db error: ERROR: input value 0.000000 is out of range for numeric function cotangent
+
 
 query
 select atanh(-0.5), atanh(0), atanh(0.5);

@@ -145,12 +145,10 @@ iceberg_unsafe_skip_puffin_verification	off	Skip structural Puffin verification 
 iceberg_use_metadata_log	off	Use metadata-log to select table metadata as of the transaction start for snapshot isolation. Disable to accept the latest table metadata resolved by the transaction instead
 iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scanning planning (if available)
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
-ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
 immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
-integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
 integer_overflow	ERROR	What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP keeps the low bits of the result (two's complement wraparound).
 IntervalStyle	postgres	Sets the display format for interval values.
 json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.
@@ -467,12 +465,10 @@ iceberg_unsafe_skip_puffin_verification	off	Skip structural Puffin verification 
 iceberg_use_metadata_log	off	Use metadata-log to select table metadata as of the transaction start for snapshot isolation. Disable to accept the latest table metadata resolved by the transaction instead
 iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scanning planning (if available)
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
-ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
 immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
-integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
 integer_overflow	ERROR	What integer +, - and * and unary minus do when the result does not fit its type: ERROR raises an error, WRAP keeps the low bits of the result (two's complement wraparound).
 IntervalStyle	postgres	Sets the display format for interval values.
 json_geometry_format	wkt	How GEOMETRY values are written to JSON: 'wkt' for Well-Known Text, or 'geojson' for GeoJSON geometry objects. COPY ... TO ... (FORMAT GEOJSON) always writes GeoJSON regardless of this setting.

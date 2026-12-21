@@ -8,15 +8,29 @@ SELECT weighted_avg(3, 3), weighted_avg(3, NULL), weighted_avg(NULL, 3), weighte
 ----
 3	NULL	NULL	NULL
 
-# serened fails a division by zero, as PostgreSQL does: ieee_floating_point_ops = true gives the NaN below on both engines
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = true;
 
 # scalar weighted with zero weight will result in nan
+onlyif duckdb
 query
 SELECT weighted_avg(3, 0), weighted_avg(3, 0.0), weighted_avg(0, 3), weighted_avg(0.0, 3)
 ----
 NaN	NaN	0	0
+
+skipif duckdb
+statement error
+SELECT weighted_avg(3, 0), weighted_avg(3, 0.0), weighted_avg(0, 3), weighted_avg(0.0, 3)
+----
+<REGEX>:.*Division by zero.*
+
+
+skipif duckdb
+query
+SELECT weighted_avg(0, 3), weighted_avg(0.0, 3)
+----
+0	0
 
 # test alias 'wavg'
 query

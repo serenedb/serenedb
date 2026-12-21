@@ -2,12 +2,19 @@ show-column-names false
 
 # description: Issue 523
 
-# ieee_floating_point_ops = true is DuckDB's default; serened's default fails the sine of an infinite value, as PostgreSQL does
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = true;
 
 # The trigonometric functions can result in -nan when IEEE floating point ops are enabled
+onlyif duckdb
 query
 SELECT SIN(1e1000);
 ----
 NaN
+
+skipif duckdb
+statement error
+SELECT SIN(1e1000);
+----
+<REGEX>:.*out of range for numeric function.*

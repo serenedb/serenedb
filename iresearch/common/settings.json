@@ -807,14 +807,6 @@
         "superuser_read": true
     },
     {
-        "name": "ieee_floating_point_ops",
-        "description": "Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "ignore_unknown_crs",
         "description": "Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.",
         "type": "BOOLEAN",
@@ -827,14 +819,6 @@
         "description": "Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.",
         "type": "BOOLEAN",
         "default_scope": "global",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
-        "name": "integer_division",
-        "description": "Whether or not the / operator defaults to integer division, or to floating point division.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
         "default_value": "false",
         "context": "user"
     },

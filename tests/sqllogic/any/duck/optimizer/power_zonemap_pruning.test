@@ -39,6 +39,7 @@ CREATE TABLE negative_exponent(x INTEGER);
 statement ok
 INSERT INTO negative_exponent VALUES (0), (1);
 
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = false;
 
@@ -46,5 +47,6 @@ SET ieee_floating_point_ops = false;
 statement error zero raised to a negative power is undefined
 SELECT count(*) FROM negative_exponent WHERE power(x, -2) < 0;
 
+onlyif duckdb
 statement ok
 RESET ieee_floating_point_ops;

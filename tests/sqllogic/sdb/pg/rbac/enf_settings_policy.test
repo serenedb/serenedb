@@ -402,11 +402,9 @@ explain_output_format
 extra_float_digits
 filter_reorder
 idle_in_transaction_session_timeout
-ieee_floating_point_ops
 ignore_unknown_crs
 immediate_transaction_mode
 integer_datetimes
-integer_division
 integer_overflow
 IntervalStyle
 late_materialization_lookup_max_rows

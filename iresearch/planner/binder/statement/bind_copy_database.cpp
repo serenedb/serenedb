@@ -61,8 +61,7 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 					type_info.type = LogicalType::UNBOUND(std::make_unique<TypeExpression>(
 					    user_types.at(domain_info->base_domain_oid), std::vector<std::unique_ptr<ParsedExpression>>()));
 				}
-				std::erase_if(domain_info->constraints,
-				              [](const std::unique_ptr<Constraint> &constraint) { return !constraint->validated; });
+				PhysicalExport::RemoveNotValidatedConstraints(type_info);
 				for (auto &constraint : domain_info->constraints) {
 					constraint->oid = 0;
 				}

@@ -330,23 +330,10 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 				continue;
 			}
 			if (entry.get().type == CatalogType::TYPE_ENTRY) {
-				auto &domain_info = entry.get().Cast<TypeCatalogEntry>().domain_info;
-				if (!domain_info) {
-					continue;
-				}
-				for (auto &constraint : domain_info->constraints) {
-					if (constraint->validated) {
-						continue;
-					}
-					auto add = std::make_unique<AlterDomainInfo>(
-					    AlterDomainType::ADD_CONSTRAINT,
-					    AlterEntryData(
-					        QualifiedName::FromCatalogSchema(target, entry.get().ParentSchemaPath(), entry.get().name),
-					        OnEntryNotFound::THROW_EXCEPTION));
-					add->constraint = constraint->Copy();
-					add->constraint->oid = 0;
+				for (auto &alter_info :
+				     PhysicalExport::CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), target)) {
 					auto alter = std::make_unique<AlterStatement>();
-					alter->info = std::move(add);
+					alter->info = std::move(alter_info);
 					alter->query = alter->ToString();
 					post_data.push_back(std::move(alter));
 				}

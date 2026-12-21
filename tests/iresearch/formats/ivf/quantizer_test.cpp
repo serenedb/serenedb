@@ -604,14 +604,15 @@ TEST(panorama_writer_test, batch_size_comes_from_the_segment) {
     return OpenPanorama(index, kDim, kMetric, query).Setting().group_size;
   };
   EXPECT_EQ(index.writer->BlockSetting().group_size, batch_size());
+  constexpr size_t kBatchOffset = 2 * sizeof(uint32_t);
   constexpr uint32_t kOtherBatch = 47;
-  auto* batch = index.blob.data() + index.blob.size() - sizeof(kOtherBatch);
+  auto* batch = index.blob.data() + kBatchOffset;
   std::memcpy(batch, &kOtherBatch, sizeof(kOtherBatch));
   EXPECT_EQ(kOtherBatch, batch_size());
   std::memset(batch, 0, sizeof(kOtherBatch));
   EXPECT_THROW(batch_size(), irs::SqlException);
-  index.blob.resize(index.blob.size() - sizeof(kOtherBatch));
-  EXPECT_EQ(1024U, batch_size());
+  index.blob.erase(kBatchOffset, sizeof(kOtherBatch));
+  EXPECT_THROW(batch_size(), irs::SqlException);
 }
 
 TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {

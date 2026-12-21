@@ -38,7 +38,6 @@ namespace {
 
 constexpr uint32_t kPanoramaLevelWidth = 32;
 constexpr uint32_t kPanoramaBatch = 32;
-constexpr uint32_t kLegacyPanoramaBatch = 1024;
 
 constexpr size_t kPcaMinRows = 1024;
 constexpr size_t kPcaTrainRows = 4096;
@@ -46,6 +45,7 @@ constexpr size_t kPcaTrainRows = 4096;
 struct PanoramaStatsHeader {
   uint32_t n_levels;
   uint32_t d;
+  uint32_t batch_size;
 };
 
 constexpr uint32_t PanoramaLevels(uint32_t d) noexcept {
@@ -82,7 +82,7 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     _rotation = TrainPcaRotation(vecs, n, _d);
     SDB_ASSERT(!_rotation.A.empty());
     auto batch = kPanoramaBatch;
-    SDB_IF_FAILURE("irs::PanoramaLegacyBatch") { batch = kLegacyPanoramaBatch; }
+    SDB_IF_FAILURE("irs::PanoramaOddBatch") { batch = 47; }
     _pano = MakePanorama(_d, batch);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
   }
@@ -142,15 +142,13 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
       return;
     }
     const auto a = FloatSpan(_rotation.A);
-    const auto batch = static_cast<uint32_t>(_pano->batch_size);
-    const bool store_batch = batch != kLegacyPanoramaBatch;
-    out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size() +
-                        (store_batch ? sizeof(batch) : 0));
-    out.Write(PanoramaStatsHeader{PanoramaLevels(_d), _d});
+    out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size());
+    out.Write(PanoramaStatsHeader{
+      .n_levels = PanoramaLevels(_d),
+      .d = _d,
+      .batch_size = static_cast<uint32_t>(_pano->batch_size),
+    });
     out.WriteData(a.data(), a.size());
-    if (store_batch) {
-      out.Write(batch);
-    }
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -189,19 +187,15 @@ class PanoramaQuantizerStats final : public QuantizerStats {
     if (stats.empty()) {
       return;
     }
-    const size_t end =
-      sizeof(PanoramaStatsHeader) + size_t{d} * d * sizeof(float);
     const auto header = ReadPodHeader<PanoramaStatsHeader>(stats);
-    if ((stats.size() != end && stats.size() != end + sizeof(_batch_size)) ||
+    if (stats.size() != sizeof(header) + size_t{d} * d * sizeof(float) ||
         header.n_levels != PanoramaLevels(d) || header.d != d) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
                       ERR_MSG("Invalid Panorama statistics"));
     }
-    _rotation = stats.data() + sizeof(PanoramaStatsHeader);
+    _rotation = stats.data() + sizeof(header);
     _levels = header.n_levels;
-    _batch_size = stats.size() == end
-                    ? kLegacyPanoramaBatch
-                    : ReadPodHeader<uint32_t>(stats.subspan(end));
+    _batch_size = header.batch_size;
     if (_batch_size == 0 ||
         uint64_t{_batch_size} * PanoramaRecordSize(d, _levels) >
           std::numeric_limits<uint32_t>::max()) {

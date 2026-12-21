@@ -13,7 +13,7 @@ CREATE MACRO axis(x) AS list_transform(range(64),
   lambda j: CASE WHEN j = 0 THEN (x - 1500)::FLOAT ELSE 0::FLOAT END)::FLOAT[64];
 
 statement ok
-SET sdb_faults = 'irs::PanoramaLegacyBatch';
+SET sdb_faults = 'irs::PanoramaOddBatch';
 
 statement ok
 INSERT INTO panorama_docs SELECT i, axis(i) FROM range(1500) t(i);
@@ -60,12 +60,12 @@ id	d
 
 statement ok
 CREATE TABLE panorama_queries AS SELECT i, axis(i + 0.25) AS q
-  FROM (VALUES (1023), (1532)) t(i);
+  FROM (VALUES (1033), (1532)) t(i);
 
 query
 SELECT u.i, d.id FROM panorama_queries u JOIN panorama_idx d
   NEAREST 1 BY DISTANCE u.q <-> d.emb ORDER BY u.i;
 ----
 i	id
-1023	1023
+1033	1033
 1532	1532

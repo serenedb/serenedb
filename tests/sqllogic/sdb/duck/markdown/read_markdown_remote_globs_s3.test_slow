@@ -5,9 +5,11 @@ control substitution on
 
 # description: A glob over HTTP lists its path as it is, without a file type: a file it names that does not exist is refused, or skipped with a warning under ignore_errors
 
+# Markdown is built in. The _s3 suffix starts MinIO for HTTP reads with known 404 and 403 responses.
 statement ok
 SET allow_asterisks_in_http_paths = true;
 
+# An unsupported directory check must still let the HTTP reader report a missing file.
 statement error
 SELECT count(*) FROM read_markdown('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/missing_*.md');
 ----
@@ -30,6 +32,7 @@ SELECT count(*) FROM read_markdown('http://${MINIO_HOST}:${MINIO_PORT}/test-buck
 ----
 0
 
+# ignore_errors can skip missing files. It must still report a denied read.
 statement error
 SELECT count(*) FROM read_markdown('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket/${__DATABASE__}/private_*.md', ignore_errors = true);
 ----

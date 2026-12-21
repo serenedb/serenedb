@@ -21,6 +21,8 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# A failed ALTER aborts a SereneDB transaction. Check rejected conversions against the
+# same committed column types on a second connection so the promotions commit together.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.schema_evolution_table;
 

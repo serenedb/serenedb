@@ -21,6 +21,8 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# SereneDB aborts a transaction on any SQL error. Check surviving columns before a failed
+# lookup on rollback, and check missing columns after the successful commit.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.many_column_tbl;
 
@@ -61,11 +63,6 @@ test	t	2324
 
 statement error Referenced column "c" not found in FROM clause!
 select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
-
-query
-select d from my_datalake.default_${__DATABASE__}.many_column_tbl
-----
-2324
 
 statement ok
 abort

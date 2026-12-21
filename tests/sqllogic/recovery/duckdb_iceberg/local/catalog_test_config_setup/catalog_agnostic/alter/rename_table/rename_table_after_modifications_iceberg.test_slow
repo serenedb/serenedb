@@ -21,6 +21,7 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# The catalog suggestion can change as tables are renamed. Check the exact missing name.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.rename_table;
 

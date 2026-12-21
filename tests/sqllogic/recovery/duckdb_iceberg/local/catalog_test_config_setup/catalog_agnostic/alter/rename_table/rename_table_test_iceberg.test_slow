@@ -22,6 +22,7 @@ statement ok
 set logging_level='debug'
 
 # Clean up any existing tables
+# A catalog hint may even suggest the hidden name (#4060). Check the missing name itself.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.renamed_table1;
 
@@ -32,6 +33,8 @@ statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.renamed_table3;
 
 # Test 1: Basic rename with commit
+# A failed lookup aborts the transaction in SereneDB. Replay the rename to check both
+# the hidden old name before commit and the visible new name after commit.
 statement ok
 create table my_datalake.default_${__DATABASE__}.renamed_table1(i INTEGER);
 
@@ -60,6 +63,7 @@ db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
 statement ok
 rollback
 
+# Test 2: Rename with rollback
 statement ok
 begin transaction
 
@@ -89,6 +93,7 @@ select * from my_datalake.default_${__DATABASE__}.renamed_table1
 db error: ERROR: Table with name renamed_table1 does not exist!<slt:ignore>
 
 
+# Test 3: Multiple renames in same transaction with commit
 # Test 2: Rename with rollback
 statement ok
 begin transaction
@@ -119,7 +124,7 @@ select * from my_datalake.default_${__DATABASE__}.renamed_table3
 db error: ERROR: Table with name renamed_table3 does not exist!<slt:ignore>
 
 
-# Test 3: Multiple renames in same transaction with commit
+# The REST catalog rejects a second rename in one transaction.
 statement ok
 begin transaction
 

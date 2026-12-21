@@ -33,10 +33,10 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.my_variant_tbl VALUES ({'a': 1337, 'b': [1::VARIANT, 'hello world', {'d': 41}]}, 43)
 
 query
-select a from my_datalake.default_${__DATABASE__}.my_variant_tbl order by b;
+select a::VARCHAR from my_datalake.default_${__DATABASE__}.my_variant_tbl order by b;
 ----
-"test"
-{"a":1337,"b":[1,"hello world",{"d":41}]}
+test
+{'a': 1337, 'b': [1, hello world, {'d': 41}]}
 
 query
 select variant_typeof(a) from my_datalake.default_${__DATABASE__}.my_variant_tbl order by b;

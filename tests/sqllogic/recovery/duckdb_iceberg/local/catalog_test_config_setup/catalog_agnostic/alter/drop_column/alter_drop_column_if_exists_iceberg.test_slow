@@ -21,6 +21,8 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
+# A failed lookup aborts the transaction in SereneDB. Check the surviving columns
+# before COMMIT and attempt to read the missing columns afterwards.
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.many_column_tbl;
 

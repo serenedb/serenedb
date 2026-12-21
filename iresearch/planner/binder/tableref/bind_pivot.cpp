@@ -270,16 +270,17 @@ static std::unique_ptr<SelectNode> PivotInitialAggregate(CatalogEntryRetriever &
 }
 
 std::unique_ptr<ParsedExpression> ConstructPivotExpression(std::unique_ptr<ParsedExpression> pivot_expr) {
-	auto cast = std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(pivot_expr));
-	std::vector<std::unique_ptr<ParsedExpression>> length_args;
-	length_args.push_back(cast->Copy());
-	auto length = std::make_unique<FunctionExpression>("strlen", std::move(length_args));
-	std::vector<std::unique_ptr<ParsedExpression>> prefix_args;
-	prefix_args.push_back(std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(length)));
-	prefix_args.push_back(ConstantExpression::String(":"));
+	std::vector<std::unique_ptr<ParsedExpression>> backslash_args;
+	backslash_args.push_back(std::make_unique<CastExpression>(LogicalType::VARCHAR, std::move(pivot_expr)));
+	backslash_args.push_back(ConstantExpression::String("\\"));
+	backslash_args.push_back(ConstantExpression::String("\\\\"));
+	std::vector<std::unique_ptr<ParsedExpression>> separator_args;
+	separator_args.push_back(std::make_unique<FunctionExpression>("replace", std::move(backslash_args)));
+	separator_args.push_back(ConstantExpression::String("_"));
+	separator_args.push_back(ConstantExpression::String("\\_"));
 	std::vector<std::unique_ptr<ParsedExpression>> key_args;
-	key_args.push_back(std::make_unique<FunctionExpression>("||", std::move(prefix_args)));
-	key_args.push_back(std::move(cast));
+	key_args.push_back(ConstantExpression::String("v"));
+	key_args.push_back(std::make_unique<FunctionExpression>("replace", std::move(separator_args)));
 	std::vector<std::unique_ptr<ParsedExpression>> coalesce_children;
 	coalesce_children.push_back(std::make_unique<FunctionExpression>("||", std::move(key_args)));
 	coalesce_children.push_back(ConstantExpression::String("N"));
@@ -490,8 +491,13 @@ BoundStatement Binder::BindBoundPivot(PivotRef &ref) {
 			if (value.IsNull()) {
 				out->push_back('N');
 			} else {
-				auto str = value.ToString();
-				absl::StrAppend(out, str.size(), ":", str);
+				out->push_back('v');
+				for (const auto c : value.ToString()) {
+					if (c == '\\' || c == '_') {
+						out->push_back('\\');
+					}
+					out->push_back(c);
+				}
 			}
 		});
 		for (auto &aggr : aggregates) {

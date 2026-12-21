@@ -34,10 +34,6 @@ namespace duckdb {
 void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &statement) {
 	// check if we are on AutoCommit. In this case we should start a transaction
 	D_ASSERT(!active_query);
-	auto &db_inst = DatabaseInstance::GetDatabase(*this);
-	if (ValidChecker::IsInvalidated(db_inst)) {
-		throw ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_inst));
-	}
 	active_query = std::make_unique<ActiveQueryContext>();
 	if (transaction.IsAutoCommit() && !transaction.HasActiveTransaction()) {
 		transaction.BeginTransaction();
@@ -92,7 +88,7 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 			error = ErrorData(ex);
 			ProcessError(error, active_query->query);
 			success = false;
-			invalidate_transaction = ErrorInvalidatesTransaction(error.Type());
+			invalidate_transaction = true;
 			previous_error = &error;
 		}
 	}
@@ -125,10 +121,6 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 		}
 	} catch (std::exception &ex) {
 		error = ErrorData(ex);
-		if (Exception::InvalidatesDatabase(error.Type()) || error.Type() == ExceptionType::INTERNAL) {
-			auto &db_inst = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_inst, error.RawMessage());
-		}
 	} catch (...) { // LCOV_EXCL_START
 		error = ErrorData("Unhandled exception!");
 	} // LCOV_EXCL_STOP
@@ -397,24 +389,16 @@ void ClientContext::StopReadingProgressInternal() {
 }
 
 QueryResultState ClientContext::FailQueryInternal(ClientContextLock &lock, BaseQueryResult &result, ErrorData error) {
-	bool invalidate_transaction = true;
 	if (error.Type() == ExceptionType::INTERRUPT) {
 		auto &executor = *active_query->executor;
 		if (executor.HasError()) {
 			// Interrupted by an exception caused in a worker thread
 			error = executor.GetError();
-			invalidate_transaction = ErrorInvalidatesTransaction(error.Type());
 		}
-	} else if (!ErrorInvalidatesTransaction(error.Type())) {
-		invalidate_transaction = false;
-	} else if (Exception::InvalidatesDatabase(error.Type()) || error.Type() == ExceptionType::INTERNAL) {
-		// fatal exceptions invalidate the entire database
-		auto &db_instance = DatabaseInstance::GetDatabase(*this);
-		ValidChecker::Invalidate(db_instance, error.RawMessage());
 	}
 	ProcessError(error, active_query->query);
 	result.SetError(std::move(error));
-	EndQueryInternal(lock, false, invalidate_transaction, result.GetErrorObject());
+	EndQueryInternal(lock, false, true, result.GetErrorObject());
 	return QueryResultState::EXECUTION_ERROR;
 }
 

@@ -255,6 +255,8 @@ AREAS = [
      "serened's `user` is the session's role, as PostgreSQL's is"),
     ("parser/unreserved_keyword_casing.test", "sdb",
      "serened folds an unquoted name to lower case, as PostgreSQL does"),
+    ("transactions/statement-preprocessor/invalidation_policy_is_respected_by_preprocessor.test", "drop",
+     "DuckDB's transaction invalidation policies: serened aborts a transaction on any error, as PostgreSQL does"),
     ("transactions/conflict_drop_then_delete.test", "sdb",
      "serened fails a write to a table that another transaction dropped when the write runs, where DuckDB fails "
      "the COMMIT"),
@@ -888,6 +890,7 @@ TEST_CONFIGS = re.compile(
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
     r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode|"
+    r"default_transaction_invalidation_policy|current_transaction_invalidation_policy|"
     r"(?:debug_)?force_mbedtls_unsafe)\b[^;]*;?\s*$",
     re.I | re.S)
 SERENED_DUCKDB = ROOT / "iresearch"

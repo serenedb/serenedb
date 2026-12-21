@@ -176,17 +176,6 @@
         "default_value": "2048"
     },
     {
-        "name": "current_transaction_invalidation_policy",
-        "description": "Which types of exceptions invalidate the database for the current transaction.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "default_value": "STANDARD_POLICY",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
         "name": "custom_user_agent",
         "description": "HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.",
         "type": "VARCHAR",
@@ -447,14 +436,6 @@
         "custom_implementation": true
     },
     {
-        "name": "default_transaction_invalidation_policy",
-        "description": "When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.",
-        "type": "ENUM<TransactionInvalidationPolicy>",
-        "default_scope": "global",
-        "default_value": "ALL_ERRORS_INVALIDATE_TRANSACTION",
-        "context": "user"
-    },
-    {
         "name": "default_transaction_isolation",
         "description": "Sets the transaction isolation level of each new transaction.",
         "type": "ENUM<TransactionIsolationLevel>",
@@ -480,16 +461,6 @@
         "default_scope": "local",
         "default_value": "NONE",
         "context": "user"
-    },
-    {
-        "name": "disable_database_invalidation",
-        "description": "Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
     },
     {
         "name": "disable_timestamptz_casts",
@@ -819,14 +790,6 @@
         "description": "Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.",
         "type": "BOOLEAN",
         "default_scope": "local",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
-        "name": "immediate_transaction_mode",
-        "description": "Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
         "default_value": "false",
         "context": "user"
     },

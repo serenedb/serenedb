@@ -1,0 +1,18 @@
+control substitution on
+
+# DuckDB 2.0.1 duplicates the fixture path and fails before reading the deletion vector.
+# SereneDB must reject the bare blob by default and name the compatibility setting.
+query
+SELECT current_setting('iceberg_unsafe_skip_puffin_verification')::BOOLEAN AS skip_verification;
+----
+skip_verification
+f
+
+statement error
+SELECT id, source
+FROM iceberg_scan(
+    '${TEST_RESOURCES}/duckdb_iceberg/data/persistent/legacy_bare_deletion_vector/warehouse/default/legacy_bare_deletion_vector', allow_moved_paths = true
+)
+ORDER BY id;
+----
+db error: ERROR: Puffin file '<slt:ignore>/data/legacy-bare-deletion-vector.puffin' has invalid trailing magic. Older versions of DuckDB wrote deletion vector files as bare blobs. To read those files, run "SET iceberg_unsafe_skip_puffin_verification = true"

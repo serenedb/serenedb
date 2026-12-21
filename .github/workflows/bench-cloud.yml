@@ -17,7 +17,7 @@ on:
         required: false
         default: ""
       SCALE:
-        description: "Scales of the benchmark, separated by spaces: ci, large, a scale factor of tpch and tpcds (tests/bench/README.md), or a dataset of searchbench by its rows such as 1b; clickbench always runs all of its data"
+        description: "Scales of the benchmark, separated by spaces: ci, large, a scale factor of tpch and tpcds (tests/bench/README.md), or a dataset of searchbench or vectorbench by its rows such as 1b; clickbench always runs all of its data"
         type: string
         required: false
         default: "ci"
@@ -27,7 +27,7 @@ on:
         required: false
         default: ""
       BENCH_REF:
-        description: "clickbench and searchbench: the branch of the benchmark's repository, serenedb/ClickBench or serenedb/searchbench, to run"
+        description: "clickbench, searchbench and vectorbench: the branch of the benchmark's repository, serenedb/ClickBench, serenedb/searchbench or serenedb/vectorbench, to run"
         type: string
         required: false
         default: "main"

@@ -44,12 +44,15 @@ def parse(log, template, machine, date, queries):
 
 
 def summary(result):
+    size = result.get("data_size", result.get("disk_bytes"))
+    head = f"- {result['system']} on {result['machine']}: load {result['load_time']:.0f} s, {size / 1e9:.1f} GB"
+    if "groups" in result:
+        ok = sum(1 for g in result["groups"] if g.get("status") == "ok")
+        return f"{head}, {ok} of {len(result['groups'])} groups measured"
     cold = sum(t[0] for t in result["result"] if t and t[0] is not None)
     hot = sum(min((x for x in t[1:] if x is not None), default=0) for t in result["result"])
     failed = sum(1 for t in result["result"] if any(x is None for x in t))
-    return (f"- {result['system']} on {result['machine']}: load {result['load_time']:.0f} s, "
-            f"{result['data_size'] / 1e9:.1f} GB, cold {cold:.2f} s, hot {hot:.2f} s"
-            f"{f', {failed} queries with a failed try' if failed else ''}")
+    return f"{head}, cold {cold:.2f} s, hot {hot:.2f} s{f', {failed} queries with a failed try' if failed else ''}"
 
 
 def make(argv):

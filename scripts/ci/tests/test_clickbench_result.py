@@ -58,3 +58,10 @@ def test_the_command_writes_the_result_and_summarizes_it(tmp_path, capsys):
                                        "1 queries with a failed try\n")
     with pytest.raises(SystemExit, match="usage"):
         clickbench_result.main([])
+
+
+def test_a_vectorbench_result_is_summarized_by_its_groups():
+    result = {"system": "SereneDB", "machine": "c7i.24xlarge", "load_time": 812.4, "disk_bytes": 22_000_000_000,
+              "groups": [{"key": "none/10", "status": "ok"}, {"key": "eq-1/10", "status": "ok"},
+                         {"key": "range-1/10", "status": "unsupported"}]}
+    assert clickbench_result.summary(result) == "- SereneDB on c7i.24xlarge: load 812 s, 22.0 GB, 2 of 3 groups measured"

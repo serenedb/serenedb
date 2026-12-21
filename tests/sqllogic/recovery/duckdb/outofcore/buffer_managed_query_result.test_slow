@@ -10,10 +10,11 @@ run_query() {
         SET preserve_insertion_order = $1;
         SET memory_limit = '100MB';
         SET temp_directory = '$2';
-        SELECT * FROM range_st(100_000_000);"
+        CREATE TABLE range AS FROM range_st(100_000_000);" -c ".print ready" -c "SELECT * FROM range;"
 }
 for ordered in true false; do
-    if run_query "$ordered" '' 2> "$__TEST_DIR__/error"; then exit 1; fi
+    if run_query "$ordered" '' > "$__TEST_DIR__/result" 2> "$__TEST_DIR__/error"; then exit 1; fi
+    grep -Fxq ready "$__TEST_DIR__/result"
     grep -Fq 'Out of Memory Error: could not allocate block' "$__TEST_DIR__/error"
     grep -Fq 'Unused blocks cannot be offloaded to disk.' "$__TEST_DIR__/error"
     run_query "$ordered" "$__TEST_DIR__/spill" > "$__TEST_DIR__/result"

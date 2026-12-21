@@ -1387,9 +1387,8 @@ PEGTransformerFactory::TransformLikeClause(PEGTransformer &transformer, const st
 	bool is_regex_operator = IsRegexMatchFunctionName(like_variation);
 	std::vector<std::unique_ptr<ParsedExpression>> like_children;
 	like_children.push_back(std::move(other_operator_expression));
-	if (case_insensitive_regex && escape_clause) {
-		throw ParserException(
-		    "ESCAPE clause is not supported with case-insensitive regular expression match operators");
+	if (is_regex_operator && escape_clause) {
+		throw ParserException("ESCAPE clause is not supported with regular expression match operators");
 	}
 	if (escape_clause) {
 		if (like_variation == "~~") {

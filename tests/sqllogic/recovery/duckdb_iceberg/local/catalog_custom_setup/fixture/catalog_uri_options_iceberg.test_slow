@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -40,6 +38,10 @@ use my_datalake
 <REGEX>:.*No catalog.*
 
 
+# Each recovery database needs its own namespace in the empty REST catalog.
+statement ok
+CREATE SCHEMA my_datalake.default_${__DATABASE__};
+
 statement ok
 DETACH my_datalake
 
@@ -73,6 +75,11 @@ DETACH my_datalake
 statement ok
 DROP SECRET iceberg_secret
 
+# ENDPOINT is rejected for Iceberg secrets. Use URI for the successful
+# round trip and check that only the OAuth2 fallback emits a warning.
+statement ok
+CALL truncate_sdb_logs()
+
 statement error
 CREATE SECRET endpoint_iceberg_secret (
 	TYPE ICEBERG,
@@ -83,6 +90,12 @@ CREATE SECRET endpoint_iceberg_secret (
 ----
 <REGEX>:.*Unknown parameter.*endpoint.*
 
+
+query
+SELECT count(*) FROM sdb_secrets() WHERE name = 'endpoint_iceberg_secret'
+----
+0
+
 statement ok
 CREATE SECRET uri_iceberg_secret (
 	TYPE ICEBERG,
@@ -92,9 +105,31 @@ CREATE SECRET uri_iceberg_secret (
 )
 
 query
+SELECT count(*) FROM sdb_logs()
+WHERE message = 'The ICEBERG secret option ''endpoint'' is deprecated; use ''uri'' instead'
+----
+0
+
+query
+SELECT count(*) FROM sdb_logs()
+WHERE message = '''oauth2_server_uri'' is not set, defaulting to deprecated ''{uri}/v1/oauth/tokens'' oauth2_server_uri'
+----
+1
+
+# The server disallows unredacted secrets. The public catalog URI remains visible.
+statement error
 SELECT count(*) FROM sdb_secrets(redact=false)
 WHERE name = 'uri_iceberg_secret'
   AND secret_string LIKE '%;uri=${ICEBERG_REST_URL}%'
+----
+db error: ERROR: Displaying unredacted secrets is disabled
+
+
+query
+SELECT count(*) FROM sdb_secrets()
+WHERE name = 'uri_iceberg_secret'
+  AND secret_string LIKE '%;uri=${ICEBERG_REST_URL}%'
+  AND secret_string NOT LIKE '%;endpoint=%'
 ----
 1
 
@@ -116,6 +151,58 @@ DETACH my_datalake
 statement ok
 DROP SECRET uri_iceberg_secret
 
+# Direct ATTACH also requires URI. ENDPOINT cannot supply the OAuth2 fallback.
+statement ok
+CALL truncate_sdb_logs()
+
+statement error
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	ENDPOINT '${ICEBERG_REST_URL}',
+	DEFAULT_SCHEMA 'default_${__DATABASE__}'
+)
+----
+db error: ERROR: AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was provided, and no 'uri' was provided to fall back on. Please provide one or change the 'authorization_type'.
+
+
+statement ok
+ATTACH '' AS my_datalake (
+	TYPE ICEBERG,
+	CLIENT_ID 'admin',
+	CLIENT_SECRET 'password',
+	URI '${ICEBERG_REST_URL}',
+	DEFAULT_SCHEMA 'default_${__DATABASE__}'
+)
+
+query
+SELECT count(*) FROM sdb_logs()
+WHERE message = 'The Iceberg attach option ''endpoint'' is deprecated; use ''uri'' instead'
+----
+0
+
+query
+SELECT count(*) FROM sdb_logs()
+WHERE message = '''oauth2_server_uri'' is not set, defaulting to deprecated ''{uri}/v1/oauth/tokens'' oauth2_server_uri'
+----
+1
+
+statement ok
+DETACH my_datalake
+
+# With URI present, both ATTACH forms and CREATE SECRET reject the unknown ENDPOINT.
+statement error
+ATTACH '' AS invalid_aliases (
+	TYPE ICEBERG,
+	URI '${ICEBERG_REST_URL}',
+	ENDPOINT '${ICEBERG_REST_URL}',
+	AUTHORIZATION_TYPE 'none'
+)
+----
+db error: ERROR: Unhandled options found: endpoint
+
+
 statement error
 ATTACH OR REPLACE '' AS my_datalake (
 	TYPE ICEBERG,
@@ -126,6 +213,7 @@ ATTACH OR REPLACE '' AS my_datalake (
 ----
 <REGEX>:.*Unhandled options found: endpoint.*
 
+
 statement error
 CREATE SECRET invalid_aliases (
 	TYPE ICEBERG,
@@ -135,6 +223,7 @@ CREATE SECRET invalid_aliases (
 )
 ----
 <REGEX>:.*Unknown parameter.*endpoint.*
+
 
 statement error Missing 'uri' option for Iceberg attach
 ATTACH '' AS missing_uri (

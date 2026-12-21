@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -7,8 +5,19 @@ control substitution on
 
 # description: test integration with iceberg catalog read
 
+# Seed a valid USE target outside the measured attachment and catalog lookups.
 statement ok
-CALL enable_logging('HTTP');
+ATTACH '' AS seed (TYPE ICEBERG, URI '${ICEBERG_REST_URL}', AUTHORIZATION_TYPE 'none');
+
+statement ok
+CREATE SCHEMA seed.default_${__DATABASE__};
+
+statement ok
+DETACH seed;
+
+# The default server log is not queryable through sdb_logs_parsed().
+statement ok
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 set logging_level='debug';
@@ -34,14 +43,13 @@ ATTACH '' AS my_datalake (
 statement ok
 use my_datalake.default_${__DATABASE__};
 
-# one for the token, one for config endpoint, one for use call
+# Only the token and config requests should appear, including after both USE calls.
 query
 select count(*) from sdb_logs_parsed('HTTP');
 ----
 2
 
-# three previous
-# one to lookup schema main, and one to lookup schema 'default' again.
+# Reading the log must not fetch further catalog information.
 query
 select count(*) from sdb_logs_parsed('HTTP');
 ----
@@ -50,7 +58,7 @@ select count(*) from sdb_logs_parsed('HTTP');
 statement ok
 use ${__DATABASE__};
 
-# namespace 'memory' is looked up in the iceberg catalog
+# Switching back to the local database must leave the count unchanged.
 query
 select count(*) from sdb_logs_parsed('HTTP');
 ----

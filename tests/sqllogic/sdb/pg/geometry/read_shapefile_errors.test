@@ -46,6 +46,20 @@ id	geom
 
 
 query
+SELECT count(*) AS shapes FROM '${__TEST_DIR__}/shp_ok.shp';
+----
+shapes
+2
+
+
+query
+SELECT count(*) AS files FROM shapefile_meta('${__TEST_DIR__}/shp_ok.*');
+----
+files
+1
+
+
+query
 SELECT count(*) AS n FROM ST_ReadSHP('${__TEST_DIR__}/shp_ok.shp', file_compression='none')
 ----
 n

@@ -1,0 +1,85 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <absl/synchronization/notification.h>
+
+#include <atomic>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/parallel/shared_steps.hpp>
+#include <numeric>
+#include <thread>
+#include <vector>
+
+#include "gtest/gtest.h"
+
+namespace {
+
+TEST(shared_steps_test, a_step_sees_everything_the_step_before_wrote) {
+  constexpr duckdb::idx_t kUnits = 1000;
+  duckdb::SharedSteps steps{2};
+  std::vector<duckdb::idx_t> written(kUnits);
+  std::atomic<duckdb::idx_t> sum{0};
+  std::vector<std::thread> threads;
+  for (int i = 0; i != 8; ++i) {
+    threads.emplace_back([&] {
+      steps.Run(0, kUnits, [&](duckdb::idx_t unit) { written[unit] += unit; });
+      steps.Run(1, kUnits,
+                [&](duckdb::idx_t unit) { sum += written[kUnits - unit - 1]; });
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  std::vector<duckdb::idx_t> expected(kUnits);
+  std::iota(expected.begin(), expected.end(), 0);
+  EXPECT_EQ(written, expected);
+  EXPECT_EQ(sum.load(), kUnits * (kUnits - 1) / 2);
+}
+
+TEST(shared_steps_test, a_failed_unit_fails_the_threads_that_finished_theirs) {
+  duckdb::SharedSteps steps{1};
+  absl::Notification finished;
+  std::atomic_int failed{0};
+  std::vector<std::thread> threads;
+  for (int i = 0; i != 2; ++i) {
+    threads.emplace_back([&] {
+      try {
+        steps.Run(0, 2, [&](duckdb::idx_t unit) {
+          if (unit == 1) {
+            finished.Notify();
+            return;
+          }
+          finished.WaitForNotification();
+          throw duckdb::IOException("the first unit fails");
+        });
+      } catch (const std::exception& e) {
+        EXPECT_EQ(duckdb::ErrorData(e).RawMessage(), "the first unit fails");
+        ++failed;
+      }
+    });
+  }
+  for (auto& thread : threads) {
+    thread.join();
+  }
+  EXPECT_EQ(failed.load(), 2);
+}
+
+}  // namespace

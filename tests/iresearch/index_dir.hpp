@@ -82,13 +82,13 @@ struct IndexOptions {
 };
 
 irs::WrittenSegment MakeSegment(
-  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
+  uint64_t id, uint32_t docs, uint32_t live, uint64_t bytes,
   std::unique_ptr<const irs::SegmentReader> columns = nullptr);
 
 class EmptySegment final : private irs::WrittenSegment,
                            public irs::SegmentView {
  public:
-  explicit EmptySegment(irs::doc_id_t docs);
+  explicit EmptySegment(uint32_t docs);
 };
 
 std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds);

@@ -34,6 +34,7 @@ add_library_unity(
   vector_constants.cpp
   geometry.cpp
   geometry_crs.cpp)
+target_link_libraries(duckdb_common_types PRIVATE roaring::roaring)
 set(ALL_OBJECT_FILES
     ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_common_types>
     PARENT_SCOPE)

@@ -94,17 +94,6 @@ idx_t ParseRejectLimit(const std::vector<Value> &values) {
 	return static_cast<idx_t>(limit);
 }
 
-bool ParseBoolOption(const std::vector<Value> &values, std::string_view option) {
-	if (values.empty()) {
-		return true;
-	}
-	bool result;
-	if (!ParsePostgresBool(OptionText(values), result)) {
-		ThrowInvalid(absl::StrCat(option, " requires a Boolean value"));
-	}
-	return result;
-}
-
 void ParseHeader(CsvOptionValue &option, const std::vector<Value> &values) {
 	option.id = CopyOptionId::HEADER;
 	if (values.empty()) {
@@ -181,7 +170,7 @@ CsvOptionValue TextOption(CopyOptionId id, std::string text) {
 CsvOptionValue ParsePostgresCommonOption(const Identifier &key, const std::vector<Value> &values) {
 	if (key == "ignore_errors") {
 		auto option = Option(CopyOptionId::IGNORE_ERRORS);
-		option.flag = ParseBoolOption(values, "ON_ERROR");
+		option.flag = ParsePostgresBoolOption(values, "ON_ERROR");
 		return option;
 	}
 	if (key == "rejects_limit") {
@@ -196,7 +185,7 @@ CsvOptionValue ParsePostgresCommonOption(const Identifier &key, const std::vecto
 	}
 	if (key == "freeze") {
 		auto option = Option(CopyOptionId::FREEZE);
-		option.flag = ParseBoolOption(values, "freeze");
+		option.flag = ParsePostgresBoolOption(values, "freeze");
 		return option;
 	}
 	if (key == "compression_level") {
@@ -1088,22 +1077,6 @@ InvalidInputException CopyError(std::string_view sqlstate, std::string_view mess
 void ThrowCopyError(std::string_view sqlstate, std::string_view message, std::string_view context,
                     std::string_view detail, std::string_view hint) {
 	throw CopyError(sqlstate, message, context, detail, hint);
-}
-
-bool ParsePostgresBool(const std::string &text, bool &result) {
-	for (auto word : {"1", "on", "true"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = true;
-			return true;
-		}
-	}
-	for (auto word : {"0", "off", "false"}) {
-		if (absl::EqualsIgnoreCase(text, word)) {
-			result = false;
-			return true;
-		}
-	}
-	return false;
 }
 
 CopyFormatOptions ParseCopyFormatOptions(CopyFormat format, bool from, const identifier_map_t<std::vector<Value>> &options) {

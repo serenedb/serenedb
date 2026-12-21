@@ -1,6 +1,7 @@
 #include "iresearch/avro/avro_reader.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
+#include "absl/base/internal/endian.h"
 #include "absl/cleanup/cleanup.h"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/common/types/decimal.hpp"
@@ -281,7 +282,7 @@ template <AvroDecode KIND>
 	} else if constexpr (KIND == AvroDecode::FLOAT || KIND == AvroDecode::DOUBLE) {
 		using T = std::conditional_t<KIND == AvroDecode::FLOAT, float, double>;
 		Need(pos, end, sizeof(T));
-		memcpy(data + row * sizeof(T), pos, sizeof(T));
+		reinterpret_cast<T *>(data)[row] = absl::little_endian::Load<T>(pos);
 		pos += sizeof(T);
 	} else if constexpr (KIND == AvroDecode::STRING || KIND == AvroDecode::BYTES) {
 		const idx_t length = ReadLength(pos, end);

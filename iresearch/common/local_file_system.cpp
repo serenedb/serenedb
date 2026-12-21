@@ -1270,15 +1270,13 @@ void UnixMemoryMappedFile::Populate(idx_t location, idx_t nr_bytes) {
 		return;
 	}
 	nr_bytes = MinValue(nr_bytes, size - location);
+	Prefetch(location, nr_bytes);
 #ifdef MADV_POPULATE_READ
 	static const auto page = NumericCast<idx_t>(sysconf(_SC_PAGESIZE));
 	const auto begin = location / page * page;
 	const auto end = AlignValue(location + nr_bytes, page);
-	if (::madvise(data + begin, end - begin, MADV_POPULATE_READ) == 0) {
-		return;
-	}
+	::madvise(data + begin, end - begin, MADV_POPULATE_READ);
 #endif
-	Prefetch(location, nr_bytes);
 }
 
 std::pair<idx_t, idx_t> UnixMemoryMappedFile::DropPages(idx_t location, idx_t nr_bytes) {

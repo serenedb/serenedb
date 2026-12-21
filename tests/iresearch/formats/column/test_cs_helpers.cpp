@@ -94,16 +94,14 @@ void AppendBlob(ColumnWriter& cw, doc_id_t doc, bytes_view payload) {
   slots[0] = duckdb::StringVector::AddStringOrBlob(
     v, reinterpret_cast<const char*>(payload.data()), payload.size());
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
-  const uint64_t row = static_cast<uint64_t>(doc) - doc_limits::min();
-  cw.Append(row, v, /*count=*/1);
+  cw.Append(doc, v, /*count=*/1);
 }
 
 void AppendNullBlob(ColumnWriter& cw, doc_id_t doc) {
   SDB_ASSERT(doc_limits::valid(doc));
   duckdb::Vector v = MakeOneRowBlobVector();
   duckdb::FlatVector::SetNull(v, 0, true);
-  const uint64_t row = static_cast<uint64_t>(doc) - doc_limits::min();
-  cw.Append(row, v, /*count=*/1);
+  cw.Append(doc, v, /*count=*/1);
 }
 
 bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
@@ -122,7 +120,7 @@ bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
       if (!validity.RowIsValid(k)) {
         continue;
       }
-      const auto doc = static_cast<doc_id_t>(row_pos + k + doc_limits::min());
+      const doc_id_t doc = row_pos + k;
       const auto& s = slots[k];
       const bytes_view payload{reinterpret_cast<const byte_type*>(s.GetData()),
                                static_cast<size_t>(s.GetSize())};

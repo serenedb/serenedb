@@ -40,19 +40,6 @@ public:
 	idx_t delim_get_count;
 };
 
-static bool IsEqualityJoinCondition(const JoinCondition &cond) {
-	if (!cond.IsComparison()) {
-		return false;
-	}
-	switch (cond.GetComparisonType()) {
-	case ExpressionType::COMPARE_EQUAL:
-	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
-		return true;
-	default:
-		return false;
-	}
-}
-
 std::unique_ptr<LogicalOperator> Deliminator::Optimize(std::unique_ptr<LogicalOperator> op) {
 	root = op;
 
@@ -220,7 +207,7 @@ bool Deliminator::RemoveJoinWithDelimGet(LogicalComparisonJoin &delim_join, cons
 		if (!cond.IsComparison()) {
 			return false;
 		}
-		all_equality_conditions = all_equality_conditions && IsEqualityJoinCondition(cond);
+		all_equality_conditions = all_equality_conditions && cond.IsEquality();
 		auto &delim_side = delim_idx == 0 ? cond.GetLHS() : cond.GetRHS();
 		auto &other_side = delim_idx == 0 ? cond.GetRHS() : cond.GetLHS();
 		if (delim_side.GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
@@ -305,7 +292,7 @@ bool Deliminator::RemoveInequalityJoinWithDelimGet(LogicalComparisonJoin &delim_
 	if (delim_join.join_type == JoinType::SINGLE || delim_join.join_type == JoinType::MARK) {
 		bool has_one_equality = false;
 		for (auto &cond : join_conditions) {
-			has_one_equality = has_one_equality || IsEqualityJoinCondition(cond);
+			has_one_equality = has_one_equality || cond.IsEquality();
 		}
 		if (!has_one_equality) {
 			return false;
@@ -433,7 +420,7 @@ void Deliminator::TrySwitchSingleToLeft(LogicalComparisonJoin &delim_join) {
 	// Collect RHS bindings
 	std::vector<ColumnBinding> join_bindings;
 	for (const auto &cond : delim_join.conditions) {
-		if (!IsEqualityJoinCondition(cond)) {
+		if (!cond.IsEquality()) {
 			return;
 		}
 		if (!cond.IsComparison() || cond.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {

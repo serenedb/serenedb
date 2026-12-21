@@ -939,7 +939,7 @@ struct ST_ReadSHP {
 	}
 
 	static std::unique_ptr<TableRef> GetReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-		auto &table_name = input.table_name;
+		const auto &table_name = input.name.Name().GetIdentifierName();
 		if (ParseFileNameExtensions(table_name).format != "shp") {
 			return nullptr;
 		}
@@ -1017,7 +1017,7 @@ struct Shapefile_Meta {
 		auto file_list = multi_file_reader->CreateFileList(context, input.inputs[0], FileGlobOptions::ALLOW_EMPTY);
 
 		for (auto &file : file_list->Files()) {
-			if (absl::EndsWith(absl::AsciiStrToLower(file.path), ".shp")) {
+			if (absl::EndsWithIgnoreCase(file.path, ".shp")) {
 				result->files.push_back(file);
 			}
 		}

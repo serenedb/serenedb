@@ -672,7 +672,7 @@ struct DictionaryScan final : SegmentScanState {
     duckdb::Value constant;
     duckdb::idx_t version = 0;
     {
-      const absl::MutexLock lock{data->lock};
+      const absl::ReaderMutexLock lock{data->lock};
       version = data->version.load(std::memory_order_relaxed);
       constant = data->constant;
     }

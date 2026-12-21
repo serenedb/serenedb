@@ -55,9 +55,9 @@ namespace {
 
 using Entries = std::vector<std::shared_ptr<const StoreEntry>>;
 
-size_t PieceTier(irs::doc_id_t docs) noexcept {
+size_t PieceTier(uint32_t docs) noexcept {
   SDB_ASSERT(docs != 0);
-  return static_cast<size_t>(std::bit_width(docs) - 1) / kPieceTierBits;
+  return (std::bit_width(docs) - 1) / kPieceTierBits;
 }
 
 bool Adjacent(const StoreEntry& lhs, const StoreEntry& rhs) noexcept {
@@ -215,7 +215,7 @@ std::shared_ptr<const irs::Segment> OwnRowsSegment(
       irs::HotColumnReader::Make(db, std::move(column), nullptr));
   }
   return std::make_shared<const irs::Segment>(
-    id, static_cast<irs::doc_id_t>(rows.Count()), 0,
+    id, static_cast<uint32_t>(rows.Count()), 0,
     std::make_shared<const irs::SegmentReader>(db, std::move(readers)));
 }
 
@@ -434,15 +434,16 @@ std::shared_ptr<const StoreVersion> InitialState(
 
 bool DeletesAll(const irs::DocumentMask* deleted, const irs::DocumentMask& docs,
                 irs::doc_id_t rows) {
+  const uint32_t total = rows;
   auto count = docs.Count();
   if (deleted) {
     count += deleted->Count();
-    if (count < rows) {
+    if (count < total) {
       return false;
     }
     count -= deleted->AndCount(docs);
   }
-  return count >= rows;
+  return count >= total;
 }
 
 }  // namespace
@@ -927,7 +928,7 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     for (size_t j = begin; j <= i; ++j) {
       docs += pieces[j]->Docs();
     }
-    for (; docs > irs::kMergeDocsMax; ++begin) {
+    for (; docs > irs::doc_limits::kMaxDocs; ++begin) {
       docs -= pieces[begin]->Docs();
     }
     if (begin == i) {
@@ -936,7 +937,7 @@ std::vector<std::shared_ptr<const StoreEntry>> Store::MergeRun() const {
     auto end = i + 1;
     for (; end != pieces.size() && Adjacent(*pieces[end - 1], *pieces[end]) &&
            Mergeable(*pieces[end]) && PieceTier(pieces[end]->Docs()) <= tier &&
-           docs + pieces[end]->Docs() <= irs::kMergeDocsMax;
+           docs + pieces[end]->Docs() <= irs::doc_limits::kMaxDocs;
          ++end) {
       docs += pieces[end]->Docs();
     }

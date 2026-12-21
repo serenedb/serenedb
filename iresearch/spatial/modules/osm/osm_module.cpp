@@ -16,7 +16,6 @@
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
-#include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <iresearch/spatial/util/function_builder.hpp>
 
@@ -870,7 +869,7 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 }
 
 std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-	auto &table_name = input.table_name;
+	const auto &table_name = input.name.Name().GetIdentifierName();
 	if (!absl::EndsWithIgnoreCase(FilePathWithoutCompression(table_name), ".osm.pbf")) {
 		return nullptr;
 	}

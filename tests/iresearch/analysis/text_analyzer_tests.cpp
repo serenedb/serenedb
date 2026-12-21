@@ -531,7 +531,7 @@ TEST(text_tokenizer_batch, column_fill_matches_pull) {
 
   constexpr irs::doc_id_t kFirstDoc = 100;
   std::map<irs::doc_id_t, std::vector<TextTok>> filled;
-  irs::doc_id_t open_doc = irs::doc_limits::invalid();
+  irs::doc_id_t open_doc = irs::doc_limits::kInvalid;
   uint32_t dense_pos = 0;
   const auto collect = [&](irs::TokenBatch& batch, irs::DocRuns runs) {
     uint32_t base = 0;

@@ -43,14 +43,15 @@ struct MergedPostingsInput {
 
 template<typename Inputs>
 void OpenTermPostings(std::vector<MergedPostingsInput>& itrs, Inputs& inputs,
-                      std::span<const size_t> group) {
+                      std::span<const size_t> group, bool positions) {
   itrs.clear();
   itrs.reserve(group.size());
   for (const auto i : group) {
     auto& input = inputs[i];
     SDB_ASSERT(input.it);
     SDB_ASSERT(input.postings);
-    input.postings->Reset(input.it->cookie());
+    input.postings->Reset(input.it->cookie(), positions ? input.it->positions()
+                                                        : PostingPositions{});
     itrs.push_back({.it = input.postings.get(), .remap = input.remap});
   }
 }
@@ -65,12 +66,12 @@ class CompoundPostings : public TermPostings {
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
              IndexFeatures features) {
-    OpenTermPostings(_iterators, inputs, group);
+    _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
+    _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
+    OpenTermPostings(_iterators, inputs, group, _has_pos);
     _current_itr = 0;
     _at = 0;
     _size = 0;
-    _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
-    _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
   }
 
   void Clear() noexcept { _iterators.clear(); }
@@ -110,9 +111,9 @@ class SortedPostings : public TermPostings {
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
              IndexFeatures features) {
-    OpenTermPostings(_iterators, inputs, group);
     _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
     _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
+    OpenTermPostings(_iterators, inputs, group, _has_pos);
     _cursors.resize(_iterators.size());
     _heap.clear();
     for (size_t i = 0; i != _cursors.size(); ++i) {
@@ -153,7 +154,7 @@ class SortedPostings : public TermPostings {
     uint32_t at = 0;
     uint32_t size = 0;
     uint64_t skip = 0;
-    doc_id_t head = doc_limits::eof();
+    doc_id_t head = doc_limits::kEOF;
   };
 
   void Settle(size_t i);
@@ -187,10 +188,10 @@ class ReorderedPostings : public TermPostings {
   template<typename Inputs>
   void Reset(Inputs& inputs, std::span<const size_t> group,
              IndexFeatures features) {
-    OpenTermPostings(_iterators, inputs, group);
     _has_freq = IsSubsetOf(IndexFeatures::Freq, features);
     _has_pos = IsSubsetOf(IndexFeatures::Pos, features);
     _has_offs = _has_pos && IsSubsetOf(IndexFeatures::Offs, features);
+    OpenTermPostings(_iterators, inputs, group, _has_pos);
     uint64_t term_docs = 0;
     uint64_t term_freq = 0;
     for (const auto i : group) {

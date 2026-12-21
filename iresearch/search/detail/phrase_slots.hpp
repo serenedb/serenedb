@@ -46,12 +46,19 @@ struct PhraseTerms {
   };
 
   PhraseTerms(std::span<const PostingMeta> metas,
+              std::span<const PostingPositions> positions,
               std::span<const TermInterval> intervals)
-    : metas{metas} {
+    : metas{metas}, positions{positions} {
+    SDB_ASSERT(metas.size() == positions.size());
+    const auto same = [&](uint32_t lhs, uint32_t rhs) {
+      return metas[lhs] == metas[rhs] && positions[lhs] == positions[rhs];
+    };
     const auto first_of = [&](uint32_t slot) {
-      return static_cast<uint32_t>(
-        std::find(metas.begin(), metas.begin() + slot, metas[slot]) -
-        metas.begin());
+      uint32_t first = 0;
+      while (!same(first, slot)) {
+        ++first;
+      }
+      return first;
     };
     uint32_t repeated = 0;
     for (uint32_t slot = 1; slot != metas.size(); ++slot) {
@@ -73,11 +80,12 @@ struct PhraseTerms {
         *leaf++ = slot;
         continue;
       }
-      const auto rank =
-        distinct
-          ? static_cast<uint32_t>(std::count(
-              metas.begin() + first + 1, metas.begin() + slot + 1, metas[slot]))
-          : 0;
+      uint32_t rank = 0;
+      if (distinct) {
+        for (auto j = first + 1; j <= slot; ++j) {
+          rank += static_cast<uint32_t>(same(j, slot));
+        }
+      }
       *repeat++ = {slot, first, rank};
     }
   }
@@ -91,6 +99,7 @@ struct PhraseTerms {
   }
 
   std::span<const PostingMeta> metas;
+  std::span<const PostingPositions> positions;
   containers::Fixed<uint32_t> leaves;
   containers::Fixed<Repeat> repeats;
 };
@@ -111,8 +120,8 @@ class PhraseSlots {
       _leaves{terms.LeafCount(), [&](size_t i) { return terms.Leaf(i); },
               [&](uint32_t j) { return terms.metas[j].docs_count; },
               [&](uint32_t j) {
-                return std::forward_as_tuple(terms.metas[j], doc_in, layout,
-                                             pos_in, pay_in);
+                return std::forward_as_tuple(terms.metas[j], terms.positions[j],
+                                             doc_in, layout, pos_in, pay_in);
               },
               [&](uint32_t j, Leaf& leaf) {
                 _matcher.Position(j) = {&leaf.Positions(), intervals[j]};
@@ -123,7 +132,8 @@ class PhraseSlots {
                       continue;
                     }
                     auto& repeat = _repeats[i];
-                    leaf.PreparePositions(repeat.pos, terms.metas[slot], pos_in,
+                    leaf.PreparePositions(repeat.pos, terms.metas[slot],
+                                          terms.positions[slot], pos_in,
                                           pay_in);
                     repeat.lead = &leaf.Positions();
                     repeat.rank = rank;
@@ -140,6 +150,7 @@ class PhraseSlots {
 
   template<typename... Args>
   PhraseSlots(std::span<const PostingMeta> metas,
+              std::span<const PostingPositions> positions,
               std::span<const uint32_t> offsets,
               std::span<const score_t> boosts,
               std::span<const TermInterval> intervals,
@@ -148,8 +159,8 @@ class PhraseSlots {
               Args&&... args)
     : _terms{metas.size(), std::piecewise_construct,
              [&](size_t i) {
-               return std::forward_as_tuple(metas[i], doc_in, layout, pos_in,
-                                            pay_in);
+               return std::forward_as_tuple(metas[i], positions[i], doc_in,
+                                            layout, pos_in, pay_in);
              }},
       _matcher{intervals.size(), std::forward<Args>(args)...},
       _leaves{intervals.size(),

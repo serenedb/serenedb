@@ -425,6 +425,10 @@ MetadataResult RunBackslashCommand(ShellState &state, const std::string &command
 		PrintInfo(text);
 		return MetadataResult::SUCCESS;
 	}
+	if (command == "e" && state.safe_mode) {
+		state.Print(PrintOutput::STDERR, "\\e cannot be used in -safe mode\n");
+		return MetadataResult::FAIL;
+	}
 	if (command == "i" || command == "include") {
 		if (!line.NextArgument(argument)) {
 			state.Print(PrintOutput::STDERR, absl::StrCat(context, ": missing required argument\n"));

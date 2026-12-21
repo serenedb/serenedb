@@ -38,7 +38,7 @@ Modifications and new code added are licensed under corresponding [license](LICE
 
 THE TPC SOFTWARE IS AVAILABLE WITHOUT CHARGE FROM TPC.
 
-The `tpch` and `tpcds` extensions include the data generators of the TPC-H and TPC-DS benchmark kits, owned by the Transaction Processing Performance Council and licensed under its [End User License Agreement](iresearch/tpch/dbgen/LICENSE), which `sdb_licenses` returns with them.
+The `tpch` and `tpcds` extensions include the data generators of the TPC-H and TPC-DS benchmark kits, owned by the Transaction Processing Performance Council and licensed under its [End User License Agreement](third_party/dbgen/LICENSE), which `sdb_licenses` returns with them.
 
 #### DuckDB documentation
 

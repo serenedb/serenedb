@@ -6,7 +6,7 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/planner/binder.hpp"
 
-#include "iresearch/tpch/dbgen/dbgen.hpp"
+#include "dbgen/dbgen.hpp"
 #include "iresearch/duckdb.hpp"
 #include "iresearch/main/builtins.hpp"
 

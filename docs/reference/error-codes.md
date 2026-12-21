@@ -282,7 +282,7 @@ The tables list the codes SereneDB returns, with the condition name of each code
 | --- | --- | --- |
 | `XX000` | `internal_error` | The server meets a state it does not expect. Report it with the statement that raised it |
 | `XX001` | `data_corrupted` | A file of the server, such as its write-ahead log, is damaged |
-| `XX002` | `index_corrupted` | A file of a table or an index is damaged |
+| `XX002` | `index_corrupted` | A file of a table or an index is damaged, for example when a stored list ends past its last element |
 
 ## Differences from PostgreSQL
 

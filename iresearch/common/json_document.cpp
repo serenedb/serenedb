@@ -13,6 +13,7 @@
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/read_within_page.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/blob.hpp"
@@ -91,6 +92,7 @@ bool JSONEquals(const JSONNode &left, const JSONNode &right) {
 		if (left.size != right.size) {
 			return false;
 		}
+		StackDepth::Check();
 		auto cursor = right.First();
 		uint32_t cursor_index = 0;
 		auto member = left.First();
@@ -121,6 +123,7 @@ bool JSONEquals(const JSONNode &left, const JSONNode &right) {
 		if (left.size != right.size) {
 			return false;
 		}
+		StackDepth::Check();
 		auto l = left.First();
 		auto r = right.First();
 		for (uint32_t i = 0; i < left.size; i++) {

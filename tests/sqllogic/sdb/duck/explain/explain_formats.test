@@ -44,7 +44,7 @@ physical_plan	<REGEX>:(?s).*- name: "TOP_N".*children:.*HASH_JOIN.*
 query
 EXPLAIN (FORMAT html) SELECT * FROM renderer_plan
 ----
-physical_plan	<REGEX>:(?s).*<!DOCTYPE html>.*TOP_N.*HASH_JOIN.*</html>.*
+physical_plan	<REGEX>:(?s).*<!DOCTYPE html>.*<title>SereneDB Query Plan</title>.*aria-label="SereneDB".*TOP_N.*HASH_JOIN.*</html>.*
 
 query
 EXPLAIN (FORMAT graphviz) SELECT * FROM renderer_plan

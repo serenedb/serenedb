@@ -1,0 +1,33 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: The statement verifications that run a statement of their own, an EXPLAIN, an EXPLAIN (SQL) or a PREPARE, verify a statement the wire protocol drives
+
+statement ok
+CREATE TABLE verified(a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO verified VALUES (1, 10), (2, 20), (3, 30);
+
+foreach mode explain_statement explain_sql explain_sql_strict prepared_statement
+
+statement ok
+SET SESSION debug_verify_statement = '${mode}';
+
+query
+SELECT a, b FROM verified WHERE b > 10 ORDER BY a;
+----
+2	20
+3	30
+
+query
+SELECT count(*) FROM verified;
+----
+3
+
+statement ok
+RESET debug_verify_statement;
+
+endloop

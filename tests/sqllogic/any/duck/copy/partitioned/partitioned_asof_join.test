@@ -39,6 +39,9 @@ CREATE TABLE quote AS
 		getvariable('datadate') + INTERVAL 9 HOURS + INTERVAL (floor(random() * (7 * 60 * 60 + 30 * 60) * 1000)::INTEGER) MILLISECONDS AS time
 	FROM range(100_000) t(i)
 
+statement ok
+DELETE FROM quote WHERE qid NOT IN (SELECT min(qid) FROM quote GROUP BY sym, time)
+
 query nosort expected
 SELECT tid, t.sym::VARCHAR AS sym, t.time, qid, q.time
 FROM (

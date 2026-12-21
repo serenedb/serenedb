@@ -36,8 +36,8 @@ std::string OnConflictToString(const OnConflictInfo &conflict_info) {
 	    has_target ? " )" : "", conflict_info.condition ? " WHERE " : "",
 	    conflict_info.condition ? conflict_info.condition->ToString() : std::string(), " ",
 	    OnConflictInfo::ActionToString(conflict_info.action_type), set_info ? " SET " : "",
-	    absl::StrJoin(std::views::iota(idx_t {0}, set_info ? set_info->columns.size() : 0), ", ",
-	                  [&](std::string *out, idx_t i) {
+	    absl::StrJoin(std::views::iota(size_t {0}, set_info ? set_info->columns.size() : 0), ", ",
+	                  [&](std::string *out, size_t i) {
 		                  absl::StrAppend(out, absl::AsciiStrToLower(set_info->columns[i].GetIdentifierName()), " = ",
 		                                  set_info->expressions[i]->ToString());
 	                  }),

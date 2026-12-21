@@ -90,6 +90,19 @@ v
 2
 
 
+control substitution on
+
+system ok
+cp "${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf" "$__TEST_DIR__/Small.OSM.PBF"
+
+
+query
+SELECT count(*) AS objects FROM '${__TEST_DIR__}/Small.OSM.PBF';
+----
+objects
+6
+
+
 # --- spatial's RTREE index type stays unreachable on SereneDB tables ---
 
 statement ok

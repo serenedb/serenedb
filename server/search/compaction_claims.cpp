@@ -22,7 +22,7 @@
 
 #include <absl/algorithm/container.h>
 
-#include <iresearch/index/merge/merge_order.hpp>
+#include <iresearch/utils/type_limits.hpp>
 
 namespace sdb::search {
 
@@ -114,7 +114,7 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
   candidates.erase(absl::c_find_if(candidates,
                                    [&](const irs::SegmentView* candidate) {
                                      docs += candidate->LiveDocs();
-                                     return docs > irs::kMergeDocsMax;
+                                     return docs > irs::doc_limits::kMaxDocs;
                                    }),
                    candidates.end());
   if (candidates.size() > inputs_max) {

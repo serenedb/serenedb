@@ -21,10 +21,10 @@ SELECT * FROM iceberg_rewrite_data_files('a.b.c.d');
 <slt:ignore>table identifier must be 'catalog.schema.table'<slt:ignore>
 
 
-statement error has an empty component
+statement error table identifier must be 'catalog.schema.table'
 SELECT * FROM iceberg_rewrite_data_files('.b.c');
 
-statement error has an empty component
+statement error table identifier must be 'catalog.schema.table'
 SELECT * FROM iceberg_rewrite_data_files('a..c');
 
 statement error 'target_file_size_bytes' must be >= 100 bytes

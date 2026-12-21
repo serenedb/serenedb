@@ -55,7 +55,9 @@ struct TermReader {
   using Acceptor = absl::FunctionRef<bool(doc_id_t)>;
   using TermVisitor = absl::FunctionRef<bool(bytes_view, const PostingMeta&)>;
   using TermAt = absl::FunctionRef<bytes_view(size_t)>;
-  using FoundTerm = absl::FunctionRef<void(size_t, const PostingMeta&)>;
+  using PositionsOf = absl::FunctionRef<PostingPositions()>;
+  using FoundTerm =
+    absl::FunctionRef<void(size_t, const PostingMeta&, PositionsOf)>;
 
   // Returns an iterator over terms for a field.
   virtual SeekTermIterator::ptr iterator() const = 0;
@@ -79,6 +81,16 @@ struct TermReader {
   // no iterator at all -- which is what an exact-match filter wants, since it
   // has nowhere to walk to afterwards.
   virtual PostingMeta Lookup(bytes_view term) const = 0;
+
+  PostingRecord LookupRecord(bytes_view term) const {
+    PostingRecord record;
+    LookupBatch(
+      1, [&](size_t) { return term; },
+      [&](size_t, const PostingMeta& meta, PositionsOf positions) {
+        record = {.meta = meta, .pos = positions()};
+      });
+    return record;
+  }
 
   virtual bool Prefetch(bytes_view term) const { return false; }
 

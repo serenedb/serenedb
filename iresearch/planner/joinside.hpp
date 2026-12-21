@@ -32,6 +32,10 @@ public:
 		return comparison != ExpressionType::INVALID;
 	}
 
+	bool IsEquality() const {
+		return IsEqualityComparison(comparison);
+	}
+
 	JoinCondition Copy() const;
 
 	Expression &GetLHS() {

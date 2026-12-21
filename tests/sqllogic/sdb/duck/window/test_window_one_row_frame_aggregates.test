@@ -1,0 +1,22 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Aggregates over a frame of only the current row return values built in the aggregate's arena
+
+statement ok
+CREATE TABLE w1rf AS SELECT i::INT AS id, repeat(chr((97 + (i % 6))::INT), (13 + (i % 3))::INT) AS s FROM range(5000) t(i);
+
+query I
+SELECT w FROM (SELECT listagg(s, ',') OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS w FROM w1rf) ORDER BY w LIMIT 1;
+----
+aaaaaaaaaaaaa
+
+query I
+SELECT w FROM (SELECT string_agg(s, ',' ORDER BY s) OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS w FROM w1rf) ORDER BY w LIMIT 1;
+----
+aaaaaaaaaaaaa
+
+query I
+SELECT w FROM (SELECT list(s) OVER (ORDER BY id ROWS BETWEEN CURRENT ROW AND CURRENT ROW) AS w FROM w1rf) ORDER BY w LIMIT 1;
+----
+{aaaaaaaaaaaaa}

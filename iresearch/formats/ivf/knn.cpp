@@ -28,6 +28,7 @@
 #include "iresearch/utils/blas.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 
 #pragma clang diagnostic push
@@ -101,27 +102,143 @@ void NearestSeqWith(const float* x, size_t nx, const float* y, size_t ny,
   }
 }
 
+inline constexpr size_t kQueryBlockMaxDim = 16;
+
+template<bool L2, size_t W, size_t kDim, size_t kBlocks>
+IRS_FORCE_INLINE void NearestOfQueryBlocks(const float* x, size_t n,
+                                           const float* y, size_t ny,
+                                           float* dis, int64_t* ids) noexcept {
+  F32<W> xq[kBlocks][kDim];
+  F32<W> best[kBlocks];
+  I32<W> best_id[kBlocks];
+#pragma clang loop unroll(full)
+  for (size_t b = 0; b < kBlocks; ++b) {
+#pragma clang loop unroll(full)
+    for (size_t dd = 0; dd < kDim; ++dd) {
+      xq[b][dd] = [&]<size_t... I>(std::index_sequence<I...>) {
+        return F32<W>{x[(b * W + I) * kDim + dd]...};
+      }(std::make_index_sequence<W>{});
+    }
+    best[b] = Splat<W>(L2 ? kFar : kLow);
+    best_id[b] = I32<W>{} - 1;
+  }
+  for (size_t c = 0; c < ny; ++c) {
+    const float* yc = y + c * kDim;
+    F32<W> v[kBlocks] = {};
+#pragma clang loop unroll(full)
+    for (size_t dd = 0; dd < kDim; ++dd) {
+      const auto yd = Splat<W>(yc[dd]);
+#pragma clang loop unroll(full)
+      for (size_t b = 0; b < kBlocks; ++b) {
+        if constexpr (L2) {
+          const auto t = xq[b][dd] - yd;
+          v[b] = __builtin_elementwise_fma(t, t, v[b]);
+        } else {
+          v[b] = __builtin_elementwise_fma(xq[b][dd], yd, v[b]);
+        }
+      }
+    }
+    const auto id = I32<W>{} + static_cast<int32_t>(c);
+#pragma clang loop unroll(full)
+    for (size_t b = 0; b < kBlocks; ++b) {
+      const auto take = [&] IRS_FORCE_INLINE {
+        if constexpr (L2) {
+          return v[b] < best[b];
+        } else {
+          return best[b] < v[b];
+        }
+      }();
+      best[b] = take ? v[b] : best[b];
+      best_id[b] = take ? id : best_id[b];
+    }
+  }
+  float best_out[kBlocks * W];
+  int32_t id_out[kBlocks * W];
+#pragma clang loop unroll(full)
+  for (size_t b = 0; b < kBlocks; ++b) {
+    simd::Store(best_out + b * W, best[b]);
+    simd::Store(id_out + b * W, best_id[b]);
+  }
+  for (size_t l = 0; l < n; ++l) {
+    dis[l] = best_out[l];
+    ids[l] = id_out[l];
+  }
+}
+
+template<bool L2, size_t W, size_t kDim>
+IRS_FORCE_INLINE void NearestQueryBlocks(const float* x, size_t nx,
+                                         const float* y, size_t ny, float* dis,
+                                         int64_t* ids) noexcept {
+  SDB_ASSERT(ny <= std::numeric_limits<int32_t>::max());
+  constexpr size_t kBlocks = kDim >= 4 && kDim < 8 ? 2 : 4;
+  constexpr size_t kGroup = kBlocks * W;
+  size_t i = 0;
+  for (; i + kGroup <= nx; i += kGroup) {
+    NearestOfQueryBlocks<L2, W, kDim, kBlocks>(x + i * kDim, kGroup, y, ny,
+                                               dis + i, ids + i);
+  }
+  for (; i < nx; i += W) {
+    const size_t n = std::min(W, nx - i);
+    const float* block = x + i * kDim;
+    float pad[W * kDim];
+    if (n < W) {
+      std::copy_n(block, n * kDim, pad);
+      std::fill_n(pad + n * kDim, (W - n) * kDim, 0.f);
+      block = pad;
+    }
+    NearestOfQueryBlocks<L2, W, kDim, 1>(block, n, y, ny, dis + i, ids + i);
+  }
+}
+
+template<bool L2, size_t kDim>
+void NearestQueryBlocksBase(const float* x, size_t nx, const float* y,
+                            size_t ny, float* dis, int64_t* ids) {
+  NearestQueryBlocks<L2, 8, kDim>(x, nx, y, ny, dis, ids);
+}
+
+#if defined(__x86_64__)
+template<bool L2, size_t kDim>
+IRS_TARGET_AVX512 void NearestQueryBlocks512(const float* x, size_t nx,
+                                             const float* y, size_t ny,
+                                             float* dis, int64_t* ids) {
+  NearestQueryBlocks<L2, 16, kDim>(x, nx, y, ny, dis, ids);
+}
+#endif
+
 template<bool L2>
 void NearestSeq(const float* x, size_t nx, const float* y, size_t ny, size_t d,
                 float* dis, int64_t* ids) {
+  Resolve<ArityAxis<kQueryBlockMaxDim, 1>>(
+    d, [&]<size_t kDim> IRS_FORCE_INLINE {
+      if constexpr (kDim != kAnyArity) {
 #if defined(__x86_64__)
-  if (HasAvx512()) {
-    NearestSeqWith<L2, L2 ? &vector_kernels::L2Sqr512
-                          : &vector_kernels::InnerProduct512>(x, nx, y, ny, d,
-                                                              dis, ids);
-    return;
-  }
-#elif defined(__aarch64__)
-  if (HasSve()) {
-    NearestSeqWith<L2, L2 ? &vector_kernels::L2SqrSve
-                          : &vector_kernels::InnerProductSve>(x, nx, y, ny, d,
-                                                              dis, ids);
-    return;
-  }
+        if (HasAvx512()) {
+          NearestQueryBlocks512<L2, kDim>(x, nx, y, ny, dis, ids);
+          return;
+        }
 #endif
-  NearestSeqWith<L2,
-                 L2 ? &vector_kernels::L2Sqr : &vector_kernels::InnerProduct>(
-    x, nx, y, ny, d, dis, ids);
+        NearestQueryBlocksBase<L2, kDim>(x, nx, y, ny, dis, ids);
+      } else {
+#if defined(__x86_64__)
+        if (HasAvx512()) {
+          NearestSeqWith<L2, L2 ? &vector_kernels::L2Sqr512
+                                : &vector_kernels::InnerProduct512>(
+            x, nx, y, ny, d, dis, ids);
+          return;
+        }
+#elif defined(__aarch64__)
+        if (HasSve()) {
+          NearestSeqWith<L2, L2 ? &vector_kernels::L2SqrSve
+                                : &vector_kernels::InnerProductSve>(
+            x, nx, y, ny, d, dis, ids);
+          return;
+        }
+#endif
+        NearestSeqWith<L2, L2 ? &vector_kernels::L2Sqr
+                              : &vector_kernels::InnerProduct>(x, nx, y, ny, d,
+                                                               dis, ids);
+      }
+    });
 }
 
 template<size_t W>
@@ -420,30 +537,14 @@ inline constexpr size_t kFusedMaxDim = 16;
 inline constexpr size_t kFusedMaxDim = 8;
 #endif
 
-template<size_t... I>
-bool NearestL2FusedBaseOf(std::index_sequence<I...>, const float* x, size_t nx,
-                          const float* y, size_t ny, size_t d, float* dis,
-                          int64_t* ids) {
-  return (
-    (d == I + 1 && (NearestL2FusedBase<I + 1>(x, nx, y, ny, dis, ids), true)) ||
-    ...);
-}
-
 #if defined(__x86_64__)
+inline constexpr size_t kFused512MaxDim = 32;
+
 template<size_t kDim>
 IRS_TARGET_AVX512 void NearestL2Fused512(const float* x, size_t nx,
                                          const float* y, size_t ny, float* dis,
                                          int64_t* ids) {
   NearestL2Fused<16, kDim, 8, 1, true, false>(x, nx, y, ny, dis, ids);
-}
-
-template<size_t... I>
-bool NearestL2Fused512Of(std::index_sequence<I...>, const float* x, size_t nx,
-                         const float* y, size_t ny, size_t d, float* dis,
-                         int64_t* ids) {
-  return (
-    (d == I + 1 && (NearestL2Fused512<I + 1>(x, nx, y, ny, dis, ids), true)) ||
-    ...);
 }
 
 IRS_TARGET_AVX512 void NearestL2Blocked512(const float* x, size_t nx,
@@ -469,18 +570,24 @@ void NearestL2(const float* x, size_t nx, const float* y, size_t ny, size_t d,
   }
 #if defined(__x86_64__)
   if (HasAvx512()) {
-    if (!NearestL2Fused512Of(std::make_index_sequence<32>{}, x, nx, y, ny, d,
-                             dis, ids)) {
-      NearestL2Blocked512(x, nx, y, ny, d, dis, ids);
-    }
+    Resolve<ArityAxis<kFused512MaxDim, 1>>(
+      d, [&]<size_t kDim> IRS_FORCE_INLINE {
+        if constexpr (kDim != kAnyArity) {
+          NearestL2Fused512<kDim>(x, nx, y, ny, dis, ids);
+        } else {
+          NearestL2Blocked512(x, nx, y, ny, d, dis, ids);
+        }
+      });
     return;
   }
 #endif
-  if (NearestL2FusedBaseOf(std::make_index_sequence<kFusedMaxDim>{}, x, nx, y,
-                           ny, d, dis, ids)) {
-    return;
-  }
-  NearestL2Blocked<8>(x, nx, y, ny, d, dis, ids);
+  Resolve<ArityAxis<kFusedMaxDim, 1>>(d, [&]<size_t kDim> IRS_FORCE_INLINE {
+    if constexpr (kDim != kAnyArity) {
+      NearestL2FusedBase<kDim>(x, nx, y, ny, dis, ids);
+    } else {
+      NearestL2Blocked<8>(x, nx, y, ny, d, dis, ids);
+    }
+  });
 }
 
 void NearestIP(const float* x, size_t nx, const float* y, size_t ny, size_t d,

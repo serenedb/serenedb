@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <bit>
 #include <cmath>
 #include <iresearch/formats/ivf/knn.hpp>
 #include <limits>
@@ -103,10 +104,11 @@ TEST(knn_test, nearest_matches_brute_force_on_every_path) {
     bool duplicates;
   };
   const Case cases[] = {
-    {100, 16, 1, false},    {100, 16, 8, false},    {40000, 16, 2, false},
-    {40000, 16, 3, false},  {40000, 16, 4, true},   {20000, 64, 8, false},
-    {20000, 37, 16, true},  {12000, 64, 24, false}, {12000, 70, 32, false},
-    {6000, 1500, 33, true}, {9000, 50, 40, false},  {3000, 300, 128, false},
+    {100, 16, 1, false},     {100, 16, 8, false},    {100, 16, 40, false},
+    {40000, 16, 2, false},   {40000, 16, 3, false},  {40000, 16, 4, true},
+    {20000, 64, 8, false},   {20000, 37, 16, true},  {12000, 64, 24, false},
+    {12000, 70, 32, false},  {6000, 1500, 33, true}, {9000, 50, 40, false},
+    {3000, 300, 128, false},
   };
   for (const auto& c : cases) {
     ASSERT_NO_FATAL_FAILURE(CheckNearest(c.nx, c.ny, c.d, true, c.duplicates));
@@ -119,6 +121,59 @@ TEST(knn_test, nearest_matches_brute_force_for_every_small_dimension) {
     const size_t nx = (128000 / d / 24 + 1) * 24 + 7;
     ASSERT_NO_FATAL_FAILURE(CheckNearest(nx, 37, d, true, false));
     ASSERT_NO_FATAL_FAILURE(CheckNearest(nx, 37, d, false, false));
+  }
+}
+
+float SequentialDistance(const float* x, const float* y, size_t d, bool l2) {
+  float s = 0.f;
+  for (size_t i = 0; i < d; ++i) {
+    s = l2 ? std::fma(x[i] - y[i], x[i] - y[i], s) : std::fma(x[i], y[i], s);
+  }
+  return s;
+}
+
+TEST(knn_test, small_batches_match_the_sequential_sum_bit_for_bit) {
+  constexpr size_t ny = 23;
+  for (size_t d = 1; d <= 16; ++d) {
+    for (const size_t nx : {1, 7, 8, 15, 16, 17, 31, 32, 33, 63, 64, 65, 100}) {
+      auto y = Clustered(ny, d, uint32_t(d));
+      auto x = Clustered(nx, d, uint32_t(nx + 7 * d));
+      for (size_t j = 1; j < ny; j += 4) {
+        std::copy_n(y.data() + (j - 1) * d, d, y.data() + j * d);
+      }
+      for (size_t i = 0; i < nx; i += 3) {
+        std::copy_n(y.data() + (i % ny) * d, d, x.data() + i * d);
+      }
+      y[5 * d] = std::numeric_limits<float>::quiet_NaN();
+      x[nx / 2 * d] = std::numeric_limits<float>::quiet_NaN();
+      for (const bool l2 : {true, false}) {
+        std::vector<float> dis(nx);
+        std::vector<int64_t> ids(nx);
+        if (l2) {
+          irs::NearestL2(x.data(), nx, y.data(), ny, d, dis.data(), ids.data());
+        } else {
+          irs::NearestIP(x.data(), nx, y.data(), ny, d, dis.data(), ids.data());
+        }
+        for (size_t i = 0; i < nx; ++i) {
+          float best = l2 ? std::numeric_limits<float>::max()
+                          : std::numeric_limits<float>::lowest();
+          int64_t best_id = -1;
+          for (size_t j = 0; j < ny; ++j) {
+            const float v =
+              SequentialDistance(x.data() + i * d, y.data() + j * d, d, l2);
+            if (l2 ? v < best : best < v) {
+              best = v;
+              best_id = int64_t(j);
+            }
+          }
+          ASSERT_EQ(ids[i], best_id)
+            << "l2=" << l2 << " nx=" << nx << " d=" << d << " i=" << i;
+          ASSERT_EQ(std::bit_cast<uint32_t>(dis[i]),
+                    std::bit_cast<uint32_t>(best))
+            << "l2=" << l2 << " nx=" << nx << " d=" << d << " i=" << i;
+        }
+      }
+    }
   }
 }
 

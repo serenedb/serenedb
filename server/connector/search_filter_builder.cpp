@@ -3001,7 +3001,7 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
   info.json_null = elements;
   info.try_cast = elements && IsTryCast(expr);
   info.logical_type = expr.GetReturnType();
-  info.nullable = info.nullable || null_path != 0 || irs::IsList(info.layout);
+  info.nullable = true;
   info.text = irs::field_limits::invalid();
   info.key_field = irs::field_limits::invalid();
   info.column_stored = false;

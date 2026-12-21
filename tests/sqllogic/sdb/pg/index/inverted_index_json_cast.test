@@ -360,6 +360,67 @@ IRESEARCH_SCAN (est=1) Index: jct_idx; Lookup: search; Projections: id
   Index Filter:
     Term {Field: (doc -> 'v')(numeric); Value: 5}
 
+# A boost or a scorer on IS NULL and on a negation shows in the plan.
+query
+SELECT id FROM jc_idx WHERE ((doc->'v') IS NULL)::boost(2) OR (doc->'v')::DOUBLE = 42 ORDER BY id;
+----
+id
+1
+11
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE ((doc->'v') IS NULL)::boost(2) OR (doc->'v')::DOUBLE = 42;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: (doc -> 'v')(numeric); Values: 42}
+      Terms {Field: (doc -> 'v')(null); Values: (2)}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE ((doc->'v') IS NULL)::score('constant(2)') OR (doc->'v')::DOUBLE = 42;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Or
+      Terms {Field: (doc -> 'v')(numeric); Values: 42}
+      Terms {Field: (doc -> 'v')(null); Values: [constant(value=2)]}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE (NOT ((doc->'v')::DOUBLE = 42))::score('constant(2)');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        All {Score: constant(value=2)}
+      Must Not
+        Terms {Field: (doc -> 'v')(numeric); Values: 42}
+        Terms {Field: (doc -> 'v')(null)}
+        Terms {Field: (doc -> 'v')(json null)}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jc_idx WHERE ((doc->'v') @@ ts_between(NULL::VARCHAR, NULL::VARCHAR, true, true))::boost(2)
+  AND NOT ((doc->'v')::DOUBLE = 42);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
+  Index Filter:
+    Bool
+      Must
+        All {Boost: 2}
+      Must Not
+        Terms {Field: (doc -> 'v')(numeric); Values: 42}
+        Terms {Field: (doc -> 'v')(null)}
+        Terms {Field: (doc -> 'v')(json null)}
+
 # An index that also holds the cast expression answers that cast from it.
 
 statement ok

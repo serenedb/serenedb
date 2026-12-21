@@ -950,13 +950,13 @@ void SearchSinkInsertBaseImpl::RejectJsonComposites(const duckdb::Vector& vec,
   vec.ToUnifiedFormat(fmt);
   const auto* data =
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
-  irs::analysis::ForEachValidRow(
-    fmt, static_cast<uint32_t>(count), [&](uint32_t, uint32_t idx) {
-      if (StartsComposite(data[idx].AsView())) {
-        ThrowJsonComposite();
-      }
-      return true;
-    });
+  irs::analysis::ForEachValidRow(fmt, static_cast<uint32_t>(count),
+                                 [&](uint32_t, uint32_t idx) {
+                                   if (StartsComposite(data[idx].AsView())) {
+                                     ThrowJsonComposite();
+                                   }
+                                   return true;
+                                 });
 }
 
 void SearchSinkInsertBaseImpl::SwitchExpressionImpl(

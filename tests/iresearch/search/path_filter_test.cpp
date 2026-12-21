@@ -183,6 +183,14 @@ void Keyword(const irs::SegmentWriter::Batch& rows, const Keys& keys,
                              }));
 }
 
+void Present(const irs::SegmentWriter::Batch& rows, const Keys& keys,
+             irs::doc_id_t first, uint32_t count) {
+  ASSERT_TRUE(rows.WithMemberDocs(
+    Written(rows, keys), irs::DictLayout::Json, [&](irs::MemberDocs& docs) {
+      docs.PushAll(irs::DictMember::Present, count, first);
+    }));
+}
+
 void Number(const irs::SegmentWriter::Batch& rows, const Keys& keys,
             double value, irs::doc_id_t row) {
   ASSERT_TRUE(rows.WithField(Written(rows, keys), kNumbers,
@@ -202,6 +210,7 @@ class PathFilterTest : public ::testing::Test {
       Keyword(rows, kNameKeys, "apricot", row + 1);
       Keyword(rows, kNickKeys, "apple", row + 2);
       Number(rows, kNameKeys, 7, row + 2);
+      Present(rows, kNameKeys, row, 3);
     });
     Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
       Keyword(rows, kNickKeys, "apple", row);
@@ -370,6 +379,28 @@ TEST_F(PathFilterTest, PatternsAndRangesResolveThePath) {
   EXPECT_EQ((std::vector<Docs>{{0}, {1}, {}}), Matches(Fuzzy(kName, "aple")));
 }
 
+TEST_F(PathFilterTest, TheRowsOfAPathMeetItsValues) {
+  const auto rows = [&](irs::Occur occur) {
+    auto filter = std::make_unique<irs::BooleanFilter>();
+    filter->Add(Term(kName, "apple"), occur);
+    filter->Add(
+      irs::TermClause{.field = kName, .dict = irs::JsonLayout::kPresent},
+      occur);
+    if (occur == irs::Occur::Should) {
+      filter->SetMinShouldMatch(1);
+    }
+    const tests::PreparedFilter prepared{*filter, Segments().Segments()};
+    const auto docs = prepared.Execute(0);
+    Docs found;
+    while (!irs::doc_limits::eof(docs->Next())) {
+      found.emplace_back(docs->Value());
+    }
+    return found;
+  };
+  EXPECT_EQ((Docs{0}), rows(irs::Occur::Must));
+  EXPECT_EQ((Docs{0, 1, 2}), rows(irs::Occur::Should));
+}
+
 TEST_F(PathFilterTest, NumbersOfAPathStayApartFromItsStrings) {
   const auto between = [](const irs::FieldRef& field, double min, double max) {
     auto filter = Over<irs::ByGranularRange>(field, kNumbers);
@@ -504,6 +535,10 @@ TEST(PathFilterRulesTest, TwoBoundsMakeOneRangeOnOnePathOnly) {
   EXPECT_EQ(kName, irs::utils::downCast<irs::ByRange>(*same).field());
   EXPECT_EQ(2, Clauses(*Optimized(All(AtLeast(kName, "b"), AtMost(kNick, "m"))),
                        irs::Occur::Must));
+  EXPECT_EQ(
+    2,
+    Clauses(*Optimized(All(AtLeast(kName, "b"), AtMost(kName, "m", kElements))),
+            irs::Occur::Must));
 }
 
 TEST(PathFilterRulesTest, TwoBoundsStayApartOverSeveralValues) {

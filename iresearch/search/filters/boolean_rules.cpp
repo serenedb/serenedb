@@ -507,17 +507,9 @@ LeafField RequiringLeafFieldOf(const Filter& node) {
 
 using Anchors = absl::btree_set<FieldRef>;
 
-bool IsNullMarker(DictRef dict) noexcept {
-  return dict.member == DictMember::Nulls;
-}
-
-bool IsPresence(DictRef dict) noexcept {
-  return dict.member == DictMember::Present;
-}
-
 void AddAnchor(const FieldRef& field, DictRef dict, Anchors& out) {
-  if (field_limits::valid(field.id) && !IsNullMarker(dict) &&
-      !IsPresence(dict)) {
+  if (field_limits::valid(field.id) && dict.member != DictMember::Nulls &&
+      dict.member != DictMember::Present) {
     out.insert(field);
   }
 }
@@ -594,20 +586,16 @@ bool BooleanNullMarkerRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
     }
     return AnchoredWithin(anchors, field);
   };
-  const auto drop = [&](Occur occur, auto&& marks) {
+  const auto drop = [&](Occur occur, DictMember member) {
     auto& bucket = node.Bucket(occur);
     const auto before = bucket.size();
     std::erase_if(bucket.terms, [&](const TermClause& clause) {
-      return marks(clause.dict) && implied(clause.field);
-    });
-    std::erase_if(bucket.filters, [&](const Filter::ptr& child) {
-      const auto leaf = RequiringLeafFieldOf(*child);
-      return marks(leaf.dict) && implied(leaf.field);
+      return clause.dict.member == member && implied(clause.field);
     });
     return bucket.size() != before;
   };
-  const bool nulls = drop(Occur::MustNot, IsNullMarker);
-  const bool presence = drop(Occur::Must, IsPresence);
+  const bool nulls = drop(Occur::MustNot, DictMember::Nulls);
+  const bool presence = drop(Occur::Must, DictMember::Present);
   return nulls || presence;
 }
 

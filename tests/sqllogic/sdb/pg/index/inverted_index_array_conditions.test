@@ -213,6 +213,21 @@ id
 4
 5
 
+query
+SELECT id FROM iac_idx WHERE ((doc->'n')::JSON[])::DOUBLE[] IS NULL ORDER BY id;
+----
+id
+5
+
+query
+SELECT id FROM iac_idx WHERE ((doc->'n')::JSON[])::DOUBLE[] IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+
 # The same negation in a prepared statement, whose condition is built when it
 # runs.
 statement ok

@@ -1,114 +1,106 @@
 #include "iresearch/common/error_data.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/json_document.hpp"
 #include "iresearch/common/query_location.hpp"
-#include "iresearch/common/string_util.hpp"
 #include <string>
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/stacktrace.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/query_error_context.hpp"
 #include "iresearch/parser/tableref.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_exception.hpp"
 
 #include <absl/strings/str_cat.h>
-#include <absl/strings/str_replace.h>
-#include <fast_float/fast_float.h>
 
 namespace duckdb {
-namespace {
 
-bool ParseLocationNumber(std::string_view text, idx_t &result) {
-	idx_t parsed = 0;
-	if (fast_float::from_chars(text.data(), text.data() + text.size(), parsed).ec != std::errc {}) {
-		return false;
+std::string SqlState(int code) {
+	std::string text(5, '0');
+	for (int i = 0; i < 5; ++i) {
+		text[i] = static_cast<char>(PGUNSIXBIT(code >> (6 * i)));
 	}
-	result = parsed;
-	return true;
+	return text;
 }
 
-} // namespace
+ErrorData::ErrorData() = default;
 
-ErrorData::ErrorData() : initialized(false), type(ExceptionType::INVALID) {
+ErrorData::ErrorData(const std::exception &ex, const std::exception_ptr &ptr) {
+	if (const auto *sql = dynamic_cast<const irs::SqlException *>(&ex)) {
+		*this = ErrorData(sql->Error());
+		return;
+	}
+	*this = ErrorData(std::string_view(ex.what()));
+	exception_ptr = ptr;
 }
 
-ErrorData::ErrorData(const std::exception &ex, const std::exception_ptr &ptr) : ErrorData(ex.what()) {
-	this->exception_ptr = ptr;
-}
-
-ErrorData::ErrorData(ExceptionType type, std::string message)
-    : initialized(true), type(type), raw_message(SanitizeErrorMessage(std::move(message))) {
-	// In the case of ExceptionType::INTERNAL, the stack trace is part of the final message.
-	// To construct it, we need to access extra_info, which has to be initialized first.
-	// Thus, we only set final_message in the constructor's body.
+ErrorData::ErrorData(irs::pg::SqlErrorData error_p)
+    : error(std::make_unique<irs::pg::SqlErrorData>(std::move(error_p))) {
 	final_message = ConstructFinalMessage();
 }
 
-ErrorData::ErrorData(std::string_view message) : initialized(true), type(ExceptionType::INVALID) {
-	// parse the constructed JSON
-	if (message.empty() || message[0] != '{') {
-		// Not a JSON-formatted message.
-		// Use the message as a raw Exception message and leave the type as uninitialized.
-		if (message == std::bad_alloc().what()) {
-			type = ExceptionType::OUT_OF_MEMORY;
-			raw_message = "Allocation failure";
-		} else {
-			raw_message = message;
-		}
+ErrorData::ErrorData(std::string_view message) : error(std::make_unique<irs::pg::SqlErrorData>()) {
+	if (message == std::bad_alloc().what()) {
+		*error = SQL_ERROR_DATA(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Allocation failure"),
+		                        ERR_HINT(OUT_OF_MEMORY_HINT));
 		final_message = ConstructFinalMessage();
 		return;
 	}
-
-	// JSON-formatted message.
-	auto info = StringUtil::ParseJSONMap(message);
-	for (auto &entry : info) {
-		if (entry.first == "exception_type") {
-			type = Exception::StringToExceptionType(entry.second);
-		} else if (entry.first == "exception_message") {
-			raw_message = SanitizeErrorMessage(entry.second);
-		} else {
-			extra_info[entry.first] = entry.second;
-		}
-	}
+	error->errcode = ERRCODE_INTERNAL_ERROR;
+	error->errmsg = message;
 	final_message = ConstructFinalMessage();
 }
 
-std::string ErrorData::SanitizeErrorMessage(std::string error) {
-	return absl::StrReplaceAll(error, {{std::string_view("\0", 1), "\\0"}});
+ErrorData::ErrorData(const ErrorData &other)
+    : error(other.error ? std::make_unique<irs::pg::SqlErrorData>(*other.error) : nullptr),
+      final_message(other.final_message), extra_info(other.extra_info), exception_ptr(other.exception_ptr) {
 }
 
-std::string ErrorData::ConstructFinalMessage() const {
-	const bool typed = type != ExceptionType::UNKNOWN_TYPE;
-	const bool internal = type == ExceptionType::INTERNAL;
-	// Ensure that we print the stack trace for internal and fatal exceptions.
-	const auto entry = internal ? extra_info.find("stack_trace_pointers") : extra_info.end();
-	const bool has_stack_trace = entry != extra_info.end();
-	return absl::StrCat(typed ? Exception::ExceptionTypeToString(type) : std::string_view(), typed ? " " : "",
-	                    "Error: ", raw_message,
-	                    internal ? "\nThis error signals an assertion failure within SereneDB. This usually occurs due "
-	                               "to unexpected conditions or errors in the program's logic.\nPlease open an issue "
-	                               "at https://github.com/serenedb/serenedb/issues"
-	                             : "",
-	                    has_stack_trace ? "\n\nStack Trace:\n" : "",
-	                    has_stack_trace ? StackTrace::ResolveStacktraceSymbols(entry->second) : std::string());
+ErrorData &ErrorData::operator=(const ErrorData &other) {
+	if (this != &other) {
+		*this = ErrorData(other);
+	}
+	return *this;
+}
+
+const irs::pg::SqlErrorData &ErrorData::NoError() {
+	static const irs::pg::SqlErrorData no_error;
+	return no_error;
+}
+
+std::string ErrorData::ConstructFinalMessage(std::string_view query) const {
+	const bool internal = IsInternal();
+	std::string resolved_stack_trace;
+	std::string_view stack_trace;
+	if (auto entry = extra_info.find("stack_trace"); entry != extra_info.end()) {
+		stack_trace = entry->second;
+	} else if (!error->stack_trace_pointers.empty()) {
+		resolved_stack_trace = StackTrace::ResolveStacktraceSymbols(error->stack_trace_pointers);
+		stack_trace = resolved_stack_trace;
+	}
+	return absl::StrCat(
+	    "ERROR ", SqlState(error->errcode), ": ",
+	    query.empty() || !error->location.IsValid()
+	        ? error->errmsg
+	        : QueryErrorContext::Format(query, error->errmsg, optional_idx(error->location.offset),
+	                                    error->location.length),
+	    internal ? "\nThis error signals an assertion failure within SereneDB. This usually occurs due "
+	               "to unexpected conditions or errors in the program's logic.\nPlease open an issue "
+	               "at https://github.com/serenedb/serenedb/issues"
+	             : "",
+	    stack_trace.empty() ? "" : "\n\nStack Trace:\n", stack_trace);
 }
 
 void ErrorData::Throw(std::string_view prepended_message) const {
-	D_ASSERT(initialized);
-	try {
-		if (exception_ptr) {
-			std::rethrow_exception(exception_ptr);
-		}
-	} catch (const Exception &) {
-		if (prepended_message.empty()) {
-			throw;
-		}
+	D_ASSERT(error);
+	if (exception_ptr && prepended_message.empty()) {
+		std::rethrow_exception(exception_ptr);
 	}
-	throw Exception(extra_info, type, absl::StrCat(prepended_message, raw_message));
-}
-
-const ExceptionType &ErrorData::Type() const {
-	D_ASSERT(initialized);
-	return this->type;
+	auto copy = *error;
+	copy.errmsg = absl::StrCat(prepended_message, copy.errmsg);
+	irs::CompleteSqlError(copy);
+	throw irs::SqlException {std::move(copy), error->source};
 }
 
 void ErrorData::Merge(const ErrorData &other) {
@@ -119,69 +111,57 @@ void ErrorData::Merge(const ErrorData &other) {
 		*this = other;
 		return;
 	}
-	if (Exception::InvalidatesDatabase(other.Type()) || other.type == ExceptionType::INTERNAL) {
-		// inherit severe types
-		type = other.type;
+	if (other.Code() == ERRCODE_INTERNAL_ERROR) {
+		error->errcode = other.error->errcode;
 	}
 	absl::StrAppend(&final_message, "\n\n", other.Message());
 }
 
 void ErrorData::ConvertErrorToJSON() {
-	if (!raw_message.empty() && raw_message[0] == '{') {
-		// empty or already JSON
+	if (!final_message.empty() && final_message[0] == '{') {
 		return;
 	}
-	raw_message = StringUtil::ExceptionToJSONMap(type, raw_message, extra_info);
-	final_message = raw_message;
+	const auto &data = Error();
+	JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
+	const auto field = [&](std::string_view key, std::string_view value) {
+		if (!value.empty()) {
+			writer.Key(key);
+			writer.String(value);
+		}
+	};
+	writer.StartObject();
+	field("sqlstate", SqlState(data.errcode));
+	field("message", data.errmsg);
+	field("detail", data.errdetail);
+	field("hint", data.errhint);
+	field("context", data.context);
+	if (data.location.IsValid()) {
+		field("position", absl::StrCat(data.location.offset));
+	}
+	for (auto &entry : extra_info) {
+		field(entry.first, entry.second);
+	}
+	writer.EndObject();
+	final_message = writer.ToString();
 }
 
 void ErrorData::FinalizeError() {
-	auto entry = extra_info.find("stack_trace_pointers");
-	if (entry != extra_info.end()) {
-		auto stack_trace = StackTrace::ResolveStacktraceSymbols(entry->second);
-		extra_info["stack_trace"] = std::move(stack_trace);
-		extra_info.erase("stack_trace_pointers");
+	if (error && !error->stack_trace_pointers.empty() && !extra_info.contains("stack_trace")) {
+		extra_info["stack_trace"] = StackTrace::ResolveStacktraceSymbols(error->stack_trace_pointers);
 	}
 }
 
 void ErrorData::AddErrorLocation(std::string_view query) {
-	if (!query.empty()) {
-		auto entry = extra_info.find("position");
-		if (entry != extra_info.end()) {
-			// the query location (if present) carries the length so we can underline the full source range
-			idx_t error_length = 0;
-			auto location_entry = extra_info.find("location");
-			if (location_entry != extra_info.end()) {
-				auto comma = location_entry->second.find(',');
-				if (comma != std::string::npos) {
-					// value is formatted as "[start,length]"
-					auto length_str = std::string_view(location_entry->second).substr(comma + 1);
-					if (!length_str.empty() && length_str.back() == ']') {
-						length_str.remove_suffix(1);
-					}
-					ParseLocationNumber(length_str, error_length);
-				}
-				extra_info.erase(location_entry);
-			}
-			idx_t position = 0;
-			if (ParseLocationNumber(entry->second, position)) {
-				raw_message = QueryErrorContext::Format(query, raw_message, position, error_length);
-			}
-			extra_info.erase(entry);
-		}
-	}
-	{
-		auto entry = extra_info.find("stack_trace");
-		if (entry != extra_info.end() && !entry->second.empty()) {
-			absl::StrAppend(&raw_message, "\n\nStack Trace:\n", entry->second);
-			entry->second = "";
-		}
-	}
-	final_message = ConstructFinalMessage();
+	final_message = ConstructFinalMessage(query);
 }
 
 void ErrorData::AddQueryLocation(QueryLocation query_location) {
-	Exception::SetQueryLocation(query_location, extra_info);
+	if (query_location.IsValid()) {
+		Exception::SetQueryLocation(query_location, extra_info);
+		if (error) {
+			error->location = {query_location.offset, query_location.length};
+		}
+	}
 }
 
 void ErrorData::AddQueryLocation(QueryErrorContext error_context) {
@@ -194,6 +174,15 @@ void ErrorData::AddQueryLocation(const ParsedExpression &ref) {
 
 void ErrorData::AddQueryLocation(const TableRef &ref) {
 	AddQueryLocation(ref.query_location);
+}
+
+ErrorData BuildErrorData(absl::FunctionRef<void(irs::pg::SqlErrorData &)> fill, std::source_location location) {
+	irs::pg::SqlErrorData data;
+	data.errcode = ERRCODE_INTERNAL_ERROR;
+	fill(data);
+	data.source = location;
+	irs::CompleteSqlError(data);
+	return ErrorData(std::move(data));
 }
 
 } // namespace duckdb

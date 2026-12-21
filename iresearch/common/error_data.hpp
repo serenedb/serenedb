@@ -10,11 +10,17 @@
 
 #include "iresearch/common/exception.hpp"
 #include <string>
+#include "iresearch/utils/pg/sql_error.hpp"
+#include "absl/functional/function_ref.h"
 #include <exception>
+#include <memory>
 
 namespace duckdb {
 class ParsedExpression;
+class QueryErrorContext;
 class TableRef;
+
+std::string SqlState(int code);
 
 class ErrorData {
 public:
@@ -24,30 +30,43 @@ public:
 	DUCKDB_API
 	ErrorData(const std::exception &ex, // NOLINT: allow implicit construction from exception
 	          const std::exception_ptr &ptr = std::current_exception());
-	//! From a raw string and exception type
-	DUCKDB_API ErrorData(ExceptionType type, std::string raw_message);
+	DUCKDB_API explicit ErrorData(irs::pg::SqlErrorData error);
 	//! From a raw string
 	DUCKDB_API explicit ErrorData(std::string_view raw_message);
+	DUCKDB_API ErrorData(const ErrorData &other);
+	DUCKDB_API ErrorData &operator=(const ErrorData &other);
+	ErrorData(ErrorData &&other) noexcept = default;
+	ErrorData &operator=(ErrorData &&other) noexcept = default;
 
 public:
 	//! Throw the error
 	[[noreturn]] DUCKDB_API void Throw(std::string_view prepended_message = "") const;
-	//! Get the internal exception type of the error.
-	DUCKDB_API const ExceptionType &Type() const;
+	int Code() const {
+		return Error().errcode;
+	}
+	const irs::pg::SqlErrorData &Error() const {
+		return error ? *error : NoError();
+	}
 	//! Used in clients like C-API, creates the final message and returns a reference to it
 	DUCKDB_API const std::string &Message() const {
 		return final_message;
 	}
 	DUCKDB_API const std::string &RawMessage() const {
-		return raw_message;
+		return Error().errmsg;
 	}
 	DUCKDB_API void Merge(const ErrorData &other);
+	bool IsInternal() const {
+		return !Error().stack_trace_pointers.empty();
+	}
 
 	//! Returns true, if this error data contains an exception, else false.
 	inline bool HasError() const {
-		return initialized;
+		return static_cast<bool>(error);
 	}
 	const irs::containers::NodeHashMap<std::string, std::string> &ExtraInfo() const {
+		return extra_info;
+	}
+	irs::containers::NodeHashMap<std::string, std::string> &ExtraInfo() {
 		return extra_info;
 	}
 
@@ -61,12 +80,7 @@ public:
 	DUCKDB_API void AddQueryLocation(const TableRef &ref);
 
 private:
-	//! Whether this ErrorData contains an exception or not
-	bool initialized;
-	//! The ExceptionType of the preserved exception
-	ExceptionType type;
-	//! The message the exception was constructed with (does not contain the Exception Type)
-	std::string raw_message;
+	std::unique_ptr<irs::pg::SqlErrorData> error;
 	std::string final_message;
 	//! Extra exception info
 	irs::containers::NodeHashMap<std::string, std::string> extra_info;
@@ -74,8 +88,14 @@ private:
 	std::exception_ptr exception_ptr;
 
 private:
-	DUCKDB_API static std::string SanitizeErrorMessage(std::string error);
-	DUCKDB_API std::string ConstructFinalMessage() const;
+	DUCKDB_API static const irs::pg::SqlErrorData &NoError();
+	DUCKDB_API std::string ConstructFinalMessage(std::string_view query = {}) const;
 };
 
+[[gnu::cold]] ErrorData BuildErrorData(absl::FunctionRef<void(irs::pg::SqlErrorData &)> fill,
+                                       std::source_location location = std::source_location::current());
+
 } // namespace duckdb
+
+#define ERROR_DATA(...)                                                                                                \
+	::duckdb::BuildErrorData([&](irs::pg::SqlErrorData &sdb_sql_error_data) { __VA_ARGS__; })

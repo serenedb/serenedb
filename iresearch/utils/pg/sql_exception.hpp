@@ -24,26 +24,38 @@
 #include <source_location>
 #include <string>
 
+#include "absl/functional/function_ref.h"
+#include "iresearch/utils/pg/errcodes.hpp"
 #include "iresearch/utils/pg/sql_error.hpp"
 
 namespace irs {
 
+std::string CaptureStackTracePointers();
+void CompleteSqlError(pg::SqlErrorData& data);
+
 class SqlException final : public std::exception {
  public:
   SqlException(pg::SqlErrorData&& err, std::source_location location)
-    : _location{location}, _data{std::move(err)} {}
+    : _data{std::move(err)} {
+    _data.source = location;
+  }
 
   const char* what() const noexcept final { return _data.errmsg.c_str(); }
-  const std::string& message() const noexcept { return _data.errmsg; }
-  const pg::SqlErrorData& error() const noexcept { return _data; }
-  auto location() const noexcept { return _location; }
+  const std::string& Message() const noexcept { return _data.errmsg; }
+  const pg::SqlErrorData& Error() const noexcept { return _data; }
 
  private:
-  std::source_location _location;
   pg::SqlErrorData _data;
 };
 
+[[noreturn, gnu::cold]] void ThrowSqlError(
+  absl::FunctionRef<void(pg::SqlErrorData&)> fill,
+  std::source_location location);
+
 }  // namespace irs
 
-#define THROW_SQL_ERROR_FROM_DATA(sqlData) \
-  throw ::irs::SqlException { (sqlData), std::source_location::current() }
+#define THROW_SQL_ERROR_FROM_DATA(sqlData)                                    \
+  ::irs::ThrowSqlError([&](::irs::pg::SqlErrorData& sdb_sql_error_data) { \
+    sdb_sql_error_data = (sqlData);                                          \
+  },                                                                          \
+                       std::source_location::current())

@@ -28,12 +28,23 @@
 // Postgres style error. The carrier variable has a collision-proof name so
 // expressions inside ERR_MSG(...) can safely reference a caller-side `error`.
 #define ERR_CODE(code) sdb_sql_error_data.errcode = (code)
-#define CURSOR_POS(pos) sdb_sql_error_data.cursorpos = (pos)
+#define CURSOR_POS(query_location)                            \
+  sdb_sql_error_data.location = ::irs::pg::SqlErrorLocation { \
+    (query_location).offset, (query_location).length          \
+  }
 
-#define ERR_MSG(...) sdb_sql_error_data.errmsg = absl::StrCat(__VA_ARGS__)
-#define ERR_HINT(...) sdb_sql_error_data.errhint = absl::StrCat(__VA_ARGS__)
-#define ERR_DETAIL(...) sdb_sql_error_data.errdetail = absl::StrCat(__VA_ARGS__)
-#define ERR_CONTEXT(...) sdb_sql_error_data.context = absl::StrCat(__VA_ARGS__)
+#define ERR_MSG(...) \
+  absl::StrAppend(&sdb_sql_error_data.errmsg __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_HINT(...) \
+  absl::StrAppend(&sdb_sql_error_data.errhint __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_DETAIL(...) \
+  absl::StrAppend(&sdb_sql_error_data.errdetail __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_CONTEXT(...) \
+  absl::StrAppend(&sdb_sql_error_data.context __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_HTTP_STATUS(status)              \
+  sdb_sql_error_data.http_status = (status), \
+  sdb_sql_error_data.errcode =               \
+    ::irs::pg::ErrcodeForHttpStatus(sdb_sql_error_data.http_status)
 
 #define SQL_ERROR_DATA(...)                   \
   [&] {                                       \
@@ -43,19 +54,20 @@
     return sdb_sql_error_data;                \
   }()
 
-#define THROW_SQL_ERROR(...) \
-  THROW_SQL_ERROR_FROM_DATA(SQL_ERROR_DATA(__VA_ARGS__))
+#define THROW_SQL_ERROR(...)                                            \
+  ::irs::ThrowSqlError(                                                 \
+    [&](irs::pg::SqlErrorData& sdb_sql_error_data) { __VA_ARGS__; }, \
+    std::source_location::current())
 
-#define SDB_ENSURE(expr, ...)                                              \
-  if (!(expr)) [[unlikely]] {                                              \
-    SDB_ASSERT(false __VA_OPT__(, ) __VA_ARGS__);                          \
-    THROW_SQL_ERROR_FROM_DATA([&] {                                        \
-      irs::pg::SqlErrorData sdb_sql_error_data;                            \
-      sdb_sql_error_data.errcode = ERRCODE_INTERNAL_ERROR;                 \
-      sdb_sql_error_data.errmsg = absl::StrCat(__VA_ARGS__);               \
-      if (sdb_sql_error_data.errmsg.empty()) {                             \
-        sdb_sql_error_data.errmsg = "condition '" #expr "' not satisfied"; \
-      }                                                                    \
-      return sdb_sql_error_data;                                           \
-    }());                                                                  \
+#define SDB_ENSURE(expr, ...)                                                \
+  if (!(expr)) [[unlikely]] {                                                \
+    SDB_ASSERT(false __VA_OPT__(, ) __VA_ARGS__);                            \
+    ::irs::ThrowSqlError(                                                    \
+      [&](irs::pg::SqlErrorData& sdb_sql_error_data) {                       \
+        ERR_MSG(__VA_ARGS__);                                                \
+        if (sdb_sql_error_data.errmsg.empty()) {                             \
+          sdb_sql_error_data.errmsg = "condition '" #expr "' not satisfied"; \
+        }                                                                    \
+      },                                                                     \
+      std::source_location::current());                                      \
   }

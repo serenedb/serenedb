@@ -37,6 +37,11 @@ locals {
   }
 }
 
+moved {
+  from = module.runners.module.runner_binaries[0]
+  to   = module.runners.module.runner_binaries["linux_x64"]
+}
+
 module "runners" {
   source  = "github-aws-runners/github-runner/aws//modules/multi-runner"
   version = "8.1.2"

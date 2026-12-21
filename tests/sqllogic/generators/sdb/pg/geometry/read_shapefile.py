@@ -66,7 +66,7 @@ t.control("substitution on")
 
 
 def write(name, data):
-    t.statement(f"printf '{octal(data)}' > ${{__TEST_DIR__}}/{name}", kind="system ok")
+    t.statement(f"printf '{octal(data)}' > $__TEST_DIR__/{name}", kind="system ok")
 
 
 def write_shapefile(base, shape_type, contents, fields, rows, bounds=(0, 0, 0, 0),

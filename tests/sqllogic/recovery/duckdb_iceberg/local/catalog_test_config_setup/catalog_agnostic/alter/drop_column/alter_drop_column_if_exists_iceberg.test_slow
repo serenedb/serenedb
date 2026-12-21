@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -49,6 +47,8 @@ select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
 1983-05-21
 
 # Drop a COLUMN that never existed
+# Reject the missing column in a separate transaction to keep the pending insert.
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN e;
 ----
@@ -99,8 +99,10 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF E
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF EXISTS c;
 
-statement error Referenced column "c" not found in FROM clause!
-select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
+query
+select * from my_datalake.default_${__DATABASE__}.many_column_tbl
+----
+test	t	2324
 
 query
 select d from my_datalake.default_${__DATABASE__}.many_column_tbl
@@ -109,6 +111,9 @@ select d from my_datalake.default_${__DATABASE__}.many_column_tbl
 
 statement ok
 commit
+
+statement error Referenced column "c" not found in FROM clause!
+select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
 
 query
 select * from my_datalake.default_${__DATABASE__}.many_column_tbl

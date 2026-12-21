@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -54,6 +52,7 @@ select * from my_datalake.default_${__DATABASE__}.schema_evolution_table;
 23123425	1983-05-21	1934-11-05	9007199000000000.0	23456.34
 
 # Can't downgrade from INTEGER to SMALLINT
+connection rejected
 statement error Column 'evolve_to_long' of type 'INTEGER' can't be altered to type 'SMALLINT'
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_long TYPE SMALLINT;
 
@@ -83,6 +82,7 @@ select evolve_to_long from my_datalake.default_${__DATABASE__}.schema_evolution_
 
 # date -> timestamp is a V3 type promotion (see the Iceberg spec's type
 # promotion table), so it must be rejected on a V2 table.
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp TYPE TIMESTAMP;
 ----
@@ -92,6 +92,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evo
 # ---- DATE -> TIMESTAMP_NS (V2) ----
 
 # With a V2 table this fails
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_to_timestamp_ns TYPE TIMESTAMP_NS;
 ----
@@ -120,14 +121,23 @@ select evolve_to_double from my_datalake.default_${__DATABASE__}.schema_evolutio
 9007199000000000.0
 9007199254740993.0
 
+# The two casts round to the same power of two. Floating-point tolerances could hide a lost bit.
+query
+SELECT count(*), bool_and(evolve_to_double::BIGINT = 9007199254740992)
+FROM my_datalake.default_${__DATABASE__}.schema_evolution_table WHERE evolve_to_double IS NOT NULL;
+----
+2	t
+
 # ---- DECIMAL -> DECIMAL ----
 
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_precision TYPE DECIMAL(5, 2);
 ----
 <slt:ignore>Column 'evolve_precision' of type 'DECIMAL(7,2)' can't be altered to type 'DECIMAL(5,2)'(DECIMAL evolution can only increase the width, not lower it, for reference: DECIMAL(width, scale))<slt:ignore>
 
 
+connection rejected
 statement error
 ALTER TABLE my_datalake.default_${__DATABASE__}.schema_evolution_table ALTER evolve_precision TYPE DECIMAL(8, 4);
 ----

@@ -1295,7 +1295,9 @@ std::unique_ptr<CreateTypeInfo> Binder::BindCreateTypeInfo(std::unique_ptr<Creat
 		dependencies.AddDependency(entry);
 	});
 
-	BindLogicalType(info.type);
+	auto type_binder = Binder::CreateBinder(context, *this);
+	type_binder->SetSearchPath(catalog, schema.name);
+	type_binder->BindLogicalType(info.type);
 	RequireStoredTypes(info, catalog);
 	if (!info.domain_info && TypeCatalogEntry::IsDomain(info.type)) {
 		throw BinderException("type %s cannot be defined as a domain, use CREATE DOMAIN instead",

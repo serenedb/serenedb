@@ -12,7 +12,6 @@
 #include "iresearch/planner/operator/logical_set_operation.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/expression/star_expression.hpp"
-#include "iresearch/parser/expression/type_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
@@ -57,10 +56,6 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
 			auto &type_info = create_info->Cast<CreateTypeInfo>();
 			if (auto &domain_info = type_info.domain_info) {
-				if (domain_info->base_domain_oid) {
-					type_info.type = LogicalType::UNBOUND(std::make_unique<TypeExpression>(
-					    user_types.at(domain_info->base_domain_oid), std::vector<std::unique_ptr<ParsedExpression>>()));
-				}
 				PhysicalExport::RemoveNotValidatedConstraints(type_info);
 				for (auto &constraint : domain_info->constraints) {
 					constraint->oid = 0;

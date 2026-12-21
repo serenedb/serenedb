@@ -8,6 +8,8 @@ from pathlib import Path
 
 REGISTRY = Path(__file__).resolve().parent / "bench_machines.json"
 PR = re.compile(r"^#(\d{1,6})$")
+SEARCHBENCH_SCALES = {"smoke": "10m", "ci": "100m", "large": "1b"}
+SEARCHBENCH_DATASET = re.compile(r"\d+[kmb]")
 
 
 def registry(path=REGISTRY):
@@ -36,10 +38,10 @@ def plan(reg, benchmark, machines, scales, storages=""):
     if benchmark not in reg["benchmarks"]:
         raise SystemExit(f"{benchmark} has no machines in {REGISTRY.name}: {', '.join(reg['benchmarks'])}")
     allowed = reg["benchmarks"][benchmark]
-    picked = allowed if "all" in machines.lower().split() else machines.split()
+    picked = allowed if "all" in machines.lower().split() else machines.split() or allowed[:1]
     unknown = [m for m in picked if m not in allowed]
-    if unknown or not picked:
-        raise SystemExit(f"{benchmark} runs on {', '.join(allowed)}, or all of them, not {' '.join(unknown) or 'none'}")
+    if unknown:
+        raise SystemExit(f"{benchmark} runs on {', '.join(allowed)}, or all of them, not {' '.join(unknown)}")
     if benchmark == "clickbench":
         scales = "full"
         storages = storages or "serenedb"
@@ -48,6 +50,12 @@ def plan(reg, benchmark, machines, scales, storages=""):
             raise SystemExit(f"a storage of clickbench is a SereneDB entry of serenedb/ClickBench, not {' '.join(bad)}")
     elif storages.split():
         raise SystemExit(f"{benchmark} has one storage")
+    if benchmark == "searchbench":
+        scales = " ".join(SEARCHBENCH_SCALES.get(s, s) for s in scales.split())
+        bad = [s for s in scales.split() if not SEARCHBENCH_DATASET.fullmatch(s)]
+        if bad:
+            raise SystemExit(f"a scale of searchbench is smoke, ci, large or a dataset of serenedb/searchbench "
+                             f"by its rows, such as 1b, not {' '.join(bad)}")
     if not scales.split():
         raise SystemExit("no scale: give ci, large, or a scale factor")
     return [{"machine": m, "arch": reg["machines"][m]["arch"], "scale": s, "storage": st}
@@ -60,8 +68,9 @@ def main(argv=None):
     ap.add_argument("--target", required=True, help="a branch, tag or commit of the repository, or a PR as #N")
     ap.add_argument("--repo", required=True, help="owner/name of the repository")
     ap.add_argument("--benchmark", required=True)
-    ap.add_argument("--machines", default="all")
-    ap.add_argument("--scale", default="ci")
+    ap.add_argument("--machines", default="", help="machine types of the benchmark, or all; none: its first one")
+    ap.add_argument("--scale", default="ci", help="ci, large, a scale factor of tpch and tpcds, "
+                    "or a dataset of searchbench such as 1b")
     ap.add_argument("--storage", default="", help="clickbench: entries of serenedb/ClickBench, serenedb by default")
     args = ap.parse_args(argv)
     runs = plan(registry(), args.benchmark, args.machines, args.scale, args.storage)

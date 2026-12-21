@@ -5,14 +5,16 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[3]
-sys.path[:0] = [str(ROOT / "scripts" / "ci")]
+sys.path[:0] = [str(ROOT / "scripts" / "ci"), str(ROOT / "tests" / "drivers" / "harness")]
 
 import bench_cloud  # noqa: E402
 import ci  # noqa: E402
+from testlib.suites import bench  # noqa: E402
 
 REG = {
     "machines": {"a.small": {"arch": "x64"}, "b.large": {"arch": "x64"}, "g.arm": {"arch": "arm64"}},
-    "benchmarks": {"tpch": ["a.small", "g.arm"], "clickbench": ["a.small", "b.large", "g.arm"]},
+    "benchmarks": {"tpch": ["a.small", "g.arm"], "clickbench": ["a.small", "b.large", "g.arm"],
+                   "searchbench": ["b.large"]},
 }
 
 
@@ -49,6 +51,30 @@ def test_the_runs_are_the_benchmarks_machines_times_its_scales():
         bench_cloud.plan(REG, "tpch", "all", " ")
     with pytest.raises(SystemExit, match="tpch has one storage"):
         bench_cloud.plan(REG, "tpch", "all", "ci", "serenedb")
+
+
+def test_a_run_without_machines_takes_the_benchmarks_first_one():
+    assert [r["machine"] for r in bench_cloud.plan(REG, "tpch", " ", "ci")] == ["a.small"]
+    assert [r["machine"] for r in bench_cloud.plan(REG, "searchbench", "", "ci")] == ["b.large"]
+
+
+def test_a_searchbench_scale_is_a_dataset_of_serenedb_searchbench():
+    runs = bench_cloud.plan(REG, "searchbench", "all", "smoke ci large 10b 100k ci")
+    assert [r["scale"] for r in runs] == ["10m", "100m", "1b", "10b", "100k"]
+    with pytest.raises(SystemExit, match="a scale of searchbench is smoke, ci, large or a dataset .* not 7 1x"):
+        bench_cloud.plan(REG, "searchbench", "all", "1b 7 1x")
+    with pytest.raises(SystemExit, match="searchbench has one storage"):
+        bench_cloud.plan(REG, "searchbench", "all", "ci", "view")
+
+
+def test_searchbench_scales_take_the_rows_they_take_on_our_box():
+    ours = {b.name: b for b in bench.discover(ROOT)}["searchbench"]
+    unit = {"k": 10**3, "m": 10**6, "b": 10**9}
+    for scale, dataset in bench_cloud.SEARCHBENCH_SCALES.items():
+        if scale == "large":
+            assert dataset == ours.large_scale
+        else:
+            assert ours.scales[scale] == int(dataset[:-1]) * unit[dataset[-1]], scale
 
 
 def test_clickbench_runs_all_of_its_data_once_per_storage():

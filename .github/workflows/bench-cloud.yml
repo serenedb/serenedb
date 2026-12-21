@@ -12,12 +12,12 @@ on:
         type: string
         required: true
       MACHINES:
-        description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all"
+        description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all; blank: its first one"
         type: string
         required: false
-        default: "all"
+        default: ""
       SCALE:
-        description: "Scales of the benchmark, separated by spaces: ci, large, or a scale factor of tpch and tpcds (tests/bench/README.md); clickbench always runs all of its data"
+        description: "Scales of the benchmark, separated by spaces: ci, large, a scale factor of tpch and tpcds (tests/bench/README.md), or a dataset of searchbench by its rows such as 1b; clickbench always runs all of its data"
         type: string
         required: false
         default: "ci"
@@ -26,8 +26,8 @@ on:
         type: string
         required: false
         default: ""
-      CLICKBENCH_REF:
-        description: "clickbench: the branch of serenedb/ClickBench to run"
+      BENCH_REF:
+        description: "clickbench and searchbench: the branch of the benchmark's repository, serenedb/ClickBench or serenedb/searchbench, to run"
         type: string
         required: false
         default: "main"
@@ -132,7 +132,7 @@ jobs:
           SCALE: ${{ matrix.scale }}
           STORAGE: ${{ matrix.storage }}
           MACHINE: ${{ matrix.machine }}
-          SDB_CLICKBENCH_REF: ${{ inputs.CLICKBENCH_REF }}
+          SDB_BENCH_REF: ${{ inputs.BENCH_REF }}
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
           export SDB_DOCKER_OWNER="ci-${RUNNER_NAME}"

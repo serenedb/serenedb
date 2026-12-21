@@ -1,5 +1,5 @@
 name: serenedb | benchmarks on AWS
-run-name: "serenedb | benchmarks on AWS: ${{ inputs.BENCHMARK }} ${{ inputs.SCALE }} of ${{ inputs.TARGET }} on ${{ inputs.MACHINES }}"
+run-name: "serenedb | benchmarks on AWS: ${{ inputs.BENCHMARK }} ${{ inputs.SCALE }} of ${{ inputs.TARGET }} on ${{ inputs.MACHINES || 'its first machine' }}"
 
 on:
   workflow_dispatch:
@@ -14,15 +14,16 @@ on:
         type: choice
         options:
           - clickbench
+          - searchbench
           - tpch
           - tpcds
       MACHINES:
-        description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all"
+        description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all; blank: its first one"
         type: string
         required: false
-        default: "c6a.4xlarge"
+        default: ""
       SCALE:
-        description: "tpch and tpcds: scales, separated by spaces: ci, large, or a scale factor such as 10"
+        description: "Scales, separated by spaces: ci or large; for tpch and tpcds also a scale factor such as 10, for searchbench a dataset such as 1b; clickbench runs all of its data"
         type: string
         required: false
         default: "ci"
@@ -31,8 +32,8 @@ on:
         type: string
         required: false
         default: "serenedb"
-      CLICKBENCH_REF:
-        description: "clickbench: the branch of serenedb/ClickBench"
+      BENCH_REF:
+        description: "clickbench and searchbench: the branch of serenedb/ClickBench or serenedb/searchbench"
         type: string
         required: false
         default: "main"
@@ -50,5 +51,5 @@ jobs:
       MACHINES: ${{ inputs.MACHINES }}
       SCALE: ${{ inputs.SCALE }}
       STORAGE: ${{ inputs.BENCHMARK == 'clickbench' && inputs.STORAGE || '' }}
-      CLICKBENCH_REF: ${{ inputs.CLICKBENCH_REF }}
+      BENCH_REF: ${{ inputs.BENCH_REF }}
     secrets: inherit

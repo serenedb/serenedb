@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
@@ -17,17 +15,17 @@ statement ok
 create schema my_datalake.default;
 
 statement ok
-create view my_datalake.default.lineitem_001_deletes as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/lineitem_001_deletes');
+create view my_datalake.default.lineitem_001_deletes as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/lineitem_001_deletes', allow_moved_paths=true);
 
 # only 2 data files
 query
-select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/lineitem_001_deletes') where manifest_content = 'DATA';
+select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/lineitem_001_deletes', allow_moved_paths=true) where manifest_content = 'DATA';
 ----
 2
 
 # only 1 delete files
 query
-select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/lineitem_001_deletes') where manifest_content = 'DELETE';
+select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/lineitem_001_deletes', allow_moved_paths=true) where manifest_content = 'DELETE';
 ----
 1
 
@@ -46,22 +44,22 @@ select count(*) from my_datalake.default.lineitem_001_deletes;
 60175
 
 query
-select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes') where manifest_content = 'DATA';
+select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes', allow_moved_paths=true) where manifest_content = 'DATA';
 ----
 8
 
 # only 4 delete files
 query
-select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes') where manifest_content = 'DELETE';
+select count(*) from ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes', allow_moved_paths=true) where manifest_content = 'DELETE';
 ----
 4
 
 query
-explain select count(*) from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes');
+explain select count(*) from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes', allow_moved_paths=true);
 ----
 physical_plan	<REGEX>:.*~40,000.*
 
 query
-select count(*) from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes');
+select count(*) from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/many_adds_deletes', allow_moved_paths=true);
 ----
 40000

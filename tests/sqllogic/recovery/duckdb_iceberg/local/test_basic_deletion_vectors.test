@@ -1,10 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -15,10 +13,10 @@ statement ok
 create schema my_datalake.default;
 
 statement ok
-create view my_datalake.default.deletion_vectors as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/deletion_vectors');
+create view my_datalake.default.deletion_vectors as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/deletion_vectors', allow_moved_paths=true);
 
 statement ok
-CALL enable_logging('Iceberg');
+CALL enable_logging('Iceberg', storage='memory');
 
 query
 select count(*) from my_datalake.default.deletion_vectors

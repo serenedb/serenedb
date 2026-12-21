@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
@@ -8,14 +6,14 @@ control substitution on
 # description: Read a V1 manifest entry with a NULL snapshot_id
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 set logging_level='debug'
 
-# NOTE: explicitly don't set 'allow_moved_paths' because that will break the path resolution for the files that were added with 'add_files'
+# The add_files Parquet files retain their data/generated/files suffix under the relocated table.
 query
-from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/test_add_files/fake_data_test', version='v3') order by all limit 5;
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/test_add_files/fake_data_test', allow_moved_paths=true, version='v3') order by all limit 5;
 ----
 1	item_1	B	102.73847061680321	79	0	414e512817404e21495a225b
 2	item_2	C	104.80067261496472	1	0	6b6bb45ad79b3389124406dd

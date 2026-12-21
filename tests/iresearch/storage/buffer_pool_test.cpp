@@ -861,8 +861,9 @@ TEST_F(BufferPoolTest, TheCacheTakesOnlyObjectsThePoolCanHold) {
   EXPECT_FALSE(cache.CanAdmit(0));
   cache.Put(*db.instance, "null", std::shared_ptr<CachedObject>{});
   cache.Put(*db.instance, "empty", std::make_shared<CachedObject>(0));
-  cache.Put(*db.instance, "huge",
-            std::make_shared<Unaccounted>(BufferPool::Get().GetMaxMemory() + 1));
+  cache.Put(
+    *db.instance, "huge",
+    std::make_shared<Unaccounted>(BufferPool::Get().GetMaxMemory() + 1));
   EXPECT_EQ(0, cache.GetEntryCount(*db.instance));
 }
 

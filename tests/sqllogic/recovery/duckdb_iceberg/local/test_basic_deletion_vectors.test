@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# This recovery test runs only on SereneDB. The deletion vectors and data files moved together.
+
 statement ok
 SET SESSION preserve_insertion_order = true;
 

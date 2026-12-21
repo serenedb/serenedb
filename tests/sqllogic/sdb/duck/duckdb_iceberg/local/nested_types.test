@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# The nested values come from the original Spark data files under a new root.
+
 query
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/nested_types', allow_moved_paths=true);
 ----

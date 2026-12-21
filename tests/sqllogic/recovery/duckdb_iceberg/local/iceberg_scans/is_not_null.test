@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# The local fixture keeps the same data files and null statistics under a new root.
+
 statement ok
 CREATE DATABASE my_datalake;
 

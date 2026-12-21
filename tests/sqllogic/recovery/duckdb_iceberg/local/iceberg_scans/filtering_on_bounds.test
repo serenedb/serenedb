@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# Resolve the relocated files locally so their paths match the file pruning log.
+
 statement ok
 CREATE DATABASE my_datalake;
 

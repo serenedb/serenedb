@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# The snapshot with the empty insert has moved into the local fixture.
+
 statement ok
 set enable_logging=true
 

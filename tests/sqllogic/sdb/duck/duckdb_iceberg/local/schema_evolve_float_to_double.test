@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# The local fixture keeps files from both sides of the schema change under a new root.
+
 query
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/schema_evolve_float_to_double', allow_moved_paths=true) order by all;
 ----

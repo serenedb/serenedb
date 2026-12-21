@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# The estimated and actual counts must use the same relocated snapshot and delete files.
+
 # description: test iceberg snapshots function
 
 statement ok

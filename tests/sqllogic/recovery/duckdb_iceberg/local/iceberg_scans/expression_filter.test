@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# The snapshot and data files have moved together into the local fixture.
+
 statement ok
 CREATE DATABASE my_datalake;
 

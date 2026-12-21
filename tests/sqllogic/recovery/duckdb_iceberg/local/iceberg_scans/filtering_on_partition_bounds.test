@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# Resolve the relocated manifests locally so their paths match the partition pruning log.
+
 statement ok
 CREATE DATABASE my_datalake;
 

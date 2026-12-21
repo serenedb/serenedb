@@ -3,6 +3,8 @@ control comparemode duckdb
 
 control substitution on
 
+# Read the original year partitions from the relocated Spark table.
+
 statement ok
 CALL enable_logging('Iceberg', storage='memory');
 

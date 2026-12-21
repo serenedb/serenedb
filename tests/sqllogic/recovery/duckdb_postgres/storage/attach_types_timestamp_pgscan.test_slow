@@ -58,6 +58,11 @@ INSERT INTO timestamps VALUES (TIMESTAMP 'infinity');
 statement ok
 INSERT INTO timestamps VALUES (TIMESTAMP '-infinity');
 
+foreach read_protocol FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${read_protocol}
+
 query
 SELECT * FROM timestamps ORDER BY t NULLS LAST
 ----
@@ -69,6 +74,11 @@ t
 294247-01-10 04:00:54.775806
 infinity
 NULL
+
+endloop
+
+statement ok
+SET pg_use_text_protocol = ${plain}
 
 # timestamptz
 statement ok

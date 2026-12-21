@@ -22,6 +22,12 @@ i
 42
 
 query
+SELECT * FROM s.SameCaseName
+----
+s
+hello world
+
+query
 SELECT * FROM s.samecasename
 ----
 s

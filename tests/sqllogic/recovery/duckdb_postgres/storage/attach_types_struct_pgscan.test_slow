@@ -91,8 +91,6 @@ SELECT item.name, item.supplier_id, item.price, count FROM on_hand
 name	supplier_id	price	count
 fuzzy dice	42	1.9900000000	1000
 
-# numeric in composite type
-
 # we cannot use an unnamed STRUCT as a table
 statement error
 CREATE TABLE unsupported_tbl_def(

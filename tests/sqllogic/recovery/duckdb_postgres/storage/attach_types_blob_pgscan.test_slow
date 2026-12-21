@@ -23,13 +23,13 @@ statement ok
 CREATE OR REPLACE TABLE s.blobs(b BLOB);
 
 statement ok
-INSERT INTO s.blobs VALUES (from_hex('000000'));
+INSERT INTO s.blobs VALUES ('\x000000');
 
 statement ok
 INSERT INTO s.blobs VALUES (NULL);
 
 statement ok
-INSERT INTO s.blobs VALUES (encode('thisisalongstring') || from_hex('0000') || encode('withnullbytes'));
+INSERT INTO s.blobs VALUES ('thisisalongstring\000\000withnullbytes');
 
 query
 SELECT * FROM s.blobs ORDER BY b NULLS FIRST

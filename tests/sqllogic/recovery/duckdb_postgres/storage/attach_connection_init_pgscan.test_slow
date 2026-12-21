@@ -50,6 +50,12 @@ SELECT COUNT(*) FROM s.large_connection_init
 count
 1000000
 
+query
+SELECT max_connections, total_connections > 1 AS parallel FROM postgres_configure_pool(catalog_name='s')
+----
+max_connections	parallel
+4	t
+
 # Verify that timeout settings were executed on parallel connections (not just the main one)
 query
 SELECT COUNT(*) > 1 AS parallel

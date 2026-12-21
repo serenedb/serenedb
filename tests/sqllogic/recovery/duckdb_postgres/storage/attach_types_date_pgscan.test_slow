@@ -51,22 +51,17 @@ db error: ERROR: Failed to copy data: ERROR:  date out of range
 CONTEXT:  COPY dates, line 1, column d
 
 
-onlyif plain=FALSE
-statement count 1
-INSERT INTO dates VALUES (DATE '4714-11-24 (BC)');
-
 onlyif plain=TRUE
 statement error
-CALL postgres_execute('s', 'INSERT INTO dates VALUES (DATE ''4714-11-23 BC'')');
+INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
 ----
-db error: ERROR: Failed to prepare query "INSERT INTO dates VALUES (DATE '4714-11-23 BC')": ERROR:  date out of range: "4714-11-23 BC"
-LINE 1: INSERT INTO dates VALUES (DATE '4714-11-23 BC')
-                                       ^
+db error: ERROR: Failed to execute query "INSERT INTO "public"."dates"  VALUES ('4714-11-23 (BC)')": ERROR:  date out of range: "4714-11-23 (BC)"
+LINE 1: INSERT INTO "public"."dates"  VALUES ('4714-11-23 (BC)')
+                                              ^
 
 
-onlyif plain=TRUE
-statement ok
-CALL postgres_execute('s', 'INSERT INTO dates VALUES (DATE ''4714-11-24 BC'')');
+statement count 1
+INSERT INTO dates VALUES (DATE '4714-11-24 (BC)');
 
 statement error date out of range
 INSERT INTO dates VALUES (DATE '5874898-01-01');
@@ -84,11 +79,11 @@ db error: ERROR: date out of range
 
 onlyif plain=TRUE
 statement error
-CALL postgres_execute('s', 'INSERT INTO dates VALUES (DATE ''5877642-06-25 BC'')');
+INSERT INTO dates VALUES (DATE '5877642-06-25 (BC)');
 ----
-db error: ERROR: Failed to prepare query "INSERT INTO dates VALUES (DATE '5877642-06-25 BC')": ERROR:  date out of range: "5877642-06-25 BC"
-LINE 1: INSERT INTO dates VALUES (DATE '5877642-06-25 BC')
-                                       ^
+db error: ERROR: Failed to execute query "INSERT INTO "public"."dates"  VALUES ('5877642-06-25 (BC)')": ERROR:  date out of range: "5877642-06-25 (BC)"
+LINE 1: INSERT INTO "public"."dates"  VALUES ('5877642-06-25 (BC)')
+                                              ^
 
 
 statement error date out of range
@@ -104,10 +99,41 @@ d
 5874897-12-31
 NULL
 
+statement ok
+CREATE OR REPLACE TABLE date_arrays(d DATE, dates DATE[]);
+
+statement count 1
+INSERT INTO date_arrays VALUES (DATE '0001-01-01', [DATE '4714-11-24 (BC)', DATE '0001-12-31 (BC)', DATE '0001-01-01', NULL]);
+
+query
+SELECT * FROM date_arrays
+----
+d	dates
+0001-01-01	{-4713-11-24,0000-12-31,0001-01-01,NULL}
+
+statement count 1
+UPDATE date_arrays SET d = DATE '0001-12-31 (BC)';
+
+query
+SELECT * FROM date_arrays
+----
+d	dates
+0000-12-31	{-4713-11-24,0000-12-31,0001-01-01,NULL}
+
 endloop
 
 statement ok
 RESET pg_use_text_protocol
+
+query
+SELECT * FROM dates ORDER BY d NULLS LAST
+----
+d
+-4713-11-24
+1950-01-01
+1992-01-01
+5874897-12-31
+NULL
 
 statement ok
 DELETE FROM dates

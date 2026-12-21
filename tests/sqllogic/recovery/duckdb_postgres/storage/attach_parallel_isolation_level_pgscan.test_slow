@@ -44,6 +44,12 @@ SELECT COUNT(*) FROM s.large_parallel_isolation
 count
 1000000
 
+query
+SELECT max_connections, total_connections > 1 AS parallel FROM postgres_configure_pool(catalog_name='s')
+----
+max_connections	parallel
+4	t
+
 # parallel connections must also use READ COMMITTED (count > 1 proves it's not just the main transaction)
 query
 SELECT COUNT(*) > 1 AS parallel
@@ -66,6 +72,14 @@ query
 SELECT COUNT(*)
 FROM sdb_logs_parsed('PostgresQueryLog')
 WHERE query LIKE 'SET TRANSACTION SNAPSHOT%'
+----
+count
+0
+
+query
+SELECT COUNT(*)
+FROM sdb_logs_parsed('PostgresQueryLog')
+WHERE query = 'SELECT pg_export_snapshot()'
 ----
 count
 0

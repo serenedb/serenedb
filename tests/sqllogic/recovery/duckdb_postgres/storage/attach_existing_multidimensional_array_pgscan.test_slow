@@ -52,6 +52,18 @@ SELECT * FROM mixed_arrays
 db error: ERROR: incorrect binary data format
 
 
+query
+SELECT * FROM postgres_query('s', 'SELECT * FROM mixed_arrays WHERE array_ndims(i) = 1')
+----
+i
+{1,2,3}
+
+statement error
+SELECT * FROM postgres_query('s', 'SELECT * FROM mixed_arrays')
+----
+db error: ERROR: incorrect binary data format
+
+
 statement ok
 CALL postgres_execute('s', 'CREATE VIEW mixed_as_text AS SELECT i::text AS i FROM mixed_arrays')
 
@@ -66,8 +78,8 @@ i
 {{{1,2,3}},{{4,5,6}},{{7,8,9}}}
 
 query
-SELECT * FROM postgres_query('s', 'SELECT i::text AS i FROM mixed_arrays') ORDER BY i
+SELECT * FROM postgres_query('s', 'SELECT array_ndims(i) AS dims, i::text AS i FROM mixed_arrays') ORDER BY dims
 ----
-i
-{1,2,3}
-{{{1,2,3}},{{4,5,6}},{{7,8,9}}}
+dims	i
+1	{1,2,3}
+3	{{{1,2,3}},{{4,5,6}},{{7,8,9}}}

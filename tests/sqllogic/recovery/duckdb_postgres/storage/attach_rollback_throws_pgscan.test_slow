@@ -45,8 +45,6 @@ s	0
 statement ok
 DETACH s
 
-# COMMIT throws
-
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
 
@@ -54,7 +52,43 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
 statement ok
+SET VARIABLE target_pid = (SELECT pid FROM postgres_query('s', 'SELECT pg_backend_pid() AS pid'))
+
+statement ok
 USE s
+
+statement ok
+BEGIN TRANSACTION
+
+query
+FROM postgres_query('s', 'SELECT 42 AS i')
+----
+i
+42
+
+statement ok
+SET pg_use_text_protocol=TRUE
+
+statement ok
+CALL postgres_query('s1', 'SELECT pg_terminate_backend($1, 10000)', params=row(getvariable('target_pid')))
+
+statement ok
+RESET pg_use_text_protocol
+
+query
+SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+----
+catalog_name	total_connections
+s	1
+
+statement ok
+COMMIT
+
+query
+SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name='s')
+----
+catalog_name	total_connections
+s	0
 
 statement ok
 CREATE TABLE pending_changes(i INTEGER)

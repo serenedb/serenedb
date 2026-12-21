@@ -5564,24 +5564,56 @@ def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_b
         ("COPY (SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))) TO STDOUT", "50"),
         ("SELECT );", "8"),
         ("PREPARE p AS SELECT );", "21"),
-        ("/* é */ SELECT );", "17"),
-        ("PREPARE p AS /* é */ SELECT );", "30"),
-        ("SELECT );", "9"),
-        ("PREPARE p AS SELECT );", "22"),
-        ("/* é */ SELECT );", "18"),
-        ("PREPARE p AS /* é */ SELECT );", "31"),
-        ("SELECT );", "10"),
-        ("PREPARE p AS SELECT );", "23"),
-        ("/* é */ SELECT );", "19"),
-        ("PREPARE p AS /* é */ SELECT );", "32"),
-        ("SELECT  );", "12"),
-        ("PREPARE p AS SELECT  );", "25"),
-        ("/* é */ SELECT  );", "21"),
-        ("PREPARE p AS /* é */ SELECT  );", "34"),
+        ("/* \u00e9 */ SELECT );", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT );", "29"),
+        ("SELECT\u00a0);", "8"),
+        ("PREPARE p AS SELECT\u00a0);", "21"),
+        ("/* \u00e9 */ SELECT\u00a0);", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u00a0);", "29"),
+        ("SELECT\u2003);", "8"),
+        ("PREPARE p AS SELECT\u2003);", "21"),
+        ("/* \u00e9 */ SELECT\u2003);", "16"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u2003);", "29"),
+        ("SELECT\u00a0\u2003);", "9"),
+        ("PREPARE p AS SELECT\u00a0\u2003);", "22"),
+        ("/* \u00e9 */ SELECT\u00a0\u2003);", "17"),
+        ("PREPARE p AS /* \u00e9 */ SELECT\u00a0\u2003);", "30"),
+        ("/* \U0001f600 */ SELECT nocol", "16"),
+        ("SELECT '\u00e9', nocol", "13"),
+        ("CREATE VIEW \u00e9 AS SELECT nocol", "25"),
+        ("COPY (SELECT '\u00e9', nocol) TO STDOUT", "19"),
     ],
 )
-def test_an_error_position_is_the_one_based_byte_offset_of_its_token(conn, query, position):
+def test_an_error_position_is_the_one_based_character_offset_of_its_token(conn, query, position):
     assert [error.get("P") for error in errors(conn.run(query))] == [position]
+    assert [error.get("P") for error in errors(_simple(conn, query))] == [position]
+
+
+def test_an_error_position_counts_the_characters_of_the_whole_simple_query(conn):
+    msgs = _simple(conn, "SELECT '\u00e9'; SELECT nocol")
+    assert [error.get("P") for error in errors(msgs)] == ["20"]
+
+
+def test_an_error_after_copy_from_stdin_has_its_position_in_the_simple_query(conn):
+    conn.run_ok("CREATE TEMP TABLE error_position_copy (\"\u00e9\" INT)")
+    conn.send("Q", _cstr("COPY error_position_copy (\"\u00e9\") FROM STDIN; SELECT nocol"))
+    conn.send("d", b"1\n")
+    conn.send("c")
+    msgs = conn.drain_to_ready()
+    assert [error.get("P") for error in errors(msgs)] == ["51"]
+
+
+def test_an_execute_that_plans_again_reports_the_position_in_the_statement(conn):
+    conn.run_ok("CREATE TEMP TABLE error_position_replan (a INT, b INT)")
+    conn.parse("replan", "/* \u00e9 */ SELECT '\u00e9', a, b FROM error_position_replan")
+    conn.sync()
+    msgs = conn.drain_to_ready()
+    assert not errors(msgs), errors(msgs)
+    conn.run_ok("ALTER TABLE error_position_replan DROP COLUMN b")
+    for run in (lambda: conn.bind("", "replan"), lambda: conn.describe("S", "replan")):
+        run()
+        conn.sync()
+        assert [error.get("P") for error in errors(conn.drain_to_ready())] == ["24"]
 
 
 def test_text_parameters_take_postgres_input_forms(conn):

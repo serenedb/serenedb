@@ -291,45 +291,45 @@ public:
 	}
 
 	idx_t MarkSmallest(const idx_t count, uint64_t *marked) {
-		batch.clear();
-		run_ends.resize(count);
+		WordRow *const starts = irs::RoomFor(batch, count);
+		uint32_t *const ends = irs::RoomFor(run_ends, count);
+		idx_t runs = 0;
 		for (idx_t begin = 0; begin < count;) {
 			auto end = begin + 1;
 			while (end < count && encoded[end] == encoded[begin]) {
 				end++;
 			}
-			batch.push_back({0, begin});
-			run_ends[begin] = UnsafeNumericCast<uint32_t>(end);
+			starts[runs++].row = begin;
+			ends[begin] = UnsafeNumericCast<uint32_t>(end);
 			begin = end;
 		}
-		const auto runs = batch.size();
 		if (runs <= limit) {
 			return count;
 		}
 		const auto sort_keys = encoded_plan.SortKeys();
-		sort_keys.Load(batch.data(), runs, 0);
-		spare.resize(runs);
+		sort_keys.Load(starts, runs, 0);
+		WordRow *const sorting = irs::RoomFor(spare, runs);
 		idx_t rows = 0;
 		idx_t distinct = 0;
 		idx_t sorted = 0;
 		for (auto window = limit + 1;; window *= 2) {
 			const auto last = MinValue<idx_t>(window, runs);
 			const auto size = last - sorted;
-			const auto next = batch.data() + sorted;
+			const auto next = starts + sorted;
 			irs::ordering::SelectRows(next, runs - sorted, size - 1, sort_keys);
-			const auto *const in_order = irs::ordering::RadixSort(next, spare.data(), size, sort_keys);
+			const auto *const in_order = irs::ordering::RadixSort(next, sorting, size, sort_keys);
 			if (in_order != next) {
 				std::copy_n(in_order, size, next);
 			}
 			for (; sorted < last; sorted++) {
-				const auto begin = batch[sorted].row;
-				if ((sorted == 0 || !(encoded[batch[sorted - 1].row] == encoded[begin])) && ++distinct > limit) {
+				const auto begin = starts[sorted].row;
+				if ((sorted == 0 || !(encoded[starts[sorted - 1].row] == encoded[begin])) && ++distinct > limit) {
 					return rows;
 				}
-				for (auto row = begin; row < run_ends[begin]; row++) {
+				for (auto row = begin; row < ends[begin]; row++) {
 					marked[row / 64] |= uint64_t(1) << (row % 64);
 				}
-				rows += run_ends[begin] - begin;
+				rows += ends[begin] - begin;
 			}
 			if (last == runs) {
 				return count;
@@ -338,7 +338,8 @@ public:
 	}
 
 	bool Add(const Key *added, idx_t count) {
-		batch.clear();
+		WordRow *const taken = irs::RoomFor(batch, count);
+		idx_t size = 0;
 		const auto full = smallest.Full();
 		const auto largest = full ? LimitKey() : Key();
 		for (idx_t i = 0; i < count; i++) {
@@ -350,19 +351,19 @@ public:
 			if (may_repeat) {
 				kept.insert(slot);
 			}
-			batch.push_back({0, slot});
+			taken[size++].row = slot;
 		}
-		if (batch.empty()) {
+		if (size == 0) {
 			return false;
 		}
-		plan.SortKeys().Load(batch.data(), batch.size(), 0);
-		const auto lowered = smallest.Add(batch, [&](uint64_t slot) {
+		plan.SortKeys().Load(taken, size, 0);
+		const auto lowered = smallest.Add(std::span {taken, size}, [&](uint64_t slot) {
 			if (may_repeat) {
 				kept.erase(UnsafeNumericCast<uint32_t>(slot));
 			}
 			free_slots.push_back(UnsafeNumericCast<uint32_t>(slot));
 		});
-		added_keys += batch.size();
+		added_keys += size;
 		if (added_keys >= MaxValue<idx_t>(2 * smallest.Size(), MINIMUM_COMPACTION_BATCH)) {
 			codec.Compact([&](auto &&visit) { VisitKeys(visit); });
 			added_keys = 0;

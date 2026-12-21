@@ -95,17 +95,21 @@ IRS_FORCE_INLINE bool Precedes(const Node& lhs, const Node& rhs,
 }
 
 template<typename Node, typename Before>
-void BuildLosers(Node* nodes, size_t leaves, const Before& before) {
+void BuildLosers(Node* nodes, size_t leaves, Node* winners,
+                 const Before& before) {
+  const auto child = [&](size_t at) -> const Node& {
+    return at < leaves ? winners[at] : nodes[at - leaves];
+  };
   for (size_t at = leaves; at-- > 1;) {
-    Node winner = nodes[2 * at];
-    Node loser = nodes[2 * at + 1];
-    const bool swap = Precedes(loser, winner, before);
-    SwapNodes(winner, loser, swap);
-    nodes[at] = winner;
-    nodes[leaves + at] = loser;
+    Node winner = child(2 * at);
+    Node loser = child(2 * at + 1);
+    SwapNodes(winner, loser, Precedes(loser, winner, before));
+    winners[at] = winner;
+    nodes[at] = loser;
   }
-  nodes[leaves] = nodes[1];
-  std::copy_n(nodes + leaves, leaves, nodes);
+  if (leaves > 1) {
+    nodes[0] = winners[1];
+  }
 }
 
 template<typename Node, typename Before>
@@ -163,9 +167,9 @@ class LoserTree {
     _nodes.resize(2 * _leaves);
     Node* const nodes = _nodes.data();
     for (size_t leaf = 0; leaf < _leaves; ++leaf) {
-      nodes[_leaves + leaf] = node_of(leaf);
+      nodes[leaf] = node_of(leaf);
     }
-    BuildLosers(nodes, _leaves, _before);
+    BuildLosers(nodes, _leaves, nodes + _leaves, _before);
   }
 
   const Before& Order() const { return _before; }

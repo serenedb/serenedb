@@ -357,9 +357,9 @@ void MergeSortTree<E, O, CMP, F, C>::BuildRun(const idx_t level_idx, const idx_t
 	const CompareHeads before {cmp};
 	std::array<RunHead, 2 * fanout> heads;
 	for (idx_t child_run = 0; child_run < fanout; ++child_run) {
-		heads[fanout + child_run] = head_of(child_run);
+		heads[child_run] = head_of(child_run);
 	}
-	irs::ordering::BuildLosers(heads.data(), fanout, before);
+	irs::ordering::BuildLosers(heads.data(), fanout, heads.data() + fanout, before);
 	for (auto element_idx = child_base; element_idx < run_end; ++element_idx) {
 		// Add fractional cascading pointers
 		// if we are on a fraction boundary

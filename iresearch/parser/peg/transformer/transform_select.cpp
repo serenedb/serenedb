@@ -383,12 +383,7 @@ Identifier PEGTransformerFactory::TransformCatalogQualification(PEGTransformer &
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaIdentifier(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::vector<Identifier> &reserved_schema_qualification, const Identifier &reserved_identifier_or_string_literal) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
-	for (auto &schema : reserved_schema_qualification) {
-		qualification.push_back(schema);
-	}
-	return QualifiedName(std::move(qualification), reserved_identifier_or_string_literal);
+	return QualifyName(catalog_qualification, reserved_schema_qualification, reserved_identifier_or_string_literal);
 }
 
 QualifiedName PEGTransformerFactory::TransformSchemaReservedIdentifierOrStringLiteral(
@@ -1576,24 +1571,19 @@ std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformSchemaReservedTabl
 std::unique_ptr<BaseTableRef> PEGTransformerFactory::TransformCatalogReservedSchemaTable(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::vector<Identifier> &reserved_schema_qualification, const Identifier &reserved_table_name) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
-	for (auto &schema : reserved_schema_qualification) {
-		qualification.push_back(schema);
-	}
-	const auto description = TableDescription(QualifiedName(std::move(qualification), reserved_table_name));
+	const auto description =
+	    TableDescription(QualifyName(catalog_qualification, reserved_schema_qualification, reserved_table_name));
 	return std::make_unique<BaseTableRef>(description);
 }
 
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaTableFunctionName(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::optional<std::vector<Identifier>> &schema_qualification, const Identifier &reserved_table_function_name) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
+	std::span<const Identifier> schemas;
 	if (schema_qualification) {
-		qualification.insert(qualification.end(), schema_qualification->begin(), schema_qualification->end());
+		schemas = *schema_qualification;
 	}
-	return QualifiedName(std::move(qualification), reserved_table_function_name);
+	return QualifyName(catalog_qualification, schemas, reserved_table_function_name);
 }
 
 QualifiedName PEGTransformerFactory::TransformTableFunctionNameAsQualifiedName(PEGTransformer &transformer,

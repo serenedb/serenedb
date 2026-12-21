@@ -473,14 +473,11 @@ QualifiedName PEGTransformerFactory::TransformSchemaReservedFunctionName(PEGTran
 QualifiedName PEGTransformerFactory::TransformCatalogReservedSchemaFunctionName(
     PEGTransformer &transformer, const Identifier &catalog_qualification,
     const std::optional<std::vector<Identifier>> &reserved_schema_qualification, const Identifier &reserved_function_name) {
-	std::vector<Identifier> qualification;
-	qualification.push_back(catalog_qualification);
+	std::span<const Identifier> schemas;
 	if (reserved_schema_qualification) {
-		for (auto &schema : *reserved_schema_qualification) {
-			qualification.push_back(schema);
-		}
+		schemas = *reserved_schema_qualification;
 	}
-	return QualifiedName(std::move(qualification), reserved_function_name);
+	return QualifyName(catalog_qualification, schemas, reserved_function_name);
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformArrayBoundedListExpression(
@@ -1322,8 +1319,6 @@ PEGTransformerFactory::TransformInExpressionList(PEGTransformer &transformer,
 	auto in_children = std::move(expression);
 	if (in_children.size() == 1 && in_children[0]->GetExpressionClass() == ExpressionClass::SUBQUERY) {
 		auto &subquery_expr = in_children[0]->Cast<SubqueryExpression>();
-		// only a bare parenthesized SELECT becomes "x IN (SELECT ...)" - a subquery predicate element
-		// (y IN (SELECT ...), EXISTS (...), y > ANY (...)) stays a regular single-element IN list
 		if (subquery_expr.GetSubqueryType() == SubqueryType::SCALAR && !subquery_expr.GetChild()) {
 			auto result = std::make_unique<SubqueryExpression>();
 			result->GetSubqueryTypeMutable() = SubqueryType::ANY;
@@ -1802,7 +1797,6 @@ ArrowBody PEGTransformerFactory::TransformArrowChainBody(PEGTransformer &transfo
 		links += 1 + tail.arrow_chain.size();
 	}
 	result.arrow_chain.reserve(links);
-	// flatten the chain: a nested '->' carries the arrows that follow its own operand
 	for (auto &tail : arrow_chain_tail) {
 		result.arrow_chain.push_back({!tail.is_arrow, std::move(tail.expression)});
 		for (auto &nested_link : tail.arrow_chain) {
@@ -2059,7 +2053,6 @@ void PEGTransformerFactory::InitializePrefixExpressionTrampoline(PEGTransformer 
 	process.PushChild({list_pr.GetChild(1)}, 0);
 }
 
-//! Apply a PrefixOperator* run to the operand in slot 0
 static std::unique_ptr<ParsedExpression> FinalizePrefixOperators(PEGTransformer &transformer,
                                                                  GeneratedTransformProcess &process,
                                                                  bool locate_operators) {

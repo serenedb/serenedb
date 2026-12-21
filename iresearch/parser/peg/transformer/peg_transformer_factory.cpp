@@ -186,6 +186,16 @@ QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const std::
 	return QualifiedName::FromPath(std::move(path));
 }
 
+QualifiedName PEGTransformerFactory::QualifyName(const Identifier &catalog, std::span<const Identifier> schemas,
+                                                 const Identifier &name) {
+	std::vector<Identifier> path;
+	path.reserve(schemas.size() + 2);
+	path.push_back(catalog);
+	path.insert(path.end(), schemas.begin(), schemas.end());
+	path.push_back(name);
+	return QualifiedName::FromPath(std::move(path));
+}
+
 QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const std::vector<std::string> &input) {
 	if (input.empty()) {
 		throw InternalException("QualifiedColumnName cannot be made with an empty input.");

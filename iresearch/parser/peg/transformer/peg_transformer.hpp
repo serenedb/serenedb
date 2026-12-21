@@ -541,6 +541,7 @@ public:
 	static std::vector<std::reference_wrapper<ParseResult>> ExtractParseResultsFromList(ParseResult &parse_result);
 	static bool ExpressionIsEmptyStar(const ParsedExpression &expr);
 	static QualifiedName StringToQualifiedName(std::span<const std::string> input);
+	static QualifiedName QualifyName(const Identifier &catalog, std::span<const Identifier> schemas, const Identifier &name);
 	static QualifiedColumnName StringToQualifiedColumnName(const std::vector<std::string> &input);
 	static LogicalType GetIntervalTargetType(DatePartSpecifier date_part);
 	static LogicalType ApplyColumnCollation(const std::optional<LogicalType> &type, std::unique_ptr<ParsedExpression> collation);

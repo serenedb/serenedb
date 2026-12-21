@@ -211,6 +211,9 @@ class Reader final : public duckdb::KeyValueSecretReader {
   }
 
   bool Environment() const noexcept { return _environment; }
+  std::shared_ptr<const duckdb::SecretEntry> TakeSecret() {
+    return std::move(secret_entry);
+  }
   bool Anonymous() const noexcept { return Provider() == "none"; }
   std::string_view Provider() const noexcept {
     return secret ? std::string_view{secret->GetProvider().GetIdentifierName()}
@@ -776,7 +779,8 @@ UploadPolicy Config::Policy() const {
 }
 
 Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
-               std::string_view path, bool proactive) {
+               std::string_view path, bool proactive,
+               std::shared_ptr<const duckdb::SecretEntry>* matched) {
   Raw raw;
   raw.route = RoutedUrl(path);
   if (!opener) {
@@ -852,6 +856,9 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   }
   if (raw.chain) {
     raw.proxy = RequestOptions(opener, info).proxy;
+  }
+  if (matched) {
+    *matched = reader->TakeSecret();
   }
   return Finish(std::move(raw), path);
 }

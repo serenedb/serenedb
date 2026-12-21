@@ -243,7 +243,7 @@ The `sdb_functions()` function provides metadata about the functions (including 
 
 ## `sdb_index_paths`
 
-The `sdb_index_paths()` function returns the paths that each segment of an inverted index holds for the `JSON` columns it [indexes with a dictionary](../../search/json.md#indexing-every-path-of-a-json-column), one row per path and segment, for the indexes the current role can see. A segment lists only the paths its documents have.
+The `sdb_index_paths()` function returns the paths that each segment of an inverted index holds for the `JSON` columns it [indexes with a dictionary](../../search/json.md#indexing-every-path-of-a-json-column), one row per path and segment. A segment lists only the paths its documents have, and a role sees only the paths of the columns it may `SELECT`.
 
 | Column          | Description                                                                 | Type      |
 | :-------------- | :-------------------------------------------------------------------------- | :-------- |

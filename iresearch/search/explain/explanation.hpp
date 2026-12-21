@@ -28,6 +28,7 @@
 #include <vector>
 
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/search/filters/field_ref.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
@@ -53,6 +54,7 @@ struct PhrasePosition {
 
 struct SubjectView {
   field_id field = field_limits::invalid();
+  bytes_view path;
   DictRef dict;
   std::span<const bstring> terms;
   std::span<const PhrasePosition> phrase;
@@ -60,7 +62,7 @@ struct SubjectView {
 };
 
 struct Subject {
-  field_id field = field_limits::invalid();
+  FieldRef field;
   DictRef dict;
   std::vector<bstring> terms;
   std::vector<PhrasePosition> phrase;
@@ -69,7 +71,8 @@ struct Subject {
 
 inline SubjectView ViewOf(const Subject& subject) noexcept {
   return {
-    .field = subject.field,
+    .field = subject.field.id,
+    .path = subject.field.path,
     .dict = subject.dict,
     .terms = subject.terms,
     .phrase = subject.phrase,

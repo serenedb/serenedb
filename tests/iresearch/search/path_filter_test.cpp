@@ -1,0 +1,354 @@
+////////////////////////////////////////////////////////////////////////////////
+/// DISCLAIMER
+///
+/// Copyright 2026 SereneDB GmbH, Berlin, Germany
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///     http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+/// Copyright holder is SereneDB GmbH, Berlin, Germany
+////////////////////////////////////////////////////////////////////////////////
+
+#include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/index/field_meta.hpp>
+#include <iresearch/index/path_fields.hpp>
+#include <iresearch/index/path_tree.hpp>
+#include <iresearch/index/segment_session.hpp>
+#include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/filters/automaton_filter.hpp>
+#include <iresearch/search/filters/boolean_filter.hpp>
+#include <iresearch/search/filters/field_ref.hpp>
+#include <iresearch/search/filters/filter_optimizer.hpp>
+#include <iresearch/search/filters/granular_range_filter.hpp>
+#include <iresearch/search/filters/levenshtein_filter.hpp>
+#include <iresearch/search/filters/prefix_filter.hpp>
+#include <iresearch/search/filters/range_filter.hpp>
+#include <iresearch/search/filters/regexp_filter.hpp>
+#include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/search/filters/wildcard_filter.hpp>
+#include <iresearch/utils/down_cast.hpp>
+#include <iresearch/utils/levenshtein_default_pdp.hpp>
+#include <memory>
+#include <string_view>
+#include <vector>
+
+#include "filter_test_case_base.hpp"
+#include "index_dir.hpp"
+#include "tests_shared.hpp"
+
+namespace {
+
+constexpr irs::field_id kRoot = 7;
+constexpr irs::DictRef kStrings = irs::JsonLayout::kStrings;
+constexpr irs::DictRef kNumbers{.layout = irs::DictLayout::Json,
+                                .member = irs::DictMember::Numbers};
+constexpr irs::DictRef kElements{.layout = irs::DictLayout::JsonList,
+                                 .member = irs::DictMember::Strings};
+
+using Docs = std::vector<irs::doc_id_t>;
+
+irs::bytes_view Bytes(std::string_view text) noexcept {
+  return irs::ViewCast<irs::byte_type>(text);
+}
+
+using Keys = std::vector<std::string_view>;
+
+irs::FieldRef Path(const Keys& keys) {
+  irs::FieldRef field{.id = kRoot};
+  for (const auto key : keys) {
+    irs::AppendKeyStep(field.path, key);
+  }
+  return field;
+}
+
+irs::field_id Written(const irs::SegmentWriter::Batch& rows, const Keys& keys) {
+  auto& paths = rows.Paths();
+  auto node = paths.Root(kRoot);
+  for (const auto key : keys) {
+    node = paths.Member(node, key);
+  }
+  return irs::PathFieldOf(node);
+}
+
+const Keys kNameKeys{"user", "name"};
+const Keys kNickKeys{"user", "nick"};
+const irs::FieldRef kName = Path(kNameKeys);
+const irs::FieldRef kNick = Path(kNickKeys);
+
+template<typename Filter>
+std::unique_ptr<Filter> Over(const irs::FieldRef& field,
+                             irs::DictRef dict = kStrings) {
+  auto filter = std::make_unique<Filter>();
+  *filter->mutable_field() = field;
+  *filter->mutable_dict() = dict;
+  return filter;
+}
+
+irs::Filter::ptr Term(const irs::FieldRef& field, std::string_view term) {
+  auto filter = Over<irs::ByTerm>(field);
+  filter->mutable_options()->term = Bytes(term);
+  return filter;
+}
+
+irs::Filter::ptr Prefix(const irs::FieldRef& field, std::string_view term,
+                        irs::DictRef dict = kStrings) {
+  auto filter = Over<irs::ByPrefix>(field, dict);
+  filter->mutable_options()->term = Bytes(term);
+  return filter;
+}
+
+irs::Filter::ptr AtLeast(const irs::FieldRef& field, std::string_view term,
+                         irs::DictRef dict = kStrings) {
+  auto filter = Over<irs::ByRange>(field, dict);
+  filter->mutable_options()->range.min = Bytes(term);
+  filter->mutable_options()->range.min_type = irs::BoundType::Inclusive;
+  return filter;
+}
+
+irs::Filter::ptr AtMost(const irs::FieldRef& field, std::string_view term,
+                        irs::DictRef dict = kStrings) {
+  auto filter = Over<irs::ByRange>(field, dict);
+  filter->mutable_options()->range.max = Bytes(term);
+  filter->mutable_options()->range.max_type = irs::BoundType::Inclusive;
+  return filter;
+}
+
+irs::Filter::ptr Fuzzy(const irs::FieldRef& field, std::string_view term,
+                       irs::DictRef dict = kStrings) {
+  auto filter = Over<irs::ByEditDistance>(field, dict);
+  filter->mutable_options()->term = Bytes(term);
+  filter->mutable_options()->max_distance = 1;
+  filter->mutable_options()->provider = irs::DefaultPDP;
+  return filter;
+}
+
+template<typename... Children>
+irs::Filter::ptr All(Children&&... children) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  (root->Add(std::forward<Children>(children), irs::Occur::Must), ...);
+  return root;
+}
+
+template<typename... Children>
+irs::Filter::ptr Any(Children&&... children) {
+  auto root = std::make_unique<irs::BooleanFilter>();
+  (root->Add(std::forward<Children>(children), irs::Occur::Should), ...);
+  root->SetMinShouldMatch(1);
+  return root;
+}
+
+irs::Filter::ptr Optimized(irs::Filter::ptr filter) {
+  irs::Optimize(filter, {.scored = false});
+  return filter;
+}
+
+size_t Clauses(const irs::Filter& filter, irs::Occur occur) {
+  if (filter.type() != irs::Type<irs::BooleanFilter>::id()) {
+    return 1;
+  }
+  return irs::utils::downCast<irs::BooleanFilter>(filter).Size(occur);
+}
+
+void Keyword(const irs::SegmentWriter::Batch& rows, const Keys& keys,
+             std::string_view value, irs::doc_id_t row) {
+  ASSERT_TRUE(rows.WithField(Written(rows, keys), kStrings,
+                             irs::IndexFeatures::None,
+                             [&](irs::FieldInverter& inverter) {
+                               return inverter.InvertKeywords([&](auto&& emit) {
+                                 emit(duckdb::string_t{value}, row);
+                               });
+                             }));
+}
+
+void Number(const irs::SegmentWriter::Batch& rows, const Keys& keys,
+            double value, irs::doc_id_t row) {
+  ASSERT_TRUE(rows.WithField(Written(rows, keys), kNumbers,
+                             irs::IndexFeatures::None,
+                             [&](irs::FieldInverter& inverter) {
+                               return inverter.InvertNumerics<double>(
+                                 [&](auto&& emit) { emit(value, row); });
+                             }));
+}
+
+class PathFilterTest : public ::testing::Test {
+ protected:
+  void SetUp() final {
+    Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+      Keyword(rows, kNameKeys, "apple", row);
+      Keyword(rows, kNickKeys, "melon", row);
+      Keyword(rows, kNameKeys, "apricot", row + 1);
+      Keyword(rows, kNickKeys, "apple", row + 2);
+      Number(rows, kNameKeys, 7, row + 2);
+    });
+    Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+      Keyword(rows, kNickKeys, "apple", row);
+      Keyword(rows, kNameKeys, "apple", row + 1);
+      Number(rows, kNickKeys, 7, row + 1);
+      Number(rows, kNameKeys, 8, row + 2);
+    });
+    Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
+      Keyword(rows, {"user"}, "apple", row);
+      Keyword(rows, {"user", "names"}, "apple", row + 1);
+    });
+    _reader = _dir.Read();
+    ASSERT_EQ(3, _reader.size());
+    ASSERT_NE(_reader[0].Base().PathField(kRoot, kName.path),
+              _reader[1].Base().PathField(kRoot, kName.path));
+    ASSERT_EQ(irs::field_limits::invalid(),
+              _reader[2].Base().PathField(kRoot, kName.path));
+  }
+
+  std::vector<Docs> Matches(irs::Filter::ptr filter) const {
+    filter = Optimized(std::move(filter));
+    const tests::PreparedFilter prepared{*filter, _reader.Segments()};
+    std::vector<Docs> found(_reader.size());
+    for (size_t i = 0; i != _reader.size(); ++i) {
+      const auto docs = prepared.Execute(i);
+      while (!irs::doc_limits::eof(docs->Next())) {
+        found[i].emplace_back(docs->Value());
+      }
+    }
+    return found;
+  }
+
+ private:
+  template<typename Fill>
+  void Commit(Fill&& fill) {
+    auto session = _dir.Session();
+    {
+      auto rows = session.Insert(3);
+      fill(rows, rows.DocId());
+    }
+    _dir.Commit(session);
+  }
+
+  tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  tests::Reader _reader;
+};
+
+}  // namespace
+
+TEST_F(PathFilterTest, ATermIsFoundUnderEachSegmentsPathField) {
+  EXPECT_EQ((std::vector<Docs>{{0}, {1}, {}}), Matches(Term(kName, "apple")));
+  EXPECT_EQ((std::vector<Docs>{{2}, {0}, {}}), Matches(Term(kNick, "apple")));
+  EXPECT_EQ((std::vector<Docs>{{}, {}, {}}), Matches(Term(kName, "melon")));
+  EXPECT_EQ((std::vector<Docs>{{}, {}, {}}),
+            Matches(Term(Path({"user", "nam"}), "apple")));
+}
+
+TEST_F(PathFilterTest, TermClausesOfTwoPathsMeetPerRow) {
+  EXPECT_EQ((std::vector<Docs>{{0}, {}, {}}),
+            Matches(All(Term(kName, "apple"), Term(kNick, "melon"))));
+  EXPECT_EQ((std::vector<Docs>{{0, 2}, {0, 1}, {}}),
+            Matches(Any(Term(kName, "apple"), Term(kNick, "apple"))));
+}
+
+TEST_F(PathFilterTest, PatternsAndRangesResolveThePath) {
+  EXPECT_EQ((std::vector<Docs>{{0, 1}, {1}, {}}), Matches(Prefix(kName, "ap")));
+  EXPECT_EQ((std::vector<Docs>{{1}, {}, {}}),
+            Matches(AtLeast(kName, "apricot")));
+  EXPECT_EQ((std::vector<Docs>{{0}, {}, {}}), Matches(AtLeast(kNick, "b")));
+  EXPECT_EQ((std::vector<Docs>{{1}, {}, {}}),
+            Matches(irs::CreateByWildcard(kName, kStrings, Bytes("%cot"))));
+  EXPECT_EQ((std::vector<Docs>{{0}, {1}, {}}),
+            Matches(irs::CreateByRegexp(kName, kStrings, Bytes("ap+le"))));
+  EXPECT_EQ((std::vector<Docs>{{0}, {1}, {}}), Matches(Fuzzy(kName, "aple")));
+}
+
+TEST_F(PathFilterTest, NumbersOfAPathStayApartFromItsStrings) {
+  const auto between = [](const irs::FieldRef& field, double min, double max) {
+    auto filter = Over<irs::ByGranularRange>(field, kNumbers);
+    auto& range = filter->mutable_options()->range;
+    irs::SetGranularNumericTerm(range.min, min);
+    irs::SetGranularNumericTerm(range.max, max);
+    range.min_type = irs::BoundType::Inclusive;
+    range.max_type = irs::BoundType::Inclusive;
+    return filter;
+  };
+  EXPECT_EQ((std::vector<Docs>{{2}, {}, {}}), Matches(between(kName, 6, 7)));
+  EXPECT_EQ((std::vector<Docs>{{2}, {2}, {}}), Matches(between(kName, 6, 9)));
+  EXPECT_EQ((std::vector<Docs>{{}, {1}, {}}), Matches(between(kNick, 6, 9)));
+}
+
+TEST(PathFilterRulesTest, AFieldRefIsItsRootAndPath) {
+  EXPECT_EQ(kName, Path({"user", "name"}));
+  EXPECT_NE(kName, kNick);
+  EXPECT_NE(kName, irs::FieldRef{.id = kRoot});
+  auto other_root = kName;
+  other_root.id = kRoot + 1;
+  EXPECT_NE(kName, other_root);
+  const irs::containers::FlatHashSet<irs::FieldRef> fields{
+    kName, kNick, Path({"user", "name"}), other_root};
+  EXPECT_EQ(3, fields.size());
+}
+
+TEST(PathFilterRulesTest, EqualTermsMergeOnOnePathOnly) {
+  EXPECT_EQ(1, Clauses(*Optimized(Any(Term(kName, "a"), Term(kName, "a"))),
+                       irs::Occur::Should));
+  EXPECT_EQ(2, Clauses(*Optimized(Any(Term(kName, "a"), Term(kNick, "a"))),
+                       irs::Occur::Should));
+}
+
+TEST(PathFilterRulesTest, APrefixCoversItsOwnPathOnly) {
+  const auto same = Optimized(Any(Prefix(kName, "ap"), Prefix(kName, "app")));
+  ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), same->type());
+  EXPECT_EQ(kName, irs::utils::downCast<irs::ByPrefix>(*same).field());
+  EXPECT_EQ(2,
+            Clauses(*Optimized(Any(Prefix(kName, "ap"), Prefix(kNick, "app"))),
+                    irs::Occur::Should));
+
+  EXPECT_EQ(irs::Type<irs::ByPrefix>::id(),
+            Optimized(Any(Prefix(kName, "ap"), Term(kName, "apple")))->type());
+  EXPECT_EQ(2,
+            Clauses(*Optimized(Any(Prefix(kName, "ap"), Term(kNick, "apple"))),
+                    irs::Occur::Should));
+}
+
+TEST(PathFilterRulesTest, TwoBoundsMakeOneRangeOnOnePathOnly) {
+  const auto same = Optimized(All(AtLeast(kName, "b"), AtMost(kName, "m")));
+  ASSERT_EQ(irs::Type<irs::ByRange>::id(), same->type());
+  EXPECT_EQ(kName, irs::utils::downCast<irs::ByRange>(*same).field());
+  EXPECT_EQ(2, Clauses(*Optimized(All(AtLeast(kName, "b"), AtMost(kNick, "m"))),
+                       irs::Occur::Must));
+}
+
+TEST(PathFilterRulesTest, TwoBoundsStayApartOverSeveralValues) {
+  const auto kept = Optimized(
+    All(AtLeast(kName, "m", kElements), AtMost(kName, "b", kElements)));
+  EXPECT_EQ(irs::Type<irs::BooleanFilter>::id(), kept->type());
+  EXPECT_EQ(2, Clauses(*kept, irs::Occur::Must));
+}
+
+TEST(PathFilterRulesTest, AFuzzyTermTakesAPrefixOfItsOwnSingleValue) {
+  EXPECT_EQ(
+    1, Clauses(*Optimized(All(Prefix(kName, "app"), Fuzzy(kName, "apple"))),
+               irs::Occur::Must));
+  EXPECT_EQ(
+    2, Clauses(*Optimized(All(Prefix(kNick, "app"), Fuzzy(kName, "apple"))),
+               irs::Occur::Must));
+  EXPECT_EQ(2, Clauses(*Optimized(All(Prefix(kName, "app", kElements),
+                                      Fuzzy(kName, "apple", kElements))),
+                       irs::Occur::Must));
+}
+
+TEST(PathFilterRulesTest, AlternativesFuseOnOnePathOnly) {
+  const auto pattern = [](const irs::FieldRef& field, std::string_view like) {
+    return irs::CreateByWildcard(field, kStrings, Bytes(like));
+  };
+  const auto same =
+    Optimized(Any(pattern(kName, "a%e"), pattern(kName, "b%c")));
+  ASSERT_EQ(irs::Type<irs::AutomatonFilter>::id(), same->type());
+  EXPECT_EQ(kName, irs::utils::downCast<irs::AutomatonFilter>(*same).field());
+  EXPECT_EQ(
+    2, Clauses(*Optimized(Any(pattern(kName, "a%e"), pattern(kNick, "b%c"))),
+               irs::Occur::Should));
+}

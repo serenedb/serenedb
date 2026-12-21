@@ -36,7 +36,7 @@
 #include <iresearch/function/cast/default_casts.hpp>
 #include <iresearch/function/scalar/regexp.hpp>
 #include <iresearch/index/iterators.hpp>
-#include <iresearch/index/json_paths.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/json/json_common.hpp>
 #include <iresearch/parser/query_parser.hpp>
@@ -369,6 +369,7 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
                       const duckdb::Expression& lhs,
                       const duckdb::Expression& rhs);
 bool ReachesJsonPath(const FilterContext& ctx, const duckdb::Expression& expr);
+bool IsJsonPathText(const FilterContext& ctx, const duckdb::Expression& side);
 void RejectSlopOnNonPhrase(const FilterContext& ctx);
 
 }  // namespace
@@ -2462,6 +2463,15 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
         (ReachesJsonPath(ctx, lhs) || ReachesJsonPath(ctx, rhs))) {
       ThrowNegatedJsonPath();
     }
+    if (IsJsonPathText(ctx, lhs) || IsJsonPathText(ctx, rhs)) {
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("@@ searches the strings of an indexed JSON column, not the "
+                "text of a path"),
+        ERR_HINT("Write -> in place of ->> and #> in place of #>>, or index "
+                 "the text as an expression, as in "
+                 "USING inverted ((doc ->> 'key') dict)."));
+    }
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("@@ requires an inverted-indexed column on one side"),
@@ -2902,11 +2912,19 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
                   SearchColumnInfo& info) {
   absl::InlinedVector<AccessorCall, 4> chain;
   const auto* cur = &expr;
+  const bool elements =
+    duckdb::BoundCastExpression::IsCast(expr) &&
+    expr.GetReturnType().id() == duckdb::LogicalTypeId::LIST &&
+    duckdb::ListType::GetChildType(expr.GetReturnType()).IsJSONType();
+  if (elements) {
+    cur = &duckdb::BoundCastExpression::Child(
+      expr.Cast<duckdb::BoundFunctionExpression>());
+  }
   for (auto accessor = JsonAccessorOf(*cur); accessor != JsonAccessor::None;
        accessor = JsonAccessorOf(*cur)) {
     const bool text = accessor == JsonAccessor::KeyText ||
                       accessor == JsonAccessor::SegmentsText;
-    if (text && !chain.empty()) {
+    if (text && (elements || !chain.empty())) {
       return false;
     }
     const auto& func = cur->Cast<duckdb::BoundFunctionExpression>();
@@ -2931,6 +2949,9 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
       return false;
     }
   }
+  if (elements) {
+    irs::AppendArrayStep(path);
+  }
   auto column = ctx.column_getter(*col_ref);
   if (!column || column->index_fields ||
       column->layout != irs::DictLayout::Json ||
@@ -2948,6 +2969,12 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
   info.key_field = irs::field_limits::invalid();
   info.column_stored = false;
   return true;
+}
+
+bool IsJsonPathText(const FilterContext& ctx, const duckdb::Expression& side) {
+  SearchColumnInfo info;
+  return FoldJsonPath(ctx, UnwrapTSQueryCast(side), info) &&
+         !irs::analysis::ElementType(info.logical_type).IsJSONType();
 }
 
 bool ReachesJsonPath(const FilterContext& ctx, const duckdb::Expression& expr) {
@@ -3008,6 +3035,9 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
   }
 
   info->logical_type = irs::analysis::ElementType(info->logical_type);
+  if (!info->path.empty() && !info->logical_type.IsJSONType()) {
+    return nullptr;
+  }
 
   if (matched_unwrapped && unwrapped.override_type) {
     auto cast_type = *unwrapped.override_type;
@@ -3039,9 +3069,7 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
     }
   }
 
-  if (!term_dict::IsIndexable(info->logical_type) ||
-      (!info->path.empty() && !info->logical_type.IsJSONType() &&
-       info->logical_type.id() == duckdb::LogicalTypeId::VARCHAR)) {
+  if (!term_dict::IsIndexable(info->logical_type)) {
     return nullptr;
   }
   ExprCacheKey key{.field = info->field_id,

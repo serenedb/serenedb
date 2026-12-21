@@ -1457,8 +1457,8 @@ void ExpectDeferredLikeInline(const Index& index,
   const auto candidates = index.Docs(*conjunction);
   ASSERT_LE(candidates.size(), STANDARD_VECTOR_SIZE);
   EXPECT_TRUE(std::ranges::includes(candidates, expected));
-  const auto stats = irs::PhraseWordStats(options, index.Reader(), kPlainId,
-                                          irs::StringLayout::kStrings);
+  const auto stats = irs::PhraseWordStats(
+    options, index.Reader(), {.id = kPlainId}, irs::StringLayout::kStrings);
   for (const auto match : kMatches) {
     SCOPED_TRACE(MatchName(match));
     irs::CompiledPhrase compiled{options, {}, stats};
@@ -1826,7 +1826,8 @@ TEST(TokenPhraseFilterTest, parts_conjunction_has_one_filter_per_part) {
   const auto& all = irs::utils::downCast<irs::BooleanFilter>(*conjunction);
   EXPECT_TRUE(all.Transparent());
   ASSERT_EQ(1U, all.Terms(irs::Occur::Must).size());
-  EXPECT_EQ(kPlainId, all.Terms(irs::Occur::Must).front().field);
+  EXPECT_EQ(irs::FieldRef{.id = kPlainId},
+            all.Terms(irs::Occur::Must).front().field);
   EXPECT_EQ(Bytes("quick"), all.Terms(irs::Occur::Must).front().term);
   const auto filters = all.Filters(irs::Occur::Must);
   ASSERT_EQ(2U, filters.size());
@@ -2022,7 +2023,7 @@ TEST(TokenPhraseIndexTest, standalone_patterns_skip_shingles) {
   const irs::CompiledPhrase compiled{
     phrase,
     {},
-    irs::PhraseWordStats(phrase, index.Reader(), kPlainId,
+    irs::PhraseWordStats(phrase, index.Reader(), {.id = kPlainId},
                          irs::StringLayout::kStrings)};
   irs::PhraseCheck phrase_check{compiled, TextOf<DenseWords>(), true};
   const auto check = [&](std::string_view text) {
@@ -2081,8 +2082,8 @@ TEST(TokenPhraseIndexTest, word_stats_sum_every_segment) {
   ASSERT_EQ(10U, index.Reader().size());
   ASSERT_EQ(nullptr, index.Reader()[0].Field(kPlainId));
   const auto stats =
-    irs::PhraseWordStats(Phrase("quick brown"), index.Reader(), kPlainId,
-                         irs::StringLayout::kStrings);
+    irs::PhraseWordStats(Phrase("quick brown"), index.Reader(),
+                         {.id = kPlainId}, irs::StringLayout::kStrings);
   ASSERT_EQ(2U, stats.size());
   for (const auto& stat : stats) {
     EXPECT_EQ(17U, stat.docs);
@@ -2094,11 +2095,11 @@ TEST(TokenPhraseIndexTest, word_stats_follow_the_shingle_words) {
   const std::vector<std::string> docs{"quick brown fox", "quick fox", "fox"};
   const Index index{docs, std::type_identity<DenseWords>{}};
   const auto stats =
-    irs::PhraseWordStats(QuickBrownFoxShingles(), index.Reader(), kPlainId,
-                         irs::StringLayout::kStrings);
+    irs::PhraseWordStats(QuickBrownFoxShingles(), index.Reader(),
+                         {.id = kPlainId}, irs::StringLayout::kStrings);
   const auto words =
-    irs::PhraseWordStats(Phrase("quick brown fox"), index.Reader(), kPlainId,
-                         irs::StringLayout::kStrings);
+    irs::PhraseWordStats(Phrase("quick brown fox"), index.Reader(),
+                         {.id = kPlainId}, irs::StringLayout::kStrings);
   ASSERT_EQ(3U, stats.size());
   ASSERT_EQ(words.size(), stats.size());
   for (size_t i = 0; i != stats.size(); ++i) {

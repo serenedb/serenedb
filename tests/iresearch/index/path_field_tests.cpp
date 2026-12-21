@@ -33,6 +33,7 @@
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/path_fields.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
@@ -65,9 +66,21 @@ irs::bytes_view Bytes(std::string_view text) noexcept {
   return irs::ViewCast<irs::byte_type>(text);
 }
 
+irs::bstring Step(std::string_view key) {
+  irs::bstring path;
+  irs::AppendKeyStep(path, key);
+  return path;
+}
+
+irs::field_id PathOf(const irs::SegmentWriter::Batch& rows, irs::field_id root,
+                     std::string_view key) {
+  auto& paths = rows.Paths();
+  return irs::PathFieldOf(paths.Member(paths.Root(root), key));
+}
+
 std::string KeyOf(irs::field_id root, std::string_view path) {
   irs::bstring key;
-  irs::AppendPathKey(key, root, Bytes(path));
+  irs::AppendPathKey(key, root, Step(path));
   return std::string{irs::ViewCast<char>(irs::bytes_view{key})};
 }
 
@@ -285,10 +298,10 @@ TEST_P(PathFieldsTest, FindsTheFieldOfEachPath) {
   const auto segment = Write(dir, GetParam(), [](irs::SegmentSession& session) {
     auto rows = session.Insert(3);
     const auto row = rows.DocId();
-    const auto name = rows.PathField(kDoc, Bytes("name"));
-    const auto city = rows.PathField(kDoc, Bytes("city"));
-    const auto meta_name = rows.PathField(kMeta, Bytes("name"));
-    EXPECT_EQ(name, rows.PathField(kDoc, Bytes("name")));
+    const auto name = PathOf(rows, kDoc, "name");
+    const auto city = PathOf(rows, kDoc, "city");
+    const auto meta_name = PathOf(rows, kMeta, "name");
+    EXPECT_EQ(name, PathOf(rows, kDoc, "name"));
     Keyword(rows, name, "ann", row);
     Keyword(rows, name, "bob", row + 1);
     Keyword(rows, city, "oslo", row + 2);
@@ -297,12 +310,12 @@ TEST_P(PathFieldsTest, FindsTheFieldOfEachPath) {
   });
   ASSERT_NE(nullptr, segment);
 
-  const auto name = segment->PathField(kDoc, Bytes("name"));
-  const auto city = segment->PathField(kDoc, Bytes("city"));
-  const auto meta_name = segment->PathField(kMeta, Bytes("name"));
-  EXPECT_EQ(irs::PathFieldOf(0), name);
-  EXPECT_EQ(irs::PathFieldOf(1), city);
-  EXPECT_EQ(irs::PathFieldOf(2), meta_name);
+  const auto name = segment->PathField(kDoc, Step("name"));
+  const auto city = segment->PathField(kDoc, Step("city"));
+  const auto meta_name = segment->PathField(kMeta, Step("name"));
+  EXPECT_EQ(irs::PathFieldOf(1), name);
+  EXPECT_EQ(irs::PathFieldOf(2), city);
+  EXPECT_EQ(irs::PathFieldOf(4), meta_name);
   EXPECT_TRUE(irs::field_limits::IsPath(name));
   EXPECT_FALSE(irs::field_limits::IsPath(kPlain));
   EXPECT_FALSE(irs::field_limits::IsPath(irs::field_limits::kPaths));
@@ -314,14 +327,22 @@ TEST_P(PathFieldsTest, FindsTheFieldOfEachPath) {
   EXPECT_EQ((Docs{1}), DocsOf(*segment, meta_name, "ann"));
   EXPECT_EQ((Docs{0}), DocsOf(*segment, kPlain, "plain"));
 
+  for (const auto field : {name, city, meta_name}) {
+    const auto key = segment->PathKeyOf(field);
+    EXPECT_EQ(field,
+              segment->PathField(irs::PathKeyRoot(key), irs::PathKeyPath(key)));
+  }
+  ASSERT_SQL_ERROR(segment->PathKeyOf(irs::PathFieldOf(3)),
+                   ERRCODE_INDEX_CORRUPTED);
+
   EXPECT_EQ(irs::field_limits::invalid(),
-            segment->PathField(kDoc, Bytes("nam")));
+            segment->PathField(kDoc, Step("nam")));
   EXPECT_EQ(irs::field_limits::invalid(),
-            segment->PathField(kDoc, Bytes("names")));
+            segment->PathField(kDoc, Step("names")));
   EXPECT_EQ(irs::field_limits::invalid(),
-            segment->PathField(kMeta, Bytes("city")));
+            segment->PathField(kMeta, Step("city")));
   EXPECT_EQ(irs::field_limits::invalid(),
-            segment->PathField(kPlain, Bytes("name")));
+            segment->PathField(kPlain, Step("name")));
 
   EXPECT_EQ((Paths{{KeyOf(kDoc, "city"), city},
                    {KeyOf(kDoc, "name"), name},
@@ -333,13 +354,13 @@ TEST_P(PathFieldsTest, ASegmentWithoutPathsHasNoPathDictionary) {
   tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   const auto segment = Write(dir, GetParam(), [](irs::SegmentSession& session) {
     auto rows = session.Insert(1);
-    rows.PathField(kDoc, Bytes("name"));
+    PathOf(rows, kDoc, "name");
     Keyword(rows, kPlain, "plain", rows.DocId());
   });
   ASSERT_NE(nullptr, segment);
   EXPECT_EQ(nullptr, segment->Field(irs::field_limits::kPaths));
   EXPECT_EQ(irs::field_limits::invalid(),
-            segment->PathField(kDoc, Bytes("name")));
+            segment->PathField(kDoc, Step("name")));
   EXPECT_EQ((Docs{0}), DocsOf(*segment, kPlain, "plain"));
 }
 
@@ -367,8 +388,7 @@ TEST_P(PathFieldsTest, KeepsEveryByteOfAPath) {
       for (size_t i = 0; i != std::size(paths); ++i) {
         const auto row = rows.DocId() + static_cast<irs::doc_id_t>(i);
         for (const auto root : {kDoc, kMeta}) {
-          Keyword(rows, rows.PathField(root, Bytes(paths[i])), value(root, i),
-                  row);
+          Keyword(rows, PathOf(rows, root, paths[i]), value(root, i), row);
         }
       }
     });
@@ -378,7 +398,7 @@ TEST_P(PathFieldsTest, KeepsEveryByteOfAPath) {
   for (size_t i = 0; i != std::size(paths); ++i) {
     for (const auto root : {kDoc, kMeta}) {
       SCOPED_TRACE(absl::StrCat("root ", root, ", path ", i));
-      const auto field = segment->PathField(root, Bytes(paths[i]));
+      const auto field = segment->PathField(root, Step(paths[i]));
       ASSERT_TRUE(irs::field_limits::IsPath(field));
       EXPECT_TRUE(fields.insert(field).second);
       EXPECT_EQ((Docs{irs::doc_limits::kMin + static_cast<irs::doc_id_t>(i)}),
@@ -397,7 +417,7 @@ TEST_P(PathFieldsTest, HoldsMorePathsThanRows) {
       Write(dir, GetParam(), [&](irs::SegmentSession& session) {
         auto rows = session.Insert(2);
         for (uint32_t i = 0; i != count; ++i) {
-          const auto field = rows.PathField(kDoc, Bytes(path(i)));
+          const auto field = PathOf(rows, kDoc, path(i));
           Keyword(rows, field, "first", rows.DocId());
           Keyword(rows, field, "second", rows.DocId() + 1);
         }
@@ -409,13 +429,13 @@ TEST_P(PathFieldsTest, HoldsMorePathsThanRows) {
     EXPECT_EQ(count, dict->size());
     EXPECT_EQ(count, dict->docs_count());
     for (uint32_t i = 0; i != count; ++i) {
-      const auto field = segment->PathField(kDoc, Bytes(path(i)));
-      ASSERT_EQ(irs::PathFieldOf(i), field);
+      const auto field = segment->PathField(kDoc, Step(path(i)));
+      ASSERT_EQ(irs::PathFieldOf(i + 1), field);
       ASSERT_EQ((Docs{0}), DocsOf(*segment, field, "first"));
       ASSERT_EQ((Docs{1}), DocsOf(*segment, field, "second"));
     }
     EXPECT_EQ(irs::field_limits::invalid(),
-              segment->PathField(kDoc, Bytes(path(count))));
+              segment->PathField(kDoc, Step(path(count))));
   }
 }
 
@@ -424,8 +444,8 @@ TEST_P(PathFieldsTest, KeepsNormsUnderThePathField) {
   const auto segment = Write(dir, GetParam(), [](irs::SegmentSession& session) {
     Repeat tokens;
     auto rows = session.Insert(3);
-    const auto bio = rows.PathField(kDoc, Bytes("bio"));
-    const auto note = rows.PathField(kDoc, Bytes("note"));
+    const auto bio = PathOf(rows, kDoc, "bio");
+    const auto note = PathOf(rows, kDoc, "note");
     tokens.Reset(4);
     ASSERT_TRUE(tests::InsertField(rows, rows.DocId(), Text{bio, &tokens}));
     tokens.Reset(2);
@@ -436,9 +456,9 @@ TEST_P(PathFieldsTest, KeepsNormsUnderThePathField) {
   });
   ASSERT_NE(nullptr, segment);
   EXPECT_EQ((Norms{4, 0, 2}),
-            NormsOf(*segment, segment->PathField(kDoc, Bytes("bio"))));
+            NormsOf(*segment, segment->PathField(kDoc, Step("bio"))));
   EXPECT_EQ((Norms{0, 7, 0}),
-            NormsOf(*segment, segment->PathField(kDoc, Bytes("note"))));
+            NormsOf(*segment, segment->PathField(kDoc, Step("note"))));
 }
 
 TEST_P(PathFieldsTest, MergesPathFieldsByPath) {
@@ -449,9 +469,9 @@ TEST_P(PathFieldsTest, MergesPathFieldsByPath) {
     WriteSource(test, pieces, [](irs::SegmentSession& session) {
       auto rows = session.Insert(2);
       const auto row = rows.DocId();
-      const auto name = rows.PathField(kDoc, Bytes("name"));
-      const auto city = rows.PathField(kDoc, Bytes("city"));
-      const auto active = rows.PathField(kDoc, Bytes("active"));
+      const auto name = PathOf(rows, kDoc, "name");
+      const auto city = PathOf(rows, kDoc, "city");
+      const auto active = PathOf(rows, kDoc, "active");
       Keyword(rows, name, "ann", row);
       Keyword(rows, name, "bob", row + 1);
       Keyword(rows, city, "oslo", row);
@@ -464,11 +484,11 @@ TEST_P(PathFieldsTest, MergesPathFieldsByPath) {
     WriteSource(test, pieces, [](irs::SegmentSession& session) {
       auto rows = session.Insert(2);
       const auto row = rows.DocId();
-      const auto city = rows.PathField(kDoc, Bytes("city"));
-      const auto zip = rows.PathField(kDoc, Bytes("zip"));
-      const auto name = rows.PathField(kDoc, Bytes("name"));
-      const auto meta_name = rows.PathField(kMeta, Bytes("name"));
-      const auto active = rows.PathField(kDoc, Bytes("active"));
+      const auto city = PathOf(rows, kDoc, "city");
+      const auto zip = PathOf(rows, kDoc, "zip");
+      const auto name = PathOf(rows, kDoc, "name");
+      const auto meta_name = PathOf(rows, kMeta, "name");
+      const auto active = PathOf(rows, kDoc, "active");
       Keyword(rows, city, "oslo", row);
       Keyword(rows, city, "rome", row + 1);
       Keyword(rows, zip, "0150", row);
@@ -505,10 +525,10 @@ TEST_P(PathFieldsTest, MergesPathFieldsByPath) {
                      {KeyOf(kDoc, "zip"), zip},
                      {KeyOf(kMeta, "name"), meta_name}}),
               PathsOf(segment));
-    EXPECT_EQ(name, segment.PathField(kDoc, Bytes("name")));
-    EXPECT_EQ(meta_name, segment.PathField(kMeta, Bytes("name")));
+    EXPECT_EQ(name, segment.PathField(kDoc, Step("name")));
+    EXPECT_EQ(meta_name, segment.PathField(kMeta, Step("name")));
     EXPECT_EQ(irs::field_limits::invalid(),
-              segment.PathField(kMeta, Bytes("city")));
+              segment.PathField(kMeta, Step("city")));
 
     EXPECT_EQ((Docs{0, 3}), DocsOf(segment, name, "ann"));
     EXPECT_EQ((Docs{1}), DocsOf(segment, name, "bob"));
@@ -531,7 +551,7 @@ TEST_P(PathFieldsTest, MergeCarriesTheNormsOfAPathField) {
   WriteSource(test, pieces, [](irs::SegmentSession& session) {
     Repeat tokens;
     auto rows = session.Insert(3);
-    const auto bio = rows.PathField(kDoc, Bytes("bio"));
+    const auto bio = PathOf(rows, kDoc, "bio");
     tokens.Reset(4);
     ASSERT_TRUE(tests::InsertField(rows, rows.DocId(), Text{bio, &tokens}));
     tokens.Reset(2);
@@ -540,8 +560,8 @@ TEST_P(PathFieldsTest, MergeCarriesTheNormsOfAPathField) {
   WriteSource(test, pieces, [](irs::SegmentSession& session) {
     Repeat tokens;
     auto rows = session.Insert(2);
-    Keyword(rows, rows.PathField(kDoc, Bytes("age")), "old", rows.DocId());
-    const auto bio = rows.PathField(kDoc, Bytes("bio"));
+    Keyword(rows, PathOf(rows, kDoc, "age"), "old", rows.DocId());
+    const auto bio = PathOf(rows, kDoc, "bio");
     tokens.Reset(5);
     ASSERT_TRUE(tests::InsertField(rows, rows.DocId() + 1, Text{bio, &tokens}));
   });
@@ -549,7 +569,7 @@ TEST_P(PathFieldsTest, MergeCarriesTheNormsOfAPathField) {
   ASSERT_NE(nullptr, merged.segment);
   const auto& segment = *merged.segment;
 
-  const auto bio = segment.PathField(kDoc, Bytes("bio"));
+  const auto bio = segment.PathField(kDoc, Step("bio"));
   EXPECT_EQ(irs::PathFieldOf(1), bio);
   EXPECT_EQ((Norms{4, 0, 2, 0, 5}), NormsOf(segment, bio));
 }
@@ -568,17 +588,17 @@ TEST(PathFieldsSessionTest, KeepsAPathsFieldThroughTheSession) {
   irs::field_id c = irs::field_limits::invalid();
   {
     auto rows = session.Insert(1);
-    a = rows.PathField(kDoc, Bytes("a"));
-    b = rows.PathField(kDoc, Bytes("b"));
-    rows.PathField(kDoc, Bytes("unused"));
+    a = PathOf(rows, kDoc, "a");
+    b = PathOf(rows, kDoc, "b");
+    PathOf(rows, kDoc, "unused");
     Keyword(rows, a, "x", rows.DocId());
     Keyword(rows, b, "y", rows.DocId());
   }
   dir.Commit(session);
   {
     auto rows = session.Insert(1);
-    EXPECT_EQ(b, rows.PathField(kDoc, Bytes("b")));
-    c = rows.PathField(kDoc, Bytes("c"));
+    EXPECT_EQ(b, PathOf(rows, kDoc, "b"));
+    c = PathOf(rows, kDoc, "c");
     Keyword(rows, b, "y", rows.DocId());
     Keyword(rows, c, "z", rows.DocId());
   }
@@ -588,14 +608,14 @@ TEST(PathFieldsSessionTest, KeepsAPathsFieldThroughTheSession) {
   ASSERT_EQ(2, reader.size());
   const auto& first = reader[0].Base();
   const auto& second = reader[1].Base();
-  EXPECT_EQ(irs::PathFieldOf(3), c);
+  EXPECT_EQ(irs::PathFieldOf(4), c);
   EXPECT_EQ((Paths{{KeyOf(kDoc, "a"), a}, {KeyOf(kDoc, "b"), b}}),
             PathsOf(first));
   EXPECT_EQ((Paths{{KeyOf(kDoc, "b"), b}, {KeyOf(kDoc, "c"), c}}),
             PathsOf(second));
   EXPECT_EQ(irs::field_limits::invalid(),
-            first.PathField(kDoc, Bytes("unused")));
-  EXPECT_EQ(irs::field_limits::invalid(), second.PathField(kDoc, Bytes("a")));
+            first.PathField(kDoc, Step("unused")));
+  EXPECT_EQ(irs::field_limits::invalid(), second.PathField(kDoc, Step("a")));
   EXPECT_EQ((Docs{0}), DocsOf(first, a, "x"));
   EXPECT_EQ((Docs{0}), DocsOf(second, b, "y"));
   EXPECT_EQ((Docs{0}), DocsOf(second, c, "z"));
@@ -617,7 +637,7 @@ TEST(PathFieldsSessionTest, RefusesAPathThatNamesTwoFields) {
       }));
   });
   ASSERT_NE(nullptr, segment);
-  ASSERT_SQL_ERROR(segment->PathField(kDoc, Bytes("name")),
+  ASSERT_SQL_ERROR(segment->PathField(kDoc, Step("name")),
                    ERRCODE_INDEX_CORRUPTED);
 }
 
@@ -630,8 +650,8 @@ TEST(PathFieldsSessionTest, MergeDropsAPathWhoseRowsAreDeleted) {
       const auto row = rows.DocId();
       Tag(rows, "a", row);
       Tag(rows, "b", row + 1);
-      Keyword(rows, rows.PathField(kDoc, Bytes("alone")), "x", row);
-      Keyword(rows, rows.PathField(kDoc, Bytes("both")), "y", row + 1);
+      Keyword(rows, PathOf(rows, kDoc, "alone"), "x", row);
+      Keyword(rows, PathOf(rows, kDoc, "both"), "y", row + 1);
     }
     dir.Commit(session);
   }
@@ -640,7 +660,7 @@ TEST(PathFieldsSessionTest, MergeDropsAPathWhoseRowsAreDeleted) {
     {
       auto rows = session.Insert(1);
       Tag(rows, "c", rows.DocId());
-      Keyword(rows, rows.PathField(kDoc, Bytes("both")), "z", rows.DocId());
+      Keyword(rows, PathOf(rows, kDoc, "both"), "z", rows.DocId());
     }
     dir.Commit(session);
   }
@@ -654,7 +674,7 @@ TEST(PathFieldsSessionTest, MergeDropsAPathWhoseRowsAreDeleted) {
   const auto both = irs::PathFieldOf(1);
   EXPECT_EQ((Paths{{KeyOf(kDoc, "both"), both}}), PathsOf(segment));
   EXPECT_EQ(irs::field_limits::invalid(),
-            segment.PathField(kDoc, Bytes("alone")));
+            segment.PathField(kDoc, Step("alone")));
   EXPECT_TRUE(segment.Fields(irs::PathFieldOf(0)).empty());
   EXPECT_EQ((Docs{0}), DocsOf(segment, both, "y"));
   EXPECT_EQ((Docs{1}), DocsOf(segment, both, "z"));
@@ -667,8 +687,8 @@ TEST(PathFieldsSessionTest, MergeDropsThePathsOfADroppedField) {
     {
       auto rows = session.Insert(1);
       const auto row = rows.DocId();
-      Keyword(rows, rows.PathField(kDoc, Bytes("name")), "ann", row);
-      Keyword(rows, rows.PathField(kMeta, Bytes("name")), "meta", row);
+      Keyword(rows, PathOf(rows, kDoc, "name"), "ann", row);
+      Keyword(rows, PathOf(rows, kMeta, "name"), "meta", row);
     }
     dir.Commit(session);
   }
@@ -682,7 +702,7 @@ TEST(PathFieldsSessionTest, MergeDropsThePathsOfADroppedField) {
   const auto name = irs::PathFieldOf(0);
   EXPECT_EQ((Paths{{KeyOf(kDoc, "name"), name}}), PathsOf(segment));
   EXPECT_EQ(irs::field_limits::invalid(),
-            segment.PathField(kMeta, Bytes("name")));
+            segment.PathField(kMeta, Step("name")));
   EXPECT_TRUE(segment.Fields(irs::PathFieldOf(1)).empty());
   EXPECT_EQ((Docs{0}), DocsOf(segment, name, "ann"));
 }
@@ -693,7 +713,7 @@ TEST(PathFieldsSessionTest, MergesAMergedSegmentAgain) {
     auto session = dir.Session();
     {
       auto rows = session.Insert(1);
-      Keyword(rows, rows.PathField(kDoc, Bytes(path)), value, rows.DocId());
+      Keyword(rows, PathOf(rows, kDoc, path), value, rows.DocId());
     }
     dir.Commit(session);
   };
@@ -763,15 +783,15 @@ TEST(PathFieldsSessionTest, HoldsAHundredThousandPaths) {
   const auto segment = Write(dir, false, [&](irs::SegmentSession& session) {
     auto rows = session.Insert(2);
     for (uint32_t i = 0; i != kCount; ++i) {
-      const auto field = rows.PathField(kDoc, Bytes(path(i)));
+      const auto field = PathOf(rows, kDoc, path(i));
       Keyword(rows, field, "first", rows.DocId());
       Keyword(rows, field, "second", rows.DocId() + 1);
     }
   });
   ASSERT_NE(nullptr, segment);
   for (uint32_t i = 0; i != kCount; ++i) {
-    const auto field = segment->PathField(kDoc, Bytes(path(i)));
-    ASSERT_EQ(irs::PathFieldOf(i), field);
+    const auto field = segment->PathField(kDoc, Step(path(i)));
+    ASSERT_EQ(irs::PathFieldOf(i + 1), field);
     ASSERT_EQ((Docs{1}), DocsOf(*segment, field, "second"));
   }
 }

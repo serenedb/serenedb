@@ -642,7 +642,7 @@ irs::BooleanFilter& AddTermsFilter(Filter&& root, uint64_t column,
     terms.emplace_back(ExpectedTerm(value));
   }
   auto& node =
-    sdb::connector::AddTermSet(ToTarget(root), ExpectedFieldId(column),
+    sdb::connector::AddTermSet(ToTarget(root), {.id = ExpectedFieldId(column)},
                                ExpectedDict(values.front()), terms, min_match);
   node.SetScorer(ExpectedScorer<T>());
   return node;
@@ -882,7 +882,7 @@ class SearchFilterBuilderTest : public ::testing::Test {
             for (const auto& clause : node.Terms(occur)) {
               out.append((depth + 1) * 2, ' ');
               absl::StrAppend(&out, "Term(occur=", irs::OccurIndex(occur),
-                              ", f=", clause.field, ", boost=", clause.boost,
+                              ", f=", clause.field.id, ", boost=", clause.boost,
                               ", scorer=", ScorerName(clause.scorer), ")\n");
             }
             for (const auto& child : node.Filters(occur)) {
@@ -1266,7 +1266,7 @@ void AddInetRange(BoolTarget target, irs::bstring min, irs::BoundType min_type,
 }
 
 void AddInetTerm(BoolTarget target, irs::bstring term) {
-  sdb::connector::AddTerm(target, ExpectedFieldId(1),
+  sdb::connector::AddTerm(target, {.id = ExpectedFieldId(1)},
                           irs::StringLayout::kStrings, term, irs::kNoBoost,
                           &irs::ForceConstScore());
 }

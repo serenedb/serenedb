@@ -24,7 +24,7 @@
 
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/string_util.hpp>
-#include <iresearch/index/json_paths.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/containers/reserve.hpp>

@@ -21,6 +21,7 @@
 #include "iresearch/index/path_fields.hpp"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -45,17 +46,41 @@ field_id ReadPathField(field_id root, const PostingMeta& record) {
   return PathFieldOf(static_cast<uint32_t>(record.first));
 }
 
-void AddWrittenPath(std::vector<PathEntry>& written,
-                    std::span<const bstring> keys, field_id id) {
+void PathKeys::Add(bytes_view key, uint32_t number) {
+  SDB_ASSERT(Empty() || bytes_view{_last} < key);
+  const auto shared = CommonPrefixLength(bytes_view{_last}, key);
+  const auto suffix = key.substr(shared);
+  _suffixes += suffix;
+  _entries.emplace_back(_suffixes.size(), static_cast<uint32_t>(shared),
+                        number);
+  _last.resize(shared);
+  _last += suffix;
+}
+
+byte_type* PathKeys::ReadKey(size_t i, const byte_type* previous,
+                             byte_type* out) const noexcept {
+  const auto shared = _entries[i].shared;
+  if (shared != 0) {
+    std::memcpy(out, previous, shared);
+  }
+  const auto suffix = SuffixAt(i);
+  std::memcpy(out + shared, suffix.data(), suffix.size());
+  return out + shared + suffix.size();
+}
+
+void WrittenPaths::Add(field_id id) {
   if (!field_limits::IsPath(id)) {
     return;
   }
   const auto number = PathNumberOf(id);
-  SDB_ASSERT(number < keys.size());
-  SDB_ASSERT(written.empty() || written.back().number <= number);
-  if (written.empty() || written.back().number != number) {
-    written.emplace_back(keys[number], number);
+  if (!_written.Empty() && _written.NumberAt(_written.Size() - 1) == number) {
+    return;
   }
+  do {
+    SDB_ASSERT(_next != _paths.Size());
+    _paths.ReadKey(_next, _key);
+  } while (_paths.NumberAt(_next++) != number);
+  _written.Add(_key, number);
 }
 
 uint32_t PathsReader::Postings::NextDocs(doc_id_t* docs, uint32_t*) noexcept {
@@ -66,29 +91,43 @@ uint32_t PathsReader::Postings::NextDocs(doc_id_t* docs, uint32_t*) noexcept {
   return 1;
 }
 
-bool PathsReader::Terms::next() noexcept {
-  if (_next == _paths.size()) {
+bool PathsReader::Terms::next() {
+  if (_next == _paths.Size()) {
     return false;
   }
-  ++_next;
+  _paths.ReadKey(_next++, _key);
   return true;
 }
 
 TermPostings& PathsReader::Terms::postings() noexcept {
-  _postings.Reset(static_cast<doc_id_t>(_paths[_next - 1].number));
+  _postings.Reset(static_cast<doc_id_t>(_paths.NumberAt(_next - 1)));
   return _postings;
 }
 
 size_t PathsReader::Terms::NextTermsWithPostings(
-  std::span<bytes_view> terms, std::span<PostingRows> postings,
-  IndexFeatures) noexcept {
+  std::span<bytes_view> terms, std::span<PostingRows> postings, IndexFeatures) {
   const size_t n =
-    std::min({terms.size(), postings.size(), kBatch, _paths.size() - _next});
+    std::min({terms.size(), postings.size(), kBatch, _paths.Size() - _next});
+  size_t bytes = 0;
   for (size_t i = 0; i != n; ++i) {
-    const auto& path = _paths[_next + i];
-    _docs[i] = static_cast<doc_id_t>(path.number);
-    terms[i] = path.key;
+    bytes += _paths.KeySizeAt(_next + i);
+  }
+  _keys.resize_and_overwrite(bytes, [&](byte_type* data, size_t size) {
+    const auto* previous = bytes_view{_key}.data();
+    for (size_t i = 0; i != n; ++i) {
+      auto* const end = _paths.ReadKey(_next + i, previous, data);
+      terms[i] = {data, static_cast<size_t>(end - data)};
+      previous = data;
+      data = end;
+    }
+    return size;
+  });
+  for (size_t i = 0; i != n; ++i) {
+    _docs[i] = static_cast<doc_id_t>(_paths.NumberAt(_next + i));
     postings[i] = {.span = {.docs = _docs + i, .count = 1}};
+  }
+  if (n != 0) {
+    _key = terms[n - 1];
   }
   _next += n;
   return n;

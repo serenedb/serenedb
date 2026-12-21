@@ -254,17 +254,19 @@ bool AtDistanceZero(const ByEditDistanceOptions& options,
 }
 
 struct FieldKey {
-  field_id field = field_limits::invalid();
-  bytes_view path;
+  const FieldRef* field = nullptr;
   DictRef dict;
 
-  bool operator==(const FieldKey&) const = default;
+  bool operator==(const FieldKey& other) const noexcept {
+    return dict == other.dict &&
+           (field == other.field ||
+            (field && other.field && *field == *other.field));
+  }
 };
 
 template<typename Node>
 FieldKey KeyOfNode(const Node& node) noexcept {
-  return {
-    .field = node.field().id, .path = node.field().path, .dict = node.dict()};
+  return {.field = &node.field(), .dict = node.dict()};
 }
 
 FieldKey KeyOf(const Filter& child) noexcept {
@@ -281,9 +283,7 @@ FieldKey KeyOf(const Filter& child) noexcept {
 }
 
 bool CoversTerm(const Filter& child, const TermClause& clause) noexcept {
-  if (KeyOf(child) != FieldKey{.field = clause.field.id,
-                               .path = clause.field.path,
-                               .dict = clause.dict}) {
+  if (KeyOf(child) != FieldKey{.field = &clause.field, .dict = clause.dict}) {
     return false;
   }
   if (const auto* prefix = AsPrefix(child); prefix != nullptr) {
@@ -354,6 +354,19 @@ bool CoveredTerm(std::span<const Filter::ptr> filters,
     filters, [&](const Filter& child) { return CoversTerm(child, clause); });
 }
 
+struct PrefixKey {
+  FieldKey key;
+  bytes_view term;
+
+  bool operator==(const PrefixKey&) const = default;
+};
+
+template<typename H>
+H AbslHashValue(H h, const PrefixKey& prefix) {
+  return H::combine(std::move(h), *prefix.key.field, prefix.key.dict,
+                    prefix.term);
+}
+
 class PrefixIndex {
  public:
   bool Build(std::span<const Filter::ptr> filters, size_t min_count) {
@@ -367,15 +380,14 @@ class PrefixIndex {
     _map.reserve(count);
     for (const auto& child : filters) {
       if (const auto* prefix = AsPrefix(*child); prefix != nullptr) {
-        const auto [field, path, dict] = KeyOf(*child);
-        _map.try_emplace(Key{field, path, dict, prefix->term},
+        _map.try_emplace(PrefixKey{KeyOf(*child), prefix->term},
                          Entry{child.get()});
       }
     }
-    for (auto& [key, entry] : _map) {
-      const auto& [field, path, dict, term] = key;
+    for (auto& [prefix, entry] : _map) {
+      const auto& [key, term] = prefix;
       for (size_t size = 0; size < term.size(); ++size) {
-        const auto it = _map.find(Key{field, path, dict, term.substr(0, size)});
+        const auto it = _map.find(PrefixKey{key, term.substr(0, size)});
         if (it != _map.end()) {
           entry.has_wider = true;
           it->second.has_narrower = true;
@@ -390,8 +402,7 @@ class PrefixIndex {
     if (prefix == nullptr) {
       return false;
     }
-    const auto [field, path, dict] = KeyOf(child);
-    const auto it = _map.find(Key{field, path, dict, prefix->term});
+    const auto it = _map.find(PrefixKey{KeyOf(child), prefix->term});
     SDB_ASSERT(it != _map.end());
     const auto& entry = it->second;
     return entry.first != &child ||
@@ -404,9 +415,9 @@ class PrefixIndex {
       return false;
     }
     const bytes_view term{prefix->term};
-    const auto [field, path, dict] = KeyOf(child);
+    const auto key = KeyOf(child);
     for (size_t size = 0; size <= term.size(); ++size) {
-      if (_map.contains(Key{field, path, dict, term.substr(0, size)})) {
+      if (_map.contains(PrefixKey{key, term.substr(0, size)})) {
         return true;
       }
     }
@@ -419,9 +430,8 @@ class PrefixIndex {
     bool has_wider{false};
     bool has_narrower{false};
   };
-  using Key = std::tuple<field_id, bytes_view, DictRef, bytes_view>;
 
-  containers::FlatHashMap<Key, Entry> _map;
+  containers::FlatHashMap<PrefixKey, Entry> _map;
 };
 
 bool DropSubsumed(BooleanFilter& node, const OptimizeContext& ctx,

@@ -308,7 +308,7 @@ CREATE INDEX visits_idx ON visits USING inverted (id, doc visits_kw);
 query
 SELECT id
 FROM visits_idx
-WHERE doc -> 'user' -> 'plan' @@ 'pro'
+WHERE (doc -> 'user' -> 'plan') @@ 'pro'
 ORDER BY id;
 ----
 id
@@ -327,7 +327,7 @@ id
 query
 SELECT id
 FROM visits_idx
-WHERE json_extract(doc::VARCHAR, '$.tags[*]') @@ 'vip'
+WHERE (doc -> 'tags')::JSON[] @@ 'vip'
 ORDER BY id;
 ----
 id

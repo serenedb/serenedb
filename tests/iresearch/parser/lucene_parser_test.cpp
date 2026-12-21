@@ -66,7 +66,7 @@ const irs::Clauses& SubExcluded(const irs::Filter& f) {
 
 void AssertTerm(const irs::TermClause& clause, irs::field_id field,
                 std::string_view value, float boost = 0.0f) {
-  EXPECT_EQ(field, clause.field);
+  EXPECT_EQ(field, clause.field.id);
   EXPECT_EQ(value, irs::ViewCast<char>(irs::bytes_view{clause.term}));
   if (boost > 0.0f) {
     EXPECT_FLOAT_EQ(boost, clause.boost);
@@ -301,7 +301,8 @@ irs::field_id FieldOf(const irs::Clauses& clauses, std::string_view term) {
   const auto it = absl::c_find_if(clauses.terms, [&](const auto& clause) {
     return irs::ViewCast<char>(irs::bytes_view{clause.term}) == term;
   });
-  return it == clauses.terms.end() ? irs::field_limits::invalid() : it->field;
+  return it == clauses.terms.end() ? irs::field_limits::invalid()
+                                   : it->field.id;
 }
 
 TEST_F(LuceneParserTest, NestedFieldRestoresTheGroupField) {

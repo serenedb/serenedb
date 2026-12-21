@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_map.h>
 #include <absl/strings/str_cat.h>
 
 #include <algorithm>
@@ -34,9 +35,11 @@
 #include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
+#include <iresearch/index/path_fields.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/filters/field_ref.hpp>
 #include <iresearch/storage/storage_info.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_acceptor.hpp>
@@ -223,7 +226,10 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
   EXPECT_EQ(expected.min(), actual.min());
   EXPECT_EQ(expected.max(), actual.max());
   EXPECT_EQ(expected.meta().index_features, actual.meta().index_features);
-  EXPECT_EQ(expected.meta().norm, actual.meta().norm);
+  EXPECT_EQ(field_limits::valid(expected.meta().norm),
+            field_limits::valid(actual.meta().norm));
+  EXPECT_EQ(expected.meta().norm == expected.meta().id,
+            actual.meta().norm == actual.meta().id);
   EXPECT_EQ(expected.meta().dict, actual.meta().dict);
   EXPECT_EQ(expected.key_width, actual.key_width);
   EXPECT_EQ(expected.total_term_freq(), actual.total_term_freq());
@@ -260,29 +266,48 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     actual.Lookup(ViewCast<byte_type>(std::string_view{"absent"})).docs_count);
 }
 
+absl::btree_map<FieldRef, field_id> IdsOfFields(const SegmentView& segment) {
+  absl::btree_map<FieldRef, field_id> ids;
+  for (const auto id : segment.FieldIds()) {
+    FieldRef field{.id = id};
+    if (field_limits::IsPath(id)) {
+      const auto key = segment.Base().PathKeyOf(id);
+      field = {.id = PathKeyRoot(key), .path = bstring{PathKeyPath(key)}};
+    }
+    EXPECT_TRUE(ids.emplace(std::move(field), id).second);
+  }
+  return ids;
+}
+
 void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual,
                        bool paths) {
   EXPECT_EQ(expected.Docs(), actual.Docs());
   EXPECT_EQ(expected.LiveDocs(), actual.LiveDocs());
-  const auto expected_ids = expected.FieldIds();
-  const auto actual_ids = actual.FieldIds();
-  ASSERT_EQ(std::vector<field_id>(expected_ids.begin(), expected_ids.end()),
-            std::vector<field_id>(actual_ids.begin(), actual_ids.end()));
-  for (const auto id : expected_ids) {
-    const auto expected_fields = expected.Fields(id);
-    const auto actual_fields = actual.Fields(id);
+  const auto expected_ids = IdsOfFields(expected);
+  const auto actual_ids = IdsOfFields(actual);
+  ASSERT_EQ(expected_ids.size(), actual_ids.size());
+  for (auto e = expected_ids.begin(), a = actual_ids.begin();
+       e != expected_ids.end(); ++e, ++a) {
+    ASSERT_EQ(e->first, a->first);
+    const auto expected_fields = expected.Fields(e->second);
+    const auto actual_fields = actual.Fields(a->second);
     ASSERT_EQ(expected_fields.size(), actual_fields.size());
     for (size_t i = 0; i != expected_fields.size(); ++i) {
-      ExpectSameField(*expected_fields[i], *actual_fields[i]);
+      if (e->second == field_limits::kPaths) {
+        EXPECT_EQ(expected_fields[i]->size(), actual_fields[i]->size());
+      } else {
+        ExpectSameField(*expected_fields[i], *actual_fields[i]);
+      }
     }
   }
-  const auto text =
-    ::tests::FieldOrPath(expected.Base(), paths, kText, kTextPath);
-  ASSERT_EQ(paths, field_limits::IsPath(text));
-  const auto norm = expected.Fields(text).front()->meta().norm;
-  ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.Norms(norm);
-  auto actual_norms = actual.Norms(norm);
+  const auto norms_of = [&](const SegmentView& segment) {
+    const auto text =
+      ::tests::FieldOrPath(segment.Base(), paths, kText, kTextPath);
+    EXPECT_EQ(paths, field_limits::IsPath(text));
+    return segment.Norms(segment.Fields(text).front()->meta().norm);
+  };
+  auto expected_norms = norms_of(expected);
+  auto actual_norms = norms_of(actual);
   ASSERT_NE(nullptr, expected_norms);
   ASSERT_NE(nullptr, actual_norms);
   for (doc_id_t doc = doc_limits::kMin, end = expected.Docs(); doc != end;

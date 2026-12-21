@@ -125,7 +125,7 @@ void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
   }
   const auto& ngrams = options().ngrams;
   collector->Describe(
-    field().id, [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
+    field(), [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
 }
 
 }  // namespace irs

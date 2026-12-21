@@ -227,18 +227,45 @@ class SearchSinkInsertBaseImpl {
   bool DispatchListBatch(duckdb::LogicalTypeId child_kind, const Field& field,
                          duckdb::idx_t count, duckdb::idx_t array_size);
 
-  static bool EmitJsonString(const Field& field, irs::TokenSink& sink,
-                             irs::TokenLayout layout, irs::doc_id_t doc,
-                             std::string_view value);
   bool InvertJsonLeaf(irs::MemberDocs& members, irs::TokenSink& sink,
                       irs::TokenLayout layout, irs::doc_id_t doc,
                       std::string_view json, irs::ColumnWriter* store_writer);
+  template<typename ForEach>
+  void InvertNumbers(ForEach&& for_each);
   void InvertJsonNumbers();
   void WriteJsonBatch(const duckdb::Vector& vec, duckdb::idx_t count,
                       bool paths);
-  void WritePathFields(irs::field_id root);
-  void WritePathField(irs::field_id root, uint32_t node,
-                      std::span<const uint32_t> leaves, uint8_t kinds);
+
+  struct PathDocument {
+    irs::doc_id_t doc;
+    std::string_view json;
+  };
+
+  struct PathGroup {
+    uint32_t node;
+    uint32_t end = 0;
+    uint8_t kinds = 0;
+  };
+
+  struct PathBatch {
+    irs::JsonPaths walker;
+    std::vector<PathDocument> documents;
+    std::vector<irs::JsonPathLeaf> leaves;
+    std::vector<uint32_t> group_of_node;
+    std::vector<PathGroup> groups;
+    irs::ScratchVector<uint32_t> order;
+    irs::ScratchVector<duckdb::string_t> values;
+    irs::ScratchVector<duckdb::validity_t> valid;
+  };
+
+  void WritePaths(duckdb::idx_t count);
+  void GroupPathLeaves(const irs::PathTree& tree);
+  void WritePathField(const PathGroup& group, bool elements,
+                      std::span<const uint32_t> order);
+  template<typename ForEach>
+  void InvertPathElements(const Field& field, ForEach&& for_each);
+  template<typename ForEach>
+  void InvertPathStrings(const Field& field, ForEach&& for_each);
   void WriteJsonListBatch(duckdb::idx_t count, duckdb::idx_t array_size);
   void RejectJsonComposites(const duckdb::Vector& vec, duckdb::idx_t count);
 
@@ -319,13 +346,7 @@ class SearchSinkInsertBaseImpl {
   std::vector<double> _json_nums;
   std::vector<irs::doc_id_t> _json_num_docs;
 
-  irs::JsonPaths _json_paths;
-  std::vector<irs::JsonPathLeaf> _path_leaves;
-  std::vector<uint32_t> _node_groups;
-  std::vector<uint32_t> _group_nodes;
-  std::vector<uint32_t> _group_starts;
-  std::vector<uint8_t> _group_kinds;
-  irs::ScratchVector<uint32_t> _leaf_order;
+  std::unique_ptr<PathBatch> _paths;
 };
 
 class DuckDBSearchSinkInsertWriter final : public DuckDBSinkIndexWriter,

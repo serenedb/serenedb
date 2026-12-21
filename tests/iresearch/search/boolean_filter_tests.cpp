@@ -2074,7 +2074,7 @@ TEST(BooleanFilter_test, term_decomposes) {
   ASSERT_TRUE(q.Filters(irs::Occur::Must).empty());
   const auto terms = q.Terms(irs::Occur::Must);
   ASSERT_EQ(1, terms.size());
-  ASSERT_EQ(kFieldAbc, terms[0].field);
+  ASSERT_EQ(irs::FieldRef{.id = kFieldAbc}, terms[0].field);
   ASSERT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("def")),
             irs::bytes_view{terms[0].term});
   ASSERT_EQ(irs::kNoBoost, terms[0].boost);

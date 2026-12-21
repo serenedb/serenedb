@@ -282,4 +282,19 @@ field_id Segment::PathField(field_id root, bytes_view path) const {
   return ReadPathField(root, meta);
 }
 
+bstring Segment::PathKeyOf(field_id field) const {
+  SDB_ASSERT(field_limits::IsPath(field));
+  if (const auto* paths = Field(field_limits::kPaths)) {
+    for (auto it = paths->iterator(); it->next();) {
+      const auto key = it->value();
+      if (ReadPathField(PathKeyRoot(key), it->cookie()) == field) {
+        return bstring{key};
+      }
+    }
+  }
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+    ERR_MSG("path field ", PathNumberOf(field), " of a segment has no path"));
+}
+
 }  // namespace irs

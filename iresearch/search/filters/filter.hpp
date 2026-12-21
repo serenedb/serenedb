@@ -43,6 +43,7 @@
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/fill/node.hpp"
 #include "iresearch/search/filters/field_ref.hpp"
+#include "iresearch/search/filters/resolve_field.hpp"
 #include "iresearch/search/hits/root.hpp"
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/probe/node.hpp"
@@ -339,7 +340,7 @@ class FilterWithField : public FilterWithOptions<Options> {
   void ExplainStats(const PrepareCollector* collector,
                     explain::StatsIndex& out) const override {
     if (collector) {
-      collector->Describe(_field.id, [](size_t) { return bytes_view{}; }, out);
+      collector->Describe(_field, [](size_t) { return bytes_view{}; }, out);
     }
   }
 

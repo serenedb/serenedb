@@ -35,14 +35,14 @@ VACUUM (FLUSH_TABLE) jpr_t;
 
 connection jpr_insert
 query
-SELECT id FROM jpr_idx WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+SELECT id FROM jpr_idx WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
 ----
 id
 1
 
 connection jpr_insert
 query
-SELECT id FROM jpr_idx WHERE doc->'user'->'name' @@ ts_like('bob') ORDER BY id;
+SELECT id FROM jpr_idx WHERE (doc->'user'->'name') @@ ts_like('bob') ORDER BY id;
 ----
 id
 2
@@ -99,7 +99,7 @@ id
 
 connection jpr_update
 query
-SELECT id FROM jpr_idx WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+SELECT id FROM jpr_idx WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
 ----
 id
 1

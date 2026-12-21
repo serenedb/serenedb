@@ -133,7 +133,7 @@ class RemapItem final : public MergeItem {
 class FieldIdsItem final : public MergeItem {
  public:
   FieldIdsItem(MergeDocMap& inputs, const IndexFieldOptions* field_options,
-               std::vector<bstring>& paths) noexcept
+               PathKeys& paths) noexcept
     : _inputs{inputs}, _field_options{field_options}, _paths{paths} {}
 
   bool Step() final {
@@ -198,11 +198,11 @@ class FieldIdsItem final : public MergeItem {
     if (!_indexed) {
       return;
     }
-    if (_paths.empty() || _paths.back() != cursor.key) {
-      _paths.emplace_back(cursor.key);
+    if (_paths.Empty() || _paths.LastKey() != cursor.key) {
+      _paths.Add(cursor.key, static_cast<uint32_t>(_paths.Size()));
     }
     input.fields.emplace_back(
-      PathFieldOf(static_cast<uint32_t>(_paths.size() - 1)),
+      PathFieldOf(static_cast<uint32_t>(_paths.Size() - 1)),
       ReadPathField(root, cursor.it->cookie()));
   }
 
@@ -221,7 +221,7 @@ class FieldIdsItem final : public MergeItem {
 
   MergeDocMap& _inputs;
   const IndexFieldOptions* _field_options;
-  std::vector<bstring>& _paths;
+  PathKeys& _paths;
   std::vector<Cursor> _cursors;
   duckdb::LoserTree<> _tree;
   field_id _root = field_limits::invalid();
@@ -345,7 +345,7 @@ std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
 
 std::unique_ptr<MergeItem> MergeFieldIds(MergeDocMap& inputs,
                                          const IndexFieldOptions* field_options,
-                                         std::vector<bstring>& paths) {
+                                         PathKeys& paths) {
   return std::make_unique<FieldIdsItem>(inputs, field_options, paths);
 }
 
@@ -778,7 +778,7 @@ uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {
 }
 
 uint32_t MergePlan::OrdinalWidth() const {
-  return term_dict::OrdinalBytes(KeyedDicts(_field_meta_map, _paths.size()) +
+  return term_dict::OrdinalBytes(KeyedDicts(_field_meta_map, _paths.Size()) +
                                  (_ivf ? _idx->Clusters().size() : 0));
 }
 
@@ -795,14 +795,14 @@ std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
       .norms = &_norms.norms,
       .scorer = _scorer,
       .doc_count = _docs,
-      .paths = static_cast<uint32_t>(_paths.size()),
+      .paths = static_cast<uint32_t>(_paths.Size()),
       .index_features = _index_features,
       .index = &*_idx,
       .clusters = _idx->Clusters(),
     };
     _write_postings = WritePostings(
       state, _doc_map, DocsOrder(), _progress, _merged_norm_ids,
-      KeyedDicts(_field_meta_map, _paths.size()), _paths, _splits, _postings);
+      KeyedDicts(_field_meta_map, _paths.Size()), _paths, _splits, _postings);
   }
   return MakeFunctionItem(
     [this, parts = std::min(link + 1, _term_parts.size())] {

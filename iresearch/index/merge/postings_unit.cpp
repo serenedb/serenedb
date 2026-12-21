@@ -53,12 +53,12 @@ class FieldsWriter {
   FieldsWriter(const FlushState& flush_state, const MergeDocMap& inputs,
                const MergeProgress& progress,
                const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
-               std::span<const bstring> paths,
+               const PathKeys& paths,
                std::span<const std::unique_ptr<SplitDict>> splits,
                PostingsInputs& postings)
     : _fields{inputs, progress},
       _merged_norm_ids{merged_norm_ids},
-      _paths{paths},
+      _written_paths{paths},
       _splits{splits},
       _postings{postings} {
     _writer.prepare(flush_state, keyed_dicts);
@@ -124,12 +124,11 @@ class FieldsWriter {
 
  private:
   bool StartPaths() {
-    _written_paths.reserve(_paths.size());
     for (const auto& head : _writer.Heads()) {
-      AddWrittenPath(_written_paths, _paths, head.id);
+      _written_paths.Add(head.id);
     }
-    _paths_reader.emplace(_written_paths);
-    if (_written_paths.empty()) {
+    _paths_reader.emplace(_written_paths.Keys());
+    if (_written_paths.Keys().Empty()) {
       return false;
     }
     _writer.Start(StringLayout::kStrings, *_paths_reader);
@@ -157,8 +156,7 @@ class FieldsWriter {
   CompoundFieldIterator<Postings> _fields;
   term_dict::FieldWriter _writer{/*compaction=*/true};
   const MergedNormIdMap& _merged_norm_ids;
-  std::span<const bstring> _paths;
-  std::vector<PathEntry> _written_paths;
+  WrittenPaths _written_paths;
   std::optional<PathsReader> _paths_reader;
   std::span<const std::unique_ptr<SplitDict>> _splits;
   PostingsInputs& _postings;
@@ -188,8 +186,7 @@ PostingsSteps WritePostings(const FlushState& flush_state,
                             const MergeDocMap& inputs, MergedDocOrder order,
                             const MergeProgress& progress,
                             const MergedNormIdMap& merged_norm_ids,
-                            uint64_t keyed_dicts,
-                            std::span<const bstring> paths,
+                            uint64_t keyed_dicts, const PathKeys& paths,
                             std::span<const std::unique_ptr<SplitDict>> splits,
                             PostingsInputs& postings) {
   return Resolve(order, [&]<MergedDocOrder Order>() -> PostingsSteps {

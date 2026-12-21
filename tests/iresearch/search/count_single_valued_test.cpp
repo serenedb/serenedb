@@ -83,7 +83,7 @@ irs::Filter::ptr Range(irs::field_id field, int64_t lo, int64_t hi) {
 }
 
 irs::TermClause Term(irs::field_id field, int64_t value) {
-  return {.field = field,
+  return {.field = {.id = field},
           .dict = irs::NumericLayout::kNumbers,
           .term = Encode(value)};
 }

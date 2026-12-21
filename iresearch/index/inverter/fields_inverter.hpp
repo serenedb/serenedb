@@ -41,6 +41,7 @@
 #include "iresearch/index/inverter/posting_log.hpp"
 #include "iresearch/index/inverter/term_dictionary.hpp"
 #include "iresearch/index/path_fields.hpp"
+#include "iresearch/index/path_tree.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/empty.hpp"
 #include "iresearch/utils/noncopyable.hpp"
@@ -837,7 +838,7 @@ class MemberDocs {
 class FieldsInverter : util::Noncopyable {
  public:
   explicit FieldsInverter(duckdb::Allocator& allocator)
-    : _allocator{allocator}, _arena{allocator} {}
+    : _allocator{allocator}, _arena{allocator}, _paths{allocator} {}
 
   void SetNormsWriter(SegmentNormsWriter* w) noexcept { _norms = w; }
   void SetFieldOptions(const IndexFieldOptions* field_options) noexcept {
@@ -866,16 +867,7 @@ class FieldsInverter : util::Noncopyable {
     return MemberDocs{_docs, Find(id, layout).docs, layout};
   }
 
-  field_id PathField(field_id root, bytes_view path) {
-    _path_key.clear();
-    AppendPathKey(_path_key, root, path);
-    const auto it =
-      _paths.lazy_emplace(bytes_view{_path_key}, [&](const auto& emplace) {
-        const auto number = static_cast<uint32_t>(_path_keys.size());
-        emplace(bytes_view{_path_keys.emplace_back(_path_key)}, number);
-      });
-    return PathFieldOf(it->second);
-  }
+  PathTree& Paths() noexcept { return _paths; }
 
   void FinalizeNorms() {
     for (auto& field : _fields) {
@@ -909,6 +901,7 @@ class FieldsInverter : util::Noncopyable {
     }
     _fields.clear();
     _arena.Reset();
+    _paths_kept = _paths.Memory();
   }
 
  private:
@@ -936,6 +929,7 @@ class FieldsInverter : util::Noncopyable {
 
   size_t FieldsMemory() const noexcept {
     size_t size =
+      _paths.Memory() - _paths_kept +
       _fields.size() * (sizeof(FieldsMap::value_type) + sizeof(FieldInverter));
     for (const auto& field : _fields) {
       size += field.Memory();
@@ -953,9 +947,8 @@ class FieldsInverter : util::Noncopyable {
   TermMembers _terms;
   DocMembers _docs;
   FieldsMap _fields_map;
-  std::deque<bstring> _path_keys;
-  irs::containers::FlatHashMap<bytes_view, uint32_t> _paths;
-  bstring _path_key;
+  PathTree _paths;
+  size_t _paths_kept = 0;
   SegmentNormsWriter* _norms = nullptr;
   const IndexFieldOptions* _field_options = nullptr;
 };

@@ -26,7 +26,7 @@
 
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/uuid.hpp>
-#include <iresearch/index/json_paths.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/search/detail/pattern_cache.hpp>
 #include <iresearch/search/detail/search_range.hpp>
 #include <iresearch/search/filters/all_filter.hpp>

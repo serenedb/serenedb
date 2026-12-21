@@ -203,9 +203,17 @@ inline constexpr irs::field_id kPathRoot = FieldIdFor("path_root");
 
 irs::field_id FieldOrPath(const auto& source, bool paths, irs::field_id id,
                           std::string_view path) {
-  return paths
-           ? source.PathField(kPathRoot, irs::ViewCast<irs::byte_type>(path))
-           : id;
+  if (!paths) {
+    return id;
+  }
+  if constexpr (requires { source.Paths(); }) {
+    auto& tree = source.Paths();
+    return irs::PathFieldOf(tree.Member(tree.Root(kPathRoot), path));
+  } else {
+    irs::bstring step;
+    irs::AppendKeyStep(step, path);
+    return source.PathField(kPathRoot, step);
+  }
 }
 
 //////////////////////////////////////////////////////////////////////////////

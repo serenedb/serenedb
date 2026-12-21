@@ -22,7 +22,6 @@
 
 #include <utility>
 
-#include "iresearch/index/segment_view.hpp"
 #include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
@@ -39,12 +38,6 @@ template<typename H>
 H AbslHashValue(H h, const FieldRef& field) {
   return H::combine(std::move(h), field.id,
                     ViewCast<char>(bytes_view{field.path}));
-}
-
-inline field_id ResolveField(const SegmentView& segment,
-                             const FieldRef& field) {
-  return field.path.empty() ? field.id
-                            : segment.Base().PathField(field.id, field.path);
 }
 
 }  // namespace irs

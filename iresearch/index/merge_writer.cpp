@@ -104,7 +104,7 @@ MergedNormIdMap MergeNorms(SegmentNormsWriter& norms,
 void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
                  CompoundFieldIterator<CompoundPostings>& fields,
                  const MergedNormIdMap& merged_norm_ids, uint64_t keyed_dicts,
-                 const SegmentReader& written, std::span<const bstring> paths) {
+                 const SegmentReader& written, const PathKeys& paths) {
   field_writer.prepare(flush_state, keyed_dicts);
   while (fields.Next()) {
     const auto& meta = fields.Meta();
@@ -119,13 +119,12 @@ void WriteFields(FieldSink& field_writer, const FlushState& flush_state,
       MergedFieldProperties(meta.id, meta.index_features, merged_norm_ids));
     field_writer.write(meta.dict, fields);
   }
-  std::vector<PathEntry> written_paths;
-  written_paths.reserve(paths.size());
+  WrittenPaths written_paths{paths};
   for (const auto id : written.FieldIds()) {
-    AddWrittenPath(written_paths, paths, id);
+    written_paths.Add(id);
   }
-  if (!written_paths.empty()) {
-    const PathsReader reader{written_paths};
+  if (!written_paths.Keys().Empty()) {
+    const PathsReader reader{written_paths.Keys()};
     field_writer.write(StringLayout::kStrings, reader);
   }
   field_writer.end();
@@ -172,7 +171,7 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const auto* field_options = _options.field_options;
   MergedFieldMap fields;
   IndexFeatures index_features{IndexFeatures::None};
-  std::vector<bstring> paths;
+  PathKeys paths;
   const auto ids = MergeFieldIds(_readers, field_options, paths);
   while (ids->Step()) {
   }
@@ -192,12 +191,12 @@ WrittenSegment MergeWriter::FlushPiece(uint64_t id) {
   const FlushState state{
     .tracker = tracker,
     .doc_count = docs,
-    .paths = static_cast<uint32_t>(paths.size()),
+    .paths = static_cast<uint32_t>(paths.Size()),
     .index_features = index_features,
   };
   CompoundFieldIterator<CompoundPostings> field_itr{_readers, kProgressNoop};
   WriteFields(field_writer, state, field_itr, merged_norm_ids,
-              KeyedDicts(fields, paths.size()), *reader, paths);
+              KeyedDicts(fields, paths.Size()), *reader, paths);
   return MakePiece(tracker, id, docs, std::move(reader), std::move(norms.norms),
                    field_writer.TakePostings(), nullptr);
 }

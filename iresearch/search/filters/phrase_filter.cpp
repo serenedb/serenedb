@@ -735,7 +735,7 @@ void ByPhrase::ExplainStats(const PrepareCollector* collector,
         break;
     }
   }
-  collector->Describe(field().id, [&](size_t i) { return terms[i]; }, out);
+  collector->Describe(field(), [&](size_t i) { return terms[i]; }, out);
 }
 
 void ByPhrase::ExplainTerms(const SegmentView& segment,

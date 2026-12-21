@@ -140,7 +140,7 @@ using MergedFieldMap = containers::NodeHashMap<field_id, MergedField>;
 
 std::unique_ptr<MergeItem> MergeFieldIds(MergeDocMap& inputs,
                                          const IndexFieldOptions* field_options,
-                                         std::vector<bstring>& paths);
+                                         PathKeys& paths);
 
 void ComputeFieldMeta(MergedFieldMap& field_meta_map,
                       IndexFeatures& index_features, const MergeInput& input);
@@ -297,7 +297,7 @@ class MergePlan {
   uint32_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};
   MergedFieldMap _field_meta_map;
-  std::vector<bstring> _paths;
+  PathKeys _paths;
   std::unique_ptr<KeyOrder> _key_order;
   std::vector<MergeSource> _sources;
   std::vector<uint64_t> _begins;

@@ -66,8 +66,7 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
 
   std::vector<const FieldsMap::value_type*> sorted;
   sorted.reserve(_fields_map.size());
-  std::vector<PathEntry> paths;
-  paths.reserve(_path_keys.size());
+  std::vector<uint32_t> path_nodes;
   for (const auto& item : _fields_map) {
     const auto& entry = item.second;
     bool used = false;
@@ -88,21 +87,17 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
     }
     sorted.push_back(&item);
     if (field_limits::IsPath(item.first)) {
-      const auto number = PathNumberOf(item.first);
-      SDB_ASSERT(number < _path_keys.size());
-      paths.emplace_back(_path_keys[number], number);
-      state.paths = std::max(state.paths, number + 1);
+      path_nodes.emplace_back(PathNumberOf(item.first));
     }
   }
+  state.paths = path_nodes.empty() ? 0 : _paths.Size();
   state.index_features = index_features;
-  keyed_dicts += term_dict::KeyedDictsOf(IndexFeatures::None, paths.size());
+  keyed_dicts +=
+    term_dict::KeyedDictsOf(IndexFeatures::None, path_nodes.size());
 
   absl::c_sort(sorted, [](const FieldsMap::value_type* lhs,
                           const FieldsMap::value_type* rhs) noexcept {
     return lhs->first < rhs->first;
-  });
-  absl::c_sort(paths, [](const PathEntry& lhs, const PathEntry& rhs) noexcept {
-    return lhs.key < rhs.key;
   });
 
   ScatterScratch scratch;
@@ -132,7 +127,8 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
       }
     }
   }
-  if (!paths.empty()) {
+  if (!path_nodes.empty()) {
+    const auto paths = _paths.KeysOf(std::move(path_nodes));
     const PathsReader reader{paths};
     fw.write(StringLayout::kStrings, reader);
   }

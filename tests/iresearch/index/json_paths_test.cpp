@@ -20,9 +20,14 @@
 
 #include <absl/strings/str_cat.h>
 
+#include <cmath>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/index/json_paths.hpp>
+#include <iresearch/index/path_fields.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
+#include <limits>
 #include <span>
 #include <string>
 #include <string_view>
@@ -40,8 +45,13 @@ irs::bstring KeyPath(std::span<const std::string_view> keys) {
   return path;
 }
 
-std::string LeafText(const irs::JsonPaths& paths,
-                     const irs::JsonPathLeaf& leaf) {
+irs::bstring PathOf(const irs::PathTree& tree, uint32_t node) {
+  irs::bstring key;
+  tree.ReadKey(node, key);
+  return irs::bstring{irs::PathKeyPath(key)};
+}
+
+std::string LeafText(const irs::PathTree& tree, const irs::JsonPathLeaf& leaf) {
   const auto value = [&] -> std::string {
     switch (leaf.value.kind) {
       case irs::JsonLeafKind::String:
@@ -56,21 +66,22 @@ std::string LeafText(const irs::JsonPaths& paths,
         return "?";
     }
   }();
-  return absl::StrCat(irs::PathText(paths.Path(leaf.node)), "@", leaf.doc, "=",
-                      value);
+  return absl::StrCat(irs::PathText(PathOf(tree, leaf.node)), "@", leaf.doc,
+                      "=", value);
 }
 
 struct Walked {
   irs::JsonPaths paths;
+  irs::PathTree tree{duckdb::Allocator::DefaultAllocator()};
   duckdb::ArenaAllocator strings{duckdb::Allocator::DefaultAllocator()};
   std::vector<irs::JsonPathLeaf> leaves;
 
   std::vector<std::string> Walk(irs::doc_id_t doc, std::string_view json) {
     leaves.clear();
-    paths.Walk(paths.Root(42), doc, json, strings, leaves);
+    paths.Walk(tree, tree.Root(42), doc, json, strings, leaves);
     std::vector<std::string> texts;
     for (const auto& leaf : leaves) {
-      texts.push_back(LeafText(paths, leaf));
+      texts.push_back(LeafText(tree, leaf));
     }
     return texts;
   }
@@ -139,8 +150,8 @@ TEST(JsonPathsTest, KeepsThePathsOfASession) {
   ASSERT_EQ(2, walked.leaves.size());
   EXPECT_EQ(name, walked.leaves.back().node);
   EXPECT_EQ(2, walked.leaves.back().doc);
-  EXPECT_NE(walked.paths.Root(42), walked.paths.Root(43));
-  EXPECT_EQ(walked.paths.Root(42), walked.paths.Root(42));
+  EXPECT_NE(walked.tree.Root(42), walked.tree.Root(43));
+  EXPECT_EQ(walked.tree.Root(42), walked.tree.Root(42));
 }
 
 TEST(JsonPathsTest, KeepsTheFirstOfEqualKeys) {
@@ -156,8 +167,158 @@ TEST(JsonPathsTest, WalksAnArrayDocument) {
             walked.Walk(3, R"([1, {"deep": true}])"));
 }
 
+TEST(JsonPathsTest, SkipsTheWholeValueOfARepeatedKey) {
+  Walked walked;
+  EXPECT_EQ((std::vector<std::string>{"$.k@1=1", "$.z@1='end'"}),
+            walked.Walk(1, R"({"k": 1, "k": {"a": [2, {"k": 3}], "b": 4},
+                               "k": [5], "z": "end"})"));
+  EXPECT_EQ(
+    (std::vector<std::string>{"$.k.a@2=1", "$.z@2=2"}),
+    walked.Walk(2, R"({"k": {"a": 1}, "k": {"a": 7, "b": 8}, "z": 2})"));
+  EXPECT_EQ((std::vector<std::string>{"$[*].k@3=1", "$[*].k@3=2"}),
+            walked.Walk(3, R"([{"k": 1, "k": 9}, {"k": 2}])"));
+}
+
+TEST(JsonPathsTest, FindsAPathWhateverTheOrderOfTheKeys) {
+  Walked walked;
+  walked.Walk(1, R"({"a": 1, "b": {"c": 2, "d": 3}, "e": 4})");
+  const auto nodes = walked.tree.Size();
+  EXPECT_EQ(
+    (std::vector<std::string>{"$.e@2=4", "$.b.d@2=3", "$.b.c@2=2", "$.a@2=1"}),
+    walked.Walk(2, R"({"e": 4, "b": {"d": 3, "c": 2}, "a": 1})"));
+  EXPECT_EQ(nodes, walked.tree.Size());
+}
+
+TEST(JsonPathsTest, KeepsTheSameKeyUnderTwoParentsApart) {
+  Walked walked;
+  EXPECT_EQ((std::vector<std::string>{"$.id@1=1", "$.user.id@1=2",
+                                      "$.items[*].id@1=3", "$.ids[*]@1=4"}),
+            walked.Walk(1, R"({"id": 1, "user": {"id": 2},
+                               "items": [{"id": 3}], "ids": [4]})"));
+}
+
+TEST(JsonPathsTest, KeepsTheRootsOfASinkApart) {
+  Walked walked;
+  auto& [paths, tree, strings, leaves] = walked;
+  paths.Walk(tree, tree.Root(1), 0, R"({"a": 1})", strings, leaves);
+  paths.Walk(tree, tree.Root(2), 0, R"({"a": 1})", strings, leaves);
+  ASSERT_EQ(2, leaves.size());
+  EXPECT_NE(leaves[0].node, leaves[1].node);
+  EXPECT_EQ(PathOf(tree, leaves[0].node), PathOf(tree, leaves[1].node));
+}
+
+TEST(JsonPathsTest, NestsArraysAndSkipsEmptyContainers) {
+  Walked walked;
+  EXPECT_EQ(
+    (std::vector<std::string>{"$.m[*][*]@1=1", "$.m[*][*]@1=2", "$.m[*][*]@1=3",
+                              "$.m[*]@1=4", "$.s@1=''"}),
+    walked.Walk(1, R"({"m": [[1, 2], [], [3], 4, {}], "o": {},
+                               "l": [], "s": ""})"));
+  EXPECT_TRUE(walked.Walk(2, "{}").empty());
+  EXPECT_TRUE(walked.Walk(3, " [ ] ").empty());
+  EXPECT_TRUE(walked.Walk(4, "[[], {}]").empty());
+}
+
+TEST(JsonPathsTest, KnowsWhichPathsGoThroughAnArray) {
+  Walked walked;
+  walked.Walk(1, R"({"a": {"b": 1}, "c": [{"d": {"e": 2}}]})");
+  ASSERT_EQ(2, walked.leaves.size());
+  EXPECT_FALSE(walked.tree.ThroughArray(walked.leaves[0].node));
+  EXPECT_TRUE(walked.tree.ThroughArray(walked.leaves[1].node));
+  EXPECT_TRUE(irs::HasArrayStep(PathOf(walked.tree, walked.leaves[1].node)));
+}
+
+TEST(JsonPathsTest, ReadsWhatTheJsonTypeAccepts) {
+  Walked walked;
+  EXPECT_EQ((std::vector<std::string>{"$.a[*]@1=1", "$.b@1=2"}),
+            walked.Walk(1, R"({"a": [1,], "b": 2,})"));
+  walked.Walk(2, R"({"nan": NaN, "inf": -Infinity, "over": 1e400,
+                     "digits": 123456789012345678901234567890,
+                     "uint": 18446744073709551615, "neg": -0.0})");
+  ASSERT_EQ(6, walked.leaves.size());
+  for (const auto& leaf : walked.leaves) {
+    ASSERT_EQ(irs::JsonLeafKind::Number, leaf.value.kind);
+  }
+  constexpr auto kInfinity = std::numeric_limits<double>::infinity();
+  EXPECT_TRUE(std::isnan(walked.leaves[0].value.number));
+  EXPECT_EQ(-kInfinity, walked.leaves[1].value.number);
+  EXPECT_EQ(kInfinity, walked.leaves[2].value.number);
+  EXPECT_EQ(123456789012345678901234567890., walked.leaves[3].value.number);
+  EXPECT_EQ(18446744073709551615., walked.leaves[4].value.number);
+  EXPECT_EQ(0, walked.leaves[5].value.number);
+}
+
+TEST(JsonPathsTest, BorrowsStringsAndCopiesOnlyEscapedOnes) {
+  Walked walked;
+  const std::string json =
+    R"({"plain": "a string longer than twelve bytes", "tab": "a\tb"})";
+  walked.Walk(1, json);
+  const auto leaves = walked.leaves;
+  ASSERT_EQ(2, leaves.size());
+  const auto plain = leaves[0].value.string;
+  EXPECT_EQ(json.data() + json.find("a string"), plain.data());
+  walked.Walk(2, R"({"tab": "overwrites\tthe parser's\nown buffer"})");
+  EXPECT_EQ("a string longer than twelve bytes", plain);
+  EXPECT_EQ("a\tb", leaves[1].value.string);
+}
+
+TEST(JsonPathsTest, UnescapesKeysAndKeepsTheirBytes) {
+  Walked walked;
+  EXPECT_EQ((std::vector<std::string>{
+              "$.\"a\\u0000b\"@1=1", "$.\"\\u0001\"@1=2", "$.\"\"@1=3",
+              "$.\"\xC3\xA9t\xC3\xA9\"@1=4", "$.a_long_key_of_many_bytes@1=5"}),
+            walked.Walk(1, R"({"a\u0000b": 1, "\u0001": 2, "": 3,
+                               "\u00e9t\u00e9": 4,
+                               "a_long_key_of_many_bytes": 5})"));
+  EXPECT_EQ((std::vector<std::string>{"$.\"\xC3\xA9t\xC3\xA9\"@2=6"}),
+            walked.Walk(2, "{\"\xC3\xA9t\xC3\xA9\": 6}"));
+}
+
+TEST(JsonPathsTest, WalkersOfOneTreeShareItsPaths) {
+  Walked walked;
+  walked.Walk(1, R"({"a": {"b": 1}})");
+  const auto node = walked.leaves.front().node;
+  const auto size = walked.tree.Size();
+  irs::JsonPaths other;
+  walked.leaves.clear();
+  other.Walk(walked.tree, walked.tree.Root(42), 2, R"({"a": {"b": 2}})",
+             walked.strings, walked.leaves);
+  ASSERT_EQ(1, walked.leaves.size());
+  EXPECT_EQ(node, walked.leaves.front().node);
+  EXPECT_EQ(size, walked.tree.Size());
+}
+
+TEST(JsonPathsTest, RefusesAPathLongerThanTheLimit) {
+  const auto nested = [](size_t depth) {
+    std::string arrays(depth, '[');
+    arrays += '1';
+    arrays.append(depth, ']');
+    return arrays;
+  };
+  constexpr auto kDeepest = irs::kMaxPathBytes / sizeof(irs::kPathArrayStep);
+  Walked walked;
+  ASSERT_EQ(1, walked.Walk(1, nested(kDeepest)).size());
+  EXPECT_EQ(irs::kMaxPathBytes,
+            PathOf(walked.tree, walked.leaves[0].node).size());
+  ASSERT_SQL_ERROR(walked.Walk(2, nested(kDeepest + 1)),
+                   ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+  ASSERT_SQL_ERROR(walked.Walk(3, nested(100'000)),
+                   ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+
+  const std::string longest(irs::kMaxPathBytes - 1, 'k');
+  EXPECT_EQ(1, walked.Walk(4, absl::StrCat("{\"", longest, "\": 1}")).size());
+  ASSERT_SQL_ERROR(walked.Walk(5, absl::StrCat("{\"", longest, "k\": 1}")),
+                   ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+  ASSERT_SQL_ERROR(walked.Walk(6, absl::StrCat("{\"", longest, "k\": 1}")),
+                   ERRCODE_PROGRAM_LIMIT_EXCEEDED);
+  EXPECT_EQ((std::vector<std::string>{"$.a@7=1"}),
+            walked.Walk(7, R"({"a": 1})"));
+}
+
 TEST(JsonPathsTest, RefusesADocumentItCannotRead) {
   Walked walked;
-  ASSERT_SQL_ERROR(walked.Walk(1, R"({"a": })"),
-                   ERRCODE_INVALID_TEXT_REPRESENTATION);
+  EXPECT_THROW(walked.Walk(1, R"({"a": })"), duckdb::InvalidInputException);
+  EXPECT_THROW(walked.Walk(2, R"({"a": 1)"), duckdb::InvalidInputException);
+  EXPECT_EQ((std::vector<std::string>{"$.a@3=1"}),
+            walked.Walk(3, R"({"a": 1})"));
 }

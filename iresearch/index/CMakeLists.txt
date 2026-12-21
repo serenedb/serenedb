@@ -26,6 +26,7 @@ target_sources(
         merge_writer.cpp
         norm.cpp
         path_fields.cpp
+        path_tree.cpp
         segment.cpp
         segment_list.cpp
         segment_meta.cpp

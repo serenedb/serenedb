@@ -30,7 +30,7 @@ ORDER BY path;
 column_name	path
 doc	$.""
 doc	$."a.b"
-doc	$."q\"uote"
+doc	$."q\\"uote"
 doc	$.active
 doc	$.items[*].name
 doc	$.items[*].qty
@@ -45,14 +45,14 @@ doc	$[*]
 doc	$[*].deep.er
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
 ----
 id
 1
 
 query
 EXPLAIN (FORMAT compact)
-SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('ann');
+SELECT id FROM jp_docs_kw WHERE (doc->'user'->'name') @@ ts_like('ann');
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
@@ -67,40 +67,109 @@ id
 2
 
 query
-SELECT id FROM jp_docs_kw WHERE (doc->>'price')::DOUBLE > 10 ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'price')::DOUBLE > 10 ORDER BY id;
 ----
 id
 1
 
 query
 EXPLAIN (FORMAT compact)
-SELECT id FROM jp_docs_kw WHERE (doc->>'price')::DOUBLE > 10;
+SELECT id FROM jp_docs_kw WHERE (doc->'price')::DOUBLE > 10;
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
   Index Filter:
-    Range {Field: doc$.price(numeric); Range: (10, +inf)}
+    Granular Range {Field: doc$.price(numeric); Range: >10}
 
 query
-SELECT id FROM jp_docs_kw WHERE (doc->'price')::DOUBLE = 7 ORDER BY id;
-----
-id
-2
-
-query
-SELECT id FROM jp_docs_kw WHERE (doc #>> '{price}')::DOUBLE = 7 ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc #> '{price}')::DOUBLE = 7 ORDER BY id;
 ----
 id
 2
 
 query
 EXPLAIN (FORMAT compact)
-SELECT id FROM jp_docs_kw WHERE (doc #>> '{price}')::DOUBLE = 7;
+SELECT id FROM jp_docs_kw WHERE (doc #> '{price}')::DOUBLE = 7;
 ----
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
   Index Filter:
     Term {Field: doc$.price(numeric); Value: 7}
+
+# A cast of a path's text reads strings and numbers alike, so it is checked row
+# by row and returns what the table returns.
+statement ok
+CREATE TABLE jp_prices (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+INSERT INTO jp_prices VALUES
+  (1, '{"price": "15"}'), (2, '{"price": 15}'), (3, '{"price": "5"}'),
+  (4, '{"price": 5}'), (5, '{"price": null}'), (6, '{}');
+
+query
+SELECT id FROM jp_prices WHERE (doc->>'price')::DOUBLE > 10 ORDER BY id;
+----
+id
+1
+2
+
+statement ok
+CREATE INDEX jp_prices_kw ON jp_prices USING inverted (id, doc jp_kw);
+
+query
+SELECT id FROM jp_prices WHERE (doc->>'price')::DOUBLE > 10 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM jp_prices_kw WHERE (doc->>'price')::DOUBLE > 10 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM jp_prices_kw WHERE (doc #>> '{price}')::DOUBLE = 5 ORDER BY id;
+----
+id
+3
+4
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_prices_kw WHERE (doc->>'price')::DOUBLE > 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_prices_kw; Lookup: search; Projections: id; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) > 10)
+
+# A cast of the path itself compares its numbers.
+query
+SELECT id FROM jp_prices_kw WHERE (doc->'price')::DOUBLE > 10 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jp_prices_kw WHERE (doc->'price') @@ '15' ORDER BY id;
+----
+id
+1
+
+statement error
+SELECT id FROM jp_prices_kw WHERE doc->>'price' @@ '15';
+----
+db error: ERROR: @@ searches the strings of an indexed JSON column, not the text of a path
+HINT: Write -> in place of ->> and #> in place of #>>, or index the text as an expression, as in USING inverted ((doc ->> 'key') dict).
+
+
+statement error
+SELECT id FROM jp_prices_kw WHERE doc #>> '{price}' @@ '15';
+----
+db error: ERROR: @@ searches the strings of an indexed JSON column, not the text of a path
+HINT: Write -> in place of ->> and #> in place of #>>, or index the text as an expression, as in USING inverted ((doc ->> 'key') dict).
+
 
 # A key that reads as a number may index into an array, so it is checked row
 # by row.
@@ -124,13 +193,13 @@ id
 
 # A key holding a scalar in one document and an array in another is two paths.
 query
-SELECT id FROM jp_docs_kw WHERE doc->'tags' @@ ts_like('solo') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'tags') @@ ts_like('solo') ORDER BY id;
 ----
 id
 2
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'tags' @@ ts_like('red') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'tags') @@ ts_like('red') ORDER BY id;
 ----
 id
 
@@ -150,21 +219,64 @@ ORDER BY id;
 id
 4
 
+# The elements of an array, as a cast to JSON[].
+query
+SELECT id FROM jp_docs_kw WHERE (doc->'tags')::JSON[] @@ 'red' ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw WHERE (doc->'tags')::JSON[] @@ 'red';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.tags[*]; Value: red}
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw
+WHERE json_extract(doc::VARCHAR, '$.items[*].name') @@ 'kiwi';
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.items[*].name; Value: kiwi}
+
+query
+SELECT id FROM jp_docs_kw
+WHERE json_extract(doc::VARCHAR, '$.items[*].qty')::DOUBLE[] @@ ts_ge(2)
+ORDER BY id;
+----
+id
+4
+
+query
+SELECT id FROM jp_docs_kw
+WHERE json_extract(doc::VARCHAR, '$[*]')::DOUBLE[]
+      @@ ts_between(2, 3, true, true)
+ORDER BY id;
+----
+id
+8
+
 # Keys holding a dot, a quote, or nothing at all.
 query
-SELECT id FROM jp_docs_kw WHERE doc->'a.b' @@ ts_like('dotted') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'a.b') @@ ts_like('dotted') ORDER BY id;
 ----
 id
 6
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'' @@ ts_like('empty key') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'') @@ ts_like('empty key') ORDER BY id;
 ----
 id
 6
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'q"uote' @@ ts_like('quoted') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'q"uote') @@ ts_like('quoted') ORDER BY id;
 ----
 id
 6
@@ -177,19 +289,19 @@ k
 first
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'k' @@ ts_like('first') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'k') @@ ts_like('first') ORDER BY id;
 ----
 id
 6
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'k' @@ ts_like('second') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'k') @@ ts_like('second') ORDER BY id;
 ----
 id
 
 # A path no document has.
 query
-SELECT id FROM jp_docs_kw WHERE doc->'nope' @@ ts_like('x') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'nope') @@ ts_like('x') ORDER BY id;
 ----
 id
 
@@ -212,11 +324,10 @@ EXPLAIN (FORMAT compact)
 SELECT id FROM jp_docs_kw WHERE NOT ((doc->>'price')::DOUBLE > 10);
 ----
 QUERY PLAN
-IRESEARCH_SCAN (est=8) Index: jp_docs_kw; Lookup: search; Projections: id
-  Column Filter: (NOT (CAST((doc ->> 'price') AS DOUBLE) > 10.0))
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id; Column Filter: (CAST((doc ->> 'price') AS DOUBLE) <= 10)
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'user' IS NULL ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'user') IS NULL ORDER BY id;
 ----
 id
 3
@@ -241,14 +352,14 @@ id
 # The index has no record of the rows without a path, so a negation in a @@
 # condition on a path raises an error.
 statement error
-SELECT id FROM jp_docs_kw WHERE NOT (doc->'user'->'name' @@ ts_like('ann'));
+SELECT id FROM jp_docs_kw WHERE NOT ((doc->'user'->'name') @@ ts_like('ann'));
 ----
 db error: ERROR: negations are not supported in @@ conditions on a path of a JSON column
 HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
 
 
 statement error
-SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ !!'ann'::tsquery;
+SELECT id FROM jp_docs_kw WHERE (doc->'user'->'name') @@ !!'ann'::tsquery;
 ----
 db error: ERROR: negations are not supported in @@ conditions on a path of a JSON column
 HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
@@ -256,7 +367,7 @@ HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict
 
 statement error
 SELECT id FROM jp_docs_kw
-WHERE NOT (doc->'user'->'name' @@ ts_like('ann') OR doc->'tags' @@ ts_like('solo'));
+WHERE NOT ((doc->'user'->'name') @@ ts_like('ann') OR (doc->'tags') @@ ts_like('solo'));
 ----
 db error: ERROR: negations are not supported in @@ conditions on a path of a JSON column
 HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
@@ -274,7 +385,7 @@ statement ok
 INSERT INTO jp_docs VALUES (9, '{"user": {"name": "cy"}, "zip": "0150"}');
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'zip' @@ ts_like('0150') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'zip') @@ ts_like('0150') ORDER BY id;
 ----
 id
 9
@@ -283,13 +394,13 @@ statement ok
 VACUUM (COMPACT_INDEX) jp_docs_kw;
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('cy') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'user'->'name') @@ ts_like('cy') ORDER BY id;
 ----
 id
 9
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'zip' @@ ts_like('0150') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'zip') @@ ts_like('0150') ORDER BY id;
 ----
 id
 9
@@ -297,6 +408,9 @@ id
 # A merge drops the paths whose documents are all deleted.
 statement ok
 DELETE FROM jp_docs WHERE id = 1;
+
+statement ok
+INSERT INTO jp_docs VALUES (10, '{"user": {"name": "di"}}');
 
 statement ok
 VACUUM (COMPACT_INDEX) jp_docs_kw;
@@ -309,7 +423,7 @@ ORDER BY path;
 path
 $.""
 $."a.b"
-$."q\"uote"
+$."q\\"uote"
 $.active
 $.items[*].name
 $.items[*].qty
@@ -323,7 +437,7 @@ $[*]
 $[*].deep.er
 
 query
-SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+SELECT id FROM jp_docs_kw WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
 ----
 id
 
@@ -342,7 +456,7 @@ statement ok
 UPDATE jp_upd SET tag = 'new' WHERE id = 1;
 
 query
-SELECT id FROM jp_upd_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+SELECT id FROM jp_upd_kw WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
 ----
 id
 1
@@ -351,12 +465,12 @@ statement ok
 UPDATE jp_upd SET doc = '{"user": {"name": "dee"}}' WHERE id = 1;
 
 query
-SELECT id FROM jp_upd_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+SELECT id FROM jp_upd_kw WHERE (doc->'user'->'name') @@ ts_like('ann') ORDER BY id;
 ----
 id
 
 query
-SELECT id FROM jp_upd_kw WHERE doc->'user'->'name' @@ ts_like('dee') ORDER BY id;
+SELECT id FROM jp_upd_kw WHERE (doc->'user'->'name') @@ ts_like('dee') ORDER BY id;
 ----
 id
 1
@@ -364,7 +478,8 @@ id
 # Text search through an analyzing dictionary.
 statement ok
 CREATE TEXT SEARCH DICTIONARY jp_en AS
-    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    split_text()
+      | normalize_tokens('en_US.UTF-8', case := 'lower', accent := false)
     WITH (frequency, position);
 
 statement ok
@@ -379,23 +494,107 @@ INSERT INTO jp_text VALUES
   (2, '{"title": "Blue Hats", "body": {"text": "a lazy dog"}}');
 
 query
-SELECT id FROM jp_text_en WHERE doc->'body'->'text' @@ 'fox' ORDER BY id;
+SELECT id FROM jp_text_en WHERE (doc->'body'->'text') @@ 'fox' ORDER BY id;
 ----
 id
 1
 
 query
-SELECT id FROM jp_text_en WHERE doc->'title' @@ 'hats' ORDER BY id;
+SELECT id FROM jp_text_en WHERE (doc->'title') @@ 'hats' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jp_text_en WHERE (doc->'title') @@ 'Hats' ORDER BY id;
 ----
 id
 2
 
 query
 SELECT id FROM jp_text_en
-WHERE doc->'body'->'text' @@ ts_phrase('quick brown') ORDER BY id;
+WHERE (doc->'body'->'text') @@ ts_phrase('quick brown') ORDER BY id;
 ----
 id
 1
+
+# Without positions in the dictionary, words of a path are found and phrases
+# are refused.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jp_words AS split_text(case := 'lower');
+
+statement ok
+CREATE INDEX jp_text_words ON jp_text USING inverted(id, doc jp_words);
+
+query
+SELECT id FROM jp_text_words WHERE (doc->'body'->'text') @@ 'brown' ORDER BY id;
+----
+id
+1
+
+statement error
+SELECT id FROM jp_text_words
+WHERE (doc->'body'->'text') @@ ts_phrase('quick brown');
+----
+db error: ERROR: ts_phrase on a path of a JSON column needs positions
+HINT:<slt:ignore>
+
+
+statement error
+SELECT id FROM jp_text_words
+WHERE (doc->'body'->'text') @@ to_tsquery('"quick brown"');
+----
+db error: ERROR: to_tsquery on a path of a JSON column needs positions
+HINT:<slt:ignore>
+
+
+# Relevance scores count a path's own words and lengths.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jp_ranked AS split_text(case := 'lower')
+  WITH (frequency, norm);
+
+statement ok
+CREATE TABLE jp_rank (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jp_rank_idx ON jp_rank USING inverted(id, doc jp_ranked);
+
+statement ok
+INSERT INTO jp_rank VALUES
+  (1, '{"t": "fox", "other": "fox fox fox fox"}'),
+  (2, '{"t": "fox fox dog", "other": "a"}'),
+  (3, '{"t": "a very long title with one fox somewhere in it", "other": "b"}'),
+  (4, '{"t": "no match", "other": "fox"}');
+
+query
+SELECT id FROM jp_rank_idx WHERE (doc->'t') @@ 'fox'
+ORDER BY BM25(jp_rank_idx.tableoid) DESC, id;
+----
+id
+2
+1
+3
+
+query
+SELECT id FROM jp_rank_idx WHERE (doc->'other') @@ 'fox'
+ORDER BY BM25(jp_rank_idx.tableoid) DESC, id;
+----
+id
+1
+4
+
+query
+SELECT id, e.column::VARCHAR AS "column", e.term::VARCHAR AS term,
+       e.value::FLOAT = s AS same
+FROM (SELECT id, ts_explain(jp_rank_idx.tableoid) AS e,
+             BM25(jp_rank_idx.tableoid) AS s
+      FROM jp_rank_idx WHERE (doc->'t') @@ 'fox')
+ORDER BY id;
+----
+id	column	term	same
+1	doc$.t	fox	t
+2	doc$.t	fox	t
+3	doc$.t	fox	t
 
 # A path of a column with a dictionary of wildcard n-grams takes no LIKE
 # patterns or regular expressions.
@@ -420,14 +619,14 @@ id
 1
 
 statement error
-SELECT id FROM jp_wild_docs_idx WHERE doc->'name' @@ ts_like('alpha%');
+SELECT id FROM jp_wild_docs_idx WHERE (doc->'name') @@ ts_like('alpha%');
 ----
 db error: ERROR: ts_like is not supported on a path of a JSON column with a wildcard dictionary
 HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
 
 
 statement error
-SELECT id FROM jp_wild_docs_idx WHERE doc->'name' @@ ts_regexp('alpha.*');
+SELECT id FROM jp_wild_docs_idx WHERE (doc->'name') @@ ts_regexp('alpha.*');
 ----
 db error: ERROR: ts_regexp is not supported on a path of a JSON column with a wildcard dictionary
 HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).

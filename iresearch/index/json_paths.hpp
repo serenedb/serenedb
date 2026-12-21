@@ -20,37 +20,17 @@
 
 #pragma once
 
-#include <simdjson.h>
-
 #include <cstdint>
-#include <iresearch/storage/arena_allocator.hpp>
-#include <limits>
-#include <string>
 #include <string_view>
 #include <vector>
 
-#include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/common/json_document.hpp"
+#include "iresearch/index/path_tree.hpp"
+#include "iresearch/storage/arena_allocator.hpp"
 #include "iresearch/utils/json_leaf.hpp"
-#include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
-
-inline constexpr byte_type kPathStepEnd = 0;
-inline constexpr byte_type kPathEscape = 1;
-inline constexpr byte_type kPathEscapedEnd = 1;
-inline constexpr byte_type kPathEscapedEscape = 2;
-inline constexpr byte_type kPathArrayStep[] = {kPathEscape, kPathStepEnd};
-
-size_t KeyStepSize(std::string_view key) noexcept;
-byte_type* WriteKeyStep(byte_type* out, std::string_view key) noexcept;
-
-void AppendKeyStep(bstring& path, std::string_view key);
-void AppendArrayStep(bstring& path);
-
-bool HasArrayStep(bytes_view path) noexcept;
-
-std::string PathText(bytes_view path);
 
 struct JsonPathLeaf {
   uint32_t node;
@@ -60,51 +40,21 @@ struct JsonPathLeaf {
 
 class JsonPaths {
  public:
-  static constexpr uint32_t kNoNode = std::numeric_limits<uint32_t>::max();
-
   JsonPaths();
 
-  uint32_t Root(field_id root);
-
-  void Walk(uint32_t root, doc_id_t doc, std::string_view json,
+  void Walk(PathTree& tree, uint32_t root, doc_id_t doc, std::string_view json,
             duckdb::ArenaAllocator& strings, std::vector<JsonPathLeaf>& leaves);
 
-  bytes_view Path(uint32_t node) const noexcept { return _nodes[node].path; }
-  bool ThroughArray(uint32_t node) const noexcept {
-    return _nodes[node].through_array;
-  }
-  uint32_t Nodes() const noexcept {
-    return static_cast<uint32_t>(_nodes.size());
-  }
-
  private:
-  struct Node {
-    bytes_view path;
-    uint64_t object = 0;
-    uint32_t array = kNoNode;
-    bool through_array = false;
+  struct Frame {
+    const duckdb::JSONNode* next;
+    uint64_t object;
+    uint32_t remaining;
+    uint32_t node;
   };
 
-  struct Walking {
-    doc_id_t doc;
-    duckdb::ArenaAllocator& strings;
-    std::vector<JsonPathLeaf>& leaves;
-  };
-
-  uint32_t AddNode(uint32_t parent, std::string_view key, bool array);
-  uint32_t Child(uint32_t parent, std::string_view key);
-  uint32_t ArrayChild(uint32_t parent);
-  void WalkValue(simdjson::ondemand::value value, uint32_t node,
-                 Walking& walking);
-
-  simdjson::ondemand::parser _parser;
-  std::string _padded;
-  bstring _key;
-  duckdb::ArenaAllocator _bytes;
-  std::vector<Node> _nodes;
-  containers::FlatHashMap<bytes_view, uint32_t> _children;
-  containers::FlatHashMap<field_id, uint32_t> _roots;
-  uint64_t _objects = 0;
+  duckdb::JSONTreeParser _parser;
+  std::vector<Frame> _frames;
 };
 
 }  // namespace irs

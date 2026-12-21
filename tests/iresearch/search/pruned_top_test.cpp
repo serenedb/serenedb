@@ -117,7 +117,7 @@ inline constexpr Spec kSpecs[]{
 };
 
 irs::TermClause Clause(std::string_view value) {
-  return {.field = kBodyId,
+  return {.field = {.id = kBodyId},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
 }
 

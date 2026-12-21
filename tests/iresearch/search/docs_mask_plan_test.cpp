@@ -84,7 +84,7 @@ irs::Filter::ptr Term(irs::field_id field, std::string_view value) {
 }
 
 irs::TermClause Clause(irs::field_id field, std::string_view value) {
-  return {.field = field,
+  return {.field = {.id = field},
           .term = irs::bstring{irs::ViewCast<irs::byte_type>(value)}};
 }
 

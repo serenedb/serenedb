@@ -68,18 +68,60 @@ inline bytes_view PathKeyPath(bytes_view key) noexcept {
   return key.substr(sizeof(field_id));
 }
 
-struct PathEntry {
-  bytes_view key;
-  uint32_t number = 0;
+class PathKeys {
+ public:
+  void Reserve(size_t keys) { _entries.reserve(keys); }
+  void Add(bytes_view key, uint32_t number);
+
+  size_t Size() const noexcept { return _entries.size(); }
+  bool Empty() const noexcept { return _entries.empty(); }
+  bytes_view LastKey() const noexcept { return _last; }
+
+  uint32_t NumberAt(size_t i) const noexcept { return _entries[i].number; }
+  size_t KeySizeAt(size_t i) const noexcept {
+    return _entries[i].shared + SuffixAt(i).size();
+  }
+  void ReadKey(size_t i, bstring& key) const {
+    key.resize(_entries[i].shared);
+    key += SuffixAt(i);
+  }
+  byte_type* ReadKey(size_t i, const byte_type* previous,
+                     byte_type* out) const noexcept;
+
+ private:
+  struct Entry {
+    uint64_t end;
+    uint32_t shared;
+    uint32_t number;
+  };
+
+  bytes_view SuffixAt(size_t i) const noexcept {
+    const auto begin = i == 0 ? 0 : _entries[i - 1].end;
+    return bytes_view{_suffixes}.substr(begin, _entries[i].end - begin);
+  }
+
+  std::vector<Entry> _entries;
+  bstring _suffixes;
+  bstring _last;
 };
 
-void AddWrittenPath(std::vector<PathEntry>& written,
-                    std::span<const bstring> keys, field_id id);
+class WrittenPaths {
+ public:
+  explicit WrittenPaths(const PathKeys& paths) : _paths{paths} {}
+
+  void Add(field_id id);
+  const PathKeys& Keys() const noexcept { return _written; }
+
+ private:
+  const PathKeys& _paths;
+  PathKeys _written;
+  bstring _key;
+  size_t _next = 0;
+};
 
 class PathsReader final : public BasicTermReader {
  public:
-  explicit PathsReader(std::span<const PathEntry> paths) noexcept
-    : _it{paths} {}
+  explicit PathsReader(const PathKeys& paths) noexcept : _it{paths} {}
 
   field_id id() const noexcept final { return field_limits::kPaths; }
   FieldProperties properties() const noexcept final { return {}; }
@@ -101,23 +143,28 @@ class PathsReader final : public BasicTermReader {
 
   class Terms final : public TermOnlyIterator {
    public:
-    explicit Terms(std::span<const PathEntry> paths) noexcept : _paths{paths} {}
+    explicit Terms(const PathKeys& paths) noexcept : _paths{paths} {}
 
-    void Rewind() noexcept { _next = 0; }
+    void Rewind() noexcept {
+      _next = 0;
+      _key.clear();
+    }
 
-    bytes_view value() const noexcept final { return _paths[_next - 1].key; }
-    bool next() noexcept final;
+    bytes_view value() const noexcept final { return _key; }
+    bool next() final;
     TermPostings& postings() noexcept final;
     size_t NextTermsWithPostings(std::span<bytes_view> terms,
                                  std::span<PostingRows> postings,
-                                 IndexFeatures features) noexcept final;
+                                 IndexFeatures features) final;
     Attribute* GetMutable(TypeInfo::type_id) noexcept final { return nullptr; }
 
    private:
     static constexpr size_t kBatch = 128;
 
-    std::span<const PathEntry> _paths;
+    const PathKeys& _paths;
     size_t _next = 0;
+    bstring _key;
+    bstring _keys;
     Postings _postings;
     doc_id_t _docs[kBatch];
   };

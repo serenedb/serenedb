@@ -56,6 +56,26 @@ void WalkClauses(const BooleanFilter& node, OnTerms on_terms,
   }
 }
 
+class ClauseReader {
+ public:
+  explicit ClauseReader(const SegmentView& segment) noexcept
+    : _segment{segment} {}
+
+  const TermReader* Of(const TermClause& clause) {
+    if (!_opened || !SameField(*_opened, clause)) {
+      _opened = &clause;
+      _reader =
+        _segment.Field(ResolveField(_segment, clause.field), clause.dict);
+    }
+    return _reader;
+  }
+
+ private:
+  const SegmentView& _segment;
+  const TermClause* _opened = nullptr;
+  const TermReader* _reader = nullptr;
+};
+
 const Scorer* ClauseScorer(const Scorer* scorer, const Scorer* own) {
   const auto* winner = ResolveScorer(own, scorer);
   return IsUnscored(*winner) ? nullptr : winner;
@@ -390,8 +410,8 @@ void BooleanFilter::ExplainStats(const PrepareCollector* collector,
     [&](std::span<const TermClause> run, Occur) {
       if (const auto* child = compound.Child(idx++)) {
         child->Describe(
-          run.front().field.id,
-          [&](size_t i) { return bytes_view{run[i].term}; }, out);
+          run.front().field, [&](size_t i) { return bytes_view{run[i].term}; },
+          out);
       }
     },
     [&](const Filter& filter, Occur) {
@@ -425,9 +445,9 @@ bool BooleanFilter::Prefetch(const SegmentView& segment) const {
   bool fetching = false;
   for (const auto occur : kAllOccur) {
     const auto& bucket = Bucket(occur);
+    ClauseReader readers{segment};
     for (const auto& clause : bucket.terms) {
-      if (const auto* reader =
-            segment.Field(ResolveField(segment, clause.field), clause.dict)) {
+      if (const auto* reader = readers.Of(clause)) {
         fetching |= reader->Prefetch(clause.term);
       }
     }
@@ -454,17 +474,12 @@ QueryBuilder::ptr BooleanFilter::PrepareSegment(
   const auto advance = [&] {
     child.collector = compound ? compound->Child(idx++) : nullptr;
   };
-  const TermClause* opened = nullptr;
-  const TermReader* reader = nullptr;
+  ClauseReader readers{segment};
   WalkClauses(
     *this,
     [&](std::span<const TermClause> run, Occur occur) {
       advance();
-      if (!opened || !SameField(*opened, run.front())) {
-        opened = &run.front();
-        reader =
-          segment.Field(ResolveField(segment, opened->field), opened->dict);
-      }
+      const auto* const reader = readers.Of(run.front());
       if (!reader) {
         for (size_t i = 0; i != run.size(); ++i) {
           builder.AddTerm(nullptr, kNoPosting, kNoBoost, occur, {});
@@ -545,11 +560,10 @@ void PreparePositiveLeaves(const Filter& filter, const SegmentView& segment,
   }
   const auto& boolean = utils::downCast<BooleanFilter>(filter);
   for (const auto occur : {Occur::Must, Occur::Should}) {
+    ClauseReader readers{segment};
     for (const auto& term : boolean.Terms(occur)) {
-      if (auto query = ByTerm::PrepareSegment(
-            segment, ctx,
-            segment.Field(ResolveField(segment, term.field), term.dict),
-            term.term)) {
+      if (auto query =
+            ByTerm::PrepareSegment(segment, ctx, readers.Of(term), term.term)) {
         sink(std::move(query));
       }
     }

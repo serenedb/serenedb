@@ -37,6 +37,7 @@
 #include "iresearch/index/merge/merge_progress.hpp"
 #include "iresearch/index/merge/merged_terms.hpp"
 #include "iresearch/index/merge/term_split.hpp"
+#include "iresearch/index/path_fields.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/string.hpp"
@@ -54,8 +55,7 @@ PostingsSteps WritePostings(const FlushState& flush_state,
                             const MergeDocMap& inputs, MergedDocOrder order,
                             const MergeProgress& progress,
                             const MergedNormIdMap& merged_norm_ids,
-                            uint64_t keyed_dicts,
-                            std::span<const bstring> paths,
+                            uint64_t keyed_dicts, const PathKeys& paths,
                             std::span<const std::unique_ptr<SplitDict>> splits,
                             PostingsInputs& postings);
 

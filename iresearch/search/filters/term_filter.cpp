@@ -82,7 +82,7 @@ void ByTerm::ExplainStats(const PrepareCollector* collector,
                           explain::StatsIndex& out) const {
   SDB_ASSERT(collector);
   const bytes_view term = options().term;
-  collector->Describe(field().id, [&](size_t) { return term; }, out);
+  collector->Describe(field(), [&](size_t) { return term; }, out);
 }
 
 TermPredicate::ptr ByTerm::CompileTermPredicate() const {

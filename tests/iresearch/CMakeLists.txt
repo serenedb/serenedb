@@ -158,6 +158,7 @@ add_library(
     index/norm_test.cpp
     index/object_store_index_tests.cpp
     index/path_field_tests.cpp
+    index/path_tree_test.cpp
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
@@ -197,6 +198,7 @@ add_library(
     search/nested_filter_test.cpp
     search/ngram_similarity_filter_tests.cpp
     search/optimizer_scorer_test.cpp
+    search/path_filter_test.cpp
     search/pattern_cache_test.cpp
     search/per_node_scorer_test.cpp
     search/phrase_filter_tests.cpp

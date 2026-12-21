@@ -85,6 +85,9 @@ def document():
     pairs = []
     if maybe(0.7):
         pairs.append(("n", number()))
+    if maybe(0.5):
+        pairs.append(("mixed", rng.choice(NUMBERS) if maybe(0.5)
+                      else number()))
     if maybe(0.6):
         pairs.append(("b", boolean()))
     if maybe(0.7):
@@ -124,6 +127,10 @@ def as_number(value):
     return value.value if isinstance(value, Num) else None
 
 
+def as_text_number(value):
+    return float(value) if isinstance(value, str) else as_number(value)
+
+
 def as_boolean(value):
     return value if value is True or value is False else None
 
@@ -139,12 +146,12 @@ def names_in(items):
     return [item.get("name") for item in items if isinstance(item, Obj)]
 
 
-def numeric_checks(forms, keys):
+def numeric_checks(forms, keys, read=as_number):
     def pick():
         return rng.choice(forms)
 
     def value(doc):
-        return as_number(at(doc, keys))
+        return read(at(doc, keys))
 
     checks = []
     for c in CONSTANTS:
@@ -214,11 +221,12 @@ def string_checks(forms, json_form, text_form, keys):
     return checks
 
 
-def element_checks(path, values):
+def element_checks(path, values, form=None):
     checks = []
     for w in rng.sample(WORDS, 3):
         checks.append((
-            f"json_extract(doc::VARCHAR, '{path}') @@ ts_like('{w}')",
+            f"{form or f"json_extract(doc::VARCHAR, '{path}')"} "
+            f"@@ ts_like('{w}')",
             f"list_contains(json_extract_string(doc::VARCHAR, '{path}'), "
             f"'{w}')",
             lambda d, w=w: w in values(d)))
@@ -228,19 +236,23 @@ def element_checks(path, values):
 CHECKS = [
     *numeric_checks(["(doc->'n')::DOUBLE", "(doc->>'n')::DOUBLE",
                      "(doc #>> '{n}')::DOUBLE"], ["n"]),
+    *numeric_checks(["(doc->>'mixed')::DOUBLE", "(doc #>> '{mixed}')::DOUBLE"],
+                    ["mixed"], as_text_number),
     *numeric_checks(["(doc->'o'->'n')::DOUBLE", "(doc #> '{o,n}')::DOUBLE",
                      "(doc #>> '{o,n}')::DOUBLE", "(doc->'o'->>'n')::DOUBLE"],
                     ["o", "n"]),
     *boolean_checks(["(doc->'b')::BOOLEAN", "(doc->>'b')::BOOLEAN"], ["b"]),
     *boolean_checks(["(doc->'o'->'b')::BOOLEAN", "(doc #> '{o,b}')::BOOLEAN",
                      "(doc #>> '{o,b}')::BOOLEAN"], ["o", "b"]),
-    *string_checks(["doc->'s'", "doc #> '{s}'"], "doc->'s'", "doc->>'s'",
+    *string_checks(["(doc->'s')", "doc #> '{s}'"], "(doc->'s')", "doc->>'s'",
                    ["s"]),
-    *string_checks(["doc->'o'->'s'", "doc #> '{o,s}'",
+    *string_checks(["(doc->'o'->'s')", "doc #> '{o,s}'",
                     "json_extract(doc::VARCHAR, '$.o.s')"],
                    "doc #> '{o,s}'", "doc #>> '{o,s}'", ["o", "s"]),
-    *string_checks(["doc->'t'"], "doc->'t'", "doc->>'t'", ["t"]),
+    *string_checks(["(doc->'t')"], "(doc->'t')", "doc->>'t'", ["t"]),
     *element_checks("$.t[*]", lambda d: words_in(at(d, ["t"]))),
+    *element_checks("$.t[*]", lambda d: words_in(at(d, ["t"])),
+                    "(doc->'t')::JSON[]"),
     *element_checks("$.items[*].name",
                     lambda d: names_in(at(d, ["items"]))),
     *element_checks("$[*].s",

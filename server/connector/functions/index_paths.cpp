@@ -20,18 +20,19 @@
 
 #include "connector/functions/index_paths.h"
 
-#include <absl/strings/str_cat.h>
+#include <absl/algorithm/container.h>
 
 #include <functional>
 #include <iresearch/catalog/catalog.hpp>
 #include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/numeric_utils.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/table_function.hpp>
-#include <iresearch/index/json_paths.hpp>
 #include <iresearch/index/path_fields.hpp>
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <string>
@@ -82,56 +83,81 @@ std::unique_ptr<duckdb::FunctionData> IndexPathsBind(
   return nullptr;
 }
 
-std::string RootName(const catalog::InvertedIndexConfig& config,
-                     duckdb::optional_ptr<duckdb::CatalogEntry> relation,
-                     irs::field_id root) {
-  if (relation && relation->type == duckdb::CatalogType::TABLE_ENTRY) {
-    if (const auto* column = FindColumnById(
-          relation->Cast<duckdb::TableCatalogEntry>().GetColumns(),
-          config.ColumnOf(root))) {
-      return std::string{column->Name().GetIdentifierName()};
+struct RootColumn {
+  duckdb::Value name{duckdb::LogicalType::VARCHAR};
+  bool readable = false;
+};
+
+RootColumn RootColumnOf(duckdb::ClientContext& context,
+                        const duckdb::RoleAccess& role,
+                        const catalog::InvertedIndexEntry& index,
+                        const duckdb::CatalogEntry& relation,
+                        irs::field_id root) {
+  using enum duckdb::AclMode;
+  const auto& config = *index.Config();
+  bool readable =
+    static_cast<bool>(duckdb::Check<Select>(context, role, relation));
+  if (relation.type == duckdb::CatalogType::TABLE_ENTRY) {
+    const auto* column =
+      FindColumnById(relation.Cast<duckdb::TableCatalogEntry>().GetColumns(),
+                     config.ColumnOf(root));
+    if (!column) {
+      return {};
     }
+    if (!readable) {
+      const auto logical = column->Logical();
+      readable = static_cast<bool>(duckdb::Check<Select>(
+        context, role,
+        duckdb::PrivilegeTarget::Columns(relation, {&logical, 1})));
+    }
+    return {.name = duckdb::Value{column->Name().GetIdentifierName()},
+            .readable = readable};
   }
-  if (auto text = config.ExpressionText(root); !text.empty()) {
-    return text;
+  const auto key = absl::c_find_if(
+    config.keys, [&](const auto& entry) { return entry.field_id == root; });
+  const auto slot = static_cast<size_t>(key - config.keys.begin());
+  if (slot >= index.parsed_expressions.size()) {
+    return {};
   }
-  return absl::StrCat("col", root);
+  return {.name = duckdb::Value{index.parsed_expressions[slot]->GetName()},
+          .readable = readable};
 }
 
-void AddPaths(duckdb::ClientContext& context,
-              catalog::InvertedIndexEntry& index, IndexPathsState& result) {
+void AddPaths(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
+              const catalog::InvertedIndexEntry& index,
+              IndexPathsState& result) {
   const auto& store = index.Storage() ? index.Storage() : index.SearchStore();
-  const auto& config = index.Config();
-  if (!store || !config) {
+  const auto relation =
+    index.GetRelation(index.catalog.GetCatalogTransaction(context));
+  if (!store || !index.Config() || !relation) {
     return;
   }
   const auto state = store->State();
   if (!state) {
     return;
   }
-  const auto relation =
-    index.GetRelation(index.catalog.GetCatalogTransaction(context));
   const auto position = static_cast<uint32_t>(result.indexes.size());
-  bool listed = false;
+  const auto listed = result.rows.size();
   for (const auto& segment : state->Segments()) {
     const auto* paths = segment.Base().Field(irs::field_limits::kPaths);
     if (!paths) {
       continue;
     }
-    listed = true;
     auto root = irs::field_limits::invalid();
-    duckdb::Value column;
+    RootColumn column;
     for (auto it = paths->iterator(); it->next();) {
       const auto key = it->value();
       if (const auto key_root = irs::PathKeyRoot(key); key_root != root) {
         root = key_root;
-        column = duckdb::Value{RootName(*config, relation, root)};
+        column = RootColumnOf(context, role, index, *relation, root);
       }
-      result.rows.emplace_back(position, segment.Id(), column,
-                               irs::PathText(irs::PathKeyPath(key)));
+      if (column.readable) {
+        result.rows.emplace_back(position, segment.Id(), column.name,
+                                 irs::PathText(irs::PathKeyPath(key)));
+      }
     }
   }
-  if (listed) {
+  if (result.rows.size() != listed) {
     result.indexes.emplace_back(duckdb::Value{index.catalog.GetName()},
                                 duckdb::Value{index.ParentSchemaName()},
                                 duckdb::Value{index.name.GetIdentifierName()});
@@ -141,8 +167,8 @@ void AddPaths(duckdb::ClientContext& context,
 std::unique_ptr<duckdb::GlobalTableFunctionState> IndexPathsInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   auto result = std::make_unique<IndexPathsState>();
-  const duckdb::CatalogEntryRetriever retriever{
-    context, duckdb::Role(context, input.bound_role)};
+  const auto& role = duckdb::Role(context, input.bound_role);
+  const duckdb::CatalogEntryRetriever retriever{context, role};
   const auto holds_indexes = [](duckdb::AttachedDatabase& database) {
     return catalog::IsSereneDB(database.GetCatalog());
   };
@@ -158,7 +184,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IndexPathsInit(
       });
   }
   for (auto& index : indexes) {
-    AddPaths(context, index.get(), *result);
+    AddPaths(context, role, index.get(), *result);
   }
   return result;
 }

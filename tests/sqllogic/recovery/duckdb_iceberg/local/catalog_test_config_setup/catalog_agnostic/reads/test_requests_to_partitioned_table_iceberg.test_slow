@@ -1,18 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-statement ok
-CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
 
 statement ok
-ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
 
 statement ok
-Create schema if not exists my_datalake.default_${__DATABASE__};
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
 
 # Preserve both partition specs and their data files.
 
@@ -85,7 +83,7 @@ statement ok
 SET TimeZone = 'UTC';
 
 statement ok
-call enable_logging(level='debug');
+call enable_logging(level='debug', storage='memory');
 
 # partitioning was evolved, so make sure we get all tuples inserted in both partitioning schemes
 query

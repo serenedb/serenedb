@@ -1,9 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ lineitem_partitioned_l_shipmode
 
 statement ok
 set enable_logging=true
@@ -11,13 +13,9 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
-#FIXME: logging types are not registered to extensions
-onlyif duckdb
+# SereneDB registers the built-in Iceberg logger without loading an extension.
 statement ok
-LOAD iceberg;
-
-statement ok
-CALL enable_logging('Iceberg');
+CALL enable_logging('Iceberg', storage='memory');
 
 statement ok
 CREATE SECRET (
@@ -41,7 +39,7 @@ statement ok
 select
 	*
 from
-	my_datalake.default_${__DATABASE__}.lineitem_partitioned_l_shipmode
+	my_datalake.${__DATABASE__}.lineitem_partitioned_l_shipmode
 where
 	l_shipmode in ('RAIL', 'FOB');
 

@@ -1,18 +1,20 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-statement ok
-CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ spark_written_upper_lower_hugeint_bounds
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
 
 statement ok
-ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
 
 statement ok
-Create schema if not exists my_datalake.default_${__DATABASE__};
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
 
 statement ok
 set enable_logging=true
@@ -24,10 +26,10 @@ statement ok
 SET TimeZone = 'UTC';
 
 statement ok
-drop table if exists my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds;
+drop table if exists my_datalake.${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds;
 
 statement ok
-create table my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds (
+create table my_datalake.${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds (
     id      INTEGER,
     val38_0 HUGEINT
 );
@@ -40,7 +42,7 @@ create table my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_huge
 #   BIGINT max/min and +/-1           -> 8-9 byte boundary
 #   DECIMAL(38,0) max/min             -> full 16 byte blobs
 statement ok
-insert into my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds values
+insert into my_datalake.${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds values
 (1,  0),
 (2,  1),
 (3,  -1),
@@ -66,10 +68,10 @@ statement ok
 begin
 
 statement ok
-set variable manifest_path_duckdb = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds') order by manifest_sequence_number desc limit 1);
+set variable manifest_path_duckdb = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.duckdb_written_upper_lower_hugeint_bounds') order by manifest_sequence_number desc limit 1);
 
 statement ok
-set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.default_${__DATABASE__}.spark_written_upper_lower_hugeint_bounds') order by manifest_sequence_number desc limit 1);
+set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.spark_written_upper_lower_hugeint_bounds') order by manifest_sequence_number desc limit 1);
 
 # compare lower_bounds and upper_bounds blobs between Duckdb and Spark manifests
 query nosort duckdb_hugeint_bounds

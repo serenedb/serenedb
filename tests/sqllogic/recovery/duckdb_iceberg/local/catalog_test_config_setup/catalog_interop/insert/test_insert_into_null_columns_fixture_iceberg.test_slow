@@ -1,18 +1,20 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-statement ok
-CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ test_not_null
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
 
 statement ok
-ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
 
 statement ok
-Create schema if not exists my_datalake.default_${__DATABASE__};
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
 
 statement ok
 CALL enable_logging('HTTP');
@@ -22,7 +24,7 @@ set logging_level='debug'
 
 # first test that we can insert nested types
 statement ok
-insert into my_datalake.default_${__DATABASE__}.test_not_null VALUES (
+insert into my_datalake.${__DATABASE__}.test_not_null VALUES (
 	1,
 	'NULL nested type',
 	{'street': 'duck street', 'city': 'Metropolis', 'zip': '12345'},
@@ -32,7 +34,7 @@ insert into my_datalake.default_${__DATABASE__}.test_not_null VALUES (
 
 # cannot insert null into a nested type that is required
 statement error
-insert into my_datalake.default_${__DATABASE__}.test_not_null VALUES (
+insert into my_datalake.${__DATABASE__}.test_not_null VALUES (
 	1,
 	'NULL nested type',
 	{'street': NULL, 'city': 'Metropolis', 'zip': '12345'},
@@ -45,7 +47,7 @@ insert into my_datalake.default_${__DATABASE__}.test_not_null VALUES (
 
 # cannot insert NULL into primitive type marked NOT NULL
 statement error
-insert into my_datalake.default_${__DATABASE__}.test_not_null VALUES (
+insert into my_datalake.${__DATABASE__}.test_not_null VALUES (
 	1,
 	NULL,
 	{'street': 'duck street', 'city': 'swan city', 'zip': '12345'},

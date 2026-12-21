@@ -1,0 +1,95 @@
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Spark exports each final snapshot beside the test so the SF1 reference and delete files stay paired.
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ lineitem_001_deletes lineitem_partitioned_l_shipmode lineitem_partitioned_l_shipmode_deletes lineitem_sf1_deletes lineitem_sf_01_1_delete lineitem_sf_01_no_deletes --output '$__TEST_DIR__'
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+
+# description: test integration with iceberg catalog read
+
+# The merge-on-read tables must contain delete entries before comparing their visible rows.
+query
+SELECT count(*) > 0 FROM iceberg_metadata('my_datalake.${__DATABASE__}.lineitem_sf1_deletes') WHERE manifest_content = 'DELETE';
+----
+true
+
+query rowsort results_1
+select sum(l_suppkey), min(l_suppkey), max(l_suppkey) from my_datalake.${__DATABASE__}.lineitem_001_deletes;
+----
+
+query rowsort results_1
+select sum(l_suppkey), min(l_suppkey), max(l_suppkey) from read_parquet('${__TEST_DIR__}/lineitem_001_deletes/*.parquet');
+----
+
+# Verify Deletes
+# joins with a table that has deletes.
+query nosort results_2
+select l1_deletes.l_orderkey, count(*) count from
+  my_datalake.${__DATABASE__}.lineitem_sf1_deletes l1_deletes,
+  my_datalake.${__DATABASE__}.lineitem_sf_01_no_deletes l2_no_deletes
+where l1_deletes.l_partkey = l2_no_deletes.l_partkey
+group by l1_deletes.l_orderkey
+order by l1_deletes.l_orderkey, count
+limit 10;
+----
+
+query nosort results_2
+select l1_deletes.l_orderkey, count(*) count from
+    read_parquet('${__TEST_DIR__}/lineitem_sf1_deletes/*.parquet') l1_deletes,
+    read_parquet('${__TEST_DIR__}/lineitem_sf_01_no_deletes/*.parquet') l2_no_deletes
+where l1_deletes.l_partkey = l2_no_deletes.l_partkey
+group by l1_deletes.l_orderkey
+order by l1_deletes.l_orderkey, count
+limit 10
+;
+----
+
+# Verify a single delete
+query nosort result_3
+select l_orderkey, l_partkey, l_suppkey, l_quantity from my_datalake.${__DATABASE__}.lineitem_sf_01_1_delete order by l_partkey, l_orderkey limit 10;
+----
+
+query nosort result_3
+select l_orderkey, l_partkey, l_suppkey, l_quantity from read_parquet('${__TEST_DIR__}/lineitem_sf_01_1_delete/*.parquet') order by l_partkey, l_orderkey limit 10;
+----
+
+query
+select count(*) from my_datalake.${__DATABASE__}.lineitem_sf_01_1_delete where l_orderkey=10053 and l_partkey = 77;
+----
+0
+
+query
+select count(*) from read_parquet('${__TEST_DIR__}/lineitem_sf_01_1_delete/*.parquet') where l_orderkey=10053 and l_partkey = 77;
+----
+0
+
+# Verify reading from large partitioned table
+# add tests for partitioned tables.
+query nosort result_4
+select l_shipmode, count(*) count from my_datalake.${__DATABASE__}.lineitem_partitioned_l_shipmode group by l_shipmode order by count;
+----
+
+query nosort result_4
+select l_shipmode, count(*) count from read_parquet('${__TEST_DIR__}/lineitem_partitioned_l_shipmode/*.parquet') group by l_shipmode order by count;
+----
+
+# Verify reading from large partitioned table with deletes
+query nosort result_5
+select l_shipmode, count(*) count from my_datalake.${__DATABASE__}.lineitem_partitioned_l_shipmode_deletes group by l_shipmode order by count;
+----
+
+query nosort result_5
+select l_shipmode, count(*) count from read_parquet('${__TEST_DIR__}/lineitem_partitioned_l_shipmode_deletes/*.parquet') group by l_shipmode order by count;
+----

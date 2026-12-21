@@ -23,7 +23,7 @@ static bool SuffixFunction(const string_t &str, const string_t &suffix) {
 
 struct SuffixOperator {
 	template <class TA, class TB, class TR>
-	static inline TR Operation(TA left, TB right) {
+	static inline TR Operation(const TA &left, const TB &right) {
 		return SuffixFunction(left, right);
 	}
 };

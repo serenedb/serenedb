@@ -21,7 +21,7 @@ namespace {
 
 struct StripAccentsOperator {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		const auto view = input.AsView();
 		if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
 			return input;

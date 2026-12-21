@@ -63,9 +63,9 @@ idx_t FindStrInStr(const string_t &haystack_s, const string_t &needle_s);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,
                    const duckdb_re2::LiteralFinder &finder);
-string_t SubstringASCII(Vector &result, string_t input, int64_t offset, int64_t length);
-string_t SubstringUnicode(Vector &result, string_t input, int64_t offset, int64_t length);
-string_t SubstringGrapheme(Vector &result, string_t input, int64_t offset, int64_t length);
+string_t SubstringASCII(Vector &result, const string_t &input, int64_t offset, int64_t length);
+string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset, int64_t length);
+string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset, int64_t length);
 //! Whether the offset and length are within the range supported by substring - it throws for values outside of it
 bool SubstringInSupportedRange(int64_t offset, int64_t length);
 std::unique_ptr<BaseStatistics> PropagateStringSliceStats(FunctionStatisticsInput &input, idx_t start_character_index,
@@ -77,12 +77,12 @@ ScalarFunction GetStringContains();
 DUCKDB_API bool Glob(const char *s, idx_t slen, const char *pattern, idx_t plen, bool allow_question_mark = true);
 
 template <class TA, class TR>
-static inline TR Length(TA input) {
+static inline TR Length(const TA &input) {
 	return UnsafeNumericCast<TR>(Utf8CharacterCount(input.GetData(), input.GetSize()));
 }
 
 template <class TA, class TR>
-static inline TR GraphemeCount(TA input) {
+static inline TR GraphemeCount(const TA &input) {
 	auto input_data = input.GetData();
 	auto input_length = input.GetSize();
 	if (irs::utf8_utils::IsAscii(input_data, input_length)) {

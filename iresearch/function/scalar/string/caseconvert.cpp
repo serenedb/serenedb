@@ -28,7 +28,7 @@ string_t ASCIICaseConvert(StringHeap &heap, const char *input_data, idx_t input_
 template <bool IS_UPPER>
 struct CaseConvertOperator {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		const auto view = input.AsView();
 		if (irs::utf8_utils::AsciiPrefix(view.data(), view.size()) == view.size()) {
 			return ASCIICaseConvert<IS_UPPER>(heap, view.data(), view.size());
@@ -49,7 +49,7 @@ void CaseConvertFunction(DataChunk &args, ExpressionState &state, Vector &result
 template <bool IS_UPPER>
 struct CaseConvertOperatorASCII {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		auto input_data = input.GetData();
 		auto input_length = input.GetSize();
 		return ASCIICaseConvert<IS_UPPER>(heap, input_data, input_length);

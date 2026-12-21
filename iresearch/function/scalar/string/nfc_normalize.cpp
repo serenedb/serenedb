@@ -8,7 +8,7 @@ namespace {
 
 struct NFCNormalizeOperator {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
 		constexpr auto FORM = text::NormalizationForm::NFC;
 		const auto view = input.AsView();
 		if (text::Normalizer::IsNormalized(FORM, view)) {

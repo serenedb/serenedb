@@ -355,6 +355,10 @@ if(SDB_FAULT_INJECTION)
 endif()
 
 # TODO(mbkkt) -fnew-alignment=8
+if(SDB_ALLOC STREQUAL "JE")
+    add_compile_definitions(SERENEDB_HAVE_JEMALLOC=1)
+endif()
+
 ################################################################################
 ## FLAGS
 ################################################################################

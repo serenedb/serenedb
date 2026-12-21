@@ -146,4 +146,7 @@ void RenormL2(float* x, size_t n, size_t d) noexcept;
 
 void NormsL2Sqr(const float* x, size_t n, size_t d, float* out) noexcept;
 
+void InnerProducts(const float* x, const float* rows, size_t d, size_t n,
+                   float* out) noexcept;
+
 }  // namespace irs

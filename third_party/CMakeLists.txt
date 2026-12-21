@@ -228,13 +228,6 @@ set(BENCHMARK_CXX_STANDARD ${CMAKE_CXX_STANDARD} CACHE STRING "" FORCE)
 sdb_add_module(benchmark)
 
 ################################################################################
-### fastText library
-################################################################################
-
-# TODO(mbkkt) make it submodule
-add_subdirectory(fastText)
-
-################################################################################
 ### BLAS
 ################################################################################
 add_library(sdb_blas INTERFACE)

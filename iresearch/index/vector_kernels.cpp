@@ -245,4 +245,17 @@ void NormsL2Sqr(const float* x, size_t n, size_t d, float* out) noexcept {
   }
 }
 
+void InnerProducts(const float* x, const float* rows, size_t d, size_t n,
+                   float* out) noexcept {
+  size_t i = 0;
+  for (; i + 4 <= n; i += 4) {
+    const float* y[4] = {rows + i * d, rows + (i + 1) * d, rows + (i + 2) * d,
+                         rows + (i + 3) * d};
+    InnerProduct4(x, y, d, out + i);
+  }
+  for (; i < n; ++i) {
+    out[i] = InnerProduct(x, rows + i * d, d);
+  }
+}
+
 }  // namespace irs

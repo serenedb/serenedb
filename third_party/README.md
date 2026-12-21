@@ -30,8 +30,8 @@ fork introduces, on our version branch.
 config headers: `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`;
 `postgres-cmake` carries the code generated from PostgreSQL.
 
-3 directories in-tree rather than submodules -- historical, to be fixed:
-`fastText`, `llhttp`, `magic_enum`.
+2 directories in-tree rather than submodules -- historical, to be fixed:
+`llhttp`, `magic_enum`.
 
 6 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
 `parquet`, `pdqsort`, `ska_sort`, `tdigest`, `vergesort`.

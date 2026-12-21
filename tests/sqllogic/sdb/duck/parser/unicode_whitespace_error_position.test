@@ -1,63 +1,60 @@
 show-column-names false
 control comparemode duckdb
 
-# description: Preserve original UTF-8 byte offsets after normalizing Unicode whitespace
-
-statement ok
-SET errors_as_json=true;
+# description: Unicode whitespace separates tokens; test_pgwire_raw checks the error positions after it
 
 # ASCII space.
-statement error "position":"7"
+statement error syntax error at or near "\)"
 SELECT );
 
-statement error "position":"20"
+statement error syntax error at or near "\)"
 PREPARE p AS SELECT );
 
 # ASCII space, following a multibyte comment.
-statement error "position":"16"
+statement error syntax error at or near "\)"
 /* é */ SELECT );
 
-statement error "position":"29"
+statement error syntax error at or near "\)"
 PREPARE p AS /* é */ SELECT );
 
 # U+00A0 non-breaking space (two bytes).
-statement error "position":"8"
+statement error syntax error at or near "\)"
 SELECT );
 
-statement error "position":"21"
+statement error syntax error at or near "\)"
 PREPARE p AS SELECT );
 
 # U+00A0 non-breaking space (two bytes), following a multibyte comment.
-statement error "position":"17"
+statement error syntax error at or near "\)"
 /* é */ SELECT );
 
-statement error "position":"30"
+statement error syntax error at or near "\)"
 PREPARE p AS /* é */ SELECT );
 
 # U+2003 em space (three bytes).
-statement error "position":"9"
+statement error syntax error at or near "\)"
 SELECT );
 
-statement error "position":"22"
+statement error syntax error at or near "\)"
 PREPARE p AS SELECT );
 
 # U+2003 em space (three bytes), following a multibyte comment.
-statement error "position":"18"
+statement error syntax error at or near "\)"
 /* é */ SELECT );
 
-statement error "position":"31"
+statement error syntax error at or near "\)"
 PREPARE p AS /* é */ SELECT );
 
 # Consecutive U+00A0 and U+2003 spaces (five bytes).
-statement error "position":"11"
+statement error syntax error at or near "\)"
 SELECT  );
 
-statement error "position":"24"
+statement error syntax error at or near "\)"
 PREPARE p AS SELECT  );
 
 # Consecutive U+00A0 and U+2003 spaces (five bytes), following a multibyte comment.
-statement error "position":"20"
+statement error syntax error at or near "\)"
 /* é */ SELECT  );
 
-statement error "position":"33"
+statement error syntax error at or near "\)"
 PREPARE p AS /* é */ SELECT  );

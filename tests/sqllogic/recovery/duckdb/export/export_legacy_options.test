@@ -33,7 +33,7 @@ EXPORT DATABASE '${__TEST_DIR__}/export_quote' CSV QUOTE '*' FORCE QUOTE *
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_quote/public_t.csv')
 ----
-*a*,*b* *1*,*2* ,*3*
+a,b *1*,*2* ,*3*
 
 statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_null' NULL 'nil'

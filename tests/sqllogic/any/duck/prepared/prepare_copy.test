@@ -50,10 +50,18 @@ PREPARE q3 AS COPY (SELECT * FROM t) TO '${__TEST_DIR__}/res3.csv' (FORMAT CSV, 
 statement ok
 EXECUTE q3('|');
 
+onlyif duckdb
 query
 SELECT trim(replace(content, chr(10), ' ')) FROM read_text('${__TEST_DIR__}/res3.csv');
 ----
 a|b 1|2
+
+# serened writes a header only with HEADER, as PostgreSQL
+skipif duckdb
+query
+SELECT trim(replace(content, chr(10), ' ')) FROM read_text('${__TEST_DIR__}/res3.csv');
+----
+1|2
 
 statement ok
 PREPARE q4 AS COPY t TO '${__TEST_DIR__}/res4.csv' (FORMAT CSV, HEADER $1, DELIMITER $2);

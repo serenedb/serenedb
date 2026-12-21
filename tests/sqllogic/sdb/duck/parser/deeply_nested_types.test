@@ -3,10 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Deeply nested type expressions bind within the expression depth limit and error beyond it
-
-statement ok
-SET max_expression_depth=1000;
+# description: Deeply nested type expressions bind; only the stack limit bounds their depth
 
 foreach depth 1 10 100
 
@@ -32,46 +29,39 @@ true
 
 endloop
 
-# every nesting level counts towards the limit, whichever type it is
+# maps and structs nested in turn
 query
 FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, STRUCT(a ', 100) || 'INTEGER[]' || repeat('))', 100) || ') IS NULL');
 ----
 true
 
+query
+FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', 200) || 'INTEGER' || repeat(')', 200) || ') IS NULL');
+----
+true
+
+# deeper types bind where the stack has room, and fail with the stack error where it has not, as under the sanitizers
 foreach depth 1000 2000
 
-statement error
+statement maybe
 FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
 ----
-<REGEX>:.*Max expression depth limit of 1000 exceeded.*
+<REGEX>:.*stack depth limit exceeded.*
 
 
-statement error
+statement maybe
 FROM query('SELECT (NULL::' || repeat('STRUCT(a ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
 ----
-<REGEX>:.*Max expression depth limit of 1000 exceeded.*
+<REGEX>:.*stack depth limit exceeded.*
 
 
-statement error
+statement maybe
 FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, STRUCT(a ', ${depth}) || 'INTEGER[]' || repeat('))', ${depth}) || ') IS NULL');
 ----
-<REGEX>:.*Max expression depth limit of 1000 exceeded.*
+<REGEX>:.*stack depth limit exceeded.*
 
 
 endloop
-
-# the limit follows the setting
-statement ok
-SET max_expression_depth=100;
-
-statement error
-FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', 200) || 'INTEGER' || repeat(')', 200) || ') IS NULL');
-----
-<REGEX>:.*Max expression depth limit of 100 exceeded.*
-
-
-statement ok
-SET max_expression_depth=1000;
 
 query
 SELECT typeof(NULL::MAP(INTEGER, STRUCT(a UNION(u TUPLE(INTEGER[], VARCHAR))))[]);

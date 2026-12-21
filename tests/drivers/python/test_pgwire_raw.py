@@ -5550,6 +5550,40 @@ def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_b
     assert all_fields(msgs) == [b"0"]
 
 
+@pytest.mark.parametrize(
+    "query, position",
+    [
+        ("SELECT 1, - - ~ 'a'::BIT;", "13"),
+        ("SELECT 1, - @ 'a'::BIT;", "13"),
+        ("SELECT 1, - - @ - 'a'::BIT;", "17"),
+        ("SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))", "42"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))", "74"),
+        ("COPY (SELECT * FROM (SELECT 1 a, 2 b) t PIVOT (sum(b) FOR a IN (1, 1))) TO STDOUT", "48"),
+        ("SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))", "44"),
+        ("CREATE VIEW error_position_v AS SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))", "76"),
+        ("COPY (SELECT * FROM (SELECT 1 a, 2 b) t UNPIVOT (val FOR n IN (missing))) TO STDOUT", "50"),
+        ("SELECT );", "8"),
+        ("PREPARE p AS SELECT );", "21"),
+        ("/* é */ SELECT );", "17"),
+        ("PREPARE p AS /* é */ SELECT );", "30"),
+        ("SELECT );", "9"),
+        ("PREPARE p AS SELECT );", "22"),
+        ("/* é */ SELECT );", "18"),
+        ("PREPARE p AS /* é */ SELECT );", "31"),
+        ("SELECT );", "10"),
+        ("PREPARE p AS SELECT );", "23"),
+        ("/* é */ SELECT );", "19"),
+        ("PREPARE p AS /* é */ SELECT );", "32"),
+        ("SELECT  );", "12"),
+        ("PREPARE p AS SELECT  );", "25"),
+        ("/* é */ SELECT  );", "21"),
+        ("PREPARE p AS /* é */ SELECT  );", "34"),
+    ],
+)
+def test_an_error_position_is_the_one_based_byte_offset_of_its_token(conn, query, position):
+    assert [error.get("P") for error in errors(conn.run(query))] == [position]
+
+
 def test_text_parameters_take_postgres_input_forms(conn):
     conn.parse(
         "input_forms",

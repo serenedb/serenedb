@@ -133,8 +133,11 @@ USE db2.'s2'
 statement error syntax error at or near "'x'"
 USE db2.s2.'x'
 
-statement error Empty schema name not supported
+statement error
 USE ''
+----
+db error: ERROR: Empty schema name in ""
+
 
 statement error SET schema cannot be set to internal schema "temp"
 USE 'temp'

@@ -31,7 +31,7 @@ statement error syntax error at or near "DELIMITERS"
 COPY t TO '${__TEST_DIR__}/out.csv' DELIMITERS '^';
 
 statement ok
-COPY t TO '${__TEST_DIR__}/out.csv' (DELIMITER '^');
+COPY t TO '${__TEST_DIR__}/out.csv' (DELIMITER '^', HEADER true);
 
 # Read back as a single column to check which delimiter was written
 query rowsort

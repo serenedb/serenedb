@@ -111,7 +111,7 @@ SELECT name, type FROM m();
 query
 SELECT [1, 2] list, {'a': 1} struct_val, MAP {1: 2} map_val;
 ----
-[1, 2]	{'a': 1}	{1=2}
+{1,2}	(1)	{"(1,2)"}
 
 # a named window after OVER is still a window reference, not an alias
 query
@@ -227,18 +227,20 @@ SELECT a select FROM t;
 <REGEX>:.*syntax error at or near "select".*
 
 
-statement error
+statement ok
 SELECT a at FROM t;
-----
-<REGEX>:.*syntax error.*
 
 
 # AS and quoting still allow any keyword as alias
 query
-SELECT a AS month, b AS filter, a "over", b `without` FROM t ORDER BY a;
+SELECT a AS month, b AS filter, a "over", b "without" FROM t ORDER BY a;
 ----
 1	2	1	2
 3	4	3	4
+
+# a backtick is an operator character, as in PostgreSQL, not a quote
+statement error syntax error at or near "`"
+SELECT b `without` FROM t;
 
 # the intended clauses keep working
 query

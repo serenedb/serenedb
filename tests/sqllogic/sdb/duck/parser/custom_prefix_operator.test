@@ -93,11 +93,11 @@ SELECT -@ 5;
 <REGEX>:.*Scalar Function with name -@ does not exist.*
 
 
-statement error
+# |/ is PostgreSQL's square root
+query
 SELECT 1 + |/ 4;
 ----
-<REGEX>:.*Scalar Function with name \|/ does not exist.*
-
+3.0
 
 # operators with comparison precedence cannot be used as prefix operators
 statement error
@@ -112,34 +112,22 @@ SELECT count(*) FROM range(3);
 query
 SELECT typeof(-2147483648);
 ----
-BIGINT
+INTEGER
 
 query
 SELECT 1 - -1;
 ----
 2
 
-# nested prefix operators count towards the expression depth limit
+# nested prefix operators
 statement ok
-SET max_expression_depth TO 20;
-
-statement error
 SELECT @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ @ 1;
-----
-<REGEX>:.*Max expression depth limit.*
 
-
-statement error
+statement ok
 SELECT - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - ~ 1;
-----
-<REGEX>:.*Max expression depth limit.*
-
 
 statement ok
 SELECT @ @ 1;
 
 statement ok
 SELECT - - ~ 1;
-
-statement ok
-RESET max_expression_depth;

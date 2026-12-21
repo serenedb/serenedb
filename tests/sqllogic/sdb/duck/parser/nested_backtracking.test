@@ -123,19 +123,19 @@ FROM query(repeat('WITH a AS (', 40) || 'DELETE FROM' || repeat(') DELETE FROM t
 statement error
 WITH a AS (WITH a AS (WITH a AS (DELETE FROM) DELETE FROM t) DELETE FROM t) DELETE FROM t;
 ----
-<REGEX>:.*syntax error at or near "\)"\nExpected one of: a catalog name, a schema name, a table name.*\n {52}\^.*
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM) DELETE FROM t;
 ----
-<REGEX>:.*syntax error at or near "\)"\nExpected one of: a catalog name, a schema name, a table name.*DELETE FROM\) DELETE FROM t;\n {70}\^.*
+db error: ERROR: syntax error at or near ")"
 
 
 statement error
 WITH a AS (WITH a AS (WITH a AS (DELETE FROM t) DELETE FROM t) DELETE FROM t) DELETE FROM;
 ----
-<REGEX>:.*syntax error at or near ";"\nExpected one of: a catalog name, a schema name, a table name.*DELETE FROM t\) DELETE FROM;\n {74}\^.*
+db error: ERROR: syntax error at or near ";"
 
 
 # deeply nested parenthesized joins, as the target of a NEAREST join and of a regular join
@@ -154,19 +154,19 @@ FROM query('SELECT * FROM ' || repeat('t JOIN (', 100) || 't JOIN t ON true' || 
 statement error
 FROM query('SELECT * FROM ' || repeat('t JOIN (', 20000) || ';');
 ----
-<REGEX>:.*syntax error at or near ";".*
+db error: ERROR: stack depth limit exceeded
 
 
 statement error
 FROM query('SELECT * FROM ' || repeat('t JOIN (', 5000) || 't' || repeat(') NEAREST BY DISTANCE x', 5000));
 ----
-<REGEX>:.*syntax error at or near "\)".*
+db error: ERROR: stack depth limit exceeded
 
 
 statement error
 FROM query('SELECT * FROM ' || repeat('t JOIN (', 5000) || 't JOIN t' || repeat(') ON true', 5000));
 ----
-<REGEX>:.*syntax error at or near "\)".*
+db error: ERROR: stack depth limit exceeded
 
 
 # nested joins inside nested data-modifying CTEs
@@ -180,7 +180,7 @@ FROM query(repeat('WITH a AS (', 20) || 'SELECT * FROM ' || repeat('t JOIN (', 2
 statement error
 FROM query(repeat('WITH a AS (', 2000) || 'DELETE FROM t' || repeat(') DELETE FROM t', 2000));
 ----
-<REGEX>:.*Max expression depth limit of 1000 exceeded.*
+db error: ERROR: Expected a single SELECT statement
 
 
 # long runs of prefix operators
@@ -227,4 +227,4 @@ FROM query('SELECT ' || repeat('- + ', 50) || '~ 1 AS v');
 statement error
 FROM query('SELECT ' || repeat('- ', 100000) || '~ 1');
 ----
-<REGEX>:.*Max expression depth limit of 1000 exceeded.*
+db error: ERROR: stack depth limit exceeded

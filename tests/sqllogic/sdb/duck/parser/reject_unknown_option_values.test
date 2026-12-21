@@ -18,20 +18,35 @@ VACUUM (ANALYZE) t;
 statement ok
 VACUUM (ANALYSE) t;
 
-statement error Expected an integer argument for INCREMENT
+statement error
 CREATE SEQUENCE s INCREMENT BY 1.5;
+----
+db error: ERROR: invalid input syntax for type bigint: "1.5"
 
-statement error Expected an integer argument for START
+
+statement error
 CREATE SEQUENCE s START 2.7;
+----
+db error: ERROR: invalid input syntax for type bigint: "2.7"
 
-statement error Expected an integer argument for MAXVALUE
+
+statement error
 CREATE SEQUENCE s MAXVALUE 2.5;
+----
+db error: ERROR: invalid input syntax for type bigint: "2.5"
 
-statement error Expected an integer argument for MINVALUE
+
+statement error
 CREATE SEQUENCE s MINVALUE -2.5;
+----
+db error: ERROR: invalid input syntax for type bigint: "-2.5"
 
-statement error Expected an integer argument for START
+
+statement error
 CREATE SEQUENCE s START WITH 'abc';
+----
+db error: ERROR: invalid input syntax for type bigint: "abc"
+
 
 statement ok
 CREATE SEQUENCE s INCREMENT BY -2 START WITH -1 MINVALUE -100 MAXVALUE -1;

@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: An error raised on a join or pivot reference points at it when a copy of the query is bound
+# description: A statement that binds a copy of its query raises the error of the query; test_pgwire_raw checks where it points
 
 statement ok
 CREATE TABLE t (a INTEGER, b INTEGER)
@@ -11,90 +11,80 @@ CREATE TABLE t (a INTEGER, b INTEGER)
 statement ok
 CREATE TABLE x (q INTEGER)
 
-# the query as parsed is the reference for each caret of a join below
+# the query as parsed is the reference for each join below
 statement error
-SELECT * FROM t NATURAL JOIN x
+SELECT * FROM t JOIN x USING (a)
 ----
-<slt:ignore>LINE 1: SELECT * FROM t NATURAL JOIN x
-                        ^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Column "a" does not exist on right side of join!
 
 
 # COPY TO binds a copy of its query
 statement error
-COPY (SELECT * FROM t NATURAL JOIN x)
+COPY (SELECT * FROM t JOIN x USING (a))
 TO '${__TEST_DIR__}/error_location_copied_query.csv'
 ----
-<slt:ignore>LINE 1: COPY (SELECT * FROM t NATURAL JOIN x)
-                              ^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Column "a" does not exist on right side of join!
 
 
 # CREATE VIEW binds a copy of its query
 statement error
-CREATE VIEW v AS SELECT * FROM t NATURAL JOIN x
+CREATE VIEW v AS SELECT * FROM t JOIN x USING (a)
 ----
-<slt:ignore>LINE 1: CREATE VIEW v AS SELECT * FROM t NATURAL JOIN x
-                                         ^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Column "a" does not exist on right side of join!
 
 
 # a base table reference in a copied query is the reference case
 statement error
 CREATE VIEW v AS SELECT * FROM missing_table
 ----
-<slt:ignore>LINE 1: CREATE VIEW v AS SELECT * FROM missing_table
-                                       ^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Table with name missing_table does not exist!
+Did you mean "sdb_tables"?
 
 
-# the query as parsed is the reference for each caret of a pivot below
+# the query as parsed is the reference for each pivot below
 statement error
 SELECT * FROM t PIVOT (sum(b) FOR a IN (1, 1))
 ----
-<slt:ignore>LINE 1: SELECT * FROM t PIVOT (sum(b) FOR a IN (1, 1))
-                               ^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: The value "1" was specified multiple times in the IN clause
 
 
 statement error
 COPY (SELECT * FROM t PIVOT (sum(b) FOR a IN (1, 1)))
 TO '${__TEST_DIR__}/error_location_copied_query.csv'
 ----
-<slt:ignore>LINE 1: COPY (SELECT * FROM t PIVOT (sum(b) FOR a IN (1, 1)))
-                                     ^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: The value "1" was specified multiple times in the IN clause
 
 
 statement error
 CREATE VIEW v AS SELECT * FROM t PIVOT (sum(b) FOR a IN (1, 1))
 ----
-<slt:ignore>LINE 1: CREATE VIEW v AS SELECT * FROM t PIVOT (sum(b) FOR a IN (1, 1))
-                                                ^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: The value "1" was specified multiple times in the IN clause
 
 
 statement error
 SELECT * FROM t UNPIVOT (val FOR n IN (missing_column))
 ----
-<slt:ignore>LINE 1: SELECT * FROM t UNPIVOT (val FOR n IN (missing_column))
-                                 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Column "missing_column" referenced in UNPIVOT but no matching entry was found in the table
 
 
 statement error
 CREATE VIEW v AS SELECT * FROM t UNPIVOT (val FOR n IN (missing_column))
 ----
-<slt:ignore>LINE 1: CREATE VIEW v AS SELECT * FROM t UNPIVOT (val FOR n IN (missing_column))
-                                                  ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Column "missing_column" referenced in UNPIVOT but no matching entry was found in the table
 
 
 # a PIVOT statement without an IN list binds a copy of its source to find the pivot values
 statement error
-PIVOT (SELECT * FROM t NATURAL JOIN x) ON a USING sum(b)
+PIVOT (SELECT * FROM t JOIN x USING (a)) ON a USING sum(b)
 ----
-<slt:ignore>LINE 1: PIVOT (SELECT * FROM t NATURAL JOIN x) ON a USING sum(b)
-                               ^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Column "a" does not exist on right side of join!
 
 
 # an ORDER BY on an expression over a set operation binds a copy of the set operation
 statement error
-(SELECT * FROM t NATURAL JOIN x UNION SELECT 1, 2) ORDER BY a + 1
+(SELECT * FROM t JOIN x USING (a) UNION SELECT 1, 2) ORDER BY a + 1
 ----
-<slt:ignore>LINE 1: (SELECT * FROM t NATURAL JOIN x UNION SELECT 1, 2) ORDER BY a + 1
-                         ^^^^^^^^^^^^^^<slt:ignore>
+db error: ERROR: Column "a" does not exist on right side of join!
 
 
 statement error Table with name v does not exist

@@ -76,12 +76,13 @@ SELECT ._1;
 
 
 # an underscore after the decimal point starts an alias, not a digit separator
-query
+query error
 SELECT c FROM (SELECT 1._5) t(c);
 ----
-1
+db error: ERROR: Cannot extract field '_5' from expression "1" because it is not a struct, union, map, json or geometry
 
-query
+
+query error
 SELECT _5 FROM (SELECT 1._5);
 ----
-1
+db error: ERROR: Cannot extract field '_5' from expression "1" because it is not a struct, union, map, json or geometry

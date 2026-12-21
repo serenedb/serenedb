@@ -154,11 +154,13 @@ true
 query
 SELECT sql FROM sdb_views() WHERE view_name = 'v';
 ----
-CREATE VIEW v AS SELECT (((j -> 'a') ->> 'b') = 'x') AS r FROM t;
+CREATE VIEW public.v AS SELECT (((j -> 'a') ->> 'b') = 'x') AS r FROM public.t;
 
-# an explicitly parenthesized operand is kept as the operand
-statement error Malformed JSON
+# an explicitly parenthesized operand is kept as the operand: 'a'->>'b' is NULL, while (j->'a')->>'b' would be x
+query
 SELECT j->('a'->>'b') FROM t;
+----
+NULL
 
 # the operand of the last -> extends over the comparison, so this is not a chain
 statement error
@@ -171,56 +173,58 @@ SELECT j->'a' = 'x' FROM t;
 query
 SELECT list_transform([j], lambda x: x->'a'->>'b') FROM t;
 ----
-[x]
+{x}
 
 query
 SELECT list_filter([j], lambda x: x->'a'->>'b' = 'x') FROM t;
 ----
-[{"a": {"b": "x", "c": {"d": "y"}}, "s": "abc"}]
+{"{\\"a\\": {\\"b\\": \\"x\\", \\"c\\": {\\"d\\": \\"y\\"}}, \\"s\\": \\"abc\\"}"}
 
 query
 SELECT list_filter([j], lambda x: x->'a'->>'b' = 'x' AND x->'a'->>'b' <> 'z') = [j] FROM t;
 ----
 true
 
-# the deprecated single-arrow lambda keeps its full-expression body
-statement ok
-SET lambda_syntax = 'ENABLE_SINGLE_ARROW';
-
-query
+# the single-arrow lambda is DuckDB's deprecated syntax, which serened does not take
+query error
 SELECT list_transform([1, 2, 3], x -> x + 1 > 2);
 ----
-[false, true, true]
+db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
 
-query
+
+query error
 SELECT list_filter([1, 2, 3], x -> x > 1 AND x < 3);
 ----
-[2]
+db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
 
-query
+
+query error
 SELECT list_reduce([1, 2, 3], (x, y) -> x + y);
 ----
-6
+db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
 
-query
+
+query error
 SELECT list_transform([j], x -> (x->'a'->>'b') = 'x') FROM t;
 ----
-[true]
+db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+
 
 query
 SELECT j->'a'->>'b' = 'x' FROM t;
 ----
 true
 
-query
+query error
 SELECT list_transform([[j]], x -> list_transform(x, y -> (y->'a'->>'b') || '!')) FROM t;
 ----
-[[x!]]
+db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
+
 
 query
 SELECT list_transform([j], lambda x: CASE WHEN x->'a'->>'b' = 'x' THEN x->'a'->'c'->>'d' END) FROM t;
 ----
-[y]
+{y}
 
 # a lambda body that starts with an arrow chain is parsed as a chain, as before
 statement error
@@ -228,9 +232,6 @@ SELECT list_transform([j], x -> x->>'a') FROM t;
 ----
 <REGEX>:.*Referenced column "x" not found.*
 
-
-statement ok
-SET lambda_syntax = 'DISABLE_SINGLE_ARROW';
 
 query
 SELECT j->'a'->>'b' = 'x' FROM t;

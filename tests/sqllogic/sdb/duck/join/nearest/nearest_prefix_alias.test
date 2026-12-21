@@ -34,7 +34,7 @@ SELECT a.i, p.i FROM a JOIN p : (SELECT i FROM b) EXACT NEAREST 1 BY DISTANCE ab
 3	4
 
 query
-SELECT a.i, p.col0 FROM a JOIN p : VALUES (1), (4) NEAREST 1 BY DISTANCE abs(a.i - p.col0);
+SELECT a.i, p.column1 FROM a JOIN p : VALUES (1), (4) NEAREST 1 BY DISTANCE abs(a.i - p.column1);
 ----
 3	4
 

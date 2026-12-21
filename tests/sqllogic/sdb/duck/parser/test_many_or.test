@@ -1,10 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: Long OR and AND chains do not count towards max_expression_depth
-
-statement ok
-SET max_expression_depth=10
+# description: Long OR and AND chains are flat lists: 20000 terms stay within the stack limit
 
 statement ok
 CREATE TABLE data AS SELECT x FROM range(100) t(x);

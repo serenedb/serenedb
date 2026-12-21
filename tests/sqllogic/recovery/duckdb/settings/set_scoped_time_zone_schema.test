@@ -29,13 +29,17 @@ CREATE TABLE default_tz AS SELECT current_setting('TimeZone') AS tz
 statement ok
 SET SESSION TIME ZONE 'Asia/Tokyo'
 
-statement ok
+# RESET takes no scope, as in PostgreSQL, so the time zone stays
+statement error
 RESET SESSION TIME ZONE
+----
+db error: ERROR: syntax error at or near "ZONE"
+
 
 query
 SELECT current_setting('TimeZone') = (SELECT tz FROM default_tz)
 ----
-true
+f
 
 statement ok
 SET SESSION TIME ZONE 'Asia/Tokyo'
@@ -54,11 +58,14 @@ SET SESSION TIME ZONE DEFAULT
 statement ok
 SET SESSION TIME ZONE LOCAL
 
-statement error SET LOCAL is not implemented
+statement ok
 SET LOCAL TIME ZONE 'UTC'
 
-statement error RESET LOCAL is not implemented
+statement error
 RESET LOCAL TIME ZONE
+----
+db error: ERROR: syntax error at or near "ZONE"
+
 
 # a setting that happens to start with a scope keyword still works
 statement ok
@@ -84,11 +91,11 @@ RESET SESSION SCHEMA
 query
 SELECT current_schema()
 ----
-main
+public
 
 # after a reset the default catalog may differ per test configuration, so use a schema that exists everywhere
 statement ok
-SET SCHEMA 'main'
+SET SCHEMA 'public'
 
 statement ok
 RESET SCHEMA
@@ -96,9 +103,9 @@ RESET SCHEMA
 query
 SELECT current_schema()
 ----
-main
+public
 
-statement error SET LOCAL is not implemented
+statement ok
 SET LOCAL SCHEMA 's1'
 
 statement error cannot be set globally

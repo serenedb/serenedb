@@ -33,7 +33,7 @@ SELECT 1 "${kw}";
 endloop
 
 # reserved and type/function keywords are never bare labels
-foreach kw select from where with order limit at like glob similar asof positional
+foreach kw select from where with order limit like glob similar asof positional
 
 statement error
 SELECT 1 ${kw};
@@ -44,7 +44,7 @@ SELECT 1 ${kw};
 endloop
 
 # a representative sample of bare-label keywords, including ones that only matter in other clauses
-foreach kw type name value key data json text version comment first last nulls rows range groups preceding following unbounded current ties others partition percent sample recursive materialized virtual stored cube rollup sets if exists between values row interval time timestamp struct map columns
+foreach kw type name value key data json text version comment first last nulls rows range groups preceding following unbounded current ties others partition percent sample recursive materialized virtual stored cube rollup sets if exists between values row interval time timestamp struct map columns at
 
 query
 SELECT 1 ${kw};

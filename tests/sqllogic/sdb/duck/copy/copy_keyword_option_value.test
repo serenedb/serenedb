@@ -12,12 +12,15 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE t (a INT);
 
-# BINARY is a type name keyword, so these were syntax errors. They now parse, and fail to find the format.
-statement error Copy Function with name BINARY does not exist
+# BINARY is a type name keyword, so these were syntax errors. They now parse: BINARY is PostgreSQL's binary format, which takes no HEADER.
+statement ok
 COPY t TO '${__TEST_DIR__}/out.bin' (FORMAT BINARY);
 
-statement error Copy Function with name binary does not exist
+statement error
 COPY t FROM '${__TEST_DIR__}/out.bin' (FORMAT binary, HEADER);
+----
+db error: ERROR: cannot specify HEADER in BINARY mode
+
 
 # A reserved keyword is read as a word too, and 'on' casts to BOOLEAN
 statement ok

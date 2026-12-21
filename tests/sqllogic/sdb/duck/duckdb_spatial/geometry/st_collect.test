@@ -1,17 +1,6 @@
 show-column-names false
 
-onlyif duckdb
-statement ok
-LOAD spatial
-
 # Test empty collection
-onlyif duckdb
-query
-SElECT ST_Collect([]);
-----
-010700000000000000
-
-skipif duckdb
 query
 SElECT ST_Collect([]);
 ----
@@ -60,13 +49,6 @@ SElECT ST_Collect([ST_Point(1, 2), NULL, ST_GeomFromText('GEOMETRYCOLLECTION EMP
 0104000000010000000101000000000000000000F03F0000000000000040
 
 # Test with only null
-onlyif duckdb
-query
-SElECT ST_Collect([NULL, NULL]);
-----
-010700000000000000
-
-skipif duckdb
 query
 SElECT ST_Collect([NULL, NULL]);
 ----

@@ -1,17 +1,6 @@
 show-column-names false
 
-onlyif duckdb
-statement ok
-LOAD spatial
-
 # Test empty collection
-onlyif duckdb
-query
-SElECT ST_Collect([]);
-----
-010700000000000000
-
-skipif duckdb
 query
 SElECT ST_Collect([]);
 ----

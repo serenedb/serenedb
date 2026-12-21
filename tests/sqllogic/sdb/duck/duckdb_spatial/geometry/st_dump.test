@@ -1,9 +1,5 @@
 show-column-names false
 
-onlyif duckdb
-statement ok
-LOAD spatial
-
 # Basic test
 query
 SELECT * FROM (

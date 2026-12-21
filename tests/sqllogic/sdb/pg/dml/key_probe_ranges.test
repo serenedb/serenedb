@@ -299,3 +299,42 @@ count	unique_ids	min	max
 
 statement ok
 DROP TABLE kpr_ordered;
+
+statement ok
+CREATE TABLE kpr_prefix (id VARCHAR PRIMARY KEY);
+
+statement ok
+INSERT INTO kpr_prefix VALUES ('prefix99'), ('prefix990001'), ('prefix990064'),
+  ('prefix990512'), ('prefix992048'), ('prefix992048a'), ('prefix999999');
+
+statement ok
+DELETE FROM kpr_prefix WHERE id = 'prefix990064';
+
+statement error
+INSERT INTO kpr_prefix VALUES ('prefix990511'), ('prefix990512');
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_prefix_pkey"
+DETAIL: Key (id)=(prefix990512) already exists.
+
+
+statement error
+INSERT INTO kpr_prefix
+SELECT 'prefix99' || lpad(i::VARCHAR, 4, '0') FROM range(2050, 1, -1) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_prefix_pkey"
+DETAIL: Key (id)=(prefix990512) already exists.
+
+
+statement count 2047
+INSERT INTO kpr_prefix
+SELECT 'prefix99' || lpad(i::VARCHAR, 4, '0') FROM range(2, 2051) t(i)
+WHERE i NOT IN (512, 2048);
+
+query
+SELECT count(*), count(DISTINCT id) AS unique_ids FROM kpr_prefix;
+----
+count	unique_ids
+2053	2053
+
+statement ok
+DROP TABLE kpr_prefix;

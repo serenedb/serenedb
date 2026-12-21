@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -71,6 +69,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.alter_unknown_type ALTER COLUMN 
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.alter_unknown_type ALTER COLUMN s.v TYPE ${type};
 
+# SereneDB renders a VARIANT boolean as true. The plain boolean checks below still return t.
 # Check the actual bound field types on the row committed before the promotion.
 query
 SELECT
@@ -86,7 +85,7 @@ FROM my_datalake.default_${__DATABASE__}.alter_unknown_type,
      (SELECT "${type}" AS v FROM unknown_type_values) expected
 WHERE id = 1;
 ----
-t	t
+true	true
 
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.alter_unknown_type
@@ -149,7 +148,7 @@ SELECT
 FROM my_datalake.default_${__DATABASE__}.alter_unknown_type_containers,
      (SELECT "${type}" AS v FROM unknown_type_values) expected;
 ----
-t	t	t
+true	true	true
 
 # Verify values, not only successful insertion or the new schema.
 query

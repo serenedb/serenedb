@@ -1,10 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-skipif postgres
+# This recovery test runs on SereneDB, which supports the insertion order setting.
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -30,6 +29,7 @@ statement ok
 CREATE TABLE my_datalake.default_${__DATABASE__}.test_create_table_sorted_by (a int, b int)
 SORTED BY (a);
 
+# Iceberg metadata fields are VARIANT values. SereneDB returns their strings with JSON quotes.
 # Sort order id 0 is reserved for the unsorted order, so a table created sorted starts at 1.
 # A bare sort key uses the configured default direction and null order.
 query
@@ -42,7 +42,7 @@ FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_creat
 unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
 WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
 ----
-1	identity	asc	nulls-last
+1	"identity"	"asc"	"nulls-last"
 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.test_create_table_sorted_by values (4, 40), (2, 20), (3, 30), (1, 10);
@@ -88,7 +88,7 @@ FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_creat
 unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
 WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
 ----
-2	identity	desc	nulls-last
+2	"identity"	"desc"	"nulls-last"
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.test_create_table_sorted_by;
@@ -110,7 +110,7 @@ FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_creat
 unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
 WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
 ----
-year	identity
+"year"	"identity"
 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.test_create_table_sorted_by_multi values
@@ -159,7 +159,7 @@ FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_ctas_
 unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
 WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
 ----
-1	identity	asc	nulls-last
+1	"identity"	"asc"	"nulls-last"
 
 statement ok
 set variable file_path = (

@@ -29,15 +29,27 @@ jobs:
       contents: read
       pull-requests: write
       statuses: write
-    env:
-      BENCHMARKS: clickbench searchbench search-benchmark-game vectorbench
     steps:
+      - name: Checkout the CI scripts of the base branch
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/ci
+            tests/bench
+            tests/drivers/harness
+
+      - name: Draw the benchmark boxes
+        if: github.event_name == 'pull_request_target'
+        run: python3 scripts/ci/bench_trigger.py form > "$RUNNER_TEMP/bench-form.md"
+
       - name: Post the CI comments and the fork notice
         if: github.event_name == 'pull_request_target'
         uses: actions/github-script@v9
         with:
           script: |
-            const BENCHMARKS = process.env.BENCHMARKS.split(' ');
+            const benchForm = require('fs').readFileSync(`${process.env.RUNNER_TEMP}/bench-form.md`, 'utf8').trimEnd();
             const body = [
               '<!-- serenedb-ci-trigger -->',
               '### CI Triggers',
@@ -54,10 +66,7 @@ jobs:
               '- [ ] BigLake tests (sqllogic + recovery + stress against the real catalog)',
               '- Flaky check runs: 1 (the tests the diff changes run this many times in every config; any failing run makes the test flaky)',
               '',
-              '#### Benchmarks (a release build against its merge base, on a build machine the job has to itself while it measures; they report as "serenedb | benchmarks", which is not the merge check)',
-              ...BENCHMARKS.map(name => `- [ ] ${name}`),
-              '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m; every benchmark when none is ticked)',
-              '- [ ] Benchmarks only (the ticked benchmarks, every one when none is ticked, without the build & test configs)',
+              benchForm,
               '',
               '---',
               '- [ ] **Trigger Jobs**',
@@ -123,6 +132,13 @@ jobs:
             core.setOutput('base_ref', pr.base.ref);
             core.setOutput('is_fork', (pr.head.repo.full_name !== pr.base.repo.full_name).toString());
 
+      - name: Read the benchmark boxes
+        id: bench
+        if: steps.pr-info.conclusion == 'success'
+        env:
+          BODY: ${{ github.event.comment.body }}
+        run: printf '%s' "$BODY" | python3 scripts/ci/bench_trigger.py parse >> "$GITHUB_OUTPUT"
+
       - name: Parse options and trigger build
         if: steps.pr-info.conclusion == 'success'
         env:
@@ -130,10 +146,12 @@ jobs:
           PR_SHA: ${{ steps.pr-info.outputs.sha }}
           BASE_REF: ${{ steps.pr-info.outputs.base_ref }}
           IS_FORK: ${{ steps.pr-info.outputs.is_fork }}
+          BENCH_CONFIG: ${{ steps.bench.outputs.config }}
+          BENCH_ONLY: ${{ steps.bench.outputs.only }}
+          BENCH_SUMMARY: ${{ steps.bench.outputs.summary }}
         uses: actions/github-script@v9
         with:
           script: |
-            const BENCHMARKS = process.env.BENCHMARKS.split(' ');
             const comment = context.payload.comment;
             const body = comment.body || '';
             const branch = process.env.PR_BRANCH;
@@ -152,13 +170,9 @@ jobs:
             const biglake = isChecked('BigLake tests');
             const iresearchSanitizers = isChecked('iresearch sanitizers');
             const devOnly = isChecked('Dev only');
-            const benchLarge = isChecked('Large scale');
-            const benchOnly = isChecked('Benchmarks only');
-            let benches = BENCHMARKS.filter(name => isChecked(name));
-            if ((benchLarge || benchOnly) && benches.length === 0) {
-              benches = BENCHMARKS;
-            }
-            const bench = benches.length === BENCHMARKS.length ? 'all' : benches.join(' ');
+            const benchConfig = JSON.parse(process.env.BENCH_CONFIG);
+            const benchOnly = process.env.BENCH_ONLY === 'true';
+            const bench = benchConfig.BENCH;
             const flakyRuns = Math.min(10, Math.max(1, Number(body.match(/Flaky check runs:\s*(\d+)/)?.[1] ?? 1)));
 
             const { owner, repo } = context.repo;
@@ -206,7 +220,8 @@ jobs:
                   FLAKY_RUNS: flakyRuns,
                   PG_REGRESS: pgRegress,
                   BENCH: bench,
-                  BENCH_SCALE: benchLarge ? 'large' : 'ci',
+                  BENCH_SCALE: benchConfig.BENCH_SCALE,
+                  ...(benchConfig.BENCH_AWS.length ? { BENCH_AWS: benchConfig.BENCH_AWS } : {}),
                 }),
               },
             });
@@ -237,7 +252,7 @@ jobs:
 
             const opts = [
               allArch && 'all architectures',
-              bench && `benchmarks ${bench}${benchLarge ? ' large' : ''}${benchOnly ? ' only' : ''}`,
+              process.env.BENCH_SUMMARY,
               biglake && 'biglake',
               bugfix && 'bugfix',
               corpus && 'corpus',

@@ -46,11 +46,12 @@ def plan(reg, benchmark, machines, scales, storages=""):
         raise SystemExit(f"{benchmark} runs on {', '.join(allowed)}, or all of them, not {' '.join(unknown)}")
     if benchmark in WHOLE_DATA:
         scales = "full"
-    if benchmark == "clickbench":
-        storages = storages or "serenedb"
-        bad = [s for s in storages.split() if not s.startswith("serenedb")]
+    offered = reg.get("storages", {}).get(benchmark)
+    if offered:
+        storages = storages or next(iter(offered))
+        bad = [s for s in storages.split() if s not in offered]
         if bad:
-            raise SystemExit(f"a storage of clickbench is a SereneDB entry of serenedb/ClickBench, not {' '.join(bad)}")
+            raise SystemExit(f"{benchmark} stores its data as {', '.join(offered)}, not {' '.join(bad)}")
     elif storages.split():
         raise SystemExit(f"{benchmark} has one storage")
     if benchmark in DATASET_SCALES:
@@ -75,7 +76,7 @@ def main(argv=None):
     ap.add_argument("--machines", default="", help="machine types of the benchmark, or all; none: its first one")
     ap.add_argument("--scale", default="ci", help="ci, large, a scale factor of tpch and tpcds, "
                     "or a dataset of searchbench or vectorbench by its rows such as 1b")
-    ap.add_argument("--storage", default="", help="clickbench: entries of serenedb/ClickBench, serenedb by default")
+    ap.add_argument("--storage", default="", help="the storages of the benchmark in bench_machines.json, its first by default")
     args = ap.parse_args(argv)
     runs = plan(registry(), args.benchmark, args.machines, args.scale, args.storage)
     sha, pr = resolve(args.target, args.repo)

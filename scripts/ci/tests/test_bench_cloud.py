@@ -13,6 +13,7 @@ REG = {
     "machines": {"a.small": {"arch": "x64"}, "b.large": {"arch": "x64"}, "g.arm": {"arch": "arm64"}},
     "benchmarks": {"tpch": ["a.small", "g.arm"], "clickbench": ["a.small", "b.large", "g.arm"],
                    "searchbench": ["b.large"]},
+    "storages": {"clickbench": {"serenedb": "table", "serenedb-parquet": "Parquet, one file"}},
 }
 
 
@@ -97,7 +98,7 @@ def test_clickbench_runs_all_of_its_data_once_per_storage():
     runs = bench_cloud.plan(REG, "clickbench", "a.small g.arm", "", "serenedb serenedb-parquet serenedb")
     assert [(r["machine"], r["storage"]) for r in runs] == [
         ("a.small", "serenedb"), ("a.small", "serenedb-parquet"), ("g.arm", "serenedb"), ("g.arm", "serenedb-parquet")]
-    with pytest.raises(SystemExit, match="SereneDB entry of serenedb/ClickBench, not duckdb"):
+    with pytest.raises(SystemExit, match="clickbench stores its data as serenedb, serenedb-parquet, not duckdb"):
         bench_cloud.plan(REG, "clickbench", "all", "", "serenedb duckdb")
 
 

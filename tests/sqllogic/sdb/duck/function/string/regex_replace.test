@@ -4,20 +4,18 @@ control comparemode duckdb
 # description: regex replace test
 
 # dot matches newline
-# serened skips the empty match at the end of the text, where PostgreSQL replaces it too (https://github.com/serenedb/serenedb/issues/3394)
 query
 SELECT regexp_replace('hello
 world', '.*', 'x', 'sg')
 ----
-x
+xx
 
-# the result here is a single row with a newline ('x\nx')
+# the result here is a single row with a newline ('xx\nxx')
 # this is a bit complicated to check in sqllogictest, so we use a JOIN with a count
 # to verify the correct result
-# as above: PostgreSQL also replaces the empty matches after hello and after world
 query
-SELECT COUNT(*) FROM (SELECT 'x
-x') t1(a) JOIN (SELECT regexp_replace('hello
+SELECT COUNT(*) FROM (SELECT 'xx
+xx') t1(a) JOIN (SELECT regexp_replace('hello
 world', '.*', 'x', 'ng')) t2(a) USING (a)
 ----
 1

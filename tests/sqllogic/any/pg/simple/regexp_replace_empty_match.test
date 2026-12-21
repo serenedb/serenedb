@@ -1,0 +1,26 @@
+query
+SELECT regexp_replace('abc', 'b*', 'X', 'g') AS after_match, regexp_replace('aaa', 'a*', 'X', 'g') AS at_end,
+       regexp_replace('abc', 'x*', '-', 'g') AS only_empty, regexp_replace('', 'x*', '-', 'g') AS empty_text;
+----
+after_match	at_end	only_empty	empty_text
+XaXXcX	XX	-a-b-c-	-
+
+
+query
+SELECT regexp_replace('дéя', 'é*', '<\&>', 'g') AS multibyte, regexp_replace('abab', '(b*)', '[\1]', 'g') AS groups,
+       regexp_replace('abc', '^a*', 'X', 'g') AS anchored, regexp_replace('abc', 'c*$', 'X', 'g') AS last;
+----
+multibyte	groups	anchored	last
+<>д<é><>я<>	[]a[b][]a[b][]	Xbc	abXX
+
+
+query
+SELECT s, p, regexp_replace(s, p, '#', 'g') AS replaced, regexp_count(s, p) AS matches
+FROM (VALUES ('a  b', ' *'), ('aaa', 'a*'), ('abc', 'b*'), ('abc', 'x*'), ('abcabc', 'b')) t(s, p) ORDER BY s COLLATE "C", p COLLATE "C";
+----
+s	p	replaced	matches
+a  b	 *	#a##b#	4
+aaa	a*	##	2
+abc	b*	#a##c#	4
+abc	x*	#a#b#c#	4
+abcabc	b	a#ca#c	2

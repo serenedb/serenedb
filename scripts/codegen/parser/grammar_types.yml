@@ -1233,6 +1233,7 @@ String:
     - QualifiedOperator
     - QualifiedOperatorContents
     - QuestionMarkOperator
+    - OtherOperator
     - ColIdDot
     - AnyOperatorLiteral
     - BitOperator
@@ -1922,19 +1923,19 @@ overrides:
   InPredicate:
     type: "BetweenInLikeOperator"
     by_value: true
-  OtherOperator:
-    type: "ParsedOperator"
-    by_value: true
-  AnyAllParsedOperator:
-    type: "ParsedOperator"
-    by_value: true
-  NamedOtherOperator:
-    type: "ParsedOperator"
-    by_value: true
   OtherOperatorTail:
     type: "OtherOperatorTail"
     by_value: true
-  AnyAllSubqueryTail:
+  AnyAllTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  AnyAllOperand:
+    type: "OtherOperatorTail"
+    by_value: true
+  AnyAllSubquery:
+    type: "OtherOperatorTail"
+    by_value: true
+  AnyAllList:
     type: "OtherOperatorTail"
     by_value: true
   OtherOperatorExpressionTail:

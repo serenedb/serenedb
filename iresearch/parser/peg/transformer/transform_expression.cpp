@@ -1743,24 +1743,38 @@ PEGTransformerFactory::TransformCustomPrefixExpression(PEGTransformer &transform
 	return TransformOperatorFunction(custom_prefix_operator, std::move(children));
 }
 
-OtherOperatorTail PEGTransformerFactory::TransformAnyAllSubqueryTail(PEGTransformer &transformer,
-                                                                     ParsedOperator any_all_parsed_operator,
-                                                                     std::unique_ptr<TableRef> subquery_reference) {
+OtherOperatorTail PEGTransformerFactory::TransformAnyAllTail(PEGTransformer &transformer,
+                                                             const std::pair<std::string, bool> &any_all_operator,
+                                                             OtherOperatorTail any_all_operand) {
+	any_all_operand.op.name = any_all_operator.first;
+	any_all_operand.op.is_any_all = true;
+	any_all_operand.op.is_any = any_all_operator.second;
+	return any_all_operand;
+}
+
+OtherOperatorTail PEGTransformerFactory::TransformAnyAllSubquery(PEGTransformer &transformer,
+                                                                 std::unique_ptr<TableRef> subquery_reference) {
 	auto subquery = std::make_unique<SubqueryExpression>();
 	subquery->GetSubqueryTypeMutable() = SubqueryType::SCALAR;
 	subquery->SubqueryMutable() = std::move(subquery_reference->Cast<SubqueryRef>().subquery);
 	OtherOperatorTail result;
-	result.op = std::move(any_all_parsed_operator);
 	result.expression = std::move(subquery);
 	result.is_subquery = true;
 	return result;
 }
 
+OtherOperatorTail PEGTransformerFactory::TransformAnyAllList(PEGTransformer &transformer,
+                                                             std::unique_ptr<ParsedExpression> bitwise_expression) {
+	OtherOperatorTail result;
+	result.expression = std::move(bitwise_expression);
+	return result;
+}
+
 OtherOperatorTail PEGTransformerFactory::TransformOtherOperatorExpressionTail(PEGTransformer &transformer,
-                                                                              ParsedOperator other_operator,
+                                                                              const std::string &other_operator,
                                                                               std::unique_ptr<ParsedExpression> bitwise_expression) {
 	OtherOperatorTail result;
-	result.op = std::move(other_operator);
+	result.op.name = other_operator;
 	result.expression = std::move(bitwise_expression);
 	return result;
 }
@@ -1807,21 +1821,6 @@ ArrowBody PEGTransformerFactory::TransformArrowFullBody(PEGTransformer &transfor
                                                         std::unique_ptr<ParsedExpression> logical_or_expression) {
 	ArrowBody result;
 	result.expression = std::move(logical_or_expression);
-	return result;
-}
-
-ParsedOperator PEGTransformerFactory::TransformAnyAllParsedOperator(PEGTransformer &transformer,
-                                                                    const std::pair<std::string, bool> &any_all_operator) {
-	ParsedOperator result;
-	result.name = any_all_operator.first;
-	result.is_any_all = true;
-	result.is_any = any_all_operator.second;
-	return result;
-}
-
-ParsedOperator PEGTransformerFactory::TransformNamedOtherOperator(PEGTransformer &transformer, const std::string &child) {
-	ParsedOperator result;
-	result.name = child;
 	return result;
 }
 

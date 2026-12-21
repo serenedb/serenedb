@@ -251,8 +251,11 @@ BetweenAsymmetric <- 'ASYMMETRIC'
 # LEVEL 8
 OtherOperatorExpression <- InfixOtherOperatorExpression
 InfixOtherOperatorExpression <- BitwiseExpression OtherOperatorTail*
-OtherOperatorTail <- AnyAllSubqueryTail / OtherOperatorExpressionTail / SingleArrowTail
-AnyAllSubqueryTail <- AnyAllParsedOperator SubqueryReference
+OtherOperatorTail <- AnyAllTail / OtherOperatorExpressionTail / SingleArrowTail
+AnyAllTail <- AnyAllOperator AnyAllOperand
+AnyAllOperand <- AnyAllSubquery / AnyAllList
+AnyAllSubquery <- SubqueryReference
+AnyAllList <- BitwiseExpression
 OtherOperatorExpressionTail <- OtherOperator BitwiseExpression
 # '->' is the lambda arrow or the JSON extract operator. Its operand extends as far as possible (the lambda body),
 # unless another arrow follows directly: then the arrows chain to the left, like in PostgreSQL.
@@ -262,11 +265,7 @@ ArrowChainBody <- BitwiseExpression ArrowChainTail+
 ArrowChainTail <- DoubleArrowTail / SingleArrowTail
 DoubleArrowTail <- '->>' BitwiseExpression
 ArrowFullBody <- LogicalOrExpression
-OtherOperator <-
-    AnyAllParsedOperator / NamedOtherOperator
-AnyAllParsedOperator <- AnyAllOperator
-NamedOtherOperator <-
-    QualifiedOperator / OperatorLiteral / QuestionMarkOperator
+OtherOperator <- QualifiedOperator / OperatorLiteral / QuestionMarkOperator
 QuestionMarkOperator <- '?' AnyOperatorLiteral
 OperatorLiteral <- Identifier
 AnyOperatorLiteral <- Identifier

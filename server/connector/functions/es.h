@@ -26,6 +26,8 @@
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/storage/arena_allocator.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -89,6 +91,37 @@ struct EsBatch {
 
   void Parse(duckdb::ClientContext& context, std::string_view index,
              std::string_view body, size_t capacity);
+};
+
+std::string_view EsActionName(EsAction action);
+
+struct EsPendingInserts {
+  std::vector<EsWriteItem*> items;
+  size_t bytes = 0;
+};
+
+struct EsWriteGroup {
+  EsPendingInserts inserts;
+  EsPendingInserts creates;
+  std::vector<EsWriteItem*> deletes;
+  irs::containers::FlatHashSet<std::string_view> ids;
+};
+
+class EsWriteGroups {
+ public:
+  explicit EsWriteGroups(std::span<EsWriteItem> items) : _items{items} {}
+
+  EsWriteGroup* Next();
+
+ private:
+  using Groups = irs::containers::FlatHashMap<std::string_view,
+                                              std::unique_ptr<EsWriteGroup>>;
+  std::span<EsWriteItem> _items;
+  size_t _position = 0;
+  EsWriteGroup _first;
+  Groups _other;
+  std::optional<Groups::iterator> _next;
+  EsWriteGroup* _full = nullptr;
 };
 
 struct EsBulkItem {

@@ -1,0 +1,18 @@
+# DOCS_TEST: bulk_actions
+
+# DOCS_TEST_BODY
+
+query
+SELECT ordinal, action, _index, _id, batch_start
+FROM sdb_es_bulk_actions('articles', '{"index":{"_id":"a"}}
+{"title":"Search"}
+{"create":{"_id":"b"}}
+{"title":"Ranking"}
+{"delete":{"_id":"a"}}
+')
+ORDER BY ordinal;
+----
+ordinal	action	_index	_id	batch_start
+1	index	articles	a	1
+2	create	articles	b	1
+3	delete	articles	a	3

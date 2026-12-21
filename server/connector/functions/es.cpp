@@ -65,6 +65,7 @@
 #include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/serializer.hpp>
@@ -1434,14 +1435,6 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
                     ERR_MSG("index is missing"));
   }
-  if (arena && item.id.empty() && !item.error) {
-    if (item.action == EsAction::Delete) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
-                      ERR_MSG("id is missing"));
-    }
-    item.id = GenerateEsDocId(*arena->Make<std::array<char, kEsDocIdSize>>());
-    item.generated = true;
-  }
   if (!id_token.empty() && id_token.front() == '"') {
     return id_token.substr(1, id_token.rfind('"') - 1);
   }
@@ -1644,6 +1637,91 @@ void EsBulkExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
   output.SetChildCardinality(row);
 }
 
+struct EsActionsState final : duckdb::GlobalTableFunctionState {
+  EsBatch batch;
+  std::vector<int64_t> starts;
+  size_t position = 0;
+
+  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
+    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+    const auto& data = input.bind_data->Cast<EsIndexBindData>();
+    auto state = std::make_unique<EsActionsState>();
+    const std::string_view padded{data.body};
+    state->batch.Parse(
+      context, data.index,
+      padded.substr(0, padded.size() - simdjson::SIMDJSON_PADDING),
+      padded.size());
+    auto& items = state->batch.items;
+    state->starts.resize(items.size());
+    EsWriteGroups groups{items};
+    while (auto* group = groups.Next()) {
+      const auto parts = {&group->inserts.items, &group->creates.items,
+                          &group->deletes};
+      const auto* first = items.data() + items.size();
+      for (const auto* part : parts) {
+        if (!part->empty() && part->front() < first) {
+          first = part->front();
+        }
+      }
+      for (const auto* part : parts) {
+        for (const auto* item : *part) {
+          state->starts[item - items.data()] = first - items.data() + 1;
+        }
+      }
+    }
+    return state;
+  }
+};
+
+std::unique_ptr<duckdb::FunctionData> EsActionsBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
+  std::vector<duckdb::LogicalType>& return_types,
+  std::vector<duckdb::Identifier>& names) {
+  auto data = BindIndexArgs(input);
+  if (input.inputs[1].IsNull()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("bulk body cannot be NULL"));
+  }
+  data->Cast<EsIndexBindData>().body.append(simdjson::SIMDJSON_PADDING, ' ');
+  names = {"ordinal", "action",      "_index", "_id",
+           "_source", "batch_start", "error"};
+  return_types = {duckdb::LogicalType::BIGINT,  duckdb::LogicalType::VARCHAR,
+                  duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
+                  duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT,
+                  duckdb::LogicalType::VARCHAR};
+  return data;
+}
+
+void EsActionsExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
+                      duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<EsActionsState>();
+  const auto& items = state.batch.items;
+  const auto count =
+    std::min<size_t>(items.size() - state.position, STANDARD_VECTOR_SIZE);
+  auto* ordinal = duckdb::FlatVector::GetDataMutable<int64_t>(output.data[0]);
+  auto* start = duckdb::FlatVector::GetDataMutable<int64_t>(output.data[5]);
+  for (size_t row = 0; row < count; ++row, ++state.position) {
+    const auto& item = items[state.position];
+    ordinal[row] = static_cast<int64_t>(state.position + 1);
+    SetString(output.data[1], row, EsActionName(item.action));
+    SetString(output.data[2], row, item.index);
+    SetString(output.data[3], row, item.id);
+    if (item.action == EsAction::Delete) {
+      duckdb::FlatVector::ValidityMutable(output.data[4]).SetInvalid(row);
+    } else {
+      SetString(output.data[4], row, item.source);
+    }
+    if (item.error) {
+      duckdb::FlatVector::ValidityMutable(output.data[5]).SetInvalid(row);
+      SetString(output.data[6], row, irs::pg::ToSqlError(*item.error).errmsg);
+    } else {
+      start[row] = state.starts[state.position];
+      duckdb::FlatVector::ValidityMutable(output.data[6]).SetInvalid(row);
+    }
+  }
+  output.SetChildCardinality(count);
+}
+
 void EsRefreshExecute(duckdb::ClientContext& context,
                       duckdb::TableFunctionInput& input,
                       duckdb::DataChunk& output) {
@@ -1683,6 +1761,62 @@ std::unique_ptr<duckdb::FunctionData> EsRefreshBind(
 
 }  // namespace
 
+std::string_view EsActionName(EsAction action) {
+  switch (action) {
+    case EsAction::Index:
+      return "index";
+    case EsAction::Create:
+      return "create";
+    case EsAction::Delete:
+      return "delete";
+  }
+  SDB_UNREACHABLE();
+}
+
+EsWriteGroup* EsWriteGroups::Next() {
+  if (_next) {
+    return *_next == _other.end() ? nullptr : (*_next)++->second.get();
+  }
+  if (_full) {
+    for (auto* part : {&_full->inserts, &_full->creates}) {
+      part->items.clear();
+      part->bytes = 0;
+    }
+    _full->deletes.clear();
+    _full->ids.clear();
+  }
+  for (; _position < _items.size(); ++_position) {
+    auto& item = _items[_position];
+    if (item.error) {
+      continue;
+    }
+    auto& group = [&]() -> EsWriteGroup& {
+      if (item.index == _items.front().index) {
+        return _first;
+      }
+      auto& slot = _other[item.index];
+      if (!slot) {
+        slot = std::make_unique<EsWriteGroup>();
+      }
+      return *slot;
+    }();
+    if (!item.generated && !group.ids.emplace(item.id).second) {
+      _full = &group;
+      return _full;
+    }
+    if (item.action == EsAction::Delete) {
+      group.deletes.push_back(&item);
+    } else {
+      auto& part =
+        item.action == EsAction::Create ? group.creates : group.inserts;
+      part.items.push_back(&item);
+      part.bytes += item.wire_bytes;
+    }
+  }
+  _next = _other.begin();
+  return &_first;
+}
+
 void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
                     std::string_view body, size_t capacity) {
   if (!body.empty() && body.back() != '\n') {
@@ -1693,6 +1827,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
   items.reserve(static_cast<size_t>(absl::c_count(body, '\n')) / 2);
   auto& arena = storage.emplace(duckdb::BufferAllocator::Get(context));
   utils::JsonParser json;
+  BulkIds generated;
   size_t line = 0;
   size_t pos = 0;
   while (pos < body.size()) {
@@ -1708,6 +1843,17 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
     auto& item = items.emplace_back();
     item.index = index;
     ParseAction(&arena, item, json, body.substr(0, start), true);
+    if (item.id.empty() && !item.error) {
+      if (item.action == EsAction::Delete) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                        ERR_MSG("id is missing"));
+      }
+      const auto id = generated.Next();
+      auto* bytes = duckdb::char_ptr_cast(arena.Allocate(id.size()));
+      std::memcpy(bytes, id.data(), id.size());
+      item.id = {bytes, id.size()};
+      item.generated = true;
+    }
     if (item.action != EsAction::Delete) {
       if (pos == body.size()) {
         ThrowMalformedAction(line + 1, "document is missing");
@@ -1778,6 +1924,11 @@ void RegisterEsFunctions(duckdb::DatabaseInstance& db) {
                              EsBulkExecute,     EsBulkBind,
                              EsBulkState::Init, EsBulkLocalState::Init};
   loader.AddFunction(std::move(bulk));
+  loader.AddFunction(duckdb::TableFunction{"sdb_es_bulk_actions",
+                                           {kVarchar, kVarchar},
+                                           EsActionsExecute,
+                                           EsActionsBind,
+                                           EsActionsState::Init});
   for (auto arguments : {std::vector<duckdb::LogicalType>{kVarchar},
                          std::vector<duckdb::LogicalType>{
                            kVarchar, duckdb::LogicalType::BOOLEAN}}) {

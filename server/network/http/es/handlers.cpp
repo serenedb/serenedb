@@ -300,95 +300,24 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
   co_return {};
 }
 
-struct PendingInserts {
-  std::vector<EsWriteItem*> items;
-  size_t bytes = 0;
-
-  void Add(EsWriteItem& item) {
-    items.push_back(&item);
-    bytes += item.wire_bytes;
-  }
-};
-
-struct PendingWrites {
-  PendingInserts inserts;
-  PendingInserts creates;
-  std::vector<EsWriteItem*> deletes;
-  irs::containers::FlatHashSet<std::string_view> ids;
-
-  yaclib::Task<> Flush(RequestContext& ctx, const char* limit) {
-    for (auto* group : {&inserts, &creates}) {
-      if (!group->items.empty()) {
-        co_await ApplyInserts(ctx, group->items, limit, group->bytes);
-        group->items.clear();
-        group->bytes = 0;
+yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsWriteItem> items,
+                          const char* limit) {
+  connector::EsWriteGroups groups{items};
+  while (auto* group = groups.Next()) {
+    for (auto* inserts : {&group->inserts, &group->creates}) {
+      if (!inserts->items.empty()) {
+        co_await ApplyInserts(ctx, inserts->items, limit, inserts->bytes);
       }
     }
-    WriteGroup remaining{deletes};
+    WriteGroup remaining{group->deletes};
     while (!remaining.empty()) {
       const auto count =
         std::min<size_t>(remaining.size(), STANDARD_VECTOR_SIZE);
       co_await ApplyDeletes(ctx, remaining.first(count));
       remaining = remaining.subspan(count);
     }
-    deletes.clear();
-    ids.clear();
-    co_return {};
-  }
-};
-
-yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsWriteItem> items,
-                          const char* limit) {
-  irs::containers::FlatHashMap<std::string_view, std::unique_ptr<PendingWrites>>
-    pending;
-  PendingWrites first;
-  for (auto& item : items) {
-    if (item.error) {
-      continue;
-    }
-    auto& group = [&]() -> PendingWrites& {
-      if (item.index == items.front().index) {
-        return first;
-      }
-      auto& slot = pending[item.index];
-      if (!slot) {
-        slot = std::make_unique<PendingWrites>();
-      }
-      return *slot;
-    }();
-    if (!item.generated && !group.ids.emplace(item.id).second) {
-      co_await group.Flush(ctx, limit);
-      group.ids.emplace(item.id);
-    }
-    switch (item.action) {
-      case EsAction::Create:
-        group.creates.Add(item);
-        break;
-      case EsAction::Index:
-        group.inserts.Add(item);
-        break;
-      case EsAction::Delete:
-        group.deletes.push_back(&item);
-        break;
-    }
-  }
-  co_await first.Flush(ctx, limit);
-  for (auto& [index, group] : pending) {
-    co_await group->Flush(ctx, limit);
   }
   co_return {};
-}
-
-std::string_view BulkOp(EsAction action) {
-  switch (action) {
-    case EsAction::Index:
-      return "index";
-    case EsAction::Create:
-      return "create";
-    case EsAction::Delete:
-      return "delete";
-  }
-  SDB_UNREACHABLE();
 }
 
 HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
@@ -528,7 +457,7 @@ yaclib::Task<> ApplyGroupedBulk(RequestContext& ctx,
       sb.Comma();
     }
     sb.StartObject();
-    sb.AppendQuoted(BulkOp(item.action));
+    sb.AppendQuoted(connector::EsActionName(item.action));
     sb.Colon();
     AppendWriteResult(sb, item, true);
     sb.EndObject();

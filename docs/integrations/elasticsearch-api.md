@@ -7,6 +7,8 @@ sidebar_position: 5
 split: headings
 ---
 
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
 # Elasticsearch API
 
 A SereneDB server can answer a subset of the Elasticsearch REST API over HTTP. Code and tools written for Elasticsearch, such as the official client libraries, ingestion jobs that post to `_bulk` and `curl` scripts, can create indices, write documents and search them without changes, as long as they stay inside the subset this page describes.
@@ -215,6 +217,16 @@ EOF
 - An empty ID string fails that item. Unsupported action parameters and missing delete IDs fail the request before any write.
 - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts.
 - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
+
+### Inspecting bulk requests in SQL
+
+Use `sdb_es_bulk_actions(default_index, ndjson)` to check a bulk request without writing documents. Pass an empty string as the default index when every action specifies its own `_index`. The function returns one row per action. Order by `ordinal` to see the actions in request order, starting at 1.
+
+<SqlLogicTest id="integrations/elasticsearch-api/bulk_actions" />
+
+Within each index, repeating an ID starts another batch so that writes to that ID stay in order. `batch_start` gives the ordinal of the first action in the batch. A delete has a NULL `_source`. An empty ID on an index or create action has an `error` and a NULL `batch_start`. Invalid action lines fail the whole query.
+
+The function reads the action metadata and returns document lines as supplied. It does not check document mappings, index privileges or conflicts with stored documents. An omitted ID produces a fresh ID on every execution, including a later HTTP write.
 
 ### Refresh and request bodies
 

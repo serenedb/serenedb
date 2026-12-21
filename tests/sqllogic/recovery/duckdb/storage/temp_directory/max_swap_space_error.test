@@ -5,13 +5,12 @@ control substitution on
 
 # description: Test the maximum swap space.
 
-# FIXME: This is a significant regression because we no longer evict "tiny buffers", of which we're
-# FIXME: allocating plenty here.
-# FIXME: I am skipping the test temporarily because if fails for a bunch of configurations.
-mode skip unsupported
 # This test performs comparisons against the DEFAULT_BLOCK_ALLOC_SIZE of 256KiB.
 # The temporary directory usage changes with the vector size.
-# Set a temp_directory to offload data
+# One sorter leaves enough memory for pinned blocks at the smallest limits.
+statement ok
+SET threads = 1;
+
 statement ok
 set temp_directory='${__TEST_DIR__}/max_swap_space_reached'
 
@@ -19,15 +18,18 @@ set temp_directory='${__TEST_DIR__}/max_swap_space_reached'
 statement ok
 PRAGMA memory_limit='4MB'
 
+# SereneDB streams unsorted CTAS output directly to storage. Sorting forces
+# the million random values to compete for the same temporary space.
 # Zero blocks
 statement ok
 set max_temp_directory_size='0KiB'
 
 statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000);
+CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000) ORDER BY ALL;
 
+# A failed spill can leave either no file or an empty file. Both use zero bytes.
 query
-select "size" from sdb_temporary_files()
+SELECT coalesce(sum("size"), 0) FROM sdb_temporary_files()
 ----
 0
 
@@ -36,14 +38,15 @@ statement ok
 set max_temp_directory_size='256KiB'
 
 statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000);
+CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000) ORDER BY ALL;
 
 statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000);
+CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(1000000) ORDER BY ALL;
 
 query
-select "size" from sdb_temporary_files()
+SELECT coalesce(sum("size"), 0) FROM sdb_temporary_files()
 ----
+0
 
 statement ok
 set max_temp_directory_size='4MB'
@@ -59,9 +62,30 @@ set preserve_insertion_order=true;
 statement ok
 CREATE OR REPLACE TABLE t2 AS SELECT random() FROM range(200000);
 
-# When we increase the size to 2400000 bytes of DOUBLE data (9.1 blocks) this errors
+# Completed CTAS writes release their temporary blocks. Buffer 1.5 MiB of
+# doubles in another transaction so the failed replacement leaves a live spill.
+# Small batches fit in the 4 MB memory limit.
+connection buffered
+statement ok
+BEGIN;
+
+connection buffered
+statement ok
+CREATE TABLE spill (payload DOUBLE[]);
+
+loop i 0 8
+
+connection buffered
+statement ok
+INSERT INTO spill SELECT list_transform(range(96), lambda x: random()) FROM range(256);
+
+endloop
+
+# Materialize the range with random keys to force a spill even with compression.
 statement error failed to offload data block
-CREATE OR REPLACE TABLE t2 AS SELECT * FROM range(1000000);
+CREATE OR REPLACE TABLE t2 AS
+WITH vals AS MATERIALIZED (SELECT range, random() AS n FROM range(1000000))
+SELECT range FROM vals WHERE n >= (SELECT min(n) FROM vals);
 
 query
 SELECT CASE WHEN sum("size") > 1000000 THEN true ELSE CONCAT('Expected size 1000000, but got ', sum("size"))::UNION(msg VARCHAR, b BOOLEAN) END FROM sdb_temporary_files();
@@ -88,3 +112,17 @@ query
 select current_setting('max_temp_directory_size')
 ----
 2.4 MiB
+
+connection buffered
+statement ok
+ROLLBACK;
+
+query
+SELECT coalesce(sum("size"), 0) FROM sdb_temporary_files()
+----
+0
+
+query
+SELECT count(*) FROM t2
+----
+200000

@@ -334,10 +334,7 @@ idx_t Bit::BitCount(bitstring_t bits) {
 }
 
 idx_t Bit::BitPosition(bitstring_t substring, bitstring_t bits) {
-	const char *buf = bits.GetData();
-	auto len = bits.GetSize();
-	auto substr_len = BitLength(substring);
-	idx_t substr_idx = 0;
+	const auto substr_len = BitLength(substring);
 	const auto bits_len = BitLength(bits);
 	if (bits_len == 0 || substr_len > bits_len) {
 		return 0;
@@ -346,29 +343,27 @@ idx_t Bit::BitPosition(bitstring_t substring, bitstring_t bits) {
 		return 1;
 	}
 
-	for (idx_t bit_idx = GetBitPadding(bits); bit_idx < 8; bit_idx++) {
-		idx_t bit = buf[1] & (1 << (7 - bit_idx)) ? 1 : 0;
-		if (bit == GetBit(substring, substr_idx)) {
-			substr_idx++;
-			if (substr_idx == substr_len) {
-				return (bit_idx - GetBitPadding(bits)) - substr_len + 2;
-			}
-		} else {
-			substr_idx = 0;
-		}
+	const auto head_len = std::min<idx_t>(substr_len, 64);
+	const auto mask = ~uint64_t {0} >> (64 - head_len);
+	uint64_t head = 0;
+	for (idx_t i = 0; i < head_len; i++) {
+		head = head << 1 | GetBit(substring, i);
 	}
 
-	for (idx_t byte_idx = 2; byte_idx < len; byte_idx++) {
-		for (idx_t bit_idx = 0; bit_idx < 8; bit_idx++) {
-			idx_t bit = buf[byte_idx] & (1 << (7 - bit_idx)) ? 1 : 0;
-			if (bit == GetBit(substring, substr_idx)) {
-				substr_idx++;
-				if (substr_idx == substr_len) {
-					return (((byte_idx - 1) * 8) + bit_idx - GetBitPadding(bits)) - substr_len + 2;
-				}
-			} else {
-				substr_idx = 0;
-			}
+	const auto last_end = bits_len - (substr_len - head_len);
+	uint64_t window = 0;
+	for (idx_t end = 1; end <= last_end; end++) {
+		window = window << 1 | GetBit(bits, end - 1);
+		if (end < head_len || (window & mask) != head) {
+			continue;
+		}
+		const auto start = end - head_len;
+		auto matched = head_len;
+		while (matched < substr_len && GetBit(bits, start + matched) == GetBit(substring, matched)) {
+			matched++;
+		}
+		if (matched == substr_len) {
+			return start + 1;
 		}
 	}
 	return 0;

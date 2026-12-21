@@ -1,3 +1,4 @@
+import io
 import json
 import math
 import os
@@ -289,7 +290,26 @@ def test_an_inference_test_waits_for_the_shared_model_server(monkeypatch, tmp_pa
     args = SimpleNamespace(server=None, corpus=False, fast=False, biglake=False, override=False)
     units = {u.id: u for u in sqllogic.sqllogic_units(ctx, args, [])}
     assert units["sqllogic:pg-wire-simple:sdb/a.test"].timeout == 180.0
-    assert units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"].timeout == sqllogic.INFERENCE_TIMEOUT
+    model = units["sqllogic:pg-wire-simple:sdb/b_ollama.test_slow"]
+    assert model.timeout == sqllogic.INFERENCE_TIMEOUT
+    assert model.cpus == 1 + services.INFERENCE_CPUS
+
+
+@pytest.mark.parametrize(("service", "threads"), [("ollama", "LLAMA_ARG_THREADS"), ("kev", "OMP_NUM_THREADS")])
+def test_a_model_server_computes_on_its_reserved_cpus_ahead_of_the_tests(monkeypatch, service, threads):
+    calls = []
+
+    def docker(*args, **kwargs):
+        calls.append(args)
+        return SimpleNamespace(stdout=b"127.0.0.1:1\n", stderr=b"", returncode=0)
+
+    monkeypatch.setattr(services, "_docker", docker)
+    monkeypatch.setattr(services.urllib.request, "urlopen", lambda *args, **kwargs: io.BytesIO(b"{}"))
+    services.ServiceSet().start([service])
+    run = next(c for c in calls if c[0] == "run")
+    options = run[:next(i for i, a in enumerate(run) if a.startswith("serenedb/"))]
+    assert options[options.index("--cpu-shares") + 1] == "262144"
+    assert options[options.index("-e") + 1] == f"{threads}={services.INFERENCE_CPUS}"
 
 
 def test_a_file_that_changes_the_server_runs_on_a_server_of_its_own(monkeypatch, tmp_path):

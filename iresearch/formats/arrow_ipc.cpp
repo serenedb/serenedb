@@ -1013,11 +1013,10 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 	const auto length = node.length;
 	if (HasValidity(field.layout)) {
 		read_buffer(0);
-		if (data->sizes.back() == 0) {
-			if (node.null_count > 0) {
-				ThrowIpc("a field with nulls has no validity bitmap");
-			}
+		if (node.null_count == 0) {
 			data->buffers.back() = nullptr;
+		} else if (data->sizes.back() == 0) {
+			ThrowIpc("a field with nulls has no validity bitmap");
 		} else if (data->sizes.back() < BitmapBytes(length)) {
 			ThrowIpc("a validity bitmap is smaller than its field");
 		}

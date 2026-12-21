@@ -21,7 +21,16 @@
 
 namespace duckdb {
 
-static bool GlobMatchesBracket(char s, const char *pattern, idx_t plen, idx_t &pidx, bool &valid_pattern) {
+static uint32_t GlobCharacter(const char *data, idx_t size, idx_t &pos) {
+	const idx_t end = MinValue<idx_t>(size, pos + 4);
+	uint32_t character = static_cast<uint8_t>(data[pos++]);
+	while (pos < end && Utf8Proc::IsContinuation(data[pos])) {
+		character = character << 8 | static_cast<uint8_t>(data[pos++]);
+	}
+	return character;
+}
+
+static bool GlobMatchesBracket(uint32_t s, const char *pattern, idx_t plen, idx_t &pidx, bool &valid_pattern) {
 	if (pidx == plen) {
 		valid_pattern = false;
 		return false;
@@ -38,35 +47,31 @@ static bool GlobMatchesBracket(char s, const char *pattern, idx_t plen, idx_t &p
 	bool found_closing_bracket = false;
 	// now check the remainder of the pattern
 	while (pidx < plen) {
-		auto p = pattern[pidx];
 		// if the first character is a closing bracket, we match it literally
 		// otherwise it indicates an end of bracket
-		if (p == ']' && pidx > start_pos) {
+		if (pattern[pidx] == ']' && pidx > start_pos) {
 			// end of bracket found: we are done
 			found_closing_bracket = true;
 			pidx++;
 			break;
 		}
-		if (pidx + 1 == plen) {
+		const auto p = GlobCharacter(pattern, plen, pidx);
+		if (pidx == plen) {
 			// no next character!
 			break;
 		}
 		bool matches;
-		if (pattern[pidx + 1] == '-') {
+		if (pattern[pidx] == '-') {
 			// range! find the next character in the range
-			if (pidx + 2 == plen) {
+			if (++pidx == plen) {
 				break;
 			}
-			auto next_char = pattern[pidx + 2];
+			const auto next_char = GlobCharacter(pattern, plen, pidx);
 			// check if the current character is within the range
 			matches = s >= p && s <= next_char;
-			// shift the pattern forward past the range
-			pidx += 3;
 		} else {
 			// no range! perform a direct match
 			matches = p == s;
-			// shift the pattern forward past the character
-			pidx++;
 		}
 		if (found_match == invert && matches) {
 			// found a match! set the found_matches flag
@@ -93,6 +98,7 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 	// main matching loop
 	while (sidx < slen) {
 		bool matched = false;
+		idx_t next_sidx = sidx + 1;
 		idx_t next_pidx = pidx;
 		if (pidx < plen) {
 			auto p = pattern[pidx];
@@ -117,6 +123,8 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			case '?':
 				// when enabled: matches anything but null
 				if (allow_question_mark) {
+					next_sidx = sidx;
+					GlobCharacter(string, slen, next_sidx);
 					matched = true;
 				} else {
 					matched = string[sidx] == p;
@@ -126,7 +134,8 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			case '[': {
 				next_pidx = pidx + 1;
 				bool valid_pattern;
-				matched = GlobMatchesBracket(string[sidx], pattern, plen, next_pidx, valid_pattern);
+				next_sidx = sidx;
+				matched = GlobMatchesBracket(GlobCharacter(string, slen, next_sidx), pattern, plen, next_pidx, valid_pattern);
 				if (!valid_pattern) {
 					return false;
 				}
@@ -150,7 +159,7 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			}
 		}
 		if (matched) {
-			sidx++;
+			sidx = next_sidx;
 			pidx = next_pidx;
 			continue;
 		}
@@ -158,7 +167,7 @@ bool Glob(const char *string, idx_t slen, const char *pattern, idx_t plen, bool 
 			return false;
 		}
 		// backtrack: the last '*' consumes one more character and we retry from there
-		star_sidx++;
+		GlobCharacter(string, slen, star_sidx);
 		sidx = star_sidx;
 		pidx = star_pidx;
 	}

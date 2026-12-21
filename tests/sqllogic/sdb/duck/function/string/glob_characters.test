@@ -1,0 +1,33 @@
+control substitution on
+
+query
+SELECT 'é.csv' GLOB '?.csv' AS one, 'é.csv' GLOB '??.csv' AS two, '🦆é' GLOB '??' AS wide, 'é' GLOB '*??' AS too_many;
+----
+one	two	wide	too_many
+t	f	t	f
+
+query
+SELECT 'é' GLOB '[é]' AS listed, 'é' GLOB '[!a]' AS not_listed, 'é' GLOB '[!é]' AS excluded, 'è' GLOB '[é]' AS other,
+       'д' GLOB '[а-я]' AS in_range, 'z' GLOB '[а-я]' AS below_range, '🦆' GLOB '[а-я]' AS above_range,
+       'é' GLOB '[xé-ü]' AS mixed;
+----
+listed	not_listed	excluded	other	in_range	below_range	above_range	mixed
+t	t	f	f	t	f	f	t
+
+query
+SELECT 'aéb' GLOB 'a?b' AS middle, 'xééy' GLOB '*?y' AS after_star, 'éb' GLOB '*[!é]b' AS star_excluded,
+       'éé' GLOB '*é' AS star_literal, 'é' GLOB '\é' AS escaped, 'é' GLOB '[é' AS unclosed, 'é]' GLOB '[]é]]' AS bracket;
+----
+middle	after_star	star_excluded	star_literal	escaped	unclosed	bracket
+t	t	f	t	t	f	t
+
+statement count 1
+COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/glob_characters_é.csv' (FORMAT csv, HEADER true);
+
+query
+SELECT (SELECT count(*) FROM glob('${__TEST_DIR__}/glob_characters_?.csv')) AS one,
+       (SELECT count(*) FROM glob('${__TEST_DIR__}/glob_characters_[à-ü].csv')) AS range,
+       (SELECT count(*) FROM glob('${__TEST_DIR__}/glob_characters_??.csv')) AS two;
+----
+one	range	two
+1	1	0

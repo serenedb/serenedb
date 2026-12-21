@@ -98,8 +98,9 @@ class EsWriter {
     : _context{context}, _retry{retry} {}
   virtual ~EsWriter() = default;
 
-  yaclib::Task<> ApplyBulk(std::string_view index, std::string_view body,
-                           size_t capacity, EsBulkResult& output);
+  yaclib::Task<> ApplyBulk(std::string_view index,
+                           const std::shared_ptr<const std::string>& padded,
+                           EsBulkResult& output);
   yaclib::Task<> ApplyDocument(EsWriteItem& item, const char* limit);
   yaclib::Task<> ApplyBatch(std::span<EsWriteItem> items, const char* limit);
 

@@ -78,6 +78,7 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
 void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
                    simdjson::ondemand::document& doc, std::string_view id,
                    std::string_view source, duckdb::DataChunk& output,
-                   duckdb::idx_t row);
+                   duckdb::idx_t row,
+                   const std::shared_ptr<const std::string>& storage = {});
 
 }  // namespace sdb::connector

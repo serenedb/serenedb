@@ -77,7 +77,7 @@ struct EsBulkItem {
 };
 
 struct EsBulkInput {
-  std::string_view body;
+  std::shared_ptr<const std::string> body;
   const char* limit = nullptr;
   std::vector<std::vector<EsBulkItem>>* items = nullptr;
   std::span<EsWriteItem*> group;

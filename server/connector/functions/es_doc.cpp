@@ -27,7 +27,9 @@
 #include <iresearch/catalog/permissions.hpp>
 #include <iresearch/common/text_parse.hpp>
 #include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/types/vector_buffer.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/planner/binder.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -320,9 +322,21 @@ std::unique_ptr<EsWriteBindData> BindEsWriteTarget(
 void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
                    simdjson::ondemand::document& doc, std::string_view id,
                    std::string_view source, duckdb::DataChunk& output,
-                   duckdb::idx_t row) {
+                   duckdb::idx_t row,
+                   const std::shared_ptr<const std::string>& storage) {
   SetString(output.data[bind.id_column], row, id);
-  SetString(output.data[bind.source_column], row, source);
+  auto& sources = output.data[bind.source_column];
+  if (storage) {
+    if (row == 0) {
+      duckdb::StringVector::AddAuxiliaryData(
+        sources,
+        std::make_unique<duckdb::SharedDataHolder<const std::string>>(storage));
+    }
+    duckdb::FlatVector::GetDataMutable<duckdb::string_t>(sources)[row] =
+      duckdb::string_t::Safe(source);
+  } else {
+    SetString(sources, row, source);
+  }
 
   if (row == 0) {
     const auto count = output.GetCapacity();

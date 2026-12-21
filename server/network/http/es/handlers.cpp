@@ -241,15 +241,13 @@ class BulkHandler final : public HttpHandler {
  public:
   yaclib::Task<> Handle(RequestContext& ctx, const HttpRequest& request,
                         http::HttpResponseWriter& writer) override {
-    const auto padded = FlattenBody(request.body, simdjson::SIMDJSON_PADDING);
-    const std::string_view body{padded.data(),
-                                padded.size() - simdjson::SIMDJSON_PADDING};
+    const auto padded = std::make_shared<const std::string>(
+      FlattenBody(request.body, simdjson::SIMDJSON_PADDING));
     const auto start = std::chrono::steady_clock::now();
     connector::EsBulkResult output;
     try {
       HttpWriter writes{ctx};
-      co_await writes.ApplyBulk(request.Param("index"), body, padded.size(),
-                                output);
+      co_await writes.ApplyBulk(request.Param("index"), padded, output);
     } catch (const irs::SqlException& ex) {
       if (ex.error().errcode == ERRCODE_DATA_EXCEPTION) {
         WriteError(writer, HttpStatus::BadRequest,

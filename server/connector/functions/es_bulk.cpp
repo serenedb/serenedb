@@ -163,6 +163,7 @@ class EarliestFailure {
 };
 
 struct EsBulkState final : duckdb::GlobalTableFunctionState {
+  std::shared_ptr<const std::string> storage;
   std::string_view body;
   const char* limit = nullptr;
   std::vector<std::vector<EsBulkItem>>* items = nullptr;
@@ -218,7 +219,8 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
         return state;
       }
       state->require_index = request->require_index;
-      state->body = request->body;
+      state->storage = request->body;
+      state->body = {state->storage->data(), request->bytes};
       state->limit = request->limit;
       state->items = request->items;
       SDB_ASSERT(state->limit >= state->body.data() + state->body.size() +
@@ -625,7 +627,7 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
     id = local.generated.Next();
   }
   WriteEsDocRow(data, local.fields, local.doc_json.Document(), id, doc_line,
-                output, row);
+                output, row, state.storage);
 
   if (auto* items = local.items) {
     if (items->empty()) {

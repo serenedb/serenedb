@@ -432,15 +432,18 @@ yaclib::Task<> EsWriter::ApplyDocument(EsWriteItem& item, const char* limit) {
   co_return {};
 }
 
-yaclib::Task<> EsWriter::ApplyBulk(std::string_view index,
-                                   std::string_view body, size_t capacity,
-                                   EsBulkResult& output) {
+yaclib::Task<> EsWriter::ApplyBulk(
+  std::string_view index, const std::shared_ptr<const std::string>& padded,
+  EsBulkResult& output) {
+  const auto capacity = padded->size();
+  const std::string_view body{padded->data(),
+                              capacity - simdjson::SIMDJSON_PADDING};
   output.index =
     index.empty() ? FirstActionIndex(body, capacity) : std::string{index};
   const auto* limit = body.data() + capacity;
   if (!output.index.empty() && body.ends_with('\n') &&
       !body.starts_with(R"({"delete":)")) {
-    const EsBulkInput input{.body = body,
+    const EsBulkInput input{.body = padded,
                             .limit = limit,
                             .items = &output.created,
                             .bytes = body.size(),

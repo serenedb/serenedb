@@ -28,6 +28,7 @@
 #include <cstdint>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -115,9 +116,10 @@ void BulkSource(benchmark::State& state, Shape shape) {
   const auto bytes = bulk.body.size();
   bulk.body.resize(bytes + simdjson::SIMDJSON_PADDING);
   std::vector<std::vector<sdb::connector::EsBulkItem>> items;
+  const auto padded = std::make_shared<const std::string>(bulk.body);
   const sdb::connector::EsBulkInput input{
-    .body = {bulk.body.data(), bytes},
-    .limit = bulk.body.data() + bulk.body.size(),
+    .body = padded,
+    .limit = padded->data() + padded->size(),
     .items = &items,
     .bytes = bytes,
     .require_index = shape == Shape::Spaced};

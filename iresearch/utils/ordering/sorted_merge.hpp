@@ -20,35 +20,32 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
-
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <cstring>
 #include <span>
 #include <utility>
 #include <vector>
 
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
+#include "iresearch/utils/math_utils.hpp"
+#include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/loser_tree.hpp"
 #include "iresearch/utils/ordering/merge_two.hpp"
-#include "iresearch/utils/ordering/moves.hpp"
+#include "iresearch/utils/ordering/quick_sort.hpp"
 #include "iresearch/utils/ordering/radix_sorter.hpp"
+#include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs::ordering {
 
-inline size_t WindowRows(size_t inputs, size_t fewest) {
-  const size_t rows = std::clamp(tuning::kWindowTotal / inputs,
-                                 tuning::kWindowLeast, tuning::kWindowRows);
-  return std::max(std::min(rows, tuning::kWindowCached / inputs), fewest);
-}
-
-inline size_t SlotRows(size_t inputs, size_t fewest) {
-  return inputs <= tuning::kRoomyInputs ? tuning::kWindowRows
-                                        : WindowRows(inputs, fewest);
+inline size_t RoundRows(size_t inputs, size_t least = tuning::kRoundRows) {
+  const size_t per_input =
+    inputs <= tuning::kRoundCursors ? 1 : tuning::kRoundRowsPerInput;
+  return std::max(least, inputs * per_input);
 }
 
 template<typename Item>
@@ -67,57 +64,69 @@ class SortedMerge {
   using Item = typename Source::Item;
   using Keys = typename Source::Keys;
 
-  explicit SortedMerge(Source& source, size_t fewest = tuning::kWindowLeast)
+  explicit SortedMerge(Source& source)
     : _source{source},
       _keys{source.SortKeys()},
       _depth{source.Depth()},
+      _round_rows{RoundSize()},
       _less{_keys.LessFrom(_depth)},
-      _tied_words_are_equal{_keys.LastForAll(_depth)},
-      _fewest{fewest},
-      _slot{SlotRows(source.Inputs(), fewest)},
-      _cursors(source.Inputs()) {
-    ShareSlots();
-    if constexpr (!Source::kInMemory) {
-      _items.resize(_slots);
+      _tied_words_are_equal{TiedWordsAreEqual(_keys, _depth)} {
+    const size_t inputs = source.Inputs();
+    size_t rows = 0;
+    for (size_t input = 0; input < inputs; ++input) {
+      rows += SizeOf(input);
     }
-    _waiting.reserve(_cursors.size());
-    for (size_t input = 0; input < _cursors.size(); ++input) {
-      if (source.Known(input) != 0 || !source.Ended(input)) {
-        _waiting.push_back({LeastOf(input), input});
-      }
+    const size_t rounds = std::max<size_t>(rows / _round_rows, 1);
+    _row_cost = 1 + tuning::kRoundInputCost * static_cast<double>(inputs) /
+                      static_cast<double>(_round_rows);
+    if constexpr (requires { source.Borders(); }) {
+      _borders = source.Borders();
+      _has_borders = true;
+    } else {
+      _has_borders = rounds == 1;
     }
-    absl::c_make_heap(_waiting, Later());
+    _in_rounds = _has_borders;
+    _cursors.reserve(inputs);
+    for (size_t input = 0; input < inputs; ++input) {
+      const double mean =
+        static_cast<double>(SizeOf(input)) / static_cast<double>(rounds);
+      const double most = mean + 2 * std::sqrt(mean) + tuning::kRoundSlack;
+      _cursors.push_back({
+        .head = {},
+        .input = input,
+        .expected = std::clamp(static_cast<size_t>(most), size_t{1},
+                               tuning::kRoundExpected),
+      });
+      Expect(_cursors.back());
+    }
+    for (Cursor& cursor : _cursors) {
+      FindHead(cursor);
+    }
+    DropFinished();
   }
 
   SortedMerge(const SortedMerge&) = delete;
   SortedMerge& operator=(const SortedMerge&) = delete;
 
   MergedRows<Item> Next() {
-    FinishGiven();
-    while (true) {
-      if (_in_windows) {
-        if (const std::span<const Item> sorted = NextWindow();
-            !sorted.empty()) {
-          return {.items = sorted};
-        }
-        StartStretches();
-      }
-      if (!_has_tree) {
-        BuildTree();
-      }
-      if (const std::span<const Item> sorted = NextStretches();
-          !sorted.empty()) {
-        return {.items = sorted};
-      }
-      if (const MergedRows<Item> stretch = NextStretch(); !stretch.Empty()) {
-        return stretch;
-      }
-      _has_tree = false;
-      if (_waiting.empty()) {
-        return {};
-      }
-      OpenMore();
+    ++_call;
+    if (const size_t count = std::exchange(_given, 0); count != 0) {
+      Cursor& cursor = _cursors[_run];
+      cursor.row += count;
+      LoadHead(cursor);
+      _tree.Replay(_run, Head(_run));
     }
+    if (!_in_rounds && _watch.stretches >= tuning::kStretchesWatched) {
+      if (StretchesPay(_watch.rows, _watch.stretches)) {
+        _watch = {};
+      } else {
+        EnterRounds();
+      }
+    }
+    if (_in_rounds) {
+      return {.items = NextRound()};
+    }
+    return NextStretches();
   }
 
   template<typename OnStretch, typename OnItems>
@@ -132,22 +141,15 @@ class SortedMerge {
   }
 
  private:
-  static constexpr size_t kNone = ~size_t{0};
-
   struct Cursor {
-    const Item* next = nullptr;
-    const Item* end = nullptr;
-    size_t row = 0;
-    size_t slot = 0;
-    size_t most = 0;
-    double share = 1;
-
-    size_t Left() const { return static_cast<size_t>(end - next); }
-  };
-
-  struct Waiting {
-    Item least;
+    Item head;
     size_t input;
+    size_t expected;
+    size_t row = 0;
+    size_t kept = 0;
+    size_t call = 0;
+    bool is_known = false;
+    bool is_finished = false;
   };
 
   struct RunHead {
@@ -176,7 +178,8 @@ class SortedMerge {
 
     bool operator()(RunHead lhs, RunHead rhs) const {
       return Undecided(lhs, rhs) && ((lhs.run | rhs.run) & RunHead::kDone) == 0
-               ? merge.HeadBefore(lhs.run, rhs.run)
+               ? merge.HeadBefore(merge._cursors[lhs.run],
+                                  merge._cursors[rhs.run])
                : Rank(lhs) < Rank(rhs);
     }
   };
@@ -186,6 +189,25 @@ class SortedMerge {
     size_t stretches = 0;
   };
 
+  struct Limit {
+    const Item* item = nullptr;
+    size_t number = 0;
+    size_t place = 0;
+  };
+
+  struct Share {
+    uint32_t cursor;
+    uint32_t rows;
+  };
+
+  size_t RoundSize() const {
+    if constexpr (requires { _source.RoundRows(); }) {
+      return _source.RoundRows();
+    } else {
+      return RoundRows(_source.Inputs());
+    }
+  }
+
   size_t SizeOf(size_t input) const {
     if constexpr (requires { _source.Size(input); }) {
       return _source.Size(input);
@@ -194,296 +216,204 @@ class SortedMerge {
     }
   }
 
-  void ShareSlots() {
-    size_t rows = 0;
-    for (size_t input = 0; input < _cursors.size(); ++input) {
-      rows += SizeOf(input);
-    }
-    const double average = std::max(
-      static_cast<double>(rows) / static_cast<double>(_cursors.size()), 1.0);
-    for (size_t input = 0; input < _cursors.size(); ++input) {
-      Cursor& cursor = _cursors[input];
-      cursor.share = static_cast<double>(SizeOf(input)) / average;
-      cursor.most = SharedRows(cursor, _slot);
-      cursor.slot = std::exchange(_slots, _slots + cursor.most);
-    }
-  }
-
-  size_t SharedRows(const Cursor& cursor, size_t window) const {
-    return std::max(
-      static_cast<size_t>(static_cast<double>(window) * cursor.share), _fewest);
-  }
-
-  size_t WindowOf(const Cursor& cursor) const {
-    return std::min(SharedRows(cursor, _window), cursor.most);
-  }
-
-  Item LeastOf(size_t input) const {
-    if constexpr (requires { _source.Least(input); }) {
-      return _source.Least(input);
+  size_t Number(size_t input) const {
+    if constexpr (requires { _source.Number(input); }) {
+      return _source.Number(input);
     } else {
-      return _source.At(input, 0);
+      return input;
     }
   }
 
-  const Item& LastLoaded(size_t input) const { return _cursors[input].end[-1]; }
-
-  bool AllLoaded(size_t input) const {
-    const Cursor& cursor = _cursors[input];
-    return cursor.row + cursor.Left() == _source.Known(input) &&
-           _source.Ended(input);
-  }
-
-  auto Later() const {
-    return [this](const Waiting& lhs, const Waiting& rhs) {
-      return _less(rhs.least, lhs.least);
-    };
-  }
-
-  void SizeWindow(size_t open) {
-    _window = std::min(WindowRows(std::max<size_t>(open, 1), _fewest), _slot);
-  }
-
-  void Open(size_t input) {
-    _open.push_back(input);
-    if (_cursors[input].Left() == 0) {
-      Restart(input);
-    }
-  }
-
-  size_t OpenNext() {
-    absl::c_pop_heap(_waiting, Later());
-    const size_t input = _waiting.back().input;
-    _waiting.pop_back();
-    SizeWindow(_open.size() + 1);
-    Open(input);
-    return input;
-  }
-
-  void OrderOpen(size_t ordered) {
-    const auto added = _open.begin() + static_cast<ptrdiff_t>(ordered);
-    if (_open.size() - ordered == 1) {
-      std::rotate(std::upper_bound(_open.begin(), added, *added), added,
-                  _open.end());
-    } else if (added != _open.end()) {
-      absl::c_sort(_open);
-    }
-  }
-
-  void OpenMore() {
-    DropFinished();
-    const size_t ordered = _open.size();
-    size_t left = std::max<size_t>(ordered / 4, 1);
-    for (; left != 0 && !_waiting.empty(); --left) {
-      OpenNext();
-    }
-    OrderOpen(ordered);
-  }
-
-  void Wait(std::span<const size_t> inputs) {
-    const bool few = inputs.size() * tuning::kMostlyIdle < _waiting.size();
-    for (const size_t input : inputs) {
-      _waiting.push_back({*_cursors[input].next, input});
-      if (few) {
-        absl::c_push_heap(_waiting, Later());
-      }
-    }
-    if (!few) {
-      absl::c_make_heap(_waiting, Later());
-    }
-  }
-
-  bool Finished(size_t input) const { return _cursors[input].Left() == 0; }
-
-  void DropFinished() {
-    std::erase_if(_open, [&](size_t input) { return Finished(input); });
-  }
-
-  Item* Slot(size_t input) { return _items.data() + _cursors[input].slot; }
-
-  void Restart(size_t input) {
-    Cursor& cursor = _cursors[input];
-    if constexpr (Source::kInMemory) {
-      cursor.next = _source.Row(input, cursor.row);
+  size_t Place(size_t input, size_t row) const {
+    if constexpr (requires { _source.Place(input, row); }) {
+      return _source.Place(input, row);
     } else {
-      cursor.next = Slot(input);
+      return row;
     }
-    cursor.end = cursor.next;
-    Fill(input);
   }
 
-  void Fill(size_t input) {
-    Cursor& cursor = _cursors[input];
-    const size_t window = WindowOf(cursor);
-    if constexpr (Source::kInMemory) {
-      cursor.end =
-        cursor.next + std::min(window, _source.Known(input) - cursor.row);
-    } else {
-      const size_t kept = cursor.Left();
-      if (kept > window / 2 || AllLoaded(input)) {
+  void Expect(const Cursor& cursor) const {
+    if constexpr (requires {
+                    _source.Expect(cursor.input, cursor.row, cursor.expected);
+                  }) {
+      _source.Expect(cursor.input, cursor.row, cursor.expected);
+    }
+  }
+
+  void FindHead(Cursor& cursor) {
+    if constexpr (requires { _source.Least(cursor.input); }) {
+      if (_source.Known(cursor.input) == 0 && !_source.Ended(cursor.input)) {
+        cursor.head = _source.Least(cursor.input);
         return;
       }
-      Item* const items = Slot(input);
-      std::memmove(static_cast<void*>(items), cursor.next, kept * sizeof(Item));
-      size_t size = kept;
-      while (size != window) {
-        const size_t loaded = _source.Load(input, cursor.row, cursor.row + size,
-                                           window - size, items + size);
-        if (loaded == 0) {
-          break;
-        }
-        size += loaded;
-      }
-      cursor.next = items;
-      cursor.end = items + size;
     }
+    LoadHead(cursor);
   }
 
-  void Advance(size_t input, size_t count) {
-    Cursor& cursor = _cursors[input];
-    cursor.row += count;
-    if (count < cursor.Left()) {
-      cursor.next += count;
-    } else {
-      Restart(input);
+  void LoadHead(Cursor& cursor) {
+    cursor.is_known = true;
+    cursor.is_finished = Load(cursor, 0, 1, &cursor.head) == 0;
+  }
+
+  size_t Load(Cursor& cursor, size_t taken, size_t count, Item* to) {
+    if (cursor.call != _call) {
+      cursor.call = _call;
+      cursor.kept = cursor.row;
     }
+    return _source.Load(cursor.input, cursor.kept, cursor.row + taken, count,
+                        to);
   }
 
-  RunHead Head(size_t run) const {
-    if (run >= _open.size() || _cursors[_open[run]].Left() == 0) {
-      return RunHead::Finished(run);
+  void DropFinished() {
+    std::erase_if(_cursors,
+                  [](const Cursor& cursor) { return cursor.is_finished; });
+  }
+
+  static Limit LimitAt(const Border<Item>& border) {
+    return {&border.item, border.input, border.row};
+  }
+
+  Limit LimitAt(const Cursor& cursor) const {
+    return {&cursor.head, Number(cursor.input), 0};
+  }
+
+  bool GoesBefore(const Cursor& cursor, const Item& item, size_t row,
+                  const Limit& limit) const {
+    const size_t number = Number(cursor.input);
+    if (number == limit.number) {
+      return Place(cursor.input, row) < limit.place;
     }
-    return {_keys.Word(*_cursors[_open[run]].next, _depth), run};
+    return number < limit.number ? !_less(*limit.item, item)
+                                 : _less(item, *limit.item);
   }
 
-  bool HeadBefore(size_t lhs, size_t rhs) const {
-    const size_t left = _open[lhs];
-    const size_t right = _open[rhs];
-    return BeforeItem(left, *_cursors[right].next, right)(*_cursors[left].next);
+  bool HeadBefore(const Cursor& lhs, const Cursor& rhs) const {
+    return GoesBefore(lhs, lhs.head, lhs.row, LimitAt(rhs));
   }
 
-  auto BeforeItem(size_t input, const Item& limit, size_t rival) const {
-    return [this, first = input < rival, &limit](const Item& item) {
-      return first ? !_less(limit, item) : _less(item, limit);
-    };
-  }
-
-  template<typename Before>
-  size_t GallopFrom(size_t input, Before before) const {
-    const Cursor& cursor = _cursors[input];
-    const size_t count = GallopIndex(
-      1, cursor.Left(), [&](size_t i) { return before(cursor.next[i]); });
-    if (count < cursor.Left()) {
+  size_t CountBefore(const Cursor& cursor, const Item* items, size_t count,
+                     size_t taken, const Limit& limit) const {
+    if (!limit.item) {
       return count;
     }
-    const size_t window = WindowOf(cursor);
-    const size_t first = cursor.row + count;
-    return count +
-           window *
-             GallopIndex(
-               0, (_source.Known(input) - first) / window, [&](size_t i) {
-                 return before(_source.At(input, first + (i + 1) * window - 1));
-               });
+    const auto most = _keys.Word(*limit.item, _depth);
+    size_t below = 0;
+    size_t not_above = 0;
+    for (size_t i = 0; i < count; ++i) {
+      const auto word = _keys.Word(items[i], _depth);
+      below += word < most;
+      not_above += word <= most;
+    }
+    if (below == not_above) [[likely]] {
+      return below;
+    }
+    return PartitionIndex(below, not_above, [&](size_t i) {
+      return GoesBefore(cursor, items[i], cursor.row + taken + i, limit);
+    });
   }
 
-  template<typename Count>
-  size_t CountBeforeOthers(size_t run, Count count) const {
-    const size_t input = _open[run];
-    const RunHead limit = _tree.RunnerUp(run, RunHead::Finished(run));
-    const Item* const least =
-      _waiting.empty() ? nullptr : &_waiting.front().least;
-    if (!limit.Done()) {
-      const size_t rival = _open[limit.Run()];
-      const Item& head = *_cursors[rival].next;
-      if (!least || _less(head, *least)) {
-        return count(BeforeItem(input, head, rival));
+  static Item* RoomAt(ScratchVector<Item>& items, size_t at, size_t count) {
+    if (items.size() < at + count) {
+      items.resize(std::max(at + count, 2 * items.size()));
+    }
+    return items.data() + at;
+  }
+
+  size_t FindInputs(const Limit& limit) {
+    Share* const round = RoomFor(_round, _cursors.size());
+    size_t inputs = 0;
+    if (!limit.item) {
+      for (size_t i = 0; i < _cursors.size(); ++i) {
+        round[inputs++].cursor = static_cast<uint32_t>(i);
+      }
+      return inputs;
+    }
+    const auto most = _keys.Word(*limit.item, _depth);
+    for (size_t i = 0; i < _cursors.size(); ++i) {
+      const Cursor& cursor = _cursors[i];
+      const auto word = _keys.Word(cursor.head, _depth);
+      round[inputs].cursor = static_cast<uint32_t>(i);
+      inputs += word == most
+                  ? GoesBefore(cursor, cursor.head, cursor.row, limit)
+                  : word < most;
+    }
+    return inputs;
+  }
+
+  void LoadRound(std::span<Share> round) {
+    size_t placed = 0;
+    for (size_t i = 0; i < round.size(); ++i) {
+      if (i + tuning::kRoundAhead < round.size()) {
+        Expect(_cursors[round[i + tuning::kRoundAhead].cursor]);
+      }
+      Cursor& cursor = _cursors[round[i].cursor];
+      const size_t rows = Load(cursor, 0, cursor.expected,
+                               RoomAt(_spare, placed, cursor.expected));
+      round[i].rows = static_cast<uint32_t>(rows);
+      placed += rows;
+    }
+  }
+
+  size_t TakeMore(Cursor& cursor, size_t at, size_t taken, const Limit& limit) {
+    SDB_ASSERT(cursor.expected != 0);
+    const size_t before_more = taken;
+    size_t wanted = cursor.expected;
+    while (true) {
+      wanted = std::min(2 * wanted, tuning::kRoundLoaded);
+      Item* const items = RoomAt(_taken, at, wanted);
+      const size_t loaded = Load(cursor, taken, wanted, items);
+      if (loaded == 0) {
+        cursor.is_finished = true;
+        break;
+      }
+      const size_t before = CountBefore(cursor, items, loaded, taken, limit);
+      taken += before;
+      at += before;
+      if (before != loaded) {
+        cursor.head = items[before];
+        break;
       }
     }
-    return count(
-      [&](const Item& item) { return !least || _less(item, *least); });
+    return taken - before_more;
   }
 
-  bool Blocked(size_t run) const {
-    return !_waiting.empty() &&
-           !_less(*_cursors[_open[run]].next, _waiting.front().least);
-  }
-
-  bool Limits(size_t input, size_t limiting) const {
-    return !AllLoaded(input) &&
-           (limiting == kNone || BeforeItem(input, LastLoaded(limiting),
-                                            limiting)(LastLoaded(input)));
-  }
-
-  bool Reaches(size_t limiting, const Waiting& waiting) const {
-    return limiting == kNone || !_less(LastLoaded(limiting), waiting.least);
-  }
-
-  size_t LimitingInput() {
-    size_t limiting = kNone;
-    for (const size_t input : _open) {
-      limiting = Limits(input, limiting) ? input : limiting;
-    }
-    const size_t ordered = _open.size();
-    while (!_waiting.empty() && Reaches(limiting, _waiting.front())) {
-      if (_open.size() - ordered == tuning::kOpenedSingly) {
-        return OpenReached(limiting, ordered);
-      }
-      const size_t input = OpenNext();
-      limiting = Limits(input, limiting) ? input : limiting;
-    }
-    OrderOpen(ordered);
-    return limiting;
-  }
-
-  size_t OpenReached(size_t limiting, size_t ordered) {
-    const auto reached = absl::c_partition(
-      _waiting,
-      [&](const Waiting& waiting) { return !Reaches(limiting, waiting); });
-    SizeWindow(_open.size() + static_cast<size_t>(_waiting.end() - reached));
-    for (auto next = reached; next != _waiting.end(); ++next) {
-      Open(next->input);
-      limiting = Limits(next->input, limiting) ? next->input : limiting;
-    }
-    _waiting.erase(reached, _waiting.end());
-    absl::c_make_heap(_waiting, Later());
-    OrderOpen(ordered);
-    return limiting;
-  }
-
-  size_t TakeWindow() {
-    const size_t limiting = LimitingInput();
-    Item* const items = RoomFor(_taken, _slots);
+  size_t TakeRound(const Limit& limit) {
+    const std::span round{RoomFor(_round, _cursors.size()), FindInputs(limit)};
+    LoadRound(round);
     _ends.clear();
-    _idle.clear();
     _largest_share = 0;
     size_t size = 0;
-    for (const size_t input : _open) {
-      Cursor& cursor = _cursors[input];
-      size_t count = cursor.Left();
-      if (limiting != kNone && limiting != input) {
-        const auto before = BeforeItem(input, LastLoaded(limiting), limiting);
-        count = PartitionIndex(
-          0, count, [&](size_t i) { return before(cursor.next[i]); });
+    size_t finished = 0;
+    size_t from = 0;
+    for (const Share& share : round) {
+      Cursor& cursor = _cursors[share.cursor];
+      const Item* const items = _spare.data() + from;
+      size_t taken = CountBefore(cursor, items, share.rows, 0, limit);
+      detail::CopyItems(RoomAt(_taken, size, taken), items, taken);
+      if (taken == share.rows) {
+        taken += TakeMore(cursor, size + taken, taken, limit);
+      } else {
+        cursor.head = items[taken];
       }
-      if (count == 0) {
-        if (!Finished(input)) {
-          _idle.push_back(input);
-        }
-        continue;
+      cursor.row += taken;
+      cursor.is_known = true;
+      finished += cursor.is_finished;
+      from += share.rows;
+      if (taken != 0) {
+        size += taken;
+        _largest_share = std::max(_largest_share, taken);
+        _ends.push_back(size);
       }
-      detail::CopyItems(items + size, cursor.next, count);
-      cursor.next += count;
-      cursor.row += count;
-      size += count;
-      _largest_share = std::max(_largest_share, count);
-      _ends.push_back(size);
+    }
+    if (finished != 0) {
+      DropFinished();
     }
     return size;
   }
 
   size_t MergedInputs() const {
     if (_keys.LastForAll(_depth)) {
-      return tuning::kMergedInputs;
+      return 1;
     }
     return Keys::kReadsRows ? 2 : tuning::kMergedWideInputs;
   }
@@ -502,167 +432,182 @@ class SortedMerge {
     }
   }
 
-  std::span<const Item> NextWindow() {
-    const size_t size = TakeWindow();
-    if (size == 0) {
-      return {};
+  std::span<const Item> NextRound() {
+    while (!_cursors.empty()) {
+      const bool has_border = _next_border != _borders.size();
+      const size_t size =
+        TakeRound(has_border ? LimitAt(_borders[_next_border]) : Limit{});
+      _next_border += has_border;
+      if (size != 0) {
+        const std::span<const Item> sorted = SortTaken(size);
+        _in_rounds = !StretchesPay(size, StretchesOf(sorted));
+        _has_tree = false;
+        _watch = {};
+        return sorted;
+      }
     }
-    const std::span<const Item> sorted = SortTaken(size);
+    return {};
+  }
+
+  size_t StretchesOf(std::span<const Item> sorted) const {
     size_t stretches = 1;
-    for (size_t i = 1; i < size; ++i) {
+    for (size_t i = 1; i < sorted.size(); ++i) {
       stretches += !_source.Continues(sorted[i - 1], sorted[i]);
     }
-    stretches = std::min(stretches, 2 * (size - _largest_share) + 1);
-    const size_t cost = size + _open.size() * tuning::kOpenInputCost;
-    _stays_in_windows = cost < stretches * tuning::kStretchCost;
-    _window_cost =
-      std::min(static_cast<double>(cost) / static_cast<double>(size),
-               tuning::kMostWindowCost);
-    _gave_window = true;
-    return sorted;
+    return std::min(stretches, 2 * (sorted.size() - _largest_share) + 1);
   }
 
-  void FinishGiven() {
-    if (_gave_window) {
-      _gave_window = false;
-      RefillWindows();
-      if (!_stays_in_windows) {
-        StartStretches();
+  bool StretchesPay(size_t rows, size_t stretches) const {
+    return static_cast<double>(stretches) * tuning::kStretchCost <
+           static_cast<double>(rows) * _row_cost;
+  }
+
+  void EnterRounds() {
+    if (!std::exchange(_has_borders, true)) {
+      SampleBorders();
+    }
+    if (const RunHead winner = _tree.Winner(); !winner.Done()) {
+      const Cursor& first = _cursors[winner.Run()];
+      while (_next_border != _borders.size() &&
+             !GoesBefore(first, first.head, first.row,
+                         LimitAt(_borders[_next_border]))) {
+        ++_next_border;
       }
+    }
+    DropFinished();
+    _in_rounds = true;
+  }
+
+  void SampleBorders() {
+    const size_t step = _round_rows / tuning::kRoundSamples;
+    std::vector<Border<Item>> samples;
+    for (const Cursor& cursor : _cursors) {
+      const size_t size = SizeOf(cursor.input);
+      for (size_t row = cursor.row + math::SpreadPosition(cursor.input, step);
+           row < size; row += step) {
+        samples.push_back({ItemToKeep(cursor.input, row), Number(cursor.input),
+                           Place(cursor.input, row)});
+      }
+    }
+    auto before = BorderOrder(_less);
+    detail::SortByComparing(samples.data(), samples.size(), before);
+    _borders.reserve(samples.size() / tuning::kRoundSamples);
+    for (size_t i = tuning::kRoundSamples; i < samples.size();
+         i += tuning::kRoundSamples) {
+      _borders.push_back(samples[i]);
+    }
+  }
+
+  Item ItemToKeep(size_t input, size_t row) {
+    if constexpr (requires { _source.Keep(input, row); }) {
+      return _source.Keep(input, row);
     } else {
-      if (const size_t count = std::exchange(_given, 0); count != 0) {
-        Advance(_open[_run], count);
-        _tree.Replay(_run, Head(_run));
-      }
-      WatchStretches();
+      return _source.At(input, row);
     }
   }
 
-  void RefillWindows() {
-    if (_idle.size() * tuning::kMostlyIdle >
-        _open.size() * (tuning::kMostlyIdle - 1)) {
-      std::erase_if(_open, [&](size_t input) {
-        return absl::c_binary_search(_idle, input);
-      });
-      Wait(_idle);
+  RunHead Head(size_t run) const {
+    if (run >= _cursors.size() || _cursors[run].is_finished) {
+      return RunHead::Finished(run);
     }
-    SizeWindow(_open.size());
-    size_t open = 0;
-    for (const size_t input : _open) {
-      Fill(input);
-      _open[open] = input;
-      open += !Finished(input);
+    return {_keys.Word(_cursors[run].head, _depth), run};
+  }
+
+  MergedRows<Item> NextStretches() {
+    if (!std::exchange(_has_tree, true)) {
+      DropFinished();
+      _tree.Build(_cursors.size(), [&](size_t run) { return Head(run); });
     }
-    _open.resize(open);
-  }
-
-  void StartStretches() {
-    _in_windows = false;
-    _watch = {};
-  }
-
-  void BuildTree() {
-    _tree.Build(_open.size(), [&](size_t run) { return Head(run); });
-    _has_tree = true;
-  }
-
-  std::span<const Item> NextStretches() {
-    Item* const items = RoomFor(_taken, tuning::kWindowTotal);
     size_t size = 0;
-    size_t stretches = 0;
-    while (size != tuning::kWindowTotal) {
-      const RunHead& winner = _tree.Winner();
-      if (winner.Done() || Blocked(winner.Run())) {
+    while (size < tuning::kStretchRoom &&
+           (size == 0 || _watch.stretches < tuning::kStretchesWatched)) {
+      const RunHead winner = _tree.Winner();
+      if (winner.Done()) {
         break;
       }
       const size_t run = winner.Run();
-      Cursor& cursor = _cursors[_open[run]];
-      const size_t left = cursor.Left();
-      const size_t before = CountBeforeOthers(run, [&](auto is_before) {
-        return GallopIndex(
-          1, left, [&](size_t i) { return is_before(cursor.next[i]); });
-      });
-      if (before == left && before >= tuning::kWindowStretch) {
-        break;
+      Cursor& cursor = _cursors[run];
+      if (!cursor.is_known) {
+        LoadHead(cursor);
+        _tree.Replay(run, Head(run));
+        continue;
       }
-      const size_t count = std::min(before, tuning::kWindowTotal - size);
-      detail::CopyItems(items + size, cursor.next, count);
-      size += count;
-      ++stretches;
-      if (count == left) {
+      const RunHead rival = _tree.RunnerUp(run, RunHead::Finished(run));
+      const Limit limit =
+        rival.Done() ? Limit{} : LimitAt(_cursors[rival.Run()]);
+      const size_t taken = TakeStretch(cursor, size, limit);
+      if (taken == 0) {
+        if (size != 0) {
+          break;
+        }
+        SDB_ASSERT(_given != 0);
         _run = run;
-        _given = count;
-        break;
+        _watch.rows += _given;
+        ++_watch.stretches;
+        return {
+          .items = {},
+          .input = cursor.input,
+          .begin = cursor.row,
+          .count = _given,
+        };
       }
-      cursor.next += count;
-      cursor.row += count;
+      size += taken;
+      ++_watch.stretches;
       _tree.Replay(run, Head(run));
     }
     _watch.rows += size;
-    _watch.stretches += stretches;
-    return {items, size};
+    return {.items = {_taken.data(), size}};
   }
 
-  MergedRows<Item> NextStretch() {
-    const RunHead& winner = _tree.Winner();
-    if (winner.Done() || Blocked(winner.Run())) {
-      return {};
+  size_t TakeStretch(Cursor& cursor, size_t at, const Limit& limit) {
+    Item* const items = RoomAt(_taken, at, tuning::kStretchLoaded);
+    const size_t loaded = Load(cursor, 0, tuning::kStretchLoaded, items);
+    const size_t before = CountBefore(cursor, items, loaded, 0, limit);
+    if (before != loaded) {
+      cursor.row += before;
+      cursor.head = items[before];
+      return before;
     }
-    _run = winner.Run();
-    const size_t input = _open[_run];
-    _given = CountBeforeOthers(
-      _run, [&](auto is_before) { return GallopFrom(input, is_before); });
-    _watch.rows += _given;
-    ++_watch.stretches;
-    return {
-      .items = {},
-      .input = input,
-      .begin = _cursors[input].row,
-      .count = _given,
-    };
-  }
-
-  void WatchStretches() {
-    if (_watch.stretches < tuning::kStretchesWatched) {
-      return;
+    if (at == 0) {
+      const size_t known = _source.Known(cursor.input) - cursor.row;
+      _given = limit.item
+                 ? GallopIndex(
+                     loaded, known,
+                     [&](size_t i) {
+                       const size_t row = cursor.row + i;
+                       return GoesBefore(cursor, _source.At(cursor.input, row),
+                                         row, limit);
+                     },
+                     loaded)
+                 : known;
     }
-    if (static_cast<double>(_watch.rows) * _window_cost <
-        static_cast<double>(_watch.stretches * tuning::kStretchCost)) {
-      _in_windows = true;
-      _has_tree = false;
-    } else {
-      _watch = {};
-    }
+    return 0;
   }
 
   Source& _source;
   [[no_unique_address]] Keys _keys;
   size_t _depth;
+  size_t _round_rows;
   [[no_unique_address]] decltype(std::declval<const Keys&>().LessFrom(
     size_t{0})) _less;
   bool _tied_words_are_equal;
-  size_t _fewest;
-  size_t _slot;
-  size_t _slots = 0;
-  size_t _window = 0;
+  bool _has_borders = false;
+  bool _in_rounds = false;
+  bool _has_tree = false;
+  double _row_cost = 1;
   std::vector<Cursor> _cursors;
-  std::vector<Waiting> _waiting;
-  std::vector<size_t> _open;
-  ScratchVector<Item> _items;
+  std::vector<Border<Item>> _borders;
+  size_t _next_border = 0;
+  ScratchVector<Share> _round;
   ScratchVector<Item> _taken;
   ScratchVector<Item> _spare;
   std::vector<size_t> _ends;
-  std::vector<size_t> _idle;
   size_t _largest_share = 0;
   LoserTree<RunHead, HeadOrder> _tree{HeadOrder{*this}};
   StretchWatch _watch;
-  double _window_cost = tuning::kMostWindowCost;
   size_t _run = 0;
   size_t _given = 0;
-  bool _has_tree = false;
-  bool _in_windows = true;
-  bool _gave_window = false;
-  bool _stays_in_windows = false;
+  size_t _call = 0;
 };
 
 }  // namespace irs::ordering

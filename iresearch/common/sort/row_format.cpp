@@ -73,7 +73,8 @@ void CopyFixed(std::span<const ordering::WordRow> rows, data_ptr_t to,
 
 RowFormat::RowFormat(duckdb::ClientContext& context, const KeyedRows& rows)
   : _columns{rows},
-    _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY} {}
+    _rows{context, LayoutOf(rows), duckdb::MemoryTag::ORDER_BY},
+    _width{_rows.GetLayout().GetRowWidth()} {}
 
 RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
   const auto keys = _columns.Keys().first(ranges.size());
@@ -85,6 +86,7 @@ RowFormat::Plan RowFormat::PlanFor(std::span<const KeyRange> ranges) const {
     RowValues::Source source{
       .offset = static_cast<uint32_t>(Layout().GetOffsets()[keys[i].column]),
       .column = static_cast<uint32_t>(keys[i].column),
+      .key = static_cast<uint32_t>(i),
       .type = _columns.KeyTypes()[i].InternalType(),
       .has_null = range.has_null,
       .nulls_first =
@@ -150,14 +152,15 @@ size_t RowCopier::HeapBytes(std::span<const ordering::WordRow> rows) const {
   return bytes;
 }
 
-void RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
-                     data_ptr_t heap, uint64_t heap_address) {
+size_t RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
+                       data_ptr_t heap, uint64_t heap_address) {
   SDB_ASSERT(rows.size() <= STANDARD_VECTOR_SIZE);
   const size_t width = _format.Width();
   CopyFixed(rows, to, width);
   if (_format.Layout().AllConstant()) {
-    return;
+    return 0;
   }
+  const data_ptr_t first_heap = heap;
   auto* const locations =
     FlatVector::GetDataMutable<data_ptr_t>(_state.row_locations);
   for (size_t i = 0; i < rows.size(); ++i) {
@@ -181,6 +184,7 @@ void RowCopier::Copy(std::span<const ordering::WordRow> rows, data_ptr_t to,
   TupleDataAllocator::RecomputeHeapPointers(
     _state.heap_locations, *FlatVector::IncrementalSelectionVector(), locations,
     _moved, 0, rows.size(), _format.Layout(), 0);
+  return static_cast<size_t>(heap - first_heap);
 }
 
 void PointHeaps(const RowFormat& format, data_ptr_t rows, size_t count,

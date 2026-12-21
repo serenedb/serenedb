@@ -47,6 +47,8 @@ using WordColumns = std::span<const uint64_t* const>;
 
 class PositionKeys : public InlineKeys {
  public:
+  static constexpr bool kOrdersTiedWords = true;
+
   PositionKeys(const KeyBits& bits, WordColumns words, uint32_t position_bits)
     : _bits{&bits}, _words{words.data()}, _position_bits{position_bits} {}
 

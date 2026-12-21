@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -54,7 +55,6 @@ class RangeSource {
  public:
   using Item = T;
   using Keys = KeysOfItems;
-  static constexpr bool kInMemory = true;
 
   RangeSource(std::span<const SortedRange<T>> ranges, Keys keys, size_t depth)
     : _ranges{ranges}, _keys{keys}, _depth{depth} {}
@@ -68,6 +68,11 @@ class RangeSource {
     return _ranges[range].next + row;
   }
   const T& At(size_t range, size_t row) const { return *Row(range, row); }
+  size_t Load(size_t range, size_t, size_t begin, size_t count, T* to) const {
+    const size_t size = std::min(count, Known(range) - begin);
+    detail::CopyItems(to, Row(range, begin), size);
+    return size;
+  }
   bool Continues(const T&, const T&) const { return false; }
 
  private:

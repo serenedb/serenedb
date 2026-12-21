@@ -47,10 +47,11 @@ class RowSorter {
 
   struct Local {
     explicit Local(const RowSorter& sorter)
-      : unit{sorter._format, sorter._allocator} {}
+      : unit{sorter._format, sorter._allocator}, copier{sorter._format} {}
 
     RowUnit unit;
-    std::vector<std::weak_ptr<const SortedPiece>> unjoined;
+    RowCopier copier;
+    std::vector<std::vector<std::weak_ptr<const SortedPiece>>> levels;
     std::shared_ptr<duckdb::TemporaryRunFile> file;
   };
 
@@ -90,17 +91,18 @@ class RowSorter {
   };
 
   size_t UnitBytes() const;
+  size_t WideUnitBytes() const;
   size_t PageBytes() const;
   size_t CollectingBytes() const;
   size_t MergingBytes() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t PartRowsOf(size_t runs) const;
   MergeParts PartsOf(size_t exact_rows) const
     ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  size_t Fewest() const;
 
   void AddPiece(Local& local, SortedPiece piece);
-  void JoinPieces(Local& local, size_t least);
-  SortedPieces TakeUnjoined(Local& local, size_t& bytes);
+  void JoinLevels(Local& local);
+  SortedPieces TakeJoined(std::vector<std::weak_ptr<const SortedPiece>>& level,
+                          size_t& bytes);
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void StartSpill(size_t wanted) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
@@ -119,7 +121,6 @@ class RowSorter {
   const size_t _threads;
   const bool _can_spill;
   const bool _always_spills;
-  const size_t _most_pieces;
   std::unique_ptr<duckdb::TemporaryMemoryState> _memory;
   std::atomic<size_t> _rows{0};
   std::atomic<size_t> _sorted_rows{0};
@@ -131,7 +132,6 @@ class RowSorter {
   size_t _used ABSL_GUARDED_BY(_mutex) = 0;
   size_t _spilling ABSL_GUARDED_BY(_mutex) = 0;
   size_t _started_runs ABSL_GUARDED_BY(_mutex) = 0;
-  bool _joins ABSL_GUARDED_BY(_mutex) = false;
   bool _failed ABSL_GUARDED_BY(_mutex) = false;
 };
 

@@ -454,6 +454,33 @@ TEST(OrderingTest, PositionsOfRowsWithFewValuesAreSorted) {
   }
 }
 
+TEST(OrderingTest, PositionsOfSortedRunsWithEqualKeysAreSorted) {
+  constexpr size_t kRows = 32768;
+  constexpr size_t kDistinct = 12;
+  for (const size_t start : {0, 8}) {
+    for (const size_t block : {300, 1000}) {
+      SCOPED_TRACE(start * 10000 + block);
+      std::vector<uint64_t> words(kRows);
+      for (size_t i = 0; i < kRows; ++i) {
+        words[i] = (start + i / block) % kDistinct;
+      }
+      const uint64_t* const columns[] = {words.data()};
+      const WordRange range = WordRange::Of(words.data(), kRows);
+      std::vector<uint32_t> order(kRows);
+      std::vector<uint64_t> scratch(2 * kRows);
+      irs::ordering::PositionSorter{columns, std::span{&range, 1}}.Sort(
+        0, kRows, order.data(), scratch.data());
+      ASSERT_TRUE(absl::c_is_sorted(order, [&](uint32_t lhs, uint32_t rhs) {
+        return words[lhs] < words[rhs];
+      }));
+      absl::c_sort(order);
+      for (size_t i = 0; i < kRows; ++i) {
+        ASSERT_EQ(order[i], i);
+      }
+    }
+  }
+}
+
 TEST(OrderingTest, SelectionSplitsAroundTheItemOfARank) {
   Rng rng{4};
   for (size_t round = 0; round != 500; ++round) {
@@ -685,7 +712,6 @@ class PagedRuns {
  public:
   using Item = WordRow;
   using Keys = CachedWord<RunRows>;
-  static constexpr bool kInMemory = false;
 
   PagedRuns(const std::vector<Run>& runs, size_t page)
     : _runs{&runs}, _page{page}, _known(runs.size()), _kept(runs.size()) {
@@ -739,7 +765,6 @@ class SlicedRuns {
  public:
   using Item = WordRow;
   using Keys = PagedRuns::Keys;
-  static constexpr bool kInMemory = false;
 
   SlicedRuns(PagedRuns& runs, std::vector<RunSlice> slices)
     : _runs{runs}, _slices{std::move(slices)} {}
@@ -785,8 +810,7 @@ class MergedOrder {
   }
 
   template<typename Source>
-  void TakeAll(Source& source, std::span<const RunSlice> slices,
-               size_t fewest) {
+  void TakeAll(Source& source, std::span<const RunSlice> slices) {
     const auto place = [&](size_t input, size_t row) {
       return slices.empty()
                ? std::pair{input, row}
@@ -798,7 +822,7 @@ class MergedOrder {
       }
       Take(run, row);
     };
-    irs::ordering::SortedMerge<Source> merge{source, fewest};
+    irs::ordering::SortedMerge<Source> merge{source};
     merge.Run(
       [&](size_t input, size_t begin, size_t count) {
         for (size_t row = begin; row < begin + count; ++row) {
@@ -832,11 +856,9 @@ TEST(OrderingTest, AMergeKeepsEqualRowsInTheOrderOfItsInputs) {
   for (size_t round = 0; round != 300; ++round) {
     SCOPED_TRACE(round);
     const auto runs = RandomRuns(rng, round);
-    const size_t fewest = rng() % 2 ? irs::ordering::tuning::kWindowLeast
-                                    : irs::ordering::tuning::kWindowFewest;
     PagedRuns source{runs, rng() % 2 ? 0 : 1 + rng() % 300};
     MergedOrder order{runs};
-    ASSERT_NO_FATAL_FAILURE(order.TakeAll(source, {}, fewest));
+    ASSERT_NO_FATAL_FAILURE(order.TakeAll(source, {}));
     ASSERT_NO_FATAL_FAILURE(order.ExpectEverything());
   }
 }
@@ -892,8 +914,8 @@ class TextTable {
     absl::c_iota(order, size_t{0});
     for (size_t begin = 0; begin < order.size(); begin += rows) {
       std::sort(order.begin() + static_cast<ptrdiff_t>(begin),
-                order.begin() + static_cast<ptrdiff_t>(
-                                  std::min(begin + rows, order.size())),
+                order.begin() +
+                  static_cast<ptrdiff_t>(std::min(begin + rows, order.size())),
                 [&](size_t lhs, size_t rhs) { return Less(lhs, rhs); });
     }
     const auto texts = _texts;
@@ -980,7 +1002,6 @@ class TextPieces {
  public:
   using Item = WordRow;
   using Keys = TextTable::Plan::Keys;
-  static constexpr bool kInMemory = false;
 
   TextPieces(const TextTable& table, const TextTable::Plan& plan, size_t rows)
     : _size{table.Size()}, _plan{plan}, _rows{rows} {}
@@ -1098,6 +1119,43 @@ TEST(OrderingTest, AMergeOfTextsKeepsEqualRowsInTheOrderOfItsInputs) {
   }
 }
 
+std::vector<Run> RunsOfFewKeys(Rng& rng, size_t inputs, size_t rows,
+                               size_t distinct) {
+  std::vector<Run> runs(inputs);
+  for (Run& run : runs) {
+    for (size_t row = 0; row < rows; ++row) {
+      run.push_back({rng() % distinct, rng() % 3});
+    }
+    absl::c_sort(run);
+  }
+  return runs;
+}
+
+TEST(OrderingTest, EqualRowsAreSharedOutBetweenTheRoundsOfAMerge) {
+  Rng rng{17};
+  constexpr size_t kRound = irs::ordering::tuning::kRoundRows;
+  for (const size_t inputs : {20, 100, 3000}) {
+    for (const size_t distinct : {1, 2, 5}) {
+      SCOPED_TRACE(inputs);
+      SCOPED_TRACE(distinct);
+      const auto runs =
+        RunsOfFewKeys(rng, inputs, 10 * kRound / inputs, distinct);
+      MergedOrder order{runs};
+      PagedRuns source{runs, 0};
+      ASSERT_NO_FATAL_FAILURE(order.TakeAll(source, {}));
+      ASSERT_NO_FATAL_FAILURE(order.ExpectEverything());
+
+      irs::ordering::SortedMerge<PagedRuns> merge{source};
+      size_t most = 0;
+      merge.Run([](size_t, size_t, size_t) {},
+                [&](std::span<const WordRow> items) {
+                  most = std::max(most, items.size());
+                });
+      EXPECT_LE(most, 3 * irs::ordering::RoundRows(inputs));
+    }
+  }
+}
+
 using Border = irs::ordering::Border<WordRow>;
 using Sample = irs::ordering::Sample<WordRow>;
 
@@ -1170,8 +1228,7 @@ TEST(OrderingTest, PartsOfAMergeFollowEachOther) {
         slices.push_back({run, std::exchange(begins[run], end), end});
       }
       SlicedRuns sliced{source, slices};
-      ASSERT_NO_FATAL_FAILURE(
-        order.TakeAll(sliced, slices, irs::ordering::tuning::kWindowLeast));
+      ASSERT_NO_FATAL_FAILURE(order.TakeAll(sliced, slices));
     }
     ASSERT_NO_FATAL_FAILURE(order.ExpectEverything());
   }

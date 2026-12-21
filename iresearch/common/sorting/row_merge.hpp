@@ -22,6 +22,7 @@
 
 #include <absl/synchronization/mutex.h>
 
+#include <atomic>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -46,6 +47,7 @@ using SpilledRuns = std::vector<std::shared_ptr<const SpilledRun>>;
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
                                const SpilledRuns& runs);
+size_t RoundLeast(const SortedPieces& pieces);
 
 struct MergeParts {
   size_t count = 1;
@@ -55,14 +57,14 @@ struct MergeParts {
 class RowMerge {
  public:
   RowMerge(duckdb::ClientContext& context, const RowFormat& format,
-           SortedPieces pieces, SpilledRuns runs, MergeParts parts,
-           size_t fewest);
+           SortedPieces pieces, SpilledRuns runs, MergeParts parts);
 
   RowMerge(const RowMerge&) = delete;
   RowMerge& operator=(const RowMerge&) = delete;
 
   size_t Parts() const { return _parts; }
   bool HasRuns() const { return !_runs.empty(); }
+  SortedPiece Join(RowCopier& copier) const;
   size_t Rows() const { return _rows; }
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
 
@@ -85,13 +87,13 @@ class RowMerge {
   struct SharedEdge {
     absl::Mutex mutex;
     std::optional<Edge> edge;
+    std::atomic<bool> is_known = false;
   };
 
   class PartSource {
    public:
     using Item = RowMerge::Item;
     using Keys = RowMerge::Keys;
-    static constexpr bool kInMemory = false;
 
     PartSource(const RowMerge& merge, size_t part);
 
@@ -107,8 +109,15 @@ class RowMerge {
       return !from.reader || from.reader->Ended();
     }
     size_t Size(size_t input) const { return _inputs[input].size; }
+    size_t Number(size_t input) const { return _inputs[input].number; }
+    size_t Place(size_t input, size_t row) const {
+      return _inputs[input].begin + row;
+    }
     size_t First() const { return _first; }
+    size_t RoundRows() const;
+    std::vector<Border> Borders() const;
     Item Least(size_t input) const;
+    void Expect(size_t input, size_t begin, size_t count) const;
     void Recycle();
 
     size_t RowsFrom(size_t input, size_t begin, size_t count, Item* to) const;
@@ -147,16 +156,20 @@ class RowMerge {
   }
   template<typename Row, typename ItemOf>
   void LoadKeys(std::span<Row> rows, ItemOf item_of) const;
+  void LoadWords(const SortedPiece* piece, size_t at, size_t count,
+                 Item* to) const;
   std::vector<Sample> SamplesEvery(size_t step) const;
   size_t RankError(size_t step) const;
   const Edge* EdgeBefore(size_t part) const;
+  const RowCounts* KnownRowsBefore(size_t edge) const;
   Edge ExactEdge(size_t rank) const;
   std::vector<Border> RowsBetween(const RowCounts& begins,
                                   const RowCounts& ends,
                                   HeldPages& pages) const;
   RowCounts RowsNear(size_t rank, HeldPages& pages) const;
   bool IsBefore(const Border& row, const Border& border) const;
-  RowCounts RowsBefore(const Border& border) const;
+  RowCounts RowsBefore(const Border& border,
+                       const RowCounts* least = nullptr) const;
   RowCounts RowsBefore(const Border& border, HeldPages& pages) const;
   size_t RowsBefore(size_t input, uint64_t rows, const SpilledPage& page,
                     const Border& border) const;
@@ -171,7 +184,7 @@ class RowMerge {
   std::vector<KeyRange> _ranges;
   RowFormat::Plan _plan;
   size_t _exact_rows;
-  size_t _fewest;
+  size_t _round_least;
   size_t _rows = 0;
   size_t _parts = 1;
   size_t _rank_error = 0;

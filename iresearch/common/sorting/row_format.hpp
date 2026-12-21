@@ -51,6 +51,7 @@ class RowValues {
   struct Source {
     uint32_t offset = 0;
     uint32_t column = 0;
+    uint32_t key = 0;
     uint32_t part = 0;
     duckdb::PhysicalType type = duckdb::PhysicalType::INVALID;
     bool has_null = false;
@@ -117,13 +118,14 @@ class RowFormat {
   const KeyedRows& Columns() const { return _columns; }
   const duckdb::TupleDataCollection& Rows() const { return _rows; }
   const duckdb::TupleDataLayout& Layout() const { return _rows.GetLayout(); }
-  size_t Width() const { return Layout().GetRowWidth(); }
+  size_t Width() const { return _width; }
 
   Plan PlanFor(std::span<const KeyRange> ranges) const;
 
  private:
   const KeyedRows& _columns;
   duckdb::TupleDataCollection _rows;
+  size_t _width;
 };
 
 class RowGatherer {
@@ -144,8 +146,8 @@ class RowCopier {
 
   size_t HeapBytes(std::span<const ordering::WordRow> rows) const;
 
-  void Copy(std::span<const ordering::WordRow> rows, duckdb::data_ptr_t to,
-            duckdb::data_ptr_t heap, uint64_t heap_address);
+  size_t Copy(std::span<const ordering::WordRow> rows, duckdb::data_ptr_t to,
+              duckdb::data_ptr_t heap, uint64_t heap_address);
 
  private:
   const RowFormat& _format;

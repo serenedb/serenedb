@@ -24,30 +24,10 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs::ordering {
-
-template<typename Item>
-struct Border {
-  Item item;
-  size_t input;
-  size_t row;
-};
-
-template<typename Less>
-auto BorderOrder(Less less) {
-  return
-    [less]<typename Item>(const Border<Item>& lhs, const Border<Item>& rhs) {
-      if (less(lhs.item, rhs.item)) {
-        return true;
-      }
-      if (less(rhs.item, lhs.item)) {
-        return false;
-      }
-      return lhs.input != rhs.input ? lhs.input < rhs.input : lhs.row < rhs.row;
-    };
-}
 
 template<typename Item>
 struct Sample {

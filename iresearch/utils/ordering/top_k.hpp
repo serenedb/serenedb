@@ -132,7 +132,7 @@ struct WorstRowFirst {
   bool last;
 
   explicit WorstRowFirst(Keys keys, size_t depth = 0)
-    : keys{keys}, depth{depth}, last{keys.LastForAll(depth)} {}
+    : keys{keys}, depth{depth}, last{TiedWordsAreEqual(keys, depth)} {}
 
   static uint64_t Rank(TopNode node) { return ~node.words[0]; }
 

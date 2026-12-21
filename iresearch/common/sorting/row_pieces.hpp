@@ -23,8 +23,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <span>
-#include <utility>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -39,51 +37,72 @@ namespace irs {
 
 class RowHeap {
  public:
-  void Reserve(duckdb::Allocator& allocator, size_t size);
   duckdb::data_ptr_t Take(duckdb::Allocator& allocator, size_t size);
+  void Restart();
+
   size_t Bytes() const { return _bytes; }
   size_t Used() const { return _used; }
 
  private:
   std::vector<duckdb::AllocatedData> _blocks;
-  duckdb::data_ptr_t _next = nullptr;
-  size_t _left = 0;
+  size_t _block = 0;
+  size_t _at = 0;
   size_t _bytes = 0;
   size_t _used = 0;
 };
 
 struct SortedPiece {
-  duckdb::AllocatedData rows;
-  std::unique_ptr<uint16_t[]> order;
+  std::vector<duckdb::AllocatedData> rows;
+  std::unique_ptr<ordering::WordRow[]> items;
+  std::vector<SortedKey> keys;
   RowHeap heap;
   size_t size = 0;
   size_t width = 0;
   std::vector<KeyRange> ranges;
 
   uint64_t Row(size_t at) const {
-    return reinterpret_cast<uintptr_t>(rows.get()) +
-           (order ? order[at] : at) * width;
+    return items ? items[at].row
+                 : reinterpret_cast<uintptr_t>(rows.front().get()) + at * width;
   }
 
-  size_t Bytes() const {
-    return rows.GetSize() + (order ? size * sizeof(uint16_t) : 0) +
-           heap.Bytes();
+  template<typename Use>
+  void WithWords(const RowValues::Source& source, size_t begin,
+                 Use use) const {
+    const SortedKey& key = keys[source.key];
+    const uint64_t valid = source.nulls_first;
+    const uint64_t* const ranks =
+      key.null_ranks ? key.null_ranks.get() + begin : nullptr;
+    if (source.part == RowValues::kNullRank) {
+      if (ranks) {
+        use([ranks](size_t i) { return ranks[i]; });
+      } else {
+        use([valid](size_t) { return valid; });
+      }
+      return;
+    }
+    const auto with = [&](auto word_at) {
+      if (ranks) {
+        use([ranks, word_at, valid, null_word = source.null_word](size_t i) {
+          return ranks[i] == valid ? word_at(i) : null_word;
+        });
+      } else {
+        use(word_at);
+      }
+    };
+    if (source.key == 0 && source.part == 0) {
+      with([first = items.get() + begin](size_t i) { return first[i].word; });
+    } else {
+      with([words = key.words[source.part].get() + begin](size_t i) {
+        return words[i];
+      });
+    }
   }
-};
 
-class PieceWriter {
- public:
-  PieceWriter(const RowFormat& format, duckdb::Allocator& allocator,
-              RowCopier& copier, size_t rows, size_t heap,
-              std::vector<KeyRange> ranges);
+  bool HasTextWords(size_t shared) const {
+    return ranges[0].shared.bytes.size() == shared;
+  }
 
-  void Add(std::span<const ordering::WordRow> rows);
-  SortedPiece Finish() { return std::move(_piece); }
-
- private:
-  duckdb::Allocator& _allocator;
-  RowCopier& _copier;
-  SortedPiece _piece;
+  size_t Bytes() const;
 };
 
 class RowUnit {
@@ -93,34 +112,41 @@ class RowUnit {
   RowUnit(const RowUnit&) = delete;
   RowUnit& operator=(const RowUnit&) = delete;
 
-  static size_t MostBytes(const RowFormat& format, size_t unit_bytes);
+  static size_t MostBytes(const RowFormat& format, size_t unit_bytes,
+                          size_t wide_bytes);
 
   size_t Size() const { return _size; }
-  bool Full(size_t unit_bytes) const;
+  bool Full(size_t unit_bytes, size_t wide_bytes) const;
+  bool IsWide() const;
 
   void Append(duckdb::DataChunk& rows);
   SortedPiece Sort();
-  PieceWriter Write(size_t rows, size_t heap, std::vector<KeyRange> ranges) {
-    return {_format, _allocator, _copier, rows, heap, std::move(ranges)};
-  }
 
  private:
+  auto Places() {
+    return [blocks = _blocks.data(), shift = _block_shift,
+            within = (size_t{1} << _block_shift) - 1,
+            width = _format.Width()](size_t row) {
+      return blocks[row >> shift].get() + (row & within) * width;
+    };
+  }
   void MakeRoom(size_t rows);
   void AppendKeys(duckdb::DataChunk& rows);
-  SortedPiece MoveRows(const uint16_t* order, std::vector<KeyRange> ranges);
+  SortedPiece KeepRows(const uint32_t* order);
+  SortedPiece TakeRows();
+  SortedPiece CopyRows(const uint32_t* order);
 
   const RowFormat& _format;
   duckdb::Allocator& _allocator;
-  duckdb::AllocatedData _rows;
-  size_t _capacity = 0;
-  size_t _expected = 0;
+  const uint32_t _block_shift;
+  std::vector<duckdb::AllocatedData> _blocks;
   size_t _size = 0;
   RowHeap _heap;
   duckdb::TupleDataChunkState _state;
   KeyColumns _keys;
   duckdb::DataChunk _key_values;
   RowCopier _copier;
-  ScratchVector<uint16_t> _order;
+  ScratchVector<uint32_t> _order;
 };
 
 }  // namespace irs

@@ -177,6 +177,29 @@ class KeyPlan {
 
   Keys SortKeys() const { return Keys{Rows{*this}}; }
 
+  bool StartsPacked() const { return !_steps.front().is_text; }
+  size_t SharedStart() const { return _steps.front().shared; }
+
+  template<typename WordsOf>
+  void LoadPacked(WordRow* items, size_t n, WordsOf words_of) const {
+    LoadFields(_steps.front(), items, n, words_of);
+  }
+
+  void LoadFromMemory(WordRow* items, size_t n) const {
+    constexpr size_t kAtOnce = 64;
+    const Step& step = _steps.front();
+    if (!step.is_text) {
+      return LoadWords(items, n, 0);
+    }
+    for (size_t begin = 0; begin < n; begin += kAtOnce) {
+      const size_t count = std::min(n - begin, kAtOnce);
+      for (size_t i = 0; i < count; ++i) {
+        __builtin_prefetch(TextOf(step, items[begin + i].row).data());
+      }
+      LoadWords(items + begin, count, 0);
+    }
+  }
+
  private:
   static constexpr uint32_t kShift = 32;
   static constexpr size_t kWithin = (size_t{1} << kShift) - 1;
@@ -229,14 +252,24 @@ class KeyPlan {
       }
       return;
     }
+    LoadFields(step, items, n, [&](const Source& source, auto use) {
+      _values.With(source, [&](auto word_of) {
+        use([&, word_of](size_t i) { return word_of(items[i].row); });
+      });
+    });
+  }
+
+  template<typename WordsOf>
+  void LoadFields(const Step& step, WordRow* items, size_t n,
+                  WordsOf words_of) const {
     for (size_t i = 0; i < n; ++i) {
       items[i].word = 0;
     }
     for (size_t at = step.begin; at < step.end; ++at) {
       const Field& field = _fields[at];
-      _values.With(field.source, [&, bits = field.bits](auto word_of) {
+      words_of(field.source, [&, bits = field.bits](auto word_at) {
         for (size_t i = 0; i < n; ++i) {
-          items[i].word |= bits.Of(word_of(items[i].row));
+          items[i].word |= bits.Of(word_at(i));
         }
       });
     }

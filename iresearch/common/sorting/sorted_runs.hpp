@@ -75,7 +75,6 @@ class SortedRuns {
    public:
     using Item = ordering::WordRow;
     using Keys = Plan::Keys;
-    static constexpr bool kInMemory = false;
 
     Source(const Plan& plan, std::span<const size_t> ends)
       : _plan{plan}, _ends{ends} {}

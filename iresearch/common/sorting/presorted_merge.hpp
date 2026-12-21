@@ -100,7 +100,6 @@ class PresortedMergeState {
    public:
     using Item = ordering::WordRow;
     using Keys = KeyLayout::Keys;
-    static constexpr bool kInMemory = false;
 
     struct Cursor {
       size_t input;
@@ -126,6 +125,7 @@ class PresortedMergeState {
     bool Ended(size_t) const { return true; }
 
     Item At(size_t input, size_t row);
+    Item Keep(size_t input, size_t row);
     size_t Load(size_t input, size_t kept, size_t begin, size_t count,
                 Item* to);
 
@@ -134,10 +134,12 @@ class PresortedMergeState {
     }
 
    private:
-    void ReadChunk(Cursor& cursor, uint64_t kept, uint64_t row);
+    static const KeyChunk* Held(const Cursor& cursor, uint64_t row);
+    const KeyChunk& ReadChunk(Cursor& cursor, uint64_t kept, uint64_t row);
 
     const KeyLayout& _layout;
     std::vector<Cursor> _cursors;
+    std::vector<std::unique_ptr<KeyChunk>> _kept;
     duckdb::DataChunk _rows;
   };
 

@@ -415,6 +415,48 @@ std::vector<KeyRange> KeyColumns::Ranges() {
   return ranges;
 }
 
+std::vector<SortedKey> KeyColumns::SortedKeys(const uint32_t* order) {
+  const auto sorted = [&](const uint64_t* words) {
+    auto to = std::make_unique_for_overwrite<uint64_t[]>(_rows);
+    for (size_t i = 0; i < _rows; ++i) {
+      to[i] = words[order[i]];
+    }
+    return to;
+  };
+  std::vector<SortedKey> keys(_columns.size());
+  for (size_t i = 0; i < _columns.size(); ++i) {
+    const Column& column = _columns[i];
+    if (column.is_text) {
+      if (i == 0) {
+        keys[i].words[0] = sorted(FirstTextWords());
+      }
+      continue;
+    }
+    if (column.has_null) {
+      keys[i].null_ranks = sorted(column.null_ranks.data());
+    }
+    for (size_t part = 0; part < column.words_per_row; ++part) {
+      keys[i].words[part] = sorted(column.words[part].data());
+    }
+  }
+  return keys;
+}
+
+const uint64_t* KeyColumns::FirstTextWords() {
+  ordering::WordRow* const items = RoomFor(_items, _rows);
+  for (size_t row = 0; row < _rows; ++row) {
+    items[row].row = row;
+  }
+  const auto parts = KeyParts();
+  const ordering::KeyPlan<KeyArrays> plan{KeyArrays{}, {parts.data(), 1}};
+  plan.SortKeys().Load(items, _rows, 0);
+  uint64_t* const words = RoomFor(_scratch, _rows);
+  for (size_t row = 0; row < _rows; ++row) {
+    words[row] = items[row].word;
+  }
+  return words;
+}
+
 KeyColumns::Sorter::Sorter(KeyColumns& keys) : _keys{keys} {
   const auto parts = keys.KeyParts();
   if (keys._has_text) {

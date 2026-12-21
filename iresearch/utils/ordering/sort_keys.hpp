@@ -51,6 +51,7 @@ struct InlineWords {
 
 struct InlineKeys {
   static constexpr bool kReadsRows = false;
+  static constexpr bool kOrdersTiedWords = false;
 
   template<typename T>
   void Load(T*, size_t, size_t) const {}
@@ -75,6 +76,11 @@ struct InlineKeys {
     return depth;
   }
 };
+
+template<typename Keys>
+bool TiedWordsAreEqual(const Keys& keys, size_t depth) {
+  return keys.LastForAll(depth) && !Keys::kOrdersTiedWords;
+}
 
 struct SteppedRows {
   size_t Next(const WordRow&, size_t depth) const { return depth + 1; }
@@ -144,6 +150,7 @@ template<typename Rows>
 class CachedWord {
  public:
   static constexpr bool kReadsRows = true;
+  static constexpr bool kOrdersTiedWords = false;
 
   explicit CachedWord(Rows rows) : _rows{rows} {}
 
@@ -192,7 +199,7 @@ class CachedWord {
   bool LastForAll(size_t depth) const { return _rows.LastForAll(depth); }
 
   auto LessFrom(size_t depth) const {
-    return [rows = _rows, depth, last = LastForAll(depth)](
+    return [rows = _rows, depth, last = TiedWordsAreEqual(*this, depth)](
              const WordRow& lhs, const WordRow& rhs) {
       return last || lhs.word != rhs.word ? lhs.word < rhs.word
                                           : rows.Less(lhs, rhs, depth);

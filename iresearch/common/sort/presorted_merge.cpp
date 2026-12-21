@@ -97,12 +97,18 @@ PresortedMergeState::Source::Source(
   }
 }
 
+const KeyChunk* PresortedMergeState::Source::Held(const Cursor& cursor,
+                                                  uint64_t row) {
+  const auto held = absl::c_find_if(
+    cursor.chunks, [&](const auto& chunk) { return chunk->Holds(row); });
+  return held == cursor.chunks.end() ? nullptr : held->get();
+}
+
 ordering::WordRow PresortedMergeState::Source::At(size_t input, size_t row) {
   Cursor& cursor = _cursors[input];
   const uint64_t at = cursor.begin + row;
-  if (!cursor.chunks.empty() && cursor.chunks.back()->Holds(at)) {
-    const KeyChunk& chunk = *cursor.chunks.back();
-    return chunk.Item(at - chunk.First());
+  if (const KeyChunk* const chunk = Held(cursor, at)) {
+    return chunk->Item(at - chunk->First());
   }
   if (!cursor.probe) {
     cursor.probe = _layout.MakeChunk(1);
@@ -112,6 +118,16 @@ ordering::WordRow PresortedMergeState::Source::At(size_t input, size_t row) {
   return cursor.probe->Item(0);
 }
 
+ordering::WordRow PresortedMergeState::Source::Keep(size_t input, size_t row) {
+  const Cursor& cursor = _cursors[input];
+  if (_kept.empty() || _kept.back()->Items().size() == KeyChunk::kRows) {
+    _kept.push_back(_layout.MakeChunk(KeyChunk::kRows));
+  }
+  ReadKeys(_layout, *cursor.reader, cursor.begin + row, 1, _rows,
+           *_kept.back());
+  return _kept.back()->Items().back();
+}
+
 size_t PresortedMergeState::Source::Load(size_t input, size_t kept,
                                          size_t begin, size_t count, Item* to) {
   Cursor& cursor = _cursors[input];
@@ -119,17 +135,17 @@ size_t PresortedMergeState::Source::Load(size_t input, size_t kept,
   if (row == cursor.end) {
     return 0;
   }
-  if (cursor.chunks.empty() || !cursor.chunks.back()->Holds(row)) {
-    ReadChunk(cursor, cursor.begin + kept, row);
-  }
-  const KeyChunk& chunk = *cursor.chunks.back();
+  const KeyChunk* const held = Held(cursor, row);
+  const KeyChunk& chunk =
+    held ? *held : ReadChunk(cursor, cursor.begin + kept, row);
   const size_t size = std::min<uint64_t>(count, chunk.End() - row);
   std::copy_n(&chunk.Item(row - chunk.First()), size, to);
   return size;
 }
 
-void PresortedMergeState::Source::ReadChunk(Cursor& cursor, uint64_t kept,
-                                            uint64_t row) {
+const KeyChunk& PresortedMergeState::Source::ReadChunk(Cursor& cursor,
+                                                       uint64_t kept,
+                                                       uint64_t row) {
   SDB_ASSERT(cursor.chunks.empty() || cursor.chunks.back()->End() <= row);
   const uint64_t count =
     std::min<uint64_t>(STANDARD_VECTOR_SIZE, cursor.end - row);
@@ -143,7 +159,7 @@ void PresortedMergeState::Source::ReadChunk(Cursor& cursor, uint64_t kept,
   }
   chunk->Restart(cursor.input, row);
   ReadKeys(_layout, *cursor.reader, row, count, _rows, *chunk);
-  cursor.chunks.push_back(std::move(chunk));
+  return *cursor.chunks.emplace_back(std::move(chunk));
 }
 
 PresortedMergeState::PresortedMergeState(

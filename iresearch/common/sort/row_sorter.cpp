@@ -49,12 +49,16 @@ RowSorter::RowSorter(duckdb::ClientContext& context, const RowFormat& format)
     _always_spills{
       _can_spill &&
       duckdb::Settings::Get<duckdb::DebugForceExternalSetting>(context)},
-    _most_pieces{context.config.verify_parallelism ? 1 : tuning::kMostPieces},
     _memory{duckdb::TemporaryMemoryManager::Get(context).Register(context)} {}
 
 size_t RowSorter::UnitBytes() const {
   return std::clamp<size_t>(_memory->GetReservation() / (16 * _threads),
                             tuning::kLeastUnit, tuning::kUnit);
+}
+
+size_t RowSorter::WideUnitBytes() const {
+  return std::clamp<size_t>(_memory->GetReservation() / (4 * _threads),
+                            tuning::kLeastUnit, tuning::kWideUnit);
 }
 
 size_t RowSorter::PageBytes() const {
@@ -64,12 +68,8 @@ size_t RowSorter::PageBytes() const {
 
 size_t RowSorter::CollectingBytes() const {
   return _threads *
-         (RowUnit::MostBytes(_format, UnitBytes()) + 2 * PageBytes());
-}
-
-size_t RowSorter::Fewest() const {
-  return std::clamp(tuning::kWindowFewestShared / _threads,
-                    tuning::kWindowFewest, tuning::kWindowLeast);
+         (RowUnit::MostBytes(_format, UnitBytes(), WideUnitBytes()) +
+          2 * PageBytes());
 }
 
 size_t RowSorter::PartRowsOf(size_t runs) const {
@@ -89,8 +89,9 @@ MergeParts RowSorter::PartsOf(size_t exact_rows) const {
 }
 
 size_t RowSorter::MergingBytes() const {
-  const size_t inputs = std::max<size_t>(_pieces.size() + _runs.size(), 1);
-  return 4 * inputs * ordering::SlotRows(inputs, Fewest()) *
+  return 4 *
+           ordering::RoundRows(_pieces.size() + _runs.size(),
+                               RoundLeast(_pieces)) *
            sizeof(ordering::WordRow) +
          _runs.size() * tuning::kPagesPerRun * PageBytes();
 }
@@ -116,7 +117,7 @@ void RowSorter::AskForMemory() {
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   local.unit.Append(rows);
   _rows.fetch_add(rows.size(), std::memory_order_relaxed);
-  if (local.unit.Full(UnitBytes())) {
+  if (local.unit.Full(UnitBytes(), WideUnitBytes())) {
     AddPiece(local, local.unit.Sort());
   }
 }
@@ -125,7 +126,6 @@ void RowSorter::Finish(Local& local) {
   if (local.unit.Size() != 0) {
     AddPiece(local, local.unit.Sort());
   }
-  JoinPieces(local, 2);
   {
     const absl::MutexLock lock{&_mutex};
     if (!_runs.empty() || !_jobs.empty()) {
@@ -140,66 +140,14 @@ void RowSorter::Finish(Local& local) {
   Help(local);
 }
 
-SortedPieces RowSorter::TakeUnjoined(Local& local, size_t& bytes) {
-  SortedPieces pieces;
-  while (!local.unjoined.empty() && pieces.size() != tuning::kJoinedPieces) {
-    if (auto piece = local.unjoined.back().lock()) {
-      bytes += piece->Bytes();
-      pieces.push_back(std::move(piece));
-    }
-    local.unjoined.pop_back();
-  }
-  const absl::MutexLock lock{&_mutex};
-  if (!_runs.empty() || !_jobs.empty() || _used + bytes > RoomForPieces()) {
-    return {};
-  }
-  std::erase_if(_pieces, [&](const auto& piece) {
-    return absl::c_linear_search(pieces, piece);
-  });
-  _used += bytes;
-  return pieces;
-}
-
-void RowSorter::JoinPieces(Local& local, size_t least) {
-  {
-    const absl::MutexLock lock{&_mutex};
-    _joins = _joins || _pieces.size() > _most_pieces;
-    if (!_joins) {
-      return;
-    }
-  }
-  while (local.unjoined.size() >= least) {
-    size_t bytes = 0;
-    SortedPieces pieces = TakeUnjoined(local, bytes);
-    if (pieces.empty()) {
-      continue;
-    }
-    size_t heap = 0;
-    for (const auto& piece : pieces) {
-      heap += piece->heap.Used();
-    }
-    const RowMerge merge{_context, _format, std::move(pieces),
-                         {},       {},      Fewest()};
-    PieceWriter writer = local.unit.Write(merge.Rows(), heap, merge.Ranges());
-    RowMerge::Scan scan{merge, 0};
-    std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
-    while (const size_t count = scan.Next(rows)) {
-      _context.InterruptCheck();
-      writer.Add(std::span{rows}.first(count));
-    }
-    auto joined = std::make_shared<const SortedPiece>(writer.Finish());
-    const absl::MutexLock lock{&_mutex};
-    _used += joined->Bytes();
-    _used -= 2 * bytes;
-    _pieces.push_back(std::move(joined));
-  }
-}
-
 void RowSorter::AddPiece(Local& local, SortedPiece piece) {
   auto added = std::make_shared<const SortedPiece>(std::move(piece));
   _sorted_rows.fetch_add(added->size, std::memory_order_relaxed);
-  if (added->Bytes() <= added->size * tuning::kMovedRow) {
-    local.unjoined.push_back(added);
+  if (!added->items) {
+    if (local.levels.empty()) {
+      local.levels.emplace_back();
+    }
+    local.levels.front().push_back(added);
   }
   {
     const absl::MutexLock lock{&_mutex};
@@ -210,7 +158,7 @@ void RowSorter::AddPiece(Local& local, SortedPiece piece) {
       StartSpill(room * std::min<size_t>(_started_runs + 1, 4) / 4);
     }
   }
-  JoinPieces(local, tuning::kJoinedPieces);
+  JoinLevels(local);
   Help(local);
   const absl::MutexLock lock{&_mutex};
   const auto has_room = [this] {
@@ -219,6 +167,51 @@ void RowSorter::AddPiece(Local& local, SortedPiece piece) {
            _used + _spilling <= _memory->GetReservation();
   };
   _mutex.Await(absl::Condition(&has_room));
+}
+
+void RowSorter::JoinLevels(Local& local) {
+  for (size_t level = 0; level < local.levels.size(); ++level) {
+    while (local.levels[level].size() >= tuning::kJoinedPieces) {
+      size_t bytes = 0;
+      SortedPieces pieces = TakeJoined(local.levels[level], bytes);
+      if (pieces.empty()) {
+        return;
+      }
+      const RowMerge merge{_context, _format, std::move(pieces), {}, {}};
+      auto joined = std::make_shared<const SortedPiece>(merge.Join(local.copier));
+      if (local.levels.size() == level + 1) {
+        local.levels.emplace_back();
+      }
+      local.levels[level + 1].push_back(joined);
+      const absl::MutexLock lock{&_mutex};
+      _used += joined->Bytes();
+      _used -= 2 * bytes;
+      _pieces.push_back(std::move(joined));
+    }
+  }
+}
+
+SortedPieces RowSorter::TakeJoined(
+  std::vector<std::weak_ptr<const SortedPiece>>& level, size_t& bytes) {
+  SortedPieces pieces;
+  const auto taken = level.begin() + tuning::kJoinedPieces;
+  for (auto it = level.begin(); it != taken; ++it) {
+    if (auto piece = it->lock()) {
+      bytes += piece->Bytes();
+      pieces.push_back(std::move(piece));
+    }
+  }
+  level.erase(level.begin(), taken);
+  const absl::MutexLock lock{&_mutex};
+  if (pieces.size() < 2 || !_runs.empty() || !_jobs.empty() ||
+      _used + bytes > RoomForPieces()) {
+    return {};
+  }
+  std::erase_if(_pieces, [&](const auto& piece) {
+    return absl::c_linear_search(pieces, piece);
+  });
+  _used += bytes;
+  return pieces;
 }
 
 void RowSorter::StartSpill(size_t wanted) {
@@ -259,7 +252,7 @@ void RowSorter::StartJob(SortedPieces pieces, SpilledRuns runs, size_t bytes) {
   const MergeParts parts{.count = std::clamp<size_t>(
                            rows / PartRowsOf(runs.size()), 1, 8 * _threads)};
   auto merge = std::make_unique<RowMerge>(_context, _format, std::move(pieces),
-                                          std::move(runs), parts, Fewest());
+                                          std::move(runs), parts);
   const size_t left = merge->Parts();
   _jobs.push_back(std::make_shared<SpillJob>(SpillJob{
     .merge = std::move(merge),
@@ -353,7 +346,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t exact_rows) {
   return {
     .merge =
       std::make_unique<RowMerge>(_context, _format, std::exchange(_pieces, {}),
-                                 std::exchange(_runs, {}), parts, Fewest()),
+                                 std::exchange(_runs, {}), parts),
     .memory = std::move(_memory),
     .threads = threads,
     .page_bytes = page_bytes,

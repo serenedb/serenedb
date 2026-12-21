@@ -375,6 +375,20 @@ TEST_F(PresortedMergeTest, CompositeKeysMatchOrderBy) {
   }
 }
 
+TEST_F(PresortedMergeTest, RandomKeysOfManyRowsMatchOrderBy) {
+  const std::vector<Key> number{{duckdb::LogicalType::BIGINT}};
+  const std::vector<Key> text_and_number{
+    {duckdb::LogicalType::VARCHAR},
+    {duckdb::LogicalType::BIGINT, duckdb::OrderType::DESCENDING}};
+  uint64_t seed = 31;
+  for (const auto* const keys : {&number, &text_and_number}) {
+    for (const idx_t partitions : {1, 2}) {
+      SCOPED_TRACE(seed);
+      Check(*keys, RandomInputs(*keys, 6, 10000, 1 << 20, seed++), partitions);
+    }
+  }
+}
+
 TEST_F(PresortedMergeTest, PartitionsSplitGroupsOfEqualKeys) {
   const std::vector<Key> keys{{duckdb::LogicalType::BIGINT}};
   std::vector<std::vector<Row>> inputs(4);

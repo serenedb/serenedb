@@ -39,7 +39,6 @@ inline constexpr size_t kCrowdedWays = 12;
 
 inline constexpr size_t kUneven = 32;
 inline constexpr size_t kMergedInParts = 512;
-inline constexpr size_t kMergedInputs = 8;
 inline constexpr size_t kMergedWideInputs = 32;
 
 struct OrderLimits {
@@ -64,32 +63,33 @@ inline constexpr size_t kOrderStretch = 32;
 inline constexpr size_t kOrderDropped = 16;
 inline constexpr size_t kOrderTied = 256;
 
-inline constexpr size_t kWindowRows = size_t{1} << 9;
-inline constexpr size_t kWindowLeast = size_t{1} << 6;
-inline constexpr size_t kWindowTotal = size_t{1} << 11;
-inline constexpr size_t kWindowCached = size_t{1} << 14;
-inline constexpr size_t kWindowFewest = 8;
-inline constexpr size_t kWindowFewestShared = 192;
-inline constexpr size_t kWindowStretch = 16;
-inline constexpr size_t kOpenInputCost = 8;
-inline constexpr size_t kStretchCost = 8;
-inline constexpr double kMostWindowCost = 4;
+inline constexpr size_t kRoundRows = size_t{1} << 11;
+inline constexpr size_t kMovedRoundRows = size_t{1} << 13;
+inline constexpr size_t kRoundRowsPerInput = 16;
+inline constexpr size_t kRoundCursors = size_t{1} << 13;
+inline constexpr size_t kRoundSamples = 4;
+inline constexpr size_t kRoundSlack = 4;
+inline constexpr size_t kRoundExpected = size_t{1} << 9;
+inline constexpr size_t kRoundLoaded = size_t{1} << 11;
+inline constexpr size_t kRoundAhead = 4;
+inline constexpr double kRoundInputCost = 2;
+inline constexpr double kStretchCost = 8;
 inline constexpr size_t kStretchesWatched = size_t{1} << 8;
-inline constexpr size_t kRoomyInputs = 128;
-inline constexpr size_t kOpenedSingly = 4;
-inline constexpr size_t kMostlyIdle = 4;
+inline constexpr size_t kStretchLoaded = 16;
+inline constexpr size_t kStretchRoom = size_t{1} << 11;
 
-inline constexpr size_t kMergeSamples = 32;
 inline constexpr size_t kExactSamples = 128;
+inline constexpr size_t kPartSamples = 16;
 inline constexpr size_t kPartRows = size_t{1} << 17;
 inline constexpr size_t kLeastPartRows = size_t{1} << 14;
-inline constexpr size_t kPieceRowsPerPart = 256;
+inline constexpr size_t kPieceRowsPerPart = 32;
 
 inline constexpr size_t kMovedRow = 96;
-inline constexpr size_t kMostPieces = size_t{1} << 10;
 inline constexpr size_t kJoinedPieces = 16;
 inline constexpr size_t kUnitRows = size_t{1} << 15;
-inline constexpr size_t kUnit = size_t{1} << 23;
+inline constexpr size_t kUnit = size_t{1} << 20;
+inline constexpr size_t kWideUnit = size_t{1} << 23;
+inline constexpr size_t kWideUnitRows = size_t{1} << 20;
 inline constexpr size_t kLeastUnit = size_t{1} << 16;
 inline constexpr size_t kPage = size_t{1} << 18;
 inline constexpr size_t kLeastPage = size_t{1} << 14;

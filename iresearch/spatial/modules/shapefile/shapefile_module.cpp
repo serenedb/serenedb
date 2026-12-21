@@ -422,7 +422,7 @@ struct ST_ReadSHP {
 				                               if (value.empty()) {
 					                               return false;
 				                               }
-				                               out = StringVector::AddString(result, value);
+				                               out = StringVector::AddStringOrBlob(result, value.data(), value.size());
 				                               return true;
 			                               });
 			break;

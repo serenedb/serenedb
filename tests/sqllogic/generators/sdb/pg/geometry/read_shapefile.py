@@ -65,8 +65,14 @@ t = Test("ST_ReadSHP and shapefile_meta read every shape type, attribute type, "
 t.control("substitution on")
 
 
+CHUNK = 16384
+
+
 def write(name, data):
-    t.statement(f"printf '{octal(data)}' > $__TEST_DIR__/{name}", kind="system ok")
+    for start in range(0, max(len(data), 1), CHUNK):
+        redirect = ">" if start == 0 else ">>"
+        t.statement(f"printf '{octal(data[start:start + CHUNK])}' {redirect} $__TEST_DIR__/{name}",
+                    kind="system ok")
 
 
 def write_shapefile(base, shape_type, contents, fields, rows, bounds=(0, 0, 0, 0),
@@ -173,10 +179,10 @@ t.expect(read("utf8", "n, name"), ["n", "name"], [[1, "café"]])
 t.expect(read("utf8", "n, name", ", encoding => 'iso-8859-1'"), ["n", "name"], [[1, "cafÃ©"]])
 write_shapefile("codepage", POINT, [point(0, 0)], [N, ("name", "C", 8, 0)], [[b"1", b"ab"]])
 write("codepage.cpg", b"cp1252\n")
-t.expect(read("codepage", "n, name"), ["n", "name"], [[1, "\\x6162"]])
+t.expect(read("codepage", "n, name"), ["n", "name"], [[1, r"\\x6162"]])
 t.expect(read("codepage", "n, name", ", encoding => 'utf-8'"), ["n", "name"], [[1, "ab"]])
 t.expect(read("pts", "n, name", ", encoding => 'blob'") + " LIMIT 1", ["n", "name"],
-         [[1, "\\x616c706861"]])
+         [[1, r"\\x616c706861"]])
 
 t.section("Field names that repeat, also the geometry's, get a suffix.")
 write_shapefile("dups", POINT, [point(5, 6)], [("x", "N", 2, 0), ("x", "N", 2, 0), ("geom", "N", 2, 0)],

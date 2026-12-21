@@ -322,13 +322,18 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 		return BindLambdaFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
 	}
 
+	auto &scalar = func.Cast<ScalarFunctionCatalogEntry>();
 	// Binding replaces the arguments with bound expressions in place, and the lambda attempt can fail after
-	// binding some of them, such as a list argument that holds a subquery: the JSON attempt binds this copy
-	auto unbound = function.Copy();
+	// binding some of them, such as a list argument that holds a subquery: the JSON attempt binds this copy.
+	// A function without lambdas fails the attempt before binding any, so a JSON -> argument costs no copy
+	std::unique_ptr<ParsedExpression> unbound;
+	if (scalar.functions.functions.front()->GetBindLambdaCallback()) {
+		unbound = function.Copy();
+	}
 	BindResult lambda_bind_result;
 	ErrorData error;
 	try {
-		lambda_bind_result = BindLambdaFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
+		lambda_bind_result = BindLambdaFunction(function, scalar, depth);
 	} catch (const std::exception &ex) {
 		error = ErrorData(ex);
 	}
@@ -345,9 +350,11 @@ BindResult ExpressionBinder::TryBindLambdaOrJson(FunctionExpression &function, i
 		return lambda_bind_result;
 	}
 
-	// the copy's last use, so its arguments are moved
-	function.GetArgumentsMutable() = std::move(unbound->Cast<FunctionExpression>().GetArgumentsMutable());
-	auto json_bind_result = BindFunction(function, func.Cast<ScalarFunctionCatalogEntry>(), depth);
+	if (unbound) {
+		// the copy's last use, so its arguments are moved
+		function.GetArgumentsMutable() = std::move(unbound->Cast<FunctionExpression>().GetArgumentsMutable());
+	}
+	auto json_bind_result = BindFunction(function, scalar, depth);
 	if (!json_bind_result.HasError()) {
 		return json_bind_result;
 	}

@@ -25,6 +25,7 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/fsst_detail.hpp"
 
 namespace irs::fsst12 {
@@ -34,7 +35,6 @@ using absl::little_endian::Load64;
 using fsst::detail::kCorruptSymbol;
 using fsst::detail::kMaxLength;
 using fsst::detail::kVersion;
-using fsst::detail::LoadPartial64;
 
 constexpr uint32_t kCodeMax = 4096;
 constexpr uint32_t kCodeMask = kCodeMax - 1;

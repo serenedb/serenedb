@@ -26,6 +26,7 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/fsst_detail.hpp"
@@ -38,7 +39,6 @@ using absl::little_endian::Load64;
 using detail::kCorruptSymbol;
 using detail::kMaxLength;
 using detail::kVersion;
-using detail::LoadPartial64;
 
 constexpr uint32_t kCodeBase = 256;
 constexpr uint32_t kCodeMax = 512;

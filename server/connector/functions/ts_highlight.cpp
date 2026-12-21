@@ -174,7 +174,9 @@ void ValidateHits(std::string_view doc, const HitsView& view) {
   bool has_prev = false;
   for (size_t i = 0; i < view.size(); ++i) {
     const auto h = view.at(i);
-    if (h.first > h.second) {
+    const bool negative_end =
+      h.second > doc_size && static_cast<int32_t>(h.second) < 0;
+    if (h.first > h.second || negative_end) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("ts_highlight: malformed offset pair (start=", h.first,

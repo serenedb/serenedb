@@ -1643,8 +1643,8 @@ void BM_UvfBool(benchmark::State& state) {
       docs.PushBools(fmt, kChunk, doc);
       doc += kChunk;
     }
-    benchmark::DoNotOptimize(docs.Of(DictMember::False).size() +
-                             docs.Of(DictMember::True).size());
+    benchmark::DoNotOptimize(docs.Of(DictMember::False).Marks().size() +
+                             docs.Of(DictMember::True).Marks().size());
   }
   SetUvfCounters(state, nchunks);
 }
@@ -1662,7 +1662,7 @@ void BM_UvfNull(benchmark::State& state) {
       docs.PushNulls(fmt, kChunk, doc);
       doc += kChunk;
     }
-    benchmark::DoNotOptimize(docs.Of(DictMember::Nulls).size());
+    benchmark::DoNotOptimize(docs.Of(DictMember::Nulls).Marks().size());
   }
   SetUvfCounters(state, chunks.size());
 }

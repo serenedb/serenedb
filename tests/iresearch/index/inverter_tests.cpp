@@ -488,6 +488,16 @@ TEST(InverterPipelineTest, KeywordMultiValue) {
               });
 }
 
+std::vector<doc_id_t> Rows(const DocRanges& ranges) {
+  std::vector<doc_id_t> rows;
+  doc_id_t block[doc_limits::kBlockSize];
+  DocRangesCursor cursor{ranges};
+  while (const auto n = cursor.NextDocs(block, nullptr)) {
+    rows.insert(rows.end(), block, block + n);
+  }
+  return rows;
+}
+
 TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
   auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
@@ -535,9 +545,8 @@ TEST(InverterPipelineTest, KeywordBlockUvfDictionary) {
 
   auto nulls = inv.Docs(9, DictLayout::String);
   nulls.PushNulls(fmt, 6, d);
-  const auto null_docs = nulls.Of(DictMember::Nulls);
   EXPECT_EQ((std::vector<doc_id_t>{d + 2, d + 5}),
-            std::vector<doc_id_t>(null_docs.begin(), null_docs.end()));
+            Rows(nulls.Of(DictMember::Nulls)));
 }
 
 void AssertSameScatter(const FieldInverter& a, const FieldInverter& b,
@@ -2325,6 +2334,88 @@ TEST(InverterNumericTest, UvfBlockMatchesStagedPairs) {
   AssertSameScatter(*dict_field, *dict_ref, mem);
 }
 
+std::vector<doc_id_t> Marks(const DocRanges& ranges) {
+  const auto marks = ranges.Marks();
+  return {marks.begin(), marks.end()};
+}
+
+TEST(DocRangesTest, KeepsConsecutiveRowsAsARange) {
+  DocRanges ranges;
+  EXPECT_TRUE(ranges.Empty());
+  EXPECT_TRUE(Rows(ranges).empty());
+  for (const doc_id_t doc : {0, 1, 2, 2, 5, 7, 8, 8, 20}) {
+    ranges.Push(doc);
+  }
+  EXPECT_EQ((std::vector<doc_id_t>{0, ~2, 5, 7, ~8, 20}), Marks(ranges));
+  EXPECT_EQ((std::vector<doc_id_t>{0, 1, 2, 5, 7, 8, 20}), Rows(ranges));
+  EXPECT_LE(6 * sizeof(doc_id_t), ranges.Memory());
+}
+
+TEST(DocRangesTest, JoinsRangesThatTouch) {
+  DocRanges ranges;
+  ranges.PushRange(3, 1);
+  EXPECT_EQ((std::vector<doc_id_t>{3}), Marks(ranges));
+  ranges.PushRange(4, 4);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~7}), Marks(ranges));
+  ranges.PushRange(8, 2);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~9}), Marks(ranges));
+  ranges.PushRange(11, 3);
+  EXPECT_EQ((std::vector<doc_id_t>{3, ~9, 11, ~13}), Marks(ranges));
+  EXPECT_EQ((std::vector<doc_id_t>{3, 4, 5, 6, 7, 8, 9, 11, 12, 13}),
+            Rows(ranges));
+}
+
+TEST(DocRangesTest, KnowsWhetherItHoldsEveryRow) {
+  const auto range = [](doc_id_t first, uint32_t count) {
+    DocRanges ranges;
+    ranges.PushRange(first, count);
+    return ranges;
+  };
+  EXPECT_FALSE(DocRanges{}.Covers(0));
+  EXPECT_FALSE(DocRanges{}.Covers(1));
+  EXPECT_TRUE(range(0, 1).Covers(1));
+  EXPECT_FALSE(range(0, 1).Covers(2));
+  EXPECT_TRUE(range(0, 9).Covers(9));
+  EXPECT_FALSE(range(0, 9).Covers(10));
+  EXPECT_FALSE(range(1, 9).Covers(10));
+  auto gap = range(0, 4);
+  gap.PushRange(5, 5);
+  EXPECT_FALSE(gap.Covers(10));
+}
+
+TEST(DocRangesTest, ReadsWhatWasPushedInBlocks) {
+  std::mt19937 rng{7};
+  for (const uint32_t longest : {1U, 3U, 300U, 5000U}) {
+    SCOPED_TRACE(longest);
+    DocRanges ranges;
+    std::vector<doc_id_t> expected;
+    doc_id_t doc = 0;
+    while (expected.size() < 20'000) {
+      doc += static_cast<doc_id_t>(rng() % 3);
+      const auto count = 1 + static_cast<uint32_t>(rng() % longest);
+      if (rng() % 2 == 0) {
+        ranges.PushRange(doc, count);
+      } else {
+        for (uint32_t i = 0; i != count; ++i) {
+          ranges.Push(doc + static_cast<doc_id_t>(i));
+        }
+      }
+      for (uint32_t i = 0; i != count; ++i) {
+        expected.emplace_back(doc++);
+      }
+    }
+    EXPECT_EQ(expected, Rows(ranges));
+    doc_id_t block[doc_limits::kBlockSize];
+    DocRangesCursor cursor{ranges};
+    size_t read = 0;
+    while (const auto n = cursor.NextDocs(block, nullptr)) {
+      read += n;
+      ASSERT_TRUE(n == doc_limits::kBlockSize || read == expected.size());
+    }
+    EXPECT_EQ(0, cursor.NextDocs(block, nullptr));
+  }
+}
+
 TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
   auto& mem = DefaultMemory();
   FieldsInverter inv{mem};
@@ -2354,8 +2445,7 @@ TEST(MemberDocsTest, PushesFollowValidityAndDropRepeats) {
   docs_of.PushAll(DictMember::Nulls, 2, d + 8);
 
   const auto docs = [&](DictMember member) {
-    const auto span = inv.Docs(1, DictLayout::Json).Of(member);
-    return std::vector<doc_id_t>(span.begin(), span.end());
+    return Rows(inv.Docs(1, DictLayout::Json).Of(member));
   };
   EXPECT_EQ((std::vector<doc_id_t>{d + 2}), docs(DictMember::False));
   EXPECT_EQ((std::vector<doc_id_t>{d, d + 3}), docs(DictMember::True));
@@ -2385,9 +2475,8 @@ TEST(MemberDocsTest, FieldsHoldTheirLayoutsMembers) {
       if (IsTermMember(member)) {
         continue;
       }
-      const auto span = inv.Docs(layout + 1, dict_layout).Of(member);
       ASSERT_EQ((std::vector<doc_id_t>{value(member)}),
-                std::vector<doc_id_t>(span.begin(), span.end()));
+                Rows(inv.Docs(layout + 1, dict_layout).Of(member)));
     }
   }
 }

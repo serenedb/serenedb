@@ -354,15 +354,6 @@ void PieceFieldWriter::write(DictRef dict, const BasicTermReader& reader) {
 }
 
 void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
-                                 std::span<const doc_id_t> docs) {
-  auto& field = BeginSlot(id, dict);
-  PostingRecord posting;
-  _pw.WritePostings(
-    PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, posting);
-  EndSlot(field, posting);
-}
-
-void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
                                  TermPostings& docs) {
   auto& field = BeginSlot(id, dict);
   PostingRecord posting;
@@ -372,7 +363,7 @@ void PieceFieldWriter::WriteSlot(field_id id, DictRef dict,
 
 PieceTermReader& PieceFieldWriter::BeginSlot(field_id id, DictRef dict) {
   _pw.SetTermPayloadWriter(nullptr);
-  _pw.BeginField({});
+  _pw.BeginField({}, PostingsWriter::kCountedByTerm);
   FieldMeta meta{id, IndexFeatures::None};
   meta.dict = dict;
   return _fields->AddPiece(std::move(meta), 0);

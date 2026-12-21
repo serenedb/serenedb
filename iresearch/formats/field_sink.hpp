@@ -21,7 +21,6 @@
 #pragma once
 
 #include <cstdint>
-#include <span>
 
 #include "iresearch/formats/basic_term_reader.hpp"
 #include "iresearch/formats/flush_state.hpp"
@@ -35,8 +34,6 @@ struct FieldSink {
 
   virtual void prepare(const FlushState& state, uint64_t keyed_dicts) = 0;
   virtual void write(DictRef dict, const BasicTermReader& reader) = 0;
-  virtual void WriteSlot(field_id id, DictRef dict,
-                         std::span<const doc_id_t> docs) = 0;
   virtual void WriteSlot(field_id id, DictRef dict, TermPostings& docs) = 0;
   virtual void end() = 0;
 };

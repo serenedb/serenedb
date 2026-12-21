@@ -55,8 +55,6 @@ class FieldWriter final : public FieldSink {
     Start(dict, reader);
     Drain();
   }
-  void WriteSlot(field_id id, DictRef dict,
-                 std::span<const doc_id_t> docs) final;
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final {
     StartSlot(id, dict, docs);
     Drain();

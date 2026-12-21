@@ -397,22 +397,10 @@ void FieldWriter::Begin(field_id id, DictRef dict) noexcept {
   _dict = dict;
 }
 
-void FieldWriter::WriteSlot(field_id id, DictRef dict,
-                            std::span<const doc_id_t> docs) {
-  SDB_ASSERT(_phase == Phase::Idle && !_ending);
-  QueueClustersBefore(id, dict.member);
-  Drain();
-  BeginSlot(id, dict);
-  PostingRecord record;
-  _pw.WritePostings(
-    PostingRows{.span = {.docs = docs.data(), .count = docs.size()}}, record);
-  EndSlot(id, record);
-}
-
 void FieldWriter::BeginSlot(field_id id, DictRef dict) {
   SDB_ASSERT(!IsTermMember(dict.member));
   Begin(id, dict);
-  BeginPostings(_pw, {}, nullptr, 0);
+  BeginPostings(_pw, {}, nullptr, PostingsWriter::kCountedByTerm);
 }
 
 void FieldWriter::EndSlot(field_id id, const PostingRecord& posting) {

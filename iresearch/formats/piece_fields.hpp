@@ -119,8 +119,6 @@ class PieceFieldWriter final : public FieldSink {
 
   void prepare(const FlushState& state, uint64_t keyed_dicts) final;
   void write(DictRef dict, const BasicTermReader& reader) final;
-  void WriteSlot(field_id id, DictRef dict,
-                 std::span<const doc_id_t> docs) final;
   void WriteSlot(field_id id, DictRef dict, TermPostings& docs) final;
   void end() final;
 

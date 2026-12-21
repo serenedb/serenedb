@@ -401,17 +401,13 @@ class TermDictTest : public tests::DirectoryTestCaseBase {
     for (const auto* field : ordered) {
       if (!irs::IsTermMember(field->dict.member)) {
         ASSERT_EQ(1, field->entries.size());
+        tests::FormatTestCase::TestPostings slot{field->entries.front().docs};
         if (budget != 0) {
-          tests::FormatTestCase::TestPostings slot{field->entries.front().docs};
           writer.StartSlot(field->id, field->dict, slot);
           drain();
-          continue;
+        } else {
+          writer.WriteSlot(field->id, field->dict, slot);
         }
-        std::vector<irs::doc_id_t> docs;
-        for (const auto& [doc, freq] : field->entries.front().docs) {
-          docs.push_back(doc);
-        }
-        writer.WriteSlot(field->id, field->dict, docs);
         continue;
       }
       EntriesReader reader{*field};

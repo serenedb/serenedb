@@ -31,6 +31,7 @@ float InnerProduct(const float* x, const float* y, size_t d) noexcept;
 float L2Sqr(const float* x, const float* y, size_t d) noexcept;
 float NormL2Sqr(const float* x, size_t d) noexcept;
 float L1Distance(const float* x, const float* y, size_t d) noexcept;
+void CosineSums(const float* x, const float* y, size_t d, float* out) noexcept;
 void InnerProduct4(const float* x, const float* const* y, size_t d,
                    float* out) noexcept;
 void L2Sqr4(const float* x, const float* const* y, size_t d,
@@ -41,6 +42,8 @@ float InnerProduct512(const float* x, const float* y, size_t d) noexcept;
 float L2Sqr512(const float* x, const float* y, size_t d) noexcept;
 float NormL2Sqr512(const float* x, size_t d) noexcept;
 float L1Distance512(const float* x, const float* y, size_t d) noexcept;
+void CosineSums512(const float* x, const float* y, size_t d,
+                   float* out) noexcept;
 void InnerProduct4512(const float* x, const float* const* y, size_t d,
                       float* out) noexcept;
 void L2Sqr4512(const float* x, const float* const* y, size_t d,
@@ -50,6 +53,8 @@ float InnerProductSve(const float* x, const float* y, size_t d) noexcept;
 float L2SqrSve(const float* x, const float* y, size_t d) noexcept;
 float NormL2SqrSve(const float* x, size_t d) noexcept;
 float L1DistanceSve(const float* x, const float* y, size_t d) noexcept;
+void CosineSumsSve(const float* x, const float* y, size_t d,
+                   float* out) noexcept;
 void InnerProduct4Sve(const float* x, const float* const* y, size_t d,
                       float* out) noexcept;
 void L2Sqr4Sve(const float* x, const float* const* y, size_t d,
@@ -108,6 +113,22 @@ inline float L1Distance(const float* x, const float* y, size_t d) noexcept {
   }
 #endif
   return vector_kernels::L1Distance(x, y, d);
+}
+
+inline void CosineSums(const float* x, const float* y, size_t d,
+                       float* out) noexcept {
+#if defined(__x86_64__)
+  if (HasAvx512()) {
+    vector_kernels::CosineSums512(x, y, d, out);
+    return;
+  }
+#elif defined(__aarch64__)
+  if (HasSve()) {
+    vector_kernels::CosineSumsSve(x, y, d, out);
+    return;
+  }
+#endif
+  vector_kernels::CosineSums(x, y, d, out);
 }
 
 inline void InnerProduct4(const float* x, const float* const* y, size_t d,

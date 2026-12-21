@@ -70,6 +70,22 @@ IRS_FORCE_INLINE float L1DistanceOf(const float* x, const float* y,
   return res;
 }
 
+IRS_FORCE_INLINE void CosineSumsOf(const float* x, const float* y, size_t d,
+                                   float* out) noexcept {
+  float dot = 0.f;
+  float norm_x = 0.f;
+  float norm_y = 0.f;
+#pragma clang loop vectorize(enable) interleave(enable)
+  for (size_t i = 0; i < d; ++i) {
+    dot += x[i] * y[i];
+    norm_x += x[i] * x[i];
+    norm_y += y[i] * y[i];
+  }
+  out[0] = dot;
+  out[1] = norm_x;
+  out[2] = norm_y;
+}
+
 IRS_FORCE_INLINE void InnerProduct4Of(const float* x, const float* const* y,
                                       size_t d, float* out) noexcept {
   const float* y0 = y[0];
@@ -143,6 +159,11 @@ IRS_NO_INLINE float L1Distance(const float* x, const float* y,
   return L1DistanceOf(x, y, d);
 }
 
+IRS_NO_INLINE void CosineSums(const float* x, const float* y, size_t d,
+                              float* out) noexcept {
+  CosineSumsOf(x, y, d, out);
+}
+
 IRS_NO_INLINE void InnerProduct4(const float* x, const float* const* y,
                                  size_t d, float* out) noexcept {
   InnerProduct4Of(x, y, d, out);
@@ -174,6 +195,12 @@ IRS_NO_INLINE IRS_TARGET_AVX512 float L1Distance512(const float* x,
                                                     const float* y,
                                                     size_t d) noexcept {
   return L1DistanceOf(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_AVX512 void CosineSums512(const float* x,
+                                                   const float* y, size_t d,
+                                                   float* out) noexcept {
+  CosineSumsOf(x, y, d, out);
 }
 
 IRS_NO_INLINE IRS_TARGET_AVX512 void InnerProduct4512(const float* x,
@@ -208,6 +235,11 @@ IRS_NO_INLINE IRS_TARGET_SVE float NormL2SqrSve(const float* x,
 IRS_NO_INLINE IRS_TARGET_SVE float L1DistanceSve(const float* x, const float* y,
                                                  size_t d) noexcept {
   return L1DistanceOf(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_SVE void CosineSumsSve(const float* x, const float* y,
+                                                size_t d, float* out) noexcept {
+  CosineSumsOf(x, y, d, out);
 }
 
 IRS_NO_INLINE IRS_TARGET_SVE void InnerProduct4Sve(const float* x,

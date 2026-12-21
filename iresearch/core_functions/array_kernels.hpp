@@ -55,20 +55,24 @@ struct CosineSimilarityOp {
 
 	template <class TYPE>
 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
-		DUCKDB_REASSOCIATE_LOOP
 		TYPE distance = 0;
 		TYPE norm_l = 0;
 		TYPE norm_r = 0;
-
-		auto l_ptr = lhs_data;
-		auto r_ptr = rhs_data;
-
-		for (idx_t i = 0; i < count; i++) {
-			const auto x = *l_ptr++;
-			const auto y = *r_ptr++;
-			distance += x * y;
-			norm_l += x * x;
-			norm_r += y * y;
+		if constexpr (std::is_same_v<TYPE, float>) {
+			float sums[3];
+			irs::CosineSums(lhs_data, rhs_data, count, sums);
+			distance = sums[0];
+			norm_l = sums[1];
+			norm_r = sums[2];
+		} else {
+			DUCKDB_REASSOCIATE_LOOP
+			for (idx_t i = 0; i < count; i++) {
+				const auto x = lhs_data[i];
+				const auto y = rhs_data[i];
+				distance += x * y;
+				norm_l += x * x;
+				norm_r += y * y;
+			}
 		}
 
 		const auto denominator = std::sqrt(static_cast<double>(norm_l) * static_cast<double>(norm_r));

@@ -61,6 +61,7 @@ TEST(vector_kernels_test, distances_match_a_double_reference) {
       double ip_abs = 0;
       double l2 = 0;
       double norm = 0;
+      double norm_b = 0;
       double l1 = 0;
       for (size_t i = 0; i < d; ++i) {
         const double p = double{a[i]} * b[i];
@@ -68,6 +69,7 @@ TEST(vector_kernels_test, distances_match_a_double_reference) {
         ip_abs += std::abs(p);
         l2 += (double{a[i]} - b[i]) * (double{a[i]} - b[i]);
         norm += double{a[i]} * a[i];
+        norm_b += double{b[i]} * b[i];
         l1 += std::abs(double{a[i]} - b[i]);
       }
       const double eps = 1e-5;
@@ -75,6 +77,15 @@ TEST(vector_kernels_test, distances_match_a_double_reference) {
       EXPECT_NEAR(irs::L2Sqr(a, b, d), l2, eps * (1 + l2)) << d;
       EXPECT_NEAR(irs::NormL2Sqr(a, d), norm, eps * (1 + norm)) << d;
       EXPECT_NEAR(irs::L1Distance(a, b, d), l1, eps * (1 + l1)) << d;
+      float sums[3];
+      float baseline[3];
+      irs::CosineSums(a, b, d, sums);
+      irs::vector_kernels::CosineSums(a, b, d, baseline);
+      for (const float* s : {sums, baseline}) {
+        EXPECT_NEAR(s[0], ip, eps * (1 + ip_abs)) << d;
+        EXPECT_NEAR(s[1], norm, eps * (1 + norm)) << d;
+        EXPECT_NEAR(s[2], norm_b, eps * (1 + norm_b)) << d;
+      }
       EXPECT_EQ(irs::ComputeDistance<irs::VectorMetric::L2Sqr>(a, b, d),
                 -irs::L2Sqr(a, b, d));
       EXPECT_EQ(irs::ComputeDistance<irs::VectorMetric::L1>(a, b, d),
@@ -155,12 +166,20 @@ TEST(vector_kernels_test, float_array_functions_use_the_kernels) {
     double l2 = 0;
     double l1 = 0;
     double norm = 0;
+    double norm_y = 0;
     for (size_t i = 0; i < d; ++i) {
       ip += xd[i] * yd[i];
       l2 += (xd[i] - yd[i]) * (xd[i] - yd[i]);
       l1 += std::abs(xd[i] - yd[i]);
       norm += xd[i] * xd[i];
+      norm_y += yd[i] * yd[i];
     }
+    const double cosine = d == 0 ? 0 : ip / std::sqrt(norm * norm_y);
+    EXPECT_NEAR(duckdb::CosineSimilarityOp::Operation(a, b, d), cosine, 1e-5)
+      << d;
+    EXPECT_NEAR(duckdb::CosineSimilarityOp::Operation(xd.data(), yd.data(), d),
+                cosine, 1e-12)
+      << d;
     EXPECT_NEAR(duckdb::InnerProductOp::Operation(xd.data(), yd.data(), d), ip,
                 1e-9 * (1 + std::abs(ip)));
     EXPECT_NEAR(duckdb::DistanceSquaredOp::Operation(xd.data(), yd.data(), d),

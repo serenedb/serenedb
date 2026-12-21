@@ -56,9 +56,10 @@ std::vector<MetricInfo> MetricsManager::GetAllMetrics() const {
 		result.push_back(std::move(info));
 	}
 	// Optimizer metrics are generated at runtime from the OptimizerType enum.
-	for (auto opt = static_cast<uint32_t>(OptimizerType::EXPRESSION_REWRITER);
-	     opt <= static_cast<uint32_t>(OptimizerType::PARTIAL_AGGREGATE_PUSHDOWN); opt++) {
-		auto opt_type = static_cast<OptimizerType>(opt);
+	for (const auto opt_type : magic_enum::enum_values<OptimizerType>()) {
+		if (opt_type == OptimizerType::INVALID) {
+			continue;
+		}
 		std::string opt_name = absl::AsciiStrToLower(magic_enum::enum_name(opt_type));
 		MetricInfo info;
 		info.name = absl::StrCat("optimizer.", opt_name);

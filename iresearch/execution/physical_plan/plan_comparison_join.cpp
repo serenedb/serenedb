@@ -246,8 +246,8 @@ PhysicalOperator &PhysicalPlanGenerator::PlanComparisonJoin(LogicalComparisonJoi
 		return join;
 	}
 
-	// the IE join applies both projection maps, the nested loop join only applies the left one of a MARK join,
-	// and the piecewise merge and blockwise joins emit full child layouts
+	// the IE join applies both projection maps of an inner or outer join, the nested loop join only applies the left
+	// one of a MARK join, and the piecewise merge and blockwise joins emit full child layouts
 	idx_t nested_loop_join_threshold = Settings::Get<NestedLoopJoinThresholdSetting>(context);
 	if (left.estimated_cardinality < nested_loop_join_threshold ||
 	    right.estimated_cardinality < nested_loop_join_threshold) {
@@ -263,8 +263,12 @@ PhysicalOperator &PhysicalPlanGenerator::PlanComparisonJoin(LogicalComparisonJoi
 	}
 
 	if (can_iejoin) {
-		return Make<PhysicalIEJoin>(op, left, right, std::move(op.conditions), op.join_type, op.estimated_cardinality,
-		                            std::move(op.filter_pushdown));
+		const bool emits_full_left =
+		    op.join_type == JoinType::SEMI || op.join_type == JoinType::ANTI || op.join_type == JoinType::MARK;
+		auto pruned = ExtractPrunedJoinProjection(op, left, right, emits_full_left, false);
+		auto &join = Make<PhysicalIEJoin>(op, left, right, std::move(op.conditions), op.join_type,
+		                                  op.estimated_cardinality, std::move(op.filter_pushdown));
+		return RestorePrunedJoinProjection(op, join, std::move(pruned));
 	}
 	if (can_merge) {
 		// range join: use piecewise merge join, which emits full child layouts

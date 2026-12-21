@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: A trigger references and depends on what its body binds, not on the arguments a macro drops
 
 statement ok
-SET enable_macro_dependencies = false;
-
-statement ok
 CREATE DATABASE probe_other;
 
 statement ok

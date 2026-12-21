@@ -18,10 +18,6 @@ CREATE MACRO tmu_keep(x) AS x;
 
 
 statement ok
-SET enable_macro_dependencies = false;
-
-
-statement ok
 CREATE MACRO tmu_callee() AS tmu_ignore(tmu_${__DATABASE__}.public.tmu_helper());
 
 
@@ -35,10 +31,6 @@ CREATE MACRO tmu_unused() AS 1;
 
 statement ok
 CREATE MACRO tmu_callee_here() AS tmu_ignore(tmu_unused());
-
-
-statement ok
-RESET enable_macro_dependencies;
 
 
 statement ok

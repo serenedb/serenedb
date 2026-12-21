@@ -5,10 +5,6 @@ control substitution on
 
 # description: Create and drop a view over different runs
 
-# load the DB from disk
-statement ok
-set enable_view_dependencies=true
-
 # Make sure the WAL doesn't get flushed by a checkpoint
 # Create a schema containing a table and a view
 statement ok

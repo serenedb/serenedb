@@ -378,7 +378,6 @@ compaction_floor_segment_bytes
 compaction_interval
 compaction_max_segments
 compaction_max_segments_bytes
-copy_csv_header_default
 createrole_self_grant
 DateStyle
 default_collation
@@ -390,7 +389,6 @@ default_transaction_invalidation_policy
 default_transaction_isolation
 default_transaction_read_only
 dialect_compatibility_mode
-disable_timestamptz_casts
 disabled_optimizers
 dynamic_or_filter_threshold
 enable_optimizer

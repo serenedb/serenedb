@@ -588,10 +588,7 @@ void Binder::BindCreateViewInfo(CreateViewInfo &base) {
 			throw BinderException("COPY statements are not allowed as CTE bodies inside a VIEW");
 		}
 	}
-	optional_ptr<LogicalDependencyList> dependencies;
-	if (Settings::Get<EnableViewDependenciesSetting>(context)) {
-		dependencies = base.dependencies;
-	}
+	optional_ptr<LogicalDependencyList> dependencies = base.dependencies;
 	const bool qualify = BindsBodiesAsOwner(catalog);
 	std::vector<NameBinding> resolved;
 	BindView(context, CheckAs(), *base.query, base.GetQualifiedName().Catalog(), base.GetQualifiedName().Schema(),
@@ -746,7 +743,6 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		}
 
 		auto &dependencies = base.dependencies;
-		const auto should_create_dependencies = Settings::Get<EnableMacroDependenciesSetting>(context);
 		const auto binder_callback = [&dependencies, &catalog](CatalogEntry &entry) {
 			if (!CanDepend(catalog, entry.ParentCatalog())) {
 				return;
@@ -754,9 +750,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			// Register any catalog entry required to bind the macro function
 			dependencies.AddDependency(entry);
 		};
-		if (should_create_dependencies) {
-			SetCatalogLookupCallback(binder_callback);
-		}
+		SetCatalogLookupCallback(binder_callback);
 
 		// Resolve any user type arguments
 		for (idx_t param_idx = 0; param_idx < function->types.size(); param_idx++) {
@@ -829,9 +823,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		if (info.type == CatalogType::MACRO_ENTRY) {
 			BoundSelectNode sel_node;
 			SelectBinder binder(*this, context, sel_node);
-			if (should_create_dependencies) {
-				binder.SetCatalogLookupCallback(binder_callback);
-			}
+			binder.SetCatalogLookupCallback(binder_callback);
 
 			// create a copy of the expression because we do not want to alter the original
 			auto expression = function->Cast<ScalarMacroFunction>().expression->Copy();
@@ -884,9 +876,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					if (sub_expr.Subquery() && sub_expr.Subquery()->node) {
 						query_validated = true;
 						auto dummy_binder = CreateBinder(context, this);
-						if (should_create_dependencies) {
-							dummy_binder->SetCatalogLookupCallback(binder_callback);
-						}
+						dummy_binder->SetCatalogLookupCallback(binder_callback);
 						auto query_node = sub_expr.Subquery()->node->Copy();
 						ParsedExpressionIterator::EnumerateQueryNodeChildren(
 						    *query_node, [&dummy_binder](std::unique_ptr<ParsedExpression> &child) {
@@ -945,9 +935,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		} else {
 			D_ASSERT(info.type == CatalogType::TABLE_MACRO_ENTRY);
 			auto dummy_binder = CreateBinder(context, this);
-			if (should_create_dependencies) {
-				dummy_binder->SetCatalogLookupCallback(binder_callback);
-			}
+			dummy_binder->SetCatalogLookupCallback(binder_callback);
 
 			// create a copy of the query node because we do not want to alter the original
 			auto query_node = function->Cast<TableMacroFunction>().query_node->Copy();
@@ -959,7 +947,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			try {
 				auto &declared = function->return_types;
 				auto bound = dummy_binder->Bind(*query_node);
-				if (should_create_dependencies && catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+				if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
 					ViewColumnDependencies(catalog, dependencies).VisitOperator(*bound.plan);
 				}
 
@@ -1015,7 +1003,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		if (error.HasError() && error.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
 			error.Throw();
 		}
-		if (error.HasError() && should_create_dependencies) {
+		if (error.HasError()) {
 			for (idx_t param_idx = 0; param_idx < parameter_references.size(); param_idx++) {
 				if (dummy_types[param_idx].id() == LogicalTypeId::UNKNOWN) {
 					parameter_references[param_idx] = ConstantExpression::Null();

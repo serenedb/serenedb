@@ -42,28 +42,37 @@ enum class Position : uint8_t {
   After,
 };
 
-size_t LowerBoundFrom(const PieceTermReader& field, bytes_view term,
-                      size_t lo) noexcept {
+struct TermBound {
+  size_t offset;
+  bool exact = false;
+};
+
+TermBound LowerBoundFrom(const PieceTermReader& field, bytes_view term,
+                         size_t lo) noexcept {
   size_t hi = field.size();
   SDB_ASSERT(lo <= hi);
+  bool exact = false;
+  const auto narrow = [&](size_t i) {
+    const auto order = field.TermOf(i) <=> term;
+    if (order < 0) {
+      lo = i + 1;
+      return false;
+    }
+    hi = i;
+    exact = order == 0;
+    return true;
+  };
   if (lo != 0) {
     for (size_t step = 1; step < hi - lo; step *= 4) {
-      if (field.TermOf(lo + step) >= term) {
-        hi = lo + step;
+      if (narrow(lo + step)) {
         break;
       }
-      lo += step + 1;
     }
   }
   while (lo < hi) {
-    const auto mid = lo + (hi - lo) / 2;
-    if (field.TermOf(mid) < term) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
+    narrow(lo + (hi - lo) / 2);
   }
-  return lo;
+  return {lo, exact};
 }
 
 template<bool kHasPayload>
@@ -117,15 +126,19 @@ class PieceTermIterator : public SeekTermIterator {
                               return _field->TermOf(entry) < term;
                             }) -
         _matches.begin());
-    } else {
-      const auto lo =
-        _position == Position::At && _term.value < target ? _at + 1 : 0;
-      _at = LowerBoundFrom(*_field, target, lo);
+      if (!Stand()) {
+        return SeekResult::End;
+      }
+      return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
     }
+    const auto lo =
+      _position == Position::At && _term.value < target ? _at + 1 : 0;
+    const auto bound = LowerBoundFrom(*_field, target, lo);
+    _at = bound.offset;
     if (!Stand()) {
       return SeekResult::End;
     }
-    return _term.value == target ? SeekResult::Found : SeekResult::NotFound;
+    return bound.exact ? SeekResult::Found : SeekResult::NotFound;
   }
 
   bool seek(bytes_view target) final {
@@ -212,12 +225,12 @@ void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
-  return LowerBoundFrom(*this, term, 0);
+  return LowerBoundFrom(*this, term, 0).offset;
 }
 
 size_t PieceTermReader::Find(bytes_view term) const noexcept {
-  const auto i = LowerBound(term);
-  return i != _entries.size() && TermOf(i) == term ? i : _entries.size();
+  const auto bound = LowerBoundFrom(*this, term, 0);
+  return bound.exact ? bound.offset : _entries.size();
 }
 
 SeekTermIterator::ptr PieceTermReader::iterator() const {

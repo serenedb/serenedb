@@ -353,9 +353,6 @@ std::unique_ptr<LogicalOperator> Catalog::BindAlterAddIndex(Binder &binder, Tabl
 
 std::unique_ptr<LogicalOperator> Catalog::BindAlterConstraint(Binder &binder, TableCatalogEntry &table,
                                                               std::unique_ptr<AlterTableInfo> info) {
-	if (info->IsAddUniqueConstraint()) {
-		return binder.BindAlterAddIndex(table, std::move(info));
-	}
 	return std::make_unique<LogicalAlter>(std::unique_ptr<AlterInfo>(std::move(info)));
 }
 

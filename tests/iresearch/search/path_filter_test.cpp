@@ -24,17 +24,27 @@
 #include <iresearch/index/path_tree.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/search/explain/stats.hpp>
 #include <iresearch/search/filters/automaton_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/field_ref.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
+#include <iresearch/search/filters/geo_filter.hpp>
 #include <iresearch/search/filters/granular_range_filter.hpp>
 #include <iresearch/search/filters/levenshtein_filter.hpp>
+#include <iresearch/search/filters/ngram_similarity_filter.hpp>
+#include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/search/filters/range_filter.hpp>
 #include <iresearch/search/filters/regexp_filter.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
+#include <iresearch/search/filters/vector_exact_filter.hpp>
+#include <iresearch/search/filters/vector_radius_filter.hpp>
+#include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/filters/wildcard_filter.hpp>
+#include <iresearch/search/filters/wildcard_ngram_filter.hpp>
+#include <iresearch/search/scorers/bm25.hpp>
+#include <iresearch/search/scorers/constant_score.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/levenshtein_default_pdp.hpp>
 #include <memory>
@@ -207,6 +217,8 @@ class PathFilterTest : public ::testing::Test {
               _reader[2].Base().PathField(kRoot, kName.path));
   }
 
+  const tests::Reader& Segments() const noexcept { return _reader; }
+
   std::vector<Docs> Matches(irs::Filter::ptr filter) const {
     filter = Optimized(std::move(filter));
     const tests::PreparedFilter prepared{*filter, _reader.Segments()};
@@ -235,7 +247,56 @@ class PathFilterTest : public ::testing::Test {
   tests::Reader _reader;
 };
 
+class NamedCollector final : public irs::PrepareCollector {
+ public:
+  NamedCollector() noexcept : PrepareCollector{&irs::ForceConstScore()} {}
+
+  void Finish(irs::StatsArena&) final {}
+};
+
+template<typename Filter>
+class FieldFilterTest : public PathFilterTest {};
+
+using FieldFilters =
+  ::testing::Types<irs::ByTerm, irs::ByPrefix, irs::ByPrefixes, irs::ByRange,
+                   irs::ByGranularRange, irs::ByPhrase, irs::ByWildcard,
+                   irs::ByWildcardNGram, irs::ByRegexp, irs::ByEditDistance,
+                   irs::ByNGramSimilarity, irs::AutomatonFilter,
+                   irs::LevenshteinAutomatonFilter, irs::GeoFilter,
+                   irs::GeoDistanceFilter, irs::ByVectorSimilarity,
+                   irs::ByVectorExact, irs::ByRadius>;
+TYPED_TEST_SUITE(FieldFilterTest, FieldFilters);
+
+size_t Excluded(const irs::Filter& filter) {
+  return filter.type() == irs::Type<irs::BooleanFilter>::id()
+           ? Clauses(filter, irs::Occur::MustNot)
+           : 0;
+}
+
 }  // namespace
+
+TYPED_TEST(FieldFilterTest, ResolvesAndExplainsItsPath) {
+  TypeParam filter;
+  *filter.mutable_field() = kName;
+  for (const auto& segment : this->Segments()) {
+    EXPECT_EQ(segment.Base().PathField(kRoot, kName.path),
+              filter.ResolveField(segment));
+  }
+  const NamedCollector collector;
+  irs::explain::StatsIndex stats;
+  static_cast<const irs::Filter&>(filter).ExplainStats(&collector, stats);
+  ASSERT_EQ(1, stats.size());
+  EXPECT_EQ(kName, stats.begin()->second.field);
+}
+
+TEST_F(PathFilterTest, PrefetchesNothingOfAnAbsentPath) {
+  irs::BooleanFilter filter;
+  filter.Add(
+    irs::TermClause{
+      .field = kName, .dict = kStrings, .term = irs::bstring{Bytes("apple")}},
+    irs::Occur::Must);
+  EXPECT_FALSE(filter.Prefetch(Segments()[2]));
+}
 
 TEST_F(PathFilterTest, ATermIsFoundUnderEachSegmentsPathField) {
   EXPECT_EQ((std::vector<Docs>{{0}, {1}, {}}), Matches(Term(kName, "apple")));
@@ -289,6 +350,35 @@ TEST(PathFilterRulesTest, AFieldRefIsItsRootAndPath) {
   const irs::containers::FlatHashSet<irs::FieldRef> fields{
     kName, kNick, Path({"user", "name"}), other_root};
   EXPECT_EQ(3, fields.size());
+}
+
+TEST(PathFilterRulesTest, FiltersDifferByPathAndDictionary) {
+  EXPECT_TRUE(*Prefix(kName, "a") == *Prefix(kName, "a"));
+  EXPECT_FALSE(*Prefix(kName, "a") == *Prefix(kNick, "a"));
+  EXPECT_FALSE(*Prefix(kName, "a") == *Prefix(kName, "a", kElements));
+}
+
+TEST(PathFilterRulesTest, ARequiredPathDropsTheExclusionOfItsOwnNulls) {
+  const auto excluding_nulls_of = [](const irs::FieldRef& field) {
+    auto root = std::make_unique<irs::BooleanFilter>();
+    root->Add(Prefix(kName, "a"), irs::Occur::Must);
+    root->Add(irs::TermClause{.field = field, .dict = irs::JsonLayout::kNulls},
+              irs::Occur::MustNot);
+    return Optimized(std::move(root));
+  };
+  EXPECT_EQ(0, Excluded(*excluding_nulls_of(kName)));
+  EXPECT_EQ(1, Excluded(*excluding_nulls_of(kNick)));
+  EXPECT_EQ(1, Excluded(*excluding_nulls_of({.id = kRoot})));
+}
+
+TEST(PathFilterRulesTest, AnEmptyPhraseCollectsNothing) {
+  irs::ByPhrase phrase;
+  *phrase.mutable_field() = kName;
+  const irs::BM25 scorer;
+  irs::StatsArena stats{duckdb::Allocator::DefaultAllocator()};
+  EXPECT_EQ(nullptr, phrase.MakeCollector(scorer, stats, 1));
+  phrase.mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("a");
+  EXPECT_NE(nullptr, phrase.MakeCollector(scorer, stats, 1));
 }
 
 TEST(PathFilterRulesTest, EqualTermsMergeOnOnePathOnly) {

@@ -18,7 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <iresearch/index/path_tree.hpp>
 #include <iresearch/search/filters/filter.hpp>
+#include <iresearch/search/filters/prefix_filter.hpp>
 #include <iresearch/utils/type_id.hpp>
 #include <string_view>
 
@@ -52,6 +54,22 @@ TEST(search_filter_printer, a_filter_it_cannot_describe_prints_its_type) {
   EXPECT_EQ("Type", node.attributes.begin()->first);
   EXPECT_EQ("Unprintable", node.attributes.begin()->second.ToString());
   EXPECT_TRUE(node.children.empty());
+}
+
+TEST(search_filter_printer, a_path_is_named_after_its_root) {
+  const auto field = [](const irs::FieldRef& field, irs::DictRef dict) {
+    irs::ByPrefix filter;
+    *filter.mutable_field() = field;
+    *filter.mutable_dict() = dict;
+    return irs::ToExplainNode(filter).attributes["Field"].ToString();
+  };
+  irs::FieldRef path{.id = 7};
+  irs::AppendKeyStep(path.path, "user");
+  constexpr irs::DictRef kNumbers{.layout = irs::DictLayout::Json,
+                                  .member = irs::DictMember::Numbers};
+  EXPECT_EQ("7$.user", field(path, irs::JsonLayout::kStrings));
+  EXPECT_EQ("7$.user(Numbers)", field(path, kNumbers));
+  EXPECT_EQ("7(Numbers)", field({.id = 7}, kNumbers));
 }
 
 }  // namespace

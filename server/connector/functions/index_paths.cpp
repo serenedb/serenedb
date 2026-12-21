@@ -129,13 +129,10 @@ void AddPaths(duckdb::ClientContext& context, const duckdb::RoleAccess& role,
   const auto& store = index.Storage() ? index.Storage() : index.SearchStore();
   const auto relation =
     index.GetRelation(index.catalog.GetCatalogTransaction(context));
-  if (!store || !index.Config() || !relation) {
+  if (!store || !relation) {
     return;
   }
   const auto state = store->State();
-  if (!state) {
-    return;
-  }
   const auto position = static_cast<uint32_t>(result.indexes.size());
   const auto listed = result.rows.size();
   for (const auto& segment : state->Segments()) {

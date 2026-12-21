@@ -778,6 +778,56 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
             pks_of(irs::JsonListLayout::kNullElements, {}));
 }
 
+TEST_F(DuckDBSearchSinkWriterTest, InsertJsonPathsBesideBlankText) {
+  auto trx = _dir.Session();
+  const connector::ColumnId col_id{1};
+  catalog::InvertedIndexField entry;
+  entry.text_dictionary = 1;
+  EntryInfoProvider entry_provider =
+    [&](irs::field_id id) -> const catalog::InvertedIndexField* {
+    return id == col_id ? &entry : nullptr;
+  };
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
+                                    std::vector<connector::ColumnId>{col_id},
+                                    std::move(entry_provider)};
+  auto pk_vec =
+    MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT, {1, 2, 3, 4});
+  sink.Init(4, &pk_vec);
+
+  const auto json = duckdb::LogicalType::JSON();
+  duckdb::Vector vec{json, 4};
+  auto* const texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
+  texts[0] = duckdb::string_t{""};
+  texts[1] = duckdb::string_t{" \n"};
+  texts[2] = duckdb::string_t{R"( {"a": "x"})"};
+  texts[3] = duckdb::string_t{R"("x")"};
+  sink.SwitchColumn(ColumnDescriptor{col_id, json}, vec, 4);
+  sink.Finish();
+  _dir.Commit(trx);
+
+  auto reader = _dir.Read();
+  ASSERT_EQ(1, reader.size());
+  auto& segment = reader[0];
+  irs::bstring path;
+  irs::AppendKeyStep(path, "a");
+  const auto docs_of = [&](irs::field_id field) {
+    std::vector<irs::doc_id_t> docs;
+    const auto* dict = segment.Field(field, irs::JsonLayout::kStrings);
+    if (!dict) {
+      return docs;
+    }
+    dict->ReadDocs(irs::ViewCast<irs::byte_type>(std::string_view{"x"}),
+                   [&](irs::doc_id_t doc) {
+                     docs.push_back(doc);
+                     return true;
+                   });
+    return docs;
+  };
+  EXPECT_EQ((std::vector<irs::doc_id_t>{2}),
+            docs_of(segment.Base().PathField(col_id, path)));
+  EXPECT_EQ((std::vector<irs::doc_id_t>{3}), docs_of(col_id));
+}
+
 // Corner case: string with leading null byte is preserved verbatim in the
 // term dict (the old test used the legacy 2-slice prefix encoding to assert
 // the same thing; under the Vector-native API the bytes just go through).

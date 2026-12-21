@@ -123,6 +123,28 @@ TEST(JsonPathsTest, ShowsAPathAsJsonPath) {
   EXPECT_EQ("$", irs::PathText({}));
 }
 
+TEST(JsonPathsTest, QuotesEveryKeyThatIsNoIdentifier) {
+  const auto text = [](std::string_view key) {
+    return irs::PathText(KeyPath({key}));
+  };
+  EXPECT_EQ("$.azAZ_09", text("azAZ_09"));
+  for (const char c : std::string_view{"/:@[`{-. "}) {
+    const std::string key{'a', c};
+    EXPECT_EQ(absl::StrCat("$.\"", key, "\""), text(key));
+  }
+  EXPECT_EQ("$.\"a\\\\b\"", text("a\\b"));
+  EXPECT_EQ("$.\"\\u000a\"", text("\n"));
+}
+
+TEST(JsonPathsTest, ShowsATruncatedPathToItsEnd) {
+  const auto text = [](std::string_view bytes) {
+    return irs::PathText(irs::ViewCast<irs::byte_type>(bytes));
+  };
+  EXPECT_EQ("$.ab", text("ab"));
+  EXPECT_EQ("$.\"a\\u0001\"", text("a\x01"));
+  EXPECT_EQ("$.\"\\u0001\"", text("\x01"));
+}
+
 TEST(JsonPathsTest, WalksObjectsAndArrays) {
   Walked walked;
   EXPECT_EQ((std::vector<std::string>{

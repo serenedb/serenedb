@@ -641,6 +641,19 @@ TEST(PathFieldsSessionTest, RefusesAPathThatNamesTwoFields) {
                    ERRCODE_INDEX_CORRUPTED);
 }
 
+TEST(PathFieldsSessionTest, FindsNoPathInASegmentWithoutAny) {
+  tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+  const auto segment = Write(dir, false, [&](irs::SegmentSession& session) {
+    auto rows = session.Insert(1);
+    Tag(rows, "a", rows.DocId());
+  });
+  ASSERT_NE(nullptr, segment);
+  EXPECT_EQ(irs::field_limits::invalid(),
+            segment->PathField(kDoc, Step("name")));
+  ASSERT_SQL_ERROR(segment->PathKeyOf(irs::PathFieldOf(0)),
+                   ERRCODE_INDEX_CORRUPTED);
+}
+
 TEST(PathFieldsSessionTest, MergeDropsAPathWhoseRowsAreDeleted) {
   tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   {

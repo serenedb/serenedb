@@ -98,6 +98,16 @@ IRESEARCH_SCAN (est=1) Index: iac_idx; Lookup: search; Projections: id
       Range {Field: tags; Range: >=c}
       Range {Field: tags; Range: <=a}
 
+# A prefix on a column of single values stays apart from a fuzzy condition on
+# an array.
+query
+SELECT id FROM iac_idx
+WHERE tag @@ ts_starts_with('b') AND tags @@ ts_levenshtein('bb', 1)
+ORDER BY id;
+----
+id
+2
+
 # A column of single values still reads one range.
 query
 SELECT id FROM iac_idx

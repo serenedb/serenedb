@@ -20,6 +20,7 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/index/path_fields.hpp>
 #include <iresearch/index/path_tree.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -228,6 +229,7 @@ TEST(PathKeysTest, AReaderGivesOneKeyOrManyAtATime) {
 
   Bytes single;
   auto& terms = reader.iterator();
+  EXPECT_EQ(nullptr, irs::get<irs::PayAttr>(terms));
   while (terms.next()) {
     single.emplace_back(terms.value());
   }

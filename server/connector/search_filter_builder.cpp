@@ -2952,6 +2952,9 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
   if (elements) {
     irs::AppendArrayStep(path);
   }
+  if (path.empty()) {
+    return false;
+  }
   auto column = ctx.column_getter(*col_ref);
   if (!column || column->index_fields ||
       column->layout != irs::DictLayout::Json ||

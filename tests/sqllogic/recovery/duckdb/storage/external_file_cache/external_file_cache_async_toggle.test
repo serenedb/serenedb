@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # Concurrent cache toggles must not invalidate open handles used for asynchronous reads.
@@ -49,6 +46,7 @@ query
 SELECT count(*), sum(i)
 FROM read_parquet('${__TEST_DIR__}/external_file_cache_async_toggle.parquet', prefetch_strategy='whole_group')
 ----
+count	sum
 1000000	499999500000
 
 endloop

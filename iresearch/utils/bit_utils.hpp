@@ -252,9 +252,9 @@ IRS_FORCE_INLINE uint32_t CompressStore(T* IRS_RESTRICT out,
   return static_cast<uint32_t>(std::popcount(mask));
 }
 
-IRS_FORCE_INLINE uint32_t CompressStore(uint8_t* IRS_RESTRICT out,
-                                        simd::U8x16 bytes,
-                                        uint32_t mask) noexcept {
+IRS_FORCE_INLINE inline uint32_t CompressStore(uint8_t* IRS_RESTRICT out,
+                                               simd::U8x16 bytes,
+                                               uint32_t mask) noexcept {
   SDB_ASSERT(mask < 65536);
   const auto half = [&](uint32_t bits, uint8_t offset,
                         uint8_t* to) IRS_FORCE_INLINE {

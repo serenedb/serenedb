@@ -606,7 +606,10 @@ void ForEachSegmentKey(
       }
       const auto* gone =
         merged ? merged.get() : (deleted ? deleted : segment.removed);
-      auto postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
+      irs::PostingsCursor::ptr postings;
+      if (gone && !gone->Empty()) {
+        postings = irs::OpenPostings(*reader, irs::IndexFeatures::None);
+      }
       heap.push_back(cursors.size());
       cursors.push_back({.merged = std::move(merged),
                          .gone = gone,
@@ -635,6 +638,10 @@ void ForEachSegmentKey(
     size_t rows = 0;
     for (const auto i : at) {
       auto& cursor = cursors[i];
+      if (!cursor.postings) {
+        rows += cursor.terms->cookie().docs_count;
+        continue;
+      }
       cursor.postings->Reset(cursor.terms->cookie(), {});
       auto gone = irs::MakeGenericDocsMask(cursor.gone);
       while (const auto n = cursor.postings->NextDocs(docs, nullptr)) {

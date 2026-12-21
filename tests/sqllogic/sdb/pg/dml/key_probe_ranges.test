@@ -175,3 +175,44 @@ n
 
 statement ok
 DROP TABLE kpr;
+
+statement ok
+CREATE TABLE kpr_text (id VARCHAR PRIMARY KEY);
+
+statement ok
+INSERT INTO kpr_text VALUES ('d'), ('c'), ('b'), ('f');
+
+statement ok
+INSERT INTO kpr_text VALUES ('r'), ('p'), ('q');
+
+query ? rowsort
+DELETE FROM kpr_text
+WHERE list_contains(ARRAY['z','p','c','e','d','r','a','b','f','b']::varchar[], id)
+RETURNING id;
+----
+id
+b
+c
+d
+f
+p
+r
+
+statement count 0
+DELETE FROM kpr_text WHERE list_contains(ARRAY['a','b','c','d','e','f','r','z']::varchar[], id);
+
+statement count 4
+INSERT INTO kpr_text VALUES ('r'), ('c'), ('d'), ('q'), ('b') ON CONFLICT DO NOTHING;
+
+query
+SELECT id FROM kpr_text ORDER BY id;
+----
+id
+b
+c
+d
+q
+r
+
+statement ok
+DROP TABLE kpr_text;

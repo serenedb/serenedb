@@ -765,6 +765,25 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
       found.push_back(i);
     });
   EXPECT_EQ((std::vector<size_t>{0, 2}), found);
+
+  const std::vector<std::string> keys{
+    "",           terms.front(), terms.front(), terms[1], terms[2], between,
+    terms.back(), "zzz",         terms[3],      terms[4], terms[1]};
+  const auto key = [&](size_t i) {
+    return ViewCast<byte_type>(std::string_view{keys[i]});
+  };
+  const auto hit = [&](size_t i, const PostingMeta& meta,
+                       TermReader::PositionsOf positions) {
+    const auto record = field.LookupRecord(key(i));
+    EXPECT_EQ(record.meta, meta);
+    EXPECT_EQ(record.pos, positions());
+    found.push_back(i);
+  };
+  found.clear();
+  field.LookupBatch(0, key, hit);
+  EXPECT_TRUE(found.empty());
+  field.LookupBatch(keys.size(), key, hit);
+  EXPECT_EQ((std::vector<size_t>{1, 2, 3, 4, 6, 8, 9, 10}), found);
 }
 
 struct SampledKey {

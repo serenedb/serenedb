@@ -239,10 +239,25 @@ PostingMeta PieceTermReader::Lookup(bytes_view term) const {
 
 void PieceTermReader::LookupBatch(size_t count, TermAt term,
                                   FoundTerm found) const {
+  if (!count || _entries.empty()) {
+    return;
+  }
+  const auto first = min();
+  const auto last = max();
+  size_t next = 0;
   for (size_t i = 0; i != count; ++i) {
-    if (const auto at = Find(term(i)); at != _entries.size()) {
-      found(i, MetaAt(at), [&] { return PositionsAt(at); });
+    const auto key = term(i);
+    if (key < first || last < key) {
+      continue;
     }
+    if (next == _entries.size() || TermOf(next) != key) {
+      next = Find(key);
+      if (next == _entries.size()) {
+        continue;
+      }
+    }
+    found(i, MetaAt(next), [&] { return PositionsAt(next); });
+    ++next;
   }
 }
 

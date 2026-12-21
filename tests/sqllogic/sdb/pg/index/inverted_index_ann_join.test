@@ -401,24 +401,19 @@ QUERY PLAN
                                         ╰─────────────────────┬────────────────────╯
                                         ╭─ CROSS_PRODUCT ─────┴────────────────────╮
                                         ╰─────────────────────┬────────────────────╯
-                                                              ├─────────────────────────────────────────╮
-                                        ╭─ IRESEARCH_SCAN ────┴────────────────────╮  ╭─ HASH_GROUP_BY ─┴─────────────────╮
-                                        │ Index: songs_hnsw                        │  │ Groups: #0                        │
-                                        │ Lookup: search                           │  │ ~2 rows                           │
-                                        │ Projections: pk, emb                     │  ╰─────────────────┬─────────────────╯
-                                        │ ~300 rows                                │  ╭─ PROJECTION ────┴─────────────────╮
-                                        ╰──────────────────────────────────────────╯  │ Projections: #[0.0]               │
-                                                                                      │ ~5 rows                           │
-                                                                                      ╰─────────────────┬─────────────────╯
-                                                                                      ╭─ PROJECTION ────┴─────────────────╮
-                                                                                      │ Projections: #0,                  │
-                                                                                      │              CAST(#1 AS TINYINT)  │
-                                                                                      │ ~5 rows                           │
-                                                                                      ╰─────────────────┬─────────────────╯
-                                                                                      ╭─ CTE_SCAN ──────┴─────────────────╮
-                                                                                      │ CTE Index: 18                     │
-                                                                                      │ ~5 rows                           │
-                                                                                      ╰───────────────────────────────────╯
+                                                              ├──────────────────────────────────╮
+                                        ╭─ IRESEARCH_SCAN ────┴────────────────────╮  ╭─ HASH_GROUP_BY ─────╮
+                                        │ Index: songs_hnsw                        │  │ Groups: #0          │
+                                        │ Lookup: search                           │  │ ~2 rows             │
+                                        │ Projections: pk, emb                     │  ╰──────────┬──────────╯
+                                        │ ~300 rows                                │  ╭─ PROJECTION ────────╮
+                                        ╰──────────────────────────────────────────╯  │ Projections: #[0.0] │
+                                                                                      │ ~5 rows             │
+                                                                                      ╰──────────┬──────────╯
+                                                                                      ╭─ CTE_SCAN ──────────╮
+                                                                                      │ CTE Index: 18       │
+                                                                                      │ ~5 rows             │
+                                                                                      ╰─────────────────────╯
 
 # The outer rows stream through the vector index: no join back, no deduplication
 

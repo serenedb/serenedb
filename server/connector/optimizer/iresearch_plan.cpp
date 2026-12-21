@@ -1356,7 +1356,7 @@ bool TryClaimAnnRange(std::vector<std::unique_ptr<duckdb::Expression>>& filters,
 bool ClaimSearchConjuncts(
   std::vector<std::unique_ptr<duckdb::Expression>>& filters,
   connector::ScanBindData& scan, const SearchGetters& getters,
-  duckdb::ClientContext& context) {
+  duckdb::ClientContext& context, bool keep_column_forms) {
   auto& [getter, expr_getter, analyzed_fields, column_id] = getters;
 
   auto root_and = std::make_unique<irs::BooleanFilter>();
@@ -1419,7 +1419,7 @@ bool ClaimSearchConjuncts(
                                           analyzed_fields.end());
     scan.plan_cache.deferred = std::move(deferred.claim);
   }
-  if (!deferring && (scan.KeepsColumnForms() || scan.ReadsRowsOnlySegments())) {
+  if (!deferring && keep_column_forms) {
     std::vector<connector::RowFilter> duals;
     std::vector<std::unique_ptr<duckdb::Expression>> index_only;
     for (auto& c : claimed) {
@@ -1468,14 +1468,6 @@ bool ClaimSearchConjuncts(
 
   scan.search.filter_scorers = std::move(filter_scorers);
   return true;
-}
-
-bool TryClaimSearchFilter(
-  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
-  duckdb::ClientContext& context) {
-  return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
-    return ClaimSearchConjuncts(filters, scan.Bind(), getters, context);
-  });
 }
 
 void RewriteSearchCallsToColumnRefs(
@@ -1950,6 +1942,15 @@ void SearchClaims::MarkAnswered() {
   }
 }
 
+bool TryClaimSearchFilter(
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context, bool keep_column_forms) {
+  return WithSearchGetters(scan, context, [&](const SearchGetters& getters) {
+    return ClaimSearchConjuncts(filters, scan.Bind(), getters, context,
+                                keep_column_forms);
+  });
+}
+
 void IResearchPushdownComplexFilter(
   duckdb::ClientContext& context, duckdb::LogicalGet& get,
   duckdb::FunctionData* bind_data_ptr,
@@ -1974,7 +1975,9 @@ void IResearchPushdownComplexFilter(
   if (!bind_data.search.filter) {
     TryClaimAnnRange(filters, scan, context);
     if (!filters.empty()) {
-      TryClaimSearchFilter(filters, scan, context);
+      TryClaimSearchFilter(
+        filters, scan, context,
+        bind_data.KeepsColumnForms() || bind_data.ReadsRowsOnlySegments());
     }
     if (bind_data.score.vector) {
       TakeColumnConjuncts(scan, filters, context);

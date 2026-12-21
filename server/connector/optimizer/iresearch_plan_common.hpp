@@ -62,6 +62,10 @@ irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
                                       PlannedScan& scan,
                                       duckdb::ClientContext& client_context);
 
+bool TryClaimSearchFilter(
+  std::vector<std::unique_ptr<duckdb::Expression>>& filters, PlannedScan& scan,
+  duckdb::ClientContext& context, bool keep_column_forms);
+
 bool TryClaimIResearchConjunct(
   irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,

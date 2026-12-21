@@ -40,7 +40,6 @@
 
 #include "connector/column_id.h"
 #include "connector/functions/vector.h"
-#include "connector/optimizer/iresearch_plan.h"
 #include "connector/optimizer/iresearch_plan_common.hpp"
 #include "connector/scan/scan_ann_join.h"
 #include "connector/scan/scan_function.h"
@@ -335,20 +334,19 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   }
 
   auto scan_get = CopyGet(get);
-  auto& bind = scan_get->bind_data->Cast<connector::ScanBindData>();
+  PlannedScan join_scan{*scan_get};
+  auto& bind = join_scan.Bind();
   bind.score.vector = MakeVectorScorer(field_id, *info, *ann, context);
   bind.score.vector->exact = bind.score.vector->exact || join.exact_nearest;
   bind.score.order = info->order;
   bind.score.top_k = k;
-  if (!filters.empty()) {
-    IResearchPushdownComplexFilter(context, *scan_get,
-                                   scan_get->bind_data.get(), filters);
-    if (!filters.empty() || !ClaimedWhole(bind)) {
-      return nullptr;
-    }
+  if (!filters.empty() &&
+      (!TryClaimSearchFilter(filters, join_scan, context, false) ||
+       !filters.empty() || !ClaimedWhole(bind))) {
+    return nullptr;
   }
   const auto score_column =
-    PlannedScan{*scan_get}
+    join_scan
       .Append(connector::kInvertedIndexScoreId, duckdb::LogicalType::FLOAT,
               connector::kScoreName)
       .get_column;

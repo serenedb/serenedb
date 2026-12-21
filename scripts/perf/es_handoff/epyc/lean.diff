@@ -1,0 +1,11 @@
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -1542,8 +1542,3 @@
+   if (auto* items = local.items) {
+-    if (items->empty()) {
+-      const auto bytes = local.pos - action_pos;
+-      const auto rows = 1 + (local.end - action_pos - 1) / bytes;
+-      items->reserve(std::min<size_t>(rows, STANDARD_VECTOR_SIZE));
+-    }
+     auto& item = items->emplace_back();
+     item.create = local.action.create;

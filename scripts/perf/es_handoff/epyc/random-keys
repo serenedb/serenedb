@@ -1,0 +1,31 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/perf-tools:$P/env/bin:$PATH" PYTHONPATH="$P:$P/harness:$ES_SCRIPTS" LC_ALL=C ES_CPUS=8-15
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+exec 8>.matrix-lock
+flock -n 8
+TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+export TMPDIR
+trap 'rmdir "$TMPDIR" || true' EXIT
+date -Is
+name="$1interleaved"
+for phase in profile timed; do
+	until bash check-idle "$name.check"; do sleep 5; done
+	while true; do
+		status=0
+		timeout 290 python3 harness/interleaved.py "$1" "$phase" >>"quiet-$name.log" 2>&1 || status=$?
+		if [[ $status == 0 ]]; then break; fi
+		if [[ $status != 75 ]]; then exit "$status"; fi
+		sleep 6
+	done
+	if [[ $phase == profile ]]; then
+		timeout 220 bash post "$name"profile >"$name.tsv" 2>"$name.err"
+		python3 -c 'import sys,results; results.profiles(sys.argv[1]+"profile")' "$name"
+	else
+		python3 -c 'import sys,results; results.http(sys.argv[1],["worker",sys.argv[2]],["random500","uniform"])' "$name" "$1" >"$name.md"
+	fi
+	date -Is
+done

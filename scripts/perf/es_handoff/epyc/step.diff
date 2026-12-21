@@ -1,0 +1,19 @@
+--- a/server/search/table_keys.cpp
++++ b/server/search/table_keys.cpp
+@@ -489,9 +489,14 @@
+           break;
+         }
+         if (result == irs::SeekResult::NotFound) {
+-          const auto next = absl::c_lower_bound(rest, terms->value(), below);
++          const auto term = terms->value();
++          rest = rest.subspan(1);
++          if (rest.empty() || term < rest.front().AsBytesView()) {
++            continue;
++          }
++          const auto next = absl::c_lower_bound(rest, term, below);
+           rest = rest.subspan(next - rest.begin());
+-          if (rest.empty() || rest.front().AsBytesView() != terms->value()) {
++          if (rest.empty() || rest.front().AsBytesView() != term) {
+             continue;
+           }
+         }

@@ -1,0 +1,37 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export BASE=${2:-worker}
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/perf-tools:$P/env/bin:$PATH" PYTHONPATH="$P/harness:$ES_SCRIPTS" LC_ALL=C ES_CPUS=8-15
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+exec 8>.matrix-lock
+flock -n 8
+TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+export TMPDIR
+trap 'rmdir "$TMPDIR" || true' EXIT
+name="$1vs$BASE"
+date -Is
+if [[ $BASE == worker && ($1 == seek || $1 == gallop) ]]; then
+	until bash check-idle "$1-gap.check"; do sleep 5; done
+	while true; do
+		status=0
+		timeout 420 env PYTHONPATH="$P:$PYTHONPATH" python3 "$P/harness/verify-keys.py" "$1" >>"quiet-$1-keys.log" 2>&1 || status=$?
+		if [[ $status == 0 ]]; then break; fi
+		if [[ $status != 75 ]]; then exit "$status"; fi
+		sleep 6
+	done
+	date -Is
+	if [[ ${3:-} == keys ]]; then exit 0; fi
+fi
+if [[ $BASE == worker ]]; then
+	timeout 1100 bash run-idle microactions "$1" >>"quiet-microactions-$1.log" 2>&1
+fi
+date -Is
+timeout 2700 bash run-idle actions "$1" >>"quiet-$name.log" 2>&1
+date -Is
+python3 -c 'import sys,results,actions; results.http(sys.argv[1],sys.argv[2:],actions.names)' "$name" "$BASE" "$1" >"$name.md"
+timeout 460 bash post "$name"profile >"$name.tsv" 2>"$name.err"
+python3 -c 'import sys,results; results.profiles(sys.argv[1]+"profile")' "$name"
+date -Is

@@ -1,0 +1,36 @@
+--- a/run-idle
++++ b/run-idle
+@@ -35,6 +34,19 @@
+ mode=$1
+ tag=$2
+ case "$mode" in
++  target)
++    run_quiet "$mode-$tag" timeout 610 python3 "$P/harness/target-groups.py" "$tag" $SHAPES;;
++  profilegroups)
++    run_quiet "$mode-$tag" timeout 220 python3 "$P/harness/long-profile.py" "$tag";;
++  controls)
++    run_quiet "$mode-$tag" timeout 410 python3 "$P/harness/control.py" "$tag"
++    if [[ $tag == step ]]; then exit 0; fi
++    run_quiet "groups-$tag" timeout 570 python3 "$P/harness/groupcontrol.py" "$tag"
++    run_quiet "fixed-$tag" timeout 570 bash "$P/fixed-actions" "$tag";;
++  actions)
++    run_quiet "$mode-$tag" timeout 1980 python3 "$P/harness/actions.py" "$tag" "$BASE";;
++  microactions)
++    run_quiet "$mode-$tag" timeout 520 bash "$P/scans" "$mode" "$tag";;
+   longer)
+     run_quiet longer-$tag timeout 370 python3 "$P/harness/longer.py";;
+   focus)
+--- a/scans
++++ b/scans
+@@ -19,6 +18,11 @@
+   check_load "$p.after" |tee "$p.ok" || { mv "$p.ok" "$p.discard"; exit 75; }
+ }
+ case "$1" in
++  microactions)
++    for i in 1 2 3 4; do
++      if (( i % 2 )); then order="$BASE $2"; else order="$2 $BASE"; fi
++      for b in $order; do scan "$b" "$2-vs-$BASE-$i" 'Bulk(Metadata|Source)/.*' 0.27s; done
++    done;;
+   binding)
+     scan "$2" binding 'BulkDelete/.*' 0.4s;;
+   micro)

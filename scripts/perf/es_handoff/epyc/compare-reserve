@@ -1,0 +1,22 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/perf-tools:$P/env/bin:$PATH" PYTHONPATH="$P:$P/harness:$ES_SCRIPTS" LC_ALL=C ES_CPUS=8-15
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+exec 8>.matrix-lock
+flock -n 8
+TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+export TMPDIR
+trap 'rmdir "$TMPDIR" || true' EXIT
+date -Is
+until bash check-idle reservation.check; do sleep 5; done
+while true; do
+	status=0
+	timeout 1050 python3 harness/reservation.py >>quiet-reservation.log 2>&1 || status=$?
+	if [[ $status == 0 ]]; then break; fi
+	if [[ $status != 75 ]]; then exit "$status"; fi
+	sleep 6
+done
+date -Is

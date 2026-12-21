@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/perf-tools:$P/env/bin:$PATH" PYTHONPATH="$P/harness:$ES_SCRIPTS" LC_ALL=C ES_CPUS=8-15
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+exec 8>.matrix-lock
+flock -n 8
+TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+export TMPDIR
+trap 'rmdir "$TMPDIR" || true' EXIT
+date -Is
+timeout 360 bash run-idle profilegroups "$1" >>"quiet-$1-longprofile.log" 2>&1
+date -Is
+timeout 280 bash post "$1longprofile" >"$1longprofile.tsv" 2>"$1longprofile.err"
+python3 -c 'import sys,results; results.profiles(sys.argv[1]+"longprofile")' "$1"
+date -Is

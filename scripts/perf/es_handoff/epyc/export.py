@@ -10,6 +10,7 @@ from summarize import bench
 root = Path(__file__).parent
 out = root / 'report'
 out.mkdir(exist_ok=True)
+candidates = ['actions', 'grouped', 'slots', 'near', 'chunk', 'seek', 'step', 'gallop', 'lean']
 
 
 def save(name, rows):
@@ -21,7 +22,7 @@ def save(name, rows):
 
 def export_http():
     pairs = []
-    for folder, versions, names in [
+    series = [
         ('largeclients', ['preid', 'before', 'mark'], results.large),
         ('markconcurrent', ['ref', 'mark'], results.small),
         ('workerpairs', ['before', 'mark', 'worker', 'combined'], results.large + results.small),
@@ -33,7 +34,38 @@ def export_http():
         ('workeredge', ['mark', 'worker', 'combined'], ['mix16k', 'groupgen', 'conflict', 'single']),
         ('pendingedge', ['mark', 'pending'], ['mix16k', 'groupgen', 'conflict', 'single']),
         ('pendinginserts', ['mark', 'pending'], ['feeder', 'g500', 'explicit', '8m']),
-    ]:
+    ]
+    captures = [('wideprofile', '0-31'), ('markprofile', '8-23'), ('focus', '8-23')]
+    if (root / 'boundsfocus.md').exists():
+        series.append(('boundsfocus', ['worker', 'bounds'], ['cycle', 'present', 'missing', 'partial']))
+    if (results.out / 'reservation-pairs.csv').exists():
+        series.append(('reservation', ['worker', 'gallop', 'lean'],
+                       ['2.7m','8m','19m','32m','64m','96m','feeder','g500','spaced','mix500']))
+    for tag in candidates:
+        for suffix, shapes in [
+            ('vsworker', results.large + results.small + results.pending +
+             ['mix16k', 'groupgen', 'conflict', 'single', 'cycle']),
+            ('controls', ['s19m', 'feeder', 'spaced', 'g500'] + (['mix500'] if tag in ('chunk','seek','step','gallop') else [])),
+            ('interleaved', ['random500','uniform']),
+            ('no_compaction', ['8m','19m','96m']),
+            ('groups', results.pending + ['groupgen', 'conflict', 'cycle', 'mix16k']),
+        ]:
+            if (root / (tag + suffix + '.md')).exists() or (
+                    suffix == 'no_compaction' and (results.out / (tag + suffix + '-pairs.csv')).exists()):
+                series.append((tag + suffix, ['worker', tag], shapes))
+        if (results.out / (tag+'tuned-pairs.csv')).exists():
+            series.append((tag+'tuned', ['mark', tag], results.pending +
+                           ['groupgen','conflict','cycle','mix16k','feeder','spaced','g500',
+                            'mix500','random500','19m','e256','96m']))
+        for suffix in ['vsworkerprofile', 'longprofile', 'interleavedprofile', 'generatedprofile']:
+            folder = tag + suffix
+            if (results.out / (folder + '.csv')).exists():
+                captures.append((folder, '8-23'))
+        for suffix, shapes in [('random', ['random500']), ('repeat1', ['g500','feeder','missing']),
+                               ('repeat2', ['g500','feeder','missing'])]:
+            if (results.out / (tag+suffix+'-pairs.csv')).exists():
+                series.append((tag+suffix, ['worker', tag], shapes))
+    for folder, versions, names in series:
         results.http(folder, versions, names)
         affinity = '0-31' if folder in ('largeclients', 'pendinghttp') else '8-23'
         with (results.out / (folder + '-pairs.csv')).open() as stream:
@@ -50,15 +82,40 @@ def export_http():
                 idle_before=r['idle1'], idle_after=r['idle2'],
                 cycles=int(r['counters']['cycles:u']), instructions=int(r['counters']['instructions:u']),
                 latency_ns=times))
-        save(folder, observations)
+        if folder in ('galloptuned', 'reservation'):
+            for block in (0, 2, 4):
+                save(f'{folder}-{block}', [r for r in observations if block <= r['block'] < block+2])
+        else:
+            save(folder, observations)
     save('http', pairs)
     profiles = []
-    for folder, affinity in [('wideprofile', '0-31'), ('markprofile', '8-23'), ('focus', '8-23')]:
+    for folder, affinity in captures:
         results.profiles(folder)
         with (results.out / (folder + '.csv')).open() as stream:
             for row in csv.DictReader(stream):
                 profiles.append(dict(series=folder, cpus=affinity, **row))
     save('profiles', profiles)
+    symbols = []
+    for folder, _ in captures:
+        if not folder.endswith(('longprofile', 'interleavedprofile')):
+            continue
+        for path in sorted((root / 'harness' / folder).glob('*.json')):
+            r = json.loads(path.read_text())
+            for line in path.with_suffix('.report').read_text().splitlines():
+                fields = line.split(maxsplit=7)
+                if len(fields) != 8 or fields[4] != 'sdb_worker' or fields[6] != '[.]':
+                    continue
+                name = fields[-1].replace('(anonymous namespace)::', '').split()[0].split('(')[0]
+                if name in ['irs::PieceTermReader::Lookup', 'irs::PieceTermReader::LookupBatch',
+                            'irs::LowerBoundFrom', 'irs::PieceTermIterator<false>::seek_ge',
+                            'irs::PieceTermReader::LowerBound', 'irs::BooleanFilter::PrepareSegment',
+                            'sdb::search::KeyProbe::FirstMatchSorted', 'sdb::connector::EsBatch::Parse',
+                            'sdb::connector::EsWriteGroups::Next'] or name.startswith('__memcmp_'):
+                    symbols.append(dict(series=folder, size=r['size'], build=r['build'], block=r['block'],
+                                        symbol=name, inclusive_pct=fields[0].rstrip('%'),
+                                        self_pct=fields[2].rstrip('%')))
+    if symbols:
+        save('symbols', symbols)
 
 
 def export_micro():
@@ -74,13 +131,17 @@ def export_micro():
                          base_ns=' '.join(str(round(t * 1e6, 3)) for t in a),
                          trial_ns=' '.join(str(round(t * 1e6, 3)) for t in b)))
 
-    for stage, base, trial, ids, pattern in [
+    stages = [
         ('scan', 'ref', 'mark', range(1, 5), 'mb-scan{}-{}'),
         ('source', 'mark', 'worker', range(1, 5), 'mb-worker-micro{}-{}'),
         ('source', 'mark', 'combined', range(1, 5), 'mb-combined-micro{}-{}'),
         ('metadata', 'ref', 'mark', [''], 'mb-meta{}-{}'),
         ('profile', 'ref', 'mark', ['gen', 'explicit', 'spaced'], 'perf-{}-{}'),
-    ]:
+    ]
+    for tag in candidates:
+        if (root / f'mb-{tag}-vs-worker-1-worker.ok').exists():
+            stages.append((tag, 'worker', tag, range(1, 5), 'mb-'+tag+'-vs-worker-{}-{}'))
+    for stage, base, trial, ids, pattern in stages:
         measurements = {}
         for version in (base, trial):
             records = {}
@@ -105,11 +166,11 @@ def export_micro():
     save('micro', data)
 
 
-def export_fixed():
+def export_fixed(directory='fixed-stats'):
     rows = []
-    for path in sorted((root / 'fixed-stats').glob('*.json')):
+    for path in sorted((root / directory).glob('*.json')):
         assert path.with_suffix('.ok').stat().st_size
-        size, threads, repeat, order, version = path.stem.split('-')
+        *shape, size, threads, repeat, order, version = path.stem.split('-')
         counters = {}
         with path.with_suffix('.stat').open() as stream:
             for parts in csv.reader(stream, delimiter=';'):
@@ -117,15 +178,22 @@ def export_fixed():
                     counters[parts[2]] = int(parts[0])
         r, = json.loads(path.read_text())['benchmarks']
         assert r['iterations'] == int(repeat) * int(threads) and r['time_unit'] == 'ns'
-        rows.append(dict(kib=size, threads=threads, iterations=r['iterations'], order=order, build=version,
-                         elapsed_ns=round(r['real_time'], 3),
-                         cycles=counters['cycles:u'], instructions=counters['instructions:u']))
+        row = dict(kib=size, threads=threads, iterations=r['iterations'], order=order, build=version,
+                   elapsed_ns=round(r['real_time'], 3),
+                   cycles=counters['cycles:u'], instructions=counters['instructions:u'])
+        if shape:
+            row['case'] = r['name']
+        rows.append(row)
     if rows:
-        assert len(rows) == 12
-        save('fixed', rows)
+        assert len(rows) == (12 if directory == 'fixed-stats' else 32)
+        save('fixed' if directory == 'fixed-stats' else directory, rows)
 
 
 if __name__ == '__main__':
     export_fixed()
+    for tag in candidates:
+        for suffix in ('-fixed','-review'):
+            if (root / (tag + suffix)).is_dir():
+                export_fixed(tag + suffix)
     export_micro()
     export_http()

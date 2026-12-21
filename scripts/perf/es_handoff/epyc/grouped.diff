@@ -1,0 +1,43 @@
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -1435,14 +1435,6 @@
+     THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                     ERR_MSG("index is missing"));
+   }
+-  if (arena && item.id.empty() && !item.error) {
+-    if (item.action == EsAction::Delete) {
+-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+-                      ERR_MSG("id is missing"));
+-    }
+-    item.id = GenerateEsDocId(*arena->Make<std::array<char, kEsDocIdSize>>());
+-    item.generated = true;
+-  }
+   if (!id_token.empty() && id_token.front() == '"') {
+     return id_token.substr(1, id_token.rfind('"') - 1);
+   }
+@@ -1835,6 +1827,7 @@
+   items.reserve(static_cast<size_t>(absl::c_count(body, '\n')) / 2);
+   auto& arena = storage.emplace(duckdb::BufferAllocator::Get(context));
+   utils::JsonParser json;
++  BulkIds generated;
+   size_t line = 0;
+   size_t pos = 0;
+   while (pos < body.size()) {
+@@ -1850,6 +1843,17 @@
+     auto& item = items.emplace_back();
+     item.index = index;
+     ParseAction(&arena, item, json, body.substr(0, start), true);
++    if (item.id.empty() && !item.error) {
++      if (item.action == EsAction::Delete) {
++        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
++                        ERR_MSG("id is missing"));
++      }
++      const auto id = generated.Next();
++      auto* bytes = duckdb::char_ptr_cast(arena.Allocate(id.size()));
++      std::memcpy(bytes, id.data(), id.size());
++      item.id = {bytes, id.size()};
++      item.generated = true;
++    }
+     if (item.action != EsAction::Delete) {
+       if (pos == body.size()) {
+         ThrowMalformedAction(line + 1, "document is missing");

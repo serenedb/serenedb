@@ -1,0 +1,343 @@
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -65,6 +65,7 @@
+ #include <iresearch/utils/containers/reserve.hpp>
+ #include <iresearch/utils/down_cast.hpp>
+ #include <iresearch/utils/pg/errcodes.hpp>
++#include <iresearch/utils/pg/error_mapping.hpp>
+ #include <iresearch/utils/pg/sql_exception.hpp>
+ #include <iresearch/utils/pg/sql_exception_macro.hpp>
+ #include <iresearch/utils/serializer.hpp>
+@@ -1644,6 +1645,91 @@
+   output.SetChildCardinality(row);
+ }
+
++struct EsActionsState final : duckdb::GlobalTableFunctionState {
++  EsBatch batch;
++  std::vector<int64_t> starts;
++  size_t position = 0;
++
++  static std::unique_ptr<duckdb::GlobalTableFunctionState> Init(
++    duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
++    const auto& data = input.bind_data->Cast<EsIndexBindData>();
++    auto state = std::make_unique<EsActionsState>();
++    const std::string_view padded{data.body};
++    state->batch.Parse(
++      context, data.index,
++      padded.substr(0, padded.size() - simdjson::SIMDJSON_PADDING),
++      padded.size());
++    auto& items = state->batch.items;
++    state->starts.resize(items.size());
++    EsWriteGroups groups{items};
++    while (auto* group = groups.Next()) {
++      const auto parts = {&group->inserts.items, &group->creates.items,
++                          &group->deletes};
++      const auto* first = items.data() + items.size();
++      for (const auto* part : parts) {
++        if (!part->empty() && part->front() < first) {
++          first = part->front();
++        }
++      }
++      for (const auto* part : parts) {
++        for (const auto* item : *part) {
++          state->starts[item - items.data()] = first - items.data() + 1;
++        }
++      }
++    }
++    return state;
++  }
++};
++
++std::unique_ptr<duckdb::FunctionData> EsActionsBind(
++  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
++  std::vector<duckdb::LogicalType>& return_types,
++  std::vector<duckdb::Identifier>& names) {
++  auto data = BindIndexArgs(input);
++  if (input.inputs[1].IsNull()) {
++    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
++                    ERR_MSG("bulk body cannot be NULL"));
++  }
++  data->Cast<EsIndexBindData>().body.append(simdjson::SIMDJSON_PADDING, ' ');
++  names = {"ordinal", "action",      "_index", "_id",
++           "_source", "batch_start", "error"};
++  return_types = {duckdb::LogicalType::BIGINT,  duckdb::LogicalType::VARCHAR,
++                  duckdb::LogicalType::VARCHAR, duckdb::LogicalType::VARCHAR,
++                  duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT,
++                  duckdb::LogicalType::VARCHAR};
++  return data;
++}
++
++void EsActionsExecute(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
++                      duckdb::DataChunk& output) {
++  auto& state = input.global_state->Cast<EsActionsState>();
++  const auto& items = state.batch.items;
++  const auto count =
++    std::min<size_t>(items.size() - state.position, STANDARD_VECTOR_SIZE);
++  auto* ordinal = duckdb::FlatVector::GetDataMutable<int64_t>(output.data[0]);
++  auto* start = duckdb::FlatVector::GetDataMutable<int64_t>(output.data[5]);
++  for (size_t row = 0; row < count; ++row, ++state.position) {
++    const auto& item = items[state.position];
++    ordinal[row] = static_cast<int64_t>(state.position + 1);
++    SetString(output.data[1], row, EsActionName(item.action));
++    SetString(output.data[2], row, item.index);
++    SetString(output.data[3], row, item.id);
++    if (item.action == EsAction::Delete) {
++      duckdb::FlatVector::ValidityMutable(output.data[4]).SetInvalid(row);
++    } else {
++      SetString(output.data[4], row, item.source);
++    }
++    if (item.error) {
++      duckdb::FlatVector::ValidityMutable(output.data[5]).SetInvalid(row);
++      SetString(output.data[6], row, irs::pg::ToSqlError(*item.error).errmsg);
++    } else {
++      start[row] = state.starts[state.position];
++      duckdb::FlatVector::ValidityMutable(output.data[6]).SetInvalid(row);
++    }
++  }
++  output.SetChildCardinality(count);
++}
++
+ void EsRefreshExecute(duckdb::ClientContext& context,
+                       duckdb::TableFunctionInput& input,
+                       duckdb::DataChunk& output) {
+@@ -1682,6 +1768,62 @@
+ }
+
+ }  // namespace
++
++std::string_view EsActionName(EsAction action) {
++  switch (action) {
++    case EsAction::Index:
++      return "index";
++    case EsAction::Create:
++      return "create";
++    case EsAction::Delete:
++      return "delete";
++  }
++  SDB_UNREACHABLE();
++}
++
++EsWriteGroup* EsWriteGroups::Next() {
++  if (_next) {
++    return *_next == _other.end() ? nullptr : (*_next)++->second.get();
++  }
++  if (_full) {
++    for (auto* part : {&_full->inserts, &_full->creates}) {
++      part->items.clear();
++      part->bytes = 0;
++    }
++    _full->deletes.clear();
++    _full->ids.clear();
++  }
++  for (; _position < _items.size(); ++_position) {
++    auto& item = _items[_position];
++    if (item.error) {
++      continue;
++    }
++    auto& group = [&]() -> EsWriteGroup& {
++      if (item.index == _items.front().index) {
++        return _first;
++      }
++      auto& slot = _other[item.index];
++      if (!slot) {
++        slot = std::make_unique<EsWriteGroup>();
++      }
++      return *slot;
++    }();
++    if (!item.generated && !group.ids.emplace(item.id).second) {
++      _full = &group;
++      return _full;
++    }
++    if (item.action == EsAction::Delete) {
++      group.deletes.push_back(&item);
++    } else {
++      auto& part =
++        item.action == EsAction::Create ? group.creates : group.inserts;
++      part.items.push_back(&item);
++      part.bytes += item.wire_bytes;
++    }
++  }
++  _next = _other.begin();
++  return &_first;
++}
+
+ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
+                     std::string_view body, size_t capacity) {
+@@ -1778,6 +1920,11 @@
+                              EsBulkExecute,     EsBulkBind,
+                              EsBulkState::Init, EsBulkLocalState::Init};
+   loader.AddFunction(std::move(bulk));
++  loader.AddFunction(duckdb::TableFunction{"sdb_es_bulk_actions",
++                                           {kVarchar, kVarchar},
++                                           EsActionsExecute,
++                                           EsActionsBind,
++                                           EsActionsState::Init});
+   for (auto arguments : {std::vector<duckdb::LogicalType>{kVarchar},
+                          std::vector<duckdb::LogicalType>{
+                            kVarchar, duckdb::LogicalType::BOOLEAN}}) {
+--- a/server/connector/functions/es.h
++++ b/server/connector/functions/es.h
+@@ -26,6 +26,8 @@
+ #include <iresearch/common/error_data.hpp>
+ #include <iresearch/main/database.hpp>
+ #include <iresearch/storage/arena_allocator.hpp>
++#include <iresearch/utils/containers/flat_hash_map.hpp>
++#include <iresearch/utils/containers/flat_hash_set.hpp>
+ #include <memory>
+ #include <optional>
+ #include <span>
+@@ -91,6 +93,37 @@
+              std::string_view body, size_t capacity);
+ };
+
++std::string_view EsActionName(EsAction action);
++
++struct EsPendingInserts {
++  std::vector<EsWriteItem*> items;
++  size_t bytes = 0;
++};
++
++struct EsWriteGroup {
++  EsPendingInserts inserts;
++  EsPendingInserts creates;
++  std::vector<EsWriteItem*> deletes;
++  irs::containers::FlatHashSet<std::string_view> ids;
++};
++
++class EsWriteGroups {
++ public:
++  explicit EsWriteGroups(std::span<EsWriteItem> items) : _items{items} {}
++
++  EsWriteGroup* Next();
++
++ private:
++  using Groups = irs::containers::FlatHashMap<std::string_view,
++                                              std::unique_ptr<EsWriteGroup>>;
++  std::span<EsWriteItem> _items;
++  size_t _position = 0;
++  EsWriteGroup _first;
++  Groups _other;
++  std::optional<Groups::iterator> _next;
++  EsWriteGroup* _full = nullptr;
++};
++
+ struct EsBulkItem {
+   std::string_view id;
+   std::array<char, kEsDocIdSize> generated{};
+--- a/server/network/http/es/handlers.cpp
++++ b/server/network/http/es/handlers.cpp
+@@ -300,95 +300,24 @@
+   co_return {};
+ }
+
+-struct PendingInserts {
+-  std::vector<EsWriteItem*> items;
+-  size_t bytes = 0;
+-
+-  void Add(EsWriteItem& item) {
+-    items.push_back(&item);
+-    bytes += item.wire_bytes;
+-  }
+-};
+-
+-struct PendingWrites {
+-  PendingInserts inserts;
+-  PendingInserts creates;
+-  std::vector<EsWriteItem*> deletes;
+-  irs::containers::FlatHashSet<std::string_view> ids;
+-
+-  yaclib::Task<> Flush(RequestContext& ctx, const char* limit) {
+-    for (auto* group : {&inserts, &creates}) {
+-      if (!group->items.empty()) {
+-        co_await ApplyInserts(ctx, group->items, limit, group->bytes);
+-        group->items.clear();
+-        group->bytes = 0;
+-      }
+-    }
+-    WriteGroup remaining{deletes};
++yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsWriteItem> items,
++                          const char* limit) {
++  connector::EsWriteGroups groups{items};
++  while (auto* group = groups.Next()) {
++    for (auto* inserts : {&group->inserts, &group->creates}) {
++      if (!inserts->items.empty()) {
++        co_await ApplyInserts(ctx, inserts->items, limit, inserts->bytes);
++      }
++    }
++    WriteGroup remaining{group->deletes};
+     while (!remaining.empty()) {
+       const auto count =
+         std::min<size_t>(remaining.size(), STANDARD_VECTOR_SIZE);
+       co_await ApplyDeletes(ctx, remaining.first(count));
+       remaining = remaining.subspan(count);
+     }
+-    deletes.clear();
+-    ids.clear();
+-    co_return {};
+-  }
+-};
+-
+-yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsWriteItem> items,
+-                          const char* limit) {
+-  irs::containers::FlatHashMap<std::string_view, std::unique_ptr<PendingWrites>>
+-    pending;
+-  PendingWrites first;
+-  for (auto& item : items) {
+-    if (item.error) {
+-      continue;
+-    }
+-    auto& group = [&]() -> PendingWrites& {
+-      if (item.index == items.front().index) {
+-        return first;
+-      }
+-      auto& slot = pending[item.index];
+-      if (!slot) {
+-        slot = std::make_unique<PendingWrites>();
+-      }
+-      return *slot;
+-    }();
+-    if (!item.generated && !group.ids.emplace(item.id).second) {
+-      co_await group.Flush(ctx, limit);
+-      group.ids.emplace(item.id);
+-    }
+-    switch (item.action) {
+-      case EsAction::Create:
+-        group.creates.Add(item);
+-        break;
+-      case EsAction::Index:
+-        group.inserts.Add(item);
+-        break;
+-      case EsAction::Delete:
+-        group.deletes.push_back(&item);
+-        break;
+-    }
+-  }
+-  co_await first.Flush(ctx, limit);
+-  for (auto& [index, group] : pending) {
+-    co_await group->Flush(ctx, limit);
+   }
+   co_return {};
+-}
+-
+-std::string_view BulkOp(EsAction action) {
+-  switch (action) {
+-    case EsAction::Index:
+-      return "index";
+-    case EsAction::Create:
+-      return "create";
+-    case EsAction::Delete:
+-      return "delete";
+-  }
+-  SDB_UNREACHABLE();
+ }
+
+ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
+@@ -528,7 +457,7 @@
+       sb.Comma();
+     }
+     sb.StartObject();
+-    sb.AppendQuoted(BulkOp(item.action));
++    sb.AppendQuoted(connector::EsActionName(item.action));
+     sb.Colon();
+     AppendWriteResult(sb, item, true);
+     sb.EndObject();

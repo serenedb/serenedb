@@ -1,0 +1,58 @@
+--- a/docs/integrations/elasticsearch-api.md
++++ b/docs/integrations/elasticsearch-api.md
+@@ -6,6 +6,8 @@
+ sidebar_position: 5
+ split: headings
+ ---
++
++import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+ # Elasticsearch API
+
+@@ -215,6 +217,16 @@
+ - An empty ID string fails that item. Unsupported action parameters and missing delete IDs fail the request before any write.
+ - Malformed action lines fail the request before any write. A valid request returns HTTP `200` with one result per action in request order. Check `errors` and each item's `status` and `error` before retrying. Other items can succeed when a document fails to parse or a `create` conflicts.
+ - Deleting a missing ID returns an item with `status: 404` and `result: not_found` and does not set `errors`. Deleting from a missing index sets `errors`.
++
++### Inspecting bulk requests in SQL
++
++Use `sdb_es_bulk_actions(default_index, ndjson)` to check a bulk request without writing documents. Pass an empty string as the default index when every action specifies its own `_index`. The function returns one row per action. Order by `ordinal` to see the actions in request order, starting at 1.
++
++<SqlLogicTest id="integrations/elasticsearch-api/bulk_actions" />
++
++Within each index, repeating an ID starts another batch so that writes to that ID stay in order. `batch_start` gives the ordinal of the first action in the batch. A delete has a NULL `_source`. An empty ID on an index or create action has an `error` and a NULL `batch_start`. Invalid action lines fail the whole query.
++
++The function reads the action metadata and returns document lines as supplied. It does not check document mappings, index privileges or conflicts with stored documents. An omitted ID produces a fresh ID on every execution, including a later HTTP write.
+
+ ### Refresh and request bodies
+
+--- a/iresearch/formats/piece_fields.cpp
++++ b/iresearch/formats/piece_fields.cpp
+@@ -235,9 +235,24 @@
+
+ void PieceTermReader::LookupBatch(size_t count, TermAt term,
+                                   FoundTerm found) const {
++  if (!count || _entries.empty()) {
++    return;
++  }
++  const auto first = min();
++  const auto last = max();
++  size_t next = 0;
+   for (size_t i = 0; i != count; ++i) {
+-    if (const auto at = Find(term(i)); at != _entries.size()) {
+-      found(i, _entries[at].meta);
+-    }
++    const auto key = term(i);
++    if (key < first || last < key) {
++      continue;
++    }
++    if (next == _entries.size() || TermOf(next) != key) {
++      next = Find(key);
++      if (next == _entries.size()) {
++        continue;
++      }
++    }
++    found(i, _entries[next].meta);
++    ++next;
+   }
+ }

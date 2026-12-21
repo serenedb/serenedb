@@ -101,7 +101,7 @@ def profiles(folder):
                 cycles[event['phase']]+=int(event['cycles'])
                 fallback+=int(event['fallback'])
         assert phases.total() and cycles.total(), path
-        row=dict(size=r['size'],build=r['build'],samples=phases.total(),fallback=fallback,
+        row=dict(size=r['size'],build=r['build'],block=r['block'],samples=phases.total(),fallback=fallback,
                  segments=r['state']['num_segments'],cpu_ms=round(r['cpu_ms'],2),
                  wait_ms=round(r['sched_wait_ms'],2),approx_cycles=round(cycles.total()/r['documents']))
         for phase in ('keys','scan','handler','in-memory','merge','prepare','http','compression','other'):

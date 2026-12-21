@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/perf-tools:$P/env/bin:$PATH" PYTHONPATH="$P/harness:$ES_SCRIPTS" LC_ALL=C ES_CPUS=8-15
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+exec 8>.matrix-lock
+flock -n 8
+TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+export TMPDIR
+trap 'rmdir "$TMPDIR" || true' EXIT
+date -Is
+timeout 1300 bash run-idle controls "$1" >>"quiet-$1-controls.log" 2>&1
+date -Is
+python3 -c 'import sys,results,control; results.http(sys.argv[1]+"controls",["worker",sys.argv[1]],control.shapes(sys.argv[1]))' "$1" >"$1controls.md"
+if [[ $1 == step ]]; then exit 0; fi
+python3 -c 'import sys,results,groupcontrol; results.http(sys.argv[1]+"groups",["worker",sys.argv[1]],groupcontrol.names)' "$1" >"$1groups.md"

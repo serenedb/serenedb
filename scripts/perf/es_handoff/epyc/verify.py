@@ -9,6 +9,8 @@ root = Path(__file__).parent
 
 
 def load(name):
+    if name in ("galloptuned", "reservation"):
+        return [r for block in (0, 2, 4) for r in load(f"{name}-{block}")]
     with (root / f"{name}.csv").open() as stream:
         return list(csv.DictReader(stream))
 
@@ -59,6 +61,76 @@ def verify(series, comparisons):
     return len(records)
 
 
+def repeat_summary(tag):
+    for size, first in (("g500", "controls"), ("feeder", "controls"), ("missing", "groups"),
+                        ("random500", "interleaved")):
+        pairs = []
+        series = (first, "random") if size == "random500" else (first, "repeat1", "repeat2")
+        for suffix in series:
+            data = {(int(r["block"]), r["build"]): r for r in load(tag + suffix) if r["size"] == size}
+            pairs.extend((data[i, "worker"], data[i, tag]) for i in range(6))
+        assert len({(r["documents"], r["requests"]) for pair in pairs for r in pair}) == 1
+
+        def wall(row):
+            return int(row["end_ns"]) - int(row["start_ns"])
+
+        rates = [100 * (wall(a) / wall(b) - 1) for a, b in pairs]
+        print(tag, size, f"{median(rates):+.2f}% throughput, {sum(x > 0 for x in rates)}/{len(rates)} faster")
+        for metric in ("cycles", "instructions"):
+            change = [100 * (int(b[metric]) / int(a[metric]) - 1) for a, b in pairs]
+            print(metric, f"{median(change):+.2f}%")
+        for arm in zip(*pairs):
+            latencies = sorted(int(ns) for r in arm for ns in r["latency_ns"].split())
+            print(arm[0]["build"], "p99 ms", round(latencies[int(0.99 * len(latencies))] / 1e6, 3))
+
+
+def verify_scans():
+    rows = load("micro")
+    for r in rows:
+        base = list(map(float, r["base_ns"].split()))
+        trial = list(map(float, r["trial_ns"].split()))
+        assert len(base) == len(trial) == int(r["samples"])
+        change = [100 * (y / x - 1) for x, y in zip(base, trial)]
+        for field, stat in (("low_pct", min), ("high_pct", max), ("median_pct", median)):
+            assert abs(float(r[field]) - stat(change)) < 0.006
+        assert sum(d < 0 for d in change) == int(r["faster"])
+    print(len(rows), "microbenchmark comparisons verified")
+    for path in sorted([*root.glob("*-fixed.csv"), *root.glob("*-review.csv")]):
+        tag = path.stem.rsplit("-", 1)[0]
+        by_case = defaultdict(dict)
+        for r in load(path.stem):
+            assert all(float(r[x]) > 0 for x in ("cycles", "instructions", "elapsed_ns"))
+            table = by_case[r["case"]]
+            i = int(r["order"])
+            assert i not in table and r["build"] == ("worker" if i % 4 in (0, 1) else tag)
+            table[i] = r
+        assert len(by_case) == 4
+        for case, table in sorted(by_case.items()):
+            assert set(table) == set(range(1, 9))
+            assert len({(r["threads"], r["iterations"]) for r in table.values()}) == 1
+            pairs = [sorted([table[i], table[i + 1]], key=lambda r: r["build"] != "worker")
+                     for i in [1, 3, 5, 7]]
+            changes = [100 * (float(b["elapsed_ns"]) / float(a["elapsed_ns"]) - 1) for a, b in pairs]
+            print(tag, case, f"{median(changes):+.2f}% elapsed, {sum(x < 0 for x in changes)}/4 faster")
+
+
+def verify_profiles():
+    keys = set()
+    for r in load("profiles"):
+        key = (r["series"], r["size"], r["build"], r["block"])
+        assert key not in keys
+        keys.add(key)
+        assert int(r["samples"]) > 0 and 0 <= int(r["fallback"]) <= int(r["samples"])
+        assert abs(sum(float(x) for k, x in r.items() if k.endswith("_pct")) - 100) < 0.05
+        assert abs(sum(int(x) for k, x in r.items() if k.endswith("_cycles") and k != "approx_cycles")
+                   - int(r["approx_cycles"])) <= 5
+    print(len(keys), "profile summaries verified")
+    if (root / "symbols.csv").exists():
+        for r in load("symbols"):
+            assert (r["series"], r["size"], r["build"], r["block"]) in keys
+            assert 0 <= float(r["self_pct"]) <= float(r["inclusive_pct"]) <= 100
+
+
 if __name__ == "__main__":
     tables = defaultdict(list)
     for comparison in load("http"):
@@ -66,3 +138,8 @@ if __name__ == "__main__":
     assert tables
     total = sum(verify(name, rows) for name, rows in tables.items())
     print(total, "HTTP runs verified")
+    for tag in ("seek", "gallop"):
+        if tag + "repeat2" in tables:
+            repeat_summary(tag)
+    verify_scans()
+    verify_profiles()

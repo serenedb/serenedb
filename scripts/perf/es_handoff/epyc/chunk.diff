@@ -1,0 +1,45 @@
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -1210,15 +1210,19 @@
+   uint32_t prefix = 0;
+   std::optional<absl::InsecureBitGen> generator;
+
+-  std::string_view Next() {
++  std::string_view Next(bool single_chunk) {
+     const size_t slot = count % kCount;
+     if (slot == 0) {
+       auto& random = generator ? *generator : generator.emplace();
+       if (count == 0) {
+-        ABSL_CACHELINE_ALIGNED static std::atomic<uint32_t> next{
+-          static_cast<uint32_t>(random())};
+-        prefix =
+-          absl::ghtonl(next.fetch_add(1, std::memory_order_relaxed) << 8);
++        if (single_chunk) {
++          ABSL_CACHELINE_ALIGNED static std::atomic<uint32_t> next{
++            static_cast<uint32_t>(random())};
++          prefix =
++            absl::ghtonl(next.fetch_add(1, std::memory_order_relaxed) << 8);
++        } else {
++          prefix = static_cast<uint32_t>(random());
++        }
+       }
+       std::array<char, 15 * kCount> bytes;
+       for (size_t i = 0; i < bytes.size(); i += 15) {
+@@ -1539,7 +1543,7 @@
+   }
+   const bool generated = id.empty();
+   if (generated) {
+-    id = local.generated.Next();
++    id = local.generated.Next(state.chunks == 1);
+   }
+   WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
+
+@@ -1863,7 +1867,7 @@
+         THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                         ERR_MSG("id is missing"));
+       }
+-      const auto id = generated.Next();
++      const auto id = generated.Next(body.size() <= kBulkChunkBytes);
+       auto* bytes = duckdb::char_ptr_cast(arena.Allocate(id.size()));
+       std::memcpy(bytes, id.data(), id.size());
+       item.id = {bytes, id.size()};

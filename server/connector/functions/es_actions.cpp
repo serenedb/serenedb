@@ -33,6 +33,7 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <string_view>
+#include <utility>
 
 #include "connector/common.h"
 #include "connector/functions/es_bulk.h"
@@ -198,10 +199,28 @@ std::string_view EsActionName(EsAction action) {
   SDB_UNREACHABLE();
 }
 
-EsWriteGroups::EsWriteGroups(std::span<EsWriteItem> items) : _items{items} {
-  if (!items.empty() && !items.front().generated) {
-    _first.ids.reserve(std::min<size_t>(items.size(), STANDARD_VECTOR_SIZE));
+bool EsWriteGroup::AddId(EsWriteItem& item, size_t capacity) {
+  if (ids.empty()) {
+    const auto order =
+      std::pair{item.id.size(), item.id} <=> std::pair{last_id.size(), last_id};
+    if (order > 0) {
+      last_id = item.id;
+      return true;
+    }
+    if (order == 0) {
+      return false;
+    }
+    ids.reserve(std::max(capacity, inserts.items.size() + creates.items.size() +
+                                     deletes.size() + 1));
+    for (const auto* part : {&inserts.items, &creates.items, &deletes}) {
+      for (auto* previous : *part) {
+        if (!previous->generated) {
+          ids.emplace(previous->id, previous);
+        }
+      }
+    }
   }
+  return ids.emplace(item.id, &item).second;
 }
 
 EsWriteGroup* EsWriteGroups::Next() {
@@ -215,6 +234,7 @@ EsWriteGroup* EsWriteGroups::Next() {
     }
     _full->deletes.clear();
     _full->ids.clear();
+    _full->last_id = {};
   }
   for (; _position < _items.size(); ++_position) {
     auto& item = _items[_position];
@@ -231,7 +251,10 @@ EsWriteGroup* EsWriteGroups::Next() {
       }
       return *slot;
     }();
-    if (!item.generated && !group.ids.emplace(item.id).second) {
+    const auto capacity =
+      &group == &_first ? std::min<size_t>(_items.size(), STANDARD_VECTOR_SIZE)
+                        : 0;
+    if (!item.generated && !group.AddId(item, capacity)) {
       _full = &group;
       return _full;
     }

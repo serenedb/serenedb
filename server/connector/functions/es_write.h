@@ -26,7 +26,6 @@
 #include <iresearch/parser/statement/insert_statement.hpp>
 #include <iresearch/planner/expression/bound_parameter_data.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
-#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <yaclib/coro/task.hpp>
 #include <yaclib/lazy/task.hpp>
 
@@ -40,17 +39,20 @@ struct EsPendingInserts {
 };
 
 struct EsWriteGroup {
-  using Ids = irs::containers::FlatHashSet<std::string_view>;
+  using Ids = irs::containers::FlatHashMap<std::string_view, EsWriteItem*>;
 
   EsPendingInserts inserts;
   EsPendingInserts creates;
   std::vector<EsWriteItem*> deletes;
   Ids ids;
+  std::string_view last_id;
+
+  bool AddId(EsWriteItem& item, size_t capacity);
 };
 
 class EsWriteGroups {
  public:
-  explicit EsWriteGroups(std::span<EsWriteItem> items);
+  explicit EsWriteGroups(std::span<EsWriteItem> items) : _items{items} {}
 
   EsWriteGroup* Next();
 

@@ -59,6 +59,7 @@ struct EsWriteItem {
   EsAction action = EsAction::Index;
   EsResult result = EsResult::Created;
   bool generated = false;
+  bool returned = false;
 };
 
 struct EsBatch {

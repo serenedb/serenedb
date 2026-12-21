@@ -25,6 +25,7 @@
 #include <simdjson.h>
 
 #include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
 #include <iresearch/execution/executor.hpp>
 #include <iresearch/execution/operator/helper/physical_result_sink.hpp>
 #include <iresearch/execution/physical_plan_generator.hpp>
@@ -101,22 +102,54 @@ void FailGroup(std::span<EsWriteItem*> items, const duckdb::ErrorData& error) {
   }
 }
 
-void RemoveReturnedIds(EsWriteGroup::Ids& pending,
-                       duckdb::QueryResult& result) {
-  for (auto& chunk : result.Collection().Chunks()) {
-    if (chunk.data[0].GetType().id() != duckdb::LogicalTypeId::VARCHAR) {
-      for (size_t i = 0; i < chunk.size(); ++i) {
-        pending.erase(chunk.GetValue(0, i).ToString());
+void MatchReturnedIds(std::span<EsWriteItem*> items, EsWriteGroup::Ids& lookup,
+                      duckdb::QueryResult& result) {
+  if (result.RowCount() == 0) {
+    return;
+  }
+  const bool indexed = !lookup.empty();
+  if (indexed) {
+    for (auto* item : items) {
+      if (item->generated) {
+        lookup.emplace(item->id, item);
       }
-      continue;
+    }
+  }
+  size_t next = 0;
+  for (auto& chunk : result.Collection().Chunks()) {
+    const auto* column = &chunk.data[0];
+    std::optional<duckdb::Vector> text;
+    if (column->GetType().id() != duckdb::LogicalTypeId::VARCHAR) {
+      text.emplace(duckdb::LogicalType::VARCHAR, chunk.size());
+      duckdb::VectorOperations::DefaultCast(chunk.data[0], *text, chunk.size());
+      column = &*text;
     }
     duckdb::UnifiedVectorFormat ids;
-    chunk.data[0].ToUnifiedFormat(ids);
+    column->ToUnifiedFormat(ids);
     const auto* data =
       duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(ids);
     for (size_t i = 0; i < chunk.size(); ++i) {
-      pending.erase(data[ids.sel->get_index(i)].AsView());
+      const auto id = data[ids.sel->get_index(i)].AsView();
+      if (lookup.empty()) {
+        while (next < items.size() && items[next]->id != id) {
+          ++next;
+        }
+        if (next < items.size()) {
+          items[next++]->returned = true;
+          continue;
+        }
+        lookup.reserve(items.size());
+        for (auto* item : items) {
+          lookup.emplace(item->id, item);
+        }
+      }
+      if (const auto it = lookup.find(id); it != lookup.end()) {
+        it->second->returned = true;
+      }
     }
+  }
+  if (!indexed) {
+    lookup.clear();
   }
 }
 
@@ -269,16 +302,11 @@ yaclib::Task<> EsWriter::ApplyInserts(Group items, EsWriteGroup::Ids& pending,
     if (inserted->RowCount() == items.size()) {
       co_return {};
     }
-    for (const auto* item : items) {
-      if (item->generated) {
-        pending.emplace(item->id);
-      }
-    }
-    RemoveReturnedIds(pending, *inserted);
+    MatchReturnedIds(items, pending, *inserted);
     size_t conflicts = 0;
     bytes = 0;
     for (auto* item : items) {
-      if (!item->error && pending.contains(item->id)) {
+      if (!item->error && !item->returned) {
         items[conflicts++] = item;
         bytes += item->wire_bytes;
       }
@@ -365,10 +393,9 @@ yaclib::Task<> EsWriter::ApplyDeletes(Group items, EsWriteGroup::Ids& pending) {
     }
     co_return {};
   }
-  RemoveReturnedIds(pending, *result);
+  MatchReturnedIds(items, pending, *result);
   for (auto* item : items) {
-    item->result =
-      pending.contains(item->id) ? EsResult::NotFound : EsResult::Deleted;
+    item->result = item->returned ? EsResult::Deleted : EsResult::NotFound;
   }
   co_return {};
 }

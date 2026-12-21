@@ -145,24 +145,95 @@ SELECT count(*) FROM es.slt_apply_b;
 count
 4099
 
+statement ok
+BEGIN;
+
+query
+SELECT ordinal, result, error IS NOT NULL AS failed
+FROM sdb_es_apply_bulk('slt_apply', '{"index":{"_id":"a"}}
+{"n":1}
+{"index":{"_id":"b"}}
+{}
+{"create":{}}
+{}
+{"create":{"_id":"d"}}
+{}
+{"delete":{"_id":"e"}}
+{"delete":{"_id":"b"}}
+{"delete":{"_id":"d"}}
+{"delete":{"_id":"e"}}
+')
+ORDER BY ordinal;
+----
+ordinal	result	failed
+1	updated	f
+2	created	f
+3	created	f
+4	NULL	t
+5	not_found	f
+6	deleted	f
+7	deleted	f
+8	not_found	f
+
+statement ok
+ROLLBACK;
+
 query
 SELECT result, count(*)
 FROM sdb_es_apply_bulk('slt_apply', array_to_string(list_transform(range(2049),
-  lambda i: '{"create":{"_id":"very-long-id-' || i || '"}}' || chr(10) || '{}' || chr(10)), ''))
+  lambda i: '{"create":{"_id":"very-long-id-' || (4096 - 2 * i) || '"}}' || chr(10) || '{}' || chr(10)), ''))
 GROUP BY result;
 ----
 result	count
 created	2049
 
+statement ok
+BEGIN;
+
+query
+SELECT result, count(*), min(ordinal), max(ordinal)
+FROM sdb_es_apply_bulk('slt_apply', array_to_string(list_transform(range(4098),
+  lambda i: '{"delete":{"_id":"very-long-id-' || i || '"}}' || chr(10)), ''))
+GROUP BY result ORDER BY result;
+----
+result	count	min	max
+deleted	2049	1	4097
+not_found	2049	2	4098
+
+statement ok
+ROLLBACK;
+
 query
 SELECT result, count(*)
 FROM sdb_es_apply_bulk('slt_apply', array_to_string(list_transform(range(2050),
-  lambda i: '{"delete":{"_id":"very-long-id-' || i || '"}}' || chr(10)), ''))
+  lambda i: '{"delete":{"_id":"very-long-id-' || (2 * i) || '"}}' || chr(10)), ''))
 GROUP BY result ORDER BY result;
 ----
 result	count
 deleted	2049
 not_found	1
+
+statement ok
+CREATE TABLE es.slt_apply_numbers (_id INTEGER PRIMARY KEY, _source VARCHAR);
+
+statement ok
+INSERT INTO es.slt_apply_numbers VALUES (3, '{}'), (1, '{}');
+
+query
+SELECT _id, result
+FROM sdb_es_apply_bulk('slt_apply_numbers', '{"delete":{"_id":"1"}}
+{"delete":{"_id":"2"}}
+{"delete":{"_id":"3"}}
+')
+ORDER BY ordinal;
+----
+_id	result
+1	deleted
+2	not_found
+3	deleted
+
+statement ok
+DROP TABLE es.slt_apply_numbers;
 
 statement error
 SELECT * FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_id":"a"}}

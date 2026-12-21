@@ -37,6 +37,37 @@ ordinal	action	_index	_id	_source	batch_start
 2	index	very-long-index-a	a"b	{"text":"non-ASCII αβ"}	2
 
 query
+SELECT ordinal, batch_start
+FROM sdb_es_bulk_actions('a', '{"index":{"_id":"k-9"}}
+{}
+{"create":{}}
+{}
+{"delete":{"_id":"k-10"}}
+{"create":{"_id":"k-12"}}
+{}
+{"index":{"_id":"k-11"}}
+{}
+{"delete":{"_index":"b","_id":"k-9"}}
+{"delete":{"_id":"k-\u0039"}}
+{"index":{"_id":"k-9"}}
+{}
+{"create":{"_index":"b","_id":"k-9"}}
+{}
+')
+ORDER BY ordinal;
+----
+ordinal	batch_start
+1	1
+2	1
+3	1
+4	1
+5	1
+6	6
+7	7
+8	8
+9	9
+
+query
 SELECT ordinal, length(_id), batch_start, error
 FROM sdb_es_bulk_actions('a', '{"create":{"_id":""}}
 {}

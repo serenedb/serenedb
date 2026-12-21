@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <algorithm>
 #include <cmath>
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <iresearch/index/vector_distance.hpp>
@@ -77,11 +78,16 @@ TEST(vector_kernels_test, distances_match_a_double_reference) {
       EXPECT_NEAR(irs::L2Sqr(a, b, d), l2, eps * (1 + l2)) << d;
       EXPECT_NEAR(irs::NormL2Sqr(a, d), norm, eps * (1 + norm)) << d;
       EXPECT_NEAR(irs::L1Distance(a, b, d), l1, eps * (1 + l1)) << d;
-      for (const auto& s : {irs::CosineSums(a, b, d),
-                            irs::vector_kernels::CosineSums(a, b, d)}) {
-        EXPECT_NEAR(s.dot, ip, eps * (1 + ip_abs)) << d;
-        EXPECT_NEAR(s.norm_x, norm, eps * (1 + norm)) << d;
-        EXPECT_NEAR(s.norm_y, norm_b, eps * (1 + norm_b)) << d;
+      const double denominator = std::sqrt(norm * norm_b);
+      const double cosine =
+        denominator == 0 ? 0 : std::clamp(ip / denominator, -1.0, 1.0);
+      const auto sums = irs::vector_kernels::CosineSumsOf(a, b, d);
+      for (const float similarity :
+           {irs::CosineSimilarity(a, b, d),
+            irs::CosineFromSums(sums.dot, sums.norm_x, sums.norm_y)}) {
+        EXPECT_NEAR(similarity, cosine,
+                    eps * (1 + (denominator == 0 ? 0 : ip_abs / denominator)))
+          << d;
       }
       EXPECT_EQ(irs::ComputeDistance<irs::VectorMetric::L2Sqr>(a, b, d),
                 -irs::L2Sqr(a, b, d));

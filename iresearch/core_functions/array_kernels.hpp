@@ -55,16 +55,13 @@ struct CosineSimilarityOp {
 
 	template <class TYPE>
 	static TYPE Operation(const TYPE *lhs_data, const TYPE *rhs_data, const idx_t count) {
-		TYPE distance = 0;
-		TYPE norm_l = 0;
-		TYPE norm_r = 0;
 		if constexpr (std::is_same_v<TYPE, float>) {
-			const auto sums = irs::CosineSums(lhs_data, rhs_data, count);
-			distance = sums.dot;
-			norm_l = sums.norm_x;
-			norm_r = sums.norm_y;
+			return irs::CosineSimilarity(lhs_data, rhs_data, count);
 		} else {
 			DUCKDB_REASSOCIATE_LOOP
+			TYPE distance = 0;
+			TYPE norm_l = 0;
+			TYPE norm_r = 0;
 			for (idx_t i = 0; i < count; i++) {
 				const auto x = lhs_data[i];
 				const auto y = rhs_data[i];
@@ -72,14 +69,8 @@ struct CosineSimilarityOp {
 				norm_l += x * x;
 				norm_r += y * y;
 			}
+			return irs::CosineFromSums(distance, norm_l, norm_r);
 		}
-
-		const auto denominator = std::sqrt(static_cast<double>(norm_l) * static_cast<double>(norm_r));
-		if (denominator == 0) {
-			return 0;
-		}
-		auto similarity = static_cast<TYPE>(distance / denominator);
-		return std::max(static_cast<TYPE>(-1.0), std::min(similarity, static_cast<TYPE>(1.0)));
 	}
 };
 

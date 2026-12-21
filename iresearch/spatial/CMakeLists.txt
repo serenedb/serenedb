@@ -1,5 +1,3 @@
-add_compile_definitions(DUCKDB_SPATIAL_EXTENSION=1 SPATIAL_USE_BOOST=1)
-
 add_subdirectory(util)
 add_subdirectory(modules)
 add_subdirectory(geometry)

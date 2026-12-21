@@ -1,20 +1,9 @@
 
 #include "iresearch/duckdb.hpp"
 
-#include "iresearch/duckdb.hpp"
-#if SPATIAL_USE_RTREE
-#include "index/rtree/rtree.hpp"
-#include "spatial/index/rtree/rtree_module.hpp"
-#endif
-#if SPATIAL_USE_GEOS
-#include "iresearch/spatial/modules/geos/geos_module.hpp"
-#endif
-#if SPATIAL_USE_BOOST
 #include "iresearch/spatial/modules/boost/boost_module.hpp"
-#endif
 #include "iresearch/spatial/modules/geodesic/geodesic_module.hpp"
 #include "iresearch/spatial/modules/mvt/mvt_module.hpp"
-#include "iresearch/spatial/operators/spatial_operator_extension.hpp"
 #include "iresearch/spatial/modules/main/spatial_functions.hpp"
 #include "iresearch/spatial/modules/osm/osm_module.hpp"
 #include "iresearch/spatial/modules/shapefile/shapefile_module.hpp"
@@ -37,25 +26,12 @@ void RegisterSpatial(BuiltinFunctions &loader) {
 	RegisterSpatialAggregateFunctions(loader);
 	RegisterSpatialTableFunctions(loader);
 
-#if SPATIAL_USE_GEOS
-	RegisterGEOSModule(loader);
-#endif
-#if SPATIAL_USE_BOOST
 	RegisterBoostModule(loader);
-#endif
 	RegisterGeodesicModule(loader);
 	RegisterOSMModule(loader);
 	RegisterShapefileModule(loader);
 	RegisterMapboxVectorTileModule(loader);
 	RegisterWKBModule(loader);
-
-#if SPATIAL_USE_RTREE
-	RTreeModule::RegisterIndex(loader);
-	RTreeModule::RegisterIndexPragmas(loader);
-	RTreeModule::RegisterIndexScan(loader);
-	RTreeModule::RegisterIndexPlanScan(loader);
-#endif
-
 }
 
 } // namespace duckdb

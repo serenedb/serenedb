@@ -17,7 +17,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [SereneDB](https://github.com/serenedb/serenedb): `LICENSE`, `NOTICE.md`
 * [StringZilla](https://github.com/ashvardanian/StringZilla): `third_party/stringzilla/LICENSE`
 * [t-digest](https://github.com/duckdb/duckdb/tree/main/third_party/tdigest): `third_party/tdigest/LICENSE`
-* [TCMalloc](https://github.com/google/tcmalloc): `third_party/tcmalloc/LICENSE`
 
 ### Apache-2.0 OR BSL-1.0 OR MIT
 

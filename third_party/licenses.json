@@ -463,7 +463,8 @@
       "name": "PostgreSQL",
       "url": "https://www.postgresql.org",
       "license": "PostgreSQL",
-      "files": ["resources/licenses/postgresql/COPYRIGHT"]
+      "files": ["resources/licenses/postgresql/COPYRIGHT"],
+      "paths": ["third_party/postgres-cmake"]
     },
     {
       "name": "RE2",
@@ -540,13 +541,6 @@
       "license": "Apache-2.0",
       "files": ["third_party/tdigest/LICENSE"],
       "paths": ["third_party/tdigest"]
-    },
-    {
-      "name": "TCMalloc",
-      "url": "https://github.com/google/tcmalloc",
-      "license": "Apache-2.0",
-      "files": ["third_party/tcmalloc/LICENSE"],
-      "paths": ["third_party/tcmalloc"]
     },
     {
       "name": "TPC-DS dsdgen",

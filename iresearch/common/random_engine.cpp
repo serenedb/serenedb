@@ -1,6 +1,7 @@
 #include "iresearch/common/random_engine.hpp"
 #include "iresearch/common/numeric_utils.hpp"
-#include "pcg_random.hpp"
+
+#include <absl/random/internal/pcg_engine.h>
 
 #ifdef __linux__
 #include <sys/syscall.h>
@@ -14,7 +15,7 @@ struct RandomState {
 	RandomState() {
 	}
 
-	pcg32 pcg;
+	absl::random_internal::pcg32_oneseq_engine pcg;
 };
 
 RandomEngine::RandomEngine(int64_t seed) {
@@ -45,7 +46,9 @@ RandomState &RandomEngine::GetState() {
 	}
 	random_state->pcg.seed(random_seed);
 #else
-	random_state->pcg.seed(pcg_extras::seed_seq_from<std::random_device>());
+	std::random_device device;
+	std::seed_seq sequence {device(), device()};
+	random_state->pcg.seed(sequence);
 #endif
 	return *random_state;
 }

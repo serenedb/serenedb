@@ -21,6 +21,7 @@
 #include "iresearch/pg/conninfo.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/random/internal/pcg_engine.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -41,7 +42,6 @@
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/shuffle.hpp>
 #include <optional>
-#include <pcg_random.hpp>
 #include <string>
 
 namespace irs::pg {
@@ -983,7 +983,7 @@ ConnInfo ParseConnInfo(std::string_view conninfo, bool use_defaults) {
 
 void ArrangeHosts(ConnInfo& conninfo, uint64_t seed, bool any_session) {
   if (conninfo.load_balance_hosts) {
-    pcg32 rng{seed};
+    absl::random_internal::pcg32_oneseq_engine rng{seed};
     irs::Shuffle<size_t>(conninfo.hosts, rng);
   }
   if (any_session &&

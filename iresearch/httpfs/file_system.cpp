@@ -354,6 +354,7 @@ RemoteHandle::RemoteHandle(RemoteFileSystem& fs,
 
 RemoteHandle::~RemoteHandle() {
   if (!upload) {
+    Close();
     return;
   }
   if (std::uncaught_exceptions() == 0) {
@@ -370,13 +371,14 @@ RemoteHandle::~RemoteHandle() {
 }
 
 void RemoteHandle::Close() {
-  if (!upload) {
-    return;
+  if (upload) {
+    auto etag = upload->Finalize();
+    if (!etag.empty()) {
+      meta.etag = std::move(etag);
+    }
   }
-  auto etag = upload->Finalize();
-  if (!etag.empty()) {
-    meta.etag = std::move(etag);
-  }
+  DUCKDB_LOG_FILE_SYSTEM_CLOSE((*this));
+  logger.reset();
 }
 
 RemoteFileSystem& RemoteHandle::Fs() const noexcept {
@@ -465,6 +467,11 @@ std::unique_ptr<duckdb::FileHandle> RemoteFileSystem::OpenFileExtended(
   if (!handle) {
     return nullptr;
   }
+  if (auto context = duckdb::FileOpener::TryGetClientContext(opener)) {
+    handle->logger = context->logger;
+  } else if (auto db = duckdb::FileOpener::TryGetDatabase(opener)) {
+    handle->logger = db->GetLogManager().GlobalLoggerReference();
+  }
   DUCKDB_LOG_FILE_SYSTEM_OPEN((*handle));
   return handle;
 }
@@ -517,11 +524,6 @@ void RemoteFileSystem::Configure(
   handle.query = QueryState::Get(opener);
   handle.state = handle.query->File(handle.path);
   handle.store->MutableOptions().stats = StatsOf(*handle.query, opener);
-  if (context) {
-    handle.logger = context->logger;
-  } else if (db) {
-    handle.logger = db->GetLogManager().GlobalLoggerReference();
-  }
 }
 
 void RemoteFileSystem::Adopt(RemoteHandle& handle, const ObjectMeta& meta) {

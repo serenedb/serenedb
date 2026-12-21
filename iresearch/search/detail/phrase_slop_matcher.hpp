@@ -438,8 +438,8 @@ class PhraseSlopMatcher
       return Run<0>();
     }
 #endif
-    if constexpr (N == detail::kAnyArity) {
-      return Resolve<detail::ArityAxis<detail::kSlotArity, detail::kSlotFloor>>(
+    if constexpr (N == kAnyArity) {
+      return Resolve<ArityAxis<detail::kSlotArity, detail::kSlotFloor>>(
         _pos.size(),
         [&]<size_t Arity> IRS_FORCE_INLINE { return Run<Arity>(); });
     } else {
@@ -450,7 +450,7 @@ class PhraseSlopMatcher
  private:
   template<size_t Arity>
   bool Run() {
-    if constexpr (N == detail::kAnyArity && Arity != detail::kAnyArity) {
+    if constexpr (N == kAnyArity && Arity != kAnyArity) {
       containers::Fixed<TermPosition, Arity> slots{
         Arity, [&](TermPosition& slot, size_t i) noexcept { slot = _pos[i]; }};
       return Run<Arity>(slots);

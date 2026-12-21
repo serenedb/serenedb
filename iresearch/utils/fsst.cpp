@@ -27,6 +27,7 @@
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/fsst_detail.hpp"
 #include "iresearch/utils/simd.hpp"
 
@@ -733,16 +734,20 @@ size_t CompressScalar(const Encoder& encoder, size_t n, const size_t* lengths,
       return n;
     }
   }
-  if (encoder.no_suffix_opt) {
-    return CompressAll<true, false>(encoder, n, lengths, strings, capacity, out,
-                                    out_lengths, out_strings);
-  }
-  if (encoder.avoid_branch) {
-    return CompressAll<false, true>(encoder, n, lengths, strings, capacity, out,
-                                    out_lengths, out_strings);
-  }
-  return CompressAll<false, false>(encoder, n, lengths, strings, capacity, out,
-                                   out_lengths, out_strings);
+  return Resolve<BoolAxis>(
+    encoder.no_suffix_opt, [&]<bool kNoSuffixOpt> IRS_FORCE_INLINE {
+      if constexpr (kNoSuffixOpt) {
+        return CompressAll<true, false>(encoder, n, lengths, strings, capacity,
+                                        out, out_lengths, out_strings);
+      } else {
+        return Resolve<BoolAxis>(
+          encoder.avoid_branch, [&]<bool kAvoidBranch> IRS_FORCE_INLINE {
+            return CompressAll<false, kAvoidBranch>(encoder, n, lengths,
+                                                    strings, capacity, out,
+                                                    out_lengths, out_strings);
+          });
+      }
+    });
 }
 
 #if defined(__x86_64__)

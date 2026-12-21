@@ -838,6 +838,7 @@ For tests and diagnosis only. Several of them can corrupt data.
 | `__iceberg_unsafe_struct_null_default_interp` | For testing: reads a `NULL` default of an Iceberg `STRUCT` field as an empty struct whose fields take their own defaults. The only value accepted other than `NULL` is `'{}'`. | `VARCHAR` | `GLOBAL` | `superuser` | `NULL` |
 | `disable_database_invalidation` | Keeps a database usable after a fatal error. Correct behavior after such an error is not guaranteed. It cannot change while the server runs. | `BOOLEAN` | `GLOBAL` | `superuser` | `on` |
 | `disable_parquet_prefetching` | Turns off read-ahead in the Parquet reader. | `BOOLEAN` | `SESSION` | `superuser` | `off` |
+| `disable_timestamptz_casts` | Turns off casts from `TIMESTAMP` to `TIMESTAMPTZ`. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `force_compression` | The compression method data written afterwards must use where it can, such as `bitpacking`. `auto` lets the server choose. | `VARCHAR` | `GLOBAL` | `superuser` | `auto` |
 | `force_download_threshold` | Downloads files smaller than this many bytes in full before reading them. | `UBIGINT` | `SESSION` | `superuser` | `0` |
 | `iceberg_test_force_token_expiry` | For testing: makes the OAuth2 tokens of Iceberg catalogs expire, to exercise their automatic refresh. | `BOOLEAN` | `SESSION` | `superuser` | `off` |

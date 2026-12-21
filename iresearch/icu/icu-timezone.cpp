@@ -12,6 +12,7 @@
 #include "iresearch/icu/icu-zone-lut-casts.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
+#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
 
@@ -258,6 +259,10 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 		if (!input.context) {
 			throw InternalException("Missing context for TIMESTAMP to TIMESTAMPTZ cast.");
 		}
+		if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
+			throw BinderException("Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an explicit time zone "
+			                      "has been disabled  - use \"AT TIME ZONE ...\"");
+		}
 
 		switch (source.id()) {
 		case LogicalTypeId::TIMESTAMP:
@@ -435,6 +440,11 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 	static BoundCastInfo BindCastToNaive(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
 		if (!input.context) {
 			throw InternalException("Missing context for TIMESTAMPTZ to %s cast.", magic_enum::enum_name(target.id()));
+		}
+		if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
+			throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to %s without an explicit time zone "
+			                      "has been disabled  - use \"AT TIME ZONE ...\"",
+			                      magic_enum::enum_name(target.id()));
 		}
 
 		auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));

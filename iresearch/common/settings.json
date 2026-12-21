@@ -484,6 +484,14 @@
         ]
     },
     {
+        "name": "disable_timestamptz_casts",
+        "description": "Disable casting from timestamp to timestamptz.",
+        "type": "BOOLEAN",
+        "default_scope": "local",
+        "default_value": "false",
+        "context": "user"
+    },
+    {
         "name": "disabled_compression_methods",
         "description": "Disable a specific, comma-separated set of compression methods.",
         "type": "VARCHAR",

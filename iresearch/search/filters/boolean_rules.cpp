@@ -951,12 +951,6 @@ std::optional<AndAcceptorFusionRule::Operand> AndAcceptorFusionRule::OperandOf(
   const Filter& child) {
   const auto leaf = RequiringLeafFieldOf(child);
   const auto type = child.type();
-  if (type == Type<ByTerm>::id()) {
-    const auto& filter = irs::utils::downCast<ByTerm>(child);
-    const auto& term = filter.options().term;
-    return Operand{filter.field(), leaf.dict, term,
-                   TermBounds{term, AfterKey(term)}, nullptr};
-  }
   if (type == Type<ByPrefix>::id()) {
     const auto& filter = irs::utils::downCast<ByPrefix>(child);
     const auto& prefix = filter.options().term;

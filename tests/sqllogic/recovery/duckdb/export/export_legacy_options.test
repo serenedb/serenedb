@@ -15,7 +15,7 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_delim' DELIMITER '|'
 
 query
-SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim/t.csv')
+SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim/public_t.csv')
 ----
 a|b 1|2 |3
 
@@ -23,7 +23,7 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_delim_as' DELIMITER AS '|' HEADER
 
 query
-SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim_as/t.csv')
+SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim_as/public_t.csv')
 ----
 a|b 1|2 |3
 
@@ -31,7 +31,7 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_quote' CSV QUOTE '*' FORCE QUOTE *
 
 query
-SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_quote/t.csv')
+SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_quote/public_t.csv')
 ----
 *a*,*b* *1*,*2* ,*3*
 
@@ -39,7 +39,7 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_null' NULL 'nil'
 
 query
-SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_null/t.csv')
+SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_null/public_t.csv')
 ----
 a,b 1,2 nil,3
 
@@ -48,7 +48,7 @@ statement ok
 EXPORT DATABASE '${__TEST_DIR__}/export_parens' (FORMAT CSV, DELIMITER ';')
 
 query
-SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_parens/t.csv')
+SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_parens/public_t.csv')
 ----
 a;b 1;2 ;3
 
@@ -66,7 +66,7 @@ statement ok
 EXPORT DATABASE db2 TO '${__TEST_DIR__}/export_source' DELIMITER '|'
 
 query
-SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_source/t.csv')
+SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_source/public_t.csv')
 ----
 a|b 1|2
 

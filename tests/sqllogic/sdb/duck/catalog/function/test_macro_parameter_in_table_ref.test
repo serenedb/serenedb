@@ -10,7 +10,7 @@ statement ok
 CREATE TEMP MACRO m_nearest(x) AS (SELECT t.v FROM (VALUES (0)) q(z) JOIN (VALUES (1), (10)) t(v) NEAREST 1 BY DISTANCE abs(t.v - x));
 
 query
-SELECT m_nearest(9), m_nearest(2);
+SELECT pg_temp.m_nearest(9), pg_temp.m_nearest(2);
 ----
 10	1
 
@@ -18,7 +18,7 @@ statement ok
 CREATE TEMP MACRO tm_nearest(x) AS TABLE SELECT t.v FROM (VALUES (0)) q(z) JOIN (VALUES (1), (10)) t(v) NEAREST 1 BY DISTANCE abs(t.v - x);
 
 query
-FROM tm_nearest(9);
+FROM pg_temp.tm_nearest(9);
 ----
 10
 
@@ -27,12 +27,12 @@ statement ok
 CREATE TEMP MACRO m_pivot(x) AS (SELECT * FROM (PIVOT (SELECT 1 AS k, 2 AS v) ON (k + x) IN (3) USING sum(v)));
 
 query
-SELECT m_pivot(2);
+SELECT pg_temp.m_pivot(2);
 ----
 2
 
 query
-SELECT m_pivot(5);
+SELECT pg_temp.m_pivot(5);
 ----
 NULL
 
@@ -41,7 +41,7 @@ statement ok
 CREATE TEMP MACRO m_mr(x) AS (SELECT max(c) FROM (SELECT unnest(range(x)) AS v) MATCH_RECOGNIZE(ORDER BY v MEASURES count(*) AS c PATTERN (A+) DEFINE A AS true));
 
 query
-SELECT m_mr(3), m_mr(5);
+SELECT pg_temp.m_mr(3), pg_temp.m_mr(5);
 ----
 3	5
 
@@ -49,6 +49,6 @@ statement ok
 CREATE TEMP MACRO tm_mr(x) AS TABLE SELECT c FROM (SELECT unnest(range(x)) AS v) MATCH_RECOGNIZE(ORDER BY v MEASURES count(*) AS c PATTERN (A+) DEFINE A AS true);
 
 query
-FROM tm_mr(4);
+FROM pg_temp.tm_mr(4);
 ----
 4

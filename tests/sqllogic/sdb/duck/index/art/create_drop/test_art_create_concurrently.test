@@ -19,7 +19,7 @@ statement ok
 CREATE INDEX CONCURRENTLY IF NOT EXISTS j ON t(b)
 
 query
-SELECT index_name FROM sdb_indexes() ORDER BY index_name
+SELECT index_name FROM sdb_indexes() WHERE database_name = current_database() AND table_name = 't' ORDER BY index_name
 ----
 i
 j

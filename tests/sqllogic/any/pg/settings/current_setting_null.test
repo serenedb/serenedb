@@ -1,0 +1,31 @@
+query
+SELECT current_setting(NULL) IS NULL AS constant_name, current_setting(NULL::TEXT) IS NULL AS typed_name,
+       (SELECT current_setting(s) IS NULL FROM (VALUES (NULL::TEXT)) v(s)) AS column_name;
+----
+constant_name	typed_name	column_name
+t	t	t
+
+query
+SELECT current_setting(NULL, true) IS NULL AS missing_ok, current_setting(NULL, false) IS NULL AS missing_fails;
+----
+missing_ok	missing_fails
+t	t
+
+statement ok
+PREPARE setting_by_name(TEXT) AS SELECT current_setting($1) IS NULL AS is_null;
+
+
+query
+EXECUTE setting_by_name(NULL);
+----
+is_null
+t
+
+query
+EXECUTE setting_by_name('search_path');
+----
+is_null
+f
+
+statement error
+SELECT current_setting('no_such_setting_here');

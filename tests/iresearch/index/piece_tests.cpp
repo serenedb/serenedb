@@ -774,9 +774,9 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   };
   const auto hit = [&](size_t i, const PostingMeta& meta,
                        TermReader::PositionsOf positions) {
-    const auto record = field.LookupRecord(key(i));
-    EXPECT_EQ(record.meta, meta);
-    EXPECT_EQ(record.pos, positions());
+    ASSERT_TRUE(it->seek(key(i)));
+    EXPECT_EQ(it->cookie(), meta);
+    EXPECT_EQ(it->positions(), positions());
     found.push_back(i);
   };
   found.clear();

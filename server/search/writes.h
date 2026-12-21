@@ -53,7 +53,6 @@
 #include "connector/constraint_keys.h"
 #include "connector/search_sink_writer.hpp"
 #include "search/hot_keys.h"
-#include "search/row_constraints.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 #include "search/store_commit.h"
@@ -116,8 +115,10 @@ struct StoreWrites {
     const catalog::SearchTableEntry* table = nullptr;
   };
   std::vector<VerifiedKey> verified_keys;
+  // A row constraint this transaction added: its COMMIT checks the rows
+  // `checked_version` does not hold.
   struct PendingConstraintCheck {
-    RowConstraint constraint;
+    duckdb::idx_t constraint_oid = 0;
     const catalog::SearchTableEntry* table = nullptr;
     std::shared_ptr<const StoreVersion> checked_version;
   };
@@ -345,7 +346,7 @@ class Writes {
                        const KeySpec& spec);
 
   void AddPendingCheck(const catalog::SearchTableEntry& table,
-                       RowConstraint constraint);
+                       duckdb::idx_t constraint_oid);
 
   bool HasPendingChecks() const;
   void ForEachPendingCheck(
@@ -355,9 +356,6 @@ class Writes {
   // check of the table has not checked yet.
   std::unique_ptr<const StoreVersion> UncheckedPart(
     const Store& store, const StoreRead& read) const;
-  // The COMMIT's checks of `store` read `version`.
-  void MarkCheckedUpTo(const Store& store,
-                       std::shared_ptr<const StoreVersion> version);
 
   void PrepareCommit(duckdb::ClientContext& context);
   // Checks the rows of every prepared table against the row constraints
@@ -416,8 +414,6 @@ class Writes {
   void CatchUpRows(duckdb::ClientContext& context, StoreWrites& w);
   const catalog::SearchTableEntry* UncheckedConstraintsEntry(
     const StoreWrites& w) const;
-  bool StillDeclared(const StoreWrites::PendingConstraintCheck& check) const;
-  void RequireNoWritesSinceChecks(const StoreWrites& w) const;
   std::shared_ptr<const StoreVersion> VerifyAllReferences(
     duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     const catalog::SearchTableEntry& table, const KeySpec& spec);

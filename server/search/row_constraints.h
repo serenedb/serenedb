@@ -65,9 +65,7 @@ class RowConstraint {
 
   const duckdb::TableCatalogEntry& Table() const noexcept { return _table; }
   const duckdb::BoundConstraint& Bound() const noexcept { return *_bound; }
-  duckdb::ConstraintType Type() const noexcept { return _type; }
   duckdb::idx_t Oid() const noexcept { return _oid; }
-  const std::string& Name() const noexcept { return _name; }
   std::span<const irs::ColumnstoreProjection> Projections() const noexcept {
     return _projections;
   }

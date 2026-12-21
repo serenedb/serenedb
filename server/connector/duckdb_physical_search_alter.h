@@ -32,10 +32,6 @@
 
 namespace sdb::connector {
 
-// The ALTER checks the table's rows in its plan: SET NOT NULL and ADD CHECK.
-// Other constraints are checked by the catalog alter.
-bool ChecksInAlterPlan(const duckdb::AlterTableInfo& info);
-
 std::unique_ptr<duckdb::LogicalOperator> BindConstraintAlter(
   duckdb::Binder& binder, const catalog::SearchTableEntry& table,
   std::unique_ptr<duckdb::AlterTableInfo> info);

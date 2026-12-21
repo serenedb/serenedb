@@ -1040,8 +1040,6 @@ search::ReadView SessionTransaction::CommitCheckRead(
                                  .own = _search.UncheckedPart(store, latest),
                                })
                       .first;
-  // Only once the unchecked part is taken.
-  _search.MarkCheckedUpTo(store, latest.state);
   return search::ReadViewOf(read->second);
 }
 

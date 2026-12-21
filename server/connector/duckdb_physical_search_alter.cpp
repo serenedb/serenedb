@@ -83,21 +83,13 @@ class AlterGlobalState final : public duckdb::GlobalSinkState {
       .ThrowViolation();
   }
 
-  void CompleteVerification(duckdb::ClientContext& context) {
+  void AddPendingChecks(duckdb::ClientContext& context) {
     const auto& table = TableToAlter(context, _info);
     auto& writes = ConnectionContext::Get(context).Transaction().SearchTxn();
-    std::vector<search::RowConstraint> added;
-    for (auto& constraint : search::BindRowConstraints(context, table)) {
-      if (!absl::c_linear_search(_declared_row_constraints, constraint.Oid())) {
-        added.push_back(std::move(constraint));
+    for (const auto oid : search::RowConstraintOids(table)) {
+      if (!absl::c_linear_search(_declared_row_constraints, oid)) {
+        writes.AddPendingCheck(table, oid);
       }
-    }
-    SDB_ASSERT(absl::c_is_permutation(
-      added, _added_constraints, [](const auto& lhs, const auto& rhs) {
-        return lhs.Type() == rhs.Type() && lhs.Name() == rhs.Name();
-      }));
-    for (auto& constraint : added) {
-      writes.AddPendingCheck(table, std::move(constraint));
     }
   }
 
@@ -109,22 +101,9 @@ class AlterGlobalState final : public duckdb::GlobalSinkState {
 
 }  // namespace
 
-bool ChecksInAlterPlan(const duckdb::AlterTableInfo& info) {
-  switch (info.alter_table_type) {
-    case duckdb::AlterTableType::SET_NOT_NULL:
-      return true;
-    case duckdb::AlterTableType::ADD_CONSTRAINT:
-      return info.Cast<duckdb::AddConstraintInfo>().constraint->type ==
-             duckdb::ConstraintType::CHECK;
-    default:
-      return false;
-  }
-}
-
 std::unique_ptr<duckdb::LogicalOperator> BindConstraintAlter(
   duckdb::Binder& binder, const SearchTableEntry& table,
   std::unique_ptr<duckdb::AlterTableInfo> info) {
-  SDB_ASSERT(ChecksInAlterPlan(*info));
   auto added = search::RowConstraintsAddedBy(table, *info);
   for (const auto& constraint : added) {
     binder.BindConstraint(*constraint, table.name, table.GetColumns());
@@ -181,7 +160,7 @@ duckdb::SinkFinalizeType SereneDBSearchAlter::Finalize(
   _catalog.Alter(context, *_info);
   // Writers are not blocked: rows they commit after the scan's snapshot are
   // checked by the COMMIT.
-  input.global_state.Cast<AlterGlobalState>().CompleteVerification(context);
+  input.global_state.Cast<AlterGlobalState>().AddPendingChecks(context);
   return duckdb::SinkFinalizeType::READY;
 }
 

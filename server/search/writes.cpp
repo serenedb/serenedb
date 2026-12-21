@@ -53,6 +53,7 @@
 #include "connector/full_scanner.h"
 #include "connector/search_sink_writer.hpp"
 #include "search/log_entry.h"
+#include "search/row_constraints.h"
 #include "search/task.h"
 
 namespace sdb::search {
@@ -522,7 +523,7 @@ bool PassedRowConstraint(const StoreWrites& w, duckdb::idx_t oid) {
            w.checked_constraints_entry->GetConstraints(),
            [&](const auto& constraint) { return constraint->oid == oid; }) ||
          absl::c_any_of(w.pending_constraint_checks, [&](const auto& check) {
-           return check.constraint.Oid() == oid;
+           return check.constraint_oid == oid;
          });
 }
 
@@ -1281,19 +1282,6 @@ void CheckVerifiedKeys(duckdb::ClientContext& context, const StoreWrites& w,
 
 }  // namespace
 
-bool Writes::StillDeclared(
-  const StoreWrites::PendingConstraintCheck& check) const {
-  const auto& table = *check.table;
-  const auto* current = dynamic_cast<const catalog::SearchTableEntry*>(
-    table.catalog.Cast<catalog::BaseCatalog>()
-      .FindRelation(Latest(table), table.oid)
-      .get());
-  return current &&
-         absl::c_any_of(current->GetConstraints(), [&](const auto& constraint) {
-           return constraint->oid == check.constraint.Oid();
-         });
-}
-
 StoreWrites* Writes::Related(const Store& store, StoreWrites& w) {
   if (w.store.get() == &store) {
     return &w;
@@ -1935,10 +1923,10 @@ void Writes::VerifyUniqueKey(duckdb::ClientContext& context,
 }
 
 void Writes::AddPendingCheck(const catalog::SearchTableEntry& table,
-                             RowConstraint constraint) {
+                             duckdb::idx_t constraint_oid) {
   auto& w = EnsureStoreWrites(table.Storage());
   absl::MutexLock lock{&w.mutex};
-  w.pending_constraint_checks.push_back({.constraint = std::move(constraint),
+  w.pending_constraint_checks.push_back({.constraint_oid = constraint_oid,
                                          .table = &table,
                                          .checked_version = SnapshotState(w)});
 }
@@ -1996,32 +1984,6 @@ std::unique_ptr<const StoreVersion> Writes::UncheckedPart(
                 [&](const auto& entry) { return !is_unchecked(*entry); });
   unchecked->SealView();
   return unchecked;
-}
-
-void Writes::MarkCheckedUpTo(const Store& store,
-                             std::shared_ptr<const StoreVersion> version) {
-  auto* w = FindStoreWrites(store.GetId());
-  if (!w) {
-    return;
-  }
-  absl::MutexLock lock{&w->mutex};
-  for (auto& check : w->pending_constraint_checks) {
-    check.checked_version = version;
-  }
-}
-
-void Writes::RequireNoWritesSinceChecks(const StoreWrites& w) const {
-  if (w.pending_constraint_checks.empty() || w.dropping) {
-    return;
-  }
-  // The COMMIT's checks read the tables closed to other commits; a write
-  // after them means the commit went around them.
-  for (const auto& check : w.pending_constraint_checks) {
-    if (StillDeclared(check) &&
-        w.store->LastWrite() > check.checked_version->tick) {
-      ThrowConcurrentUpdate();
-    }
-  }
 }
 
 const catalog::SearchTableEntry* Writes::UncheckedConstraintsEntry(
@@ -2387,7 +2349,6 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
       return !w.dropping &&
              (!w.table || IndexKeySpec(*w.table, spec.key, Latest(*w.table)));
     });
-    RequireNoWritesSinceChecks(w);
   }
   const auto latest = [&](const ReferenceCheck& check) {
     const auto* parent =
@@ -2451,8 +2412,7 @@ std::vector<absl::Mutex*> Writes::CommitMutexes(
   std::span<const std::shared_ptr<Store>> layouts) const {
   std::vector<absl::Mutex*> mutexes;
   for (const auto& [store_id, w] : _writes) {
-    if (w.prepared || !w.verified_keys.empty() ||
-        !w.pending_constraint_checks.empty()) {
+    if (w.prepared || !w.verified_keys.empty()) {
       mutexes.push_back(&w.store->CommitMutex());
     }
   }

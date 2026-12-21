@@ -1036,8 +1036,9 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterAddIndex(
 std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterConstraint(
   duckdb::Binder& binder, duckdb::TableCatalogEntry& table,
   std::unique_ptr<duckdb::AlterTableInfo> info) {
-  if (!IsSearchTable(table) || !connector::ChecksInAlterPlan(*info)) {
-    return BaseCatalog::BindAlterConstraint(binder, table, std::move(info));
+  if (!IsSearchTable(table)) {
+    return std::make_unique<duckdb::LogicalAlter>(
+      std::unique_ptr<duckdb::AlterInfo>{std::move(info)});
   }
   return connector::BindConstraintAlter(binder, table.Cast<SearchTableEntry>(),
                                         std::move(info));

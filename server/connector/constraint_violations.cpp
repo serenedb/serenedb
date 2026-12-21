@@ -266,7 +266,7 @@ void AttachCommitChecks(duckdb::Binder& binder,
   irs::containers::FlatHashMap<duckdb::idx_t, const catalog::SearchTableEntry*>
     tables_by_oid;
   transaction->SearchTxn().ForEachPendingCheck([&](const auto& check) {
-    added_oids.insert(check.constraint.Oid());
+    added_oids.insert(check.constraint_oid);
     tables_by_oid.try_emplace(check.table->oid, check.table);
   });
   std::vector<search::RowConstraint> constraints_by_number;

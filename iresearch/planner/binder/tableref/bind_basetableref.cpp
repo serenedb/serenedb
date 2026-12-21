@@ -217,6 +217,11 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 			                      "use recursive CTEs.",
 			                      ref.Table());
 		}
+		if (entry_retriever.GetEntry(AclMode::NoRights, EntryLookupInfo(CatalogType::PROPERTY_GRAPH_ENTRY, bound_name),
+		                             OnEntryNotFound::RETURN_NULL)) {
+			throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
+			                       absl::StrCat("cannot open relation \"", bound_name.Name().GetIdentifierName(), "\""));
+		}
 		// could not find an alternative: bind again to get the error
 		// note: this will always throw when using DuckDB as a catalog, but a second look-up might succeed
 		// in catalogs that do not have transactional DDL

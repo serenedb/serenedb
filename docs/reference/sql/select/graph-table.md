@@ -1,0 +1,160 @@
+---
+title: GRAPH_TABLE
+description: "Match vertex and edge patterns against a property graph with GRAPH_TABLE, filter the matches, and return their properties as rows of a FROM item."
+sidebar_position: 8
+split: headings
+---
+
+import SqlLogicTest from "@site/src/components/SqlLogicTest";
+
+`GRAPH_TABLE` is a `FROM` item that matches a path pattern against a [property graph](../statements/create-property-graph.md) and returns one row for every match. Its rows join, filter and aggregate like the rows of any table.
+
+## Examples
+
+The examples query this graph of people who follow each other:
+
+```sql
+CREATE TABLE people (id INTEGER PRIMARY KEY, name TEXT, city TEXT);
+CREATE TABLE follows (
+    follower INTEGER REFERENCES people (id),
+    followee INTEGER REFERENCES people (id),
+    since DATE,
+    PRIMARY KEY (follower, followee)
+);
+CREATE PROPERTY GRAPH social
+    VERTEX TABLES (people)
+    EDGE TABLES (
+        follows
+            SOURCE KEY (follower) REFERENCES people (id)
+            DESTINATION KEY (followee) REFERENCES people (id)
+    );
+```
+
+Whom does Ann follow, and since when:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_001" />
+
+Whom does Ann reach in two steps, other than herself:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_002" />
+
+A variable that appears twice stands for the same element, so this pattern finds pairs who follow each other:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_003" />
+
+An edge without an arrow matches in both directions:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_004" />
+
+The pattern can refer to tables listed before `GRAPH_TABLE` in the `FROM` clause:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_005" />
+
+A view can be defined over `GRAPH_TABLE`:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_006" />
+
+Everyone Ann reaches in one to three steps, one row per path, so a person reached by two paths appears twice:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_007" />
+
+The shortest distance from Ann to everyone she reaches, herself included at distance zero:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_008" />
+
+Aggregates read the edges along a path:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_009" />
+
+`ACYCLIC` keeps the paths that visit no vertex twice:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_010" />
+
+A quantifier can repeat a parenthesized part of the path, and its `WHERE` tests every repetition:
+
+<SqlLogicTest id="reference/sql/select/graph-table/example_011" />
+
+## Syntax
+
+```sql
+GRAPH_TABLE ( graph_name
+    MATCH [ path_search_prefix ] [ path_mode ] path_pattern [ WHERE condition ]
+    COLUMNS ( expression [ AS column_name ] [, ...] )
+) [ [ AS ] alias ]
+```
+
+A path pattern alternates vertex and edge patterns, and starts and ends with a vertex:
+
+| Pattern | Matches |
+|---|---|
+| `( v IS label WHERE condition )` | a vertex |
+| `-[ e IS label WHERE condition ]->` | an edge from the vertex on its left to the vertex on its right |
+| `<-[ e IS label WHERE condition ]-` | an edge from the vertex on its right to the vertex on its left |
+| `-[ e IS label WHERE condition ]-` | an edge in either direction |
+| `->`, `<-`, `-` | an edge without a variable, label or condition |
+
+Every part inside the brackets is optional. `IS a | b` matches elements that have label `a` or label `b`, and a colon works in place of `IS`: `(v:person)`. Without a label, a pattern matches every vertex, or every edge. Each label in the expression must be on at least one element of the pattern's kind.
+
+`v.p` reads property `p` of the element bound to `v`. With a label expression, `p` must be a property of one of its labels. Without one, `p` must be a property somewhere in the graph. An element that has no property `p` gives `NULL`.
+
+A `WHERE` inside an element pattern refers only to that element's own variable. The `WHERE` after the pattern refers to any of its variables. Both, and the `COLUMNS`, can refer to columns of tables listed earlier in the `FROM` clause.
+
+A `COLUMNS` entry that is not a plain `v.p` needs `AS` to name its column. A plain `v.p` is named after the property.
+
+## Paths
+
+A quantifier after an edge pattern repeats the edge, and a quantifier after a parenthesized part of the path repeats that part:
+
+| Quantifier | Repetitions |
+|---|---|
+| `{n}` | exactly `n` |
+| `{n,m}` | from `n` to `m` |
+| `{n,}` | `n` or more |
+| `{,m}` | from 0 to `m` |
+| `*` | 0 or more |
+| `+` | 1 or more |
+| `?` | 0 or 1 |
+
+`(a)-[e]->{1,3}(b)` matches paths of one, two or three edges from `a` to `b`. `(a) ((x)-[e]->(y) WHERE y.city = 'Berlin'){2} (b)` matches two steps that each end in Berlin. A parenthesized part without a quantifier only groups, and its `WHERE` refers to the variables inside it. With zero repetitions the vertices on both sides of the quantifier are the same vertex, so `(a)-[e]->{0,2}(b)` also matches every `a` as its own `b`, and `(a IS people)-[e]->?(b IS cities)` never does.
+
+A variable inside a quantifier stands for a different element on every repetition. Outside its quantified part it can appear only inside an aggregate function, which reads all its repetitions: `count(e.*)` is the number of repetitions, and `sum(e.weight)`, `min(e.since)` or `count(DISTINCT e.label)` aggregate the property over them. The variables of a `?` are the exception: they are read directly, and are `NULL` without a repetition.
+
+Without a prefix a pattern returns every path, and each path is one row. A path may revisit vertices and edges, so the number of paths can grow very fast with the upper bound. A prefix selects among the paths that connect the same first and last vertex:
+
+| Path search prefix | Paths per pair of first and last vertex |
+|---|---|
+| `ANY` | one |
+| `ANY k` | up to `k` |
+| `ANY SHORTEST` | one with the fewest edges |
+| `ALL SHORTEST` | every path with the fewest edges |
+| `SHORTEST k` | up to `k`, fewest edges first |
+| `SHORTEST k GROUP` | every path whose length is among the `k` smallest lengths |
+
+A path mode restricts the paths before any selection:
+
+| Path mode | Paths |
+|---|---|
+| `WALK` | all, the default |
+| `TRAIL` | that repeat no edge |
+| `ACYCLIC` | that repeat no vertex |
+| `SIMPLE` | that repeat no vertex, except that the last vertex may be the first |
+
+A quantifier without an upper bound (`*`, `+`, `{n,}`) needs a path search prefix, or a path mode other than `WALK`.
+
+A `WHERE` inside the pattern restricts the paths that are searched: `ANY SHORTEST (a)-[e WHERE e.weight < 10]->*(b)` finds the shortest path among those that use only light edges. The `WHERE` after the pattern filters the selected paths: `ANY SHORTEST (a)-[e]->*(b) WHERE sum(e.weight) < 10` returns the shortest path of each pair, and only where its weight is under 10.
+
+## Privileges
+
+A query with `GRAPH_TABLE` needs `SELECT` on the graph and `SELECT` on the columns of the element tables it reads: the columns behind the properties it uses, and the key columns that join its edges to their vertices. An element whose properties the query doesn't use needs `SELECT` on at least one column of its table. Reading the element tables doesn't require `USAGE` on their schemas.
+
+The element tables are checked against the current user, also when `GRAPH_TABLE` is inside a view. The graph is checked like any table a view reads: against the view's owner, unless the view is `security_invoker`. A view over a graph therefore lets a role query the graph without `SELECT` on it, but not read element tables the role can't read itself.
+
+## Limitations
+
+- A `GRAPH_TABLE` takes one path pattern.
+- Path variables, as in `MATCH p = (a)-[e]->(b)`, are not supported.
+- A quantified part of a path can't contain another quantifier.
+- A variable inside a quantified part can't appear in another element pattern.
+- An aggregate function over the variables of a quantified part can't have `FILTER` or `ORDER BY`, and can't refer to variables outside that part.
+- `COLUMNS` can contain aggregate functions only over the variables of quantified parts, and no window or set-returning functions. No part of `GRAPH_TABLE` can contain a subquery.
+- Element patterns that share a variable must have the same label expression.

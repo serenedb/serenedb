@@ -3,6 +3,7 @@
 #include "iresearch/parser/tableref/emptytableref.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/parser/tableref/column_data_ref.hpp"
+#include "iresearch/parser/tableref/graph_table_ref.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
 #include "iresearch/parser/tableref/pivotref.hpp"

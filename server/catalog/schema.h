@@ -53,6 +53,7 @@ struct SchemaSets {
   EntrySet tokenizers;
   EntrySet jobs;
   EntrySet schemas;
+  EntrySet property_graphs;
 };
 
 class Schema final : public duckdb::SchemaCatalogEntry {
@@ -111,6 +112,9 @@ class Schema final : public duckdb::SchemaCatalogEntry {
     duckdb::CreateTokenizerInfo& info) final;
   duckdb::optional_ptr<duckdb::CatalogEntry> CreateJob(
     duckdb::CatalogTransaction transaction, duckdb::CreateJobInfo& info) final;
+  duckdb::optional_ptr<duckdb::CatalogEntry> CreatePropertyGraph(
+    duckdb::CatalogTransaction transaction,
+    duckdb::CreatePropertyGraphInfo& info) final;
 
   duckdb::optional_ptr<duckdb::CatalogEntry> LookupEntry(
     duckdb::CatalogTransaction transaction,
@@ -189,7 +193,7 @@ class Schema final : public duckdb::SchemaCatalogEntry {
             duckdb::CatalogType type, duckdb::CatalogEntry& entry,
             Schema& target, const duckdb::AlterInfo& info);
 
-  std::array<EntrySet*, 13> MemberSets() const;
+  std::array<EntrySet*, 14> MemberSets() const;
 
   std::shared_ptr<SchemaSets> _sets;
   std::vector<Inherited> _inherited;

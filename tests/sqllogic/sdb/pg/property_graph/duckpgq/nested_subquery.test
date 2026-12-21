@@ -1,0 +1,201 @@
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Student(id BIGINT, name VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO Student VALUES (0, 'Daniel'), (1, 'Tavneet'), (2, 'Gabor'), (3, 'Peter'), (4, 'David');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE know(src BIGINT, dst BIGINT, createDate BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO know VALUES (0,1, 10), (0,2, 11), (0,3, 12), (3,0, 13), (1,2, 14), (1,3, 15), (2,3, 16), (4,3, 17);
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE School(name VARCHAR, Id BIGINT, Kind VARCHAR);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO School VALUES ('VU', 0, 'University'), ('UVA', 1, 'University');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE StudyAt(personId BIGINT, schoolId BIGINT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO StudyAt VALUES (0, 0), (1, 0), (2, 1), (3, 1), (4, 1);
+
+
+statement ok
+CREATE PROPERTY GRAPH pg
+VERTEX TABLES (
+    Student KEY ("id") LABEL Person PROPERTIES ( id, name ),
+    School KEY ("name") LABEL SCHOOL
+    )
+EDGE TABLES (
+    know KEY ("src")    SOURCE KEY ( src ) REFERENCES Student ( id )
+            DESTINATION KEY ( dst ) REFERENCES Student ( id ),
+    studyAt KEY ("personid") SOURCE KEY ( personId ) REFERENCES Student ( id )
+            DESTINATION KEY ( SchoolId ) REFERENCES School ( id )
+    );
+
+
+statement error
+select * from (select id, id_1 from graph_table ( pg match (p:person)-[k:know]->(p2:person) columns (p.id, p2.id)));
+----
+db error: ERROR: Referenced column "id_1" not found in FROM clause!
+Candidate bindings: "id", "id:1"
+
+
+query rowsort
+SELECT id, friend_id
+FROM (
+    SELECT id, friend_id
+    FROM GRAPH_TABLE (
+        pg MATCH (p:Person)-[k:know]->(p2:Person) COLUMNS (p.id as id, p2.id as friend_id)
+    ) graph
+);
+----
+id	friend_id
+0	1
+0	2
+0	3
+1	2
+1	3
+2	3
+3	0
+4	3
+
+
+query rowsort
+SELECT id, friend_id
+FROM (
+    SELECT id, friend_id
+    FROM GRAPH_TABLE (
+        pg MATCH (p:Person)-[k:know]->(p2:Person) COLUMNS (p.id as id, p2.id as friend_id)
+    ) graph
+    WHERE id > 1
+);
+----
+id	friend_id
+2	3
+3	0
+4	3
+
+
+query rowsort
+SELECT Student.name, friend_id
+FROM Student
+JOIN (
+    SELECT student_id, friend_id
+    FROM GRAPH_TABLE (
+        pg MATCH (p:Person)-[k:know]->(p2:Person) COLUMNS (p.id as student_id, p2.id as friend_id)
+    ) graph
+) AS subquery
+ON Student.id = subquery.student_id;
+----
+name	friend_id
+Daniel	1
+Daniel	2
+Daniel	3
+David	3
+Gabor	3
+Peter	0
+Tavneet	2
+Tavneet	3
+
+
+query rowsort
+SELECT id, nested_friend_id
+FROM (
+    SELECT id, friend_id AS nested_friend_id
+    FROM (
+        SELECT id, friend_id
+        FROM GRAPH_TABLE (
+            pg MATCH (p:Person)-[k:know]->(p2:Person) COLUMNS (p.id as id, p2.id as friend_id)
+        )
+    )
+);
+----
+id	nested_friend_id
+0	1
+0	2
+0	3
+1	2
+1	3
+2	3
+3	0
+4	3
+
+
+query rowsort
+SELECT id, friend_count
+FROM (
+    SELECT id, COUNT(friend_id) AS friend_count
+    FROM GRAPH_TABLE (
+        pg MATCH (p:Person)-[k:know]->(p2:Person) COLUMNS (p.id as id, p2.id as friend_id)
+    )
+    GROUP BY id
+);
+----
+id	friend_count
+0	3
+1	2
+2	1
+3	1
+4	1
+
+
+query rowsort
+WITH Friendships AS (
+    SELECT person_id, friend_id
+    FROM (
+        SELECT person_id, friend_id
+        FROM GRAPH_TABLE (
+            pg MATCH (p:Person)-[k:know]->(p2:Person) COLUMNS (p.id as person_id, p2.id as friend_id)
+        )
+    ) AS Subquery
+)
+SELECT * FROM Friendships;
+----
+person_id	friend_id
+0	1
+0	2
+0	3
+1	2
+1	3
+2	3
+3	0
+4	3

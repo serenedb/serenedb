@@ -12,8 +12,10 @@ DropEntries <-
 	DropDomain /
 	DropSecret /
 	DropTrigger /
-	DropJob
+	DropJob /
+	DropPropertyGraph
 
+DropPropertyGraph <- 'PROPERTY' 'GRAPH' IfExists? List(QualifiedName)
 DropTrigger <- 'TRIGGER' IfExists? TriggerName 'ON' BaseTableName
 DropJob <- 'JOB' IfExists? List(QualifiedName)
 

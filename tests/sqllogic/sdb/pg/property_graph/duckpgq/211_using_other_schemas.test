@@ -1,0 +1,527 @@
+statement ok
+CREATE SCHEMA test_schema;
+
+
+statement ok
+SET search_path = test_schema;
+
+
+statement ok
+CREATE TABLE Person(id BIGINT PRIMARY KEY, name TEXT);
+
+
+statement ok
+CREATE TABLE Company(id BIGINT PRIMARY KEY, name TEXT);
+
+
+statement ok
+CREATE TABLE WorksAt(person_id BIGINT, company_id BIGINT);
+
+
+statement ok
+CREATE PROPERTY GRAPH work_graph
+    VERTEX TABLES (
+      Person,
+      Company
+    )
+    EDGE TABLES (
+      WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+              DESTINATION KEY (company_id) REFERENCES Company (id)
+              LABEL works_at
+    );
+
+
+statement ok
+CREATE PROPERTY GRAPH enriched_graph
+    VERTEX TABLES (
+      Person PROPERTIES (id, name),
+      Company PROPERTIES (id, name)
+    )
+    EDGE TABLES (
+      WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+              DESTINATION KEY (company_id) REFERENCES Company (id)
+              LABEL works_at
+              PROPERTIES (person_id, company_id)
+    );
+
+
+statement ok
+CREATE TABLE Friendship(person1_id BIGINT, person2_id BIGINT, since DATE);
+
+
+statement ok
+CREATE PROPERTY GRAPH social_graph
+    VERTEX TABLES (
+      Person
+    )
+    EDGE TABLES (
+      Friendship KEY ("person1_id") SOURCE KEY (person1_id) REFERENCES Person (id)
+                 DESTINATION KEY (person2_id) REFERENCES Person (id)
+                 LABEL friends_with
+                 PROPERTIES (since)
+    );
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS external_graph; CREATE PROPERTY GRAPH external_graph
+    VERTEX TABLES (
+      test_schema.Person,
+      test_schema.Company
+    )
+    EDGE TABLES (
+      test_schema.WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+                          DESTINATION KEY (company_id) REFERENCES Company (id)
+                          LABEL works_at
+    );
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS external_graph;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH external_graph
+    VERTEX TABLES (
+      test_schema.Person,
+      test_schema.Company
+    )
+    EDGE TABLES (
+      test_schema.WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+                          DESTINATION KEY (company_id) REFERENCES Company (id)
+                          LABEL works_at
+    );
+
+
+skipif pg-wire-extended
+statement error
+DROP PROPERTY GRAPH IF EXISTS memory_graph; CREATE PROPERTY GRAPH memory_graph
+    VERTEX TABLES (
+      memory.test_schema.Person,
+      memory.test_schema.Company
+    )
+    EDGE TABLES (
+      memory.test_schema.WorksAt SOURCE KEY (person_id) REFERENCES Person (id)
+                                 DESTINATION KEY (company_id) REFERENCES Company (id)
+                                 LABEL works_at
+    );
+----
+db error: ERROR: Catalog "memory" does not exist!
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS memory_graph;
+
+
+onlyif pg-wire-extended
+statement error
+CREATE PROPERTY GRAPH memory_graph
+    VERTEX TABLES (
+      memory.test_schema.Person,
+      memory.test_schema.Company
+    )
+    EDGE TABLES (
+      memory.test_schema.WorksAt SOURCE KEY (person_id) REFERENCES Person (id)
+                                 DESTINATION KEY (company_id) REFERENCES Company (id)
+                                 LABEL works_at
+    );
+----
+db error: ERROR: Catalog "memory" does not exist!
+
+
+statement error
+CREATE PROPERTY GRAPH invalid_graph
+    VERTEX TABLES (
+      nonexistent_schema.Person
+    )
+    EDGE TABLES (
+      nonexistent_schema.WorksAt SOURCE KEY (person_id) REFERENCES Person (id)
+                                 DESTINATION KEY (company_id) REFERENCES Company (id)
+                                 LABEL works_at
+    );
+----
+db error: ERROR: Table with name "nonexistent_schema.person" does not exist because schema "nonexistent_schema" does not exist.
+
+
+statement ok
+CREATE SCHEMA schema1;
+
+
+statement ok
+CREATE SCHEMA schema2;
+
+
+statement ok
+CREATE SCHEMA memory_schema;
+
+
+statement ok
+SET search_path = schema1;
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE schema1.Person(id BIGINT PRIMARY KEY, name TEXT); INSERT INTO schema1.Person VALUES (1, 'Alice');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE schema1.Person(id BIGINT PRIMARY KEY, name TEXT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO schema1.Person VALUES (1, 'Alice');
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE schema2.Company(id BIGINT PRIMARY KEY, name TEXT); INSERT INTO schema2.Company VALUES (2, 'Bob B.V.');
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE schema2.Company(id BIGINT PRIMARY KEY, name TEXT);
+
+
+onlyif pg-wire-extended
+statement ok
+INSERT INTO schema2.Company VALUES (2, 'Bob B.V.');
+
+
+statement ok
+CREATE TABLE schema2.WorksAt(person_id BIGINT, company_id BIGINT);
+
+
+statement ok
+CREATE TABLE Friendship(person1_id BIGINT, person2_id BIGINT, since DATE);
+
+
+statement ok
+CREATE PROPERTY GRAPH cross_schema_graph
+    VERTEX TABLES (
+      schema1.Person,
+      schema2.Company
+    )
+    EDGE TABLES (
+      schema2.WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+                      DESTINATION KEY (company_id) REFERENCES Company (id)
+                      LABEL works_at
+    );
+
+
+statement ok
+CREATE PROPERTY GRAPH memory_inclusive_graph
+    VERTEX TABLES (
+      schema1.Person
+    )
+    EDGE TABLES (
+      Friendship KEY ("person1_id") SOURCE KEY (person1_id) REFERENCES Person (id)
+                               DESTINATION KEY (person2_id) REFERENCES Person (id)
+                               LABEL friends_with
+                               PROPERTIES (since)
+    );
+
+
+statement ok
+CREATE PROPERTY GRAPH fully_qualified_graph
+    VERTEX TABLES (
+      schema1.Person,
+      schema2.Company
+    )
+    EDGE TABLES (
+      schema2.WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+                      DESTINATION KEY (company_id) REFERENCES Company (id)
+                      LABEL works_at,
+      Friendship KEY ("person1_id") SOURCE KEY (person1_id) REFERENCES Person (id)
+                               DESTINATION KEY (person2_id) REFERENCES Person (id)
+                               LABEL friends_with
+    );
+
+
+statement ok
+SET search_path = schema2;
+
+
+statement error
+CREATE PROPERTY GRAPH search_path_graph
+    VERTEX TABLES (
+      Person, -- Should resolve to schema1.Person
+      Company
+    )
+    EDGE TABLES (
+      WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+              DESTINATION KEY (company_id) REFERENCES Company (id)
+              LABEL works_at
+    );
+----
+db error: ERROR: Table with name person does not exist!
+Did you mean "schema1.person or test_schema.person"?
+
+
+statement ok
+CREATE PROPERTY GRAPH search_path_graph
+    VERTEX TABLES (
+      schema1.Person, -- Should resolve to schema1.Person
+      Company
+    )
+    EDGE TABLES (
+      WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+              DESTINATION KEY (company_id) REFERENCES Company (id)
+              LABEL works_at
+    );
+
+
+statement error
+CREATE PROPERTY GRAPH invalid_schema_graph
+    VERTEX TABLES (
+      nonexistent_schema.Person
+    )
+    EDGE TABLES (
+      nonexistent_schema.WorksAt SOURCE KEY (person_id) REFERENCES Person (id)
+                                 DESTINATION KEY (company_id) REFERENCES Company (id)
+                                 LABEL works_at
+    );
+----
+db error: ERROR: Table with name "nonexistent_schema.person" does not exist because schema "nonexistent_schema" does not exist.
+
+
+statement error
+CREATE PROPERTY GRAPH conflicting_schemas
+    VERTEX TABLES (
+      schema1.Person,
+      schema2.Person  -- Duplicate table name in different schema
+    )
+    EDGE TABLES (
+      schema2.WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+                      DESTINATION KEY (company_id) REFERENCES Company (id)
+                      LABEL works_at
+    );
+----
+db error: ERROR: Table with name person does not exist!
+Did you mean "schema1.person or test_schema.person"?
+
+
+statement error
+CREATE PROPERTY GRAPH wrong_schema_reference
+    VERTEX TABLES (
+      schema1.Person
+    )
+    EDGE TABLES (
+      schema2.WorksAt KEY ("person_id") SOURCE KEY (person_id) REFERENCES Person (id)
+                      DESTINATION KEY (company_id) REFERENCES Company (id) -- Incorrect reference
+                      LABEL works_at
+    );
+----
+db error: ERROR: destination vertex "company" of edge "worksat" does not exist
+
+
+statement ok
+create table schema2.v (
+    id BIGINT primary key,
+    name varchar
+);
+
+
+statement ok
+INSERT INTO schema2.v VALUES (1, 'a');
+
+
+statement error
+create table schema1.e (
+    id bigint primary key,
+    src BIGINT REFERENCES v(id),
+    dst BIGINT REFERENCES v(id)
+);
+----
+db error: ERROR: Table with name v does not exist!
+Did you mean "schema2.v"?
+
+
+statement ok
+create table schema2.e (
+    id bigint primary key,
+    src BIGINT REFERENCES schema2.v(id),
+    dst BIGINT REFERENCES schema2.v(id)
+);
+
+
+statement error
+create property graph g
+vertex tables (schema2.v)
+edge tables (schema2.e source schema2.v destination schema2.v);
+----
+db error: ERROR: syntax error at or near "."
+
+
+statement ok
+create table schema2.w (
+    id BIGINT primary key,
+    name varchar
+);
+
+
+statement ok
+INSERT INTO schema2.w VALUES (2, 'b');
+
+
+statement ok
+create table schema2.e2 (
+    id bigint primary key,
+    src BIGINT REFERENCES schema2.v(id),
+    dst BIGINT REFERENCES schema2.w(id)
+);
+
+
+statement ok
+create property graph g
+vertex tables (v,w)
+edge tables (e2 source v destination w);
+
+
+skipif pg-wire-extended
+statement ok
+create schema myschema; set search_path = myschema;
+
+
+onlyif pg-wire-extended
+statement ok
+create schema myschema;
+
+
+onlyif pg-wire-extended
+statement ok
+set search_path = myschema;
+
+
+skipif pg-wire-extended
+statement ok
+CREATE TABLE Person (id bigint); CREATE TABLE Person_knows_person (person1id bigint, person2id bigint);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Person (id bigint);
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE TABLE Person_knows_person (person1id bigint, person2id bigint);
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS snb; CREATE PROPERTY GRAPH snb
+    VERTEX TABLES (
+      Person KEY ("id")
+    )
+    EDGE TABLES (
+      Person_knows_person KEY ("person1id") SOURCE KEY (Person1Id) REFERENCES Person (id)
+                          DESTINATION KEY (Person2Id) REFERENCES Person (id)
+      LABEL knows
+    );
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS snb;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH snb
+    VERTEX TABLES (
+      Person KEY ("id")
+    )
+    EDGE TABLES (
+      Person_knows_person KEY ("person1id") SOURCE KEY (Person1Id) REFERENCES Person (id)
+                          DESTINATION KEY (Person2Id) REFERENCES Person (id)
+      LABEL knows
+    );
+
+
+statement error
+FROM GRAPH_TABLE (snb MATCH (a:Person)-[k:knows]->(b:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+skipif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS snb; CREATE PROPERTY GRAPH snb
+  VERTEX TABLES (
+    myschema.Person KEY ("id")
+  )
+  EDGE TABLES (
+    myschema.Person_knows_person KEY ("person1id") SOURCE KEY (Person1Id) REFERENCES Person (id)
+                        DESTINATION KEY (Person2Id) REFERENCES Person (id)
+    LABEL knows
+  );
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS snb;
+
+
+onlyif pg-wire-extended
+statement ok
+CREATE PROPERTY GRAPH snb
+  VERTEX TABLES (
+    myschema.Person KEY ("id")
+  )
+  EDGE TABLES (
+    myschema.Person_knows_person KEY ("person1id") SOURCE KEY (Person1Id) REFERENCES Person (id)
+                        DESTINATION KEY (Person2Id) REFERENCES Person (id)
+    LABEL knows
+  );
+
+
+statement error
+FROM GRAPH_TABLE (snb MATCH (a:Person)-[k:knows]->(b:Person));
+----
+db error: ERROR: syntax error at or near ")"
+
+
+skipif pg-wire-extended
+statement error
+DROP PROPERTY GRAPH IF EXISTS snb; CREATE PROPERTY GRAPH snb
+  VERTEX TABLES (
+    memory.myschema.Person
+  )
+  EDGE TABLES (
+    memory.myschema.Person_knows_person SOURCE KEY (Person1Id) REFERENCES Person (id)
+                        DESTINATION KEY (Person2Id) REFERENCES Person (id)
+    LABEL knows
+  );
+----
+db error: ERROR: Catalog "memory" does not exist!
+
+
+onlyif pg-wire-extended
+statement ok
+DROP PROPERTY GRAPH IF EXISTS snb;
+
+
+onlyif pg-wire-extended
+statement error
+CREATE PROPERTY GRAPH snb
+  VERTEX TABLES (
+    memory.myschema.Person
+  )
+  EDGE TABLES (
+    memory.myschema.Person_knows_person SOURCE KEY (Person1Id) REFERENCES Person (id)
+                        DESTINATION KEY (Person2Id) REFERENCES Person (id)
+    LABEL knows
+  );
+----
+db error: ERROR: Catalog "memory" does not exist!
+
+
+statement error
+FROM GRAPH_TABLE (snb MATCH (a:Person)-[k:knows]->(b:Person));
+----
+db error: ERROR: syntax error at or near ")"

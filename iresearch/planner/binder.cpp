@@ -188,6 +188,9 @@ BoundStatement Binder::Bind(TableRef &ref) {
 	case TableReferenceType::MATCH_RECOGNIZE:
 		result = Bind(ref.Cast<MatchRecognizeRef>());
 		break;
+	case TableReferenceType::GRAPH_TABLE:
+		result = Bind(ref.Cast<GraphTableRef>());
+		break;
 	case TableReferenceType::BOUND_TABLE_REF:
 		result = Bind(ref.Cast<BoundRefWrapper>());
 		break;

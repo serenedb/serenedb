@@ -2,6 +2,7 @@
 // clang-format off
 inline constexpr DefaultAcl kDefaultAcls[] = {
   {'c', duckdb::AclMode::NoRights, duckdb::AclMode::NoRights},
+  {'g', duckdb::AclMode::NoRights, duckdb::AclMode::Select},
   {'r', duckdb::AclMode::NoRights, duckdb::AclMode::Insert | duckdb::AclMode::Select | duckdb::AclMode::Update | duckdb::AclMode::Delete | duckdb::AclMode::Truncate | duckdb::AclMode::References | duckdb::AclMode::Trigger | duckdb::AclMode::Maintain},
   {'s', duckdb::AclMode::NoRights, duckdb::AclMode::Select | duckdb::AclMode::Update | duckdb::AclMode::Usage},
   {'d', duckdb::AclMode::CreateTemp | duckdb::AclMode::Connect, duckdb::AclMode::Create | duckdb::AclMode::CreateTemp | duckdb::AclMode::Connect},

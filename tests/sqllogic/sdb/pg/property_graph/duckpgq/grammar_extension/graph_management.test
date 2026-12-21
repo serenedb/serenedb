@@ -1,0 +1,77 @@
+statement ok
+CREATE TABLE v(id BIGINT PRIMARY KEY, name VARCHAR);
+
+
+statement ok
+INSERT INTO v VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+CREATE TABLE e(src BIGINT, dst BIGINT);
+
+
+statement ok
+INSERT INTO e VALUES (1, 2);
+
+
+statement ok
+CREATE PROPERTY GRAPH g VERTEX TABLES (v LABEL Node) EDGE TABLES (e KEY ("src") SOURCE KEY (src) REFERENCES v (id) DESTINATION KEY (dst) REFERENCES v (id) LABEL Link);
+
+
+statement error
+SELECT property_graph, table_name, label, is_vertex_table FROM (DESCRIBE PROPERTY GRAPH g) ORDER BY table_name;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT count(*) FROM (SHOW PROPERTY GRAPH g);
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+SELECT table_name, vertex_count FROM (SUMMARIZE PROPERTY GRAPH g) WHERE is_vertex_table ORDER BY table_name;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+statement error
+DESCRIBE PROPERTY GRAPH missing;
+----
+db error: ERROR: syntax error at or near "GRAPH"
+
+
+query
+SELECT count(*) FROM (DESCRIBE v);
+----
+count
+2
+
+
+statement error
+DROP TABLE e;
+----
+db error: ERROR: cannot drop table e because other objects depend on it
+DETAIL: edge e of property graph g depends on table e
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP PROPERTY GRAPH g;
+
+
+statement error
+DROP PROPERTY GRAPH g;
+----
+db error: ERROR: Property Graph with name g does not exist!
+
+
+statement ok
+DROP PROPERTY GRAPH IF EXISTS g;
+
+
+statement error
+SELECT * FROM GRAPH_TABLE (g MATCH (n:Node));
+----
+db error: ERROR: syntax error at or near ")"

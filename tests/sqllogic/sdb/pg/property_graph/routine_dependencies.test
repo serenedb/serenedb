@@ -1,0 +1,284 @@
+statement ok
+CREATE TYPE rd_mood AS ENUM ('a', 'b');
+
+
+statement ok
+CREATE SEQUENCE rd_seq;
+
+
+statement ok
+CREATE TABLE rd_v (id int PRIMARY KEY, name text);
+
+
+statement ok
+CREATE TABLE rd_e (id int PRIMARY KEY, src int, dst int);
+
+
+statement ok
+INSERT INTO rd_v VALUES (1, 'a'), (2, 'b');
+
+
+statement ok
+CREATE FUNCTION rd_f(x int) RETURNS int LANGUAGE sql AS 'SELECT x + 1';
+
+
+statement ok
+CREATE FUNCTION rd_g(x int) RETURNS int LANGUAGE sql AS 'SELECT x * 2';
+
+
+statement ok
+CREATE PROPERTY GRAPH rd_graph
+    VERTEX TABLES (
+        rd_v
+            LABEL person PROPERTIES (
+                name,
+                rd_f(rd_g(id)) + rd_f(id) AS score,
+                rd_f(id) AS bonus,
+                CAST(name AS rd_mood) AS mood,
+                CAST(name AS rd_mood) = CAST('a' AS rd_mood) AS is_a,
+                CAST(id AS text) AS id_text,
+                nextval('rd_seq') AS ticket,
+                currval('rd_seq'::text) AS last_ticket
+            )
+            LABEL tagged PROPERTIES (name)
+    )
+    EDGE TABLES (rd_e SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id));
+
+
+statement ok
+CREATE PROPERTY GRAPH rd_computed VERTEX TABLES (rd_v PROPERTIES (id, nextval(lower('RD_SEQ')) AS computed));
+
+
+statement ok
+CREATE VIEW rd_seq_view AS SELECT nextval('rd_seq'::text) AS n;
+
+
+query
+SELECT pg_describe_object(classid, objid, objsubid) AS dependent, pg_describe_object(refclassid, refobjid, refobjsubid) AS referenced, deptype
+FROM pg_depend
+WHERE classid = 'pg_propgraph_label_property'::regclass AND (refclassid IN ('pg_proc'::regclass, 'pg_type'::regclass) OR refobjid = 'rd_seq'::regclass)
+ORDER BY ALL;
+----
+dependent	referenced	deptype
+property bonus of label person of vertex rd_v of property graph rd_graph	function rd_f(integer)	n
+property is_a of label person of vertex rd_v of property graph rd_graph	type rd_mood	n
+property last_ticket of label person of vertex rd_v of property graph rd_graph	sequence rd_seq	n
+property mood of label person of vertex rd_v of property graph rd_graph	type rd_mood	n
+property score of label person of vertex rd_v of property graph rd_graph	function rd_f(integer)	n
+property score of label person of vertex rd_v of property graph rd_graph	function rd_g(integer)	n
+property ticket of label person of vertex rd_v of property graph rd_graph	sequence rd_seq	n
+
+
+query
+SELECT deptype, count(*) AS rows FROM pg_depend WHERE deptype = 'a' AND refobjid = 'rd_graph'::regclass GROUP BY deptype;
+----
+deptype	rows
+a	16
+
+
+query
+SELECT count(*) AS rows FROM pg_depend WHERE deptype = 'e' AND classid = 'pg_propgraph_element'::regclass;
+----
+rows
+0
+
+
+statement error
+DROP FUNCTION rd_f;
+----
+db error: ERROR: cannot drop function rd_f(integer) because other objects depend on it
+DETAIL: property score of label person of vertex rd_v of property graph rd_graph depends on function rd_f(integer)
+property bonus of label person of vertex rd_v of property graph rd_graph depends on function rd_f(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP FUNCTION rd_g;
+----
+db error: ERROR: cannot drop function rd_g(integer) because other objects depend on it
+DETAIL: property score of label person of vertex rd_v of property graph rd_graph depends on function rd_g(integer)
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP TYPE rd_mood;
+----
+db error: ERROR: cannot drop type rd_mood because other objects depend on it
+DETAIL: property mood of label person of vertex rd_v of property graph rd_graph depends on type rd_mood
+property is_a of label person of vertex rd_v of property graph rd_graph depends on type rd_mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+DROP SEQUENCE rd_seq;
+----
+db error: ERROR: cannot drop sequence rd_seq because other objects depend on it
+DETAIL: view rd_seq_view depends on sequence rd_seq
+property ticket of label person of vertex rd_v of property graph rd_graph depends on sequence rd_seq
+property last_ticket of label person of vertex rd_v of property graph rd_graph depends on sequence rd_seq
+property graph rd_computed depends on sequence rd_seq
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+ALTER SEQUENCE rd_seq RENAME TO rd_seq2;
+
+
+query
+SELECT pg_get_propgraphdef('rd_graph'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, CAST(id AS text) AS id_text, (CAST("name" AS rd_mood) = CAST('a' AS rd_mood)) AS is_a, currval(CAST('rd_seq2' AS text)) AS last_ticket, CAST("name" AS rd_mood) AS mood, "name", (rd_f(rd_g(id)) + rd_f(id)) AS score, nextval('rd_seq2') AS ticket) LABEL tagged PROPERTIES ("name")\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (dst, id, src)\n    )
+
+
+query
+SELECT id_text, is_a FROM GRAPH_TABLE (rd_graph MATCH (a IS person) COLUMNS (a.id_text, a.is_a)) ORDER BY id_text;
+----
+id_text	is_a
+1	t
+2	f
+
+
+query
+SELECT pg_get_viewdef('rd_seq_view'::regclass) AS definition;
+----
+definition
+SELECT nextval(CAST('rd_seq2' AS text)) AS n;
+
+
+statement ok
+DROP SEQUENCE rd_seq2 CASCADE;
+
+
+query
+SELECT relname FROM pg_class WHERE relname IN ('rd_computed', 'rd_seq_view') ORDER BY relname;
+----
+relname
+
+
+statement ok
+CREATE VIEW rd_sub AS SELECT (SELECT sum(score) FROM GRAPH_TABLE (rd_graph MATCH (a IS person) COLUMNS (a.score))) AS total;
+
+
+statement ok
+CREATE MACRO rd_m() AS (SELECT count(*) FROM GRAPH_TABLE (rd_graph MATCH (a IS person) COLUMNS (a.mood)));
+
+
+statement ok
+CREATE MACRO rd_tm() AS TABLE SELECT * FROM GRAPH_TABLE (rd_graph MATCH (a IS person) COLUMNS (a.name));
+
+
+query
+SELECT (SELECT total FROM rd_sub) AS total, rd_m() AS moods, (SELECT count(*) FROM rd_tm()) AS names;
+----
+total	moods	names
+13	2	2
+
+
+statement error
+ALTER PROPERTY GRAPH rd_graph ALTER VERTEX TABLE rd_v ALTER LABEL person DROP PROPERTIES (score);
+----
+db error: ERROR: cannot drop property score of property graph rd_graph because other objects depend on it
+DETAIL: view rd_sub depends on property score of property graph rd_graph
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH rd_graph ALTER VERTEX TABLE rd_v ALTER LABEL person DROP PROPERTIES (mood);
+----
+db error: ERROR: cannot drop property mood of property graph rd_graph because other objects depend on it
+DETAIL: function rd_m() depends on property mood of property graph rd_graph
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement error
+ALTER PROPERTY GRAPH rd_graph ALTER VERTEX TABLE rd_v ALTER LABEL person DROP PROPERTIES (name);
+----
+db error: ERROR: cannot drop property name of label person of vertex rd_v of property graph rd_graph because other objects depend on it
+DETAIL: function rd_tm() depends on property name of label person of vertex rd_v of property graph rd_graph
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP FUNCTION rd_g CASCADE;
+
+
+query
+SELECT pg_get_propgraphdef('rd_graph'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, CAST(id AS text) AS id_text, (CAST("name" AS rd_mood) = CAST('a' AS rd_mood)) AS is_a, CAST("name" AS rd_mood) AS mood, "name") LABEL tagged PROPERTIES ("name")\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (dst, id, src)\n    )
+
+
+statement error
+SELECT * FROM rd_sub;
+----
+db error: ERROR: Table with name rd_sub does not exist!
+Did you mean "rd_e"?
+
+
+statement ok
+DROP TYPE rd_mood CASCADE;
+
+
+query
+SELECT pg_get_propgraphdef('rd_graph'::regclass) AS definition;
+----
+definition
+CREATE PROPERTY GRAPH public.rd_graph\n    VERTEX TABLES (\n        rd_v KEY (id) LABEL person PROPERTIES (rd_f(id) AS bonus, CAST(id AS text) AS id_text, "name") LABEL tagged PROPERTIES ("name")\n    )\n    EDGE TABLES (\n        rd_e KEY (id) SOURCE KEY (src) REFERENCES rd_v (id) DESTINATION KEY (dst) REFERENCES rd_v (id) PROPERTIES (dst, id, src)\n    )
+
+
+statement error
+ALTER TABLE rd_e DROP COLUMN dst;
+----
+db error: ERROR: cannot drop column dst of table rd_e because other objects depend on it
+DETAIL: edge rd_e of property graph rd_graph depends on column dst of table rd_e
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+CREATE SCHEMA rd_s;
+
+
+statement ok
+CREATE SEQUENCE rd_s.q1;
+
+
+statement ok
+CREATE SEQUENCE rd_s.q2;
+
+
+statement ok
+CREATE PROPERTY GRAPH rd_two VERTEX TABLES (rd_v PROPERTIES (id, nextval(lower('RD_S.Q1')) AS n1, nextval(lower('RD_S.Q2')) AS n2));
+
+
+statement error
+DROP SCHEMA rd_s;
+----
+db error: ERROR: cannot drop schema rd_s because other objects depend on it
+DETAIL: sequence rd_s.q1 depends on schema rd_s
+sequence rd_s.q2 depends on schema rd_s
+property graph rd_two depends on sequence rd_s.q1
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+statement ok
+DROP SCHEMA rd_s CASCADE;
+
+
+query
+SELECT count(*) AS graphs FROM pg_class WHERE relname = 'rd_two';
+----
+graphs
+0
+
+
+statement ok
+DROP PROPERTY GRAPH rd_graph CASCADE;
+
+
+statement error
+SELECT count(*) FROM rd_tm();
+----
+db error: ERROR: Table Function with name rd_tm does not exist!
+Did you mean "read_text"?

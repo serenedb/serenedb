@@ -1,0 +1,51 @@
+// kron/bfs
+FOR v, e, p IN 0..1000000 OUTBOUND 'Vertex/{{kron_source}}' Kron
+    OPTIONS {order: 'bfs', uniqueVertices: 'global'}
+    COLLECT depth = LENGTH(p.edges) WITH COUNT INTO vertices
+    RETURN [depth, vertices];
+
+// kron/sssp
+FOR v, e, p IN 0..1000000 OUTBOUND 'Vertex/{{kron_source}}' Kron
+    OPTIONS {order: 'weighted', weightAttribute: 'weight', uniqueVertices: 'global'}
+    COLLECT AGGREGATE reached = COUNT(1), farthest = MAX(p.weights[-1]), total = SUM(p.weights[-1])
+    RETURN [reached, farthest, total];
+
+// kron/pr skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12
+
+// kron/cc skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12
+
+// kron/tc
+FOR x IN Kron
+    FILTER x._from < x._to
+    FOR y IN Kron
+        FILTER y._from == x._to AND y._from < y._to
+        FOR z IN Kron
+            FILTER z._from == y._to AND z._to == x._from
+            COLLECT WITH COUNT INTO triangles
+            RETURN [triangles];
+
+// urand/bfs
+FOR v, e, p IN 0..1000000 OUTBOUND 'Vertex/{{urand_source}}' Urand
+    OPTIONS {order: 'bfs', uniqueVertices: 'global'}
+    COLLECT depth = LENGTH(p.edges) WITH COUNT INTO vertices
+    RETURN [depth, vertices];
+
+// urand/sssp
+FOR v, e, p IN 0..1000000 OUTBOUND 'Vertex/{{urand_source}}' Urand
+    OPTIONS {order: 'weighted', weightAttribute: 'weight', uniqueVertices: 'global'}
+    COLLECT AGGREGATE reached = COUNT(1), farthest = MAX(p.weights[-1]), total = SUM(p.weights[-1])
+    RETURN [reached, farthest, total];
+
+// urand/pr skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12
+
+// urand/cc skip=no_graph_algorithms_since_Pregel_was_removed_in_3.12
+
+// urand/tc
+FOR x IN Urand
+    FILTER x._from < x._to
+    FOR y IN Urand
+        FILTER y._from == x._to AND y._from < y._to
+        FOR z IN Urand
+            FILTER z._from == y._to AND z._to == x._from
+            COLLECT WITH COUNT INTO triangles
+            RETURN [triangles];

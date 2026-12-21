@@ -83,7 +83,7 @@ public:
 	DUCKDB_API std::string QualifiedNameToString() const;
 	//! Drop the catalog component from the qualified name, keeping the (possibly nested) schema path. Use this before
 	//! rendering an entry that lives in a catalog: its catalog is implied by where the statement is run.
-	DUCKDB_API void StripCatalogQualification();
+	DUCKDB_API virtual void StripCatalogQualification();
 
 public:
 	void Serialize(Serializer &serializer) const override;

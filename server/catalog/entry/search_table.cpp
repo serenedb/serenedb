@@ -1085,7 +1085,7 @@ duckdb::optional_ptr<const duckdb::IndexCatalogEntry> IndexOn(
 }
 
 void RequireRetypable(duckdb::ClientContext& context,
-                      const duckdb::TableCatalogEntry& table,
+                      duckdb::TableCatalogEntry& table,
                       duckdb::LogicalIndex index) {
   const auto& column = table.GetColumns().GetColumn(index);
   if (column.Generated()) {
@@ -1128,6 +1128,16 @@ void RequireRetypable(duckdb::ClientContext& context,
       ERR_MSG("Cannot change the type of column \"",
               column.Name().GetIdentifierName(), "\": index \"",
               dependent->name.GetIdentifierName(), "\" depends on it"));
+  }
+  if (const auto part = GraphPartUsingColumn(
+        table.ParentCatalog().GetCatalogTransaction(context), table,
+        column.Name());
+      !part.empty()) {
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("cannot alter type of a column used by a property graph"),
+      ERR_DETAIL(part, " depends on column \"",
+                 column.Name().GetIdentifierName(), "\""));
   }
 }
 

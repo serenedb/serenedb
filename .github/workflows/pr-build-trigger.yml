@@ -30,7 +30,7 @@ jobs:
       pull-requests: write
       statuses: write
     env:
-      BENCHMARKS: clickbench searchbench search-benchmark-game vectorbench
+      BENCHMARKS: clickbench searchbench search-benchmark-game vectorbench graphbench graphalytics gap ldbc-snb
     steps:
       - name: Post the CI comments and the fork notice
         if: github.event_name == 'pull_request_target'
@@ -56,7 +56,7 @@ jobs:
               '',
               '#### Benchmarks (a release build against its merge base, on a build machine the job has to itself while it measures; they report as "serenedb | benchmarks", which is not the merge check)',
               ...BENCHMARKS.map(name => `- [ ] ${name}`),
-              '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m; every benchmark when none is ticked)',
+              '- [ ] Large scale (searchbench 1b, clickbench full, vectorbench 10m, graphbench 1m, graphalytics cit-patents, gap 20, ldbc-snb sf1; every benchmark when none is ticked)',
               '- [ ] Benchmarks only (the ticked benchmarks, every one when none is ticked, without the build & test configs)',
               '',
               '---',

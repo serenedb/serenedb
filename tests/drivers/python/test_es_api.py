@@ -579,11 +579,14 @@ def test_es9_parallel_bulk_generated_ids(client, index):
 @pytest.mark.parametrize("with_delete", [False, True])
 def test_bulk_generated_ids_across_chunks(conn, client, index, with_delete):
     pad = " " * (24 * 1024)
-    payload = "".join('{"create":{}}\n' + pad + '{"year":%d}\n' % i for i in range(33))
-    if with_delete:
-        payload = '{"delete":{"_id":"missing"}}\n' + payload
     keys = []
-    for _ in range(2):
+    expected = []
+    for batch in range(2):
+        docs = [{"year": i, "title": f'Batch "{batch}", document {i}'} for i in range(33)]
+        expected.extend(docs)
+        payload = "".join('{"create":{}}\n' + pad + json.dumps(doc) + "\n" for doc in docs)
+        if with_delete:
+            payload = '{"delete":{"_id":"missing"}}\n' + payload
         status, body = _bulk(conn, index, payload, refresh=True)
         assert status == 200 and not body["errors"]
         items = body["items"]
@@ -594,7 +597,7 @@ def test_bulk_generated_ids_across_chunks(conn, client, index, with_delete):
     assert len(set(keys)) == len(keys) == 66
     assert all(len(key) == 20 for key in keys)
     docs = client.mget(index=index, ids=keys)["docs"]
-    assert [doc["_source"]["year"] for doc in docs] == list(range(33)) * 2
+    assert [doc["_source"] for doc in docs] == expected
 
 
 def test_es9_bulk_id_storage(client, index):

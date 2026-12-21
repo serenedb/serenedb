@@ -186,6 +186,7 @@ AREAS = [
      "DuckDB's deprecated lambda arrow (`->`): serened's lambdas take the `lambda` keyword only"),
     ("settings/deprecated_settings.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
     ("settings/setting_profiling_mode.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
+    ("settings/setting_order.test", "drop", "DuckDB's default_order setting, which serened doesn't have"),
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),

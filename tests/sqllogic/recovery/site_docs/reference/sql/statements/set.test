@@ -54,7 +54,7 @@ SET SESSION default_collation = 'nocase';
 # DOCS_TEST_BODY
 
 statement ok
-SET GLOBAL default_order = 'desc';
+SET GLOBAL default_collation = 'nocase';
 
 # DOCS_TEST: example_008
 
@@ -71,7 +71,7 @@ SELECT 1;
 # DOCS_TEST_BODY
 
 statement ok
-RESET GLOBAL default_order;
+RESET GLOBAL default_collation;
 
 # DOCS_TEST: example_010
 

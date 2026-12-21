@@ -2,11 +2,20 @@ show-column-names false
 
 # description: When Aggregate and Group By operators contain a mark join index, Mark join -> Semi join cannot happen.
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=true;
 
+onlyif duckdb
 statement ok
 SELECT DISTINCT ON ( 'string' ) 'string', GROUP BY CUBE ( 'string', ), 'string' IN ( SELECT 'string' ), HAVING 'string' IN ( SELECT 'string');
+
+skipif duckdb
+statement error
+SELECT DISTINCT ON ( 'string' ) 'string', GROUP BY CUBE ( 'string', ), 'string' IN ( SELECT 'string' ), HAVING 'string' IN ( SELECT 'string');
+----
+db error: ERROR: DISTINCT ON non-integer literal has no effect.
+
 
 # A marker consumed by a parent join condition must not be converted to a SEMI join.
 query

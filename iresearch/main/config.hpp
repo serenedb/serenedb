@@ -227,7 +227,7 @@ public:
 	void SetDefaultMaxMemory();
 	void SetDefaultTempDirectory();
 
-	OrderType ResolveOrder(ClientContext &context, OrderType order_type) const;
+	static OrderType ResolveOrder(OrderType order_type);
 	OrderByNullType ResolveNullOrder(ClientContext &context, OrderType order_type, OrderByNullType null_type) const;
 	std::string UserAgent() const;
 

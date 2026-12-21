@@ -79,20 +79,16 @@ RESET GLOBAL statement_timeout;
 # DOCS_TEST_BODY
 
 statement ok
-SET SESSION default_order = 'DESC';
+SET SESSION default_collation = 'nocase';
 
 query
-SELECT x
-FROM (VALUES (1), (3), (2)) AS t(x)
-ORDER BY x;
+SELECT 'Hello' = 'hello' AS same;
 ----
-x
-3
-2
-1
+same
+t
 
 statement ok
-RESET SESSION default_order;
+RESET SESSION default_collation;
 
 # DOCS_TEST: set_scope_error
 
@@ -604,27 +600,7 @@ SELECT 42 AS answer
 ORDER BY 'hello world';
 ----
 db error: ERROR: ORDER BY non-integer literal has no effect.
-* SET order_by_non_integer_literal=true to allow this behavior.
 
-
-# DOCS_TEST: order_by_literal_allowed
-
-# DOCS_TEST_BODY
-
-statement ok
-SET order_by_non_integer_literal = true;
-
-query
-SELECT 42 AS answer
-ORDER BY 'hello world';
-----
-answer
-42
-
-# DOCS_TEST_END
-
-statement ok
-RESET order_by_non_integer_literal;
 
 # DOCS_TEST: explain_output
 

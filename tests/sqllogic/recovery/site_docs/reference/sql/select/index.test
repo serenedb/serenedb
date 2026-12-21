@@ -121,20 +121,10 @@ FROM stacked_data;
 statement ok
 SET default_null_order = 'NULLS_FIRST';
 
-# DOCS_TEST: orderby_002
-
-# DOCS_TEST_BODY
-
-statement ok
-SET default_order = 'DESC';
-
 # DOCS_TEST: orderby_003
 
 statement ok
 RESET default_null_order;
-
-statement ok
-RESET default_order;
 
 # DOCS_TEST_BODY
 

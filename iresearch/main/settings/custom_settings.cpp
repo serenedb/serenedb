@@ -417,21 +417,6 @@ void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 }
 
 //===----------------------------------------------------------------------===//
-// Default Order
-//===----------------------------------------------------------------------===//
-void DefaultOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
-	auto parameter = absl::AsciiStrToLower(input.ToString());
-	if (parameter == "ascending" || parameter == "asc") {
-		input = Value("ASC");
-	} else if (parameter == "descending" || parameter == "desc") {
-		input = Value("DESC");
-	} else {
-		throw InvalidInputException("Unrecognized parameter for option DEFAULT_ORDER \"%s\". Expected ASC or DESC.",
-		                            parameter);
-	}
-}
-
-//===----------------------------------------------------------------------===//
 // Default Secret Storage
 //===----------------------------------------------------------------------===//
 void DefaultSecretStorageSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {

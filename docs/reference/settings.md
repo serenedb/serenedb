@@ -228,7 +228,7 @@ With `ieee_floating_point_ops` on, floating-point math follows IEEE 754. A divis
 
 ## Sort order and collation
 
-`default_null_order`, `default_order` and `default_collation` apply to the queries that do not name a `NULL` order, a direction or a collation. Their scope is `GLOBAL`, so `SET SESSION` keeps a change to the current session:
+`default_null_order` and `default_collation` apply to the queries that do not name a `NULL` order or a collation. Their scope is `GLOBAL`, so `SET SESSION` keeps a change to the current session:
 
 <SqlLogicTest id="reference/settings/null_order" />
 
@@ -243,10 +243,6 @@ Where `NULL` values sort can also depend on the direction. With `nulls_last_on_a
 `ORDER BY` with a string literal fails, since the literal does not change the order:
 
 <SqlLogicTest id="reference/settings/order_by_literal" />
-
-`order_by_non_integer_literal` allows such a query:
-
-<SqlLogicTest id="reference/settings/order_by_literal_allowed" />
 
 ## EXPLAIN output
 
@@ -579,7 +575,6 @@ Planning, join methods and the order of query results.
 | `merge_join_threshold` | A join where either side has at most this many rows may run as a merge join. | `UBIGINT` | `SESSION` | `user` | `1000` |
 | `nested_loop_join_threshold` | A join where either side has at most this many rows runs as a nested loop join. | `UBIGINT` | `SESSION` | `user` | `5` |
 | `null_order` | Alias of `default_null_order`. | `VARCHAR` | `GLOBAL` | `user` | `NULLS_LAST` |
-| `order_by_non_integer_literal` | Allows `ORDER BY` with a literal that is not an integer, such as `ORDER BY 'name'`. Such a literal does not change the order. Off, the query fails. | `BOOLEAN` | `SESSION` | `user` | `off` |
 | `ordered_aggregate_threshold` | How many rows an ordered aggregate collects before it sorts them. | `UBIGINT` | `SESSION` | `user` | `262144` |
 | `partitioned_write_flush_threshold` | How many rows a thread of a write with `PARTITION_BY` collects before it writes them out. | `UBIGINT` | `SESSION` | `user` | `524288` |
 | `partitioned_write_max_open_files` | The most files a write with `PARTITION_BY` keeps open before it writes data out. | `UBIGINT` | `SESSION` | `user` | `100` |
@@ -860,7 +855,6 @@ Settings that fit none of the groups above.
 | `auto_fallback_to_full_download` | Lets a remote read fall back to downloading the whole file where it can. | `BOOLEAN` | `SESSION` | `superuser` | `on` |
 | `catalog_error_max_schemas` | The most schemas searched for "did you mean" suggestions in an error about a missing object. | `UBIGINT` | `GLOBAL` | `user` | `100` |
 | `default_collation` | The collation of text comparisons that name none, such as `nocase`. | `VARCHAR` | `GLOBAL` | `user` |  |
-| `default_order` | The sort direction when `ORDER BY` names none: `ASC` or `DESC`, also written `ASCENDING` or `DESCENDING`. | `VARCHAR` | `GLOBAL` | `user` | `ASCENDING` |
 | `default_secret_storage` | Where `CREATE PERSISTENT SECRET` stores a secret that names no storage. | `VARCHAR` | `GLOBAL` | `superuser` | `local_file` |
 | `disabled_filesystems` | File systems that queries may not use, such as `LocalFileSystem`. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `disabled_log_types` | Log types the logger skips when `logging_mode` is `DISABLE_SELECTED`. | `VARCHAR` | `GLOBAL` | `superuser` |  |

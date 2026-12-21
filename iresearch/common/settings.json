@@ -428,18 +428,6 @@
         "context": "user"
     },
     {
-        "name": "default_order",
-        "description": "The order type used when none is specified (ASC or DESC).",
-        "type": "ENUM<OrderType>",
-        "default_value": "ASCENDING",
-        "default_scope": "global",
-        "custom_implementation": [
-            "set"
-        ],
-        "rebind": true,
-        "context": "user"
-    },
-    {
         "name": "default_secret_storage",
         "description": "Allows switching the default storage for secrets.",
         "type": "VARCHAR",
@@ -960,14 +948,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "context": "user"
-    },
-    {
-        "name": "order_by_non_integer_literal",
-        "description": "Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
         "context": "user"
     },
     {

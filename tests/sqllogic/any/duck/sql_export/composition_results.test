@@ -137,6 +137,7 @@ NULL	4
 
 foreach allow_constant_order false true
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=${allow_constant_order};
 
@@ -155,6 +156,7 @@ SELECT i,k FROM (SELECT i,NULL k FROM composition_input) q ORDER BY k,i LIMIT 1;
 
 endloop
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=false;
 

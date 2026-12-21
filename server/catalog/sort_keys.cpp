@@ -82,7 +82,7 @@ std::vector<SortKey> ResolveSortKeys(
         ERR_MSG("SORTED BY cannot use column \"", name.GetIdentifierName(),
                 "\" of type ", column.Type().ToString()));
     }
-    const auto direction = config.ResolveOrder(context, order.type);
+    const auto direction = config.ResolveOrder(order.type);
     keys.emplace_back(
       column.Logical(), direction,
       config.ResolveNullOrder(context, direction, order.null_order));

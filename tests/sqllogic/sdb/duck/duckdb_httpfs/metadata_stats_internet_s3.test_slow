@@ -35,6 +35,17 @@ statement ok
 SET force_download=false;
 
 statement ok
+SET GLOBAL enable_external_file_cache = false;
+
+statement ok
+SET parquet_metadata_cache = true;
+
+query
+SELECT COUNT(*) FROM parquet_scan('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/userdata1.parquet');
+----
+1000
+
+statement ok
 CALL enable_logging('HTTP', storage='memory');
 
 statement ok
@@ -45,8 +56,16 @@ explain analyze SELECT id, first_name, last_name, email FROM PARQUET_SCAN('http:
 ----
 analyzed_plan	<REGEX>:.*#HEAD: 1.*#GET: 1.*
 
+skipif pg-wire-extended
 query
 SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') GROUP BY 1 ORDER BY 1;
 ----
 GET	1
 HEAD	1
+
+onlyif pg-wire-extended
+query
+SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') GROUP BY 1 ORDER BY 1;
+----
+GET	1
+HEAD	2

@@ -59,10 +59,18 @@ SELECT * FROM s1.test ORDER BY 1
 NULL
 NULL
 
-mode skip
-# update with DEFAULT clause
-statement error not yet supported
+# SereneDB binds DEFAULT before sending the update. A column without an explicit
+# default gets NULL, and the other rows must keep their values.
+statement ok
 UPDATE s1.test SET i = DEFAULT WHERE i = 4
+
+query
+SELECT * FROM s1.test ORDER BY i;
+----
+103
+NULL
+NULL
+NULL
 
 # multi column update in different orders
 statement ok

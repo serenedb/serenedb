@@ -44,10 +44,24 @@ SELECT "this 'name' contains ""escaped quotes""" FROM s."this 'name' contains ""
 ----
 84
 
-# FIXME: ALTER TABLE
-mode skip
 statement ok
 ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN IF EXISTS "hello""world"
 
-statement error no other columns exist
+# PostgreSQL allows a zero-column table. Its existing row must survive the drop.
+statement ok
 ALTER TABLE s."this 'name' contains ""escaped quotes""" DROP COLUMN "this 'name' contains ""escaped quotes"""
+
+query
+SELECT * FROM postgres_query('s', $$
+  SELECT count(*) FROM "this 'name' contains ""escaped quotes"""
+$$)
+----
+1
+
+query
+SELECT * FROM postgres_query('s', $$
+  SELECT count(*) FROM information_schema.columns
+  WHERE table_schema = 'public' AND table_name = 'this ''name'' contains "escaped quotes"'
+$$)
+----
+0

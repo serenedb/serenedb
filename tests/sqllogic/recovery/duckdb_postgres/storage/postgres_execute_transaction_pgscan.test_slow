@@ -58,13 +58,17 @@ FROM s.postgres_execute_attempt
 42
 84
 
+# Only in-memory logs expose the transaction statements through sdb_logs_parsed().
 statement ok
-CALL enable_logging('PostgresQueryLog');
+CALL enable_logging('PostgresQueryLog', storage='memory');
+
+# A warm DESCRIBE can return local metadata without opening a remote transaction.
+statement ok
+CALL pg_clear_cache();
 
 statement ok
 DESCRIBE
 
-mode skip
 query
 SELECT count(*) FROM sdb_logs_parsed('PostgresQueryLog') WHERE query LIKE 'BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ%'
 ----

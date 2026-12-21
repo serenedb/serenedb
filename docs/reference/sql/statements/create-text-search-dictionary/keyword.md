@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_text_search_dictionary/keyword
-title: "keyword"
+title: "keyword: index each value as one token"
+sidebar_label: keyword
 description: "Use the keyword template in a text search dictionary to index each value as one verbatim token, for exact matches on tags, codes and IDs."
 split: headings
 sidebar_position: 1
@@ -9,7 +10,7 @@ sidebar_position: 1
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# keyword
+# keyword: index each value as one token
 
 The `keyword` template emits the entire input as a single verbatim token — it performs no splitting, normalization or stemming. It is the right choice for values that must match exactly and as a whole: tags, status codes, enum values, identifiers and other atomic strings.
 

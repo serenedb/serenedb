@@ -5,7 +5,8 @@ redirect_from:
     - /docs/guides/meta/summarize
     - /docs/preview/guides/meta/summarize
     - /docs/stable/guides/meta/summarize
-title: SUMMARIZE
+title: "SUMMARIZE: statistics for every column"
+sidebar_label: SUMMARIZE
 description: "Get statistics for every column of a table, view, query or file with SUMMARIZE, such as min, max, distinct values, quartiles and the NULL share."
 sidebar_position: 40
 split: headings

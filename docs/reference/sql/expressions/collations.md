@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/expressions/collations
-title: "Collations: COLLATE nocase, noaccent and language sort orders"
-description: "A collation sets how text compares and sorts. Add COLLATE nocase to ignore case, COLLATE noaccent to ignore accents or COLLATE de for German order, to one value, a column or every query."
+title: "COLLATE nocase, noaccent and language order"
+sidebar_label: Collations
+description: "COLLATE nocase ignores case, noaccent ignores accents and de sorts in German order. Set a collation on one value, a column or every query."
 sidebar_position: 6
 split: headings
 ---

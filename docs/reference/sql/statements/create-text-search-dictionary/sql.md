@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_text_search_dictionary/sql
-title: "sql"
+title: "sql: an SQL expression as an analyzer"
+sidebar_label: sql
 description: "Turn an SQL expression into a text search analyzer with the sql template: a function call or a lambda that returns one token or a list of them."
 split: headings
 sidebar_position: 3
@@ -9,7 +10,7 @@ sidebar_position: 3
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# sql
+# sql: an SQL expression as an analyzer
 
 The `sql` template derives the tokens of a value by evaluating a scalar expression over it. The expression returns either one token or a list of tokens, which turns the built-in SQL functions into an analyzer: `lower`, `trim`, `regexp_split_to_array`, `string_split`, `replace`, a `CASE`, a cast. Use it for a transformation no other template offers — a split rule a single regular expression cannot express, a token derived from a structured value, or normalization with the same function the rest of the schema uses.
 

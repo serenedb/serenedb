@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/data_types/boolean
-title: "Boolean type: TRUE, FALSE and NULL"
-description: "BOOLEAN, also written BOOL, holds true, false or NULL for unknown. Write values with TRUE, FALSE or strings such as 'yes' and 'off', and combine them with AND, OR and NOT."
+title: "SQL BOOLEAN data type: TRUE, FALSE, NULL"
+sidebar_label: Boolean type
+description: "BOOLEAN (BOOL) holds true, false or NULL. Write it as TRUE, FALSE or 'yes'/'off', test it with IS TRUE and combine it with AND, OR, NOT."
 sidebar_position: 3
 split: headings
 ---

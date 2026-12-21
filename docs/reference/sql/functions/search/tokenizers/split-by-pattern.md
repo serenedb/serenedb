@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_by_pattern
-title: "split_by_pattern"
+title: "split_by_pattern: tokenize with a regex"
+sidebar_label: split_by_pattern
 description: "Split text into search tokens with an RE2 regular expression, or extract every match or capture group, such as codes or mentions, as a token."
 split: headings
 sidebar_position: 19
@@ -9,7 +10,7 @@ sidebar_position: 19
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# split_by_pattern
+# split_by_pattern: tokenize with a regex
 
 The `split_by_pattern` template tokenizes text with an [RE2](https://github.com/google/re2) regular expression.
 

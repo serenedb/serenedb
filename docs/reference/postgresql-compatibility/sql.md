@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/compatibility/core-sql-compatibility
-title: SQL support
+title: "PostgreSQL SQL support and differences"
+sidebar_label: SQL support
 description: "Check which PostgreSQL statements, operators and functions SereneDB supports, and where its behavior differs from PostgreSQL."
 split: headings
 sidebar_position: 1

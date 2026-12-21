@@ -2,8 +2,9 @@
 redirect_from:
     - /docs/data_import_and_export/opentelemetry
     - /docs/data/opentelemetry
-title: OpenTelemetry
-description: "Send OpenTelemetry logs, traces and metrics to SereneDB over OTLP/HTTP and query them in SQL tables, with BM25 search on log bodies and facets on attributes."
+title: "OpenTelemetry storage backend with SQL"
+sidebar_label: OpenTelemetry
+description: "Send OpenTelemetry logs, traces and metrics to SereneDB over OTLP/HTTP and query them in SQL, with BM25 search on log bodies and facets on attributes."
 split: headings
 sidebar_position: 1
 ---

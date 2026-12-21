@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/stem_words
     - /docs/sql/statements/create_text_search_dictionary/stem
-title: "stem_words"
+title: "stem_words: Snowball stemming"
+sidebar_label: stem_words
 description: "Reduce each word to its Snowball stem for full-text search, so `running` and `runs` both index as `run`. Stemmers cover 35 languages, picked by locale."
 split: headings
 sidebar_position: 23
@@ -10,7 +11,7 @@ sidebar_position: 23
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# stem_words
+# stem_words: Snowball stemming
 
 The `stem_words` template replaces its input with the [Snowball](https://snowballstem.org/) stem of that word for the language of the configured `LOCALE`, and does nothing else — it does not split text into words. Stemming lets different inflections of a word match one another: with `LOCALE = 'en'`, `running` and `runs` both index as `run`, so a query for one form retrieves documents written with the other. Snowball strips suffixes algorithmically, so `runners` stems to `runner` rather than to `run`, and `ran` — an irregular past form with no suffix to strip — stays `ran`.
 

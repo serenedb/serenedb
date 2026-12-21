@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/clients/rust
-title: Rust
-description: "Connect to SereneDB from Rust with tokio-postgres, an async PostgreSQL client. Add the crate to Cargo.toml, insert rows with parameters and read query results."
+title: "Connect to SereneDB from Rust (tokio-postgres)"
+sidebar_label: Rust
+description: "Connect to SereneDB from Rust with tokio-postgres, an async PostgreSQL client: add the crate, insert rows with parameters and read results."
 sidebar_position: 7
 split: page
 ---
 
-# Rust
+# Connect to SereneDB from Rust (tokio-postgres)
 
 SereneDB works with [tokio-postgres](https://docs.rs/tokio-postgres/), an async PostgreSQL client for Rust.
 

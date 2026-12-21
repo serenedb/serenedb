@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/clients/langchain-serenedb/indexes
 title: Indexes and Tuning
-description: "Build and tune the IVF or HNSW index of a langchain-serenedb store. Pick a distance strategy, tune recall per query and choose which metadata the index covers."
+description: "Build and tune the IVF or HNSW index of a langchain-serenedb store: pick a distance strategy, tune recall per query and choose the metadata it covers."
 sidebar_position: 5
 split: headings
 ---

@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/data_types
     - /docs/sql/data_types/literal_types
-title: Data types
+title: "SQL data types and literals"
+sidebar_label: Data types
 description: "Look up every SQL data type in SereneDB with its aliases, compare the nested types, and write literals for numbers, strings, NULL and typed constants."
 sidebar_position: 5
 split: headings

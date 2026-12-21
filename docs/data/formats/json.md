@@ -15,8 +15,9 @@ redirect_from:
     - /docs/guides/import/json_export
     - /docs/preview/guides/file_formats/json_export
     - /docs/stable/guides/file_formats/json_export
-title: "Read and Write JSON Files with SQL"
-description: "Query a JSON or NDJSON file with SELECT * FROM 'file.json': SereneDB finds the layout, the columns and their types. Load JSON into tables with COPY and write query results as JSON."
+title: "Import and query JSON files with SQL"
+sidebar_label: JSON
+description: "Query a JSON or NDJSON file with SELECT * FROM 'file.json', load it into a table with COPY and write results as JSON. Types are detected."
 sidebar_position: 3
 split: headings
 ---

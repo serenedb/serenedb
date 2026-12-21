@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/cookbook/search
-title: Search
+title: "SQL search recipes: full-text, vector, hybrid"
+sidebar_label: Search
 description: "SQL recipes for full-text, vector and hybrid search with SereneDB inverted indexes. Each recipe solves one task, such as autocomplete or faceted search."
 sidebar_position: 20
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Search
+# SQL search recipes: full-text, vector, hybrid
 
 Examples demonstrating SereneDB's full-text search capabilities using inverted indexes.
 

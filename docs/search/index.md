@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/indexes/inverted
 title: Inverted Index
-description: "The inverted index serves full-text, vector and geospatial search in SereneDB. Create one with CREATE INDEX, set a dictionary per column, and query it by name."
+description: "The inverted index serves full-text, vector and geospatial search. Create one with CREATE INDEX, set a dictionary per column and query it by name."
 sidebar_position: 1
 split: headings
 ---

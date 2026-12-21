@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/clients/cpp
-title: C++
+title: "Connect to SereneDB from C++ (libpqxx)"
+sidebar_label: C++
 description: "Connect to SereneDB from C++ with libpqxx, the C++ client for PostgreSQL. Install it, run SQL from your code and build the client with g++."
 sidebar_position: 5
 split: page
 ---
 
-# C++
+# Connect to SereneDB from C++ (libpqxx)
 
 SereneDB works with [libpqxx](https://pqxx.org/), the official C++ client for PostgreSQL.
 

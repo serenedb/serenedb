@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/expand_solr_synonyms
     - /docs/sql/statements/create_text_search_dictionary/solr-synonyms
-title: "expand_solr_synonyms"
+title: "expand_solr_synonyms: Solr synonym maps"
+sidebar_label: expand_solr_synonyms
 description: "Add synonyms to full-text search with a map in Apache Solr format: comma lists make terms interchangeable, and `lhs => rhs` rules rewrite one way."
 split: headings
 sidebar_position: 6
@@ -10,7 +11,7 @@ sidebar_position: 6
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# expand_solr_synonyms
+# expand_solr_synonyms: Solr synonym maps
 
 The `expand_solr_synonyms` template expands tokens through a synonyms map written in [Apache Solr](https://solr.apache.org/) synonyms-file format, supplied inline via the required `SYNONYMS` option. It rewrites the value it receives to the set of terms that value is equivalent to, so a search for one word also finds documents written with any of its synonyms.
 

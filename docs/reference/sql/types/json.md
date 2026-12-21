@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/data_import_and_export/json/json_type
-title: "JSON and JSONB data types: validation, casts, comparison"
+title: "JSON and JSONB types: casts, comparison"
 sidebar_label: JSON Type
 description: "JSON and JSONB are one data type in SereneDB: values must be valid JSON and keep their text as written. See the casts and how PostgreSQL's jsonb differs."
 sidebar_position: 11

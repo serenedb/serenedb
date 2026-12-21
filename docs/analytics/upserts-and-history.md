@@ -4,7 +4,7 @@ redirect_from:
 - /docs/guides/sql_features/merge
 - /docs/preview/guides/sql_features/merge
 - /docs/stable/guides/sql_features/merge
-title: "SCD Type 2 with MERGE: keep the history of changing rows"
+title: "SCD Type 2 with MERGE: keep row history"
 sidebar_label: SCD Type 2 with MERGE
 description: "Keep every version of a row in a Slowly Changing Dimension Type 2 table: close old versions with MERGE, add new ones and query the state on any day."
 split: page

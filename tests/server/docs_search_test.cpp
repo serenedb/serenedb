@@ -57,16 +57,17 @@ class DocsIndex : public ::testing::Test {
 };
 
 TEST_F(DocsIndex, FindsExactPath) {
-  const auto doc = FindByPath(Db(), "search/inverted-index.md#Indexes");
+  const auto doc =
+    FindByPath(Db(), "search/inverted-index.md#Index_types_and_CREATE_INDEX");
   ASSERT_TRUE(doc.has_value());
-  EXPECT_EQ(doc->title, "Indexes");
+  EXPECT_EQ(doc->title, "Index types and CREATE INDEX");
   EXPECT_FALSE(doc->content.empty());
 }
 
 TEST_F(DocsIndex, PromotesPageToItsTitleRow) {
   const auto doc = FindByPath(Db(), "search/inverted-index.md");
   ASSERT_TRUE(doc.has_value());
-  EXPECT_EQ(doc->path, "search/inverted-index.md#Indexes");
+  EXPECT_EQ(doc->path, "search/inverted-index.md#Index_types_and_CREATE_INDEX");
 }
 
 TEST_F(DocsIndex, UnknownPathIsEmpty) {
@@ -282,10 +283,11 @@ TEST_F(DocsIndex, ResolveLinkOpensSiteUrlsAndPathsWithoutExtension) {
             "https://duckdb.org/docs/sql");
   EXPECT_EQ(SiteRoute("search/inverted-index.md"), "search/inverted-index.md");
   EXPECT_EQ(path(ResolveLink(Db(), "https://serenedb.com/docs/sql/indexes/")),
-            "search/inverted-index.md#Indexes");
-  EXPECT_EQ(path(ResolveLink(
-              Db(), "https://serenedb.com/docs/sql/indexes#index-types")),
-            "search/inverted-index.md#Indexes#Index_Types");
+            "search/inverted-index.md#Index_types_and_CREATE_INDEX");
+  EXPECT_EQ(
+    path(
+      ResolveLink(Db(), "https://serenedb.com/docs/sql/indexes#index-types")),
+    "search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types");
   EXPECT_EQ(path(ResolveLink(
               Db(), "https://serenedb.com/docs/sql/functions/search/scoring")),
             "reference/sql/functions/search/scoring.md#Relevance_Scoring");

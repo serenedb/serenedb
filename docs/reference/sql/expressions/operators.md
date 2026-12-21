@@ -3,8 +3,9 @@ redirect_from:
     - /docs/sql/expressions/comparison_operators
     - /docs/sql/expressions/logical_operators
     - /docs/sql/expressions/in
-title: "Operators: comparisons, BETWEEN, IN, AND, OR and NOT"
-description: "Compare values with comparison operators and BETWEEN, test membership with IN, ANY and ALL, and combine conditions with AND, OR and NOT. Shows what each operator returns for NULL."
+title: "SQL comparison and logical operators"
+sidebar_label: Operators
+description: "Comparison operators, BETWEEN, IN, ANY/ALL and the logical operators AND, OR and NOT, with what each returns when a value is NULL."
 sidebar_position: 1
 split: headings
 ---

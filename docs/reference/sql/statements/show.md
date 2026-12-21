@@ -5,7 +5,8 @@ redirect_from:
     - /docs/guides/meta/list_tables
     - /docs/preview/guides/meta/list_tables
     - /docs/stable/guides/meta/list_tables
-title: SHOW
+title: "SHOW: list tables and read settings"
+sidebar_label: SHOW
 description: "List tables, schemas and databases with SHOW, and read the value of one setting or of all of them."
 sidebar_position: 39
 split: headings

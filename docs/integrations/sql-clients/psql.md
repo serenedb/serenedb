@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/clients/psql
-title: psql
+title: "Connect to SereneDB with psql"
+sidebar_label: psql
 description: "Connect to SereneDB with psql, the PostgreSQL terminal client. Run SQL, describe tables and load CSV files with COPY."
 sidebar_position: 1
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# psql
+# Connect to SereneDB with psql
 
 [psql](https://www.postgresql.org/docs/current/app-psql.html) is PostgreSQL's interactive terminal client. It works directly with SereneDB.
 

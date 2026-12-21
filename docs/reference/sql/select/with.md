@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/query_syntax/with
-title: WITH
+title: "WITH: CTEs and WITH RECURSIVE in SQL"
+sidebar_label: WITH
 description: "Write common table expressions with WITH and control their materialization. Walk trees and graphs with WITH RECURSIVE, and update rows with USING KEY."
 sidebar_position: 2
 split: headings

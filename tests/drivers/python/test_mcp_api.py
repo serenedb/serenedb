@@ -217,7 +217,7 @@ def test_read_doc_heading_row(conn):
 def test_read_doc_whole_page_doc(conn):
     text, is_error = call_tool(conn, "read_doc", {"path": "search/recipes/results/autocomplete.md"})
     assert not is_error
-    assert text.startswith("path: search/recipes/results/autocomplete.md\n\n# Autocomplete\n")
+    assert text.startswith("path: search/recipes/results/autocomplete.md\n\n# Autocomplete in SQL: prefix and typo search\n")
 
 
 def test_read_doc_page_path_opens_its_title_row(conn):
@@ -244,7 +244,7 @@ def test_read_doc_opens_site_urls_and_paths_without_extension(conn):
                  "sql/indexes#index-types"):
         text, is_error = call_tool(conn, "read_doc", {"path": path})
         assert not is_error, text
-        assert text.startswith("path: search/inverted-index.md#Indexes#Index_Types\n"), text
+        assert text.startswith("path: search/inverted-index.md#Index_types_and_CREATE_INDEX#Index_Types\n"), text
     text, is_error = call_tool(
         conn, "read_doc", {"path": "https://duckdb.org/docs/sql/indexes"})
     assert is_error

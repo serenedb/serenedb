@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/functions/search/tokenizers/split_text_csv
-title: "split_text_csv"
+title: "split_text_csv: split at one delimiter"
+sidebar_label: split_text_csv
 description: "Split a value at one delimiter, such as a comma, slash or dot, into tokens for full-text search, with CSV-style double-quote handling."
 split: headings
 sidebar_position: 21
@@ -9,7 +10,7 @@ sidebar_position: 21
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# split_text_csv
+# split_text_csv: split at one delimiter
 
 The `split_text_csv` template cuts the input at every occurrence of one delimiter and emits the pieces as tokens, with no further analysis. The delimiter is a byte string, not a regular expression: a single character, a multi-character string such as `'::'` and a multi-byte UTF-8 character all work, and matching is byte-exact. The template also honours `"` quoting, so a delimiter inside a quoted run does not cut — see [Quoted pieces](#quoted-pieces). It is the simplest tokenizer and suits structured values whose parts are separated by a known separator — comma-separated tags, slash-separated paths, dotted identifiers.
 

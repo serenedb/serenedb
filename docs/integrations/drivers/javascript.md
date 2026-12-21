@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/clients/javascript
-title: JavaScript
+title: "Connect to SereneDB from JavaScript and Node.js"
+sidebar_label: JavaScript
 description: "Connect to SereneDB from JavaScript and Node.js with the pg package (node-postgres). Install it with npm, run parameterized queries and read rows."
 sidebar_position: 3
 split: page
 ---
 
-# JavaScript
+# Connect to SereneDB from JavaScript and Node.js
 
 SereneDB works with [pg](https://node-postgres.com/) (node-postgres), the standard PostgreSQL client for Node.js.
 

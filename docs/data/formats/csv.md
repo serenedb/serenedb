@@ -12,7 +12,8 @@ redirect_from:
     - /docs/guides/import/csv_import
     - /docs/preview/guides/file_formats/csv_import
     - /docs/stable/guides/file_formats/csv_import
-title: CSV
+title: "Read and write CSV files with SQL"
+sidebar_label: CSV
 description: "Query CSV files with read_csv, load them into tables with COPY or CREATE TABLE AS, write results as CSV, and fix headers, names and types."
 sidebar_position: 1
 split: headings

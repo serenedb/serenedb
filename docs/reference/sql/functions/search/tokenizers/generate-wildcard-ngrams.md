@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/sql/functions/search/tokenizers/generate_wildcard_ngrams
     - /docs/sql/statements/create_text_search_dictionary/wildcard
-title: "generate_wildcard_ngrams"
+title: "generate_wildcard_ngrams: LIKE and prefix"
+sidebar_label: generate_wildcard_ngrams
 description: "Index text for wildcard and prefix search, so LIKE, ILIKE and regular expression patterns such as `abc%` or `%abc%` can use an inverted index."
 split: headings
 sidebar_position: 13
@@ -10,7 +11,7 @@ sidebar_position: 13
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# generate_wildcard_ngrams
+# generate_wildcard_ngrams: LIKE and prefix
 
 The `generate_wildcard_ngrams` template indexes text for wildcard and prefix matching.
 

@@ -18,7 +18,8 @@ redirect_from:
     - /docs/guides/import/query_parquet
     - /docs/preview/guides/file_formats/query_parquet
     - /docs/stable/guides/file_formats/query_parquet
-title: "Read and Write Parquet Files with SQL"
+title: "Read Parquet files with SQL from psql"
+sidebar_label: Parquet
 description: "Read a Parquet file with plain SQL from psql or any Postgres driver. Check its schema, query it on disk, S3 or HTTPS, and search its text with BM25."
 sidebar_position: 4
 split: headings

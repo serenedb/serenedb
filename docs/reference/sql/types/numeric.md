@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/data_types/numeric
-title: Numeric
+title: "Numeric types: integers, DECIMAL, float, UUID"
+sidebar_label: Numeric
 description: "Ranges and aliases of the integer, DECIMAL and floating-point types. Use BIGNUM for integers beyond HUGEINT and generate UUIDv4 or UUIDv7 values."
 split: headings
 sidebar_position: 1

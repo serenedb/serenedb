@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/dateformat
-title: "SQL timestamp and date formats: to_char, to_date, strftime"
+title: "SQL date formats: to_char, to_date, strftime"
 sidebar_label: Date Format Functions
 description: "Format a timestamp or date as text with to_char or strftime, and read text in any format with to_date, to_timestamp or strptime. Lists all patterns."
 split: headings

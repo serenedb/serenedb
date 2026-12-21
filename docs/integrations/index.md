@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/clients
-title: Integrations
+title: "Integrations: drivers, SQL clients and tools"
+sidebar_label: Integrations
 description: "Connect to SereneDB with PostgreSQL drivers, SQL clients and tools, query other databases from SereneDB, and see which driver versions are tested."
 sidebar_position: 7
 split: page
 ---
 
-# Integrations
+# Integrations: drivers, SQL clients and tools
 
 SereneDB speaks the PostgreSQL protocol, so PostgreSQL drivers, SQL clients and tools connect to it as they do to PostgreSQL. These pages show how to connect each of them, and how SereneDB queries other databases.
 

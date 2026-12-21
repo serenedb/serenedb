@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/security
-title: Security
-description: "Overview of SereneDB access control: roles, privileges and client authentication. Make the first connection as postgres and set a password for remote access."
+title: "Security: roles, privileges and authentication"
+sidebar_label: Security
+description: "SereneDB access control at a glance: roles, privileges and client authentication. Connect first as postgres and set a password for remote access."
 sidebar_position: 12
 split: page
 ---

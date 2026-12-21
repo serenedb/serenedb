@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/indexes
-title: Indexes
-description: "Every index in SereneDB is an inverted index on a table or view. Create and drop indexes with CREATE INDEX and DROP INDEX, and see which constraints need none."
+title: "Index types and CREATE INDEX"
+sidebar_label: Indexes
+description: "Every index in SereneDB is an inverted index on a table or view. Create and drop them with CREATE INDEX and DROP INDEX; see which constraints need none."
 sidebar_position: 1
 split: headings
 ---

@@ -7,7 +7,8 @@ redirect_from:
     - /docs/guides/network_cloud_storage/s3_iceberg_import
     - /docs/preview/guides/network_cloud_storage/s3_iceberg_import
     - /docs/stable/guides/network_cloud_storage/s3_iceberg_import
-title: Iceberg
+title: "Iceberg tables and REST catalogs in SQL"
+sidebar_label: Iceberg
 description: "Read one Iceberg table with iceberg_scan, or attach an Iceberg REST catalog such as BigLake, S3 Tables, Glue or Polaris and authenticate to it."
 sidebar_position: 11
 split: headings

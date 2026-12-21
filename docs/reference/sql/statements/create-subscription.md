@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_subscription
-title: CREATE SUBSCRIPTION
+title: "CREATE SUBSCRIPTION: replicate from Postgres"
+sidebar_label: CREATE SUBSCRIPTION
 description: "Replicate PostgreSQL tables into SereneDB with CREATE SUBSCRIPTION and logical replication: copy existing rows, then apply every committed change."
 split: headings
 sidebar_position: 19

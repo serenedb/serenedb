@@ -203,7 +203,7 @@ count	?column?
 
 connection docs database=postgres
 query
-SELECT (SELECT count(*) FROM sdb_docs.docs WHERE path IN ('reference/limits.md', 'search/inverted-index.md#Indexes', 'no/such/page.md')),
+SELECT (SELECT count(*) FROM sdb_docs.docs WHERE path IN ('reference/limits.md', 'search/inverted-index.md#Index_types_and_CREATE_INDEX', 'no/such/page.md')),
        (SELECT count(*) FROM sdb_docs.docs WHERE path LIKE 'reference/sql/statements/create-table.md%') = (SELECT count(*) FROM sdb_docs.docs WHERE starts_with(path, 'reference/sql/statements/create-table.md'));
 ----
 count	?column?

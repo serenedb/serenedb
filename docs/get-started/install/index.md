@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/installation
-title: Installation
+title: "Install SereneDB: methods and requirements"
+sidebar_label: Installation
 description: "Compare ways to install SereneDB, such as the shell script, Docker and the .deb package. Check the CPU, memory and storage requirements first."
 split: page
 sidebar_position: 5
@@ -9,7 +10,7 @@ sidebar_position: 5
 
 import DocCallout from "@site/src/components/DocCallout";
 
-# Installation
+# Install SereneDB: methods and requirements
 
 SereneDB ships prebuilt for 64-bit Linux. Pick the method that fits where you are running it, then follow that page to install, start the server and connect.
 

@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/clients/dbeaver
-title: DBeaver
+title: "Connect DBeaver to SereneDB (PostgreSQL)"
+sidebar_label: DBeaver
 description: "Connect DBeaver Community to SereneDB through the PostgreSQL driver. Enter the connection details, then browse schemas and run SQL in the editor."
 sidebar_position: 2
 split: page
 ---
 
-# DBeaver
+# Connect DBeaver to SereneDB (PostgreSQL)
 
 [DBeaver Community](https://dbeaver.io/) is a free universal database tool. It connects to SereneDB using the PostgreSQL driver.
 

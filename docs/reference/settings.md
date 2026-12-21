@@ -3,7 +3,7 @@ redirect_from:
 - /docs/configuration/overview
 - /docs/configuration/pragmas
 title: "Settings: SET, SHOW and every SereneDB setting"
-description: "Change SereneDB settings with SET and RESET, read them with SHOW, current_setting() or pg_settings, and look up the type, scope and default of every setting."
+description: "Change SereneDB settings with SET and RESET, read them with SHOW, current_setting() or pg_settings, and look up each setting's type, scope and default."
 sidebar_position: 1
 split: headings
 ---

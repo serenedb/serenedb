@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/create_text_search_dictionary/pipeline
-title: "pipeline"
+title: "pipeline: chain analyzer stages"
+sidebar_label: pipeline
 description: "Chain analyzer stages with the pipeline template in a text search dictionary: split text on a delimiter, then lowercase, stem or filter each piece."
 split: headings
 sidebar_position: 2
@@ -12,7 +13,7 @@ import RailroadSource from './pipeline.diagram.js';
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# pipeline
+# pipeline: chain analyzer stages
 
 The `pipeline` template composes several analyzers into one dictionary, feeding the output of each step as the input to the next. This builds behavior no single template offers — for example, split a field on a delimiter, split each piece into lower-case words with [`split_text`](../../functions/search/tokenizers/split-text.md), and stem the words with [`stem_words`](../../functions/search/tokenizers/stem-words.md).
 

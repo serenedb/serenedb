@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/drop
-title: DROP
+title: "DROP: remove tables, views and objects"
+sidebar_label: DROP
 description: "Remove tables, views and other catalog objects with DROP. Use CASCADE to drop dependent objects, and IF EXISTS to skip missing ones."
 split: headings
 sidebar_position: 27

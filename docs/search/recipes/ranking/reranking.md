@@ -1,16 +1,16 @@
 ---
 redirect_from:
     - /docs/cookbook/search/reranking
-title: Reranking Search Results with an LLM or a Cross-Encoder
+title: "Rerank search results with an LLM in SQL"
 sidebar_label: Reranking
 sidebar_position: 6
-description: "Rerank keyword, vector or hybrid search results in SQL. Take the top candidates, rate each one with ai_rerank or a cross-encoder reranker, and sort them again."
+description: "Rerank keyword, vector or hybrid search results in SQL: take the top candidates, rate each with ai_rerank or a cross-encoder and sort them again."
 split: page
 ---
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Reranking Search Results with an LLM or a Cross-Encoder
+# Rerank search results with an LLM in SQL
 
 Reranking sorts the first results of a search again with a slower and more accurate model. The search finds candidates in the whole table. The reranker then reads each candidate together with the query and rates how well it answers.
 

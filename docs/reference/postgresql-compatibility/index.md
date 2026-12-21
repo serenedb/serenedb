@@ -1,13 +1,14 @@
 ---
 redirect_from:
     - /docs/compatibility
-title: Compatibility
+title: "PostgreSQL compatibility: wire, SQL, catalog"
+sidebar_label: Compatibility
 description: "Overview of SereneDB's PostgreSQL compatibility: the wire protocol, the SQL dialect and the pg_catalog system tables, with links to the details."
 sidebar_position: 6
 split: page
 ---
 
-# Compatibility
+# PostgreSQL compatibility: wire, SQL, catalog
 
 SereneDB uses PostgreSQL's SQL parser and speaks the PostgreSQL wire protocol (version 3.0). Most PostgreSQL clients, drivers and tools connect without any code changes. The SQL dialect covers the majority of day-to-day PostgreSQL syntax — data types, DML, DDL, transactions and functions.
 

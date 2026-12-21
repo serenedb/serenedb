@@ -1,8 +1,9 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/vector-search
-title: Vector Search
-description: "Run nearest-neighbor search on FLOAT[N] embeddings with an IVF or HNSW index. Query by distance with <-> or <=>, filter with WHERE, and choose a quantization."
+title: "Vector search: IVF and HNSW indexes in SQL"
+sidebar_label: Vector Search
+description: "Nearest-neighbor search on FLOAT[N] embeddings with an IVF or HNSW index: query by distance with <-> or <=>, filter with WHERE, pick a quantization."
 sidebar_position: 7
 split: headings
 ---

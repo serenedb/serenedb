@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/cookbook/search/faceted-search
-title: Faceted Search
+title: "Faceted search in SQL: counts per filter"
+sidebar_label: Faceted Search
 description: "Build faceted search in SQL: count search results per category or brand, add price-range facets and get every facet count from one query."
 sidebar_position: 12
 split: page
@@ -9,7 +10,7 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Faceted Search
+# Faceted search in SQL: counts per filter
 
 Faceted navigation puts a count next to every filter so a shopper sees how many products sit behind each category or brand before they click. Every count comes out of the [inverted index](./index.md) term dictionary without opening a document, so there is no separate rollup table to keep in sync. This recipe faces a product catalog, counts facets over a search result, buckets a price range, keeps a drill-down honest and lists distinct values without touching the base table.
 

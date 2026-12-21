@@ -9,7 +9,8 @@ redirect_from:
     - /docs/sql/query_syntax/values
     - /docs/sql/query_syntax/where
     - /docs/sql/statements/select
-title: SELECT
+title: "SELECT: clauses, syntax and examples"
+sidebar_label: SELECT
 description: "Read rows with SELECT and shape them with WHERE, GROUP BY, HAVING, ORDER BY, LIMIT, FILTER and VALUES, with the syntax and an example for each clause."
 sidebar_position: 4
 split: headings

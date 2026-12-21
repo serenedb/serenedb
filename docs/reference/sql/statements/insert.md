@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/insert
-title: INSERT
+title: "INSERT: add rows, upsert with ON CONFLICT"
+sidebar_label: INSERT
 description: "Add rows to a table with INSERT INTO from values or a query, upsert with ON CONFLICT DO UPDATE, and get inserted rows back with RETURNING."
 split: headings
 sidebar_position: 32

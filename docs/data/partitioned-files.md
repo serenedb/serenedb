@@ -2,7 +2,8 @@
 redirect_from:
     - /docs/data_import_and_export/partitioning/hive_partitioning
     - /docs/data_import_and_export/partitioning/partitioned_writes
-title: Partitioned files
+title: "Hive partitioning: read and write in SQL"
+sidebar_label: Partitioned files
 description: "Read and write Hive partitioned datasets in folders named key=value, use the folder names as columns, and skip files with filters on them."
 sidebar_position: 2
 split: headings

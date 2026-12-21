@@ -4,7 +4,8 @@ redirect_from:
     - /docs/sql/samples
     - /docs/preview/sql/samples
     - /docs/stable/sql/samples
-title: Sampling
+title: "SAMPLE and TABLESAMPLE: query random rows"
+sidebar_label: Sampling
 description: "Run a query on random rows of a table with USING SAMPLE or TABLESAMPLE, by row count or percent, with the reservoir, bernoulli or system method."
 sidebar_position: 7
 split: headings

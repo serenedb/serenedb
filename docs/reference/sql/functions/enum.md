@@ -1,7 +1,7 @@
 ---
 redirect_from:
     - /docs/sql/functions/enum
-title: "ENUM functions in SQL: list the values of an enum type"
+title: "ENUM functions: list the values of an enum"
 sidebar_label: Enum Functions
 description: "Get all values of an SQL enum type with enum_range, its first or last value, the values between two others, and the position of a value with enum_code."
 split: headings

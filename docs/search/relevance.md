@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/ranking
-title: Ranking
+title: "Relevance ranking: BM25, TF-IDF, boosting"
+sidebar_label: Ranking
 description: "Order full-text matches by relevance with BM25, TF-IDF or other scorers in ORDER BY. Boost clauses with ^ and enable WAND pruning with optimize_top_k."
 sidebar_position: 5
 split: headings

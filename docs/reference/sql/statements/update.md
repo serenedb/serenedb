@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/update
-title: UPDATE
+title: "UPDATE: change rows, update from joins"
+sidebar_label: UPDATE
 description: "Change column values in existing rows with UPDATE ... SET and a WHERE filter, or update one table from another with FROM and joins."
 split: headings
 sidebar_position: 43

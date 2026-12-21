@@ -2,7 +2,7 @@
 redirect_from:
     - /docs/sql/statements/create_macro
 title: CREATE MACRO
-description: "Define scalar and table macros with CREATE MACRO, and SQL functions with CREATE FUNCTION and LANGUAGE sql. Overload them by the number or types of parameters."
+description: "Define scalar and table macros with CREATE MACRO, and SQL functions with CREATE FUNCTION and LANGUAGE sql, overloaded by parameter count or types."
 split: headings
 sidebar_position: 13
 ---

@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/unpivot
-title: UNPIVOT
+title: "UNPIVOT: turn columns into rows"
+sidebar_label: UNPIVOT
 description: "Turn columns into rows with UNPIVOT, putting column names in one column and their values in another. Pick the columns with a COLUMNS expression."
 split: headings
 sidebar_position: 42

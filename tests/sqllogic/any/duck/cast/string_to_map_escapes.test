@@ -62,7 +62,7 @@ SELECT $${key,with,comma = value}$$::MAP(VARCHAR, VARCHAR);
 {"(\\"key,with,comma\\",value)"}
 
 # Invalid: value contains unescaped comma
-statement error can't be cast to the destination type MAP
+statement error (22P02) can't be cast to the destination type MAP
 SELECT $${key = value,with,comma}$$::MAP(VARCHAR, VARCHAR);
 
 # Valid: key contains unescaped curly bracket
@@ -120,7 +120,7 @@ SELECT $${=}$$::MAP(VARCHAR, VARCHAR);
 {"(\\"\\",\\"\\")"}
 
 # Edge Case: MAP with special characters only (escaped)
-statement error
+statement error (22P02)
 SELECT $${\{escaped\brace\} = \}escaped\brace\\}$$::MAP(VARCHAR, VARCHAR);
 ----
 <slt:ignore>can't be cast to the destination type MAP(VARCHAR, VARCHAR)<slt:ignore>

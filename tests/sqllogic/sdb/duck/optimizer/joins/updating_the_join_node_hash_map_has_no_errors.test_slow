@@ -9,7 +9,7 @@ CREATE SCHEMA IF NOT EXISTS main;
 statement ok
 call dbgen(sf=0.05, schema='main');
 
-statement error More than one row returned by a subquery used as an expression
+statement error (21000) More than one row returned by a subquery used as an expression
 SELECT NULL
 FROM main.supplier AS ref_0
 INNER JOIN main.nation
@@ -30,14 +30,14 @@ INNER JOIN
   (SELECT NULL) ON (ref_6.o_orderstatus NOT NULL);
 
 # serened has no scalar_subquery_error_on_multiple_rows: a scalar subquery that returns more than one row always fails (docs/reference/sql/expressions/subqueries.md)
-statement error
+statement error (42704)
 SET scalar_subquery_error_on_multiple_rows=false
 ----
 db error: ERROR: unrecognized configuration parameter "scalar_subquery_error_on_multiple_rows"<slt:ignore>
 
 
 # as above, so the query fails as the first one does
-statement error
+statement error (21000)
 SELECT NULL
 FROM main.supplier AS ref_0
 INNER JOIN main.nation

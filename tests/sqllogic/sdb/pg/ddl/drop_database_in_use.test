@@ -44,7 +44,7 @@ COMMIT;
 
 
 connection reader
-statement error Table with name "diu_db.public.t" does not exist
+statement error (42P01) Table with name "diu_db.public.t" does not exist
 SELECT count(*) AS n FROM diu_db.public.t;
 
 
@@ -80,7 +80,7 @@ INSERT INTO pudge VALUES (1);
 
 
 connection default
-statement error
+statement error (55006)
 DROP DATABASE melstroi_stream;
 ----
 db error: ERROR: database "melstroi_stream" is being accessed by other users
@@ -137,7 +137,7 @@ DROP DATABASE papich_vods;
 
 
 connection goshandr
-statement error
+statement error (3D000)
 COMMIT;
 ----
 db error: ERROR: database "papich_vods" was dropped by another transaction

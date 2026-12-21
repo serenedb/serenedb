@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE t0(c0 INT);
 
 # serened's index expression must read a column of the table, as its CREATE INDEX docs say
-statement error
+statement error (42P16)
 CREATE INDEX i0 ON t0 (c0, (from_hex('E71F8B26F0')));
 ----
 db error: ERROR: indexed expression must reference at least one base table column

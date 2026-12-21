@@ -38,7 +38,7 @@ FROM my_datalake.default_${__DATABASE__}.alter_add_column_table;
 8	NULL
 9	NULL
 
-statement error non-null DEFAULT values are not supported for <V3 tables
+statement error (0A000) non-null DEFAULT values are not supported for <V3 tables
 ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_column_table ADD COLUMN c int DEFAULT 42;
 
 query rowsort

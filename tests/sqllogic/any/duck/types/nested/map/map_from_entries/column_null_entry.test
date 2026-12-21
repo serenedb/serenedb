@@ -37,5 +37,5 @@ SELECT MAP_FROM_ENTRIES(list) FROM t1;
 statement ok
 INSERT INTO t1 VALUES (ARRAY[NULL, NULL])
 
-statement error Map keys can not be NULL
+statement error (22004) Map keys can not be NULL
 SELECT MAP_FROM_ENTRIES(list) FROM t1;

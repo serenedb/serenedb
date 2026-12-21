@@ -29,7 +29,7 @@ logged	timed
 t	t
 
 
-statement error
+statement error (42P01)
 CALL postgres_execute('pqlog_${__DATABASE__}', 'DROP TABLE pqlog_no_such_table');
 ----
 db error: ERROR: Failed to execute query <slt:ignore>

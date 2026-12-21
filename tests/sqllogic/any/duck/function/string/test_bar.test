@@ -67,7 +67,7 @@ select bar(1, 'nan'::double, 10)
 ----
                                                                                 
 
-statement error
+statement error (22023)
 select bar(1, '-infinity'::double, 10)
 
 query
@@ -95,13 +95,13 @@ select bar(1, 0, 'infinity'::double)
 ----
                                                                                 
 
-statement error
+statement error (22023)
 select bar(1, 0, 10, 'nan'::double)
 
-statement error
+statement error (22023)
 select bar(1, 0, 10, 'infinity'::double)
 
-statement error
+statement error (22023)
 select bar(1, 0, 10, '-infinity'::double)
 
 query
@@ -109,7 +109,7 @@ select bar(1, 0, 10, 1000)
 ----
 ████████████████████████████████████████████████████████████████████████████████████████████████████                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                    
 
-statement error
+statement error (22023)
 select bar(1, 0, 10, 1001)
 
 query
@@ -122,7 +122,7 @@ select bar(10, 10, 10, 10)
 ----
           
 
-statement error
+statement error (22023)
 select bar(1, 0, 10, 0.99)
 
 query

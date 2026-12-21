@@ -5,7 +5,7 @@ control comparemode duckdb
 
 # attach a new database called temp
 # temp is the database of temporary objects, and no other database can take its name, as serened's docs say
-statement error
+statement error (42939)
 CREATE DATABASE temp;
 ----
 db error: ERROR: Attached database name "temp" cannot be used because it is a reserved name
@@ -13,14 +13,14 @@ db error: ERROR: Attached database name "temp" cannot be used because it is a re
 
 # we alias "temp" and "main" to use "_db" instead
 # serened names no database temp_db: DuckDB derives that name from the file temp.db
-statement error
+statement error (3F000)
 CREATE TABLE temp_db.integers(i INTEGER);
 ----
 db error: ERROR: Schema with name temp_db does not exist!
 
 
 # as above
-statement error
+statement error (3D000)
 DETACH temp_db;
 ----
 db error: ERROR: Failed to detach database with name "temp_db": database not found
@@ -31,21 +31,21 @@ statement ok
 CREATE DATABASE system;
 
 # serened's docs reserve only the name temp, so the database above is named system and system_db doesn't exist
-statement error
+statement error (3F000)
 CREATE TABLE system_db.integers(i INTEGER);
 ----
 db error: ERROR: Schema with name system_db does not exist!
 
 
 # as above
-statement error
+statement error (3D000)
 DETACH system_db;
 ----
 db error: ERROR: Failed to detach database with name "system_db": database not found
 
 
 # explicitly selecting these aliases leads to an error
-statement error reserved name
+statement error (42939) reserved name
 CREATE DATABASE temp;
 
 # serened's docs reserve only the name temp
@@ -53,7 +53,7 @@ statement ok
 CREATE DATABASE main;
 
 # as above, and the database system exists since a statement above
-statement error
+statement error (42P04)
 CREATE DATABASE system;
 ----
 db error: ERROR: database "system" already exists

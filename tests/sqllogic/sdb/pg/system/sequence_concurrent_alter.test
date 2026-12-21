@@ -51,7 +51,7 @@ ALTER SEQUENCE sca_seq RESTART WITH 100
 
 
 connection s2
-statement error
+statement error (40001)
 SELECT nextval('sca_seq')
 ----
 db error: ERROR: Transaction conflict: sequence "sca_seq" was altered by another transaction
@@ -81,7 +81,7 @@ ALTER SEQUENCE sca_seq RENAME TO sca_seq2
 
 
 connection s2
-statement error
+statement error (40001)
 SELECT nextval('sca_seq')
 ----
 db error: ERROR: Transaction conflict: sequence "sca_seq" was altered by another transaction

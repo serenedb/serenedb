@@ -1,28 +1,28 @@
-statement error
+statement error (22023)
 SET s3_url_style = NULL;
 ----
 db error: ERROR: s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, not NULL
 
 
-statement error
+statement error (22023)
 SET iceberg_default_format_version = NULL;
 ----
 db error: ERROR: 'iceberg_default_format_version' must be 2 or 3, got NULL
 
 
-statement error
+statement error (22023)
 SET pg_pool_acquire_mode = NULL;
 ----
 db error: ERROR: Invalid acquire mode 'NULL': expected 'force', 'wait' or 'try'
 
 
-statement error
+statement error (22023)
 SET pg_pool_acquire_mode = 'sometimes';
 ----
 db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or 'try'
 
 
-statement error
+statement error (22023)
 SELECT * FROM postgres_configure_pool(catalog_name := 'espn_none', acquire_mode := 'sometimes');
 ----
 db error: ERROR: Invalid acquire mode 'sometimes': expected 'force', 'wait' or 'try'

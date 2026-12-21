@@ -4,20 +4,20 @@ control substitution on
 
 # Empty hex fails
 
-statement error
+statement error (22P02)
 SELECT '0x'::INT
 
-statement error
+statement error (22P02)
 SELECT '0X'::INT
 
 # Hex with invalid characters fails
 
-statement error
+statement error (22P02)
 SELECT '0xHELLO'::INT
 
 # Overflow with very large numbers
 
-statement error
+statement error (22003)
 SELECT '0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF'::INT
 
 # Lots of zeros is safe
@@ -36,10 +36,10 @@ SELECT '0x80'::TINYINT
 statement error
 SELECT '0x8000'::SMALLINT
 
-statement error
+statement error (22003)
 SELECT '0x80000000'::INT
 
-statement error
+statement error (22003)
 SELECT '0x8000000000000000'::BIGINT
 
 statement error

@@ -1,10 +1,10 @@
-statement error
+statement error (22023)
 CREATE TABLE bsz_bad (id INT) WITH (block_size = 1000);
 ----
 db error: ERROR: invalid value for parameter "block_size": "1000" (must be a power of two from 16384 to 262144)
 
 
-statement error
+statement error (22023)
 CREATE TABLE bsz_bad (id INT) WITH (block_size = 524288);
 ----
 db error: ERROR: invalid value for parameter "block_size": "524288" (must be a power of two from 16384 to 262144)
@@ -88,7 +88,7 @@ n	total
 120000	7199940000
 
 
-statement error
+statement error (0A000)
 ALTER TABLE bsz_small SET (block_size = 32768);
 ----
 db error: ERROR: option "block_size" cannot be changed with ALTER TABLE

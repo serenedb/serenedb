@@ -61,7 +61,7 @@ statement ok
 ALTER TABLE drt_owned OWNER TO drt_owner;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE drt_owner;
 ----
 db error: ERROR: role "drt_owner" cannot be dropped because some objects depend on it<slt:ignore>

@@ -176,10 +176,10 @@ yellow	8535942711051191036
 #
 
 # Zero arguments are not allowed
-statement error
+statement error (42883)
 SELECT HASH();
 
-statement error
+statement error (42883)
 SELECT r, HASH() FROM enums;
 
 # Multiple arguments of any kind are accepted

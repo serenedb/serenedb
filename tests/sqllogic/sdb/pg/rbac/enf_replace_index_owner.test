@@ -46,13 +46,13 @@ statement ok
 CREATE TABLE rio_u (y INTEGER);
 
 
-statement error
+statement error (42P01)
 CREATE OR REPLACE INDEX rio_i ON rio_t (x);
 ----
 db error: ERROR: Table with name rio_t does not exist!<slt:ignore>
 
 
-statement error
+statement error (42501)
 CREATE OR REPLACE INDEX rio_i ON rio_u (y);
 ----
 db error: ERROR: must be owner of index rio_i

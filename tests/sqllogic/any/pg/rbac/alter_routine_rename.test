@@ -41,7 +41,7 @@ CREATE PROCEDURE arr_s.arr_p() LANGUAGE sql AS 'SELECT 1';
 
 
 connection c_other user=arr_other password=arr_pw
-statement error
+statement error (42501)
 ALTER FUNCTION arr_s.arr_f(int) RENAME TO arr_g;
 ----
 db error: ERROR: must be owner of function arr_f
@@ -83,7 +83,7 @@ REVOKE CREATE ON SCHEMA arr_s FROM arr_owner;
 
 
 connection c_owner user=arr_owner password=arr_pw
-statement error
+statement error (42501)
 ALTER FUNCTION arr_s.arr_h(int) RENAME TO arr_i;
 ----
 db error: ERROR: permission denied for schema arr_s

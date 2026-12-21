@@ -55,7 +55,7 @@ zeros	nulls
 500	0
 
 
-statement error (null value in column "b" of relation "acu" violates not-null constraint|NOT NULL constraint failed)
+statement error (23502) (null value in column "b" of relation "acu" violates not-null constraint|NOT NULL constraint failed)
 INSERT INTO acu (a, b) VALUES (0, NULL)
 
 
@@ -71,7 +71,7 @@ statement count 1
 UPDATE acu SET b = NULL WHERE a = 4999
 
 
-statement error (column "b" of relation "acu" contains null values|NOT NULL constraint failed)
+statement error (23502) (column "b" of relation "acu" contains null values|NOT NULL constraint failed)
 ALTER TABLE acu ALTER COLUMN b SET NOT NULL
 
 
@@ -87,7 +87,7 @@ statement count 1
 UPDATE acu SET b = NULL WHERE a = 1
 
 
-statement error (column "b" of relation "acu" contains null values|NOT NULL constraint failed)
+statement error (23502) (column "b" of relation "acu" contains null values|NOT NULL constraint failed)
 ALTER TABLE acu ALTER COLUMN b SET NOT NULL
 
 
@@ -158,7 +158,7 @@ statement count 1
 UPDATE acu SET b = -1 WHERE a = 17
 
 
-statement error (?i)check constraint
+statement error (23514) (?i)check constraint
 ALTER TABLE acu ADD CONSTRAINT acu_b_nonneg CHECK (b >= 0)
 
 
@@ -170,7 +170,7 @@ statement count 1
 UPDATE acu SET b = -1 WHERE a = 17
 
 
-statement error (?i)check constraint
+statement error (23514) (?i)check constraint
 ALTER TABLE acu ADD CONSTRAINT acu_b_nonneg CHECK (b >= 0)
 
 
@@ -190,7 +190,7 @@ statement ok
 COMMIT
 
 
-statement error (?i)check constraint
+statement error (23514) (?i)check constraint
 INSERT INTO acu (a, b) VALUES (0, -5)
 
 
@@ -213,7 +213,7 @@ statement count 1
 UPDATE acu SET s = repeat('y', 29) WHERE a = 4321
 
 
-statement error (?i)check constraint
+statement error (23514) (?i)check constraint
 ALTER TABLE acu ADD CONSTRAINT acu_s_long CHECK (length(s) = 30)
 
 

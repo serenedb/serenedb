@@ -402,32 +402,32 @@ SELECT kurtosis_pop(d) EXPORT_STATE FROM dummy;
 
 # You're holding it wrong:
 
-statement error
+statement error (42804)
 SELECT FINALIZE(COMBINE(SUM(d) EXPORT_STATE, AVG(d) EXPORT_STATE)) FROM dummy;
 
-statement error
+statement error (42804)
 SELECT combine(NULL, NULL);
 
-statement error
+statement error (42804)
 SELECT combine(42, 42);
 
-statement error
+statement error (42804)
 SELECT finalize(NULL);
 
-statement error
+statement error (42804)
 SELECT finalize(42);
 
-statement error
+statement error (42804)
 SELECT finalize(avg(d)) from dummy;
 
-statement error
+statement error (42804)
 SELECT finalize(avg(d)) from dummy group by g;
 
-statement error
+statement error (42883)
 SELECT FINALIZE(COMBINE(MIN(d) EXPORT_STATE)) FROM dummy;
 
 # can't finalize twice
-statement error
+statement error (42804)
 SELECT finalize(finalize(avg(d) EXPORT_STATE)) from dummy;
 
 # Casting to type should work
@@ -452,13 +452,13 @@ SELECT (sum(100) export_state)::hugeint;
 100
 
 # EXPORT_STATAE on a window function is not supported
-statement error
+statement error (0A000)
 select avg(42) EXPORT_STATE over ();
 
 # tests with ze persistence
 # The storage version will be latest, so both opted-in to new AGGREGATE_STATE as struct an non-opted in will work
 # the import dropped DuckDB's load of a new database, so this part runs in the same database and finds the tables above
-statement error
+statement error (42P07)
 create table dummy as select range % 10 g, range d from range(100);
 ----
 db error: ERROR: relation "dummy" already exists
@@ -466,7 +466,7 @@ db error: ERROR: relation "dummy" already exists
 
 # we can persist this
 # as above
-statement error
+statement error (42P07)
 CREATE TABLE state AS SELECT g, avg(d) EXPORT_STATE avg_state, count(d) EXPORT_STATE count_state, first(d) EXPORT_STATE first_state, last(d) EXPORT_STATE last_state, min(d) EXPORT_STATE min_state, max(d) EXPORT_STATE max_state FROM dummy GROUP BY g ORDER BY g;
 ----
 db error: ERROR: relation "state" already exists
@@ -653,7 +653,7 @@ COPY (SELECT g, count(d) EXPORT_STATE s1 FROM dummy GROUP BY g) TO '${__TEST_DIR
 
 # however, the aggregate state info is lost in the round-trip - the column is read back as a plain STRUCT
 # combining with a plain STRUCT is not allowed - both arguments must be aggregate states
-statement error Cannot COMBINE aggregate states from different functions
+statement error (42804) Cannot COMBINE aggregate states from different functions
 SELECT g, FINALIZE(COMBINE(s2, s1)) FROM (SELECT g, count(d) EXPORT_STATE s2 FROM dummy GROUP BY g) q1 JOIN '${__TEST_DIR__}/count_state.parquet' USING(g) ORDER BY g;
 
 # we can use to_aggregate_state to convert the struct back into an aggregate state
@@ -690,9 +690,9 @@ SELECT g, FINALIZE(to_aggregate_state(s1, 'avg', [make_type('DOUBLE')])) FROM '$
 9	54
 
 # the input type must be convertable to the state layout
-statement error Unimplemented type for cast
+statement error (42846) Unimplemented type for cast
 SELECT to_aggregate_state(42, 'avg', ['DOUBLE']);
 
 # the aggregate name must be constant
-statement error must be constant
+statement error (42P10) must be constant
 SELECT to_aggregate_state(s1, g::VARCHAR, ['DOUBLE']) FROM '${__TEST_DIR__}/avg_state.parquet';

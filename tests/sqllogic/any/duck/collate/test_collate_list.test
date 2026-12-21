@@ -10,7 +10,7 @@ skipif duckdb
 statement ok
 SELECT collname FROM pg_collation
 
-statement error
+statement error (42704)
 PRAGMA collations=3
 ----
 <REGEX>:.*unrecognized configuration parameter.*

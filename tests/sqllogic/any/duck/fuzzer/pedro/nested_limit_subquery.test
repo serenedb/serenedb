@@ -17,8 +17,8 @@ SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT (SELECT 1 ORDER BY c0));
 ----
 1
 
-statement error Correlated columns not supported in LIMIT/OFFSET
+statement error (42P10) Correlated columns not supported in LIMIT/OFFSET
 SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT 1 LIMIT c0);
 
-statement error Correlated columns not supported in LIMIT/OFFSET
+statement error (42P10) Correlated columns not supported in LIMIT/OFFSET
 SELECT 1 FROM (SELECT 1) t0(c0) WHERE (SELECT (SELECT 1 LIMIT c0));

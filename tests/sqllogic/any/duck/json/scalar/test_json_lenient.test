@@ -30,31 +30,31 @@ SELECT '{"a": [1, {"b": 2,},], "c": inf,}'::JSON, json('{"a": [1, {"b": 2,},], "
 {"a": [1, {"b": 2,},], "c": inf,}	{"a":[1,{"b":2}],"c":inf}
 
 # a document with a trailing comma and another error reports the other error
-statement error
+statement error (22P02)
 SELECT '{"a": [1,], "b": tru}'::JSON;
 ----
 <REGEX>:.*Malformed JSON.*
 
 
-statement error
+statement error (22P02)
 SELECT '[1,,]'::JSON;
 ----
 <REGEX>:.*Malformed JSON.*
 
 
-statement error
+statement error (22P02)
 SELECT '[,]'::JSON;
 ----
 <REGEX>:.*Malformed JSON.*
 
 
-statement error
+statement error (22P02)
 SELECT '{,}'::JSON;
 ----
 <REGEX>:.*Malformed JSON.*
 
 
-statement error
+statement error (22P02)
 SELECT '{"a":,}'::JSON;
 ----
 <REGEX>:.*Malformed JSON.*

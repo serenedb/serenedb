@@ -37,37 +37,37 @@ SELECT count(*) FROM tpch_queries(sf=10)
 22
 
 # invalid scale factors
-statement error
+statement error (22023)
 SELECT * FROM tpch_queries(sf=0)
 ----
 <REGEX>:.*scale factor between 0 and 100000.*
 
 
-statement error
+statement error (22023)
 SELECT * FROM tpch_queries(-1)
 ----
 <REGEX>:.*scale factor between 0 and 100000.*
 
 
-statement error
+statement error (22023)
 SELECT * FROM tpch_queries(100001)
 ----
 <REGEX>:.*scale factor between 0 and 100000.*
 
 
-statement error
+statement error (22023)
 SELECT * FROM tpch_queries('nan'::DOUBLE)
 ----
 <REGEX>:.*scale factor between 0 and 100000.*
 
 
-statement error
+statement error (22004)
 SELECT * FROM tpch_queries(sf=NULL)
 ----
 <REGEX>:.*cannot use NULL as scale factor.*
 
 
-statement error
+statement error (42601)
 SELECT * FROM tpch_queries(10, sf=10)
 ----
 <REGEX>:.*positional argument or as "sf", not both.*
@@ -77,13 +77,13 @@ SELECT * FROM tpch_queries(10, sf=10)
 statement ok
 CALL dbgen(sf=0.01)
 
-statement error
+statement error (22004)
 PRAGMA tpch(11, sf=NULL)
 ----
 <REGEX>:.*Cannot use NULL as scale factor.*
 
 
-statement error
+statement error (22023)
 PRAGMA tpch(11, sf=0)
 ----
 <REGEX>:.*scale factor between 0 and 100000.*

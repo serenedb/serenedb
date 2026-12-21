@@ -7,16 +7,16 @@ statement ok
 CREATE TABLE uhugeints AS SELECT i::UHUGEINT i FROM (VALUES (0::UHUGEINT), (1::UHUGEINT), ('340282366920938463463374607431768211455'::UHUGEINT)) tbl(i)
 
 # -> signed
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM uhugeints
 
-statement error
+statement error (22003)
 SELECT i::SMALLINT FROM uhugeints
 
-statement error
+statement error (22003)
 SELECT i::INTEGER FROM uhugeints
 
-statement error
+statement error (22003)
 SELECT i::BIGINT FROM uhugeints
 
 query
@@ -48,7 +48,7 @@ SELECT TRY_CAST(i AS BIGINT) FROM uhugeints ORDER BY i
 NULL
 
 # -> unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM uhugeints ORDER BY i
 
 query
@@ -58,7 +58,7 @@ SELECT TRY_CAST(i AS UTINYINT) FROM uhugeints ORDER BY i
 1
 NULL
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM uhugeints ORDER BY i
 
 query
@@ -68,7 +68,7 @@ SELECT TRY_CAST(i AS USMALLINT) FROM uhugeints ORDER BY i
 1
 NULL
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM uhugeints ORDER BY i
 
 query
@@ -78,7 +78,7 @@ SELECT TRY_CAST(i AS UINTEGER) FROM uhugeints ORDER BY i
 1
 NULL
 
-statement error
+statement error (22003)
 SELECT i::UBIGINT FROM uhugeints ORDER BY i
 
 query
@@ -123,7 +123,7 @@ SELECT i::VARCHAR FROM uhugeints ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000000000000000000000000000000000000000'), ('0'), ('1'), ('340282366920938463463374607431768211455'), ('1000000000000000000000000000000000000000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::UHUGEINT FROM strings
 
 query rowsort
@@ -138,16 +138,16 @@ NULL
 NULL
 
 # -> decimal casts
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::UHUGEINT FROM uhugeints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,0)::UHUGEINT FROM uhugeints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,0)::UHUGEINT FROM uhugeints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,0)::UHUGEINT FROM uhugeints ORDER BY i
 
 query

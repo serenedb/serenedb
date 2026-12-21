@@ -32,7 +32,7 @@ ORDER BY ALL
 
 # drop the table the view is based on
 # serened keeps a view's dependency on its table, as PostgreSQL does: the table stays
-statement error
+statement error (2BP01)
 DROP TABLE test.t
 ----
 db error: ERROR: cannot drop table test.t because other objects depend on it
@@ -54,7 +54,7 @@ SELECT 1;
 
 # after recreating the table, we can query the view again
 # the table stayed, as above
-statement error
+statement error (42P07)
 CREATE TABLE test.t (a INTEGER, b INTEGER);
 ----
 db error: ERROR: relation "t" already exists
@@ -75,7 +75,7 @@ ORDER BY ALL
 
 # drop the table again
 # as above
-statement error
+statement error (2BP01)
 DROP TABLE test.t
 ----
 db error: ERROR: cannot drop table test.t because other objects depend on it

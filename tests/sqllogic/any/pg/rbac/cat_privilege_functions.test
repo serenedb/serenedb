@@ -168,7 +168,7 @@ t	f	t	t	t	t	t	t	f	f	t
 
 
 skipif postgres
-statement error
+statement error (42704)
 SELECT has_type_privilege('pfn_type', 'USAGE');
 ----
 db error: ERROR: type "pfn_type" does not exist
@@ -206,7 +206,7 @@ t	t	t	t	t	t	t	t
 
 
 skipif postgres
-statement error
+statement error (42704)
 SELECT 'pfn_type'::regtype;
 ----
 db error: ERROR: type "pfn_type" does not exist
@@ -403,181 +403,181 @@ statement ok
 DEALLOCATE pfn_prepared;
 
 
-statement error
+statement error (42P01)
 SELECT has_sequence_privilege('pfn_nosuch', 'USAGE');
 ----
 db error: ERROR: relation "pfn_nosuch" does not exist
 
 
-statement error
+statement error (42809)
 SELECT has_sequence_privilege('pfn_table', 'USAGE');
 ----
 db error: ERROR: "pfn_table" is not a sequence
 
 
-statement error
+statement error (42809)
 SELECT has_sequence_privilege('pfn_table'::regclass, 'USAGE');
 ----
 db error: ERROR: "pfn_table" is not a sequence
 
 
-statement error
+statement error (42883)
 SELECT has_function_privilege('pfn_nosuch()', 'EXECUTE');
 ----
 db error: ERROR: function "pfn_nosuch()" does not exist
 
 
-statement error
+statement error (22P02)
 SELECT has_function_privilege('pfn_reader', 'pfn_function', 'EXECUTE');
 ----
 db error: ERROR: expected a left parenthesis
 
 
-statement error
+statement error (42704)
 SELECT has_type_privilege('pfn_nosuch', 'USAGE');
 ----
 db error: ERROR: type "pfn_nosuch" does not exist
 
 
-statement error
+statement error (3F000)
 SELECT has_schema_privilege('pfn_nosuch', 'USAGE');
 ----
 db error: ERROR: schema "pfn_nosuch" does not exist
 
 
-statement error
+statement error (3D000)
 SELECT has_database_privilege('pfn_nosuch', 'CONNECT');
 ----
 db error: ERROR: database "pfn_nosuch" does not exist
 
 
-statement error
+statement error (42704)
 SELECT has_table_privilege('pfn_nosuch', 'pfn_table', 'SELECT');
 ----
 db error: ERROR: role "pfn_nosuch" does not exist
 
 
-statement error
+statement error (42704)
 SELECT pg_has_role('public', 'pfn_group', 'MEMBER');
 ----
 db error: ERROR: role "public" does not exist
 
 
-statement error
+statement error (42704)
 SELECT pg_has_role('pfn_reader', 'pfn_nosuch', 'MEMBER');
 ----
 db error: ERROR: role "pfn_nosuch" does not exist
 
 
-statement error
+statement error (42703)
 SELECT has_column_privilege('pfn_columns', 'pfn_nosuch', 'SELECT');
 ----
 db error: ERROR: column "pfn_nosuch" of relation "pfn_columns" does not exist
 
 
-statement error
+statement error (42703)
 SELECT has_column_privilege('pfn_columns'::regclass, 'pfn_nosuch', 'SELECT');
 ----
 db error: ERROR: column "pfn_nosuch" of relation "pfn_columns" does not exist
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('pfn_table', 'ALL');
 ----
 db error: ERROR: unrecognized privilege type: "ALL"
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('pfn_table', 'SELECT, BOGUS');
 ----
 db error: ERROR: unrecognized privilege type: "BOGUS"
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('pfn_table', '');
 ----
 db error: ERROR: unrecognized privilege type: ""
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('pfn_table', 'SELECT,');
 ----
 db error: ERROR: unrecognized privilege type: ""
 
 
-statement error
+statement error (22023)
 SELECT pg_has_role('pfn_group', '');
 ----
 db error: ERROR: unrecognized privilege type: ""
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('pfn_table', 'select  with grant option');
 ----
 db error: ERROR: unrecognized privilege type: "select  with grant option"
 
 
-statement error
+statement error (42703)
 SELECT has_column_privilege('pfn_indexed_b', 'a', 'SELECT');
 ----
 db error: ERROR: column "a" of relation "pfn_indexed_b" does not exist
 
 
-statement error
+statement error (42809)
 SELECT has_sequence_privilege('pfn_indexed_b', 'USAGE');
 ----
 db error: ERROR: "pfn_indexed_b" is not a sequence
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('pfn_reader', 'pfn_table', 'USAGE');
 ----
 db error: ERROR: unrecognized privilege type: "USAGE"
 
 
-statement error
+statement error (22023)
 SELECT has_column_privilege('pfn_columns', 'a', 'DELETE');
 ----
 db error: ERROR: unrecognized privilege type: "DELETE"
 
 
-statement error
+statement error (22023)
 SELECT has_any_column_privilege('pfn_columns', 'DELETE');
 ----
 db error: ERROR: unrecognized privilege type: "DELETE"
 
 
-statement error
+statement error (22023)
 SELECT has_sequence_privilege('pfn_reader', 'pfn_sequence', 'INSERT');
 ----
 db error: ERROR: unrecognized privilege type: "INSERT"
 
 
-statement error
+statement error (22023)
 SELECT has_schema_privilege('pfn_reader', 'pfn_schema', 'SELECT');
 ----
 db error: ERROR: unrecognized privilege type: "SELECT"
 
 
-statement error
+statement error (22023)
 SELECT has_function_privilege('pfn_reader', 'pfn_function(int)', 'USAGE');
 ----
 db error: ERROR: unrecognized privilege type: "USAGE"
 
 
-statement error
+statement error (22023)
 SELECT has_type_privilege('pfn_reader', 'pfn_type', 'EXECUTE');
 ----
 db error: ERROR: unrecognized privilege type: "EXECUTE"
 
 
-statement error
+statement error (22023)
 SELECT has_tablespace_privilege('pg_default', 'CONNECT');
 ----
 db error: ERROR: unrecognized privilege type: "CONNECT"
 
 
-statement error
+statement error (22023)
 SELECT pg_has_role('pfn_reader', 'pfn_group', 'SELECT');
 ----
 db error: ERROR: unrecognized privilege type: "SELECT"
@@ -593,7 +593,7 @@ not_a_type	relation_oid	large_object	null_type	null_owner
 NULL	NULL	NULL	NULL	NULL
 
 
-statement error
+statement error (42704)
 SELECT has_tablespace_privilege('pfn_nosuch', 'CREATE');
 ----
 db error: ERROR: tablespace "pfn_nosuch" does not exist
@@ -605,7 +605,7 @@ SELECT acldefault('x', 10);
 db error: ERROR: unrecognized object type abbreviation: x
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('pfn_table', 'TRUNCATE WITH GRANT');
 ----
 db error: ERROR: unrecognized privilege type: "TRUNCATE WITH GRANT"

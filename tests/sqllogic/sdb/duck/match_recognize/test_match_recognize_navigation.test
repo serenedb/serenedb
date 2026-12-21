@@ -100,7 +100,7 @@ SELECT x FROM nav MATCH_RECOGNIZE(
 1
 2
 
-statement error
+statement error (0A000)
 SELECT 1 FROM nav MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x PATTERN (A B) DEFINE A as true, B as v > LAST(FIRST(v))
 )
@@ -108,7 +108,7 @@ SELECT 1 FROM nav MATCH_RECOGNIZE(
 <REGEX>:.*Nested row pattern navigation is not supported.*
 
 
-statement error
+statement error (42P10)
 SELECT 1 FROM nav MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x PATTERN (A B) DEFINE A as true, B as v > LAST(v, i)
 )
@@ -341,17 +341,17 @@ SELECT f0, f1, l0, l1 FROM tie MATCH_RECOGNIZE(
 
 # A navigation offset is a constant, and NULL is not one of the constants it can be. Both clauses
 # turn it away the same way rather than reading it as a number.
-statement error must be a non-negative integer, not NULL
+statement error (22004) must be a non-negative integer, not NULL
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES FIRST(x, NULL) AS s PATTERN (A+)
  DEFINE A AS true)
 
-statement error must be a non-negative integer, not NULL
+statement error (22004) must be a non-negative integer, not NULL
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n PATTERN (A+) DEFINE A AS FIRST(x, NULL) > 0
 )
 
-statement error must be a non-negative integer
+statement error (22023) must be a non-negative integer
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES LAST(x, -1) AS s PATTERN (A+)
  DEFINE A AS true)
@@ -364,7 +364,7 @@ FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
 20
 
 # navigation nested behind another function is still nested navigation
-statement error Nested row pattern navigation is not supported
+statement error (0A000) Nested row pattern navigation is not supported
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n
     PATTERN (A+) DEFINE A AS FIRST(abs(LAST(x))) > 0
@@ -372,20 +372,20 @@ FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
 
 # An offset counts rows within the match, so it is compared against how many there are rather than
 # added to one end first: added first it wraps and lands back inside the match.
-statement error larger than any match can have rows
+statement error (22023) larger than any match can have rows
 FROM (VALUES (1), (2), (3)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES x AS s PATTERN (A)
     DEFINE A AS FIRST(x, 18446744073709551615) IS NOT NULL
 )
 
-statement error larger than any match can have rows
+statement error (22023) larger than any match can have rows
 FROM (VALUES (1), (2), (3)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES x AS s PATTERN (A)
     DEFINE A AS LAST(x, 18446744073709551615) IS NOT NULL
 )
 
 # the two clauses turn away the same offsets
-statement error larger than any match can have rows
+statement error (22023) larger than any match can have rows
 FROM (VALUES (1), (2), (3)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES FIRST(x, 18446744073709551615) AS s PATTERN (A+)
  DEFINE A AS true)
@@ -529,7 +529,7 @@ SELECT n, s FROM nav_define MATCH_RECOGNIZE(
 3	1
 
 # a navigation reads one row, so its expression cannot name two variables to read it from
-statement error
+statement error (42601)
 SELECT m FROM nav_mixed MATCH_RECOGNIZE(
     ORDER BY i MEASURES FIRST(A.v + B.v) AS m
     ONE ROW PER MATCH PATTERN ((A B)+ A) DEFINE A AS v < 50, B AS v >= 50
@@ -538,7 +538,7 @@ SELECT m FROM nav_mixed MATCH_RECOGNIZE(
 <REGEX>:.*FIRST\(\) reads one row of the match.*
 
 
-statement error
+statement error (42601)
 SELECT n FROM nav_mixed MATCH_RECOGNIZE(
     ORDER BY i MEASURES count(*) AS n
     ONE ROW PER MATCH PATTERN ((A B)+ A) DEFINE A AS v < 50, B AS v >= 50 AND v > LAST(A.v + B.v)
@@ -575,7 +575,7 @@ FROM (VALUES (1, 7), (2, 8)) AS t(i, v) MATCH_RECOGNIZE(
 # RUNNING and FINAL belong on the navigation a step starts from, not on the step itself
 # (ISO/IEC 19075-5 5.6.2). Trino and Oracle refuse these too.
 
-statement error
+statement error (42601)
 SELECT v FROM (VALUES (1, 10), (2, 20)) t(i, p) MATCH_RECOGNIZE (
     ORDER BY i MEASURES FINAL PREV(p) AS v ALL ROWS PER MATCH PATTERN (A+) DEFINE A AS p > 0
 )
@@ -583,7 +583,7 @@ SELECT v FROM (VALUES (1, 10), (2, 20)) t(i, p) MATCH_RECOGNIZE (
 <REGEX>:.*PREV\(\) always reads the row it steps to.*
 
 
-statement error
+statement error (42601)
 SELECT v FROM (VALUES (1, 10), (2, 20)) t(i, p) MATCH_RECOGNIZE (
     ORDER BY i MEASURES RUNNING PREV(p) AS v ALL ROWS PER MATCH PATTERN (A+) DEFINE A AS p > 0
 )
@@ -591,7 +591,7 @@ SELECT v FROM (VALUES (1, 10), (2, 20)) t(i, p) MATCH_RECOGNIZE (
 <REGEX>:.*PREV\(\) always reads the row it steps to.*
 
 
-statement error
+statement error (42601)
 SELECT v FROM (VALUES (1, 10), (2, 20)) t(i, p) MATCH_RECOGNIZE (
     ORDER BY i MEASURES FINAL NEXT(p) AS v ALL ROWS PER MATCH PATTERN (A+) DEFINE A AS p > 0
 )
@@ -655,7 +655,7 @@ SELECT rn, c FROM pstep MATCH_RECOGNIZE(
 4	a
 5	a
 
-statement error
+statement error (42601)
 SELECT rn FROM pstep MATCH_RECOGNIZE(
     ORDER BY rn MEASURES count(*) AS n PATTERN (A+) DEFINE A as PREV(FINAL LAST(A.price)) > 0
 )

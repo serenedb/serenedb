@@ -63,13 +63,13 @@ id	l	b	d
 2	{3}	f	2024-03-04
 
 
-statement error
+statement error (22P02)
 COPY back FROM '${__TEST_DIR__}/rendered_duckdb.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer[]: "[1, 2]"
 
 
-statement error
+statement error (22023)
 COPY back FROM '${__TEST_DIR__}/rendered_pg.csv' (FORMAT csv, RENDERING sql);
 ----
 db error: ERROR: RENDERING must be 'duckdb' or 'postgres', got 'sql'
@@ -84,7 +84,7 @@ COPY (SELECT ('1' || chr(9) || 'x' || chr(10) || '\\N' || chr(9) || 'y' || chr(1
 TO '${__TEST_DIR__}/rendered_ints.txt' (FORMAT BLOB);
 
 
-statement error (Could not convert string 'abc' to INTEGER|invalid input syntax for type integer: "abc")
+statement error (22P02) (Could not convert string 'abc' to INTEGER|invalid input syntax for type integer: "abc")
 COPY rendered_ints FROM '${__TEST_DIR__}/rendered_ints.txt' (FORMAT text, RENDERING duckdb);
 
 
@@ -154,7 +154,7 @@ n
 2
 
 
-query error
+query error (22P02)
 SELECT b FROM read_json('${__TEST_DIR__}/rendered.json', columns = {'b': 'BOOLEAN'});
 ----
 db error: ERROR: JSON transform error in file "<slt:ignore>/rendered.json", in line 1: Could not convert string '"on"' to BOOLEAN
@@ -168,7 +168,7 @@ b
 t
 
 
-statement error
+statement error (22P02)
 SELECT n FROM read_json('${__TEST_DIR__}/rendered.json', columns = {'n': 'INTEGER'}, rendering = 'postgres');
 ----
 db error: ERROR: JSON transform error in file "<slt:ignore>/rendered.json", in line 1: invalid input syntax for type integer: "1.5"
@@ -222,7 +222,7 @@ l	b
 {1,2}	t
 
 
-statement error
+statement error (22023)
 SET sdb_rendering = 'sql';
 ----
 db error: ERROR: invalid value for parameter "sdb_rendering": "sql"

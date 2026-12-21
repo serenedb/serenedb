@@ -52,7 +52,7 @@ statement ok
 SET sdb_faults = 'catalog_append_fails';
 
 connection after_create
-statement error
+statement error (58030)
 CREATE TABLE cw_refused (a INTEGER);
 ----
 db error: ERROR: catalog WAL: could not append the transaction
@@ -82,7 +82,7 @@ statement ok
 SET debug_force_commit_failure = true;
 
 connection after_create
-statement error
+statement error (40001)
 CREATE TABLE cw_forced (a INTEGER);
 ----
 db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
@@ -201,7 +201,7 @@ a	note	b
 3	n3	7
 
 connection after_gap_drop_col
-statement error
+statement error (42703)
 SELECT s FROM cw_wide;
 ----
 db error: ERROR: Referenced column "s" not found in FROM clause!
@@ -303,7 +303,7 @@ statement ok
 INSERT INTO aw VALUES (1), (2), (500);
 
 connection after_drop
-statement error
+statement error (23514)
 ALTER TABLE aw ADD CONSTRAINT aw_big CHECK (x > 100);
 
 connection after_drop
@@ -370,7 +370,7 @@ count
 
 # The primary key came through the rewrite with it.
 connection after_compact_create
-statement error
+statement error (23505)
 INSERT INTO cw_pin VALUES (1, 'dup');
 
 

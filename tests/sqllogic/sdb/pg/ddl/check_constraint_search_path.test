@@ -28,7 +28,7 @@ statement count 1
 INSERT INTO guard.people VALUES (21);
 
 
-statement error (?i)(check|constraint|violates)
+statement error (23514) (?i)(check|constraint|violates)
 INSERT INTO guard.people VALUES (5);
 
 
@@ -36,7 +36,7 @@ statement count 1
 UPDATE guard.people SET age = 42;
 
 
-statement error (?i)(check|constraint|violates)
+statement error (23514) (?i)(check|constraint|violates)
 UPDATE guard.people SET age = 5;
 
 

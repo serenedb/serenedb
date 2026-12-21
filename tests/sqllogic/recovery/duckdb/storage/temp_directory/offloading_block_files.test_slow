@@ -22,5 +22,5 @@ SET max_temp_directory_size = '1GB';
 statement ok
 SET memory_limit = '1GB';
 
-statement error failed to offload data block of size
+statement error (53400) failed to offload data block of size
 SELECT * FROM tbl ORDER BY random_value;

@@ -17,7 +17,7 @@ statement ok
 INSERT INTO nss1.nss2.nss_t (a) VALUES (1);
 
 
-statement error
+statement error (2BP01)
 ALTER SCHEMA nss1.nss2 RENAME TO nss3;
 ----
 db error: ERROR: Cannot alter entry "nss2" because there are entries that depend on it.
@@ -25,7 +25,7 @@ table "nss_t" depends on sequence "nss_t_id_seq".
 Drop the dependent entries first and recreate them after the change.
 
 
-statement error
+statement error (2BP01)
 ALTER SCHEMA nss1 RENAME TO nssm1;
 ----
 db error: ERROR: Cannot alter entry "nss1" because there are entries that depend on it.
@@ -33,7 +33,7 @@ table "nss_t" depends on sequence "nss_t_id_seq".
 Drop the dependent entries first and recreate them after the change.
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE nss1.nss2.nss_t SET SCHEMA public;
 ----
 db error: ERROR: Cannot alter entry "nss_t" because there are entries that depend on it.
@@ -85,7 +85,7 @@ statement ok
 CREATE VIEW nss_i4.nss_i3.nss_v AS SELECT a FROM nss_i4.nss_i3.nss_i;
 
 
-statement error
+statement error (2BP01)
 ALTER SCHEMA nss_i4.nss_i3 RENAME TO nss_i5;
 ----
 db error: ERROR: Cannot alter entry "nss_i3" because there are entries that depend on it.
@@ -101,7 +101,7 @@ statement ok
 CREATE VIEW nss_i4.nss_i3.nss_v2 AS SELECT nss_i.a FROM nss_i4.nss_i3.nss_i JOIN nss_i4.nss_i3.nss_j ON nss_i.a = nss_j.a;
 
 
-statement error
+statement error (2BP01)
 ALTER SCHEMA nss_i4 RENAME TO nss_i9;
 ----
 db error: ERROR: Cannot alter entry "nss_i4" because there are entries that depend on it.
@@ -142,7 +142,7 @@ statement ok
 CREATE TRIGGER nss_trg AFTER INSERT ON nss_g1.nss_g2.nss_src FOR EACH ROW INSERT INTO nss_g1.nss_g2.nss_log VALUES (NEW.v);
 
 
-statement error
+statement error (2BP01)
 ALTER SCHEMA nss_g1.nss_g2 RENAME TO nss_g3;
 ----
 db error: ERROR: Cannot alter entry "nss_g2" because there are entries that depend on it.
@@ -206,7 +206,7 @@ statement ok
 CREATE TABLE nss_d1.nss_d2.nss_d3.nss_dt (id SERIAL, a INT);
 
 
-statement error
+statement error (2BP01)
 ALTER SCHEMA nss_d1 RENAME TO nss_d9;
 ----
 db error: ERROR: Cannot alter entry "nss_d1" because there are entries that depend on it.

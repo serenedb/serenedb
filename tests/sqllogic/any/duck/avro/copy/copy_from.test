@@ -24,7 +24,7 @@ Not implemented Error: COPY FROM is not supported for FORMAT "avro"
 
 # DUCKDB_ERROR: Not implemented Error: COPY FROM is not supported for FORMAT "avro"
 skipif duckdb
-statement error
+statement error (0A000)
 COPY target FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro, ROOT_NAME 'r');
 
 
@@ -41,7 +41,7 @@ Not implemented Error: COPY FROM is not supported for FORMAT "avro"
 
 # DUCKDB_ERROR: Not implemented Error: COPY FROM is not supported for FORMAT "avro"
 skipif duckdb
-statement error
+statement error (22P04)
 COPY narrow FROM '${__TEST_DIR__}/copy_from.avro' (FORMAT avro);
 
 

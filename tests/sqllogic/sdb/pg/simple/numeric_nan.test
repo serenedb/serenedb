@@ -1,16 +1,16 @@
-statement error
+statement error (0A000)
 SELECT 'NaN'::NUMERIC(10, 2);
 ----
 db error: ERROR: Could not convert string "NaN" to DECIMAL(10,2)
 
 
-statement error
+statement error (0A000)
 SELECT ' nan '::NUMERIC;
 ----
 db error: ERROR: Could not convert string " nan " to DECIMAL(38,10)
 
 
-statement error
+statement error (0A000)
 SELECT 'NaN'::FLOAT8::NUMERIC(10, 2);
 ----
 db error: ERROR: Could not cast value nan to DECIMAL(10,2)

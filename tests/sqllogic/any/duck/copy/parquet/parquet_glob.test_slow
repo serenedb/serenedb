@@ -64,7 +64,7 @@ FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/glob3/*/dir/*.p
 3	\\x63
 
 # schema mismatch in parquet glob
-statement error
+statement error (22P04)
 select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/*.parquet')
 ----
 <REGEX>:.*Failed to read file.*
@@ -87,7 +87,7 @@ SELECT * FROM vals ORDER BY 1
 statement ok
 CREATE TABLE vals2 (i INTEGER, j INTEGER)
 
-statement error
+statement error (58P01)
 COPY vals2 FROM '*/sql/*/parquet/*/glob/t?.parquet' (FORMAT PARQUET);
 ----
 <REGEX>:.*No files found that match the pattern.*

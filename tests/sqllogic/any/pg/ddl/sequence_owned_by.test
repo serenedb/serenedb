@@ -25,7 +25,7 @@ n
 1
 
 
-statement error
+statement error (42703)
 ALTER SEQUENCE ob_s OWNED BY ob_t.nope
 
 
@@ -37,7 +37,7 @@ statement ok
 DROP TABLE ob_t
 
 
-statement error
+statement error (42P01)
 SELECT nextval('ob_s')
 
 
@@ -65,7 +65,7 @@ statement ok
 DROP TABLE ob_t2
 
 
-statement error
+statement error (42P01)
 SELECT nextval('ob_s2')
 
 
@@ -84,7 +84,7 @@ statement ok
 CREATE TABLE ob_other.t (id INT)
 
 
-statement error
+statement error (55000)
 ALTER SEQUENCE ob_s3 OWNED BY ob_other.t.id
 
 
@@ -167,7 +167,7 @@ statement ok
 DROP TABLE pd_t
 
 
-statement error
+statement error (42P01)
 SELECT nextval('public.pd_t_id_seq')
 
 
@@ -246,7 +246,7 @@ statement ok
 ALTER TABLE ob_def RENAME a TO r
 
 
-statement error (?i)cannot drop .*ob_def_a_seq.* because .*depend on it
+statement error (2BP01) (?i)cannot drop .*ob_def_a_seq.* because .*depend on it
 DROP SEQUENCE ob_def_a_seq
 
 
@@ -254,7 +254,7 @@ statement ok
 DROP SEQUENCE ob_def_a_seq CASCADE
 
 
-statement error (null value in column "r" of relation "ob_def" violates not-null constraint|NOT NULL constraint failed: ob_def\.r)
+statement error (23502) (null value in column "r" of relation "ob_def" violates not-null constraint|NOT NULL constraint failed: ob_def\.r)
 INSERT INTO ob_def (b) VALUES (1)
 
 
@@ -332,7 +332,7 @@ statement ok
 ALTER TABLE ob_col ALTER c SET DEFAULT nextval('ob_col_a_seq')
 
 
-statement error (?i)cannot drop .* because .*depend on it
+statement error (2BP01) (?i)cannot drop .* because .*depend on it
 ALTER TABLE ob_col DROP COLUMN a
 
 
@@ -366,7 +366,7 @@ statement ok
 CREATE TABLE ob_user (x int DEFAULT nextval('ob_owner_a_seq'))
 
 
-statement error (?i)cannot drop .* because .*depend on it
+statement error (2BP01) (?i)cannot drop .* because .*depend on it
 ALTER TABLE ob_owner DROP COLUMN a
 
 

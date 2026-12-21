@@ -72,7 +72,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # macro should be gone
-statement error
+statement error (42883)
 select test(4, 2)
 ----
 <REGEX>:.*does not exist.*

@@ -11,14 +11,14 @@ CREATE VIEW vw2 AS SELECT 1729 AS i
 
 # Renaming a non existing view
 # serened words this error as DuckDB does
-statement error
+statement error (42P01)
 ALTER VIEW non_view RENAME TO vw
 ----
 <REGEX>:.*(relation "non_view" does not exist|View with name non_view does not exist!).*
 
 
 # rename to an already existing view
-statement error
+statement error (42P07)
 ALTER VIEW vw2 RENAME TO vw
 ----
 db error: ERROR: relation "vw" already exists

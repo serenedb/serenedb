@@ -17,7 +17,7 @@ GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO csop_alice;
 
 
 connection c_alice user=csop_alice password=csop_pw
-statement error
+statement error (08001)
 CREATE SERVER csop_srv FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}', password 'csop');
 ----
@@ -36,7 +36,7 @@ CREATE SERVER csop_srv FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
 
 
-statement error
+statement error (2F003)
 ALTER SERVER csop_srv OWNER TO csop_alice;
 ----
 db error: ERROR: password is required
@@ -64,7 +64,7 @@ CREATE SERVER csop_pw FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}', password 'csop');
 
 
-statement error
+statement error (08001)
 ALTER SERVER csop_pw OWNER TO csop_alice;
 ----
 db error: ERROR: <slt:ignore>authentication method requirement "password,md5,scram-sha-256" failed: server did not complete authentication<slt:ignore>
@@ -74,7 +74,7 @@ statement ok
 ALTER SERVER csop_pw OWNER TO csop_root;
 
 
-statement error
+statement error (08001)
 ALTER ROLE csop_root NOSUPERUSER;
 ----
 db error: ERROR: <slt:ignore>authentication method requirement "password,md5,scram-sha-256" failed: server did not complete authentication<slt:ignore>

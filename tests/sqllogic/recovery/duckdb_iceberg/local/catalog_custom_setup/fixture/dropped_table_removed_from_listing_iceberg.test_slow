@@ -72,7 +72,7 @@ ORDER BY table_name;
 listing_prune_kept
 
 # The dropped table must also be gone for a direct lookup, not just a listing.
-statement error
+statement error (42P01)
 SELECT * FROM reader_catalog.default.listing_prune_dropped;
 ----
 <REGEX>:.*listing_prune_dropped.*

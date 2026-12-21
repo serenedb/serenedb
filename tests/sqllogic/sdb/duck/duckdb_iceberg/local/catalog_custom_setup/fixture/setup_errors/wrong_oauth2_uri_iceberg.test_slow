@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-statement error
+statement error (22023)
 attach '' as my_datalake (
 	TYPE ICEBERG,
 	AUTHORIZATION_TYPE 'oauth2'
@@ -10,7 +10,7 @@ attach '' as my_datalake (
 <slt:ignore>AUTHORIZATION_TYPE is 'oauth2', yet no 'secret' was provided, and no client_id+client_secret were provided. Please provide one of the listed options or change the 'authorization_type'.<slt:ignore>
 
 
-statement error
+statement error (22023)
 attach '' as my_datalake (
 	TYPE ICEBERG,
 	AUTHORIZATION_TYPE 'oauth2',
@@ -20,7 +20,7 @@ attach '' as my_datalake (
 <slt:ignore>AUTHORIZATION_TYPE is 'oauth2', yet no 'oauth2_server_uri' was provided, and no 'uri' was provided to fall back on. Please provide one or change the 'authorization_type'.<slt:ignore>
 
 
-statement error Missing required parameter 'client_secret' for authorization_type 'oauth2'
+statement error (22023) Missing required parameter 'client_secret' for authorization_type 'oauth2'
 attach '' as my_datalake (
 	TYPE ICEBERG,
 	AUTHORIZATION_TYPE 'oauth2',
@@ -28,7 +28,7 @@ attach '' as my_datalake (
 	oauth2_server_uri 'test'
 )
 
-statement error
+statement error (42601)
 attach '' as my_datalake (
 	TYPE ICEBERG,
 	AUTHORIZATION_TYPE 'oauth2',

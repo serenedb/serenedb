@@ -163,7 +163,7 @@ insert into my_datalake.default_${__DATABASE__}.test_reset_sorted_by_drop_column
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_reset_sorted_by_drop_column SET SORTED BY (a DESC NULLS FIRST);
 
-statement error
+statement error (2BP01)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_reset_sorted_by_drop_column DROP COLUMN a;
 ----
 <REGEX>:.*sort order.*a.*
@@ -196,7 +196,7 @@ insert into my_datalake.default_${__DATABASE__}.test_reset_sorted_by_alter_type 
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_reset_sorted_by_alter_type SET SORTED BY (a DESC NULLS FIRST);
 
-statement error
+statement error (0A000)
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_reset_sorted_by_alter_type ALTER a TYPE BIGINT;
 ----
 <REGEX>:.*sort order.*a.*

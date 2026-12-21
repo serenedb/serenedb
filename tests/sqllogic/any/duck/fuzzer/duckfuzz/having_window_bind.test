@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 call dbgen(sf=0);
 
-statement error HAVING clause cannot contain window functions
+statement error (42P20) HAVING clause cannot contain window functions
 SELECT
 	DISTINCT c7,
 	(c3 < NULL),

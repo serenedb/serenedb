@@ -12,7 +12,7 @@ insert into index_tbl values (5, 3);
 statement ok
 create unique index other_index on index_tbl(i);
 
-statement error
+statement error (23505)
 insert into index_tbl values (5, 5);
 
 query
@@ -22,7 +22,7 @@ select * from index_tbl;
 
 # TODO: Indexes are only checked as part of committing a transaction, not in the Insert, so we currently can't support the
 # ON CONFLICT ON CONSTRAINT <constraint_name> syntax
-statement error
+statement error (0A000)
 insert into index_tbl values (5, 10) on conflict on constraint other_index do update set j = excluded.j;
 ----
 <REGEX>:.*ON CONSTRAINT conflict target is not supported yet.*

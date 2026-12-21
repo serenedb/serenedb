@@ -97,7 +97,7 @@ j
 { "b" : 2 }
 
 
-statement error
+statement error (22004)
 SELECT json_object_agg(k, v) FROM (VALUES (NULL::text, 1)) t(k, v);
 ----
 db error: ERROR: null value not allowed for object key
@@ -110,13 +110,13 @@ j
 { "a" : 1 }
 
 
-statement error
+statement error (22004)
 SELECT json_object_agg_strict(k, v) FROM (VALUES (NULL::text, NULL::int)) t(k, v);
 ----
 db error: ERROR: null value not allowed for object key
 
 
-statement error
+statement error (22030)
 SELECT json_object_agg_unique(k, v) FROM (VALUES ('a', 1), ('a', 2)) t(k, v);
 ----
 db error: ERROR: duplicate JSON object key value: "a"

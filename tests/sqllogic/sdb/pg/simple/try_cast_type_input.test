@@ -44,25 +44,25 @@ bytes	schema
 NULL	NULL
 
 
-statement error
+statement error (22023)
 SELECT CAST('\xzz' AS bytea);
 ----
 db error: ERROR: invalid hexadecimal digit: "z"
 
 
-statement error
+statement error (42P01)
 SELECT CAST('try_cast_nosuch' AS regclass);
 ----
 db error: ERROR: relation "try_cast_nosuch" does not exist
 
 
-statement error
+statement error (22P02)
 SELECT CAST('16/B374D84G' AS pg_lsn);
 ----
 db error: ERROR: invalid input syntax for type pg_lsn: "16/B374D84G"
 
 
-statement error
+statement error (22P02)
 SELECT CAST('10.1.2.3/16' AS cidr);
 ----
 db error: ERROR: invalid cidr value: "10.1.2.3/16"

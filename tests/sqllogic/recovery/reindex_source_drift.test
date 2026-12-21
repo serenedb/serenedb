@@ -74,7 +74,7 @@ statement ok
 SET sdb_faults = 'pause_reindex_before_pass';
 
 connection reindexer
-statement async error
+statement async error (42704)
 REINDEX INDEX rsd_dropped_idx;
 ----
 db error: ERROR: REINDEX: source index "rsd_dropped_idx" vanished mid-refresh

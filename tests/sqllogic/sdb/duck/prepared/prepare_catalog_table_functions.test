@@ -19,7 +19,7 @@ EXECUTE p
 statement ok
 DROP TABLE t
 
-statement error
+statement error (42P01)
 EXECUTE p
 ----
 <REGEX>:.*t does not exist.*

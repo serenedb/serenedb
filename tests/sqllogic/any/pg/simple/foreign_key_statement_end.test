@@ -30,7 +30,7 @@ parents	children
 0	0
 
 
-statement error
+statement error (23503)
 WITH c AS (INSERT INTO fks_child VALUES (2, 20) RETURNING id)
 INSERT INTO fks_parent VALUES (21);
 ----
@@ -61,7 +61,7 @@ statement ok
 INSERT INTO fks_perm_child VALUES (2, 1);
 
 
-statement error violates foreign key constraint "fks_perm_child_x_y_fkey"
+statement error (23503) violates foreign key constraint "fks_perm_child_x_y_fkey"
 INSERT INTO fks_perm_child VALUES (1, 2);
 
 
@@ -116,11 +116,11 @@ statement ok
 INSERT INTO fks_both_child VALUES (2, 1);
 
 
-statement error violates foreign key constraint "fks_both_child_a_b_fkey"
+statement error (23503) violates foreign key constraint "fks_both_child_a_b_fkey"
 INSERT INTO fks_both_child VALUES (1, 2);
 
 
-statement error cannot drop constraint fks_both_parent_x_y_key on table fks_both_parent because other objects depend on it
+statement error (2BP01) cannot drop constraint fks_both_parent_x_y_key on table fks_both_parent because other objects depend on it
 ALTER TABLE fks_both_parent DROP CONSTRAINT fks_both_parent_x_y_key;
 
 
@@ -128,7 +128,7 @@ statement ok
 ALTER TABLE fks_both_parent DROP CONSTRAINT fks_both_parent_y_x_key;
 
 
-statement error (must not contain duplicates|does not have a primary key or unique constraint)
+statement error (42830) (must not contain duplicates|does not have a primary key or unique constraint)
 CREATE TABLE fks_both_twice (a int, b int, FOREIGN KEY (a, b) REFERENCES fks_both_parent (x, x));
 
 

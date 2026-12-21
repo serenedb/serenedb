@@ -94,7 +94,7 @@ statement ok
 GRANT SELECT ON rcgo_t TO rcgo_bob;
 
 
-statement error
+statement error (0LP01)
 GRANT SELECT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
 ----
 db error: ERROR: grant options cannot be granted back to your own grantor
@@ -108,7 +108,7 @@ statement ok
 SET ROLE rcgo_carol;
 
 
-statement error
+statement error (0LP01)
 GRANT SELECT ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
 ----
 db error: ERROR: grant options cannot be granted back to your own grantor
@@ -118,7 +118,7 @@ statement ok
 SET ROLE rcgo_alice;
 
 
-statement error
+statement error (2BP01)
 REVOKE SELECT ON rcgo_t FROM rcgo_bob;
 ----
 db error: ERROR: dependent privileges exist
@@ -226,7 +226,7 @@ statement ok
 SET ROLE rcgo_carol;
 
 
-statement error
+statement error (0LP01)
 GRANT SELECT (a) ON rcgo_t TO rcgo_bob WITH GRANT OPTION;
 ----
 db error: ERROR: grant options cannot be granted back to your own grantor

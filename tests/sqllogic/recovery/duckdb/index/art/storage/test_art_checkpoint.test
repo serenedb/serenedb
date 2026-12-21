@@ -25,7 +25,7 @@ SELECT 1;
 
 # Trigger a constraint violation.
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1);
 
 

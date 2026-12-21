@@ -1,8 +1,8 @@
-query error
+query error (42601)
 SELECT (SELECT 1000 - 7, 'we are more than one');
 
 
-query error
+query error (42601)
 SELECT *
 FROM
 (
@@ -12,7 +12,7 @@ WHERE name NOT IN (VALUES ('pudge', 993), ('clickclack', 228));
 
 
 skipif serenedb
-statement error syntax error at or near "\)"
+statement error (42601) syntax error at or near "\)"
 SELECT 1 IN ();
 
 
@@ -33,7 +33,7 @@ f	t	f
 
 
 skipif serenedb
-statement error syntax error at or near "ROW"
+statement error (42601) syntax error at or near "ROW"
 SELECT 1 IN ROW(1, 2);
 
 

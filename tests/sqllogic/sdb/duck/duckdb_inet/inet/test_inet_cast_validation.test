@@ -3,7 +3,7 @@ control comparemode duckdb
 
 # description: Casts from JSON, VARIANT and ROW to INET validate the value like the STRUCT cast
 
-statement error
+statement error (22P02)
 SELECT '{"ip_type": 3, "address": 5, "mask": 32}'::JSON::INET
 ----
 <slt:ignore>Invalid INET value: ip_type must be 1 (IPv4) or 2 (IPv6)<slt:ignore>
@@ -14,13 +14,13 @@ SELECT '{"ip_type": 1, "address": null, "mask": 32}'::JSON::INET, ROW(1, NULL, 3
 ----
 NULL	NULL	NULL
 
-statement error
+statement error (22P02)
 SELECT {'ip_type': 3, 'address': 5, 'mask': 32}::VARIANT::INET
 ----
 <slt:ignore>Invalid INET value: ip_type must be 1 (IPv4) or 2 (IPv6)<slt:ignore>
 
 
-statement error Invalid INET value: the IPv4 mask exceeds 32
+statement error (22P02) Invalid INET value: the IPv4 mask exceeds 32
 SELECT ROW(1, 5, 33)::INET
 
 query

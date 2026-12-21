@@ -15,5 +15,5 @@ statement ok
 SET TimeZone='America/New_York'
 
 # non-allowed extension setting is still locked
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 SET Calendar='japanese'

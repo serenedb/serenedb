@@ -54,7 +54,7 @@ statement ok
 INSERT INTO sigpriv_pids SELECT 'target', pg_backend_pid();
 
 connection c_sigpriv_reader user=sigpriv_reader password=sigpriv_reader_pw
-statement error
+statement error (42501)
 SELECT pg_cancel_backend(pid) FROM sigpriv_pids WHERE who = 'superuser';
 ----
 db error: ERROR: permission denied to cancel query
@@ -62,7 +62,7 @@ DETAIL: Only roles with the SUPERUSER attribute may cancel queries of roles with
 
 
 connection c_sigpriv_reader user=sigpriv_reader password=sigpriv_reader_pw
-statement error
+statement error (42501)
 SELECT pg_terminate_backend(pid) FROM sigpriv_pids WHERE who = 'superuser';
 ----
 db error: ERROR: permission denied to terminate process
@@ -70,7 +70,7 @@ DETAIL: Only roles with the SUPERUSER attribute may terminate processes of roles
 
 
 connection c_sigpriv_reader user=sigpriv_reader password=sigpriv_reader_pw
-statement error
+statement error (42501)
 SELECT pg_cancel_backend(pid) FROM sigpriv_pids WHERE who = 'target';
 ----
 db error: ERROR: permission denied to cancel query
@@ -78,7 +78,7 @@ DETAIL: Only roles with privileges of the role whose query is being canceled or 
 
 
 connection c_sigpriv_reader user=sigpriv_reader password=sigpriv_reader_pw
-statement error
+statement error (42501)
 SELECT pg_terminate_backend(pid) FROM sigpriv_pids WHERE who = 'target';
 ----
 db error: ERROR: permission denied to terminate process
@@ -93,7 +93,7 @@ cancelled	terminated
 f	NULL
 
 connection c_sigpriv_noinherit user=sigpriv_noinherit password=sigpriv_noinherit_pw
-statement error
+statement error (42501)
 SELECT pg_cancel_backend(pid) FROM sigpriv_pids WHERE who = 'target';
 ----
 db error: ERROR: permission denied to cancel query

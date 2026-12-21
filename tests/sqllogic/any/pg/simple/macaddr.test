@@ -14,19 +14,19 @@ colon	dash	half_colon	half_dash	dot	pair_dash	bare	short_upper
 08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03
 
 
-statement error
+statement error (22P02)
 SELECT '08:00:2b:01:02'::macaddr;
 ----
 db error: ERROR: invalid input syntax for type macaddr: "08:00:2b:01:02"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT '08:00:2b:01:02:03:04'::macaddr;
 ----
 db error: ERROR: invalid input syntax for type macaddr: "08:00:2b:01:02:03:04"<slt:ignore>
 
 
-statement error
+statement error (22003)
 SELECT '100:0:2b:1:2:3'::macaddr;
 ----
 db error: ERROR: invalid octet value in "macaddr" value: "100:0:2b:1:2:3"<slt:ignore>
@@ -42,13 +42,13 @@ from_six	colon	dot	bare
 08:00:2b:ff:fe:01:02:03	08:00:2b:01:02:03:04:05	08:00:2b:01:02:03:04:05	08:00:2b:01:02:03:04:05
 
 
-statement error
+statement error (22P02)
 SELECT '08:00-2b:01:02:03'::macaddr8;
 ----
 db error: ERROR: invalid input syntax for type macaddr8: "08:00-2b:01:02:03"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT '08:00:2b:01:02:03:04'::macaddr8;
 ----
 db error: ERROR: invalid input syntax for type macaddr8: "08:00:2b:01:02:03:04"<slt:ignore>
@@ -64,7 +64,7 @@ widened	narrowed	widened_fn	narrowed_fn
 08:00:2b:ff:fe:01:02:03	08:00:2b:01:02:03	08:00:2b:ff:fe:01:02:03	08:00:2b:01:02:03
 
 
-statement error
+statement error (22003)
 SELECT '08:00:2b:01:02:03:04:05'::macaddr8::macaddr;
 ----
 db error: ERROR: macaddr8 data out of range to convert to macaddr<slt:ignore>
@@ -210,7 +210,7 @@ a	b	c	d	e	f
 08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03	08:00:2b:01:02:03:04:05	08:00:2b:ff:fe:01:02:03	08:00:2b:01:02:03:04:05
 
 
-statement error
+statement error (22003)
 SELECT '-1:0:2b:1:2:3'::macaddr;
 ----
 db error: ERROR: invalid octet value in "macaddr" value: "-1:0:2b:1:2:3"

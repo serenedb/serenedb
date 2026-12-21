@@ -47,15 +47,15 @@ statement ok
 SET sdb_faults = 'catalog_append_fails';
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 CREATE TABLE cafv_refused1 (a INTEGER);
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 CREATE DATABASE cafv_refused_db;
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 DROP TABLE cafv_t;
 
 
@@ -71,11 +71,11 @@ statement ok
 INSERT INTO cafv_other.public.cafv_r VALUES (2);
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 COMMIT;
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 CREATE ROLE cafv_refused_role;
 
 

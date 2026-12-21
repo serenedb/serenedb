@@ -39,7 +39,7 @@ SELECT id, v, v + 1 AS w FROM dsf_snap.public.dsf_t
 id	v	w
 1	5	6
 
-statement error
+statement error (23514)
 SELECT 50::dsf_pos
 ----
 db error: ERROR: value for domain dsf_pos violates check constraint "dsf_pos_small"

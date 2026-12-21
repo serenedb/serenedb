@@ -37,21 +37,21 @@ FROM "flights"
 GROUP BY "dest"
 
 # Wrong number of arguments for PERCENTILE_DISC
-statement error
+statement error (42883)
 select percentile_disc() within group(order by i) from generate_series(0,100) tbl(i);
 
-statement error
+statement error (42883)
 select percentile_disc(0.25, 0.5) within group(order by i) from generate_series(0,100) tbl(i);
 
 # Wrong number of arguments for PERCENTILE_CONT
-statement error
+statement error (42883)
 select percentile_cont() within group(order by i) from generate_series(0,100) tbl(i);
 
-statement error
+statement error (42883)
 select percentile_cont(0.25, 0.5) within group(order by i) from generate_series(0,100) tbl(i);
 
 # NaN is not allowed
-statement error
+statement error (22003)
 SELECT percentile_disc(CAST('NaN' AS REAL)) WITHIN GROUP (ORDER BY 1);
 
 # Empty list is also not allowed
@@ -59,19 +59,19 @@ statement error
 SELECT percentile_disc([]) WITHIN GROUP (ORDER BY LAST);
 
 # Wrong number of arguments for MODE
-statement error
+statement error (42883)
 select mode(0.25) within group(order by i) from generate_series(0,100) tbl(i);
 
 # No function matches the given name and argument types 'quantile_disc(BIGINT, VARCHAR)'
-statement error
+statement error (22P02)
 select percentile_disc('duck') within group(order by i) from generate_series(0,100) tbl(i);
 
 # No function matches the given name and argument types 'quantile_cont(BIGINT, VARCHAR)'
-statement error
+statement error (22P02)
 select percentile_cont('duck') within group(order by i) from generate_series(0,100) tbl(i);
 
 # aggregate function calls cannot be nested
-statement error
+statement error (42803)
 SELECT percentile_disc(sum(1)) WITHIN GROUP (ORDER BY 1 DESC);
 
 # Negative fractions are not allowed

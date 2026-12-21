@@ -32,7 +32,7 @@ ALTER ROLE cr_babsky CREATEROLE;
 
 # A plain role (no CREATEROLE) is refused.
 connection c_ved user=cr_vedernikoff password=cr_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE ROLE cr_clickclack;
 ----
 db error: ERROR: permission denied to create role<slt:ignore>

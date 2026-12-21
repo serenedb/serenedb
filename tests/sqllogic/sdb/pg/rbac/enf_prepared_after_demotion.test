@@ -24,7 +24,7 @@ ALTER ROLE epd_kostya NOSUPERUSER;
 
 
 connection c_epd user=epd_kostya password=epd_pw
-statement error
+statement error (42501)
 EXECUTE epd_databases;
 ----
 db error: ERROR: permission denied for function sdb_databases

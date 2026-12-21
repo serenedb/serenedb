@@ -5,5 +5,5 @@ show-column-names false
 statement ok
 CREATE TABLE t1(c2 AS (1) VIRTUAL, c1 TIME WITH TIME ZONE);
 
-statement error generated columns
+statement error (0A000) generated columns
 ALTER TABLE t1 ALTER c1 TYPE TIME USING(c2);

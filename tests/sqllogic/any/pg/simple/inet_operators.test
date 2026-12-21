@@ -52,17 +52,17 @@ SELECT '10.0.0.0/8'::cidr << '0.0.0.0/0'::cidr AS cidr_lt, '10.0.0.0/8'::cidr >>
 cidr_lt	cidr_gt_inet	cidr_overlap
 t	t	t
 
-statement error
+statement error (22023)
 SELECT '10.1.2.3'::inet & '::1'::inet;
 ----
 db error: ERROR: cannot AND inet values of different sizes
 
 
-statement error
+statement error (22023)
 SELECT '10.1.2.3'::inet | '::1'::inet;
 ----
 db error: ERROR: cannot OR inet values of different sizes
 
 
-statement error (operator is not unique|Could not choose a best candidate function)
+statement error (42725) (operator is not unique|Could not choose a best candidate function)
 SELECT '10.0.0.0/8' << '10.0.0.0/7';

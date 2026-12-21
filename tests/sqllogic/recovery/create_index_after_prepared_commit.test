@@ -25,7 +25,7 @@ statement ok
 SET sdb_faults = 'search_commit_prepared';
 
 connection ciapc_writer
-statement async error
+statement async error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update

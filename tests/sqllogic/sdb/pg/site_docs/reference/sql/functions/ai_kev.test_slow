@@ -326,7 +326,7 @@ FROM (
 answered	skipped	problems_first
 3	1	t
 
-statement error ai_system_one: requires at least two criteria for type "choice"
+statement error (22023) ai_system_one: requires at least two criteria for type "choice"
 SELECT ai_system_one('x', 'q', choice := ['only'], secret_name := 'local_system_one_${__DATABASE__}');
 
 # DOCS_TEST: generated_column

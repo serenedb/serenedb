@@ -125,7 +125,7 @@ CREATE UNIQUE INDEX iebo_codes_key ON iebo_codes USING inverted (id, code includ
 statement ok
 INSERT INTO iebo_codes VALUES (1, 'a', 'x'), (1, 'b', 'y');
 
-statement error
+statement error (23505)
 INSERT INTO iebo_codes VALUES (1, 'a', 'z');
 ----
 db error: ERROR: duplicate key value violates unique constraint "iebo_codes_key"
@@ -135,7 +135,7 @@ DETAIL: Key (id, code)=(1, a) already exists.
 statement ok
 CREATE UNIQUE INDEX iebo_codes_code ON iebo_codes USING inverted (code included);
 
-statement error
+statement error (23505)
 INSERT INTO iebo_codes VALUES (2, 'a', 'w');
 ----
 db error: ERROR: duplicate key value violates unique constraint "iebo_codes_code"

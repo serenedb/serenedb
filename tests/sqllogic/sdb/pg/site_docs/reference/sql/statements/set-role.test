@@ -68,7 +68,7 @@ none
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: role "doc_no_such_role" does not exist
+statement error (22023) db error: ERROR: role "doc_no_such_role" does not exist
 SET ROLE doc_no_such_role;
 
 # DOCS_TEST: example_008

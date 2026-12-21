@@ -3,7 +3,7 @@ show-column-names false
 # description: Test entropy function
 
 #Corner cases
-statement error
+statement error (42883)
 select entropy()
 
 query
@@ -16,7 +16,7 @@ select entropy(1)
 ----
 0
 
-statement error
+statement error (42883)
 select entropy(*)
 
 statement ok

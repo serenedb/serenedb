@@ -5,7 +5,7 @@ control substitution on
 foreach framing ROWS RANGE GROUPS
 
 # serened starts this error with a capital letter
-statement error
+statement error (42P20)
 SELECT COUNT(*) OVER (ORDER BY x ${framing} 1 FOLLOWING)
 FROM (VALUES (1)) t(x);
 ----
@@ -13,7 +13,7 @@ FROM (VALUES (1)) t(x);
 
 
 # as above
-statement error
+statement error (42P20)
 SELECT COUNT(*) OVER (ORDER BY x ${framing} 0 FOLLOWING)
 FROM (VALUES (1)) t(x);
 ----

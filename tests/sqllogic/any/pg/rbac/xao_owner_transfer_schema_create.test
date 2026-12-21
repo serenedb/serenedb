@@ -64,7 +64,7 @@ ALTER SEQUENCE xao_otp_seq OWNER TO xao_otp_vedernikoff;
 
 # Without CREATE on public, the new owner mop cannot receive the table.
 connection cdenied user=xao_otp_vedernikoff password=xao_otp_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER TABLE xao_otp_clickclack OWNER TO xao_otp_mop;
 ----
 db error: ERROR: permission denied for schema public<slt:ignore>

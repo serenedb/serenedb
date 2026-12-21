@@ -61,7 +61,7 @@ SELECT $$[nested[brackets], test]$$::VARCHAR[];
 ----
 {nested[brackets],test}
 
-statement error
+statement error (22P02)
 SELECT $$[nested[bracket, test]$$::VARCHAR[];
 ----
 <slt:ignore>can't be cast to the destination type VARCHAR[]<slt:ignore>
@@ -192,16 +192,16 @@ SELECT $$["hello, world"]$$::VARCHAR[];
 ----
 {"hello, world"}
 
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $$["missing quote]]$$::VARCHAR[]; -- Mismatched quotes
 
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $$["backslash at end\"]$$::VARCHAR[]; -- Improper escaping
 
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $$[unescaped[bracket]$$::VARCHAR[]; -- Unescaped bracket
 
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT $$[unterminated string]"]$$::VARCHAR[];
 
 query

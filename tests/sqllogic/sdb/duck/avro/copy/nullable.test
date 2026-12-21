@@ -30,7 +30,7 @@ COPY (
 );
 
 # insert null into non-nullable field
-statement error
+statement error (23502)
 COPY (
 	select NULL::INTEGER field1
 ) TO '${__TEST_DIR__}/field_ids_error.avro' (
@@ -44,14 +44,14 @@ COPY (
 
 
 # Failed COPY removes its output
-statement error
+statement error (58P01)
 select * from read_avro('${__TEST_DIR__}/field_ids_error.avro');
 ----
 <REGEX>:.*No files found that match the pattern.*
 
 
 # cannot cast foo to BOOL
-statement error
+statement error (22023)
 COPY (
 	select NULL field1
 ) TO '${__TEST_DIR__}/field_ids_error.avro' (
@@ -142,7 +142,7 @@ select * from read_avro('${__TEST_DIR__}/field_ids_4.avro');
 1	(1)	(2)
 
 # nested nullable field throws error
-statement error
+statement error (23502)
 COPY (select
       1 manifest_entry,
       {
@@ -260,7 +260,7 @@ SELECT id, l FROM read_avro('${__TEST_DIR__}/null_list_required_element.avro') O
 3	{3,4}
 
 # a NULL element of a list that is written is rejected
-statement error Cannot insert NULL to non-nullable field of type INTEGER
+statement error (23502) Cannot insert NULL to non-nullable field of type INTEGER
 COPY (SELECT [1, NULL]::INTEGER[] AS l) TO '${__TEST_DIR__}/null_required_element.avro' (
 	FIELD_IDS {
 		'l': {'__duckdb_field_id': 1, 'list': {'__duckdb_field_id': 2, '__duckdb_nullable': false}}
@@ -268,7 +268,7 @@ COPY (SELECT [1, NULL]::INTEGER[] AS l) TO '${__TEST_DIR__}/null_required_elemen
 );
 
 # the first row holding a rejected NULL names the error, then the first such column in it
-statement error Cannot insert NULL to non-nullable field of type VARCHAR
+statement error (23502) Cannot insert NULL to non-nullable field of type VARCHAR
 COPY (SELECT * FROM (VALUES (1, NULL), (NULL, 'x')) t(a, b)) TO '${__TEST_DIR__}/null_first_row.avro' (
 	FIELD_IDS {
 		'a': {'__duckdb_field_id': 1, '__duckdb_nullable': false},
@@ -276,7 +276,7 @@ COPY (SELECT * FROM (VALUES (1, NULL), (NULL, 'x')) t(a, b)) TO '${__TEST_DIR__}
 	}
 );
 
-statement error Cannot insert NULL to non-nullable field of type INTEGER
+statement error (23502) Cannot insert NULL to non-nullable field of type INTEGER
 COPY (SELECT * FROM (VALUES (NULL, 'x'), (1, NULL)) t(a, b)) TO '${__TEST_DIR__}/null_first_column.avro' (
 	FIELD_IDS {
 		'a': {'__duckdb_field_id': 1, '__duckdb_nullable': false},
@@ -285,18 +285,18 @@ COPY (SELECT * FROM (VALUES (NULL, 'x'), (1, NULL)) t(a, b)) TO '${__TEST_DIR__}
 );
 
 # a NULL struct or list in a non-nullable column is rejected as that type
-statement error Cannot insert NULL to non-nullable field of type STRUCT
+statement error (23502) Cannot insert NULL to non-nullable field of type STRUCT
 COPY (SELECT NULL::STRUCT(a INTEGER) AS s) TO '${__TEST_DIR__}/null_struct.avro' (
 	FIELD_IDS {'s': {'__duckdb_field_id': 1, '__duckdb_nullable': false}}
 );
 
-statement error Cannot insert NULL to non-nullable field of type LIST
+statement error (23502) Cannot insert NULL to non-nullable field of type LIST
 COPY (SELECT NULL::INTEGER[] AS l) TO '${__TEST_DIR__}/null_list.avro' (
 	FIELD_IDS {'l': {'__duckdb_field_id': 1, '__duckdb_nullable': false}}
 );
 
 # a struct is rejected by its first non-nullable field holding a NULL, whatever its later fields hold
-statement error Cannot insert NULL to non-nullable field of type INTEGER
+statement error (23502) Cannot insert NULL to non-nullable field of type INTEGER
 COPY (SELECT {'a': NULL::INTEGER, 'b': NULL::VARCHAR} AS s) TO '${__TEST_DIR__}/null_fields.avro' (
 	FIELD_IDS {
 		's': {
@@ -308,7 +308,7 @@ COPY (SELECT {'a': NULL::INTEGER, 'b': NULL::VARCHAR} AS s) TO '${__TEST_DIR__}/
 );
 
 # only the lists holding a rejected element are rejected, whether that element is before, inside or after them
-statement error Cannot insert NULL to non-nullable field of type INTEGER
+statement error (23502) Cannot insert NULL to non-nullable field of type INTEGER
 COPY (SELECT * FROM (VALUES ([1, 2]), ([NULL, 3]), ([4])) t(l)) TO '${__TEST_DIR__}/null_element_lists.avro' (
 	FIELD_IDS {
 		'l': {'__duckdb_field_id': 1, 'list': {'__duckdb_field_id': 2, '__duckdb_nullable': false}}

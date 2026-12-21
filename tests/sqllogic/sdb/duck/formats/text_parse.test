@@ -104,11 +104,11 @@ SELECT from_hex('6141FF7A')::BLOB, octet_length(from_hex('6141FF7A')::BLOB)
 \\x6141ff7a	4
 
 # DUCKDB_ERROR: unterminated escape code at end of blob
-statement error
+statement error (22P02)
 SELECT 'ab\x4'::BLOB
 
 # DUCKDB_ERROR: <slt:ignore>Invalid hex escape code encountered in string -> blob conversion of string "a\xZZ": \xZZ<slt:ignore>
-statement error
+statement error (22P02)
 SELECT 'a\xZZ'::BLOB
 
 
@@ -119,5 +119,5 @@ SELECT '10:11:12.123456789'::TIME_NS::VARCHAR, '2024-02-29 23:59:59.987654321'::
 ----
 10:11:12.123456789	2024-02-29 23:59:59.987654321	2024-02-29 23:59:59.987
 
-statement error date field value out of range
+statement error (22008) date field value out of range
 SELECT '2024-13-01'::DATE

@@ -7,22 +7,22 @@ statement ok
 CREATE TABLE integers AS SELECT i::INTEGER i FROM (VALUES (-2147483648), (0), (2147483647)) tbl(i)
 
 # -> unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM integers
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM integers
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM integers
 
-statement error
+statement error (22003)
 SELECT i::UBIGINT FROM integers
 
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM integers WHERE i>=0 ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM integers WHERE i>=0 ORDER BY i
 
 query
@@ -66,7 +66,7 @@ NULL
 2147483647
 
 # -> signed
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM integers ORDER BY i
 
 query
@@ -76,7 +76,7 @@ NULL
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::SMALLINT FROM integers ORDER BY i
 
 query
@@ -135,7 +135,7 @@ SELECT i::VARCHAR FROM integers ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-10000000000'), ('-2147483648'), ('0'), ('2147483647'), ('10000000000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::INTEGER FROM strings
 
 query rowsort
@@ -150,10 +150,10 @@ NULL
 NULL
 
 # -> decimal casts
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::INTEGER FROM integers ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,0)::INTEGER FROM integers ORDER BY i
 
 query
@@ -170,16 +170,16 @@ SELECT i::DECIMAL(38,0)::INTEGER FROM integers ORDER BY i
 0
 2147483647
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::INTEGER FROM integers ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,0)::INTEGER FROM integers ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,9)::INTEGER FROM integers ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,29)::INTEGER FROM integers ORDER BY i
 
 query

@@ -95,7 +95,7 @@ v
 statement ok
 CREATE TABLE shapes (id INTEGER, g GEOMETRY);
 
-statement error
+statement error (42704)
 CREATE INDEX shapes_rtree ON shapes USING RTREE (g);
 ----
 db error: ERROR: access method "rtree" does not exist
@@ -112,11 +112,11 @@ v
 0
 
 
-statement error
+statement error (42883)
 SELECT * FROM rtree_index_dump('shapes_rtree');
 
 
-statement error
+statement error (42883)
 SELECT * FROM pragma_rtree_index_info('shapes_rtree');
 
 

@@ -3,7 +3,7 @@ show-column-names false
 # description: Test validation of argument_count and order by column indices against the buffered struct
 
 #case1 : argument_count exceeds the count of fields in buffered struct
-statement error
+statement error (22023)
 SELECT finalize(to_aggregate_state([ {'v0' : 1} ], 'string_agg', [ 'VARCHAR', 'VARCHAR' ], NULL,[ {'column' : 0, 'order' : 'ASC NULLS FIRST'} ]));
 ----
 <slt:ignore>to_aggregate_state: argument count 2 exceeds the number of state columns (1)<slt:ignore>

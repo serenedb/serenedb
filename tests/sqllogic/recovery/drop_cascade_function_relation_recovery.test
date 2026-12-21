@@ -33,7 +33,7 @@ SELECT 1;
 
 # The reloaded dependency graph still blocks RESTRICT.
 connection after_crash
-statement error (?i)cannot drop .*clickclack_recov_t.* because other objects depend on it
+statement error (2BP01) (?i)cannot drop .*clickclack_recov_t.* because other objects depend on it
 DROP TABLE clickclack_recov_t;
 
 
@@ -52,5 +52,5 @@ DROP TABLE clickclack_recov_t CASCADE;
 
 
 connection after_crash
-statement error (?i)(function|macro|scalar).*babsky_recov_count.* does not exist
+statement error (42883) (?i)(function|macro|scalar).*babsky_recov_count.* does not exist
 SELECT babsky_recov_count();

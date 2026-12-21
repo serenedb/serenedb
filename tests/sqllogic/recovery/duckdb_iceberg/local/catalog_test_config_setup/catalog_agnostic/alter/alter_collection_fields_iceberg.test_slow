@@ -22,13 +22,13 @@ INSERT INTO my_datalake.default_${__DATABASE__}.collection_fields VALUES ({'m': 
 
 foreach field m.key m.value l.element
 
-statement error can only rename fields inside a struct
+statement error (42804) can only rename fields inside a struct
 ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields RENAME COLUMN s.${field} TO other;
 
-statement error it's not a struct
+statement error (42804) it's not a struct
 ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields DROP COLUMN s.${field};
 
-statement error it's not a struct
+statement error (42804) it's not a struct
 ALTER TABLE my_datalake.default_${__DATABASE__}.collection_fields DROP COLUMN IF EXISTS s.${field};
 
 # The rejected changes must leave the table usable.

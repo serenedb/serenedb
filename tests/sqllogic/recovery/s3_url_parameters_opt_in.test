@@ -7,13 +7,13 @@ unset	context
 t	superuser
 
 
-statement error
+statement error (55P02)
 SET SESSION s3_enable_deprecated_url_parameters = true;
 ----
 db error: ERROR: parameter "s3_enable_deprecated_url_parameters" cannot be set locally
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
 ----
 db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret
@@ -24,13 +24,13 @@ statement ok
 SET GLOBAL s3_enable_deprecated_url_parameters = true;
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
 ----
 db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_blob('r2://bucket/key?s3_access_key_id=key&s3_bucket=other');
 ----
 db error: ERROR: Invalid query parameters found. Supported parameters are:
@@ -42,7 +42,7 @@ statement ok
 SET GLOBAL s3_url_compatibility_mode = true;
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
 ----
 db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret
@@ -72,21 +72,21 @@ statement ok
 SET GLOBAL s3_enable_deprecated_url_parameters = false;
 
 
-statement error
+statement error (55P02)
 SET GLOBAL s3_enable_deprecated_url_parameters = true;
 ----
 db error: ERROR: s3_enable_deprecated_url_parameters cannot be changed after being explicitly disabled
 
 
 connection other
-statement error
+statement error (55P02)
 SET GLOBAL s3_enable_deprecated_url_parameters = NULL;
 ----
 db error: ERROR: s3_enable_deprecated_url_parameters cannot be changed after being explicitly disabled
 
 
 connection other
-statement error
+statement error (55P02)
 RESET GLOBAL s3_enable_deprecated_url_parameters;
 ----
 db error: ERROR: s3_enable_deprecated_url_parameters cannot be changed after being explicitly disabled
@@ -101,7 +101,7 @@ off
 
 
 connection other
-statement error
+statement error (22023)
 SELECT * FROM read_blob('r2://bucket/key?s3_url_style=path');
 ----
 db error: ERROR: R2 requires an endpoint; set ACCOUNT_ID or ENDPOINT in the R2 secret

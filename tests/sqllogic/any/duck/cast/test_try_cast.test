@@ -9,7 +9,7 @@ SELECT TRY_CAST('hello' as INTEGER)
 NULL
 
 # CAST throws an error
-statement error
+statement error (22P02)
 SELECT CAST('hello' as INTEGER)
 
 query

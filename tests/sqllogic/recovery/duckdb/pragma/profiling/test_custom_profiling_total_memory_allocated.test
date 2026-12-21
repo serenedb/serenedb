@@ -96,7 +96,7 @@ statement ok
 CREATE OR REPLACE TABLE metrics_children AS SELECT unnest(operator, recursive := true) FROM metrics_output;
 
 # Verify that system.total_memory_allocated field does not exist in children nodes
-statement error
+statement error (42P01)
 SELECT system.total_memory_allocated FROM metrics_children;
 
 # Test disabling the metric removes it from output
@@ -118,7 +118,7 @@ PRAGMA disable_profiling;
 statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
-statement error
+statement error (42P01)
 SELECT system.total_memory_allocated FROM metrics_output;
 
 # Test with a query that forces memory allocations (using memory limit to trigger spilling)

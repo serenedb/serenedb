@@ -108,11 +108,11 @@ a
 6
 
 # Distance too high (> 4)
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_idx WHERE b @@ ts_levenshtein('cat', 5);
 
 # Distance too high for transpositions (> 3)
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_idx WHERE b @@ ts_levenshtein('cat', 4, true);
 
 # Turning transpositions off by name allows distance 4.
@@ -127,14 +127,14 @@ a
 5
 6
 
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_idx WHERE b @@ ts_levenshtein('cat', 1, false, transpositions := false);
 ----
 db error: ERROR: ts_levenshtein transpositions is given both by position and by name
 HINT: Example: ts_levenshtein('test', 1, prefix := 'pre'). Distance must be 0-4 (0-3 with transpositions). `transpositions := false` counts swapping two adjacent characters as two edits, `prefix` must match exactly, and `starts_with := true` matches the terms that start within the distance of the text; `transpositions` and `prefix` may also follow the distance by position. If distance is omitted (ts_levenshtein('test')), it is picked automatically from the term length (0 for <=2 chars, 1 for 3-5, 2 for >=6).
 
 
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_idx WHERE b @@ ts_levenshtein('cat', 1, transpositions := 'maybe');
 ----
 db error: ERROR: ts_levenshtein transpositions must be a BOOLEAN constant
@@ -306,10 +306,10 @@ a
 
 # Distance bounds (>4 / >3-with-transpositions) are still enforced when
 # a prefix is supplied.
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_prefix_idx WHERE b @@ ts_levenshtein('le', 5, true, 'app');
 
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_prefix_idx WHERE b @@ ts_levenshtein('le', 4, true, 'app');
 
 
@@ -328,7 +328,7 @@ SELECT a FROM test_levenshtein_prefix_idx WHERE b @@ ts_levenshtein('le', prefix
 a
 1
 
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_prefix_idx WHERE b @@ ts_levenshtein('le', 1, true, 'app', prefix := 'app');
 ----
 db error: ERROR: ts_levenshtein prefix is given both by position and by name
@@ -349,7 +349,7 @@ SELECT a FROM test_levenshtein_prefix_idx WHERE levenshtein_matches(b, 'aple', 1
 a
 1
 
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_prefix_idx WHERE levenshtein_matches(b, 'le', 1, perfix := 'app');
 ----
 db error: ERROR: ts_levenshtein has no argument named perfix
@@ -375,7 +375,7 @@ a
 2
 
 # A misspelled name there is an error, rather than the text searched as words.
-query error
+query error (22023)
 EXECUTE lev_match('ts_levenshtein(''le'', 1, perfix := ''app'')')
 ----
 db error: ERROR: ts_levenshtein has no argument named perfix
@@ -385,14 +385,14 @@ HINT: Example: ts_levenshtein('test', 1, prefix := 'pre'). Distance must be 0-4 
 statement ok
 DEALLOCATE lev_match
 
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_prefix_idx WHERE b @@ ts_levenshtein(b);
 ----
 db error: ERROR: ts_levenshtein text must be a non-null VARCHAR constant
 HINT: Example: ts_levenshtein('test', 1, prefix := 'pre'). Distance must be 0-4 (0-3 with transpositions). `transpositions := false` counts swapping two adjacent characters as two edits, `prefix` must match exactly, and `starts_with := true` matches the terms that start within the distance of the text; `transpositions` and `prefix` may also follow the distance by position. If distance is omitted (ts_levenshtein('test')), it is picked automatically from the term length (0 for <=2 chars, 1 for 3-5, 2 for >=6).
 
 
-statement error
+statement error (22023)
 SELECT a FROM test_levenshtein_prefix_idx WHERE b @@ ts_levenshtein('le', a);
 ----
 db error: ERROR: ts_levenshtein distance must be a non-null INTEGER constant

@@ -22,7 +22,7 @@ CREATE INDEX i3 ON t4 (c3);
 
 # DUCKDB_ERROR: <REGEX>:.*cannot add.*index.*table.*altered.*
 skipif duckdb
-statement error
+statement error (55006)
 CREATE INDEX i3 ON t4 (c3);
 
 

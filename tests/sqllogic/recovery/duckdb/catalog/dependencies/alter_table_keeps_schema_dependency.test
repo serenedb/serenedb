@@ -25,7 +25,7 @@ ALTER TABLE s.t ALTER COLUMN k SET DEFAULT 42
 
 # the schema still knows about the (altered) table
 # DUCKDB_ERROR: Cannot drop entry "s" because there are entries that depend on it
-statement error
+statement error (2BP01)
 DROP SCHEMA s
 
 query

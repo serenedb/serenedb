@@ -36,7 +36,7 @@ insert into tbl VALUES
 ON CONFLICT (number) DO UPDATE SET str = excluded.str || 'e';
 
 skipif duckdb
-statement error
+statement error (21000)
 insert into tbl VALUES
 	(1, 'c'),	-- conflict (existing)
 	(6, 'yep'),

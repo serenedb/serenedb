@@ -9,7 +9,7 @@ INSERT INTO integers VALUES (1), (2), (3)
 statement ok
 BEGIN TRANSACTION
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (3)
 ----
 db error: ERROR: duplicate key value violates unique constraint "integers_pkey"
@@ -33,7 +33,7 @@ SELECT COUNT(*) FROM integers
 count
 4
 
-statement error
+statement error (23505)
 UPDATE integers SET i = 3 WHERE i = 4
 ----
 db error: ERROR: duplicate key value violates unique constraint "integers_pkey"

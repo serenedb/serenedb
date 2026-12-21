@@ -30,11 +30,11 @@ year_only	day_to_second	full_range	interval_precision	bit_length	text_octets
 YEAR	DAY TO SECOND(3)	t	6	8	t
 
 
-statement error invalid INTERVAL typmod: 0x0
+statement error (XX000) invalid INTERVAL typmod: 0x0
 SELECT information_schema._pg_interval_type(1186, 0);
 
 
-statement error
+statement error (XX000)
 SELECT format_type(1186, 196608);
 ----
 db error: ERROR: invalid INTERVAL typmod: 0x30000

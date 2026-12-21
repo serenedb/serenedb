@@ -100,7 +100,7 @@ NULL
 NULL
 NULL
 
-statement error
+statement error (22004)
 SELECT list_select([1,2,3], [NULL])
 ----
 <slt:ignore>NULLs are not allowed as list elements in the second input parameter.<slt:ignore>
@@ -307,16 +307,16 @@ SELECT (list_select([1,2,3], [2,3]))[1]
 
 # errors
 
-statement error
+statement error (22P02)
 SELECT list_select([1, 2], 'hello');
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT list_select([1, 2], ['hello']);
 
 statement ok
 CREATE TABLE all_types AS SELECT * exclude(small_enum, medium_enum, large_enum) FROM test_all_types();
 
-statement error
+statement error (22P02)
 SELECT list_select(c34, 'enum_0')
 FROM all_types AS t43(c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11, c12, c13, c14, c15, c16, c17, c18, c19, c20, c21, c22, c23, c24, c25, c26, c27, c28, c29, c30, c31, c32, c33, c34, c35, c36, c37, c38, c39, c40, c41, c42),
 	all_types AS t86(c44, c45, c46, c47, c48, c49, c50, c51, c52, c53, c54, c55, c56, c57, c58, c59, c60, c61, c62, c63, c64, c65, c66, c67, c68, c69, c70, c71, c72, c73, c74, c75, c76, c77, c78, c79, c80, c81, c82, c83, c84, c85);

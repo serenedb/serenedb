@@ -73,7 +73,7 @@ datname	spcname
 ts_db	ts
 
 connection after_restart
-statement error
+statement error (55000)
 DROP TABLESPACE ts;
 ----
 db error: ERROR: tablespace "ts" is not empty
@@ -129,7 +129,7 @@ statement ok
 DROP DATABASE ts_db;
 
 connection after_rewrite
-statement error
+statement error (55000)
 DROP TABLESPACE ts;
 ----
 db error: ERROR: tablespace "ts" is not empty
@@ -140,7 +140,7 @@ statement ok
 DROP INDEX notes_index;
 
 connection after_rewrite
-statement error
+statement error (55000)
 DROP TABLESPACE ts;
 ----
 db error: ERROR: tablespace "ts" is not empty

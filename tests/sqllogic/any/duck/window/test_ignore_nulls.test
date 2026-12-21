@@ -333,21 +333,21 @@ NULL	NULL	NULL
 foreach modifier IGNORE RESPECT
 
 # Regular function
-statement error RESPECT/IGNORE NULLS is not supported for non-window functions
+statement error (0A000) RESPECT/IGNORE NULLS is not supported for non-window functions
 SELECT ABS(x ${modifier} NULLS) FROM range(10) tbl(x)
 
 # Aggregate function
-statement error RESPECT/IGNORE NULLS is not supported for non-window functions
+statement error (0A000) RESPECT/IGNORE NULLS is not supported for non-window functions
 SELECT SUM(x ${modifier} NULLS)
 FROM range(10) tbl(x)
 
 # Windowed aggregate
-statement error RESPECT/IGNORE NULLS is not supported for windowed aggregates
+statement error (0A000) RESPECT/IGNORE NULLS is not supported for windowed aggregates
 SELECT SUM(x ${modifier} NULLS) OVER (PARTITION BY (x / 3) ORDER BY x % 3)
 FROM range(10) tbl(x)
 
 # Windowed fill
-statement error RESPECT/IGNORE NULLS is not supported for the window function "fill"
+statement error (0A000) RESPECT/IGNORE NULLS is not supported for the window function "fill"
 SELECT FILL(x ${modifier} NULLS) OVER (PARTITION BY (x / 3) ORDER BY x % 3)
 FROM range(10) tbl(x)
 

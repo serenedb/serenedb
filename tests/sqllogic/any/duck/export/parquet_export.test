@@ -32,7 +32,7 @@ SELECT SUM(i), SUM(j) FROM integers
 ----
 
 # verify that the not null constraint is still there
-statement error
+statement error (23502)
 INSERT INTO integers VALUES (NULL, NULL)
 ----
 <REGEX>:.*constraint failed.*
@@ -70,7 +70,7 @@ SELECT SUM(i), SUM(j) FROM integers
 ----
 
 # verify that the not null constraint is still there
-statement error
+statement error (23502)
 INSERT INTO integers VALUES (NULL, NULL)
 ----
 <REGEX>:.*constraint failed.*
@@ -108,7 +108,7 @@ SELECT SUM(i), SUM(j) FROM integers
 ----
 
 # verify that the not null constraint is still there
-statement error
+statement error (23502)
 INSERT INTO integers VALUES (NULL, NULL)
 ----
 <REGEX>:.*constraint failed.*

@@ -17,7 +17,7 @@ CREATE SCHEMA test;
 
 # this should cause a conflict
 connection con2
-statement error
+statement error (40001)
 CREATE SCHEMA test;
 
 connection con1
@@ -43,7 +43,7 @@ DROP SCHEMA test;
 
 # this should cause a conflict
 connection con2
-statement error
+statement error (40001)
 DROP SCHEMA test;
 
 # rollback the drop

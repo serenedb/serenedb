@@ -16,7 +16,7 @@ statement ok
 INSERT INTO t0 (c) VALUES (1);
 
 # serened words a unique violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO t0 (c) VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t0_c_key"

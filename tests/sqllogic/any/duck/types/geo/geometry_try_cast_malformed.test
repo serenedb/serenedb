@@ -28,13 +28,13 @@ NULL
 NULL
 
 # a regular cast still reports the parse error
-statement error
+statement error (22P02)
 SELECT CAST('POINT(1 2' AS GEOMETRY);
 ----
 <slt:ignore>Failed to parse geometry: Expected ')' but got end of input at offset 9<slt:ignore>
 
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 SELECT CAST('POINT(1 2) x' AS GEOMETRY);
 
 # CSV ignore_errors / store_rejects skip malformed rows
@@ -89,7 +89,7 @@ Column at position: 0 Set type: GEOMETRY<slt:ignore>
 
 # DUCKDB_ERROR: <slt:ignore>Could not convert string "POINT(1" to 'GEOMETRY'\n\nColumn g is being converted as type GEOMETRY\nThis type was either manually set or derived from an existing table. Select a different type to correctly parse this column.\n* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')\n\n  file = <slt:ignore>/malformed_wkt.csv\n  delimiter = , (Auto-Detected)\n  quote = (empty) (Auto-Detected)\n  escape = (empty) (Auto-Detected)\n  new_line = \n (Auto-Detected)\n  header = true (Set By User)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Auto-Detected)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\nThe Column types set by the user do not match the ones found by the sniffer. \nColumn at position: 0 Set type: GEOMETRY<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT g FROM read_csv('${__TEST_DIR__}/malformed_wkt.csv', columns={'g': 'GEOMETRY'}, header=true);
 
 

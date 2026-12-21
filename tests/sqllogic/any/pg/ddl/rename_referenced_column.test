@@ -35,9 +35,9 @@ statement ok
 INSERT INTO rrc_c VALUES (1, 5);
 
 
-statement error violates foreign key constraint "rrc_c_pid_fkey"
+statement error (23503) violates foreign key constraint "rrc_c_pid_fkey"
 INSERT INTO rrc_c VALUES (2, 5);
 
 
-statement error violates foreign key constraint "rrc_c_qx_fkey"
+statement error (23503) violates foreign key constraint "rrc_c_qx_fkey"
 INSERT INTO rrc_c VALUES (1, 6);

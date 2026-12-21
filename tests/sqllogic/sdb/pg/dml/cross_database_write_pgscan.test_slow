@@ -29,7 +29,7 @@ statement ok
 INSERT INTO cdwp_local VALUES (1);
 
 
-statement error a single transaction can only write to a single attached database
+statement error (0A000) a single transaction can only write to a single attached database
 INSERT INTO cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t VALUES (1);
 
 
@@ -52,7 +52,7 @@ statement ok
 INSERT INTO cdwp_${__DATABASE__}.cdwp_${__DATABASE__}.ext_t VALUES (2);
 
 
-statement error a single transaction can only write to a single attached database
+statement error (0A000) a single transaction can only write to a single attached database
 INSERT INTO cdwp_local VALUES (2);
 
 

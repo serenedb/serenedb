@@ -4,28 +4,28 @@ CREATE ROLE sgs_user;
 statement ok
 SET ROLE sgs_user;
 
-statement error
+statement error (42501)
 SET GLOBAL memory_limit = '123MB';
 ----
 db error: ERROR: permission denied to set parameter "memory_limit"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 
-statement error
+statement error (42501)
 SET GLOBAL fsync_mode = 'none';
 ----
 db error: ERROR: permission denied to set parameter "fsync_mode"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 
-statement error
+statement error (42501)
 RESET GLOBAL memory_limit;
 ----
 db error: ERROR: permission denied to set parameter "memory_limit"
 DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value of a parameter.
 
 
-statement error
+statement error (42501)
 RESET GLOBAL fsync_mode;
 ----
 db error: ERROR: permission denied to set parameter "fsync_mode"

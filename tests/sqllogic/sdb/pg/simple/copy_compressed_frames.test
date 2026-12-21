@@ -38,7 +38,7 @@ COPY (SELECT content || '\x28b52ffd2006190000616263'::BYTEA FROM read_blob('${__
 TO '${__TEST_DIR__}/ccf_short_frame.csv.zst' (FORMAT blob, COMPRESSION 'none');
 
 
-statement error
+statement error (22P04)
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/ccf_short_frame.csv.zst', header = false, columns = {'id': 'INTEGER', 's': 'VARCHAR'});
 ----
 db error: ERROR: Failed to decode ZSTD stream <slt:ignore>: Data corruption detected
@@ -49,11 +49,11 @@ COPY (SELECT substr(content, 1, octet_length(content) - 100) FROM read_blob('${_
 TO '${__TEST_DIR__}/ccf_cut.csv.zst' (FORMAT blob, COMPRESSION 'none');
 
 
-statement error Unexpected end of ZSTD stream
+statement error (22P04) Unexpected end of ZSTD stream
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/ccf_cut.csv.zst', header = false, columns = {'id': 'INTEGER', 's': 'VARCHAR'});
 
 
-statement error Unexpected end of ZSTD stream
+statement error (22P04) Unexpected end of ZSTD stream
 COPY ccf_csv FROM '${__TEST_DIR__}/ccf_cut.csv.zst' (FORMAT csv);
 
 
@@ -62,7 +62,7 @@ COPY (SELECT content || '\x28b52ffd'::BYTEA FROM read_blob('${__TEST_DIR__}/ccf.
 TO '${__TEST_DIR__}/ccf_frame_magic.csv.zst' (FORMAT blob, COMPRESSION 'none');
 
 
-statement error Unexpected end of ZSTD stream
+statement error (22P04) Unexpected end of ZSTD stream
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/ccf_frame_magic.csv.zst', header = false, columns = {'id': 'INTEGER', 's': 'VARCHAR'});
 
 

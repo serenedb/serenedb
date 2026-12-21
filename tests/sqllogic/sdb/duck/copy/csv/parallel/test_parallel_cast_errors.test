@@ -56,5 +56,5 @@ DROP TABLE reject_scans;
 statement ok
 PRAGMA threads=1
 
-statement error CSV Error on Line: 9
+statement error (22P02) CSV Error on Line: 9
 FROM read_csv('${__TEST_DIR__}/cast_errors.csv', columns = cast_columns(), header = true, auto_detect = false);

@@ -41,7 +41,7 @@ GRANT SELECT ON public.ecdg_here TO ecdg_user WITH GRANT OPTION;
 
 
 connection c_ecdg user=ecdg_user password=ecdg_pw
-statement error
+statement error (0A000)
 GRANT SELECT ON public.ecdg_here, ecdg_db.public.ecdg_owned_db TO ecdg_reader;
 ----
 db error: ERROR: GRANT and REVOKE cannot name objects of databases with different grantors

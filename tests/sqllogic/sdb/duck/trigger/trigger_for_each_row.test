@@ -108,7 +108,7 @@ CREATE TABLE t2 (id INTEGER);
 statement ok
 CREATE TABLE audit2 (msg VARCHAR);
 
-statement error FOR EACH ROW trigger "trg_noref" on table "t2" must reference at least one NEW or OLD column
+statement error (0A000) FOR EACH ROW trigger "trg_noref" on table "t2" must reference at least one NEW or OLD column
 CREATE TRIGGER trg_noref AFTER INSERT ON t2 FOR EACH ROW
     INSERT INTO audit2 VALUES ('row');
 
@@ -141,7 +141,7 @@ CREATE TRIGGER trg_unique AFTER INSERT ON t_unique FOR EACH ROW
 statement ok
 INSERT INTO t_unique VALUES (1);
 
-statement error
+statement error (23505)
 INSERT INTO t_unique VALUES (1);
 
 query
@@ -211,7 +211,7 @@ CREATE TABLE t_upd_totals (total INTEGER);
 statement ok
 INSERT INTO t_upd_totals VALUES (0);
 
-statement error UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported
+statement error (0A000) UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported
 CREATE TRIGGER trg_upd AFTER INSERT ON t_upd_src FOR EACH ROW
     UPDATE t_upd_totals SET total = total + NEW.amount;
 
@@ -239,7 +239,7 @@ CREATE TABLE t_upd1 (id INTEGER);
 statement ok
 CREATE TABLE target_upd1 (id INTEGER, val INTEGER);
 
-statement error UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported
+statement error (0A000) UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported
 CREATE TRIGGER trg_upd1 AFTER INSERT ON t_upd1 FOR EACH ROW
     UPDATE target_upd1 SET val = val + 1 WHERE id = NEW.id;
 
@@ -269,7 +269,7 @@ mode unskip
 statement ok
 CREATE TABLE t_before (id INTEGER);
 
-statement error BEFORE FOR EACH ROW triggers are not yet supported
+statement error (0A000) BEFORE FOR EACH ROW triggers are not yet supported
 CREATE TRIGGER trg_before BEFORE INSERT ON t_before FOR EACH ROW
     INSERT INTO t_before VALUES (NEW.id);
 
@@ -277,7 +277,7 @@ CREATE TRIGGER trg_before BEFORE INSERT ON t_before FOR EACH ROW
 statement ok
 CREATE TABLE t_upd_ev (id INTEGER);
 
-statement error UPDATE FOR EACH ROW triggers are not yet supported
+statement error (0A000) UPDATE FOR EACH ROW triggers are not yet supported
 CREATE TRIGGER trg_upd_ev AFTER UPDATE ON t_upd_ev FOR EACH ROW
     INSERT INTO t_upd_ev VALUES (NEW.id);
 
@@ -322,7 +322,7 @@ CREATE TABLE t_del_noref (id INTEGER);
 statement ok
 CREATE TABLE t_del_noref_audit (msg VARCHAR);
 
-statement error FOR EACH ROW trigger "trg_del_noref" on table "t_del_noref" must reference at least one NEW or OLD column
+statement error (0A000) FOR EACH ROW trigger "trg_del_noref" on table "t_del_noref" must reference at least one NEW or OLD column
 CREATE TRIGGER trg_del_noref AFTER DELETE ON t_del_noref FOR EACH ROW
     INSERT INTO t_del_noref_audit VALUES ('deleted');
 
@@ -333,7 +333,7 @@ CREATE TABLE t_ref (id INTEGER);
 statement ok
 CREATE TABLE t_ref_new (id INTEGER);
 
-statement error REFERENCING is not valid for FOR EACH ROW triggers
+statement error (0A000) REFERENCING is not valid for FOR EACH ROW triggers
 CREATE TRIGGER trg_ref AFTER INSERT ON t_ref REFERENCING NEW TABLE AS new_t FOR EACH ROW
     INSERT INTO t_ref_new VALUES (1);
 
@@ -344,7 +344,7 @@ CREATE TABLE t_from_new (id INTEGER);
 statement ok
 CREATE TABLE t_from_new_log (id INTEGER);
 
-statement error Table with name new does not exist
+statement error (42P01) Table with name new does not exist
 CREATE TRIGGER trg_from_new AFTER INSERT ON t_from_new FOR EACH ROW
     INSERT INTO t_from_new_log SELECT id FROM new;
 
@@ -352,7 +352,7 @@ CREATE TRIGGER trg_from_new AFTER INSERT ON t_from_new FOR EACH ROW
 statement ok
 CREATE TABLE t_self (id INTEGER);
 
-statement error Recursive trigger chains are not yet supported
+statement error (0A000) Recursive trigger chains are not yet supported
 CREATE TRIGGER trg_self AFTER INSERT ON t_self FOR EACH ROW
     INSERT INTO t_self VALUES (NEW.id + 1);
 
@@ -367,7 +367,7 @@ statement ok
 CREATE TRIGGER trg_mix_stmt AFTER INSERT ON t_mix FOR EACH STATEMENT
     INSERT INTO t_mix_log VALUES ('stmt');
 
-statement error Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
+statement error (0A000) Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
 CREATE TRIGGER trg_mix_row AFTER INSERT ON t_mix FOR EACH ROW
     INSERT INTO t_mix_log VALUES (CAST(NEW.id AS VARCHAR));
 
@@ -382,7 +382,7 @@ statement ok
 CREATE TRIGGER trg_mix2_row AFTER INSERT ON t_mix2 FOR EACH ROW
     INSERT INTO t_mix2_log VALUES (CAST(NEW.id AS VARCHAR));
 
-statement error Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
+statement error (0A000) Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
 CREATE TRIGGER trg_mix2_stmt AFTER INSERT ON t_mix2 FOR EACH STATEMENT
     INSERT INTO t_mix2_log VALUES ('stmt');
 
@@ -398,7 +398,7 @@ statement ok
 CREATE TRIGGER trg_mix3_before_stmt BEFORE INSERT ON t_mix3 FOR EACH STATEMENT
     INSERT INTO t_mix3_log VALUES ('stmt');
 
-statement error Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
+statement error (0A000) Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
 CREATE TRIGGER trg_mix3_after_row AFTER INSERT ON t_mix3 FOR EACH ROW
     INSERT INTO t_mix3_log VALUES (CAST(NEW.id AS VARCHAR));
 
@@ -413,7 +413,7 @@ statement ok
 CREATE TRIGGER trg_mix4_after_row AFTER INSERT ON t_mix4 FOR EACH ROW
     INSERT INTO t_mix4_log VALUES (CAST(NEW.id AS VARCHAR));
 
-statement error Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
+statement error (0A000) Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported
 CREATE TRIGGER trg_mix4_before_stmt BEFORE INSERT ON t_mix4 FOR EACH STATEMENT
     INSERT INTO t_mix4_log VALUES ('stmt');
 
@@ -428,7 +428,7 @@ statement ok
 CREATE TRIGGER trg_ret AFTER INSERT ON t_ret FOR EACH ROW
     INSERT INTO t_ret_log VALUES (NEW.id);
 
-statement error RETURNING is not yet supported on tables with FOR EACH ROW triggers
+statement error (0A000) RETURNING is not yet supported on tables with FOR EACH ROW triggers
 INSERT INTO t_ret VALUES (1) RETURNING id;
 
 # ON CONFLICT is not yet supported
@@ -445,10 +445,10 @@ CREATE TRIGGER trg_conflict AFTER INSERT ON t_conflict FOR EACH ROW
 statement ok
 INSERT INTO t_conflict VALUES (1, 'a');
 
-statement error ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers
+statement error (0A000) ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers
 INSERT INTO t_conflict VALUES (1, 'b') ON CONFLICT DO UPDATE SET val = excluded.val;
 
-statement error ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers
+statement error (0A000) ON CONFLICT is not yet supported on tables with FOR EACH ROW triggers
 INSERT INTO t_conflict VALUES (1, 'b') ON CONFLICT DO NOTHING;
 
 # Cascading FOR EACH ROW triggers are not yet supported
@@ -470,14 +470,14 @@ CREATE TRIGGER trg_casc_b AFTER INSERT ON casc_b FOR EACH ROW
     INSERT INTO casc_c VALUES (NEW.id + 1000);
 
 # Inserting into casc_a fires trg_casc_a, whose body writes to casc_b which has trg_casc_b -> rejected
-statement error
+statement error (0A000)
 INSERT INTO casc_a VALUES (1), (2), (3);
 ----
 <slt:ignore>writes to a table that has its own FOR EACH ROW trigger (cascading row triggers are not yet supported)<slt:ignore>
 
 
 # Single-row inserts are rejected too (the limitation is structural, not row-count dependent)
-statement error
+statement error (0A000)
 INSERT INTO casc_a VALUES (1);
 ----
 <slt:ignore>writes to a table that has its own FOR EACH ROW trigger (cascading row triggers are not yet supported)<slt:ignore>
@@ -497,7 +497,7 @@ statement ok
 CREATE TRIGGER trg_casc2_b AFTER INSERT ON casc2_b FOR EACH ROW
     INSERT INTO casc2_c VALUES (NEW.id);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER trg_casc2_a AFTER INSERT ON casc2_a FOR EACH ROW
     INSERT INTO casc2_b VALUES (NEW.id);
 ----
@@ -583,7 +583,7 @@ CREATE TABLE t_gen (a INTEGER, b INTEGER GENERATED ALWAYS AS (a + 1));
 statement ok
 CREATE TABLE t_gen_log (a INTEGER);
 
-statement error FOR EACH ROW triggers on tables with generated columns are not yet supported
+statement error (0A000) FOR EACH ROW triggers on tables with generated columns are not yet supported
 CREATE TRIGGER trg_gen AFTER INSERT ON t_gen FOR EACH ROW
     INSERT INTO t_gen_log VALUES (NEW.a);
 
@@ -822,14 +822,14 @@ CREATE TRIGGER del_trg_ret AFTER DELETE ON del_ret FOR EACH ROW
 statement ok
 INSERT INTO del_ret VALUES (1);
 
-statement error RETURNING is not yet supported on tables with FOR EACH ROW triggers
+statement error (0A000) RETURNING is not yet supported on tables with FOR EACH ROW triggers
 DELETE FROM del_ret WHERE id = 1 RETURNING id;
 
 # Self-referential FOR EACH ROW DELETE trigger is rejected
 statement ok
 CREATE TABLE del_self (id INTEGER);
 
-statement error Recursive trigger chains are not yet supported
+statement error (0A000) Recursive trigger chains are not yet supported
 CREATE TRIGGER del_trg_self AFTER DELETE ON del_self FOR EACH ROW
     DELETE FROM del_self WHERE id = OLD.id + 1;
 
@@ -847,7 +847,7 @@ statement ok
 CREATE TRIGGER del_trg_casc_b AFTER DELETE ON del_casc_b FOR EACH ROW
     INSERT INTO del_casc_c VALUES (OLD.id);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER del_trg_casc_a AFTER DELETE ON del_casc_a FOR EACH ROW
     DELETE FROM del_casc_b WHERE id = OLD.id;
 ----

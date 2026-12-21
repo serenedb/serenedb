@@ -51,7 +51,7 @@ SELECT x FROM read_parquet(['${__TEST_DIR__}/ubn22147_struct.parquet', '${__TEST
 statement ok
 COPY (SELECT 42::INTEGER AS x) TO '${__TEST_DIR__}/ubn22147_int_val.parquet' (FORMAT PARQUET);
 
-statement error
+statement error (42846)
 SELECT x FROM read_parquet(['${__TEST_DIR__}/ubn22147_struct.parquet', '${__TEST_DIR__}/ubn22147_int_val.parquet'], union_by_name=true);
 ----
 <slt:ignore>INTEGER -> STRUCT(a INTEGER)<slt:ignore>

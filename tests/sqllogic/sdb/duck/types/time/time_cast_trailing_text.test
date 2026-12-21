@@ -8,42 +8,42 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-statement error
+statement error (22007)
 SELECT CAST('12:00:00xyz' AS TIME)
 ----
 <REGEX>:.*time field value out of range.*
 
 
-statement error
+statement error (22007)
 SELECT CAST('12:00:00+05:30xyz' AS TIMETZ)
 ----
 <REGEX>:.*time field value out of range.*
 
 
 # no zone offset has fractional seconds
-statement error
+statement error (22007)
 SELECT CAST('12:00:00+05:30:15.5' AS TIMETZ)
 ----
 <REGEX>:.*time field value out of range.*
 
 
-statement error
+statement error (22007)
 SELECT CAST('12:00:00xyz' AS TIME_NS)
 ----
 <REGEX>:.*time field value out of range.*
 
 
-statement error
+statement error (22007)
 SELECT TIME '12:00:00xyz'
 ----
 <REGEX>:.*time field value out of range.*
 
 
 # the TIMESTAMPTZ cast already rejects the same suffixes
-statement error
+statement error (22007)
 SELECT CAST('2024-01-01 12:00:00+05:30xyz' AS TIMESTAMPTZ)
 
-statement error
+statement error (22007)
 SELECT CAST('2024-01-01 12:00:00+05:30:15.5' AS TIMESTAMPTZ)
 
 query
@@ -194,7 +194,7 @@ SELECT i, TRY_CAST(s AS TIME), TRY_CAST(s AS TIMETZ) FROM times ORDER BY i
 4	13:30:00	13:30:00+01
 5	NULL	NULL
 
-statement error
+statement error (22007)
 SELECT CAST(s AS TIME) FROM times
 ----
 <REGEX>:.*time field value out of range.*12:00:00xyz.*
@@ -207,7 +207,7 @@ SELECT CAST(s AS TIME) FROM times WHERE i IN (1, 2, 4)
 statement ok
 COPY (SELECT s AS t FROM times ORDER BY i) TO '${__TEST_DIR__}/trailing_time.csv' (HEADER true)
 
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${__TEST_DIR__}/trailing_time.csv', columns = {'t': 'TIME'}, header = true)
 ----
 <REGEX>:.*12:00:00xyz.*
@@ -238,7 +238,7 @@ VARCHAR
 statement ok
 COPY (SELECT s AS t FROM times ORDER BY i) TO '${__TEST_DIR__}/trailing_time.json'
 
-statement error
+statement error (22P02)
 SELECT * FROM read_json('${__TEST_DIR__}/trailing_time.json', columns = {'t': 'TIME'})
 ----
 <REGEX>:.*JSON transform error.*time field value out of range.*12:00:00xyz.*

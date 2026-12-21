@@ -31,7 +31,7 @@ a
 100
 
 
-statement error RESTART value \(0\) cannot be less than MINVALUE \(1\)
+statement error (22023) RESTART value \(0\) cannot be less than MINVALUE \(1\)
 ALTER SEQUENCE rs_seq RESTART WITH 0;
 
 
@@ -83,7 +83,7 @@ a	b
 -5	-6
 
 
-statement error RESTART value \(0\) cannot be greater than MAXVALUE \(-1\)
+statement error (22023) RESTART value \(0\) cannot be greater than MAXVALUE \(-1\)
 ALTER SEQUENCE rs_desc RESTART WITH 0;
 
 

@@ -17,17 +17,17 @@ INSERT INTO test_table VALUES (1, 'hello'), (2, 'world')
 foreach pragma_func table_info storage_info "show"
 
 # Ensure we correctly sanitize the input
-statement error
+statement error (42883)
 PRAGMA ${pragma_func}('test_table''); DROP TABLE test_table; --')
 
 endloop
 
 # Test import_database with injection attempt
-statement error
+statement error (42883)
 PRAGMA import_database('test_table''); DROP TABLE test_table; --')
 
 # Test copy_database with injection attempt (two parameters)
-statement error
+statement error (42883)
 PRAGMA copy_database('test_table''); DROP TABLE test_table; --', 'target')
 
 # Verify that the test_table still exists and was not dropped

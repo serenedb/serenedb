@@ -27,20 +27,20 @@ statement ok
 CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.write_modes_v3',
     {'write.update.mode': 'copy-on-write', 'write.merge.mode': 'copy-on-write'});
 
-statement error
+statement error (0A000)
 UPDATE my_datalake.default_${__DATABASE__}.write_modes_v3 SET v = 'z' WHERE id = 2;
 ----
 <REGEX>:.*write.update.mode.*copy-on-write.*
 
 
-statement error
+statement error (0A000)
 MERGE INTO my_datalake.default_${__DATABASE__}.write_modes_v3 AS t USING (SELECT 2 AS id) AS s ON t.id = s.id
 WHEN MATCHED THEN UPDATE SET v = 'z';
 ----
 <REGEX>:.*write.merge.mode.*copy-on-write.*
 
 
-statement error
+statement error (0A000)
 MERGE INTO my_datalake.default_${__DATABASE__}.write_modes_v3 AS t USING (SELECT 2 AS id) AS s ON t.id = s.id
 WHEN MATCHED THEN DELETE;
 ----

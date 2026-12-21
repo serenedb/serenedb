@@ -13,7 +13,7 @@ select list_kurtosis([0, 0, 0, 0, 0, 0])
 NULL
 
 # out of range
-statement error
+statement error (22003)
 select list_kurtosis([2e304, 2e305, 2e306, 2e307])
 ----
 <REGEX>:.*out of range.*
@@ -52,7 +52,7 @@ NULL
 NULL
 
 # incorrect usage
-statement error
+statement error (42883)
 select list_kurtosis()
 ----
 <REGEX>:.*does not support the supplied arguments.*

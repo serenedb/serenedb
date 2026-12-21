@@ -2,8 +2,8 @@ show-column-names false
 
 # description: DEFAULT is rejected outside a defaultable expression
 
-statement error WHERE clause cannot contain DEFAULT clause
+statement error (42601) WHERE clause cannot contain DEFAULT clause
 SELECT 1 WHERE DEFAULT;
 
-statement error DEFAULT value cannot contain DEFAULT clause
+statement error (42601) DEFAULT value cannot contain DEFAULT clause
 CREATE TABLE default_expression_error(i INTEGER DEFAULT DEFAULT);

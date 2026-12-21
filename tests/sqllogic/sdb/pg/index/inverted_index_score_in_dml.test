@@ -106,7 +106,7 @@ id	tag
 5	a
 
 
-statement error
+statement error (0A000)
 DELETE FROM score_dml
 WHERE body @@ ts_phrase('cat')
 RETURNING id, bm25(score_dml.tableoid);

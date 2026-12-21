@@ -198,44 +198,44 @@ NULL	PhD	1
 NULL	NULL	7
 
 # test incorrect grouping usage
-statement error GROUPING statement cannot be used without groups
+statement error (42803) GROUPING statement cannot be used without groups
 SELECT GROUPING();
 
-statement error GROUPING statement cannot be used without groups
+statement error (42803) GROUPING statement cannot be used without groups
 SELECT GROUPING() FROM students;
 
-statement error
+statement error (42803)
 SELECT GROUPING(NULL) FROM students;
 ----
 <REGEX>:.*statement cannot be used.*
 
 
-statement error
+statement error (42803)
 SELECT GROUPING(course) FROM students;
 ----
 <REGEX>:.*statement cannot be used.*
 
 
-statement error
+statement error (42803)
 SELECT GROUPING(course) FROM students GROUP BY ();
 ----
 <REGEX>:.*statement cannot be used.*
 
 
-statement error
+statement error (42803)
 SELECT GROUPING(type) FROM students GROUP BY course;
 ----
 <REGEX>:.*must be a grouping column.*
 
 
-statement error
+statement error (42803)
 SELECT GROUPING(course) FROM students WHERE GROUPING(course)=0 GROUP BY course;
 ----
 <REGEX>:.*not supported.*
 
 
 # we have a limit on how many children the grouping clause can contain
-statement error
+statement error (54023)
 SELECT GROUPING(course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course, course), course, type, COUNT(*) FROM students GROUP BY CUBE(course, type) ORDER BY 1, 2, 3, 4;
 ----
 <REGEX>:.*statement cannot have more.*

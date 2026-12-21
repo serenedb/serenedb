@@ -152,7 +152,7 @@ statement ok
 SET ROLE fop_c;
 
 
-statement error
+statement error (42501)
 SELECT fop_f(1);
 ----
 db error: ERROR: permission denied for function fop_f
@@ -213,14 +213,14 @@ statement ok
 GRANT EXECUTE ON FUNCTION fop_f(INT) TO fop_c;
 
 
-statement error
+statement error (42725)
 GRANT EXECUTE ON FUNCTION fop_f TO fop_c;
 ----
 db error: ERROR: function name "fop_f" is not unique
 HINT: Specify the argument list to select the function unambiguously.
 
 
-statement error
+statement error (42725)
 DROP FUNCTION fop_f;
 ----
 db error: ERROR: function name "fop_f" is not unique
@@ -232,42 +232,42 @@ SET ROLE fop_b;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 DROP FUNCTION fop_f(INT);
 ----
 db error: ERROR: must be owner of function fop_f
 
 
 skipif postgres
-statement error
+statement error (42883)
 DROP FUNCTION fop_f(INT);
 ----
 db error: ERROR: function fop_f(INTEGER) does not exist
 
 
 onlyif postgres
-statement error
+statement error (42501)
 ALTER FUNCTION fop_f(INT) OWNER TO fop_b;
 ----
 db error: ERROR: must be owner of function fop_f
 
 
 skipif postgres
-statement error
+statement error (42883)
 ALTER FUNCTION fop_f(INT) OWNER TO fop_b;
 ----
 db error: ERROR: function fop_f(INTEGER) does not exist
 
 
 onlyif postgres
-statement error
+statement error (42501)
 ALTER FUNCTION fop_f(INT) STABLE;
 ----
 db error: ERROR: must be owner of function fop_f
 
 
 skipif postgres
-statement error
+statement error (42883)
 ALTER FUNCTION fop_f(INT) STABLE;
 ----
 db error: ERROR: function fop_f(INTEGER) does not exist
@@ -281,7 +281,7 @@ statement ok
 CREATE OR REPLACE FUNCTION fop_f(x TEXT) RETURNS TEXT LANGUAGE SQL STABLE AS 'SELECT x || x';
 
 
-statement error
+statement error (42501)
 CREATE OR REPLACE FUNCTION fop_f(x INT) RETURNS INT LANGUAGE SQL AS 'SELECT x + 1';
 ----
 db error: ERROR: must be owner of function fop_f
@@ -303,7 +303,7 @@ statement ok
 REVOKE CREATE ON SCHEMA public FROM fop_b;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE fop_b;
 ----
 db error: ERROR: role "fop_b" cannot be dropped because some objects depend on it

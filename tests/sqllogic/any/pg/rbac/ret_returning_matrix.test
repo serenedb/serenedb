@@ -52,7 +52,7 @@ INSERT INTO ret_ledger(id, amt) VALUES (2, 20);
 
 # RETURNING amt reads the row back, but the role has no SELECT -> refused.
 connection c_ins2 user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO ret_ledger(id, amt) VALUES (3, 30) RETURNING amt;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>
@@ -60,7 +60,7 @@ db error: ERROR: permission denied for table ret_ledger<slt:ignore>
 
 # RETURNING id is likewise refused: INSERT(id) is a write grant, not a read one.
 connection c_ins3 user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO ret_ledger(id, amt) VALUES (4, 40) RETURNING id;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>
@@ -83,7 +83,7 @@ amt
 
 # RETURNING note is still refused: note has no SELECT grant.
 connection c_sel2 user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO ret_ledger(id, amt) VALUES (6, 60) RETURNING note;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>
@@ -124,7 +124,7 @@ id
 
 # RETURNING note is the ungranted column -> refused.
 connection c_upd3 user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE ret_ledger SET amt = 5 WHERE id = 1 RETURNING note;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>
@@ -132,7 +132,7 @@ db error: ERROR: permission denied for table ret_ledger<slt:ignore>
 
 # Self-referencing SET reads amt, which has no SELECT grant -> refused.
 connection c_upd4 user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE ret_ledger SET amt = amt + 1;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>
@@ -159,7 +159,7 @@ id
 
 # RETURNING note is the ungranted column -> refused.
 connection c_del2 user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 DELETE FROM ret_ledger WHERE id = 2 RETURNING note;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>
@@ -167,7 +167,7 @@ db error: ERROR: permission denied for table ret_ledger<slt:ignore>
 
 # WHERE reads the ungranted note -> refused before any row is touched.
 connection c_del3 user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 DELETE FROM ret_ledger WHERE note = 1;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>
@@ -177,7 +177,7 @@ db error: ERROR: permission denied for table ret_ledger<slt:ignore>
 
 # With only SELECT(id), RETURNING * touches amt and note too -> refused.
 connection c_star user=ret_vedernikoff password=ret_vedernikoff_pw
-statement error
+statement error (42501)
 DELETE FROM ret_ledger WHERE false RETURNING *;
 ----
 db error: ERROR: permission denied for table ret_ledger<slt:ignore>

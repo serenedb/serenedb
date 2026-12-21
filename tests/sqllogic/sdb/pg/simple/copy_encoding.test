@@ -162,7 +162,7 @@ statement ok
 COPY (SELECT '\x31000a00ff'::bytea) TO '${__TEST_DIR__}/cenc_odd.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22021)
 COPY cenc_one FROM '${__TEST_DIR__}/cenc_odd.txt' (FORMAT text, ENCODING 'UTF16LE');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF16LE": incomplete character at the end of the input
@@ -172,7 +172,7 @@ statement ok
 COPY (SELECT '\x310000000a00000062'::bytea) TO '${__TEST_DIR__}/cenc_odd32.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22021)
 COPY cenc_one FROM '${__TEST_DIR__}/cenc_odd32.txt' (FORMAT text, ENCODING 'UTF32LE');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF32LE": incomplete character at the end of the input
@@ -182,7 +182,7 @@ statement ok
 COPY (SELECT '\x31000a0000dc0a00'::bytea) TO '${__TEST_DIR__}/cenc_low.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22021)
 COPY cenc_one FROM '${__TEST_DIR__}/cenc_low.txt' (FORMAT text, ENCODING 'UTF16LE');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF16LE": invalid UTF-16 code unit
@@ -192,7 +192,7 @@ statement ok
 COPY (SELECT '\x0031000adc00000a'::bytea) TO '${__TEST_DIR__}/cenc_low_be.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22021)
 COPY cenc_one FROM '${__TEST_DIR__}/cenc_low_be.txt' (FORMAT text, ENCODING 'UTF16BE');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF16BE": invalid UTF-16 code unit
@@ -202,7 +202,7 @@ statement ok
 COPY (SELECT '\x310000000a000000000011000a000000'::bytea) TO '${__TEST_DIR__}/cenc_big_point.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22021)
 COPY cenc_one FROM '${__TEST_DIR__}/cenc_big_point.txt' (FORMAT text, ENCODING 'UTF32LE');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF32LE": invalid UTF-32 code point
@@ -212,7 +212,7 @@ statement ok
 COPY (SELECT '\x000000310000000a001100000000000a'::bytea) TO '${__TEST_DIR__}/cenc_big_point_be.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22021)
 COPY cenc_one FROM '${__TEST_DIR__}/cenc_big_point_be.txt' (FORMAT text, ENCODING 'UTF32BE');
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF32BE": invalid UTF-32 code point

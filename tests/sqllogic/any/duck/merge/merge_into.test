@@ -95,19 +95,19 @@ FROM Stock ORDER BY item_id
 30	300
 
 # abort - row does not exist
-statement error Sale item with item id 20 not found
+statement error (P0001) Sale item with item id 20 not found
 MERGE INTO Stock USING Sale ON Stock.item_id = Sale.item_id
 WHEN MATCHED AND Sale.volume >= balance THEN DELETE
 WHEN MATCHED THEN UPDATE SET balance = balance - Sale.volume
 WHEN NOT MATCHED THEN ERROR CONCAT('Sale item with item id ', Sale.item_id, ' not found');
 
 # we need to specify at least one match action
-statement error
+statement error (42601)
 WITH initial_stocks(item_id, balance) AS (VALUES (10, 2200), (20, 1900))
 MERGE INTO Stock USING initial_stocks ON (Stock.item_id = initial_stocks.item_id)
 
 # we cannot specify an unconditional WHEN NOT MATCHED clause
-statement error Unconditional WHEN NOT MATCHED clause was already defined
+statement error (42601) Unconditional WHEN NOT MATCHED clause was already defined
 WITH initial_stocks(item_id, balance) AS (VALUES (10, 2200), (20, 1900))
 MERGE INTO Stock USING initial_stocks ON (Stock.item_id = initial_stocks.item_id)
 WHEN NOT MATCHED THEN INSERT VALUES (initial_stocks.item_id, initial_stocks.balance)
@@ -117,6 +117,6 @@ WHEN NOT MATCHED THEN ERROR;
 statement ok
 CREATE VIEW my_view AS SELECT 42 item_id
 
-statement error base tables
+statement error (55000) base tables
 MERGE INTO my_view USING Sale ON my_view.item_id = Sale.item_id
 WHEN NOT MATCHED THEN INSERT

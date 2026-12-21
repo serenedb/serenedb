@@ -1,32 +1,32 @@
 # description: Basic prepared statements
 
 # not enough params
-statement error
+statement error (26000)
 EXECUTE ps1(43)
 
 # too many
-statement error
+statement error (26000)
 EXECUTE ps1(43, 'asdf', 42)
 
 # deallocating a non-existing statement is an error
-statement error
+statement error (26000)
 DEALLOCATE ps2
 ----
 db error: ERROR: prepared statement "ps2" does not exist
 
 
 # now its gone
-statement error
+statement error (26000)
 EXECUTE ps1(42, 'dpfkg')
 
 # prepare a statement that cannot be prepared
-statement error syntax error at or near "SELECT"
+statement error (42601) syntax error at or near "SELECT"
 PREPARE EXPLAIN SELECT 42
 
-statement error syntax error at or near "CREATE"
+statement error (42601) syntax error at or near "CREATE"
 PREPARE CREATE TABLE a(i INTEGER)
 
-statement error
+statement error (42P01)
 SELECT * FROM a;
 
 # these types default to varchar

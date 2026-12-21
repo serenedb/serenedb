@@ -36,7 +36,7 @@ EXPLAIN SELECT s LIKE 'abc%' FROM strings
 physical_plan	<REGEX>:.*prefix\(s, 'abc'\).*
 
 # the name prefix also finds pg_catalog's prefix, so serened, as PostgreSQL, needs an argument list
-statement error
+statement error (42725)
 DROP MACRO prefix
 ----
 db error: ERROR: function name "prefix" is not unique

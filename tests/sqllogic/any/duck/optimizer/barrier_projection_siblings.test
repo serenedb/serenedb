@@ -62,7 +62,7 @@ SELECT count(*) FROM src WHERE c::INTEGER>d AND __internal_barrier(CASE WHEN b='
 2
 
 # The barrier still reports errors on surviving rows.
-statement error surviving row
+statement error (P0001) surviving row
 WITH src AS (SELECT b,c,d FROM guard_rows)
 SELECT count(*) FROM src WHERE c::INTEGER>d AND __internal_barrier(error('surviving row'))
 

@@ -59,11 +59,11 @@ select map_concat(
 {"(3,a)","(4,b)","(5,d)"}
 
 # Less than 2 inputs
-statement error The provided amount of arguments is incorrect, please provide 2 or more maps
+statement error (42883) The provided amount of arguments is incorrect, please provide 2 or more maps
 select map_concat();
 
 # Less than 2 inputs
-statement error The provided amount of arguments is incorrect, please provide 2 or more maps
+statement error (42883) The provided amount of arguments is incorrect, please provide 2 or more maps
 select map_concat(map([], []));
 
 statement ok

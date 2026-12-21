@@ -25,7 +25,7 @@ statement ok
 SET search_path = 'view_path_c2.main';
 
 # serened binds a view's names in the view's own database through the search path, which names no schema of it here, so fn isn't found
-statement error
+statement error (42883)
 CREATE VIEW view_path_c1.s1.v AS SELECT fn() AS result;
 ----
 db error: ERROR: Scalar Function with name fn does not exist!
@@ -45,7 +45,7 @@ WHERE database_name = 'view_path_c1'
 
 # Verify rebinding the view also uses the owning catalog.
 # as above
-statement error
+statement error (42P01)
 FROM view_path_c1.s1.v;
 ----
 db error: ERROR: Table with name v does not exist!

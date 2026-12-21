@@ -181,14 +181,14 @@ t	c	v
 parents	the code	it's a view
 
 
-statement error
+statement error (23505)
 INSERT INTO eik.parent (id, code, c) VALUES (3, 'a', 1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "parent_code_key"
 DETAIL: Key (code)=(a) already exists.
 
 
-statement error
+statement error (23503)
 INSERT INTO eik.child (parent_id, body) VALUES (99, 'orphan');
 ----
 db error: ERROR: insert or update on table "child" violates foreign key constraint "child_parent_id_fkey"

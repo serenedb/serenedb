@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TYPE c AS ENUM('');
 
-statement error Attempted to create ENUM type with duplicate value
+statement error (42710) Attempted to create ENUM type with duplicate value
 CREATE TYPE c AS ENUM('', '');
 
 onlyif duckdb
@@ -14,7 +14,7 @@ CREATE TYPE f AS M();
 
 # DUCKDB_ERROR: Type with name M does not exist!
 skipif duckdb
-statement error
+statement error (42704)
 CREATE TYPE f AS M();
 
 statement ok

@@ -8,7 +8,7 @@ CREATE TABLE vdata AS SELECT * FROM (VALUES ('v2',)) v(id);
 statement ok
 CREATE VIEW v AS SELECT * FROM vdata;
 
-statement error
+statement error (42809)
 CREATE TABLE t(v_id TEXT, FOREIGN KEY (v_id) REFERENCES v(id));
 ----
 <REGEX>:.*cannot reference a VIEW with a FOREIGN KEY.*

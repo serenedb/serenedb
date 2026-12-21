@@ -20,7 +20,7 @@ BEGIN;
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX icrr_b ON icrr USING inverted (b);
 ----
 db error: ERROR: table "icrr" is being changed by another transaction

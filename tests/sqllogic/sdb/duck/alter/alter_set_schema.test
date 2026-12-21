@@ -58,7 +58,7 @@ statement ok
 ALTER FUNCTION s1.f SET SCHEMA s2
 
 # a macro is a function, and serened's PROCEDURE forms refuse a function, as PostgreSQL's do
-statement error
+statement error (42809)
 ALTER PROCEDURE s1.p SET SCHEMA s2
 ----
 db error: ERROR: p(UNKNOWN) is not a procedure
@@ -80,5 +80,5 @@ SELECT 'ok'::s2.mood
 ----
 ok
 
-statement error does not exist
+statement error (42P01) does not exist
 SELECT * FROM s1.v

@@ -26,7 +26,7 @@ SELECT * FROM v1
 
 # now drop the table and create a table that has a different schema
 # DUCKDB_ERROR: <slt:ignore>view "v1" depends on table "t1".<slt:ignore>
-statement error
+statement error (2BP01)
 DROP TABLE t1
 
 
@@ -37,7 +37,7 @@ statement ok
 CREATE TABLE t1(i DATE)
 
 # querying the view fails because the column types don't match the expected types
-statement error
+statement error (42P01)
 SELECT * FROM v1
 
 # now drop the table and create one that has extra columns
@@ -48,7 +48,7 @@ statement ok
 CREATE TABLE t1(i INTEGER, j INTEGER)
 
 # again querying the view fails: there are extra columns present
-statement error
+statement error (42P01)
 SELECT * FROM v1
 
 # now drop the table and create one that has differently named columns
@@ -59,7 +59,7 @@ statement ok
 CREATE TABLE t1(k INTEGER)
 
 # Was dropped by the CASCADE from earlier
-statement error Table with name v1 does not exist!
+statement error (42P01) Table with name v1 does not exist!
 SELECT * FROM v1
 
 statement ok
@@ -68,7 +68,7 @@ DROP TABLE t1
 statement ok
 CREATE TABLE t1(i INTEGER)
 
-statement error Table with name v1 does not exist!
+statement error (42P01) Table with name v1 does not exist!
 SELECT * FROM v1
 
 # Recreate the VIEW
@@ -100,7 +100,7 @@ statement ok
 drop view v1;
 
 # i was renamed to j above
-statement error
+statement error (42703)
 ALTER TABLE t1 RENAME i TO j
 ----
 db error: ERROR: Table "t1" does not have a column with name "i"

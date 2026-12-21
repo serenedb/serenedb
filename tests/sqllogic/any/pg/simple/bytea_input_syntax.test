@@ -28,55 +28,55 @@ SELECT encode('é\001\377\000'::bytea, 'hex') AS h
 h
 c3a901ff00
 
-statement error
+statement error (22023)
 SELECT '\x4 1'::bytea
 ----
 db error: ERROR: invalid hexadecimal digit: " "
 
 
-statement error
+statement error (22023)
 SELECT '\x 0'::bytea
 ----
 db error: ERROR: invalid hexadecimal data: odd number of digits
 
 
-statement error
+statement error (22023)
 SELECT '\x123'::text::bytea
 ----
 db error: ERROR: invalid hexadecimal data: odd number of digits
 
 
-statement error
+statement error (22P02)
 SELECT '\X41'::bytea
 ----
 db error: ERROR: invalid input syntax for type bytea
 
 
-statement error
+statement error (22P02)
 SELECT 'abc\'::bytea
 ----
 db error: ERROR: invalid input syntax for type bytea
 
 
-statement error
+statement error (22P02)
 SELECT '\01'::bytea
 ----
 db error: ERROR: invalid input syntax for type bytea
 
 
-statement error
+statement error (22P02)
 SELECT '\08x'::bytea
 ----
 db error: ERROR: invalid input syntax for type bytea
 
 
-statement error
+statement error (22P02)
 SELECT '\400'::bytea
 ----
 db error: ERROR: invalid input syntax for type bytea
 
 
-statement error
+statement error (22023)
 SELECT '\x123'::bytea
 ----
 db error: ERROR: invalid hexadecimal data: odd number of digits

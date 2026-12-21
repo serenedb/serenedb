@@ -14,7 +14,7 @@ select json_structure('{}')
 ----
 "JSON"
 
-statement error Empty object in JSON structure
+statement error (22023) Empty object in JSON structure
 select json_transform('{}', '{}')
 
 # create a JSON file with an empty struct
@@ -37,7 +37,7 @@ select * from read_json('${__TEST_DIR__}/my.json', columns={a: 'STRUCT()'})
 
 # DUCKDB_ERROR: <slt:ignore>Value "STRUCT()" can not be converted to a DuckDB Type.<slt:ignore>
 skipif duckdb
-statement error
+statement error (42601)
 select * from read_json('${__TEST_DIR__}/my.json', columns={a: 'STRUCT()'})
 
 

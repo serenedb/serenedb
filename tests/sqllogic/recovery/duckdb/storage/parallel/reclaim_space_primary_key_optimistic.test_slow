@@ -18,7 +18,7 @@ statement ok
 INSERT INTO integers2 VALUES (9999999);
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO integers2 SELECT * FROM integers;
 
 
@@ -34,7 +34,7 @@ CREATE TYPE test_result AS UNION (
 loop i 0 10
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO integers2 SELECT * FROM integers;
 
 
@@ -45,7 +45,7 @@ statement ok
 INSERT INTO integers2 VALUES (9999998);
 
 # DUCKDB_ERROR: <REGEX>:.*PRIMARY KEY or UNIQUE constraint violation.*
-statement error
+statement error (23505)
 INSERT INTO integers2 SELECT * FROM integers WHERE i <= 9999998;
 
 

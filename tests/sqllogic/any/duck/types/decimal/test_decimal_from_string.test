@@ -47,11 +47,11 @@ endloop
 
 endloop
 
-statement error Could not convert string
+statement error (22003) Could not convert string
 select cast('9.99' as decimal(1,0));
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 select decimal 'a';
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 select map { 1: decimal 'b' };

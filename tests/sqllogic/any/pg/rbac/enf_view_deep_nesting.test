@@ -269,7 +269,7 @@ mop
 # B: inv(inv(inv)) -> DENY at the intermediate VIEW (topmost invoker => child
 # checked as caller, who lacks the grant)
 connection c_b user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_iii_3 ORDER BY mop;
 ----
 db error: ERROR: permission denied for view evdn_iii_2<slt:ignore>
@@ -278,7 +278,7 @@ db error: ERROR: permission denied for view evdn_iii_2<slt:ignore>
 # C: def(inv(def)) -> DENY at the innermost view (definer top, invoker middle =>
 # innermost view caller-checked)
 connection c_c user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_did_3 ORDER BY mop;
 ----
 db error: ERROR: permission denied for view evdn_did_1<slt:ignore>
@@ -287,7 +287,7 @@ db error: ERROR: permission denied for view evdn_did_1<slt:ignore>
 # D: inv(def(inv)) -> DENY at the intermediate view (topmost invoker => child
 # caller-checked; the middle definer never rescues)
 connection c_d user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_idi_3 ORDER BY mop;
 ----
 db error: ERROR: permission denied for view evdn_idi_2<slt:ignore>
@@ -296,7 +296,7 @@ db error: ERROR: permission denied for view evdn_idi_2<slt:ignore>
 # E: inv(def(inv(def(inv)))) -> DENY at the intermediate view (topmost invoker =>
 # child caller-checked)
 connection c_e user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_l5_alt ORDER BY mop;
 ----
 db error: ERROR: permission denied for view evdn_alt_4<slt:ignore>
@@ -305,7 +305,7 @@ db error: ERROR: permission denied for view evdn_alt_4<slt:ignore>
 # F: inv(inv(def)) -> DENY at the intermediate view (topmost invoker => child
 # caller-checked; the deep definer is never reached)
 connection c_f user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_iid_3 ORDER BY mop;
 ----
 db error: ERROR: permission denied for view evdn_iid_2<slt:ignore>
@@ -314,7 +314,7 @@ db error: ERROR: permission denied for view evdn_iid_2<slt:ignore>
 # Control: the reader still cannot touch the BASE TABLE directly.
 onlyif postgres
 connection c_base user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_iceberg;
 ----
 db error: ERROR: permission denied for table evdn_iceberg<slt:ignore>
@@ -322,7 +322,7 @@ db error: ERROR: permission denied for table evdn_iceberg<slt:ignore>
 
 skipif postgres
 connection c_base user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT mop FROM evdn_iceberg;
 ----
 db error: ERROR: Table with name evdn_iceberg does not exist!<slt:ignore>
@@ -333,7 +333,7 @@ db error: ERROR: Table with name evdn_iceberg does not exist!<slt:ignore>
 # caller has no grant on it -> DENY on the VIEW relation itself.
 onlyif postgres
 connection c_mid user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM evdn_ddd_1 ORDER BY mop;
 ----
 db error: ERROR: permission denied for view evdn_ddd_1<slt:ignore>
@@ -341,7 +341,7 @@ db error: ERROR: permission denied for view evdn_ddd_1<slt:ignore>
 
 skipif postgres
 connection c_mid user=evdn_vedernikoff password=evdn_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT mop FROM evdn_ddd_1 ORDER BY mop;
 ----
 db error: ERROR: Table with name evdn_ddd_1 does not exist!<slt:ignore>

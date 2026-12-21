@@ -12,13 +12,13 @@ id	name
 2	<!REGEX>:.*e.*
 3	<REGEX>:ch[a-z]+
 
-statement error
+statement error (42P01)
 SELECT * FROM missing_items
 ----
 <REGEX>:.*Table with name missing_items does not exist.*
 
 
-query error
+query error (22P02)
 SELECT name FROM items WHERE id = 'x'
 ----
 <!REGEX>:.*Table with name.*

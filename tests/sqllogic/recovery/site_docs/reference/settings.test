@@ -98,7 +98,7 @@ RESET SESSION default_order;
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (55P02)
 SET SESSION s3_url_scheme_aliases = ['oss'];
 ----
 db error: ERROR: parameter "s3_url_scheme_aliases" cannot be set locally
@@ -114,7 +114,7 @@ SET http_timeout = 60;
 statement ok
 SET ROLE settings_analyst;
 
-statement error
+statement error (42501)
 RESET http_timeout;
 ----
 db error: ERROR: permission denied to set parameter "http_timeout"
@@ -207,7 +207,7 @@ SET ROLE settings_analyst;
 statement ok
 SET statement_timeout = '10min';
 
-statement error
+statement error (42501)
 SET max_wal_size = '2GB';
 ----
 db error: ERROR: permission denied to set parameter "max_wal_size"
@@ -229,7 +229,7 @@ RESET statement_timeout;
 statement ok
 SET ROLE settings_analyst;
 
-statement error
+statement error (42501)
 SHOW temp_directory;
 ----
 db error: ERROR: permission denied to examine "temp_directory"
@@ -252,7 +252,7 @@ SET ROLE settings_analyst;
 statement ok
 SHOW temp_directory;
 
-statement error
+statement error (42501)
 SHOW hba;
 ----
 db error: ERROR: permission denied to examine "hba"
@@ -281,7 +281,7 @@ SET memory_limit = '10GB';
 statement ok
 SET memory_limit = '100MB';
 
-statement error
+statement error (53200)
 SELECT length(string_agg(repeat('x', 1000), '')) AS total_length
 FROM range(300000);
 ----
@@ -376,7 +376,7 @@ SET profiling_output = '${__TEST_DIR__}/profile.json';
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SET profiling_output = 'profile.html';
 ----
 db error: ERROR: Profiler file type (profile.html) must either have the same file extension as the profiling output type (json), or be a '.txt' file. Set "enable_profiling = 'html'" first.
@@ -496,7 +496,7 @@ RESET SESSION enable_optimizer;
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22012)
 SELECT 1.0 / 0.0 AS a;
 ----
 db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
@@ -599,7 +599,7 @@ RESET SESSION default_collation;
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT 42 AS answer
 ORDER BY 'hello world';
 ----
@@ -865,7 +865,7 @@ database	schema	name	column_names	column_types	temporary
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P01)
 SELECT *
 FROM item;
 ----

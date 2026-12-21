@@ -48,7 +48,7 @@ INSERT INTO cfv_base VALUES (3, 'three');
 
 
 connection victim
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT;
 
 
@@ -68,7 +68,7 @@ INSERT INTO cfv_base VALUES (4, 'four');
 
 
 connection victim
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT;
 
 
@@ -88,7 +88,7 @@ CREATE TABLE cfv_new (a INTEGER);
 
 
 connection victim
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT;
 
 
@@ -108,7 +108,7 @@ INSERT INTO cfv_other.public.cfv_remote VALUES (5);
 
 
 connection victim
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT;
 
 
@@ -118,7 +118,7 @@ CREATE TEMP TABLE cfv_scratch (a INTEGER);
 
 
 connection victim
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 INSERT INTO cfv_scratch VALUES (1);
 
 
@@ -206,7 +206,7 @@ d	r	n	ro	i	a
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO cfv_base VALUES (1, 'dup');
 ----
 db error: ERROR: duplicate key value violates unique constraint "cfv_base_pkey"

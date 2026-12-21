@@ -14,19 +14,19 @@ a	b	c	d
 <?xml version="1.1"?><a/>	<a/>	  <a/>	<?xml version="1.0"?><a/>
 
 
-statement error (invalid XML content)
+statement error (2200N) (invalid XML content)
 SELECT '<a>'::xml;
 
 
-statement error (invalid XML content)
+statement error (2200N) (invalid XML content)
 SELECT '<a></b>'::xml;
 
 
-statement error (invalid XML content)
+statement error (2200N) (invalid XML content)
 SELECT '&'::xml;
 
 
-statement error (invalid XML content)
+statement error (2200N) (invalid XML content)
 SELECT '<'::name::xml;
 
 
@@ -38,7 +38,7 @@ a	b	c	d
 
 
 skipif serenedb # xml casts to json as a string
-statement error
+statement error (42846)
 SELECT '<a/>'::xml::json;
 ----
 db error: ERROR: cannot cast type xml to json<slt:ignore>
@@ -63,11 +63,11 @@ statement ok
 SET xmloption = document
 
 
-statement error (invalid XML document)
+statement error (2200M) (invalid XML document)
 SELECT '<a/><b/>'::xml;
 
 
-statement error (invalid XML document)
+statement error (2200M) (invalid XML document)
 SELECT 'abc'::xml;
 
 
@@ -89,13 +89,13 @@ a	b	d	e
 <!--hello-->	&lt;a&gt;&amp;b	a&quot;b'c\\	<!---->
 
 
-statement error
+statement error (2200S)
 SELECT xmlcomment('a--b');
 ----
 db error: ERROR: invalid XML comment<slt:ignore>
 
 
-statement error
+statement error (2200S)
 SELECT xmlcomment('a-');
 ----
 db error: ERROR: invalid XML comment<slt:ignore>
@@ -134,25 +134,25 @@ a	b	c
 {"<x:a xmlns:x=\\"u\\"/>"}	t	{test}
 
 
-statement error
+statement error (22000)
 SELECT xpath('/a', '<a/>'::xml, ARRAY[ARRAY['x', 'u', 'v']]);
 ----
 db error: ERROR: invalid array for XML namespace mapping<slt:ignore>
 
 
-statement error
+statement error (10608)
 SELECT xpath('/a[', '<a/>'::xml);
 ----
 db error: ERROR: invalid XPath expression<slt:ignore>
 
 
-statement error
+statement error (10608)
 SELECT xpath('', '<a/>'::xml);
 ----
 db error: ERROR: empty XPath expression<slt:ignore>
 
 
-statement error
+statement error (2200M)
 SELECT xpath('/a', 'abc'::xml);
 ----
 db error: ERROR: could not parse XML document<slt:ignore>
@@ -167,7 +167,7 @@ a	b	c	d	e	f	g
 <a/><b/>	<?xml version="1.1"?><a/><b/>	<?xml version="1.0" standalone="yes"?><a/>	<a/>	<b/>	t	abc<b/>x
 
 
-statement error (invalid XML content)
+statement error (2200N) (invalid XML content)
 SELECT xmlconcat('<a>');
 
 
@@ -267,7 +267,7 @@ statement ok
 INSERT INTO xml_t VALUES (1, '<a>1</a>'), (2, 'text'), (3, NULL), (4, '<?xml version="1.0" standalone="no"?><b/>');
 
 
-statement error (invalid XML content)
+statement error (2200N) (invalid XML content)
 INSERT INTO xml_t VALUES (5, '<c>');
 
 
@@ -384,43 +384,43 @@ a	b	c
 <?xml version="1.0" encoding="UTF-8"?>|<a/>|	{false}	{x&gt;y&#x0d;z}
 
 
-statement error
+statement error (XX000)
 SELECT xpath('/a', '<a/>'::xml, ARRAY[ARRAY['', 'u']]);
 ----
 db error: ERROR: could not register XML namespace with name "" and URI "u"
 
 
-statement error (invalid XPath expression)
+statement error (10608) (invalid XPath expression)
 SELECT xpath_exists('/a[', '<a/>'::xml);
 
 
-statement error (invalid XPath expression)
+statement error (10608) (invalid XPath expression)
 SELECT xpath('/a[', '<a/>'::xml, ARRAY[ARRAY['x', 'u']]);
 
 
-statement error (invalid XPath expression)
+statement error (10608) (invalid XPath expression)
 SELECT xpath_exists('/a[', '<a/>'::xml, ARRAY[ARRAY['x', 'u']]);
 
 
-statement error (could not create XPath object)
+statement error (10608) (could not create XPath object)
 SELECT xpath('foo()', '<a/>'::xml);
 
 
-statement error (could not create XPath object)
+statement error (10608) (could not create XPath object)
 SELECT xpath('$x', '<a/>'::xml);
 
 
-statement error (could not create XPath object)
+statement error (10608) (could not create XPath object)
 SELECT xpath('/x:a', '<a/>'::xml);
 
 
-statement error
+statement error (22004)
 SELECT xpath('/a', '<a/>'::xml, ARRAY[ARRAY['x', NULL]]);
 ----
 db error: ERROR: neither namespace name nor URI may be null
 
 
-statement error
+statement error (22004)
 SELECT xpath('/a', '<a/>'::xml, ARRAY[ARRAY[NULL, 'u']]);
 ----
 db error: ERROR: neither namespace name nor URI may be null
@@ -489,31 +489,31 @@ a	b	c	d	e	f
 <!DOCTYPE a><a xml:id="1a"/>	t	<!DOCTYPE a [<!ATTLIST a xml:id CDATA #IMPLIED>]><a xml:id="x"/>	<p:a/>	<a xmlns:p=""/>	<a><b xml:id="x"/><c xml:id="x"/></a>
 
 
-statement error
+statement error (2200M)
 SELECT xpath('/a', '<a xml:id="1a"/>');
 ----
 db error: ERROR: could not parse XML document<slt:ignore>
 
 
-statement error
+statement error (2200M)
 SELECT xpath_exists('/a', '<!DOCTYPE a [<!ATTLIST a xml:id CDATA #IMPLIED>]><a xml:id="x"/>');
 ----
 db error: ERROR: could not parse XML document<slt:ignore>
 
 
-statement error
+statement error (2200M)
 SELECT xpath('/a', '<p:a/>');
 ----
 db error: ERROR: could not parse XML document<slt:ignore>
 
 
-statement error
+statement error (2200M)
 SELECT xpath('/a', '<a><b xml:id="x"/><c xml:id="x"/></a>');
 ----
 db error: ERROR: could not parse XML document<slt:ignore>
 
 
-statement error
+statement error (2200M)
 SELECT xpath('/a', '<a xmlns:p=""/>');
 ----
 db error: ERROR: could not parse XML document<slt:ignore>

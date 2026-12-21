@@ -26,7 +26,7 @@ SET sdb_faults = 'search_commit_prepared';
 
 # Nothing holds key 9 when this one looks.
 connection writer
-statement async error
+statement async error (23505)
 INSERT INTO ckpt_pk VALUES (9, 'parked');
 ----
 db error: ERROR: duplicate key value violates unique constraint "ckpt_pk_pkey"
@@ -139,7 +139,7 @@ statement ok
 SET debug_checkpoint_abort = 'before_header_non_fatal';
 
 
-statement error
+statement error (XX000)
 CHECKPOINT ckpt_fail;
 ----
 db error: ERROR: Checkpoint failed for database<slt:ignore>
@@ -154,7 +154,7 @@ statement ok
 INSERT INTO ckpt_fail.public.r VALUES (1);
 
 
-statement error
+statement error (23505)
 INSERT INTO ckpt_fail.public.s VALUES (1, 'after');
 ----
 db error: ERROR: duplicate key value violates unique constraint "s_pkey"

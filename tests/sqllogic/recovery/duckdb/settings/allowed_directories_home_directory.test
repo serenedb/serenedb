@@ -23,5 +23,5 @@ statement ok
 SET home_directory='${__TEST_DIR__}'
 
 # The access check and the file open must resolve '~' to the same directory.
-statement error
+statement error (42501)
 SELECT * FROM read_csv({'filename': '~/outside_home.csv'}::VARIANT)

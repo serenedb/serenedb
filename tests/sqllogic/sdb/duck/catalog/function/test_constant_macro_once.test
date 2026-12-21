@@ -157,7 +157,7 @@ SELECT row_total(), row_total() + c3()
 statement ok
 CREATE MACRO bad() AS CAST('x' AS INTEGER)
 
-statement error
+statement error (22P02)
 SELECT bad() + bad()
 
 # a macro whose body has lambdas of its own still folds where it is expanded inside other lambdas

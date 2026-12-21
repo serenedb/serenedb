@@ -18,16 +18,16 @@ INSERT INTO fn_t VALUES (3, 50, ARRAY[1, 2], ARRAY[1, 2]);
 
 # Values a function computes from a domain are checked when they are stored in a column of the domain.
 
-statement error db error: ERROR: value for domain fn_dnum violates check constraint "fn_dnum_check"
+statement error (23514) db error: ERROR: value for domain fn_dnum violates check constraint "fn_dnum_check"
 INSERT INTO fn_t (d) SELECT -d FROM fn_t;
 
-statement error db error: ERROR: value for domain fn_parr violates check constraint "fn_parr_check"
+statement error (23514) db error: ERROR: value for domain fn_parr violates check constraint "fn_parr_check"
 INSERT INTO fn_t (p) SELECT p[1:1] FROM fn_t;
 
-statement error db error: ERROR: value for domain fn_parr violates check constraint "fn_parr_check"
+statement error (23514) db error: ERROR: value for domain fn_parr violates check constraint "fn_parr_check"
 INSERT INTO fn_t (p) SELECT array_remove(p, 1) FROM fn_t;
 
-statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+statement error (23514) db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 INSERT INTO fn_t (n) SELECT -n FROM fn_t;
 
 statement ok
@@ -128,10 +128,10 @@ SELECT pg_typeof(fn_ret(1)) AS t;
 t
 integer
 
-statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+statement error (23514) db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT fn_ret(-1);
 
-statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+statement error (23514) db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT fn_neg(3);
 
 # A domain without constraints is the result type as well, though there is nothing to check.
@@ -193,8 +193,8 @@ SELECT pg_typeof(y) AS a, y FROM fn_table(2);
 a	y
 integer	2
 
-statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+statement error (23514) db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT * FROM fn_setof(-1);
 
-statement error db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
+statement error (23514) db error: ERROR: value for domain fn_pos violates check constraint "fn_pos_check"
 SELECT * FROM fn_table(-1);

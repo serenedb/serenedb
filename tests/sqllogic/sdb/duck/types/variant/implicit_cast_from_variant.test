@@ -140,7 +140,7 @@ select
 NULL
 NULL
 
-statement error
+statement error (22P02)
 select [
 	42::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
 	{'a': 21, 'b': false}::VARIANT::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
@@ -151,7 +151,7 @@ select [
 <slt:ignore>Can't convert VARIANT to 'UNION(a INTEGER, b BOOLEAN, c VARIANT)'<slt:ignore>
 
 
-statement error
+statement error (22P02)
 select v::int from (values ({'a': 42}::variant)) t(v);
 ----
 <slt:ignore>Can't convert VARIANT(OBJECT) value '{'a': 42}' to 'INTEGER'<slt:ignore>

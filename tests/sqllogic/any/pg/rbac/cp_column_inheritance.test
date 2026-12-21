@@ -88,7 +88,7 @@ clickclack
 
 # A column the group was never granted is refused for the member.
 connection c_ved2 user=cci2_vedernikoff password=cci2_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT babsky FROM cci2_iceberg;
 ----
 db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>
@@ -96,7 +96,7 @@ db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>
 
 # SELECT * touches mop -> refused.
 connection c_ved3 user=cci2_vedernikoff password=cci2_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT * FROM cci2_iceberg;
 ----
 db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>
@@ -123,7 +123,7 @@ f
 
 onlyif postgres
 connection c_bab user=cci2_babsky password=cci2_babsky_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM cci2_iceberg;
 ----
 db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>
@@ -131,7 +131,7 @@ db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>
 
 skipif postgres
 connection c_bab user=cci2_babsky password=cci2_babsky_pw
-statement error
+statement error (42P01)
 SELECT clickclack FROM cci2_iceberg;
 ----
 db error: ERROR: Table with name cci2_iceberg does not exist!<slt:ignore>
@@ -169,7 +169,7 @@ babsky
 
 # But an ungranted column is still refused via PUBLIC.
 connection c_bab3 user=cci2_babsky password=cci2_babsky_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM cci2_iceberg;
 ----
 db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>
@@ -186,7 +186,7 @@ clickclack	babsky
 
 # mop was never granted to anyone -> still refused for the member.
 connection c_ved5 user=cci2_vedernikoff password=cci2_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT mop FROM cci2_iceberg;
 ----
 db error: ERROR: permission denied for table cci2_iceberg<slt:ignore>

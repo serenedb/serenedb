@@ -107,7 +107,7 @@ DROP TRIGGER edo_mine_trg ON edo_mine;
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 DROP TRIGGER edo_theirs_trg ON edo_theirs;
 ----
 db error: ERROR: must be owner of relation edo_theirs
@@ -115,7 +115,7 @@ db error: ERROR: must be owner of relation edo_theirs
 
 skipif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42P01)
 DROP TRIGGER edo_theirs_trg ON edo_theirs;
 ----
 db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
@@ -123,7 +123,7 @@ db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 DROP INDEX edo_theirs_idx;
 ----
 db error: ERROR: must be owner of index edo_theirs_idx
@@ -131,7 +131,7 @@ db error: ERROR: must be owner of index edo_theirs_idx
 
 skipif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42704)
 DROP INDEX edo_theirs_idx;
 ----
 db error: ERROR: Index with name edo_theirs_idx does not exist!<slt:ignore>
@@ -139,7 +139,7 @@ db error: ERROR: Index with name edo_theirs_idx does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 CREATE INDEX edo_more_idx ON edo_theirs (a);
 ----
 db error: ERROR: must be owner of table edo_theirs
@@ -147,7 +147,7 @@ db error: ERROR: must be owner of table edo_theirs
 
 skipif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42P01)
 CREATE INDEX edo_more_idx ON edo_theirs (a);
 ----
 db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
@@ -155,7 +155,7 @@ db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 COMMENT ON TABLE edo_theirs IS 'mine now';
 ----
 db error: ERROR: must be owner of table edo_theirs
@@ -163,14 +163,14 @@ db error: ERROR: must be owner of table edo_theirs
 
 skipif postgres
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42P01)
 COMMENT ON TABLE edo_theirs IS 'mine now';
 ----
 db error: ERROR: Table with name edo_theirs does not exist!<slt:ignore>
 
 
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 ALTER FUNCTION public.edo_tf RENAME TO edo_tf_mine;
 ----
 db error: ERROR: must be owner of function edo_tf
@@ -182,7 +182,7 @@ CREATE TABLE edo_s.edo_inner (a integer);
 
 
 connection c_edo user=edot_vedernikoff password=edo_pw
-statement error
+statement error (42501)
 DROP TABLE edo_s.edo_inner;
 ----
 db error: ERROR: permission denied for schema edo_s

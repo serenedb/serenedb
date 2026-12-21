@@ -47,13 +47,13 @@ count
 1
 
 
-statement error
+statement error (22023)
 ALTER TABLE aca_t ADD COLUMN e VARCHAR USING COMPRESSION auto;
 ----
 db error: ERROR: Unrecognized option for column compression
 
 
-statement error
+statement error (22023)
 CREATE INDEX aca_idx ON aca_t (i) WITH (foo = 1);
 ----
 db error: ERROR: unrecognized parameter "foo"

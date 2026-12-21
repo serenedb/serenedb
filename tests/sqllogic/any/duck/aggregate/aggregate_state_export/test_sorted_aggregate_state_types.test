@@ -3,13 +3,13 @@ show-column-names false
 # description: The buffered argument columns of an ordered aggregate state are cast to the signature types
 
 # the buffered column cannot be cast to the signature type
-statement error
+statement error (42846)
 SELECT finalize(to_aggregate_state([{'v0': 1}, {'v0': 2}], 'list', ['INTEGER[]'], NULL, [{'column': 0, 'order': 'ASC NULLS FIRST'}]));
 ----
 <slt:ignore>Unimplemented type for cast (INTEGER -> INTEGER[])<slt:ignore>
 
 
-statement error Unimplemented type for cast
+statement error (42846) Unimplemented type for cast
 SELECT finalize(to_aggregate_state([{'v0': 1::BIGINT}], 'list', ['STRUCT(a INTEGER)'], NULL, [{'column': 0, 'order': 'ASC NULLS FIRST'}]));
 
 # the buffered column is cast to the signature type

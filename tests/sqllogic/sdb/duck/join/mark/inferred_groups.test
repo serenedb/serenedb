@@ -41,7 +41,7 @@ SELECT id,__mark_join_marker FROM probes p JOIN BY (TYPE MARK) candidates c ON p
 6	f
 
 # Group keys must precede the quantified comparison.
-statement error Unsupported explicit MARK join conditions
+statement error (0A000) Unsupported explicit MARK join conditions
 SELECT id,__mark_join_marker FROM probes p JOIN BY (TYPE MARK) candidates c ON p.v=c.v AND p.g IS NOT DISTINCT FROM c.g ORDER BY id;
 
 statement ok

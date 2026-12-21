@@ -11,7 +11,7 @@ foreach type FLOAT DOUBLE REAL
 
 foreach val nan
 
-statement error SETSEED accepts seed values
+statement error (22023) SETSEED accepts seed values
 SELECT setseed('${val}'::${type});
 
 statement ok

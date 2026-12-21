@@ -53,7 +53,7 @@ postgres	t
 
 
 # Duplicate role is rejected.
-statement error
+statement error (42710)
 CREATE ROLE role_ved LOGIN;
 ----
 db error: ERROR: <slt:ignore>already exists<slt:ignore>
@@ -110,7 +110,7 @@ statement ok
 GRANT role_cyc_a TO role_cyc_b;
 
 
-statement error
+statement error (0LP01)
 GRANT role_cyc_a TO role_cyc_a;
 ----
 db error: ERROR: role "role_cyc_a" is a member of role "role_cyc_a"
@@ -118,7 +118,7 @@ db error: ERROR: role "role_cyc_a" is a member of role "role_cyc_a"
 
 # A grant that would close the loop (b already reaches a) is refused, naming the
 # existing membership edge.
-statement error
+statement error (0LP01)
 GRANT role_cyc_b TO role_cyc_a;
 ----
 db error: ERROR: role "role_cyc_b" is a member of role "role_cyc_a"
@@ -128,7 +128,7 @@ db error: ERROR: role "role_cyc_b" is a member of role "role_cyc_a"
 # Granting membership of/to a non-existent role errors.
 # ----------------------------------------------------------------------
 
-statement error
+statement error (42704)
 GRANT nonesuch TO role_cyc_a;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
@@ -157,7 +157,7 @@ count
 0
 
 
-statement error
+statement error (42704)
 DROP ROLE role_ice;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
@@ -168,7 +168,7 @@ DROP ROLE IF EXISTS role_ice;
 
 
 # The session's own role (the bootstrap superuser postgres) cannot be dropped.
-statement error
+statement error (55006)
 DROP ROLE postgres;
 ----
 db error: ERROR: current user cannot be dropped

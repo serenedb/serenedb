@@ -20,14 +20,14 @@ endloop
 
 # intervals
 # serened words this error as DuckDB does
-statement error
+statement error (22012)
 SELECT INTERVAL '1 day' / 0
 ----
 <REGEX>:.*(division by zero|Division by zero in expression).*
 
 
 # as above
-statement error
+statement error (22012)
 SELECT INTERVAL '1 day' / i FROM numbers
 ----
 <REGEX>:.*(division by zero|Division by zero in expression).*

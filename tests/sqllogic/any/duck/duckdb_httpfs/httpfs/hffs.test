@@ -3,13 +3,13 @@ show-column-names false
 
 # description: Ensure the HuggingFace filesystem works as expected
 
-statement error
+statement error (22023)
 FROM parquet_scan('hf://')
 ----
 <slt:ignore>Failed to parse 'hf://'. Please format url like: 'hf://datasets/my-username/my-dataset/path/to/file.parquet'<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM 'hf://file.parquet'
 ----
 <slt:ignore>Failed to parse 'hf://file.parquet'. Please format url like: 'hf://datasets/my-username/my-dataset/path/to/file.parquet'<slt:ignore>
@@ -24,7 +24,7 @@ FROM 'hf://yepthisdoesntwork/file.parquet'
 
 # DUCKDB_ERROR: <slt:ignore>Failed to parse: 'hf://yepthisdoesntwork/file.parquet'. Currently DuckDB only supports querying datasets, spaces, or buckets, so the url should start with 'hf://datasets', 'hf://spaces', or 'hf://buckets'<slt:ignore>
 skipif duckdb
-statement error
+statement error (0A000)
 FROM 'hf://yepthisdoesntwork/file.parquet'
 
 
@@ -37,29 +37,29 @@ FROM 'hf://stil/not/file.parquet'
 
 # DUCKDB_ERROR: <slt:ignore>Failed to parse: 'hf://stil/not/file.parquet'. Currently DuckDB only supports querying datasets, spaces, or buckets, so the url should start with 'hf://datasets', 'hf://spaces', or 'hf://buckets'<slt:ignore>
 skipif duckdb
-statement error
+statement error (0A000)
 FROM 'hf://stil/not/file.parquet'
 
 
-statement error
+statement error (22023)
 FROM 'hf://datasets/file.parquet'
 ----
 <slt:ignore>Failed to parse 'hf://datasets/file.parquet'. Please format url like: 'hf://datasets/my-username/my-dataset/path/to/file.parquet'<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM 'hf://datasets/myname/file.parquet'
 ----
 <slt:ignore>Failed to parse 'hf://datasets/myname/file.parquet'. Please format url like: 'hf://datasets/my-username/my-dataset/path/to/file.parquet'<slt:ignore>
 
 
-statement error
+statement error (22023)
 FROM 'hf://datasets/**/file.parquet'
 ----
 <slt:ignore>Failed to parse 'hf://datasets/**/file.parquet'. Please format url like: 'hf://datasets/my-username/my-dataset/path/to/file.parquet'<slt:ignore>
 
 
-statement error Hugging Face buckets do not support revisions
+statement error (0A000) Hugging Face buckets do not support revisions
 FROM read_blob('hf://buckets/user/bucket@main/file.csv')
 
 query

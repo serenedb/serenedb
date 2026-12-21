@@ -18,22 +18,22 @@ COPY date_test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/date.csv';
 statement ok
 SET enable_external_access=false;
 
-statement error
+statement error (42501)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/date.csv', columns = {'d': 'DATE'});
 
-statement error
+statement error (42501)
 SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/date.csv');
 
-statement error
+statement error (42501)
 COPY date_test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/date.csv';
 
-statement error
+statement error (42501)
 COPY date_test TO '${__TEST_DIR__}/date.csv'
 
 # we also can't just enable external access again
-statement error Cannot enable external access while database is running
+statement error (55P02) Cannot enable external access while database is running
 SET enable_external_access=true;
 
 # sniffer also respects external access flag
-statement error
+statement error (42501)
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/test/date.csv');

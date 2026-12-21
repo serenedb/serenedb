@@ -85,7 +85,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot drop entry "child" because there are entries that depend on it.*
-statement error
+statement error (2BP01)
 DROP SCHEMA parent.child;
 
 

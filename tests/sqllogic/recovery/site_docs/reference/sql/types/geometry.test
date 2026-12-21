@@ -64,7 +64,7 @@ id	geom
 4	POINT ZM (30 10 5 1)
 
 
-statement error
+statement error (22P02)
 INSERT INTO points VALUES
   (5, 'GEOMETRYCOLLECTION (POINT (30 10), POINT Z (30 10 5))');
 ----
@@ -109,7 +109,7 @@ OGC:CRS84	OGC	CRS84
 
 # DOCS_TEST_BODY
 
-query error
+query error (22023)
 SELECT 'POINT(1 2)'::GEOMETRY('FOO:1337') AS my_point;
 ----
 db error: ERROR: Encountered unrecognized coordinate system 'FOO:1337' when trying to create GEOMETRY type

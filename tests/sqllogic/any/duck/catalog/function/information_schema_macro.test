@@ -12,5 +12,5 @@ create macro information_schema.foo(a) as a;
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot create entry.*
 skipif duckdb
-statement error
+statement error (42501)
 create macro information_schema.foo(a) as a;

@@ -41,13 +41,13 @@ statement ok
 CREATE SEQUENCE obns_inner.top OWNED BY t.id;
 
 
-statement error
+statement error (55000)
 ALTER SEQUENCE obns_outer.obns_inner.altered OWNED BY obns_inner.t.id;
 ----
 db error: ERROR: sequence must be in same schema as table it is linked to
 
 
-statement error
+statement error (55000)
 CREATE SEQUENCE obns_outer.obns_inner.other OWNED BY obns_outer.t.id;
 ----
 db error: ERROR: sequence must be in same schema as table it is linked to

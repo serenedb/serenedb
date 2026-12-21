@@ -34,19 +34,19 @@ statement ok
 DROP SCHEMA IF EXISTS mop_drafts_c CASCADE;
 
 
-statement error
+statement error (3F000)
 DROP SCHEMA mop_dream_company;
 ----
 db error: ERROR: Schema with name mop_dream_company does not exist!
 
 
-statement error
+statement error (3F000)
 DROP SCHEMA mop_dream_company RESTRICT;
 ----
 db error: ERROR: Schema with name mop_dream_company does not exist!
 
 
-statement error
+statement error (3F000)
 DROP SCHEMA mop_dream_company CASCADE;
 ----
 db error: ERROR: Schema with name mop_dream_company does not exist!
@@ -64,7 +64,7 @@ statement count 1
 INSERT INTO clickclack_ops.query_plans VALUES (1, 'x');
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA clickclack_ops;
 ----
 db error: ERROR: cannot drop schema clickclack_ops because other objects depend on it
@@ -73,7 +73,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA clickclack_ops RESTRICT;
 ----
 db error: ERROR: cannot drop schema clickclack_ops because other objects depend on it
@@ -132,7 +132,7 @@ statement count 1
 INSERT INTO iceberg_warehouse.partitions VALUES (10, 'p');
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA iceberg_warehouse RESTRICT;
 ----
 db error: ERROR: cannot drop schema iceberg_warehouse because other objects depend on it
@@ -182,7 +182,7 @@ statement count 1
 INSERT INTO clickclack_team.dashboard (payload) VALUES ('first');
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA clickclack_team RESTRICT;
 ----
 db error: ERROR: cannot drop schema clickclack_team because other objects depend on it
@@ -244,19 +244,19 @@ count
 0
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA pg_catalog;
 ----
 db error: ERROR: Cannot drop entry "pg_catalog" because it is an internal system entry
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA pg_catalog CASCADE;
 ----
 db error: ERROR: Cannot drop entry "pg_catalog" because it is an internal system entry
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA information_schema;
 ----
 db error: ERROR: Cannot drop entry "information_schema" because it is an internal system entry

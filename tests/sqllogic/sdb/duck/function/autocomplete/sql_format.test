@@ -191,21 +191,21 @@ t
 
 # ── keyword_case: invalid value raises an error ───────────────────────────────
 # DUCKDB_ERROR: duckdb_format_sql: keyword_case must be 'upper', 'lower', or 'preserve'
-statement error
+statement error (22023)
 SELECT sdb_format_sql('select 1', MAP {'keyword_case': 'mixed'})
 
 # ── FormatterConfig: unknown key raises an error ──────────────────────────────
 # DUCKDB_ERROR: duckdb_format_sql: unknown config key 'bad_key'
-statement error
+statement error (22023)
 SELECT sdb_format_sql('select 1', MAP {'bad_key': 'x'})
 
-statement error
+statement error (22023)
 SELECT sdb_format_sql('select 1', MAP {'indent_size': '-1'})
 ----
 db error: ERROR: sdb_format_sql: indent_size must be a non-negative integer; got '-1'
 
 
-statement error
+statement error (22023)
 SELECT sdb_format_sql('select 1', MAP {'inline_threshold': 'wide'})
 ----
 db error: ERROR: sdb_format_sql: inline_threshold must be a non-negative integer; got 'wide'

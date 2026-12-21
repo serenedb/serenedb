@@ -197,7 +197,7 @@ FROM dimensions d2 JOIN (
 3	4
 
 # Filtering at the outer join must not hide an error in the inner projection.
-statement error
+statement error (22P02)
 SELECT count(*), sum(payload)
 FROM (SELECT * FROM dimensions WHERE k > 2) d2 JOIN (
     SELECT *, s.value::BIGINT AS payload
@@ -208,13 +208,13 @@ FROM (SELECT * FROM dimensions WHERE k > 2) d2 JOIN (
 
 
 # Inputs that reach the join expression must still raise their original errors.
-statement error
+statement error (22P02)
 SELECT * FROM cast_rows(false)
 ----
 <REGEX>:.*bad.*
 
 
-statement error
+statement error (22003)
 SELECT * FROM overflow_rows(false)
 ----
 <REGEX>:.*Overflow in addition.*

@@ -10,19 +10,19 @@ SELECT typeof(m), m FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/ma
 ----
 MAP(INTEGER, BIGINT)	{"(1,10)","(2,20)"}
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/map_null_key.avro')
 ----
 <REGEX>:.*map_null_key\.avro" is corrupt at the block at offset \d+: a map key is NULL.*
 
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/map_null_later_key.avro')
 ----
 <REGEX>:.*map_null_later_key\.avro" is corrupt at the block at offset \d+: a map key is NULL.*
 
 
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/map_null_entry.avro')
 ----
 <REGEX>:.*map_null_entry\.avro" is corrupt at the block at offset \d+: a map key is NULL.*

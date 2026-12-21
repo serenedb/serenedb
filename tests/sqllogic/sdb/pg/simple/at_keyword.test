@@ -179,13 +179,13 @@ CREATE TABLE at_tt_test(a INTEGER);
 statement ok
 INSERT INTO at_tt_test VALUES (1);
 
-query error
+query error (0A000)
 SELECT * FROM at_tt_test AT (VERSION => 1);
 ----
 db error: ERROR: Catalog type does not support time travel
 
 
-query error
+query error (0A000)
 SELECT * FROM at_tt_test AT (TIMESTAMP => '2026-01-01'::timestamp);
 ----
 db error: ERROR: Catalog type does not support time travel
@@ -194,7 +194,7 @@ db error: ERROR: Catalog type does not support time travel
 # Combination: aliased as AT *and* time-travel.  This is the scenario
 # that drove the AT_LA filter design — first AT becomes a plain
 # unreserved (alias), second AT becomes AT_LA (time-travel).
-query error
+query error (0A000)
 SELECT * FROM at_tt_test AS at AT (VERSION => 1);
 ----
 db error: ERROR: Catalog type does not support time travel

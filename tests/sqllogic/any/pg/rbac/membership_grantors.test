@@ -124,7 +124,7 @@ mgt_a1
 postgres
 
 
-statement error
+statement error (42501)
 GRANT mgt_r TO mgt_x GRANTED BY mgt_m;
 ----
 db error: ERROR: permission denied to grant privileges as role "mgt_m"
@@ -150,14 +150,14 @@ statement ok
 SET ROLE mgt_a1;
 
 
-statement error
+statement error (42501)
 GRANT mgt_r TO mgt_x GRANTED BY mgt_a2;
 ----
 db error: ERROR: permission denied to grant privileges as role "mgt_a2"
 DETAIL: Only roles with privileges of role "mgt_a2" may grant privileges as this role.
 
 
-statement error
+statement error (42501)
 REVOKE mgt_r FROM mgt_m GRANTED BY mgt_a2;
 ----
 db error: ERROR: permission denied to revoke privileges granted by role "mgt_a2"
@@ -168,7 +168,7 @@ statement ok
 RESET ROLE;
 
 
-statement error
+statement error (2BP01)
 REVOKE ADMIN OPTION FOR mgt_r FROM mgt_a2;
 ----
 db error: ERROR: dependent privileges exist
@@ -205,7 +205,7 @@ statement ok
 RESET ROLE;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE mgt_a1;
 ----
 db error: ERROR: role "mgt_a1" cannot be dropped because some objects depend on it
@@ -272,7 +272,7 @@ mgt_made	postgres	t	f	f
 mgt_made2	postgres	t	f	f
 
 
-statement error
+statement error (22023)
 SET createrole_self_grant = 'bogus';
 ----
 db error: ERROR: invalid value for parameter "createrole_self_grant": "bogus"

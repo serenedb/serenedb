@@ -15,5 +15,5 @@ use mem;
 statement ok
 rollback;
 
-statement error mem does not exist
+statement error (3D000) mem does not exist
 create table tbl(i int);

@@ -22,19 +22,19 @@ SELECT json::VARCHAR FROM read_ndjson_objects('${__TEST_DIR__}/lenient.ndjson');
 ----
 {"a": NaN, "b": [1, 2,], "c": -Infinity,}
 
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/lenient.ndjson', columns := {a: 'DOUBLE', b: 'INTEGER[]', c: 'DOUBLE'}, strict := true);
 ----
 <REGEX>:.*Malformed JSON.*
 
 
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/lenient.ndjson', strict := true);
 ----
 <REGEX>:.*Malformed JSON.*
 
 
-statement error
+statement error (22P02)
 SELECT * FROM read_json('${__TEST_DIR__}/lenient.ndjson', strict := true);
 ----
 <REGEX>:.*Malformed JSON.*
@@ -59,7 +59,7 @@ CREATE TABLE t (a DOUBLE, b INTEGER[], c DOUBLE);
 statement ok
 COPY t FROM '${__TEST_DIR__}/lenient.ndjson' (FORMAT json);
 
-statement error
+statement error (22P02)
 COPY t FROM '${__TEST_DIR__}/lenient.ndjson' (FORMAT json, STRICT true);
 ----
 <REGEX>:.*Malformed JSON.*
@@ -86,7 +86,7 @@ NaN,]	{Infinity,"inf,}"}	NULL	nan
 statement ok
 COPY (SELECT '{"a": inf}' AS line) TO '${__TEST_DIR__}/inf.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/inf.ndjson', strict := true);
 ----
 <REGEX>:.*Malformed JSON.*
@@ -100,7 +100,7 @@ Infinity
 statement ok
 COPY (SELECT '[1, 2 ,	]' AS line) TO '${__TEST_DIR__}/comma_space.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson_objects('${__TEST_DIR__}/comma_space.ndjson', strict := true);
 ----
 <REGEX>:.*Malformed JSON.*

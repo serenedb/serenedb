@@ -15,15 +15,15 @@ statement ok
 INSERT INTO ncc VALUES (1, 1);
 
 
-statement error CHECK constraint failed
+statement error (23514) CHECK constraint failed
 INSERT INTO ncc VALUES (-1, 2);
 
 
-statement error violates unique constraint
+statement error (23505) violates unique constraint
 INSERT INTO ncc VALUES (1, 3);
 
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO ncc VALUES (NULL, 4);
 
 
@@ -82,7 +82,7 @@ k	v
 7	NULL
 
 
-statement error CHECK constraint failed
+statement error (23514) CHECK constraint failed
 INSERT INTO ncc_mixed VALUES (100, NULL);
 
 

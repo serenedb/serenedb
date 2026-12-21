@@ -573,7 +573,7 @@ SELECT count(*) FROM range(700) t(x) MATCH_RECOGNIZE (
 ----
 0
 
-statement error
+statement error (54000)
 FROM range(700) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES count(*) AS n PATTERN ((((A?){700}){700}){3})
  DEFINE A AS true)

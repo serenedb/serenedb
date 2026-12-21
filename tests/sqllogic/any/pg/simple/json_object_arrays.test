@@ -26,19 +26,19 @@ SELECT json_object('{{a,1},{b,2}}') AS a, json_object('  { {a,1}}') AS b, json_o
 a	b	c	d
 {"a" : "1", "b" : "2"}	{"a" : "1"}	{"a" : "1"}	{"a" : "1", "b" : "2"}
 
-statement error
+statement error (2202E)
 SELECT json_object('{a,1,b}');
 ----
 db error: ERROR: array must have even number of elements
 
 
-statement error
+statement error (2202E)
 SELECT json_object(ARRAY['a'], ARRAY['1', '2']);
 ----
 db error: ERROR: mismatched array dimensions
 
 
-statement error (multidimensional arrays must have array expressions with matching dimensions|array must have two columns)
+statement error (2202E) (multidimensional arrays must have array expressions with matching dimensions|array must have two columns)
 SELECT json_object(ARRAY[ARRAY['a', '1'], NULL::text[]]);
 
 statement error (malformed array literal: "\{\{a,1\},\{b\}\}"|array must have two columns)

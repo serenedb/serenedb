@@ -47,5 +47,5 @@ statement ok
 insert into tbl VALUES (10, 'hello');
 
 # DUCKDB_ERROR: <slt:ignore>Duplicate key "(x + 7): 17" violates unique constraint.<slt:ignore>
-statement error
+statement error (23505)
 insert into tbl VALUES (10, 'world');

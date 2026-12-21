@@ -36,31 +36,31 @@ SELECT count(*) FROM v1_tbl;
 ----
 0
 
-statement error
+statement error (0A000)
 INSERT INTO v1_tbl VALUES (1, 'a');
 ----
 <REGEX>:.*Iceberg V1 tables.*
 
 
-statement error
+statement error (0A000)
 UPDATE v1_tbl SET val = 'b' WHERE id = 1;
 ----
 <REGEX>:.*Iceberg V1 tables.*
 
 
-statement error
+statement error (0A000)
 DELETE FROM v1_tbl WHERE id = 1;
 ----
 <REGEX>:.*Iceberg V1 tables.*
 
 
-statement error
+statement error (0A000)
 TRUNCATE v1_tbl;
 ----
 <REGEX>:.*Iceberg V1 tables.*
 
 
-statement error
+statement error (0A000)
 MERGE INTO v1_tbl USING (VALUES (1, 'c')) src(id, val) USING (id)
 WHEN MATCHED THEN UPDATE
 WHEN NOT MATCHED THEN INSERT;
@@ -68,13 +68,13 @@ WHEN NOT MATCHED THEN INSERT;
 <REGEX>:.*Iceberg V1 tables.*
 
 
-statement error
+statement error (0A000)
 ALTER TABLE v1_tbl SET PARTITIONED BY (id);
 ----
 <REGEX>:.*Partition evolution on Iceberg V1 tables.*
 
 
-statement error
+statement error (0A000)
 CALL iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.v1_tbl');
 ----
 <REGEX>:.*iceberg_rewrite_data_files on Iceberg V1 tables.*
@@ -100,14 +100,14 @@ SELECT count(*) FROM v1_tbl;
 statement ok
 drop table if exists v1_ctas_tbl;
 
-statement error
+statement error (0A000)
 CREATE TABLE v1_ctas_tbl WITH ('format-version' = 1) AS SELECT 1 AS id;
 ----
 <REGEX>:.*Iceberg V1 tables.*
 
 
 # the failed CTAS did not create the table
-statement error
+statement error (42P01)
 SELECT * FROM v1_ctas_tbl;
 ----
 <REGEX>:.*does not exist.*

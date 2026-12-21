@@ -36,7 +36,7 @@ ALTER TABLE t2 ADD COLUMN x INTEGER
 
 # serened words this conflict its own way
 connection con1
-statement error
+statement error (40001)
 COMMIT
 ----
 <REGEX>:.*(has been altered by a different transaction|was altered by a concurrent transaction).*

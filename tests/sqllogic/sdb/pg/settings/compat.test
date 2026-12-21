@@ -1,10 +1,10 @@
-query error
+query error (42704)
 SHOW work_mem;
 ----
 db error: ERROR: unrecognized configuration parameter "work_mem"<slt:ignore>
 
 
-query error
+query error (42704)
 SELECT current_setting('deadlock_timeout') AS deadlock_timeout;
 ----
 db error: ERROR: unrecognized configuration parameter "deadlock_timeout"<slt:ignore>
@@ -19,7 +19,7 @@ not_showable
 0
 
 
-statement error
+statement error (42704)
 SET deadlock_timeout = '5s';
 ----
 db error: ERROR: unrecognized configuration parameter "deadlock_timeout"<slt:ignore>
@@ -31,31 +31,31 @@ SELECT setting, source FROM pg_settings WHERE name = 'deadlock_timeout';
 setting	source
 
 
-query error
+query error (42704)
 SHOW deadlock_timeout;
 ----
 db error: ERROR: unrecognized configuration parameter "deadlock_timeout"<slt:ignore>
 
 
-statement error
+statement error (42704)
 RESET deadlock_timeout;
 ----
 db error: ERROR: unrecognized configuration parameter "deadlock_timeout"<slt:ignore>
 
 
-query error
+query error (42704)
 SHOW deadlock_timeout;
 ----
 db error: ERROR: unrecognized configuration parameter "deadlock_timeout"<slt:ignore>
 
 
-statement error
+statement error (55P02)
 SET max_identifier_length = 100;
 ----
 db error: ERROR: parameter "max_identifier_length" cannot be changed
 
 
-statement error
+statement error (42704)
 SET wal_level = 'minimal';
 ----
 db error: ERROR: unrecognized configuration parameter "wal_level"<slt:ignore>

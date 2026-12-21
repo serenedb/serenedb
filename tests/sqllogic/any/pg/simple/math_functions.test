@@ -7,13 +7,13 @@ dexp	dexp	dexp	?column?	dexp	dexp	dexp	dexp
 1	2.718281828459045	0.36787944117144233	t	0	Infinity	NaN	NULL
 
 
-statement error
+statement error (22003)
 SELECT dexp(710);
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT dexp(-746);
 ----
 db error: ERROR: value out of range: underflow
@@ -28,13 +28,13 @@ dlog1	dlog1	dlog1	dlog1	dlog1	dlog1
 0	1	2.302585092994046	Infinity	NaN	NULL
 
 
-statement error
+statement error (2201E)
 SELECT dlog1(0);
 ----
 db error: ERROR: cannot take logarithm of zero
 
 
-statement error
+statement error (2201E)
 SELECT dlog1(-1);
 ----
 db error: ERROR: cannot take logarithm of a negative number
@@ -49,13 +49,13 @@ dlog10	dlog10	dlog10	dlog10	dlog10	dlog10
 0	3	-3	0.3010299956639812	Infinity	NULL
 
 
-statement error
+statement error (2201E)
 SELECT dlog10(0);
 ----
 db error: ERROR: cannot take logarithm of zero
 
 
-statement error
+statement error (2201E)
 SELECT dlog10('-Infinity');
 ----
 db error: ERROR: cannot take logarithm of a negative number
@@ -88,7 +88,7 @@ int4inc	int4inc	int4inc	int4inc	int4inc
 1	0	2147483647	6	NULL
 
 
-statement error (integer out of range|Overflow in addition of INT32)
+statement error (22003) (integer out of range|Overflow in addition of INT32)
 SELECT int4inc(2147483647);
 
 
@@ -120,37 +120,37 @@ numeric_exp	numeric_ln	numeric_log	numeric_sqrt	numeric_sqrt
 1	0	6	2	NULL
 
 
-statement error
+statement error (2201F)
 SELECT numeric_sqrt(-1);
 ----
 db error: ERROR: cannot take square root of a negative number
 
 
-statement error
+statement error (2201E)
 SELECT numeric_ln(0);
 ----
 db error: ERROR: cannot take logarithm of zero
 
 
-statement error
+statement error (2201E)
 SELECT numeric_ln(-2);
 ----
 db error: ERROR: cannot take logarithm of a negative number
 
 
-statement error
+statement error (22012)
 SELECT numeric_log(1, 10);
 ----
 db error: ERROR: division by zero
 
 
-statement error
+statement error (2201E)
 SELECT numeric_log(0, 10);
 ----
 db error: ERROR: cannot take logarithm of zero
 
 
-statement error (value overflows numeric format|value out of range: overflow)
+statement error (22003) (value overflows numeric format|value out of range: overflow)
 SELECT numeric_exp(100000);
 
 
@@ -163,7 +163,7 @@ dsqrt	dsqrt	dsqrt	dsqrt
 1.4142135623730951	0	NaN	NULL
 
 
-statement error
+statement error (2201F)
 SELECT dsqrt(-1);
 ----
 db error: ERROR: cannot take square root of a negative number
@@ -211,7 +211,7 @@ numeric_div_trunc	numeric_div_trunc
 12345678901234567890123	3
 
 
-statement error
+statement error (22012)
 SELECT numeric_div_trunc(1.5, 0);
 ----
 db error: ERROR: division by zero
@@ -269,13 +269,13 @@ w	w_low	w_edge	w_num	w_date	w_text
 2	0	3	2	1	1
 
 
-statement error
+statement error (22004)
 SELECT width_bucket(5, ARRAY[1, NULL, 7]);
 ----
 db error: ERROR: thresholds array must not contain NULLs
 
 
-statement error
+statement error (2202E)
 SELECT width_bucket(5, ARRAY[[1, 3], [5, 7]]);
 ----
 db error: ERROR: thresholds must be one-dimensional array
@@ -288,7 +288,7 @@ null_operand	null_thresholds
 NULL	NULL
 
 
-statement error
+statement error (42883)
 SELECT width_bucket(1, ARRAY['a']);
 ----
 db error: ERROR: function width_bucket(integer, text[]) does not exist
@@ -306,55 +306,55 @@ inside	below	at_end	descending	above_descending	at_descending_end	rounds_to_last
 3	0	6	3	0	6	10	4	4	6	1073741824
 
 
-statement error
+statement error (2201G)
 SELECT width_bucket(1, 0, 10, 0);
 ----
 db error: ERROR: count must be greater than zero
 
 
-statement error
+statement error (2201G)
 SELECT width_bucket('NaN', 0, 10, 5);
 ----
 db error: ERROR: operand, lower bound, and upper bound cannot be NaN
 
 
-statement error
+statement error (2201G)
 SELECT width_bucket(1, 'NaN', 10, 5);
 ----
 db error: ERROR: operand, lower bound, and upper bound cannot be NaN
 
 
-statement error
+statement error (2201G)
 SELECT width_bucket(1, 0, 'NaN', 5);
 ----
 db error: ERROR: operand, lower bound, and upper bound cannot be NaN
 
 
-statement error
+statement error (2201G)
 SELECT width_bucket(1, '-infinity', 10, 5);
 ----
 db error: ERROR: lower and upper bounds must be finite
 
 
-statement error
+statement error (2201G)
 SELECT width_bucket(1, 0, 'infinity', 5);
 ----
 db error: ERROR: lower and upper bounds must be finite
 
 
-statement error
+statement error (2201G)
 SELECT width_bucket(1, 5, 5, 5);
 ----
 db error: ERROR: lower bound cannot equal upper bound
 
 
-statement error
+statement error (22003)
 SELECT width_bucket(100, 0, 10, 2147483647);
 ----
 db error: ERROR: integer out of range
 
 
-statement error
+statement error (22003)
 SELECT width_bucket(-100, 10, 0, 2147483647);
 ----
 db error: ERROR: integer out of range

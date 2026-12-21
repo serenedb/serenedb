@@ -461,7 +461,7 @@ n
 4950
 
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM notes WHERE note::INTEGER >= 100;
 ----
 db error: ERROR: Could not convert string 'secret <slt:ignore>

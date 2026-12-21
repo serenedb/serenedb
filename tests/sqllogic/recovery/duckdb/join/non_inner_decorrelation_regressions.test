@@ -330,7 +330,7 @@ ORDER BY o.b;
 
 # The syntactic right input is not visible from the syntactic left input,
 # even when RIGHT JOIN normalization swaps their planning roles.
-statement error
+statement error (42P01)
 SELECT *
 FROM LATERAL (SELECT r.b) l(a)
 RIGHT JOIN (VALUES (1)) r(b) ON EXISTS (

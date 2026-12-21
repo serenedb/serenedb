@@ -78,7 +78,7 @@ FROM    range(1, 4) AS _(l),
 # Every column reference in the aggregate list must be unique
 
 # Duplicate column reference in aggregate list
-statement error
+statement error (42701)
 WITH RECURSIVE tbl(a,b,c) USING KEY (a, b , list(c), max(c)) AS (
 	SELECT 1, 1, NULL
 	UNION ALL
@@ -91,7 +91,7 @@ SELECT * FROM tbl;
 
 
 # Duplicate column reference in aggregate list and key list
-statement error
+statement error (42701)
 WITH RECURSIVE tbl(a,b,c) USING KEY (a, c , list(b), max(c)) AS (
 	SELECT 1, 1, NULL
 	UNION ALL
@@ -103,7 +103,7 @@ SELECT * FROM tbl;
 <REGEX>:.*cannot be used as both key and aggregate.*
 
 
-statement error
+statement error (42601)
 WITH RECURSIVE tbl(a,b,c) USING KEY (list(c)) AS (
 	SELECT 1, 4, NULL
 	UNION ALL
@@ -422,7 +422,7 @@ WITH RECURSIVE tbl(key, iter, k, v, v2) USING KEY (key, kurtosis(k) AS k, kurtos
 control comparemode exact
 
 # Use of non-aggregate function in USING KEY
-statement error
+statement error (42601)
 WITH RECURSIVE tbl (a,b) USING KEY (a, b+1) AS (
 	SELECT 1, 1
 	UNION ALL
@@ -435,7 +435,7 @@ TABLE tbl;
 
 
 # Use of other subexpressions in USING KEY
-statement error
+statement error (42601)
 WITH RECURSIVE tbl (a,b) USING KEY (a, avg(b) :: INT) AS (
 	SELECT 1, 1
 	UNION ALL
@@ -448,7 +448,7 @@ TABLE tbl;
 
 
 # Use of window function in USING KEY not allowed
-statement error
+statement error (42601)
 WITH RECURSIVE tbl (a,b) USING KEY (a, sum(b) OVER ()) AS (
 	SELECT 1, 1
 	UNION ALL
@@ -461,7 +461,7 @@ TABLE tbl;
 
 
 # star expression
-statement error
+statement error (42601)
 WITH RECURSIVE tbl(a, b) USING KEY (a, avg(*)) AS (
 	SELECT 1, 1
 	UNION ALL
@@ -473,7 +473,7 @@ TABLE tbl;
 <REGEX>:.*USING KEY, an aggregate must either have a column reference.*
 
 
-statement error
+statement error (42883)
 WITH RECURSIVE tbl(a, b) USING KEY (a, avg(*) AS b) AS (
   	SELECT 1, 1
 	UNION ALL
@@ -485,7 +485,7 @@ TABLE tbl;
 <REGEX>:.*No function matches the given name and argument types.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE tbl(a, b) USING KEY (a, avg(* :: Int) AS b) AS (
   	SELECT 1, 1
 	UNION ALL
@@ -497,7 +497,7 @@ TABLE tbl;
 <REGEX>:.*STAR expression is not supported here.*
 
 
-statement error
+statement error (42601)
 WITH RECURSIVE tbl(a, b) USING KEY (a AS b, sum(b) AS b) AS (
 	SELECT 1, 1
 	UNION ALL
@@ -509,7 +509,7 @@ TABLE tbl;
 <REGEX>:.*only direct calls to an aggregate function can have an alias.*
 
 
-statement error
+statement error (42601)
 WITH RECURSIVE tbl(a, b) USING KEY (a AS b, max(b)) AS (
 	SELECT 1, 5
 	UNION ALL

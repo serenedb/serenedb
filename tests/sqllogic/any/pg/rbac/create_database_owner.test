@@ -53,21 +53,21 @@ cdo_db	cdo_alice
 cdo_db_with	cdo_alice
 
 
-statement error
+statement error (42704)
 CREATE DATABASE cdo_db_missing OWNER cdo_nobody;
 ----
 db error: ERROR: role "cdo_nobody" does not exist
 
 
 connection c_bob user=cdo_bob password=cdo_pw
-statement error
+statement error (42501)
 CREATE DATABASE cdo_db_member OWNER cdo_alice;
 ----
 db error: ERROR: must be able to SET ROLE "cdo_alice"
 
 
 connection c_carol user=cdo_carol password=cdo_pw
-statement error
+statement error (42501)
 CREATE DATABASE cdo_db_member OWNER cdo_alice;
 ----
 db error: ERROR: permission denied to create database
@@ -99,7 +99,7 @@ statement ok
 DROP DATABASE cdo_db_with;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE cdo_alice;
 ----
 db error: ERROR: role "cdo_alice" cannot be dropped because some objects depend on it

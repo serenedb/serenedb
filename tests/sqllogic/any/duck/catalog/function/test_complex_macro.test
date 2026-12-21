@@ -55,7 +55,7 @@ SELECT IFELSE(1, IFELSE(1,a,'b'), 'c') FROM integers
 ----
 1
 
-statement error
+statement error (42703)
 SELECT IFELSE(1,IFELSE(1,b,1),a) FROM integers
 
 statement ok

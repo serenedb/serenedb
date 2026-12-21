@@ -10,7 +10,7 @@ create sequence seq;
 
 # Let the table own the sequence
 # serened's OWNED BY takes a table's column, as PostgreSQL's does (docs/reference/sql/statements/create-sequence.md)
-statement error
+statement error (42601)
 alter sequence seq owned by t2;
 ----
 db error: ERROR: invalid OWNED BY option

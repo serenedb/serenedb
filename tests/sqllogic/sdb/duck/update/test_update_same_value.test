@@ -143,7 +143,7 @@ SELECT * FROM test ORDER BY a
 # 3 => 7
 # con2 committed a change to the rows con1 changed, so con1's next change of them fails
 connection con1
-statement error
+statement error (40001)
 UPDATE test SET a=7 WHERE a=3
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -151,7 +151,7 @@ db error: ERROR: could not serialize access due to concurrent update
 
 # the failed transaction refuses every statement until it ends, as in PostgreSQL
 connection con1
-query error
+query error (25P02)
 SELECT * FROM test ORDER BY a
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -175,7 +175,7 @@ SELECT * FROM test ORDER BY a
 # 4 => 8
 # con1's transaction is still aborted
 connection con1
-statement error
+statement error (25P02)
 UPDATE test SET a=8 WHERE a=4
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -183,7 +183,7 @@ db error: ERROR: current transaction is aborted, commands ignored until end of t
 
 # as above
 connection con1
-query error
+query error (25P02)
 SELECT * FROM test ORDER BY a
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block

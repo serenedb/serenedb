@@ -23,7 +23,7 @@ SET search_path TO spist_first, spist_second;
 
 
 onlyif postgres
-statement error cannot open relation "rel"
+statement error (42809) cannot open relation "rel"
 SELECT i FROM rel;
 
 

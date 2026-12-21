@@ -32,7 +32,7 @@ SELECT t0.c1, (1/t0.c1) IS NULL FROM t0;
 NULL	t
 
 skipif duckdb
-query error
+query error (22012)
 SELECT t0.c1, (1/t0.c1) IS NULL FROM t0;
 ----
 db error: ERROR: Division by zero in expression (1 // c1). Use TRY(...) to return NULL for this expression.
@@ -46,7 +46,7 @@ SELECT t0.c1 FROM t0 WHERE (((1/(t0.c1))) IS NULL);
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT t0.c1 FROM t0 WHERE (((1/(t0.c1))) IS NULL);
 ----
 db error: ERROR: Division by zero in expression (1 // c1). Use TRY(...) to return NULL for this expression.

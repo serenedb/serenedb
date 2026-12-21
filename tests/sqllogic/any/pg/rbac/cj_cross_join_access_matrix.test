@@ -74,7 +74,7 @@ id	payload
 # Cross join referencing BOTH tables' columns: denied on the un-granted mop.
 onlyif postgres
 connection c_cj user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a.payload, b.label FROM cj_clickclack a, cj_mop b;
 ----
 db error: ERROR: permission denied for table cj_mop<slt:ignore>
@@ -82,7 +82,7 @@ db error: ERROR: permission denied for table cj_mop<slt:ignore>
 
 skipif postgres
 connection c_cj user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT a.payload, b.label FROM cj_clickclack a, cj_mop b;
 ----
 db error: ERROR: Table with name cj_mop does not exist!<slt:ignore>
@@ -91,7 +91,7 @@ db error: ERROR: Table with name cj_mop does not exist!<slt:ignore>
 # Explicit JOIN whose ON references mop.id: denied on mop.
 onlyif postgres
 connection c_cj user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a.payload FROM cj_clickclack a JOIN cj_mop b ON a.id = b.id;
 ----
 db error: ERROR: permission denied for table cj_mop<slt:ignore>
@@ -99,7 +99,7 @@ db error: ERROR: permission denied for table cj_mop<slt:ignore>
 
 skipif postgres
 connection c_cj user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT a.payload FROM cj_clickclack a JOIN cj_mop b ON a.id = b.id;
 ----
 db error: ERROR: Table with name cj_mop does not exist!<slt:ignore>
@@ -118,7 +118,7 @@ p2
 # A join that references a DENIED COLUMN (secret) of an otherwise-accessible
 # table: denied on that table.
 connection c_cj user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a.secret FROM cj_clickclack a, cj_clickclack y;
 ----
 db error: ERROR: permission denied for table cj_clickclack<slt:ignore>
@@ -127,7 +127,7 @@ db error: ERROR: permission denied for table cj_clickclack<slt:ignore>
 # Subquery referencing mop's column: denied on mop.
 onlyif postgres
 connection c_cj user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a.payload FROM cj_clickclack a WHERE a.id IN (SELECT id FROM cj_mop);
 ----
 db error: ERROR: permission denied for table cj_mop<slt:ignore>
@@ -135,7 +135,7 @@ db error: ERROR: permission denied for table cj_mop<slt:ignore>
 
 skipif postgres
 connection c_cj user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT a.payload FROM cj_clickclack a WHERE a.id IN (SELECT id FROM cj_mop);
 ----
 db error: ERROR: Table with name cj_mop does not exist!<slt:ignore>
@@ -158,7 +158,7 @@ p2	m2
 
 # clickclack.secret is still denied even with mop fully granted (column-level).
 connection c_cj2 user=cj_vedernikoff password=cj_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a.secret, b.label FROM cj_clickclack a, cj_mop b;
 ----
 db error: ERROR: permission denied for table cj_clickclack<slt:ignore>

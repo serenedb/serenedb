@@ -104,14 +104,14 @@ SHOW TABLES FROM "db_quo""ted"."db_quo""ted_schema"
 db_quo"ted_table1
 
 # Errors
-statement error
+statement error (3F000)
 SHOW TABLES FROM nonexistent_db
 ----
 <slt:ignore>SHOW TABLES FROM: No catalog + schema named "db.nonexistent_db" found<slt:ignore>
 
 
 # Test non-existent schema
-statement error
+statement error (3F000)
 SHOW TABLES FROM main.nonexistent_schema
 ----
 <slt:ignore>SHOW TABLES FROM: No catalog + schema named "main.nonexistent_schema" found<slt:ignore>

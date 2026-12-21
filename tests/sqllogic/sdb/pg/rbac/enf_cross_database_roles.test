@@ -86,14 +86,14 @@ SET ROLE pg_database_owner;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42P01)
 SELECT x FROM ecdr_victim_db.public.ecdr_owned;
 ----
 db error: ERROR: Table with name ecdr_owned does not exist!<slt:ignore>
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42P01)
 DROP TABLE ${__DATABASE__}.public.ecdr_boss;
 ----
 db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
@@ -110,7 +110,7 @@ USE ${__DATABASE__};
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42P01)
 DROP TABLE ecdr_boss;
 ----
 db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
@@ -127,14 +127,14 @@ RESET ROLE;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 ALTER FUNCTION ecdr_victim_db.public.ecdr_dump() OWNER TO pg_database_owner;
 ----
 db error: ERROR: must be able to SET ROLE "pg_database_owner"
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 CREATE SCHEMA ecdr_victim_db.ecdr_from_tenant AUTHORIZATION pg_database_owner;
 ----
 db error: ERROR: must be able to SET ROLE "pg_database_owner"
@@ -146,7 +146,7 @@ USE ecdr_victim_db;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 DROP OWNED BY pg_database_owner CASCADE;
 ----
 db error: ERROR: permission denied to drop objects
@@ -154,14 +154,14 @@ DETAIL: Only roles with privileges of role "pg_database_owner" may drop objects 
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 REASSIGN OWNED BY ecdr_tenant TO pg_database_owner;
 ----
 db error: ERROR: must be able to SET ROLE "pg_database_owner"
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 ALTER DEFAULT PRIVILEGES FOR ROLE pg_database_owner GRANT SELECT ON TABLES TO ecdr_tenant;
 ----
 db error: ERROR: permission denied to change default privileges
@@ -188,7 +188,7 @@ USE ecdr_tenant_db;
 
 
 connection c_ecdr_project user=ecdr_tenant password=ecdr_pw database=ecdr_project_db
-statement error
+statement error (55006)
 DROP DATABASE ecdr_project_db;
 ----
 db error: ERROR: cannot drop the currently open database
@@ -220,21 +220,21 @@ ALTER VIEW public.ecdr_view OWNER TO pg_database_owner;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42P01)
 SELECT n FROM public.ecdr_count('${__DATABASE__}.public.ecdr_boss');
 ----
 db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
 
 
 connection c_ecdr_tenant user=ecdr_tenant password=ecdr_pw
-statement error
+statement error (42501)
 SELECT n FROM ecdr_tenant_db.public.ecdr_count('${__DATABASE__}.public.ecdr_boss');
 ----
 db error: ERROR: permission denied for function ecdr_count
 
 
 connection c_ecdr_tenant user=ecdr_tenant password=ecdr_pw
-statement error
+statement error (42501)
 SELECT x FROM ecdr_tenant_db.public.ecdr_view;
 ----
 db error: ERROR: permission denied for view ecdr_view
@@ -319,7 +319,7 @@ CREATE TEMP JOB ecdr_drop_boss AFTER 1 HOUR AS DROP TABLE public.ecdr_boss;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42P01)
 EXECUTE JOB ecdr_drop_boss;
 ----
 db error: ERROR: Table with name ecdr_boss does not exist!<slt:ignore>
@@ -371,7 +371,7 @@ REVOKE CONNECT ON DATABASE ecdr_victim_db FROM PUBLIC;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (3D000)
 EXECUTE JOB ecdr_read_memo;
 ----
 db error: ERROR: Catalog "ecdr_victim_db" does not exist!
@@ -399,7 +399,7 @@ SET ROLE pg_database_owner;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 CREATE FUNCTION ${__DATABASE__}.ecdr_scratch.ecdr_dump(t TEXT) RETURNS TABLE (n BIGINT) LANGUAGE SQL
 SECURITY DEFINER AS $$ SELECT count(*) FROM query_table(t) $$;
 ----
@@ -407,14 +407,14 @@ db error: ERROR: permission denied for database <slt:ignore>
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 CREATE JOB ${__DATABASE__}.ecdr_scratch.ecdr_plant AFTER 1 HOUR AS DROP TABLE public.ecdr_boss;
 ----
 db error: ERROR: permission denied for database <slt:ignore>
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 CREATE SCHEMA ${__DATABASE__}.ecdr_from_pdo;
 ----
 db error: ERROR: permission denied for database <slt:ignore>
@@ -426,7 +426,7 @@ USE ${__DATABASE__};
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 CREATE SERVER ecdr_pdo_server FOREIGN DATA WRAPPER postgres_fdw
 OPTIONS (host '127.0.0.1', port '1', dbname 'ecdr_nowhere', user 'ecdr_tenant', password 'ecdr_pw');
 ----
@@ -452,7 +452,7 @@ GRANT CREATE ON TABLESPACE ecdr_ts TO pg_database_owner;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42501)
 CREATE TABLE ${__DATABASE__}.ecdr_scratch.ecdr_placed (x INT) TABLESPACE ecdr_ts;
 ----
 db error: ERROR: permission denied for tablespace ecdr_ts
@@ -503,14 +503,14 @@ ALTER DATABASE ecdr_closed_db WITH ALLOW_CONNECTIONS false;
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (3F000)
 CREATE TABLE ecdr_closed_db.public.ecdr_closed_table (x INT);
 ----
 db error: ERROR: Schema with name ecdr_closed_db does not exist!
 
 
 connection c_ecdr_own user=ecdr_tenant password=ecdr_pw database=ecdr_tenant_db
-statement error
+statement error (42P01)
 SELECT x FROM ecdr_closed_db.public.ecdr_open_table;
 ----
 db error: ERROR: Table with name "ecdr_closed_db.public.ecdr_open_table" does not exist because schema "ecdr_closed_db.public" does not exist.

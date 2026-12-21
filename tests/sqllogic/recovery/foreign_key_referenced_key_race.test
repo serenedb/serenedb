@@ -28,7 +28,7 @@ ALTER TABLE fkrk_p1 DROP CONSTRAINT fkrk_p1_pkey;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, constraint "fkrk_p1_pkey" of "fkrk_p1" was changed by another transaction
@@ -55,7 +55,7 @@ ALTER TABLE fkrk_p2 RENAME COLUMN id TO pid;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, constraint "fkrk_p2_pkey" of "fkrk_p2" was changed by another transaction
@@ -87,7 +87,7 @@ COMMIT;
 
 
 connection b
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "fkrk_p3_pkey" because a dependency was created after the transaction started
@@ -126,7 +126,7 @@ fkrk_p3_pkey
 
 
 connection after_restart
-statement error
+statement error (23503)
 INSERT INTO fkrk_c3 VALUES (2);
 ----
 db error: ERROR: insert or update on table "fkrk_c3" violates foreign key constraint "fkrk_c3_pid_fkey"

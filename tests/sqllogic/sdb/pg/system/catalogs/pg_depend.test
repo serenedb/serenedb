@@ -315,11 +315,11 @@ n
 2
 
 
-statement error
+statement error (2BP01)
 DROP TABLE chopa_dep_lair.meat;
 
 
-statement error
+statement error (2BP01)
 DROP TYPE chopa_dep_lair.mood;
 
 

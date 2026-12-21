@@ -68,7 +68,7 @@ ALTER SEQUENCE xao_sim_seq OWNER TO xao_sim_vedernikoff;
 
 # (table) INHERIT-only owner cannot transfer to mop
 connection ctab user=xao_sim_vedernikoff password=xao_sim_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER TABLE xao_sim_clickclack OWNER TO xao_sim_mop;
 ----
 db error: ERROR: must be able to SET ROLE "xao_sim_mop"<slt:ignore>
@@ -76,7 +76,7 @@ db error: ERROR: must be able to SET ROLE "xao_sim_mop"<slt:ignore>
 
 # (view) same
 connection cview user=xao_sim_vedernikoff password=xao_sim_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER VIEW xao_sim_iceberg OWNER TO xao_sim_mop;
 ----
 db error: ERROR: must be able to SET ROLE "xao_sim_mop"<slt:ignore>
@@ -84,7 +84,7 @@ db error: ERROR: must be able to SET ROLE "xao_sim_mop"<slt:ignore>
 
 # (sequence) same
 connection cseq user=xao_sim_vedernikoff password=xao_sim_vedernikoff_pw
-statement error
+statement error (42501)
 ALTER SEQUENCE xao_sim_seq OWNER TO xao_sim_mop;
 ----
 db error: ERROR: must be able to SET ROLE "xao_sim_mop"<slt:ignore>

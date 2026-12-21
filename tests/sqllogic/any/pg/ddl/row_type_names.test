@@ -14,7 +14,7 @@ statement ok
 CREATE TABLE rtn_table (a int);
 
 
-statement error (?i)(type|table) (with name )?"rtn_table" already exists
+statement error (42710) (?i)(type|table) (with name )?"rtn_table" already exists
 CREATE TYPE rtn_table AS ENUM ('x');
 
 
@@ -22,15 +22,15 @@ statement ok
 CREATE TYPE rtn_type AS ENUM ('y');
 
 
-statement error (?i)type (with name )?"rtn_type" already exists
+statement error (42710) (?i)type (with name )?"rtn_type" already exists
 CREATE TABLE rtn_type (b int);
 
 
-statement error (?i)type (with name )?"rtn_type" already exists
+statement error (42710) (?i)type (with name )?"rtn_type" already exists
 CREATE VIEW rtn_type AS SELECT 1 AS c;
 
 
-statement error (?i)(type "rtn_type"|another entry with this name) already exists
+statement error (42710) (?i)(type "rtn_type"|another entry with this name) already exists
 ALTER TABLE rtn_table RENAME TO rtn_type;
 
 

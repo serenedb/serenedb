@@ -21,25 +21,25 @@ rec_arr	arr_rec
 {"(\\"(1,2)\\")"}	("{""(1,2)""}")
 
 
-statement error
+statement error (22P02)
 SELECT '( 3 , 4 )'::tid;
 ----
 db error: ERROR: invalid input syntax for type tid: "( 3 , 4 )"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT '(4294967296,1)'::tid;
 ----
 db error: ERROR: invalid input syntax for type tid: "(4294967296,1)"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT '(1,65536)'::tid;
 ----
 db error: ERROR: invalid input syntax for type tid: "(1,65536)"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT '0,1'::tid;
 ----
 db error: ERROR: invalid input syntax for type tid: "0,1"<slt:ignore>

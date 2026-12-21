@@ -359,7 +359,7 @@ RESET sdb_ivf_search_nprobe
 statement ok
 CREATE TABLE sq8_bad (pk INTEGER PRIMARY KEY, emb FLOAT[3])
 
-statement error
+statement error (22023)
 CREATE INDEX sq8_bad_l1 ON sq8_bad USING inverted(pk, emb ivf (metric = 'l1', quant = 'sq8'));
 ----
 db error: ERROR: Column 'emb': ivf quantization supports only metric 'l2', 'ip', or 'cosine'

@@ -28,7 +28,7 @@ SELECT 1, 2 FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM n
 
 # DUCKDB_ERROR: <REGEX>:.*"position".*:.*"14".*
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT 1, 2 FROM json_execute_serialized_sql(json_serialize_sql('SELECT * FROM no_such_tbl'));
 
 
@@ -49,5 +49,5 @@ SELECT 1, 2 FROM json_execute_serialized_sql(json_serialize_sql('SELECT 1,2,3,4,
 
 # DUCKDB_ERROR: <REGEX>:.*"position".*:.*"30".*
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT 1, 2 FROM json_execute_serialized_sql(json_serialize_sql('SELECT 1,2,3,4,5,6,7,8,* FROM no_such_tbl'));

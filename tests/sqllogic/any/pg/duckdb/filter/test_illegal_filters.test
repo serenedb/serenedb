@@ -8,7 +8,7 @@ INSERT INTO integers VALUES (2, 12)
 
 # aggregates in WHERE are not allowed
 # serened words this error as DuckDB does
-statement error
+statement error (42803)
 SELECT * FROM integers WHERE SUM(a)>10
 ----
 <REGEX>:.*(aggregate functions are not allowed in WHERE|WHERE clause cannot contain aggregates!).*

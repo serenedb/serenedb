@@ -119,7 +119,7 @@ SELECT sdb_md_to_ansi(NULL, 80, false, NULL) IS NULL,
 t	t
 
 connection docs database=postgres
-statement error
+statement error (22023)
 SELECT sdb_md_to_ansi('x', -1, false, NULL);
 ----
 db error: ERROR: sdb_md_to_ansi: width must not be negative, got -1
@@ -149,7 +149,7 @@ SELECT sdb_md_to_ansi(markdown, 74, false, path) NOT LIKE '%](%' FROM sdb_docs.d
 t
 
 connection docs database=postgres
-statement error
+statement error (2BP01)
 DROP FUNCTION sdb_md_to_ansi(TEXT, INTEGER, BOOLEAN, TEXT);
 ----
 db error: ERROR: Cannot drop internal catalog entry "sdb_md_to_ansi"!

@@ -10,10 +10,10 @@ SELECT COUNT(DISTINCT 42) OVER ()
 ----
 1
 
-statement error DISTINCT requires at least one argument
+statement error (42601) DISTINCT requires at least one argument
 SELECT COUNT(DISTINCT) OVER () FROM range(3)
 
-statement error ALL requires at least one argument
+statement error (42601) ALL requires at least one argument
 SELECT COUNT(ALL) OVER () FROM range(3)
 
 # DISTINCT with an aggregate-local ORDER BY keeps that ordering even when it

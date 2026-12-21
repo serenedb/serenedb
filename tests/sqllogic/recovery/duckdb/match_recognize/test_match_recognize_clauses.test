@@ -43,7 +43,7 @@ SELECT x FROM q MATCH_RECOGNIZE(
 4
 
 # skipping to the row the match started on cannot advance, so it is an error
-statement error
+statement error (22000)
 SELECT x FROM q MATCH_RECOGNIZE(
     ORDER BY i MEASURES i AS x AFTER MATCH SKIP TO FIRST A PATTERN (A A) DEFINE A as true
 ) ORDER BY x
@@ -317,7 +317,7 @@ SELECT match_no, n FROM ticks MATCH_RECOGNIZE(
 1	4
 
 # a qualifier that names neither the variable being defined nor another pattern variable is an error
-statement error
+statement error (42P01)
 SELECT 1 FROM ticks MATCH_RECOGNIZE(
     ORDER BY i MEASURES count(*) AS n ONE ROW PER MATCH
     PATTERN (R B) DEFINE R AS R.v = 5, B AS B.v > nosuch.v
@@ -373,7 +373,7 @@ SELECT count(*) FROM flags MATCH_RECOGNIZE(
 2
 
 # a variable with no column of that name has nothing to stand for
-statement error
+statement error (42703)
 SELECT 1 FROM flags MATCH_RECOGNIZE(
     ORDER BY t ALL ROWS PER MATCH PATTERN (nosuchcol+) DEFINE AUTO
 )
@@ -415,11 +415,11 @@ FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
 # window is called with the columns the conditions read and nothing else. Calling it directly is
 # still not a thing anyone can do.
 
-statement error cannot be used directly
+statement error (0A000) cannot be used directly
 SELECT "match_recognize"(x) OVER () FROM range(3) t(x)
 
 # DUCKDB_ERROR: cannot be used directly
-statement error
+statement error (42883)
 SELECT main."match_recognize"(x) OVER (ORDER BY x) FROM range(3) t(x)
 
 # serened's sdb_functions() lists the functions of every database of the server: read this database's

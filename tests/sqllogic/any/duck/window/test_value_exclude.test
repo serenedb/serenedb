@@ -42,7 +42,7 @@ ORDER BY id;
 
 foreach vfunc LEAD LAG FILL
 
-statement error EXCLUDE is not supported for the window function
+statement error (0A000) EXCLUDE is not supported for the window function
 WITH src(id, v) AS (
 	VALUES
 	(1, 10),

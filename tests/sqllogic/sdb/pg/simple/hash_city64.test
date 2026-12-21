@@ -50,7 +50,7 @@ null_literal
 t
 
 
-statement error
+statement error (42804)
 SELECT hash_city64(DATE '2020-01-01');
 ----
 db error: ERROR: hash_city64 does not support type DATE

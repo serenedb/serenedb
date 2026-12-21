@@ -15,14 +15,14 @@ SET ROLE ers_plain;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 RESET session_replication_role;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"
 
 
 skipif postgres
-statement error
+statement error (42501)
 RESET session_replication_role;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"

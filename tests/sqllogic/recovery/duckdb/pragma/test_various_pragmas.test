@@ -12,7 +12,7 @@ PRAGMA disable_verify_parallelism
 statement ok
 PRAGMA explain_output='all'
 
-statement error
+statement error (22023)
 PRAGMA explain_output='unknown'
 ----
 <REGEX>:.*unrecognized value.*
@@ -30,5 +30,5 @@ PRAGMA enable_print_progress_bar
 statement ok
 PRAGMA disable_print_progress_bar
 
-statement error explain_output setting cannot be NULL
+statement error (22023) explain_output setting cannot be NULL
 pragma explain_output =null;

@@ -310,7 +310,7 @@ r	type
 
 # DOCS_TEST_BODY
 
-query error
+query error (42846)
 SELECT a::STRUCT(y INTEGER) AS b
 FROM
     (SELECT {'x': 42} AS a);
@@ -581,7 +581,7 @@ id	x	y	also_y
 2	NULL	NULL	NULL
 3	NULL	4	4
 
-statement error
+statement error (42703)
 SELECT p[3] FROM points;
 ----
 db error: ERROR: Key index 3 for struct_extract out of range - expected an index between 1 and 2
@@ -597,7 +597,7 @@ SELECT (row('a', 42)::STRUCT(v VARCHAR, i INTEGER)).v AS v, {'x': 1, 'y': 'b'}::
 v	t
 a	(1,b)
 
-statement error
+statement error (42846)
 SELECT row(1, 2)::STRUCT(a INTEGER);
 ----
 db error: ERROR: Type TUPLE(INTEGER, INTEGER) does not match with STRUCT(a INTEGER). Cannot cast STRUCTs of different size

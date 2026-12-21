@@ -78,7 +78,7 @@ SELECT 1 // a FROM test
 0
 
 # a / 0 => error
-statement error
+statement error (22012)
 SELECT a // 0 FROM test
 ----
 <REGEX>:.*Division by zero.*
@@ -97,7 +97,7 @@ NULL
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT a // 0 FROM test
 ----
 db error: ERROR: Division by zero in expression (a // 0). Use TRY(...) to return NULL for this expression.
@@ -141,7 +141,7 @@ NULL
 statement ok
 SET ieee_floating_point_ops=false;
 
-statement error
+statement error (22012)
 SELECT 0 / rowid FROM test
 ----
 <REGEX>:.*Division by zero.*
@@ -159,7 +159,7 @@ SELECT 0 / rowid FROM test
 NULL
 
 skipif duckdb
-query error
+query error (22012)
 SELECT 0 / rowid FROM test
 ----
 db error: ERROR: Division by zero in expression (0 // rowid). Use TRY(...) to return NULL for this expression.

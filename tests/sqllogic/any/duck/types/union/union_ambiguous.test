@@ -3,13 +3,13 @@ show-column-names false
 # description: Test union types with ambiguous members
 
 # disallow members with same name (case insensitive)
-statement error
+statement error (42601)
 CREATE TABLE tbl(a UNION(b INT, b INT));
 ----
 <REGEX>:.*Duplicate type parameter.*
 
 
-statement error
+statement error (42601)
 CREATE TABLE tbl(a UNION(b INT, B INT));
 ----
 <REGEX>:.*Duplicate type parameter.*

@@ -36,7 +36,7 @@ select max(b) from '${__TEST_DIR__}/blobs.parquet'
 # note that we need to cast to BLOB for this to be the same
 # stats_{min,max}_value is VARCHAR
 # serened casts text to a BLOB as PostgreSQL casts text to bytea, which reads hex digits after a leading \x
-statement error
+statement error (22023)
 select hex(stats_min_value::BLOB) from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
 db error: ERROR: invalid hexadecimal digit: "n"
@@ -48,7 +48,7 @@ select hex(min(b)) from '${__TEST_DIR__}/blobs.parquet'
 0A6EC3B5
 
 # as above
-statement error
+statement error (22023)
 select hex(stats_max_value::BLOB) from parquet_metadata('${__TEST_DIR__}/blobs.parquet')
 ----
 db error: ERROR: invalid hexadecimal digit: "X"

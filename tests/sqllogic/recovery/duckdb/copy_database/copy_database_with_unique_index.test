@@ -33,13 +33,13 @@ SELECT id, uniq FROM new1.items ORDER BY ALL;
 2	2
 3	3
 
-statement error
+statement error (23505)
 INSERT INTO new1.items VALUES (1, 4);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
-statement error
+statement error (23505)
 INSERT INTO new1.items VALUES (4, 1);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -54,13 +54,13 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23505)
 INSERT INTO new1.items VALUES (1, 4);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
-statement error
+statement error (23505)
 INSERT INTO new1.items VALUES (4, 1);
 ----
 <REGEX>:.*violates unique constraint.*

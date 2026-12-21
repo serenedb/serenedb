@@ -180,9 +180,9 @@ n_in
 2
 
 
-statement error invalid input syntax for type inet: "not an address"
+statement error (22P02) invalid input syntax for type inet: "not an address"
 SELECT 'not an address'::INET;
 
 
-statement error invalid input syntax for type inet: "10.0.0.1/33"
+statement error (22P02) invalid input syntax for type inet: "10.0.0.1/33"
 SELECT '10.0.0.1/33'::INET;

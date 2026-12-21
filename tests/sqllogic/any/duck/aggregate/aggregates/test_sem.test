@@ -3,7 +3,7 @@ show-column-names false
 # description: Test SEM operator
 
 #Corner cases
-statement error
+statement error (42883)
 select sem()
 
 query
@@ -16,7 +16,7 @@ select sem(1)
 ----
 0
 
-statement error
+statement error (42883)
 select sem(*)
 
 statement ok

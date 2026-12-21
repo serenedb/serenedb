@@ -180,7 +180,7 @@ count
 
 
 # Views have no storage.
-statement error
+statement error (42809)
 PRAGMA storage_info('pin_view');
 ----
 db error: ERROR: pin_view is not an table

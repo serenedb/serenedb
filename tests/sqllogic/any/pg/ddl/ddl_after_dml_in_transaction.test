@@ -145,7 +145,7 @@ statement ok
 INSERT INTO dadt VALUES (100, NULL, 'q')
 
 
-statement error
+statement error (23502)
 ALTER TABLE dadt ALTER COLUMN n SET NOT NULL
 ----
 db error: ERROR: column "n" of relation "dadt" contains null values
@@ -163,7 +163,7 @@ statement ok
 INSERT INTO dadt VALUES (30, 1, 'r')
 
 
-statement error
+statement error (23505)
 ALTER TABLE dadt ADD CONSTRAINT dadt_id_key UNIQUE (id)
 ----
 db error: ERROR: could not create unique index "dadt_id_key"
@@ -182,7 +182,7 @@ statement ok
 INSERT INTO dadt VALUES (60, 2, 's')
 
 
-statement error
+statement error (23505)
 CREATE UNIQUE INDEX dadt_id_idx ON dadt (id)
 ----
 db error: ERROR: could not create unique index "dadt_id_idx"
@@ -209,7 +209,7 @@ statement ok
 INSERT INTO dadt VALUES (99, 3, 't')
 
 
-statement error
+statement error (23503)
 ALTER TABLE dadt ADD CONSTRAINT dadt_fk FOREIGN KEY (id) REFERENCES dadt_parent (id)
 ----
 db error: ERROR: insert or update on table "dadt" violates foreign key constraint "dadt_fk"
@@ -232,7 +232,7 @@ statement ok
 ALTER TABLE dadt ADD CONSTRAINT dadt_id_key UNIQUE (id)
 
 
-statement error
+statement error (23505)
 INSERT INTO dadt VALUES (110, 5, 'v')
 ----
 db error: ERROR: duplicate key value violates unique constraint "dadt_id_key"

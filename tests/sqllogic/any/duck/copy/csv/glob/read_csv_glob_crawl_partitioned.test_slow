@@ -96,7 +96,7 @@ SELECT count(*) FROM glob('${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/**/mid
 ----
 81
 
-statement error
+statement error (0A000)
 SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/**/mid/**/*.csv';
 ----
 <slt:ignore>Cannot use multiple '**' in one path<slt:ignore>
@@ -112,7 +112,7 @@ SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/*/???/**/*.
 ----
 144
 
-statement error No files found that match the pattern
+statement error (58P01) No files found that match the pattern
 SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/*/mid/**/*.csv';
 
 query
@@ -130,7 +130,7 @@ SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/*/???/*.csv
 ----
 9
 
-statement error
+statement error (0A000)
 SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/**/*/**/*.csv';
 ----
 <slt:ignore>Cannot use multiple '**' in one path<slt:ignore>
@@ -161,7 +161,7 @@ SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/*/**/d?0/*.
 ----
 39
 
-statement error
+statement error (0A000)
 SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/**/**/**/**/*.csv';
 ----
 <slt:ignore>Cannot use multiple '**' in one path<slt:ignore>
@@ -312,5 +312,5 @@ FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/.symbolic_link/
 ----
 -42
 
-statement error Could not read from file
+statement error (42809) Could not read from file
 SELECT sum(column0) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/crawl/d/**/', auto_detect=1);

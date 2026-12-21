@@ -9,7 +9,7 @@ statement ok
 SET threads = 1;
 
 # serened has no PRAGMA disable_checkpoint_on_shutdown, which its PRAGMA list in docs/reference/settings.md leaves out
-statement error
+statement error (42883)
 PRAGMA disable_checkpoint_on_shutdown;
 ----
 db error: ERROR: Pragma Function with name disable_checkpoint_on_shutdown does not exist!
@@ -46,7 +46,7 @@ statement ok
 PRAGMA disable_profiling;
 
 # serened's profile holds none of the storage.* metrics that sdb_available_metrics() lists: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement error (42703)
 SELECT
     CASE WHEN json_extract(to_json(storage), '$.checkpoint_latency') IS NULL THEN 'true' ELSE 'false' END,
     CASE WHEN io.total_bytes_written = 0 THEN 'true' ELSE 'false' END,
@@ -60,7 +60,7 @@ Candidate bindings: "io"
 
 # Now set a very low entry count threshold so the next commit triggers auto-checkpoint.
 # serened has no wal_autocheckpoint_entries: max_wal_size starts its snapshots, as docs/reference/settings.md says
-statement error
+statement error (42704)
 SET wal_autocheckpoint_entries=1;
 ----
 db error: ERROR: unrecognized configuration parameter "wal_autocheckpoint_entries"
@@ -83,7 +83,7 @@ PRAGMA disable_profiling;
 
 # After auto-checkpoint, all metrics should be > 0.
 # serened's profile holds none of the storage.* metrics that sdb_available_metrics() lists: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement error (42P01)
 SELECT
     CASE WHEN storage.checkpoint_latency > 0 THEN 'true' ELSE 'false' END,
     CASE WHEN io.total_bytes_written > 0 THEN 'true' ELSE 'false' END,

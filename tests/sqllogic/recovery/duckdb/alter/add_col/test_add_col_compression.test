@@ -6,7 +6,7 @@ control comparemode duckdb
 statement ok
 CREATE TABLE compression_test(i INTEGER)
 
-statement error unrecognized value
+statement error (22023) unrecognized value
 ALTER TABLE compression_test ADD COLUMN invalid INTEGER USING COMPRESSION invalid
 
 statement ok

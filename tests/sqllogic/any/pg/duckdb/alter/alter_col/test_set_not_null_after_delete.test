@@ -25,7 +25,7 @@ i
 42
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO t VALUES (NULL);
 ----
 <REGEX>:.*(null value in column "i" of relation "t" violates not-null constraint|NOT NULL constraint failed: t\.i).*

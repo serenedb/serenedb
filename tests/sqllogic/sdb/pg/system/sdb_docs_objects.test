@@ -234,21 +234,21 @@ SELECT count(*) > 0, bool_and(kind IS NULL) FROM sdb_docs.object('Syntax');
 t	t
 
 connection docs database=postgres
-statement error
+statement error (2BP01)
 DROP FUNCTION sdb_docs.objects();
 ----
 db error: ERROR: Cannot drop internal catalog entry "objects"!
 
 
 connection docs database=postgres
-statement error
+statement error (2BP01)
 DROP FUNCTION sdb_docs.object(TEXT, TEXT);
 ----
 db error: ERROR: Cannot drop internal catalog entry "object"!
 
 
 connection docs database=postgres
-statement error
+statement error (42501)
 CREATE OR REPLACE FUNCTION sdb_docs.summary(doc_content TEXT) RETURNS TEXT LANGUAGE SQL BEGIN ATOMIC SELECT ''; END;
 ----
 db error: ERROR: permission denied to create "sdb_docs.summary"

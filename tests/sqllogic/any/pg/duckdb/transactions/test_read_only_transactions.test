@@ -18,7 +18,7 @@ i
 
 # we cannot modify the database in a read-only transaction
 # serened words this error as DuckDB does
-statement error
+statement error (25006)
 INSERT INTO a VALUES (48)
 ----
 <REGEX>:.*(cannot execute INSERT in a read-only transaction|Cannot write to database ".*" - transaction is launched in read-only mode).*

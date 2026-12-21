@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE v00 (c01 INT, c02 STRING);
 
-statement error Ambiguous column reference
+statement error (42702) Ambiguous column reference
 SELECT c02
 FROM (
 	v00 AS t1

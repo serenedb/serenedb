@@ -79,7 +79,7 @@ id	name	phone	discount
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (23502)
 INSERT INTO customers
 VALUES (5, NULL, '555-0199', 5);
 ----
@@ -88,7 +88,7 @@ db error: ERROR: NOT NULL constraint failed: customers."name"
 
 # DOCS_TEST_END
 
-statement error
+statement error (23502)
 INSERT INTO customers
 VALUES (NULL, 'Barbara', NULL, NULL);
 ----
@@ -260,7 +260,7 @@ a	b	c	d	e
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 SELECT name, coalesce(discount, 'none') AS discount
 FROM customers;
 ----
@@ -476,7 +476,7 @@ coupons
 
 # DOCS_TEST_END
 
-statement error
+statement error (42601)
 CREATE TABLE vouchers (code VARCHAR, UNIQUE NULLS NOT DISTINCT (code));
 ----
 db error: ERROR: syntax error at or near "NULLS"
@@ -486,7 +486,7 @@ db error: ERROR: syntax error at or near "NULLS"
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (23502)
 ALTER TABLE customers
 ALTER COLUMN phone SET NOT NULL;
 ----
@@ -504,7 +504,7 @@ ALTER COLUMN phone SET NOT NULL;
 
 # DOCS_TEST_END
 
-statement error
+statement error (23502)
 INSERT INTO customers (id, name)
 VALUES (5, 'Barbara');
 ----
@@ -540,7 +540,7 @@ SELECT 1 AS order_id, NULL AS shipped_on;
 statement ok
 INSERT INTO parcels VALUES (2, NULL);
 
-statement error
+statement error (42846)
 INSERT INTO parcels VALUES (3, '2024-03-15');
 ----
 db error: ERROR: Unimplemented type for cast (VARCHAR -> "NULL")

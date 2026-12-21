@@ -44,7 +44,7 @@ SELECT CURRENT_SETTING('enable_profiling');
 ----
 json
 
-statement error "i dont exist hehe" is not a valid FORMAT argument
+statement error (22023) "i dont exist hehe" is not a valid FORMAT argument
 CALL enable_profiling(format='i dont exist hehe')
 
 #########################################################################################################################
@@ -64,7 +64,7 @@ SELECT CURRENT_SETTING('profiling_coverage');
 ----
 ALL
 
-statement error
+statement error (22023)
 CALL enable_profiling(coverage='i dont exist hehe')
 
 #########################################################################################################################
@@ -85,7 +85,7 @@ SELECT CURRENT_SETTING('profiling_output');
 <slt:ignore>/other_file.txt
 
 # doesn't work on a wrong file type
-statement error Invalid output file type: db
+statement error (22023) Invalid output file type: db
 CALL enable_profiling(save_location='${__TEST_DIR__}/other_file.db')
 
 #########################################################################################################################
@@ -93,7 +93,7 @@ CALL enable_profiling(save_location='${__TEST_DIR__}/other_file.db')
 #########################################################################################################################
 
 # Invalid type for metrics: neither overload takes it, and the candidate list says what they do take
-statement error
+statement error (42883)
 CALL enable_profiling(metrics = 42);
 ----
 <REGEX>:.*No function matches.*metrics VARCHAR.*
@@ -150,13 +150,13 @@ SELECT UNNEST(CURRENT_SETTING('tracked_metrics')::VARCHAR[]) ORDER BY ALL;
 *
 
 # Can't mix types though - the list comes out BOOLEAN[], which neither overload accepts
-statement error
+statement error (42883)
 CALL enable_profiling(metrics = ['LATENCY', 'RESULT_SET_SIZE' = true]);
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42601)
 CALL enable_profiling(metrics = 'QUERY_NAME': true, 'EXTRA_INFO': true, 'OPERATOR_ROWS_SCANNED': false, "CUMULATIVE_CARDINALITY": "true");
 
 statement ok
@@ -188,7 +188,7 @@ io.total_bytes_read
 io.total_bytes_written
 
 # Other way around doesn't work
-statement error Unnamed parameters cannot come after named parameters
+statement error (42601) Unnamed parameters cannot come after named parameters
 CALL enable_profiling(coverage = 'select', ['LATENCY', 'RESULT_SET_SIZE']);
 
 #########################################################################################################################
@@ -210,7 +210,7 @@ SELECT CURRENT_SETTING('profiling_output');
 <slt:ignore>/test.json
 
 # format and save location file type don't match
-statement error
+statement error (22023)
 CALL enable_profiling(format='query_tree', save_location='${__TEST_DIR__}/test.json')
 ----
 <slt:ignore>EnableProfiling: the save_location must be a .txt file or match the specified format.<slt:ignore>
@@ -249,20 +249,20 @@ query.total_time
 #########################################################################################################################
 
 # Invalid parameter
-statement error Invalid named parameter "this_does_not_exist" for function enable_profiling
+statement error (42883) Invalid named parameter "this_does_not_exist" for function enable_profiling
 CALL enable_profiling(this_does_not_exist = 'hello');
 
 # a bare identifier is converted to the string 'format' and accepted as a metric name,
 # the same as any other unvalidated metric name
 # serened reads a bare name in a table function's arguments as a column, as PostgreSQL does
-statement error
+statement error (42703)
 CALL enable_profiling(format);
 ----
 db error: ERROR: Referenced column "format" not found in FROM clause!
 
 
 # there is one metrics parameter, so a second positional argument matches no overload
-statement error
+statement error (42883)
 CALL enable_profiling('hello', 'goodbye');
 ----
 <REGEX>:.*No function matches.*

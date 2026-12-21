@@ -23,7 +23,7 @@ DROP SCHEMA IF EXISTS simple.new_schema CASCADE
 statement ok
 create schema simple.new_schema;
 
-statement error already exists
+statement error (42P06) already exists
 create schema simple.new_schema;
 
 statement ok
@@ -83,7 +83,7 @@ SELECT * FROM simple.new_schema.newtable2
 statement ok
 CREATE INDEX i_index ON simple.new_schema.newtable2(i)
 
-statement error already exists
+statement error (42P07) already exists
 CREATE INDEX i_index ON simple.new_schema.newtable2(i)
 
 statement ok

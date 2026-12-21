@@ -36,7 +36,7 @@ rest
 
 
 skipif serenedb
-statement error function .*substring\(bytea, integer, bigint\) does not exist
+statement error (42883) function .*substring\(bytea, integer, bigint\) does not exist
 SELECT substring('\x0102'::bytea FROM 2 FOR 9223372036854775807) AS rest;
 
 
@@ -47,7 +47,7 @@ rest	middle
 \\x0405	\\x020304
 
 
-statement error
+statement error (22011)
 SELECT substring('\x01'::bytea FROM 1 FOR -1);
 ----
 db error: ERROR: negative substring length not allowed
@@ -65,7 +65,7 @@ replaced	grown	inserted	appended	overlapping
 \\x01ff030405	\\x01ffee030405	\\x01ff02030405	\\x0102030405ff	\\x01ff010203
 
 
-statement error
+statement error (22011)
 SELECT overlay('\x01'::bytea PLACING '\xff'::bytea FROM 0);
 ----
 db error: ERROR: negative substring length not allowed

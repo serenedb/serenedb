@@ -54,10 +54,10 @@ SELECT lpad(s, n, '.'), rpad(s, n, '.') FROM t WHERE id = 7;
 ----
 ..привет	привет..
 
-statement error Insufficient padding in LPAD
+statement error (22023) Insufficient padding in LPAD
 SELECT lpad('abc', 5, '');
 
-statement error Insufficient padding in RPAD
+statement error (22023) Insufficient padding in RPAD
 SELECT rpad('abc', 5, '');
 
 query

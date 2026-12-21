@@ -71,7 +71,7 @@ SELECT i FROM t2 ORDER BY i;
 3
 
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM t1
 
 # Now we're going to do a rollback instead of a commit
@@ -85,16 +85,16 @@ statement ok
 ALTER TABLE t2 RENAME TO t3;
 
 connection con1
-statement error
+statement error (42P01)
 SELECT i FROM t3 ORDER BY i
 
 connection con2
-statement error
+statement error (42P01)
 SELECT i FROM t2 ORDER BY i
 
 # the error above aborts con2's transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (25P02)
 SELECT i FROM t3 ORDER BY i
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -102,7 +102,7 @@ db error: ERROR: current transaction is aborted, commands ignored until end of t
 
 # con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (25P02)
 DROP TABLE t3;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -118,7 +118,7 @@ SELECT i FROM t2 ORDER BY i;
 
 # con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (25P02)
 CREATE TABLE t2 (i integer)
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -126,7 +126,7 @@ db error: ERROR: current transaction is aborted, commands ignored until end of t
 
 # con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (25P02)
 INSERT INTO t2 VALUES (7), (8), (9)
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -134,7 +134,7 @@ db error: ERROR: current transaction is aborted, commands ignored until end of t
 
 # con2's transaction is aborted: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (25P02)
 SELECT i FROM t2 ORDER BY i
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -175,7 +175,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con2
-statement error
+statement error (40001)
 CREATE TABLE t3 (i INTEGER)
 
 connection con1
@@ -201,7 +201,7 @@ statement ok
 ALTER TABLE t2 RENAME TO t3
 
 connection con1
-statement error
+statement error (55006)
 ALTER TABLE t2 RENAME TO t4
 
 connection con1
@@ -241,11 +241,11 @@ statement ok
 DROP TABLE e1
 
 connection con1
-statement error
+statement error (55006)
 ALTER TABLE e1 RENAME TO e2
 
 connection con2
-statement error
+statement error (55006)
 ALTER TABLE e2 RENAME TO e1
 
 connection con1

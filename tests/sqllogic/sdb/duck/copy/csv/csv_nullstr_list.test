@@ -29,7 +29,7 @@ Pedro	31	1.73
 Thijs	26	none
 
 # Test nullstr = []
-statement error
+statement error (42601)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = []);
 ----
 <slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
@@ -42,28 +42,28 @@ COPY (SELECT NULL::INTEGER AS a) TO '${__TEST_DIR__}/empty_nullstr.csv'
 
 
 # Test nullstr = ['a', NULL]
-statement error CSV Reader function option "nullstr" does not accept NULL values as a valid nullstr option
+statement error (22004) CSV Reader function option "nullstr" does not accept NULL values as a valid nullstr option
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['a', NULL]);
 
 # Test nullstr = NULL
-statement error CSV Reader function option "nullstr" requires a string or a list as input
+statement error (42601) CSV Reader function option "nullstr" requires a string or a list as input
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = NULL);
 
 # Test nullstr = [42]
-statement error
+statement error (42601)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = [42]);
 ----
 <slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
 
 
 # Test Null Strings equal to delim quote escape
-statement error DELIMITER must not appear in the NULL specification and vice versa
+statement error (22023) DELIMITER must not appear in the NULL specification and vice versa
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['',',','null'], allow_quoted_nulls = false);
 
-statement error QUOTE must not appear in the NULL specification and vice versa
+statement error (22023) QUOTE must not appear in the NULL specification and vice versa
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='\', skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','"','null'], allow_quoted_nulls = false);
 
-statement error ESCAPE must not appear in the NULL specification and vice versa
+statement error (22023) ESCAPE must not appear in the NULL specification and vice versa
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_quoted_nulls.csv', auto_detect=false, delim=',', quote='"', escape='\',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','\','null'], allow_quoted_nulls = false);
 
 # What if we have repeated values in our nullstr list?
@@ -120,7 +120,7 @@ select age FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.
 NULL
 
 # Test force_not_null fails for made-up column
-statement error "force_not_null" expected to find dont_exist, but it was not found in the table
+statement error (42703) "force_not_null" expected to find dont_exist, but it was not found in the table
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv', auto_detect=false, delim=',', quote='"', escape='"',  skip=0, header=true, columns={'name': 'VARCHAR', 'age': 'VARCHAR', 'height': 'VARCHAR'}, nullstr = ['','none','null'], force_not_null = ['dont_exist']);
 
 # Lests add a few tests with copy from
@@ -130,16 +130,16 @@ CREATE TABLE data (a VARCHAR, b VARCHAR, c VARCHAR)
 statement ok
 COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr  ['','none','null'], HEADER 1);
 
-statement error NULL is not supported
+statement error (42601) NULL is not supported
 COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr NULL, HEADER 1);
 
-statement error
+statement error (42601)
 COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr [NULL], HEADER 1);
 ----
 <slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
 
 
-statement error
+statement error (42601)
 COPY data FROM '${TEST_RESOURCES}/duckdb/data/csv/null/multiple_nulls.csv' (nullstr [42], HEADER 1);
 ----
 <slt:ignore>CSV Reader function option "nullstr" requires a non-empty list of possible null strings (varchar) as input<slt:ignore>
@@ -153,7 +153,7 @@ Pedro	31	1.73
 Thijs	26	NULL
 
 # serened's COPY TO takes a list for NULL as the list's text, here [a, b], whose comma is the delimiter (https://github.com/serenedb/serenedb/issues/3778)
-statement error
+statement error (22023)
 COPY data TO '${__TEST_DIR__}/multiple_nulls.csv' (nullstr ['a', 'b']);
 ----
 db error: ERROR: COPY delimiter character must not appear in the NULL specification

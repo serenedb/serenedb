@@ -1,19 +1,19 @@
 # description: Showcase error handling of invalid arguments
 
 # More than one argument
-statement error
+statement error (42883)
 SELECT map_from_entries(ARRAY[(1,2), (3,4)], ARRAY[(5,6), (7,8)]);
 
 # Argument isn't an array
-statement error
+statement error (42883)
 SELECT map_from_entries(5);
 
 # ARRAY doesn't contain structs
-statement error
+statement error (42883)
 SELECT map_from_entries(ARRAY[5,4,3]);
 
 # Struct type contains more than 2 fields (key - value)
-statement error
+statement error (42883)
 select MAP_FROM_ENTRIES(ARRAY[(1, 'x', 'extra'), (2, 'y', 'extra')]);
 
 # Structs inside the ARRAY have different amounts of fields

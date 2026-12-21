@@ -22,7 +22,7 @@ Invalid Input Error: Arrow Appender: The maximum total string size for regular s
 
 # DUCKDB_ERROR: Invalid Input Error: Arrow Appender: The maximum total string size for regular string buffers is 2147483647 but the offset of 2200000000 exceeds this.\n* SET arrow_large_buffer_size=true to use large string buffers
 skipif duckdb
-statement error
+statement error (54000)
 COPY (SELECT repeat('x', 100000000) AS s FROM range(30)) TO '${__TEST_DIR__}/string_offset_overflow.arrow' (FORMAT arrow)
 
 

@@ -19,7 +19,7 @@ CREATE ROLE ecrs_super SUPERUSER LOGIN PASSWORD 'ecrs_super_pw';
 
 
 connection c_ecrs user=ecrs_admin password=ecrs_pw
-statement error
+statement error (42501)
 ALTER ROLE ecrs_super PASSWORD 'taken';
 ----
 db error: ERROR: permission denied to alter role
@@ -27,7 +27,7 @@ DETAIL: Only roles with the SUPERUSER attribute may alter roles with the SUPERUS
 
 
 connection c_ecrs user=ecrs_admin password=ecrs_pw
-statement error
+statement error (42501)
 ALTER ROLE ecrs_super NOLOGIN;
 ----
 db error: ERROR: permission denied to alter role
@@ -35,7 +35,7 @@ DETAIL: Only roles with the SUPERUSER attribute may alter roles with the SUPERUS
 
 
 connection c_ecrs user=ecrs_admin password=ecrs_pw
-statement error
+statement error (42501)
 CREATE ROLE ecrs_made SUPERUSER;
 ----
 db error: ERROR: permission denied to create role
@@ -43,7 +43,7 @@ DETAIL: Only roles with the SUPERUSER attribute may create roles with the SUPERU
 
 
 connection c_ecrs user=ecrs_admin password=ecrs_pw
-statement error
+statement error (42501)
 ALTER ROLE ecrs_admin SUPERUSER;
 ----
 db error: ERROR: permission denied to alter role
@@ -51,7 +51,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change the SUPERUSER attribu
 
 
 connection c_ecrs user=ecrs_admin password=ecrs_pw
-statement error
+statement error (42501)
 GRANT ecrs_super TO ecrs_admin;
 ----
 db error: ERROR: permission denied to grant role "ecrs_super"
@@ -59,7 +59,7 @@ DETAIL: Only roles with the SUPERUSER attribute may grant roles with the SUPERUS
 
 
 connection c_ecrs user=ecrs_admin password=ecrs_pw
-statement error
+statement error (42501)
 DROP ROLE ecrs_super;
 ----
 db error: ERROR: permission denied to drop role
@@ -67,7 +67,7 @@ DETAIL: Only roles with the SUPERUSER attribute may drop roles with the SUPERUSE
 
 
 connection c_ecrs user=ecrs_admin password=ecrs_pw
-statement error
+statement error (42501)
 ALTER ROLE ecrs_super RENAME TO ecrs_renamed;
 ----
 db error: ERROR: permission denied to rename role

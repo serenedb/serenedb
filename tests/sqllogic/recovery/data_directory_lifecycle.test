@@ -177,7 +177,7 @@ t
 
 
 connection racer
-statement error
+statement error (3D000)
 COMMIT;
 ----
 db error: ERROR: database "dlc_db" was dropped by another transaction

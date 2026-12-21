@@ -14,7 +14,7 @@ SET debug_force_commit_failure = true;
 
 
 connection failer
-statement error
+statement error (40001)
 INSERT INTO bfc VALUES (1);
 ----
 db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)

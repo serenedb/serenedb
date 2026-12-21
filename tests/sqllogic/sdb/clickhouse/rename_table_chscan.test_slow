@@ -22,7 +22,7 @@ id	handle
 1	clickclack
 2	deadinside
 
-statement error
+statement error (42P01)
 SELECT id FROM chrnt.default.rnt_pudge;
 
 statement ok

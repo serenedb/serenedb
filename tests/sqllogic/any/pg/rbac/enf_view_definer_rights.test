@@ -84,7 +84,7 @@ n
 # the base table -- reading vdr_iceberg directly is still refused. ===
 onlyif postgres
 connection c_ved3 user=vdr_vedernikoff password=vdr_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM vdr_iceberg;
 ----
 db error: ERROR: permission denied for table vdr_iceberg<slt:ignore>
@@ -92,7 +92,7 @@ db error: ERROR: permission denied for table vdr_iceberg<slt:ignore>
 
 skipif postgres
 connection c_ved3 user=vdr_vedernikoff password=vdr_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id FROM vdr_iceberg;
 ----
 db error: ERROR: Table with name vdr_iceberg does not exist!<slt:ignore>

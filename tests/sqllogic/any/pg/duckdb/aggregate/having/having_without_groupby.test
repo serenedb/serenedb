@@ -20,7 +20,7 @@ HAVING false;
 one
 
 # serened words this error as DuckDB does
-statement error
+statement error (42803)
 select a FROM (
 	values
 	(1,2),

@@ -87,7 +87,7 @@ SELECT finalize(combine(approx_quantile(i, 0.5) EXPORT_STATE, (SELECT approx_qua
 500
 
 # a non-empty state must contain at least one centroid
-statement error Invalid approx_quantile state - non-zero count requires at least one centroid
+statement error (22023) Invalid approx_quantile state - non-zero count requires at least one centroid
 SELECT finalize(to_aggregate_state(
     {'count': 1::UBIGINT, 'min': 0.0::DOUBLE, 'max': 0.0::DOUBLE,
      'centroids': []::STRUCT(mean DOUBLE, weight DOUBLE)[]},

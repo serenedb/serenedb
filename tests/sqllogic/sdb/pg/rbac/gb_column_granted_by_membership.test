@@ -62,7 +62,7 @@ GRANT SELECT (secret) ON gbm_ledger TO gbm_mop WITH GRANT OPTION;
 # === the bug: column GRANTED BY by a non-member is rejected for the RIGHT
 # reason (membership), not "permission denied for table". ===
 connection c_ved user=gbm_vedernikoff password=gbm_vedernikoff_pw
-statement error
+statement error (42501)
 GRANT SELECT (secret) ON gbm_ledger TO gbm_clickclack GRANTED BY gbm_mop;
 ----
 db error: ERROR: must be member of role "gbm_mop"<slt:ignore>
@@ -70,7 +70,7 @@ db error: ERROR: must be member of role "gbm_mop"<slt:ignore>
 
 # Parity check: the table-level path rejects with the same membership error.
 connection c_ved user=gbm_vedernikoff password=gbm_vedernikoff_pw
-statement error
+statement error (42501)
 GRANT SELECT ON gbm_ledger TO gbm_clickclack GRANTED BY gbm_mop;
 ----
 db error: ERROR: must be member of role "gbm_mop"<slt:ignore>
@@ -78,7 +78,7 @@ db error: ERROR: must be member of role "gbm_mop"<slt:ignore>
 
 # An unknown GRANTED BY role still errors on the missing role first.
 connection c_ved2 user=gbm_vedernikoff password=gbm_vedernikoff_pw
-statement error
+statement error (42704)
 GRANT SELECT (secret) ON gbm_ledger TO gbm_clickclack GRANTED BY gbm_ghost;
 ----
 db error: ERROR: role "gbm_ghost" does not exist<slt:ignore>

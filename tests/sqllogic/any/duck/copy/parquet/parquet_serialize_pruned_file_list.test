@@ -28,7 +28,7 @@ SELECT id, part FROM read_parquet('${__TEST_DIR__}/prune_all/part=7/*.parquet') 
 1	7
 
 # a glob that genuinely matches no files is still an error
-statement error
+statement error (58P01)
 SELECT count(*) FROM read_parquet('${__TEST_DIR__}/prune_all/does_not_exist*.parquet')
 ----
 <REGEX>:.*No files found that match the pattern.*

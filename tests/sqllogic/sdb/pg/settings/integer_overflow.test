@@ -1,10 +1,10 @@
-statement error
+statement error (22003)
 SELECT 9223372036854775807::BIGINT + 1;
 ----
 db error: ERROR: Overflow in addition of INT64 (9223372036854775807 + 1)!
 
 
-statement error
+statement error (22003)
 SELECT -x FROM (VALUES ('-9223372036854775808'::BIGINT)) t(x);
 ----
 db error: ERROR: Overflow in negation of numeric value!
@@ -52,7 +52,7 @@ s
 statement ok
 RESET integer_overflow;
 
-statement error
+statement error (22003)
 SELECT i * 9223372036854775807 FROM range(3) t(i);
 ----
 db error: ERROR: Overflow in multiplication of INT64 (2 * 9223372036854775807)!
@@ -203,7 +203,7 @@ statement ok
 RESET integer_overflow;
 
 
-statement error
+statement error (22003)
 EXECUTE wrap_constant;
 ----
 db error: ERROR: Overflow in addition of INT64 (9223372036854775807 + 1)!
@@ -236,7 +236,7 @@ statement ok
 COMMIT;
 
 
-statement error
+statement error (22003)
 EXECUTE wrap_constant;
 ----
 db error: ERROR: Overflow in addition of INT64 (9223372036854775807 + 1)!
@@ -261,7 +261,7 @@ statement ok
 ROLLBACK;
 
 
-statement error
+statement error (22003)
 EXECUTE wrap_constant;
 ----
 db error: ERROR: Overflow in addition of INT64 (9223372036854775807 + 1)!

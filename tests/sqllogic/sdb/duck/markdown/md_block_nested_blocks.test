@@ -38,7 +38,7 @@ SELECT md_extract_sections(E'# Top\n\n' || repeat('x', 2100) || E'\n\n## Sub\n\n
 ----
 t
 
-statement error content_mode must be 'minimal', 'full', or 'smart'
+statement error (22023) content_mode must be 'minimal', 'full', or 'smart'
 SELECT md_extract_sections('# A', 1, 6, 'bogus');
 
 query

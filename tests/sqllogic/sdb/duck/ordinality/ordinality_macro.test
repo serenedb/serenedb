@@ -33,5 +33,5 @@ SELECT count(*) FROM pudge_hooks(2) WITH ORDINALITY AS a(hook, depth) WHERE dept
 ----
 1
 
-statement error has 1 columns available but 2 columns specified
+statement error (42P10) has 1 columns available but 2 columns specified
 SELECT * FROM pudge_hooks(3) AS a(hook, depth)

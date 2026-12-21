@@ -82,8 +82,8 @@ SELECT 'abc' ~ ANY(['z', NULL]) IS NULL;
 ----
 t
 
-statement error Chained comparisons are not supported, use AND to combine comparisons
+statement error (42601) Chained comparisons are not supported, use AND to combine comparisons
 SELECT 1 IS NULL = FALSE = TRUE;
 
-statement error Chained comparisons are not supported, use AND to combine comparisons
+statement error (42601) Chained comparisons are not supported, use AND to combine comparisons
 SELECT 1 IS NULL IS DISTINCT FROM FALSE IS DISTINCT FROM TRUE;

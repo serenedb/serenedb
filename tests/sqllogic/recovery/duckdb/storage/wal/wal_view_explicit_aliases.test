@@ -44,10 +44,10 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # can check info, but not query the view
-statement error Table with name v does not exist!
+statement error (42P01) Table with name v does not exist!
 DESCRIBE test.v
 
-statement error
+statement error (42P01)
 SELECT * FROM test.v
 
 statement ok
@@ -58,7 +58,7 @@ SELECT * FROM test.t
 
 # we need to recreate the view to query 'v' after recreating the table
 
-statement error
+statement error (42P01)
 SELECT b,c FROM test.v
 
 statement ok

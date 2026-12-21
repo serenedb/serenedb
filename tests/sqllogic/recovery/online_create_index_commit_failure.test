@@ -20,7 +20,7 @@ statement ok
 SET sdb_faults = 'Search::FailOnCommit';
 
 
-statement error
+statement error (XX000)
 CREATE INDEX build_fail_idx ON build_fail_v USING inverted (id, msg);
 ----
 db error: ERROR: debug failure point

@@ -62,7 +62,7 @@ statement ok
 insert into main.all_types select * exclude(small_enum, medium_enum, large_enum) from test_all_types();
 
 # check again with data
-statement error
+statement error (22P02)
 SELECT count_star() 
 OVER (PARTITION BY ref_1.hugeint, ref_1."timestamp" ORDER BY subq_0.c0) AS c0 
 FROM 

@@ -19,7 +19,7 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 # description: Materialized scan tasks, snapshots, partition constants and delete descriptors
 
 # Not a catalog table: the name is tried as a table location.
-statement error
+statement error (58P01)
 select * from iceberg_scan_plan('not_qualified');
 ----
 <REGEX>:.*(No such file|not found|Failed to read|Cannot open|does not exist).*
@@ -28,7 +28,7 @@ select * from iceberg_scan_plan('not_qualified');
 statement ok
 create table scan_plan_local(i integer);
 
-statement error not an Iceberg REST catalog table
+statement error (42809) not an Iceberg REST catalog table
 select * from iceberg_scan_plan('${__DATABASE__}.public.scan_plan_local');
 
 statement ok
@@ -46,16 +46,16 @@ select count(*) from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan
 ----
 0
 
-statement error Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'
+statement error (42601) Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'
 select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_test', snapshot_from_id=1, snapshot_from_timestamp=timestamp '2020-01-01');
 
-statement error snapshot arguments cannot be NULL
+statement error (22004) snapshot arguments cannot be NULL
 select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_test', snapshot_from_id=NULL);
 
-statement error produce_sequence_number cannot be NULL
+statement error (22004) produce_sequence_number cannot be NULL
 select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_test', produce_sequence_number=NULL);
 
-statement error Could not find snapshot with id
+statement error (22023) Could not find snapshot with id
 select * from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_test', snapshot_from_id=0);
 
 statement ok

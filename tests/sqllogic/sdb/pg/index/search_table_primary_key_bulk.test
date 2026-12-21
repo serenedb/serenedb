@@ -13,7 +13,7 @@ n	ids	lo	hi
 300000	300000	0	299999
 
 
-statement error
+statement error (23505)
 INSERT INTO pkb SELECT i, 0 FROM range(299999, 600000) t(i);
 ----
 db error: ERROR: duplicate key value violates unique constraint "pkb_pkey"
@@ -24,7 +24,7 @@ statement ok
 CREATE TABLE pkb_dup (id BIGINT PRIMARY KEY);
 
 
-statement error
+statement error (23505)
 INSERT INTO pkb_dup SELECT CASE WHEN i = 250000 THEN 77777 WHEN i = 260000 THEN 200001 ELSE i END FROM range(300000) t(i);
 ----
 db error: ERROR: duplicate key value violates unique constraint "pkb_dup_pkey"

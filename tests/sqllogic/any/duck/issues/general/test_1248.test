@@ -6,7 +6,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-statement error
+statement error (42P01)
 with test(round) as (
     select 0
     union all

@@ -73,7 +73,7 @@ INSERT INTO user_causes (user_id, cause, "date") VALUES
 (1, 'Social', '2023-12-18'),
 (1, NULL, '2023-11-19');
 
-statement error In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list
+statement error (42P10) In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list
 SELECT 
     user_id, 
     list(DISTINCT cause ORDER BY "date" DESC) FILTER(cause IS NOT NULL) AS causes

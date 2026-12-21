@@ -13,7 +13,7 @@ iceberg_next_snapshot
 1
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_snapshot_seq;
 ----
 db error: ERROR: cannot drop sequence iceberg_snapshot_seq because other objects depend on it
@@ -26,7 +26,7 @@ statement ok
 DROP SEQUENCE iceberg_snapshot_seq CASCADE;
 
 
-statement error (?i)(macro|function).*iceberg_next_snapshot.*does not exist
+statement error (42883) (?i)(macro|function).*iceberg_next_snapshot.*does not exist
 SELECT iceberg_next_snapshot();
 
 
@@ -45,7 +45,7 @@ clickclack_outer_plan
 12
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION clickclack_inner_plan(INT);
 ----
 db error: ERROR: cannot drop function clickclack_inner_plan(integer) because other objects depend on it
@@ -58,11 +58,11 @@ statement ok
 DROP FUNCTION clickclack_inner_plan(INT) CASCADE;
 
 
-statement error (?i)(macro|function).*clickclack_inner_plan.*does not exist
+statement error (42883) (?i)(macro|function).*clickclack_inner_plan.*does not exist
 SELECT clickclack_inner_plan(1);
 
 
-statement error (?i)(macro|function).*clickclack_outer_plan.*does not exist
+statement error (42883) (?i)(macro|function).*clickclack_outer_plan.*does not exist
 SELECT clickclack_outer_plan(1);
 
 
@@ -85,7 +85,7 @@ iceberg_unmarshal_v3
 111
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION iceberg_unmarshal_v1(INT);
 ----
 db error: ERROR: cannot drop function iceberg_unmarshal_v1(integer) because other objects depend on it
@@ -93,7 +93,7 @@ db error: ERROR: cannot drop function iceberg_unmarshal_v1(integer) because othe
 
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION iceberg_unmarshal_v2(INT);
 ----
 db error: ERROR: cannot drop function iceberg_unmarshal_v2(integer) because other objects depend on it
@@ -130,15 +130,15 @@ statement ok
 DROP FUNCTION iceberg_unmarshal_v1(INT) CASCADE;
 
 
-statement error (?i)(macro|function).*iceberg_unmarshal_v1.*does not exist
+statement error (42883) (?i)(macro|function).*iceberg_unmarshal_v1.*does not exist
 SELECT iceberg_unmarshal_v1(0);
 
 
-statement error (?i)(macro|function).*iceberg_unmarshal_v2.*does not exist
+statement error (42883) (?i)(macro|function).*iceberg_unmarshal_v2.*does not exist
 SELECT iceberg_unmarshal_v2(0);
 
 
-statement error (?i)(macro|function).*iceberg_unmarshal_v3.*does not exist
+statement error (42883) (?i)(macro|function).*iceberg_unmarshal_v3.*does not exist
 SELECT iceberg_unmarshal_v3(0);
 
 
@@ -162,7 +162,7 @@ statement ok
 CREATE VIEW mop_listings_feed AS SELECT mop_use_listing() AS n FROM mop_listings;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE mop_listing_seq;
 ----
 db error: ERROR: cannot drop sequence mop_listing_seq because other objects depend on it
@@ -174,11 +174,11 @@ statement ok
 DROP SEQUENCE mop_listing_seq CASCADE;
 
 
-statement error (?i)(macro|function).*mop_use_listing.*does not exist
+statement error (42883) (?i)(macro|function).*mop_use_listing.*does not exist
 SELECT mop_use_listing();
 
 
-statement error (?i)(table|view|relation).*mop_listings_feed.*does not exist
+statement error (42P01) (?i)(table|view|relation).*mop_listings_feed.*does not exist
 SELECT * FROM mop_listings_feed;
 
 
@@ -220,7 +220,7 @@ id	tag
 
 # Plain DROP FUNCTION must be refused -- ml_paper_runs.id's DEFAULT
 # references it.
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_paper_default_id();
 ----
 db error: ERROR: cannot drop function ml_paper_default_id() because other objects depend on it
@@ -283,7 +283,7 @@ statement ok
 CREATE MACRO untyped_rows(x) AS TABLE SELECT x + 1 + nextval('untyped_table_seq') AS v;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE untyped_seq;
 ----
 db error: ERROR: cannot drop sequence untyped_seq because other objects depend on it
@@ -292,7 +292,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION untyped_inner(INT);
 ----
 db error: ERROR: cannot drop function untyped_inner(integer) because other objects depend on it
@@ -301,7 +301,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE untyped_t;
 ----
 db error: ERROR: cannot drop table untyped_t because other objects depend on it
@@ -310,7 +310,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE untyped_table_seq;
 ----
 db error: ERROR: cannot drop sequence untyped_table_seq because other objects depend on it
@@ -357,7 +357,7 @@ UNION ALL SELECT v FROM untyped_inner_rows(5)
 UNION ALL SELECT a FROM (WITH untyped_shadowed AS (SELECT 7 AS a) SELECT a FROM untyped_shadowed) q;
 
 
-statement error
+statement error (2BP01)
 DROP MACRO TABLE untyped_inner_rows;
 ----
 db error: ERROR: cannot drop function untyped_inner_rows(unknown) because other objects depend on it
@@ -391,7 +391,7 @@ statement ok
 CREATE MACRO untyped_field(x) AS TABLE SELECT x.f AS v UNION ALL SELECT a FROM untyped_after;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE untyped_after;
 ----
 db error: ERROR: cannot drop table untyped_after because other objects depend on it

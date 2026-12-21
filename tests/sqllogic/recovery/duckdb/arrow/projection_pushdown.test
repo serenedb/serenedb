@@ -130,5 +130,5 @@ SELECT count(*) FROM (
 0
 
 # A truncated body still reports as truncated when a column is projected
-statement error Arrow IPC stream is truncated
+statement error (22P04) Arrow IPC stream is truncated
 SELECT count(i) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/truncated_body_none.arrows');

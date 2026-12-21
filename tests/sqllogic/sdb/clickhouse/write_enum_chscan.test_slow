@@ -30,7 +30,7 @@ SELECT count(*) AS n FROM che.default.ce_enum_t WHERE mood = 'happy';
 n
 2
 
-statement error
+statement error (HV000)
 INSERT INTO che.default.ce_enum_t VALUES (5, 'confused');
 ----
 db error: ERROR: ClickHouse error inserting: Code: 691. DB::Exception: Unknown element 'confused' for enum<slt:ignore>

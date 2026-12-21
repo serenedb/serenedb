@@ -23,7 +23,7 @@ CREATE JOB jot_failed AFTER 1 HOUR SUSPENDED
   AS $$BEGIN; SET LOCAL client_min_messages = 'warning'; INSERT INTO jot_log VALUES (2); INSERT INTO jot_missing VALUES (3); COMMIT;$$;
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jot_failed;
 ----
 db error: ERROR: Table with name jot_missing does not exist!

@@ -99,21 +99,21 @@ endloop
 #
 
 # Invalid ASOF JOIN comparison
-statement error Missing ASOF JOIN inequality
+statement error (42601) Missing ASOF JOIN inequality
 SELECT p.ts, e.value
 FROM range(0,10) p(ts) ASOF JOIN events0 e
 ON p.ts <> e.begin
 ORDER BY p.ts ASC
 
 # Missing ASOF JOIN inequality
-statement error Missing ASOF JOIN inequality
+statement error (42601) Missing ASOF JOIN inequality
 SELECT p.ts, e.value
 FROM range(0,10) p(ts) ASOF JOIN events0 e
 ON p.ts = e.begin
 ORDER BY p.ts ASC
 
 # Multiple ASOF JOIN inequalities
-statement error Multiple ASOF JOIN inequalities
+statement error (0A000) Multiple ASOF JOIN inequalities
 SELECT p.ts, e.value
 FROM range(0,10) p(ts) ASOF JOIN events0 e
 ON p.ts >= e.begin AND p.ts >= e.value

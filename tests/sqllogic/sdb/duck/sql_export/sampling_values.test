@@ -200,7 +200,7 @@ foreach mode none explain_sql_strict
 endloop
 
 # The invalid method/count combination fails during generated preparation.
-statement error
+statement error (2202H)
 SELECT * FROM range(10000) USING SAMPLE 31 (bernoulli,42);
 ----
 <REGEX>:.*cannot be used with a discrete sample count.*

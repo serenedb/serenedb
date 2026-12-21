@@ -61,7 +61,7 @@ n
 
 
 connection after_checkpoint
-statement error
+statement error (23505)
 INSERT INTO gos_t VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "gos_t_pkey"

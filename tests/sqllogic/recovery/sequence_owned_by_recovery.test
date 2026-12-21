@@ -99,7 +99,7 @@ ob_repointed
 
 
 connection after_rewrite
-statement error
+statement error (2BP01)
 DROP SEQUENCE ob_released;
 ----
 db error: ERROR: cannot drop sequence ob_released because other objects depend on it

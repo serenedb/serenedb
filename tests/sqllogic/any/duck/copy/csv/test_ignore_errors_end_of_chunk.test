@@ -16,7 +16,7 @@ CREATE TABLE integers(i INTEGER, j INTEGER);
 statement ok
 COPY integers FROM '${TEST_RESOURCES}/duckdb/data/csv/test/error_too_little_end_of_filled_chunk.csv' (HEADER, IGNORE_ERRORS, NULL_PADDING 0, AUTO_DETECT 0)
 
-statement error Expected Number of Columns: 2 Found: 1
+statement error (22P04) Expected Number of Columns: 2 Found: 1
 COPY integers FROM '${TEST_RESOURCES}/duckdb/data/csv/test/error_too_little_end_of_filled_chunk.csv' (HEADER, NULL_PADDING 0, AUTO_DETECT 0)
 
 # not enough columns provided
@@ -41,7 +41,7 @@ CREATE TABLE integers(i INTEGER, j INTEGER);
 statement ok
 COPY integers FROM '${TEST_RESOURCES}/duckdb/data/csv/test/error_too_little_end_of_filled_chunk.csv' (HEADER, IGNORE_ERRORS, NULL_PADDING 0)
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error (22P04) It was not possible to automatically detect the CSV parsing dialect
 COPY integers FROM '${TEST_RESOURCES}/duckdb/data/csv/test/error_too_little_end_of_filled_chunk.csv' (HEADER, NULL_PADDING 0)
 
 # not enough columns provided

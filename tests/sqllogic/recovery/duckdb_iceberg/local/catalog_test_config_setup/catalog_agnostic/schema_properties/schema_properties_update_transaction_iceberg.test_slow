@@ -67,7 +67,7 @@ myprop3	3
 statement ok
 BEGIN TRANSACTION READ ONLY;
 
-statement error
+statement error (25006)
 CALL set_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', {'k' : 'v'});
 ----
 <REGEX>:.*read-only.*
@@ -79,7 +79,7 @@ ROLLBACK;
 statement ok
 BEGIN TRANSACTION READ ONLY;
 
-statement error
+statement error (25006)
 CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['myprop1']);
 ----
 <REGEX>:.*read-only.*

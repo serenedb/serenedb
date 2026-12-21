@@ -146,25 +146,25 @@ SELECT printf('%c', 65)
 A
 
 # %c writes a single raw byte - it may not produce invalid UTF8
-statement error
+statement error (22021)
 SELECT printf('%c', 255)
 ----
 <REGEX>:.*Invalid UTF8 produced by format string.*
 
 
-statement error
+statement error (22021)
 SELECT lower(printf('%c', 255))
 ----
 <REGEX>:.*Invalid UTF8 produced by format string.*
 
 
-statement error
+statement error (22021)
 SELECT strip_accents(printf('%c', 255))
 ----
 <REGEX>:.*Invalid UTF8 produced by format string.*
 
 
-statement error
+statement error (22021)
 SELECT printf('%c', i) FROM range(200, 300) t(i)
 ----
 <REGEX>:.*Invalid UTF8 produced by format string.*
@@ -190,10 +190,10 @@ floats: 3.14 +3e+00 3.141600E+00
 
 # incorrect number of parameters
 # too few parameters
-statement error
+statement error (22023)
 SELECT printf('%s')
 
-statement error
+statement error (22023)
 SELECT printf('%s %s', 'hello')
 
 # excess parameters are ignored
@@ -203,10 +203,10 @@ SELECT printf('%s', 'hello', 'world')
 hello
 
 # incorrect types
-statement error
+statement error (22023)
 SELECT printf('%s', 42)
 
-statement error
+statement error (22023)
 SELECT printf('%d', 'hello')
 
 # Test printf with vectors
@@ -223,7 +223,7 @@ statement ok
 INSERT INTO strings VALUES (3, NULL, 30, 'abcde')
 
 # printf without format specifiers: too few parameters
-statement error
+statement error (22023)
 SELECT printf(fmt) FROM strings ORDER BY idx
 
 query

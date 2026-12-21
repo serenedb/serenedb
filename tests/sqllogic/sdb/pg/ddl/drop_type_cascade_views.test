@@ -35,14 +35,14 @@ statement ok
 ALTER TABLE dtc.records ALTER COLUMN id DROP DEFAULT;
 
 
-statement error
+statement error (2BP01)
 DROP TYPE dtc.color;
 ----
 db error: ERROR: cannot drop type dtc.color because other objects depend on it<slt:ignore>
 
 
 # A column read by a view needs CASCADE.
-statement error
+statement error (2BP01)
 ALTER TABLE dtc.records DROP COLUMN c;
 ----
 db error: ERROR: cannot drop column c of table dtc.records because other objects depend on it

@@ -7,25 +7,25 @@ statement ok
 CREATE TABLE bigints AS SELECT i::BIGINT i FROM (VALUES (-9223372036854775808), (0), (9223372036854775807)) tbl(i)
 
 # -> unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM bigints
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM bigints
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM bigints
 
-statement error
+statement error (22003)
 SELECT i::UBIGINT FROM bigints
 
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM bigints WHERE i>=0 ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM bigints WHERE i>=0 ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM bigints WHERE i>=0 ORDER BY i
 
 query
@@ -63,7 +63,7 @@ NULL
 9223372036854775807
 
 # -> signed
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM bigints ORDER BY i
 
 query
@@ -73,7 +73,7 @@ NULL
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::SMALLINT FROM bigints ORDER BY i
 
 query
@@ -83,7 +83,7 @@ NULL
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::INTEGER FROM bigints ORDER BY i
 
 query
@@ -135,7 +135,7 @@ SELECT i::VARCHAR FROM bigints ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-10000000000000000000'), ('-9223372036854775808'), ('0'), ('9223372036854775807'), ('10000000000000000000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::BIGINT FROM strings
 
 query rowsort
@@ -150,13 +150,13 @@ NULL
 NULL
 
 # -> decimal casts
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::BIGINT FROM bigints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,0)::BIGINT FROM bigints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,0)::BIGINT FROM bigints ORDER BY i
 
 query
@@ -166,7 +166,7 @@ SELECT i::DECIMAL(38,0)::BIGINT FROM bigints ORDER BY i
 0
 9223372036854775807
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,20)::BIGINT FROM bigints ORDER BY i
 
 query

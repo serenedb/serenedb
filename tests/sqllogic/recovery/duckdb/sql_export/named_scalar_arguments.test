@@ -47,7 +47,7 @@ sql	<REGEX>:.*"?system"?[.]pg_catalog[.]"?struct_pack"?[(].*"named field" := .*
 statement ok
 PRAGMA enable_optimizer;
 
-statement error
+statement error (42701)
 EXPLAIN (SQL) SELECT struct_insert({'a':1}, "A" := 2);
 ----
 <REGEX>:.*Duplicate struct entry name.*

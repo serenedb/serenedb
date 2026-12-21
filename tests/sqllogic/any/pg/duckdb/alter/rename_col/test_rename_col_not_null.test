@@ -7,7 +7,7 @@ statement ok
 INSERT INTO test (i, j) VALUES (1, 2), (2, 3)
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO test (i, j) VALUES (NULL, 2)
 ----
 <REGEX>:.*(null value in column "i" of relation "test" violates not-null constraint|NOT NULL constraint failed: test\.i).*
@@ -21,7 +21,7 @@ statement ok
 INSERT INTO test (k, j) VALUES (1, 2), (2, 3)
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO test (k, j) VALUES (NULL, 2)
 ----
 <REGEX>:.*(null value in column "k" of relation "test" violates not-null constraint|NOT NULL constraint failed: test\.k).*

@@ -8,7 +8,7 @@ statement ok
 INSERT INTO integers VALUES (1, 1), (2, 2)
 
 # only the second UNIQUE constraint is violated
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (3, 3), (4, 1)
 
 # no constraints are violated
@@ -46,11 +46,11 @@ i	j
 
 # now attempt conflicting updates
 # conflict on PRIMARY KEY
-statement error
+statement error (23505)
 UPDATE integers SET i=4, j=100 WHERE i=1
 
 # conflict on UNIQUE INDEX
-statement error
+statement error (23505)
 UPDATE integers SET i=100, j=4 WHERE j=1
 
 # we can insert the old tuple normally
@@ -76,8 +76,8 @@ CREATE TABLE constraint_order (PRIMARY KEY (i), i INTEGER, j INTEGER UNIQUE, k I
 statement ok
 INSERT INTO constraint_order VALUES (1, 1, 1)
 
-statement error
+statement error (23505)
 INSERT INTO constraint_order VALUES (2, 1, 2)
 
-statement error
+statement error (23502)
 INSERT INTO constraint_order VALUES (3, 3, NULL)

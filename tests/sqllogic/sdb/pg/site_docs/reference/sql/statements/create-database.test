@@ -51,7 +51,7 @@ CREATE DATABASE app_scratch;
 statement ok
 BEGIN;
 
-statement error db error: ERROR: DROP DATABASE cannot run inside a transaction block
+statement error (25001) db error: ERROR: DROP DATABASE cannot run inside a transaction block
 DROP DATABASE app_scratch;
 
 statement ok
@@ -73,7 +73,7 @@ DROP DATABASE IF EXISTS app_scratch;
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: cannot drop the currently open database
+statement error (55006) db error: ERROR: cannot drop the currently open database
 DROP DATABASE app_production;
 
 # DOCS_TEST: example_007

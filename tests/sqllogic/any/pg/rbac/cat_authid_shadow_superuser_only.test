@@ -33,7 +33,7 @@ f
 
 # Direct read of pg_authid by the non-superuser is refused.
 connection c_intern user=cat_authid_intern password=cat_authid_intern_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_authid;
 ----
 db error: ERROR: permission denied for table pg_authid<slt:ignore>
@@ -41,7 +41,7 @@ db error: ERROR: permission denied for table pg_authid<slt:ignore>
 
 # Even naming the role itself does not help -- the whole table is off limits.
 connection c_intern user=cat_authid_intern password=cat_authid_intern_pw
-statement error
+statement error (42501)
 SELECT rolname FROM pg_authid WHERE rolname = 'cat_authid_intern';
 ----
 db error: ERROR: permission denied for table pg_authid<slt:ignore>
@@ -49,7 +49,7 @@ db error: ERROR: permission denied for table pg_authid<slt:ignore>
 
 # Direct read of pg_shadow (the password view) is refused too.
 connection c_intern user=cat_authid_intern password=cat_authid_intern_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_shadow;
 ----
 db error: ERROR: permission denied for view pg_shadow<slt:ignore>

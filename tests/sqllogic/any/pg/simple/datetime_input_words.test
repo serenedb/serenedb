@@ -34,15 +34,15 @@ statement error (date/time field value out of range|time field value out of rang
 SELECT '13:00:00 PM'::time
 
 
-statement error (date/time field value out of range|timestamp field value out of range)
+statement error (22008) (date/time field value out of range|timestamp field value out of range)
 SELECT '2024-01-02 13:00:00 PM'::timestamp
 
 
-statement error (invalid input syntax for type time|time field value out of range)
+statement error (22007) (invalid input syntax for type time|time field value out of range)
 SELECT '02:30:00xx'::time
 
 
-statement error (invalid input syntax for type time with time zone|time field value out of range)
+statement error (22007) (invalid input syntax for type time with time zone|time field value out of range)
 SELECT '10:30:00 xm'::timetz
 
 
@@ -54,7 +54,7 @@ utc	pst	gmt	zulu	literal
 
 
 onlyif postgres
-statement error (invalid input syntax for type time|time field value out of range)
+statement error (22007) (invalid input syntax for type time|time field value out of range)
 SELECT '02:30:00 America/New_York'::time
 
 
@@ -73,31 +73,31 @@ glued_time	glued_ts	est	lower_utc	glued_date
 10:30:00	2024-01-02 10:30:00	10:30:00	2024-01-02 10:30:00	2024-01-02
 
 
-statement error (invalid input syntax for type time|time field value out of range)
+statement error (22007) (invalid input syntax for type time|time field value out of range)
 SELECT '10:30 PN'::time
 
 
-statement error (invalid input syntax for type time|time field value out of range)
+statement error (22007) (invalid input syntax for type time|time field value out of range)
 SELECT '10:30:00 PN'::time
 
 
-statement error (invalid input syntax for type time|time field value out of range)
+statement error (22007) (invalid input syntax for type time|time field value out of range)
 SELECT '10:30:00PN'::time
 
 
-statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+statement error (22007) (invalid input syntax for type timestamp|invalid timestamp field format)
 SELECT '2024-01-02 10:30 PN'::timestamp
 
 
-statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+statement error (22007) (invalid input syntax for type timestamp|invalid timestamp field format)
 SELECT '2024-01-02 10:30:00PN'::timestamp
 
 
-statement error (invalid input syntax for type date|invalid date field format|invalid timestamp field format)
+statement error (22007) (invalid input syntax for type date|invalid date field format|invalid timestamp field format)
 SELECT '2024-01-02 10:30:00 PN'::date
 
 
-statement error (invalid input syntax for type time|time field value out of range)
+statement error (22007) (invalid input syntax for type time|time field value out of range)
 SELECT '2024-01-02 10:30:00 PN'::time
 
 
@@ -137,11 +137,11 @@ d	d_zone	ts	tstz	tstz_zone	tstz_z
 2024-07-01	2024-07-01	2024-07-01 00:00:00	2024-07-01 07:00:00+00	2024-06-30 22:00:00+00	2024-07-01 00:00:00+00
 
 
-statement error (invalid input syntax for type date|invalid date field format)
+statement error (22007) (invalid input syntax for type date|invalid date field format)
 SELECT '2024-07-01 PN'::date
 
 
-statement error (invalid value for parameter "TimeZone"|Unknown TimeZone)
+statement error (22023) (invalid value for parameter "TimeZone"|Unknown TimeZone)
 SET TimeZone = 'PDT'
 
 
@@ -167,7 +167,7 @@ statement error (invalid input syntax for type timestamp|timestamp field value o
 SELECT '2024-01-02 AD 10:00:00 BC'::timestamp
 
 
-statement error (invalid input syntax for type date|date field value out of range|invalid date field format)
+statement error (22007) (invalid input syntax for type date|date field value out of range|invalid date field format)
 SELECT '2024-01-02 AD BC'::date
 
 
@@ -175,7 +175,7 @@ statement error (date/time field value out of range|invalid timestamp field form
 SELECT '0000-01-01 10:00:00 BC'::timestamp
 
 
-statement error (date/time field value out of range|timestamp out of range|timestamp field value out of range)
+statement error (22008) (date/time field value out of range|timestamp out of range|timestamp field value out of range)
 SELECT '5881580-01-01 10:00:00 BC'::timestamp
 
 
@@ -193,7 +193,7 @@ ts_era_last	ts_date_only	date_era_last	tstz_era_last	leap_day
 t	t	t	t	1 day
 
 
-statement error (date/time field value out of range|timestamp field value out of range)
+statement error (22008) (date/time field value out of range|timestamp field value out of range)
 SELECT '2024-02-29 10:00:00 BC'::timestamp
 
 
@@ -204,7 +204,7 @@ ts	ts_frac	tstz	d	t
 2024-01-02 22:00:00	2024-01-02 10:00:00.5	2024-01-02 18:00:00+00	2024-01-02	22:00:00
 
 
-statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+statement error (22007) (invalid input syntax for type timestamp|invalid timestamp field format)
 SELECT '2024-01-02 10:00PX'::timestamp
 
 
@@ -215,15 +215,15 @@ with_date	end_of_day	time_with_date
 24:00:00+02	t	24:00:00
 
 
-statement error (invalid input syntax for type time|time field value out of range|time zone "zz" not recognized)
+statement error (22007) (invalid input syntax for type time|time field value out of range|time zone "zz" not recognized)
 SELECT '10:30 Zz'::time
 
 
-statement error (invalid input syntax for type time|time field value out of range)
+statement error (22007) (invalid input syntax for type time|time field value out of range)
 SELECT '10:30 UTC x'::time
 
 
-statement error (invalid input syntax for type timestamp|invalid timestamp field format)
+statement error (22007) (invalid input syntax for type timestamp|invalid timestamp field format)
 SELECT '2024-01-02 10:30:00é'::timestamp
 
 

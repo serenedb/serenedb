@@ -71,7 +71,7 @@ SET ROLE gaig_alice;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 GRANT SELECT ON ALL TABLES IN SCHEMA gaig_s TO gaig_bob;
 ----
 db error: ERROR: permission denied for table gaig_theirs

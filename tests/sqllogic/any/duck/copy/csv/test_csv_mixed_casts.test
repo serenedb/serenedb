@@ -122,7 +122,7 @@ FROM read_csv(
 3	5.000
 5	5.500
 
-statement error
+statement error (22023)
 FROM read_csv(
     '${TEST_RESOURCES}/duckdb/data/csv/mixed_decimal.csv',
     auto_detect = false,

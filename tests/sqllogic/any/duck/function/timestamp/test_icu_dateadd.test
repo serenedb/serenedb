@@ -182,7 +182,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 select 'epoch'::timestamptz - '9223372022400001001 microseconds'::interval
 
 
@@ -231,19 +231,19 @@ CREATE TABLE limits AS SELECT ts, label FROM (VALUES
 ) tbl(ts, label);
 
 # Backwards from the minimum
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-1) year) FROM limits WHERE label = 'tsmin';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-1) month) FROM limits WHERE label = 'tsmin';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-15) month) FROM limits WHERE label = 'tsmin';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-1) day) FROM limits WHERE label = 'tsmin';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-40) day) FROM limits WHERE label = 'tsmin';
 
 onlyif duckdb
@@ -255,11 +255,11 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-1) hour) FROM limits WHERE label = 'tsmin';
 
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL (-14) hour) FROM limits WHERE label = 'tsmin';
 
 onlyif duckdb
@@ -271,7 +271,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-1) minute) FROM limits WHERE label = 'tsmin';
 
 
@@ -284,7 +284,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-72) minute) FROM limits WHERE label = 'tsmin';
 
 
@@ -297,7 +297,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-1) second) FROM limits WHERE label = 'tsmin';
 
 
@@ -310,7 +310,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-118) second) FROM limits WHERE label = 'tsmin';
 
 
@@ -325,7 +325,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-1) millisecond) FROM limits WHERE label = 'tsmin';
 
 
@@ -338,7 +338,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-150) millisecond) FROM limits WHERE label = 'tsmin';
 
 
@@ -351,7 +351,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-1) microsecond) FROM limits WHERE label = 'tsmin';
 
 
@@ -364,7 +364,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + (INTERVAL (-485) microsecond) FROM limits WHERE label = 'tsmin';
 
 
@@ -377,7 +377,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + INTERVAL (-150) millisecond FROM limits WHERE label = 'tsmin';
 
 
@@ -390,7 +390,7 @@ Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 
 # DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
 skipif duckdb
-statement error
+statement error (22008)
 SELECT ts + INTERVAL (-485) microsecond FROM limits WHERE label = 'tsmin';
 
 
@@ -437,46 +437,46 @@ SELECT ts + (INTERVAL (-1) millisecond) FROM limits WHERE label = 'tsmax';
 294247-01-09 20:00:54.774806-08
 
 # Forward from the maximum
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 year) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 month) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 13 month) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 day) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 32 day) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 hour) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 11 hour) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 minute) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 6 minute) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 second) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 23 second) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 millisecond) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 910 millisecond) FROM limits WHERE label = 'tsmax';
 
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT ts + (INTERVAL 1 microsecond) FROM limits WHERE label = 'tsmax';
 
 onlyif duckdb
@@ -488,11 +488,11 @@ Conversion Error: ICU date overflows timestamp range
 
 # DUCKDB_ERROR: Conversion Error: ICU date overflows timestamp range
 skipif duckdb
-statement error
+statement error (22003)
 SELECT ts + (INTERVAL 612 microsecond) FROM limits WHERE label = 'tsmax';
 
 
-statement error Interval micros value out of range
+statement error (22008) Interval micros value out of range
 SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds'
 
 # DST arithmetic
@@ -512,11 +512,11 @@ statement ok
 set timezone = 'Asia/Kolkata';
 
 # Adding and subtracting infinities
-statement error Cannot subtract infinite timestamps
+statement error (22008) Cannot subtract infinite timestamps
 SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ 'Infinity';
 
-statement error Cannot subtract infinite timestamps
+statement error (22008) Cannot subtract infinite timestamps
 SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ '-Infinity';
 
-statement error Cannot subtract infinite timestamps
+statement error (22008) Cannot subtract infinite timestamps
 SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ '2020-01-01';

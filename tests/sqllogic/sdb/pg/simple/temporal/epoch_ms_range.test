@@ -11,19 +11,19 @@ SELECT make_timestamp_ms(9223372036854775807) AS hi, make_timestamp_ms(-92233720
 hi	lo
 infinity	-infinity
 
-statement error
+statement error (22008)
 SELECT make_timestamp_ms(9223372036854776);
 ----
 db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp_ms(-9223372036854776);
 ----
 db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp_ms(9223372036854776);
 ----
 db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)
@@ -52,7 +52,7 @@ id	ts
 4	294247-01-10 04:00:54.775
 5	NULL
 
-statement error
+statement error (22008)
 SELECT max(make_timestamp_ms(ms)) FROM epoch_ms_range;
 ----
 db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)

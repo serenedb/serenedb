@@ -169,7 +169,7 @@ n
 
 
 connection after_crash
-statement error
+statement error (42P01)
 SELECT id FROM irb_rb_inv;
 ----
 db error: ERROR: Table with name irb_rb_inv does not exist!<slt:ignore>
@@ -189,7 +189,7 @@ irb_ok_sec kept
 # ... and both are still the index they were, not just a name in the
 # catalog: the ART enforces and the inverted index serves.
 connection after_crash
-statement error (?i)duplicate key
+statement error (23505) (?i)duplicate key
 INSERT INTO irb_t VALUES (3, 10, 'echo foxtrot', 'note three');
 
 

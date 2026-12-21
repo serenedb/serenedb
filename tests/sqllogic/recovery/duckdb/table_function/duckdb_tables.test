@@ -38,7 +38,7 @@ t
 t
 
 # serened keeps the sdb_ views in pg_catalog.
-statement error
+statement error (42P01)
 SELECT * FROM temp.sdb_tables
 ----
 db error: ERROR: Table with name sdb_tables does not exist!

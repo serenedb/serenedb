@@ -7,31 +7,31 @@ SELECT 'NaN'::float8 / 0 AS d, 'NaN'::float4 / 0 AS f;
 d	f
 NaN	NaN
 
-statement error
+statement error (22003)
 SELECT exp(1000::float8);
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT exp(-1000::float8);
 ----
 db error: ERROR: value out of range: underflow
 
 
-statement error
+statement error (22003)
 SELECT power(10::float8, 400);
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT 10::float8 ^ 400;
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT power(10::float8, -400);
 ----
 db error: ERROR: value out of range: underflow

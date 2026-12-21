@@ -93,13 +93,13 @@ s
 
 
 # PG's view column rule refuses a replace that renames or retypes a column.
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT n AS z FROM coinr_base;
 ----
 db error: ERROR: cannot change name of view column "n" to "z"
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT 'x' AS n FROM coinr_base;
 ----
 db error: ERROR: cannot change data type of view column "n" from INTEGER to VARCHAR
@@ -177,7 +177,7 @@ CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 2 AS k;
 
 
 connection w2
-statement error
+statement error (40001)
 CREATE OR REPLACE VIEW coinr_v_ww AS SELECT 3 AS k;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coinr_v_ww"
@@ -236,7 +236,7 @@ second	20
 
 
 # A view cannot replace a table, and the table is left as it was.
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW coinr_t AS SELECT 1 AS b;
 ----
 db error: ERROR: Existing object "coinr_t" is of type Table, trying to replace with type View
@@ -255,7 +255,7 @@ statement ok
 CREATE VIEW coinr_t_dep_v AS SELECT a FROM coinr_t_dep;
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE coinr_t_dep (z INT);
 ----
 db error: ERROR: cannot drop table coinr_t_dep because other objects depend on it
@@ -371,7 +371,7 @@ INSERT INTO coinr_t_race VALUES (1);
 
 
 connection w2
-statement error
+statement error (40001)
 CREATE TABLE IF NOT EXISTS coinr_t_race (b TEXT);
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coinr_t_race"
@@ -407,7 +407,7 @@ INSERT INTO coinr_t_ww VALUES ('w1');
 
 
 connection w2
-statement error
+statement error (40001)
 INSERT INTO coinr_t_ww VALUES (2);
 ----
 db error: ERROR: Attempting to write to table coinr_t_ww but another transaction is dropping it
@@ -552,7 +552,7 @@ CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 2;
 
 
 connection w2
-statement error
+statement error (40001)
 CREATE OR REPLACE MACRO coinr_m_ww(x) AS x + 3;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coinr_m_ww"
@@ -682,7 +682,7 @@ statement ok
 INSERT INTO coinr_s_user (v) VALUES ('first');
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE SEQUENCE coinr_s_used START 100;
 ----
 db error: ERROR: cannot drop sequence coinr_s_used because other objects depend on it
@@ -748,7 +748,7 @@ statement ok
 INSERT INTO coinr_ty_user VALUES ('on');
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TYPE coinr_ty_used AS ENUM ('other');
 ----
 db error: ERROR: cannot drop type coinr_ty_used because other objects depend on it
@@ -1387,13 +1387,13 @@ statement ok
 CREATE VIEW IF NOT EXISTS coinr_ns_s AS SELECT 1 AS k;
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW coinr_ns_s AS SELECT 1 AS k;
 ----
 db error: ERROR: Existing object "coinr_ns_s" is of type Sequence, trying to replace with type View
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE TABLE coinr_ns_s (k INT);
 ----
 db error: ERROR: Existing object "coinr_ns_s" is of type Sequence, trying to replace with type Table
@@ -1461,7 +1461,7 @@ statement ok
 INSERT INTO coinr_pk (id) VALUES (1);
 
 
-statement error
+statement error (23505)
 INSERT INTO coinr_pk (id) VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "coinr_pk_pkey"
@@ -2021,7 +2021,7 @@ m
 
 # The edge from the outer view to the replaced one came back with them.
 connection after_replay
-statement error
+statement error (2BP01)
 DROP VIEW coinr_v_inner;
 ----
 db error: ERROR: cannot drop view coinr_v_inner because other objects depend on it
@@ -2481,7 +2481,7 @@ x
 
 
 connection after_replay
-statement error
+statement error (2BP01)
 DROP TABLE coinr_dep_b;
 ----
 db error: ERROR: cannot drop table coinr_dep_b because other objects depend on it
@@ -2495,7 +2495,7 @@ DROP TABLE coinr_dep_a;
 
 
 connection after_replay
-statement error
+statement error (23505)
 INSERT INTO coinr_pk (id) VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "coinr_pk_pkey"
@@ -2503,7 +2503,7 @@ DETAIL: Key (id)=(1) already exists.
 
 
 connection after_replay
-statement error
+statement error (23514)
 INSERT INTO coinr_pk (id) VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "coinr_pk" with expression CHECK((id > 0))
@@ -2660,7 +2660,7 @@ SET debug_force_commit_failure = true;
 
 
 connection after_replay
-statement error
+statement error (40001)
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT n * 7 AS n FROM coinr_base;
 ----
 db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
@@ -3464,7 +3464,7 @@ m
 
 
 connection after_checkpoint
-statement error
+statement error (2BP01)
 DROP VIEW coinr_v_inner;
 ----
 db error: ERROR: cannot drop view coinr_v_inner because other objects depend on it

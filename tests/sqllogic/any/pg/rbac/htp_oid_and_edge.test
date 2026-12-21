@@ -94,7 +94,7 @@ t	t
 # Plain block: the message is byte-for-byte equal.
 # ============================================================================
 
-statement error
+statement error (42704)
 SELECT has_table_privilege('htp_no_such_role','htp_pudge','SELECT');
 ----
 db error: ERROR: role "htp_no_such_role" does not exist
@@ -105,7 +105,7 @@ db error: ERROR: role "htp_no_such_role" does not exist
 # both engines.
 # ============================================================================
 
-statement error
+statement error (42P01)
 SELECT has_table_privilege('htp_kostya','htp_no_such_table','SELECT');
 ----
 db error: ERROR: relation "htp_no_such_table" does not exist
@@ -168,7 +168,7 @@ id	clickclack
 
 
 connection c_kostya user=htp_kostya password=htp_kostya_pw
-statement error
+statement error (42501)
 INSERT INTO htp_pudge VALUES (3, 'pudge');
 ----
 db error: ERROR: permission denied for table htp_pudge<slt:ignore>

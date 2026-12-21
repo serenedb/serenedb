@@ -1,6 +1,6 @@
 control substitution on
 
-statement error
+statement error (42704)
 SET log_query_path = '${__TEST_DIR__}/log_query_path.log'
 ----
 <REGEX>:.*unrecognized configuration parameter "log_query_path".*

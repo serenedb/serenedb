@@ -204,7 +204,7 @@ SELECT ' {      }   '::STRUCT(a INT, b DATE);
 (,)
 
 # the field names with capitals are quoted, as above
-statement error
+statement error (22P02)
 SELECT '{  key_A:     2, key_B: {key_C: hello world    }     X   }'::STRUCT("key_A" INT, "key_B" STRUCT("key_C" VARCHAR));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(key_C VARCHAR)<slt:ignore>
@@ -324,70 +324,70 @@ NULL
 
 #               Syntax error checking
 # ---------------------------------------------------
-statement error
+statement error (22P02)
 SELECT CAST('[{a:3}]' AS STRUCT(a INT));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('Hello World' AS STRUCT(a VARCHAR));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a VARCHAR)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('{a: 3}}' AS STRUCT(a INT));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('{a: 3, b:{c: 8}}}' AS STRUCT(a INT, b STRUCT(c INT)));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER, b STRUCT(c INTEGER))<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('{{a: 3}' AS STRUCT(a INT));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('{a:3}, {b:1}' AS STRUCT(a INT, b INT));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER, b INTEGER)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('{a:{a:3}, b:{{b:1}}}' AS STRUCT(a STRUCT(a INT), b STRUCT(b INT)));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(b INTEGER)<slt:ignore>
 
 
-statement error Could not convert string '3 1' to INT32
+statement error (22P02) Could not convert string '3 1' to INT32
 SELECT CAST('{a: 3 1}' AS STRUCT(a INT));
 
-statement error
+statement error (22P02)
 SELECT CAST('{a:3,, b:1}' AS STRUCT(a INT, b INT));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER, b INTEGER)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('}{a:5}' AS STRUCT(a INT));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('{a:{b:{d: 800}, {c: "Duck"}}}' AS STRUCT(a STRUCT(b STRUCT(d INT), c STRUCT(c VARCHAR))));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(b STRUCT(d INTEGER), c STRUCT(c VARCHAR))<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('{[{]}}' AS STRUCT(a VARCHAR[]));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a VARCHAR[])<slt:ignore>
@@ -395,13 +395,13 @@ SELECT CAST('{[{]}}' AS STRUCT(a VARCHAR[]));
 
 # only an opening brace/paren followed by whitespace must not read past the buffer
 # (use a long, non-inlined string so the over-read lands on the heap)
-statement error
+statement error (22P02)
 SELECT CAST('{               ' AS STRUCT(a INTEGER));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST('(               ' AS STRUCT(a INTEGER));
 ----
 <slt:ignore>can't be cast to the destination type STRUCT(a INTEGER)<slt:ignore>

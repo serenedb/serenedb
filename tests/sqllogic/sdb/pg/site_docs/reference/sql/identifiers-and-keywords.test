@@ -30,7 +30,7 @@ SELECT
 SELECT	two words	say "hi"
 1	2	3
 
-statement error
+statement error (42601)
 SELECT 1 AS "";
 ----
 db error: ERROR: zero-length delimited identifier
@@ -53,7 +53,7 @@ café	_total	price$usd
 
 control substitution on
 
-statement error
+statement error (42601)
 SELECT 1 AS 1st;
 ----
 db error: ERROR: syntax error at or near "1"
@@ -73,7 +73,7 @@ FROM "Orders";
 count
 0
 
-statement error
+statement error (42P01)
 SELECT count(*)
 FROM orders;
 ----
@@ -88,7 +88,7 @@ Did you mean "Orders"?
 statement ok
 CREATE TABLE Customers (id INTEGER);
 
-statement error
+statement error (42P01)
 SELECT count(*)
 FROM "Customers";
 ----
@@ -174,7 +174,7 @@ U	unreserved	350
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 CREATE TABLE order (id INTEGER);
 ----
 db error: ERROR: syntax error at or near "order"
@@ -203,7 +203,7 @@ SELECT 1 name, 2 position;
 name	position
 1	2
 
-statement error
+statement error (42601)
 SELECT 1 join;
 ----
 db error: ERROR: syntax error at or near "join"
@@ -259,7 +259,7 @@ id	id_1
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42939)
 CREATE DATABASE temp;
 ----
 db error: ERROR: Attached database name "temp" cannot be used because it is a reserved name
@@ -305,7 +305,7 @@ struct_field	union_tag
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT {'a': 1, 'A': 2};
 ----
 db error: ERROR: Duplicate named argument "A" in function call to "struct_pack"
@@ -329,7 +329,7 @@ WHERE table_name = 'Invoices';
 table_name	column_name
 Invoices	InvoiceId
 
-statement error
+statement error (42703)
 SELECT invoiceid
 FROM Invoices;
 ----

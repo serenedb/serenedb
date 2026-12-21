@@ -12,7 +12,7 @@ NULL
 
 # --- OPERATOR_NOT ---
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 select ~CAST('abc' as INTEGER)
 
 query
@@ -99,21 +99,21 @@ cte2 as (
 select count(res) from cte2;
 ----
 
-statement error TRY can not be used in combination with a volatile function
+statement error (0A000) TRY can not be used in combination with a volatile function
 select try(if(random() > 2.0, '123', 'abc')::TINYINT)
 
-statement error TRY can not be used in combination with a scalar subquery
+statement error (0A000) TRY can not be used in combination with a scalar subquery
 select try(CAST((select 'ABC') as INTEGER))
 
 # Aggregates or plain column references are also not allowed.
 
-statement error aggregates are not allowed inside the TRY expression
+statement error (42803) aggregates are not allowed inside the TRY expression
 with cte(x) as (
 	select 123 a
 )
 SELECT try(avg(x)) FROM cte;
 
-statement error window functions are not allowed in try
+statement error (42P20) window functions are not allowed in try
 SELECT try(row_number() over ());
 
 # column reference can be used just fine
@@ -126,7 +126,7 @@ SELECT TRY(x) FROM cte
 123
 
 # Aggregate appearing in a deeper nested expression
-statement error aggregates are not allowed inside the TRY expression
+statement error (42803) aggregates are not allowed inside the TRY expression
 with cte(x) as (
 	select 123 a
 )

@@ -35,7 +35,7 @@ rolvaliduntil
 
 
 # An unparseable timestamp is refused with the timestamptz input-syntax error.
-statement error
+statement error (22007)
 CREATE ROLE vu_garbage VALID UNTIL 'not-a-timestamp';
 ----
 db error: ERROR: invalid input syntax for type timestamp with time zone: "not-a-timestamp"<slt:ignore>

@@ -21,7 +21,7 @@ SELECT TIMETZ '12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -46116
 
 
 # Interval::Invert with INT64_MIN micros should also throw
-statement error
+statement error (22015)
 SELECT '1 hour'::INTERVAL - INTERVAL '9223372036854775807 microseconds 1 microseconds';
 ----
 <REGEX>:.*out of range.*

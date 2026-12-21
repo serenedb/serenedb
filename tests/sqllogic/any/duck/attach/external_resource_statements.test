@@ -3,20 +3,20 @@ show-column-names false
 # description: CREATE/REGISTER/DESTROY/SHOW EXTERNAL RESOURCE — parse + bind behavior (no recipe needed)
 
 # CREATE / REGISTER of an unregistered type parse and bind, then fail at provisioning with a clear error.
-statement error
+statement error (42704)
 CREATE EXTERNAL RESOURCE 'aws:ec2:quack' AS x (SPOT, REGION 'eu-west-1');
 ----
 <REGEX>:.*unknown resource type.*
 
 
-statement error
+statement error (42704)
 REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS x FROM {'id': 'i-123'};
 ----
 <REGEX>:.*unknown resource type.*
 
 
 # DESTROY of an unregistered name errors.
-statement error
+statement error (42704)
 DESTROY EXTERNAL RESOURCE nope;
 ----
 <REGEX>:.*not registered.*
@@ -32,13 +32,13 @@ statement ok
 SHOW ALL EXTERNAL RESOURCES;
 
 # The grammar requires the pieces: DESTROY needs a name, REGISTER needs a handle. These are parser errors.
-statement error
+statement error (42601)
 DESTROY EXTERNAL RESOURCE;
 ----
 <REGEX>:.*(syntax error|Parser).*
 
 
-statement error
+statement error (42601)
 REGISTER EXTERNAL RESOURCE 'aws:ec2:quack' AS x;
 ----
 <REGEX>:.*(syntax error|Parser).*

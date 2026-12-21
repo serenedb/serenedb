@@ -230,23 +230,23 @@ SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_field_m
 {h}	\\x756e6974	\\x636f756e74
 
 # Every key the namespace could write is reserved, in either option order
-statement error FIELD_METADATA key "VENDOR:type" is reserved by TYPE_METADATA_NAMESPACE
+statement error (42939) FIELD_METADATA key "VENDOR:type" is reserved by TYPE_METADATA_NAMESPACE
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, FIELD_METADATA {'i': {'VENDOR:type': 'mine'}}, TYPE_METADATA_NAMESPACE 'VENDOR')
 
-statement error FIELD_METADATA key "VENDOR:type_scale" is reserved by TYPE_METADATA_NAMESPACE
+statement error (42939) FIELD_METADATA key "VENDOR:type_scale" is reserved by TYPE_METADATA_NAMESPACE
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'VENDOR', FIELD_METADATA {'i': {'VENDOR:type_scale': '2'}})
 
-statement error TYPE_METADATA_NAMESPACE must not be NULL
+statement error (22004) TYPE_METADATA_NAMESPACE must not be NULL
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE NULL)
 
-statement error TYPE_METADATA_NAMESPACE must not be empty
+statement error (22023) TYPE_METADATA_NAMESPACE must not be empty
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE '')
 
 # The Arrow format reserves the ARROW namespace, nested namespaces under it included
-statement error TYPE_METADATA_NAMESPACE "ARROW" is in the ARROW namespace, which the Arrow format reserves
+statement error (42939) TYPE_METADATA_NAMESPACE "ARROW" is in the ARROW namespace, which the Arrow format reserves
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'ARROW')
 
-statement error TYPE_METADATA_NAMESPACE "ARROW:duckdb" is in the ARROW namespace, which the Arrow format reserves
+statement error (42939) TYPE_METADATA_NAMESPACE "ARROW:duckdb" is in the ARROW namespace, which the Arrow format reserves
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE 'ARROW:duckdb')
 
 # Keys are case-sensitive, so only the exact ARROW namespace is reserved
@@ -259,5 +259,5 @@ SELECT field_path, key, value FROM arrow_kv_metadata('${__TEST_DIR__}/ns_lower_a
 {i}	\\x6172726f773a74797065	\\x494e5445474552
 {i}	\\x6172726f773a747970655f64657461696c73	\\x494e5445474552
 
-statement error TYPE_METADATA_NAMESPACE requires exactly one argument
+statement error (42601) TYPE_METADATA_NAMESPACE requires exactly one argument
 COPY (SELECT 1 AS i) TO '${__TEST_DIR__}/error.arrow' (FORMAT ARROW, TYPE_METADATA_NAMESPACE ('A', 'B'))

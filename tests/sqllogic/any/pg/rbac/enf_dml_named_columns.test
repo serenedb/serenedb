@@ -61,13 +61,13 @@ statement ok
 UPDATE ednc_ledger SET id = 5;
 
 
-statement error
+statement error (42501)
 UPDATE ednc_ledger SET fee = 4;
 ----
 db error: ERROR: permission denied for table ednc_ledger
 
 
-statement error
+statement error (42501)
 UPDATE ednc_ledger SET amount = 4 RETURNING fee;
 ----
 db error: ERROR: permission denied for table ednc_ledger
@@ -81,35 +81,35 @@ statement ok
 INSERT INTO ednc_notes (tag) VALUES ('mop');
 
 
-statement error
+statement error (42501)
 INSERT INTO ednc_notes (body) VALUES ('mop');
 ----
 db error: ERROR: permission denied for table ednc_notes
 
 
 onlyif postgres
-statement error
+statement error (42501)
 INSERT INTO ednc_vault SELECT amount FROM ednc_notes, ednc_ledger;
 ----
 db error: ERROR: permission denied for table ednc_vault
 
 
 skipif postgres
-statement error
+statement error (42P01)
 INSERT INTO ednc_vault SELECT amount FROM ednc_notes, ednc_ledger;
 ----
 db error: ERROR: Table with name ednc_vault does not exist!<slt:ignore>
 
 
 onlyif postgres
-statement error
+statement error (42501)
 UPDATE ednc_vault SET secret = (SELECT count(*) FROM ednc_notes);
 ----
 db error: ERROR: permission denied for table ednc_vault
 
 
 skipif postgres
-statement error
+statement error (42P01)
 UPDATE ednc_vault SET secret = (SELECT count(*) FROM ednc_notes);
 ----
 db error: ERROR: Table with name ednc_vault does not exist!<slt:ignore>

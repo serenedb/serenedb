@@ -34,7 +34,7 @@ statement ok
 GRANT SELECT (payload) ON dacl_iceberg TO dacl_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it
@@ -61,14 +61,14 @@ GRANT INSERT (mop) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -94,14 +94,14 @@ GRANT UPDATE (payload) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -127,14 +127,14 @@ GRANT REFERENCES (id) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -160,14 +160,14 @@ GRANT SELECT (payload) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -194,14 +194,14 @@ GRANT SELECT (payload), SELECT (mop) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -213,14 +213,14 @@ REVOKE SELECT (payload) ON dacl_iceberg FROM dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -252,14 +252,14 @@ GRANT INSERT (mop) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -271,14 +271,14 @@ REVOKE SELECT ON dacl_iceberg FROM dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -305,14 +305,14 @@ GRANT SELECT (payload) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -340,14 +340,14 @@ GRANT SELECT (payload) ON dacl_iceberg TO dacl_vedernikoff WITH GRANT OPTION;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -359,14 +359,14 @@ REVOKE GRANT OPTION FOR SELECT (payload) ON dacl_iceberg FROM dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -393,14 +393,14 @@ GRANT SELECT (mop) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -426,14 +426,14 @@ GRANT SELECT (payload) ON dacl_iceberg TO dacl_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dacl_vedernikoff;
 ----
 db error: ERROR: role "dacl_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

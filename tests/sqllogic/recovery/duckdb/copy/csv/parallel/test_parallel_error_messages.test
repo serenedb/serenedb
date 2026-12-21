@@ -13,16 +13,16 @@ foreach batched true false
 statement ok
 SET preserve_insertion_order=${batched}
 
-statement error Line: 7
+statement error (22P04) Line: 7
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/missing_column.csv', sep=',', buffer_size=100, columns={'h1': int, 'h2': varchar}, header=True, auto_detect = false)
 
-statement error Column at position: 0 Set type: INTEGER Sniffed type: VARCHAR
+statement error (22P02) Column at position: 0 Set type: INTEGER Sniffed type: VARCHAR
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/wrongtype.csv', sep=',', buffer_size=100, columns={'h1': int, 'h2': varchar}, header=True)
 
-statement error Line: 8
+statement error (22P02) Line: 8
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/wrongtype.csv', sep=',', buffer_size=100, columns={'h1': int, 'h2': varchar}, header=True, auto_detect = false)
 
-statement error Column at position: 0 Set type: INTEGER Sniffed type: VARCHAR
+statement error (22P02) Column at position: 0 Set type: INTEGER Sniffed type: VARCHAR
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/wrongtype.csv', sep=',', columns={'h1': int, 'h2': varchar}, header=True)
 
 # FIXME sporadically a few of these succeed

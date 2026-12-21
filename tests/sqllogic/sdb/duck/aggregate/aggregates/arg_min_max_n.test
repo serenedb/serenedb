@@ -39,26 +39,26 @@ SELECT arg_max(even_groups, i, 3) FROM t2;
 
 foreach FUNC min max
 
-statement error Invalid input for MIN/MAX: n value cannot be NULL
+statement error (22004) Invalid input for MIN/MAX: n value cannot be NULL
 select ${FUNC}(arg, NULL) from t1;
 
-statement error Invalid input for MIN/MAX: n value must be > 0
+statement error (22023) Invalid input for MIN/MAX: n value must be > 0
 SELECT ${FUNC}(arg, -1) FROM t1;
 
-statement error Invalid input for MIN/MAX: n value must be < 1000000
+statement error (22023) Invalid input for MIN/MAX: n value must be < 1000000
 select ${FUNC}(arg, 1000000) from t1;
 
 endloop
 
 foreach FUNC arg_min arg_max min_by max_by
 
-statement error Invalid input for arg_min/arg_max: n value cannot be NULL
+statement error (22004) Invalid input for arg_min/arg_max: n value cannot be NULL
 select ${FUNC}(arg, val, NULL) from t1;
 
-statement error Invalid input for arg_min/arg_max: n value must be > 0
+statement error (22023) Invalid input for arg_min/arg_max: n value must be > 0
 SELECT ${FUNC}(arg, val, -1) FROM t1;
 
-statement error Invalid input for arg_min/arg_max: n value must be < 1000000
+statement error (22023) Invalid input for arg_min/arg_max: n value must be < 1000000
 select ${FUNC}(arg, val, 1000000) from t1;
 
 endloop

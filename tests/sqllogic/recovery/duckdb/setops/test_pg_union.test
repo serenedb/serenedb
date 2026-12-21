@@ -334,7 +334,7 @@ SELECT q1 FROM int8_tbl EXCEPT ALL SELECT DISTINCT q2 FROM int8_tbl ORDER BY 1;
 4567890123456789
 4567890123456789
 
-statement error
+statement error (42601)
 SELECT q1 FROM int8_tbl EXCEPT ALL SELECT q1 FROM int8_tbl FOR NO KEY UPDATE;
 ----
 <REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)

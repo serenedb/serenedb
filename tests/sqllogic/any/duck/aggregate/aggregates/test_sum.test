@@ -71,7 +71,7 @@ SELECT SUM(b) FROM bigints
 4611686018427388403500
 
 # this is too big for a bigint
-statement error Type INT128 with value 4611686018427388403500
+statement error (22003) Type INT128 with value 4611686018427388403500
 SELECT SUM(b)::BIGINT FROM bigints
 
 #
@@ -90,5 +90,5 @@ SELECT sum(n ORDER BY ABS(n))::BIGINT FROM doubles;
 9007199254740994
 
 # Error as an ordered aggregate
-statement error Unknown ordered aggregate "sum"
+statement error (42809) Unknown ordered aggregate "sum"
 SELECT (sum(n) WITHIN GROUP(ORDER BY ABS(n)))::BIGINT FROM doubles;

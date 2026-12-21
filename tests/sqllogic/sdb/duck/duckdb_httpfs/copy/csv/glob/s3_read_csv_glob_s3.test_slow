@@ -92,7 +92,7 @@ SELECT a, b LIKE '%a1.csv%' FROM read_csv('s3://test-bucket/${__DATABASE__}/read
 2019-07-25	0
 
 # read-csv auto fails here because of a type mismatch: most files contain dates, but one file contains integers
-statement error
+statement error (22P04)
 SELECT * FROM read_csv('s3://test-bucket/${__DATABASE__}/read_csv_glob_s3/glob/*/*.csv', auto_detect=1) ORDER BY 1
 
 # forcing string parsing works
@@ -135,7 +135,7 @@ SELECT COUNT(*) FROM glob('s3://test-bucket/${__DATABASE__}/read_csv_glob_s3/glo
 5
 
 # nothing matches the glob
-statement error
+statement error (58P01)
 SELECT * FROM read_csv('s3://test-bucket/${__DATABASE__}/read_csv_glob_s3/glob/[aei]*/a*a.csv', auto_detect=1) ORDER BY 1
 
 query
@@ -171,7 +171,7 @@ SELECT * FROM read_csv('s3://test-bucket/${__DATABASE__}/read_csv_glob_s3/glob/f
 #2019-07-15
 #2019-07-25
 
-statement error
+statement error (58P01)
 SELECT * FROM read_csv('s3://test-bucket/${__DATABASE__}/read_csv_glob_s3/glob/e2/e[a].csv', auto_detect=1) ORDER BY 1
 
 endloop

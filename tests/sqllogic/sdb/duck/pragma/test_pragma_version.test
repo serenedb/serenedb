@@ -27,7 +27,7 @@ SELECT count(*) FROM pragma_version() WHERE library_version LIKE 'v%';
 0
 
 # serened has no PRAGMA extension_versions, which its PRAGMA list in docs/reference/settings.md leaves out: its modules are built in
-statement error
+statement error (42883)
 pragma extension_versions;
 ----
 db error: ERROR: Pragma Function with name extension_versions does not exist!

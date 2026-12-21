@@ -116,9 +116,9 @@ select i, s from '${__TEST_DIR__}/required.parquet'
 ----
 1	(2,3)
 
-statement error is not allowed to contain NULL values
+statement error (23502) is not allowed to contain NULL values
 copy (select NULL::INTEGER as i) to '${__TEST_DIR__}/required_null.parquet'
     (FORMAT parquet, FIELD_IDS {i: {__duckdb_field_id: 1, __duckdb_nullable: false}})
 
-statement error Cannot have a column named "__duckdb_nullable" when writing FIELD_IDS
+statement error (42939) Cannot have a column named "__duckdb_nullable" when writing FIELD_IDS
 copy (select 1 as __duckdb_nullable) to '${__TEST_DIR__}/reserved.parquet' (FORMAT parquet, FIELD_IDS {__duckdb_nullable: 1})

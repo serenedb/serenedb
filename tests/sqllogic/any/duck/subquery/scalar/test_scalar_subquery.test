@@ -50,7 +50,7 @@ statement ok
 INSERT INTO test VALUES (13, 22)
 
 # select single tuple only in scalar subquery
-statement error More than one row returned by a subquery used as an expression
+statement error (21000) More than one row returned by a subquery used as an expression
 SELECT (SELECT a * 42 FROM test)
 
 onlyif duckdb
@@ -64,7 +64,7 @@ SELECT (SELECT a * 42 FROM test)
 462
 
 skipif duckdb
-query error
+query error (21000)
 SELECT (SELECT a * 42 FROM test)
 ----
 db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.
@@ -103,7 +103,7 @@ SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub) FROM 
 13	NULL
 
 skipif duckdb
-query error
+query error (21000)
 SELECT a, (SELECT CASE WHEN test.a=11 THEN b ELSE NULL END FROM test tsub) FROM test ORDER BY a
 ----
 db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.

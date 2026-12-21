@@ -16,7 +16,7 @@ FROM main.all_types
 
 # DUCKDB_ERROR: Interval months subtraction out of range
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT subtract(
 	CAST(main.all_types."interval" AS INTERVAL), 
 	CAST(to_months(CAST(main.all_types."int" AS INTEGER)) AS INTERVAL))
@@ -31,7 +31,7 @@ FROM main.all_types
 
 # DUCKDB_ERROR: Interval days subtraction out of range
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT subtract(
 	CAST(main.all_types."interval" AS INTERVAL), 
 	CAST(to_days(CAST(main.all_types."int" AS INTEGER)) AS INTERVAL))
@@ -46,7 +46,7 @@ FROM main.all_types
 
 # DUCKDB_ERROR: Interval micros subtraction out of range
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT subtract(
 	CAST(main.all_types."interval" AS INTERVAL), 
 	CAST(to_microseconds(CAST(main.all_types."bigint" AS BIGINT)) AS INTERVAL))

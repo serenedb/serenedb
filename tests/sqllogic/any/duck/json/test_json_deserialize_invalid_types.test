@@ -11,7 +11,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"0"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"ENUM","children":[],"qualified_name":{"path":["ENUM"]},"bound_type":{"id":"ENUM","type_info":{"type":"ENUM_TYPE_INFO","alias":"","values_count":3,"values":["a"]}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
@@ -28,7 +28,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"0"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"STRUCT","children":[],"qualified_name":{"path":["STRUCT"]},"bound_type":{"id":"STRUCT","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
@@ -45,7 +45,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"DECIMAL","children":[],"qualified_name":{"path":["DECIMAL"]},"bound_type":{"id":"DECIMAL","type_info":{"type":"STRUCT_TYPE_INFO","alias":"","child_types":[]}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
@@ -62,7 +62,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"0"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"ENUM","children":[],"qualified_name":{"path":["ENUM"]},"bound_type":{"id":"ENUM","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":4,"scale":1}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
@@ -79,7 +79,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"INTEGER","children":[],"qualified_name":{"path":["INTEGER"]},"bound_type":{"id":"INTEGER","type_info":{"type":"STRUCT_TYPE_INFO","alias":"","child_types":[]}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
@@ -98,7 +98,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"DECIMAL","children":[],"qualified_name":{"path":["DECIMAL"]},"bound_type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":1,"scale":255}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
@@ -117,7 +117,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CAST","type":"OPERATOR_CAST","alias":"","query_location":7,"child":{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":12,"literal":{"kind":"INTEGER","text":"10"}},"try_cast":false,"type_expr":{"class":"TYPE","type":"TYPE","alias":"","query_location":19,"catalog":"","schema":"","type_name":"DECIMAL","children":[],"qualified_name":{"path":["DECIMAL"]},"bound_type":{"id":"DECIMAL","type_info":{"type":"DECIMAL_TYPE_INFO","alias":"","width":60,"scale":0}}}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":null,"qualify":null},"named_param_map":[]}]}
 $json$);
@@ -134,7 +134,7 @@ $json$);
 
 
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql($json$
 {"error":false,"statements":[{"node":{"type":"SELECT_NODE","modifiers":[],"cte_map":{"map":[]},"select_list":[{"class":"CONSTANT","type":"VALUE_CONSTANT","alias":"","query_location":7,"literal":{"kind":"INTEGER","text":"1"}}],"from_table":{"type":"EMPTY","alias":"","sample":null,"query_location":18446744073709551615},"where_clause":null,"group_expressions":[],"group_sets":[],"aggregate_handling":"STANDARD_HANDLING","having":null,"sample":{"sample_size":{"type":{"id":"LIST","type_info":null},"is_null":false,"value":{"children":[]}},"is_percentage":false,"method":"Reservoir","seed":-1,"repeatable":false,"sample_rate":-1.0},"qualify":null},"named_param_map":[]}]}
 $json$);

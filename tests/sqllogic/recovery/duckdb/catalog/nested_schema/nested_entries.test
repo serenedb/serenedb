@@ -37,7 +37,7 @@ SELECT schema_name, view_name FROM sdb_views() WHERE view_name = 'v';
 s2	v
 
 # the view is not visible as a top-level "s2" schema
-statement error
+statement error (42P01)
 SELECT * FROM s2.v;
 ----
 <REGEX>:.*does not exist.*
@@ -129,7 +129,7 @@ SELECT * FROM s1.s2.moods;
 ----
 sad
 
-statement error
+statement error (22P02)
 SELECT 'angry'::s1.s2.mood;
 
 query
@@ -138,7 +138,7 @@ SELECT schema_name, type_name FROM sdb_types() WHERE type_name = 'mood';
 s2	mood
 
 # a type in a nested schema that does not exist
-statement error
+statement error (42704)
 SELECT 'happy'::s1.nope.mood;
 ----
 <REGEX>:.*does not exist.*

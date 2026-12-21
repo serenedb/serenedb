@@ -58,10 +58,10 @@ ATTACH '' AS exact_cache (
 );
 
 # Cold lookups have always been exact-match: the wrong-cased name goes to the server as-is.
-statement error does not exist
+statement error (42P01) does not exist
 SELECT i FROM exact_cache.exactcaseschema.ExactCaseTable;
 
-statement error does not exist
+statement error (42P01) does not exist
 SELECT i FROM exact_cache.ExactCaseSchema.exactcasetable;
 
 # Warm the schema cache with a listing, and the table caches with an exact-case read.
@@ -76,10 +76,10 @@ SELECT i FROM exact_cache.ExactCaseSchema.ExactCaseTable;
 42
 
 # A warm cache must not make the wrong-cased names resolve.
-statement error does not exist
+statement error (42P01) does not exist
 SELECT i FROM exact_cache.exactcaseschema.ExactCaseTable;
 
-statement error does not exist
+statement error (42P01) does not exist
 SELECT i FROM exact_cache.ExactCaseSchema.exactcasetable;
 
 # Same within a single transaction, where the transaction-local table state is warm.
@@ -91,7 +91,7 @@ SELECT i FROM exact_cache.ExactCaseSchema.ExactCaseTable;
 ----
 42
 
-statement error does not exist
+statement error (42P01) does not exist
 SELECT i FROM exact_cache.ExactCaseSchema.EXACTCASETABLE;
 
 statement ok

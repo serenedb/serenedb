@@ -13,7 +13,7 @@ statement ok
 CREATE UNIQUE INDEX ocia_t_x ON ocia_t (x)
 
 connection b
-statement error
+statement error (42P10)
 INSERT INTO ocia_t VALUES (4, 10) ON CONFLICT (x) DO UPDATE SET id = 99
 ----
 db error: ERROR: The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX
@@ -55,7 +55,7 @@ statement ok
 INSERT INTO ocia_t VALUES (2, 10), (3, 20)
 
 connection a
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: could not create unique index "ocia_t_x"
@@ -96,7 +96,7 @@ statement ok
 COMMIT
 
 connection b
-statement error
+statement error (23505)
 COMMIT
 ----
 db error: ERROR: duplicate key value violates unique constraint "ocia_t_x"
@@ -107,7 +107,7 @@ connection b
 statement ok
 INSERT INTO ocia_t VALUES (3, 20)
 
-statement error
+statement error (23505)
 INSERT INTO ocia_t VALUES (5, 20)
 ----
 db error: ERROR: duplicate key value violates unique constraint "ocia_t_x"
@@ -152,13 +152,13 @@ INSERT INTO ocia_u VALUES (1, 1, 'a@x')
 statement ok
 INSERT INTO ocia_u VALUES (2, 1, 'b@x') ON CONFLICT DO NOTHING
 
-statement error
+statement error (42P10)
 INSERT INTO ocia_u VALUES (3, 1, 'c@x') ON CONFLICT (team) DO UPDATE SET email = excluded.email
 ----
 db error: ERROR: The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX
 
 
-statement error
+statement error (23505)
 INSERT INTO ocia_u VALUES (4, 1, 'A@X')
 ----
 db error: ERROR: duplicate key value violates unique constraint "ocia_u_team_email"

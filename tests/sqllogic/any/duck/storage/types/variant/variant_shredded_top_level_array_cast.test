@@ -46,7 +46,7 @@ SELECT id, TRY_CAST(v AS INTEGER) FROM top_level ORDER BY id
 3	NULL
 4	NULL
 
-statement error
+statement error (22P02)
 SELECT v::INTEGER FROM top_level
 ----
 <REGEX>:.*Can't convert VARIANT\(ARRAY\).*

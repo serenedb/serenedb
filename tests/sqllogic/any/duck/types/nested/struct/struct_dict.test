@@ -31,7 +31,7 @@ SELECT {i: r, j: 2} FROM range(3) tbl(r);
 (2,2)
 
 # duplicate key
-statement error
+statement error (42601)
 SELECT {'i': 3, 'i': 4}
 ----
 <REGEX>:.*Duplicate.*

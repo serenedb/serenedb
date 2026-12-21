@@ -32,5 +32,5 @@ SELECT json_extract('{"a": [1, 2,], "b": 3}', ['$.a', '$.b', '$.c', '$.a[1]', '$
 ----
 {"[1,2]",3,NULL,2,3}
 
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 SELECT json_extract('{"a": 1, "b": ', ['$.a', '$.b', '$.c', '$.d', '$.e']);

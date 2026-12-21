@@ -35,7 +35,7 @@ pitr_u_idx	CREATE INDEX pitr_u_idx ON public.pitr USING inverted (u)
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO pitr VALUES (3, 10.50, NULL);
 ----
 db error: ERROR: duplicate key value violates unique constraint "pitr_amt_uidx"

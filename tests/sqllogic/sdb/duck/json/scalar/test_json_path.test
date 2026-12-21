@@ -30,7 +30,7 @@ statement ok
 insert into test values ('{"my_field": {"my_nested_field": ["goose", "duck"]}}', '$.my_field.my_nested_field[0]')
 
 # wrong syntax
-statement error
+statement error (42601)
 select json_extract(j, '$.my_field.my_nested_field[]') from test
 
 query
@@ -97,35 +97,35 @@ select json_extract(j, '$.my_field.my_nested_field.3') from test
 NULL
 
 # invalid path error that happens during execution, not binding
-statement error
+statement error (22P02)
 with tbl as (
     select '[{"duck":42},{"duck":43}]' j, '$duck' p
 )
 select json_extract(j, p) from tbl
 
 # path error
-statement error
+statement error (42601)
 select json_extract('{"a": {"b": "c"}}', '$[]');
 
-statement error
+statement error (42601)
 select json_extract('{"a": {"b": "c"}}', '$[#');
 
-statement error
+statement error (42601)
 select json_extract(j, '$.my_field[my_nested_field[#-3]') from test
 
-statement error
+statement error (42601)
 select json_extract(j, '$.my_field.my_nested_field[!]') from test
 
-statement error
+statement error (42601)
 select json_extract('{"a": {"b": "c"}}', '$.a..');
 
-statement error
+statement error (42601)
 select json_extract('{"a": {"b": "c"}}', '$[[');
 
-statement error
+statement error (42601)
 select json_extract('{"a": {"b": "c"}}', '$[.');
 
-statement error
+statement error (42601)
 select json_extract('{"a": {"b": "c"}}', '$]');
 
 # with JSON path we support wildcards in arrays and objects, this results in a LIST
@@ -140,13 +140,13 @@ select json_extract('{"duck":42, "goose":43}', '$.*');
 {42,43}
 
 # check for invalid syntax
-statement error JSON path error
+statement error (42601) JSON path error
 select json_extract('[{"duck":42},{"duck":43}]', '$[*.duck')
 
-statement error JSON path error
+statement error (42601) JSON path error
 select json_extract('[{"duck":42},{"duck":43}]', '$*.duck')
 
-statement error JSON path error
+statement error (42601) JSON path error
 select json_extract('{"duck":42, "goose":43}', '$.[*]');
 
 # wildcards yields empty list if none are found
@@ -167,7 +167,7 @@ select json_extract('[{"duck":42},{"duck":43}]', '$[*].*')
 {42,43}
 
 # wildcards do not work when path param is not foldable
-statement error
+statement error (22023)
 with tbl as (
     select '[{"duck":42},{"duck":43}]' j, '$[*].duck' p
 )
@@ -175,20 +175,20 @@ select json_extract(j, p) from tbl
 
 # a non-constant path that is not inlined (> 12 bytes) must not be read past its end
 # while looking ahead in ReadKey (trailing '*' or '.')
-statement error
+statement error (22023)
 with tbl as (
     select '{"aaaaaaaaaaaa":1}' j, '$.aaaaaaaaaaaa.*' p
 )
 select json_extract(j, p) from tbl
 
-statement error
+statement error (22P02)
 with tbl as (
     select '{"aaaaaaaaaaaa":1}' j, '$.aaaaaaaaaaaa..' p
 )
 select json_extract(j, p) from tbl
 
 # wildcards do not work inside of a multi-extract
-statement error
+statement error (0A000)
 select json_extract('[{"duck":42},{"goose":43}]', ['$[*].duck', '$[*].goose'])
 
 # test with a larger input

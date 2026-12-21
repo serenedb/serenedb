@@ -154,7 +154,7 @@ files	bytes	whole
 
 endloop
 
-statement error
+statement error (58P01)
 SELECT content FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_texts/missing.txt');
 ----
 db error: ERROR: HTTP HEAD error checking 's3://testbucket/<slt:ignore>_texts/missing.txt' (HTTP 404 Not Found)

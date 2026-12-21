@@ -205,7 +205,7 @@ endloop
 
 foreach func_name avg favg bit_and bit_or bit_xor bool_and bool_or kurtosis mad product sem skewness sum fsum sumKahan kahan_sum var_samp var_pop stddev stddev_pop variance stddev_samp
 
-statement error
+statement error (42883)
 SELECT list_aggr(e, '${func_name}') FROM enums
 
 endloop

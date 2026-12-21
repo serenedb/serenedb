@@ -51,14 +51,14 @@ ALTER SEQUENCE IF EXISTS oie_missing OWNER TO oie_mop;
 
 
 onlyif postgres
-statement error
+statement error (42P01)
 ALTER TABLE oie_missing OWNER TO oie_mop;
 ----
 db error: ERROR: relation "oie_missing" does not exist
 
 
 skipif postgres
-statement error
+statement error (42P01)
 ALTER TABLE oie_missing OWNER TO oie_mop;
 ----
 db error: ERROR: Table with name oie_missing does not exist!
@@ -79,13 +79,13 @@ owner
 oie_heir
 
 
-statement error
+statement error (42809)
 ALTER SEQUENCE IF EXISTS oie_clickclack OWNER TO oie_heir;
 ----
 db error: ERROR: "oie_clickclack" is not a sequence
 
 
-statement error
+statement error (42809)
 ALTER VIEW IF EXISTS oie_seq OWNER TO oie_heir;
 ----
 db error: ERROR: "oie_seq" is not a view

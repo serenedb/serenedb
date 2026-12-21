@@ -44,7 +44,7 @@ auc_c
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO auc_t VALUES (3, 1, 'z');
 ----
 db error: ERROR: duplicate key value violates unique constraint "auc_b_key"

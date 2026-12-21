@@ -21,7 +21,7 @@ SELECT COUNT(*) FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpaddin
 ----
 2500
 
-statement error
+statement error (22P04)
 SELECT COUNT(*) FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_big_mixed.csv')
 ----
 <slt:ignore>Error when sniffing file "<slt:ignore>/csv/nullpadding_big_mixed.csv".<slt:ignore>
@@ -41,8 +41,8 @@ SELECT COUNT(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_com
 ----
 2492
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error (22P04) It was not possible to automatically detect the CSV parsing dialect
 SELECT COUNT(*) FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_big_mixed.csv', buffer_size=55)
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error (22P04) It was not possible to automatically detect the CSV parsing dialect
 SELECT COUNT(*) FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/nullpadding_big_mixed.csv', buffer_size=55, null_padding=False)

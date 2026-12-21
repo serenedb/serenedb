@@ -185,13 +185,13 @@ SELECT date_diff('day', '2023-06-15 12:00:00+00'::TIMESTAMPTZ, '2024-06-15 12:00
 ----
 366
 
-statement error
+statement error (0A000)
 SELECT age('2024-06-15 12:00:00+00'::TIMESTAMPTZ, '1900-06-15 12:00:00+00'::TIMESTAMPTZ)
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT age('2024-03-01 12:00:00+00'::TIMESTAMPTZ, '2022-03-01 12:00:00+00'::TIMESTAMPTZ)
 ----
 <slt:ignore>INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.<slt:ignore>

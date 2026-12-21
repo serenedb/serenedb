@@ -21,7 +21,7 @@ drop table if exists my_datalake.default_${__DATABASE__}.my_table;
 statement ok
 CREATE TABLE my_datalake.default_${__DATABASE__}.my_table (a int NOT NULL);
 
-statement error
+statement error (23502)
 INSERT INTO my_datalake.default_${__DATABASE__}.my_table VALUES (NULL);
 ----
 <slt:ignore>NOT NULL constraint failed: my_table.a<slt:ignore>

@@ -27,7 +27,7 @@ INSERT INTO inside_word SELECT NULL FROM range(1000);
 statement ok
 INSERT INTO word_aligned SELECT NULL FROM range(1000);
 
-statement error Forced commit failure
+statement error (40001) Forced commit failure
 COMMIT
 
 statement ok

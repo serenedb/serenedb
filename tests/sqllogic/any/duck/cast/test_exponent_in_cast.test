@@ -2,22 +2,22 @@ show-column-names false
 
 # description: Test exponents in cast
 
-statement error
+statement error (22P02)
 SELECT CAST('e1' AS INTEGER);
 
-statement error
+statement error (22P02)
 SELECT CAST('  e1' AS INTEGER);
 
-statement error
+statement error (22P02)
 SELECT CAST('  E1' AS INTEGER);
 
-statement error
+statement error (22P02)
 SELECT CAST('e1' AS DOUBLE);
 
-statement error
+statement error (22P02)
 SELECT CAST('  e1' AS DOUBLE);
 
-statement error
+statement error (22P02)
 SELECT CAST('  E1' AS DOUBLE);
 
 query

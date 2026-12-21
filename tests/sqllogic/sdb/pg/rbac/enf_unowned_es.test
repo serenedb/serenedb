@@ -28,14 +28,14 @@ postgres
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM nation;
 ----
 db error: ERROR: Table with name nation does not exist!<slt:ignore>
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (42P01)
 INSERT INTO region VALUES (9, 'EUE', 'unowned');
 ----
 db error: ERROR: Table with name region does not exist!<slt:ignore>
@@ -49,7 +49,7 @@ rows
 
 
 connection c_click user=eue_clickclack password=eue_pw
-statement error
+statement error (42501)
 CALL es_create_index('eue_docs', '{"mappings":{"properties":{"title":{"type":"keyword"}}}}');
 ----
 db error: ERROR: permission denied for database <slt:ignore>
@@ -79,7 +79,7 @@ es	eue_clickclack
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (3F000)
 CALL es_create_index('eue_more', '{"mappings":{"properties":{"title":{"type":"keyword"}}}}');
 ----
 db error: ERROR: Schema with name es does not exist!<slt:ignore>
@@ -102,14 +102,14 @@ listed
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (42P01)
 CALL es_refresh('eue_docs');
 ----
 db error: ERROR: no such index [eue_docs]
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (42P01)
 CALL es_drop_index('eue_docs');
 ----
 db error: ERROR: no such index [eue_docs]
@@ -121,7 +121,7 @@ GRANT USAGE ON SCHEMA es TO eue_vedernikoff;
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (42P01)
 CALL es_refresh('eue_docs');
 ----
 db error: ERROR: no such index [eue_docs]
@@ -133,7 +133,7 @@ CALL es_refresh(NULL);
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (42P01)
 CALL es_drop_index('eue_docs');
 ----
 db error: ERROR: no such index [eue_docs]
@@ -145,7 +145,7 @@ GRANT SELECT ON es.eue_docs TO eue_vedernikoff;
 
 
 connection c_ved user=eue_vedernikoff password=eue_pw
-statement error
+statement error (42501)
 CALL es_refresh('eue_docs');
 ----
 db error: ERROR: permission denied for table eue_docs

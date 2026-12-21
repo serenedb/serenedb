@@ -12,7 +12,7 @@ statement ok
 SET memory_limit='2MB';
 
 # Takes ~8MiB
-statement error
+statement error (53200)
 CREATE TABLE t1 AS SELECT * FROM range(1000000) ORDER BY range DESC;
 
 statement ok

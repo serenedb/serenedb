@@ -56,6 +56,6 @@ EXECUTE v2(1)
 2	39502	90702	12002	5302
 
 # parameters within subquery of top-level pivot statement not supported
-statement error cannot have parameters in their source
+statement error (0A000) cannot have parameters in their source
 PREPARE v3 AS
    PIVOT (SELECT empid, amount + ? AS amount, month FROM monthly_sales) ON MONTH USING SUM(AMOUNT)

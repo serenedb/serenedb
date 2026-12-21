@@ -27,39 +27,39 @@ CREATE ROLE err_other;
 
 # ---- CREATE ROLE ----
 
-statement error
+statement error (42710)
 CREATE ROLE err_role;
 ----
 db error: ERROR: <slt:ignore>already exists<slt:ignore>
 
 
-statement error
+statement error (42939)
 CREATE ROLE pg_err_role;
 ----
 db error: ERROR: role name "pg_err_role" is reserved
 DETAIL: Role names starting with "pg_" are reserved.
 
 
-statement error
+statement error (42939)
 CREATE ROLE public;
 ----
 db error: ERROR: role name "public" is reserved
 
 
-statement error
+statement error (42939)
 CREATE ROLE "none";
 ----
 db error: ERROR: role name "none" is reserved
 
 
-statement error
+statement error (42939)
 ALTER ROLE err_other RENAME TO pg_err_other;
 ----
 db error: ERROR: role name "pg_err_other" is reserved
 DETAIL: Role names starting with "pg_" are reserved.
 
 
-statement error
+statement error (42939)
 ALTER ROLE err_other RENAME TO "none";
 ----
 db error: ERROR: role name "none" is reserved
@@ -67,7 +67,7 @@ db error: ERROR: role name "none" is reserved
 
 # ---- DROP ROLE ----
 
-statement error
+statement error (42704)
 DROP ROLE ghost;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
@@ -79,7 +79,7 @@ DROP ROLE IF EXISTS ghost;
 
 
 # The session's own role (bootstrap superuser) cannot be dropped.
-statement error
+statement error (55006)
 DROP ROLE postgres;
 ----
 db error: ERROR: current user cannot be dropped
@@ -87,28 +87,28 @@ db error: ERROR: current user cannot be dropped
 
 # ---- GRANT TABLE ----
 
-statement error
+statement error (42704)
 GRANT SELECT ON err_tbl TO no_such_role;
 ----
 db error: ERROR: role "no_such_role" does not exist
 
 
 onlyif postgres
-statement error
+statement error (42P01)
 GRANT SELECT ON no_such_table TO err_role;
 ----
 db error: ERROR: relation "no_such_table" does not exist
 
 
 skipif postgres
-statement error
+statement error (42P01)
 GRANT SELECT ON no_such_table TO err_role;
 ----
 db error: ERROR: Table with name no_such_table does not exist!
 
 
 # A privilege keyword that is not valid for a relation names the object class.
-statement error
+statement error (0LP01)
 GRANT EXECUTE ON err_tbl TO err_role;
 ----
 db error: ERROR: invalid privilege type EXECUTE<slt:ignore>
@@ -119,14 +119,14 @@ db error: ERROR: invalid privilege type EXECUTE<slt:ignore>
 # 42601), while serenedb's grammar only admits the fixed keyword set, so it is a
 # parser syntax error.
 skipif serenedb
-statement error
+statement error (42601)
 GRANT FLY ON err_tbl TO err_role;
 ----
 db error: ERROR: unrecognized privilege type "fly"
 
 
 onlyif serenedb
-statement error
+statement error (42601)
 GRANT FLY ON err_tbl TO err_role;
 ----
 db error: ERROR: syntax error at or near "ON"<slt:ignore>
@@ -134,20 +134,20 @@ db error: ERROR: syntax error at or near "ON"<slt:ignore>
 
 # ---- GRANT ROLE ----
 
-statement error
+statement error (42704)
 GRANT nobody TO err_role;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
-statement error
+statement error (42704)
 GRANT err_role TO nobody;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
 # Self-membership (identical message on both engines).
-statement error
+statement error (0LP01)
 GRANT err_role TO err_role;
 ----
 db error: ERROR: role "err_role" is a member of role "err_role"
@@ -155,13 +155,13 @@ db error: ERROR: role "err_role" is a member of role "err_role"
 
 # ---- has_table_privilege error paths ----
 
-statement error
+statement error (42P01)
 SELECT has_table_privilege('err_role', 'nope', 'SELECT');
 ----
 db error: ERROR: relation "nope" does not exist
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('err_role', 'err_tbl', 'BOGUS');
 ----
 db error: ERROR: unrecognized privilege type: "BOGUS"
@@ -169,7 +169,7 @@ db error: ERROR: unrecognized privilege type: "BOGUS"
 
 # An unknown ROLE in the name-addressed has_table_privilege raises (matching
 # PostgreSQL: only the oid-addressed form returns NULL).
-statement error
+statement error (42704)
 SELECT has_table_privilege('phantom', 'err_tbl', 'SELECT');
 ----
 db error: ERROR: role "phantom" does not exist

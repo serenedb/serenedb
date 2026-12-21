@@ -139,7 +139,7 @@ WHERE prev_p < p
 0
 
 # these tests exposed some binder issues before
-statement error "partition_by" does now allow duplicate columns
+statement error (42701) "partition_by" does now allow duplicate columns
 copy (from range(10)) to '${__TEST_DIR__}/duplicated' (partition_by (range, range));
 
 statement ok

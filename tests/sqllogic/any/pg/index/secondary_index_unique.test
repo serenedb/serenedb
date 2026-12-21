@@ -20,7 +20,7 @@ INSERT INTO vedernikoff_unique VALUES (3, 'crookface', 30);
 #TODO(mkornaukhov) add detail for errors eventually
 
 onlyif serenedb # DuckdDB error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_unique_rank_idx"
@@ -28,7 +28,7 @@ DETAIL: Key (rank)=(10) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_unique_rank_idx"
@@ -74,7 +74,7 @@ SELECT pid, nickname FROM vedernikoff_unique WHERE rank = 15;
 pid	nickname
 1	vedernikoff
 
-statement error
+statement error (23505)
 UPDATE vedernikoff_unique SET rank = 20 WHERE pid = 1;
 
 query
@@ -132,7 +132,7 @@ INSERT INTO babsky_nulls VALUES (3, 'crookface', NULL);
 statement ok
 INSERT INTO babsky_nulls VALUES (4, 'bossmann', 200);
 
-statement error
+statement error (23505)
 INSERT INTO babsky_nulls VALUES (5, 'stockpiler', 100);
 
 query
@@ -237,7 +237,7 @@ CREATE UNIQUE INDEX clickclack_names_callsign_idx ON clickclack_names(callsign);
 statement ok
 INSERT INTO clickclack_names VALUES (1, 'alpha', 1), (2, 'bravo', 2), (3, 'charlie', 1);
 
-statement error
+statement error (23505)
 INSERT INTO clickclack_names VALUES (4, 'alpha', 3);
 
 query
@@ -362,7 +362,7 @@ pid	district
 3	east
 5	central
 
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_safehouse VALUES (6, 100, 'downtown');
 
 statement ok
@@ -413,7 +413,7 @@ pid	district
 3	east
 6	downtown
 
-statement error
+statement error (23505)
 UPDATE vedernikoff_safehouse SET code = 200 WHERE pid = 7;
 
 query
@@ -446,7 +446,7 @@ INSERT INTO babsky_contacts VALUES (3, NULL, 'phantom');
 statement ok
 INSERT INTO babsky_contacts VALUES (4, NULL, 'specter');
 
-statement error
+statement error (23505)
 INSERT INTO babsky_contacts VALUES (5, '555-0001', 'wraith');
 
 query
@@ -515,7 +515,7 @@ INSERT INTO vedernikoff_ledger VALUES
   (3, 2, 10, 'gamma'),
   (4, 2, 20, 'delta');
 
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_ledger VALUES (5, 1, 10, 'epsilon');
 
 statement ok
@@ -556,7 +556,7 @@ SELECT pid, note FROM vedernikoff_ledger WHERE region = 1 AND tier = 10;
 pid	note
 6	zeta
 
-statement error
+statement error (23505)
 UPDATE vedernikoff_ledger SET tier = 20 WHERE pid = 6;
 
 statement ok
@@ -646,7 +646,7 @@ INSERT INTO babsky_nullbulk VALUES (11, 42);
 statement ok
 INSERT INTO babsky_nullbulk VALUES (12, 99);
 
-statement error
+statement error (23505)
 INSERT INTO babsky_nullbulk VALUES (13, 42);
 
 query
@@ -808,7 +808,7 @@ pid	nickname
 
 
 onlyif serenedb # DuckDB error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_csv_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_csv_unique_rank_idx"
@@ -816,7 +816,7 @@ DETAIL: Key (rank)=(10) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_csv_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_csv_unique_rank_idx"
@@ -879,7 +879,7 @@ pid	tag
 2	beta
 3	gamma
 
-statement error
+statement error (23505)
 INSERT INTO babsky_csv_nulluniq VALUES (5, 100, 'epsilon');
 
 statement ok
@@ -929,7 +929,7 @@ pid	nickname
 
 
 onlyif serenedb # DuckDB error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_pq_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_pq_unique_rank_idx"
@@ -937,7 +937,7 @@ DETAIL: Key (rank)=(10) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_pq_unique VALUES (4, 'bossmann', 10);
 ----
 db error: ERROR: duplicate key value violates unique constraint "vedernikoff_pq_unique_rank_idx"
@@ -1000,7 +1000,7 @@ pid	tag
 2	beta
 3	gamma
 
-statement error
+statement error (23505)
 INSERT INTO babsky_pq_nulluniq VALUES (5, 100, 'epsilon');
 
 statement ok
@@ -1016,7 +1016,7 @@ CREATE UNIQUE INDEX vedernikoff_tri_uniq_idx ON vedernikoff_tri_uniq(a, b, c);
 statement ok
 INSERT INTO vedernikoff_tri_uniq VALUES (1, 1, 1, 1, 'all_set');
 
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_tri_uniq VALUES (2, 1, 1, 1, 'all_set_dup');
 
 statement ok
@@ -1243,7 +1243,7 @@ SELECT pid, note FROM vedernikoff_tri_uniq WHERE a = 1 AND b = 1 AND c = 1;
 pid	note
 40	reuse_slot
 
-statement error
+statement error (23505)
 INSERT INTO vedernikoff_tri_uniq VALUES (41, 1, 1, 1, 'reuse_conflict');
 
 statement ok
@@ -1536,7 +1536,7 @@ SELECT pid, note FROM clickclack_comp_uniq_in WHERE city = 'berlin' AND tier = 1
 ----
 pid	note
 
-statement error
+statement error (23505)
 INSERT INTO clickclack_comp_uniq_in VALUES (6, 'berlin', 10, 'duplicate');
 
 statement ok
@@ -2221,7 +2221,7 @@ INSERT INTO include_unique VALUES (1, 1);
 
 
 onlyif serenedb # DuckDB error
-statement error
+statement error (23505)
 INSERT INTO include_unique VALUES (1, 2);
 ----
 db error: ERROR: duplicate key value violates unique constraint "include_unique_a_idx"
@@ -2229,7 +2229,7 @@ DETAIL: Key (a)=(1) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO include_unique VALUES (1, 2);
 ----
 db error: ERROR: duplicate key value violates unique constraint "include_unique_a_idx"

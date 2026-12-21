@@ -170,7 +170,7 @@ star	part
 SELECT * FROM (SELECT * FROM ru.parent) AS star_v(x, y);	SELECT * FROM (SELECT * FROM ru.parent) AS part_v(x);
 
 
-query error
+query error (42P01)
 SELECT pg_get_viewdef('ru.no_such_view');
 ----
 db error: ERROR: relation "ru.no_such_view" does not exist

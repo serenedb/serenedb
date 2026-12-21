@@ -116,14 +116,14 @@ SELECT * FROM json_execute_serialized_sql(json_serialize_sql('WITH a(i) as (SELE
 1	1
 
 # Missing select nodes should throw an error
-statement error Error parsing json: no select node found in json
+statement error (22P02) Error parsing json: no select node found in json
 SELECT json_deserialize_sql('{ "statements": [ {"expression_class": "BOUND_COMPARISON"}]}');
 
-statement error Error parsing json: no select node found in json
+statement error (22P02) Error parsing json: no select node found in json
 SELECT * FROM json_execute_serialized_sql('{ "statements": [ {"expression_class": "BOUND_COMPARISON"}]}');
 
 # Deserialization reports missing properties and container/type mismatches
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql('{"statements":[{"node":{}}]}');
 ----
 <slt:ignore>Expected but did not find property 'type' in json object: '{}'<slt:ignore>
@@ -138,7 +138,7 @@ Parser Error: property 'type' expected type 'string', but got type: 'uint'
 
 # DUCKDB_ERROR: Parser Error: property 'type' expected type 'string', but got type: 'uint'
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql('{"statements":[{"node":{"type":42}}]}');
 
 
@@ -151,11 +151,11 @@ Parser Error: property 'node' expected type 'object', but got type: 'uint'
 
 # DUCKDB_ERROR: Parser Error: property 'node' expected type 'object', but got type: 'uint'
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql('{"statements":[{"node":42}]}');
 
 
-statement error property 'modifiers' expected type 'array', but got type: 'object'
+statement error (22P02) property 'modifiers' expected type 'array', but got type: 'object'
 SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":{}}}]}');
 
 onlyif duckdb
@@ -167,7 +167,7 @@ Parser Error: Sequence expect child of type 'object', but got type: uint
 
 # DUCKDB_ERROR: Parser Error: Sequence expect child of type 'object', but got type: uint
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SELECT_NODE","modifiers":[42]}}]}');
 
 

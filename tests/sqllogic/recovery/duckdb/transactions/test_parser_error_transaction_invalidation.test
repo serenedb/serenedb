@@ -14,10 +14,10 @@ begin;
 statement ok
 insert into audit values (21);
 
-statement error syntax error at or near "into"
+statement error (42601) syntax error at or near "into"
 inser into audit_backup from audit;
 
-statement error current transaction is aborted, commands ignored until end of transaction block
+statement error (25P02) current transaction is aborted, commands ignored until end of transaction block
 insert into audit values (22);
 
 statement ok

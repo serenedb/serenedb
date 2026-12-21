@@ -87,7 +87,7 @@ create table bignum_underflow as select bignum from test_all_types(use_large_big
 statement ok
 insert into bignum_underflow values (-1);
 
-statement error
+statement error (22003)
 select sum(bignum) from bignum_underflow
 ----
 <slt:ignore>Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>
@@ -99,7 +99,7 @@ create table bignum_overflow as select bignum from test_all_types(use_large_bign
 statement ok
 insert into bignum_overflow values (1);
 
-statement error
+statement error (22003)
 select sum(bignum) from bignum_overflow
 ----
 <slt:ignore>Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>

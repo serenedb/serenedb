@@ -3,7 +3,7 @@ control comparemode duckdb
 
 # description: integer_overflow = 'wrap' makes integer +, -, * and unary minus wrap around
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 SELECT 9223372036854775807::BIGINT + 1
 
 statement ok
@@ -49,10 +49,10 @@ SELECT sum((i * 6364136223846793005 + 1442695040888963407) % 2147483648) FROM ra
 statement ok
 RESET integer_overflow
 
-statement error Overflow in negation
+statement error (22003) Overflow in negation
 SELECT -x FROM (VALUES ('-9223372036854775808'::BIGINT)) t(x)
 
-statement error Overflow in multiplication
+statement error (22003) Overflow in multiplication
 SELECT i * 9223372036854775807 FROM range(3) t(i)
 
 statement ok
@@ -70,7 +70,7 @@ INSERT INTO wrap_u VALUES (0), (5), (4294967294)
 statement ok
 PREPARE wrap_add AS SELECT x + 1 FROM wrap_i ORDER BY x
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 EXECUTE wrap_add
 
 statement ok
@@ -156,8 +156,8 @@ EXECUTE wrap_constant
 statement ok
 RESET integer_overflow
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 EXECUTE wrap_constant
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 EXECUTE wrap_add

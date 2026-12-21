@@ -95,7 +95,7 @@ SELECT INTERVAL '2Y 4 days 1 MinUteS 3S 20mS 16uS ago  '::TEXT;
 text
 -2 years -4 days -00:01:03.020016
 
-statement error
+statement error (22015)
 SELECT interval '-2147483648 months' AS without_ago,
        interval '-2147483648 months ago' AS with_ago,
        interval '-2147483648 months' = interval '-2147483648 months ago' AS are_equal;
@@ -219,14 +219,14 @@ SELECT INTERVAL '1 year 2 days 2 seconds' / 2;
 # invalid intervals
 # empty interval
 # serened words this error as DuckDB does
-statement error
+statement error (22007)
 SELECT INTERVAL '';
 ----
 <REGEX>:.*(invalid input syntax for type interval: ""|Could not convert string '' to INTERVAL).*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL '   	';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "   \t"|Could not convert string '   \t' to INTERVAL).*
@@ -234,14 +234,14 @@ SELECT INTERVAL '   	';
 
 # no number
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL 'years';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "years"|Could not convert string 'years' to INTERVAL).*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL '-years';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "-years"|Could not convert string '-years' to INTERVAL).*
@@ -249,27 +249,27 @@ SELECT INTERVAL '-years';
 
 # gibberish
 # as above
-statement error
+statement error (22007)
 SELECT INTERVAL 'aergjaerghiuaehrgiuhaerg';
 ----
 <REGEX>:.*(invalid input syntax for type interval: "aergjaerghiuaehrgiuhaerg"|Could not convert string 'aergjaerghiuaehrgiuhaerg' to INTERVAL).*
 
 
 # overflow in year
-statement error
+statement error (22015)
 SELECT INTERVAL '100000000000000000year';
 ----
 <REGEX>:.*interval field value out of range.*
 
 
 # overflow in days
-statement error
+statement error (22015)
 SELECT INTERVAL '100000000000000000days';
 ----
 <REGEX>:.*interval field value out of range.*
 
 
-statement error
+statement error (22015)
 SELECT INTERVAL '1294967296days 1294967296days';
 ----
 <REGEX>:.*interval field value out of range.*

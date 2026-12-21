@@ -53,19 +53,19 @@ foreach src FLOAT DOUBLE
 
 # rounds up past the maximum
 
-statement error can't be cast because the value is out of range for the destination type INT8
+statement error (22003) can't be cast because the value is out of range for the destination type INT8
 select cast(127.5::${src} as TINYINT)
 
-statement error can't be cast because the value is out of range for the destination type INT8
+statement error (22003) can't be cast because the value is out of range for the destination type INT8
 select cast(127.6::${src} as TINYINT)
 
-statement error can't be cast because the value is out of range for the destination type UINT8
+statement error (22003) can't be cast because the value is out of range for the destination type UINT8
 select cast(255.5::${src} as UTINYINT)
 
-statement error can't be cast because the value is out of range for the destination type INT16
+statement error (22003) can't be cast because the value is out of range for the destination type INT16
 select cast(32767.5::${src} as SMALLINT)
 
-statement error can't be cast because the value is out of range for the destination type UINT16
+statement error (22003) can't be cast because the value is out of range for the destination type UINT16
 select cast(65535.5::${src} as USMALLINT)
 
 # just below it, and Banker's rounding still applies at the boundary
@@ -86,10 +86,10 @@ select cast(-128.4::${src} as TINYINT), cast(-128.5::${src} as TINYINT),
 
 # but one ulp further out does not
 
-statement error can't be cast because the value is out of range for the destination type INT8
+statement error (22003) can't be cast because the value is out of range for the destination type INT8
 select cast(-128.6::${src} as TINYINT)
 
-statement error can't be cast because the value is out of range for the destination type UINT8
+statement error (22003) can't be cast because the value is out of range for the destination type UINT8
 select cast(-0.6::${src} as UTINYINT)
 
 # TRY_CAST reports the same thing as NULL rather than erroring
@@ -104,10 +104,10 @@ endloop
 
 # the wider destinations, where only DOUBLE carries enough precision to sit next to the boundary
 
-statement error can't be cast because the value is out of range for the destination type INT32
+statement error (22003) can't be cast because the value is out of range for the destination type INT32
 select cast(2147483647.5::DOUBLE as INTEGER)
 
-statement error can't be cast because the value is out of range for the destination type INT32
+statement error (22003) can't be cast because the value is out of range for the destination type INT32
 select cast(-2147483648.6::DOUBLE as INTEGER)
 
 query
@@ -116,5 +116,5 @@ select cast(2147483647.4::DOUBLE as INTEGER), cast(-2147483648.4::DOUBLE as INTE
 ----
 2147483647	-2147483648	4294967295
 
-statement error can't be cast because the value is out of range for the destination type UINT32
+statement error (22003) can't be cast because the value is out of range for the destination type UINT32
 select cast(4294967295.5::DOUBLE as UINTEGER)

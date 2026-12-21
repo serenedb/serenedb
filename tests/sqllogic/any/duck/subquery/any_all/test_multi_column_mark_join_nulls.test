@@ -198,7 +198,7 @@ SELECT * FROM r ORDER BY i
 3	0
 
 # Multi-column correlated MARK joins remain deliberately unsupported.
-statement error not yet supported
+statement error (0A000) not yet supported
 SELECT a, row(a, b) IN (
     SELECT x, y FROM (VALUES (1, 1), (2, 2)) rhs(x, y) WHERE x = a
 )

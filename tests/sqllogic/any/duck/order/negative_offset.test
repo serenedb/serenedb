@@ -2,19 +2,19 @@ show-column-names false
 
 # description: Test OFFSET keyword
 
-statement error
+statement error (2201X)
 SELECT * FROM generate_series(0,10,1) LIMIT 3 OFFSET -1;
 ----
 <REGEX>:.*cannot be negative.*
 
 
-statement error
+statement error (2201W)
 SELECT * FROM generate_series(0,10,1) LIMIT -3;
 ----
 <REGEX>:.*cannot be negative.*
 
 
-statement error
+statement error (2201W)
 SELECT * FROM generate_series(0,10,1) LIMIT -1%
 ----
 <REGEX>:.*out of range.*
@@ -23,13 +23,13 @@ SELECT * FROM generate_series(0,10,1) LIMIT -1%
 statement ok
 CREATE TABLE integers AS SELECT -1 k;
 
-statement error
+statement error (22003)
 SELECT * FROM generate_series(0,10,1) LIMIT (SELECT k FROM integers);
 ----
 <REGEX>:.*out of range.*
 
 
-statement error
+statement error (22003)
 SELECT * FROM generate_series(0,10,1) LIMIT 1 OFFSET (SELECT k FROM integers);
 ----
 <REGEX>:.*out of range.*

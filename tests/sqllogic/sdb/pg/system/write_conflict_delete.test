@@ -30,7 +30,7 @@ DELETE FROM wcd WHERE id = 5
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -59,7 +59,7 @@ UPDATE wcd SET id = 8, v = 'remote' WHERE id = 7
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -88,7 +88,7 @@ DELETE FROM wcd_nokey WHERE id = 5
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update

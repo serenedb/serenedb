@@ -29,7 +29,7 @@ foreach datatype TIMESTAMP TIMESTAMPTZ DATE
 
 foreach special infinity -infinity epoch
 
-statement error
+statement error (22007)
 SELECT '${special} 00:00:00'::${datatype};
 
 endloop
@@ -307,32 +307,32 @@ select ts::VARCHAR, tstz::VARCHAR, dt::VARCHAR FROM specials
 1970-01-01 00:00:00	1970-01-01 00:00:00+00	1970-01-01
 infinity	infinity	infinity
 
-statement error
+statement error (22008)
 select ts::TIME, tstz::TIME, dt::TIME FROM specials
 
-statement error
+statement error (22007)
 select 'infinity'::TIME;
 
 # infinite subtract
-statement error
+statement error (22008)
 select
   subtract(
     cast('infinity' as timestamp), timestamp '1970-01-01')
 
-statement error
+statement error (22008)
 select
   subtract(
     timestamp '1970-01-01',
     cast('-infinity' as timestamp))
 
-statement error
+statement error (22007)
 SELECT 'e'::TIMESTAMP
 
-statement error
+statement error (22007)
 SELECT 'e'::DATE
 
-statement error
+statement error (22007)
 SELECT 'i'::TIMESTAMP
 
-statement error
+statement error (22007)
 SELECT 'i'::DATE

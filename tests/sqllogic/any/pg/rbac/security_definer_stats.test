@@ -66,7 +66,7 @@ RESET ROLE;
 
 onlyif postgres
 connection c_caller user=sds_caller password=sds_pw
-statement error
+statement error (42501)
 SELECT pg_database_size('sds_db');
 ----
 db error: ERROR: permission denied for database sds_db
@@ -74,7 +74,7 @@ db error: ERROR: permission denied for database sds_db
 
 skipif postgres
 connection c_caller user=sds_caller password=sds_pw
-statement error
+statement error (3D000)
 SELECT pg_database_size('sds_db');
 ----
 db error: ERROR: database "sds_db" does not exist<slt:ignore>
@@ -89,7 +89,7 @@ t
 
 
 connection c_caller user=sds_caller password=sds_pw
-statement error
+statement error (42501)
 SELECT pg_tablespace_size('pg_global');
 ----
 db error: ERROR: permission denied for tablespace pg_global

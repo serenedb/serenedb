@@ -44,11 +44,11 @@ rollback;
 statement ok
 drop table db1.integers CASCADE;
 
-statement error does not exist
+statement error (42P01) does not exist
 SELECT * FROM integers
 
 # serened's DROP TABLE ... CASCADE dropped the view that reads the table, as PostgreSQL's does
-statement error
+statement error (42P01)
 drop view integers_view;
 ----
 db error: ERROR: View with name integers_view does not exist!
@@ -70,5 +70,5 @@ query nosort q1
 SELECT * FROM integers_view order by i NULLS LAST;
 ----
 
-statement error Table with name dont_export_me does not exist!
+statement error (42P01) Table with name dont_export_me does not exist!
 SELECT * FROM other.dont_export_me;

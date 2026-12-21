@@ -7,7 +7,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # Union type must be fully resolved
-statement error
+statement error (42883)
 SELECT union_tag(1);
 
 query
@@ -36,7 +36,7 @@ c
 statement ok
 PREPARE p2 as SELECT union_tag(?);
 
-statement error
+statement error (42883)
 EXECUTE p2(1);
 
 query

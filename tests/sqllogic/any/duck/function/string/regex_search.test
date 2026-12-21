@@ -99,7 +99,7 @@ Invalid Input Error: invalid escape sequence: \X
 
 # DUCKDB_ERROR: Invalid Input Error: invalid escape sequence: \X
 skipif duckdb
-statement error
+statement error (2201B)
 SELECT regexp_matches('', '\X')
 
 
@@ -168,7 +168,7 @@ SELECT regexp_matches(c0, '.*SD.*', ' i 	') from t0;
 t
 
 # NULL in options is an error
-statement error
+statement error (22004)
 SELECT regexp_matches(c0, '.*SD.*', NULL) from t0;
 ----
 <REGEX>:.*must not be NULL.*
@@ -193,21 +193,21 @@ SELECT regexp_matches(v, 'h.*', 'c') FROM test ORDER BY v
 f
 t
 
-statement error
+statement error (42P10)
 SELECT regexp_matches(v, 'h.*', v) FROM test ORDER BY v
 ----
 <REGEX>:.*must be a constant expression.*
 
 
 # throw on invalid options
-statement error
+statement error (22023)
 SELECT regexp_matches(c0, '.*SD.*', 'q') from t0;
 ----
 <REGEX>:.*Unrecognized.*
 
 
 # can only use "g" with regexp replace
-statement error
+statement error (22023)
 SELECT regexp_matches(c0, '.*SD.*', 'g') from t0;
 ----
 <REGEX>:.*only valid for regexp_replace.*
@@ -217,19 +217,19 @@ SELECT regexp_matches(c0, '.*SD.*', 'g') from t0;
 statement ok
 INSERT INTO regex VALUES ('asdf', '(')
 
-statement error
+statement error (2201B)
 SELECT regexp_matches(s, p) FROM regex
 ----
 <REGEX>:.*missing.*
 
 
-statement error
+statement error (2201B)
 SELECT regexp_full_match(s, p) FROM regex
 ----
 <REGEX>:.*missing.*
 
 
-statement error
+statement error (2201B)
 SELECT regexp_full_match(s, p, 'c') FROM regex
 ----
 <REGEX>:.*missing.*

@@ -57,7 +57,7 @@ CREATE TABLE tchc_child (parent_id INTEGER REFERENCES tchc_parent (id));
 
 
 connection c_owner user=tchc_owner password=tchc_pw
-statement error
+statement error (0A000)
 COMMIT;
 ----
 db error: ERROR: cannot truncate a table referenced in a foreign key constraint

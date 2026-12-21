@@ -29,11 +29,11 @@ SET GLOBAL debug_local_file_system_delay_ms=1
 # default depth: the failing open runs detached on the async pool
 loop x 0 5
 
-statement error
+statement error (22P04)
 SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
 
 # zero-column jobs never wait on job I/O: the produce-side error check is the only error surface
-statement error
+statement error (22P04)
 SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
 
 endloop
@@ -44,10 +44,10 @@ SET read_ahead_depth=1
 
 loop x 0 5
 
-statement error
+statement error (22P04)
 SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
 
-statement error
+statement error (22P04)
 SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
 
 endloop
@@ -58,10 +58,10 @@ SET threads=1
 
 loop x 0 5
 
-statement error
+statement error (22P04)
 SELECT sum(b) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
 
-statement error
+statement error (22P04)
 SELECT count(*) FROM read_parquet('${__TEST_DIR__}/oe_*.parquet')
 
 endloop

@@ -18,86 +18,86 @@ BEGIN ATOMIC
 END;
 
 
-statement error
+statement error (42809)
 DROP TABLE deadinside;
 ----
 db error: ERROR: "deadinside" is not a table
 HINT: Use DROP INDEX to remove an index.
 
 
-statement error
+statement error (42809)
 DROP TABLE IF EXISTS deadinside;
 ----
 db error: ERROR: "deadinside" is not a table
 HINT: Use DROP INDEX to remove an index.
 
 
-statement error
+statement error (42809)
 DROP INDEX pudge;
 
 
-statement error
+statement error (42809)
 DROP INDEX IF EXISTS pudge;
 ----
 db error: ERROR: "pudge" is not an index
 HINT: Use DROP TABLE to remove a table.
 
 
-statement error
+statement error (42809)
 DROP VIEW pudge;
 
 
-statement error
+statement error (42809)
 DROP VIEW IF EXISTS pudge;
 ----
 db error: ERROR: "pudge" is not a view
 HINT: Use DROP TABLE to remove a table.
 
 
-statement error
+statement error (42809)
 DROP VIEW deadinside;
 
 
-statement error
+statement error (42809)
 DROP VIEW IF EXISTS deadinside;
 ----
 db error: ERROR: "deadinside" is not a view
 HINT: Use DROP INDEX to remove an index.
 
 
-statement error
+statement error (42883)
 DROP FUNCTION pudge;
 
 
-statement error
+statement error (42883)
 DROP FUNCTION deadinside;
 
 
-statement error
+statement error (42P01)
 DROP TABLE clickclack;
 
 
-statement error
+statement error (42704)
 DROP INDEX clickclack;
 
 
-statement error
+statement error (42P01)
 DROP VIEW clickclack;
 
 
-statement error
+statement error (42P01)
 DROP TABLE vedernikoff;
 
 
-statement error
+statement error (42704)
 DROP INDEX vedernikoff;
 
 
-statement error
+statement error (42P01)
 DROP VIEW vedernikoff;
 
 
-statement error
+statement error (42883)
 DROP FUNCTION vedernikoff;
 
 

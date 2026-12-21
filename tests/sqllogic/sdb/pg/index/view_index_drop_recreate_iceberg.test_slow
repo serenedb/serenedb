@@ -36,7 +36,7 @@ id
 statement ok
 DROP INDEX vdr_idx;
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM vdr_idx;
 
 statement ok
@@ -127,7 +127,7 @@ count
 statement ok
 DROP VIEW vdr_v;
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM vdr_idx;
 
 statement ok

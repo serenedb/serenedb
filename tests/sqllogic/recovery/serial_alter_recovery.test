@@ -41,7 +41,7 @@ public.sar_t_id_seq	public.sar_s_id_seq
 
 
 connection after_log
-statement error
+statement error (2BP01)
 DROP SEQUENCE sar_other;
 ----
 db error: ERROR: cannot drop sequence sar_other because other objects depend on it
@@ -50,7 +50,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection after_log
-statement error
+statement error (2BP01)
 DROP SEQUENCE sar_t_id_seq;
 ----
 db error: ERROR: cannot drop sequence sar_t_id_seq because other objects depend on it
@@ -82,7 +82,7 @@ public.sar_t_id_seq	public.sar_s_id_seq
 
 
 connection after_checkpoint
-statement error
+statement error (2BP01)
 DROP SEQUENCE sar_other;
 ----
 db error: ERROR: cannot drop sequence sar_other because other objects depend on it

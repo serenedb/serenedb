@@ -71,7 +71,7 @@ statement ok
 INSERT INTO albums_error VALUES ('Tenacious D', '2001'), ('The Pick of Destiny', 'bla')
 
 # Conversion Error: Could not convert string 'bla' to INT32
-statement error
+statement error (22P02)
 select name, year_release::INT from albums_error
 
 query

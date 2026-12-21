@@ -55,7 +55,7 @@ SELECT i FROM UNNEST([]::INT[]) AS tbl(i);
 
 # unnest from a subquery
 # postgres returns an error here
-statement error More than one row returned by a subquery used as an expression
+statement error (21000) More than one row returned by a subquery used as an expression
 SELECT * FROM UNNEST((SELECT ARRAY[1,2,3] UNION ALL SELECT ARRAY[1,2,3]));
 
 statement ok

@@ -12,7 +12,7 @@ INSERT INTO t0 VALUES (-10000000);
 
 
 # serened words this error as DuckDB does
-statement error
+statement error (42846)
 SELECT (-10000000)::DATE;
 ----
 <REGEX>:.*(cannot cast type integer to date|Unimplemented type for cast \(INTEGER -> DATE\)).*

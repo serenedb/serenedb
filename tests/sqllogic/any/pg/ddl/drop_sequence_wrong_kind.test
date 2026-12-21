@@ -14,14 +14,14 @@ statement ok
 CREATE TABLE dswk_t (a integer);
 
 
-statement error
+statement error (42809)
 DROP TABLE dswk_seq;
 ----
 db error: ERROR: "dswk_seq" is not a table
 HINT: Use DROP SEQUENCE to remove a sequence.
 
 
-statement error
+statement error (42809)
 DROP SEQUENCE dswk_t;
 ----
 db error: ERROR: "dswk_t" is not a sequence

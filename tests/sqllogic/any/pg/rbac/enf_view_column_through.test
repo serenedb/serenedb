@@ -84,7 +84,7 @@ CREATE ROLE evct_mop LOGIN PASSWORD 'evct_mop_pw';
 # even though its base is checked vs the owner).
 onlyif postgres
 connection c_def0 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evct_clickclack ORDER BY id;
 ----
 db error: ERROR: permission denied for view evct_clickclack<slt:ignore>
@@ -92,7 +92,7 @@ db error: ERROR: permission denied for view evct_clickclack<slt:ignore>
 
 skipif postgres
 connection c_def0 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id, av FROM evct_clickclack ORDER BY id;
 ----
 db error: ERROR: Table with name evct_clickclack does not exist!<slt:ignore>
@@ -117,7 +117,7 @@ id	av
 # The view never projected it; this is a malformed query, not a column leak.
 skipif serenedb
 connection c_def2 user=evct_vedernikoff password=evct_vedernikoff_pw
-query error
+query error (42703)
 SELECT secret FROM evct_clickclack;
 ----
 db error: ERROR: column "secret" does not exist<slt:ignore>
@@ -125,7 +125,7 @@ db error: ERROR: column "secret" does not exist<slt:ignore>
 
 onlyif serenedb
 connection c_def2 user=evct_vedernikoff password=evct_vedernikoff_pw
-query error
+query error (42703)
 SELECT secret FROM evct_clickclack;
 ----
 db error: ERROR: Referenced column "secret" not found in FROM clause!<slt:ignore>
@@ -136,7 +136,7 @@ db error: ERROR: Referenced column "secret" not found in FROM clause!<slt:ignore
 # of any column, including the unexposed secret -- is refused naming the base. ===
 onlyif postgres
 connection c_def3 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evct_iceberg;
 ----
 db error: ERROR: permission denied for table evct_iceberg<slt:ignore>
@@ -144,7 +144,7 @@ db error: ERROR: permission denied for table evct_iceberg<slt:ignore>
 
 skipif postgres
 connection c_def3 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id, av FROM evct_iceberg;
 ----
 db error: ERROR: Table with name evct_iceberg does not exist!<slt:ignore>
@@ -152,7 +152,7 @@ db error: ERROR: Table with name evct_iceberg does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_def4 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT secret FROM evct_iceberg;
 ----
 db error: ERROR: permission denied for table evct_iceberg<slt:ignore>
@@ -160,7 +160,7 @@ db error: ERROR: permission denied for table evct_iceberg<slt:ignore>
 
 skipif postgres
 connection c_def4 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT secret FROM evct_iceberg;
 ----
 db error: ERROR: Table with name evct_iceberg does not exist!<slt:ignore>
@@ -190,7 +190,7 @@ id	av
 # The base column grant is per-column: secret was never granted, so a direct
 # read of secret on the base is still refused.
 connection c_inv2 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT secret FROM evct_iceberg;
 ----
 db error: ERROR: permission denied for table evct_iceberg<slt:ignore>
@@ -221,7 +221,7 @@ GRANT SELECT ON evct_clackclick_s TO evct_vedernikoff;
 
 
 connection c_inv4 user=evct_vedernikoff password=evct_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evct_clackclick_s;
 ----
 db error: ERROR: permission denied for table evct_iceberg<slt:ignore>
@@ -233,7 +233,7 @@ db error: ERROR: permission denied for table evct_iceberg<slt:ignore>
 # it lacks -- before the base is ever reached. PG-faithful on both paths.
 onlyif postgres
 connection c_mop user=evct_mop password=evct_mop_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evct_clickclack ORDER BY id;
 ----
 db error: ERROR: permission denied for view evct_clickclack<slt:ignore>
@@ -241,7 +241,7 @@ db error: ERROR: permission denied for view evct_clickclack<slt:ignore>
 
 skipif postgres
 connection c_mop user=evct_mop password=evct_mop_pw
-statement error
+statement error (42P01)
 SELECT id, av FROM evct_clickclack ORDER BY id;
 ----
 db error: ERROR: Table with name evct_clickclack does not exist!<slt:ignore>
@@ -249,7 +249,7 @@ db error: ERROR: Table with name evct_clickclack does not exist!<slt:ignore>
 
 onlyif postgres
 connection c_mop2 user=evct_mop password=evct_mop_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evct_clackclick ORDER BY id;
 ----
 db error: ERROR: permission denied for view evct_clackclick<slt:ignore>
@@ -257,7 +257,7 @@ db error: ERROR: permission denied for view evct_clackclick<slt:ignore>
 
 skipif postgres
 connection c_mop2 user=evct_mop password=evct_mop_pw
-statement error
+statement error (42P01)
 SELECT id, av FROM evct_clackclick ORDER BY id;
 ----
 db error: ERROR: Table with name evct_clackclick does not exist!<slt:ignore>

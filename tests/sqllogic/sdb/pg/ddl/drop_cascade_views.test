@@ -42,7 +42,7 @@ count
 
 
 # Plain drop refused at every level above the leaves.
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_iceberg_base;
 ----
 db error: ERROR: cannot drop table vedernikoff_iceberg_base because other objects depend on it
@@ -50,7 +50,7 @@ db error: ERROR: cannot drop table vedernikoff_iceberg_base because other object
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW vedernikoff_iceberg_left;
 ----
 db error: ERROR: cannot drop view vedernikoff_iceberg_left because other objects depend on it
@@ -59,7 +59,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW vedernikoff_iceberg_right;
 ----
 db error: ERROR: cannot drop view vedernikoff_iceberg_right because other objects depend on it
@@ -73,15 +73,15 @@ statement ok
 DROP TABLE vedernikoff_iceberg_base CASCADE;
 
 
-statement error (?i).*vedernikoff_iceberg_left.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_left.* does not exist
 SELECT * FROM vedernikoff_iceberg_left;
 
 
-statement error (?i).*vedernikoff_iceberg_right.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_right.* does not exist
 SELECT * FROM vedernikoff_iceberg_right;
 
 
-statement error (?i).*vedernikoff_iceberg_top.* does not exist
+statement error (42P01) (?i).*vedernikoff_iceberg_top.* does not exist
 SELECT * FROM vedernikoff_iceberg_top;
 
 
@@ -124,7 +124,7 @@ vedernikoff_bravo	300
 
 
 # Refusal on either side.
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_clickclack_users;
 ----
 db error: ERROR: cannot drop table vedernikoff_clickclack_users because other objects depend on it
@@ -133,7 +133,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_clickclack_offers;
 ----
 db error: ERROR: cannot drop table vedernikoff_clickclack_offers because other objects depend on it
@@ -146,7 +146,7 @@ statement ok
 DROP TABLE vedernikoff_clickclack_users CASCADE;
 
 
-statement error (?i).*vedernikoff_clickclack_summary.* does not exist
+statement error (42P01) (?i).*vedernikoff_clickclack_summary.* does not exist
 SELECT * FROM vedernikoff_clickclack_summary;
 
 
@@ -204,7 +204,7 @@ count
 3
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_mop_t1;
 ----
 db error: ERROR: cannot drop table vedernikoff_mop_t1 because other objects depend on it
@@ -213,7 +213,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_mop_t2;
 ----
 db error: ERROR: cannot drop table vedernikoff_mop_t2 because other objects depend on it
@@ -222,7 +222,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_mop_t3;
 ----
 db error: ERROR: cannot drop table vedernikoff_mop_t3 because other objects depend on it
@@ -236,7 +236,7 @@ statement ok
 DROP TABLE vedernikoff_mop_t2 CASCADE;
 
 
-statement error (?i).*vedernikoff_mop_union.* does not exist
+statement error (42P01) (?i).*vedernikoff_mop_union.* does not exist
 SELECT * FROM vedernikoff_mop_union;
 
 
@@ -290,7 +290,7 @@ count
 3
 
 
-statement error
+statement error (2BP01)
 DROP TABLE vedernikoff_solid_t;
 ----
 db error: ERROR: cannot drop table vedernikoff_solid_t because other objects depend on it

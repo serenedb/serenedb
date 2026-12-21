@@ -55,7 +55,7 @@ statement ok
 CREATE TABLE ctn_int2 (v SMALLINT);
 
 
-statement error
+statement error (22003)
 COPY ctn_int2 FROM '${__TEST_DIR__}/ctn_ints.txt' (FORMAT text);
 ----
 db error: ERROR: value "12345678" is out of range for type smallint
@@ -132,7 +132,7 @@ statement count 1
 COPY ctn_bad_lines TO '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY ctn_prefixed FROM '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type integer: "1__0"
@@ -146,7 +146,7 @@ statement count 1
 COPY ctn_bad_lines TO '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY ctn_prefixed FROM '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type integer: "_1"
@@ -160,7 +160,7 @@ statement count 1
 COPY ctn_bad_lines TO '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY ctn_prefixed FROM '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type integer: "0x"
@@ -174,7 +174,7 @@ statement count 1
 COPY ctn_bad_lines TO '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 
 
-statement error
+statement error (22003)
 COPY ctn_prefixed FROM '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 ----
 db error: ERROR: value "0x8000_0000" is out of range for type integer
@@ -188,7 +188,7 @@ statement count 1
 COPY ctn_bad_lines TO '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 
 
-statement error
+statement error (22003)
 COPY ctn_prefixed FROM '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 ----
 db error: ERROR: value "99999999999x" is out of range for type integer
@@ -202,7 +202,7 @@ statement count 1
 COPY ctn_bad_lines TO '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 
 
-statement error
+statement error (22003)
 COPY ctn_prefixed FROM '${__TEST_DIR__}/ctn_bad.txt' (FORMAT text);
 ----
 db error: ERROR: value "099999999999" is out of range for type integer

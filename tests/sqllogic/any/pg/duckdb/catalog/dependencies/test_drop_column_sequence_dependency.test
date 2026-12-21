@@ -28,7 +28,7 @@ statement ok
 ALTER TABLE tbl4 DROP COLUMN a;
 
 # dropping the sequence should fail because column b still depends on it
-statement error
+statement error (2BP01)
 DROP SEQUENCE seq3;
 ----
 db error: ERROR: cannot drop sequence seq3 because other objects depend on it
@@ -67,7 +67,7 @@ statement ok
 ROLLBACK;
 
 # after rollback the dependency should be restored - drop should fail
-statement error
+statement error (2BP01)
 DROP SEQUENCE seq5;
 ----
 db error: ERROR: cannot drop sequence seq5 because other objects depend on it

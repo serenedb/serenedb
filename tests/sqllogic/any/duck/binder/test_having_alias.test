@@ -16,7 +16,7 @@ SELECT i, COUNT(*) AS k FROM integers GROUP BY i HAVING k=1 ORDER BY i;
 4	1
 
 # alias cannot be qualified
-statement error column "k" must appear in the GROUP BY clause
+statement error (42803) column "k" must appear in the GROUP BY clause
 SELECT i, COUNT(*) AS k FROM integers GROUP BY i HAVING integers.k=1 ORDER BY i;
 
 # column name wins over the alias
@@ -69,9 +69,9 @@ SELECT COUNT(*) FROM (SELECT i, SUM(RANDOM()) AS k FROM integers GROUP BY i HAVI
 5
 
 # if this is qualified we get an error
-statement error column "i" must appear in the GROUP BY clause
+statement error (42803) column "i" must appear in the GROUP BY clause
 SELECT COUNT(i) AS i FROM integers HAVING integers.i=5 ORDER BY i;
 
 # recursive alias without aggregate
-statement error column "i" must appear in the GROUP BY clause
+statement error (42803) column "i" must appear in the GROUP BY clause
 SELECT i + i AS i FROM integers HAVING i=5 ORDER BY i;

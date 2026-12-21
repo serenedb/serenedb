@@ -2,10 +2,10 @@ show-column-names false
 
 # description: Next After test
 
-statement error
+statement error (42883)
 select nextafter()
 
-statement error
+statement error (42725)
 select nextafter('bla','bla')
 
 query

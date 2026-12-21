@@ -8,10 +8,10 @@ CREATE TABLE system.information_schema.tbl(i INT)
 
 # DUCKDB_ERROR: Cannot create entry in system catalog
 skipif duckdb
-statement error
+statement error (3F000)
 CREATE TABLE system.information_schema.tbl(i INT)
 
-statement error
+statement error (42501)
 CREATE TABLE information_schema.tbl(i INT)
 
 onlyif duckdb
@@ -20,5 +20,5 @@ CREATE TABLE pg_catalog.tbl(i INT)
 
 # DUCKDB_ERROR: Cannot create entry in system catalog
 skipif duckdb
-statement error
+statement error (42501)
 CREATE TABLE pg_catalog.tbl(i INT)

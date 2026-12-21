@@ -105,7 +105,7 @@ SELECT
 merged	nested_key_removed	to_jsonb_type
 {"a":{"b":1,"d":3}}	{"a":{"c":2}}	json
 
-statement error
+statement error (42704)
 CREATE INDEX events_gin ON events USING gin (payload);
 ----
 db error: ERROR: access method "gin" does not exist
@@ -141,13 +141,13 @@ id	payload
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 INSERT INTO events VALUES (4, '{"type": refund}');
 ----
 db error: ERROR: Malformed JSON at byte 9 of input: unexpected character.  Input: "{"type": refund}"
 
 
-statement error
+statement error (22P02)
 INSERT INTO events VALUES (4, '{"type": "refund", "final": tru}');
 ----
 db error: ERROR: Malformed JSON at byte 28 of input: invalid literal, expected 'true'.  Input: "{"type": "refund", "final": tru}"
@@ -155,19 +155,19 @@ db error: ERROR: Malformed JSON at byte 28 of input: invalid literal, expected '
 
 # DOCS_TEST_END
 
-statement error
+statement error (22P02)
 INSERT INTO events VALUES (4, '');
 ----
 db error: ERROR: Malformed JSON at byte 0 of input: input length is 0.  Input: ""
 
 
-statement error
+statement error (22P02)
 INSERT INTO events VALUES (4, 'Ana');
 ----
 db error: ERROR: Malformed JSON at byte 0 of input: unexpected character, expected a JSON value.  Input: "Ana"
 
 
-query error
+query error (22P02)
 SELECT (chr(65279) || '{"a": 1}')::JSON;
 ----
 db error: ERROR: Malformed JSON at byte 0 of input: byte order mark (BOM) is not supported.  Input: "<slt:ignore>{"a": 1}"
@@ -295,7 +295,7 @@ FROM (VALUES ('{"a": 1, "a": 2}'::JSON)) AS t(d);
 arrow	arrow_text	path	path_text	function	function_text
 1	1	1	1	1	1
 
-query error
+query error (22P02)
 SELECT '{"a": 1, "a": 2}'::JSON::STRUCT(a INTEGER);
 ----
 db error: ERROR: Object {"a":1,"a":2} has duplicate key "a"
@@ -374,13 +374,13 @@ SELECT
 number_in_text	rounded	map_value
 42	2	1
 
-query error
+query error (22023)
 SELECT '"abc"'::JSON::INTEGER;
 ----
 db error: ERROR: Could not convert string '"abc"' to INTEGER
 
 
-query error
+query error (22P02)
 SELECT '{"a": 1}'::JSON::INTEGER[];
 ----
 db error: ERROR: Expected ARRAY, but got OBJECT: {"a":1}
@@ -397,13 +397,13 @@ FROM (VALUES ('{"id": 7, "name": "Ana"}')) AS customers(customer);
 name
 Ana
 
-query error
+query error (22P02)
 SELECT '{"id": 7, "name": "Ana", "vip": true}'::JSON::STRUCT(id INTEGER, name TEXT);
 ----
 db error: ERROR: Object {"id":7,"name":"Ana","vip":true} has unknown key "vip"
 
 
-query error
+query error (22P02)
 SELECT '{"id": 7}'::JSON::STRUCT(id INTEGER, name TEXT);
 ----
 db error: ERROR: Object {"id":7} does not have key "name"

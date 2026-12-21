@@ -32,7 +32,7 @@ GRANT SELECT ON emp_mop_ledger TO emp_vedernikoff;
 
 # A MERGE whose matched branch UPDATEs is denied for a SELECT-only role.
 connection c_ved user=emp_vedernikoff password=ved_pw
-statement error
+statement error (42501)
 MERGE INTO emp_mop_ledger t
 USING (SELECT * FROM (VALUES (1, 'tampered')) AS v(id, note)) s
 ON t.id = s.id
@@ -43,7 +43,7 @@ db error: ERROR: permission denied for table emp_mop_ledger<slt:ignore>
 
 # A MERGE whose matched branch DELETEs is denied too.
 connection c_ved user=emp_vedernikoff password=ved_pw
-statement error
+statement error (42501)
 MERGE INTO emp_mop_ledger t
 USING (SELECT * FROM (VALUES (1)) AS v(id)) s
 ON t.id = s.id
@@ -54,7 +54,7 @@ db error: ERROR: permission denied for table emp_mop_ledger<slt:ignore>
 
 # A MERGE whose not-matched branch INSERTs is denied too.
 connection c_ved user=emp_vedernikoff password=ved_pw
-statement error
+statement error (42501)
 MERGE INTO emp_mop_ledger t
 USING (SELECT * FROM (VALUES (9, 'sneaked')) AS v(id, note)) s
 ON t.id = s.id

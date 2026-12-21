@@ -13,7 +13,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET preserve_insertion_order=false
 
-statement error
+statement error (42601)
 copy (select 42) to '${__TEST_DIR__}/tbl.parquet' (ROW_GROUP_SIZE_BYTES)
 
 # we can use human-readable memory limits

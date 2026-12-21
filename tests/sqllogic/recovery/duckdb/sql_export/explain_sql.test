@@ -31,7 +31,7 @@ EXPLAIN (SQL) SELECT error('execution only');
 ----
 sql	<REGEX>:.*error.*execution only.*
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) PIVOT (SELECT nextval('explain_sequence') AS i) ON i;
 ----
 <slt:ignore>PIVOT statements with pivot elements extracted from the data cannot be used in EXPLAIN (SQL) statements.<slt:ignore>
@@ -47,7 +47,7 @@ EXPLAIN (SQL) PIVOT (VALUES ('a', 1)) t(k,v) ON k IN ('a') USING sum(v);
 ----
 sql	<REGEX>:.*SELECT.*
 
-statement error missing_explain_source
+statement error (42P01) missing_explain_source
 EXPLAIN (SQL) SELECT * FROM missing_explain_source;
 
 query

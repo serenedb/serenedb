@@ -6,13 +6,13 @@ SHOW sdb_ivf_search_nprobe;
 sdb_ivf_search_nprobe
 -1
 
-statement error
+statement error (22023)
 SET sdb_ivf_search_nprobe = 0;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_search_nprobe": "0"
 
 
-statement error
+statement error (22023)
 SET sdb_ivf_search_nprobe = -2;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_search_nprobe": "-2"

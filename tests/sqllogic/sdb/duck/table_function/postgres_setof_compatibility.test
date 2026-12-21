@@ -104,7 +104,7 @@ select column_name, column_type from (describe select i.* from unnest([1, 2]) i)
 i	INTEGER
 
 # explicit column aliases take precedence - the original name is not kept around
-statement error
+statement error (42703)
 select t.unnest from unnest([1, 2]) t(v);
 
 # the alias can be identical to the original column name

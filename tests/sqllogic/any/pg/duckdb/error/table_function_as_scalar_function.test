@@ -1,7 +1,7 @@
 # description: Use a table function as a scalar function
 
 onlyif postgres
-statement error
+statement error (42883)
 SELECT read_csv('test.csv')
 ----
 <slt:ignore>No function matches the given name and argument types. You might need to add explicit type casts.<slt:ignore>
@@ -9,7 +9,7 @@ SELECT read_csv('test.csv')
 
 # serened runs a table function in the select list as PostgreSQL runs a set-returning one, so it fails on the missing file
 skipif postgres
-statement error
+statement error (58P01)
 SELECT read_csv('test.csv')
 ----
 db error: ERROR: No files found that match the pattern "test.csv"

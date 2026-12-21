@@ -13,7 +13,7 @@ statement ok
 ALTER TABLE IF EXISTS missing ADD COLUMN p INTEGER PRIMARY KEY
 
 # serened words this error as DuckDB does
-statement error
+statement error (42P01)
 ALTER TABLE missing ADD COLUMN r DOUBLE DEFAULT random()
 ----
 <REGEX>:.*(relation "missing" does not exist|Table with name missing does not exist!).*

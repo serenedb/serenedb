@@ -89,7 +89,7 @@ id	val
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chv2 (TYPE clickhouse);
 
-statement error
+statement error (0A000)
 CREATE VIEW chv.default.cv_cross AS SELECT id FROM chv2.default.cv_src;
 
 statement ok

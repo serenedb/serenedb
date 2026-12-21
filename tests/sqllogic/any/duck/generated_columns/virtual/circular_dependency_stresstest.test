@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test circular dependency detection
 
-statement error
+statement error (42P17)
 CREATE TABLE tbl (
 	gcol1 AS (gcol10),
 	gcol2 AS (gcol4),
@@ -35,7 +35,7 @@ CREATE TABLE tbl (
 	x INTEGER,
 );
 
-statement error
+statement error (42P17)
 CREATE TABLE circular (
 	a AS (k),
 	k AS (j),

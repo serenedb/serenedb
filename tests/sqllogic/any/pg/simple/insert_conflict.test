@@ -23,7 +23,7 @@ statement count 1
 DELETE FROM t1 WHERE a = 123;
 
 onlyif serenedb # native constraint error
-statement error
+statement error (23505)
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t1_pkey"
@@ -31,7 +31,7 @@ DETAIL: Key (a)=(1) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO t1 VALUES (1, 10), (2, 20), (3, 30);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t1_pkey"
@@ -39,7 +39,7 @@ DETAIL: Key (a)=(1) already exists.
 
 
 onlyif serenedb # native constraint error
-statement error
+statement error (23505)
 INSERT INTO t1 VALUES (1, 10), (4, 40), (5, 50);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t1_pkey"
@@ -47,7 +47,7 @@ DETAIL: Key (a)=(1) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO t1 VALUES (1, 10), (4, 40), (5, 50);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t1_pkey"
@@ -68,7 +68,7 @@ a	b
 5	500
 
 onlyif serenedb # native constraint error
-statement error
+statement error (23505)
 INSERT INTO t1 VALUES (100, 100), (100, 100);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t1_pkey"
@@ -76,7 +76,7 @@ DETAIL: Key (a)=(100) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO t1 VALUES (100, 100), (100, 100);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t1_pkey"
@@ -104,7 +104,7 @@ a	b
 
 # But still cannot insert into table as values is in transaction
 onlyif serenedb # native constraint error
-statement error
+statement error (23505)
 INSERT INTO t2 VALUES (1, 42);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t2_pkey"
@@ -112,7 +112,7 @@ DETAIL: Key (a)=(1) already exists.
 
 
 skipif serenedb # Postgres error
-statement error
+statement error (23505)
 INSERT INTO t2 VALUES (1, 42);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t2_pkey"

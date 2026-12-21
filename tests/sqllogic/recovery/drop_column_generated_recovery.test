@@ -49,7 +49,7 @@ n
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO dcgr_s (a) VALUES (2);
 ----
 db error: ERROR: duplicate key value violates unique constraint "dcgr_s_pkey"
@@ -104,7 +104,7 @@ a
 
 
 connection after_shutdown
-statement error
+statement error (23505)
 INSERT INTO dcgr_s (a) VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "dcgr_s_pkey"

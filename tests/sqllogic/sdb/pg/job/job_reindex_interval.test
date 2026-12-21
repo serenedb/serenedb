@@ -219,7 +219,7 @@ statement ok
 CREATE JOB jri_clash AFTER 1 HOUR AS SELECT 1;
 
 
-statement error
+statement error (42710)
 CREATE INDEX jri_clash ON jri_v USING inverted(id, body) WITH (reindex_interval=100);
 ----
 db error: ERROR: job "jri_clash" already exists<slt:ignore>

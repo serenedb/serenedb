@@ -43,7 +43,7 @@ GRANT SELECT ON gns_s.gns_inner.t TO gns_reader;
 
 
 connection c_reader user=gns_reader password=gns_pw
-statement error
+statement error (42P01)
 SELECT a FROM gns_s.gns_inner.t;
 ----
 db error: ERROR: Table with name "gns_s.gns_inner.t" does not exist because schema "gns_s.gns_inner" does not exist.<slt:ignore>
@@ -82,13 +82,13 @@ REVOKE USAGE ON SCHEMA gns_s.gns_inner FROM gns_reader;
 
 
 connection c_reader user=gns_reader password=gns_pw
-statement error
+statement error (42P01)
 SELECT a FROM gns_s.gns_inner.t;
 ----
 db error: ERROR: Table with name "gns_s.gns_inner.t" does not exist because schema "gns_s.gns_inner" does not exist.<slt:ignore>
 
 
-statement error
+statement error (3F000)
 GRANT USAGE ON SCHEMA gns_nosuch.gns_inner TO gns_reader;
 ----
 db error: ERROR: Schema with name gns_nosuch does not exist!

@@ -8,7 +8,7 @@ CREATE TABLE fractions(a INTEGER, b INTEGER)
 statement ok
 CREATE INDEX fractions_ratio ON fractions((a // b))
 
-statement error Division by zero
+statement error (22012) Division by zero
 INSERT INTO fractions VALUES (6, 0)
 
 statement ok

@@ -130,7 +130,7 @@ UPDATE xmb_diu_clickclack SET payload = 'iceberg' WHERE id = 1;
 
 # DELETE is not in the union -> denied for real.
 connection c_vitalik user=xmb_diu_vitalik password=xmb_diu_vitalik_pw
-statement error
+statement error (42501)
 DELETE FROM xmb_diu_clickclack WHERE id = 2;
 ----
 db error: ERROR: permission denied for table xmb_diu_clickclack<slt:ignore>
@@ -170,7 +170,7 @@ count
 
 
 connection c_vitalik2 user=xmb_diu_vitalik password=xmb_diu_vitalik_pw
-statement error
+statement error (42501)
 UPDATE xmb_diu_clickclack SET payload = 'gone' WHERE id = 1;
 ----
 db error: ERROR: permission denied for table xmb_diu_clickclack<slt:ignore>

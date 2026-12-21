@@ -18,7 +18,7 @@ id	v
 2	b
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_manifests;
 ----
 db error: ERROR: cannot drop table iceberg_manifests because other objects depend on it
@@ -27,7 +27,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_manifests RESTRICT;
 ----
 db error: ERROR: cannot drop table iceberg_manifests because other objects depend on it
@@ -47,11 +47,11 @@ statement ok
 DROP TABLE iceberg_manifests CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_audit.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_audit.*does not exist
 SELECT * FROM v_iceberg_audit;
 
 
-statement error (?i)(table|relation).*iceberg_manifests.*does not exist
+statement error (42P01) (?i)(table|relation).*iceberg_manifests.*does not exist
 SELECT * FROM iceberg_manifests;
 
 
@@ -79,7 +79,7 @@ id
 20
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_iceberg_snap1;
 ----
 db error: ERROR: cannot drop view v_iceberg_snap1 because other objects depend on it
@@ -88,7 +88,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_iceberg_snap1 RESTRICT;
 ----
 db error: ERROR: cannot drop view v_iceberg_snap1 because other objects depend on it
@@ -101,11 +101,11 @@ statement ok
 DROP VIEW v_iceberg_snap1 CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_snap1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_snap1.*does not exist
 SELECT * FROM v_iceberg_snap1;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_snap2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_snap2.*does not exist
 SELECT * FROM v_iceberg_snap2;
 
 
@@ -154,7 +154,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_partitions;
 ----
 db error: ERROR: cannot drop table iceberg_partitions because other objects depend on it
@@ -166,15 +166,15 @@ statement ok
 DROP TABLE iceberg_partitions CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_part1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_part1.*does not exist
 SELECT * FROM v_iceberg_part1;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_part2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_part2.*does not exist
 SELECT * FROM v_iceberg_part2;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_part3.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_part3.*does not exist
 SELECT * FROM v_iceberg_part3;
 
 
@@ -208,7 +208,7 @@ id	v_a	v_b
 2	y	Y
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_data_files;
 ----
 db error: ERROR: cannot drop table iceberg_data_files because other objects depend on it
@@ -217,7 +217,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_delete_files;
 ----
 db error: ERROR: cannot drop table iceberg_delete_files because other objects depend on it
@@ -230,7 +230,7 @@ statement ok
 DROP TABLE iceberg_data_files CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_files_join.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_files_join.*does not exist
 SELECT * FROM v_iceberg_files_join;
 
 
@@ -258,7 +258,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_sub_base;
 ----
 db error: ERROR: cannot drop table iceberg_sub_base because other objects depend on it
@@ -271,7 +271,7 @@ statement ok
 DROP TABLE iceberg_sub_base CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_sub.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_sub.*does not exist
 SELECT * FROM v_iceberg_sub;
 
 
@@ -296,7 +296,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_cte_base;
 ----
 db error: ERROR: cannot drop table iceberg_cte_base because other objects depend on it
@@ -309,7 +309,7 @@ statement ok
 DROP TABLE iceberg_cte_base CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_cte.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_cte.*does not exist
 SELECT * FROM v_iceberg_cte;
 
 
@@ -343,7 +343,7 @@ count
 4
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_union_a;
 ----
 db error: ERROR: cannot drop table iceberg_union_a because other objects depend on it
@@ -352,7 +352,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_union_b;
 ----
 db error: ERROR: cannot drop table iceberg_union_b because other objects depend on it
@@ -365,7 +365,7 @@ statement ok
 DROP TABLE iceberg_union_a CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_union.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_union.*does not exist
 SELECT * FROM v_iceberg_union;
 
 
@@ -400,7 +400,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_chain_t;
 ----
 db error: ERROR: cannot drop table iceberg_chain_t because other objects depend on it
@@ -408,7 +408,7 @@ db error: ERROR: cannot drop table iceberg_chain_t because other objects depend 
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_iceberg_chain1;
 ----
 db error: ERROR: cannot drop view v_iceberg_chain1 because other objects depend on it
@@ -416,7 +416,7 @@ db error: ERROR: cannot drop view v_iceberg_chain1 because other objects depend 
 
 
 
-statement error
+statement error (2BP01)
 DROP VIEW v_iceberg_chain2;
 ----
 db error: ERROR: cannot drop view v_iceberg_chain2 because other objects depend on it
@@ -465,7 +465,7 @@ statement ok
 CREATE VIEW v_iceberg_root4 AS SELECT id FROM v_iceberg_root3;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_root_t;
 ----
 db error: ERROR: cannot drop table iceberg_root_t because other objects depend on it
@@ -477,23 +477,23 @@ statement ok
 DROP TABLE iceberg_root_t CASCADE;
 
 
-statement error (?i)(table|relation).*iceberg_root_t.*does not exist
+statement error (42P01) (?i)(table|relation).*iceberg_root_t.*does not exist
 SELECT * FROM iceberg_root_t;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_root1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_root1.*does not exist
 SELECT * FROM v_iceberg_root1;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_root2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_root2.*does not exist
 SELECT * FROM v_iceberg_root2;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_root3.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_root3.*does not exist
 SELECT * FROM v_iceberg_root3;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_root4.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_root4.*does not exist
 SELECT * FROM v_iceberg_root4;
 
 
@@ -524,7 +524,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_t_home.manifests_t;
 ----
 db error: ERROR: cannot drop table iceberg_t_home.manifests_t because other objects depend on it
@@ -537,7 +537,7 @@ statement ok
 DROP TABLE iceberg_t_home.manifests_t CASCADE;
 
 
-statement error (?i)(table|relation|view).*audit_v.*does not exist
+statement error (42P01) (?i)(table|relation|view).*audit_v.*does not exist
 SELECT * FROM iceberg_v_home.audit_v;
 
 
@@ -628,7 +628,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_both_seq;
 ----
 db error: ERROR: cannot drop sequence iceberg_both_seq because other objects depend on it
@@ -637,7 +637,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_both_t;
 ----
 db error: ERROR: cannot drop table iceberg_both_t because other objects depend on it
@@ -650,7 +650,7 @@ statement ok
 DROP SEQUENCE iceberg_both_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_iceberg_both.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_iceberg_both.*does not exist
 SELECT * FROM v_iceberg_both;
 
 

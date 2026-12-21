@@ -19,14 +19,14 @@ SELECT count(*) FROM composite WHERE i = 1 AND s = 'a';
 2
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 statement ok
 INSERT INTO composite VALUES (1, 'a'), (1, 'b'), (2, 'a'), (1, 'a long string that is not inlined');
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO composite VALUES (1, 'a long string that is not inlined');
 
 query
@@ -45,7 +45,7 @@ statement ok
 INSERT INTO nulls VALUES (NULL);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO nulls VALUES (NULL), (1);
 
 query
@@ -70,7 +70,7 @@ statement ok
 COMMIT;
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO temp_t VALUES (1);
 
 # RETURNING and prepared statements
@@ -102,7 +102,7 @@ statement ok
 COMMIT;
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 EXECUTE insert_t(2, 30);
 
 query rowsort
@@ -140,7 +140,7 @@ SELECT i, j FROM t;
 4	40
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 MERGE INTO t USING (VALUES (5, 50)) s(i, j) ON t.i = s.i
 WHEN NOT MATCHED THEN INSERT VALUES (3, s.j);
 
@@ -159,7 +159,7 @@ BEGIN TRANSACTION;
 statement ok
 INSERT INTO both_timings VALUES (1);
 
-statement error
+statement error (23505)
 INSERT INTO both_timings VALUES (1);
 ----
 <REGEX>:.*(D|d)uplicate key.*
@@ -193,13 +193,13 @@ SELECT count(*) FROM both_timings;
 1
 
 # DUCKDB_ERROR: still referenced by a foreign key
-statement error
+statement error (23503)
 DELETE FROM both_timings WHERE i = 1;
 
 # DUCKDB_ERROR: does not exist in the referenced table
-statement error
+statement error (23503)
 INSERT INTO both_child VALUES (2);
 
 # a self-referencing foreign key cannot reference a deferred primary key
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+statement error (55000) the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
 CREATE TABLE employee(id INTEGER PRIMARY KEY DEFERRED, manager INTEGER REFERENCES employee(id));

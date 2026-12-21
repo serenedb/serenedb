@@ -1,6 +1,6 @@
 # description: Invalid column assertion error
 
-statement error
+statement error (42703)
 SELECT x x WHERE x = 0;
 
 statement ok
@@ -9,5 +9,5 @@ CREATE TABLE integers (a INT);
 statement ok
 INSERT INTO integers VALUES (0), (1), (2);
 
-statement error
+statement error (42703)
 SELECT a as b, d as c, c as d from integers;

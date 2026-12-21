@@ -75,14 +75,14 @@ ALTER GROUP lgs_group DROP USER lgs_member;
 
 
 connection c_plain user=lgs_plain password=lgs_pw
-statement error
+statement error (42501)
 ALTER GROUP lgs_group ADD USER lgs_member;
 ----
 db error: ERROR: permission denied to alter role
 DETAIL: Only roles with the ADMIN option on role "lgs_group" may add or drop members.
 
 
-statement error
+statement error (42939)
 ALTER GROUP pg_monitor ADD USER lgs_member;
 ----
 db error: ERROR: role name "pg_monitor" is reserved

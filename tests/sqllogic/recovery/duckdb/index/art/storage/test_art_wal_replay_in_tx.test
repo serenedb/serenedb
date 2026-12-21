@@ -74,14 +74,14 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (0);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO alter_test VALUES (0);
 
 

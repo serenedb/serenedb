@@ -45,12 +45,12 @@ SELECT * FROM tbl;
 
 #                   too few values
 # ---------------------------------------------------
-statement error expected 3 values, got 2
+statement error (42601) expected 3 values, got 2
 UPDATE tbl SET (key, fruit, cost) = (1, 2);
 
 #                  too many values
 # ---------------------------------------------------
-statement error expected 3 values, got 4
+statement error (42601) expected 3 values, got 4
 UPDATE tbl SET (key, fruit, cost) = (1, 2, 3, 4);
 
 #            functions should still work
@@ -66,11 +66,11 @@ SELECT * FROM tbl;
 
 #                   empty lists
 # ---------------------------------------------------
-statement error
+statement error (42601)
 UPDATE tbl SET () = (key, fruit);
 ----
 <slt:ignore>syntax error at or near ")"<slt:ignore>
 
 
-statement error Could not perform assignment, expected 2 values, got 0
+statement error (42601) Could not perform assignment, expected 2 values, got 0
 UPDATE tbl SET (key, fruit) = ();

@@ -98,33 +98,33 @@ statement ok
 PRAGMA memory_limit='0.01 terabytes'
 
 # no unit or unknown units fail
-statement error
+statement error (22023)
 PRAGMA memory_limit=100
 
-statement error
+statement error (22023)
 PRAGMA memory_limit='0.01BG'
 
-statement error
+statement error (22023)
 PRAGMA memory_limit='0.01BLA'
 
-statement error
+statement error (22023)
 PRAGMA memory_limit='0.01PP'
 
-statement error
+statement error (22023)
 PRAGMA memory_limit='0.01TEST'
 
 # we can't invoke it like this either
-statement error
+statement error (42883)
 PRAGMA memory_limit
 
-statement error
+statement error (42601)
 PRAGMA memory_limit()
 ----
 <slt:ignore>syntax error at or near ")"<slt:ignore>
 
 
-statement error
+statement error (42883)
 PRAGMA memory_limit(1, 2)
 
-statement error
+statement error (22023)
 PRAGMA memory_limit='blabla'

@@ -30,7 +30,7 @@ endloop
 
 foreach type tinyint smallint int uint ubigint bigint hugeint
 
-statement error too large for bitstring aggregation
+statement error (54000) too large for bitstring aggregation
 SELECT bitstring_agg("${type}") FROM all_types;
 
 endloop

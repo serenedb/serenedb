@@ -74,38 +74,38 @@ date_part
 NULL
 
 # time gives errors for date-only parts
-statement error
+statement error (0A000)
 SELECT EXTRACT(year FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(month FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(day FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(decade FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(century FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(millennium FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(quarter FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(dayofweek FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(isodow FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(dayofyear FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(week FROM i) FROM times
 
-statement error
+statement error (0A000)
 SELECT EXTRACT(yearweek FROM i) FROM times

@@ -21,7 +21,7 @@ statement ok
 SET VARIABLE stcc_dsn = (SELECT 'host=127.0.0.1 port=' || content || ' user=default' FROM read_text('${__TEST_DIR__}/stcc_port'));
 
 connection ch
-statement async error
+statement async error (08001)
 ATTACH getvariable('stcc_dsn') AS stcc (TYPE clickhouse);
 ----
 db error: ERROR: Failed to connect to ClickHouse at 127.0.0.1:<slt:ignore>: {"exception_type":"IO","exception_message":"ClickHouse error connecting: Timeout was reached\nSQL: SELECT version()"}

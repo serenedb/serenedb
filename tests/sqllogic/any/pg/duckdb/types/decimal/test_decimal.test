@@ -2,14 +2,14 @@
 
 # any value >= 1 becomes out of range, though
 # serened words this error as DuckDB does
-statement error
+statement error (22003)
 SELECT '1'::DECIMAL(3, 3)::VARCHAR;
 ----
 <REGEX>:.*(numeric field overflow|Could not convert string "1" to DECIMAL\(3,3\)).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT '-1'::DECIMAL(3, 3)::VARCHAR;
 ----
 <REGEX>:.*(numeric field overflow|Could not convert string "-1" to DECIMAL\(3,3\)).*
@@ -45,7 +45,7 @@ SELECT '0.1'::DECIMAL(3, 4);
 
 # cannot have string variable as scale
 # as above
-statement error
+statement error (22P02)
 SELECT '0.1'::DECIMAL('hello');
 ----
 <REGEX>:.*(invalid input syntax for type integer: "hello"|Type parameter "width" for type "decimal" must be of type UTINYINT, but hello could not be converted: Could not convert string 'hello' to UINT8).*
@@ -53,7 +53,7 @@ SELECT '0.1'::DECIMAL('hello');
 
 # ...or negative numbers - these do not fit the UTINYINT width parameter, so no definition matches
 # as above
-statement error
+statement error (22023)
 SELECT '0.1'::DECIMAL((-17));
 ----
 <REGEX>:.*(NUMERIC precision -17 must be between 1 and 1000|Type "decimal" does not accept type parameters \(INTEGER\)).*

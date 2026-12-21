@@ -28,7 +28,7 @@ Invalid Error: TProtocolException: Exceeded size limit
 
 # DUCKDB_ERROR: Invalid Error: TProtocolException: Exceeded size limit
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_list_too_long.parquet'
 
 
@@ -41,5 +41,5 @@ Invalid Error: don't know what type:
 
 # DUCKDB_ERROR: Invalid Error: don't know what type:
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/footer_unknown_type.parquet'

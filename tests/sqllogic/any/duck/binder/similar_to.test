@@ -5,22 +5,22 @@ show-column-names false
 statement ok
 CREATE TABLE depdelay_minutes(depdelay_minutes INTEGER);
 
-statement error depdelay_minutes
+statement error (42P01) depdelay_minutes
 SELECT * FROM depdelay
 
-statement error depdelay_minutes
+statement error (42703) depdelay_minutes
 SELECT depdelay FROM depdelay_minutes
 
 statement ok
 CREATE TABLE lineitem(i INTEGER);
 
-statement error lineitem
+statement error (42P01) lineitem
 SELECT * FROM li
 
-statement error lineitem
+statement error (42P01) lineitem
 SELECT * FROM lineitem_long
 
-statement error jaro_winkler_similarity
+statement error (42883) jaro_winkler_similarity
 select jaro_winkler_('x', 'y');
 
 # check entries in other schemas
@@ -31,14 +31,14 @@ statement ok
 create table s1.my_lineitem(i int);
 
 # exact match: show it
-statement error
+statement error (42P01)
 select * from my_lineitem;
 ----
 <slt:ignore>s1.my_lineitem<slt:ignore>
 
 
 # we prefer the current schema even if another schema has a slightly better match
-statement error lineitem
+statement error (42P01) lineitem
 select * from m_lineitem;
 
 statement ok
@@ -53,5 +53,5 @@ select * from ord
 
 # DUCKDB_ERROR: <slt:ignore>s1.orders<slt:ignore>
 skipif duckdb
-statement error
+statement error (42P01)
 select * from ord

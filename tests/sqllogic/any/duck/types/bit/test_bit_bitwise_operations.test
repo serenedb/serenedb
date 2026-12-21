@@ -31,7 +31,7 @@ SELECT b & '011100011011'::BIT FROM bits
 001100011010
 010000000000
 
-statement error Cannot AND bit strings of different sizes
+statement error (22026) Cannot AND bit strings of different sizes
 SELECT '010110'::BIT & '11000'::BIT
 
 # # **** bitwise | ****
@@ -57,7 +57,7 @@ SELECT b | '011100011011'::BIT FROM bits
 111101111111
 111111011011
 
-statement error Cannot OR bit strings of different sizes
+statement error (22026) Cannot OR bit strings of different sizes
 SELECT '0110'::BIT | '11000'::BIT
 
 # # **** bitwise xor ****
@@ -78,7 +78,7 @@ SELECT xor(b, '011100011011'::BIT) FROM bits
 110011000001
 110101011101
 
-statement error Cannot XOR bit strings of different sizes
+statement error (22026) Cannot XOR bit strings of different sizes
 SELECT xor('011010110'::BIT, '11000'::BIT)
 
 # # **** bitwise not ****
@@ -115,7 +115,7 @@ SELECT '101'::BIT << 0
 ----
 101
 
-statement error Cannot left-shift by negative number -2
+statement error (22003) Cannot left-shift by negative number -2
 SELECT '010101'::BIT << -2
 
 query rowsort

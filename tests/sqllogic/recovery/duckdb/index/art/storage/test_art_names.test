@@ -23,14 +23,14 @@ CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
 statement ok
 INSERT INTO tbl SELECT range, range FROM range (3000);
 
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (4000, 20);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 # serened words a primary key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (20, 4000);
 ----
 db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
@@ -48,14 +48,14 @@ SELECT 1;
 
 # Test index name deserialization.
 
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (4000, 20);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 # serened words a primary key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (20, 4000);
 ----
 db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
@@ -63,28 +63,28 @@ DETAIL: Key (i)=(20) already exists.
 
 
 # serened built primary_tbl_0 above
-statement error
+statement error (42P07)
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
 ----
 db error: ERROR: relation "primary_tbl_0" already exists
 
 
 # serened built unique_tbl_1 above
-statement error
+statement error (42P07)
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
 ----
 db error: ERROR: relation "unique_tbl_1" already exists
 
 
 # serened words a primary key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (20, 4000);
 ----
 db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
 DETAIL: Key (i)=(20) already exists.
 
 
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (4000, 20);
 ----
 <REGEX>:.*violates unique constraint.*
@@ -129,14 +129,14 @@ INSERT INTO fk_tbl SELECT range, range FROM range (3000);
 
 # Check all constraint violations and catalog errors.
 
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (4000, 20);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 # serened words a primary key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (20, 4000);
 ----
 db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
@@ -144,7 +144,7 @@ DETAIL: Key (i)=(20) already exists.
 
 
 # serened words a foreign key violation as PostgreSQL does
-statement error
+statement error (23503)
 INSERT INTO fk_tbl VALUES (4000, 20);
 ----
 db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_i_fkey"
@@ -152,7 +152,7 @@ DETAIL: Key (i)=(4000) is not present in table "tbl".
 
 
 # serened words a foreign key violation as PostgreSQL does
-statement error
+statement error (23503)
 INSERT INTO fk_tbl VALUES (20, 4000);
 ----
 db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_j_fkey"
@@ -179,14 +179,14 @@ CREATE INDEX FOREIGN_fk_tbl_1 ON fk_tbl(j);
 
 # Check all constraint violations and catalog errors.
 
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (4000, 20);
 ----
 <REGEX>:.*violates unique constraint.*
 
 
 # serened words a primary key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (20, 4000);
 ----
 db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
@@ -194,7 +194,7 @@ DETAIL: Key (i)=(20) already exists.
 
 
 # serened words a foreign key violation as PostgreSQL does
-statement error
+statement error (23503)
 INSERT INTO fk_tbl VALUES (4000, 20);
 ----
 db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_i_fkey"
@@ -202,7 +202,7 @@ DETAIL: Key (i)=(4000) is not present in table "tbl".
 
 
 # serened words a foreign key violation as PostgreSQL does
-statement error
+statement error (23503)
 INSERT INTO fk_tbl VALUES (20, 4000);
 ----
 db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_j_fkey"
@@ -210,14 +210,14 @@ DETAIL: Key (j)=(4000) is not present in table "tbl".
 
 
 # serened built primary_tbl_0 above
-statement error
+statement error (42P07)
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
 ----
 db error: ERROR: relation "primary_tbl_0" already exists
 
 
 # serened built unique_tbl_1 above
-statement error
+statement error (42P07)
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
 ----
 db error: ERROR: relation "unique_tbl_1" already exists
@@ -233,14 +233,14 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # serened built primary_tbl_0 above
-statement error
+statement error (42P07)
 CREATE INDEX PRIMARY_tbl_0 ON tbl(i);
 ----
 db error: ERROR: relation "primary_tbl_0" already exists
 
 
 # serened built unique_tbl_1 above
-statement error
+statement error (42P07)
 CREATE INDEX UNIQUE_tbl_1 ON tbl(j);
 ----
 db error: ERROR: relation "unique_tbl_1" already exists
@@ -249,14 +249,14 @@ db error: ERROR: relation "unique_tbl_1" already exists
 # Fails on the FK table.
 
 # serened built foreign_fk_tbl_0 above
-statement error
+statement error (42P07)
 CREATE INDEX FOREIGN_fk_tbl_0 ON fk_tbl(i);
 ----
 db error: ERROR: relation "foreign_fk_tbl_0" already exists
 
 
 # serened built foreign_fk_tbl_1 above
-statement error
+statement error (42P07)
 CREATE INDEX FOREIGN_fk_tbl_1 ON fk_tbl(j);
 ----
 db error: ERROR: relation "foreign_fk_tbl_1" already exists
@@ -265,7 +265,7 @@ db error: ERROR: relation "foreign_fk_tbl_1" already exists
 # Check all constraint errors.
 
 # serened words a unique violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (4000, 20);
 ----
 db error: ERROR: duplicate key value violates unique constraint "tbl_j_key"
@@ -273,7 +273,7 @@ DETAIL: Key (j)=(20) already exists.
 
 
 # serened words a primary key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (20, 4000);
 ----
 db error: ERROR: duplicate key value violates unique constraint "tbl_pkey"
@@ -281,7 +281,7 @@ DETAIL: Key (i)=(20) already exists.
 
 
 # serened words a foreign key violation as PostgreSQL does
-statement error
+statement error (23503)
 INSERT INTO fk_tbl VALUES (4000, 20);
 ----
 db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_i_fkey"
@@ -289,7 +289,7 @@ DETAIL: Key (i)=(4000) is not present in table "tbl".
 
 
 # serened words a foreign key violation as PostgreSQL does
-statement error
+statement error (23503)
 INSERT INTO fk_tbl VALUES (20, 4000);
 ----
 db error: ERROR: insert or update on table "fk_tbl" violates foreign key constraint "fk_tbl_j_fkey"

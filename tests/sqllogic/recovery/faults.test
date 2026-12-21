@@ -19,7 +19,7 @@ statement ok
 SET sdb_faults = 'some1';
 
 
-statement error
+statement error (22023)
 SET sdb_faults = 'some1';
 
 
@@ -49,7 +49,7 @@ sdb_faults
 some2,some3
 
 
-statement error
+statement error (22023)
 SET sdb_faults = '-some1';
 
 
@@ -83,7 +83,7 @@ CREATE ROLE flt_lowly LOGIN PASSWORD 'flt_pw';
 
 
 connection c_lowly user=flt_lowly password=flt_pw
-statement error
+statement error (42501)
 SET sdb_faults = 'crash_on_packet';
 ----
 db error: ERROR: permission denied to set parameter "sdb_faults"<slt:ignore>
@@ -105,7 +105,7 @@ SET sdb_faults = 'flt_a';
 
 
 connection c_lowly user=flt_lowly password=flt_pw
-statement error
+statement error (42501)
 RESET sdb_faults;
 ----
 db error: ERROR: permission denied to set parameter "sdb_faults"<slt:ignore>
@@ -216,7 +216,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (22023)
 SET sdb_faults = '-pause_job_before_run:parked';
 ----
 db error: ERROR: failure point '-pause_job_before_run:parked' not set

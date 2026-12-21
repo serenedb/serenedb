@@ -36,7 +36,7 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
 # a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement error (42P01)
 SELECT operator[1].extra_info,
 	optimizer,
 	optimizer.total_time,
@@ -242,7 +242,7 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
 # a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement error (42P01)
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,
@@ -329,7 +329,7 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profiling_output.json';
 
 # a query's profile has no parser.total_time: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement error (42P01)
 SELECT optimizer.total_time,
 	optimizer,
 	parser.total_time,

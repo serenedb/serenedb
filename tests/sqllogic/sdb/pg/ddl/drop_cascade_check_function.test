@@ -10,13 +10,13 @@ statement count 1
 INSERT INTO iceberg_snapshots VALUES (1);
 
 
-statement error
+statement error (23514)
 INSERT INTO iceberg_snapshots VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "iceberg_snapshots" with expression CHECK(iceberg_is_valid_snapshot_id(id))
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION iceberg_is_valid_snapshot_id(INT);
 ----
 db error: ERROR: cannot drop function iceberg_is_valid_snapshot_id(integer) because other objects depend on it
@@ -70,19 +70,19 @@ statement count 1
 INSERT INTO clickclack_query_logs VALUES (5);
 
 
-statement error
+statement error (23514)
 INSERT INTO clickclack_query_logs VALUES (0);
 ----
 db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_nonzero_qps(id))
 
 
-statement error
+statement error (23514)
 INSERT INTO clickclack_query_logs VALUES (200);
 ----
 db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_small_qps(id))
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION clickclack_nonzero_qps(INT);
 ----
 db error: ERROR: cannot drop function clickclack_nonzero_qps(integer) because other objects depend on it
@@ -99,7 +99,7 @@ statement count 1
 INSERT INTO clickclack_query_logs VALUES (0);
 
 
-statement error
+statement error (23514)
 INSERT INTO clickclack_query_logs VALUES (200);
 ----
 db error: ERROR: CHECK constraint failed on table "clickclack_query_logs" with expression CHECK(clickclack_small_qps(id))
@@ -145,7 +145,7 @@ statement count 1
 INSERT INTO mop_applications VALUES (1);
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE mop_application_seq;
 ----
 db error: ERROR: cannot drop sequence mop_application_seq because other objects depend on it
@@ -213,7 +213,7 @@ statement ok
 CREATE VIEW ml_papers_view AS SELECT ml_dbl_weights(id) AS d FROM ml_papers;
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ml_dbl_weights(INT);
 ----
 db error: ERROR: cannot drop function ml_dbl_weights(integer) because other objects depend on it
@@ -232,7 +232,7 @@ id
 1
 
 
-statement error (?i)(table|relation|view).*ml_papers_view.*does not exist
+statement error (42P01) (?i)(table|relation|view).*ml_papers_view.*does not exist
 SELECT * FROM ml_papers_view;
 
 

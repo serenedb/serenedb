@@ -71,7 +71,7 @@ exact_name
 t
 
 
-statement error schema "OSH_MIXED" does not exist
+statement error (3F000) schema "OSH_MIXED" does not exist
 SELECT has_schema_privilege('OSH_MIXED', 'USAGE');
 
 
@@ -79,7 +79,7 @@ statement ok
 DROP SCHEMA "Osh_Mixed";
 
 
-statement error role "PUBLIC" does not exist
+statement error (42704) role "PUBLIC" does not exist
 SELECT has_schema_privilege('PUBLIC', 'pg_catalog', 'USAGE');
 
 

@@ -12,7 +12,7 @@ ALTER TABLE test ADD PRIMARY KEY (i, j);
 statement ok
 INSERT INTO test VALUES (1, 1, 'foo'), (1, 2, 'bar');
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (1, 2, 'oops');
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"
@@ -20,7 +20,7 @@ DETAIL: Key (i, j)=(1, 2) already exists.
 
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 INSERT INTO test VALUES (NULL, 2, 'nada');
 ----
 <REGEX>:.*(null value in column "i" of relation "test" violates not-null constraint|NOT NULL constraint failed: test\.i).*

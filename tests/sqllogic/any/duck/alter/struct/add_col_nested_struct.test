@@ -19,7 +19,7 @@ SELECT * FROM test
 ("(2,2,)")
 
 # already exists
-statement error field already exists in struct "s2"
+statement error (42701) field already exists in struct "s2"
 ALTER TABLE test ADD COLUMN s.s2.v1 VARCHAR
 
 # this just gets ignored
@@ -36,5 +36,5 @@ SELECT * FROM test
 ("(1,1,)",100)
 ("(2,2,)",100)
 
-statement error Column "v1" is not a nested type, ADD COLUMN can only be used on nested types
+statement error (42804) Column "v1" is not a nested type, ADD COLUMN can only be used on nested types
 ALTER TABLE test ADD COLUMN s.s2.v1.x INTEGER

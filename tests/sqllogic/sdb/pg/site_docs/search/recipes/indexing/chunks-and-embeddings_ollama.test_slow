@@ -391,7 +391,7 @@ BEGIN;
 statement count 3
 DELETE FROM chunks WHERE document_id = 1;
 
-statement error
+statement error (42704)
 INSERT INTO chunks
 SELECT d.id, 1, d.body, ai_embed(d.body, 'no-such-model', 'local_ai_${__DATABASE__}')::FLOAT[384]
 FROM documents AS d

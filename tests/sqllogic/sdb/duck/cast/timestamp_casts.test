@@ -36,7 +36,7 @@ SELECT TRY_CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMP_NS);
 ----
 NULL
 
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMP_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
@@ -51,23 +51,23 @@ SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMPTZ_NS);
 
 # DUCKDB_ERROR: <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 skipif duckdb
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMP '2262-04-11 23:47:16.854776' AS TIMESTAMPTZ_NS);
 
 
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMP_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMPTZ_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMP_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
@@ -82,11 +82,11 @@ SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMPTZ_NS);
 
 # DUCKDB_ERROR: <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 skipif duckdb
-statement error
+statement error (XX000)
 SELECT CAST(TIMESTAMP_MS '2262-04-11 23:47:16.855' AS TIMESTAMPTZ_NS);
 
 
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMP_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
@@ -101,14 +101,14 @@ SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMPTZ_NS);
 
 # DUCKDB_ERROR: <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
 skipif duckdb
-statement error
+statement error (XX000)
 SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMPTZ_NS);
 
 
-statement error Can't get TIME of infinite TIMESTAMP
+statement error (22008) Can't get TIME of infinite TIMESTAMP
 SELECT CAST(TIMESTAMP 'infinity' AS TIME);
 
-statement error Can't get TIME of infinite TIMESTAMP
+statement error (22008) Can't get TIME of infinite TIMESTAMP
 SELECT CAST(TIMESTAMP 'infinity' AS TIMETZ);
 
 # serened casts an infinite TIMESTAMPTZ to a NULL TIMETZ, as PostgreSQL does
@@ -123,16 +123,16 @@ SELECT CAST('infinity'::TIMESTAMPTZ_NS AS TIMETZ);
 ----
 NULL
 
-statement error Can't get TIME of infinite TIMESTAMP
+statement error (22008) Can't get TIME of infinite TIMESTAMP
 SELECT CAST(TIMESTAMP_MS 'infinity' AS TIME);
 
-statement error Can't get TIME of infinite TIMESTAMP
+statement error (22008) Can't get TIME of infinite TIMESTAMP
 SELECT CAST('infinity'::TIMESTAMP_NS AS TIME);
 
-statement error Can't get TIME of infinite TIMESTAMP
+statement error (22008) Can't get TIME of infinite TIMESTAMP
 SELECT CAST(TIMESTAMP_S 'infinity' AS TIME);
 
-statement error Can't get TIME_NS of infinite TIMESTAMP
+statement error (22008) Can't get TIME_NS of infinite TIMESTAMP
 SELECT CAST('infinity'::TIMESTAMP_NS AS TIME_NS);
 
 query
@@ -214,7 +214,7 @@ SELECT
 ----
 2026-04-09 11:48:07.123	2026-04-09 11:48:07	2026-04-09 11:48:07.123456789
 
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMPTZ_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>

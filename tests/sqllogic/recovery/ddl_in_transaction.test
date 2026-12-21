@@ -59,7 +59,7 @@ n
 0
 
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM ddl_txn_t1;
 ----
 db error: ERROR: Table with name ddl_txn_t1 does not exist!
@@ -128,7 +128,7 @@ n
 0
 
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM ddl_txn_s1;
 ----
 db error: ERROR: Table with name ddl_txn_s1 does not exist!
@@ -248,7 +248,7 @@ n
 
 
 connection observer
-statement error
+statement error (42P01)
 SELECT count(*) FROM ddl_txn_vis;
 ----
 db error: ERROR: Table with name ddl_txn_vis does not exist!
@@ -288,7 +288,7 @@ DROP TABLE ddl_txn_drp;
 
 
 # Gone for this transaction ...
-statement error
+statement error (42P01)
 SELECT count(*) FROM ddl_txn_drp;
 ----
 db error: ERROR: Table with name ddl_txn_drp does not exist!

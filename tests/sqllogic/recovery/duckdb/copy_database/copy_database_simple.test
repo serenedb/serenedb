@@ -24,8 +24,8 @@ SELECT * FROM db2.test;
 42	88	hello
 
 # unrecognized database
-statement error dbxx
+statement error (3D000) dbxx
 COPY FROM DATABASE dbxx TO memory
 
-statement error dbxx
+statement error (3D000) dbxx
 COPY FROM DATABASE db1 TO dbxx

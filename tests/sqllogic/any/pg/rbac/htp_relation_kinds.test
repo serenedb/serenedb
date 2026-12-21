@@ -85,7 +85,7 @@ rd_sel	rd_upd	rd_any_col	own_any_col_ins	su_any_col
 t	f	t	f	t
 
 
-statement error
+statement error (22023)
 SELECT has_table_privilege('htp_rk_seq', 'USAGE');
 ----
 db error: ERROR: unrecognized privilege type: "USAGE"
@@ -119,7 +119,7 @@ tbl_name	tbl_role_oid	any_col_name	col_name	col_attnum	col_oid_attnum	col_oid_no
 t	t	t	t	t	t	NULL	f
 
 
-statement error
+statement error (42703)
 SELECT has_column_privilege('htp_rk_reader', 'htp_rk_view', 'nope', 'SELECT');
 ----
 db error: ERROR: column "nope" of relation "htp_rk_view" does not exist
@@ -136,7 +136,7 @@ own_idx_col	rd_idx_col	own_pkey_col	rd_pkey_attnum	own_idx_past_end
 t	f	t	f	NULL
 
 
-statement error
+statement error (42703)
 SELECT has_column_privilege('htp_rk_owner', 'htp_rk_t_v', 'w', 'SELECT');
 ----
 db error: ERROR: column "w" of relation "htp_rk_t_v" does not exist

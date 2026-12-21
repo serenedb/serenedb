@@ -8,7 +8,7 @@ SELECT COALESCE(1, 'hello'::INT)
 ----
 1
 
-statement error
+statement error (22P02)
 SELECT COALESCE(NULL, 'hello'::INT)
 ----
 <REGEX>:.*Could not convert string.*
@@ -27,7 +27,7 @@ SELECT COALESCE(a, b::INT) FROM vals
 2
 3
 
-statement error
+statement error (22P02)
 SELECT COALESCE(NULL, b::INT) FROM vals
 ----
 <REGEX>:.*Could not convert string.*

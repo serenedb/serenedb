@@ -26,13 +26,13 @@ ZSTD
 statement ok
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL 0);
 
-statement error level for zstd must be between -131072 and 22
+statement error (22023) level for zstd must be between -131072 and 22
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL 23);
 
 statement ok
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL -131072);
 
-statement error level for zstd must be between -131072 and 22
+statement error (22023) level for zstd must be between -131072 and 22
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC ZSTD, COMPRESSION_LEVEL -131073);
 
 statement ok
@@ -49,19 +49,19 @@ query rowsort clevel
 SELECT * FROM '${__TEST_DIR__}/compress_level2.parquet'
 ----
 
-statement error COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
+statement error (0A000) COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC SNAPPY, COMPRESSION_LEVEL 1);
 
-statement error level for gzip must be between 0 and 9
+statement error (22023) level for gzip must be between 0 and 9
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC GZIP, COMPRESSION_LEVEL 10);
 
-statement error level for brotli must be between 0 and 11
+statement error (22023) level for brotli must be between 0 and 11
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', COMPRESSION_LEVEL -1, CODEC BROTLI);
 
-statement error level for lz4 must be between -65536 and 12
+statement error (22023) level for lz4 must be between -65536 and 12
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC LZ4, COMPRESSION_LEVEL 13);
 
-statement error level for lz4 must be between -65536 and 12
+statement error (22023) level for lz4 must be between -65536 and 12
 COPY integers TO '${__TEST_DIR__}/compress_level.parquet' (FORMAT 'parquet', CODEC LZ4_RAW, COMPRESSION_LEVEL -65537);
 
 # a view keeps the order of range: serened's tables keep no insertion order

@@ -32,7 +32,7 @@ phase
 refreshing index
 
 connection canceled
-statement async error canceling
+statement async error (57014) canceling
 REINDEX INDEX rcw_idx;
 
 connection default

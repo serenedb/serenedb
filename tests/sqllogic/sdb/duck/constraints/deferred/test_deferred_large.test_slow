@@ -8,7 +8,7 @@ CREATE TABLE t(i INTEGER PRIMARY KEY DEFERRED, j INTEGER);
 
 # a duplicate across chunks
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO t SELECT range, range FROM range(5000) UNION ALL SELECT 4999, 0;
 
 query
@@ -36,7 +36,7 @@ statement ok
 CREATE TABLE parallel(i BIGINT PRIMARY KEY DEFERRED);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO parallel SELECT range % 1000000 FROM range(1000001);
 
 query
@@ -48,7 +48,7 @@ statement ok
 INSERT INTO parallel SELECT range FROM range(1000000);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 INSERT INTO parallel SELECT range FROM range(999999, 1000500);
 
 query
@@ -70,7 +70,7 @@ statement ok
 INSERT INTO bulk SELECT range FROM range(299999, 300001);
 
 # DUCKDB_ERROR: Failed to commit: PRIMARY KEY or UNIQUE constraint violation: duplicate key
-statement error
+statement error (23505)
 COMMIT;
 
 query

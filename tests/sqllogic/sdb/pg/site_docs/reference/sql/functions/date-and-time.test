@@ -75,7 +75,7 @@ leap_day	time_of_day	local_timestamp	berlin_timestamp
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22008)
 SELECT make_date(2023, 2, 29);
 ----
 db error: ERROR: Date out of range: 2023-2-29
@@ -234,7 +234,7 @@ centuries	decades	quarters	week	minutes	milliseconds	count_and_unit
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT INTERVAL '1 dow';
 ----
 db error: ERROR: extract specifier "dow" not supported for interval
@@ -416,7 +416,7 @@ hour	minute	second	seconds_since_midnight	interval_month	interval_year
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 SELECT date_part('year', TIME '13:45:30');
 ----
 db error: ERROR: "time" units "year" not recognized
@@ -760,7 +760,7 @@ days
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SELECT ts
 FROM generate_series(TIMESTAMP '2024-02-29', TIMESTAMP 'infinity', INTERVAL '1 day') AS days(ts);
 ----
@@ -1102,7 +1102,7 @@ read_two_hours_west	same_with_minutes	shown_east_of_utc
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SELECT TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE '0200';
 ----
 db error: ERROR: Unknown TimeZone '0200'!
@@ -1304,7 +1304,7 @@ local_timestamp	with_offset	with_zone_name	with_abbreviation
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT strptime('next Tuesday', '%d/%m/%Y');
 ----
 db error: ERROR: Could not parse string "next Tuesday" according to format specifier "%d/%m/%Y"
@@ -1456,19 +1456,19 @@ utc_bucket	session_hour
 statement ok
 RESET TimeZone;
 
-statement error
+statement error (0A000)
 SELECT date_part('timezone', DATE '2024-02-29');
 ----
 db error: ERROR: "date" units "timezone" not recognized
 
 
-statement error
+statement error (0A000)
 SELECT date_part('dow', INTERVAL '10 days');
 ----
 db error: ERROR: "interval" units "dow" not recognized
 
 
-statement error
+statement error (42883)
 SELECT make_interval(hours => 1.5);
 ----
 db error: ERROR: Macro make_interval() does not support the supplied arguments. You might need to add explicit type casts.
@@ -1522,13 +1522,13 @@ SELECT
 iso_year_start	interval_first	number_first
 2025-12-29 00:00:00	2024-03-01 00:00:00	2 days 12:00:00
 
-statement error
+statement error (42883)
 SELECT TIMESTAMP '2024-02-29 09:00:00' AT TIME ZONE INTERVAL '2 hours';
 ----
 db error: ERROR: No function matches the given name and argument types 'timezone(INTERVAL, TIMESTAMP)'. <slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT TIMESTAMPTZ '2024-02-29 09:00:00+00' AT TIME ZONE INTERVAL '2 hours';
 ----
 db error: ERROR: No function matches the given name and argument types 'timezone(INTERVAL, TIMESTAMP WITH TIME ZONE)'. <slt:ignore>

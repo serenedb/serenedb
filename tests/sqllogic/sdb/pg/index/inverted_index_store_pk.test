@@ -36,7 +36,7 @@ id	body
 3	pudge plays again
 
 # The flat pk halves are glob-only; a single-file view stores a scalar pk.
-statement error
+statement error (0A000)
 SELECT file_index, row_number, id FROM spk_idx ORDER BY id;
 ----
 db error: ERROR: column "file_index" is only served by glob-backed inverted indexes
@@ -60,14 +60,14 @@ id
 3
 
 # Non-INCLUDE'd columns need the PK to map hits back -- rejected up front.
-statement error
+statement error (0A000)
 SELECT body FROM spk_np WHERE body @@ ts_phrase('pudge');
 ----
 db error: ERROR: inverted index "spk_np" was created WITH (store_pk = 'none'), so it does not store row PKs and hits cannot be mapped back to source rows; select only INCLUDE'd columns, counts or scores through this index
 
 
 # store_pk = 'none' declares no PK column at all.
-statement error
+statement error (42703)
 SELECT generated_pk FROM spk_np;
 ----
 db error: ERROR: Referenced column "generated_pk" not found in FROM clause!
@@ -87,7 +87,7 @@ SELECT sum(c) FROM spk_gvi;
 sum
 3
 
-statement error
+statement error (0A000)
 SELECT body FROM spk_gvi;
 ----
 db error: ERROR: materialising real columns from this view-backed inverted index is not yet supported -- view body must be a simple `SELECT * FROM <reader>(literal_args)` over a recognised fast-path source (read_parquet/csv/json/...)
@@ -139,7 +139,7 @@ id	body
 10	pudge goes mid
 20	pudge plays again
 
-statement error
+statement error (22023)
 CREATE INDEX spk_glob_bad ON spk_glob_v USING inverted(body store_pk_en) WITH (store_pk = 'i64');
 ----
 db error: ERROR: store_pk = 'i64' requires a single-part row key; this index's key is (file_index, row)
@@ -156,7 +156,7 @@ id	body
 3	pudge plays again
 
 
-statement error
+statement error (22023)
 CREATE INDEX spk_glob_bad2 ON spk_glob_v USING inverted(body store_pk_en) WITH (store_pk = 'i256');
 ----
 db error: ERROR: store_pk must be one of none/auto/i64/i64i64 (or true/false), got 'i256'

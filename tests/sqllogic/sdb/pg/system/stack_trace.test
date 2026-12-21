@@ -30,13 +30,13 @@ io_stacks	workers
 t	t
 
 
-statement error
+statement error (22023)
 SET sdb_stack_trace_timeout = 0;
 ----
 db error: ERROR: invalid value for parameter "sdb_stack_trace_timeout": "0"
 
 
-statement error
+statement error (22023)
 SET sdb_stack_trace_timeout = 10001;
 ----
 db error: ERROR: invalid value for parameter "sdb_stack_trace_timeout": "10001": it must be at most 10000
@@ -55,7 +55,7 @@ CREATE ROLE stack_trace_plain LOGIN PASSWORD 'stack_trace_pw';
 
 
 connection plain user=stack_trace_plain password=stack_trace_pw
-statement error
+statement error (42501)
 SELECT * FROM sdb_stack_trace();
 ----
 db error: ERROR: permission denied for function sdb_stack_trace

@@ -41,7 +41,7 @@ id	s	t
 2	t	t
 3	f	t
 
-statement error
+statement error (42804)
 SELECT array_fill(NULL, ARRAY[2]);
 ----
 db error: ERROR: could not determine polymorphic type because input has type unknown

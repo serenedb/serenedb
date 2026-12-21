@@ -53,7 +53,7 @@ SELECT count(*) FROM '${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.
 # a non-markdown file into a markdown one.
 #===================================================================
 
-statement error File is not a markdown file
+statement error (22023) File is not a markdown file
 SELECT * FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/data/vfs_decorated.png@HEAD');
 
 #===================================================================

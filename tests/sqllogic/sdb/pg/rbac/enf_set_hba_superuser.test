@@ -28,7 +28,7 @@ CREATE ROLE esh_vedernikoff LOGIN PASSWORD 'ved_pw';
 # A non-superuser cannot SET the ruleset ...
 connection c_ved user=esh_vedernikoff password=ved_pw
 skipif pg-wire-extended
-statement error
+statement error (42501)
 SET hba = 'host all all 0.0.0.0/0 scram-sha-256';
 ----
 db error: ERROR: permission denied to set parameter "hba"<slt:ignore>
@@ -37,7 +37,7 @@ db error: ERROR: permission denied to set parameter "hba"<slt:ignore>
 # ... nor RESET it.
 connection c_ved user=esh_vedernikoff password=ved_pw
 skipif pg-wire-extended
-statement error
+statement error (42501)
 RESET hba;
 ----
 db error: ERROR: permission denied to set parameter "hba"<slt:ignore>

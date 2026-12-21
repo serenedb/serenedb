@@ -63,7 +63,7 @@ foreach suffix,path,value s,v.n,{'n':42::VARIANT} m,v.value,MAP{'key':42::VARIAN
 statement ok
 ALTER TABLE my_datalake.default_${__DATABASE__}.unknown_variant_${suffix} ALTER COLUMN ${path} TYPE VARIANT;
 
-statement error ColumnWriter of type 'VARIANT' requires a transform, but is not a root column
+statement error (0A000) ColumnWriter of type 'VARIANT' requires a transform, but is not a root column
 INSERT INTO my_datalake.default_${__DATABASE__}.unknown_variant_${suffix} VALUES (2, ${value});
 
 statement ok

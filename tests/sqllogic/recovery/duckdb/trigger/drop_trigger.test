@@ -35,7 +35,7 @@ statement ok
 DROP TRIGGER IF EXISTS my_trigger ON t1;
 
 # DROP without IF EXISTS on non-existent trigger should error
-statement error does not exist
+statement error (42704) does not exist
 DROP TRIGGER my_trigger ON t1;
 
 # --- Drop one trigger, keep the other ---

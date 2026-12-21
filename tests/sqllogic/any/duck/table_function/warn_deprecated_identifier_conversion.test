@@ -20,7 +20,7 @@ statement ok
 SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
 
 skipif duckdb
-statement error
+statement error (42704)
 SET table_function_identifier_conversion='ENABLE_IMPLICIT_STRING';
 ----
 db error: ERROR: unrecognized configuration parameter "table_function_identifier_conversion"

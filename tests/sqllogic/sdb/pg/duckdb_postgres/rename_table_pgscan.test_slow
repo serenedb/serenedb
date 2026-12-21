@@ -30,7 +30,7 @@ id	val
 1	clickclack
 2	deadinside
 
-statement error
+statement error (42P01)
 SELECT id FROM rnt_${__DATABASE__}.rntpg_ved.pudge;
 
 statement ok

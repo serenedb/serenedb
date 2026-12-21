@@ -14,7 +14,7 @@ INSERT INTO test VALUES
 	([ROW(2, 2)])
 
 # attempt to rename 'element' from the list
-statement error Cannot rename field "element" from column "s" - can only rename fields inside a struct
+statement error (42804) Cannot rename field "element" from column "s" - can only rename fields inside a struct
 ALTER TABLE test RENAME COLUMN s.element TO not_element
 
 statement ok

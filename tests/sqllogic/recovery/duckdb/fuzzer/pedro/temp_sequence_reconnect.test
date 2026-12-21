@@ -9,7 +9,7 @@ statement ok
 CREATE SEQUENCE t1;
 
 # serened's tables and sequences share one namespace, as PostgreSQL's do, so the name t1 is taken
-statement error
+statement error (42P07)
 CREATE TABLE t1 (
 	c1 INT,
 	CHECK(nextval('t1'))
@@ -22,7 +22,7 @@ statement ok
 CREATE TEMP SEQUENCE t1;
 
 # there is no table t1, as above
-statement error
+statement error (42P01)
 ALTER TABLE t1 ADD c0 INT;
 ----
 db error: ERROR: Table with name t1 does not exist!
@@ -42,7 +42,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # there is no table t1, as above
-statement error
+statement error (42P01)
 INSERT INTO t1 VALUES (1,1);
 ----
 db error: ERROR: Table with name t1 does not exist!

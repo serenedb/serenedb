@@ -12,7 +12,7 @@ INSERT INTO t0(c0) VALUES (0);
 statement ok
 CREATE VIEW v0(c0) AS SELECT 1 FROM t0;
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT * FROM v0 ORDER BY 'a';
 
 statement ok

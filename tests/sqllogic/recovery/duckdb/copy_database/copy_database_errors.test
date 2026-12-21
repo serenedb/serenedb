@@ -20,5 +20,5 @@ statement ok
 INSERT INTO db1.test VALUES (42, 84, 'hello')
 
 # we cannot copy from the same database to the same database
-statement error FROM and TO databases are the same
+statement error (22023) FROM and TO databases are the same
 COPY FROM DATABASE db1 TO db1

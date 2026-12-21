@@ -66,11 +66,11 @@ id	NULL
 name	NULL
 payload	NULL
 
-statement error Column with name 'missing' does not exist on the table 'comment_table', COMMENT ON COLUMN failed
+statement error (42703) Column with name 'missing' does not exist on the table 'comment_table', COMMENT ON COLUMN failed
 COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.missing IS 'nope';
 
 # Nested struct fields are not supported by COMMENT ON COLUMN yet. The parser
 # only supports relation qualification plus a single column identifier.
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error.*Too many qualifications found.*|.*Parser Error.*Invalid column reference.*)
-statement error
+statement error (42601)
 COMMENT ON COLUMN my_datalake.default_${__DATABASE__}.comment_table.payload.city IS 'nested city';

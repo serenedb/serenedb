@@ -32,7 +32,7 @@ Invalid Input Error: Malformed JSON in file "<slt:ignore>/scalars_bad.json", at 
 
 # DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/scalars_bad.json", at byte 1 in record/value 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_json('${__TEST_DIR__}/scalars_bad.json');
 
 
@@ -56,7 +56,7 @@ Invalid Input Error: Malformed JSON in file "<slt:ignore>/unclosed.json", at byt
 
 # DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/unclosed.json", at byte 9 in record/value 3: unexpected character.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_json('${__TEST_DIR__}/unclosed.json', format := 'array', columns := {a: 'INTEGER'}, records := true);
 
 
@@ -72,5 +72,5 @@ Invalid Input Error: Malformed JSON in file "<slt:ignore>/trailing_backslash.jso
 
 # DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/trailing_backslash.json", at byte 10 in record/value 2: unexpected end of data.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_json('${__TEST_DIR__}/trailing_backslash.json', format := 'unstructured', columns := {a: 'VARCHAR'}, records := true);

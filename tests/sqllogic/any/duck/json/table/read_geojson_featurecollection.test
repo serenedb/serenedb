@@ -60,7 +60,7 @@ SELECT count(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojso
 3
 
 # Members of the FeatureCollection other than "features" are not exposed as columns
-statement error
+statement error (42703)
 SELECT name AS n, "type" FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/features.geojson');
 ----
 <REGEX>:.*type.*

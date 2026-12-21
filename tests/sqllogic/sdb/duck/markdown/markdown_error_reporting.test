@@ -10,7 +10,7 @@ statement ok
 LOAD markdown
 
 # DUCKDB_ERROR: <slt:ignore>Error reading Markdown file data/markdown/md/invalid_utf8.md<slt:ignore>
-statement error
+statement error (22021)
 SELECT content FROM read_markdown(['${TEST_RESOURCES}/duckdb/data/markdown/md/invalid_utf8.md', '${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md']);
 
 

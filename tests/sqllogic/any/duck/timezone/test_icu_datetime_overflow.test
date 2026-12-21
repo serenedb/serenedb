@@ -11,19 +11,19 @@ SET TimeZone='UTC';
 # The intermediate values overflow well before the result does, so these are all errors
 # even though the interval itself is representable.
 
-statement error
+statement error (22008)
 SELECT '2000-01-01 00:00:00+00'::TIMESTAMPTZ - INTERVAL 2147483647 MONTH;
 ----
 <REGEX>:.*(out of range|overflow).*
 
 
-statement error
+statement error (22008)
 SELECT date_add('2000-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL 2147483647 MONTH);
 ----
 <REGEX>:.*(out of range|overflow).*
 
 
-statement error
+statement error (22008)
 SELECT date_add('2000-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL (-2147483648) MONTH);
 ----
 <REGEX>:.*(out of range|overflow).*
@@ -36,7 +36,7 @@ foreach cal gregorian buddhist roc iso8601 coptic ethiopic ethiopic-amete-alem p
 statement ok
 SET Calendar='${cal}';
 
-statement error
+statement error (22008)
 SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL 2147483647 MONTH);
 ----
 <REGEX>:.*(out of range|overflow|13 month calendars).*
@@ -65,7 +65,7 @@ SELECT date_part(['decade','timezone'], '294247-01-10 04:00:54.775806+00'::TIMES
 
 # DUCKDB_ERROR: <REGEX>:.*(Conversion|out of range|Out of Range).*
 skipif duckdb
-statement error
+statement error (22008)
 SELECT date_part(['decade','timezone'], '294247-01-10 04:00:54.775806+00'::TIMESTAMPTZ);
 
 
@@ -98,13 +98,13 @@ SELECT '2000-01-01 00:00:00+00'::TIMESTAMPTZ - INTERVAL 1 MONTH;
 # A failure part way through a multi-field addition must survive the rest of the sequence
 # instead of being cleared by the field that follows it.
 
-statement error
+statement error (22008)
 SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL '2147483647 months 5 days 3 hours');
 ----
 <REGEX>:.*(out of range|overflow|13 month calendars).*
 
 
-statement error
+statement error (22008)
 SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL '-2147483648 months -5 days -3 hours');
 ----
 <REGEX>:.*(out of range|overflow|13 month calendars).*

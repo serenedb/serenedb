@@ -13,7 +13,7 @@ statement ok
 DROP TRIGGER IF EXISTS nope ON dtr;
 
 
-statement error
+statement error (42704)
 DROP TRIGGER nope ON dtr;
 ----
 db error: ERROR: Trigger with name "nope" does not exist on table "dtr"

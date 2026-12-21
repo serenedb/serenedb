@@ -30,5 +30,5 @@ NULL
 {"(a,1)"}
 {"(x,5)","(y,6)"}
 
-statement error can't be cast to the destination type
+statement error (22P02) can't be cast to the destination type
 SELECT CAST('{null=1,k=2}' AS MAP(VARCHAR, INTEGER));

@@ -9,7 +9,7 @@ statement ok
 SET Calendar = 'gregorian';
 
 # DUCKDB_ERROR: Unknown TimeZone
-statement error
+statement error (22023)
 SET TimeZone = 'Europe/Duck';
 
 statement ok

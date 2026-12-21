@@ -1,6 +1,6 @@
 # description: Test old_implicit_cast setting
 
-statement error foobar
+statement error (42703) foobar
 with test_data as (
   select 'foo' as a
 )

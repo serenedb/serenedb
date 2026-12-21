@@ -15,7 +15,7 @@ INSERT INTO tmp_edges
 
 # PostgreSQL refuses to update a row twice in one statement
 skipif duckdb
-statement error
+statement error (21000)
 INSERT INTO tmp_edges
     from '${TEST_RESOURCES}/duckdb/data/parquet-testing/upsert_bug.parquet'
     ON CONFLICT DO UPDATE SET

@@ -162,7 +162,7 @@ column1	column2	column3
 
 
 skipif serenedb # DuckDB supports integer to boolean implicit cast
-query error
+query error (42804)
 SELECT 1 AND 2;
 ----
 db error: ERROR: argument of AND must be type boolean, not type integer
@@ -1041,7 +1041,7 @@ SELECT '123' + 123;
 
 
 # TODO better error message
-query error
+query error (42725)
 SELECT '123' + '123';
 
 

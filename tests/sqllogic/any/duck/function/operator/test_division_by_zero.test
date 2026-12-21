@@ -19,13 +19,13 @@ foreach type TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER
 endloop
 
 # aliases
-statement error
+statement error (22012)
 SELECT divide(7, 0)
 ----
 <REGEX>:.*Division by zero.*
 
 
-statement error
+statement error (22012)
 SELECT mod(7, 0)
 ----
 <REGEX>:.*Division by zero.*
@@ -35,7 +35,7 @@ SELECT mod(7, 0)
 statement ok
 SET integer_division=true;
 
-statement error
+statement error (22012)
 SELECT 7 / 0
 ----
 <REGEX>:.*Division by zero.*
@@ -50,19 +50,19 @@ SET ieee_floating_point_ops=false;
 
 foreach type FLOAT DOUBLE
 
-statement error
+statement error (22012)
 SELECT 7.5::${type} / 0::${type}
 ----
 <REGEX>:.*Division by zero.*
 
 
-statement error
+statement error (22012)
 SELECT 7.5::${type} % 0::${type}
 ----
 <REGEX>:.*Division by zero.*
 
 
-statement error
+statement error (22012)
 SELECT 7.5::${type} / i::${type} FROM numbers
 ----
 <REGEX>:.*Division by zero.*
@@ -104,7 +104,7 @@ onlyif duckdb
 statement ok
 SET error_on_division_by_zero=true;
 
-statement error
+statement error (22012)
 SELECT 7 // 0
 ----
 <REGEX>:.*Division by zero.*

@@ -62,7 +62,7 @@ USE triggerdb;
 
 # the body dependency on `log` must still be tracked after reload
 # DUCKDB_ERROR: <REGEX>:.*trigger "tr" on table "t" depends on table "log".*
-statement error
+statement error (2BP01)
 DROP TABLE log RESTRICT;
 
 
@@ -86,7 +86,7 @@ statement ok
 DROP TABLE log_a RESTRICT;
 
 # DUCKDB_ERROR: <REGEX>:.*trigger "same" on table "b".*
-statement error
+statement error (2BP01)
 DROP TABLE log_b RESTRICT;
 
 

@@ -32,7 +32,7 @@ COPY (SELECT content || '\x0001'::BYTEA FROM read_blob('${__TEST_DIR__}/cbp.bin'
 TO '${__TEST_DIR__}/cbp_junk.bin' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_junk.bin' (FORMAT binary);
 ----
 db error: ERROR: received copy data after EOF marker
@@ -43,7 +43,7 @@ COPY (SELECT substr(content, 1, octet_length(content) - 7) FROM read_blob('${__T
 TO '${__TEST_DIR__}/cbp_cut.bin' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_cut.bin' (FORMAT binary);
 ----
 db error: ERROR: unexpected EOF in COPY data
@@ -63,7 +63,7 @@ COPY (
 ) TO '${__TEST_DIR__}/cbp_negative_count.bin' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_count.bin' (FORMAT binary);
 ----
 db error: ERROR: row field count is -2, expected 2
@@ -76,7 +76,7 @@ COPY (
 ) TO '${__TEST_DIR__}/cbp_negative_length.bin' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_length.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid field size
@@ -107,7 +107,7 @@ statement count 1
 COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_junk.bin')) TO '${__TEST_DIR__}/cbp_junk.bin.gz' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_junk.bin.gz' (FORMAT binary);
 ----
 db error: ERROR: received copy data after EOF marker
@@ -130,7 +130,7 @@ statement count 1
 COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_cut.bin')) TO '${__TEST_DIR__}/cbp_cut.bin.gz' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_cut.bin.gz' (FORMAT binary);
 ----
 db error: ERROR: unexpected EOF in COPY data
@@ -140,7 +140,7 @@ statement count 1
 COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_negative_count.bin')) TO '${__TEST_DIR__}/cbp_negative_count.bin.gz' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_count.bin.gz' (FORMAT binary);
 ----
 db error: ERROR: row field count is -2, expected 2
@@ -150,7 +150,7 @@ statement count 1
 COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cbp_negative_length.bin')) TO '${__TEST_DIR__}/cbp_negative_length.bin.gz' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative_length.bin.gz' (FORMAT binary);
 ----
 db error: ERROR: invalid field size
@@ -215,7 +215,7 @@ COPY (
 ) TO '${__TEST_DIR__}/cbp_negative.bin' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_dst FROM '${__TEST_DIR__}/cbp_negative.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid COPY file header (missing length)
@@ -225,7 +225,7 @@ statement ok
 CREATE TABLE cbp_three (id INTEGER, payload BYTEA, extra INTEGER);
 
 
-statement error
+statement error (22P04)
 COPY cbp_three FROM '${__TEST_DIR__}/cbp.bin' (FORMAT binary);
 ----
 db error: ERROR: row field count is 2, expected 3
@@ -275,7 +275,7 @@ COPY (SELECT content || '\x0001'::BYTEA FROM read_blob('${__TEST_DIR__}/cbp_mixe
 TO '${__TEST_DIR__}/cbp_mixed_junk.bin.zst' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_mixed_dst FROM '${__TEST_DIR__}/cbp_mixed_junk.bin.zst' (FORMAT binary);
 ----
 db error: ERROR: received copy data after EOF marker
@@ -286,7 +286,7 @@ COPY (SELECT substr(content, 1, octet_length(content) - 7) FROM read_blob('${__T
 TO '${__TEST_DIR__}/cbp_mixed_cut.bin.zst' (FORMAT blob);
 
 
-statement error
+statement error (22P04)
 COPY cbp_mixed_dst FROM '${__TEST_DIR__}/cbp_mixed_cut.bin.zst' (FORMAT binary);
 ----
 db error: ERROR: unexpected EOF in COPY data
@@ -484,7 +484,7 @@ COPY (SELECT content || '\x28b52ffd2006190000616263'::BYTEA FROM read_blob('${__
 TO '${__TEST_DIR__}/cbp_mixed_short_frame.bin.zst' (FORMAT blob, COMPRESSION 'none');
 
 
-statement error
+statement error (22P04)
 COPY cbp_mixed_dst FROM '${__TEST_DIR__}/cbp_mixed_short_frame.bin.zst' (FORMAT binary);
 ----
 db error: ERROR: Data corruption detected

@@ -223,7 +223,7 @@ INSERT INTO tesr_u VALUES ('DEF');
 
 
 connection plain
-statement error
+statement error (23505)
 INSERT INTO tesr_u VALUES ('def');
 ----
 db error: ERROR: duplicate key value violates unique constraint "tesr_u_lower"
@@ -241,7 +241,7 @@ INSERT INTO tesr_p VALUES ('DEF');
 
 
 connection plain
-statement error
+statement error (23505)
 INSERT INTO tesr_p VALUES ('def');
 ----
 db error: ERROR: duplicate key value violates unique constraint "tesr_p_lower"
@@ -267,7 +267,7 @@ DEF
 
 
 connection plain
-statement error
+statement error (23505)
 INSERT INTO tesr_n1.tesr_n2.tesr_u VALUES ('abc');
 ----
 db error: ERROR: duplicate key value violates unique constraint "tesr_nu_lower"
@@ -275,7 +275,7 @@ DETAIL: Key (lower(s))=(abc) already exists.
 
 
 connection plain
-statement error
+statement error (23505)
 INSERT INTO tesr_ix.tesr_u VALUES ('abc');
 ----
 db error: ERROR: duplicate key value violates unique constraint "tesr_iu_lower"
@@ -288,7 +288,7 @@ INSERT INTO tesr_xdb.public.tesr_xt VALUES (1, 1);
 
 
 connection plain
-statement error
+statement error (23514)
 INSERT INTO tesr_xdb.public.tesr_xt VALUES (-1, 1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_xt" with expression CHECK(<slt:ignore>.public.tesr_pos(a))
@@ -300,7 +300,7 @@ INSERT INTO public.tesr_mt VALUES (1, 1);
 
 
 connection plain
-statement error
+statement error (23514)
 INSERT INTO public.tesr_mt VALUES (-1, 1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_mt" with expression CHECK(tesr_app.tesr_ispos(c))
@@ -358,14 +358,14 @@ INSERT INTO public.tesr_nf VALUES (2, 2);
 
 
 connection plain
-statement error
+statement error (23514)
 INSERT INTO public.tesr_nf VALUES (-10, 3);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_nf" with expression CHECK((<slt:ignore>.tesr_n1.tesr_n2.tesr_f(a) > 0))
 
 
 connection plain
-statement error
+statement error (23514)
 INSERT INTO public.tesr_nf VALUES (3, -10);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_nf" with expression CHECK((<slt:ignore>.tesr_n1.tesr_n2.tesr_f(b) > 0))

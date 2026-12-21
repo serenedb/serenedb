@@ -344,7 +344,7 @@ count
 
 # Errors.
 
-statement error
+statement error (42P01)
 REINDEX INDEX no_such_idx;
 ----
 db error: ERROR: index "no_such_idx" does not exist
@@ -365,7 +365,7 @@ CREATE TABLE reindex_base_t (id INTEGER PRIMARY KEY, body TEXT);
 statement ok
 CREATE INDEX reindex_table_idx ON reindex_base_t USING inverted(body reindex_en);
 
-statement error
+statement error (0A000)
 REINDEX INDEX reindex_table_idx;
 ----
 db error: ERROR: REINDEX is only supported for view-backed inverted indexes

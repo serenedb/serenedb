@@ -6,13 +6,13 @@ CREATE TYPE address AS (
 );
 
 
-query error
+query error (42710)
 CREATE TYPE address AS (x INTEGER);
 ----
 db error: ERROR: <slt:ignore>"address" already exists<slt:ignore>
 
 
-query error
+query error (42701)
 CREATE TYPE bad_composite AS (x INTEGER, y VARCHAR, x BOOLEAN);
 
 
@@ -138,7 +138,7 @@ statement ok
 DROP TYPE address;
 
 
-query error
+query error (42704)
 DROP TYPE address;
 ----
 <slt:ignore>does not exist<slt:ignore>

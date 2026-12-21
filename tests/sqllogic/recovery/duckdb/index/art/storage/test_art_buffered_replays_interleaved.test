@@ -31,7 +31,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # DUCKDB_ERROR: <slt:ignore>Duplicate key "i: 12501" violates unique constraint.<slt:ignore>
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (12501);
 
 

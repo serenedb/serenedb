@@ -15,7 +15,7 @@ Binder Error: Constraints on generated columns are not supported yet
 
 # DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
 skipif duckdb
-statement error
+statement error (0A000)
 CREATE TABLE unit (
 	price INTEGER,
 	amount_sold AS (price) PRIMARY KEY,
@@ -36,7 +36,7 @@ Binder Error: Constraints on generated columns are not supported yet
 
 # DUCKDB_ERROR: Binder Error: Constraints on generated columns are not supported yet
 skipif duckdb
-statement error
+statement error (0A000)
 CREATE TABLE unit (
 	price INTEGER,
 	amount_sold AS (price),
@@ -65,5 +65,5 @@ INSERT INTO tbl VALUES (5);
 
 # DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
 skipif duckdb
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (5);

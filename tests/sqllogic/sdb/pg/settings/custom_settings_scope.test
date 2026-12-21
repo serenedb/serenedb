@@ -1,10 +1,10 @@
-statement error
+statement error (55P02)
 SET GLOBAL csc.tenant = 'acme';
 ----
 db error: ERROR: option "csc.tenant" cannot be set globally
 
 
-statement error
+statement error (55P02)
 RESET GLOBAL csc.tenant;
 ----
 db error: ERROR: option "csc.tenant" cannot be set globally

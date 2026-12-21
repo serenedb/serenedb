@@ -90,7 +90,7 @@ SELECT part_col, value_col, value2_col FROM parquet_scan('${__TEST_DIR__}/partit
 0	4	8
 
 # a file already exist, throw error
-statement error Directory
+statement error (58P02) Directory
 COPY test TO '${__TEST_DIR__}/partitioned4' (FORMAT PARQUET, PARTITION_BY part_col);
 
 # Trailing slash ist auch gut!
@@ -107,12 +107,12 @@ SELECT part_col, value_col, value2_col FROM '${__TEST_DIR__}/partitioned5/part_c
 0	4	8
 
 # Cannot use the USE_TMP_FILE option simulatiously with partitioning
-statement error Can't combine USE_TMP_FILE and PARTITIONED BY for COPY
+statement error (0A000) Can't combine USE_TMP_FILE and PARTITIONED BY for COPY
 COPY test TO '${__TEST_DIR__}/partitioned6' (FORMAT PARQUET, PARTITION_BY part_col, USE_TMP_FILE TRUE);
 
 # Technically it doesn't really matter, as currently out parition_by behaves similarly, but for clarity user should just
 # EITHER use partition_by or per_thread_output.
-statement error Can't combine PER_THREAD_OUTPUT and PARTITIONED BY for COPY
+statement error (0A000) Can't combine PER_THREAD_OUTPUT and PARTITIONED BY for COPY
 COPY test TO '${__TEST_DIR__}/partitioned6' (FORMAT PARQUET, PARTITION_BY part_col, PER_THREAD_OUTPUT TRUE);
 
 # partitioning csv files is also a thing

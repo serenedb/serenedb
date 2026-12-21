@@ -102,7 +102,7 @@ statement ok
 create table my_datalake.default_${__DATABASE__}.test_horizon_mixed_empty_create (id int, label varchar);
 
 # Can't insert into another table, multi-table commits are disabled
-statement error Iceberg REST Catalog cannot commit this transaction atomically because it would require multiple table commit requests without atomic multi-table commit support
+statement error (0A000) Iceberg REST Catalog cannot commit this transaction atomically because it would require multiple table commit requests without atomic multi-table commit support
 insert into my_datalake.default_${__DATABASE__}.test_horizon_mixed_existing values (3, 'mixed');
 
 statement ok
@@ -157,7 +157,7 @@ begin transaction;
 statement ok
 insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_a values (11, 'tx');
 
-statement error
+statement error (0A000)
 insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_b values (22, 'tx');
 ----
 <REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*
@@ -177,7 +177,7 @@ begin transaction;
 statement ok
 insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_a values (11, 'tx');
 
-statement error
+statement error (0A000)
 alter table my_datalake.default_${__DATABASE__}.test_horizon_guard_a rename to test_horizon_guard_d;
 ----
 <REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*
@@ -195,7 +195,7 @@ begin transaction;
 statement ok
 insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_a values (11, 'tx');
 
-statement error
+statement error (0A000)
 drop table my_datalake.default_${__DATABASE__}.test_horizon_guard_a;
 ----
 <REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*
@@ -213,7 +213,7 @@ begin transaction;
 statement ok
 alter table my_datalake.default_${__DATABASE__}.test_horizon_guard_a rename to test_horizon_guard_d;
 
-statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+statement error (0A000) Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
 insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_d values (44, 'tx');
 
 statement ok
@@ -228,7 +228,7 @@ begin transaction;
 statement ok
 drop table my_datalake.default_${__DATABASE__}.test_horizon_guard_c;
 
-statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+statement error (0A000) Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
 insert into my_datalake.default_${__DATABASE__}.test_horizon_guard_b values (33, 'tx');
 
 statement ok
@@ -244,7 +244,7 @@ statement ok
 create table my_datalake.default_${__DATABASE__}.test_horizon_guard_d as
 select 4 as id, 'new' as label;
 
-statement error
+statement error (0A000)
 alter table my_datalake.default_${__DATABASE__}.test_horizon_guard_d rename to test_horizon_guard_d_renamed;
 ----
 <REGEX>:.*Iceberg REST Catalog cannot commit this transaction atomically.*

@@ -7,19 +7,19 @@ control substitution on
 
 foreach unit ms_negative us_past_day ns_past_day
 
-statement error is outside of a day
+statement error (22008) is outside of a day
 SELECT t FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_time_${unit}.parquet'
 
-statement error is outside of a day
+statement error (22008) is outside of a day
 SELECT stats_min, stats_max FROM parquet_metadata('${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_time_${unit}.parquet')
 
 endloop
 
-statement error Parquet time -1 is outside of a day
+statement error (22008) Parquet time -1 is outside of a day
 SELECT t FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_time_ms_negative.parquet'
 
-statement error Parquet time 86400000001 is outside of a day
+statement error (22008) Parquet time 86400000001 is outside of a day
 SELECT t FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_time_us_past_day.parquet'
 
-statement error Parquet time 86400000000001 is outside of a day
+statement error (22008) Parquet time 86400000000001 is outside of a day
 SELECT t FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/broken/broken_time_ns_past_day.parquet'

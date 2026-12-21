@@ -46,15 +46,15 @@ SELECT "a42aa", "b84bb", "c126cc" FROM (SELECT MIN(COLUMNS('([a-z])(\d+)')) AS "
 42	84	126
 
 # unterminated escape \
-statement error Backslashes must either be escaped or followed by a number
+statement error (22025) Backslashes must either be escaped or followed by a number
 SELECT MIN(COLUMNS('([a-z])\d+')) AS "\" FROM numerics
 
 # invalid backslash code \
-statement error Backslashes must either be escaped or followed by a number
+statement error (22025) Backslashes must either be escaped or followed by a number
 SELECT MIN(COLUMNS('([a-z])\d+')) AS "\a" FROM numerics
 
 # no regex is supplied - cannot use \1
-statement error no regex is supplied
+statement error (22025) no regex is supplied
 SELECT MIN(COLUMNS(*)) AS "min_\1" FROM numerics
 
 # generated columns

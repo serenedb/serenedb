@@ -12,7 +12,7 @@ SELECT path_join('dir/subdir', '../sibling');
 ----
 dir/sibling
 
-statement error incompatible paths
+statement error (22023) incompatible paths
 SELECT path_join('dir', '/abs/path');
 
 query
@@ -60,21 +60,21 @@ SELECT path_join('s3://foo', '../..');
 ----
 s3://foo/
 
-statement error incompatible paths
+statement error (22023) incompatible paths
 SELECT path_join('s3://foo', '/foo');
 
-statement error incompatible paths
+statement error (22023) incompatible paths
 SELECT path_join('/foo', 's3://foo');
 
-statement error incompatible paths
+statement error (22023) incompatible paths
 SELECT path_join('s3://foo', 'az://foo');
 
-statement error incompatible paths
+statement error (22023) incompatible paths
 SELECT path_join('dir', '/abs/path');
 
 # empty and NULL checks
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT path_join();
 
 # base relative path normalized to '.'
@@ -136,5 +136,5 @@ SELECT path_join('file://localhost', 'a/b');
 ----
 file://localhost/a/b
 
-statement error only supports localhost authority
+statement error (22023) only supports localhost authority
 SELECT path_join('file://otherhost');

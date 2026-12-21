@@ -6,7 +6,7 @@ control substitution on
 
 foreach target TIMETZ TIMESTAMPTZ TIMESTAMPTZ_NS
 
-statement error
+statement error (22P02)
 SELECT CAST('garbage'::VARIANT AS ${target})
 
 query
@@ -16,7 +16,7 @@ NULL
 
 endloop
 
-statement error
+statement error (22P02)
 SELECT CAST('23:59:59+16:00'::VARIANT AS TIMETZ)
 
 query

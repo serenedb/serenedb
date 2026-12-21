@@ -52,7 +52,7 @@ SELECT * FROM (WITH cte AS (SELECT 42, 41 AS x) SELECT * FROM cte) v1(a);
 42	41
 
 # too many aliases: fails
-statement error
+statement error (42P10)
 SELECT * FROM (WITH cte AS (SELECT 42, 41 AS x) SELECT * FROM cte) v1(a, b, c);
 
 statement ok
@@ -68,7 +68,7 @@ statement ok
 INSERT INTO test VALUES (13, 22)
 
 # select single tuple only in scalar subquery
-statement error More than one row returned by a subquery
+statement error (21000) More than one row returned by a subquery
 SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte)
 
 onlyif duckdb
@@ -83,7 +83,7 @@ SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte) IN (462, 504, 5
 t
 
 skipif duckdb
-query error
+query error (21000)
 SELECT (WITH cte AS (SELECT a * 42 FROM test) SELECT * FROM cte) IN (462, 504, 546)
 ----
 db error: ERROR: More than one row returned by a subquery used as an expression - scalar subqueries can only return a single row.

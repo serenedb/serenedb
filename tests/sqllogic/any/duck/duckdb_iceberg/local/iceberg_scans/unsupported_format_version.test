@@ -4,13 +4,13 @@ control substitution on
 
 # description: tables with a format version above the highest supported one are refused instead of read as an older version
 
-statement error
+statement error (0A000)
 SELECT * FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/format_version_4/metadata/v1.metadata.json');
 ----
 <REGEX>:.*Iceberg format-version 4 is not supported, the highest supported version is 3.*
 
 
-statement error
+statement error (0A000)
 SELECT * FROM iceberg_metadata('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/format_version_4/metadata/v1.metadata.json');
 ----
 <REGEX>:.*Iceberg format-version 4 is not supported, the highest supported version is 3.*

@@ -91,7 +91,7 @@ SELECT id, num FROM read_json('${__TEST_DIR__}/pushdown_errors.json', columns = 
 ----
 3	30
 
-statement error
+statement error (22P02)
 SELECT id, num FROM read_json('${__TEST_DIR__}/pushdown_errors.json', columns = {'id': 'INTEGER', 'name': 'VARCHAR', 'num': 'INTEGER'}) WHERE id = 2
 ----
 <REGEX>:.*JSON transform error.*line 2.*
@@ -103,13 +103,13 @@ SELECT id, num FROM read_json('${__TEST_DIR__}/pushdown_errors.json', columns = 
 2	NULL
 3	30
 
-statement error
+statement error (22P02)
 SELECT id FROM read_json('${__TEST_DIR__}/pushdown_errors.json', columns = {'id': 'INTEGER', 'name': 'VARCHAR', 'num': 'INTEGER'}) WHERE num > 5
 ----
 <REGEX>:.*JSON transform error.*line 2.*
 
 
-statement error
+statement error (22P02)
 SELECT id, num FROM read_json('${__TEST_DIR__}/pushdown_errors.json', columns = {'id': 'INTEGER', 'name': 'VARCHAR', 'num': 'INTEGER'}) WHERE id >= 1
 ----
 <REGEX>:.*JSON transform error.*line 2.*

@@ -67,7 +67,7 @@ column1	column2	column3
 4	5	6
 
 
-statement error
+statement error (42601)
 select * from (values(1,2,3))
 union all
 select * from (values(1,2))
@@ -129,7 +129,7 @@ coalesce
 2
 
 
-statement error
+statement error (42703)
 select ddss
 ----
 db error: ERROR: column "ddss" does not exist

@@ -25,14 +25,14 @@ statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_search_commit_before_irs:parked';
 
 connection deleter
-statement async error
+statement async error (40001)
 DELETE FROM tcl WHERE id = 1;
 ----
 db error: ERROR: could not serialize access due to concurrent update
 
 
 connection other
-statement async error
+statement async error (40001)
 TRUNCATE tcl;
 ----
 db error: ERROR: could not serialize access due to concurrent update

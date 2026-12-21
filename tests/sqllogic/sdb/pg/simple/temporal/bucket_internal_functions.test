@@ -1,187 +1,187 @@
 statement ok
 SET TimeZone = 'Etc/UTC';
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_bucket(TIMESTAMPTZ '2025-03-09 07:41:23.456789+00', 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_bucket(TIMESTAMP_NS '2025-03-09 07:41:23.456789123', 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_bucket(TIME '07:41:23.456789', 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', -3600000000, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_month_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_month_bucket(TIMESTAMPTZ '2025-03-09 07:41:23.456789+00', -1, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_month_bucket(TIMESTAMP_NS '2025-03-09 07:41:23.456789123', 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_unbucket(0, 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_unbucket_tz(1, -1, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_month_unbucket(1, 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_month_unbucket_tz(1, -1, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_date_trunc_unbucket_time(1, 0, 0);
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22008)
 SELECT __internal_date_trunc_unbucket(9223372036854775807, 9223372036854775807, 0);
 ----
 db error: ERROR: Bucket 9223372036854775807 of width 9223372036854775807 is out of range
 
 
-statement error
+statement error (22008)
 SELECT __internal_date_trunc_unbucket(1, 9223372036854775807, 9223372036854775807);
 ----
 db error: ERROR: Bucket 1 of width 9223372036854775807 is out of range
 
 
-statement error
+statement error (22008)
 SELECT __internal_date_trunc_month_unbucket(9223372036854775807, 1, 0);
 ----
 db error: ERROR: Date and time not in timestamp range
 
 
-statement error
+statement error (22008)
 SELECT __internal_date_trunc_unbucket_time(9223372036854775807, 1, 0);
 ----
 db error: ERROR: Bucket 9223372036854775807 of width 1 is not a time of day
 
 
-statement error
+statement error (22008)
 SELECT __internal_date_trunc_unbucket_time(86400000000, 1, 0);
 ----
 db error: ERROR: Bucket 86400000000 of width 1 is not a time of day
 
 
-statement error
+statement error (22008)
 SELECT __internal_date_trunc_unbucket_time(-1, 1, 0);
 ----
 db error: ERROR: Bucket -1 of width 1 is not a time of day
 
 
-statement error
+statement error (22023)
 SELECT __internal_time_of_day_bucket(TIMESTAMP '2025-03-09 07:41:23.456789', 0);
 ----
 db error: ERROR: Time of day bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_time_of_day_bucket(TIMESTAMP_NS '2025-03-09 07:41:23.456789123', -1);
 ----
 db error: ERROR: Time of day bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_month_name(0);
 ----
 db error: ERROR: Month bucket 0 outside 1..12
 
 
-statement error
+statement error (22023)
 SELECT __internal_month_name(13);
 ----
 db error: ERROR: Month bucket 13 outside 1..12
 
 
-statement error
+statement error (22023)
 SELECT __internal_month_name(9223372036854775807);
 ----
 db error: ERROR: Month bucket 9223372036854775807 outside 1..12
 
 
-statement error
+statement error (22023)
 SELECT __internal_day_name(7);
 ----
 db error: ERROR: Day bucket 7 outside 0..6
 
 
-statement error
+statement error (22023)
 SELECT __internal_day_name(-1);
 ----
 db error: ERROR: Day bucket -1 outside 0..6
 
 
-statement error
+statement error (22023)
 SELECT __internal_icu_date_trunc_bucket('era', TIMESTAMPTZ '2025-03-09 07:41:23.456789+00');
 ----
 db error: ERROR: Time zone bucket functions do not support this part
 
 
-statement error
+statement error (22023)
 SELECT __internal_icu_date_trunc_bucket('week', TIMESTAMPTZ '2025-03-09 07:41:23.456789+00', 0, 0);
 ----
 db error: ERROR: Time zone bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_icu_time_of_day_bucket(TIMESTAMPTZ '2025-03-09 07:41:23.456789+00', 0);
 ----
 db error: ERROR: Time of day bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_icu_cyclic_bucket('hour', TIMESTAMPTZ '2025-03-09 07:41:23.456789+00');
 ----
 db error: ERROR: Time zone cyclic buckets support month and dow
 
 
-statement error
+statement error (22023)
 SELECT __internal_icu_date_trunc_unbucket('era', 0);
 ----
 db error: ERROR: Time zone bucket functions do not support this part
@@ -261,13 +261,13 @@ SELECT count(*) AS rows, sum(__internal_date_trunc_bucket(ts, width, anchor)) AS
 rows	total
 400	100790586
 
-statement error
+statement error (22023)
 SELECT sum(__internal_date_trunc_bucket(ts, width - 3600000000, anchor)) FROM bw;
 ----
 db error: ERROR: Bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT sum(__internal_date_trunc_bucket(ts, CASE WHEN grp = 3 THEN 0 ELSE 3600000000 END, 0)) FROM bw;
 ----
 db error: ERROR: Bucket width must be positive

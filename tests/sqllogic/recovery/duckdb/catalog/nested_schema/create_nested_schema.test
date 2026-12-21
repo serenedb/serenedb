@@ -62,21 +62,21 @@ t
 statement ok
 CREATE SCHEMA IF NOT EXISTS s1.child;
 
-statement error
+statement error (42P06)
 CREATE SCHEMA s1.child;
 ----
 <REGEX>:.*already exists.*
 
 
 # a nested schema whose root component is neither a catalog nor a schema
-statement error
+statement error (3F000)
 CREATE SCHEMA does_not_exist.child;
 ----
 <REGEX>:.*"does_not_exist" is not a catalog or schema.*
 
 
 # a deeper parent schema that does not exist (s1 exists, missing does not)
-statement error
+statement error (3F000)
 CREATE SCHEMA s1.missing.grandchild;
 ----
 <REGEX>:.*Schema with name missing does not exist.*

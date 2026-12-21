@@ -81,7 +81,7 @@ t	t	f
 
 onlyif postgres
 connection c_mop user=xmb_iont_mop password=xmb_iont_mop_pw
-statement error
+statement error (42501)
 SELECT * FROM xmb_iont_clickclack;
 ----
 db error: ERROR: permission denied for table xmb_iont_clickclack<slt:ignore>
@@ -89,7 +89,7 @@ db error: ERROR: permission denied for table xmb_iont_clickclack<slt:ignore>
 
 skipif postgres
 connection c_mop user=xmb_iont_mop password=xmb_iont_mop_pw
-statement error
+statement error (42P01)
 SELECT * FROM xmb_iont_clickclack;
 ----
 db error: ERROR: Table with name xmb_iont_clickclack does not exist!<slt:ignore>

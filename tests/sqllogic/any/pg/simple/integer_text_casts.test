@@ -22,33 +22,33 @@ arr	cast_form	arithmetic
 {16,-15,3}	-16	9
 
 
-statement error (invalid input syntax for type integer|Could not convert string '0x' to INT32)
+statement error (22P02) (invalid input syntax for type integer|Could not convert string '0x' to INT32)
 SELECT '0x'::int;
 
 
-statement error (invalid input syntax for type integer|Could not convert string '0x1_' to INT32)
+statement error (22P02) (invalid input syntax for type integer|Could not convert string '0x1_' to INT32)
 SELECT '0x1_'::int;
 
 
-statement error (invalid input syntax for type integer|Could not convert string '0x1__2' to INT32)
+statement error (22P02) (invalid input syntax for type integer|Could not convert string '0x1__2' to INT32)
 SELECT '0x1__2'::int;
 
 
-statement error (invalid input syntax for type integer|Could not convert string '0o8' to INT32)
+statement error (22P02) (invalid input syntax for type integer|Could not convert string '0o8' to INT32)
 SELECT '0o8'::int;
 
 
-statement error (invalid input syntax for type integer|Could not convert string '- 0x10' to INT32)
+statement error (22P02) (invalid input syntax for type integer|Could not convert string '- 0x10' to INT32)
 SELECT '- 0x10'::int;
 
 
-statement error (invalid input syntax for type integer|Could not convert string '--0x10' to INT32)
+statement error (22P02) (invalid input syntax for type integer|Could not convert string '--0x10' to INT32)
 SELECT '--0x10'::int;
 
 
-statement error (out of range for type integer|Could not convert string '0x8000_0000' to INT32)
+statement error (22003) (out of range for type integer|Could not convert string '0x8000_0000' to INT32)
 SELECT '0x8000_0000'::int;
 
 
-statement error (out of range for type smallint|Could not convert string '-0x8001' to INT16)
+statement error (22003) (out of range for type smallint|Could not convert string '-0x8001' to INT16)
 SELECT '-0x8001'::smallint;

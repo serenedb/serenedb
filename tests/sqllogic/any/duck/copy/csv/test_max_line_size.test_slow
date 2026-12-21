@@ -26,7 +26,7 @@ CREATE TABLE test (a INTEGER, b VARCHAR, c INTEGER);
 
 # Error is thrown when line does not fit maximum lines size: note that it may not always throw for exceeding the line
 # size by a small margin as the calculation is an estimate based on reads before parsing.
-statement error
+statement error (54000)
 COPY test FROM '${__TEST_DIR__}/test.csv';
 ----
 <slt:ignore>Possible Solution: Change the maximum length size, e.g., max_line_size=10485769<slt:ignore>

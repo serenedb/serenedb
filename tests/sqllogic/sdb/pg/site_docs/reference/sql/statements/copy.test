@@ -741,7 +741,7 @@ COPY (
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 COPY readings FROM '${__TEST_DIR__}/copy_index_readings.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer: "x"
@@ -777,7 +777,7 @@ sensor	reading
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 COPY readings FROM '${__TEST_DIR__}/copy_index_readings.csv' (FORMAT csv, ON_ERROR ignore, REJECT_LIMIT 1);
 ----
 db error: ERROR: skipped more than REJECT_LIMIT (1) rows due to data type incompatibility
@@ -787,7 +787,7 @@ db error: ERROR: skipped more than REJECT_LIMIT (1) rows due to data type incomp
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 COPY readings FROM STDIN (FORMAT parquet);
 ----
 db error: ERROR: COPY FROM STDIN (FORMAT parquet) is not supported: parquet requires a regular file
@@ -825,7 +825,7 @@ COPY cities FROM '${__TEST_DIR__}/copy_index_cities.csv' (FORMAT csv, HEADER MAT
 statement ok
 CREATE TABLE towns (town TEXT, population INTEGER);
 
-statement error
+statement error (22P04)
 COPY towns FROM '${__TEST_DIR__}/copy_index_cities.csv' (FORMAT csv, HEADER MATCH);
 ----
 db error: ERROR: column name mismatch in header line field 1: got "name", expected "town"
@@ -976,7 +976,7 @@ id	word
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 COPY words TO '${__TEST_DIR__}/copy_index_words_win1252.csv' (FORMAT csv, ENCODING 'WIN1252');
 ----
 db error: ERROR: COPY ENCODING "WIN1252" is not supported

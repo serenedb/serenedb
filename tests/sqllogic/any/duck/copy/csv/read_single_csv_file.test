@@ -15,7 +15,7 @@ SELECT count(*) FROM read_single_csv_file('${TEST_RESOURCES}/duckdb/data/csv/tpc
 19806
 
 # it does not accept a glob or a list of files
-statement error
+statement error (58P01)
 SELECT * FROM read_single_csv_file('${TEST_RESOURCES}/duckdb/data/csv/glob/a1/*.csv')
 
 onlyif duckdb
@@ -29,7 +29,7 @@ Binder Error: "read_single_csv_file" reads a single file - given as a VARCHAR pa
 
 # DUCKDB_ERROR: Binder Error: "read_single_csv_file" reads a single file - given as a VARCHAR path or as a file struct, not as VARCHAR[]\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (42883)
 SELECT * FROM read_single_csv_file(['${TEST_RESOURCES}/duckdb/data/csv/glob/a1/a1.csv'])
 
 
@@ -129,7 +129,7 @@ SELECT count(filename) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/error/mi
 
 # these files have different columns, so a scan that reads them all is a schema mismatch - "ignore_errors" only
 # skips the rows that cannot be read, it does not unify the schemas
-statement error
+statement error (22P04)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/*.csv', ignore_errors=true, filename=true)
 ----
 <REGEX>:.*schema mismatch in glob.*
@@ -151,7 +151,7 @@ ORDER BY a
 2	t	f
 
 # a column that none of the files have is still reported
-statement error
+statement error (42703)
 SELECT * FROM read_csv('${__TEST_DIR__}/fnn_*.csv', union_by_name=true, force_not_null=['d'])
 ----
 <REGEX>:.*force_not_null.*expected to find d.*
@@ -182,7 +182,7 @@ SELECT count(*) FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv', 
 ----
 19806
 
-statement error
+statement error (58P01)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/this_file_does_not_exist.csv')
 ----
 <REGEX>:.*No files found.*
@@ -226,7 +226,7 @@ SELECT column_type FROM (DESCRIBE SELECT * FROM read_csv('${__TEST_DIR__}/sniff_
 ----
 VARCHAR
 
-statement error
+statement error (22023)
 SELECT * FROM read_csv('${__TEST_DIR__}/sniff_*.csv', files_to_sniff=0)
 ----
 <REGEX>:.*files_to_sniff.*

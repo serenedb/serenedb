@@ -12,7 +12,7 @@ SELECT JSON_OBJECT('key_1', 'one', 'key_2', NULL) AS KEEP_NULL_1
 ----
 {"key_1":"one","key_2":null}
 
-statement error
+statement error (42804)
 SELECT JSON_OBJECT('key_1', 'one', NULL, 'two') AS KEEP_NULL_2
 ----
 <slt:ignore>json_object() keys must be VARCHAR<slt:ignore>

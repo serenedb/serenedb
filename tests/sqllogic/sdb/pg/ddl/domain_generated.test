@@ -4,13 +4,13 @@
 statement ok
 CREATE DOMAIN d_gen AS int4 CHECK (VALUE > 0);
 
-statement error
+statement error (0A000)
 CREATE TABLE t_gen_v (a d_gen, b AS (a));
 ----
 db error: ERROR: virtual generated column "b" cannot have a domain type
 
 
-statement error
+statement error (0A000)
 CREATE TABLE t_gen_va (a d_gen, b AS (ARRAY[a, a]));
 ----
 db error: ERROR: virtual generated column "b" cannot have a domain type

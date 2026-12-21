@@ -19,14 +19,14 @@ statement ok
 CREATE TABLE cherr3.default.err_ninf (id BIGINT PRIMARY KEY, ts TIMESTAMP);
 
 # Positive infinity is rejected (already handled by the INT64_MAX branch).
-statement error
+statement error (22008)
 INSERT INTO cherr3.default.err_ninf VALUES (1, 'infinity'::TIMESTAMP);
 
 # NEGATIVE infinity must ALSO be rejected. Pre-fix this INSERT silently
 # succeeds and writes ticks == -9223372036854775807 (garbage), because the
 # guard misses ninfinity()'s value of -INT64_MAX. This is the line that
 # catches the bug.
-statement error
+statement error (22008)
 INSERT INTO cherr3.default.err_ninf VALUES (2, '-infinity'::TIMESTAMP);
 
 # A finite row still inserts; the two rejected inserts sent nothing, so the

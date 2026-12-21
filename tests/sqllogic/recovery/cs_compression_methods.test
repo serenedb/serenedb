@@ -30,7 +30,7 @@ n	s
 # choice. kMap omits the name so the parse-time gate rejects it as "unknown
 # compression". The all-equal case still gets CONSTANT under `compression =
 # 'auto'`, which is the right channel.
-statement error
+statement error (0A000)
 CREATE INDEX cs_const_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'constant'));
 
@@ -56,11 +56,11 @@ n	s
 # --- 4. DICTIONARY / FSST (catalog rejects: superseded by dict_fsst) ----
 # Both names are rejected as an unknown compression; `compression =
 # 'dict_fsst'` replaces them (covered later in this file).
-statement error
+statement error (22023)
 CREATE INDEX cs_dict_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'dictionary'));
 
-statement error
+statement error (0A000)
 CREATE INDEX cs_fsst_x_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'fsst'));
 
@@ -89,11 +89,11 @@ n	s
 # --- 7-8. CHIMP / PATAS  (deprecated upstream) --------------------------
 # Both names are rejected as an unknown compression before anything is
 # written.
-statement error
+statement error (22023)
 CREATE INDEX cs_chimp_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'chimp'));
 
-statement error
+statement error (22023)
 CREATE INDEX cs_patas_idx ON cs_unc USING inverted(txt cs_eng)
   INCLUDE (pk, v included (compression = 'patas'));
 

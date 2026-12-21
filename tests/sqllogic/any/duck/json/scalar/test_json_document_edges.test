@@ -7,7 +7,7 @@ SELECT json_valid(chr(65279) || '{}'), json_valid(' {}');
 ----
 f	t
 
-statement error
+statement error (22P02)
 SELECT (chr(65279) || '{}')::JSON;
 ----
 <REGEX>:.*byte order mark.*
@@ -60,7 +60,7 @@ LINE 1: SELECT '{"a": tru}'::JSON;
 
 # DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 6 of input: invalid literal.  Input: "{"a": tru}"\n\nLINE 1: SELECT '{"a": tru}'::JSON;\n                           ^^^^^^
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT '{"a": tru}'::JSON;
 
 
@@ -76,7 +76,7 @@ LINE 1: SELECT '[fals]'::JSON;
 
 # DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 1 of input: invalid literal.  Input: "[fals]"\n\nLINE 1: SELECT '[fals]'::JSON;\n                       ^^^^^^
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT '[fals]'::JSON;
 
 
@@ -92,5 +92,5 @@ LINE 1: SELECT '{"a": [1, nul]}'::JSON;
 
 # DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 10 of input: invalid literal.  Input: "{"a": [1, nul]}"\n\nLINE 1: SELECT '{"a": [1, nul]}'::JSON;\n                                ^^^^^^
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT '{"a": [1, nul]}'::JSON;

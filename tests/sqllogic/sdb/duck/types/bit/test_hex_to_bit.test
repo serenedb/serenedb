@@ -46,13 +46,13 @@ SELECT bitstring('x1'::BIT, 5)
 ----
 00001
 
-statement error
+statement error (22023)
 SELECT bitstring('x1'::BIT, 3)
 ----
 <REGEX>:.*Length must be equal or larger than input string.*
 
 
-statement error
+statement error (22P02)
 SELECT 'x01g'::BIT
 ----
 <REGEX>:.*Invalid character encountered.*

@@ -26,7 +26,7 @@ statement count 3
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT 2);
 
 
-statement error skipped more than REJECT_LIMIT \(1\) rows due to data type incompatibility
+statement error (22P02) skipped more than REJECT_LIMIT \(1\) rows due to data type incompatibility
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT 1);
 
 
@@ -116,7 +116,7 @@ statement count 10
 COPY cto_many FROM '${__TEST_DIR__}/cto_many.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT 3000);
 
 
-statement error skipped more than REJECT_LIMIT \(2999\) rows due to data type incompatibility
+statement error (22P02) skipped more than REJECT_LIMIT \(2999\) rows due to data type incompatibility
 COPY cto_many FROM '${__TEST_DIR__}/cto_many.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT 2999);
 
 
@@ -140,41 +140,41 @@ statement count 1
 COPY (SELECT 'x', 'b', 'c') TO '${__TEST_DIR__}/cto_wide.txt' (FORMAT text);
 
 
-statement error (extra data after last expected column|row has more than 2 fields)
+statement error (22P04) (extra data after last expected column|row has more than 2 fields)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_wide.txt' (FORMAT text, ON_ERROR IGNORE);
 
 
-statement error
+statement error (22023)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT 0);
 ----
 db error: ERROR: REJECT_LIMIT (0) must be greater than zero
 
 
-statement error
+statement error (42601)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT);
 ----
 db error: ERROR: reject_limit requires a numeric value
 
 
-statement error
+statement error (22P02)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT text, ON_ERROR IGNORE, REJECT_LIMIT 2.5);
 ----
 db error: ERROR: invalid input syntax for type bigint: "2.5"
 
 
-statement error
+statement error (22023)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT text, REJECT_LIMIT 5);
 ----
 db error: ERROR: COPY REJECT_LIMIT requires ON_ERROR to be set to IGNORE
 
 
-statement error
+statement error (22023)
 COPY cto_ints TO '${__TEST_DIR__}/cto_out.txt' (FORMAT text, ON_ERROR IGNORE);
 ----
 db error: ERROR: COPY ON_ERROR cannot be used with COPY TO
 
 
-statement error
+statement error (42601)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT binary, ON_ERROR IGNORE);
 ----
 db error: ERROR: only ON_ERROR STOP is allowed in BINARY mode
@@ -204,41 +204,41 @@ a	b	n
 NULL	y	2
 
 
-statement error
+statement error (22023)
 COPY cto_ints TO '${__TEST_DIR__}/cto_out.bin' (FORMAT binary, ON_ERROR IGNORE);
 ----
 db error: ERROR: COPY ON_ERROR cannot be used with COPY TO
 
 
-statement error
+statement error (22023)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT binary, REJECT_LIMIT 5);
 ----
 db error: ERROR: COPY REJECT_LIMIT requires ON_ERROR to be set to IGNORE
 
 
-statement error option "bogus" not recognized
+statement error (42601) option "bogus" not recognized
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT binary, bogus 1);
 
 
-statement error
+statement error (42601)
 COPY cto_ints TO '${__TEST_DIR__}/cto_out.bin' (FORMAT binary, DELIMITER ',');
 ----
 db error: ERROR: cannot specify DELIMITER in BINARY mode
 
 
-statement error
+statement error (42601)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT binary, NULL 'x');
 ----
 db error: ERROR: cannot specify NULL in BINARY mode
 
 
-statement error
+statement error (0A000)
 COPY cto_ints TO '${__TEST_DIR__}/cto_out.bin' (FORMAT binary, HEADER);
 ----
 db error: ERROR: cannot specify HEADER in BINARY mode
 
 
-statement error
+statement error (42601)
 COPY cto_ints FROM '${__TEST_DIR__}/cto_mixed.txt' (FORMAT binary, DEFAULT 'x');
 ----
 db error: ERROR: cannot specify DEFAULT in BINARY mode
@@ -259,7 +259,7 @@ CREATE TABLE cto_ranges (a INTEGER);
 
 
 onlyif serenedb
-statement error invalid input syntax for type integer: "x[12]"
+statement error (22P02) invalid input syntax for type integer: "x[12]"
 COPY cto_ranges FROM '${__TEST_DIR__}/cto_two_errors.txt' (FORMAT text);
 
 
@@ -268,7 +268,7 @@ statement ok
 SET threads = 1;
 
 
-statement error
+statement error (22P02)
 COPY cto_ranges FROM '${__TEST_DIR__}/cto_two_errors.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type integer: "x1"
@@ -279,7 +279,7 @@ statement ok
 RESET threads;
 
 
-statement error
+statement error (22P02)
 COPY cto_ranges FROM '${__TEST_DIR__}/cto_late_error.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type integer: "x2"
@@ -296,7 +296,7 @@ statement count 2
 COPY cto_stop FROM '${__TEST_DIR__}/cto_stop.bin' (FORMAT binary, LOG_VERBOSITY verbose);
 
 
-statement error
+statement error (22023)
 COPY cto_stop FROM '${__TEST_DIR__}/cto_stop.bin' (FORMAT binary, LOG_VERBOSITY loud);
 ----
 db error: ERROR: COPY LOG_VERBOSITY "loud" not recognized

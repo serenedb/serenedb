@@ -53,31 +53,31 @@ SELECT enum_range_boundary(NULL::rainbow, 'orange'::rainbow)
 ----
 {red,orange}
 
-statement error
+statement error (42883)
 SELECT enum_range_boundary('orange'::rainbow, 'brl'::currency)
 ----
 <REGEX>:.*parameters need to link.*
 
 
-statement error
+statement error (42883)
 SELECT enum_range_boundary(NULL, NULL)
 ----
 <REGEX>:.*This function needs an ENUM.*
 
 
-statement error
+statement error (42883)
 SELECT enum_last('bla')
 ----
 <REGEX>:.*This function needs an ENUM.*
 
 
-statement error
+statement error (42883)
 SELECT enum_range_boundary('orange'::rainbow, 1)
 ----
 <REGEX>:.*This function needs an ENUM.*
 
 
-statement error
+statement error (42883)
 SELECT enum_range_boundary(1, 'orange'::rainbow)
 ----
 <REGEX>:.*This function needs an ENUM.*

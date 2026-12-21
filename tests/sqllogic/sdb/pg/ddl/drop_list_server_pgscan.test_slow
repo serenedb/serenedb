@@ -14,7 +14,7 @@ CREATE SERVER dropl_srv2_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres', user '${PGUSER}');
 
 
-statement error
+statement error (42704)
 DROP SERVER dropl_srv1_${__DATABASE__}, dropl_srv_missing_${__DATABASE__};
 ----
 db error: ERROR: server "dropl_srv_missing_<slt:ignore>" does not exist

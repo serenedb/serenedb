@@ -7,7 +7,7 @@ CREATE TABLE lambda_filter (i BIGINT[], CHECK (list_filter(i, lambda x: x % 2 = 
 statement ok
 INSERT INTO lambda_filter VALUES ([1, 3]), ([]);
 
-statement error
+statement error (23514)
 INSERT INTO lambda_filter VALUES ([1, 2]);
 ----
 <REGEX>:.*CHECK constraint failed.*
@@ -19,7 +19,7 @@ CREATE TABLE lambda_transform (i BIGINT[], CHECK (list_transform(i, lambda x: x 
 statement ok
 INSERT INTO lambda_transform VALUES ([]);
 
-statement error
+statement error (23514)
 INSERT INTO lambda_transform VALUES ([1]);
 ----
 <REGEX>:.*CHECK constraint failed.*
@@ -31,7 +31,7 @@ CREATE TABLE lambda_comprehension (i BIGINT[], CHECK ([x + 1 FOR x IN i IF x > 0
 statement ok
 INSERT INTO lambda_comprehension VALUES ([-1, 0]);
 
-statement error
+statement error (23514)
 INSERT INTO lambda_comprehension VALUES ([0, 1]);
 ----
 <REGEX>:.*CHECK constraint failed.*
@@ -46,7 +46,7 @@ CREATE TABLE lambda_nested (
 statement ok
 INSERT INTO lambda_nested VALUES ([], [2, 4]);
 
-statement error
+statement error (23514)
 INSERT INTO lambda_nested VALUES ([1], []);
 ----
 <REGEX>:.*CHECK constraint failed.*
@@ -58,13 +58,13 @@ CREATE TABLE lambda_capture (n BIGINT, l BIGINT[], CHECK (list_bool_and(list_tra
 statement ok
 INSERT INTO lambda_capture VALUES (10, [1, 9]), (2, [1]);
 
-statement error
+statement error (23514)
 INSERT INTO lambda_capture VALUES (5, [1, 5]);
 ----
 <REGEX>:.*CHECK constraint failed.*
 
 
-statement error
+statement error (23514)
 UPDATE lambda_capture SET n = 1 WHERE n = 2;
 ----
 <REGEX>:.*CHECK constraint failed.*

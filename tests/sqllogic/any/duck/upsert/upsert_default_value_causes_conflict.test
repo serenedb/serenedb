@@ -21,7 +21,7 @@ insert into tbl(b) VALUES (10);
 
 # DUCKDB_ERROR: Duplicate key "a: 5" violates primary key constraint
 skipif duckdb
-statement error
+statement error (23505)
 insert into tbl(b) VALUES (10);
 
 # We can ignore the error

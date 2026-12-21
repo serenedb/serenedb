@@ -29,7 +29,7 @@ SELECT count(*) FROM read_json_objects('${__TEST_DIR__}/validate_tokens.ndjson',
 ----
 4
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM read_ndjson('${__TEST_DIR__}/validate_tokens.ndjson', columns := {s: 'VARCHAR'}, strict := true);
 ----
 <REGEX>:.*Malformed JSON.*
@@ -43,7 +43,7 @@ COPY (
 	ORDER BY i
 ) TO '${__TEST_DIR__}/validate_bad.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM read_ndjson('${__TEST_DIR__}/validate_bad.ndjson', columns := {a: 'VARCHAR'});
 ----
 <REGEX>:.*Malformed JSON.*line 2.*
@@ -73,7 +73,7 @@ COPY (
 	ORDER BY i
 ) TO '${__TEST_DIR__}/validate_raw.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM read_ndjson_objects('${__TEST_DIR__}/validate_raw.ndjson');
 ----
 <REGEX>:.*Malformed JSON.*line 2.*
@@ -87,7 +87,7 @@ COPY (
 	ORDER BY i
 ) TO '${__TEST_DIR__}/validate_bom.ndjson' (FORMAT csv, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM read_ndjson_objects('${__TEST_DIR__}/validate_bom.ndjson');
 ----
 <slt:ignore>at byte 1 in line 2: byte order mark (BOM) is not supported<slt:ignore>

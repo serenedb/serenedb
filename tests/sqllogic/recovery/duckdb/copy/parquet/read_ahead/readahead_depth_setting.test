@@ -15,13 +15,13 @@ SET read_ahead_depth=1099511627776
 statement ok
 SET read_ahead_depth=42
 
-statement error
+statement error (22023)
 SET read_ahead_depth=-2
 ----
 <REGEX>:.*read_ahead_depth must be.*
 
 
-statement error
+statement error (22023)
 SET read_ahead_depth=-1099511627776
 ----
 <REGEX>:.*read_ahead_depth must be.*

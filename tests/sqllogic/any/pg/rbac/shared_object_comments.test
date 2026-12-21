@@ -95,14 +95,14 @@ COMMENT ON DATABASE soc_db IS 'owned';
 
 
 connection c_plain user=soc_plain password=soc_pw
-statement error
+statement error (42501)
 COMMENT ON DATABASE soc_db IS 'not mine';
 ----
 db error: ERROR: must be owner of database soc_db
 
 
 connection c_plain user=soc_plain password=soc_pw
-statement error
+statement error (42501)
 COMMENT ON ROLE soc_target IS 'not mine';
 ----
 db error: ERROR: permission denied
@@ -115,7 +115,7 @@ COMMENT ON ROLE soc_target IS 'administered';
 
 
 connection c_admin user=soc_admin password=soc_pw
-statement error
+statement error (42501)
 COMMENT ON ROLE soc_plain IS 'not administered';
 ----
 db error: ERROR: permission denied
@@ -123,14 +123,14 @@ DETAIL: The current user must have the ADMIN option on role "soc_plain".
 
 
 connection c_admin user=soc_admin password=soc_pw
-statement error
+statement error (42501)
 COMMENT ON ROLE soc_super IS 'a superuser';
 ----
 db error: ERROR: permission denied
 DETAIL: The current user must have the SUPERUSER attribute.
 
 
-statement error
+statement error (42704)
 COMMENT ON ROLE soc_missing IS 'x';
 ----
 db error: ERROR: role "soc_missing" does not exist
@@ -193,7 +193,7 @@ statement ok
 DROP ROLE soc_admin;
 
 
-statement error
+statement error (42601)
 COMMENT ON ROLE soc_target.member IS 'dotted';
 ----
 db error: ERROR: syntax error at or near "."

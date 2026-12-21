@@ -45,5 +45,5 @@ where regexp_matches(zipcode, '^00\x{00A0}001$')
 and regexp_matches(zipcode, '^00\x{0020}001$')
 ----
 
-statement error invalid escape sequence
+statement error (2201B) invalid escape sequence
 select regexp_matches(zipcode, '^00\x{FFFFFFFF}001$') from data

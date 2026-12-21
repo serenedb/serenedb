@@ -88,7 +88,7 @@ GRANT SELECT (id, note) ON xcm_mop_ledger TO xcm_vedernikoff;
 
 # On the SAME live session: the secret column is now denied ...
 connection c_ved user=xcm_vedernikoff password=ved_pw
-statement error
+statement error (42501)
 SELECT secret FROM xcm_mop_ledger;
 ----
 db error: ERROR: permission denied for table xcm_mop_ledger<slt:ignore>
@@ -96,7 +96,7 @@ db error: ERROR: permission denied for table xcm_mop_ledger<slt:ignore>
 
 # ... SELECT * expands to include secret, so it is denied too ...
 connection c_ved user=xcm_vedernikoff password=ved_pw
-statement error
+statement error (42501)
 SELECT * FROM xcm_mop_ledger;
 ----
 db error: ERROR: permission denied for table xcm_mop_ledger<slt:ignore>
@@ -114,7 +114,7 @@ id	note
 # ---- (2) forward GRANT of a NEW privilege to a live session
 # The intern has SELECT but no INSERT: the write is refused.
 connection c_ved user=xcm_vedernikoff password=ved_pw
-statement error
+statement error (42501)
 INSERT INTO xcm_mop_ledger VALUES (2, 'x', 'y');
 ----
 db error: ERROR: permission denied for table xcm_mop_ledger<slt:ignore>
@@ -177,7 +177,7 @@ REVOKE SELECT ON xcm_iceberg_ledger FROM xcm_babsky;
 
 
 connection c_grp user=xcm_vedernikoff password=ved_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM xcm_iceberg_ledger;
 ----
 db error: ERROR: Table with name xcm_iceberg_ledger does not exist!<slt:ignore>
@@ -266,7 +266,7 @@ f
 
 
 connection c_hop user=xcm_vedernikoff password=ved_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM xcm_hop_ledger;
 ----
 db error: ERROR: Table with name xcm_hop_ledger does not exist!<slt:ignore>
@@ -374,7 +374,7 @@ GRANT xcm_committee TO xcm_heir WITH INHERIT FALSE;
 # The heir no longer inherits: the next read is denied (he would have to SET ROLE
 # to the committee to use its privileges).
 connection c_heir user=xcm_heir password=heir_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM xcm_iceberg_ledger;
 ----
 db error: ERROR: Table with name xcm_iceberg_ledger does not exist!<slt:ignore>

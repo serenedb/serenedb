@@ -29,14 +29,14 @@ rolname
 fo_owner
 
 connection c_other user=fo_other password=other_pw
-statement error
+statement error (42704)
 DROP SERVER fo_srv;
 ----
 db error: ERROR: server "fo_srv<slt:ignore>
 
 
 connection default
-statement error
+statement error (2BP01)
 DROP ROLE fo_owner;
 ----
 db error: ERROR: role "fo_owner" cannot be dropped because some objects depend on it
@@ -68,7 +68,7 @@ fo_owner
 
 # Post-restart (b): the owner gate still enforces -- a non-owner is denied.
 connection after_crash user=fo_other password=other_pw
-statement error
+statement error (42704)
 DROP SERVER fo_srv;
 ----
 db error: ERROR: server "fo_srv<slt:ignore>
@@ -77,7 +77,7 @@ db error: ERROR: server "fo_srv<slt:ignore>
 # Post-restart (c): the owner->object edge was rebuilt, so DROP ROLE is still
 # refused while fo_owner owns the server.
 connection after_crash
-statement error
+statement error (2BP01)
 DROP ROLE fo_owner;
 ----
 db error: ERROR: role "fo_owner" cannot be dropped because some objects depend on it

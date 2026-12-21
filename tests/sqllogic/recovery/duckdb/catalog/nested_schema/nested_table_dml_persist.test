@@ -146,7 +146,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (42P01)
 SELECT * FROM parent.child.t1;
 ----
 <REGEX>:.*does not exist.*

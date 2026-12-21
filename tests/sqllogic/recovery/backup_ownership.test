@@ -13,14 +13,14 @@ t
 
 
 connection holder
-statement error
+statement error (55000)
 SELECT pg_backup_start('again');
 ----
 db error: ERROR: a backup is already in progress in this session
 
 
 connection other
-statement error
+statement error (55000)
 SELECT pg_backup_start('other');
 ----
 db error: ERROR: a backup is already in progress
@@ -28,7 +28,7 @@ DETAIL: It is held by the session with PID <slt:ignore>.
 
 
 connection other
-statement error
+statement error (55000)
 SELECT * FROM pg_backup_stop();
 ----
 db error: ERROR: backup is not in progress
@@ -144,7 +144,7 @@ t
 
 
 connection other
-statement error
+statement error (55000)
 SELECT pg_backup_stop();
 ----
 db error: ERROR: backup is not in progress

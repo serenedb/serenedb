@@ -16,7 +16,7 @@ c
 20000
 
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM stthrow WHERE s::INT = 10;
 ----
 db error: ERROR: Could not convert string 'not_a_number' to INT32 when casting from source column s

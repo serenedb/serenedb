@@ -42,12 +42,12 @@ foo: 1 + 1, bar: ('hello world').replace(' ', '_'), [1,2,3][1] as list_element;
 2	hello_world	1
 
 # Don't allow implicit aliases to avoid confusion, see next test case 
-statement error syntax error
+statement error (42601) syntax error
 1 + 1 foo
 
-statement error syntax error
+statement error (42601) syntax error
 selec 42
 
 # DUCKDB_ERROR: Table with name SEL does not exist!
-statement error
+statement error (42P01)
 SEL 

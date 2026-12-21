@@ -23,7 +23,7 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.test_timestamptz_ns_alter_type 
 	val DATE
 ) WITH ('format-version' = 3);
 
-statement error Column 'val' of type 'DATE' can't be altered to type 'TIMESTAMPTZ_NS'
+statement error (0A000) Column 'val' of type 'DATE' can't be altered to type 'TIMESTAMPTZ_NS'
 ALTER TABLE my_datalake.default_${__DATABASE__}.test_timestamptz_ns_alter_type ALTER val TYPE TIMESTAMPTZ_NS;
 
 statement ok

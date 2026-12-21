@@ -9,35 +9,35 @@ statement ok
 CREATE TABLE tbl (u_2 UNION("string" VARCHAR, "bool" BOOLEAN))
 
 # serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_1 ON tbl ((u_2.string));
 ----
 db error: ERROR: column "string" not found in table
 
 
 # serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_2 ON tbl ((u_2.string));
 ----
 db error: ERROR: column "string" not found in table
 
 
 # serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_3 ON tbl ((u_2.string));
 ----
 db error: ERROR: column "string" not found in table
 
 
 # serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_4 ON tbl ((u_2.string));
 ----
 db error: ERROR: column "string" not found in table
 
 
 # serened reads the key u_2.string as a column string: https://github.com/serenedb/serenedb/issues/3685
-statement error
+statement error (42703)
 CREATE UNIQUE INDEX idx_5 ON tbl ((u_2.string));
 ----
 db error: ERROR: column "string" not found in table

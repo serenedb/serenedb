@@ -112,7 +112,7 @@ SELECT
 a	b	c	d
 HUGEINT	UHUGEINT	UHUGEINT	BIGNUM
 
-statement error
+statement error (0A000)
 SELECT 340282366920938463463374607431768211456;
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
@@ -136,7 +136,7 @@ TINYINT	INTEGER
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22003)
 SELECT 32767::SMALLINT + 1;
 ----
 db error: ERROR: Overflow in addition of INT16 (32767 + 1)!
@@ -179,7 +179,7 @@ hexadecimal	octal	binary	fits_integer	next_value	leading_zero
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT 0x1G;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1G"
@@ -187,13 +187,13 @@ db error: ERROR: trailing junk after numeric literal at or near "0x1G"
 
 # DOCS_TEST_END
 
-statement error
+statement error (42601)
 SELECT 0o8;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0o8"
 
 
-statement error
+statement error (42601)
 SELECT 0x1_;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1_"
@@ -311,7 +311,7 @@ empty_length	empty_is_null	backslash_length
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42703)
 SELECT price
 FROM products
 WHERE name = "lamp";
@@ -335,7 +335,7 @@ Ships within two days, free of charge
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT 'free ' 'shipping';
 ----
 db error: ERROR: syntax error at or near "'shipping'"
@@ -378,37 +378,37 @@ SELECT
 controls	hexadecimal	octal	quote	backslash	other	pair
 t	AB	A	it's	1	q	t
 
-statement error
+statement error (22025)
 SELECT E'\u00e';
 ----
 db error: ERROR: invalid Unicode escape
 
 
-statement error
+statement error (42601)
 SELECT E'\uD83D';
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (42601)
 SELECT E'\U00000000';
 ----
 db error: ERROR: invalid Unicode escape value
 
 
-statement error
+statement error (42601)
 SELECT E'\U00110000';
 ----
 db error: ERROR: invalid Unicode escape value
 
 
-statement error
+statement error (22021)
 SELECT E'\000';
 ----
 db error: ERROR: Null character not permitted in escape string literal
 
 
-statement error
+statement error (22021)
 SELECT E'\xff';
 ----
 db error: ERROR: Invalid UTF-8 in escape string literal at byte offset 0: byte mismatch
@@ -437,7 +437,7 @@ Put $$ around the text.
 
 # DOCS_TEST_END
 
-statement error
+statement error (42601)
 SELECT $$free $$
     $$shipping$$;
 ----
@@ -466,7 +466,7 @@ lamp
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42883)
 SELECT name
 FROM products
 WHERE added > '2024-03-20'::TEXT;

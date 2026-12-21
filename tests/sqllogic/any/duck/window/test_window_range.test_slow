@@ -13,10 +13,10 @@ INSERT INTO t1 VALUES
   (15, 30), (20, 40), (22,80), (30, 90);
 
 # Binding errors
-statement error
+statement error (42P20)
 SELECT CAST(a AS INTEGER), sum(b) OVER win FROM t1 WINDOW win AS ( ORDER BY a, b RANGE BETWEEN 5 PRECEDING AND 5 FOLLOWING )
 
-statement error
+statement error (22P02)
 SELECT CAST(a AS INTEGER), sum(b) OVER win FROM t1 WINDOW win AS ( ORDER BY a RANGE BETWEEN 'a' PRECEDING AND 'a' FOLLOWING )
 
 # Numeric type coverage
@@ -148,7 +148,7 @@ foreach type boolean varchar
 statement ok
 CREATE VIEW c1 AS SELECT a::${type} AS a, b FROM t1;
 
-statement error
+statement error (0A000)
 SELECT a, sum(b) OVER win FROM c1 WINDOW win AS ( ORDER BY a RANGE BETWEEN 5 PRECEDING AND 5 FOLLOWING )
 
 statement ok

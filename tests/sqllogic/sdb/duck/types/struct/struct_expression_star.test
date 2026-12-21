@@ -45,13 +45,13 @@ SELECT a, b FROM v
 ----
 1	x
 
-statement error
+statement error (42809)
 SELECT (k).* FROM tbl
 ----
 <REGEX>:.*not a struct.*
 
 
-statement error
+statement error (0A000)
 SELECT abs((s).*) FROM tbl
 ----
 <REGEX>:.*STAR expression is not supported here.*

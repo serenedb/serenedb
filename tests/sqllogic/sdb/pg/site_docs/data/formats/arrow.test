@@ -210,7 +210,7 @@ t
 statement ok
 CREATE TYPE mood AS ENUM ('happy', 'sad');
 
-statement error
+statement error (0A000)
 COPY (SELECT 'happy'::mood AS feeling) TO '${__TEST_DIR__}/mood.arrow';
 ----
 db error: ERROR: Arrow IPC output does not support ENUM values in column "feeling", cast it to VARCHAR
@@ -270,7 +270,7 @@ orange	1
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 COPY harvest FROM STDIN (FORMAT arrow);
 ----
 db error: ERROR: COPY FROM STDIN (FORMAT arrow) is not supported: the Arrow file format requires a regular file; use FORMAT arrows

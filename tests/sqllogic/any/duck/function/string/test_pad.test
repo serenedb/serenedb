@@ -67,62 +67,62 @@ RÄcMotörHead	MotörHeadRÄc	MOTÖRHEAD	motörhead
 WorldWoHello	HelloWorldWo	HELLO	hello
 
 # test incorrect usage
-statement error
+statement error (42883)
 select LPAD()
 
-statement error
+statement error (42883)
 select LPAD(1)
 
-statement error
+statement error (42883)
 select LPAD(1, 2)
 
-statement error
+statement error (22023)
 select LPAD('Hello', 10, '')
 
-statement error
+statement error (42883)
 select LPAD('a', 100000000000000000, 0)
 
-statement error
+statement error (42883)
 select RPAD()
 
-statement error
+statement error (42883)
 select RPAD(1)
 
-statement error
+statement error (42883)
 select RPAD(1, 2)
 
-statement error
+statement error (22023)
 select RPAD('Hello', 10, '')
 
-statement error
+statement error (42883)
 select RPAD('a', 100000000000000000, 0)
 
 # results larger than the maximum string size
-statement error
+statement error (54000)
 select LPAD('', 1100000000, '😀')
 ----
 <REGEX>:.*maximum supported string size.*
 
 
-statement error
+statement error (54000)
 select RPAD('', 1100000000, '😀')
 ----
 <REGEX>:.*maximum supported string size.*
 
 
-statement error
+statement error (54000)
 select LPAD('😀😀', 1073741824, '😀')
 ----
 <REGEX>:.*maximum supported string size.*
 
 
-statement error
+statement error (54000)
 select RPAD('😀😀', 1073741824, '😀')
 ----
 <REGEX>:.*maximum supported string size.*
 
 
-statement error
+statement error (54000)
 select LPAD('abc', 2147483647, 'xyz😀😀')
 ----
 <REGEX>:.*maximum supported string size.*

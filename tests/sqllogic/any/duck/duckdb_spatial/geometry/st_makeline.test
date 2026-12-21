@@ -39,13 +39,13 @@ SELECT ST_AsText(ST_MakeLine([NULL]))
 LINESTRING EMPTY
 
 # Handle invalid cases (not enough points)
-statement error ST_MakeLine requires zero or two or more POINT geometries
+statement error (22023) ST_MakeLine requires zero or two or more POINT geometries
 SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), NULL]))
 
-statement error ST_MakeLine requires zero or two or more POINT geometries
+statement error (22023) ST_MakeLine requires zero or two or more POINT geometries
 SELECT ST_AsText(ST_MakeLine([ST_Point(1,1), NULL, ST_GeomFromText('POINT EMPTY')]))
 
-statement error ST_MakeLine requires zero or two or more POINT geometries
+statement error (22023) ST_MakeLine requires zero or two or more POINT geometries
 SELECT ST_AsText(ST_MakeLine(ST_Point(1,2), ST_GeomFromText('POINT EMPTY')))
 
 query

@@ -18,7 +18,7 @@ statement ok
 ALTER TABLE au ADD CONSTRAINT au_a_key UNIQUE (a);
 
 
-statement error
+statement error (23505)
 INSERT INTO au VALUES (1, 30);
 
 
@@ -53,12 +53,12 @@ au_a_key
 # The rows written before the crash are in the rebuilt index, so a duplicate of
 # either of them is still refused.
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO au VALUES (1, 40);
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO au VALUES (2, 40);
 
 

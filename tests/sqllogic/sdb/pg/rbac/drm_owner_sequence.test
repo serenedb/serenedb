@@ -60,7 +60,7 @@ statement ok
 ALTER SEQUENCE dseq_mop_seq OWNER TO dseq_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dseq_vedernikoff;
 ----
 db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it
@@ -106,7 +106,7 @@ DROP ROLE dseq_vedernikoff;
 
 
 # New owner now carries the dependency -> refused.
-statement error
+statement error (2BP01)
 DROP ROLE dseq_clickclack;
 ----
 db error: ERROR: role "dseq_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -145,7 +145,7 @@ ALTER SEQUENCE dseq_log_seq OWNER TO dseq_vedernikoff;
 
 
 # Both sequences depend on the role -> refused.
-statement error
+statement error (2BP01)
 DROP ROLE dseq_vedernikoff;
 ----
 db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -156,7 +156,7 @@ statement ok
 DROP SEQUENCE dseq_mop_seq;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dseq_vedernikoff;
 ----
 db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -188,7 +188,7 @@ GRANT USAGE ON SEQUENCE dseq_mop_seq TO dseq_vedernikoff;
 
 
 # PG: DETAIL "privileges for sequence dseq_mop_seq" -> ignored.
-statement error
+statement error (2BP01)
 DROP ROLE dseq_vedernikoff;
 ----
 db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -232,7 +232,7 @@ GRANT USAGE ON SEQUENCE dseq_log_seq TO dseq_vedernikoff;
 
 
 # Two dependencies (owner of one, privileges on the other) -> refused.
-statement error
+statement error (2BP01)
 DROP ROLE dseq_vedernikoff;
 ----
 db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -243,7 +243,7 @@ statement ok
 REVOKE USAGE ON SEQUENCE dseq_log_seq FROM dseq_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dseq_vedernikoff;
 ----
 db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -285,7 +285,7 @@ CREATE TABLE dseq_log (id int DEFAULT nextval('dseq_mop_seq'), msg text);
 
 
 # The role still owns the sequence -> refused.
-statement error
+statement error (2BP01)
 DROP ROLE dseq_vedernikoff;
 ----
 db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -293,7 +293,7 @@ db error: ERROR: role "dseq_vedernikoff" cannot be dropped because some objects 
 
 # The column default depends on the sequence -> plain/RESTRICT drop is refused.
 # PG: DETAIL "default value for column id ..." -> ignored.
-statement error
+statement error (2BP01)
 DROP SEQUENCE dseq_mop_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence dseq_mop_seq because other objects depend on it<slt:ignore>

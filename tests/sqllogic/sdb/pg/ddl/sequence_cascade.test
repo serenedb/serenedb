@@ -24,7 +24,7 @@ id	payload
 3	first
 
 
-statement error
+statement error (2BP01)
 DROP TABLE clickclack_dashboards;
 ----
 db error: ERROR: cannot drop table clickclack_dashboards because other objects depend on it
@@ -33,7 +33,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE clickclack_dashboards RESTRICT;
 ----
 db error: ERROR: cannot drop table clickclack_dashboards because other objects depend on it
@@ -62,7 +62,7 @@ id	payload
 4	still-works
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_dashboards_id_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_dashboards_id_seq because other objects depend on it
@@ -74,11 +74,11 @@ statement ok
 DROP TABLE clickclack_dashboards CASCADE;
 
 
-statement error (?i)(table|relation).*clickclack_dashboards.*does not exist
+statement error (42P01) (?i)(table|relation).*clickclack_dashboards.*does not exist
 SELECT * FROM clickclack_dashboards;
 
 
-statement error (?i)(sequence|relation).*clickclack_dashboards_id_seq.*does not exist
+statement error (42P01) (?i)(sequence|relation).*clickclack_dashboards_id_seq.*does not exist
 SELECT nextval('clickclack_dashboards_id_seq');
 
 
@@ -94,7 +94,7 @@ statement count 1
 INSERT INTO clickclack_dashboards_audit (id, payload) VALUES (100, 'explicit');
 
 
-statement error
+statement error (23502)
 INSERT INTO clickclack_dashboards_audit (payload) VALUES ('would-have-been-default');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_dashboards_audit.id
@@ -130,7 +130,7 @@ statement count 1
 INSERT INTO iceberg_audits (v) VALUES ('iceberg_audits-row');
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_manifest_seq;
 ----
 db error: ERROR: cannot drop sequence iceberg_manifest_seq because other objects depend on it
@@ -138,7 +138,7 @@ db error: ERROR: cannot drop sequence iceberg_manifest_seq because other objects
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_manifest_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence iceberg_manifest_seq because other objects depend on it
@@ -157,7 +157,7 @@ statement ok
 DROP SEQUENCE iceberg_manifest_seq CASCADE;
 
 
-statement error (?i)(sequence|relation).*iceberg_manifest_seq.*does not exist
+statement error (42P01) (?i)(sequence|relation).*iceberg_manifest_seq.*does not exist
 SELECT nextval('iceberg_manifest_seq');
 
 
@@ -179,7 +179,7 @@ statement count 1
 INSERT INTO iceberg_partitions (id, v) VALUES (500, 'explicit-iceberg_partitions');
 
 
-statement error
+statement error (23502)
 INSERT INTO iceberg_partitions (v) VALUES ('omitted');
 ----
 db error: ERROR: NOT NULL constraint failed: iceberg_partitions.id
@@ -189,7 +189,7 @@ statement count 1
 INSERT INTO iceberg_audits (id, v) VALUES (501, 'explicit-iceberg_audits');
 
 
-statement error
+statement error (23502)
 INSERT INTO iceberg_audits (v) VALUES ('omitted');
 ----
 db error: ERROR: NOT NULL constraint failed: iceberg_audits.id

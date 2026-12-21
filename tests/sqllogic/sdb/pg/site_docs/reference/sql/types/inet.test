@@ -96,7 +96,7 @@ SELECT
 valid	null_field	try_invalid	json	json_string
 10.0.0.1/8	NULL	NULL	"2001:db8::1/64"	10.0.0.0/8
 
-statement error
+statement error (22P02)
 SELECT '{"ip_type": 7, "address": 1, "mask": 8}'::JSON::INET;
 ----
 db error: ERROR: Invalid INET value: ip_type must be 1 (IPv4) or 2 (IPv6)
@@ -112,7 +112,7 @@ SELECT '10.1.2.3'::CIDR AS host, '10.0.0.0/8'::CIDR AS net, '192.168.1.5/24'::IN
 host	net	from_inet	network
 10.1.2.3/32	10.0.0.0/8	192.168.1.0/24	10.1.0.0/16
 
-statement error
+statement error (22P02)
 SELECT '192.168.1.5/24'::CIDR;
 ----
 db error: ERROR: invalid cidr value: "192.168.1.5/24"
@@ -147,7 +147,7 @@ SELECT
 inverted	anded	ored
 245.254.253.252/24	0.0.2.3/24	10.1.2.255/24
 
-statement error
+statement error (22023)
 SELECT '10.1.2.3'::INET & '::1'::INET;
 ----
 db error: ERROR: cannot AND inet values of different sizes

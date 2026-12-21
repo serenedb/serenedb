@@ -58,7 +58,7 @@ SELECT table_name FROM sdb_tables() WHERE table_name IN ('t1','t2');
 t2
 
 # dropping a non-existent nested table errors
-statement error
+statement error (42P01)
 DROP TABLE s1.child.nope;
 ----
 <REGEX>:.*does not exist.*
@@ -74,7 +74,7 @@ DROP TABLE IF EXISTS s1.missing.nope;
 
 # a non-cascade DROP SCHEMA is blocked by the table it contains
 # serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
-statement error
+statement error (2BP01)
 DROP SCHEMA s1.child;
 ----
 db error: ERROR: cannot drop schema child because other objects depend on it
@@ -105,7 +105,7 @@ statement ok
 CREATE TABLE s1.child.t3(i INTEGER);
 
 # serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
-statement error
+statement error (2BP01)
 DROP SCHEMA s1;
 ----
 db error: ERROR: cannot drop schema s1 because other objects depend on it

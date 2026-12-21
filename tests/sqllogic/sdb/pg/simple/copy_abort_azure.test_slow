@@ -12,7 +12,7 @@ CREATE OR REPLACE SECRET azurite_${__DATABASE__} (
 );
 
 
-statement error
+statement error (P0001)
 COPY (SELECT CASE WHEN i = 30000 THEN error('boom') ELSE repeat('x', 1000) END AS v FROM range(40000) t(i))
 TO 'az://${AZURITE_BLOB_CONTAINER}/${__DATABASE__}_failed.csv' (FORMAT csv);
 ----

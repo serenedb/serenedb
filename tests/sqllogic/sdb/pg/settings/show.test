@@ -30,7 +30,7 @@ DateStyle
 ISO, MDY
 
 
-statement error
+statement error (42704)
 SHOW datestyle_missing;
 ----
 db error: ERROR: unrecognized configuration parameter "datestyle_missing"
@@ -38,19 +38,19 @@ db error: ERROR: unrecognized configuration parameter "datestyle_missing"
 Did you mean: "DateStyle"
 
 
-statement error
+statement error (42704)
 SHOW public.datestyle;
 ----
 db error: ERROR: unrecognized configuration parameter "public.datestyle"
 
 
-statement error
+statement error (42601)
 SHOW TABLE datestyle;
 ----
 db error: ERROR: syntax error at or near "TABLE"
 
 
-statement error
+statement error (42601)
 SHOW (SELECT x FROM datestyle);
 ----
 db error: ERROR: syntax error at or near "("

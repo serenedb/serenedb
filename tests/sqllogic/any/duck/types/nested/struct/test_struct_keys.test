@@ -75,20 +75,20 @@ SELECT struct_keys(col) FROM filtered_struct WHERE idx % 2 != 0 ORDER BY idx;
 NULL
 
 # Unnamed struct should raise an error
-statement error
+statement error (42804)
 select struct_keys(ROW(1, 2));
 ----
 <slt:ignore>struct_keys() expects a STRUCT argument<slt:ignore>
 
 
 # Error cases: non-STRUCT inputs should fail
-statement error
+statement error (42804)
 select struct_keys(42);
 ----
 <slt:ignore>struct_keys() expects a STRUCT argument<slt:ignore>
 
 
-statement error
+statement error (42804)
 select struct_keys(['a', 'b']);
 ----
 <slt:ignore>struct_keys() expects a STRUCT argument<slt:ignore>

@@ -63,67 +63,67 @@ statement ok
 CREATE SERVER sfx_snap FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfx_snap');
 
 
-statement error
+statement error (25006)
 INSERT INTO sfx_snap.public.sfx_docs VALUES (3, 'delta');
 ----
 db error: ERROR: Cannot execute statement of type "INSERT" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 UPDATE sfx_snap.public.sfx_docs SET body = 'changed' WHERE id = 1;
 ----
 db error: ERROR: Cannot execute statement of type "UPDATE" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 DELETE FROM sfx_snap.public.sfx_docs WHERE id = 1;
 ----
 db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 INSERT INTO sfx_snap.public.sfx_notes VALUES (2, 'delta');
 ----
 db error: ERROR: Cannot execute statement of type "INSERT" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 DELETE FROM sfx_snap.public.sfx_notes;
 ----
 db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 TRUNCATE sfx_snap.public.sfx_notes;
 ----
 db error: ERROR: Cannot execute statement of type "DELETE" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 CREATE TABLE sfx_snap.public.sfx_more(a INTEGER);
 ----
 db error: ERROR: Cannot execute statement of type "CREATE" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 CREATE INDEX sfx_more_idx ON sfx_snap.public.sfx_docs USING inverted(body);
 ----
 db error: ERROR: cannot run CREATE INDEX on database "sfx_snap": it is attached read-only
 
 
-statement error
+statement error (25006)
 DROP TABLE sfx_snap.public.sfx_docs;
 ----
 db error: ERROR: Cannot execute statement of type "DROP" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 ALTER TABLE sfx_snap.public.sfx_docs ADD COLUMN extra INTEGER;
 ----
 db error: ERROR: Cannot execute statement of type "ALTER" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 SELECT nextval('sfx_snap.public.sfx_seq');
 ----
 db error: ERROR: Cannot execute statement of type "SELECT" on database "sfx_snap" which is attached in read-only mode!
@@ -132,25 +132,25 @@ db error: ERROR: Cannot execute statement of type "SELECT" on database "sfx_snap
 system ok
 echo 3,delta > $__TEST_DIR__/sfx_rows.csv
 
-statement error
+statement error (25006)
 COPY sfx_snap.public.sfx_docs FROM '${__TEST_DIR__}/sfx_rows.csv';
 ----
 db error: ERROR: Cannot execute statement of type "COPY" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 VACUUM (COMPACT_TABLE) sfx_snap.public.sfx_docs;
 ----
 db error: ERROR: cannot run VACUUM (compact_table) on database "sfx_snap": it is attached read-only
 
 
-statement error
+statement error (25006)
 VACUUM (COMPACT_DATABASE) sfx_snap;
 ----
 db error: ERROR: cannot run VACUUM (compact_database) on database "sfx_snap": it is attached read-only
 
 
-statement error
+statement error (25006)
 REINDEX INDEX sfx_snap.public.sfx_view_idx;
 ----
 db error: ERROR: cannot run REINDEX on database "sfx_snap": it is attached read-only
@@ -165,25 +165,25 @@ _id	msg
 statement ok
 USE sfx_snap;
 
-statement error
+statement error (25006)
 CALL es_refresh('sfx_logs');
 ----
 db error: ERROR: cannot run es_refresh on database "sfx_snap": it is attached read-only
 
 
-statement error
+statement error (25006)
 CALL es_refresh(NULL);
 ----
 db error: ERROR: cannot run es_refresh on database "sfx_snap": it is attached read-only
 
 
-statement error
+statement error (25006)
 CALL es_create_index('sfx_more_logs', '{"mappings":{"properties":{"msg":{"type":"text"}}}}');
 ----
 db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
 
 
-statement error
+statement error (25006)
 CALL es_drop_index('sfx_logs');
 ----
 db error: ERROR: Cannot execute statement of type "CALL" on database "sfx_snap" which is attached in read-only mode!
@@ -224,7 +224,7 @@ DROP SERVER sfx_snap;
 system ok
 rm -rf $__TEST_DIR__/sfx_damaged && cp -r $__TEST_DIR__/sfx_snap $__TEST_DIR__/sfx_damaged && echo damaged > $__TEST_DIR__/sfx_damaged/snapshot
 
-statement error
+statement error (XX001)
 CREATE SERVER sfx_damaged FOREIGN DATA WRAPPER serenedb_fdw OPTIONS (path '${__TEST_DIR__}/sfx_damaged');
 ----
 db error: ERROR: snapshot '<slt:ignore>/sfx_damaged/snapshot' is damaged

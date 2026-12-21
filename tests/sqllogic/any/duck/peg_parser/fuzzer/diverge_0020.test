@@ -2,5 +2,5 @@ show-column-names false
 
 # description: PEG should reject (currently accepts): Parser Error: syntax error at or near "DEALLOCATE"
 
-statement error DROP_STATEMENT is not a preparable statement
+statement error (42601) DROP_STATEMENT is not a preparable statement
 PREPARE y AS DEALLOCATE PREPARE result

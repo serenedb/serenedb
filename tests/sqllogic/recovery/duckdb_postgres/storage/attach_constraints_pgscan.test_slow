@@ -24,10 +24,10 @@ CREATE OR REPLACE TABLE s1.test(i INTEGER PRIMARY KEY);
 statement ok
 INSERT INTO s1.test VALUES (42);
 
-statement error duplicate key
+statement error (23505) duplicate key
 INSERT INTO s1.test VALUES (42);
 
-statement error not-null
+statement error (23502) not-null
 INSERT INTO s1.test VALUES (NULL);
 
 query
@@ -42,7 +42,7 @@ CREATE OR REPLACE TABLE s1.test2(i INTEGER UNIQUE);
 statement ok
 INSERT INTO s1.test2 VALUES (42);
 
-statement error duplicate key
+statement error (23505) duplicate key
 INSERT INTO s1.test2 VALUES (42);
 
 statement ok
@@ -64,7 +64,7 @@ INSERT INTO s1.test3 VALUES (1, 1);
 statement ok
 INSERT INTO s1.test3 VALUES (1, 2);
 
-statement error duplicate key
+statement error (23505) duplicate key
 INSERT INTO s1.test3 VALUES (1, 1);
 
 query rowsort
@@ -80,7 +80,7 @@ CREATE OR REPLACE TABLE s1.test4(i INTEGER CHECK(i < 100));
 statement ok
 INSERT INTO s1.test4 VALUES (42);
 
-statement error check constraint
+statement error (23514) check constraint
 INSERT INTO s1.test4 VALUES (142);
 
 query
@@ -95,7 +95,7 @@ CREATE OR REPLACE TABLE s1.test5(i INTEGER NOT NULL);
 statement ok
 INSERT INTO s1.test5 VALUES (42);
 
-statement error not-null constraint
+statement error (23502) not-null constraint
 INSERT INTO s1.test5 VALUES (NULL);
 
 query

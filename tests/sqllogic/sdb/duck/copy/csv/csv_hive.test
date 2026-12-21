@@ -33,11 +33,11 @@ select id, value, part, date from read_csv_auto('${TEST_RESOURCES}/duckdb/data/c
 2	value2	b	2013-01-01
 
 # If the key names don't add up, we throw
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/hive-partitioning/mismatching_names/*/*/test.csv', HIVE_PARTITIONING=1)
 
 # If the key names don't add up, we throw
-statement error Hive partition mismatch
+statement error (22P04) Hive partition mismatch
 select * from read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/hive-partitioning/mismatching_count/*/*/test.csv', HIVE_PARTITIONING=1)
 
 # Now we do a bunch of filtering on the partitions, to test the file skipping mechanism

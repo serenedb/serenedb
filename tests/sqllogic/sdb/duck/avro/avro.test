@@ -139,13 +139,13 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/long_map.avro')
 {"(three,44)"}
 {"(two,43)"}
 
-statement error No files found that match the pattern
+statement error (58P01) No files found that match the pattern
 from read_avro('does-not-exist.avro')
 
-statement error Incorrect Avro container file magic number
+statement error (22P04) Incorrect Avro container file magic number
 from read_avro('CMakeLists.txt')
 
-statement error Recursive Avro types not supported: LongList
+statement error (0A000) Recursive Avro types not supported: LongList
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/recursive.avro')
 
 query

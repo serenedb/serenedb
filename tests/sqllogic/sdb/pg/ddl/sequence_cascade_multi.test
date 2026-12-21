@@ -72,7 +72,7 @@ id	v
 1028	r5a
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_query_id_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_query_id_seq because other objects depend on it
@@ -84,7 +84,7 @@ statement ok
 DROP SEQUENCE clickclack_query_id_seq CASCADE;
 
 
-statement error (?i)(sequence|relation).*clickclack_query_id_seq.*does not exist
+statement error (42P01) (?i)(sequence|relation).*clickclack_query_id_seq.*does not exist
 SELECT nextval('clickclack_query_id_seq');
 
 
@@ -123,31 +123,31 @@ id	v
 1028	r5a
 
 
-statement error
+statement error (23502)
 INSERT INTO clickclack_dashboards (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_dashboards.id
 
 
-statement error
+statement error (23502)
 INSERT INTO clickclack_ingest_jobs (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_ingest_jobs.id
 
 
-statement error
+statement error (23502)
 INSERT INTO clickclack_query_plans (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_query_plans.id
 
 
-statement error
+statement error (23502)
 INSERT INTO clickclack_error_log (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_error_log.id
 
 
-statement error
+statement error (23502)
 INSERT INTO clickclack_audit (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_audit.id

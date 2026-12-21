@@ -69,10 +69,10 @@ SELECT count(*) FROM read_markdown('${__TEST_DIR__}/sections.md.zst')
 ----
 1
 
-statement error Compression level for gzip must be between 0 and 9
+statement error (22023) Compression level for gzip must be between 0 and 9
 COPY sections TO '${__TEST_DIR__}/bad.md.gz' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION_LEVEL 10);
 
-statement error COMPRESSION_LEVEL needs a gzip or zstd compressed file
+statement error (0A000) COMPRESSION_LEVEL needs a gzip or zstd compressed file
 COPY sections TO '${__TEST_DIR__}/bad.md' (FORMAT MARKDOWN, markdown_mode 'document', COMPRESSION_LEVEL 3);
 
 statement ok

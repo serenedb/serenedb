@@ -135,7 +135,7 @@ ALTER TABLE ati_t2 ALTER COLUMN score TYPE BIGINT;
 
 
 # ALTER COLUMN TYPE of an indexed column is rejected (drop the index first).
-statement error
+statement error (0A000)
 ALTER TABLE ati_t2 ALTER COLUMN body2 TYPE VARCHAR(100);
 ----
 db error: ERROR: Cannot change the type of column "body2": index "ati_idx2" depends on it
@@ -146,7 +146,7 @@ ALTER TABLE ati_t2 DROP COLUMN body2;
 
 
 # The index is gone; the table itself survives and stays queryable.
-statement error
+statement error (42P01)
 SELECT id FROM ati_idx2;
 ----
 db error: ERROR: Table with name ati_idx2 does not exist!<slt:ignore>
@@ -190,28 +190,28 @@ CREATE INDEX ati_struct_idx ON ati_struct USING inverted((s['id']::INTEGER));
 
 
 # ADD a field to the indexed struct column -- rejected.
-statement error
+statement error (0A000)
 ALTER TABLE ati_struct ADD COLUMN s.k INTEGER;
 ----
 db error: ERROR: Cannot change the type of column "s": index "ati_struct_idx" depends on it
 
 
 # RENAME the indexed sub-field -- rejected.
-statement error
+statement error (0A000)
 ALTER TABLE ati_struct RENAME COLUMN s.id TO ident;
 ----
 db error: ERROR: Cannot change the type of column "s": index "ati_struct_idx" depends on it
 
 
 # DROP the indexed sub-field -- rejected.
-statement error
+statement error (0A000)
 ALTER TABLE ati_struct DROP COLUMN s.id;
 ----
 db error: ERROR: Cannot change the type of column "s": index "ati_struct_idx" depends on it
 
 
 # A whole-column type change is rejected for the same reason.
-statement error
+statement error (0A000)
 ALTER TABLE ati_struct ALTER COLUMN s TYPE STRUCT(id BIGINT, name VARCHAR);
 ----
 db error: ERROR: Cannot change the type of column "s": index "ati_struct_idx" depends on it
@@ -221,7 +221,7 @@ statement ok
 ALTER TABLE ati_struct DROP COLUMN s;
 
 
-statement error
+statement error (42P01)
 SELECT pk FROM ati_struct_idx;
 ----
 db error: ERROR: Table with name ati_struct_idx does not exist!<slt:ignore>
@@ -326,7 +326,7 @@ id	c
 4	40
 
 
-statement error
+statement error (42P01)
 SELECT id FROM ati_tx_a;
 ----
 db error: ERROR: Table with name ati_tx_a does not exist!<slt:ignore>

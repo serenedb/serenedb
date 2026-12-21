@@ -12,14 +12,14 @@ CREATE TABLE test ("HeLlO" INTEGER)
 statement ok
 INSERT INTO test VALUES (1)
 
-statement error
+statement error (42703)
 SELECT HeLlO FROM test
 ----
 db error: ERROR: Referenced column "hello" not found in FROM clause!
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 SELECT hello FROM test
 ----
 db error: ERROR: Referenced column "hello" not found in FROM clause!
@@ -29,14 +29,14 @@ Candidate bindings: "HeLlO"
 statement ok
 SELECT "HeLlO" FROM test
 
-statement error
+statement error (42703)
 SELECT "HELLO" FROM test
 ----
 db error: ERROR: Referenced column "HELLO" not found in FROM clause!
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 SELECT "HELLo" FROM test
 ----
 db error: ERROR: Referenced column "HELLo" not found in FROM clause!
@@ -44,14 +44,14 @@ Candidate bindings: "HeLlO"
 
 
 # alias() would show the column's own name, but neither name finds the column
-query error
+query error (42703)
 SELECT alias(HeLlO) FROM test
 ----
 db error: ERROR: Referenced column "hello" not found in FROM clause!
 Candidate bindings: "HeLlO"
 
 
-query error
+query error (42703)
 SELECT alias(hello) FROM test
 ----
 db error: ERROR: Referenced column "hello" not found in FROM clause!
@@ -59,7 +59,7 @@ Candidate bindings: "HeLlO"
 
 
 # nor does HeLlO inside a subquery
-query error
+query error (42703)
 SELECT alias(x) FROM (SELECT HeLlO as x FROM test) tbl;
 ----
 db error: ERROR: Referenced column "hello" not found in FROM clause!
@@ -67,14 +67,14 @@ Candidate bindings: "HeLlO"
 
 
 # the table name in front of the column changes nothing
-statement error
+statement error (42703)
 SELECT test.HeLlO FROM test
 ----
 db error: ERROR: Table "test" does not have a column named "hello"
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 SELECT test.hello FROM test
 ----
 db error: ERROR: Table "test" does not have a column named "hello"
@@ -84,21 +84,21 @@ Candidate bindings: "HeLlO"
 statement ok
 SELECT test."HeLlO" FROM test
 
-statement error
+statement error (42703)
 SELECT test."HELLO" FROM test
 ----
 db error: ERROR: Table "test" does not have a column named "HELLO"
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 SELECT test."HELLo" FROM test
 ----
 db error: ERROR: Table "test" does not have a column named "HELLo"
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 UPDATE test SET hello=3
 ----
 db error: ERROR: Referenced update column hello not found in table!
@@ -106,7 +106,7 @@ db error: ERROR: Referenced update column hello not found in table!
 Did you mean: "HeLlO"
 
 
-statement error
+statement error (42703)
 UPDATE test SET HeLlO=3
 ----
 db error: ERROR: Referenced update column hello not found in table!
@@ -128,10 +128,10 @@ CREATE TABLE test1("HeLlO" INTEGER)
 statement ok
 CREATE TABLE test2("HELLO" INTEGER)
 
-statement error
+statement error (42703)
 SELECT HeLlO FROM test1, test2
 
-statement error
+statement error (42703)
 SELECT hello FROM test1, test2
 
 statement ok
@@ -140,18 +140,18 @@ SELECT "HeLlO" FROM test1, test2
 statement ok
 SELECT "HELLO" FROM test1, test2
 
-statement error
+statement error (42703)
 SELECT "HELLo" FROM test1, test2
 
 # with the table name in front, the name still has to match exactly
-statement error
+statement error (42703)
 SELECT test1.HeLlO FROM test1, test2
 ----
 db error: ERROR: Table "test1" does not have a column named "hello"
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 SELECT test1.hello FROM test1, test2
 ----
 db error: ERROR: Table "test1" does not have a column named "hello"
@@ -161,35 +161,35 @@ Candidate bindings: "HeLlO"
 statement ok
 SELECT test1."HeLlO" FROM test1, test2
 
-statement error
+statement error (42703)
 SELECT test1."HELLO" FROM test1, test2
 ----
 db error: ERROR: Table "test1" does not have a column named "HELLO"
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 SELECT test1."HELLo" FROM test1, test2
 ----
 db error: ERROR: Table "test1" does not have a column named "HELLo"
 Candidate bindings: "HeLlO"
 
 
-statement error
+statement error (42703)
 SELECT test2.HeLlO FROM test1, test2
 ----
 db error: ERROR: Table "test2" does not have a column named "hello"
 Candidate bindings: "HELLO"
 
 
-statement error
+statement error (42703)
 SELECT test2.hello FROM test1, test2
 ----
 db error: ERROR: Table "test2" does not have a column named "hello"
 Candidate bindings: "HELLO"
 
 
-statement error
+statement error (42703)
 SELECT test2."HeLlO" FROM test1, test2
 ----
 db error: ERROR: Table "test2" does not have a column named "HeLlO"
@@ -199,14 +199,14 @@ Candidate bindings: "HELLO"
 statement ok
 SELECT test2."HELLO" FROM test1, test2
 
-statement error
+statement error (42703)
 SELECT test2."HELLo" FROM test1, test2
 ----
 db error: ERROR: Table "test2" does not have a column named "HELLo"
 Candidate bindings: "HELLO"
 
 
-statement error
+statement error (42703)
 SELECT * FROM test1 JOIN test2 USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on left side of join!

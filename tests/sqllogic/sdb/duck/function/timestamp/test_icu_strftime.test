@@ -283,7 +283,7 @@ infinity	infinity
 #
 # Errors/Coverage
 #
-statement error
+statement error (22007)
 SELECT ts, strftime(ts, '%C') FROM timestamps;
 
 #

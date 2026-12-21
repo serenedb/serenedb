@@ -125,7 +125,7 @@ b	c
 2025-11-01 13:00:00+09	26
 2025-11-02 14:00:00+09	21
 
-statement error
+statement error (22023)
 SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') AS b, count(*) AS c FROM dst GROUP BY 1;
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
@@ -216,7 +216,7 @@ b	c
 2025-11-01 13:00:00+09	26
 2025-11-02 14:00:00+09	21
 
-statement error
+statement error (22023)
 SELECT time_bucket(INTERVAL '1 day', tstz, 'Mars/Olympus') AS b, count(*) AS c FROM dst GROUP BY 1;
 ----
 db error: ERROR: Unknown TimeZone 'Mars/Olympus'!
@@ -227,13 +227,13 @@ Candidate time zones: "Asia/Omsk", "Asia/Muscat", "Europe/Oslo", "Asia/Srednekol
 statement ok
 RESET disabled_optimizers;
 
-statement error
+statement error (22023)
 SELECT __internal_icu_date_trunc_bucket('day', TIMESTAMPTZ '2025-01-01 00:00:00+00', 0, 0);
 ----
 db error: ERROR: Time zone bucket width must be positive
 
 
-statement error
+statement error (22023)
 SELECT __internal_icu_date_trunc_unbucket('fortnight', 1, 1, 0);
 ----
 db error: ERROR: extract specifier "fortnight" not recognized

@@ -31,7 +31,7 @@ SELECT g,u=ANY(SELECT b.u FROM union_candidates b WHERE b.g=p.g) FROM union_prob
 3	NULL
 
 # The equivalent explicit grouped form cannot currently reconstruct its metadata.
-statement error Unsupported explicit MARK join conditions
+statement error (0A000) Unsupported explicit MARK join conditions
 SELECT __mark_join_marker FROM union_probes p JOIN BY(TYPE MARK) union_candidates b ON p.g IS NOT DISTINCT FROM b.g AND p.u=b.u;
 
 # SQL operands that coerce to the same bound type are still accepted.

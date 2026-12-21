@@ -62,7 +62,7 @@ statement ok
 RESET ROLE;
 
 
-statement error
+statement error (23505)
 COMMIT;
 ----
 db error: ERROR: duplicate key value violates unique constraint "cksw_rows_a_b_key"
@@ -100,7 +100,7 @@ statement ok
 RESET ROLE;
 
 
-statement error
+statement error (23505)
 COMMIT;
 ----
 db error: ERROR: duplicate key value violates unique constraint "cksw_rows_a_b_key"

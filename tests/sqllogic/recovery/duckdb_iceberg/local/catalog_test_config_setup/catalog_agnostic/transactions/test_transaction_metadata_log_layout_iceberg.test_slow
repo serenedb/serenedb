@@ -79,7 +79,7 @@ a
 
 # Dropping column b can't be committed because the current partition spec needs it
 connection con1
-statement error
+statement error (08000)
 commit
 ----
 <REGEX>:.*Failed to commit.*

@@ -79,19 +79,19 @@ SELECT '1992\09\20'::DATE::VARCHAR == '1992-09-20'
 t
 
 # trailing content must be a valid timestamp, rather than an ignored suffix
-statement error
+statement error (22007)
 SELECT CAST('2020-01-01 garbage' AS DATE)
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT CAST('2020-01-01          garbage' AS DATE)
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT CAST('2020-01-01abc' AS DATE)
 ----
 <REGEX>:.*invalid date field format.*
@@ -136,7 +136,7 @@ SELECT CAST(CAST('2020-01-01 24:00:00' AS DATE) AS VARCHAR),
 statement ok
 SELECT '1993-01-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-01-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -145,7 +145,7 @@ SELECT '1993-01-32'::DATE::VARCHAR
 statement ok
 SELECT '1993-02-28'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-02-29'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -154,7 +154,7 @@ SELECT '1993-02-29'::DATE::VARCHAR
 statement ok
 SELECT '1993-03-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-03-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -163,7 +163,7 @@ SELECT '1993-03-32'::DATE::VARCHAR
 statement ok
 SELECT '1993-04-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-04-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -172,7 +172,7 @@ SELECT '1993-04-31'::DATE::VARCHAR
 statement ok
 SELECT '1993-05-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-05-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -181,7 +181,7 @@ SELECT '1993-05-32'::DATE::VARCHAR
 statement ok
 SELECT '1993-06-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-06-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -190,7 +190,7 @@ SELECT '1993-06-31'::DATE::VARCHAR
 statement ok
 SELECT '1993-07-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-07-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -199,7 +199,7 @@ SELECT '1993-07-32'::DATE::VARCHAR
 statement ok
 SELECT '1993-08-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-08-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -208,7 +208,7 @@ SELECT '1993-08-32'::DATE::VARCHAR
 statement ok
 SELECT '1993-09-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-09-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -217,7 +217,7 @@ SELECT '1993-09-31'::DATE::VARCHAR
 statement ok
 SELECT '1993-10-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-10-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -226,7 +226,7 @@ SELECT '1993-10-32'::DATE::VARCHAR
 statement ok
 SELECT '1993-11-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-11-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -235,7 +235,7 @@ SELECT '1993-11-31'::DATE::VARCHAR
 statement ok
 SELECT '1993-12-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1993-12-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -245,7 +245,7 @@ SELECT '1993-12-32'::DATE::VARCHAR
 statement ok
 SELECT '1992-01-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-01-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -254,7 +254,7 @@ SELECT '1992-01-32'::DATE::VARCHAR
 statement ok
 SELECT '1992-02-29'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-02-30'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -263,7 +263,7 @@ SELECT '1992-02-30'::DATE::VARCHAR
 statement ok
 SELECT '1992-03-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-03-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -272,7 +272,7 @@ SELECT '1992-03-32'::DATE::VARCHAR
 statement ok
 SELECT '1992-04-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-04-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -281,7 +281,7 @@ SELECT '1992-04-31'::DATE::VARCHAR
 statement ok
 SELECT '1992-05-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-05-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -290,7 +290,7 @@ SELECT '1992-05-32'::DATE::VARCHAR
 statement ok
 SELECT '1992-06-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-06-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -299,7 +299,7 @@ SELECT '1992-06-31'::DATE::VARCHAR
 statement ok
 SELECT '1992-07-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-07-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -308,7 +308,7 @@ SELECT '1992-07-32'::DATE::VARCHAR
 statement ok
 SELECT '1992-08-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-08-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -317,7 +317,7 @@ SELECT '1992-08-32'::DATE::VARCHAR
 statement ok
 SELECT '1992-09-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-09-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -326,7 +326,7 @@ SELECT '1992-09-31'::DATE::VARCHAR
 statement ok
 SELECT '1992-10-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-10-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -335,7 +335,7 @@ SELECT '1992-10-32'::DATE::VARCHAR
 statement ok
 SELECT '1992-11-30'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-11-31'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -344,14 +344,14 @@ SELECT '1992-11-31'::DATE::VARCHAR
 statement ok
 SELECT '1992-12-31'::DATE::VARCHAR
 
-statement error
+statement error (22008)
 SELECT '1992-12-32'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
 
 
 # 1900 is not a leap year
-statement error
+statement error (22008)
 SELECT '1900-02-29'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
@@ -375,64 +375,64 @@ statement ok
 SELECT '-1-01-01'::DATE::VARCHAR
 
 # various invalid formats
-statement error
+statement error (22007)
 SELECT '100000'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992-10/10'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992a10a10'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992/10-10'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT 'hello'::DATE::VARCHAR
 
-statement error
+statement error (22007)
 SELECT 'aa-10-10'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992-aa-10'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992-10-aa'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT ''::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '-'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '-/10/10'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
@@ -440,7 +440,7 @@ SELECT '-/10/10'::DATE::VARCHAR
 
 # min year is slightly smaller than max year, because we start at 1970
 # -291000 is out of range, but 291000 is not
-statement error
+statement error (42601)
 SELECT '-291000-01-01'::DATE:VARCHAR;
 ----
 <REGEX>:.*syntax error.*
@@ -449,74 +449,74 @@ SELECT '-291000-01-01'::DATE:VARCHAR;
 statement ok
 SELECT '291000-01-01'::DATE::VARCHAR;
 
-statement error
+statement error (42601)
 SELECT '291000-01-01 (BC)'::DATE:VARCHAR;
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (22007)
 SELECT '-a'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992-'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992-10'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
-statement error
+statement error (22007)
 SELECT '1992-10-'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*
 
 
 # dates out of range
-statement error
+statement error (22008)
 SELECT '10000000000-01-01'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
 
 
-statement error
+statement error (22008)
 SELECT '-10000000000-01-01'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
 
 
-statement error
+statement error (22008)
 SELECT '1992-30-30'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
 
 
-statement error
+statement error (22008)
 SELECT '1992-00-50'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
 
 
-statement error
+statement error (22008)
 SELECT '1992-01-00'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
 
 
-statement error
+statement error (22008)
 SELECT '1992-10-50'::DATE::VARCHAR
 ----
 <REGEX>:.*date field value out of range.*
 
 
-statement error
+statement error (22007)
 SELECT '1992-10-100'::DATE::VARCHAR
 ----
 <REGEX>:.*invalid date field format.*

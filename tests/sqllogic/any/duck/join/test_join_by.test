@@ -94,14 +94,14 @@ SELECT count(*) FROM t1 JOIN BY (TYPE semi) (SELECT b AS a FROM t2) USING (a);
 2
 
 # an unknown join type name is an error
-statement error
+statement error (22023)
 SELECT * FROM t1 JOIN BY (TYPE bogus) t2 ON (a = b);
 ----
 <REGEX>:.*bogus.*
 
 
 # the INVALID enum value is rejected with a clear parser error
-statement error
+statement error (42601)
 SELECT * FROM t1 JOIN BY (TYPE invalid) t2 ON (a = b);
 ----
 <REGEX>:.*not a valid join type.*

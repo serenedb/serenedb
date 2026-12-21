@@ -106,7 +106,7 @@ DETACH s
 statement ok
 RESET pg_use_text_protocol
 
-statement error Invalid value "maybe" for use_text_protocol, expected TRUE, FALSE or AUTO
+statement error (22023) Invalid value "maybe" for use_text_protocol, expected TRUE, FALSE or AUTO
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, USE_TEXT_PROTOCOL 'maybe')
 
 statement ok

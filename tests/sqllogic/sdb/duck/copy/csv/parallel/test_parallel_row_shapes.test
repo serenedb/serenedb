@@ -99,5 +99,5 @@ endloop
 
 endloop
 
-statement error Expected Number of Columns: 3 Found: 1
+statement error (22P04) Expected Number of Columns: 3 Found: 1
 SELECT * FROM read_csv('${__TEST_DIR__}/row_shapes_ragged.csv', delim = ',', header = false, auto_detect = false, columns = {'a': 'BIGINT', 'b': 'BIGINT', 'c': 'VARCHAR'}, buffer_size = 100)

@@ -43,7 +43,7 @@ n
 statement ok
 DETACH vsm_${__DATABASE__};
 
-statement error Table with name "vsm_.*vsm_t" does not exist
+statement error (42P01) Table with name "vsm_.*vsm_t" does not exist
 REINDEX INDEX vsm_idx;
 
 query

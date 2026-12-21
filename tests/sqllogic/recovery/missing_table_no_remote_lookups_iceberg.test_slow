@@ -32,7 +32,7 @@ SELECT count(*) AS n FROM sdb_logs_parsed('HTTP') WHERE connection_id = current_
 
 
 connection fresh
-statement error
+statement error (42P01)
 SELECT * FROM mtr_pudg;
 ----
 db error: ERROR: Table with name mtr_pudg does not exist!<slt:ignore>

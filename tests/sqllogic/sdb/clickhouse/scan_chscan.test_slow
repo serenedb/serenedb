@@ -93,7 +93,7 @@ id	name
 1	gadget
 2	gizmo
 
-statement error
+statement error (HV000)
 SELECT sum(t) FROM clickhouse_query('host=${CHHOST} port=${CHPORT}',
   'SELECT number, throwIf(number = 200000) AS t FROM numbers(1000000) SETTINGS max_block_size = 1000');
 ----

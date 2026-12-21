@@ -17,7 +17,7 @@ SELECT i+100::TINYINT FROM tinyints ORDER BY 1;
 110
 
 # overflow in addition
-statement error Overflow
+statement error (22003) Overflow
 SELECT i+120::TINYINT FROM tinyints ORDER BY 1;
 
 # no overflow if we filter the offending element
@@ -33,7 +33,7 @@ SELECT -100::TINYINT-i FROM tinyints ORDER BY 1;
 -110
 -101
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT -120::TINYINT-i FROM tinyints ORDER BY 1;
 
 # no overflow if we filter the offending element
@@ -43,11 +43,11 @@ SELECT -120::TINYINT-i FROM tinyints WHERE i=1 ORDER BY 1;
 -121
 
 # addition with negation
-statement error Overflow
+statement error (22003) Overflow
 SELECT -120::TINYINT + (-i) FROM tinyints ORDER BY 1;
 
 # multiple negations
-statement error Overflow
+statement error (22003) Overflow
 SELECT -120::TINYINT + (-(-(-i))) FROM tinyints ORDER BY 1;
 
 # multiplication
@@ -57,10 +57,10 @@ SELECT i*10::TINYINT FROM tinyints ORDER BY 1;
 10
 100
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT i*15::TINYINT FROM tinyints ORDER BY 1;
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT (i*10::TINYINT)*10::TINYINT FROM tinyints ORDER BY 1;
 
 # no overflow if we filter the offending element
@@ -70,7 +70,7 @@ SELECT (i*10::TINYINT)*10::TINYINT FROM tinyints WHERE i=1 ORDER BY 1;
 100
 
 # what if we have a subquery?
-statement error Overflow
+statement error (22003) Overflow
 SELECT (i*10::TINYINT)*10::TINYINT FROM (SELECT * FROM tinyints) tbl(i) ORDER BY 1;
 
 query
@@ -79,7 +79,7 @@ SELECT (i*10::TINYINT)*10::TINYINT FROM (SELECT * FROM tinyints) tbl(i) WHERE i=
 100
 
 # what if we have a UNION in the subquery
-statement error Overflow
+statement error (22003) Overflow
 SELECT (i*10::TINYINT)*10::TINYINT FROM (SELECT * FROM tinyints WHERE i=1 UNION ALL SELECT * FROM tinyints WHERE i=10) tbl(i) ORDER BY 1;
 
 # smallints
@@ -90,7 +90,7 @@ statement ok
 INSERT INTO smallints VALUES (1), (10);
 
 # overflow in various smallint ops
-statement error Overflow
+statement error (22003) Overflow
 SELECT i+32765::SMALLINT FROM smallints
 
 query
@@ -98,7 +98,7 @@ SELECT i+32765::SMALLINT FROM smallints WHERE i=1
 ----
 32766
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT -32765::SMALLINT-i FROM smallints
 
 query
@@ -106,7 +106,7 @@ SELECT -32765::SMALLINT-i FROM smallints WHERE i=1
 ----
 -32766
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT i*10000::SMALLINT FROM smallints
 
 query
@@ -115,7 +115,7 @@ SELECT i*10000::SMALLINT FROM smallints WHERE i=1
 10000
 
 # including a cast to tinyint
-statement error Overflow
+statement error (22003) Overflow
 SELECT i::TINYINT+120::TINYINT FROM smallints
 
 query
@@ -127,7 +127,7 @@ SELECT i::TINYINT+120::TINYINT FROM smallints WHERE i=1
 statement ok
 INSERT INTO smallints VALUES (1000)
 
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM smallints
 
 query
@@ -142,7 +142,7 @@ SELECT i::TINYINT+120::TINYINT FROM smallints WHERE i=1
 statement ok
 INSERT INTO smallints VALUES (30000);
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT integers1.i::SMALLINT + integers2.i::SMALLINT from smallints integers1, smallints integers2 where integers1.i = integers2.i;
 
 statement ok
@@ -164,5 +164,5 @@ NULL
 statement ok
 INSERT INTO smallints2 VALUES (30000);
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT i + j from smallints LEFT JOIN smallints2  ON (i = j);

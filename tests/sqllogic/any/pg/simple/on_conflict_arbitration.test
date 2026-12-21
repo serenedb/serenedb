@@ -42,7 +42,7 @@ a	b
 7	13
 
 
-statement error duplicate key value violates unique constraint
+statement error (23505) duplicate key value violates unique constraint
 INSERT INTO oca_two VALUES (9, 9) ON CONFLICT (a) DO NOTHING;
 
 
@@ -173,7 +173,7 @@ statement ok
 INSERT INTO oca_child VALUES (1, 99) ON CONFLICT DO NOTHING;
 
 
-statement error violates foreign key constraint
+statement error (23503) violates foreign key constraint
 INSERT INTO oca_child VALUES (2, 99) ON CONFLICT DO NOTHING;
 
 
@@ -197,11 +197,11 @@ statement ok
 INSERT INTO oca_upd VALUES (3, 30, 'c');
 
 
-statement error cannot affect row a second time
+statement error (21000) cannot affect row a second time
 INSERT INTO oca_upd VALUES (4, 30, 'x'), (5, 30, 'y') ON CONFLICT (u) DO UPDATE SET v = excluded.v;
 
 
-statement error cannot affect row a second time
+statement error (21000) cannot affect row a second time
 INSERT INTO oca_upd VALUES (6, 40, 'x'), (7, 40, 'y') ON CONFLICT (u) DO UPDATE SET v = excluded.v;
 
 
@@ -232,15 +232,15 @@ statement ok
 CREATE TABLE oca_chk (a INT PRIMARY KEY, b INT CHECK (b > 0), c INT NOT NULL, d INT);
 
 
-statement error constraint
+statement error (23514) constraint
 INSERT INTO oca_chk VALUES (1, -1, 1, 1) ON CONFLICT DO NOTHING;
 
 
-statement error null value|NOT NULL constraint failed
+statement error (23502) null value|NOT NULL constraint failed
 INSERT INTO oca_chk VALUES (1, 1, NULL, 1) ON CONFLICT DO NOTHING;
 
 
-statement error matching the ON CONFLICT specification|not referenced by a UNIQUE/PRIMARY KEY
+statement error (42P10) matching the ON CONFLICT specification|not referenced by a UNIQUE/PRIMARY KEY
 INSERT INTO oca_chk VALUES (1, 1, 1, 1) ON CONFLICT (d) DO NOTHING;
 
 
@@ -255,7 +255,7 @@ statement ok
 INSERT INTO oca_chk VALUES (1, 1, 1, 1);
 
 
-statement error constraint
+statement error (23514) constraint
 INSERT INTO oca_chk VALUES (1, -1, 1, 1) ON CONFLICT DO NOTHING;
 
 

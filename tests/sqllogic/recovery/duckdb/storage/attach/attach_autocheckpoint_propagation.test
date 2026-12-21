@@ -16,7 +16,7 @@ statement ok
 CREATE TABLE a.tbl(i INTEGER);
 
 # serened has no wal_autocheckpoint_entries: it checkpoints in the background once the WAL reaches max_wal_size (docs/reference/sql/statements/checkpoint.md)
-statement error
+statement error (42704)
 SET wal_autocheckpoint_entries = 1;
 ----
 db error: ERROR: unrecognized configuration parameter "wal_autocheckpoint_entries"

@@ -71,21 +71,21 @@ statement ok
 CREATE TABLE st_empty (id INTEGER PRIMARY KEY, body VARCHAR)
 WITH (compaction_interval = 0);
 
-statement error
+statement error (0A000)
 CREATE INDEX st_empty_topk ON st_empty USING inverted (body st_topk_en) WITH (optimize_top_k = 'bm25(1.2, 0.75)');
 ----
 db error: ERROR: optimize_top_k is a table option
 HINT: Set it in CREATE TABLE ... WITH (optimize_top_k = ...).
 
 
-statement error
+statement error (42P10)
 CREATE TABLE st_expr (id INTEGER PRIMARY KEY, body VARCHAR) WITH (optimize_top_k = 'bm25(1 + 0.2, 0.75)');
 ----
 db error: ERROR: 'optimize_top_k' scorer args must be constants: 'bm25(1 + 0.2, 0.75)'
 HINT: Use e.g. 'tfidf()' or 'bm25(1.2, 0.75)'
 
 
-statement error
+statement error (22023)
 CREATE TABLE st_bad (id INTEGER PRIMARY KEY, body VARCHAR) WITH (optimize_top_k = 'nope()');
 ----
 db error: ERROR: Unknown scorer 'nope'

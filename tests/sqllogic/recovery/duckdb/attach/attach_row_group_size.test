@@ -10,7 +10,7 @@ statement ok
 CREATE DATABASE db1 WITH (ROW_GROUP_SIZE = 245760);
 
 # the statement above created db1
-statement error
+statement error (42P04)
 CREATE DATABASE db1;
 ----
 db error: ERROR: database "db1" already exists

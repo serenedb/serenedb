@@ -39,7 +39,7 @@ SELECT count(*) FROM range(1000000)
 1000000
 
 connection con1
-statement error
+statement error (22023)
 SET threads = 0
 ----
 <REGEX>:.*Must have at least 1 thread.*

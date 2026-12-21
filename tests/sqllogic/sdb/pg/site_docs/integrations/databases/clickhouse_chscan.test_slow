@@ -227,7 +227,7 @@ BEGIN;
 statement ok
 INSERT INTO orders VALUES (5, 2, 1);
 
-statement error
+statement error (0A000)
 INSERT INTO chdocs_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (4, 1, 5);
 ----
 db error: ERROR: Attempting to write to database "<slt:ignore>" in a transaction that has already modified database "<slt:ignore>" - a single transaction can only write to a single attached database.
@@ -255,7 +255,7 @@ ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS chro_${__DATABASE__} 
 
 # DOCS_TEST_END
 
-statement error
+statement error (25006)
 INSERT INTO chro_${__DATABASE__}.default.restocks_${__DATABASE__} VALUES (4, 1, 5);
 ----
 db error: ERROR: Cannot execute statement of type "<slt:ignore>" on database "chro_<slt:ignore>" which is attached in read-only mode!

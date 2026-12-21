@@ -2,13 +2,13 @@ show-column-names false
 
 # description: Issue #4978 (issue 4): Cardinality estimator runtime issue
 
-statement error
+statement error (42846)
 SELECT 1 FROM (SELECT 2) t0, (SELECT 3) t1 WHERE INTERVAL '1' DAYS USING SAMPLE (1 ROWS) REPEATABLE (1);
 ----
 <slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>
 
 
-statement error
+statement error (42846)
 SELECT (SELECT 1 WHERE INTERVAL '1' DAY HAVING EXISTS (SELECT 1));
 ----
 <slt:ignore>Unimplemented type for cast (INTERVAL -> BOOLEAN)<slt:ignore>

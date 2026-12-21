@@ -58,14 +58,14 @@ INSERT INTO lxc_checked VALUES (2, 'sad', 'two', 2);
 
 
 connection after_crash
-statement error
+statement error (22P02)
 INSERT INTO lxc_checked VALUES (3, 'ok', 'three', 3);
 ----
 db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, mood)) = 1)) (Error: Could not convert string 'ok' to lxc_mood when casting from source column input)
 
 
 connection after_crash
-statement error
+statement error (23514)
 INSERT INTO lxc_checked VALUES (3, 'sad', 'three words', 3);
 ----
 db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, tag)) = 1))
@@ -82,7 +82,7 @@ INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (3, 'sad', 'three', 3);
 
 
 connection after_crash
-statement error
+statement error (22P02)
 INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (4, 'ok', 'four', 4);
 ----
 db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, mood)) = 1)) (Error: Could not convert string 'ok' to lxc_mood when casting from source column input)
@@ -117,7 +117,7 @@ INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (4, 'sad', 'four', 4);
 
 
 connection after_crash
-statement error
+statement error (22P02)
 INSERT INTO ${__DATABASE__}.public.lxc_checked VALUES (5, 'ok', 'five', 5);
 ----
 db error: ERROR: CHECK constraint failed on table "lxc_checked" with expression CHECK((len(ts_lexize(<slt:ignore>, mood)) = 1)) (Error: Could not convert string 'ok' to lxc_mood when casting from source column input)

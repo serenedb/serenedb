@@ -38,10 +38,10 @@ SELECT '-1267650600228229401496703205376'::HUGEINT, '-17014118346046923173168730
 -1267650600228229401496703205376	-17014118346046923173168730371588410572
 
 # string -> hugeint conversion throws error on overflow
-statement error
+statement error (22003)
 SELECT '1701411834604692317316873037158841057200'::HUGEINT;
 
-statement error
+statement error (22003)
 SELECT '-1701411834604692317316873037158841057200'::HUGEINT;
 
 # test the exact boundaries
@@ -52,10 +52,10 @@ SELECT '170141183460469231731687303715884105727'::HUGEINT, '-1701411834604692317
 170141183460469231731687303715884105727	-170141183460469231731687303715884105728
 
 # these don't
-statement error
+statement error (22003)
 SELECT '170141183460469231731687303715884105728'::HUGEINT;
 
-statement error
+statement error (22003)
 SELECT '-170141183460469231731687303715884105729'::HUGEINT;
 
 # cast hex/binary string -> hugeint conversion
@@ -69,10 +69,10 @@ SELECT
 170141183460469231731687303715884105727	170141183460469231731687303715884105727	7	42
 
 # hex/binary bounds exceeded for hugeint
-statement error
+statement error (22003)
 SELECT '0x80000000000000000000000000000000'::HUGEINT;
 
-statement error
+statement error (22003)
 SELECT '0b10000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000_00000000'::HUGEINT;
 
 query
@@ -108,63 +108,63 @@ SELECT (-42)::HUGEINT::TINYINT, (-42)::HUGEINT::SMALLINT, (-42)::HUGEINT::INTEGE
 
 # overflow in hugeint -> integer conversion
 # test the exact boundaries for each type
-statement error
+statement error (22003)
 SELECT 1000::HUGEINT::TINYINT;
 
 # TINYINT
-statement error
+statement error (22003)
 SELECT 128::HUGEINT::TINYINT;
 
-statement error
+statement error (22003)
 SELECT -128::HUGEINT::TINYINT;
 
 statement ok
 SELECT 127::HUGEINT::TINYINT, -127::HUGEINT::TINYINT;
 
 # SMALLINT
-statement error
+statement error (22003)
 SELECT 100000::HUGEINT::SMALLINT;
 
-statement error
+statement error (22003)
 SELECT 32768::HUGEINT::SMALLINT;
 
-statement error
+statement error (22003)
 SELECT -32768::HUGEINT::SMALLINT;
 
 statement ok
 SELECT 32767::HUGEINT::SMALLINT, -32767::HUGEINT::SMALLINT;
 
 # INTEGER
-statement error
+statement error (22003)
 SELECT 100000000000::HUGEINT::INTEGER;
 
-statement error
+statement error (22003)
 SELECT 2147483648::HUGEINT::INTEGER;
 
-statement error
+statement error (22003)
 SELECT -2147483648::HUGEINT::INTEGER;
 
 statement ok
 SELECT 2147483647::HUGEINT::INTEGER, -2147483647::HUGEINT::INTEGER;
 
 # BIGINT
-statement error
+statement error (22003)
 SELECT 10000000000000000000::HUGEINT::BIGINT;
 
-statement error
+statement error (22003)
 SELECT '9223372036854775808'::HUGEINT::BIGINT;
 
-statement error
+statement error (22003)
 SELECT '-9223372036854775809'::HUGEINT::BIGINT;
 
 statement ok
 SELECT 9223372036854775807::HUGEINT::BIGINT, (-9223372036854775808)::HUGEINT::BIGINT;
 
 # overflow in double -> hugeint conversion
-statement error
+statement error (22003)
 SELECT 1e100::FLOAT::HUGEINT;
 
-statement error
+statement error (22003)
 SELECT 1e100::DOUBLE::HUGEINT;
 
 # typeof large constant is hugeint, as long as it fits; literals too large for uhugeint are bignum

@@ -12,7 +12,7 @@ statement ok
 CREATE VIEW t0 AS SELECT 1 FROM t1 GROUP BY c1;
 
 # DUCKDB_ERROR: <slt:ignore>view "t0" depends on table "t1".<slt:ignore>
-statement error
+statement error (2BP01)
 DROP TABLE t1;
 
 
@@ -27,5 +27,5 @@ statement ok
 CREATE TABLE t1 (c2 INT);
 
 # t0 has been deleted, so this query fails
-statement error Table with name t0 does not exist!
+statement error (42P01) Table with name t0 does not exist!
 SELECT 1 FROM t2 JOIN t1 ON (SELECT TRUE FROM t0);

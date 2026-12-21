@@ -35,7 +35,7 @@ SELECT current_schema();
 NULL
 
 # as above
-statement error
+statement error (42P01)
 SELECT * FROM t;
 ----
 db error: ERROR: Table with name t does not exist!

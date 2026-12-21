@@ -25,7 +25,7 @@ statement ok
 ALTER TABLE test ALTER i SET DATA TYPE INTEGER
 
 # Fail on non-existent column.
-statement error
+statement error (42703)
 ALTER TABLE test ALTER not_a_column SET DATA TYPE INTEGER
 ----
 <REGEX>:.*does not have a column with name.*
@@ -52,7 +52,7 @@ SELECT col FROM tbl ORDER BY col DESC LIMIT 3;
 (4999,42,)
 (4998,42,)
 
-statement error
+statement error (42601)
 ALTER TABLE tbl ALTER col TYPE;
 ----
 <REGEX>:.*Omitting the type is only possible in combination with USING.*

@@ -131,67 +131,67 @@ select date_part('${datepart}', '10:00:00'::TIMETZ);
 endloop
 
 # time gives errors for date-only parts
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT era(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT year(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT month(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT day(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT decade(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT century(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT millennium(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT quarter(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT dayofweek(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT isodow(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT dayofyear(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT week(d) FROM timetzs
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT yearweek(d) FROM timetzs
 
-statement error "time" units "dow" not recognized
+statement error (0A000) "time" units "dow" not recognized
 select extract(dow from time '10:00:00');
 
-statement error "time" units "doy" not recognized
+statement error (0A000) "time" units "doy" not recognized
 select extract(doy from time '10:00:00');
 
-statement error "time" units "yearweek" not recognized
+statement error (0A000) "time" units "yearweek" not recognized
 select extract(yearweek from time '10:00:00');
 
-statement error "time" units "CENTURY" not recognized
+statement error (0A000) "time" units "CENTURY" not recognized
 select extract(century from time '10:00:00');
 
-statement error "time" units "era" not recognized
+statement error (0A000) "time" units "era" not recognized
 select extract(era from time '10:00:00');
 
-statement error "time" units "era" not recognized
+statement error (0A000) "time" units "era" not recognized
 select date_part('era', time '10:00:00');
 
-statement error "time" units "julian" not recognized
+statement error (0A000) "time" units "julian" not recognized
 select extract(julian from time '10:00:00');
 
-statement error "time" units "julian" not recognized
+statement error (0A000) "time" units "julian" not recognized
 select date_part('julian', time '10:00:00');
 
 # Correctness: Compare date_part against function value
@@ -329,7 +329,7 @@ NULL	NULL
 
 foreach datepart year month day decade century millennium quarter dow isodow doy week isoyear yearweek era julian
 
-statement error not recognized
+statement error (0A000) not recognized
 SELECT d, DATE_PART(['${datepart}'], d) AS parts
 FROM timetzs
 ORDER BY 1;

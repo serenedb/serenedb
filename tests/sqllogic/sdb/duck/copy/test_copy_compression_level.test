@@ -66,20 +66,20 @@ UNION ALL SELECT count(*) FROM '${__TEST_DIR__}/zstd_fast.${format}.zst'
 0
 50000
 
-statement error Compression level for gzip must be between 0 and 9
+statement error (22023) Compression level for gzip must be between 0 and 9
 COPY texts TO '${__TEST_DIR__}/bad.${format}.gz' (FORMAT ${format}, COMPRESSION_LEVEL 10);
 
-statement error Compression level for zstd must be between -131072 and 22
+statement error (22023) Compression level for zstd must be between -131072 and 22
 COPY texts TO '${__TEST_DIR__}/bad.${format}.zst' (FORMAT ${format}, COMPRESSION_LEVEL 23);
 
-statement error COMPRESSION_LEVEL needs a gzip or zstd compressed file
+statement error (0A000) COMPRESSION_LEVEL needs a gzip or zstd compressed file
 COPY texts TO '${__TEST_DIR__}/bad.${format}' (FORMAT ${format}, COMPRESSION_LEVEL 3);
 
 # a named compression has its level checked when the COPY is bound, and 'null' names no compression as for every format
-statement error Compression level for gzip must be between 0 and 9
+statement error (22023) Compression level for gzip must be between 0 and 9
 COPY texts TO '${__TEST_DIR__}/bad_named.${format}' (FORMAT ${format}, COMPRESSION 'gzip', COMPRESSION_LEVEL 10);
 
-statement error COMPRESSION_LEVEL needs a gzip or zstd compressed file
+statement error (0A000) COMPRESSION_LEVEL needs a gzip or zstd compressed file
 COPY texts TO '${__TEST_DIR__}/bad_null.${format}' (FORMAT ${format}, COMPRESSION 'null', COMPRESSION_LEVEL 3);
 
 statement ok

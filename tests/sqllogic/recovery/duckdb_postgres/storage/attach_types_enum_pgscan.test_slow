@@ -50,7 +50,7 @@ INSERT INTO enums VALUES ('sad');
 statement ok
 INSERT INTO enums VALUES ('happy');
 
-statement error Could not convert
+statement error (22P02) Could not convert
 INSERT INTO enums VALUES ('xxx')
 
 statement ok
@@ -134,7 +134,7 @@ NULL
 happy
 sad
 
-statement error Enums in Postgres must be named
+statement error (0A000) Enums in Postgres must be named
 CREATE OR REPLACE TABLE enums(e ENUM('sad', 'happy'));
 
 endloop

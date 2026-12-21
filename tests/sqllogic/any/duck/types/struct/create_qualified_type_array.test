@@ -25,7 +25,7 @@ select j::main.u from i;
 ----
 (1,2)
 
-statement error
+statement error (42846)
 select j::main.u[] from i;
 ----
 <REGEX>:.*Unimplemented type for cast.*
@@ -59,7 +59,7 @@ select cast (null as u2 []);
 statement ok
 use main;
 
-statement error
+statement error (42704)
 select cast (null as u2 []);
 ----
 <slt:ignore>Type with name u2 does not exist!

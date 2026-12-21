@@ -84,7 +84,7 @@ t
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: role "doc_mo_staff" is a member of role "doc_mo_lead"
+statement error (0LP01) db error: ERROR: role "doc_mo_staff" is a member of role "doc_mo_lead"
 GRANT doc_mo_staff TO doc_mo_lead;
 
 # DOCS_TEST: example_006

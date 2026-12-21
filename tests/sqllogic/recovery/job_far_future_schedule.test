@@ -26,7 +26,7 @@ statement ok
 SELECT pg_sleep(1);
 
 
-statement error
+statement error (22023)
 SET sdb_faults = '-pause_job_before_run:parked';
 ----
 db error: ERROR: failure point '-pause_job_before_run:parked' not set

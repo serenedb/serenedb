@@ -17,7 +17,7 @@ size
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (42501)
 SET GLOBAL sdb_job_history_size = 1;
 ----
 db error: ERROR: permission denied to set parameter "sdb_job_history_size"
@@ -25,7 +25,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (42501)
 SET GLOBAL fsync_mode = 'none';
 ----
 db error: ERROR: permission denied to set parameter "fsync_mode"
@@ -33,7 +33,7 @@ DETAIL: Only roles with the SUPERUSER attribute may change the server-wide value
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (42501)
 RESET sdb_job_history_size;
 ----
 db error: ERROR: permission denied to set parameter "sdb_job_history_size"
@@ -52,7 +52,7 @@ SET GLOBAL http_proxy_password = 'rss_secret_value';
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (42501)
 SELECT current_setting('http_proxy_password');
 ----
 db error: ERROR: permission denied to examine "http_proxy_password"
@@ -79,7 +79,7 @@ SET GLOBAL sdb_ai_text_default_secret = 'rss_shared';
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (22023)
 SELECT ai_generate('x');
 ----
 db error: ERROR: ai_generate: no model given
@@ -87,7 +87,7 @@ HINT: Pass model := '<name>' or set the secret's model option.
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (22023)
 SELECT ai_generate('x', secret_name := 'rss_shared');
 ----
 db error: ERROR: ai_generate: no model given
@@ -95,7 +95,7 @@ HINT: Pass model := '<name>' or set the secret's model option.
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (42501)
 SELECT ai_generate('x', secret_name := 'rss_private');
 ----
 db error: ERROR: ai_generate: permission denied for secret 'rss_private'
@@ -116,7 +116,7 @@ SET sdb_ai_max_retries = 0;
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (38000)
 SELECT ai_generate('x');
 ----
 db error: ERROR: ai_generate: request to the endpoint of secret 'rss_model' failed: <slt:ignore>
@@ -128,7 +128,7 @@ SET GLOBAL sdb_ai_text_default_secret = 'rss_shared';
 
 
 connection c_ved user=rss_vedernikoff password=rss_pw
-statement error
+statement error (42501)
 SET lock_configuration = true;
 ----
 db error: ERROR: permission denied to set parameter "lock_configuration"

@@ -166,7 +166,7 @@ CREATE TYPE tec_ty7.tec_mood7 AS ENUM ('a', 'b')
 statement ok
 SET search_path = tec_ty7, public
 
-statement error
+statement error (42704)
 CREATE TABLE public.tec_g7 (id INT, g TEXT GENERATED ALWAYS AS ('a'::tec_mood7::TEXT) STORED)
 ----
 db error: ERROR: Type with name tec_mood7 does not exist!
@@ -176,13 +176,13 @@ Did you mean "tec_ty7.tec_mood7"?
 statement ok
 RESET search_path
 
-statement error
+statement error (42602)
 SELECT nextval('')
 ----
 db error: ERROR: invalid name syntax
 
 
-statement error
+statement error (42602)
 CREATE TABLE tec_empty_seq (id BIGINT DEFAULT nextval(''))
 ----
 db error: ERROR: invalid name syntax

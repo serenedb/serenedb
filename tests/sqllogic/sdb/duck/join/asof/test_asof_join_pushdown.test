@@ -183,7 +183,7 @@ ORDER BY 1
 1	2	1	3
 2	4	NULL	NULL
 
-statement error Unimplemented type for cast
+statement error (42846) Unimplemented type for cast
 WITH t1 AS (
 	FROM VALUES
 		(1::INT, '2020-01-01 00:00:00'::TIMESTAMP), 

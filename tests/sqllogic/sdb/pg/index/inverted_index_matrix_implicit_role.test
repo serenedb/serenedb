@@ -71,7 +71,7 @@ pk
 statement ok
 CREATE TABLE g7_g(pk INTEGER PRIMARY KEY, g GEOMETRY('OGC:CRS84'));
 
-statement error
+statement error (42804)
 CREATE INDEX g7_g_imp ON g7_g USING inverted(pk, g);
 ----
 db error: ERROR: Column 'g' has unsupported type GEOMETRY('OGC:CRS84') and can not be indexed
@@ -174,13 +174,13 @@ CREATE TABLE g7_gl(pk INTEGER PRIMARY KEY,
                    gs GEOMETRY('OGC:CRS84')[],
                    ga GEOMETRY('OGC:CRS84')[3]);
 
-statement error
+statement error (42804)
 CREATE INDEX g7_gl_imp ON g7_gl USING inverted(pk, gs);
 ----
 db error: ERROR: Column 'gs' has unsupported type GEOMETRY('OGC:CRS84')[] and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX g7_ga_imp ON g7_gl USING inverted(pk, ga);
 ----
 db error: ERROR: Column 'ga' has unsupported type GEOMETRY('OGC:CRS84')[3] and can not be indexed
@@ -208,21 +208,21 @@ CREATE TABLE g8_nested(pk INTEGER PRIMARY KEY,
                        flat INTEGER[]);
 
 # (a) INTEGER[][] — implicit (no opclass) rejected: nested LIST.
-statement error
+statement error (42804)
 CREATE INDEX g8_ill_imp ON g8_nested USING inverted(pk, ill);
 ----
 db error: ERROR: Column 'ill' has unsupported type INTEGER[][] and can not be indexed
 
 
 # (b) VARCHAR[][] — implicit (no opclass) rejected: nested LIST, string leaf.
-statement error
+statement error (42804)
 CREATE INDEX g8_vll_imp ON g8_nested USING inverted(pk, vll);
 ----
 db error: ERROR: Column 'vll' has unsupported type VARCHAR[][] and can not be indexed
 
 
 # (c) INTEGER[3][3] — implicit (no opclass) rejected: nested ARRAY.
-statement error
+statement error (42804)
 CREATE INDEX g8_iaa_imp ON g8_nested USING inverted(pk, iaa);
 ----
 db error: ERROR: Column 'iaa' has unsupported type INTEGER[3][3] and can not be indexed
@@ -294,28 +294,28 @@ count
 # (d) STRUCT column with kw_dict (text tokenizer): rejected by
 # term_dict::Validate (STRUCT classifies as Unsupported); the
 # tokenizer-vs-column check never runs.
-statement error
+statement error (42804)
 CREATE INDEX g9_smv_kw_s ON g9_smv USING inverted(pk, s kw_dict);
 ----
 db error: ERROR: Column 's' has unsupported type STRUCT(a INTEGER, b VARCHAR) and can not be indexed
 
 
 # (f) MAP column with kw_dict (text tokenizer): same path as (d).
-statement error
+statement error (42804)
 CREATE INDEX g9_smv_kw_m ON g9_smv USING inverted(pk, m kw_dict);
 ----
 db error: ERROR: Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed
 
 
 # (e) STRUCT in indexed-list with NO opclass (implicit term_dict path): rejected.
-statement error
+statement error (42804)
 CREATE INDEX g9_smv_imp_s ON g9_smv USING inverted(pk, s);
 ----
 db error: ERROR: Column 's' has unsupported type STRUCT(a INTEGER, b VARCHAR) and can not be indexed
 
 
 # (g) MAP in indexed-list with NO opclass (implicit term_dict path): rejected.
-statement error
+statement error (42804)
 CREATE INDEX g9_smv_imp_m ON g9_smv USING inverted(pk, m);
 ----
 db error: ERROR: Column 'm' has unsupported type MAP(VARCHAR, INTEGER) and can not be indexed

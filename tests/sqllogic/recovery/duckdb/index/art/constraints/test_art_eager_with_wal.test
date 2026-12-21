@@ -33,5 +33,5 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # DUCKDB_ERROR: <REGEX>:.*violates primary key constraint.*
-statement error
+statement error (23505)
 INSERT INTO tbl VALUES (1);

@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Issue #4567: Multiplication verification issue
 
-statement error
+statement error (42883)
 SELECT 1 * (1 < 1);
 ----
 <REGEX>:.*No function matches.*

@@ -202,49 +202,49 @@ DROP TABLE hnsw_tq15_ip;
 
 # Negative cases: bit rates, and nb_bits on a quantizer that has none.
 
-statement error
+statement error (22023)
 CREATE INDEX bad_a ON hnsw_tq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'tq', nb_bits = 6));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' (6) must be between 1 and 5 for quant 'tq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX bad_half ON hnsw_tq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'tq', nb_bits = 2.5));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' (2.5) is not a bit rate quant 'tq' has; the only fractional one is 1.5
 
 
-statement error
+statement error (22023)
 CREATE INDEX bad_quarter ON hnsw_tq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'tq', nb_bits = 1.25));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' must be a whole or half number of bits, got 1.25
 
 
-statement error
+statement error (22023)
 CREATE INDEX bad_rabitq_half ON hnsw_tq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'rabitq', nb_bits = 1.5));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' (1.5) must be between 1 and 9 for quant 'rabitq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX bad_zero ON hnsw_tq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'tq', nb_bits = 0));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' must be positive, got 0
 
 
-statement error
+statement error (22023)
 CREATE INDEX bad_c ON hnsw_tq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'sq8', nb_bits = 2));
 ----
 db error: ERROR: Column 'emb': hnsw option 'nb_bits' is only valid with quant 'rabitq', 'tq', 'bq' or 'osq'
 
 
-statement error
+statement error (0A000)
 CREATE INDEX bad_d ON hnsw_tq
   USING inverted(pk, emb hnsw (metric = 'l1', quant = 'tq'));
 ----

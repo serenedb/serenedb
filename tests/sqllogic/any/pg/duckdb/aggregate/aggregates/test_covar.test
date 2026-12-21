@@ -1,20 +1,20 @@
 # description: Test COVAR operators
 
 # test incorrect usage of COVAR_POP function
-statement error
+statement error (42883)
 SELECT COVAR_POP()
 
-statement error
+statement error (42883)
 SELECT COVAR_POP(1, 2, 3)
 
 statement error
 SELECT COVAR_POP(COVAR_POP(1))
 
 # test incorrect usage of COVAR_SAMP function
-statement error
+statement error (42883)
 SELECT COVAR_SAMP()
 
-statement error
+statement error (42883)
 SELECT COVAR_SAMP(1, 2, 3)
 
 statement error

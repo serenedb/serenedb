@@ -145,28 +145,28 @@ ORDER BY id;
 2	2	2	2
 
 # Issue #24632: dynamic ROWS frame start with NULL PRECEDING
-statement error Window ROWS PRECEDING expression cannot be NULL
+statement error (22004) Window ROWS PRECEDING expression cannot be NULL
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN off PRECEDING AND CURRENT ROW
 )
 FROM (VALUES (1, NULL::INTEGER)) AS src(id, off);
 
 # Issue #24632: dynamic ROWS frame start with NULL FOLLOWING
-statement error Window ROWS FOLLOWING expression cannot be NULL
+statement error (22004) Window ROWS FOLLOWING expression cannot be NULL
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN off FOLLOWING AND UNBOUNDED FOLLOWING
 )
 FROM (VALUES (1, NULL::INTEGER)) AS src(id, off);
 
 # Issue #24632: dynamic ROWS frame end with NULL PRECEDING
-statement error Window ROWS PRECEDING expression cannot be NULL
+statement error (22004) Window ROWS PRECEDING expression cannot be NULL
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND off PRECEDING
 )
 FROM (VALUES (1, NULL::INTEGER)) AS src(id, off);
 
 # Issue #24632: dynamic ROWS frame end with NULL FOLLOWING
-statement error Window ROWS FOLLOWING expression cannot be NULL
+statement error (22004) Window ROWS FOLLOWING expression cannot be NULL
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN CURRENT ROW AND off FOLLOWING
 )
@@ -193,25 +193,25 @@ FROM range(3) t(i);
 2	0	NULL
 
 # Issue #24560: Reject negative ROWS PRECEDING/FOLLOWING offsets
-statement error Window ROWS PRECEDING expression cannot be negative
+statement error (22013) Window ROWS PRECEDING expression cannot be negative
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN off PRECEDING AND CURRENT ROW
 )
 FROM (VALUES (1, -1)) AS src(id, off);
 
-statement error Window ROWS FOLLOWING expression cannot be negative
+statement error (22013) Window ROWS FOLLOWING expression cannot be negative
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN off FOLLOWING AND UNBOUNDED FOLLOWING
 )
 FROM (VALUES (1, -1)) AS src(id, off);
 
-statement error Window ROWS PRECEDING expression cannot be negative
+statement error (22013) Window ROWS PRECEDING expression cannot be negative
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN UNBOUNDED PRECEDING AND off PRECEDING
 )
 FROM (VALUES (1, -1)) AS src(id, off);
 
-statement error Window ROWS FOLLOWING expression cannot be negative
+statement error (22013) Window ROWS FOLLOWING expression cannot be negative
 SELECT COUNT(*) OVER (
   ORDER BY id ROWS BETWEEN CURRENT ROW AND off FOLLOWING
 )

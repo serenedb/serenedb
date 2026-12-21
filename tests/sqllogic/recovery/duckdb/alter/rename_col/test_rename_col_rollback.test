@@ -18,11 +18,11 @@ statement ok
 ALTER TABLE test RENAME COLUMN i TO k
 
 # now we should see the new name
-statement error Referenced column "i" not found in FROM clause
+statement error (42703) Referenced column "i" not found in FROM clause
 SELECT i FROM test
 
 # the error above aborts the transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
-statement error
+statement error (25P02)
 SELECT k FROM test
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -36,5 +36,5 @@ ROLLBACK
 statement ok
 SELECT i FROM test
 
-statement error Referenced column "k" not found in FROM clause
+statement error (42703) Referenced column "k" not found in FROM clause
 SELECT k FROM test

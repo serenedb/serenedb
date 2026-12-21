@@ -62,7 +62,7 @@ SELEC 
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error: syntax error.*|.*Catalog Error: Table with name SELEC does not exist!.*)
 skipif duckdb
-statement error
+statement error (42P01)
 SELEC 
 
 
@@ -79,5 +79,5 @@ S
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error: syntax error.*|.*Catalog Error: Table with name S does not exist!.*)
 skipif duckdb
-statement error
+statement error (42P01)
 S

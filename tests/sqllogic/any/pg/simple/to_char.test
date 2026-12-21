@@ -121,13 +121,13 @@ a	b	c	d
 2024-03-05 14:07:00+00	2024-03-05 14:07:09+00	2024-03-05 14:07:09.123+00	2024-03-05 14:07:09.123456+00
 
 
-statement error
+statement error (22008)
 SELECT to_date('2024-13-05', 'YYYY-MM-DD');
 ----
 db error: ERROR: date/time field value out of range: "2024-13-05"
 
 
-statement error
+statement error (22008)
 SELECT to_timestamp('2024-03-05 25:00', 'YYYY-MM-DD HH24:MI');
 ----
 db error: ERROR: date/time field value out of range: "2024-03-05 25:00"

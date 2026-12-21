@@ -40,7 +40,7 @@ statement ok
 INSERT INTO timestamp VALUES ('2008-01-01 00:00:11','2008-01-01 00:00:01.794','2008-01-01 00:00:01.98926','2008-01-01 00:00:01.899268321' )
 
 # Overflow from US to NS
-statement error
+statement error (22008)
 select '90000-01-19 03:14:07.999999'::TIMESTAMP_US::TIMESTAMP_NS
 
 # as above
@@ -72,7 +72,7 @@ AS tbl(s)
 2024-06-04 10:17:10.98765432
 2024-06-04 10:17:10.987654321
 
-statement error Could not convert string
+statement error (22007) Could not convert string
 SELECT TIMESTAMP_NS '2262-04-11 23:47:16.854775808';
 
 # Negative timestamp_ns

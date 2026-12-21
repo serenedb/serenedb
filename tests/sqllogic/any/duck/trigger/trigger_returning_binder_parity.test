@@ -15,7 +15,7 @@ AFTER INSERT ON returning_agg_target
 FOR EACH STATEMENT
     INSERT INTO returning_agg_log VALUES (1);
 
-statement error
+statement error (42803)
 INSERT INTO returning_agg_target VALUES (1), (2) RETURNING sum(a);
 ----
 <REGEX>:.*[Aa]ggregate.*
@@ -34,7 +34,7 @@ AFTER INSERT ON returning_subquery_target
 FOR EACH STATEMENT
     INSERT INTO returning_subquery_log VALUES (1);
 
-statement error
+statement error (0A000)
 INSERT INTO returning_subquery_target VALUES (1), (2)
 RETURNING a IN (SELECT a FROM returning_subquery_target);
 ----
@@ -54,7 +54,7 @@ AFTER INSERT ON returning_window_target
 FOR EACH STATEMENT
     INSERT INTO returning_window_log VALUES (1);
 
-statement error
+statement error (42P20)
 INSERT INTO returning_window_target VALUES (1), (2)
 RETURNING row_number() OVER (ORDER BY a), a;
 ----
@@ -106,7 +106,7 @@ AFTER DELETE ON returning_wrong_schema.target
 FOR EACH STATEMENT
     INSERT INTO returning_wrong_schema.log VALUES (1);
 
-statement error
+statement error (42P01)
 DELETE FROM returning_wrong_schema.target
 RETURNING not_returning_wrong_schema.target.rowid;
 ----

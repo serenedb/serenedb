@@ -26,8 +26,8 @@ d2a2c554d2bda56f	4
 590f32c3c848eb56	4
 a57a7b5971c8a647	0
 5aff5daf7b69eb05	4
-44ae5485e4193577	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-a911fffb1c9f1e03	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+44ae5485e4193577	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+a911fffb1c9f1e03	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 4e7e7bf65b2f0c47	0
 4f3d5267d75643c9	0
 faf04c04bd1c4f17	10
@@ -38,8 +38,8 @@ b4a771ba12dfb958	306
 6417cc77562a449a	306
 4604df3a6fdc8ea8	80
 680729bfa4d05ed9	0
-78fb5f34cdecd709	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-ef690ba25c6263cb	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+78fb5f34cdecd709	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+ef690ba25c6263cb	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 c4f464276621d416	0
 463fc679f48d821e	1
 68b148299e84ac19	11
@@ -246,8 +246,8 @@ e82414b44273290a	1
 ed37abdc4e126f81	1
 666ac318f4491e4f	0
 49f40f3bafa9acd7	1
-d881e4ac2930751a	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-4d40601bdf87c9b3	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+d881e4ac2930751a	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+4d40601bdf87c9b3	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 dbe17a52473aaec3	0
 7944e75aefd073f9	0
 17b5bc8af39466a6	4
@@ -258,8 +258,8 @@ b4955ec965d627dd	94
 9a037ac6d21ed62f	94
 39ff193380985285	18
 da4e5dca93b19a66	0
-51025302e2aa67fc	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-3ee78613733ce0aa	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+51025302e2aa67fc	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+3ee78613733ce0aa	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 f0bf6d02ef4c10c2	0
 027781ede2be5be7	0
 1e82a51b80c0a355	6
@@ -466,8 +466,8 @@ e1a77b12256d2528	0
 5358cbe1d0865a87	2
 24ca6b85ecd62550	0
 dd4c49ace41a2b32	2
-2c603e00b159db08	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-120163a3a9db6fdc	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+2c603e00b159db08	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+120163a3a9db6fdc	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 c2a4dd1beafcb45f	0
 1dc01a2e577727a6	0
 132d0731bc8fdd8a	3
@@ -478,8 +478,8 @@ c2a4dd1beafcb45f	0
 b75ec62d7f6cd0d1	158
 2353fcef9b7754a9	15
 af5920be5ea178d3	0
-a8c521ab51007bfb	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-52814180d3d9f42e	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+a8c521ab51007bfb	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+52814180d3d9f42e	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 2d749c335e7df8ad	0
 cb377bd8ebce2078	1
 0894f903065719cf	0
@@ -686,8 +686,8 @@ c9aea7084c953f17	0
 d4915e13d58e37b5	0
 2e1c313aad471fd4	0
 bcef3cf244c80af9	0
-528aef482304423c	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-f215007dfd828ee6	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+528aef482304423c	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+f215007dfd828ee6	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 6b793b740d52f6ed	0
 c01bb28252ab545e	0
 d4f54558c77a7914	0
@@ -906,8 +906,8 @@ a276302a5032e005	0
 a2488d1e6640ba6e	0
 c0895efa2d017758	0
 6a6a6c3af1592fb2	0
-8184c1a3856c05ad	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-9b63ce9283b6119f	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+8184c1a3856c05ad	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+9b63ce9283b6119f	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 c2661fc7a806608b	0
 2dd10b73ef89937a	0
 356105afa9a58fbe	0
@@ -1126,8 +1126,8 @@ e11bdba0e43cf153	0
 7aff33b72b751d6b	0
 6ee676d90c7249b2	0
 9b94b1e058f45cb1	0
-61feb7c0d19deecb	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-0672d7492cd321cc	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+61feb7c0d19deecb	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+0672d7492cd321cc	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 5e7c2312640d311f	0
 532e127264e75f7b	0
 99ab5aae2900c94c	0
@@ -1346,8 +1346,8 @@ c5b2529d9927710d	0
 d6ba00939931c00b	0
 e17b94b54158e9ed	0
 74d57bbca5fc6c5a	0
-bf1b62b258b70c54	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-381f940089aec663	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+bf1b62b258b70c54	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+381f940089aec663	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 36a25aa1fb812a42	0
 cf89e9d8de51167c	0
 150b9ff924f236be	0
@@ -1566,8 +1566,8 @@ c192299c676ac56a	4
 1c49799310332156	0
 15fd4a8c30456c78	0
 af69dfa2bb441f97	0
-289bfd3f76d124ed	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-d9dab638b1e75dce	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+289bfd3f76d124ed	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+d9dab638b1e75dce	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 631dfbc8454ba572	0
 f09ee847790ce5de	0
 e154c131966eee71	0
@@ -1786,8 +1786,8 @@ c9ed67e488f4a715	0
 cc5a6809735bac91	0
 a68e3629763979cb	0
 d916360752923cf4	0
-2ad89fd9676169ef	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-25087904d508576c	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+2ad89fd9676169ef	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+25087904d508576c	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 961fb88219615fdd	0
 b29492d5338474c8	0
 3c4158072c4c52b6	0
@@ -2006,8 +2006,8 @@ b9fd0075006a5c87	4
 0483795a441a659e	4
 379923504f2a5d70	0
 e88b298d301739c2	4
-7edba949c08741c3	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-72851ae05e48aaca	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+7edba949c08741c3	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+72851ae05e48aaca	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 38d6d9faa4e820da	0
 a38e0d7e0da85cbe	0
 88786d2d9a747650	10
@@ -2018,8 +2018,8 @@ ba419196d7d7806d	0
 625be43e6519b97a	306
 236854a0c20d41f2	80
 9f20a1d0f4382713	0
-4630beec8739b1bd	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-739ff95892a0bacf	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+4630beec8739b1bd	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+739ff95892a0bacf	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 c3c2a1823df8667a	0
 336e9756ba1b8454	1
 cb737fee48e7b0e0	11
@@ -2226,8 +2226,8 @@ b5d78f05dc7cd9ed	1
 b0ab5e03a12b9c1d	1
 492521ae782ff844	0
 b29f2547e9be1ef5	1
-98280f1dd8e9655f	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-dfdece75105e8140	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+98280f1dd8e9655f	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+dfdece75105e8140	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 c7036b68f88e0b63	0
 5b5daec3ccff29f8	0
 24c26cab6847587b	4
@@ -2238,8 +2238,8 @@ de9bd3ede6e610a7	94
 8736445208ddd319	94
 da73987e5adbbaa9	18
 e073203bb965eeb3	0
-c0c629f661161456	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-8f16b1df973448df	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+c0c629f661161456	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+8f16b1df973448df	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 47d3683de939985a	0
 b46975b269e60705	0
 615ce24e6640a718	6
@@ -2446,8 +2446,8 @@ dcbe621792598f25	0
 82efbc4a8986d12c	2
 871e0846a28a0b90	0
 0e8a78b21c8e4a22	2
-e22dcc5166994532	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-60a52a9acaef9069	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+e22dcc5166994532	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+60a52a9acaef9069	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 51fbae5f079e4d61	0
 8a0731fdaa89dd06	0
 caca3f66ce4a44a6	3
@@ -2458,8 +2458,8 @@ ab60e07447bd572d	3
 0f49579ff1ab58a3	158
 24e8bfe22f27fca4	15
 fb6460f3b08f0c7d	0
-b5ed02881631764e	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-fcd72d1f70dac529	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+b5ed02881631764e	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+fcd72d1f70dac529	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 4efbfda6d065a2ea	0
 d626de5f09ebc5b8	1
 6ec2fb0d025b0363	0
@@ -2666,8 +2666,8 @@ e7ef6ec9f5151f01	0
 04719161ef332c94	4
 5cf311cd0df26796	0
 e8801a6d3c0fbcca	4
-90f5e18288c6a9cd	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-50e86e783f3d6d0e	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+90f5e18288c6a9cd	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+50e86e783f3d6d0e	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 83d150cc33e5c502	0
 140d49014a27059d	0
 5c528109ca681d38	10
@@ -2678,8 +2678,8 @@ b7198409ea084a98	306
 88b5f42f56c17a41	306
 653a8099aae6a2c3	80
 ef368ab0a9acc256	0
-1a4a578929257ca5	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-b20eb622300aa57d	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+1a4a578929257ca5	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+b20eb622300aa57d	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 4a1b94937a50113f	0
 1ab1260aa8ba6dfe	1
 6b67ece8a4d8ab96	11
@@ -2886,8 +2886,8 @@ c7f9f70300283458	1
 c80cfbbeced8cb6b	1
 166e08de1066f347	0
 c598dd60cc11c6c8	1
-b14096573d2549e3	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-97295fac17d1b7ce	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+b14096573d2549e3	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+97295fac17d1b7ce	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 343fbbfc30f11263	0
 5ede091679e77c77	0
 04b741eae149a698	4
@@ -2898,8 +2898,8 @@ e0939a488885dd11	0
 220a1a0655b967f1	94
 a91baad0d7b0cc9d	18
 d50e8a9ab3c7b1e6	0
-9769a523efc6b351	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-a1c592cd7c758bd8	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+9769a523efc6b351	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+a1c592cd7c758bd8	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 64869ba8d1741551	0
 af9d594977c814a0	0
 93e1ae1707927841	6
@@ -3106,8 +3106,8 @@ c7a3802cc6cff141	2
 81e46a79b03dd957	2
 f2c7892af6d2ef2a	0
 62cd7c3e9add4741	2
-0edd1abf98df0683	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-9271779e9c95b0aa	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+0edd1abf98df0683	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+9271779e9c95b0aa	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 9e467321e8614997	0
 657ebc2a13e7d615	0
 d8c4918ae46cdcad	3
@@ -3118,8 +3118,8 @@ afa082fbbc963379	158
 75bb9035e4b2f7cb	158
 91a584ebf4685587	15
 023847839e51cf7c	0
-3064e7df35ba4b5c	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-80da641378c37d17	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+3064e7df35ba4b5c	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+80da641378c37d17	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 deed08aab4716dc4	0
 583d2d27fcaf19c0	1
 97aea9c148fb19da	0
@@ -3326,8 +3326,8 @@ a226397aa138e707	9
 0dc8b3b6bf324ecd	4
 7749902be9316630	0
 c9e37e43dafec99f	4
-65053fcbc70a34e6	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-36fc8d1e2faedcb4	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+65053fcbc70a34e6	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+36fc8d1e2faedcb4	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 95895d7f4bcbdac0	0
 99aeabc7a9b2d574	0
 69a5d6ecaaf2c038	10
@@ -3338,8 +3338,8 @@ f86fcf128bc92726	0
 2b37fd04168fd3ca	306
 f9a2d00c0fe17242	80
 ca1629d10a91b5bd	0
-130d6113be738f34	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-2a4854f60fc8279a	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+130d6113be738f34	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+2a4854f60fc8279a	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 a581661d8d3f6a70	0
 a9d39966e08289e7	1
 40f09643692c5c47	11
@@ -3546,8 +3546,8 @@ ff9909d804591738	0
 e51cbfa511dec4e2	1
 693d22534424ffe3	0
 77bcdf75d8e176a1	1
-56045c1def9a8e0c	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-e166f37304fde9f8	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+56045c1def9a8e0c	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+e166f37304fde9f8	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 0443edfa4db7d7b2	0
 48d4657be6bc1244	0
 cd6a0443ac42808e	4
@@ -3558,8 +3558,8 @@ e7e69ced8a5af1e1	94
 e70df0c0dfb02934	94
 affb29d98f8683b2	18
 7129eae5fdf4ca0b	0
-6d865a35f5a9f8a2	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-c709e83cb0a13dea	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+6d865a35f5a9f8a2	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+c709e83cb0a13dea	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 60f980d38d32311e	0
 c9accf0333b7bee5	0
 800612b5c4a8cf12	6
@@ -3766,8 +3766,8 @@ d7c07a63e765e309	2
 2043ba438e3788dc	2
 39cf0e8323eff897	0
 c2b9c25a99029735	2
-a286058a9e8bc01a	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-6a3876aa388161e0	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+a286058a9e8bc01a	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+6a3876aa388161e0	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 8323ba809be492c4	0
 51e80bcca14e00e1	0
 c5e5a8c40428c45c	3
@@ -3778,8 +3778,8 @@ c5e5a8c40428c45c	3
 756b264c98b78a55	158
 4036d386c58fb280	15
 24d88e9a34231fdb	0
-b40944b905e03235	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-78e7971cdd3e9eee	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+b40944b905e03235	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+78e7971cdd3e9eee	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 a4d7eaf564bbb586	0
 581ca6c6fe7ec80e	1
 a706fcc888ccd126	0
@@ -3986,8 +3986,8 @@ c9611ef48c9ef640	0
 b322e4bcf93d1933	0
 8374c024e76c131c	0
 a654f4e0a3ab3af5	0
-f6af0dbaf32bd2a9	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-325eab2f34209f25	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+f6af0dbaf32bd2a9	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+325eab2f34209f25	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 5d500aa7c5065002	0
 7fc1e3511eb42f1a	0
 211228d389219747	0
@@ -4206,8 +4206,8 @@ c1f7b096b12e1eb4	0
 4950c4eb3ccae324	0
 b753c5d5a7536a85	0
 a66a6e1fc7759786	0
-41b1dd7202d9c36e	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-ccbb149c92b99828	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+41b1dd7202d9c36e	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+ccbb149c92b99828	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 1b911010e853abcf	0
 297a198b1511822f	0
 84c71cb581c1e3f9	0
@@ -4426,8 +4426,8 @@ b55a6a45bbc09546	0
 b9c789de828a019c	0
 b9e0bbecc6ea36b0	0
 abea97000ecc3cf0	0
-fb7ec9c321662167	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-ecfc8c34722dac65	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+fb7ec9c321662167	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+ecfc8c34722dac65	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 2f33d3febd6539e9	0
 780e96f26a9ba039	0
 647994dd7fad4a1e	0
@@ -4646,8 +4646,8 @@ d5d26a4bc40f8c7d	0
 96708089bc7cbb05	4
 a50e09147670277a	0
 b30b4c4f341509dc	4
-e3ef2915cb74f0e4	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-69a33de7b663c3d4	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+e3ef2915cb74f0e4	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+69a33de7b663c3d4	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 5f2063a1e8f3818d	0
 cacd30fd87f7bb10	0
 c78ce9a05a89cfb3	10
@@ -4658,8 +4658,8 @@ b014c48cdf6257a1	0
 7e6e4915b4ca02dc	306
 e4ce77e9e6ac012f	80
 901d8b4f324417ba	0
-003b6bc41174eb9b	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-01bc1d71f0b3a6e3	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+003b6bc41174eb9b	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+01bc1d71f0b3a6e3	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 ccd103c0cc5ceea5	0
 cbf30f4dc54624b2	1
 1b8334e961a2dcf9	11
@@ -4866,8 +4866,8 @@ f879d92d69783e42	5
 b4776d9210aaf345	1
 9cff17e07205de45	0
 98579506523d9d54	1
-5797f303a7a56317	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-af4371d38ed0c436	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+5797f303a7a56317	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+af4371d38ed0c436	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 2d6d582e17b62b8f	0
 ce64b1dfc61b382e	0
 01bdad033480825e	4
@@ -4878,8 +4878,8 @@ f9d4939705b3f7a5	94
 a247efe61f34440e	94
 f5b0ba1ece43cf49	18
 e2c77f57a0b3f44f	0
-9f29fe3baeb226b4	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-b58613fd53a18f46	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+9f29fe3baeb226b4	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+b58613fd53a18f46	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 e4c127b671e6c2e0	0
 7670fb2ad86d855d	0
 533a8ec51f91d0a6	6
@@ -5086,8 +5086,8 @@ b08d37b07b6e7ddf	4
 b954dd1af223c13a	4
 84bda4d8e612650e	0
 01107de070a76b1c	4
-d2115a08d47e8365	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-993aad101c922291	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+d2115a08d47e8365	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+993aad101c922291	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 2e652b2dd3636cca	0
 d041cf8bf781286e	0
 98a032f4ca5faf40	10
@@ -5098,8 +5098,8 @@ d041cf8bf781286e	0
 6bb39bf01586ab54	306
 f712652e2dc52b79	80
 bbd694fe7c6aeb85	0
-bfffe4bcb617308b	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-ddb26ff6687f34e1	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+bfffe4bcb617308b	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+ddb26ff6687f34e1	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 fa975877a7511a6f	0
 6ba4294c5b093292	1
 632a30acdbcc2ae5	11
@@ -5306,8 +5306,8 @@ e3af13cceba987fe	5
 2a0c4ebf541a7c1c	1
 522f580282e704b3	0
 134532061545f964	1
-b9ef3d4bb8ec61fc	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-a015767bcbae9aea	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+b9ef3d4bb8ec61fc	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+a015767bcbae9aea	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 30bae8d7eb47f16f	0
 c079b6dd63e4ea83	0
 6edddd1982b209fe	4
@@ -5318,8 +5318,8 @@ def69fd8764a5150	4
 550d06bb01a333f7	94
 5d06560a17c693cf	18
 67bff783e10cf94b	0
-9154c91dc2930db8	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-2b78d3c99d5a75bc	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+9154c91dc2930db8	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+2b78d3c99d5a75bc	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 f87870e251b8ad54	0
 e679f9385939e677	0
 cb1efe33445f6e90	6
@@ -5526,8 +5526,8 @@ e84fda1985c84291	9
 f948d71092ecc6fd	4
 c349b5843f7770de	0
 a255a15d2d0fb3c8	4
-6f9e9bc695e3efa4	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-3b4d341a5c3241d3	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+6f9e9bc695e3efa4	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+3b4d341a5c3241d3	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 1084402873ab4d40	0
 1028d346d7f48591	0
 4577986962163a73	10
@@ -5538,8 +5538,8 @@ e872147a694c9e1d	306
 050f8f46c6a1ac84	306
 acba0bd88368e39b	80
 6543222e8018888a	0
-2ad8298b1f4fb876	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-dabc06653e6ecf7d	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+2ad8298b1f4fb876	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+dabc06653e6ecf7d	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 df90edc77dbb5e21	0
 051cc12ac050c9ff	1
 3b7ed707dbef50d6	11
@@ -5746,8 +5746,8 @@ c9fc71875bec8e00	5
 99d7217e6e9b1bc9	1
 78eb062c1d3e93e8	0
 ca9d0089e45a95da	1
-890cdbee4a2ab31d	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-8539b052b6ffeadc	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+890cdbee4a2ab31d	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+8539b052b6ffeadc	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 db919e47dee78323	0
 f6b239a710246f5b	0
 131d8e9eb9559416	4
@@ -5758,8 +5758,8 @@ f7675eba33a52264	4
 34deb2fe1f827138	94
 bfa5494b6bb43393	18
 a84e088d45a9ddcb	0
-6186445b7fecfdd6	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-35970685358ccec2	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+6186445b7fecfdd6	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+35970685358ccec2	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 5e56b9eb9ab83736	0
 75c7bac89474a65e	0
 b8a2b553d7d7a4bb	6
@@ -5966,8 +5966,8 @@ a780c8c7ef8a74d1	0
 ae2b9fd06347468c	4
 aabfb2395c30cb3d	0
 c9becca70d0e6e0f	4
-ce679dfeecce96cf	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-7bba82d63ee4a55f	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+ce679dfeecce96cf	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+7bba82d63ee4a55f	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 64fa4f0daf848a5d	0
 93d1c3eddd00e9fc	0
 60a294742c4d24dd	10
@@ -5978,8 +5978,8 @@ b8d1e9374c1dfd1c	10
 f972c895f1bc178c	306
 d38c9540b61f211e	80
 2a6bc0daf34bbad3	0
-c106be1445e01919	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-044d7af70600e9d5	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+c106be1445e01919	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+044d7af70600e9d5	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 c9310dbece7c217e	0
 8035e4064d114de2	1
 c6d037f7e902c06f	11
@@ -6186,8 +6186,8 @@ b80f731b443ad459	0
 33a6c6ada408cd16	1
 6a6f06611c177d6a	0
 e4b16acfc5e55b31	1
-fd5f23f1d0dc1b93	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-0baf3ff1775d7254	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+fd5f23f1d0dc1b93	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+0baf3ff1775d7254	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 62c13782216b13a7	0
 57380ace9694141a	0
 a87a7b939de4a65e	4
@@ -6198,8 +6198,8 @@ b4042dae84404bfa	0
 941e26734e5142ce	94
 e028f27f01585cbe	18
 b1e09dbae0bf3967	0
-31c6d05547dea326	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-4659d4767efa7bb4	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+31c6d05547dea326	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+4659d4767efa7bb4	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 4693b6ef7c402335	0
 87dfd3ab1f5fa832	0
 8364a1ebccc9efb0	6
@@ -6406,8 +6406,8 @@ f2c673e9b4c0e85c	0
 7d472702719cb4fa	0
 a61cdff1dab5b73b	0
 ef317bddac58403b	0
-d3a45ac18be8653c	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-fc910374da98816a	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+d3a45ac18be8653c	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+fc910374da98816a	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 833ca68d24640885	0
 d058dff61f2894e9	0
 6c9d8e0188e22f26	0
@@ -6626,8 +6626,8 @@ a6924ef9f5ba39b4	0
 8b59c5631bd7641d	0
 002b58bbb470ae03	0
 8a42c9a0a60af428	0
-16e27c5ca1b6ed63	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-1f87500d14debc68	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+16e27c5ca1b6ed63	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+1f87500d14debc68	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 f611e4c83c40ef6c	0
 40d9ba5cc208e4a5	0
 8ca26eaca040cb49	0
@@ -6954,8 +6954,8 @@ f7ee9912ef1906a0	4
 2fef30b04845ebee	4
 bc7a0def6ac9aad2	0
 bf08542cae760caa	4
-da79fdbe5bed0980	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-e1e64de6d62f2195	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+da79fdbe5bed0980	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+e1e64de6d62f2195	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 e3f789997e904013	0
 05fec90c7cd98a58	0
 f42cc6de273c1e0c	10
@@ -6966,8 +6966,8 @@ d650d27fcab32ebb	10
 85319acff6d8fc4b	306
 56a9caeb9003b56a	80
 2c9d30d176a9d369	0
-7ffe6bfd2f151fb4	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
-637749246ad51dd6	error	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+7ffe6bfd2f151fb4	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
+637749246ad51dd6	error (0A000)	db error: ERROR: The case GEO_INTERSECTS(<some points>, <some polylines>) is numerically unstable and thus not supported.
 6997275c8b3ec3ee	0
 eb5c27cc788f85e8	1
 9c345883735421c8	11

@@ -29,7 +29,7 @@ CALL register_external_resource_type('mock@local', kind := 'catalog', create_fun
 # Blocking create: invokes create, polls status to 'ready', extracts uri/attached_db_type, binds deleter.
 # (deleter_function is suffix-matched: it comes back fully qualified when the type is registered in a
 # non-default search path, e.g. under configs that force a USE.)
-statement error
+statement error (42883)
 SELECT uri, attached_db_type, deleter_function LIKE '%mock_destroy', handle
 FROM create_external_resource('mock@local', params := MAP {'region': 'x'});
 ----
@@ -37,7 +37,7 @@ db error: ERROR: create_external_resource: create function "mock_create" failed:
 
 
 # The connect options ride in `result` (e.g. token flows through generically).
-statement error
+statement error (42883)
 SELECT result FROM create_external_resource('mock@local');
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
@@ -45,26 +45,26 @@ db error: ERROR: create_external_resource: create function "mock_create" failed:
 
 # Supplying `handle :=` skips create and resolves the given handle via status. The returned handle is the
 # provided one (not what create would mint), and the endpoint still comes from the status poll.
-statement error
+statement error (42883)
 SELECT handle, uri FROM create_external_resource('mock@local', handle := MAP {'id': 'adopted'});
 ----
 db error: ERROR: create_external_resource: status function "mock_status" failed: Catalog Error: Table Function with name mock_status does not exist!
 
 
 # End-to-end: capture the deleter binding and invoke it.
-statement error
+statement error (42883)
 SET VARIABLE dfn = (SELECT deleter_function FROM create_external_resource('mock@local'));
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
 
 
-statement error
+statement error (42883)
 SET VARIABLE dpl = (SELECT deleter_payload FROM create_external_resource('mock@local'));
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
 
 
-statement error
+statement error (22023)
 CALL destroy_external_resource(getvariable('dfn'), getvariable('dpl'));
 ----
 db error: ERROR: destroy_external_resource: the deleter function must not be NULL or empty
@@ -77,7 +77,7 @@ CREATE MACRO bad_status(h) AS TABLE SELECT 'ready' AS state, MAP {'foo': 'bar'} 
 statement ok
 CALL register_external_resource_type('badattach@local', kind := 'catalog', create_function := 'mock_create', status_function := 'bad_status');
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('badattach@local');
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
@@ -90,7 +90,7 @@ CREATE MACRO fail_status(h) AS TABLE SELECT 'failed' AS state, MAP {'x': 'y'} AS
 statement ok
 CALL register_external_resource_type('failing@local', kind := 'catalog', create_function := 'mock_create', status_function := 'fail_status');
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('failing@local');
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
@@ -100,14 +100,14 @@ db error: ERROR: create_external_resource: create function "mock_create" failed:
 statement ok
 CALL register_external_resource_type('nostatus@local', kind := 'catalog', create_function := 'mock_create');
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('nostatus@local');
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
 
 
 # Unknown resource type errors.
-statement error
+statement error (42704)
 SELECT * FROM create_external_resource('does_not_exist@local');
 ----
 <REGEX>:.*unknown resource type.*
@@ -123,7 +123,7 @@ CREATE MACRO plain_status(h) AS TABLE SELECT 'ready' AS state, MAP {'uri':'kw', 
 statement ok
 CALL register_external_resource_type('kw@local', kind := 'catalog', create_function := 'select', status_function := 'plain_status');
 
-statement error
+statement error (42883)
 SELECT uri FROM create_external_resource('kw@local');
 ----
 db error: ERROR: create_external_resource: create function "select" failed: Catalog Error: Table Function with name select does not exist!
@@ -136,7 +136,7 @@ CREATE MACRO nonmap_result_status(h) AS TABLE SELECT 'ready' AS state, 42 AS res
 statement ok
 CALL register_external_resource_type('nonmap_result@local', kind := 'compute', create_function := 'mock_create', status_function := 'nonmap_result_status');
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('nonmap_result@local');
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
@@ -149,7 +149,7 @@ CREATE MACRO nonmap_handle_create(p) AS TABLE SELECT 99 AS handle;
 statement ok
 CALL register_external_resource_type('nonmap_handle@local', kind := 'compute', create_function := 'nonmap_handle_create', status_function := 'mock_status');
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('nonmap_handle@local');
 ----
 db error: ERROR: create_external_resource: create function "nonmap_handle_create" failed: Catalog Error: Table Function with name nonmap_handle_create does not exist!
@@ -166,7 +166,7 @@ CALL register_external_resource_type('stuck@local', kind := 'catalog', create_fu
 statement ok
 SET max_execution_time = 500;
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('stuck@local');
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
@@ -177,25 +177,25 @@ SET max_execution_time = 0;
 
 # Both are range-checked at bind time. A negative timeout would silently mean 'wait forever' and a huge one
 # would overflow the poll loop's deadline arithmetic; a poll interval below 1s would busy-spin on status.
-statement error
+statement error (22023)
 SELECT * FROM create_external_resource('stuck@local', timeout_seconds := -1);
 ----
 <REGEX>:.*'timeout_seconds' must be between 0 and 2592000.*
 
 
-statement error
+statement error (22023)
 SELECT * FROM create_external_resource('stuck@local', timeout_seconds := 9223372036854775807);
 ----
 <REGEX>:.*'timeout_seconds' must be between 0 and 2592000.*
 
 
-statement error
+statement error (22023)
 SELECT * FROM create_external_resource('stuck@local', poll_interval_seconds := 0);
 ----
 <REGEX>:.*'poll_interval_seconds' must be between 1 and 2592000.*
 
 
-statement error
+statement error (22023)
 SELECT * FROM create_external_resource('stuck@local', poll_interval_seconds := 9223372036854775807);
 ----
 <REGEX>:.*'poll_interval_seconds' must be between 1 and 2592000.*
@@ -208,7 +208,7 @@ CREATE MACRO compute_status(h) AS TABLE SELECT 'ready' AS state, MAP {'ip': '10.
 statement ok
 CALL register_external_resource_type('compute@local', kind := 'compute', create_function := 'mock_create', status_function := 'compute_status');
 
-statement error
+statement error (42883)
 SELECT result FROM create_external_resource('compute@local');
 ----
 db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
@@ -236,7 +236,7 @@ CALL register_external_resource_type('sp@local', kind := 'catalog', create_funct
 statement ok
 RESET search_path;
 
-statement error
+statement error (42883)
 SELECT uri FROM create_external_resource('sp@local');
 ----
 db error: ERROR: create_external_resource: create function "sp_create" failed: Catalog Error: Table Function with name sp_create does not exist!
@@ -266,19 +266,19 @@ statement ok
 CALL register_external_resource_type('qd@local', kind := 'catalog', create_function := 'qd_create', status_function := 'qd_status', destroy_function := 'qd_destroy');
 
 # The returned deleter function is fully qualified (catalog.schema.name), not the bare registered name.
-statement error
+statement error (42883)
 SELECT deleter_function LIKE '%.q.qd_destroy' FROM create_external_resource('qd@local');
 ----
 db error: ERROR: create_external_resource: create function "qd_create" failed: Catalog Error: Table Function with name qd_create does not exist!
 
 
-statement error
+statement error (42883)
 SET VARIABLE dfn = (SELECT deleter_function FROM create_external_resource('qd@local'));
 ----
 db error: ERROR: create_external_resource: create function "qd_create" failed: Catalog Error: Table Function with name qd_create does not exist!
 
 
-statement error
+statement error (42883)
 SET VARIABLE dpl = (SELECT deleter_payload FROM create_external_resource('qd@local'));
 ----
 db error: ERROR: create_external_resource: create function "qd_create" failed: Catalog Error: Table Function with name qd_create does not exist!
@@ -288,7 +288,7 @@ db error: ERROR: create_external_resource: create function "qd_create" failed: C
 statement ok
 RESET search_path;
 
-statement error
+statement error (22023)
 CALL destroy_external_resource(getvariable('dfn'), getvariable('dpl'));
 ----
 db error: ERROR: destroy_external_resource: the deleter function must not be NULL or empty
@@ -311,7 +311,7 @@ CREATE MACRO record_teardown(h) AS TABLE SELECT nextval('teardown_calls') AS n;
 statement ok
 CALL register_external_resource_type('leaky@local', kind := 'compute', create_function := 'ok_handle', status_function := 'fails', destroy_function := 'record_teardown');
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('leaky@local');
 ----
 db error: ERROR: create_external_resource: create function "ok_handle" failed: Catalog Error: Table Function with name ok_handle does not exist!
@@ -334,7 +334,7 @@ CREATE MACRO record_teardown_kept(h) AS TABLE SELECT nextval('teardown_calls_kep
 statement ok
 CALL register_external_resource_type('kept@local', kind := 'compute', create_function := 'ok_handle', status_function := 'fails', destroy_function := 'record_teardown_kept');
 
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('kept@local', teardown_on_failure := false);
 ----
 db error: ERROR: create_external_resource: create function "ok_handle" failed: Catalog Error: Table Function with name ok_handle does not exist!
@@ -364,7 +364,7 @@ statement ok
 CALL register_external_resource_type('pc@local', kind := 'catalog', create_function := 'pc_create', status_function := 'pc_status');
 
 # Single invocation -> exactly one provision (so the next value is 2).
-statement error
+statement error (42883)
 SELECT * FROM create_external_resource('pc@local');
 ----
 db error: ERROR: create_external_resource: create function "pc_create" failed: Catalog Error: Table Function with name pc_create does not exist!
@@ -377,7 +377,7 @@ SELECT nextval('prov_count');
 1
 
 # Each invocation provisions independently: a self-join provisions twice (so the next value advances to 5).
-statement error
+statement error (42883)
 SELECT a.uri, b.uri FROM create_external_resource('pc@local') a, create_external_resource('pc@local') b;
 ----
 db error: ERROR: create_external_resource: create function "pc_create" failed: Catalog Error: Table Function with name pc_create does not exist!

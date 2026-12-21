@@ -45,5 +45,5 @@ SELECT array_to_string_comma_default([i, i + 1], sep:='-') FROM range(6) t(i) WH
 2-3
 5-6
 
-statement error must be a constant expression
+statement error (42P10) must be a constant expression
 SELECT array_to_string_comma_default([1, 2, 3], sep:=k) FROM repeat(',', 5) t(k)

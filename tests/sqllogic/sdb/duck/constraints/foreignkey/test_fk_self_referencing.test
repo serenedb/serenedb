@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test self referencing foreign key constraint
 
-statement error
+statement error (42703)
 CREATE TABLE employee(
 	id INTEGER PRIMARY KEY,
 	managerid INTEGER,
@@ -36,7 +36,7 @@ INSERT INTO employee VALUES (4, 2, 'Mark');
 # The value (4, 2, 'Mark') references employee number 2.
 # Thus, we cannot update 2 to 5.
 # serened words this error as PostgreSQL does
-statement error
+statement error (23503)
 UPDATE employee SET id = 5 WHERE id = 2;
 ----
 db error: ERROR: update or delete on table "employee" violates foreign key constraint "employee_managerid_fkey" on table "employee"
@@ -46,7 +46,7 @@ DETAIL: Key (id)=(2) is still referenced from table "employee".
 # The value (4, 2, 'Mark') references employee number 2.
 # Thus, we cannot delete 2.
 # as above
-statement error
+statement error (23503)
 DELETE FROM employee WHERE id = 2;
 ----
 db error: ERROR: update or delete on table "employee" violates foreign key constraint "employee_managerid_fkey" on table "employee"
@@ -75,7 +75,7 @@ SELECT * FROM employee ORDER BY ALL;
 
 # Primary key violation.
 # as above
-statement error
+statement error (23505)
 UPDATE employee SET id = 2 WHERE id = 3;
 ----
 db error: ERROR: duplicate key value violates unique constraint "employee_pkey"
@@ -94,7 +94,7 @@ SELECT * FROM employee ORDER BY ALL;
 
 # No manager with id 5.
 # as above
-statement error
+statement error (23503)
 UPDATE employee SET managerid = 5 WHERE id = 4;
 ----
 db error: ERROR: insert or update on table "employee" violates foreign key constraint "employee_managerid_fkey"
@@ -120,7 +120,7 @@ SELECT * FROM employee WHERE managerid = 2;
 5	2	Juliet	
 
 # serened refuses this rename too, though a renamed column's constraints should follow it: https://github.com/serenedb/serenedb/issues/2451
-statement error
+statement error (0A000)
 ALTER TABLE employee RENAME COLUMN managerid TO managerid_new;
 ----
 <REGEX>:.*is involved in the foreign key constraint.*
@@ -129,7 +129,7 @@ ALTER TABLE employee RENAME COLUMN managerid TO managerid_new;
 statement ok
 ALTER TABLE employee RENAME COLUMN name TO name_new;
 
-statement error
+statement error (0A000)
 ALTER TABLE employee ALTER COLUMN id SET DATA TYPE TEXT;
 ----
 <REGEX>:.*Cannot change the type of a column that has a UNIQUE or PRIMARY KEY constraint specified.*
@@ -138,7 +138,7 @@ ALTER TABLE employee ALTER COLUMN id SET DATA TYPE TEXT;
 statement ok
 ALTER TABLE employee ALTER COLUMN name_new SET DATA TYPE TEXT;
 
-statement error
+statement error (2BP01)
 ALTER TABLE employee DROP COLUMN id;
 ----
 <REGEX>:.*there is a PRIMARY KEY constraint that depends on it.*

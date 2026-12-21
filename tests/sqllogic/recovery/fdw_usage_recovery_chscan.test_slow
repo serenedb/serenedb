@@ -27,14 +27,14 @@ n
 6
 
 connection c_other user=fo_other password=other_pw
-statement error
+statement error (42704)
 DROP SERVER fo_srv;
 ----
 db error: ERROR: server "fo_srv<slt:ignore>
 
 
 connection default
-statement error
+statement error (2BP01)
 DROP ROLE fo_reader;
 ----
 db error: ERROR: role "fo_reader" cannot be dropped because some objects depend on it
@@ -63,21 +63,21 @@ n
 6
 
 connection after_crash user=fo_other password=other_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM fo_srv.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "fo_srv.chtest.vedernikoff" does not exist because schema "fo_srv<slt:ignore>
 
 
 connection after_crash user=fo_other password=other_pw
-statement error
+statement error (42704)
 DROP SERVER fo_srv;
 ----
 db error: ERROR: server "fo_srv<slt:ignore>
 
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP ROLE fo_reader;
 ----
 db error: ERROR: role "fo_reader" cannot be dropped because some objects depend on it

@@ -3,17 +3,17 @@ control comparemode duckdb
 
 # description: Test allowed_configs setting together with lock_configuration
 
-statement error Cannot include "lock_configuration" in allowed_configs
+statement error (22023) Cannot include "lock_configuration" in allowed_configs
 SET allowed_configs=['lock_configuration']
 
-statement error Cannot include "allowed_configs" in allowed_configs
+statement error (22023) Cannot include "allowed_configs" in allowed_configs
 SET allowed_configs=['allowed_configs']
 
-statement error Cannot provide an empty string for allowed_configs
+statement error (22023) Cannot provide an empty string for allowed_configs
 SET allowed_configs=['']
 
 # unknown config names are rejected
-statement error Unknown configuration option "not_a_real_setting" in allowed_configs
+statement error (42704) Unknown configuration option "not_a_real_setting" in allowed_configs
 SET allowed_configs=['not_a_real_setting']
 
 # known extension configs are accepted even when the extension is not yet loaded
@@ -42,18 +42,18 @@ statement ok
 SET max_memory='2GB'
 
 # other settings are still locked
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 SET enable_external_access=true
 
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 SET allowed_configs=['threads']
 
 # settings that are always allowed to change still work
 statement ok
 SET search_path=''
 
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 RESET allowed_configs
 
-statement error configuration has been locked
+statement error (55P02) configuration has been locked
 SET lock_configuration=false

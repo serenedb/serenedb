@@ -26,9 +26,9 @@ select * from tbl;
 4	3
 
 # DEFAULT in ON CONFLICT (..) WHERE <expr>
-statement error WHERE clause cannot contain DEFAULT clause
+statement error (42601) WHERE clause cannot contain DEFAULT clause
 insert into tbl VALUES (4,8) ON CONFLICT (a) DO UPDATE SET b = excluded.b WHERE a = DEFAULT;
 
 # DEFAULT in DO UPDATE SET .. WHERE <expr>
-statement error WHERE clause cannot contain DEFAULT clause
+statement error (42601) WHERE clause cannot contain DEFAULT clause
 insert into tbl VALUES (4,3) ON CONFLICT (a) DO UPDATE SET b = excluded.b WHERE excluded.b = DEFAULT * 2;

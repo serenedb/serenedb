@@ -424,7 +424,7 @@ JOIN placement_cast_match USING (i);
 logical_opt	<REGEX>:.*JOIN.*PROJECTION.*Expressions:([^\n]*\n){0,8}[^\n]*[ ,]n[ ,│].*
 
 # Throwing behavior agrees with an optimizer-disabled baseline
-statement error
+statement error (22P02)
 SELECT SUM(n)
 FROM (SELECT i, CAST(v AS INTEGER) AS n FROM placement_cast_input) p
 JOIN placement_cast_match USING (i);
@@ -435,7 +435,7 @@ JOIN placement_cast_match USING (i);
 statement ok
 PRAGMA disable_optimizer;
 
-statement error
+statement error (22P02)
 SELECT SUM(n)
 FROM (SELECT i, CAST(v AS INTEGER) AS n FROM placement_cast_input) p
 JOIN placement_cast_match USING (i);
@@ -447,7 +447,7 @@ statement ok
 PRAGMA enable_optimizer;
 
 # Out-of-range constant substring arguments remain fallible
-statement error
+statement error (22011)
 SELECT substring('x', 9223372036854775807, 1);
 ----
 <REGEX>:.*offset outside of supported range.*

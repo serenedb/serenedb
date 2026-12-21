@@ -2,56 +2,56 @@ control substitution on
 
 # How a location is checked and stored, and which names a tablespace takes.
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_rel_${__DATABASE__} LOCATION 'relative/dir';
 ----
 db error: ERROR: tablespace location must be an absolute path
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_dot_${__DATABASE__} LOCATION './dir';
 ----
 db error: ERROR: tablespace location must be an absolute path
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_empty_${__DATABASE__} LOCATION '';
 ----
 db error: ERROR: tablespace location must be an absolute path
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_memory_${__DATABASE__} LOCATION 'memory://bucket/loc_memory_${__DATABASE__}';
 ----
 db error: ERROR: tablespace location cannot be in memory
 DETAIL: Files under memory:// are lost when the server stops.
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_no_bucket_${__DATABASE__} LOCATION 's3://';
 ----
 db error: ERROR: tablespace location must name a bucket or container
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_no_container_${__DATABASE__} LOCATION 'az:///prefix';
 ----
 db error: ERROR: tablespace location must name a bucket or container
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_file_url_${__DATABASE__} LOCATION 'file://${__TEST_DIR__}/file_url';
 ----
 db error: ERROR: tablespace location must be an absolute path
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_file_scheme_${__DATABASE__} LOCATION 'file:${__TEST_DIR__}/file_scheme';
 ----
 db error: ERROR: tablespace location must be an absolute path
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_backslash_root_${__DATABASE__} LOCATION '\backslash\root';
 ----
 db error: ERROR: tablespace location must be an absolute path
@@ -67,7 +67,7 @@ FROM pg_tablespace WHERE spcname = 'loc_norm_${__DATABASE__}';
 normalized
 t
 
-statement error
+statement error (55006)
 CREATE TABLESPACE loc_same_${__DATABASE__} LOCATION '${__TEST_DIR__}/loc/./base/';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/loc/base" is already used by tablespace "<slt:ignore>"
@@ -80,13 +80,13 @@ OWNER
 segments
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_inside_${__DATABASE__} LOCATION '${__TEST_DIR__}/loc/base/x/../segments/deeper';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/loc/base/segments/deeper" is inside the files of a tablespace
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_files_${__DATABASE__} LOCATION '${__TEST_DIR__}/loc_files/segments/deeper';
 ----
 db error: ERROR: tablespace location "<slt:ignore>" is inside the files of a tablespace
@@ -102,7 +102,7 @@ FROM pg_tablespace WHERE spcname = 'loc_backslash_${__DATABASE__}';
 normalized
 t
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE loc_backslash_inside_${__DATABASE__} LOCATION '${__TEST_DIR__}/backslash/sub/segments\deeper';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/backslash/sub/segments/deeper" is inside the files of a tablespace
@@ -186,13 +186,13 @@ t	t	0
 statement ok
 COPY (SELECT 1 AS x) TO '${__TEST_DIR__}/loc_file.csv';
 
-statement error
+statement error (58P02)
 CREATE TABLESPACE loc_file_${__DATABASE__} LOCATION '${__TEST_DIR__}/loc_file.csv';
 ----
 db error: ERROR: Failed to create directory "<slt:ignore>": File exists
 
 
-statement error
+statement error (58P02)
 CREATE TABLESPACE loc_under_file_${__DATABASE__} LOCATION '${__TEST_DIR__}/loc_file.csv/sub';
 ----
 db error: ERROR: Failed to create directory "<slt:ignore>": File exists
@@ -207,7 +207,7 @@ CREATE TABLESPACE loc_stray_${__DATABASE__} LOCATION '${__TEST_DIR__}/stray';
 system ok
 mkdir -p $__TEST_DIR__/owned && printf 0123456789abcdef > $__TEST_DIR__/owned/OWNER
 
-statement error
+statement error (55006)
 CREATE TABLESPACE loc_owned_${__DATABASE__} LOCATION '${__TEST_DIR__}/owned';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/owned" belongs to another server
@@ -224,7 +224,7 @@ OWNER
 system ok
 mkdir -p $__TEST_DIR__/unreadable && echo 1 > $__TEST_DIR__/unreadable/OWNER
 
-statement error
+statement error (55006)
 CREATE TABLESPACE loc_unreadable_${__DATABASE__} LOCATION '${__TEST_DIR__}/unreadable';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/unreadable" belongs to another server
@@ -238,13 +238,13 @@ CREATE TABLESPACE loc_lost_${__DATABASE__} LOCATION '${__TEST_DIR__}/lost';
 system ok
 rm -r $__TEST_DIR__/lost/*
 
-statement error
+statement error (55006)
 CREATE TABLESPACE loc_lost_again_${__DATABASE__} LOCATION '${__TEST_DIR__}/lost';
 ----
 db error: ERROR: tablespace location "<slt:ignore>/lost" is already used by tablespace "<slt:ignore>"
 
 
-statement error
+statement error (58P01)
 CREATE TABLE in_lost (id INT, body TEXT) TABLESPACE loc_lost_${__DATABASE__};
 ----
 db error: ERROR: tablespace location "<slt:ignore>/lost" is missing its directory "<slt:ignore>/lost/segments"
@@ -261,7 +261,7 @@ SELECT (SELECT count(*) FROM glob('${__TEST_DIR__}/lost/segments/**')) AS lost_f
 lost_files
 0
 
-statement error
+statement error (42939)
 CREATE TABLESPACE pg_ LOCATION '${__TEST_DIR__}/names/pg';
 ----
 db error: ERROR: unacceptable tablespace name "pg_"
@@ -311,7 +311,7 @@ SELECT count(*) > 0 AS stored FROM glob('${__TEST_DIR__}/names/with space/ünïc
 stored
 t
 
-statement error
+statement error (42710)
 ALTER TABLESPACE "PG_upper_${__DATABASE__}" RENAME TO "quote""inside_${__DATABASE__}";
 ----
 db error: ERROR: tablespace "<slt:ignore>" already exists

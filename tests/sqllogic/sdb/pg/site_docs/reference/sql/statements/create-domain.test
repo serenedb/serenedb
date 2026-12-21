@@ -11,10 +11,10 @@ CREATE TABLE orders (id INTEGER, qty positive_int);
 statement ok
 INSERT INTO orders VALUES (1, 5);
 
-statement error db error: ERROR: value for domain positive_int violates check constraint "positive_int_check"
+statement error (23514) db error: ERROR: value for domain positive_int violates check constraint "positive_int_check"
 INSERT INTO orders VALUES (2, -1);
 
-statement error db error: ERROR: value for domain positive_int violates check constraint "positive_int_check"
+statement error (23514) db error: ERROR: value for domain positive_int violates check constraint "positive_int_check"
 SELECT (-1)::positive_int;
 
 # DOCS_TEST: example_002
@@ -37,7 +37,7 @@ FROM tickets;
 id	state
 1	new
 
-statement error db error: ERROR: domain status does not allow null values
+statement error (23502) db error: ERROR: domain status does not allow null values
 INSERT INTO tickets VALUES (2, NULL);
 
 # DOCS_TEST: example_003
@@ -53,10 +53,10 @@ SELECT 42::small_positive_int AS v;
 v
 42
 
-statement error db error: ERROR: value for domain small_positive_int violates check constraint "positive_int_check"
+statement error (23514) db error: ERROR: value for domain small_positive_int violates check constraint "positive_int_check"
 SELECT 0::small_positive_int;
 
-statement error db error: ERROR: value for domain small_positive_int violates check constraint "small_positive_int_check"
+statement error (23514) db error: ERROR: value for domain small_positive_int violates check constraint "small_positive_int_check"
 SELECT 100::small_positive_int;
 
 # DOCS_TEST: example_004
@@ -85,7 +85,7 @@ INSERT INTO stock VALUES ('legacy', -3);
 statement ok
 ALTER DOMAIN quantity ADD CONSTRAINT quantity_positive CHECK (VALUE > 0) NOT VALID;
 
-statement error db error: ERROR: value for domain quantity violates check constraint "quantity_positive"
+statement error (23514) db error: ERROR: value for domain quantity violates check constraint "quantity_positive"
 INSERT INTO stock VALUES ('new', -1);
 
 query
@@ -114,7 +114,7 @@ CREATE TABLE products (id INTEGER, sku code);
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (2BP01)
 DROP DOMAIN code;
 
 statement ok

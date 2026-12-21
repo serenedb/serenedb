@@ -133,7 +133,7 @@ id
 5
 
 
-query error db error: ERROR: Casting value "999999999999999999999999999999999\.99999" to type DECIMAL\(38,6\) failed: value is out of range! when casting from source column d38
+query error (22003) db error: ERROR: Casting value "999999999999999999999999999999999\.99999" to type DECIMAL\(38,6\) failed: value is out of range! when casting from source column d38
 SELECT id FROM dex WHERE d38 > 1234567890123456789012345.123455 ORDER BY id
 
 

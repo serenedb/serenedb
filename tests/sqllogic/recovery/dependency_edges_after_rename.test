@@ -78,7 +78,7 @@ ALTER TABLE dre.it RENAME TO it2;
 
 
 # The edges hold before the restart -- they always did.
-statement error
+statement error (2BP01)
 DROP TABLE dre.t2;
 ----
 db error: ERROR: cannot drop table dre.t2 because other objects depend on it
@@ -86,7 +86,7 @@ DETAIL: view dre.v depends on table dre.t2
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 DROP VIEW dre.vbase2;
 ----
 db error: ERROR: cannot drop view dre.vbase2 because other objects depend on it
@@ -94,7 +94,7 @@ DETAIL: view dre.vtop depends on view dre.vbase2
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION dre.f2;
 ----
 db error: ERROR: cannot drop function dre.f2(integer) because other objects depend on it
@@ -118,7 +118,7 @@ count
 5
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP TABLE dre.t2;
 ----
 db error: ERROR: cannot drop table dre.t2 because other objects depend on it
@@ -128,7 +128,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 # The control, which was never renamed and never lost its edge.
 connection after_crash
-statement error
+statement error (2BP01)
 DROP TABLE dre.ct;
 ----
 db error: ERROR: cannot drop table dre.ct because other objects depend on it
@@ -137,7 +137,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP VIEW dre.vbase2;
 ----
 db error: ERROR: cannot drop view dre.vbase2 because other objects depend on it
@@ -146,7 +146,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP FUNCTION dre.f2;
 ----
 db error: ERROR: cannot drop function dre.f2(integer) because other objects depend on it
@@ -155,7 +155,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection after_crash
-statement error
+statement error (2BP01)
 DROP SEQUENCE dre.s;
 ----
 db error: ERROR: cannot drop sequence dre.s because other objects depend on it
@@ -259,7 +259,7 @@ a	b
 2	two
 
 connection after_gap
-statement error
+statement error (2BP01)
 DROP SEQUENCE dre.gs;
 ----
 db error: ERROR: cannot drop sequence dre.gs because other objects depend on it
@@ -300,7 +300,7 @@ SELECT 1;
 
 
 connection after_compact
-statement error retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement error (2BP01) retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 DROP TABLE dre.pt2;
 ----
 db error: ERROR: cannot drop table dre.pt2 because other objects depend on it

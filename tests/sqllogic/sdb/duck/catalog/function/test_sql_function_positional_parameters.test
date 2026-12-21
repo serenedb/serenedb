@@ -82,5 +82,5 @@ feeling
 statement ok
 SELECT feeling_kind('ok');
 
-statement error no_such_type
+statement error (42704) no_such_type
 CREATE FUNCTION missing_kind(no_such_type) RETURNS VARCHAR RETURN typeof($1);

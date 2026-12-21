@@ -144,7 +144,7 @@ EXECUTE v7(9223372036854775807, NULL)
 3
 4
 
-statement error
+statement error (22003)
 EXECUTE v7(NULL, 922337203685477580700)
 ----
 <REGEX>:.*INT128.*is out of range for.*INT64.*

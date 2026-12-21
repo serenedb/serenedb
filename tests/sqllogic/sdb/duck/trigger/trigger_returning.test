@@ -517,7 +517,7 @@ CREATE TRIGGER tr_rowid_alias AFTER DELETE ON rowid_alias FOR EACH STATEMENT
     INSERT INTO rowid_alias_log VALUES ('d');
 
 # Bare table name does not qualify rowid when an alias is in effect
-statement error Referenced table "rowid_alias" not found!
+statement error (42P01) Referenced table "rowid_alias" not found!
 DELETE FROM rowid_alias AS x RETURNING rowid_alias.rowid;
 
 # The alias itself does qualify rowid
@@ -617,7 +617,7 @@ statement ok
 CREATE TRIGGER tr_rowid_ins AFTER INSERT ON rowid_ins FOR EACH STATEMENT
     INSERT INTO rowid_dlog VALUES ('ins');
 
-statement error
+statement error (42703)
 INSERT INTO rowid_ins VALUES (1) RETURNING rowid;
 
 statement ok
@@ -630,7 +630,7 @@ statement ok
 CREATE TRIGGER tr_rowid_upd AFTER UPDATE ON rowid_upd FOR EACH STATEMENT
     INSERT INTO rowid_dlog VALUES ('upd');
 
-statement error
+statement error (42703)
 UPDATE rowid_upd SET id = 2 RETURNING rowid;
 
 # ─── Negative parity: same errors on triggered tables as on non-triggered ─────
@@ -646,7 +646,7 @@ CREATE TRIGGER tr_neg AFTER INSERT ON neg FOR EACH STATEMENT
     INSERT INTO log VALUES ('neg');
 
 # EXCLUDED.col still errors on triggered table (same as no-trigger)
-statement error
+statement error (0A000)
 INSERT INTO neg VALUES (1, 99) ON CONFLICT DO UPDATE SET v = EXCLUDED.v
     RETURNING id, v, EXCLUDED.v;
 ----
@@ -664,7 +664,7 @@ statement ok
 CREATE TRIGGER tr_neg_upd AFTER UPDATE ON neg FOR EACH STATEMENT
     INSERT INTO log VALUES ('neg_upd');
 
-statement error Referenced table "neg_src" not found!
+statement error (42P01) Referenced table "neg_src" not found!
 UPDATE neg SET v = neg_src.x FROM neg_src RETURNING neg_src.x;
 
 # DELETE … USING <alias> RETURNING <alias>.col still errors on triggered table
@@ -684,7 +684,7 @@ statement ok
 CREATE TRIGGER tr_neg_del AFTER DELETE ON neg_del FOR EACH STATEMENT
     INSERT INTO log VALUES ('neg_del');
 
-statement error Referenced table "neg_using" not found!
+statement error (42P01) Referenced table "neg_using" not found!
 DELETE FROM neg_del USING neg_using WHERE neg_del.id = neg_using.x RETURNING neg_using.x;
 
 # ─── Case-variant real column named RowID ────────────────────────────────────

@@ -7,7 +7,7 @@ SELECT 1 WHERE '23:' > ALL(SELECT '0') BETWEEN false AND true;
 1
 
 # serened words this error as DuckDB does
-statement error
+statement error (22P02)
 SELECT 1 WHERE '23:' > ALL(SELECT '0') BETWEEN '0' AND '0:';
 ----
 <REGEX>:.*(invalid input syntax for type boolean: "0:"|Could not convert string '0:' to BOOL).*

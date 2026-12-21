@@ -33,7 +33,7 @@ START TRANSACTION;
 # because of the 'DROP TABLE tbl1 CASCADE'
 # serened's OWNED BY names a column, as above, and serened words the conflict its own way
 connection con2
-statement error
+statement error (40001)
 ALTER SEQUENCE seq OWNED BY tbl2.id;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "seq"

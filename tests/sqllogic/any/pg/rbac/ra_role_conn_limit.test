@@ -113,7 +113,7 @@ rolconnlimit
 
 
 # An out-of-range limit (< -1) is refused.
-statement error
+statement error (22023)
 CREATE ROLE rarcl_bad CONNECTION LIMIT -5;
 ----
 db error: ERROR: invalid connection limit: -5<slt:ignore>

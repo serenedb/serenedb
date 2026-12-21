@@ -3,7 +3,7 @@ show-column-names false
 # description: Issue 5664: Create type from non-existing type causes INTERNAL Error
 
 # create a type with a non-existant type as source
-statement error
+statement error (42704)
 CREATE TYPE alias as BLOBL;
 ----
 <REGEX>:.*Type.*does not exist.*

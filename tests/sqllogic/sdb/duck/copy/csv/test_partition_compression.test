@@ -16,7 +16,7 @@ statement ok
 COPY (FROM test) TO '${__TEST_DIR__}/data.csv.d' (FORMAT 'csv', COMPRESSION 'gzip', PARTITION_BY ('column1', 'column2'));
 
 # Specify Compression
-statement error No files found that match the pattern
+statement error (58P01) No files found that match the pattern
 FROM read_csv_auto('${__TEST_DIR__}/data.csv.d/*/*/*.csv')
 
 query
@@ -39,7 +39,7 @@ statement ok
 COPY (FROM test) TO '${__TEST_DIR__}/data.csv.d2' (FORMAT 'csv', COMPRESSION 'zstd', PARTITION_BY ('column1', 'column2'));
 
 # Specify Compression
-statement error No files found that match the pattern
+statement error (58P01) No files found that match the pattern
 FROM read_csv_auto('${__TEST_DIR__}/data.csv.d2/*/*/*.csv')
 
 query

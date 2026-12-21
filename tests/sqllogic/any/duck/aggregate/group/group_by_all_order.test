@@ -23,7 +23,7 @@ SELECT SUM(i) FROM integers GROUP BY ALL ORDER BY ALL
 ----
 6
 
-statement error GROUP BY ALL will only group entries in the SELECT list
+statement error (42803) GROUP BY ALL will only group entries in the SELECT list
 SELECT SUM(i) FROM integers GROUP BY ALL ORDER BY g
 
 query

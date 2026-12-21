@@ -79,13 +79,13 @@ EXPLAIN (FORMAT JSON) SELECT TRY(a + 1) AS b FROM (SELECT ('x' || v)::INTEGER AS
 ----
 physical_plan	<REGEX>:.*"name": "PROJECTION",\s+"children": \[\s+\{\s+"name": "PROJECTION".*
 
-statement error
+statement error (22P02)
 SELECT TRY(a + 1) AS b FROM (SELECT ('x' || v)::INTEGER AS a, w FROM sp) WHERE w = 1
 
-statement error
+statement error (22P02)
 SELECT TRY(invoke(lambda x: x + 1, a)) AS b FROM (SELECT ('x' || v)::INTEGER AS a, w FROM sp) WHERE w = 1
 
-statement error
+statement error (22P02)
 SELECT invoke(lambda x: TRY(x + 1), a) AS b FROM (SELECT ('x' || v)::INTEGER AS a, w FROM sp) WHERE w = 1
 
 # a TRY over a projection that can't fail still takes it in
@@ -101,36 +101,36 @@ SELECT TRY(a || 'x') AS b FROM (SELECT v::VARCHAR AS a, w FROM sp) WHERE w = 1 O
 103x
 
 # partial aggregate pushdown keeps the projections between an aggregate that captures errors and its join
-statement error
+statement error (22P02)
 SELECT w, sum(TRY(a + 1)) AS s FROM (SELECT sp.w, ('x' || sp.v)::INTEGER AS a FROM sp JOIN sp AS other ON sp.v = other.v) GROUP BY w
 
-statement error
+statement error (22P02)
 SELECT w, sum(b) AS s FROM (SELECT w, TRY(a + 1) AS b FROM (SELECT sp.w, ('x' || sp.v)::INTEGER AS a FROM sp JOIN sp AS other ON sp.v = other.v)) GROUP BY w
 
 # a filter that captures errors keeps a column or group that can throw below it, a barred one too
-statement error
+statement error (22P02)
 SELECT count(*) FROM (SELECT ('x' || v)::INTEGER AS a FROM sp) WHERE TRY(a) IS NOT NULL
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM (SELECT ('x' || v)::INTEGER AS g FROM sp GROUP BY 1) WHERE TRY(g) IS NOT NULL
 
 statement ok
 CREATE SECURE VIEW sp_secure AS SELECT ('x' || v)::INTEGER AS a, v FROM sp
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM sp_secure WHERE (TRY(a) + v::VARCHAR::INTEGER) IS NOT NULL
 
 # a flattened correlated subquery keeps a column that can throw below a TRY that reads it
-statement error
+statement error (22P02)
 SELECT v, (SELECT TRY(s.y) FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s JOIN sp AS o ON o.v = s.k) FROM sp AS r
 
-statement error
+statement error (22P02)
 SELECT r.v, l.y FROM sp AS r, LATERAL (SELECT TRY(s.y) AS y FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s JOIN sp AS o ON o.v = s.k) l
 
-statement error
+statement error (22P02)
 SELECT v, (SELECT z FROM (SELECT TRY(y) AS z, k FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s) s2 JOIN sp AS o ON o.v = s2.k) FROM sp AS r
 
-statement error
+statement error (22P02)
 SELECT v, (SELECT count(*) FROM (SELECT * FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s WHERE TRY(y) IS NULL) s2 JOIN sp AS o ON o.v = s2.k) FROM sp AS r
 
 query

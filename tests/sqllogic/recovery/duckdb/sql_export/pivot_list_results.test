@@ -49,7 +49,7 @@ physical_plan	<REGEX>:.*PIVOT.*
 
 foreach serializer false true
 
-statement error pivot export error
+statement error (P0001) pivot export error
 SELECT a_ok FROM (VALUES ('a',1),('b',2)) t(k,v) PIVOT (sum(v) AS ok,sum(CASE WHEN v=2 THEN error('pivot export error')::INTEGER ELSE v END) AS effect FOR k IN ('a','b','z'));
 
 endloop
@@ -148,13 +148,13 @@ endloop
 statement ok
 SET pivot_limit=3;
 
-statement error
+statement error (54011)
 FROM (VALUES ('a',1),('b',2)) t(k,v) PIVOT (sum(v) FOR k IN ('a','b','z'));
 ----
 <REGEX>:.*Pivot column limit of 3 exceeded.*
 
 
-statement error
+statement error (54011)
 EXPLAIN (SQL) FROM (VALUES ('a',1),('b',2)) t(k,v) PIVOT (sum(v) FOR k IN ('a','b','z'));
 ----
 <REGEX>:.*Pivot column limit of 3 exceeded.*

@@ -93,7 +93,7 @@ select * from my_datalake.default_${__DATABASE__}.multi_transaction_merge order 
 # The client constructed the update from stale metadata; the catalog detects
 # the stale parent snapshot and rejects the atomic update+insert at commit.
 connection con1
-statement error
+statement error (40001)
 commit;
 ----
 <REGEX>:.*Failed to commit.*

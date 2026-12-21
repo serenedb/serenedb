@@ -66,121 +66,121 @@ a	b	c	d	e	f	g
 NULL	NULL	NULL	NULL	NULL	NULL	NULL
 
 
-statement error
+statement error (22P02)
 SELECT '(1,2'::point;
 ----
 db error: ERROR: invalid input syntax for type point: "(1,2"
 
 
-statement error
+statement error (22P02)
 SELECT '1,2,3'::point;
 ----
 db error: ERROR: invalid input syntax for type point: "1,2,3"
 
 
-statement error
+statement error (22P02)
 SELECT '(1,2) x'::point;
 ----
 db error: ERROR: invalid input syntax for type point: "(1,2) x"
 
 
-statement error
+statement error (22P02)
 SELECT ''::point;
 ----
 db error: ERROR: invalid input syntax for type point: ""
 
 
-statement error
+statement error (22003)
 SELECT '(1e400,1)'::point;
 ----
 db error: ERROR: "1e400" is out of range for type double precision
 
 
-statement error
+statement error (22003)
 SELECT '(1,  -1e-400)'::point;
 ----
 db error: ERROR: "-1e-400" is out of range for type double precision
 
 
-statement error
+statement error (22P02)
 SELECT '{0,0,1}'::line;
 ----
 db error: ERROR: invalid line specification: A and B cannot both be zero
 
 
-statement error
+statement error (22P02)
 SELECT '[(1,1),(1,1)]'::line;
 ----
 db error: ERROR: invalid line specification: must be two distinct points
 
 
-statement error
+statement error (22P02)
 SELECT '{1,2}'::line;
 ----
 db error: ERROR: invalid input syntax for type line: "{1,2}"
 
 
-statement error
+statement error (22P02)
 SELECT '{1,2,3} x'::line;
 ----
 db error: ERROR: invalid input syntax for type line: "{1,2,3} x"
 
 
-statement error
+statement error (22P02)
 SELECT '[(1,2),(3,4),(5,6)]'::lseg;
 ----
 db error: ERROR: invalid input syntax for type lseg: "[(1,2),(3,4),(5,6)]"
 
 
-statement error
+statement error (22P02)
 SELECT '[(0,0),(1,1)]'::box;
 ----
 db error: ERROR: invalid input syntax for type box: "[(0,0),(1,1)]"
 
 
-statement error
+statement error (22P02)
 SELECT ''::path;
 ----
 db error: ERROR: invalid input syntax for type path: ""
 
 
-statement error
+statement error (22P02)
 SELECT '[(0,0),(1,1)'::path;
 ----
 db error: ERROR: invalid input syntax for type path: "[(0,0),(1,1)"
 
 
-statement error
+statement error (22P02)
 SELECT '((0,0),(1,1)'::path;
 ----
 db error: ERROR: invalid input syntax for type path: "((0,0),(1,1)"
 
 
-statement error
+statement error (22P02)
 SELECT '[(0,0),(1,1)]'::polygon;
 ----
 db error: ERROR: invalid input syntax for type polygon: "[(0,0),(1,1)]"
 
 
-statement error
+statement error (22P02)
 SELECT '()'::polygon;
 ----
 db error: ERROR: invalid input syntax for type polygon: "()"
 
 
-statement error
+statement error (22P02)
 SELECT '<(1,2),-1>'::circle;
 ----
 db error: ERROR: invalid input syntax for type circle: "<(1,2),-1>"
 
 
-statement error
+statement error (22P02)
 SELECT '<(1,2),3'::circle;
 ----
 db error: ERROR: invalid input syntax for type circle: "<(1,2),3"
 
 
-statement error
+statement error (22P02)
 SELECT '<(1,2),3> x'::circle;
 ----
 db error: ERROR: invalid input syntax for type circle: "<(1,2),3> x"
@@ -292,7 +292,7 @@ a	b	c
 (1,2)	(3,4)	(1,1),(0,0)
 
 
-statement error
+statement error (22023)
 SELECT path '[(0,0),(1,1)]'::polygon;
 ----
 db error: ERROR: open path cannot be converted to polygon
@@ -366,43 +366,43 @@ a	b	c	d	e
 NULL	NULL	NULL	NULL	NULL
 
 
-statement error
+statement error (22012)
 SELECT point '(1,1)' / point '(0,0)';
 ----
 db error: ERROR: division by zero
 
 
-statement error
+statement error (22003)
 SELECT point '(1e300,1e300)' * point '(1e300,1e300)';
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT point '(1e-300,1e-300)' * point '(1e-300,1e-300)';
 ----
 db error: ERROR: value out of range: underflow
 
 
-statement error
+statement error (22023)
 SELECT polygon(1, circle '<(0,0),1>');
 ----
 db error: ERROR: must request at least 2 points
 
 
-statement error
+statement error (0A000)
 SELECT polygon(4, circle '<(0,0),0>');
 ----
 db error: ERROR: cannot convert circle with radius zero to polygon
 
 
-statement error
+statement error (22023)
 SELECT line(point '(1,1)', point '(1,1)');
 ----
 db error: ERROR: invalid line specification: must be two distinct points
 
 
-statement error
+statement error (22023)
 SELECT polygon(path '[(0,0),(1,1)]');
 ----
 db error: ERROR: open path cannot be converted to polygon
@@ -1327,31 +1327,31 @@ a	b	c	d	e	f	g	h	i
 (Infinity,0)	(Infinity,0)	(Infinity,0)	(Infinity,0)	(Infinity,NaN)	(Infinity,NaN)	(NaN,NaN)	(Infinity,NaN)	<(NaN,NaN),0>
 
 
-statement error
+statement error (22003)
 SELECT point '(1e308,0)' + point '(1e308,0)';
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT point '(1e308,0)' - point '(-1e308,0)';
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT point '(1e308,1e308)' / point '(1e-10,0)';
 ----
 db error: ERROR: value out of range: overflow
 
 
-statement error
+statement error (22003)
 SELECT circle '<(0,0),1e-300>' / point '(1e100,0)';
 ----
 db error: ERROR: value out of range: underflow
 
 
-statement error
+statement error (22003)
 SELECT point '(1.5e308,1.5e308)' <-> point '(0,0)';
 ----
 db error: ERROR: value out of range: overflow
@@ -1451,13 +1451,13 @@ a	b	c	d
 NULL	NULL	NULL	(1,1)
 
 
-statement error
+statement error (XX000)
 SELECT polygon(100000000, circle '<(0,0),1>');
 ----
 db error: ERROR: invalid memory alloc request size 1600000040
 
 
-statement error
+statement error (54000)
 SELECT polygon(2147483647, circle '<(0,0),1>');
 ----
 db error: ERROR: too many points requested
@@ -1482,7 +1482,7 @@ a	b
 f	f
 
 
-statement error (stack depth limit exceeded)
+statement error (54001) (stack depth limit exceeded)
 WITH saw AS (
   SELECT ('(' || string_agg('(' || i || ',' || CASE WHEN i % 2 = 0 THEN -1 ELSE 1 END || ')', ',' ORDER BY i) ||
           ',(20000,-10),(0,-10))')::polygon AS g
@@ -1548,7 +1548,7 @@ a	b	c	d	e	f	g	h	i	j	k	l	m	n	o	p	q
 f	f	f	f	f	f	f	f	f	f	f	f	f	f	f	f	f
 
 
-statement error
+statement error (22P02)
 SELECT '(1 2)'::point;
 ----
 db error: ERROR: invalid input syntax for type point: "(1 2)"
@@ -1618,7 +1618,7 @@ statement ok
 COPY (SELECT '\x000000000000000000000000000000003ff0000000000000'::bytea) TO '${__TEST_DIR__}/geo_bin_zero_line.bin' (FORMAT binary);
 
 
-statement error (invalid line specification: A and B cannot both be zero|incorrect binary data format)
+statement error (22P03) (invalid line specification: A and B cannot both be zero|incorrect binary data format)
 COPY geo_bin_one (l) FROM '${__TEST_DIR__}/geo_bin_zero_line.bin' (FORMAT binary);
 
 
@@ -1626,7 +1626,7 @@ statement ok
 COPY (SELECT '\x00000000000000000000000000000000bff0000000000000'::bytea) TO '${__TEST_DIR__}/geo_bin_negative_circle.bin' (FORMAT binary);
 
 
-statement error (invalid radius in external "circle" value|incorrect binary data format)
+statement error (22P03) (invalid radius in external "circle" value|incorrect binary data format)
 COPY geo_bin_one (c) FROM '${__TEST_DIR__}/geo_bin_negative_circle.bin' (FORMAT binary);
 
 
@@ -1650,7 +1650,7 @@ statement ok
 COPY (SELECT '\x00000000'::bytea) TO '${__TEST_DIR__}/geo_bin_no_points.bin' (FORMAT binary);
 
 
-statement error (invalid number of points in external "polygon" value|incorrect binary data format)
+statement error (22P03) (invalid number of points in external "polygon" value|incorrect binary data format)
 COPY geo_bin_one (g) FROM '${__TEST_DIR__}/geo_bin_no_points.bin' (FORMAT binary);
 
 
@@ -1658,7 +1658,7 @@ statement ok
 COPY (SELECT '\x7fffffff'::bytea) TO '${__TEST_DIR__}/geo_bin_many_points.bin' (FORMAT binary);
 
 
-statement error (invalid number of points in external "polygon" value|incorrect binary data format)
+statement error (22P03) (invalid number of points in external "polygon" value|incorrect binary data format)
 COPY geo_bin_one (g) FROM '${__TEST_DIR__}/geo_bin_many_points.bin' (FORMAT binary);
 
 

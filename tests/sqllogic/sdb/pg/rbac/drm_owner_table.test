@@ -54,7 +54,7 @@ statement ok
 ALTER TABLE dot_kostya OWNER TO dot_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dot_vedernikoff;
 ----
 db error: ERROR: role "dot_vedernikoff" cannot be dropped because some objects depend on it
@@ -63,7 +63,7 @@ DETAIL: owner of table dot_kostya
 
 # IF EXISTS does not soften the dependency error: the role exists, so the
 # dependency still fires.
-statement error
+statement error (2BP01)
 DROP ROLE IF EXISTS dot_vedernikoff;
 ----
 db error: ERROR: role "dot_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -110,7 +110,7 @@ DROP ROLE dot_vedernikoff;
 
 
 # New owner now carries the dependency -> refused.
-statement error
+statement error (2BP01)
 DROP ROLE dot_clickclack;
 ----
 db error: ERROR: role "dot_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -159,7 +159,7 @@ statement ok
 REVOKE SELECT ON dot_mop FROM dot_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dot_vedernikoff;
 ----
 db error: ERROR: role "dot_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -206,7 +206,7 @@ GRANT SELECT ON dot_kostya TO dot_vedernikoff;
 
 
 # Grantee blocked by the privilege dependency (DETAIL "privileges for table ...").
-statement error
+statement error (2BP01)
 DROP ROLE dot_vedernikoff;
 ----
 db error: ERROR: role "dot_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -222,7 +222,7 @@ DROP ROLE dot_vedernikoff;
 
 
 # Owner is still pinned by relowner.
-statement error
+statement error (2BP01)
 DROP ROLE dot_clickclack;
 ----
 db error: ERROR: role "dot_clickclack" cannot be dropped because some objects depend on it<slt:ignore>
@@ -259,14 +259,14 @@ CREATE VIEW dot_iceberg AS SELECT * FROM dot_kostya;
 
 
 # RESTRICT refuses because the view depends on the table.
-statement error
+statement error (2BP01)
 DROP TABLE dot_kostya RESTRICT;
 ----
 db error: ERROR: cannot drop table dot_kostya because other objects depend on it<slt:ignore>
 
 
 # Table still present and still owned by vedernikoff -> the role is still pinned.
-statement error
+statement error (2BP01)
 DROP ROLE dot_vedernikoff;
 ----
 db error: ERROR: role "dot_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

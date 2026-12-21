@@ -37,19 +37,19 @@ statement ok
 CREATE TABLE rcin_standby (id INTEGER PRIMARY KEY);
 
 
-statement error
+statement error (08006)
 CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=standby' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
 ----
 db error: ERROR: subscription "rcin_fail" could not connect to the publisher: connection to server at <slt:ignore> failed: server is not in hot standby mode
 
 
-statement error
+statement error (08006)
 CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=read-only' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
 ----
 db error: ERROR: subscription "rcin_fail" could not connect to the publisher: connection to server at <slt:ignore> failed: session is not read-only
 
 
-statement error
+statement error (42601)
 CREATE SUBSCRIPTION rcin_fail CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER} target_session_attrs=master' PUBLICATION rcin_pub_hosts WITH (slot_name = 'rcin_fail');
 ----
 db error: ERROR: invalid connection string syntax: invalid target_session_attrs value: "master"

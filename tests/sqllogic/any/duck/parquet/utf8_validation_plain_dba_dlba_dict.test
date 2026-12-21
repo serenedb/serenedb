@@ -4,13 +4,13 @@ control substitution on
 
 # description: Test UTF8 validation of strings in parquet files encoded as PLAIN, DELTA_LENGTH_BYTE_ARRAY, dba and dictionary
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='strict');
 
-statement error
+statement error (22023)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet', utf8_validation='duck');
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid.parquet');
 
 query
@@ -23,13 +23,13 @@ SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/inval
 ----
 TREL?
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='strict');
 
-statement error
+statement error (22023)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet', utf8_validation='duck');
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dlba.parquet');
 
 query rowsort
@@ -44,13 +44,13 @@ SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/inval
 TREL?
 hello world
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet', utf8_validation='strict');
 
-statement error
+statement error (22023)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet', utf8_validation='duck');
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dba.parquet');
 
 query rowsort
@@ -65,13 +65,13 @@ SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/inval
 TREL?
 hello world
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet', utf8_validation='strict');
 
-statement error
+statement error (22023)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet', utf8_validation='duck');
 
-statement error
+statement error (22021)
 SELECT X1 FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/invalid_utf8_dictionary.parquet');
 
 query rowsort
@@ -182,10 +182,10 @@ SELECT hex(decode(from_hex('41E2'), 'ignore'));
 
 # testing for issue 10747
 
-statement error
+statement error (22021)
 SELECT list(hex(encode(s))) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug10747.parquet');
 
-statement error
+statement error (22021)
 SELECT list(hex(encode(s))) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug10747.parquet', utf8_validation='strict');
 
 query

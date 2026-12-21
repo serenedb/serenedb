@@ -67,7 +67,7 @@ SELECT ST_AsText(
 POLYGON ((0 0, 0 10, 10 0, 0 0), (3 3, 3 4, 4 4, 4 3, 3 3))
 
 # Rings require at least 4 vertices
-statement error ST_MakePolygon hole #1 requires at least 4 vertices
+statement error (22023) ST_MakePolygon hole #1 requires at least 4 vertices
 SELECT ST_AsText(
     ST_MakePolygon(
         ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
@@ -78,7 +78,7 @@ SELECT ST_AsText(
 );
 
 # Rings must be closed
-statement error
+statement error (22023)
 SELECT ST_AsText(
     ST_MakePolygon(
         ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
@@ -91,7 +91,7 @@ SELECT ST_AsText(
 <slt:ignore>ST_MakePolygon hole #1 must be closed (first and last vertex must be equal)<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT ST_AsText(
     ST_MakePolygon(
         ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),
@@ -106,7 +106,7 @@ SELECT ST_AsText(
 
 
 # Must be linestring geometries
-statement error ST_MakePolygon hole #1 is not a LINESTRING geometry
+statement error (22023) ST_MakePolygon hole #1 is not a LINESTRING geometry
 SELECT ST_AsText(
     ST_MakePolygon(
         ST_GeomFromText('LINESTRING(0 0, 0 10, 10 0, 0 0)'),

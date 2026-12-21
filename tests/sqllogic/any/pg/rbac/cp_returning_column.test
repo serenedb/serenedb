@@ -55,7 +55,7 @@ clickclack
 
 # RETURNING an ungranted column is refused.
 connection c_ved2 user=crc_vedernikoff password=crc_vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO crc_iceberg (clickclack) VALUES (8) RETURNING mop;
 ----
 db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
@@ -63,7 +63,7 @@ db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
 
 # RETURNING * touches every column -> refused (mop is ungranted).
 connection c_ved3 user=crc_vedernikoff password=crc_vedernikoff_pw
-statement error
+statement error (42501)
 INSERT INTO crc_iceberg (clickclack) VALUES (9) RETURNING *;
 ----
 db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
@@ -89,7 +89,7 @@ clickclack
 
 # RETURNING an ungranted column -> refused.
 connection c_ved5 user=crc_vedernikoff password=crc_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE crc_iceberg SET babsky = 100 WHERE clickclack = 1 RETURNING mop;
 ----
 db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
@@ -97,7 +97,7 @@ db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
 
 # RETURNING * -> refused (touches ungranted columns).
 connection c_ved6 user=crc_vedernikoff password=crc_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE crc_iceberg SET babsky = 100 WHERE clickclack = 1 RETURNING *;
 ----
 db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
@@ -120,7 +120,7 @@ DELETE FROM crc_iceberg WHERE false RETURNING clickclack;
 
 # RETURNING an ungranted column -> refused.
 connection c_ved8 user=crc_vedernikoff password=crc_vedernikoff_pw
-statement error
+statement error (42501)
 DELETE FROM crc_iceberg WHERE false RETURNING mop;
 ----
 db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
@@ -128,7 +128,7 @@ db error: ERROR: permission denied for table crc_iceberg<slt:ignore>
 
 # RETURNING * -> refused (touches ungranted columns).
 connection c_ved9 user=crc_vedernikoff password=crc_vedernikoff_pw
-statement error
+statement error (42501)
 DELETE FROM crc_iceberg WHERE false RETURNING *;
 ----
 db error: ERROR: permission denied for table crc_iceberg<slt:ignore>

@@ -3,5 +3,5 @@ show-column-names false
 statement ok
 create or replace table tbl (a integer default 3);
 
-statement error DEFAULT is not allowed here!
+statement error (42601) DEFAULT is not allowed here!
 insert into tbl VALUES ((3+DEFAULT));

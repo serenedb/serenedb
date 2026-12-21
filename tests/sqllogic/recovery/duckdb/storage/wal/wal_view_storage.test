@@ -29,7 +29,7 @@ b	INTEGER	YES	NULL	NULL	NULL
 
 # Try to drop the table
 # DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>
-statement error
+statement error (2BP01)
 drop table test.t;
 
 
@@ -37,7 +37,7 @@ drop table test.t;
 statement ok
 drop table test.t cascade;
 
-statement error Table with name v does not exist!
+statement error (42P01) Table with name v does not exist!
 DESCRIBE test.v
 
 statement ok
@@ -59,10 +59,10 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # the view no longer exists
-statement error Table with name v does not exist!
+statement error (42P01) Table with name v does not exist!
 DESCRIBE test.v
 
-statement error
+statement error (42P01)
 SELECT * FROM test.v
 
 # after recreating the table, we can query the view again
@@ -73,7 +73,7 @@ statement ok
 SELECT * FROM test.t
 
 # We created the table, but the view still doesn't exist
-statement error Table with name v does not exist!
+statement error (42P01) Table with name v does not exist!
 SELECT * FROM test.v
 
 statement ok
@@ -87,7 +87,7 @@ b	INTEGER	YES	NULL	NULL	NULL
 
 # Try to drop the table
 # DUCKDB_ERROR: <slt:ignore>view "v" depends on table "t".<slt:ignore>
-statement error
+statement error (2BP01)
 drop table test.t;
 
 
@@ -95,7 +95,7 @@ drop table test.t;
 statement ok
 drop table test.t cascade;
 
-statement error
+statement error (42P01)
 SELECT * FROM test.v2
 
 endloop

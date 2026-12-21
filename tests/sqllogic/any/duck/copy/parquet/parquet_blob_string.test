@@ -38,7 +38,7 @@ SELECT converted_type FROM parquet_schema('${TEST_RESOURCES}/duckdb/data/parquet
 NULL
 NULL
 
-statement error
+statement error (42704)
 SET binary_as_sting=true
 
 statement ok

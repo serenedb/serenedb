@@ -102,7 +102,7 @@ SELECT ST_AsGeoJSON('POINT(-122.4194 37.7749)'::GEOMETRY);
 ----
 {"type":"Point","coordinates":[-122.4194,37.7749]}
 
-statement error
+statement error (22P02)
 SELECT ST_AsGeoJSON('not a geometry');
 ----
 <REGEX>:.*Failed to parse geometry.*

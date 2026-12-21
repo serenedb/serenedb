@@ -380,7 +380,7 @@ count
 0
 
 
-statement error
+statement error (58P01)
 SELECT * FROM read_binary('${__TEST_DIR__}/nonexistent.bin', columns={i: 'INTEGER'});
 ----
 db error: ERROR: No files found that match the pattern "<slt:ignore>nonexistent.bin"
@@ -390,13 +390,13 @@ statement ok
 COPY (SELECT 42) TO '${__TEST_DIR__}/not_binary.csv' (FORMAT CSV);
 
 
-statement error
+statement error (22P04)
 SELECT * FROM read_binary('${__TEST_DIR__}/not_binary.csv', columns={i: 'INTEGER'});
 ----
 db error: ERROR: COPY file signature not recognized
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_binary('${__TEST_DIR__}/not_binary.csv');
 ----
 db error: ERROR: read_binary needs the columns of the file: columns := {'name': 'type', ...}

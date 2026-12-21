@@ -85,16 +85,16 @@ SELECT db1.t, db2.t FROM db1.s1.t, db2.s1.t
 (42)	(84)
 
 # conflicting identifiers
-statement error
+statement error (42702)
 SELECT c FROM db1.s1.t, db2.s1.t
 ----
 <REGEX>:.*Ambiguous reference to column name.*db1.s1.t.c.*db2.s1.t.c.*
 
 
-statement error Ambiguous reference to table
+statement error (42P09) Ambiguous reference to table
 SELECT t.c FROM db1.s1.t, db2.s1.t
 
-statement error Ambiguous reference to table
+statement error (42P09) Ambiguous reference to table
 SELECT s1.t.c FROM db1.s1.t, db2.s1.t
 
 query

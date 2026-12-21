@@ -71,7 +71,7 @@ SELECT id, parse_filename(filename) FROM read_csv('${__TEST_DIR__}/schema_*.csv'
 2	schema_2.csv
 
 # both engines refuse it; serened's message names hive_partitioning too, which can't be combined with 'schema' either
-statement error
+statement error (42601)
 SELECT * FROM read_csv('${__TEST_DIR__}/schema_*.csv', union_by_name=true, schema=map {
 	'a': {name: 'id', type: 'BIGINT', default_value: NULL}
 })
@@ -79,10 +79,10 @@ SELECT * FROM read_csv('${__TEST_DIR__}/schema_*.csv', union_by_name=true, schem
 <REGEX>:.*'schema' cannot be combined with union_by_name=true.*
 
 
-statement error 'schema' expects a value of type MAP, not INTEGER
+statement error (22023) 'schema' expects a value of type MAP, not INTEGER
 SELECT * FROM read_csv('${__TEST_DIR__}/schema_*.csv', schema=42)
 
-statement error Unable to cast 'schema' default_value "not a number" to BIGINT
+statement error (22023) Unable to cast 'schema' default_value "not a number" to BIGINT
 SELECT * FROM read_json('${__TEST_DIR__}/schema_*.json', schema=map {
 	'a': {name: 'id', type: 'BIGINT', default_value: 'not a number'}
 })

@@ -46,8 +46,8 @@ SELECT * FROM s1.test
 3	NULL
 42	84
 
-statement error does not have a column with name "zzz"
+statement error (42703) does not have a column with name "zzz"
 INSERT INTO s1.test (zzz) VALUES (3)
 
-statement error Duplicate column name "j"
+statement error (42701) Duplicate column name "j"
 INSERT INTO s1.test (j, j, j) VALUES (1, 2, 3)

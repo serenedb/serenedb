@@ -20,7 +20,7 @@ statement ok
 SET max_execution_time=50
 
 # serened words the timeout error as PostgreSQL's statement_timeout does
-statement error
+statement error (57014)
 SELECT list_transform(l, lambda x: printf('%09d-%09d-%09d', x, x * 2 + 1, x * 3 + 2))
 FROM interrupt_list
 ----
@@ -37,7 +37,7 @@ statement ok
 SET max_execution_time=50
 
 # as above
-statement error
+statement error (57014)
 SELECT list_filter(l, lambda x: printf('%09d-%09d-%09d', x, x * 2 + 1, x * 3 + 2) LIKE '%999%')
 FROM interrupt_list
 ----
@@ -55,7 +55,7 @@ statement ok
 SET max_execution_time=50
 
 # as above
-statement error
+statement error (57014)
 SELECT list_reduce(l, lambda a, b: a + b + (b % 3))
 FROM interrupt_list
 ----
@@ -75,7 +75,7 @@ statement ok
 SET max_execution_time=200
 
 # as above
-statement error
+statement error (57014)
 SELECT sum(r) FROM (
   SELECT list_reduce(range(i, i + 200), lambda acc, x: acc + damerau_levenshtein(repeat('ab', 300 + x % 7), repeat('ba', 300))) AS r
   FROM range(64) t(i))

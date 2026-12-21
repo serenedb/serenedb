@@ -101,7 +101,7 @@ LIMIT 1;
 BIGINT	BIGINT	BIGINT
 
 # Test timestamp type
-statement error is missing
+statement error (22P04) is missing
 SELECT * FROM read_csv_auto(['${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn1.csv', '${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn2.csv', '${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn3.csv', '${TEST_RESOURCES}/duckdb/data/csv/union-by-name/ubn4.csv'])
 
 query
@@ -218,7 +218,7 @@ NULL	200	Sunday	ubn4.csv
 NULL	300	Friday	ubn4.csv
 
 # Test hive_partition with union_by_name
-statement error If you are trying to read files with different schemas, try setting union_by_name=True
+statement error (22P04) If you are trying to read files with different schemas, try setting union_by_name=True
 SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/part=[ab]/*',HIVE_PARTITIONING=TRUE, null_padding=0)
 
 query
@@ -230,7 +230,7 @@ ORDER BY id
 2	value2	NULL	b
 
 # Test hive_partition with union_by_name 
-statement error
+statement error (22P04)
 SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/union-by-name/*[!a]/*',HIVE_PARTITIONING=TRUE ,UNION_BY_NAME=TRUE)
 
 # Test one thread per file CSV union by name where file only had header.

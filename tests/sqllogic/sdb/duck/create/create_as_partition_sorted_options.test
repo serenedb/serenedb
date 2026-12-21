@@ -7,21 +7,21 @@ statement ok
 CREATE TABLE integers PARTITIONED BY (i) as select range i from range(10);
 
 # serened accepts SORTED BY too, so the statement fails only on the table it created above
-statement error
+statement error (42P07)
 CREATE TABLE integers SORTED BY (i) as select range i from range(10);
 ----
 db error: ERROR: relation "integers" already exists
 
 
 # as above
-statement error
+statement error (42P07)
 CREATE TABLE integers PARTITIONED BY (i) SORTED BY (i) as select range i from range(10);
 ----
 db error: ERROR: relation "integers" already exists
 
 
 # serened refuses the WITH option format with PostgreSQL's message, here and below
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 WITH (
 	'location' = 's3://amzn-s3-demo-bucket/iceberg-folder',
@@ -33,7 +33,7 @@ db error: ERROR: unrecognized parameter "format"
 
 
 # serened ignores PARTITIONED BY and SORTED BY, the bug above, and fails on the WITH option
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 PARTITIONED BY (id)
 SORTED BY (date)
@@ -48,7 +48,7 @@ db error: ERROR: unrecognized parameter "format"
 
 
 # as above
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 SORTED BY (date)
 WITH (
@@ -61,7 +61,7 @@ as select range i, range::DATE date from range(10);
 db error: ERROR: unrecognized parameter "format"
 
 
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 WITH (
   location='s3://amzn-s3-demo-bucket/iceberg-folder',
@@ -75,7 +75,7 @@ db error: ERROR: unrecognized parameter "format"
 
 # different orders
 # as above
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 SORTED BY (date)
 PARTITIONED BY (id)
@@ -90,7 +90,7 @@ db error: ERROR: unrecognized parameter "format"
 
 
 # WITH must come after sorted and partition options
-statement error
+statement error (42601)
 CREATE TABLE iceberg_table
 WITH (
   location='s3://amzn-s3-demo-bucket/iceberg-folder',
@@ -106,7 +106,7 @@ SET VARIABLE location_var='boop'
 
 # Paritioned by variable
 # serened accepts PARTITIONED BY, the bug above, so the query runs, and a BIGINT has no cast to DATE
-statement error
+statement error (42846)
 CREATE TABLE iceberg_table
 Partitioned by (getvariable('location_var'))
 as select range id, range::DATE date from range(10);
@@ -115,7 +115,7 @@ db error: ERROR: Unimplemented type for cast (BIGINT -> DATE) when casting from 
 
 
 # Table options using a environment variable
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 WITH (
   location=getvariable('location_var'),
@@ -128,7 +128,7 @@ db error: ERROR: unrecognized parameter "format"
 
 
 # check when option keys are quoted
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 WITH (
   'location'=getvariable('location_var'),
@@ -141,7 +141,7 @@ db error: ERROR: unrecognized parameter "format"
 
 
 # single value options are also supported (default to True)
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 WITH (
   'location',
@@ -154,7 +154,7 @@ db error: ERROR: unrecognized parameter "format"
 
 
 # single value options are also supported (not quoted)
-statement error
+statement error (22023)
 CREATE TABLE iceberg_table
 WITH (
   location,

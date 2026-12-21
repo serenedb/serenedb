@@ -622,7 +622,7 @@ statement ok
 CREATE TABLE bad(id INTEGER PRIMARY KEY, a INTEGER, b INTEGER);
 
 # Expression references a column that does not exist on the table.
-statement error
+statement error (42703)
 CREATE INDEX bad_missing ON bad USING inverted(id, (nonexistent + 1));
 ----
 db error: ERROR: Referenced column "nonexistent" not found in FROM clause!
@@ -630,86 +630,86 @@ Candidate bindings: "a"
 
 
 # Expression has no base-table column references at all (constant fold).
-statement error
+statement error (42P16)
 CREATE INDEX bad_const ON bad USING inverted(id, (1 + 1));
 ----
 db error: ERROR: indexed expression must reference at least one base table column
 
 
 # Expression contains a subquery.
-statement error
+statement error (0A000)
 CREATE INDEX bad_subq ON bad USING inverted(id, ((SELECT 1)));
 ----
 db error: ERROR: cannot use subquery in index expressions
 
 
 # Expression contains an aggregate.
-statement error
+statement error (42803)
 CREATE INDEX bad_agg ON bad USING inverted(id, (sum(a)));
 ----
 db error: ERROR: aggregate functions are not allowed in index expressions
 
 
 # Expression contains a volatile (side-effect) function.
-statement error
+statement error (42P17)
 CREATE INDEX bad_volatile ON bad USING inverted(id, (random()));
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "random" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_volatile_col ON bad USING inverted(id, (a + random()));
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "random" is not immutable.
 
 
-statement error
+statement error (42P20)
 CREATE INDEX bad_window ON bad USING inverted(id, (sum(a) OVER ()));
 ----
 db error: ERROR: window functions are not allowed in index expressions
 
 
 # The same rules hold for a stored expression, alone or stacked on a tokenized one.
-statement error
+statement error (42P16)
 CREATE INDEX bad_inc_const ON bad USING inverted(id, ('x') included());
 ----
 db error: ERROR: indexed expression must reference at least one base table column
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_volatile ON bad USING inverted(id, (a + random()) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "random" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_now ON bad USING inverted(id, (now()) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "now" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_age ON bad USING inverted(
     id, (age(TIMESTAMP '2000-01-01' + a * INTERVAL 1 DAY)) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "age" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_setting ON bad USING inverted(
     id, (a::VARCHAR || current_setting('application_name', true)) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "current_setting" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_setting_name ON bad USING inverted(
     id, (a::VARCHAR || current_setting('application_name')) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "current_setting" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_set_config ON bad USING inverted(
     id, (set_config('application_name', a::VARCHAR, true)) included());
 ----
@@ -718,25 +718,25 @@ db error: ERROR: Index keys cannot contain expressions with side effects. Functi
 
 # A key can't read the session or the catalog either, and the table keeps
 # taking rows.
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_user ON bad USING inverted(id, (a::VARCHAR || current_user) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "current_user" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_pid ON bad USING inverted(id, (a + pg_backend_pid()) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "pg_backend_pid" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_type ON bad USING inverted(id, (format_type(a::OID, NULL::INT)) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "format_type" is not immutable.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_privilege ON bad USING inverted(
     id, (a::VARCHAR || has_table_privilege(a::OID, 'SELECT')::VARCHAR) included());
 ----
@@ -745,14 +745,14 @@ db error: ERROR: Index keys cannot contain expressions with side effects. Functi
 
 # A call with constant arguments is computed while the key is bound, so the
 # error can't name it.
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_privilege_const ON bad USING inverted(
     id, (a::VARCHAR || upper(has_table_privilege('bad', 'SELECT')::VARCHAR)) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects.
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_size ON bad USING inverted(id, (a + pg_relation_size('bad')) included());
 ----
 db error: ERROR: Index keys cannot contain expressions with side effects. Function "pg_relation_size" is not immutable.
@@ -769,25 +769,25 @@ id	a	b
 1	2	3
 
 
-statement error
+statement error (42803)
 CREATE INDEX bad_inc_agg ON bad USING inverted(id, (count(*)) included());
 ----
 db error: ERROR: aggregate functions are not allowed in index expressions
 
 
-statement error
+statement error (42P20)
 CREATE INDEX bad_inc_window ON bad USING inverted(id, (row_number() OVER ()) included());
 ----
 db error: ERROR: window functions are not allowed in index expressions
 
 
-statement error
+statement error (0A000)
 CREATE INDEX bad_inc_subq ON bad USING inverted(id, (a + (SELECT 1)) included());
 ----
 db error: ERROR: cannot use subquery in index expressions
 
 
-statement error
+statement error (42P17)
 CREATE INDEX bad_inc_stacked ON bad USING inverted(
     id, (a::VARCHAR || random()::VARCHAR) verbatim_dict, (a::VARCHAR || random()::VARCHAR) included());
 ----
@@ -799,25 +799,25 @@ db error: ERROR: Index keys cannot contain expressions with side effects. Functi
 statement ok
 CREATE TABLE bad_types(id INTEGER PRIMARY KEY, a INTEGER, s VARCHAR, k VARCHAR, v VARCHAR);
 
-statement error
+statement error (42804)
 CREATE INDEX bad_struct ON bad_types USING inverted(id, ({'x': a, 'y': s}));
 ----
 db error: ERROR: Column 'struct_pack(x := a, y := s)' has unsupported type STRUCT(x INTEGER, y VARCHAR) and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX bad_map ON bad_types USING inverted(id, (map([k], [v])));
 ----
 db error: ERROR: Column '"map"(list_value(k), list_value(v))' has unsupported type MAP(VARCHAR, VARCHAR) and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX bad_list_struct ON bad_types USING inverted(id, ([{'x': a}]));
 ----
 db error: ERROR: Column 'list_value(struct_pack(x := a))' has unsupported type STRUCT(x INTEGER)[] and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX bad_list_map ON bad_types USING inverted(id, ([map([k], [v])]));
 ----
 db error: ERROR: Column 'list_value("map"(list_value(k), list_value(v)))' has unsupported type MAP(VARCHAR, VARCHAR)[] and can not be indexed
@@ -842,7 +842,7 @@ CREATE INDEX decimal_expr ON bad_scalars USING inverted(id, (dc + 1));
 statement ok
 CREATE INDEX hugeint_expr ON bad_scalars USING inverted(id, (hi + 1));
 
-statement error
+statement error (42804)
 CREATE INDEX bad_interval ON bad_scalars USING inverted(id, (iv));
 ----
 db error: ERROR: Column 'iv' has unsupported type INTERVAL and can not be indexed
@@ -851,14 +851,14 @@ db error: ERROR: Column 'iv' has unsupported type INTERVAL and can not be indexe
 statement ok
 CREATE INDEX uuid_expr ON bad_scalars USING inverted(id, (uu));
 
-statement error
+statement error (42804)
 CREATE INDEX bad_union ON bad_scalars
 USING inverted(id, (union_value(num := a)));
 ----
 db error: ERROR: Column 'union_value(num := a)' has unsupported type UNION(num INTEGER) and can not be indexed
 
 
-statement error
+statement error (42804)
 CREATE INDEX bad_list_list ON bad_scalars USING inverted(id, ([[a]]));
 ----
 db error: ERROR: Column 'list_value(list_value(a))' has unsupported type INTEGER[][] and can not be indexed
@@ -1290,7 +1290,7 @@ id	s
 1	foobar
 2	bazqux
 
-statement error
+statement error (0A000)
 CREATE INDEX inc_e_zstd_bad ON inc_e_num USING inverted(
     id, (a + b) included (compression='fsst'));
 ----
@@ -1316,14 +1316,14 @@ id	s
 3	24
 
 
-statement error
+statement error (22023)
 CREATE INDEX inc_e_bad ON inc_e_num USING inverted(
     id, (a + b) included (bogus='value'));
 ----
 db error: ERROR: Column '(a + b)': unknown included option 'bogus'. Accepted options: compression (string, default 'auto'), compression_level (integer, default the codec's), distinct (string: 'none', 'sampled' or 'exact', default 'none')
 
 
-statement error
+statement error (42704)
 CREATE INDEX inc_e_dict_with_opts ON inc_e_num USING inverted(
     id, (a + b) verbatim_dict (compression='zstd'));
 ----
@@ -1566,7 +1566,7 @@ statement ok
 RESET disabled_optimizers;
 
 
-statement error
+statement error (22023)
 CREATE INDEX inc_e_read_dup ON inc_e_read USING inverted(
     id, (lower(title)) verbatim_dict, (LOWER(title)) verbatim_dict);
 ----
@@ -2127,7 +2127,7 @@ u
 NEW YORK
 BOSTON
 
-statement error
+statement error (22023)
 SELECT id FROM inc_e_nest_idx WHERE lower(title) @@ 'boston';
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side
@@ -2180,7 +2180,7 @@ INSERT INTO ivf_e2 VALUES (1, 1, 0, 0), (2, 0, 1, 0), (3, 0, 0, 1);
 
 # `ivf` requires options.
 
-statement error
+statement error (42704)
 CREATE INDEX ivf_e_no_opts ON ivf_e USING inverted(
     id, (array_value(x, y, z)) ivf);
 ----
@@ -2193,7 +2193,7 @@ HINT: 'ivf' is a built-in opclass; use the options form 'ivf (...)'
 statement ok
 CREATE TABLE ivf_e3(id INT PRIMARY KEY, a INT, b INT, c INT);
 
-statement error
+statement error (42804)
 CREATE INDEX ivf_e3_idx ON ivf_e3 USING inverted(
     id, (array_value(a, b, c)) ivf(metric='l2'));
 ----
@@ -2202,7 +2202,7 @@ db error: ERROR: Column 'array_value(a, b, c)' must be FLOAT[N] to use the 'ivf'
 
 # Non-ARRAY return type rejected when ivf is requested.
 
-statement error
+statement error (42804)
 CREATE INDEX ivf_e_scalar ON ivf_e USING inverted(
     id, (x + y + z) ivf(metric='l2'));
 ----
@@ -2354,7 +2354,7 @@ CREATE TEXT SEARCH DICTIONARY geo_expr_dict AS encode_geojson();
 statement ok
 CREATE TABLE geo_expr_bad(id INT PRIMARY KEY, s VARCHAR);
 
-statement error
+statement error (42804)
 CREATE INDEX geo_expr_bad_idx ON geo_expr_bad USING inverted(
     id, (LOWER(s)) geo_expr_dict);
 ----

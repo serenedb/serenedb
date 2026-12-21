@@ -117,21 +117,21 @@ count
 63
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_pq_bad_m ON hnsw_pq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'pq', pq_m = 3));
 ----
 db error: ERROR: Column 'emb': hnsw option 'pq_m' (3) must divide the vector dimension 8
 
 
-statement error
+statement error (22023)
 CREATE INDEX hnsw_pq_m_sq8 ON hnsw_pq
   USING inverted(pk, emb hnsw (metric = 'l2', quant = 'sq8', pq_m = 4));
 ----
 db error: ERROR: Column 'emb': hnsw option 'pq_m' is only valid with quant 'pq'
 
 
-statement error
+statement error (0A000)
 CREATE INDEX hnsw_pq_l1 ON hnsw_pq
   USING inverted(pk, emb hnsw (metric = 'l1', quant = 'pq'));
 ----

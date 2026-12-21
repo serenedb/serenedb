@@ -268,25 +268,25 @@ count
 statement ok
 CREATE TABLE tq_bad (pk INTEGER PRIMARY KEY, emb FLOAT[3])
 
-statement error
+statement error (22023)
 CREATE INDEX tq_bad_bits ON tq_bad USING inverted(pk, emb ivf (metric = 'l2', quant = 'tq', nb_bits = 6));
 ----
 db error: ERROR: Column 'emb': ivf option 'nb_bits' (6) must be between 1 and 5 for quant 'tq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX tq_bad_wrong_quant ON tq_bad USING inverted(pk, emb ivf (metric = 'l2', quant = 'sq8', nb_bits = 2));
 ----
 db error: ERROR: Column 'emb': ivf option 'nb_bits' is only valid with quant 'rabitq', 'tq', 'bq' or 'osq'
 
 
-statement error
+statement error (22023)
 CREATE INDEX tq_bad_both_keys ON tq_bad USING inverted(pk, emb ivf (metric = 'l2', quant = 'tq', nb_bits = 3, rabitq_bits = 3));
 ----
 db error: ERROR: Column 'emb': ivf options 'nb_bits' and 'rabitq_bits' are aliases, specify only one
 
 
-statement error
+statement error (22023)
 CREATE INDEX tq_bad_l1 ON tq_bad USING inverted(pk, emb ivf (metric = 'l1', quant = 'tq'));
 ----
 db error: ERROR: Column 'emb': ivf quantization supports only metric 'l2', 'ip', or 'cosine'

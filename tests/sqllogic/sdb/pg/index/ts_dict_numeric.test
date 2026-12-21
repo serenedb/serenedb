@@ -17,14 +17,14 @@ CREATE INDEX numt_idx ON numt USING inverted(n, cat num_kw)
 statement ok
 INSERT INTO numt VALUES (1, 10, 'red'), (2, 20, 'blue'), (3, 30, 'red')
 
-statement error
+statement error (0A000)
 SELECT ts_dict_agg(n) FROM numt_idx
 ----
 db error: ERROR: ts_dict_agg(): column has no text term dictionary
 HINT: ts_dict_agg requires a text-tokenized or keyword VARCHAR column, or an array of such
 
 
-statement error
+statement error (0A000)
 SELECT ts_dict_min(n) FROM numt_idx
 ----
 db error: ERROR: ts_dict_min(): column has no text term dictionary

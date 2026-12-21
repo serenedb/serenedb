@@ -4,10 +4,10 @@ CREATE TABLE fk_parent (id int PRIMARY KEY);
 statement ok
 CREATE TABLE fk_child (pid int REFERENCES fk_parent(id));
 
-statement error (?i)cannot drop table .*fk_parent.* because other objects depend on it
+statement error (2BP01) (?i)cannot drop table .*fk_parent.* because other objects depend on it
 DROP TABLE fk_parent;
 
-statement error (?i)cannot drop table .*fk_parent.* because other objects depend on it
+statement error (2BP01) (?i)cannot drop table .*fk_parent.* because other objects depend on it
 DROP TABLE fk_parent RESTRICT;
 
 statement ok

@@ -21,7 +21,7 @@ CREATE OR REPLACE TABLE parent (id INTEGER PRIMARY KEY)
 
 # DUCKDB_ERROR: <REGEX>:.*table is main key table of the table.*
 skipif duckdb
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE parent (id INTEGER PRIMARY KEY)
 
 
@@ -44,7 +44,7 @@ DROP TABLE parent
 
 # DUCKDB_ERROR: <REGEX>:.*table is main key table of the table.*
 skipif duckdb
-statement error
+statement error (2BP01)
 DROP TABLE parent
 
 
@@ -80,7 +80,7 @@ DROP TABLE parent
 
 # DUCKDB_ERROR: <REGEX>:.*table is main key table of the table.*
 skipif duckdb
-statement error
+statement error (2BP01)
 DROP TABLE parent
 
 

@@ -94,7 +94,7 @@ babsky
 
 # The revoked column is now refused.
 connection c_ved2 user=crv_vedernikoff password=crv_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM crv_iceberg;
 ----
 db error: ERROR: permission denied for table crv_iceberg<slt:ignore>
@@ -174,7 +174,7 @@ mop	(none)
 # With both table and column grants gone, every read is refused.
 onlyif postgres
 connection c_ved5 user=crv_vedernikoff password=crv_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM crv_clickclack;
 ----
 db error: ERROR: permission denied for table crv_clickclack<slt:ignore>
@@ -182,7 +182,7 @@ db error: ERROR: permission denied for table crv_clickclack<slt:ignore>
 
 skipif postgres
 connection c_ved5 user=crv_vedernikoff password=crv_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT clickclack FROM crv_clickclack;
 ----
 db error: ERROR: Table with name crv_clickclack does not exist!<slt:ignore>

@@ -44,21 +44,21 @@ insert into my_datalake.default_${__DATABASE__}.add_struct_field VALUES (
 );
 
 # Field 'not_a_struct' is not a struct
-statement error
+statement error (42804)
 ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN not_a_struct.b DATE;
 ----
 <slt:ignore>Can't add field 'b' to column 'not_a_struct', because the parent is not a struct (type: BOOLEAN)<slt:ignore>
 
 
 # Path doesn't exist
-statement error
+statement error (42703)
 ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN col.not_existant.path DATE;
 ----
 <slt:ignore>The parent column ('col.not_existant') does not exist on the table 'add_struct_field', ADD COLUMN failed to add a new field<slt:ignore>
 
 
 # Field 'b' already exists
-statement error
+statement error (42701)
 ALTER TABLE my_datalake.default_${__DATABASE__}.add_struct_field ADD COLUMN col.b DATE;
 ----
 <slt:ignore>The column ('col.b') already exists on the table 'add_struct_field', ADD COLUMN failed to add a new field<slt:ignore>

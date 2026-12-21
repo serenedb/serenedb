@@ -116,13 +116,13 @@ statement ok
 SET ROLE ecek_vedernikoff;
 
 
-statement error
+statement error (23505)
 UPDATE ecek_iceberg SET a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_iceberg_a_b_key"
 
 
-statement error
+statement error (23505)
 INSERT INTO ecek_iceberg VALUES (1, 4242);
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_iceberg_a_b_key"
@@ -132,13 +132,13 @@ statement ok
 PREPARE ecek_update AS UPDATE ecek_iceberg SET a = 1;
 
 
-statement error
+statement error (23505)
 EXECUTE ecek_update;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_iceberg_a_b_key"
 
 
-statement error
+statement error (23505)
 EXECUTE ecek_update;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_iceberg_a_b_key"
@@ -148,21 +148,21 @@ statement ok
 DEALLOCATE ecek_update;
 
 
-statement error
+statement error (23503)
 DELETE FROM ecek_mop;
 ----
 db error: ERROR: update or delete on table "ecek_mop" violates foreign key constraint "ecek_clickclack_mop_id_fkey" on table "ecek_clickclack"
 DETAIL: Key is still referenced from table "ecek_clickclack".
 
 
-statement error
+statement error (23503)
 INSERT INTO ecek_clickclack VALUES (8);
 ----
 db error: ERROR: insert or update on table "ecek_clickclack" violates foreign key constraint "ecek_clickclack_mop_id_fkey"
 DETAIL: Key is not present in table "ecek_mop".
 
 
-statement error
+statement error (23505)
 UPDATE ecek_deferred SET a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_deferred_a_b_key"
@@ -176,7 +176,7 @@ statement ok
 UPDATE ecek_deferred SET a = 1;
 
 
-statement error
+statement error (23505)
 COMMIT;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_deferred_a_b_key"
@@ -190,14 +190,14 @@ statement ok
 SET ROLE ecek_babsky;
 
 
-statement error
+statement error (23505)
 UPDATE ecek_iceberg SET a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_iceberg_a_b_key"
 DETAIL: Key (a, b)=(1, 4242) already exists.
 
 
-statement error
+statement error (23505)
 UPDATE ecek_deferred SET a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_deferred_a_b_key"
@@ -212,7 +212,7 @@ statement ok
 SET ROLE ecek_kostya;
 
 
-statement error
+statement error (23505)
 UPDATE ecek_iceberg SET a = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_iceberg_a_b_key"
@@ -239,14 +239,14 @@ statement ok
 SET ROLE ecek_kostya;
 
 
-statement error
+statement error (23505)
 UPDATE ecek_two_keys SET a = 1 WHERE a = 2;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_two_keys_a_key"
 DETAIL: Key (a)=(1) already exists.
 
 
-statement error
+statement error (23505)
 UPDATE ecek_two_keys SET b = 10 WHERE a = 2;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_two_keys_b_key"
@@ -276,7 +276,7 @@ statement ok
 SET ROLE ecek_vedernikoff;
 
 
-statement error
+statement error (23505)
 COMMIT;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ecek_deferred_a_b_key"

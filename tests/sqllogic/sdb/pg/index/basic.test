@@ -12,13 +12,13 @@ statement ok
 CREATE INDEX index_t ON t USING inverted(r test_english);
 
 
-statement error
+statement error (42704)
 CREATE INDEX index_t_parens ON t USING inverted(r test_english ());
 ----
 db error: ERROR: Unknown built-in opclass 'test_english' on 'r' (known: included, ivf, hnsw)
 
 
-statement error
+statement error (2BP01)
 DROP TEXT SEARCH DICTIONARY test_english;
 ----
 db error: ERROR: cannot drop text search dictionary test_english because other objects depend on it
@@ -46,13 +46,13 @@ c
 c
 
 
-statement error
+statement error (42P01)
 VACUUM (COMPACT_TABLE) wrong_t_name;
 ----
 db error: ERROR: relation "wrong_t_name" does not exist<slt:ignore>
 
 
-statement error
+statement error (42P01)
 VACUUM (COMPACT_TABLE) index_t;
 ----
 db error: ERROR: relation "index_t" does not exist<slt:ignore>
@@ -108,14 +108,14 @@ indexname
 statement ok
 DROP TEXT SEARCH DICTIONARY test_english;
 
-statement error
+statement error (42P01)
 CREATE INDEX test_index ON invalid USING inverted (invalid);
 ----
 db error: ERROR: Table with name invalid does not exist!
 Did you mean "pg_index"?
 
 
-statement error
+statement error (42P01)
 CREATE INDEX test_index ON invalid USING inverted (invalid);
 ----
 db error: ERROR: Table with name invalid does not exist!
@@ -126,7 +126,7 @@ statement ok
 CREATE TABLE test(i int);
 
 
-statement error
+statement error (42703)
 CREATE INDEX test_index ON test USING inverted (invalid);
 ----
 db error: ERROR: Referenced column "invalid" not found in FROM clause!
@@ -137,7 +137,7 @@ statement ok
 CREATE INDEX test_index ON test USING inverted (i);
 
 
-statement error
+statement error (42P07)
 CREATE INDEX test_index ON test USING inverted (i);
 ----
 db error: ERROR: relation "test_index" already exists
@@ -171,7 +171,7 @@ SELECT indexrelid, indrelid FROM pg_index
 indexrelid	indrelid
 
 
-statement error
+statement error (42704)
 DROP INDEX test_index;
 ----
 db error: ERROR: Index with name test_index does not exist!<slt:ignore>
@@ -226,31 +226,31 @@ statement ok
 DROP INDEX index_ts;
 
 
-statement error
+statement error (42704)
 CREATE INDEX index_ts on tstest USING inverted(c unknown_dict);
 ----
 db error: ERROR: Unknown opclass 'unknown_dict' on column 'c': no text dictionary by that name in schema 'public'
 
 
-statement error
+statement error (42704)
 CREATE INDEX index_ts on tstest USING inverted(a test_english);
 ----
 db error: ERROR: Unknown opclass 'test_english' on column 'a': no text dictionary by that name in schema 'public'
 
 
-statement error
+statement error (42601)
 CREATE INDEX index_ts on tstest USING inverted(c test_english (foo=bar));
 ----
 db error: ERROR: Opclass option must be a constant value
 
 
-statement error
+statement error (42704)
 CREATE INDEX index_ts on tstest USING inverted(c test_english ());
 ----
 db error: ERROR: Unknown built-in opclass 'test_english' on 'c' (known: included, ivf, hnsw)
 
 
-statement error
+statement error (42704)
 CREATE INDEX index_ts on tstest USING inverted(ts_lexize('test_english', c));
 ----
 db error: ERROR: text search dictionary "test_english" does not exist
@@ -338,19 +338,19 @@ statement ok
 CREATE INDEX view_idx ON view_idx_view USING inverted(b);
 
 
-statement error
+statement error (55000)
 INSERT INTO view_idx_view VALUES (1, 'hello');
 ----
 db error: ERROR: view_idx_view is not an table
 
 
-statement error
+statement error (55000)
 UPDATE view_idx_view SET b = 'world' WHERE a = 1;
 ----
 db error: ERROR: Can only update base table
 
 
-statement error
+statement error (55000)
 DELETE FROM view_idx_view WHERE a = 1;
 ----
 db error: ERROR: Can only delete from base table
@@ -358,13 +358,13 @@ db error: ERROR: Can only delete from base table
 
 # The index itself has no DML surface either: only REFRESH's internal
 # equality-delete pass may plan a DELETE against an index entry.
-statement error
+statement error (42809)
 DELETE FROM view_idx WHERE b = 'hello';
 ----
 db error: ERROR: Can only delete from base table
 
 
-statement error
+statement error (42809)
 COPY view_idx_view FROM '${__TEST_DIR__}/nonexistent.parquet' (FORMAT PARQUET);
 ----
 db error: ERROR: view_idx_view is not an table
@@ -386,35 +386,35 @@ statement ok
 CREATE INDEX idx_dml_idx ON idx_dml_test USING inverted(b);
 
 
-statement error
+statement error (42P01)
 INSERT INTO idx_dml_idx VALUES (1, 'hello');
 ----
 db error: ERROR: Table with name idx_dml_idx does not exist!
 Did you mean "idx_dml_test"?
 
 
-statement error
+statement error (42809)
 UPDATE idx_dml_idx SET b = 'world' WHERE a = 1;
 ----
 db error: ERROR: cannot open relation "idx_dml_idx"
 DETAIL: This operation is not supported for indexes.
 
 
-statement error
+statement error (42809)
 DELETE FROM idx_dml_idx WHERE a = 1;
 ----
 db error: ERROR: cannot open relation "idx_dml_idx"
 DETAIL: This operation is not supported for indexes.
 
 
-statement error
+statement error (42P01)
 COPY idx_dml_idx FROM '${__TEST_DIR__}/nonexistent.parquet' (FORMAT PARQUET);
 ----
 db error: ERROR: Table with name idx_dml_idx does not exist!
 Did you mean "idx_dml_test"?
 
 
-statement error
+statement error (42P01)
 CREATE INDEX idx_dml_idx2 ON idx_dml_idx USING inverted(b);
 ----
 db error: ERROR: View with name idx_dml_idx does not exist!
@@ -509,7 +509,7 @@ statement ok
 CREATE TABLE empty_soul();
 
 
-statement error
+statement error (42703)
 CREATE INDEX empty_index ON empty_soul USING inverted(a);
 ----
 db error: ERROR: Referenced column "a" was not found because the FROM clause is missing
@@ -558,7 +558,7 @@ wait
 
 # Native MVCC: writing into the dropped table is a transaction conflict.
 connection conn1
-statement error db error: ERROR: Attempting to write to table t but another transaction dropped it
+statement error (40001) db error: ERROR: Attempting to write to table t but another transaction dropped it
 INSERT INTO t VALUES (3, 'lol');
 
 connection conn1

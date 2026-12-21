@@ -32,34 +32,34 @@ SELECT ${column} FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/over
 
 endloop
 
-statement error Arrow time 2147483647 is outside of a day
+statement error (22008) Arrow time 2147483647 is outside of a day
 SELECT t32s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
 
-statement error Arrow time -1 is outside of a day
+statement error (22008) Arrow time -1 is outside of a day
 SELECT t32ms FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
 
-statement error Arrow time 86400000000001 is outside of a day
+statement error (22008) Arrow time 86400000000001 is outside of a day
 SELECT t64ns FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
 
-statement error Arrow time 86400000001 is outside of a day
+statement error (22008) Arrow time 86400000001 is outside of a day
 SELECT t64us FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
 
-statement error Could not convert Interval to Microsecond
+statement error (22008) Could not convert Interval to Microsecond
 SELECT dur_s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow') WHERE id = 1
 
-statement error Arrow time 2147483647 is outside of a day
+statement error (22008) Arrow time 2147483647 is outside of a day
 SELECT t32s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
 
-statement error Arrow time -1 is outside of a day
+statement error (22008) Arrow time -1 is outside of a day
 SELECT t32ms FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
 
-statement error Arrow time 86400000000001 is outside of a day
+statement error (22008) Arrow time 86400000000001 is outside of a day
 SELECT t64ns FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
 
-statement error Arrow time 86400000001 is outside of a day
+statement error (22008) Arrow time 86400000001 is outside of a day
 SELECT t64us FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
 
-statement error Could not convert Interval to Microsecond
+statement error (22008) Could not convert Interval to Microsecond
 SELECT dur_s FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/overflow.arrow')
 
 # the nanosecond timestamp is read as text: over the extended protocol the runner reads it in microseconds

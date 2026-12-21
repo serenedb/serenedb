@@ -18,7 +18,7 @@ CREATE VIEW cdi_v1 AS SELECT a FROM cdi_src
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "cdi_src" because a dependency was created after the transaction started
@@ -40,7 +40,7 @@ DROP TABLE cdi_src CASCADE
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cdi_src" has been deleted
@@ -74,7 +74,7 @@ DROP TABLE cdi_src
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "cdi_src" because a dependency was created after the transaction started
@@ -116,7 +116,7 @@ ALTER TABLE cdi_c RENAME COLUMN a TO b
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "cdi_c" were changed by another transaction
@@ -138,7 +138,7 @@ CREATE VIEW cdi_cv2 AS SELECT b FROM cdi_c
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit ALTER of "cdi_c" because a dependency was created after the transaction started
@@ -160,7 +160,7 @@ ALTER TABLE cdi_c DROP COLUMN z
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "cdi_c" were changed by another transaction
@@ -206,7 +206,7 @@ ALTER TABLE cdi_c RENAME COLUMN y TO w
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, columns of "cdi_c" were changed by another transaction
@@ -236,7 +236,7 @@ ALTER TABLE cdi_r RENAME TO cdi_r2
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "cdi_r2" by another transaction
@@ -258,7 +258,7 @@ CREATE VIEW cdi_rv2 AS SELECT a FROM cdi_r2
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit ALTER of "cdi_r2" because a dependency was created after the transaction started

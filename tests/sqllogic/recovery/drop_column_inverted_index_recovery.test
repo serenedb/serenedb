@@ -67,7 +67,7 @@ id	extra
 
 
 connection after_crash
-statement error
+statement error (42P01)
 SELECT id FROM dcr_tag_idx;
 ----
 db error: ERROR: Table with name dcr_tag_idx does not exist!<slt:ignore>

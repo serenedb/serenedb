@@ -6,7 +6,7 @@ create table a (i int primary key);
 statement ok
 create table b (i int references a);
 
-statement error
+statement error (23503)
 insert into b values (1)
 ----
 db error: ERROR: insert or update on table "b" violates foreign key constraint "b_i_fkey"
@@ -30,7 +30,7 @@ drop table a;
 statement ok
 create table a (i int);
 
-statement error there is no primary key for referenced table
+statement error (42704) there is no primary key for referenced table
 create table b (i int references a);
 
 statement ok
@@ -40,5 +40,5 @@ drop table a
 statement ok
 create table a (i int, j int, primary key(i,j));
 
-statement error number of referencing
+statement error (42830) number of referencing
 create table b (i int references a);

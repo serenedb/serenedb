@@ -18,7 +18,7 @@ statement ok
 INSERT INTO new_database.public.integers VALUES (84);
 
 # not in search path
-statement error does not exist
+statement error (42P01) does not exist
 SELECT * FROM integers
 
 query
@@ -35,7 +35,7 @@ SELECT * FROM new_database.public.integers ORDER BY i
 84
 
 # database + column name does not work
-statement error not found
+statement error (42P01) not found
 SELECT * FROM new_database.integers ORDER BY new_database.i
 
 # database + table name + column name works

@@ -271,7 +271,7 @@ SELECT 'a\b' SIMILAR TO 'a\b' ESCAPE '' AS literal_backslash,
 literal_backslash	no_escape	regex
 t	f	^(?:a\\\\b)$
 
-statement error
+statement error (22025)
 SELECT 'abc' SIMILAR TO 'abc' ESCAPE '##'
 ----
 db error: ERROR: invalid escape string
@@ -301,11 +301,11 @@ escaped_percent	literal_percent	escaped_escape
 t	f	t
 
 
-statement error invalid regular expression: invalid escape
+statement error (2201B) invalid regular expression: invalid escape
 SELECT 'a' SIMILAR TO '#q' ESCAPE '#'
 
 
-statement error
+statement error (2200C)
 SELECT similar_to_escape('a\"b\"c\"d')
 ----
 db error: ERROR: SQL regular expression may not contain more than two escape-double-quote separators
@@ -344,7 +344,7 @@ statement ok
 INSERT INTO similar_substring VALUES (5, 'abc', 'a(b')
 
 
-statement error (parentheses \(\) not balanced|missing \))
+statement error (2201B) (parentheses \(\) not balanced|missing \))
 SELECT id, substring(s similar p escape '#') AS column_pattern FROM similar_substring ORDER BY id
 
 

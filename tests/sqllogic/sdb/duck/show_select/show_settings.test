@@ -30,11 +30,11 @@ SHOW THREADS
 42
 
 # serened reads a name after SHOW as a setting, even when a table has that name, as its SHOW docs say
-statement error unrecognized configuration parameter "my_table"
+statement error (42704) unrecognized configuration parameter "my_table"
 SHOW my_table
 
 # DESCRIBE always describes tables, it never resolves a setting
-statement error
+statement error (42P01)
 DESCRIBE threads
 ----
 <REGEX>:.*Table with name threads does not exist.*
@@ -51,7 +51,7 @@ statement ok
 SHOW ALL TABLES;
 
 # a qualified name is read as a setting too
-statement error
+statement error (42704)
 SHOW main.my_table
 ----
 db error: ERROR: unrecognized configuration parameter "main.my_table"
@@ -68,7 +68,7 @@ j	INTEGER	YES	NULL	NULL	NULL
 # ==============================================================================
 
 # serened has no show_behavior setting: its SHOW always reads a setting
-statement error unrecognized configuration parameter "show_behavior"
+statement error (42704) unrecognized configuration parameter "show_behavior"
 SET show_behavior='setting'
 
 query
@@ -81,11 +81,11 @@ SHOW threads
 # ==============================================================================
 
 # no show_behavior setting in serened
-statement error unrecognized configuration parameter "show_behavior"
+statement error (42704) unrecognized configuration parameter "show_behavior"
 SET show_behavior='table'
 
 # serened reads a name after SHOW as a setting
-statement error unrecognized configuration parameter "my_table"
+statement error (42704) unrecognized configuration parameter "my_table"
 SHOW my_table
 
 # ==============================================================================
@@ -93,11 +93,11 @@ SHOW my_table
 # ==============================================================================
 
 # no show_behavior setting in serened
-statement error unrecognized configuration parameter "show_behavior"
+statement error (42704) unrecognized configuration parameter "show_behavior"
 SET show_behavior='bogus'
 
 # no show_behavior setting in serened
-statement error unrecognized configuration parameter "show_behavior"
+statement error (42704) unrecognized configuration parameter "show_behavior"
 SET show_behavior='auto'
 
 # ==============================================================================
@@ -115,7 +115,7 @@ SHOW threads
 42
 
 # no show_behavior setting in serened
-statement error unrecognized configuration parameter "show_behavior"
+statement error (42704) unrecognized configuration parameter "show_behavior"
 SET show_behavior='setting'
 
 query
@@ -124,5 +124,5 @@ SHOW threads
 42
 
 # no show_behavior setting in serened
-statement error unrecognized configuration parameter "show_behavior"
+statement error (42704) unrecognized configuration parameter "show_behavior"
 SET show_behavior='auto'

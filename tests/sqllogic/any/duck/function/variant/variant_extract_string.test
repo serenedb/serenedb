@@ -30,7 +30,7 @@ CREATE MACRO struct_cast_data() AS TABLE (
 	}}::VARIANT
 );
 
-statement error
+statement error (42883)
 select variant_extract_string('{"a": 1, "b": {"c": 12, "d": 10}}');
 ----
 <slt:ignore>No function matches the given name and argument types 'variant_extract_string(STRING_LITERAL)'.<slt:ignore>
@@ -249,25 +249,25 @@ NULL
 
 # Incorrect parameters
 
-statement error
+statement error (42883)
 select variant_extract_string({'a': 1}::VARIANT);
 ----
 <REGEX>:.*No function matches the given name and argument types 'variant_extract_string\(VARIANT\)'.*
 
 
-statement error
+statement error (42883)
 select variant_extract_string({'a': 1}::VARIANT, [1]);
 ----
 <REGEX>:.*No function matches the given name and argument types 'variant_extract_string\(VARIANT, INTEGER\[\]\)'.*
 
 
-statement error 'variant_extract_string' does not accept NULL paths
+statement error (22004) 'variant_extract_string' does not accept NULL paths
 select variant_extract_string({'a': 1}::VARIANT, [NULL]);
 
-statement error 'variant_extract_string' does not accept NULL paths
+statement error (22004) 'variant_extract_string' does not accept NULL paths
 select variant_extract_string({'a': 1}::VARIANT, [NULL::VARCHAR]);
 
-statement error 'variant_extract_string' does not accept NULL paths
+statement error (22004) 'variant_extract_string' does not accept NULL paths
 select variant_extract_string({'c': 1}::VARIANT, ['c', NULL]::VARCHAR[]);
 
 query

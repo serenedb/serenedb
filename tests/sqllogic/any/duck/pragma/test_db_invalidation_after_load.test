@@ -2,11 +2,11 @@ show-column-names false
 
 # description: Test trying to disable database invalidation after opening the database.
 
-statement error
+statement error (55P02)
 SET disable_database_invalidation=true;
 ----
 <REGEX>:.*Cannot change disable_database_invalidation setting while database is running.*
 
 
-statement error Cannot change
+statement error (55P02) Cannot change
 SET allow_unredacted_secrets=true;

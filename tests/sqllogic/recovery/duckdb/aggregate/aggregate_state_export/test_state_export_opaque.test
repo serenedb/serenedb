@@ -64,37 +64,37 @@ SELECT finalize(skewness(d) EXPORT_STATE) FROM (SELECT NULL::integer d, g FROM d
 
 # you're holding it wrong:
 
-statement error
+statement error (42883)
 SELECT FINALIZE(COMBINE(skewness(d) EXPORT_STATE)) FROM dummy;
 
-statement error
+statement error (42804)
 SELECT combine(NULL, NULL);
 
-statement error
+statement error (42804)
 SELECT combine(42, 42);
 
-statement error
+statement error (42804)
 SELECT finalize(NULL);
 
-statement error
+statement error (42804)
 SELECT finalize(42);
 
-statement error
+statement error (42804)
 SELECT finalize(skewness(d)) from dummy;
 
-statement error
+statement error (42804)
 SELECT finalize(skewness(d)) from dummy group by g;
 
 # can't finalize twice
-statement error
+statement error (42804)
 SELECT finalize(finalize(skewness(d) EXPORT_STATE)) from dummy;
 
-statement error
+statement error (0A000)
 select skewness(42) EXPORT_STATE over ();
 
 # tests with ze persistence
 # the import dropped DuckDB's load of a new database, so this part runs in the same database and finds the tables above
-statement error
+statement error (42P07)
 create table dummy as select range % 10 g, range d from range(100);
 ----
 db error: ERROR: relation "dummy" already exists
@@ -102,7 +102,7 @@ db error: ERROR: relation "dummy" already exists
 
 # we can persist this
 # as above
-statement error
+statement error (42P07)
 CREATE TABLE state AS SELECT g, skewness(d) EXPORT_STATE skewness_state FROM dummy GROUP BY g ORDER BY g;
 ----
 db error: ERROR: relation "state" already exists
@@ -133,7 +133,7 @@ SELECT g, finalize(skewness_state) FROM state_view ORDER BY g;
 ----
 
 # the state is a struct - we cannot cast it to a BLOB
-statement error
+statement error (42846)
 SELECT (skewness(42) EXPORT_STATE)::BLOB;
 
 # but we can cast it to the matching struct type
@@ -142,11 +142,11 @@ SELECT (skewness(42) EXPORT_STATE)::STRUCT(n UBIGINT, shift DOUBLE, sum DOUBLE, 
 ----
 (1,42,0,0,0)
 
-statement error
+statement error (42846)
 SELECT (skewness(42) EXPORT_STATE)::INTEGER;
 
-statement error
+statement error (42804)
 SELECT COMBINE(skewness(42) EXPORT_STATE, 42);
 
-statement error
+statement error (42804)
 SELECT COMBINE(skewness(42) EXPORT_STATE, 'ASDF'::BLOB);

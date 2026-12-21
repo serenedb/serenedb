@@ -5,21 +5,21 @@ show-column-names false
 # the problem was actually that all aggregate modifiers were ignored for non-aggregate functions
 
 # distinct modifier
-statement error
+statement error (42809)
 select sqrt(distinct range) from range(5);
 ----
 <slt:ignore>Function "sqrt" is a Scalar Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>
 
 
 # filter modifier
-statement error
+statement error (42809)
 select sqrt(range) filter (where (range > 3)) from range(5);
 ----
 <slt:ignore>Function "sqrt" is a Scalar Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>
 
 
 # ordered aggregate (error is taken care of somewhere else)
-statement error
+statement error (42809)
 select sqrt(range order by range) from range(5);
 ----
 <slt:ignore>Function "sqrt" is a Scalar Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>
@@ -29,26 +29,26 @@ select sqrt(range order by range) from range(5);
 statement ok
 create macro my_sqrt(x) as sqrt(x)
 
-statement error
+statement error (42809)
 select my_sqrt(distinct range) from range(5);
 ----
 <slt:ignore>Function "my_sqrt" is a Macro Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>
 
 
-statement error
+statement error (42809)
 select list_value(distinct([42]));
 ----
 <slt:ignore>Function "list_value" is a Scalar Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>
 
 
-statement error "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
+statement error (42809) "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
 SELECT unnest(distinct([42, 42]));
 
-statement error "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
+statement error (42809) "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
 SELECT unnest(distinct [42, 42]);
 
-statement error "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
+statement error (42809) "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
 SELECT unnest([42, 42] ORDER BY x);
 
-statement error "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
+statement error (42809) "DISTINCT", "FILTER", and "ORDER BY" are not applicable to "UNNEST"
 SELECT unnest([42, 42]) FILTER (WHERE (x > 3));

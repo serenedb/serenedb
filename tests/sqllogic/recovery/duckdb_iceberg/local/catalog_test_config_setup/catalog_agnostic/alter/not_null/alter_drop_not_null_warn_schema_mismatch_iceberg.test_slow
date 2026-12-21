@@ -49,7 +49,7 @@ SELECT log_level, message FROM sdb_logs
 ----
 
 connection con2
-statement error
+statement error (23502)
 INSERT INTO my_datalake.default_${__DATABASE__}.my_table VALUES (NULL);
 ----
 <slt:ignore>NOT NULL constraint failed: my_table.a<slt:ignore>

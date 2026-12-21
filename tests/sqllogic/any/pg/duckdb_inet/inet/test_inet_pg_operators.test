@@ -42,8 +42,8 @@ SELECT '10.0.0.0/8'::CIDR << '0.0.0.0/0'::CIDR, '10.0.0.0/8'::CIDR >> '10.1.2.3'
 ?column?	?column?	?column?
 t	t	245.255.255.255/8
 
-statement error cannot AND inet values of different sizes
+statement error (22023) cannot AND inet values of different sizes
 SELECT '10.1.2.3'::INET & '::1'::INET
 
-statement error cannot OR inet values of different sizes
+statement error (22023) cannot OR inet values of different sizes
 SELECT '10.1.2.3'::INET | '::1'::INET

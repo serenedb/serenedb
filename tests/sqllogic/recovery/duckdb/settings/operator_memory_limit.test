@@ -61,22 +61,22 @@ SET operator_memory_limit='1MB'
 
 # ORDER BY - requires sort buffers that check memory budget
 # DUCKDB_ERROR: Out of Memory
-statement error
+statement error (53200)
 SELECT * FROM range(10000000) ORDER BY random();
 
 # GROUP BY with many groups - builds hash table
 # DUCKDB_ERROR: Out of Memory
-statement error
+statement error (53200)
 SELECT i % 1000000 as g, COUNT(*) FROM range(10000000) t(i) GROUP BY 1;
 
 # DISTINCT with many values - builds hash table
 # DUCKDB_ERROR: Out of Memory
-statement error
+statement error (53200)
 SELECT DISTINCT i FROM range(10000000) t(i);
 
 # window function with PARTITION BY - builds hash table for partitions
 # DUCKDB_ERROR: Out of Memory
-statement error
+statement error (53200)
 SELECT i, SUM(i) OVER (PARTITION BY i % 100000 ORDER BY i) FROM range(5000000) t(i);
 
 # streaming operations succeed - they dont check GetOperatorMemoryLimit()

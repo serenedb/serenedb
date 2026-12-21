@@ -6,13 +6,13 @@ control comparemode duckdb
 statement ok
 CREATE TABLE parent(i INTEGER PRIMARY KEY DEFERRED, j INTEGER UNIQUE DEFERRED);
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+statement error (55000) the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
 CREATE TABLE child(i INTEGER REFERENCES parent(i));
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+statement error (55000) the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
 CREATE TABLE child(i INTEGER REFERENCES parent(j));
 
-statement error the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
+statement error (55000) the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED
 CREATE TABLE child(i INTEGER REFERENCES parent);
 
 # serened takes a DEFERRED key as a conflict target and then ignores it, where DuckDB and PostgreSQL refuse it: https://github.com/serenedb/serenedb/issues/3646
@@ -20,7 +20,7 @@ statement ok
 INSERT INTO parent VALUES (1, 1) ON CONFLICT (i) DO NOTHING;
 
 # as above: the row goes in, and the key check at the end of the statement fails
-statement error
+statement error (23505)
 INSERT INTO parent VALUES (1, 1) ON CONFLICT (j) DO NOTHING;
 ----
 db error: ERROR: duplicate key value violates unique constraint "parent_pkey"
@@ -28,7 +28,7 @@ DETAIL: Key (i)=(1) already exists.
 
 
 # as above
-statement error
+statement error (23505)
 INSERT OR IGNORE INTO parent VALUES (1, 1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "parent_pkey"
@@ -36,7 +36,7 @@ DETAIL: Key (i)=(1) already exists.
 
 
 # serened asks for a conflict target first, since parent has two keys
-statement error
+statement error (42601)
 INSERT OR REPLACE INTO parent VALUES (1, 1);
 ----
 db error: ERROR: Conflict target has to be provided for a DO UPDATE operation when the table has multiple UNIQUE/PRIMARY KEY constraints
@@ -66,7 +66,7 @@ INSERT INTO mixed VALUES (2, 2) ON CONFLICT (j) DO NOTHING;
 
 # the deferred constraint is not a conflict target, but it is still validated at commit
 # serened words this error as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO mixed VALUES (2, 3) ON CONFLICT (j) DO NOTHING;
 ----
 db error: ERROR: duplicate key value violates unique constraint "mixed_i_key"
@@ -83,7 +83,7 @@ SELECT i, j FROM mixed;
 3	2
 
 # as above
-statement error
+statement error (23505)
 INSERT INTO mixed VALUES (4, 2) ON CONFLICT (j) DO UPDATE SET i = 1;
 ----
 db error: ERROR: duplicate key value violates unique constraint "mixed_i_key"

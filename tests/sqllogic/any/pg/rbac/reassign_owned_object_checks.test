@@ -69,7 +69,7 @@ RESET ROLE;
 
 
 connection c_admin user=rooc_admin password=rooc_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rooc_old TO rooc_new;
 ----
 db error: ERROR: permission denied for schema rooc_kept
@@ -128,7 +128,7 @@ REVOKE CREATE ON DATABASE ${__DATABASE__} FROM rooc_old;
 
 
 connection c_admin user=rooc_admin password=rooc_pw
-statement error
+statement error (42501)
 REASSIGN OWNED BY rooc_old TO rooc_new;
 ----
 db error: ERROR: permission denied for database <slt:ignore>

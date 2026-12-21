@@ -61,7 +61,7 @@ REVOKE SELECT ON mop_ledger FROM ved_reader;
 # Same prepared statement, re-checked on EXECUTE -> denied.
 onlyif postgres
 connection c_ved user=ved_reader password=ved_reader_pw
-statement error
+statement error (42501)
 EXECUTE p_ved;
 ----
 db error: ERROR: permission denied for table mop_ledger<slt:ignore>
@@ -69,7 +69,7 @@ db error: ERROR: permission denied for table mop_ledger<slt:ignore>
 
 skipif postgres
 connection c_ved user=ved_reader password=ved_reader_pw
-statement error
+statement error (42P01)
 EXECUTE p_ved;
 ----
 db error: ERROR: Table with name mop_ledger does not exist!<slt:ignore>

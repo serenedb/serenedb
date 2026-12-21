@@ -22,12 +22,12 @@ statement ok
 INSERT INTO chu.default.dup VALUES (1, 'a'), (1, 'b'), (2, 'c');
 
 # DELETE targeting ONE row of the shared key -> refused.
-statement error
+statement error (55000)
 DELETE FROM chu.default.dup WHERE val = 'a';
 
 # DELETE by the duplicated key value -> also refused (key-based identity cannot
 # distinguish this from a join that matched only one of the rows).
-statement error
+statement error (55000)
 DELETE FROM chu.default.dup WHERE id = 1;
 
 # ...and the table is untouched.
@@ -38,10 +38,10 @@ n
 3
 
 # UPDATE on the duplicated key -> refused, both constant and per-row values.
-statement error
+statement error (55000)
 UPDATE chu.default.dup SET val = 'same' WHERE id = 1;
 
-statement error
+statement error (21000)
 UPDATE chu.default.dup SET val = val || '!' WHERE id = 1;
 
 # Mutations keyed on the UNIQUE id work normally.

@@ -54,7 +54,7 @@ SELECT COUNT(*) FROM PARQUET_SCAN('${__TEST_DIR__}/per_thread_output2/*.parquet'
 ----
 10000
 
-statement error
+statement error (58P02)
 COPY (FROM bigdata) TO '${__TEST_DIR__}/per_thread_output2/' (FORMAT PARQUET, PER_THREAD_OUTPUT TRUE);
 
 # we have not added anything
@@ -63,5 +63,5 @@ SELECT COUNT(*) FROM PARQUET_SCAN('${__TEST_DIR__}/per_thread_output2/*.parquet'
 ----
 10000
 
-statement error
+statement error (0A000)
 COPY (FROM bigdata) TO '${__TEST_DIR__}/per_thread_output3' (FORMAT PARQUET, PER_THREAD_OUTPUT TRUE, USE_TMP_FILE TRUE);

@@ -68,7 +68,7 @@ f	l	r
 ok %s!	ok %s	{k}
 
 
-statement error
+statement error (22023)
 SELECT count(format(fmt, 'x')) FROM sif_args;
 ----
 db error: ERROR: unrecognized format() type specifier "z"

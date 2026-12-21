@@ -14,7 +14,7 @@ statement ok
 WITH c AS (INSERT INTO lck_child SELECT i, 'parent-key-longer-than-twelve-bytes-2' FROM generate_series(10, 3000) AS g (i)) INSERT INTO lck_parent VALUES ('parent-key-longer-than-twelve-bytes-2', 2);
 
 
-statement error
+statement error (23503)
 INSERT INTO lck_child VALUES (2, 'parent-key-longer-than-twelve-bytes-missing');
 ----
 db error: ERROR: insert or update on table "lck_child" violates foreign key constraint "lck_child_k_fkey"
@@ -29,7 +29,7 @@ statement ok
 INSERT INTO lck_parent VALUES ('parent-key-longer-than-twelve-bytes-3', 3);
 
 
-statement error
+statement error (23505)
 INSERT INTO lck_parent VALUES ('parent-key-longer-than-twelve-bytes-3', 4);
 ----
 db error: ERROR: duplicate key value violates unique constraint "lck_parent_pkey"
@@ -63,7 +63,7 @@ n	s
 2002	2206100
 
 
-statement error
+statement error (23503)
 DELETE FROM lck_parent WHERE k = 'parent-key-longer-than-twelve-bytes-1';
 ----
 db error: ERROR: update or delete on table "lck_parent" violates foreign key constraint "lck_child_k_fkey" on table "lck_child"
@@ -94,7 +94,7 @@ statement ok
 INSERT INTO lck_child VALUES (5, 'parent-key-longer-than-twelve-bytes-100');
 
 
-statement error
+statement error (23503)
 DELETE FROM lck_parent WHERE k = 'parent-key-longer-than-twelve-bytes-100';
 ----
 db error: ERROR: update or delete on table "lck_parent" violates foreign key constraint "lck_child_k_fkey" on table "lck_child"

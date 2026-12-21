@@ -128,7 +128,7 @@ statement ok
 CREATE TABLE another_schema.t4(r4 text);
 
 
-query error
+query error (42P01)
 SELECT * FROM t4;
 
 
@@ -142,7 +142,7 @@ statement ok
 DROP SCHEMA some_schema CASCADE;
 
 
-query error
+query error (42P01)
 SELECT * from some_schema.t;
 
 
@@ -150,9 +150,9 @@ statement ok
 SET search_path TO '';
 
 
-query error
+query error (42P01)
 SELECT * FROM t;
 
 
-statement error
+statement error (3F000)
 CREATE TABLE t42(r text);

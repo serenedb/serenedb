@@ -59,7 +59,7 @@ INSERT INTO vedernikoff_ml_paper_bravo.runs (s, note) VALUES ('draft', 'bravo_pr
 
 
 # Plain DROP refused (schema is non-empty AND has cross-schema referrers).
-statement error (?i)
+statement error (2BP01) (?i)
 DROP SCHEMA vedernikoff_ml_paper_core;
 
 

@@ -11,7 +11,7 @@ EXECUTE v1(42)
 ----
 1.0
 
-statement error Cannot mix values of type INTERVAL
+statement error (42804) Cannot mix values of type INTERVAL
 EXECUTE v1(INTERVAL '1' DAY)
 
 statement ok
@@ -22,5 +22,5 @@ EXECUTE v2(42)
 ----
 0.5
 
-statement error Cannot mix values of type INTERVAL
+statement error (42804) Cannot mix values of type INTERVAL
 EXECUTE v2(INTERVAL '1' DAY)

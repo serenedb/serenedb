@@ -86,13 +86,13 @@ t	t	t
 
 # A non-existent column raises (identical message on both engines is not
 # guaranteed, so match the error head with a trailing ignore marker).
-statement error
+statement error (42703)
 SELECT has_column_privilege('cpn_vedernikoff', 'cpn_kostya', 'nosuchcol', 'SELECT');
 ----
 db error: ERROR: column "nosuchcol"<slt:ignore>
 
 
-statement error
+statement error (42703)
 GRANT SELECT (no_such_column) ON cpn_kostya TO cpn_vedernikoff;
 ----
 db error: ERROR: column "no_such_column" of relation "cpn_kostya" does not exist
@@ -102,7 +102,7 @@ statement ok
 CREATE VIEW cpn_kostya_view (renamed_id, payload) AS SELECT id, payload FROM cpn_kostya;
 
 
-statement error
+statement error (42703)
 GRANT SELECT (id) ON cpn_kostya_view TO cpn_vedernikoff;
 ----
 db error: ERROR: column "id" of relation "cpn_kostya_view" does not exist
@@ -128,7 +128,7 @@ statement ok
 CREATE SEQUENCE cpn_sequence;
 
 
-statement error
+statement error (0LP01)
 GRANT SELECT (id) ON SEQUENCE cpn_sequence TO cpn_vedernikoff;
 ----
 db error: ERROR: column privileges are only valid for relations

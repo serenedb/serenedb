@@ -13,7 +13,7 @@ Out of Range Error: interval value is out of range
 
 # DUCKDB_ERROR: Out of Range Error: interval value is out of range
 skipif duckdb
-statement error
+statement error (22015)
 SELECT '9223372036854775807 microseconds 999999999:00:00'::INTERVAL;
 
 
@@ -26,7 +26,7 @@ Out of Range Error: interval value is out of range
 
 # DUCKDB_ERROR: Out of Range Error: interval value is out of range
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '9223372036854775807 microseconds 999999999:00:00';
 
 
@@ -39,7 +39,7 @@ Out of Range Error: interval value is out of range
 
 # DUCKDB_ERROR: Out of Range Error: interval value is out of range
 skipif duckdb
-statement error
+statement error (22015)
 SELECT INTERVAL '-9223372036854775807 microseconds -999999999:00:00';
 
 

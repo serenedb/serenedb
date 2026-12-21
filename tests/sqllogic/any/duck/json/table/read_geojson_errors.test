@@ -9,7 +9,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # A geometry whose coordinates are not numbers cannot be read
-statement error
+statement error (22P02)
 SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl');
 ----
 <REGEX>:.*must contain only numbers.*
@@ -24,7 +24,7 @@ POINT (1 2)
 POINT (5 6)
 
 # The same, with the type given explicitly
-statement error
+statement error (22P02)
 SELECT ST_AsText(geometry) FROM read_json('${TEST_RESOURCES}/duckdb/data/json/geojson/malformed.geojsonl', records='false', columns={geometry: 'GEOMETRY'});
 ----
 <REGEX>:.*must contain only numbers.*
@@ -41,7 +41,7 @@ POINT (5 6)
 statement ok
 COPY (SELECT '{"g":{"type":"Polygon","coordinates":[1,2]}}' AS c) TO '${__TEST_DIR__}/shallow.geojsonl' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT g FROM read_json('${__TEST_DIR__}/shallow.geojsonl');
 ----
 <REGEX>:.*nested too shallowly.*
@@ -51,7 +51,7 @@ SELECT g FROM read_json('${__TEST_DIR__}/shallow.geojsonl');
 statement ok
 COPY (SELECT '{"g":"NOT WKT"}' AS c) TO '${__TEST_DIR__}/badwkt.ndjson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT g FROM read_json('${__TEST_DIR__}/badwkt.ndjson', columns={g: 'GEOMETRY'});
 
 statement ok

@@ -165,13 +165,13 @@ null	1	-1
 statement ok
 RESET disabled_optimizers;
 
-statement error
+statement error (22023)
 SELECT __internal_icu_date_trunc_bucket('era', TIMESTAMPTZ '2024-01-01 00:00:00+00');
 ----
 db error: ERROR: Time zone bucket functions do not support this part
 
 
-statement error
+statement error (22008)
 SELECT __internal_icu_date_trunc_bucket('day', TIMESTAMPTZ '1850-01-01 00:00:00+00');
 ----
 db error: ERROR: Time zone bucket outside the supported range: the statistics of the input may be corrupt (PRAGMA disable_optimizer to disable optimizations that rely on them)

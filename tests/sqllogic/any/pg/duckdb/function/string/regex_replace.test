@@ -61,7 +61,7 @@ SELECT regexp_replace(v, 'h.*', 'world', v) FROM test ORDER BY v
 
 # this used to fail as it should but lets make sure it still fails
 # serened words this error as DuckDB does
-statement error
+statement error (2201B)
 select regexp_matches('abc', '*');
 ----
 <REGEX>:.*invalid regular expression: (quantifier operand invalid|no argument for repetition operator: \*).*
@@ -69,7 +69,7 @@ select regexp_matches('abc', '*');
 
 # this used to silently swallow the error from the invalid regex
 # as above
-statement error
+statement error (2201B)
 select regexp_replace('abc', '*', 'X');
 ----
 <REGEX>:.*invalid regular expression: (quantifier operand invalid|no argument for repetition operator: \*).*

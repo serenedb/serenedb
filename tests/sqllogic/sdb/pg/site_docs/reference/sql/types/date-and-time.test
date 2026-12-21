@@ -520,13 +520,13 @@ SELECT
 latest	latest_ns	earliest_ns
 294247-01-10 04:00:54	2262-04-11 23:47:16	1677-09-22 00:00:00
 
-statement error
+statement error (22008)
 SELECT TIMESTAMP '294248-01-01 00:00:00';
 ----
 db error: ERROR: timestamp field value out of range: "294248-01-01 00:00:00"
 
 
-statement error
+statement error (22007)
 SELECT TIMESTAMP_NS '2263-01-01 00:00:00';
 ----
 db error: ERROR: Could not convert string '2263-01-01 00:00:00' to INT64
@@ -651,7 +651,7 @@ id	ordered_at
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT TIMESTAMP '15.07.2024 14:30';
 ----
 db error: ERROR: invalid timestamp field format: "15.07.2024 14:30", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
@@ -665,25 +665,25 @@ ordered_at
 
 # DOCS_TEST_END
 
-statement error
+statement error (22008)
 SELECT TIMESTAMP '2024-02-30 14:30:00';
 ----
 db error: ERROR: timestamp field value out of range: "2024-02-30 14:30:00"
 
 
-statement error
+statement error (22007)
 SELECT TIMESTAMP 'today';
 ----
 db error: ERROR: invalid timestamp field format: "today", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
 
 
-statement error
+statement error (22007)
 SELECT TIMESTAMP '2024-07-15 14:30:00 Berlin';
 ----
 db error: ERROR: invalid timestamp field format: "2024-07-15 14:30:00 Berlin", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
 
 
-statement error
+statement error (42846)
 SELECT 1721053800::TIMESTAMP;
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
@@ -745,7 +745,7 @@ Etc/UTC
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 SET TimeZone = 'CEST';
 ----
 db error: ERROR: invalid value for parameter "TimeZone": "CEST"
@@ -873,7 +873,7 @@ islamic_date
 statement ok
 SET Calendar = 'hebrew';
 
-statement error
+statement error (0A000)
 SELECT ordered_at + INTERVAL '1 day' FROM orders;
 ----
 db error: ERROR: INTERVALs do not work with 13 month calendars. Try using DATE_DIFF instead.

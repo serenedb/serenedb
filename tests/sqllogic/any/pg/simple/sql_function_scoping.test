@@ -74,7 +74,7 @@ order_alias	where_one	where_zero	sum_col	sum_param	text_param
 {-2,-1}	{1,2}	NULL	30	10	10
 
 
-statement error (is ambiguous|Ambiguous reference)
+statement error (42702) (is ambiguous|Ambiguous reference)
 CREATE FUNCTION sfs.ambiguous(x int) RETURNS SETOF int LANGUAGE sql AS 'SELECT a.x FROM sfs.t a JOIN sfs.t b USING (y) WHERE x = 1';
 
 statement ok
@@ -131,15 +131,15 @@ rows
 0
 
 
-statement error must appear in the GROUP BY clause
+statement error (42803) must appear in the GROUP BY clause
 CREATE FUNCTION sfs.ungrouped(x int) RETURNS SETOF int LANGUAGE sql AS 'SELECT x FROM sfs.t GROUP BY y';
 
 
-statement error must appear in the GROUP BY clause
+statement error (42803) must appear in the GROUP BY clause
 CREATE FUNCTION sfs.ungrouped_having(x int) RETURNS SETOF bigint LANGUAGE sql AS 'SELECT count(*) FROM sfs.t GROUP BY y HAVING x > 0';
 
 
-statement error (must appear in the GROUP BY clause|subquery uses ungrouped column)
+statement error (42803) (must appear in the GROUP BY clause|subquery uses ungrouped column)
 CREATE FUNCTION sfs.ungrouped_nested(x int) RETURNS SETOF bigint LANGUAGE sql AS 'SELECT count(*) FROM sfs.t GROUP BY y HAVING (SELECT x) > 0';
 
 
@@ -431,14 +431,14 @@ CALL sfs.remove(5);
 
 
 onlyif serenedb
-statement error
+statement error (0A000)
 SELECT sfs.add(g) FROM generate_series(1, 2) g;
 ----
 db error: ERROR: A function whose body modifies data cannot be called for each row of a query
 
 
 onlyif serenedb
-statement error
+statement error (0A000)
 SELECT * FROM generate_series(1, 2) g, LATERAL sfs.take(g);
 ----
 db error: ERROR: A function whose body modifies data cannot be called for each row of a query
@@ -477,28 +477,28 @@ t
 
 
 onlyif serenedb
-statement error
+statement error (0A000)
 SELECT sfs.purge(2) FROM generate_series(1, 2);
 ----
 db error: ERROR: A function whose body modifies data cannot be called for each row of a query
 
 
 onlyif serenedb
-statement error
+statement error (0A000)
 SELECT sfs.purge(2) FROM (VALUES (1), (2)) v(a);
 ----
 db error: ERROR: A function whose body modifies data cannot be called for each row of a query
 
 
 onlyif serenedb
-statement error
+statement error (0A000)
 SELECT sfs.purge(2) FROM (SELECT y FROM sfs.t GROUP BY y) s;
 ----
 db error: ERROR: A function whose body modifies data cannot be called for each row of a query
 
 
 onlyif serenedb
-statement error
+statement error (0A000)
 SELECT sfs.purge(2) FROM (SELECT count(*) FROM sfs.t GROUP BY GROUPING SETS ((), ())) s;
 ----
 db error: ERROR: A function whose body modifies data cannot be called for each row of a query

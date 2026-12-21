@@ -174,14 +174,14 @@ SELECT (SELECT rowid FROM ljd_idx WHERE id = 7) = (SELECT rowid FROM ljd WHERE i
 same
 t
 
-statement error
+statement error (42809)
 UPDATE ljd_idx SET note = 'x' WHERE id = 7;
 ----
 db error: ERROR: cannot open relation "ljd_idx"
 DETAIL: This operation is not supported for indexes.
 
 
-statement error
+statement error (42809)
 DELETE FROM ljd_idx WHERE id = 7;
 ----
 db error: ERROR: cannot open relation "ljd_idx"

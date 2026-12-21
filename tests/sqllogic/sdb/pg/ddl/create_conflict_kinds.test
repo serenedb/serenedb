@@ -138,7 +138,7 @@ a
 3
 
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW ck_v AS SELECT 3 AS z;
 ----
 db error: ERROR: cannot change name of view column "a" to "z"
@@ -148,7 +148,7 @@ statement ok
 CREATE VIEW ck_tv AS SELECT id FROM ck_t;
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE ck_t (id INT);
 ----
 db error: ERROR: cannot drop table ck_t because other objects depend on it
@@ -186,7 +186,7 @@ statement ok
 CREATE TABLE ck_dq (id INT DEFAULT nextval('ck_q'));
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE SEQUENCE ck_q START 1;
 ----
 db error: ERROR: cannot drop sequence ck_q because other objects depend on it
@@ -310,7 +310,7 @@ statement ok
 CREATE TYPE public.ck_main_type AS (x INT);
 
 
-statement error
+statement error (42710)
 CREATE TABLE public.ck_main_type (a INT);
 ----
 db error: ERROR: type "ck_main_type" already exists
@@ -320,7 +320,7 @@ statement ok
 CREATE TABLE public.ck_main_table (a INT);
 
 
-statement error
+statement error (42710)
 CREATE TYPE public.ck_main_table AS ENUM ('x');
 ----
 db error: ERROR: type "ck_main_table" already exists

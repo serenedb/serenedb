@@ -12,7 +12,7 @@ statement ok
 INSERT INTO pk_i32 VALUES (1, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_i32 VALUES (1, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_i32_pkey"
@@ -27,7 +27,7 @@ statement ok
 INSERT INTO pk_u64 VALUES (1, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_u64 VALUES (1, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_u64_pkey"
@@ -42,7 +42,7 @@ statement ok
 INSERT INTO pk_i128 VALUES (1, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_i128 VALUES (1, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_i128_pkey"
@@ -57,7 +57,7 @@ statement ok
 INSERT INTO pk_u128 VALUES (1, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_u128 VALUES (1, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_u128_pkey"
@@ -72,7 +72,7 @@ statement ok
 INSERT INTO pk_dec VALUES (1.5, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_dec VALUES (1.5, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_dec_pkey"
@@ -87,7 +87,7 @@ statement ok
 INSERT INTO pk_uuid VALUES ('00000000-0000-0000-0000-000000000001', 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_uuid VALUES ('00000000-0000-0000-0000-000000000001', 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_uuid_pkey"
@@ -102,7 +102,7 @@ statement ok
 INSERT INTO pk_str VALUES ('x', 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_str VALUES ('x', 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_str_pkey"
@@ -117,7 +117,7 @@ statement ok
 INSERT INTO pk_blob VALUES ('\x01', 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_blob VALUES ('\x01', 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_blob_pkey"
@@ -132,7 +132,7 @@ statement ok
 INSERT INTO pk_bool VALUES (true, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_bool VALUES (true, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_bool_pkey"
@@ -147,7 +147,7 @@ statement ok
 INSERT INTO pk_date VALUES ('2020-01-01', 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_date VALUES ('2020-01-01', 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_date_pkey"
@@ -162,7 +162,7 @@ statement ok
 INSERT INTO pk_ts VALUES ('2020-01-01 00:00:00', 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_ts VALUES ('2020-01-01 00:00:00', 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_ts_pkey"
@@ -177,7 +177,7 @@ statement ok
 INSERT INTO pk_dbl VALUES (1.5, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_dbl VALUES (1.5, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_dbl_pkey"
@@ -194,7 +194,7 @@ statement ok
 INSERT INTO pk_comp VALUES (1, 'x', 'one');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_comp VALUES (1, 'x', 'two');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_comp_pkey"
@@ -213,7 +213,7 @@ CREATE TABLE pk_struct(k STRUCT(a INT) PRIMARY KEY, v TEXT);
 statement ok
 INSERT INTO pk_struct VALUES ({'a': 1}, 'a'), ({'a': 2}, 'b');
 
-statement error
+statement error (23505)
 INSERT INTO pk_struct VALUES ({'a': 1}, 'c');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_struct_pkey"
@@ -226,7 +226,7 @@ CREATE TABLE pk_list(k INT[] PRIMARY KEY, v TEXT);
 statement ok
 INSERT INTO pk_list VALUES ([1, 2], 'a'), ([2, 1], 'b'), ([1], 'c');
 
-statement error
+statement error (23505)
 INSERT INTO pk_list VALUES ([1, 2], 'd');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_list_pkey"
@@ -242,7 +242,7 @@ CREATE TABLE pk_map(k MAP(INTEGER, INTEGER) PRIMARY KEY, v TEXT);
 statement ok
 INSERT INTO pk_map VALUES (MAP {1: 2}, 'a');
 
-statement error
+statement error (23505)
 INSERT INTO pk_map VALUES (MAP {1: 2}, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_map_pkey"
@@ -255,7 +255,7 @@ CREATE TABLE uq_struct(id INT PRIMARY KEY, k STRUCT(a INT), UNIQUE(k));
 statement ok
 INSERT INTO uq_struct VALUES (1, NULL), (2, NULL), (3, {'a': 3});
 
-statement error
+statement error (23505)
 INSERT INTO uq_struct VALUES (4, {'a': 3});
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_struct_k_key"

@@ -27,67 +27,67 @@ create schema if not exists my_datalake.new_schema_1_${__DATABASE__};
 statement ok
 drop table if exists my_datalake.new_schema_1_${__DATABASE__}.my_table;
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.my_table as select range::UINTEGER a from range(10);
 ----
 <REGEX>:.*Column type UINTEGER is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.my_table as select range::UTINYINT a from range(10);
 ----
 <REGEX>:.*Column type UTINYINT is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.my_table as select range::USMALLINT a from range(10);
 ----
 <REGEX>:.*Column type USMALLINT is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select uint from test_all_types();
 ----
 <REGEX>:.*Column type UINTEGER is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select ubigint from test_all_types();
 ----
 <REGEX>:.*Column type UBIGINT is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select bignum from test_all_types();
 ----
 <REGEX>:.*Column type BIGNUM is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select timestamp_s from test_all_types();
 ----
 <REGEX>:.*Column type TIMESTAMP_S is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select timestamp_ms from test_all_types();
 ----
 <REGEX>:.*Column type TIMESTAMP_MS is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select interval from test_all_types();
 ----
 <REGEX>:.*Column type INTERVAL is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select bit from test_all_types();
 ----
 <REGEX>:.*Column type BIT is not a valid Iceberg Type.*
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.unsupported_types as select small_enum, medium_enum, large_enum from test_all_types();
 ----
 <REGEX>:.*Column type ENUM is not a valid Iceberg Type.*
@@ -98,7 +98,7 @@ drop table IF EXISTS my_datalake.new_schema_1_${__DATABASE__}.supported_types;
 
 # you can create tables with types that can be promoted to iceberg types
 # DUCKDB_ERROR: <REGEX>:.*Invalid Input.*Column type UINTEGER is not a valid Iceberg Type.*
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.not_supported_types (
 unsigned_int UINTEGER,
 tinyint_type tinyint,
@@ -108,7 +108,7 @@ usmallint_type usmallint
 );
 
 
-statement error
+statement error (0A000)
 create table my_datalake.new_schema_1_${__DATABASE__}.fixed_arr_table (a int[3]);
 ----
 <REGEX>:.*Array type not supported in Iceberg type. Please cast to LIST.*

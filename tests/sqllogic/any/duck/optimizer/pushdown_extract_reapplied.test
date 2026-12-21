@@ -67,7 +67,7 @@ CREATE TABLE unconvertible AS SELECT
     {'id': k + 1000, 'ms': {'a': 'xyz', 'b': k + 30}} AS v
 FROM range(3) t(k);
 
-statement error
+statement error (22P02)
 SELECT (v.ms::STRUCT(a INTEGER, b VARCHAR)).b FROM unconvertible ORDER BY v.id LIMIT 1
 
 # With late materialization disabled this query prunes once, so it was always correct

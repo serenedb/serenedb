@@ -41,7 +41,7 @@ BEGIN;
 
 # serened refuses a statement that proposes the same key twice, as PostgreSQL does and its INSERT docs say
 connection con1
-statement error
+statement error (21000)
 INSERT OR REPLACE INTO tbl_local VALUES (1, ['val2 payload']), (1, ['val2 payload']);
 ----
 db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time

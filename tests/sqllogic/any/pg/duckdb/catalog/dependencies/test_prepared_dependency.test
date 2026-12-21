@@ -20,7 +20,7 @@ DROP TABLE integers CASCADE
 
 # after the drop the prepared statement is invalidated
 connection con2
-statement error
+statement error (42P01)
 EXECUTE v
 ----
 <REGEX>:.*does not exist.*
@@ -50,7 +50,7 @@ DROP SEQUENCE seq CASCADE
 
 # after the drop the prepared statement is invalidated
 connection con2
-statement error
+statement error (42P01)
 EXECUTE v
 ----
 <REGEX>:.*does not exist.*

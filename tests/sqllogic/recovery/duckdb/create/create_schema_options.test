@@ -4,29 +4,29 @@ control comparemode duckdb
 # description: Test CREATE SCHEMA with a WITH clause
 
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA s1 WITH ('location'='s3://bucket/folder', 'format'='parquet');
 
 
 # unquoted option keys
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA s1 WITH (location='s3://bucket/folder', format='parquet');
 
 
 # single value options
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA s1 WITH (location, format);
 
 
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA IF NOT EXISTS s1 WITH (location='s3://bucket/folder');
 
 
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE OR REPLACE SCHEMA s1 WITH (location='s3://bucket/folder');
 
 
@@ -34,7 +34,7 @@ statement ok
 SET VARIABLE location_var='boop'
 
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA s1 WITH (location=getvariable('location_var'));
 
 
@@ -42,7 +42,7 @@ statement ok
 CREATE DATABASE other_db;
 
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA other_db.s1 WITH (location='s3://bucket/folder');
 
 
@@ -51,16 +51,16 @@ statement ok
 CREATE SCHEMA parent_schema
 
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA parent_schema.child WITH (location='s3://bucket/folder');
 
 
 # WITH must come after the schema name
-statement error
+statement error (42601)
 CREATE SCHEMA WITH (location='s3://bucket/folder') s1;
 
 # the schema was never created
-statement error
+statement error (3F000)
 CREATE TABLE s1.t(i INTEGER);
 ----
 <REGEX>:.*s1.*
@@ -75,5 +75,5 @@ CREATE TABLE s1.t(i INTEGER);
 
 # option keys are escaped when the statement is stringified
 # DUCKDB_ERROR: <REGEX>:.*WITH clause is not supported for schemas in a duckdb catalog.*
-statement error
+statement error (0A000)
 CREATE SCHEMA s2 WITH ('a''b'=1);

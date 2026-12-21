@@ -63,7 +63,7 @@ statement ok
 INSERT INTO test SELECT i, 'inserted' FROM range(100000, 101000) t(i)
 
 onlyif threadid=2
-statement error
+statement error (23505)
 INSERT INTO test VALUES (5, 'duplicate')
 
 onlyif threadid=3
@@ -101,7 +101,7 @@ SELECT COUNT(*) FROM test WHERE i = 10500
 ----
 0
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (100500, 'duplicate')
 
 statement ok
@@ -121,7 +121,7 @@ SELECT s FROM test WHERE i = 10500
 ----
 reinserted
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (100999, 'duplicate')
 
 query

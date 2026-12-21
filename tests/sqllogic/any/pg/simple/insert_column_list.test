@@ -10,95 +10,95 @@ statement ok
 CREATE TABLE icl_c ("K" INT PRIMARY KEY, "A" INT, "a" INT);
 
 
-statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+statement error (42703) (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 INSERT INTO icl_v (zz) SELECT 1;
 
 
-statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+statement error (42701) (column "i" specified more than once|Duplicate column name "i" in INSERT)
 INSERT INTO icl_v (i, i) SELECT 1, 2;
 
 
-statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+statement error (42601) (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
 INSERT INTO icl_v (i) SELECT 7, 8;
 
 
-statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+statement error (42601) (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
 INSERT INTO icl_v (i, j) VALUES (7);
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
 INSERT INTO icl_v (g) SELECT 4;
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
 INSERT INTO icl_v (i, g) VALUES (1, 4);
 
 
-statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
 INSERT INTO icl_s SELECT 1, 2, 3;
 
 
-statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+statement error (42703) (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (i) DO NOTHING;
 
 
-statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+statement error (42703) (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (j) DO NOTHING;
 
 
-statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+statement error (42701) (column "i" specified more than once|Duplicate column name "i" in INSERT)
 INSERT INTO icl_v (i, i) VALUES (1, 2) ON CONFLICT (i) DO NOTHING;
 
 
-statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+statement error (42601) (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
 INSERT INTO icl_v (i) SELECT 7, 8 ON CONFLICT (i) DO NOTHING;
 
 
-statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+statement error (42601) (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
 INSERT INTO icl_v (i, j) VALUES (7) ON CONFLICT (i) DO NOTHING;
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
 INSERT INTO icl_v (g) SELECT 4 ON CONFLICT (i) DO NOTHING;
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
 INSERT INTO icl_v (i, g) VALUES (1, 4) ON CONFLICT DO NOTHING;
 
 
-statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
 INSERT INTO icl_s SELECT 1, 2, 3 ON CONFLICT (i) DO NOTHING;
 
 
-statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+statement error (42703) (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+statement error (42703) (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 INSERT INTO icl_v (zz) SELECT 1 ON CONFLICT (j) DO UPDATE SET j = 0;
 
 
-statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+statement error (42701) (column "i" specified more than once|Duplicate column name "i" in INSERT)
 INSERT INTO icl_v (i, i) SELECT 1, 2 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+statement error (42701) (column "i" specified more than once|Duplicate column name "i" in INSERT)
 INSERT INTO icl_v (i, i) VALUES (1, 2) ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+statement error (42601) (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
 INSERT INTO icl_v (i) SELECT 7, 8 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+statement error (42601) (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
 INSERT INTO icl_v (i) VALUES (7, 8) ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+statement error (42601) (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
 INSERT INTO icl_v (i, j) SELECT 7 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+statement error (42601) (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
 INSERT INTO icl_v (i, j) VALUES (7) ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
@@ -106,43 +106,43 @@ statement error (cannot insert a non-DEFAULT value into column "g"|table "icl_v"
 INSERT INTO icl_v SELECT 7, 8, 9 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "g"|Cannot insert into a generated column "g")
 INSERT INTO icl_v (g) SELECT 4 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
 INSERT INTO icl_v (i, g) VALUES (1, 4) ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "s"|Cannot insert into a generated column "s")
 INSERT INTO icl_s SELECT 1, 2, 3 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert a non-DEFAULT value into generated column "s")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "s"|Cannot insert a non-DEFAULT value into generated column "s")
 INSERT INTO icl_s VALUES (1, 2, 3) ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
+statement error (42703) (column "zz" of relation "icl_v" does not exist|Table "icl_v" does not have a column with name "zz")
 MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (zz) VALUES (s.i);
 
 
-statement error (column "i" specified more than once|Duplicate column name "i" in INSERT)
+statement error (42701) (column "i" specified more than once|Duplicate column name "i" in INSERT)
 MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i, i) VALUES (s.i, s.i);
 
 
-statement error (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
+statement error (42601) (INSERT has more expressions than target columns|expected 1 columns but 2 values were supplied)
 MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i) VALUES (s.i, 2);
 
 
-statement error (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
+statement error (42601) (INSERT has more target columns than expressions|expected 2 columns but 1 values were supplied)
 MERGE INTO icl_v t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i, j) VALUES (s.i);
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "g"|Cannot insert a non-DEFAULT value into generated column "g")
 MERGE INTO icl_v t USING (SELECT 1 AS i, 4 AS g) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT (i, g) VALUES (s.i, s.g);
 
 
-statement error (cannot insert a non-DEFAULT value into column "s"|Cannot insert a non-DEFAULT value into generated column "s")
+statement error (428C9) (cannot insert a non-DEFAULT value into column "s"|Cannot insert a non-DEFAULT value into generated column "s")
 MERGE INTO icl_s t USING (SELECT 1 AS i) s ON t.i = s.i WHEN NOT MATCHED THEN INSERT VALUES (s.i, 2, 3);
 
 

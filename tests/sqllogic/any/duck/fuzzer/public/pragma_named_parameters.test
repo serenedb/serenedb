@@ -2,5 +2,5 @@ show-column-names false
 
 # description: Test pragma with named parameter that should throw normal exception
 
-statement error PRAGMA statement
+statement error (42601) PRAGMA statement
 PRAGMA e=r=0,0;

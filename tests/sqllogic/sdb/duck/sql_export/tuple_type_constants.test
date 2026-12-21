@@ -29,7 +29,7 @@ SELECT
 (7,a'b)	TUPLE(SMALLINT, VARCHAR)	NULL	TUPLE(SMALLINT, VARCHAR)	()	TUPLE	(4)	TUPLE(TINYINT)	{"(7,a'b)",NULL,"(7,a'b)"}	TUPLE(SMALLINT, VARCHAR)[]	{}	TUPLE(SMALLINT, VARCHAR)[]	NULL	TUPLE(SMALLINT, VARCHAR)[]	{"(7,a'b)",NULL}	TUPLE(SMALLINT, VARCHAR)[2]	("(7,a'b)",2)	STRUCT("quoted field" TUPLE(SMALLINT, VARCHAR), n TINYINT)	{"(1,\\"(7,a'b)\\")"}	MAP(INTEGER, TUPLE(SMALLINT, VARCHAR))
 
 # serened can't send a TYPE value to a client: https://github.com/serenedb/serenedb/issues/3715
-statement error
+statement error (0A000)
 SELECT
 	map([]::INTEGER[],[]::TUPLE(SMALLINT,VARCHAR)[]),
 	typeof(map([]::INTEGER[],[]::TUPLE(SMALLINT,VARCHAR)[])),
@@ -65,7 +65,7 @@ SELECT TRY_CAST(row('7')::TUPLE(VARCHAR) AS TUPLE(SMALLINT));
 ----
 (7)
 
-statement error Could not convert
+statement error (22P02) Could not convert
 SELECT CAST(row('bad')::TUPLE(VARCHAR) AS TUPLE(SMALLINT));
 
 query

@@ -49,7 +49,7 @@ SELECT a FROM test LIMIT a+1
 
 # aggregate in limit
 # as above
-statement error
+statement error (42803)
 SELECT a FROM test LIMIT SUM(42)
 ----
 <REGEX>:.*(aggregate functions are not allowed in LIMIT|Aggregate functions are not supported here).*
@@ -57,7 +57,7 @@ SELECT a FROM test LIMIT SUM(42)
 
 # window function in limit
 # as above
-statement error
+statement error (42P20)
 SELECT a FROM test LIMIT row_number() OVER ()
 ----
 <REGEX>:.*(window functions are not allowed in LIMIT|Window functions are not supported here).*

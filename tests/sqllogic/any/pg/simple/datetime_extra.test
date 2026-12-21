@@ -133,7 +133,7 @@ a	b	c
 t	t	t
 
 
-statement error
+statement error (22008)
 SELECT justify_days(interval '2147483647 mons 30 days');
 ----
 db error: ERROR: interval out of range
@@ -235,31 +235,31 @@ id	made
 3	NULL
 4	2000-01-01 00:00:00
 
-statement error
+statement error (22008)
 SELECT make_timestamp(1999, 12, 31, 24, 0, 1);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(1999, 12, 31, 24, 0, 0.000001);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(2024, 1, 1, 0, 0, 60.000001);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(2024, 1, 1, 0, 0, 'NaN'::float8);
 ----
 <slt:ignore>out of range<slt:ignore>
 
 
-statement error
+statement error (22008)
 SELECT make_timestamp(2024, 1, 1, 0, 0, 'Infinity'::float8);
 ----
 <slt:ignore>out of range<slt:ignore>

@@ -5,7 +5,7 @@ statement ok
 CREATE DATABASE my_test_unique_db_name;
 
 
-query error
+query error (42P04)
 CREATE DATABASE my_test_unique_db_name;
 ----
 db error: ERROR: database "my_test_unique_db_name" already exists
@@ -15,7 +15,7 @@ statement ok
 DROP DATABASE my_test_unique_db_name;
 
 
-statement error
+statement error (3D000)
 DROP DATABASE my_test_unique_db_name;
 
 
@@ -27,7 +27,7 @@ statement ok
 CREATE DATABASE my_test_unique_db_name;
 
 
-query error
+query error (42P04)
 CREATE DATABASE my_test_unique_db_name;
 ----
 db error: ERROR: database "my_test_unique_db_name" already exists
@@ -37,7 +37,7 @@ statement ok
 DROP DATABASE my_test_unique_db_name;
 
 
-statement error
+statement error (3D000)
 DROP DATABASE my_test_unique_db_name;
 
 
@@ -74,7 +74,7 @@ statement ok
 USE $__DATABASE__;
 
 
-query error
+query error (42P04)
 CREATE DATABASE my_test_idx_db_name;
 ----
 db error: ERROR: database "my_test_idx_db_name" already exists

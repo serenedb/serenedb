@@ -13,7 +13,7 @@ x	payload
 1	hello
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_query_id_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_query_id_seq because other objects depend on it
@@ -22,7 +22,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_query_id_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence clickclack_query_id_seq because other objects depend on it
@@ -42,11 +42,11 @@ statement ok
 DROP SEQUENCE clickclack_query_id_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_load.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_load.*does not exist
 SELECT * FROM v_clickclack_load;
 
 
-statement error (?i)(sequence|relation).*clickclack_query_id_seq.*does not exist
+statement error (42P01) (?i)(sequence|relation).*clickclack_query_id_seq.*does not exist
 SELECT nextval('public.clickclack_query_id_seq');
 
 
@@ -72,7 +72,7 @@ x
 1
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_cv_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_cv_seq because other objects depend on it
@@ -85,7 +85,7 @@ statement ok
 DROP SEQUENCE clickclack_cv_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_cv.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_cv.*does not exist
 SELECT * FROM v_clickclack_cv;
 
 
@@ -104,7 +104,7 @@ x
 42
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_sv_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence clickclack_sv_seq because other objects depend on it
@@ -117,7 +117,7 @@ statement ok
 DROP SEQUENCE clickclack_sv_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_sv.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_sv.*does not exist
 SELECT * FROM v_clickclack_sv;
 
 
@@ -158,7 +158,7 @@ n
 2
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_shared_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_shared_seq because other objects depend on it
@@ -170,15 +170,15 @@ statement ok
 DROP SEQUENCE clickclack_shared_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_a.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_a.*does not exist
 SELECT * FROM v_clickclack_a;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_b.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_b.*does not exist
 SELECT * FROM v_clickclack_b;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_c.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_c.*does not exist
 SELECT * FROM v_clickclack_c;
 
 
@@ -205,7 +205,7 @@ n
 10
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE iceberg_seq_home.partition_seq;
 ----
 db error: ERROR: cannot drop sequence iceberg_seq_home.partition_seq because other objects depend on it
@@ -218,7 +218,7 @@ statement ok
 DROP SEQUENCE iceberg_seq_home.partition_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*audit_v.*does not exist
+statement error (42P01) (?i)(table|relation|view).*audit_v.*does not exist
 SELECT * FROM iceberg_view_home.audit_v;
 
 
@@ -262,7 +262,7 @@ statement count 1
 INSERT INTO clickclack_mix_t (v) VALUES ('row');
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_mix_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_mix_seq because other objects depend on it
@@ -270,7 +270,7 @@ db error: ERROR: cannot drop sequence clickclack_mix_seq because other objects d
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_mix_seq RESTRICT;
 ----
 db error: ERROR: cannot drop sequence clickclack_mix_seq because other objects depend on it
@@ -301,7 +301,7 @@ after	t
 row	f
 
 
-statement error (?i)(table|relation|view).*v_clickclack_mix.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_mix.*does not exist
 SELECT * FROM v_clickclack_mix;
 
 
@@ -321,7 +321,7 @@ statement ok
 CREATE VIEW v_clickclack_chain2 AS SELECT nextval('public.clickclack_chain_seq') + 1000 AS b;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_chain_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_chain_seq because other objects depend on it
@@ -333,11 +333,11 @@ statement ok
 DROP SEQUENCE clickclack_chain_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_chain1.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_chain1.*does not exist
 SELECT * FROM v_clickclack_chain1;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_chain2.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_chain2.*does not exist
 SELECT * FROM v_clickclack_chain2;
 
 
@@ -359,7 +359,7 @@ CREATE VIEW v_clickclack_all3 AS
          setval('public.clickclack_all3_seq', 50) AS c;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_all3_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_all3_seq because other objects depend on it
@@ -372,7 +372,7 @@ statement ok
 DROP SEQUENCE clickclack_all3_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_all3.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_all3.*does not exist
 SELECT * FROM v_clickclack_all3;
 
 
@@ -390,7 +390,7 @@ CREATE VIEW v_clickclack_pair AS
          nextval('public.clickclack_pair2_seq') AS b;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_pair1_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_pair1_seq because other objects depend on it
@@ -399,7 +399,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_pair2_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_pair2_seq because other objects depend on it
@@ -412,7 +412,7 @@ statement ok
 DROP SEQUENCE clickclack_pair1_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_pair.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_pair.*does not exist
 SELECT * FROM v_clickclack_pair;
 
 
@@ -438,7 +438,7 @@ CREATE VIEW v_clickclack_dvb AS
   SELECT nextval('public.clickclack_d2_seq') AS y, nextval('public.clickclack_d1_seq') AS x;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_d1_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_d1_seq because other objects depend on it
@@ -450,11 +450,11 @@ statement ok
 DROP SEQUENCE clickclack_d1_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_dva.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_dva.*does not exist
 SELECT * FROM v_clickclack_dva;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_dvb.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_dvb.*does not exist
 SELECT * FROM v_clickclack_dvb;
 
 
@@ -478,7 +478,7 @@ statement ok
 CREATE VIEW clickclack_sch.v_dashboard_b AS SELECT nextval('clickclack_sch.dashboard_seq') AS n;
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA clickclack_sch RESTRICT;
 ----
 db error: ERROR: cannot drop schema clickclack_sch because other objects depend on it
@@ -510,7 +510,7 @@ CREATE VIEW v_clickclack_uses_serial AS
   SELECT nextval('public.clickclack_owner_t_id_seq') AS next_id;
 
 
-statement error
+statement error (2BP01)
 DROP TABLE clickclack_owner_t;
 ----
 db error: ERROR: cannot drop table clickclack_owner_t because other objects depend on it
@@ -531,7 +531,7 @@ count
 0
 
 
-statement error (?i)(table|relation|view).*v_clickclack_uses_serial.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_uses_serial.*does not exist
 SELECT * FROM v_clickclack_uses_serial;
 
 
@@ -583,7 +583,7 @@ n_in_subquery	t
 1	tag
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_sub_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_sub_seq because other objects depend on it
@@ -596,7 +596,7 @@ statement ok
 DROP SEQUENCE clickclack_sub_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_sub.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_sub.*does not exist
 SELECT * FROM v_clickclack_sub;
 
 
@@ -617,7 +617,7 @@ n
 1
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_cte_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_cte_seq because other objects depend on it
@@ -630,7 +630,7 @@ statement ok
 DROP SEQUENCE clickclack_cte_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_cte.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_cte.*does not exist
 SELECT * FROM v_clickclack_cte;
 
 
@@ -652,7 +652,7 @@ count
 2
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_union_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_union_seq because other objects depend on it
@@ -665,7 +665,7 @@ statement ok
 DROP SEQUENCE clickclack_union_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_union.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_union.*does not exist
 SELECT * FROM v_clickclack_union;
 
 
@@ -686,7 +686,7 @@ CREATE VIEW v_clickclack_where AS
   SELECT v FROM clickclack_where_base WHERE v < nextval('public.clickclack_where_seq') + 100;
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE clickclack_where_seq;
 ----
 db error: ERROR: cannot drop sequence clickclack_where_seq because other objects depend on it
@@ -699,7 +699,7 @@ statement ok
 DROP SEQUENCE clickclack_where_seq CASCADE;
 
 
-statement error (?i)(table|relation|view).*v_clickclack_where.*does not exist
+statement error (42P01) (?i)(table|relation|view).*v_clickclack_where.*does not exist
 SELECT * FROM v_clickclack_where;
 
 

@@ -103,7 +103,7 @@ SELECT list(id ORDER BY id) AS ids FROM cb WHERE (w::bytea)::varchar LIKE '%beas
 ids
 NULL
 
-statement error
+statement error (22023)
 SELECT id FROM cb_bytes WHERE (w::bytea)::varchar @@ ts_like('%beast%')
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side
@@ -154,7 +154,7 @@ EXPLAIN (FORMAT compact) SELECT id FROM cc WHERE lower(w)::"char" = 'a'
 QUERY PLAN
 IRESEARCH_SCAN (est=1) Table: cc; Projections: id; Column Filter: (CAST(lower(w) AS char) = 'a')
 
-statement error
+statement error (22023)
 SELECT id FROM cc_lower WHERE lower(w)::"char" @@ ts_like('a%')
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side

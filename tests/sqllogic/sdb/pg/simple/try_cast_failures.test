@@ -89,13 +89,13 @@ i	s	t	un
 8	NULL	NULL	NULL
 9	x	NULL	NULL
 
-statement error
+statement error (22003)
 SELECT b::TINYINT FROM try_cast_failures;
 ----
 db error: ERROR: Type INT64 with value -300 can't be cast because the value is out of range for the destination type INT8 when casting from source column b
 
 
-statement error
+statement error (22003)
 SELECT count(b::UTINYINT) FROM try_cast_failures;
 ----
 db error: ERROR: Type INT64 with value -300 can't be cast because the value is out of range for the destination type UINT8 when casting from source column b
@@ -122,49 +122,49 @@ SELECT sum(b::BIGNUM::BIGINT) AS total, count(b::BIGNUM::BIGINT) AS present FROM
 total	present
 5000000400	9
 
-statement error
+statement error (22003)
 SELECT '128'::BIGNUM::TINYINT;
 ----
 db error: ERROR: Positive bignum too large for type
 
 
-statement error
+statement error (22003)
 SELECT '-129'::BIGNUM::TINYINT;
 ----
 db error: ERROR: Negative bignum too small for type
 
 
-statement error
+statement error (22003)
 SELECT '32768'::BIGNUM::SMALLINT;
 ----
 db error: ERROR: Positive bignum too large for type
 
 
-statement error
+statement error (22003)
 SELECT '-2147483649'::BIGNUM::INTEGER;
 ----
 db error: ERROR: Negative bignum too small for type
 
 
-statement error
+statement error (22003)
 SELECT '9223372036854775808'::BIGNUM::BIGINT;
 ----
 db error: ERROR: Positive bignum too large for type
 
 
-statement error
+statement error (22003)
 SELECT '256'::BIGNUM::UTINYINT;
 ----
 db error: ERROR: Positive bignum too large for type
 
 
-statement error
+statement error (22003)
 SELECT '18446744073709551616'::BIGNUM::UBIGINT;
 ----
 db error: ERROR: Positive bignum too large for type
 
 
-statement error
+statement error (22003)
 SELECT max(b::BIGNUM::SMALLINT) FROM try_cast_failures;
 ----
 db error: ERROR: Positive bignum too large for type

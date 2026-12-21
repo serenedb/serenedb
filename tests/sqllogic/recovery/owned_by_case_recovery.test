@@ -66,7 +66,7 @@ DROP TABLE obcr_v;
 
 
 connection after_crash
-statement error (?i)depend on it
+statement error (2BP01) (?i)depend on it
 DROP TABLE "OBCR_V";
 
 

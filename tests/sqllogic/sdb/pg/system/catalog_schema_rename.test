@@ -35,7 +35,7 @@ id	v
 2	2
 
 
-statement error
+statement error (42P01)
 SELECT * FROM csr_a.t;
 ----
 db error: ERROR: Table with name "csr_a.t" does not exist because schema "csr_a" does not exist.
@@ -92,7 +92,7 @@ t_pkey	i
 
 # The edges were re-keyed: the sequence under the SERIAL column is still held
 # by its table, and the type by the column that uses it.
-statement error
+statement error (2BP01)
 DROP SEQUENCE csr_b.t_id_seq;
 ----
 db error: ERROR: cannot drop sequence csr_b.t_id_seq because other objects depend on it
@@ -100,7 +100,7 @@ DETAIL: default value for column id of table csr_b.t depends on sequence csr_b.t
 <slt:ignore>
 
 
-statement error
+statement error (2BP01)
 DROP TYPE csr_b.mood;
 ----
 db error: ERROR: cannot drop type csr_b.mood because other objects depend on it
@@ -111,7 +111,7 @@ DETAIL: column m of table csr_b.m depends on type csr_b.mood
 statement ok
 ALTER TABLE csr_b.m ADD COLUMN extra INTEGER;
 
-statement error
+statement error (2BP01)
 DROP TYPE csr_b.mood;
 ----
 db error: ERROR: cannot drop type csr_b.mood because other objects depend on it
@@ -174,7 +174,7 @@ statement ok
 DROP VIEW csr_b.v;
 
 
-statement error
+statement error (42P06)
 ALTER SCHEMA csr_b RENAME TO public;
 ----
 db error: ERROR: schema "public" already exists
@@ -191,7 +191,7 @@ statement ok
 ALTER SCHEMA csr_b RENAME TO csr_c;
 
 connection s2
-statement error
+statement error (40001)
 ALTER SCHEMA csr_b RENAME TO csr_d;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "csr_b"
@@ -247,7 +247,7 @@ DROP SCHEMA csr_c CASCADE;
 statement ok
 CREATE SCHEMA csr_reserved;
 
-statement error
+statement error (42939)
 ALTER SCHEMA csr_reserved RENAME TO pg_reserved;
 ----
 db error: ERROR: unacceptable schema name "pg_reserved"
@@ -279,7 +279,7 @@ CREATE DATABASE csr_copy_${__DATABASE__};
 statement ok
 COPY FROM DATABASE ${__DATABASE__} TO csr_copy_${__DATABASE__};
 
-statement error
+statement error (2BP01)
 DROP TYPE csr_copy_${__DATABASE__}.csr_copy_b.mood;
 ----
 db error: ERROR: cannot drop type mood because other objects depend on it

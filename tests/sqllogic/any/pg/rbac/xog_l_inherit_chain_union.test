@@ -100,7 +100,7 @@ UPDATE xog_l_pudge SET payload = 'reowned' WHERE id = 1;
 
 # DELETE is denied for real.
 connection c_leaf user=xog_l_leaf password=xog_l_leaf_pw
-statement error
+statement error (42501)
 DELETE FROM xog_l_pudge WHERE id = 1;
 ----
 db error: ERROR: permission denied for table xog_l_pudge<slt:ignore>
@@ -133,7 +133,7 @@ t	t	f
 
 # UPDATE now denied for real; INSERT (direct) and SELECT (PUBLIC) still work.
 connection c_leaf user=xog_l_leaf password=xog_l_leaf_pw
-statement error
+statement error (42501)
 UPDATE xog_l_pudge SET payload = 'nope' WHERE id = 2;
 ----
 db error: ERROR: permission denied for table xog_l_pudge<slt:ignore>

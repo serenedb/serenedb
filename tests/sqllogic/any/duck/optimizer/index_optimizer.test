@@ -18,7 +18,7 @@ SELECT i, j FROM integers WHERE i = 1;
 ----
 1	1
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (1, 1);
 ----
 <REGEX>:.*violates unique constraint.*

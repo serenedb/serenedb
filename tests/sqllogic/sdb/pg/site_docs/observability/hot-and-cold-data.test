@@ -77,7 +77,7 @@ relname	spcname
 otel_logs_cold	cold
 otel_logs_cold_idx	cold
 
-statement error
+statement error (0A000)
 ALTER TABLE otel_logs SET TABLESPACE cold;
 ----
 db error: ERROR: SET TABLESPACE is not supported
@@ -303,7 +303,7 @@ CREATE VIEW otel_logs_archive AS
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/otel_logs/**/*.parquet', hive_partitioning = true);
 
-statement error
+statement error (0A000)
 SELECT service_name, body
 FROM otel_logs_archive
 WHERE body @@ 'timed';

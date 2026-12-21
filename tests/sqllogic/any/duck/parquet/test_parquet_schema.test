@@ -11,7 +11,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT 42::INTEGER i) TO '${__TEST_DIR__}/integers.parquet' (FIELD_IDS {i: 0})
 
-statement error 'schema' expects a STRUCT as the value type of the map
+statement error (22023) 'schema' expects a STRUCT as the value type of the map
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map{})
 
@@ -31,7 +31,7 @@ Binder Error: 'schema' cannot be combined with union_by_name=true
 
 # DUCKDB_ERROR: Binder Error: 'schema' cannot be combined with union_by_name=true\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (42601)
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
                     0: {name: 'renamed_i', type: 'BIGINT', default_value: NULL},
@@ -60,7 +60,7 @@ FROM read_parquet('${__TEST_DIR__}/partitioned/*/*.parquet', schema=map {
 5	3	2	2
 
 # when partition columns are specified in FIELD_IDS, error message should suggest WRITE_PARTITION_COLUMNS option
-statement error
+statement error (42703)
 COPY (
     SELECT 1 i1, 3 i3, 4 i4, 5 i5 UNION ALL
     SELECT 2 i1, 3 i3, 4 i4, 5 i5
@@ -70,7 +70,7 @@ COPY (
 
 
 # the supplied default value must be castable to the given type for that column
-statement error Unable to cast 'schema' default_value "bla" to UTINYINT
+statement error (22023) Unable to cast 'schema' default_value "bla" to UTINYINT
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
                     0: {name: 'cool_column', type: 'BIGINT', default_value: NULL},
@@ -108,7 +108,7 @@ FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
 42	43
 
 # we just get a cast error when we can't cast to the supplied type
-statement error
+statement error (42846)
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
                     0: {name: 'renamed_i', type: 'DATE', default_value: NULL}
@@ -281,7 +281,7 @@ ORDER BY filename
 5	3	2	1	multifile1.parquet
 1	4	5	NULL	multifile2.parquet
 
-statement error 'schema' expects the value type of the map to be either INTEGER or VARCHAR, not BOOLEAN
+statement error (22023) 'schema' expects the value type of the map to be either INTEGER or VARCHAR, not BOOLEAN
 select * FROM read_parquet('${__TEST_DIR__}/integers.parquet', schema=map {
 	True: {name: 'my_cool_group', type: 'UINTEGER', default_value: NULL},
 	False: {name: 'my_cool_value', type: 'UINTEGER', default_value: NULL}
@@ -462,7 +462,7 @@ FROM read_parquet(
 42	7
 
 # every child map must use the root map's exact key type
-statement error 'schema' 'children' key type must match the root schema key type VARCHAR, not INTEGER
+statement error (22023) 'schema' 'children' key type must match the root schema key type VARCHAR, not INTEGER
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -477,7 +477,7 @@ SELECT * FROM read_parquet(
 	}
 )
 
-statement error 'schema' 'children' key type must match the root schema key type INTEGER, not VARCHAR
+statement error (22023) 'schema' 'children' key type must match the root schema key type INTEGER, not VARCHAR
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_field_ids.parquet',
 	schema=map {
@@ -493,7 +493,7 @@ SELECT * FROM read_parquet(
 )
 
 # children must themselves be schema maps
-statement error 'schema' 'children' expects a value of type MAP, not STRUCT
+statement error (22023) 'schema' 'children' expects a value of type MAP, not STRUCT
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -501,7 +501,7 @@ SELECT * FROM read_parquet(
 	}
 )
 
-statement error 'schema' 'children' expects a STRUCT as the value type of the map, not INTEGER
+statement error (22023) 'schema' 'children' expects a STRUCT as the value type of the map, not INTEGER
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -515,7 +515,7 @@ SELECT * FROM read_parquet(
 )
 
 # explicitly supplied children must agree with the declared parent type
-statement error
+statement error (22023)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -531,7 +531,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>'schema' column "s" of type STRUCT("inner" STRUCT(source_x BIGINT)) expects 1 child definitions, not 0<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -549,7 +549,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>'schema' column "s" expects a child with name "expected" (got "different")<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -567,7 +567,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>'schema' column "s" expects a child with name "expected" to have type "BIGINT" (got "VARCHAR")<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -602,7 +602,7 @@ SELECT * FROM read_parquet(
 ----
 {(100)}
 
-statement error 'schema' column "i" of type BIGINT cannot define nested children
+statement error (22023) 'schema' column "i" of type BIGINT cannot define nested children
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -618,7 +618,7 @@ SELECT * FROM read_parquet(
 )
 
 # schema definitions have exactly three fields, or four when children is present
-statement error 'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally 'children', not 5
+statement error (22023) 'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally 'children', not 5
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {
@@ -626,7 +626,7 @@ SELECT * FROM read_parquet(
 	}
 )
 
-statement error 'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally 'children', not 5
+statement error (22023) 'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally 'children', not 5
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/nested_schema.parquet',
 	schema=map {

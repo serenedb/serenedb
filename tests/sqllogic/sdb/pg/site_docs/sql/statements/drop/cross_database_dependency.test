@@ -18,7 +18,7 @@ statement ok
 CREATE VIEW sales_report AS
     SELECT sum(amount) AS total FROM sales.public.orders;
 
-statement error
+statement error (2BP01)
 DROP TABLE sales.public.orders;
 ----
 db error: ERROR: cannot drop table orders because other objects depend on it
@@ -26,7 +26,7 @@ DETAIL: view sales_report depends on table orders
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 DROP DATABASE sales;
 ----
 db error: ERROR: cannot drop database sales because other objects depend on it

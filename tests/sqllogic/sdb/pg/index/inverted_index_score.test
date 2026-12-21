@@ -287,7 +287,7 @@ id
 
 
 # Error: BM25(docs_idx.tableoid) and BM25(docs_idx.tableoid) with different params conflict
-query error
+query error (0A000)
 SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_idx.tableoid, 1.2, 0.75) DESC, BM25(docs_idx.tableoid, 1.0, 0.5) DESC LIMIT 3;
 ----
 db error: ERROR: Only one scorer function is allowed per inverted index
@@ -295,7 +295,7 @@ HINT: Use UNION to combine different score functions for the same inverted index
 
 
 # Error: mixing BM25 and TFIDF scorers in the same index scan is disallowed.
-query error
+query error (0A000)
 SELECT id, BM25(docs_idx.tableoid) FROM docs_idx WHERE body @@ ts_phrase('fox') AND TFIDF(docs_idx.tableoid) > 0 ORDER BY id LIMIT 3;
 ----
 db error: ERROR: Only one scorer function is allowed per inverted index
@@ -375,7 +375,7 @@ ORDER_BY (est=7) Order By: #1 ASC
       Term {Field: body(string); Value: fox}
 
 
-query error
+query error (42P01)
 EXPLAIN (FORMAT compact) SELECT * FROM
 (SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox'))
 ORDER BY BM25(docs_idx.tableoid)
@@ -425,7 +425,7 @@ id	has_score
 
 
 # BM25(docs_idx.tableoid) in outer query references score column from inner subquery
-query error
+query error (42P01)
 SELECT id, BM25(docs_idx.tableoid) > 0 AS has_score FROM (
   SELECT id, BM25(docs_idx.tableoid) AS score FROM docs_idx WHERE body @@ ts_phrase('fox')
 ) sub ORDER BY id LIMIT 3;
@@ -536,13 +536,13 @@ SELECT id FROM docs_idx WHERE id = 1;
 id
 
 
-query error
+query error (42P01)
 SELECT BM25(docs_idx.tableoid);
 ----
 db error: ERROR: Referenced table "docs_idx" not found!
 
 
-query error
+query error (42883)
 SELECT TFIDF();
 ----
 db error: ERROR: No function matches the given name and argument types 'tfidf()'. You might need to add explicit type casts.
@@ -552,7 +552,7 @@ db error: ERROR: No function matches the given name and argument types 'tfidf()'
 
 
 # Error: BM25(docs_idx.tableoid, 1) — must be 0 or 2 arguments
-query error
+query error (42883)
 SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox') AND BM25(docs_idx.tableoid, 1.2) > 0;
 ----
 db error: ERROR: No function matches the given name and argument types 'bm25(BIGINT, DECIMAL(2,1))'. You might need to add explicit type casts.
@@ -562,7 +562,7 @@ db error: ERROR: No function matches the given name and argument types 'bm25(BIG
 
 
 # Error: BM25(docs_idx.tableoid, k1, b, extra) — too many arguments
-query error
+query error (42883)
 SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox') AND BM25(docs_idx.tableoid, 1.2, 0.75, 0.1) > 0;
 ----
 db error: ERROR: No function matches the given name and argument types 'bm25(BIGINT, DECIMAL(2,1), DECIMAL(3,2), DECIMAL(2,1))'. You might need to add explicit type casts.
@@ -572,7 +572,7 @@ db error: ERROR: No function matches the given name and argument types 'bm25(BIG
 
 
 # Error: BM25(docs.tableoid) with plain table in FROM (no inverted index scan)
-query error
+query error (0A000)
 SELECT id, BM25(docs.tableoid) FROM docs;
 ----
 db error: ERROR: bm25() requires an inverted index scan in the same sub-query
@@ -592,13 +592,13 @@ t	0	0
 
 
 # Error: a scorer argument that is not a constant
-query error
+query error (42P10)
 SELECT id, BM25(docs_idx.tableoid, (SELECT 1.2), 0.75) FROM docs_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: bm25() arguments must be constants
 
 
-statement error
+statement error (42P10)
 PREPARE bm25_param(DOUBLE) AS
 SELECT id, BM25(docs_idx.tableoid, $1, 0.75) FROM docs_idx WHERE body @@ ts_phrase('fox');
 ----
@@ -617,7 +617,7 @@ TOP_N (est=3) Top: 3; Order By: id ASC
 
 
 # EXPLAIN for BM25 with multiple references (SELECT + WHERE + ORDER BY)
-query error
+query error (42P01)
 EXPLAIN (FORMAT compact) SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox') AND BM25(docs2_idx.tableoid) > 0 ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 3;
 ----
 db error: ERROR: Referenced table "docs2_idx" not found!
@@ -644,7 +644,7 @@ ORDER_BY (est=4) Order By: id ASC
           Term {Field: body(string); Value: lazy}
 
 
-query error
+query error (42P01)
 EXPLAIN (FORMAT compact) SELECT id, score, BM25(docs_idx.tableoid) FROM (
   SELECT id, BM25(docs_idx.tableoid) AS score FROM docs_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 3
 ) sub ORDER BY id;
@@ -655,7 +655,7 @@ Candidate tables: "sub"
 
 # Error: outer TFIDF() with inner BM25() — scorer type mismatch
 
-query error
+query error (42P01)
 EXPLAIN (FORMAT compact) SELECT id, score, TFIDF(docs_idx.tableoid) FROM (
   SELECT id, BM25(docs_idx.tableoid) AS score FROM docs_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(docs_idx.tableoid) DESC LIMIT 3
 ) sub ORDER BY id;
@@ -695,7 +695,7 @@ PROJECTION (est=7) Projections: id, has_score
 
 # EXPLAIN for outer BM25() referencing inner subquery score column
 
-query error
+query error (42P01)
 EXPLAIN (FORMAT compact) SELECT id, BM25(docs_idx.tableoid) > 0 AS has_score FROM (
   SELECT id, BM25(docs_idx.tableoid) AS score FROM docs_idx WHERE body @@ ts_phrase('fox')
 ) sub ORDER BY id LIMIT 3;
@@ -740,7 +740,7 @@ id
 4
 
 
-statement error
+statement error (0A000)
 SELECT id FROM docs2_idx WHERE body @@ ts_phrase('fox') AND (id IN (SELECT id FROM meta))::score(NULL);
 ----
 db error: ERROR: ::score(...) is only meaningful on a predicate the inverted index answers.
@@ -771,7 +771,7 @@ id	has_score
 
 
 # Works: JOIN two inverted indexes, same scorer (BM25) scoped inside each subquery
-query error
+query error (42P01)
 SELECT a.id, a.score > 0 AS has_score, b.score > 0 AS b_has_score FROM
   (SELECT id, BM25(docs_idx.tableoid) AS score FROM docs_idx WHERE body @@ ts_phrase('fox')) a
   JOIN
@@ -784,7 +784,7 @@ Candidate tables: "a"
 
 
 # Works: JOIN two inverted indexes, different scorers (BM25 vs TFIDF) scoped inside each subquery
-query error
+query error (42P01)
 SELECT a.id, a.score > 0 AS has_score, b.score > 0 AS b_has_score FROM
   (SELECT id, BM25(docs_idx.tableoid) AS score FROM docs_idx WHERE body @@ ts_phrase('fox')) a
   JOIN
@@ -932,7 +932,7 @@ TOP_N (est=6) Top: 6; Order By: id ASC
             Term {Field: body(string); Value: lazy}
 
 
-query error
+query error (42703)
 EXPLAIN (FORMAT compact)
 select * from (select * from docs_idx)
 order by bm25(tableoid) desc
@@ -978,7 +978,7 @@ TOP_N (est=6) Top: 6; Order By: score ASC
             Term {Field: body(string); Value: lazy}
 
 
-query error
+query error (42P01)
 EXPLAIN (FORMAT compact) (
   (SELECT id FROM docs_idx WHERE body @@ ts_phrase('fox') LIMIT 2)
   UNION ALL
@@ -1203,7 +1203,7 @@ id
 # Bind-time error: SQL-surface boost cast on a predicate the inverted
 # index can't claim (binary comparison with column refs on both
 # sides).
-query error ::boost\(K\) used on a predicate the inverted index could not claim
+query error (22023) ::boost\(K\) used on a predicate the inverted index could not claim
 SELECT id FROM sql_boost_idx
 WHERE (id > id)::boost(2.0);
 
@@ -1383,7 +1383,7 @@ id	score
 
 
 # One scorer per index scan, same as every other scorer.
-query error
+query error (0A000)
 SELECT id FROM idf_idx WHERE body @@ ts_phrase('alpha')
   AND IDF(idf_idx.tableoid) > 0
 ORDER BY BM25(idf_idx.tableoid) DESC LIMIT 2;
@@ -1788,15 +1788,15 @@ id	score
 
 
 # An empty scorer expression is rejected at bind time.
-statement error
+statement error (22023)
 SELECT id FROM score_idx WHERE (body @@ 'cat')::score('') ORDER BY id;
 
 # Something that is not a scorer call is rejected.
-statement error
+statement error (22023)
 SELECT id FROM score_idx WHERE (body @@ 'cat')::score('42') ORDER BY id;
 
 # A predicate the index cannot claim is a user error, as it is for ::boost.
-query error ::score\(\.\.\.\) used on a predicate the inverted index could not claim
+query error (22023) ::score\(\.\.\.\) used on a predicate the inverted index could not claim
 SELECT id FROM score_idx WHERE (id > id)::score('raw_tf()');
 
 
@@ -1897,7 +1897,7 @@ id	score
 
 
 # Outside an `@@` match there is no subtree to score, as for ::tokenize.
-statement error
+statement error (0A000)
 SELECT 'fox'::score('raw_tf()');
 
 # Siblings that name the same scorer must resolve to one instance, or the
@@ -2255,11 +2255,11 @@ IRESEARCH_SCAN (est=1) Index: score_idx; Lookup: search; Projections: id
 
 # ::merge needs a boolean group -- a leaf has no branches to combine, and
 # saying so beats ignoring it.
-query error ::merge\(\.\.\.\) applies to a boolean group
+query error (0A000) ::merge\(\.\.\.\) applies to a boolean group
 SELECT id FROM score_idx WHERE (body @@ 'fox')::merge('max');
 
 
-statement error
+statement error (22023)
 SELECT id FROM score_idx WHERE (body @@ 'fox' OR body @@ 'cat')::merge('avg');
 
 # The policy name is read case-insensitively.
@@ -2637,7 +2637,7 @@ statement ok
 CREATE INDEX score_vec_idx ON score_vec USING inverted(id, body en, emb);
 
 
-query error ::score\(\.\.\.\) used on a predicate the inverted index could not claim
+query error (22023) ::score\(\.\.\.\) used on a predicate the inverted index could not claim
 SELECT id FROM score_vec_idx
 WHERE ((emb <-> '[1,0,0]'::FLOAT[3]) < 0.5)::score('raw_tf()');
 
@@ -2651,7 +2651,7 @@ id
 1
 
 
-query error ::score\(\.\.\.\) is not supported in this context
+query error (0A000) ::score\(\.\.\.\) is not supported in this context
 SELECT ts_dict_agg(body) FROM score_vec_idx
 WHERE body @@ ts_phrase('fox')::score('raw_tf()');
 

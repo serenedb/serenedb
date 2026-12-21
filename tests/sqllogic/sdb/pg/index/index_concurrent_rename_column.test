@@ -22,7 +22,7 @@ BEGIN;
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX icr_art_b ON icr_art (b);
 ----
 db error: ERROR: table "icr_art" is being changed by another transaction
@@ -50,7 +50,7 @@ ALTER TABLE icr_inv RENAME COLUMN b TO c;
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX icr_inv_b ON icr_inv USING inverted (b);
 ----
 db error: ERROR: table "icr_inv" is being changed by another transaction
@@ -161,7 +161,7 @@ ALTER TABLE icr_st RENAME COLUMN b TO c;
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX icr_st_b ON icr_st USING inverted (b);
 ----
 db error: ERROR: table "icr_st" is being changed by another transaction
@@ -184,7 +184,7 @@ CREATE INDEX icr_st2_b ON icr_st2 USING inverted (b);
 
 
 connection s2
-statement error
+statement error (55006)
 ALTER TABLE icr_st2 RENAME COLUMN b TO c;
 ----
 db error: ERROR: table "icr_st2" is being changed by another transaction

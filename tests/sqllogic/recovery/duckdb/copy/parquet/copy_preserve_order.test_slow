@@ -55,5 +55,5 @@ SELECT * FROM '${__TEST_DIR__}/force_order_preserve.parquet' LIMIT 5 OFFSET 7777
 777781
 777782
 
-statement error PRESERVE_ORDER is not supported with these parameters
+statement error (0A000) PRESERVE_ORDER is not supported with these parameters
 COPY integers TO '${__TEST_DIR__}/force_order_preserve_2.parquet' (PRESERVE_ORDER, PARTITION_BY (i), WRITE_PARTITION_COLUMNS);

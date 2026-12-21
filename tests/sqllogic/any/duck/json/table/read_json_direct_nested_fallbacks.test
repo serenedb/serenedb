@@ -31,7 +31,7 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/struct_nul.ndjson', columns := {s: 'S
 
 # DUCKDB_ERROR: <slt:ignore>at byte 7 in line 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/struct_nul.ndjson', columns := {s: 'STRUCT(a BIGINT)'});
 
 
@@ -48,7 +48,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/struct_nan.ndjson", in line 2: Expected OBJECT, but got DOUBLE: nan\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/struct_nan.ndjson', columns := {s: 'STRUCT(a BIGINT)'});
 
 
@@ -66,7 +66,7 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/list_nul.ndjson', columns := {l: 'BIG
 
 # DUCKDB_ERROR: <slt:ignore>at byte 7 in line 3: invalid literal. \n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_nul.ndjson', columns := {l: 'BIGINT[]'});
 
 
@@ -83,7 +83,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/list_nan.ndjson", in line 2: Expected ARRAY, but got DOUBLE: nan\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_nan.ndjson', columns := {l: 'BIGINT[]'});
 
 
@@ -99,7 +99,7 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/list_element.ndjson', columns := {l: 
 
 # DUCKDB_ERROR: <slt:ignore>at byte 10 in line 3: unexpected character.<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_element.ndjson', columns := {l: 'BIGINT[]'});
 
 
@@ -115,7 +115,7 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/json_leaf.ndjson', columns := {s: 'ST
 
 # DUCKDB_ERROR: <slt:ignore>at byte 16 in line 3: unexpected character.<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/json_leaf.ndjson', columns := {s: 'STRUCT(j JSON)'});
 
 
@@ -132,5 +132,5 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/map_leaf.ndjson", in line 2: Failed to cast value to numerical: "x"\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/map_leaf.ndjson', columns := {s: 'STRUCT(m MAP(VARCHAR, INTEGER))'});

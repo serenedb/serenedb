@@ -30,79 +30,79 @@ rule_number	line_number	type	user_name	address	netmask	auth_method	options
 13	10	host	{all}	100.64.0.0	255.192.0.0	radius	{"radiusservers=r1,r2",radiussecrets=shared,"radiusidentifiers=sdb1,sdb2",radiusports=1812}
 14	11	host	{all}	203.0.113.0	255.255.255.0	jwt	{map=office,jwt_jwks_path=/etc/serened/jwks.json,jwt_jwks_url=https://keys.example.com/jwks,"jwt_issuers=https://a.example.com,https://b.example.com",jwt_audiences=api,jwt_matching_claim_key=email}
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 radius radiusservers="r1,r2,r3" radiussecrets=s radiusports="1812,1813"';
 ----
 db error: ERROR: invalid hba ruleset: line 1: the number of RADIUS ports (2) must be 1 or the same as the number of RADIUS servers (3)
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 gss';
 ----
 db error: ERROR: invalid hba ruleset: line 1: invalid authentication method "gss": not supported by this build
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 md5 map=office';
 ----
 db error: ERROR: invalid hba ruleset: line 1: authentication option "map" is only valid for authentication methods ident, peer, gssapi, sspi, cert, oauth, and jwt
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 md5 jwt_issuers=x';
 ----
 db error: ERROR: invalid hba ruleset: line 1: authentication option "jwt_issuers" is only valid for authentication methods jwt
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 jwt jwt_jwks_path=/k jwt_audiences=y jwt_issuers="a,"';
 ----
 db error: ERROR: invalid hba ruleset: line 1: could not parse "jwt_issuers" list "a,"
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 trust clientcert=verify-ca';
 ----
 db error: ERROR: invalid hba ruleset: line 1: clientcert can only be configured for "hostssl" rows
 
 
-statement error
+statement error (22023)
 SET hba = 'hostssl all all 0.0.0.0/0 cert clientcert=verify-ca';
 ----
 db error: ERROR: invalid hba ruleset: line 1: clientcert only accepts "verify-full" when using "cert" authentication
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 ldap ldapserver=ldap1';
 ----
 db error: ERROR: invalid hba ruleset: line 1: authentication method "ldap" requires argument "ldapbasedn", "ldapprefix", or "ldapsuffix" to be set
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 ldap ldapserver=ldap1 ldapprefix=uid= ldapbasedn=dc=x';
 ----
 db error: ERROR: invalid hba ruleset: line 1: cannot mix options for simple bind and search+bind modes
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 oauth scope=db';
 ----
 db error: ERROR: invalid hba ruleset: line 1: authentication method "oauth" requires argument "issuer" to be set
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 oauth issuer=https://i scope=db validator=lib';
 ----
 db error: ERROR: invalid hba ruleset: line 1: authentication option "validator" needs an OAuth validator library, which this build does not load
 
 
-statement error
+statement error (22023)
 SET hba = 'host all all 0.0.0.0/0 trust bogus=1';
 ----
 db error: ERROR: invalid hba ruleset: line 1: unrecognized authentication option name: "bogus"
 
 
-statement error
+statement error (22023)
 SET hba = 'include missing.conf';
 ----
 db error: ERROR: invalid hba ruleset: line 1: could not open file "<slt:ignore>/missing.conf": No such file or directory
@@ -112,7 +112,7 @@ statement ok
 SET sdb_ident = 'office alice hba_methods_alice
 office /^(.*)@corp\.example$ \1';
 
-statement error
+statement error (22023)
 SET sdb_ident = 'office alice';
 ----
 db error: ERROR: invalid ident map: line 1: missing entry at end of line

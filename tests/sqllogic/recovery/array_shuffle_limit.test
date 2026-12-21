@@ -2,13 +2,13 @@ statement ok
 SET sdb_faults = 'array_shuffle_limit_4';
 
 
-statement error
+statement error (54000)
 SELECT array_shuffle(ARRAY[1, 2, 3, 4, 5]);
 ----
 db error: ERROR: array size exceeds the maximum allowed (4294967296)
 
 
-statement error
+statement error (54000)
 SELECT array_sample(ARRAY[1, 2, 3, 4, 5], 1);
 ----
 db error: ERROR: array size exceeds the maximum allowed (4294967296)

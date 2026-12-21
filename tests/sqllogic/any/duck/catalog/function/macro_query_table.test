@@ -25,14 +25,14 @@ SELECT range_from_tbl('integers', i * 2)
 
 # column does not exist
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error not found in FROM clause
+statement error (42703) not found in FROM clause
 SELECT min_from_tbl('integers', k)
 
 # table does not exist
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error Table with name integers2 does not exist
+statement error (42P01) Table with name integers2 does not exist
 SELECT min_from_tbl('integers2', i)
 
 # using a non-scalar parameter is not supported
-statement error tbl_name
+statement error (42P10) tbl_name
 SELECT min_from_tbl(tbl_name, i) from (values ('integers')) t(tbl_name);

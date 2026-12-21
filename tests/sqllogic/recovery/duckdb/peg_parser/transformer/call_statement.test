@@ -11,7 +11,7 @@ CALL enable_logging(['FileSystem'], storage='file', storage_config={'path': '${_
 statement ok
 CALL enable_logging(['QueryLog', 'FileSystem']);
 
-statement error
+statement error (42601)
 CALL dbgen(sf=0.01, children=-1);
 ----
 <REGEX>:.*Could not cast value -1 to named parameter "children".*

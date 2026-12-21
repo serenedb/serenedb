@@ -6,10 +6,10 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-statement error Could not convert string 'hello' to INT32
+statement error (22P02) Could not convert string 'hello' to INT32
 copy (select 'hello'::INT) to '${__TEST_DIR__}/borked.parquet';
 
-statement error
+statement error (58P01)
 from read_parquet('${__TEST_DIR__}/borked.parquet');
 ----
 <slt:ignore>No files found that match the pattern "<slt:ignore>/borked.parquet"<slt:ignore>

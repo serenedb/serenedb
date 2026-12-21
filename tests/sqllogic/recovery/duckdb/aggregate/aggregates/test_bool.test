@@ -7,10 +7,10 @@ statement ok
 SET default_null_order='nulls_first';
 
 # Corner Cases
-statement error
+statement error (42883)
 select bool_or(0)
 
-statement error
+statement error (42883)
 select bool_and(0)
 
 query
@@ -23,16 +23,16 @@ select bool_and(NULL)
 ----
 NULL
 
-statement error
+statement error (42883)
 select bool_or()
 
-statement error
+statement error (42883)
 select bool_and()
 
-statement error
+statement error (42883)
 select bool_or(*)
 
-statement error
+statement error (42883)
 select bool_and(*)
 
 query

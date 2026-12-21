@@ -111,7 +111,7 @@ SELECT sum(n / y) FROM beast_div;
 
 
 onlyif postgres
-statement error
+statement error (42883)
 SELECT sum(x % y) FROM beast_div;
 ----
 db error: ERROR: operator does not exist: double precision % double precision<slt:ignore>

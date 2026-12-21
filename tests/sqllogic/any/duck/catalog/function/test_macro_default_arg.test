@@ -36,14 +36,14 @@ select f(x:=a) from t;
 ----
 42
 
-statement error Default value for parameter "b" cannot contain column names
+statement error (42703) Default value for parameter "b" cannot contain column names
 create macro my_macro1(a, b := a) as a + b;
 
 statement ok
 create table integers (a integer);
 
 # this used to be allowed but is no longer (and for good reason)
-statement error Default value for parameter "a" cannot contain column names
+statement error (42703) Default value for parameter "a" cannot contain column names
 create macro my_macro2(a := i) as (
 	select min(a) from integers
 )
@@ -70,7 +70,7 @@ statement ok
 SELECT * FROM t1 as t1_alias inner join (select * from t2) as t2_alias ON (eq(x := t1_alias.a, y := t2_alias.c))
 
 # no default parameters with incorrect names
-statement error
+statement error (42883)
 SELECT * FROM t1 as t1_alias inner join (select * from t2) as t2_alias ON (eq(a := t1_alias.a, c := t2_alias.c))
 
 statement ok

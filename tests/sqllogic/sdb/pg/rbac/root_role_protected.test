@@ -19,14 +19,14 @@ CREATE ROLE rrp_su2 SUPERUSER LOGIN PASSWORD 'rrp_secret';
 
 
 connection su2 user=rrp_su2 password=rrp_secret
-statement error
+statement error (55006)
 DROP ROLE postgres;
 ----
 db error: ERROR: cannot drop role "postgres" because it is required by the database system
 
 
 connection su2 user=rrp_su2 password=rrp_secret
-statement error
+statement error (55006)
 ALTER ROLE postgres RENAME TO admin0;
 ----
 db error: ERROR: cannot rename role "postgres" because it is required by the database system

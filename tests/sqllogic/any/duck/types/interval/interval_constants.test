@@ -79,86 +79,86 @@ SELECT interval 2 seconds, interval 2 second;
 
 # for now we don't support the weird ones
 # 2 years 10 months
-statement error
+statement error (42601)
 SELECT interval '2 10' years to months
 ----
 <REGEX>:.*not supported.*
 
 
 # 2 days 10 hours
-statement error
+statement error (42601)
 SELECT interval '2 10' days to hours
 ----
 <REGEX>:.*not supported.*
 
 
 # 12 days 15:06:00
-statement error
+statement error (42601)
 SELECT interval '12 15:06' days to minutes
 ----
 <REGEX>:.*not supported.*
 
 
 # 12 days 15:06:04.123
-statement error
+statement error (42601)
 SELECT interval '12 15:06:04.123' days to seconds
 ----
 <REGEX>:.*not supported.*
 
 
 # 12:30:00
-statement error
+statement error (42601)
 SELECT interval '12:30' hours to minutes
 ----
 <REGEX>:.*not supported.*
 
 
 # 15:06:04.123
-statement error
+statement error (42601)
 SELECT interval '15:06:04.123' hours to seconds
 ----
 <REGEX>:.*not supported.*
 
 
 # 00:12:30
-statement error
+statement error (42601)
 SELECT interval '12:30' minutes to seconds
 ----
 <REGEX>:.*not supported.*
 
 
 # test out of range interval constants
-statement error
+statement error (22003)
 SELECT interval '99999999999999' years;
 ----
 <REGEX>:.*out of range for the destination type.*
 
 
-statement error
+statement error (22008)
 SELECT interval '214748364' years;
 ----
 <REGEX>:.*Interval value.*out of range.*
 
 
-statement error
+statement error (22003)
 SELECT interval '9223372036854775807' hours;
 ----
 <REGEX>:.*out of range for the destination type.*
 
 
-statement error
+statement error (22003)
 SELECT interval '9223372036854775807' minutes;
 ----
 <REGEX>:.*out of range for the destination type.*
 
 
-statement error
+statement error (22015)
 SELECT interval '9223372036854775807' seconds;
 ----
 <REGEX>:.*Interval value.*out of range.*
 
 
-statement error
+statement error (22015)
 SELECT interval '9223372036854775807' milliseconds;
 ----
 <REGEX>:.*Interval value.*out of range.*
@@ -240,7 +240,7 @@ select '31.123456789'::interval;
 00:00:31.123457
 
 # Non-alpha specifiers are still not OK
-statement error
+statement error (22007)
 select '47.210 5'::interval;
 ----
 <REGEX>:.*Could not convert string.*

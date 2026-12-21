@@ -30,7 +30,7 @@ SELECT TRY_CAST('12:00:00 Europe/Amsterdam' AS TIME), TRY_CAST('12:00:00UTC' AS 
 ----
 12:00:00	12:00:00	NULL	2024-01-01 12:00:00	2024-01-01 12:00:00	NULL
 
-statement error
+statement error (22007)
 SELECT CAST('12:00:00+05:30xyz' AS TIMETZ)
 ----
 <REGEX>:.*time field value out of range.*

@@ -30,21 +30,21 @@ unset
 t
 
 
-statement error
+statement error (23505)
 SELECT pg_replication_origin_create('rorg_a');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pg_replication_origin_roname_index"
 DETAIL: Key (roname)=(rorg_a) already exists.
 
 
-statement error
+statement error (42939)
 SELECT pg_replication_origin_create('pg_rorg');
 ----
 db error: ERROR: replication origin name "pg_rorg" is reserved
 DETAIL: Origin names "any", "none", and names starting with "pg_" are reserved.
 
 
-statement error
+statement error (42939)
 SELECT pg_replication_origin_create('none');
 ----
 db error: ERROR: replication origin name "none" is reserved
@@ -73,19 +73,19 @@ lsn	status
 0/500	0/500
 
 
-statement error
+statement error (22P02)
 SELECT pg_replication_origin_advance('rorg_a', 'later');
 ----
 db error: ERROR: invalid input syntax for type pg_lsn: "later"
 
 
-statement error
+statement error (42704)
 SELECT pg_replication_origin_advance('rorg_missing', '0/1');
 ----
 db error: ERROR: replication origin "rorg_missing" does not exist
 
 
-statement error
+statement error (42704)
 SELECT pg_replication_origin_drop('rorg_missing');
 ----
 db error: ERROR: replication origin "rorg_missing" does not exist
@@ -98,19 +98,19 @@ setup
 f
 
 
-statement error
+statement error (55000)
 SELECT pg_replication_origin_session_progress(true);
 ----
 db error: ERROR: no replication origin is configured
 
 
-statement error
+statement error (55000)
 SELECT pg_replication_origin_xact_setup('0/600', now());
 ----
 db error: ERROR: no replication origin is configured
 
 
-statement error
+statement error (55000)
 SELECT pg_replication_origin_session_reset();
 ----
 db error: ERROR: no replication origin is configured
@@ -127,28 +127,28 @@ setup	lsn
 t	0/500
 
 
-statement error
+statement error (55000)
 SELECT pg_replication_origin_session_setup('rorg_a');
 ----
 db error: ERROR: cannot setup replication origin when one is already setup
 
 
 connection other
-statement error
+statement error (55006)
 SELECT pg_replication_origin_session_setup('rorg_a');
 ----
 db error: ERROR: replication origin with ID <slt:ignore> is already active for PID <slt:ignore>
 
 
 connection other
-statement error
+statement error (55006)
 SELECT pg_replication_origin_advance('rorg_a', '0/700');
 ----
 db error: ERROR: replication origin with ID <slt:ignore> is already active for PID <slt:ignore>
 
 
 connection other
-statement error
+statement error (55006)
 SELECT pg_replication_origin_drop('rorg_a');
 ----
 db error: ERROR: could not drop replication origin with ID <slt:ignore>, in use by PID <slt:ignore>
@@ -334,14 +334,14 @@ CREATE ROLE rorg_plain LOGIN PASSWORD 'rorg_pw';
 
 
 connection plain user=rorg_plain password=rorg_pw
-statement error
+statement error (42501)
 SELECT pg_replication_origin_create('rorg_b');
 ----
 db error: ERROR: permission denied for function pg_replication_origin_create
 
 
 connection plain user=rorg_plain password=rorg_pw
-statement error
+statement error (42501)
 SELECT pg_replication_origin_progress('rorg_a', true);
 ----
 db error: ERROR: permission denied for function pg_replication_origin_progress

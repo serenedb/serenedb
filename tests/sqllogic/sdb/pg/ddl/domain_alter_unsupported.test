@@ -10,22 +10,22 @@ CREATE TABLE t_uns (v d_uns);
 statement ok
 INSERT INTO t_uns VALUES (-1), (NULL);
 
-statement error db error: ERROR: ALTER DOMAIN \.\.\. SET NOT NULL is not supported
+statement error (0A000) db error: ERROR: ALTER DOMAIN \.\.\. SET NOT NULL is not supported
 ALTER DOMAIN d_uns SET NOT NULL;
 
-statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT without NOT VALID is not supported
+statement error (0A000) db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT without NOT VALID is not supported
 ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_pos CHECK (VALUE > 0);
 
-statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT \.\.\. NOT NULL is not supported
+statement error (0A000) db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT \.\.\. NOT NULL is not supported
 ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_nn NOT NULL;
 
-statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT \.\.\. NOT NULL is not supported
+statement error (0A000) db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT \.\.\. NOT NULL is not supported
 ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_nn NOT NULL NOT VALID;
 
 statement ok
 ALTER DOMAIN d_uns ADD CONSTRAINT d_uns_lt CHECK (VALUE < 100) NOT VALID;
 
-statement error db error: ERROR: ALTER DOMAIN \.\.\. VALIDATE CONSTRAINT is not supported
+statement error (0A000) db error: ERROR: ALTER DOMAIN \.\.\. VALIDATE CONSTRAINT is not supported
 ALTER DOMAIN d_uns VALIDATE CONSTRAINT d_uns_lt;
 
 query
@@ -43,8 +43,8 @@ f
 statement ok
 CREATE DOMAIN d_uns_free AS int4;
 
-statement error db error: ERROR: ALTER DOMAIN \.\.\. SET NOT NULL is not supported
+statement error (0A000) db error: ERROR: ALTER DOMAIN \.\.\. SET NOT NULL is not supported
 ALTER DOMAIN d_uns_free SET NOT NULL;
 
-statement error db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT without NOT VALID is not supported
+statement error (0A000) db error: ERROR: ALTER DOMAIN \.\.\. ADD CONSTRAINT without NOT VALID is not supported
 ALTER DOMAIN d_uns_free ADD CHECK (VALUE > 0);

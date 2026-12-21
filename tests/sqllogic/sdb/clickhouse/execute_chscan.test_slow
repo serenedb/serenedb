@@ -64,5 +64,5 @@ n
 1
 
 # A malformed statement surfaces a clean error.
-statement error
+statement error (HV000)
 SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'CREATE TABLE');

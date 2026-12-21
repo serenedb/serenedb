@@ -19,39 +19,39 @@ is_null	fallback
 t	10.0.0.0/8
 
 
-statement error invalid cidr value: "192.168.1.5/24"
+statement error (22P02) invalid cidr value: "192.168.1.5/24"
 SELECT '192.168.1.5/24'::CIDR;
 
 
-statement error invalid cidr value: "10.0.0.1/8"
+statement error (22P02) invalid cidr value: "10.0.0.1/8"
 SELECT '10.0.0.1/8'::CIDR;
 
 
-statement error invalid cidr value: "1.2.3.4/0"
+statement error (22P02) invalid cidr value: "1.2.3.4/0"
 SELECT '1.2.3.4/0'::CIDR;
 
 
-statement error invalid cidr value: "::1/64"
+statement error (22P02) invalid cidr value: "::1/64"
 SELECT '::1/64'::CIDR;
 
 
-statement error invalid cidr value: "2001:db8::1/32"
+statement error (22P02) invalid cidr value: "2001:db8::1/32"
 SELECT '2001:db8::1/32'::CIDR;
 
 
-statement error invalid input syntax for type cidr: "garbage"
+statement error (22P02) invalid input syntax for type cidr: "garbage"
 SELECT 'garbage'::CIDR;
 
 
-statement error invalid input syntax for type cidr: "10.0.0.0/33"
+statement error (22P02) invalid input syntax for type cidr: "10.0.0.0/33"
 SELECT '10.0.0.0/33'::CIDR;
 
 
-statement error invalid input syntax for type cidr: "::/129"
+statement error (22P02) invalid input syntax for type cidr: "::/129"
 SELECT '::/129'::CIDR;
 
 
-statement error invalid input syntax for type cidr: ""
+statement error (22P02) invalid input syntax for type cidr: ""
 SELECT ''::CIDR;
 
 
@@ -143,7 +143,7 @@ statement ok
 INSERT INTO cidr_nets VALUES (1, '10.0.0.0/8'), (2, '10.1.0.0/16'), (3, '10.1.2.0/24'), (4, '192.168.0.0/16'), (5, '2001:db8::/32'), (6, NULL), (7, '10.1.2.3/32');
 
 
-statement error invalid cidr value: "10.1.2.3/8"
+statement error (22P02) invalid cidr value: "10.1.2.3/8"
 INSERT INTO cidr_nets VALUES (8, '10.1.2.3/8');
 
 
@@ -297,14 +297,14 @@ a	b	c	d	e	f
 10.0.0.0/8	128.1.0.0/16	192.168.0.0/24	10.1.2.0/24	224.0.0.0/4	10.0.0.0/8
 
 
-statement error
+statement error (22P02)
 SELECT '10.1.2.3/8'::cidr
 ----
 db error: ERROR: invalid cidr value: "10.1.2.3/8"
 DETAIL: Value has bits set to right of mask.
 
 
-statement error
+statement error (22P02)
 SELECT 'not a network'::cidr
 ----
 db error: ERROR: invalid input syntax for type cidr: "not a network"
@@ -420,7 +420,7 @@ m	h
 8	0.255.255.255
 
 
-statement error
+statement error (22023)
 SELECT set_masklen('10.0.0.0/8'::cidr, 33)
 ----
 db error: ERROR: invalid mask length: 33

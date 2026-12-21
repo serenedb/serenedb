@@ -23,7 +23,7 @@ CREATE DATABASE subenf_vault;
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 CREATE SUBSCRIPTION subenf_sub1 CONNECTION 'host=localhost dbname=mydb password=x' PUBLICATION subenf_pub WITH (connect = false);
 ----
 db error: ERROR: permission denied to create subscription
@@ -35,7 +35,7 @@ GRANT pg_create_subscription TO subenf_vedernikoff;
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 CREATE SUBSCRIPTION subenf_sub1 CONNECTION 'host=localhost dbname=mydb password=x' PUBLICATION subenf_pub WITH (connect = false);
 ----
 db error: ERROR: permission denied for database subenf_vault
@@ -54,7 +54,7 @@ GRANT CREATE ON DATABASE subenf_vault TO subenf_vedernikoff;
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (2F003)
 CREATE SUBSCRIPTION subenf_sub1 CONNECTION 'host=localhost dbname=mydb' PUBLICATION subenf_pub WITH (connect = false);
 ----
 db error: ERROR: password is required
@@ -75,7 +75,7 @@ subenf_vedernikoff
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 CREATE SUBSCRIPTION subenf_pr CONNECTION 'host=localhost dbname=mydb password=x' PUBLICATION subenf_pub WITH (connect = false, password_required = false);
 ----
 db error: ERROR: password_required=false is superuser-only
@@ -83,14 +83,14 @@ HINT: Subscriptions with the password_required option set to false may only be c
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_sub1 SKIP (lsn = '0/10');
 ----
 db error: ERROR: must be superuser to skip transaction
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_sub1 SET (password_required = false);
 ----
 db error: ERROR: password_required=false is superuser-only
@@ -98,21 +98,21 @@ HINT: Subscriptions with the password_required option set to false may only be c
 
 
 connection c_other user=subenf_clickclack password=subenf_pw database=subenf_vault
-statement error
+statement error (42704)
 ALTER SUBSCRIPTION subenf_sub1 DISABLE;
 ----
 db error: ERROR: subscription "subenf_sub1" does not exist<slt:ignore>
 
 
 connection c_other user=subenf_clickclack password=subenf_pw database=subenf_vault
-statement error
+statement error (42704)
 DROP SUBSCRIPTION subenf_sub1;
 ----
 db error: ERROR: subscription "subenf_sub1" does not exist<slt:ignore>
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_sub1 OWNER TO subenf_clickclack;
 ----
 db error: ERROR: must be able to SET ROLE "subenf_clickclack"
@@ -124,7 +124,7 @@ REVOKE CREATE ON DATABASE subenf_vault FROM subenf_vedernikoff;
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 CREATE SUBSCRIPTION subenf_sub2 CONNECTION 'host=localhost dbname=mydb password=x' PUBLICATION subenf_pub WITH (connect = false);
 ----
 db error: ERROR: permission denied for database subenf_vault
@@ -136,21 +136,21 @@ GRANT subenf_clickclack TO subenf_vedernikoff;
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_sub1 OWNER TO subenf_clickclack;
 ----
 db error: ERROR: permission denied for database subenf_vault
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 REASSIGN OWNED BY subenf_vedernikoff TO subenf_clickclack;
 ----
 db error: ERROR: permission denied for database subenf_vault
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_sub1 RENAME TO subenf_sub1_renamed;
 ----
 db error: ERROR: permission denied for database subenf_vault
@@ -167,7 +167,7 @@ ALTER SUBSCRIPTION subenf_nopw OWNER TO subenf_vedernikoff;
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_nopw SET (binary = true);
 ----
 db error: ERROR: password_required=false is superuser-only
@@ -175,7 +175,7 @@ HINT: Subscriptions with the password_required option set to false may only be c
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_nopw OWNER TO subenf_clickclack;
 ----
 db error: ERROR: password_required=false is superuser-only
@@ -188,7 +188,7 @@ GRANT CREATE ON DATABASE subenf_vault TO subenf_vedernikoff;
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 ALTER SUBSCRIPTION subenf_nopw RENAME TO subenf_nopw_renamed;
 ----
 db error: ERROR: password_required=false is superuser-only
@@ -196,7 +196,7 @@ HINT: Subscriptions with the password_required option set to false may only be c
 
 
 connection c_sub user=subenf_vedernikoff password=subenf_pw database=subenf_vault
-statement error
+statement error (42501)
 REASSIGN OWNED BY subenf_vedernikoff TO subenf_clickclack;
 ----
 db error: ERROR: password_required=false is superuser-only
@@ -237,7 +237,7 @@ REVOKE subenf_clickclack FROM subenf_vedernikoff;
 
 
 connection default
-statement error
+statement error (2BP01)
 DROP ROLE subenf_vedernikoff;
 ----
 db error: ERROR: role "subenf_vedernikoff" cannot be dropped because some objects depend on it
@@ -245,7 +245,7 @@ DETAIL: 1 object in database subenf_vault
 
 
 connection default
-statement error
+statement error (55006)
 DROP DATABASE subenf_vault;
 ----
 db error: ERROR: database "subenf_vault" is being used by logical replication subscription

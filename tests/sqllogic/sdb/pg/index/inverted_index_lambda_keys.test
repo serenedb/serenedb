@@ -127,7 +127,7 @@ id	lowered	kept	captured	upper	sorted	keys	joined
 
 # A constant part of a key that can't be computed fails CREATE INDEX, also next
 # to a lambda.
-statement error
+statement error (22P02)
 CREATE INDEX lk_bad ON lk USING inverted (
   id, (list_concat(list_transform(tags, lambda x: lower(x)), [('abc'::INT)::VARCHAR])) included())
 ----
@@ -135,7 +135,7 @@ db error: ERROR: Could not convert string 'abc' to INT32
 
 
 # A lambda whose body is volatile makes the key volatile.
-statement error
+statement error (42P17)
 CREATE INDEX lk_random ON lk USING inverted (
   id, (list_transform(tags, lambda x: x || random()::VARCHAR)) included())
 ----

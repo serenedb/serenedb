@@ -332,7 +332,7 @@ INSERT INTO ds VALUES (1500, 'winner')
 
 
 connection first
-statement error duplicate key value violates unique constraint "ds_pkey"
+statement error (23505) duplicate key value violates unique constraint "ds_pkey"
 COMMIT
 
 

@@ -15,7 +15,7 @@ CREATE DATABASE did_you_mean_db_${i};
 
 endloop
 
-statement error
+statement error (42P01)
 FROM tbl;
 ----
 <slt:ignore>Table with name tbl does not exist!

@@ -53,7 +53,7 @@ a	b
 4	NULL
 
 
-statement error
+statement error (42703)
 ALTER TABLE pudge ALTER COLUMN nope SET DEFAULT 1;
 ----
 db error: ERROR: Table "pudge" does not have a column with name "nope"
@@ -71,7 +71,7 @@ statement ok
 CREATE TABLE invoker(a INTEGER, g INTEGER GENERATED ALWAYS AS (a * 2) STORED);
 
 
-statement error
+statement error (0A000)
 ALTER TABLE invoker ALTER COLUMN g SET DEFAULT 5;
 ----
 db error: ERROR: cannot set a default for generated column "g"

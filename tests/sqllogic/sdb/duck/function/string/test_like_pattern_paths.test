@@ -54,10 +54,10 @@ SELECT 'abc' LIKE 'abc\', 'abc' LIKE 'abc#' ESCAPE '#'
 ----
 f	f
 
-statement error LIKE pattern must not end with escape character
+statement error (22025) LIKE pattern must not end with escape character
 SELECT 'abcd' LIKE 'abc\'
 
-statement error LIKE pattern must not end with escape character
+statement error (22025) LIKE pattern must not end with escape character
 SELECT 'abcd' LIKE 'abc#' ESCAPE '#'
 
 statement ok

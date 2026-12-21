@@ -32,7 +32,7 @@ from read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/14648.csv',
 a	b
 x	y
 
-statement error
+statement error (22P04)
 from read_csv('${TEST_RESOURCES}/duckdb/data/csv/comments/14648.csv',
    header=false,
    sep=',',

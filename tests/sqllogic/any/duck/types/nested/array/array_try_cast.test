@@ -5,7 +5,7 @@ SELECT TRY_CAST(array_value(1,2) as INTEGER[3]);
 ----
 NULL
 
-statement error Cannot cast array of size 2 to array of size 3
+statement error (22P02) Cannot cast array of size 2 to array of size 3
 SELECT CAST(array_value(1,2) as INTEGER[3]);
 
 # Nested array try cast
@@ -22,7 +22,7 @@ SELECT TRY_CAST(x as INT[2][2])::TEXT[] FROM (VALUES ([[1,2],[3,4]]), ([[5,6],[7
 {"[1, 2]","[3, 4]"}
 {"[5, 6]",NULL}
 
-statement error Cannot cast list with length 3 to array with length 2
+statement error (2202E) Cannot cast list with length 3 to array with length 2
 SELECT CAST(x as INT[2][2]) FROM (VALUES ([[1,2],[3,4]]), ([[5,6],[7,8,9]])) AS t(x)
 
 query rowsort
@@ -31,7 +31,7 @@ SELECT TRY_CAST(x as INT[2][2]) FROM (VALUES ([[1,2],[3,4]]), ([[5,6],[7,8],[9,1
 NULL
 {{1,2},{3,4}}
 
-statement error Cannot cast list with length 3 to array with length 2
+statement error (2202E) Cannot cast list with length 3 to array with length 2
 SELECT CAST(x as INT[2][2]) FROM (VALUES ([[1,2],[3,4]]), ([[5,6],[7,8],[9,10]])) AS t(x)
 
 # VARCHAR -> ARRAY
@@ -40,7 +40,7 @@ SELECT TRY_CAST('[1,2]' as INTEGER[3]);
 ----
 NULL
 
-statement error
+statement error (22P02)
 SELECT CAST('[1,2]' as INTEGER[3]);
 ----
 <slt:ignore>Type VARCHAR with value '[1,2]' can't be cast to the destination type INTEGER[3], the size of the array must match the destination type<slt:ignore>
@@ -70,7 +70,7 @@ SELECT CAST('[NULL, [1,NULL,3], [1,2,3]]' as INTEGER[3][3])::TEXT[];
 ----
 {NULL,"[1, NULL, 3]","[1, 2, 3]"}
 
-statement error
+statement error (22P02)
 SELECT CAST('[NULL, [1,NULL,3], [1,2]]' as INTEGER[3][3]);
 ----
 <slt:ignore>Type VARCHAR with value '[1,2]' can't be cast to the destination type INTEGER[3], the size of the array must match the destination type<slt:ignore>

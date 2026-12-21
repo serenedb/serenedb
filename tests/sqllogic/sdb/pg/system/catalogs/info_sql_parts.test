@@ -42,7 +42,7 @@ Foundation (SQL/Foundation)	NO
 
 
 connection techies_sql_parts user=techies_sql_parts_mine password=techies_sql_parts_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM information_schema.sql_parts;
 ----
 db error: ERROR: permission denied for table sql_parts<slt:ignore>

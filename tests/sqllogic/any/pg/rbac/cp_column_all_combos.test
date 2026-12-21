@@ -118,7 +118,7 @@ clickclack
 
 # babsky has no SELECT on column babsky -> refused.
 connection c_bab2 user=cac_babsky password=cac_babsky_pw
-statement error
+statement error (42501)
 SELECT babsky FROM cac_iceberg;
 ----
 db error: ERROR: permission denied for table cac_iceberg<slt:ignore>
@@ -152,7 +152,7 @@ acl
 
 # REFERENCES does not imply SELECT -> reading clickclack is refused.
 connection c_mop user=cac_mop password=cac_mop_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM cac_iceberg;
 ----
 db error: ERROR: permission denied for table cac_iceberg<slt:ignore>

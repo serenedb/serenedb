@@ -127,24 +127,24 @@ SELECT s FROM (SELECT sum(nextval('unused_window_sequence')) OVER () AS s FROM r
 9
 9
 
-statement error Argument for ntile must be greater than zero
+statement error (22014) Argument for ntile must be greater than zero
 SELECT ntile(0) OVER () FROM range(2);
 
-statement error Referenced column "missing_column" not found
+statement error (42703) Referenced column "missing_column" not found
 SELECT 1 FROM (SELECT sum(missing_column) OVER () FROM window_input) t;
 
 # Volatile ordering is rejected before the unused window could be pruned.
 statement ok
 CREATE SEQUENCE window_order_sequence;
 
-statement error ORDER BY window expressions cannot be volatile
+statement error (0A000) ORDER BY window expressions cannot be volatile
 SELECT count(*) FROM (SELECT row_number() OVER (ORDER BY nextval('window_order_sequence')) AS unused_w FROM range(3) t(i)) t;
 
 # Volatile partitioning is rejected as well.
 statement ok
 CREATE SEQUENCE window_partition_sequence;
 
-statement error PARTITION BY window expressions cannot be volatile
+statement error (0A000) PARTITION BY window expressions cannot be volatile
 SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY nextval('window_partition_sequence')) AS unused_w FROM range(3) t(i)) t;
 
 # Volatility in filter must keep the unused window and its inputs alive.

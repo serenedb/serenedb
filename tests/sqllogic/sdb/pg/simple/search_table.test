@@ -180,13 +180,13 @@ statement ok
 DROP INDEX search_dml_inv_idx;
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE search_dml DROP COLUMN a;
 ----
 db error: ERROR: Cannot drop column a because there is a PRIMARY KEY constraint that depends on it
 
 
-statement error
+statement error (0A000)
 ALTER TABLE search_dml ALTER COLUMN a TYPE BIGINT;
 ----
 db error: ERROR: Cannot change the type of a column that has a UNIQUE or PRIMARY KEY constraint specified
@@ -224,7 +224,7 @@ statement ok
 INSERT INTO search_dml (a) VALUES (101);
 
 
-statement error
+statement error (23502)
 ALTER TABLE search_dml ALTER COLUMN b SET NOT NULL;
 ----
 db error: ERROR: column "b" of relation "search_dml" contains null values
@@ -242,19 +242,19 @@ statement ok
 ALTER TABLE search_dml ALTER COLUMN b DROP NOT NULL;
 
 
-statement error
+statement error (0A000)
 ALTER TABLE search_dml ALTER COLUMN b.x SET DEFAULT 'dflt';
 ----
 db error: ERROR: Setting a default value on a nested field is not yet supported
 
 
-statement error
+statement error (0A000)
 ALTER TABLE search_dml ALTER COLUMN b.x SET NOT NULL;
 ----
 db error: ERROR: Setting a NOT NULL constraint on a nested field is not yet supported
 
 
-statement error
+statement error (0A000)
 ALTER TABLE search_dml ALTER COLUMN b.x DROP NOT NULL;
 ----
 db error: ERROR: Dropping a NOT NULL constraint on a nested field is not yet supported
@@ -299,7 +299,7 @@ statement ok
 ALTER TABLE search_serial ADD PRIMARY KEY (id);
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE search_serial_id_seq;
 ----
 db error: ERROR: cannot drop sequence search_serial_id_seq because other objects depend on it
@@ -894,7 +894,7 @@ INSERT INTO drop_mix.t_search VALUES (1, 'y');
 statement ok
 DROP SCHEMA drop_mix CASCADE;
 
-statement error
+statement error (42P01)
 SELECT * FROM drop_mix.t_search;
 ----
 db error: ERROR: Table with name "drop_mix.t_search" does not exist because schema "drop_mix" does not exist.
@@ -928,7 +928,7 @@ statement ok
 DROP TABLE search_intervals;
 
 # A non-integer interval literal is a clean error.
-statement error
+statement error (22023)
 CREATE TABLE search_bad_interval (a INTEGER PRIMARY KEY)
   WITH (compaction_interval = 'x');
 ----
@@ -972,21 +972,21 @@ DROP TABLE search_seg;
 
 
 # 0 means "unlimited" and is disallowed, matching the inverted-index knob.
-statement error
+statement error (22023)
 CREATE TABLE search_seg_zero (a INTEGER PRIMARY KEY)
   WITH (segment_memory_max = 0);
 ----
 db error: ERROR: invalid value for parameter "segment_memory_max": "0"
 
 
-statement error
+statement error (22023)
 CREATE TABLE search_seg_big (a INTEGER PRIMARY KEY)
   WITH (segment_memory_max = 4294967296);
 ----
 db error: ERROR: invalid value for parameter "segment_memory_max": "4294967296": it must be below 4294967296
 
 
-statement error
+statement error (22023)
 SET segment_memory_max = 4294967296;
 ----
 db error: ERROR: invalid value for parameter "segment_memory_max": "4294967296": it must be below 4294967296
@@ -1002,7 +1002,7 @@ DROP TABLE search_seg_most;
 
 
 # A non-integer literal is rejected through the same validator.
-statement error
+statement error (22023)
 CREATE TABLE search_seg_bad (a INTEGER PRIMARY KEY)
   WITH (segment_memory_max = 'x');
 ----

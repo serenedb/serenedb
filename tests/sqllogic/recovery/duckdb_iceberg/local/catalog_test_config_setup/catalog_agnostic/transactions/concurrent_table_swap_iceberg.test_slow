@@ -74,7 +74,7 @@ DROP TABLE my_datalake.default_${__DATABASE__}.accounts;
 
 # Can't DROP and RENAME in the same transaction
 connection con1
-statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
+statement error (0A000) Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
 ALTER TABLE my_datalake.default_${__DATABASE__}.external_accounts RENAME TO accounts;
 
 connection con1

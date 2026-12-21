@@ -12,7 +12,7 @@ CREATE TABLE branding_t (x int);
 # Unsupported ALTER TABLE variants must report a clean feature error, not the
 # old cryptic "ALTER TABLE through DuckDB".
 
-statement error
+statement error (0A000)
 ALTER TABLE branding_t SET PARTITIONED BY (x);
 ----
 db error: ERROR: SET PARTITIONED BY is not supported

@@ -10,7 +10,7 @@ SELECT enum_first(null::rainbow)
 ----
 red
 
-statement error
+statement error (42883)
 SELECT enum_first('bla')
 ----
 <REGEX>:.*This function needs an ENUM.*

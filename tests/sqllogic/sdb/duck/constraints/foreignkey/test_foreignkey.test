@@ -37,7 +37,7 @@ statement ok
 ALTER TABLE album RENAME COLUMN albumname TO albumname_new;
 
 # serened refuses this rename, though a renamed column's constraints should follow it: https://github.com/serenedb/serenedb/issues/2451
-statement error
+statement error (0A000)
 ALTER TABLE song RENAME COLUMN songalbum TO songalbum_new;
 
 statement ok

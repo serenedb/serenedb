@@ -20,28 +20,28 @@ SELECT #1 FROM (SELECT * FROM range(1)) tbl
 0
 
 # positional references only consider the inner-most table
-statement error
+statement error (42P10)
 select (select #1) from range(1);
 ----
 <REGEX>:.*out of range.*
 
 
 # out of range
-statement error
+statement error (42P10)
 SELECT #2 FROM range(1)
 ----
 <REGEX>:.*out of range.*
 
 
 # no from clause
-statement error
+statement error (42P10)
 SELECT #1
 ----
 <REGEX>:.*out of range.*
 
 
 # zero always fails
-statement error
+statement error (42P10)
 SELECT #0 FROM range(1)
 ----
 <REGEX>:.*Positional reference node needs.*

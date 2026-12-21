@@ -265,25 +265,25 @@ id
 4
 5
 
-statement error ts_between produced multiple tokens; range comparison requires a single token
+statement error (22023) ts_between produced multiple tokens; range comparison requires a single token
 SELECT id FROM range_docs_idx WHERE t @@ ts_between('apple banana', 'CHERRY', true, true);
 
-statement error ts_between produced multiple tokens; range comparison requires a single token
+statement error (22023) ts_between produced multiple tokens; range comparison requires a single token
 SELECT id FROM range_docs_idx WHERE t @@ ts_between('APPLE', 'banana cherry', true, true);
 
-statement error ts_between produced multiple tokens; range comparison requires a single token
+statement error (22023) ts_between produced multiple tokens; range comparison requires a single token
 SELECT id FROM range_docs_idx WHERE t @@ ts_between('apple banana', NULL, true, true);
 
-statement error ts_between produced multiple tokens; range comparison requires a single token
+statement error (22023) ts_between produced multiple tokens; range comparison requires a single token
 SELECT id FROM range_docs_idx WHERE t @@ ts_between(NULL, 'banana cherry', true, true);
 
-statement error ts_between produced multiple tokens; range comparison requires a single token
+statement error (22023) ts_between produced multiple tokens; range comparison requires a single token
 SELECT id FROM range_docs_idx WHERE t @@ ts_between('skip', 'banana cherry', true, true);
 
-statement error ts_between produced multiple tokens; range comparison requires a single token
+statement error (22023) ts_between produced multiple tokens; range comparison requires a single token
 SELECT id FROM range_docs_idx WHERE t @@ ts_between('apple banana', 'skip', true, true);
 
-statement error ts_ge produced multiple tokens; range comparison requires a single token
+statement error (22023) ts_ge produced multiple tokens; range comparison requires a single token
 SELECT id FROM range_docs_idx WHERE t @@ ts_ge('apple banana');
 
 statement ok
@@ -292,13 +292,13 @@ CREATE TEXT SEARCH DICTIONARY range_reject AS (lambda x: nullif(x, 'reject'));
 statement ok
 CREATE INDEX range_reject_idx ON range_tags USING inverted (t range_reject);
 
-statement error ts_between failed to analyse 'reject'
+statement error (22023) ts_between failed to analyse 'reject'
 SELECT id FROM range_reject_idx WHERE t @@ ts_between('reject', 'z', true, true);
 
-statement error ts_between failed to analyse 'reject'
+statement error (22023) ts_between failed to analyse 'reject'
 SELECT id FROM range_reject_idx WHERE t @@ ts_between('a', 'reject', true, true);
 
-statement error ts_ge failed to analyse 'reject'
+statement error (22023) ts_ge failed to analyse 'reject'
 SELECT id FROM range_reject_idx WHERE t @@ ts_ge('reject');
 
 # Long normalized terms exercise owned bound storage across tokenizer reuse.

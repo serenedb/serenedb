@@ -78,7 +78,7 @@ EXECUTE tqp_cast('lazy');
 a
 2
 
-query error boost\(\) factor must be >= 0, got -1
+query error (22023) boost\(\) factor must be >= 0, got -1
 EXECUTE tqp_cast('''lazy''::boost(-1)');
 
 # ----------------------------------------------------------------------
@@ -659,7 +659,7 @@ PREPARE tqp_bad_scorer AS
     SELECT a FROM tqp_idx WHERE b @@ $1::score('42') ORDER BY a;
 
 
-statement error scorer function call
+statement error (22023) scorer function call
 EXECUTE tqp_bad_scorer('quick');
 
 
@@ -673,7 +673,7 @@ PREPARE tqp_unknown_scorer AS
     SELECT a FROM tqp_idx WHERE b @@ $1::score('nosuchscorer()') ORDER BY a;
 
 
-statement error
+statement error (42883)
 EXECUTE tqp_unknown_scorer('quick');
 
 

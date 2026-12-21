@@ -12,5 +12,5 @@ create macro m() as 42;
 statement ok
 drop macro m;
 
-statement error with name m does not exist
+statement error (42883) with name m does not exist
 from m();

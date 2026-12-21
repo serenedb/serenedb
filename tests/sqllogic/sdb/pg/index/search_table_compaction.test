@@ -207,13 +207,13 @@ reloptions
 {segment_memory_max=1}
 
 
-statement error
+statement error (0A000)
 ALTER TABLE sc_off SET (row_group_size = 4096)
 ----
 db error: ERROR: option "row_group_size" cannot be changed with ALTER TABLE
 
 
-statement error
+statement error (22023)
 ALTER TABLE sc_off SET (bogus = 1)
 ----
 db error: ERROR: unrecognized parameter "bogus"
@@ -375,7 +375,7 @@ statement ok
 INSERT INTO sc_abort SELECT i, 'fox' FROM generate_series(101, 200) s(i)
 
 
-statement error
+statement error (22P02)
 CREATE INDEX sc_abort_idx ON sc_abort USING inverted ((body::INT))
 ----
 db error: ERROR: Could not convert string 'fox' to INT32

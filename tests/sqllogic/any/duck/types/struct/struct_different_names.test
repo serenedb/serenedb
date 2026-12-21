@@ -18,7 +18,7 @@ CREATE TABLE t1 (s STRUCT(v VARCHAR));
 statement ok
 INSERT INTO t1 VALUES (ROW(NULL));
 
-statement error
+statement error (42846)
 INSERT INTO t1 VALUES ({c: 34});
 ----
 <REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
@@ -32,7 +32,7 @@ SELECT s FROM t1 ORDER BY ALL;
 statement ok
 CREATE TABLE foo (bar struct(pip int));
 
-statement error
+statement error (42846)
 INSERT INTO foo VALUES ({'ignoreme': 3});
 ----
 <REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*
@@ -57,7 +57,7 @@ SELECT x, y, ARRAY_CONCAT(x, y) FROM T;
 statement ok
 CREATE OR REPLACE TABLE T (s STRUCT(a INT, b INT));
 
-statement error
+statement error (42846)
 INSERT INTO T VALUES ({l: 1, m: 2}), ({x: 3, y: 4});
 ----
 <REGEX>:.*STRUCT to STRUCT cast must have at least one matching member.*

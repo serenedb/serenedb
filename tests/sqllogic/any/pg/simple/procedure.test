@@ -19,14 +19,14 @@ CALL typical_review();
 
 # ── Procedure not callable with SELECT ──
 
-query error
+query error (42809)
 SELECT * FROM typical_review();
 ----
 db error: ERROR: typical_review() is a procedure
 HINT: To call a procedure, use CALL.
 
 
-query error
+query error (42809)
 SELECT typical_review();
 ----
 db error: ERROR: typical_review() is a procedure
@@ -34,7 +34,7 @@ HINT: To call a procedure, use CALL.
 
 
 skipif serenedb # TODO(mbkkt) Fix procedure call not in CALL
-query error
+query error (42809)
 SELECT WHERE typical_review() > 1
 ----
 db error: ERROR: typical_review() is a procedure
@@ -83,7 +83,7 @@ statement ok
 CALL proc_ovl('hello');
 
 
-statement error
+statement error (42883)
 CALL proc_ovl(42);
 
 
@@ -91,7 +91,7 @@ statement ok
 DROP PROCEDURE proc_ovl(TEXT);
 
 
-statement error
+statement error (42883)
 CALL proc_ovl('hello');
 
 
@@ -101,7 +101,7 @@ statement ok
 CREATE PROCEDURE drop_mismatch_proc() AS $$ SELECT 1 $$ LANGUAGE sql;
 
 
-statement error
+statement error (42809)
 DROP FUNCTION drop_mismatch_proc();
 ----
 db error: ERROR: drop_mismatch_proc() is not a function
@@ -117,7 +117,7 @@ statement ok
 CREATE FUNCTION drop_mismatch_func() RETURNS INTEGER AS $$ SELECT 1 $$ LANGUAGE sql;
 
 
-statement error
+statement error (42809)
 DROP PROCEDURE drop_mismatch_func();
 ----
 db error: ERROR: drop_mismatch_func() is not a procedure
@@ -135,55 +135,55 @@ statement ok
 CREATE PROCEDURE kind_mismatch_proc() AS $$ SELECT 1 $$ LANGUAGE sql;
 
 
-statement error
+statement error (42809)
 ALTER PROCEDURE kind_mismatch_func() RENAME TO kind_mismatch_renamed;
 ----
 db error: ERROR: kind_mismatch_func() is not a procedure
 
 
-statement error
+statement error (42809)
 ALTER FUNCTION kind_mismatch_proc() RENAME TO kind_mismatch_renamed;
 ----
 db error: ERROR: kind_mismatch_proc() is not a function
 
 
-statement error
+statement error (42809)
 ALTER PROCEDURE kind_mismatch_func() SECURITY DEFINER;
 ----
 db error: ERROR: kind_mismatch_func() is not a procedure
 
 
-statement error
+statement error (42809)
 ALTER PROCEDURE kind_mismatch_func() OWNER TO CURRENT_USER;
 ----
 db error: ERROR: kind_mismatch_func() is not a procedure
 
 
-statement error
+statement error (42809)
 ALTER PROCEDURE kind_mismatch_func() SET SCHEMA public;
 ----
 db error: ERROR: kind_mismatch_func() is not a procedure
 
 
-statement error
+statement error (42809)
 COMMENT ON PROCEDURE kind_mismatch_func() IS 'x';
 ----
 db error: ERROR: kind_mismatch_func() is not a procedure
 
 
-statement error
+statement error (42809)
 COMMENT ON FUNCTION kind_mismatch_proc() IS 'x';
 ----
 db error: ERROR: kind_mismatch_proc() is not a function
 
 
-statement error
+statement error (42809)
 GRANT EXECUTE ON PROCEDURE kind_mismatch_func() TO PUBLIC;
 ----
 db error: ERROR: kind_mismatch_func() is not a procedure
 
 
-statement error
+statement error (42809)
 GRANT EXECUTE ON FUNCTION kind_mismatch_proc() TO PUBLIC;
 ----
 db error: ERROR: kind_mismatch_proc() is not a function
@@ -201,31 +201,31 @@ statement ok
 DROP PROCEDURE kind_mismatch_proc();
 
 
-statement error
+statement error (42883)
 DROP PROCEDURE kind_missing();
 ----
 db error: ERROR: procedure kind_missing() does not exist
 
 
-statement error
+statement error (42883)
 COMMENT ON PROCEDURE kind_missing() IS 'x';
 ----
 db error: ERROR: procedure kind_missing() does not exist
 
 
-statement error
+statement error (42883)
 GRANT EXECUTE ON PROCEDURE kind_missing() TO PUBLIC;
 ----
 db error: ERROR: procedure kind_missing() does not exist
 
 
-statement error
+statement error (42883)
 ALTER PROCEDURE kind_missing RENAME TO kind_missing_renamed;
 ----
 db error: ERROR: could not find a procedure named "kind_missing"
 
 
-statement error
+statement error (42883)
 ALTER FUNCTION kind_missing() STABLE;
 ----
 db error: ERROR: function kind_missing() does not exist
@@ -258,7 +258,7 @@ v
 2
 
 
-statement error
+statement error (42809)
 SELECT * FROM mixed_kind();
 ----
 db error: ERROR: mixed_kind() is a procedure
@@ -266,7 +266,7 @@ HINT: To call a procedure, use CALL.
 
 
 onlyif postgres
-statement error
+statement error (42809)
 CALL mixed_kind('x'::text);
 ----
 db error: ERROR: mixed_kind(text) is not a procedure
@@ -274,14 +274,14 @@ HINT: To call a function, use SELECT.
 
 
 skipif postgres
-statement error
+statement error (42809)
 CALL mixed_kind('x'::text);
 ----
 db error: ERROR: mixed_kind() is not a procedure
 HINT: To call a function, use SELECT.
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE FUNCTION mixed_kind() RETURNS SETOF INTEGER AS $$ SELECT 3 $$ LANGUAGE sql;
 ----
 db error: ERROR: cannot change routine kind
@@ -300,7 +300,7 @@ statement ok
 CREATE FUNCTION drop_signature(x INTEGER) RETURNS INTEGER AS $$ SELECT x $$ LANGUAGE sql;
 
 
-statement error function drop_signature\((integer|INTEGER), (integer|INTEGER)\) does not exist
+statement error (42883) function drop_signature\((integer|INTEGER), (integer|INTEGER)\) does not exist
 DROP FUNCTION drop_signature(INTEGER, INTEGER);
 
 
@@ -349,7 +349,7 @@ statement ok
 CALL coexist_test('hello');
 
 
-statement error
+statement error (42883)
 SELECT coexist_test(42);
 
 
@@ -376,7 +376,7 @@ statement ok
 CALL mixed_drop('hello');
 
 
-statement error
+statement error (42883)
 SELECT mixed_drop(42);
 
 
@@ -421,7 +421,7 @@ DROP TABLE proc_dml_tbl;
 # ── DDL procedure (not yet supported in serenedb) ──
 
 onlyif serenedb
-statement error
+statement error (0A000)
 CREATE PROCEDURE ddl_proc() AS $$ CREATE TABLE test_from_proc (x INTEGER) $$ LANGUAGE sql;
 ----
 db error: ERROR: Unsupported statement type in SQL function/procedure body:  CREATE TABLE test_from_proc (x INTEGER)
@@ -458,7 +458,7 @@ statement ok
 CREATE PROCEDURE query_proc() LANGUAGE sql AS 'SELECT 1';
 
 
-statement error
+statement error (42809)
 SELECT query_proc();
 ----
 db error: ERROR: query_proc() is a procedure

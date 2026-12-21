@@ -137,7 +137,7 @@ SELECT my_list_or_string_extract_2([1, 2])
 ----
 NULL
 
-statement error
+statement error (42804)
 SELECT my_list_or_string_extract_2({a: 1, b: 2, c: 3, d: 4})
 ----
 <REGEX>:.*use a string key.*
@@ -151,7 +151,7 @@ SELECT my_struct_extract_c({a: 1, b: 2, c: 3, d: 4})
 ----
 3
 
-statement error
+statement error (42703)
 SELECT my_struct_extract_c({a: 1, b: 2, d: 4})
 ----
 <REGEX>:.*Could not find key.*
@@ -165,7 +165,7 @@ SELECT my_specific_struct_extract('c')
 ----
 3
 
-statement error
+statement error (42804)
 SELECT my_specific_struct_extract(2)
 ----
 <REGEX>:.*use a string key instead.*
@@ -179,7 +179,7 @@ SELECT my_specific_list_extract(2)
 ----
 2
 
-statement error
+statement error (22P02)
 SELECT my_specific_list_extract('c')
 ----
 <REGEX>:.*string.*to INT64.*
@@ -193,7 +193,7 @@ SELECT my_specific_string_extract(2)
 ----
 2
 
-statement error
+statement error (22P02)
 SELECT my_specific_string_extract('c')
 ----
 <REGEX>:.*string.*to INT64.*

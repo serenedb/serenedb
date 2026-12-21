@@ -22,5 +22,5 @@ SELECT count(*), min(line), max(line) FROM reject_errors;
 ----
 1	10	10
 
-statement error Line: 10
+statement error (22P04) Line: 10
 SELECT count(*) FROM read_csv('${__TEST_DIR__}/event_batches.csv', columns = {'a': 'INTEGER', 'b': 'VARCHAR'}, header = false, auto_detect = false, delim = ',', quote = '"', escape = '"', strict_mode = true);

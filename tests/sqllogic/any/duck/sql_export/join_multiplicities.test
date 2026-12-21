@@ -220,7 +220,7 @@ SELECT * FROM (VALUES (1,10),(2,20),(2,20),(NULL,30)) l(a,x) JOIN BY (TYPE mark)
 2	20	t
 NULL	30	t
 
-statement error More than one row returned
+statement error (21000) More than one row returned
 SELECT * FROM (VALUES (1),(2)) l(a) JOIN BY (TYPE single) (VALUES(2),(2)) r(b) ON a=b;
 
 query

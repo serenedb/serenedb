@@ -302,114 +302,114 @@ count
 # ---------------------------------------------------------------------------
 
 # Missing required argument.
-statement error
+statement error (42601)
 VACUUM (COMPACT_INDEX);
 ----
 db error: ERROR: VACUUM (compact_index) requires an object name
 
 
-statement error
+statement error (42601)
 VACUUM (COMPACT_TABLE);
 ----
 db error: ERROR: VACUUM (compact_table) requires an object name
 
 
-statement error
+statement error (42601)
 VACUUM (COMPACT_SCHEMA);
 ----
 db error: ERROR: VACUUM (compact_schema) requires an object name
 
 
-statement error
+statement error (42601)
 VACUUM (COMPACT_DATABASE);
 ----
 db error: ERROR: VACUUM (compact_database) requires an object name
 
 
-statement error
+statement error (42601)
 VACUUM (FLUSH_TABLE);
 ----
 db error: ERROR: VACUUM (flush_table) requires an object name
 
 
 # Argument forbidden on _ALL scope.
-statement error
+statement error (42601)
 VACUUM (COMPACT_ALL) docs;
 ----
 db error: ERROR: VACUUM (compact_all) does not take an argument
 
 
-statement error
+statement error (42601)
 VACUUM (FLUSH_ALL) docs;
 ----
 db error: ERROR: VACUUM (flush_all) does not take an argument
 
 
 # Over-qualified database / schema arguments.
-statement error
+statement error (42601)
 VACUUM (COMPACT_DATABASE) ${__DATABASE__}.public;
 ----
 db error: ERROR: VACUUM (COMPACT_DATABASE) expects a single database name
 
 
-statement error
+statement error (42601)
 VACUUM (COMPACT_SCHEMA) ${__DATABASE__}.public.docs;
 ----
 db error: ERROR: VACUUM (COMPACT_SCHEMA) expects [<database>.]<schema>
 
 
-statement error
+statement error (42601)
 VACUUM (FLUSH_DATABASE) ${__DATABASE__}.public;
 ----
 db error: ERROR: VACUUM (FLUSH_DATABASE) expects a single database name
 
 
-statement error
+statement error (42P01)
 VACUUM (FLUSH_TABLE) nope_table;
 ----
 db error: ERROR: relation "nope_table" does not exist<slt:ignore>
 
 
 # Catalog lookup failures, one per scope.
-statement error
+statement error (42P01)
 VACUUM (COMPACT_INDEX) nope_idx;
 ----
 db error: ERROR: relation "nope_idx" does not exist<slt:ignore>
 
 
-statement error
+statement error (42P01)
 VACUUM (COMPACT_TABLE) nope_table;
 ----
 db error: ERROR: relation "nope_table" does not exist<slt:ignore>
 
 
-statement error
+statement error (3F000)
 VACUUM (COMPACT_SCHEMA) nope_schema;
 ----
 db error: ERROR: schema "nope_schema" does not exist<slt:ignore>
 
 
-statement error
+statement error (3D000)
 VACUUM (COMPACT_DATABASE) nope_db;
 ----
 db error: ERROR: database "nope_db" does not exist<slt:ignore>
 
 
 # Two extension options in one VACUUM -- parser-level rejection.
-statement error
+statement error (42601)
 VACUUM (COMPACT_TABLE, FLUSH_TABLE) public.docs;
 ----
 db error: ERROR: VACUUM accepts at most one SereneDB option (got both 'compact_table' and 'flush_table')
 
 
-statement error
+statement error (42601)
 VACUUM (COMPACT_SCHEMA, FLUSH_ALL) s1;
 ----
 db error: ERROR: VACUUM accepts at most one SereneDB option (got both 'compact_schema' and 'flush_all')
 
 
 # Extension option mixed with a standard VACUUM option.
-statement error
+statement error (42601)
 VACUUM (COMPACT_TABLE, ANALYZE) public.docs;
 ----
 db error: ERROR: VACUUM SereneDB option 'compact_table' cannot be combined with standard VACUUM options

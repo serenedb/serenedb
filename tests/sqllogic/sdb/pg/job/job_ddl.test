@@ -133,7 +133,7 @@ trigger	success
 manual	t
 
 
-statement error
+statement error (42710)
 CREATE JOB jd_babsky AFTER 1 HOUR AS SELECT 1;
 ----
 db error: ERROR: job "jd_babsky" already exists<slt:ignore>
@@ -161,7 +161,7 @@ schedule	body
 EVERY INTERVAL '00:30:00'	INSERT INTO jd_skuf (VALUES ('vedernikoff', 2))
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE JOB IF NOT EXISTS jd_babsky AFTER 1 HOUR AS SELECT 1;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement<slt:ignore>
@@ -491,19 +491,19 @@ statement ok
 ALTER JOB IF EXISTS jd_kostya SUSPEND;
 
 
-statement error
+statement error (42704)
 ALTER JOB jd_kostya SUSPEND;
 ----
 db error: ERROR: Job with name jd_kostya does not exist!<slt:ignore>
 
 
-statement error
+statement error (42704)
 EXECUTE JOB jd_kostya;
 ----
 db error: ERROR: Job with name jd_kostya does not exist!<slt:ignore>
 
 
-statement error
+statement error (42704)
 DROP JOB jd_kostya;
 ----
 db error: ERROR: Job with name jd_kostya does not exist!<slt:ignore>
@@ -575,7 +575,7 @@ schema_name	job_name
 jd_androed	jd_nested
 
 
-statement error
+statement error (2BP01)
 DROP SCHEMA jd_androed;
 ----
 db error: ERROR: cannot drop schema jd_androed because other objects depend on it<slt:ignore>
@@ -629,49 +629,49 @@ statement ok
 DROP JOB jd_parallel;
 
 
-statement error
+statement error (22023)
 CREATE JOB jd_invalid EVERY 0 SECONDS AS SELECT 1;
 ----
 db error: ERROR: job schedule interval must be positive, got 00:00:00
 
 
-statement error
+statement error (22023)
 CREATE JOB jd_invalid EVERY INTERVAL '1 month 1 day' AS SELECT 1;
 ----
 db error: ERROR: EVERY interval cannot mix months with days or time, got 1 mon 1 day
 
 
-statement error
+statement error (22023)
 CREATE JOB jd_invalid EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1;
 ----
 db error: ERROR: job schedule offset 02:00:00 must be shorter than the interval 01:00:00
 
 
-statement error
+statement error (22023)
 CREATE JOB jd_invalid EVERY 1 MONTH OFFSET 40 DAYS AS SELECT 1;
 ----
 db error: ERROR: job schedule offset 40 days must be shorter than the interval 1 mon
 
 
-statement error
+statement error (22023)
 CREATE JOB jd_invalid EVERY 1 HOUR RANDOMIZE FOR 1 HOUR AS SELECT 1;
 ----
 db error: ERROR: job schedule RANDOMIZE FOR 01:00:00 must not be negative and must be shorter than the interval 01:00:00
 
 
-statement error
+statement error (22023)
 CREATE JOB jd_invalid EVERY 1 HOUR OFFSET INTERVAL '-1 minute' AS SELECT 1;
 ----
 db error: ERROR: job schedule offset must not be negative, got -00:01:00
 
 
-statement error
+statement error (22008)
 CREATE JOB jd_invalid EVERY 100000000 YEARS AS SELECT 1;
 ----
 db error: ERROR: <slt:ignore>Date and time not in timestamp range<slt:ignore>
 
 
-statement error
+statement error (22008)
 CREATE JOB jd_invalid AFTER 100000000 YEARS AS SELECT 1;
 ----
 db error: ERROR: <slt:ignore>Date out of range<slt:ignore>
@@ -684,49 +684,49 @@ count
 0
 
 
-statement error
+statement error (42601)
 CREATE JOB jd_invalid AFTER 1 HOUR CONCURRENT AS SELECT 1;
 ----
 db error: ERROR: syntax error at or near "CONCURRENT"<slt:ignore>
 
 
-statement error
+statement error (42601)
 CREATE JOB jd_invalid AFTER 1 HOUR OFFSET 1 MINUTE AS SELECT 1;
 ----
 db error: ERROR: syntax error at or near "OFFSET"<slt:ignore>
 
 
-statement error
+statement error (0A000)
 CREATE JOB jd_invalid AFTER 1 HOUR AS BEGIN TRANSACTION;
 ----
 db error: ERROR: <slt:ignore>CREATE JOB body cannot be a transaction statement<slt:ignore>
 
 
-statement error
+statement error (42P02)
 CREATE JOB jd_invalid AFTER 1 HOUR AS SELECT $1;
 ----
 db error: ERROR: <slt:ignore>CREATE JOB cannot have parameters<slt:ignore>
 
 
-statement error
+statement error (42601)
 CREATE JOB jd_invalid AFTER 1 HOUR AS TRUNCATE jd_missing, jd_other;
 ----
 db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
 
 
-statement error
+statement error (42601)
 CREATE JOB jd_invalid AFTER 1 HOUR AS TRUNCATE jd_missing RESTART IDENTITY;
 ----
 db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
 
 
-statement error
+statement error (42601)
 CREATE JOB jd_invalid AFTER 1 HOUR AS ALTER TABLE jd_missing ADD COLUMN c INT NOT NULL DEFAULT 0;
 ----
 db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
 
 
-statement error
+statement error (42601)
 CREATE JOB jd_invalid AFTER 1 HOUR AS ALTER TABLE jd_missing ADD COLUMN r DOUBLE DEFAULT random();
 ----
 db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements, unless it is quoted: AS $$ ... $$
@@ -822,13 +822,13 @@ statement ok
 DROP JOB jd_show_tables;
 
 
-statement error
+statement error (0A000)
 CREATE JOB jd_invalid AFTER 1 HOUR AS EXPLAIN ANALYZE TRUNCATE jd_missing CASCADE;
 ----
 db error: ERROR: CREATE JOB body cannot be a statement that runs as several statements
 
 
-statement error
+statement error (0A000)
 CREATE JOB jd_invalid AFTER 1 HOUR AS EXPLAIN ANALYZE BEGIN TRANSACTION;
 ----
 db error: ERROR: CREATE JOB body cannot be a transaction statement
@@ -857,7 +857,7 @@ statement ok
 CREATE TABLE jd_pivot (c text, n int);
 
 
-statement error
+statement error (0A000)
 CREATE JOB jd_invalid AFTER 1 HOUR AS PIVOT jd_pivot ON c USING sum(n);
 ----
 db error: ERROR: PIVOT statements with pivot elements extracted from the data cannot be used in jobs.
@@ -954,7 +954,7 @@ statement ok
 CREATE JOB jd_loop AFTER 1 HOUR SUSPENDED AS EXECUTE JOB jd_loop;
 
 
-statement error
+statement error (55006)
 EXECUTE JOB jd_loop;
 ----
 db error: ERROR: <slt:ignore>Job "jd_loop" is already running<slt:ignore>
@@ -964,7 +964,7 @@ statement ok
 CREATE JOB jd_self EVERY 1 HOUR CONCURRENT SUSPENDED AS EXECUTE JOB jd_self;
 
 
-statement error
+statement error (54000)
 EXECUTE JOB jd_self;
 ----
 db error: ERROR: <slt:ignore>Max job depth limit of 16 exceeded. Use "SET sdb_job_max_depth TO x" to increase the maximum job depth.<slt:ignore>
@@ -985,7 +985,7 @@ statement ok
 CREATE JOB jd_pong EVERY 1 HOUR CONCURRENT SUSPENDED AS EXECUTE JOB jd_ping;
 
 
-statement error
+statement error (54000)
 EXECUTE JOB jd_ping;
 ----
 db error: ERROR: <slt:ignore>Max job depth limit of 16 exceeded. Use "SET sdb_job_max_depth TO x" to increase the maximum job depth.<slt:ignore>
@@ -1082,7 +1082,7 @@ statement ok
 CREATE JOB jd_outer.jd_inner.jd_unqualified AFTER 1 HOUR SUSPENDED AS INSERT INTO jd_shadow VALUES (1);
 
 
-statement error
+statement error (42P01)
 EXECUTE JOB jd_outer.jd_inner.jd_unqualified;
 ----
 db error: ERROR: Table with name jd_shadow does not exist!<slt:ignore>

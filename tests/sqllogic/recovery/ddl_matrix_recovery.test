@@ -558,7 +558,7 @@ after crash	t
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO dm.pk VALUES (1, 'dup');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_pkey"
@@ -566,14 +566,14 @@ DETAIL: Key (id)=(1) already exists.
 
 
 connection after_crash
-statement error
+statement error (23514)
 INSERT INTO dm.pk VALUES (9, 'much too long');
 ----
 db error: ERROR: CHECK constraint failed on table "pk" with expression CHECK((length(v) < 10))
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO dm.uq (id, code) VALUES (9, 'x');
 ----
 db error: ERROR: duplicate key value violates unique constraint "uq_code_key"
@@ -581,7 +581,7 @@ DETAIL: Key (code)=(x) already exists.
 
 
 connection after_crash
-statement error
+statement error (23503)
 INSERT INTO dm.child VALUES (99, 99);
 ----
 db error: ERROR: insert or update on table "child" violates foreign key constraint "child_parent_id_fkey"
@@ -589,14 +589,14 @@ DETAIL: Key (parent_id)=(99) is not present in table "parent".
 
 
 connection after_crash
-statement error
+statement error (23502)
 INSERT INTO dm.plain2 (b2) VALUES ('no a');
 ----
 db error: ERROR: NOT NULL constraint failed: plain2.a
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO dm.parent VALUES (3, 'dup parent');
 ----
 db error: ERROR: duplicate key value violates unique constraint "parent_pkey"

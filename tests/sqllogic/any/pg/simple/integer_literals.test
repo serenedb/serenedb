@@ -197,137 +197,137 @@ statement ok
 DROP TABLE integer_literals_t;
 
 
-statement error
+statement error (42601)
 SELECT $0o1;
 ----
 db error: ERROR: trailing junk after parameter at or near "$0o1"
 
 
-statement error
+statement error (42601)
 SELECT $0x1;
 ----
 db error: ERROR: trailing junk after parameter at or near "$0x1"
 
 
-statement error
+statement error (42601)
 SELECT $1_0;
 ----
 db error: ERROR: trailing junk after parameter at or near "$1_0"
 
 
-statement error
+statement error (42601)
 SELECT $1e5;
 ----
 db error: ERROR: trailing junk after parameter at or near "$1e5"
 
 
-statement error (there is no parameter \$0|Parameter numbers must be greater than 0)
+statement error (42P02) (there is no parameter \$0|Parameter numbers must be greater than 0)
 SELECT $0;
 
 
-statement error (parameter number too large|Parameter numbers must be greater than 0)
+statement error (42601) (parameter number too large|Parameter numbers must be greater than 0)
 SELECT $99999999999999999999;
 
 
-statement error (parameter number too large|Parameter numbers must be greater than 0)
+statement error (42601) (parameter number too large|Parameter numbers must be greater than 0)
 SELECT $9223372036854775808;
 
 
-statement error non-integer
+statement error (42601) non-integer
 SELECT 1 AS a ORDER BY 0x8000_0000_0000_0000;
 
 
-statement error non-integer
+statement error (42601) non-integer
 SELECT 1 AS a ORDER BY 0xFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF;
 
 
-statement error
+statement error (42601)
 SELECT 0x;
 ----
 db error: ERROR: invalid hexadecimal integer at or near "0x"
 
 
-statement error
+statement error (42601)
 SELECT 0o_;
 ----
 db error: ERROR: invalid octal integer at or near "0o_"
 
 
-statement error
+statement error (42601)
 SELECT 0b;
 ----
 db error: ERROR: invalid binary integer at or near "0b"
 
 
-statement error
+statement error (42601)
 SELECT 0x1_;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1_"
 
 
-statement error
+statement error (42601)
 SELECT 0x1_
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1_"
 
 
-statement error
+statement error (42601)
 SELECT 0x__1;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x__1"
 
 
-statement error
+statement error (42601)
 SELECT 0x1G;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1G"
 
 
-statement error
+statement error (42601)
 SELECT 0o17abc;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0o17abc"
 
 
-statement error
+statement error (42601)
 SELECT 0b1e5;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0b1e5"
 
 
-statement error
+statement error (42601)
 SELECT 0o8;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0o8"
 
 
-statement error
+statement error (42601)
 SELECT 0b2;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0b2"
 
 
-statement error
+statement error (42601)
 SELECT 0x1$;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1$"
 
 
-statement error
+statement error (42601)
 SELECT 0o1$;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0o1$"
 
 
-statement error
+statement error (42601)
 SELECT 0x1é;
 ----
 db error: ERROR: trailing junk after numeric literal at or near "0x1é"
 
 
-statement error (trailing junk after numeric literal|syntax error)
+statement error (42601) (trailing junk after numeric literal|syntax error)
 SELECT 0o1.5;
 
 
-statement error (trailing junk after numeric literal|syntax error)
+statement error (42601) (trailing junk after numeric literal|syntax error)
 SELECT 1E+x;

@@ -16,13 +16,13 @@ i	j
 2	5
 3	4
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES (6, '6'), (3, '4');
 
 statement ok
 INSERT INTO integers VALUES (6,NULL), (7,NULL)
 
-statement error
+statement error (23505)
 UPDATE integers SET j='77' WHERE j IS NULL
 
 query
@@ -68,10 +68,10 @@ INSERT INTO integers VALUES (6,NULL), (7,NULL)
 statement ok
 INSERT INTO integers VALUES (6,NULL), (7,NULL)
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES  (3, '4')
 
-statement error
+statement error (23505)
 INSERT INTO integers VALUES  (3, '4')
 
 statement ok

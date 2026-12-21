@@ -43,7 +43,7 @@ SELECT COUNT(*) FROM audit;
 3
 
 # FOR EACH ROW is only supported for AFTER INSERT - blocked at CREATE TRIGGER time
-statement error UPDATE FOR EACH ROW triggers are not yet supported
+statement error (0A000) UPDATE FOR EACH ROW triggers are not yet supported
 CREATE TRIGGER trg_row AFTER UPDATE ON target FOR EACH ROW
     INSERT INTO audit VALUES ('row');
 
@@ -64,7 +64,7 @@ statement ok
 CREATE TRIGGER trg_fail AFTER UPDATE ON strict_target FOR EACH STATEMENT
     INSERT INTO strict_log VALUES (999);
 
-statement error
+statement error (23505)
 UPDATE strict_target SET val = 1;
 
 query

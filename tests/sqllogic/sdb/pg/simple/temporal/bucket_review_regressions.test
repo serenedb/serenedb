@@ -85,7 +85,7 @@ SELECT __internal_icu_date_trunc_unbucket('hour', 100, 3600000000, 0) AS valid;
 valid
 1970-01-05 04:00:00+00
 
-statement error
+statement error (22008)
 SELECT __internal_icu_date_trunc_unbucket('hour', 9223372036854775807, 9223372036854775807, 0);
 ----
 db error: ERROR: Time zone bucket 9223372036854775807 of width 9223372036854775807 is out of range

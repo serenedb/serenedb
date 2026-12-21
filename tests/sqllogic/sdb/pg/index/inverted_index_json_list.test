@@ -198,7 +198,7 @@ ORDER BY pk;
 pk
 2
 
-statement error
+statement error (42804)
 INSERT INTO jl VALUES (8, ['{"a": 1}']::JSON[], NULL, '{}');
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
@@ -485,14 +485,14 @@ ORDER BY pk;
 pk
 1
 
-statement error
+statement error (42804)
 CREATE INDEX jn_objects ON jn USING inverted(pk,
   ((doc->'items')::JSON[]) jl_verbatim);
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
 
 
-statement error
+statement error (42804)
 CREATE INDEX jn_rows ON jn USING inverted(pk,
   ((doc->'matrix')::JSON[]) jl_verbatim);
 ----

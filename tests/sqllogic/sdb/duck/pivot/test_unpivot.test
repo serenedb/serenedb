@@ -104,31 +104,31 @@ SELECT empid, dept, month, sales_jan_feb, sales_mar_apr FROM monthly_sales
 3	cars	mar_april	100	50
 
 # multiple names in FOR clause
-statement error UNPIVOT requires a single column name
+statement error (42601) UNPIVOT requires a single column name
 SELECT * FROM monthly_sales
     UNPIVOT((sales_jan_feb, sales_mar_apr) FOR (month, month2) IN ((jan, feb), (mar, april)));
 
 # count mismatch
-statement error UNPIVOT name count mismatch
+statement error (42601) UNPIVOT name count mismatch
 SELECT * FROM monthly_sales
     UNPIVOT(sales_jan_feb FOR month IN ((jan, feb), (mar, april)));
 
-statement error UNPIVOT name count mismatch
+statement error (42601) UNPIVOT name count mismatch
 SELECT * FROM monthly_sales
     UNPIVOT((a, b, c) FOR month IN ((jan, feb), (mar, april)));
 
-statement error UNPIVOT value count mismatch
+statement error (42601) UNPIVOT value count mismatch
 SELECT empid, dept, month, sales_jan_feb, sales_mar_apr FROM monthly_sales
     UNPIVOT((sales_jan_feb, sales_mar_apr) FOR month IN ((jan, feb), mar));
 
 # unrecognized entry in unpivot
-statement error referenced in UNPIVOT but no matching entry was found in the table
+statement error (42703) referenced in UNPIVOT but no matching entry was found in the table
 SELECT empid, dept, april, month, sales FROM monthly_sales
     UNPIVOT(sales FOR month IN (jan, feb, mar, dec))
     ORDER BY empid;
 
 # mix of types in pivot
-statement error an explicit cast is required
+statement error (42804) an explicit cast is required
 SELECT * FROM monthly_sales
     UNPIVOT(sales FOR month IN (empid, dept, jan, feb, mar, april))
 
@@ -152,16 +152,16 @@ UNPIVOT (SELECT * FROM monthly_sales)
 3	cars	50	jan	200
 
 # empty IN clause
-statement error syntax error
+statement error (42601) syntax error
 SELECT * FROM monthly_sales
     UNPIVOT(sales FOR month IN ())
     ORDER BY empid;
 
-statement error empty column name
+statement error (42601) empty column name
 SELECT * FROM monthly_sales
     UNPIVOT(sales FOR month IN (''))
     ORDER BY empid;
 
-statement error syntax error
+statement error (42601) syntax error
 SELECT * FROM monthly_sales
     UNPIVOT(SUM(sales) FOR month IN (empid, dept, jan, feb, mar, april))

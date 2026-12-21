@@ -33,5 +33,5 @@ SELECT w FROM a ORDER BY v
 1
 2
 
-statement error
+statement error (42704)
 SELECT 1::serial4

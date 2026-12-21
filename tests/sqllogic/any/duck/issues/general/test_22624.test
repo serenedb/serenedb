@@ -11,7 +11,7 @@ INSERT INTO t (id) VALUES (1),(2),(3),(4);
 # A conditional WHEN MATCHED clause that follows an unconditional WHEN MATCHED clause is unreachable.
 # Previously the parser silently reordered the clauses, causing the conditional clause to fire instead.
 # We now reject the query at parse time so the unreachable clause cannot go unnoticed.
-statement error Unconditional WHEN MATCHED clause was already defined
+statement error (42601) Unconditional WHEN MATCHED clause was already defined
 MERGE INTO t
 USING (SELECT 1)
 ON t.id > 2

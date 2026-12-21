@@ -9,7 +9,7 @@ statement ok
 INSERT INTO test VALUES (11, 22), (12, 21), (13, 22);
 
 # ORDER BY index out of range
-statement error
+statement error (42P10)
 SELECT a FROM test ORDER BY 2
 ----
 <REGEX>:.*term out of range.*
@@ -17,7 +17,7 @@ SELECT a FROM test ORDER BY 2
 
 # ORDER BY constant returns an error
 # CONTROVERSIAL: works in SQLite but not in Postgres
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a FROM test ORDER BY 'hello', a
 
 statement ok
@@ -45,7 +45,7 @@ SELECT a AS k, b FROM test UNION SELECT a AS k, b FROM test ORDER BY k
 13	22
 
 # ambiguous reference in union parameter
-statement error
+statement error (42703)
 SELECT a % 2, b FROM test UNION SELECT b, a % 2 AS k ORDER BY a % 2
 ----
 <REGEX>:.*column.*not found.*
@@ -59,20 +59,20 @@ SELECT a % 2, b FROM test UNION SELECT a % 2 AS k, b FROM test ORDER BY a % 2
 1	22
 
 # out of range order also happens for unions
-statement error
+statement error (42P10)
 SELECT a % 2, b FROM test UNION SELECT a % 2 AS k, b FROM test ORDER BY 3
 ----
 <REGEX>:.*out of range.*
 
 
-statement error
+statement error (42P10)
 SELECT a % 2, b FROM test UNION SELECT a % 2 AS k, b FROM test ORDER BY -1
 ----
 <REGEX>:.*out of range.*
 
 
 # and union itself fails if amount of entries is wrong
-statement error
+statement error (42601)
 SELECT a % 2, b FROM test UNION SELECT a % 2 AS k FROM test ORDER BY -1
 ----
 <REGEX>:.*Set operations can only apply.*

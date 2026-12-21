@@ -55,77 +55,77 @@ RESET ROLE;
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 ALTER PROCEDURE ron_s.ron_p() RENAME TO ron_q;
 ----
 db error: ERROR: must be owner of function ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 ALTER PROCEDURE ron_s.ron_p() SET SCHEMA ron_t;
 ----
 db error: ERROR: must be owner of function ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 DROP PROCEDURE ron_s.ron_p();
 ----
 db error: ERROR: must be owner of procedure ron_s.ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 DROP ROUTINE ron_s.ron_p();
 ----
 db error: ERROR: must be owner of routine ron_s.ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 DROP ROUTINE ron_s.ron_f();
 ----
 db error: ERROR: must be owner of routine ron_s.ron_f
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 COMMENT ON ROUTINE ron_s.ron_p() IS 'x';
 ----
 db error: ERROR: must be owner of routine ron_s.ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 COMMENT ON PROCEDURE ron_s.ron_p() IS 'x';
 ----
 db error: ERROR: must be owner of procedure ron_s.ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 ALTER ROUTINE ron_s.ron_p() SECURITY DEFINER;
 ----
 db error: ERROR: must be owner of routine ron_s.ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 ALTER PROCEDURE ron_s.ron_p() SECURITY DEFINER;
 ----
 db error: ERROR: must be owner of procedure ron_s.ron_p
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 ALTER ROUTINE ron_s.ron_f() RENAME TO ron_g;
 ----
 db error: ERROR: must be owner of function ron_f
 
 
 connection c_other user=ron_other password=ron_pw
-statement error
+statement error (42501)
 ALTER PROCEDURE ron_s.ron_p() OWNER TO ron_other;
 ----
 db error: ERROR: must be owner of function ron_p

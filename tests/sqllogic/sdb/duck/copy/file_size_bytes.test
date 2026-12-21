@@ -155,7 +155,7 @@ SELECT count(*) BETWEEN 5 AND 10 FROM glob('${__TEST_DIR__}/file_size_bytes_csv6
 f
 
 # doesn't work in combination with certain params
-statement error
+statement error (0A000)
 COPY (FROM bigdata) TO '${__TEST_DIR__}/file_size_bytes_csv7' (FORMAT CSV, FILE_SIZE_BYTES '190kb', USE_TMP_FILE TRUE);
 
 # file rotation also works with partitioned CSV output

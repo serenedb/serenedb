@@ -11,7 +11,7 @@ Binder Error: DEFAULT values cannot contain parameters
 
 # DUCKDB_ERROR: Binder Error: DEFAULT values cannot contain parameters
 skipif duckdb
-statement error
+statement error (42P02)
 CREATE TABLE t0 ( c1 INT DEFAULT ? );
 
 
@@ -27,5 +27,5 @@ statement ok
 set variable x = 5; 
 
 # Default values can still not contain parameters
-statement error DEFAULT values cannot contain parameters
+statement error (42P02) DEFAULT values cannot contain parameters
 CREATE TABLE t0 (c1 BIGINT DEFAULT $x); 

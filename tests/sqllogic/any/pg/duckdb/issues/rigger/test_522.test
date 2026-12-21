@@ -2,7 +2,7 @@
 
 # Casting a large number to REAL and multiplying it with zero results in -nan
 # serened words this error as DuckDB does, and reads 1e100 as a DOUBLE: https://github.com/serenedb/serenedb/issues/1967
-statement error
+statement error (22003)
 SELECT 1e100::real*0;
 ----
 <REGEX>:.*("10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000" is out of range for type real|Type DOUBLE with value 1e\+100 can't be cast because the value is out of range for the destination type FLOAT).*

@@ -36,13 +36,13 @@ ts_lexize
 {unknown}
 
 # Required `synonyms` field cannot be omitted.
-statement error db error: ERROR: expand_solr_synonyms\(\): required option "synonyms" not given
+statement error (42601) db error: ERROR: expand_solr_synonyms\(\): required option "synonyms" not given
 CREATE TEXT SEARCH DICTIONARY syn_solr_missing AS
     expand_solr_synonyms()
 
 
 # Malformed input is rejected at DDL time.
-statement error db error: ERROR: expand_solr_synonyms: failed to parse synonyms: More than one explicit mapping specified on the line 1
+statement error (22023) db error: ERROR: expand_solr_synonyms: failed to parse synonyms: More than one explicit mapping specified on the line 1
 CREATE TEXT SEARCH DICTIONARY syn_solr_malformed AS
     expand_solr_synonyms('foo => => bar')
 
@@ -71,7 +71,7 @@ SELECT ts_lexize('syn_wordnet_basic', 'missing');
 ts_lexize
 {missing}
 
-statement error db error: ERROR: expand_wordnet_synonyms: failed to parse synonyms: Failed parse line 1
+statement error (22023) db error: ERROR: expand_wordnet_synonyms: failed to parse synonyms: Failed parse line 1
 CREATE TEXT SEARCH DICTIONARY syn_wordnet_malformed AS
     expand_wordnet_synonyms('not a wordnet record')
 

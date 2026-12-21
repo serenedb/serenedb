@@ -21,7 +21,7 @@ statement ok
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test.csv' (encoding 'utf-8');
 
 # We error for not supported encodings, sorry goku, but soon.
-statement error The CSV Reader does not support the encoding: "shift-jis"
+statement error (22023) The CSV Reader does not support the encoding: "shift-jis"
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/test.csv', encoding = 'Shift-JIS')
 
 # an encoding has the same names in every dialect: case, '-' and '_' do not matter, LATIN1 is latin-1
@@ -36,7 +36,7 @@ t
 statement ok
 COPY test TO '${__TEST_DIR__}/test.csv' (encoding 'utf-16');
 
-statement error
+statement error (22021)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/latin1.csv')
 ----
 <slt:ignore>Invalid unicode (byte sequence mismatch) detected.<slt:ignore>
@@ -83,7 +83,7 @@ Søren Kierkegaard	42
 Zoë Robinson	21
 Élodie Moreau	33
 
-statement error
+statement error (22P04)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16.csv')
 ----
 <slt:ignore>Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').<slt:ignore>
@@ -113,7 +113,7 @@ Zoë Robinson	21
 Øystein Olsen	39
 Łukasz Kowalski	27
 
-statement error File is not utf-16 encoded
+statement error (22021) File is not utf-16 encoded
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'utf-16')
 
 # Every byte 0x00-0xFF is valid ISO-8859-1 -- 0x80-0x9F are the C1 controls, which map to
@@ -741,10 +741,10 @@ Emoji 😀 Test
 
 endloop
 
-statement error File is not utf-32 encoded
+statement error (22021) File is not utf-32 encoded
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'utf-32')
 
-statement error File is not utf-16 encoded
+statement error (22021) File is not utf-16 encoded
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/shift_jis.csv', encoding = 'utf-16be')
 
 # large-file decode (utf-32le): whole file, utf-32le code units
@@ -807,10 +807,10 @@ endloop
 # tail: a lone high surrogate / a partial 4-byte unit.
 foreach buffer_size 16 1000000
 
-statement error File is not utf-16 encoded
+statement error (22021) File is not utf-16 encoded
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf16le_truncated.csv', encoding = 'utf-16', buffer_size = ${buffer_size}, header = 1)
 
-statement error File is not utf-32 encoded
+statement error (22021) File is not utf-32 encoded
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/encodings/utf32le_truncated.csv', encoding = 'utf-32', buffer_size = ${buffer_size}, header = 1)
 
 endloop

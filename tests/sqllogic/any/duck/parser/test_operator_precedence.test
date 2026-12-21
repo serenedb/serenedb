@@ -111,7 +111,7 @@ SELECT ~ ~1 + 2;
 3
 
 # exponentiation produces DOUBLE, which bitwise NOT cannot accept
-statement error
+statement error (42883)
 SELECT ~2 ^ 2;
 ----
 <slt:ignore>No function matches the given name and argument types '~(DOUBLE)'. You might need to add explicit type casts.<slt:ignore>

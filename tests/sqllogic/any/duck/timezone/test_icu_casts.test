@@ -64,7 +64,7 @@ SELECT TRY_CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMP_NS);
 ----
 NULL
 
-statement error
+statement error (22008)
 SELECT CAST(TIMESTAMPTZ '2262-04-11 23:47:16.854776+00' AS TIMESTAMP_NS);
 ----
 <slt:ignore>Could not convert Timestamp to higher precision.<slt:ignore>
@@ -90,5 +90,5 @@ SELECT TRY_CAST(DATE '5877642-06-25' AS TIMESTAMPTZ);
 ----
 NULL
 
-statement error
+statement error (22008)
 SELECT CAST(DATE '5877642-06-25' AS TIMESTAMPTZ);

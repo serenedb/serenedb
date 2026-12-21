@@ -193,13 +193,13 @@ tfire_origin	O
 tfire_replica	O
 
 
-statement error
+statement error (42704)
 ALTER TABLE tfire_t DISABLE TRIGGER tfire_missing;
 ----
 db error: ERROR: trigger "tfire_missing" for table "tfire_t" does not exist
 
 
-statement error
+statement error (22023)
 SET session_replication_role = sometimes;
 ----
 db error: ERROR: invalid value for parameter "session_replication_role": "sometimes"
@@ -214,7 +214,7 @@ statement ok
 CREATE TABLE tfire_child (id INTEGER PRIMARY KEY, parent INTEGER REFERENCES tfire_parent (id));
 
 
-statement error
+statement error (23503)
 INSERT INTO tfire_child VALUES (1, 10);
 ----
 db error: ERROR: insert or update on table "tfire_child" violates foreign key constraint "tfire_child_parent_fkey"
@@ -249,7 +249,7 @@ CREATE ROLE tfire_plain LOGIN PASSWORD 'tfire_pw';
 
 
 connection plain user=tfire_plain password=tfire_pw
-statement error
+statement error (42501)
 SET session_replication_role = replica;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"

@@ -313,13 +313,13 @@ select ('1'::bignum + '-2'::bignum)::TEXT
 ----
 -1
 
-statement error
+statement error (22003)
 select bignum + '-1'::bignum from test_all_types(use_large_bignum = true) limit 1
 ----
 <slt:ignore>Underflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>
 
 
-statement error
+statement error (22003)
 select bignum + '1'::bignum from test_all_types(use_large_bignum = true) limit 1 offset 1
 ----
 <slt:ignore>Overflow in Bignum Operation. A Bignum can hold max 8388607 data bytes. Current bignum has 8388608 bytes.<slt:ignore>

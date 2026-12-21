@@ -76,7 +76,7 @@ GRANT SELECT ON evi_definer TO evi_vedernikoff;
 
 # === Invoker view: caller lacks the base -> DENIED ===
 connection c_inv user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id, av FROM evi_invoker;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
@@ -106,7 +106,7 @@ GRANT SELECT ON evi_def_over_inv TO evi_vedernikoff;
 
 
 connection c_doi user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_def_over_inv ORDER BY id;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
@@ -172,43 +172,43 @@ statement ok
 CREATE VIEW evi_no WITH (security_invoker = 'no') AS SELECT id FROM evi_iceberg;
 
 
-statement error
+statement error (22023)
 CREATE VIEW evi_two WITH (security_invoker = 2) AS SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: invalid value for boolean option "security_invoker": 2
 
 
-statement error
+statement error (22023)
 CREATE VIEW evi_ten WITH (security_invoker = 1_0) AS SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: invalid value for boolean option "security_invoker": 10
 
 
-statement error
+statement error (22023)
 CREATE VIEW evi_float WITH (security_invoker = 1.0) AS SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: invalid value for boolean option "security_invoker": 1.0
 
 
-statement error
+statement error (22023)
 CREATE VIEW evi_maybe WITH (security_invoker = maybe) AS SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: invalid value for boolean option "security_invoker": maybe
 
 
-statement error
+statement error (22023)
 CREATE VIEW evi_word WITH (security_invoker = 'truely') AS SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: invalid value for boolean option "security_invoker": truely
 
 
-statement error
+statement error (22023)
 CREATE VIEW evi_qualified WITH (security_invoker = evi.maybe) AS SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: invalid value for boolean option "security_invoker": evi.maybe
 
 
-statement error
+statement error (22023)
 CREATE VIEW evi_call WITH (security_invoker = lower('yes')) AS SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: invalid value for boolean option "security_invoker": lower<slt:ignore>
@@ -219,42 +219,42 @@ GRANT SELECT ON evi_bare, evi_on, evi_one, evi_hex, evi_yes, evi_quoted, evi_off
 
 
 connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_bare;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
 
 
 connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_on;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
 
 
 connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_one;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
 
 
 connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_hex;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
 
 
 connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_yes;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
 
 
 connection c_opt user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_quoted;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
@@ -271,7 +271,7 @@ by_off	by_zero	by_no
 # Control: direct base read is still refused.
 onlyif postgres
 connection c_base user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
@@ -279,7 +279,7 @@ db error: ERROR: permission denied for table evi_iceberg<slt:ignore>
 
 skipif postgres
 connection c_base user=evi_vedernikoff password=evi_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT id FROM evi_iceberg;
 ----
 db error: ERROR: Table with name evi_iceberg does not exist!<slt:ignore>

@@ -179,16 +179,16 @@ physical_plan	<REGEX>:(?s)[^\x01]*\\u0001[^\x01]*
 
 # --- error paths -------------------------------------------------------------------------------------
 
-statement error
+statement error (22023)
 EXPLAIN (FORMAT bogus) SELECT 42
 ----
 <REGEX>:.*"bogus" is not a valid FORMAT argument, valid options are:.*
 
 
-statement error FORMAT can not be provided more than once
+statement error (42601) FORMAT can not be provided more than once
 EXPLAIN (FORMAT json, FORMAT yaml) SELECT 42
 
-statement error
+statement error (42601)
 EXPLAIN (WHATEVER) SELECT 42
 ----
 <REGEX>:.*Unimplemented explain type: whatever.*
@@ -200,19 +200,19 @@ EXPLAIN (WHATEVER) SELECT 42
 # regular user error, and a bare DEFAULT keyword (which parses as a DefaultExpression, not an
 # identifier) selects the default renderer, as the list in the "not a valid FORMAT argument"
 # message promises.
-statement error
+statement error (42601)
 EXPLAIN (FORMAT) SELECT 42
 ----
 <slt:ignore>FORMAT requires a single format name, e.g. FORMAT json<slt:ignore>
 
 
-statement error
+statement error (42601)
 EXPLAIN (FORMAT 1 + 1) SELECT 42
 ----
 <slt:ignore>FORMAT requires a single format name, e.g. FORMAT json<slt:ignore>
 
 
-statement error
+statement error (42601)
 EXPLAIN (ANALYZE, FORMAT x^x) SELECT 42
 ----
 <slt:ignore>FORMAT requires a single format name, e.g. FORMAT json<slt:ignore>

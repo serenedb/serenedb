@@ -47,7 +47,7 @@ ved_option	babsky_select
 t	t
 
 
-statement error
+statement error (2BP01)
 REVOKE GRANT OPTION FOR SELECT (clickclack) ON ccdr_iceberg FROM ccdr_vedernikoff;
 ----
 db error: ERROR: dependent privileges exist

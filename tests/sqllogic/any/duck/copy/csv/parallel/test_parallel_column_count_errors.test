@@ -58,5 +58,5 @@ DROP TABLE reject_scans;
 statement ok
 PRAGMA threads=1
 
-statement error CSV Error on Line: 4
+statement error (22P04) CSV Error on Line: 4
 FROM read_csv('${__TEST_DIR__}/arity.csv', columns = arity_columns(), header = false, auto_detect = false);

@@ -9,7 +9,7 @@ statement ok
 CREATE VIEW view1 AS
     SELECT i FROM tbl;
 
-statement error
+statement error (2BP01)
 DROP TABLE tbl RESTRICT;
 ----
 db error: ERROR: cannot drop table tbl because other objects depend on it

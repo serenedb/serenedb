@@ -9,7 +9,7 @@ BEGIN;
 statement ok
 INSERT INTO t VALUES (NULL);
 
-statement error
+statement error (23502)
 ALTER TABLE t ADD PRIMARY KEY (a);
 ----
 db error: ERROR: column "a" of relation "t" contains null values

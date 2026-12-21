@@ -757,14 +757,14 @@ SELECT id FROM test_shingle_joined_idx WHERE body @@ ts_phrase('quick brown fox'
 id
 1
 
-statement error
+statement error (22023)
 SELECT id FROM test_shingle_joined_idx WHERE body @@ (ts_like('%own') ## 'fox')
 ----
 db error: ERROR: ## pattern parts on a shingle column need a token separator
 HINT: Without a separator a shingle can't be told apart from a word; create the dictionary with a non-empty `token_separator`.
 
 
-statement error
+statement error (22023)
 SELECT id FROM test_shingle_joined_idx WHERE body @@ (ts_regexp('.*own') ## 'fox')
 ----
 db error: ERROR: ## pattern parts on a shingle column need a token separator
@@ -916,21 +916,21 @@ id
 1
 2
 
-statement error
+statement error (22023)
 SELECT id FROM test_shingle_bare_idx WHERE body @@ ts_phrase('quick fox', slop := 1)
 ----
 db error: ERROR: ts_phrase on a shingle column without unigrams supports only phrases its shingles cover
 HINT: Slop, interval gaps and pattern parts match unigrams; create the dictionary with `output_unigrams := true`.
 
 
-statement error
+statement error (22023)
 SELECT id FROM test_shingle_bare_idx WHERE body @@ ts_phrase('quick')
 ----
 db error: ERROR: ts_phrase on a shingle column without unigrams can't match a single word
 HINT: Single words aren't indexed; search for 2 or more words, or create the dictionary with `output_unigrams := true`.
 
 
-statement error
+statement error (22023)
 SELECT id FROM test_shingle_bare_idx WHERE body @@ to_tsquery('"quick"')
 ----
 db error: ERROR: to_tsquery on a shingle column without unigrams can't match a single word
@@ -1305,7 +1305,7 @@ SELECT id FROM test_shingle_wide_idx WHERE body @@ ts_phrase('the quick brown', 
 ----
 id
 
-query error
+query error (22023)
 SELECT id FROM test_shingle_wide_idx WHERE body @@ ts_phrase('the quick brown', 2147483645, 'fox') ORDER BY id
 ----
 db error: ERROR: phrase is too wide: its gaps add up to 2147483648 positions (at most 2147483647)

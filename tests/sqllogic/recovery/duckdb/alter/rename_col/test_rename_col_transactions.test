@@ -30,12 +30,12 @@ ALTER TABLE test RENAME COLUMN i TO k
 
 # first transaction should see the new name
 connection con1
-statement error
+statement error (42703)
 SELECT i FROM test
 
 # the error above aborts con1's transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
 connection con1
-statement error
+statement error (25P02)
 SELECT k FROM test
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -47,7 +47,7 @@ statement ok
 SELECT i FROM test
 
 connection con2
-statement error
+statement error (42703)
 SELECT k FROM test
 
 # now commit
@@ -58,14 +58,14 @@ COMMIT
 # second transaction should still see old name
 # the error above aborted con2's transaction despite SYNTACTIC_ERRORS_DO_NOT_INVALIDATE: https://github.com/serenedb/serenedb/issues/3574
 connection con2
-statement error
+statement error (25P02)
 SELECT i FROM test
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
 
 
 connection con2
-statement error
+statement error (25P02)
 SELECT k FROM test
 
 # now rollback the second transasction
@@ -80,7 +80,7 @@ statement ok
 SELECT i FROM test
 
 # the rename rolled back: https://github.com/serenedb/serenedb/issues/3574
-statement error
+statement error (42703)
 SELECT k FROM test
 ----
 db error: ERROR: Referenced column "k" not found in FROM clause!

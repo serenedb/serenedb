@@ -14,7 +14,7 @@ CREATE MACRO my_bounds(x) AS min(x) || '-' || max(x)
 statement ok
 CREATE MACRO my_plus(x) AS x + 1
 
-statement error
+statement error (42809)
 SELECT my_plus(x ORDER BY x) FROM (VALUES (1)) t(x)
 ----
 <slt:ignore>is a Macro Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.<slt:ignore>

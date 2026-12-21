@@ -77,7 +77,7 @@ statement error Unterminated quote
 SELECT * FROM pragma_table_info('"unterminated')
 
 skipif duckdb
-statement error
+statement error (42601)
 DESCRIBE "unterminated
 ----
 db error: ERROR: unterminated quoted identifier
@@ -89,7 +89,7 @@ statement error Unexpected quote in the middle
 SELECT * FROM pragma_table_info('abc"xyz"')
 
 skipif duckdb
-statement error
+statement error (42601)
 DESCRIBE abc"xyz"
 ----
 db error: ERROR: syntax error at or near ""xyz""
@@ -101,7 +101,7 @@ statement error Unexpected character after a quoted identifier
 SELECT * FROM pragma_table_info('"abc"xyz')
 
 skipif duckdb
-statement error
+statement error (42601)
 DESCRIBE "abc"xyz
 ----
 db error: ERROR: syntax error at or near "xyz"
@@ -116,7 +116,7 @@ statement error Zero-length delimited identifier
 SELECT * FROM pragma_table_info('""."t"')
 
 skipif duckdb
-statement error
+statement error (42601)
 DESCRIBE ""."t"
 ----
 db error: ERROR: zero-length delimited identifier
@@ -127,7 +127,7 @@ statement error Zero-length delimited identifier
 SELECT * FROM pragma_table_info('""')
 
 skipif duckdb
-statement error
+statement error (42601)
 DESCRIBE ""
 ----
 db error: ERROR: zero-length delimited identifier

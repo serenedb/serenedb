@@ -76,7 +76,7 @@ statement ok
 ALTER DEFAULT PRIVILEGES REVOKE SELECT ON TABLES FROM adp_vedernikoff;
 
 
-statement error
+statement error (42501)
 ALTER DEFAULT PRIVILEGES FOR ROLE adp_vedernikoff GRANT SELECT ON TABLES TO adp_clickclack;
 ----
 db error: ERROR: permission denied to change default privileges

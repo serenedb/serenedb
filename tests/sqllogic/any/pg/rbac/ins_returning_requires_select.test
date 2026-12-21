@@ -45,7 +45,7 @@ INSERT INTO irs_kostya VALUES (1, 'mop');
 
 # INSERT ... RETURNING by the INSERT-only role is refused (needs SELECT).
 connection c_ins user=irs_insonly password=irs_insonly_pw
-statement error
+statement error (42501)
 INSERT INTO irs_kostya VALUES (2, 'iceberg') RETURNING id;
 ----
 db error: ERROR: permission denied for table irs_kostya<slt:ignore>
@@ -53,7 +53,7 @@ db error: ERROR: permission denied for table irs_kostya<slt:ignore>
 
 # RETURNING a text column (the crash trigger) is refused the same way.
 connection c_ins user=irs_insonly password=irs_insonly_pw
-statement error
+statement error (42501)
 INSERT INTO irs_kostya (id, secret) VALUES (3, 'topsecret') RETURNING id, secret;
 ----
 db error: ERROR: permission denied for table irs_kostya<slt:ignore>

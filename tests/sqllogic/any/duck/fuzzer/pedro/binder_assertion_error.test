@@ -14,7 +14,7 @@ query
 SELECT (SELECT 0) c0 WHERE (SELECT c0);
 ----
 
-statement error This is not yet supported
+statement error (0A000) This is not yet supported
 select (select 42) as a, (select a);
 
 # The last a should resolve to 1 from the (select 1) a

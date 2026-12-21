@@ -12,7 +12,7 @@ ALTER ROLE eras_user PASSWORD 'eras_pw';
 
 
 connection c_eras user=eras_user password=eras_pw
-statement error
+statement error (42501)
 ALTER ROLE eras_user VALID UNTIL 'infinity';
 ----
 db error: ERROR: permission denied to alter role
@@ -20,7 +20,7 @@ DETAIL: Only roles with the CREATEROLE attribute and the ADMIN option on role "e
 
 
 connection c_eras user=eras_user password=eras_pw
-statement error
+statement error (42501)
 ALTER ROLE eras_user CREATEDB;
 ----
 db error: ERROR: permission denied to alter role
@@ -28,7 +28,7 @@ DETAIL: Only roles with the CREATEROLE attribute and the ADMIN option on role "e
 
 
 connection c_eras user=eras_user password=eras_pw
-statement error
+statement error (42501)
 ALTER ROLE eras_user CONNECTION LIMIT 5;
 ----
 db error: ERROR: permission denied to alter role

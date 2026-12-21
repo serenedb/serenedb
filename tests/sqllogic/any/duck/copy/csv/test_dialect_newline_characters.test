@@ -42,7 +42,7 @@ Possible fixes:
 
 # DUCKDB_ERROR: <slt:ignore>The search space used was:\nDelimiter Candidates: '\n'\nQuote/Escape Candidates: ['(no quote)','(no escape)'],['"','(no escape)'],['"','"'],['"','''],['"','\'],[''','(no escape)'],[''','''],[''','"'],[''','\']\nComment Candidates: '\0', '#'\nEncoding: utf-8\nPossible fixes:\n* Disable the parser's strict mode (strict_mode=false) to allow reading rows that do not comply with the CSV standard.\n* Columns are set as: "columns = { 'a' : 'INTEGER', 'b' : 'INTEGER'}", and they contain: 2 columns. It does not match the number of columns found by the sniffer: 1. Verify the columns parameter is correctly set.\n* Make sure you are using the correct file encoding. If not, set it (e.g., encoding = 'utf-16').\n* Delimiter is set to '\n'. Consider unsetting it.\n* Set quote (e.g., quote='"')\n* Set escape (e.g., escape='"')\n* Set comment (e.g., comment='#')\n* Set skip (skip=${n}) to skip ${n} lines at the top of the file\n* Enable ignore errors (ignore_errors=true) to ignore potential errors\n* Enable null padding (null_padding=true) to pad missing columns with NULL values\n* Check you are using the correct file compression, otherwise set it (e.g., compression = 'zstd')\n* Be sure that the maximum line size is set to an appropriate value, otherwise set it (e.g.<slt:ignore>
 skipif duckdb
-statement error
+statement error (22023)
 COPY dialect_newline FROM '${__TEST_DIR__}/dialect_newline.csv' (DELIMITER E'\n');
 
 

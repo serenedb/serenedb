@@ -6,7 +6,7 @@ CREATE TABLE integers(i INTEGER CHECK(i < 5))
 statement ok
 INSERT INTO integers VALUES (3)
 
-statement error
+statement error (23514)
 INSERT INTO integers VALUES (7)
 
 statement ok
@@ -28,10 +28,10 @@ CREATE TABLE integers(i INTEGER CHECK(i + j < 10), j INTEGER)
 statement ok
 INSERT INTO integers VALUES (3, 3)
 
-statement error
+statement error (23514)
 INSERT INTO integers VALUES (5, 5)
 
-statement error
+statement error (23514)
 INSERT INTO integers VALUES (3, 3), (5, 5)
 
 query
@@ -40,22 +40,22 @@ SELECT * FROM integers
 i	j
 3	3
 
-statement error
+statement error (0A000)
 CREATE TABLE indirect_subq(
 	i INTEGER,
 	CHECK (i > (2 * (SELECT(1))))
 );
 
-statement error
+statement error (0A000)
 CREATE TABLE integers2(i INTEGER CHECK(i > (SELECT 42)), j INTEGER)
 
-statement error
+statement error (42803)
 CREATE TABLE integers2(i INTEGER CHECK(i > SUM(j)), j INTEGER)
 
-statement error
+statement error (42703)
 CREATE TABLE integers3(i INTEGER CHECK(k < 10), j INTEGER)
 
-statement error
+statement error (42703)
 CREATE TABLE integers3(i INTEGER CHECK(integers3.k < 10), j INTEGER)
 
 statement error

@@ -45,7 +45,7 @@ SELECT COUNT(*) FROM test
 ----
 4
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (11, 22, 'hello');
 
 statement ok

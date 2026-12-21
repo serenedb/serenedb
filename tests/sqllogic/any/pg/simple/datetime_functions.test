@@ -68,7 +68,7 @@ statement ok
 SET TimeZone = 'UTC'
 
 
-statement error (time zone "Mars/Olympus_Mons" not recognized|Unknown TimeZone 'Mars/Olympus_Mons')
+statement error (22023) (time zone "Mars/Olympus_Mons" not recognized|Unknown TimeZone 'Mars/Olympus_Mons')
 SELECT date_subtract(TIMESTAMPTZ '2020-01-01 00:00:00+00', INTERVAL '1 day', 'Mars/Olympus_Mons');
 
 
@@ -269,67 +269,67 @@ timestamp_month	timestamp_timezone	timestamptz_hour	date_dow	null_unit	null_date
 t	t	t	t	t	t
 
 
-statement error
+statement error (22023)
 SELECT pg_catalog.extract('fortnight', DATE '2021-01-03');
 ----
 db error: ERROR: unit "fortnight" not recognized for type date
 
 
-statement error
+statement error (22023)
 SELECT pg_catalog.extract('FORTNIGHT', TIMESTAMP 'infinity');
 ----
 db error: ERROR: unit "fortnight" not recognized for type timestamp without time zone
 
 
-statement error
+statement error (0A000)
 SELECT pg_catalog.extract('hour', DATE '2021-01-03');
 ----
 db error: ERROR: unit "hour" not supported for type date
 
 
-statement error
+statement error (0A000)
 SELECT pg_catalog.extract('hour', DATE 'infinity');
 ----
 db error: ERROR: unit "hour" not supported for type date
 
 
-statement error
+statement error (0A000)
 SELECT pg_catalog.extract('timezone', TIMESTAMP '2021-01-03 04:05:06');
 ----
 db error: ERROR: unit "timezone" not supported for type timestamp without time zone
 
 
-statement error
+statement error (0A000)
 SELECT pg_catalog.extract('now', TIMESTAMP '2021-01-03 04:05:06');
 ----
 db error: ERROR: unit "now" not supported for type timestamp without time zone
 
 
-statement error
+statement error (0A000)
 SELECT pg_catalog.extract('day', TIME '10:11:12');
 ----
 db error: ERROR: unit "day" not supported for type time without time zone
 
 
-statement error
+statement error (22023)
 SELECT pg_catalog.extract('now', TIME '10:11:12');
 ----
 db error: ERROR: unit "now" not recognized for type time without time zone
 
 
-statement error
+statement error (0A000)
 SELECT pg_catalog.extract('julian', TIMETZ '10:11:12+01');
 ----
 db error: ERROR: unit "julian" not supported for type time with time zone
 
 
-statement error
+statement error (0A000)
 SELECT pg_catalog.extract('dow', INTERVAL '1 day');
 ----
 db error: ERROR: unit "dow" not supported for type interval
 
 
-statement error
+statement error (22023)
 SELECT pg_catalog.extract('epochs', INTERVAL '1 day');
 ----
 db error: ERROR: unit "epochs" not recognized for type interval
@@ -408,29 +408,29 @@ id	overlaps
 4	t
 
 
-statement error
+statement error (42601)
 SELECT (DATE '2020-01-01', DATE '2020-01-10', DATE '2020-01-11') OVERLAPS (DATE '2020-01-05', DATE '2020-01-15');
 ----
 db error: ERROR: wrong number of parameters on left side of OVERLAPS expression
 
 
-statement error
+statement error (42601)
 SELECT (DATE '2020-01-01', DATE '2020-01-10') OVERLAPS ROW(DATE '2020-01-05');
 ----
 db error: ERROR: wrong number of parameters on right side of OVERLAPS expression
 
 
-statement error
+statement error (42601)
 SELECT ROW() OVERLAPS (DATE '2020-01-05', DATE '2020-01-15');
 ----
 db error: ERROR: wrong number of parameters on left side of OVERLAPS expression
 
 
-statement error (function pg_catalog\.overlaps\(integer, integer, integer, integer\) does not exist|No function matches the given name and argument types 'overlaps\()
+statement error (42883) (function pg_catalog\.overlaps\(integer, integer, integer, integer\) does not exist|No function matches the given name and argument types 'overlaps\()
 SELECT (1, 2) OVERLAPS (3, 4);
 
 
-statement error
+statement error (42601)
 SELECT (DATE '2020-01-01', DATE '2020-01-10') OVERLAPS (DATE '2020-01-05', DATE '2020-01-15') OVERLAPS (DATE '2020-01-11', DATE '2020-01-12');
 ----
 db error: ERROR: syntax error at or near "OVERLAPS"
@@ -501,13 +501,13 @@ a	b	c
 t	t	t
 
 
-statement error
+statement error (22023)
 SELECT pg_catalog.timestamp(TIMESTAMP '2020-01-01 10:11:12', 7);
 ----
 db error: ERROR: timestamp(7) precision must be between 0 and 6
 
 
-statement error
+statement error (22023)
 SELECT timestamptz(TIMESTAMPTZ '2020-01-01 10:11:12+00', -2);
 ----
 db error: ERROR: timestamp(-2) precision must be between 0 and 6

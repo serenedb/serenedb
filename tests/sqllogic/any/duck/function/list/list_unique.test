@@ -27,17 +27,17 @@ SELECT list_unique([]) WHERE 1 = 0
 
 # test incorrect syntax
 
-statement error
+statement error (42883)
 SELECT list_unique()
 
-statement error
+statement error (42883)
 SELECT list_unique(*)
 
-statement error
+statement error (42883)
 SELECT list_unique([1, 2], 2)
 
 # test incorrect parameter type
-statement error
+statement error (42883)
 SELECT list_unique(NULL::tinyint)
 
 # other tests

@@ -1,4 +1,4 @@
-statement error
+statement error (2BP01)
 DROP SCHEMA information_schema;
 ----
 db error: ERROR: Cannot drop entry "information_schema" because it is an internal system entry

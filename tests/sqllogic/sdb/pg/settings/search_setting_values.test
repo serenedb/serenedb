@@ -1,10 +1,10 @@
-statement error
+statement error (22023)
 SET sdb_ivf_sample_factor = 0;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_sample_factor": "0"
 
 
-statement error
+statement error (22023)
 SET sdb_ivf_sample_factor = 1.5;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_sample_factor": "1.5"
@@ -18,7 +18,7 @@ statement ok
 RESET sdb_ivf_sample_factor;
 
 
-statement error
+statement error (22023)
 SET sdb_ivf_posting_size = 0;
 ----
 db error: ERROR: invalid value for parameter "sdb_ivf_posting_size": "0"

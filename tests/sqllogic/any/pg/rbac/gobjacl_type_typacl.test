@@ -76,14 +76,14 @@ t
 
 
 onlyif postgres
-statement error
+statement error (42704)
 GRANT USAGE ON TYPE gobjacl_nope TO gobjacl_type_vedernikoff;
 ----
 db error: ERROR: type "gobjacl_nope" does not exist<slt:ignore>
 
 
 skipif postgres
-statement error
+statement error (42704)
 GRANT USAGE ON TYPE gobjacl_nope TO gobjacl_type_vedernikoff;
 ----
 db error: ERROR: Type with name gobjacl_nope does not exist<slt:ignore>

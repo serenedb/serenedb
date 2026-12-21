@@ -64,14 +64,14 @@ INSERT INTO see_checked VALUES (1);
 
 
 connection c_user user=see_user password=see_pw
-statement error
+statement error (42501)
 INSERT INTO see_checked VALUES (2);
 ----
 db error: ERROR: permission denied for function see_positive
 
 
 connection c_user user=see_user password=see_pw
-statement error
+statement error (42501)
 INSERT INTO see_defaulted (b) VALUES (1);
 ----
 db error: ERROR: permission denied for function see_seven
@@ -83,7 +83,7 @@ INSERT INTO see_defaulted (a, b) VALUES (3, 1);
 
 
 connection c_user user=see_user password=see_pw
-statement error
+statement error (42501)
 INSERT INTO see_twice (a) VALUES (1);
 ----
 db error: ERROR: permission denied for function see_seven

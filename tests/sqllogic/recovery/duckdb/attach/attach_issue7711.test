@@ -12,7 +12,7 @@ statement ok
 use test;
 
 # DUCKDB_ERROR: Cannot detach database "test" because it is the default database
-statement error
+statement error (55006)
 DROP DATABASE test;
 
 statement ok

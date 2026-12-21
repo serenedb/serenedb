@@ -2,13 +2,13 @@ show-column-names false
 
 # description: Test interval try cast
 
-statement error
+statement error (22007)
 SELECT cast('   ' as interval)
 ----
 <REGEX>:.*Could not convert string.*
 
 
-statement error
+statement error (22007)
 SELECT cast('AAAA' as interval)
 ----
 <REGEX>:.*Could not convert string.*
@@ -19,19 +19,19 @@ SELECT cast('00:00:' as interval)
 ----
 00:00:00
 
-statement error
+statement error (22007)
 SELECT cast('3 doopiedoos' as interval)
 ----
 <REGEX>:.*extract specifier.*not recognized.*
 
 
-statement error
+statement error (22007)
 SELECT cast('3 years 2 doy' as interval)
 ----
 <REGEX>:.*extract specifier.*not supported.*
 
 
-statement error
+statement error (22007)
 SELECT cast('3 yearweek' as interval)
 ----
 <REGEX>:.*extract specifier.*not supported.*
@@ -121,5 +121,5 @@ Invalid Input Error: Type INT64 with value 2147483648 can't be cast because the 
 
 # DUCKDB_ERROR: Invalid Input Error: Type INT64 with value 2147483648 can't be cast because the value is out of range for the destination type INT32
 skipif duckdb
-statement error
+statement error (22015)
 SELECT CAST('2147483648 days' AS INTERVAL);

@@ -337,13 +337,13 @@ c
 # --- errors: missing blob (in-scope), out-of-scope path, missing container ---
 
 
-statement error
+statement error (58P01)
 SELECT * FROM read_csv('az://testcont/corner_missing_definitely.csv');
 ----
 db error: ERROR: No files found that match the pattern "az://testcont/corner_missing_definitely.csv"
 
 
-statement error
+statement error (28000)
 SELECT * FROM read_csv('az://unscoped-container/x.csv');
 ----
 db error: ERROR: No valid Azure credentials found!
@@ -357,7 +357,7 @@ CREATE OR REPLACE SECRET azurite_ghost_${__DATABASE__} (
 );
 
 
-statement error
+statement error (58P01)
 SELECT * FROM read_csv('az://absent-container/x.csv');
 ----
 <REGEX>:(?s).*HTTP GET error listing 'az://absent-container/' \(HTTP 404 Not Found\).*ContainerNotFound: The specified container does not exist.*

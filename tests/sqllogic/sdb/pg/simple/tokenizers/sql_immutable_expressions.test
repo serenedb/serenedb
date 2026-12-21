@@ -1,25 +1,25 @@
-statement error
+statement error (42P17)
 CREATE TEXT SEARCH DICTIONARY sql_imm_setting AS
     (lambda x: list_value(x, current_setting('search_path')))
 ----
 db error: ERROR: sql: functions in the expression must be immutable
 
 
-statement error
+statement error (42P17)
 CREATE TEXT SEARCH DICTIONARY sql_imm_now AS
     (lambda x: list_value(x, now()::VARCHAR))
 ----
 db error: ERROR: sql: functions in the expression must be immutable
 
 
-statement error
+statement error (42P17)
 CREATE TEXT SEARCH DICTIONARY sql_imm_pid AS
     (lambda x: list_value(x, pg_backend_pid()::VARCHAR))
 ----
 db error: ERROR: sql: functions in the expression must be immutable
 
 
-statement error
+statement error (42P17)
 CREATE TEXT SEARCH DICTIONARY sql_imm_random AS
     (lambda x: list_value(x, random()::VARCHAR))
 ----

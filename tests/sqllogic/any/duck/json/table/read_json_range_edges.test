@@ -46,7 +46,7 @@ Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at by
 
 # DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at byte 7 in line 18392: invalid literal.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT sum(id) FROM read_ndjson('${__TEST_DIR__}/two_bad.ndjson', columns := {id: 'BIGINT', pad: 'VARCHAR'});
 
 
@@ -59,7 +59,7 @@ Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at by
 
 # DUCKDB_ERROR: Invalid Input Error: Malformed JSON in file "<slt:ignore>/two_bad.ndjson", at byte 7 in line 18392: invalid literal.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT count(*) FROM read_ndjson_objects('${__TEST_DIR__}/two_bad.ndjson');
 
 

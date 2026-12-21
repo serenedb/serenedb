@@ -214,22 +214,22 @@ FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', 200);
 t
 
 # non-existent file
-statement error No files found
+statement error (58P01) No files found
 FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom10000.parquet', 'r', '200');
 
 # non-existent column
-statement error Column r2 not found
+statement error (42703) Column r2 not found
 FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r2', '200');
 
 # NULL colname
-statement error Can't have NULL parameters
+statement error (22004) Can't have NULL parameters
 FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', NULL, '200');
 
 # NULL probe
-statement error Can't have NULL parameters
+statement error (22004) Can't have NULL parameters
 FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', NULL);
 
-statement error Failed to cast value
+statement error (22023) Failed to cast value
 FROM assert_bloom_filter_hit('${__TEST_DIR__}/bloom1.parquet', 'r', 'a');
 
 # more types
@@ -566,11 +566,11 @@ select row_group_id, bloom_filter_length from parquet_metadata('${__TEST_DIR__}/
 
 # some error cases for the new parameters
 
-statement error dictionary_size_limit must be greater than 0
+statement error (22023) dictionary_size_limit must be greater than 0
 copy (select (r1.range*10)::BIGINT r,
 from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom8.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit -1, bloom_filter_false_positive_ratio 0.0001);
 
-statement error bloom_filter_false_positive_ratio must be greater than 0
+statement error (22023) bloom_filter_false_positive_ratio must be greater than 0
 copy (select (r1.range*10)::BIGINT r,
 from range(100) r1, range(100) order by r) to '${__TEST_DIR__}/bloom8.parquet' (format parquet, ROW_GROUP_SIZE 10000, dictionary_size_limit 1000, bloom_filter_false_positive_ratio 0);
 

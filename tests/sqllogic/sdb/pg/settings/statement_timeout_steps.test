@@ -1,7 +1,7 @@
 statement ok
 SET statement_timeout = '200ms'
 
-statement error
+statement error (57014)
 SELECT sum(r) FROM (SELECT list_reduce(range(i, i + 200), lambda acc, x: acc + damerau_levenshtein(repeat('ab', 1000 + x % 7), repeat('ba', 1000))) AS r FROM range(64) t(i))
 ----
 db error: ERROR: canceling statement due to statement timeout

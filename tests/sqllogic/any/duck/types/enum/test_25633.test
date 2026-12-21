@@ -9,7 +9,7 @@ statement ok
 CREATE TYPE years AS ENUM ('2001', '2006');
 
 # the strict cast surfaces the inner VARCHAR->target conversion failure
-statement error
+statement error (22P02)
 SELECT 'sad'::mood::UINTEGER;
 ----
 <REGEX>:.*Could not convert string 'sad' to UINT32.*
@@ -29,7 +29,7 @@ SELECT '2001'::years::UINTEGER;
 
 # scalar TryCastAs callers rely on the cast's return value: a failed ENUM->BOOLEAN
 # conversion must be reported as failure, not as an engaged NULL
-statement error
+statement error (22023)
 SET allow_persistent_secrets = 'sad'::mood;
 ----
 <REGEX>:.*Failed to cast value.*Could not convert string 'sad' to BOOL.*

@@ -39,17 +39,17 @@ SELECT * FROM test
 (1,1)
 (2,2)
 
-statement error already exists
+statement error (42701) already exists
 ALTER TABLE test RENAME s.j TO v1
 
-statement error Cannot rename field from column "s" - not a nested type
+statement error (42804) Cannot rename field from column "s" - not a nested type
 ALTER TABLE test RENAME s.j.x TO v2
 
-statement error does not exist
+statement error (42703) does not exist
 ALTER TABLE test RENAME s.i TO v2
 
 # DUCKDB_ERROR: does not exist
-statement error
+statement error (42703)
 ALTER TABLE test RENAME x.i TO v2
 
 # rename updates struct default field names

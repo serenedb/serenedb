@@ -9,7 +9,7 @@ statement error
 create view v1 as select ?;
 
 # start with a higher index than 1
-statement error
+statement error (42P18)
 prepare v1 as select $2::int;
 ----
 <slt:ignore>could not determine data type of parameter $1<slt:ignore>
@@ -26,7 +26,7 @@ prepare v1 as select $99999999999999::int;
 statement ok
 prepare v2 as select $1::int;
 
-statement error
+statement error (22P02)
 execute v2('hello');
 
 statement ok

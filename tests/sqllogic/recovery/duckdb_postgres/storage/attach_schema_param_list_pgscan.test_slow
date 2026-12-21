@@ -58,16 +58,16 @@ CALL postgres_execute('s', 'INSERT INTO duckdb_test_sch3.tab3 VALUES(44)')
 statement ok
 DETACH s
 
-statement error
+statement error (42601)
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA NULL)
 
-statement error
+statement error (22023)
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA 42)
 
-statement error
+statement error (22023)
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA [41, 42])
 
-statement error
+statement error (22004)
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA ['foo', NULL])
 
 statement ok
@@ -83,7 +83,7 @@ FROM s.duckdb_test_sch2.tab2
 ----
 43
 
-statement error
+statement error (42P01)
 FROM s.duckdb_test_sch3.tab3
 ----
 <slt:ignore>Table with name "duckdb_test_sch3.tab3" does not exist because schema "duckdb_test_sch3" does not exist.<slt:ignore>

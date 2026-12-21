@@ -70,7 +70,7 @@ INSERT INTO ett_t VALUES (1, 'one');
 
 
 connection c_ett user=ett_writer password=ett_pw
-statement error
+statement error (42501)
 INSERT INTO ett_t VALUES (2, 'two') RETURNING a;
 ----
 db error: ERROR: permission denied for table ett_t
@@ -89,7 +89,7 @@ a
 
 
 connection c_ett user=ett_writer password=ett_pw
-statement error
+statement error (42501)
 INSERT INTO ett_t VALUES (4, 'four') RETURNING secret;
 ----
 db error: ERROR: permission denied for table ett_t
@@ -149,7 +149,7 @@ REVOKE INSERT ON ett_log FROM ett_writer;
 
 onlyif postgres
 connection c_ett user=ett_writer password=ett_pw
-statement error
+statement error (42501)
 INSERT INTO ett_t VALUES (5, 'five');
 ----
 db error: ERROR: permission denied for table ett_log
@@ -157,7 +157,7 @@ db error: ERROR: permission denied for table ett_log
 
 skipif postgres
 connection c_ett user=ett_writer password=ett_pw
-statement error
+statement error (42P01)
 INSERT INTO ett_t VALUES (5, 'five');
 ----
 db error: ERROR: Table with name ett_log does not exist!<slt:ignore>

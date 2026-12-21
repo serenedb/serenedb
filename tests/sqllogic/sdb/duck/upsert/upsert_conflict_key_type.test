@@ -163,7 +163,7 @@ CREATE TABLE t8 (k VARCHAR COLLATE NOCASE PRIMARY KEY, n INTEGER);
 statement ok
 INSERT INTO t8 VALUES ('A', 0);
 
-statement error
+statement error (21000)
 INSERT INTO t8 SELECT 'a', 1 UNION ALL SELECT 'A', 1 ON CONFLICT DO UPDATE SET n = excluded.n;
 ----
 db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
@@ -179,7 +179,7 @@ INSERT INTO t8 SELECT '"b"'::JSON, 2 UNION ALL SELECT '"B"'::JSON, 2 ON CONFLICT
 statement ok
 INSERT OR IGNORE INTO t8 SELECT 'c', 3 UNION ALL SELECT 'C', 3;
 
-statement error
+statement error (21000)
 INSERT OR REPLACE INTO t8 SELECT 'd', 4 UNION ALL SELECT 'D', 4;
 ----
 db error: ERROR: ON CONFLICT DO UPDATE command cannot affect row a second time
@@ -459,7 +459,7 @@ INSERT INTO t7b SELECT k, s FROM t7b ON CONFLICT DO UPDATE SET k = 2 WHERE exclu
 2
 
 # a key that cannot be cast fails as in a plain INSERT
-statement error
+statement error (22P02)
 INSERT INTO t2 SELECT 'x', 1 ON CONFLICT DO NOTHING;
 ----
 <REGEX>:.*Could not convert string 'x' to INT32.*

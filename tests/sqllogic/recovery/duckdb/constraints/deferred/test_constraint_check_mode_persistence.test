@@ -47,7 +47,7 @@ statement ok
 INSERT INTO t VALUES (1, 2, 3);
 
 # serened words this error as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO t VALUES (1, 4, 5);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t_a_key"
@@ -55,7 +55,7 @@ DETAIL: Key (a)=(1) already exists.
 
 
 # as above
-statement error
+statement error (23505)
 INSERT INTO t VALUES (4, 2, 5);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t_b_key"
@@ -63,7 +63,7 @@ DETAIL: Key (b)=(2) already exists.
 
 
 # as above
-statement error
+statement error (23505)
 INSERT INTO t VALUES (4, 5, 3);
 ----
 db error: ERROR: duplicate key value violates unique constraint "t_pkey"

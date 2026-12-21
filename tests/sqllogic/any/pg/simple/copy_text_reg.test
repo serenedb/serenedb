@@ -43,7 +43,7 @@ statement ok
 CREATE TABLE copy_text_reg_oper (o regoper);
 
 
-statement error
+statement error (42883)
 COPY copy_text_reg_oper FROM '${__TEST_DIR__}/copy_text_reg_ops.txt' (FORMAT text);
 ----
 db error: ERROR: operator does not exist: @#@
@@ -53,7 +53,7 @@ statement ok
 CREATE TABLE copy_text_reg_operator (o regoperator);
 
 
-statement error
+statement error (22P02)
 COPY copy_text_reg_operator FROM '${__TEST_DIR__}/copy_text_reg_ops.txt' (FORMAT text);
 ----
 db error: ERROR: expected a left parenthesis

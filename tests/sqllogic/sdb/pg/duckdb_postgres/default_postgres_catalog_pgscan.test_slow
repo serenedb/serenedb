@@ -21,19 +21,19 @@ SELECT has_table_privilege(999999::oid, 'SELECT') AS t,
 t	s	i
 NULL	t	NULL
 
-statement error
+statement error (3F000)
 SELECT pg_schema_size(999999::BIGINT);
 ----
 db error: ERROR: schema with OID 999999 does not exist
 
 
-statement error
+statement error (0A000)
 CREATE SUBSCRIPTION pgdc_sub CONNECTION 'host=127.0.0.1 port=1' PUBLICATION pgdc_pub WITH (connect = false, slot_name = NONE);
 ----
 db error: ERROR: CREATE SUBSCRIPTION is not supported by a postgres catalog
 
 
-statement error
+statement error (0A000)
 REINDEX INDEX pgdc_missing_idx;
 ----
 db error: ERROR: REINDEX is not supported by a postgres catalog

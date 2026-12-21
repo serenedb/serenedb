@@ -1,22 +1,22 @@
-statement error
+statement error (0A000)
 CREATE PUBLICATION my_pub;
 ----
 db error: ERROR: CREATE PUBLICATION is not supported by SereneDB yet
 
 
-statement error
+statement error (0A000)
 CREATE PUBLICATION my_pub FOR ALL TABLES;
 ----
 db error: ERROR: CREATE PUBLICATION is not supported by SereneDB yet
 
 
-statement error
+statement error (0A000)
 CREATE PUBLICATION my_pub FOR TABLE my_table;
 ----
 db error: ERROR: CREATE PUBLICATION is not supported by SereneDB yet
 
 
-statement error
+statement error (0A000)
 CREATE PUBLICATION my_pub FOR TABLE public.t1, public.t2;
 ----
 db error: ERROR: CREATE PUBLICATION is not supported by SereneDB yet

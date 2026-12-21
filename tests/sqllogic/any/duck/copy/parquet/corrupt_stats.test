@@ -13,7 +13,7 @@ Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 excee
 
 # DUCKDB_ERROR: Data Corruption Error: Perfect hash aggregate: aggregate group 28800000001 exceeded total groups 4.
 skipif duckdb
-statement error
+statement error (XX001)
 SELECT a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/corrupt_stats.parquet' GROUP BY a;
 
 

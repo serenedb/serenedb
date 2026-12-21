@@ -178,7 +178,7 @@ columns
 {w}
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE tfr_s DROP COLUMN w;
 ----
 db error: ERROR: cannot drop column w of table tfr_s because other objects depend on it
@@ -186,7 +186,7 @@ DETAIL: trigger tfr_stmt on table tfr_s depends on column w of table tfr_s
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE tfr_u DROP COLUMN w;
 ----
 db error: ERROR: cannot drop column w of table tfr_u because other objects depend on it

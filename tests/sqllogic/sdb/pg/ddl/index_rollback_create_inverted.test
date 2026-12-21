@@ -47,7 +47,7 @@ n
 0
 
 
-statement error
+statement error (42P01)
 SELECT id FROM ixci_idx;
 ----
 db error: ERROR: Table with name ixci_idx does not exist!<slt:ignore>

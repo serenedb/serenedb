@@ -31,42 +31,42 @@ a
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SELECT * EXCLUDE (a) FROM ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SELECT COLUMNS(*) FROM ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SELECT COLUMNS('sec.*') FROM ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SUMMARIZE ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SELECT struct_pack(COLUMNS(*)) FROM ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SELECT * REPLACE (a + 1 AS a) FROM ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
@@ -89,7 +89,7 @@ GRANT INSERT, SELECT (id) ON ecde_kv TO ecde_reader;
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 INSERT OR REPLACE INTO ecde_kv VALUES (1, 11, 'uno');
 ----
 db error: ERROR: permission denied for table ecde_kv
@@ -100,7 +100,7 @@ GRANT UPDATE (v) ON ecde_kv TO ecde_reader;
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 INSERT OR REPLACE INTO ecde_kv VALUES (1, 11, 'uno');
 ----
 db error: ERROR: permission denied for table ecde_kv
@@ -132,7 +132,7 @@ REVOKE SELECT (id) ON ecde_kv FROM ecde_reader;
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 INSERT OR REPLACE INTO ecde_kv VALUES (1, 13, 'uno');
 ----
 db error: ERROR: permission denied for table ecde_kv
@@ -155,35 +155,35 @@ GRANT UPDATE (pub), DELETE ON ecde_sys TO ecde_reader;
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SELECT a, rowid FROM ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 SELECT a, ctid FROM ecde_t;
 ----
 db error: ERROR: permission denied for table ecde_t
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 UPDATE ecde_sys SET pub = 'changed' WHERE rowid = 1;
 ----
 db error: ERROR: permission denied for table ecde_sys
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 DELETE FROM ecde_sys WHERE rowid = 0;
 ----
 db error: ERROR: permission denied for table ecde_sys
 
 
 connection c_ecde user=ecde_reader password=ecde_pw
-statement error
+statement error (42501)
 DELETE FROM ecde_sys RETURNING ctid;
 ----
 db error: ERROR: permission denied for table ecde_sys

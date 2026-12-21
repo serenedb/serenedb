@@ -52,7 +52,7 @@ ALTER PROCEDURE dpw_clear() OWNER TO dpw_owner;
 
 onlyif postgres
 connection c_caller user=dpw_caller password=dpw_pw
-statement error
+statement error (42501)
 INSERT INTO dpw_ledger VALUES (1);
 ----
 db error: ERROR: permission denied for table dpw_ledger
@@ -60,7 +60,7 @@ db error: ERROR: permission denied for table dpw_ledger
 
 skipif postgres
 connection c_caller user=dpw_caller password=dpw_pw
-statement error
+statement error (42P01)
 INSERT INTO dpw_ledger VALUES (1);
 ----
 db error: ERROR: Table with name dpw_ledger does not exist!<slt:ignore>

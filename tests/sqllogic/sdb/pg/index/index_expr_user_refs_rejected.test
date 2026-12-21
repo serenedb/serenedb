@@ -14,7 +14,7 @@ statement ok
 CREATE TABLE kostya_t (id INT, s TEXT);
 
 
-statement error (?i)unsupported type.*can not be indexed
+statement error (42804) (?i)unsupported type.*can not be indexed
 CREATE INDEX vedernikoff_idx ON kostya_t USING inverted(id, (CAST(s AS babsky_kind)) clickclack_dict);
 
 

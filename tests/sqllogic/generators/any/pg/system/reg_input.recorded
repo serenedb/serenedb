@@ -1060,7 +1060,7 @@ b0e9c23ce50ff940	error	db error: ERROR: syntax error at or near "none"
 	procedure
 	NULL
 d76f583bd4a50539	error	db error: ERROR: syntax error at or near "none"
-d7e0becbf3244eb3	error	db error: ERROR: type "none" does not exist
+d7e0becbf3244eb3	error (42704)	db error: ERROR: type "none" does not exist
 84b2e7485fea39fe
 	procedure
 	NULL
@@ -1131,7 +1131,7 @@ d7e4b5c9e5f7fa56
 	oper
 	NULL
 6cbe9cbc3d682417	error	db error: ERROR: more than one operator named +
-e7566b790200615f	error	db error: ERROR: operator does not exist: +
+e7566b790200615f	error (42883)	db error: ERROR: operator does not exist: +
 88e475e5e05c5ec5
 	oper
 	||/
@@ -1141,12 +1141,12 @@ e7566b790200615f	error	db error: ERROR: operator does not exist: +
 110a34add3fa6cb0
 	oper
 	||/
-5fd27efaa45649f0	error	db error: ERROR: operator does not exist: ||/
+5fd27efaa45649f0	error (42883)	db error: ERROR: operator does not exist: ||/
 d5251f1d179f52a5
 	oper
 	NULL
 d6ec6a80962ed2ce	error	db error: ERROR: more than one operator named -
-9ef663c3e80f5346	error	db error: ERROR: operator does not exist: -
+9ef663c3e80f5346	error (42883)	db error: ERROR: operator does not exist: -
 7a82c1c19c7519fc
 	oper
 	NULL
@@ -1172,7 +1172,7 @@ daa166854a20d161
 18974520d63d1b75
 	operator
 	+(integer,integer)
-e5af3a047ba005cf	error	db error: ERROR: operator does not exist: +(int4,int4)
+e5af3a047ba005cf	error (42883)	db error: ERROR: operator does not exist: +(int4,int4)
 e853f1fa21ac454c
 	operator
 	NULL
@@ -1190,7 +1190,7 @@ f158c1fe403c42a2	error	db error: ERROR: missing argument\nHINT: Use NONE to deno
 7dff357a176f2b70
 	operator
 	-(NONE,integer)
-a71b2e259c70bb3c	error	db error: ERROR: operator does not exist: -(none,int4)
+a71b2e259c70bb3c	error (42883)	db error: ERROR: operator does not exist: -(none,int4)
 0fec8b69dc160608
 	operator
 	NULL
@@ -1270,7 +1270,7 @@ fc4d273b39922cce
 630ac5d5dc19c228
 	collation
 	ucs_basic
-34daba20228e704f	error	db error: ERROR: collation "ucs_basic" for encoding "UTF8" does not exist
+34daba20228e704f	error (42704)	db error: ERROR: collation "ucs_basic" for encoding "UTF8" does not exist
 61f0ce502a657b6a	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 93e69189c9704eca	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
 b4e114b46ee26ede
@@ -1280,15 +1280,15 @@ b1ef33e3901e5413	error	db error: ERROR: collation "nosuch" for encoding "UTF8" d
 87c30c0bed046441
 	config
 	english
-e1a207a790e07575	error	db error: ERROR: text search configuration "english" does not exist
+e1a207a790e07575	error (42704)	db error: ERROR: text search configuration "english" does not exist
 0b64b144b37570f3
 	config
 	english
-604e863e22295be3	error	db error: ERROR: text search configuration "pg_catalog.english" does not exist
+604e863e22295be3	error (42704)	db error: ERROR: text search configuration "pg_catalog.english" does not exist
 7530ad2eeef6f1ee
 	config
 	simple
-bc6948a29a840cd8	error	db error: ERROR: text search configuration "simple" does not exist
+bc6948a29a840cd8	error (42704)	db error: ERROR: text search configuration "simple" does not exist
 cf562b721c7de95e	error	db error: ERROR: invalid name syntax
 8a431c1345588ef1	error	db error: ERROR: text search configuration "nosuch" does not exist
 eb592b19f1627324	error	db error: ERROR: improper qualified name (too many dotted names): a.b.c.d
@@ -1296,15 +1296,15 @@ eb592b19f1627324	error	db error: ERROR: improper qualified name (too many dotted
 4ae9bc3dec877733
 	dictionary
 	simple
-068926fcd1597adf	error	db error: ERROR: text search dictionary "simple" does not exist
+068926fcd1597adf	error (42704)	db error: ERROR: text search dictionary "simple" does not exist
 93e38df7d2ec62e9
 	dictionary
 	simple
-aa4c1fdf4ad098b2	error	db error: ERROR: text search dictionary "pg_catalog.simple" does not exist
+aa4c1fdf4ad098b2	error (42704)	db error: ERROR: text search dictionary "pg_catalog.simple" does not exist
 dc02dea936829493
 	dictionary
 	english_stem
-ac39777900f11073	error	db error: ERROR: text search dictionary "english_stem" does not exist
+ac39777900f11073	error (42704)	db error: ERROR: text search dictionary "english_stem" does not exist
 bd7baaa9d12f4208	error	db error: ERROR: text search dictionary "nosuch.simple" does not exist
 c81049f173029609	error	db error: ERROR: text search dictionary "public.nosuch" does not exist
 48b1864968be57c9	error	db error: ERROR: invalid name syntax
@@ -1422,7 +1422,7 @@ a94dc1c051f72c8d
 	regconfig
 	-
 4021ac503fea4cb9	error	db error: ERROR: more than one operator named -
-3fe3e9694a0bad6b	error	db error: ERROR: operator does not exist: -
+3fe3e9694a0bad6b	error (42883)	db error: ERROR: operator does not exist: -
 9fbddf5a6f826cf2	error	db error: ERROR: expected a left parenthesis
 19c600a2cb0371e2
 	table_as_proc	table_as_type	table_as_dictionary

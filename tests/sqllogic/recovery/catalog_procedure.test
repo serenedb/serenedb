@@ -46,7 +46,7 @@ i
 
 
 connection after_crash
-statement error
+statement error (42809)
 SELECT append_seven();
 ----
 db error: ERROR: append_seven() is a procedure
@@ -54,7 +54,7 @@ HINT: To call a procedure, use CALL.
 
 
 connection after_crash
-statement error
+statement error (42809)
 DROP FUNCTION append_seven();
 ----
 db error: ERROR: append_seven() is not a function

@@ -17,7 +17,7 @@ CREATE TABLE unit (
 )
 
 # Attempting to use implicit type on a standard column
-statement error
+statement error (42601)
 CREATE TABLE tbl (
     foo,
     bar GENERATED ALWAYS AS (foo+1)

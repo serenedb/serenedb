@@ -33,7 +33,7 @@ COPY oor_tiny FROM '${__TEST_DIR__}/oor_tiny_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT 300::SMALLINT AS a) TO '${__TEST_DIR__}/oor_tiny_high.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_tiny FROM '${__TEST_DIR__}/oor_tiny_high.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -42,7 +42,7 @@ db error: ERROR: incorrect binary data format
 statement ok
 COPY (SELECT -129::SMALLINT AS a) TO '${__TEST_DIR__}/oor_tiny_low.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_tiny FROM '${__TEST_DIR__}/oor_tiny_low.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -57,7 +57,7 @@ COPY oor_utiny FROM '${__TEST_DIR__}/oor_utiny_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT -1::SMALLINT AS a) TO '${__TEST_DIR__}/oor_utiny_neg.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_utiny FROM '${__TEST_DIR__}/oor_utiny_neg.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -66,7 +66,7 @@ db error: ERROR: incorrect binary data format
 statement ok
 COPY (SELECT 256::SMALLINT AS a) TO '${__TEST_DIR__}/oor_utiny_high.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_utiny FROM '${__TEST_DIR__}/oor_utiny_high.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -81,7 +81,7 @@ COPY oor_usmall FROM '${__TEST_DIR__}/oor_usmall_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT 70000 AS a) TO '${__TEST_DIR__}/oor_usmall_high.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_usmall FROM '${__TEST_DIR__}/oor_usmall_high.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -90,7 +90,7 @@ db error: ERROR: incorrect binary data format
 statement ok
 COPY (SELECT -1 AS a) TO '${__TEST_DIR__}/oor_usmall_neg.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_usmall FROM '${__TEST_DIR__}/oor_usmall_neg.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -105,7 +105,7 @@ COPY oor_uint FROM '${__TEST_DIR__}/oor_uint_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT -1::BIGINT AS a) TO '${__TEST_DIR__}/oor_uint_neg.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_uint FROM '${__TEST_DIR__}/oor_uint_neg.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -114,7 +114,7 @@ db error: ERROR: incorrect binary data format
 statement ok
 COPY (SELECT 4294967296::BIGINT AS a) TO '${__TEST_DIR__}/oor_uint_high.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_uint FROM '${__TEST_DIR__}/oor_uint_high.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -129,7 +129,7 @@ COPY oor_dec FROM '${__TEST_DIR__}/oor_dec_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT 1000.00::DECIMAL(7, 2) AS a) TO '${__TEST_DIR__}/oor_dec_high.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_dec FROM '${__TEST_DIR__}/oor_dec_high.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value 1000.00 to DECIMAL(5,2)
@@ -138,7 +138,7 @@ db error: ERROR: Could not cast value 1000.00 to DECIMAL(5,2)
 statement ok
 COPY (SELECT -12345.67::DECIMAL(7, 2) AS a) TO '${__TEST_DIR__}/oor_dec_low.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_dec FROM '${__TEST_DIR__}/oor_dec_low.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value -12345.67 to DECIMAL(5,2)
@@ -153,7 +153,7 @@ COPY oor_wide_dec FROM '${__TEST_DIR__}/oor_wide_dec_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT 1000000000000000000.00::DECIMAL(25, 2) AS a) TO '${__TEST_DIR__}/oor_wide_dec_high.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_wide_dec FROM '${__TEST_DIR__}/oor_wide_dec_high.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value 1000000000000000000.00 to DECIMAL(20,2)
@@ -162,7 +162,7 @@ db error: ERROR: Could not cast value 1000000000000000000.00 to DECIMAL(20,2)
 statement ok
 COPY (SELECT TIMESTAMP '3000-01-01 00:00:00' AS a) TO '${__TEST_DIR__}/oor_ts_ns_high.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_ts_ns FROM '${__TEST_DIR__}/oor_ts_ns_high.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -171,7 +171,7 @@ db error: ERROR: incorrect binary data format
 statement ok
 COPY (SELECT TIMESTAMP '1600-01-01 00:00:00' AS a) TO '${__TEST_DIR__}/oor_ts_ns_low.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_ts_ns FROM '${__TEST_DIR__}/oor_ts_ns_low.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -180,7 +180,7 @@ db error: ERROR: incorrect binary data format
 statement ok
 COPY (SELECT TIMESTAMPTZ '3000-01-01 00:00:00+00' AS a) TO '${__TEST_DIR__}/oor_tz_ns_high.bin' (FORMAT binary);
 
-statement error
+statement error (22P03)
 COPY oor_tz_ns FROM '${__TEST_DIR__}/oor_tz_ns_high.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -198,7 +198,7 @@ CREATE TABLE oor_date (a DATE);
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\010\000\000\000\024\364\153\004\000\377\377' > $__TEST_DIR__/oor_time_25h.bin
 
-statement error
+statement error (22P03)
 COPY oor_time FROM '${__TEST_DIR__}/oor_time_25h.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -207,7 +207,7 @@ db error: ERROR: incorrect binary data format
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\014\000\000\000\000\000\000\000\000\000\001\031\100\377\377' > $__TEST_DIR__/oor_timetz_zone.bin
 
-statement error
+statement error (22P03)
 COPY oor_timetz FROM '${__TEST_DIR__}/oor_timetz_zone.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -216,7 +216,7 @@ db error: ERROR: incorrect binary data format
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\004\177\377\375\170\377\377' > $__TEST_DIR__/oor_date_high.bin
 
-statement error
+statement error (22P03)
 COPY oor_date FROM '${__TEST_DIR__}/oor_date_high.bin' (FORMAT binary);
 ----
 db error: ERROR: incorrect binary data format
@@ -228,7 +228,7 @@ CREATE TABLE oor_ts_s (a TIMESTAMP_S);
 system ok
 printf 'PGCOPY\n\377\r\n\000\000\000\000\000\000\000\000\000\000\001\000\000\000\010\177\377\377\377\377\377\377\376\377\377' > $__TEST_DIR__/oor_ts_s_high.bin
 
-statement error
+statement error (22008)
 COPY oor_ts_s FROM '${__TEST_DIR__}/oor_ts_s_high.bin' (FORMAT binary);
 ----
 db error: ERROR: timestamp out of range
@@ -246,7 +246,7 @@ COPY oor_small_dec FROM '${__TEST_DIR__}/oor_small_dec_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT 123.4::DECIMAL(4, 1) AS a) TO '${__TEST_DIR__}/oor_small_dec_high.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_small_dec FROM '${__TEST_DIR__}/oor_small_dec_high.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value 123.4 to DECIMAL(3,1)
@@ -264,7 +264,7 @@ COPY oor_dec18 FROM '${__TEST_DIR__}/oor_dec18_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT 1000000000000000000::DECIMAL(19, 0) AS a) TO '${__TEST_DIR__}/oor_dec18_high.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_dec18 FROM '${__TEST_DIR__}/oor_dec18_high.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value 1000000000000000000 to DECIMAL(18,0)
@@ -273,7 +273,7 @@ db error: ERROR: Could not cast value 1000000000000000000 to DECIMAL(18,0)
 statement ok
 COPY (SELECT -1000000000000000000::DECIMAL(19, 0) AS a) TO '${__TEST_DIR__}/oor_dec18_low.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_dec18 FROM '${__TEST_DIR__}/oor_dec18_low.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value -1000000000000000000 to DECIMAL(18,0)
@@ -291,7 +291,7 @@ COPY oor_dec38 FROM '${__TEST_DIR__}/oor_dec38_ok.bin' (FORMAT binary);
 statement ok
 COPY (SELECT 100000000000000000000000000000000000000::HUGEINT AS a) TO '${__TEST_DIR__}/oor_dec38_high.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_dec38 FROM '${__TEST_DIR__}/oor_dec38_high.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value 100000000000000000000000000000000000000 to DECIMAL(38,0)
@@ -300,7 +300,7 @@ db error: ERROR: Could not cast value 100000000000000000000000000000000000000 to
 statement ok
 COPY (SELECT -100000000000000000000000000000000000000::HUGEINT AS a) TO '${__TEST_DIR__}/oor_dec38_low.bin' (FORMAT binary);
 
-statement error
+statement error (22003)
 COPY oor_dec38 FROM '${__TEST_DIR__}/oor_dec38_low.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value -100000000000000000000000000000000000000 to DECIMAL(38,0)
@@ -358,31 +358,31 @@ printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\0
 system ok
 printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\000\000\010\000\000\000\000\360\000\000\000\377\377' > $__TEST_DIR__/oor_num_ninf.bin
 
-statement error
+statement error (22003)
 COPY oor_num_dec FROM '${__TEST_DIR__}/oor_num_inf.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value Infinity to DECIMAL(10,2)
 
 
-statement error
+statement error (22003)
 COPY oor_num_dec FROM '${__TEST_DIR__}/oor_num_ninf.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value -Infinity to DECIMAL(10,2)
 
 
-statement error
+statement error (0A000)
 COPY oor_num_huge FROM '${__TEST_DIR__}/oor_num_ninf.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value -Infinity to type INT128
 
 
-statement error
+statement error (0A000)
 COPY oor_num_uhuge FROM '${__TEST_DIR__}/oor_num_inf.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value Infinity to type UINT128
 
 
-statement error
+statement error (0A000)
 COPY oor_num_ubig FROM '${__TEST_DIR__}/oor_num_inf.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value Infinity to type UINT64
@@ -391,13 +391,13 @@ db error: ERROR: Failed to cast decimal value Infinity to type UINT64
 system ok
 printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\000\000\010\000\000\000\000\300\000\000\000\377\377' > $__TEST_DIR__/oor_num_nan.bin
 
-statement error
+statement error (0A000)
 COPY oor_num_dec FROM '${__TEST_DIR__}/oor_num_nan.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value NaN to DECIMAL(10,2)
 
 
-statement error
+statement error (0A000)
 COPY oor_num_huge FROM '${__TEST_DIR__}/oor_num_nan.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value NaN to type INT128
@@ -416,19 +416,19 @@ CREATE TABLE oor_num_dec38 (a DECIMAL(38, 0));
 system ok
 printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\000\000\034\000\012\000\011\000\000\000\000\001T\013\007\032$\003\252\022\032\030\301\021\377\020\335\032\245\005\332\377\377' > $__TEST_DIR__/oor_num_wrap.bin
 
-statement error
+statement error (22003)
 COPY oor_num_dec38 FROM '${__TEST_DIR__}/oor_num_wrap.bin' (FORMAT binary);
 ----
 db error: ERROR: Could not cast value 340282366920938463463374607431768211498 to DECIMAL(38,0)
 
 
-statement error
+statement error (22003)
 COPY oor_num_huge FROM '${__TEST_DIR__}/oor_num_wrap.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value 340282366920938463463374607431768211498 to type INT128
 
 
-statement error
+statement error (22003)
 COPY oor_num_uhuge FROM '${__TEST_DIR__}/oor_num_wrap.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value 340282366920938463463374607431768211498 to type UINT128
@@ -443,7 +443,7 @@ COPY oor_num_uhuge FROM '${__TEST_DIR__}/oor_num_umax.bin' (FORMAT binary);
 system ok
 printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\000\000\034\000\012\000\011\000\000\000\000\001T\013\007\032$\003\252\022\032\030\301\021\377\020\335\032\245\005\260\377\377' > $__TEST_DIR__/oor_num_umax1.bin
 
-statement error
+statement error (22003)
 COPY oor_num_uhuge FROM '${__TEST_DIR__}/oor_num_umax1.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value 340282366920938463463374607431768211456 to type UINT128
@@ -458,7 +458,7 @@ COPY oor_num_huge FROM '${__TEST_DIR__}/oor_num_hmin.bin' (FORMAT binary);
 system ok
 printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\000\000\034\000\012\000\011@\000\000\000\000\252\005\203 \232\001\325\011\015\014`\034\207\033\366 \332\026a\377\377' > $__TEST_DIR__/oor_num_hmin1.bin
 
-statement error
+statement error (22003)
 COPY oor_num_huge FROM '${__TEST_DIR__}/oor_num_hmin1.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value -170141183460469231731687303715884105729 to type INT128
@@ -467,7 +467,7 @@ db error: ERROR: Failed to cast decimal value -170141183460469231731687303715884
 system ok
 printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\000\000\012\000\001\000d\000\000\000\000\000\001\377\377' > $__TEST_DIR__/oor_num_e400.bin
 
-statement error
+statement error (22003)
 COPY oor_num_huge FROM '${__TEST_DIR__}/oor_num_e400.bin' (FORMAT binary);
 ----
 db error: ERROR: Failed to cast decimal value 10000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000 to type INT128
@@ -476,7 +476,7 @@ db error: ERROR: Failed to cast decimal value 1000000000000000000000000000000000
 system ok
 printf 'PGCOPY\012\377\015\012\000\000\000\000\000\000\000\000\000\000\001\000\000\000\012\000\001\000\000\000\000\000\000\047\020\377\377' > $__TEST_DIR__/oor_num_group.bin
 
-statement error
+statement error (22P03)
 COPY oor_num_huge FROM '${__TEST_DIR__}/oor_num_group.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid digit in external "numeric" value

@@ -5,7 +5,7 @@ control substitution on
 # description: Test basic parquet reading
 
 # Exception on missing file
-statement error
+statement error (58P01)
 SELECT * FROM parquet_scan('does_not_exist')
 ----
 <REGEX>:.*No files found.*
@@ -243,5 +243,5 @@ SELECT FIRST(comments) OVER w, LAST(comments) OVER w FROM userdata1 WINDOW w AS 
 ----
 1E+02	(empty)
 
-statement error
+statement error (22P04)
 SELECT * FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/broken-arrow.parquet')

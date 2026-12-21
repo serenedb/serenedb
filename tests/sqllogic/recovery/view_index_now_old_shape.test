@@ -53,7 +53,7 @@ id	body
 
 
 connection after_crash
-statement error
+statement error (42P17)
 CREATE INDEX vinos_new ON vinos_recent USING inverted (id, body) INCLUDE (id, body)
 WITH (reindex_interval = 0, compaction_interval = 0);
 ----
@@ -82,7 +82,7 @@ INSERT INTO vinos_src VALUES (3, 'three', now());
 
 
 connection after_second_crash
-statement error
+statement error (42P17)
 REINDEX INDEX vinos_idx;
 ----
 db error: ERROR: functions in the definition of an indexed view must be marked IMMUTABLE

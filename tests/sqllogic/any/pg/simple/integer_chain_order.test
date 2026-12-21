@@ -28,10 +28,10 @@ SELECT c + 2147483646 + (-10) AS r FROM ico
 r
 2147483637
 
-statement error (integer out of range|Overflow in addition)
+statement error (22003) (integer out of range|Overflow in addition)
 SELECT c + 2147483647 + (-10) FROM ico
 
-statement error (integer out of range|Overflow in multiplication)
+statement error (22003) (integer out of range|Overflow in multiplication)
 SELECT c * 2147483647 * 2 * 0 FROM ico
 
 statement ok

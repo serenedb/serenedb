@@ -7,28 +7,28 @@ statement ok
 insert into q values (1,1),(2,2);
 
 # the pattern may not be empty
-statement error
+statement error (42601)
 SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN () DEFINE A as true)
 ----
 <REGEX>:.*syntax error.*
 
 
 # an empty MATCH_RECOGNIZE is not a table reference
-statement error
+statement error (42601)
 SELECT 1 FROM q MATCH_RECOGNIZE()
 ----
 <REGEX>:.*syntax error.*
 
 
 # MEASURES entries require an alias
-statement error
+statement error (42601)
 SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i PATTERN (A) DEFINE A as true)
 ----
 <REGEX>:.*syntax error.*
 
 
 # DEFINE entries require a body
-statement error
+statement error (42601)
 SELECT 1 FROM q MATCH_RECOGNIZE(MEASURES i AS x PATTERN (A) DEFINE A)
 ----
 <REGEX>:.*syntax error.*

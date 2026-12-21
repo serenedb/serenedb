@@ -82,7 +82,7 @@ statement ok
 CREATE TRIGGER trg_fail AFTER DELETE ON strict_target FOR EACH STATEMENT
     INSERT INTO strict_log VALUES (999);
 
-statement error
+statement error (23505)
 DELETE FROM strict_target;
 
 query

@@ -78,5 +78,5 @@ SELECT renamed FROM (SELECT #1 AS renamed FROM (VALUES (42)) AS t(a));
 ----
 42
 
-statement error Positional reference 3 out of range
+statement error (42P10) Positional reference 3 out of range
 SELECT subtract_args(#3, #1) FROM (VALUES (10, 3)) AS t(y, x);

@@ -102,7 +102,7 @@ drinks	24.0000
 dry food	9.5000
 fresh food	58.5000
 
-statement error
+statement error (42803)
 SELECT * FROM categories GROUP BY ()
 ----
 <REGEX>:.*must appear in the GROUP BY.*

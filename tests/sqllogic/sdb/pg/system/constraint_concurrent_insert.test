@@ -17,7 +17,7 @@ ALTER TABLE cci ALTER COLUMN b SET NOT NULL
 
 
 connection s2
-statement error
+statement error (40001)
 INSERT INTO cci VALUES (2, NULL)
 ----
 db error: ERROR: table "cci" was altered by a concurrent transaction
@@ -59,7 +59,7 @@ ALTER TABLE cci ADD CONSTRAINT cci_a_pos CHECK (a > 0)
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: table "cci" was altered by a concurrent transaction
@@ -67,7 +67,7 @@ HINT: Retry the transaction.
 
 
 connection s2
-statement error
+statement error (23514)
 INSERT INTO cci VALUES (-1, 4)
 ----
 db error: ERROR: CHECK constraint failed on table "cci" with expression CHECK((a > 0))

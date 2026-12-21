@@ -14,7 +14,7 @@ CREATE SEQUENCE values_guard;
 statement ok
 SET disabled_optimizers='compressed_materialization';
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT count(*) FROM values_input a, values_input b JOIN LATERAL (VALUES (a.v+nextval('values_guard')),(-1)) ss(x) ON b.v=ss.x;
 ----
 <REGEX>:.*EXPLAIN \(SQL\) cannot render this query: VALUES with input requires nonvolatile, nonthrowing expressions.*
@@ -22,7 +22,7 @@ EXPLAIN (SQL) SELECT count(*) FROM values_input a, values_input b JOIN LATERAL (
 
 # Export rejection must not advance the sequence.
 
-statement error
+statement error (55000)
 SELECT currval('values_guard');
 ----
 <REGEX>:.*sequence is not yet defined.*

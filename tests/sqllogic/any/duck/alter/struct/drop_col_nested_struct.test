@@ -19,7 +19,7 @@ SELECT * FROM test
 (84,"(2)")
 
 # does not exists
-statement error does not exist
+statement error (42703) does not exist
 ALTER TABLE test DROP COLUMN s.s2.v1
 
 # this just gets ignored

@@ -48,7 +48,7 @@ NULL
 4
 
 # hence this does not work: "b" is from the second query
-statement error
+statement error (42703)
 SELECT b FROM (SELECT * FROM test UNION SELECT * FROM test2) res ORDER BY 1;
 ----
 <REGEX>:.*Referenced column.*not found.*
@@ -107,7 +107,7 @@ NULL	1
 1	3
 
 # if expressions are ambiguous as well, throw an error
-statement error
+statement error (42702)
 SELECT 1, a+1 FROM test UNION SELECT a+1, 1 FROM test ORDER BY a+1;
 ----
 <REGEX>:.*Ambiguous reference to column.*
@@ -168,7 +168,7 @@ NULL
 4
 
 # out of range constant reference
-statement error
+statement error (42P10)
 SELECT a FROM test UNION SELECT b FROM test2 ORDER BY 2;
 ----
 <REGEX>:.*ORDER term out of range.*

@@ -31,7 +31,7 @@ statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.test;
 
 # we can create a table with invalid iceberg types, but they get converted to valid iceberg types.
-statement error
+statement error (0A000)
 create table my_datalake.default_${__DATABASE__}.test (int_col UTINYINT, long_col UINT32, string_col varchar);
 ----
 <REGEX>:.*Column type UTINYINT is not a valid Iceberg Type.*
@@ -48,7 +48,7 @@ long_col	BIGINT
 string_col	VARCHAR
 
 # try inserting uint32 into integer column
-statement error
+statement error (22003)
 insert into my_datalake.default_${__DATABASE__}.test values (4294967295::UINT32, null, null);
 ----
 <REGEX>:.*out of range for the destination type INT32.*
@@ -151,7 +151,7 @@ insert into my_datalake.default_${__DATABASE__}.test_upcasting select smallint, 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.test_upcasting select NULL, uint from test_all_types();
 
-statement error
+statement error (22003)
 insert into my_datalake.default_${__DATABASE__}.test_upcasting select NULL, ubigint from test_all_types();
 ----
 <REGEX>:.*out of range for the destination type INT64.*

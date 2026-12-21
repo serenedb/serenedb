@@ -17,7 +17,7 @@ statement ok
 ALTER TABLE unit ADD COLUMN rowid INTEGER;
 
 # Cant create a generated column named 'rowid' that also tries to reference the 'rowid' system column
-statement error
+statement error (42P17)
 CREATE TABLE tbl (
 	price INTEGER,
 	rowid BIGINT GENERATED ALWAYS AS (rowid) VIRTUAL

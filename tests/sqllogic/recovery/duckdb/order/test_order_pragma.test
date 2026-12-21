@@ -31,25 +31,25 @@ SELECT a FROM test ORDER BY a
 statement ok
 PRAGMA default_order='ASC'
 
-statement error
+statement error (42601)
 PRAGMA default_order())
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (22023)
 PRAGMA default_order='UNKNOWN'
 ----
 <REGEX>:.*Unrecognized parameter for option.*
 
 
-statement error
+statement error (42601)
 PRAGMA default_order=UNKNOWN)
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (42601)
 PRAGMA default_order=3)
 ----
 <REGEX>:.*syntax error.*

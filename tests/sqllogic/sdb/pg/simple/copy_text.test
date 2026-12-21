@@ -202,7 +202,7 @@ statement ok
 SET xmloption = document;
 
 
-statement error
+statement error (2200M)
 COPY xml_dst FROM '${__TEST_DIR__}/copy_text_xml.txt' (FORMAT text);
 ----
 db error: ERROR: invalid XML document
@@ -251,7 +251,7 @@ COPY (SELECT ('1' || chr(9) || '340282366920938463463374607431768211456' || chr(
 TO '${__TEST_DIR__}/copy_text_huge_bad.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22003)
 COPY huge_dst FROM '${__TEST_DIR__}/copy_text_huge_bad.txt' (FORMAT text);
 ----
 db error: ERROR: value "340282366920938463463374607431768211456" is out of range for type uhugeint
@@ -293,19 +293,19 @@ statement ok
 COPY (SELECT 'x'::BLOB) TO '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT BLOB);
 
 
-statement error
+statement error (22007)
 COPY copy_text_ts (s) FROM '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type timestamp: "x"
 
 
-statement error
+statement error (22007)
 COPY copy_text_ts (m) FROM '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type timestamp: "x"
 
 
-statement error
+statement error (22007)
 COPY copy_text_ts (n) FROM '${__TEST_DIR__}/copy_text_ts_bad.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type timestamp: "x"

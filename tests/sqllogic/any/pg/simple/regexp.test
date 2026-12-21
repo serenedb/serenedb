@@ -360,43 +360,43 @@ count
 0
 
 
-statement error
+statement error (2201B)
 SELECT regexp_match(txt, '(') FROM regexp_match_rows
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
 
 
-statement error
+statement error (2201B)
 SELECT 'abc' ~ '('
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
 
 
-statement error
+statement error (2201B)
 SELECT txt ~ p FROM regexp_match_rows, (VALUES ('(')) AS t(p)
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
 
 
-statement error
+statement error (2201B)
 SELECT regexp_replace('abc', '(', 'x')
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
 
 
-statement error
+statement error (2201B)
 SELECT regexp_split_to_array('abc', '(')
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
 
 
-statement error
+statement error (2201B)
 SELECT substring('abc' from '(')
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
 
 
-statement error
+statement error (2201B)
 SELECT 'abc' SIMILAR TO '('
 ----
 db error: ERROR: invalid regular expression: <slt:ignore>
@@ -416,7 +416,7 @@ r
 NULL
 
 
-statement error
+statement error (22012)
 SELECT regexp_instr('abc', (1 / 0)::text);
 ----
 db error: ERROR: <slt:ignore>

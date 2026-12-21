@@ -25,7 +25,7 @@ SELECT * FROM dates ORDER BY 1
 2019-08-25
 
 # nothing matches the glob
-statement error
+statement error (42601)
 COPY dates FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/glob/*/a*a.csv', auto_detect=1)
 ----
 <slt:ignore>syntax error at or near "'<slt:ignore>/csv/glob/*/a*a.csv'"<slt:ignore>

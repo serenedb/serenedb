@@ -38,7 +38,7 @@ statement ok
 ALTER SCHEMA srr_b RENAME TO srr_x;
 
 connection s2
-statement error
+statement error (40001)
 ALTER SCHEMA srr_b RENAME TO srr_y;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "srr_b"

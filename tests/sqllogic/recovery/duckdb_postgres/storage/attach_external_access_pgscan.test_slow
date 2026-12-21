@@ -17,5 +17,5 @@ DETACH pg_admin_${__DATABASE__};
 statement ok
 SET enable_external_access=false
 
-statement error disabled through configuration
+statement error (42501) disabled through configuration
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS simple (TYPE POSTGRES)

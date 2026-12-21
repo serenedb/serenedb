@@ -19,7 +19,7 @@ SELECT * FROM test
 ("(2,2)")
 
 # already exists
-statement error already exists
+statement error (42701) already exists
 ALTER TABLE test RENAME COLUMN s.s2.v2 TO i
 
 # rename the entire struct
@@ -60,7 +60,7 @@ statement ok
 INSERT INTO test_default_parent DEFAULT VALUES
 
 # the default still names field s2, which no longer casts to the column's type: https://github.com/serenedb/serenedb/issues/3668
-statement error
+statement error (42846)
 ALTER TABLE test_default_parent RENAME s.s2 TO x
 ----
 db error: ERROR: STRUCT to STRUCT cast must have at least one matching member, inputs are (STRUCT(s2 STRUCT(a INTEGER, b INTEGER))) and (STRUCT(x STRUCT(a INTEGER, b INTEGER)))

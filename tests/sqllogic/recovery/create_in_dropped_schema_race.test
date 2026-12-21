@@ -28,7 +28,7 @@ DROP SCHEMA cids_s1;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s1" has been deleted
@@ -50,7 +50,7 @@ DROP SCHEMA cids_s2 CASCADE;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s2" has been deleted
@@ -82,7 +82,7 @@ COMMIT;
 
 
 connection b
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "cids_s3" because a dependency was created after the transaction started
@@ -113,7 +113,7 @@ DROP TABLE cids_s4.t;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s4" has been deleted
@@ -144,7 +144,7 @@ DROP SCHEMA cids_s5 CASCADE;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s5" has been deleted
@@ -179,7 +179,7 @@ DROP TRIGGER cids_trg ON cids_t;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_t" has been deleted
@@ -220,7 +220,7 @@ DROP TABLE cids_s8.t;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_s8" has been deleted
@@ -294,7 +294,7 @@ CREATE TABLE cids_dep_t (y INT);
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "cids_dep_t" has been deleted
@@ -335,7 +335,7 @@ ALTER TABLE cids_key_p ADD COLUMN w INT;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, constraint "cids_key_p_pkey" of "cids_key_p" was changed by another transaction
@@ -376,7 +376,7 @@ ALTER TABLE cids_ren_u ADD COLUMN w INT;
 
 
 connection a
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "cids_ren_u" by another transaction

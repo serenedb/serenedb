@@ -56,7 +56,7 @@ DROP TABLE makak;
 
 
 # TRUNCATE non-existent table
-statement error
+statement error (42P01)
 TRUNCATE does_not_exist;
 ----
 db error: ERROR: Table with name does_not_exist does not exist!
@@ -70,7 +70,7 @@ CREATE TABLE vedernikoff_base (id INTEGER PRIMARY KEY, val TEXT);
 statement ok
 CREATE VIEW vedernikoff_view AS SELECT * FROM vedernikoff_base;
 
-statement error
+statement error (42809)
 TRUNCATE vedernikoff_view;
 ----
 db error: ERROR: Can only delete from base table
@@ -454,7 +454,7 @@ INSERT INTO babsky VALUES (1, 'a');
 statement ok
 INSERT INTO gayazov VALUES (1, 'c');
 
-statement error Table with name truncate_missing_table does not exist
+statement error (42P01) Table with name truncate_missing_table does not exist
 TRUNCATE babsky, truncate_missing_table;
 
 query

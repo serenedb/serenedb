@@ -21,10 +21,10 @@ DROP TABLE palindromes;
 
 # test incorrect syntax
 
-statement error
+statement error (42883)
 SELECT list_reverse()
 
-statement error
+statement error (42883)
 SELECT list_reverse(*)
 
 statement error

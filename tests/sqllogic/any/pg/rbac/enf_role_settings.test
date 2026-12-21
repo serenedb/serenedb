@@ -20,7 +20,7 @@ ers_quas, public
 
 skipif serenedb
 connection c_ved user=ers_vedernikoff password=ers_pw
-statement error
+statement error (42501)
 ALTER ROLE ers_vedernikoff SET session_replication_role = replica;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"
@@ -28,7 +28,7 @@ db error: ERROR: permission denied to set parameter "session_replication_role"
 
 onlyif serenedb
 connection c_ved user=ers_vedernikoff password=ers_pw
-statement error
+statement error (42501)
 ALTER ROLE ers_vedernikoff SET session_replication_role = replica;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"
@@ -59,7 +59,7 @@ origin
 
 skipif serenedb
 connection c_ved_reset user=ers_vedernikoff password=ers_pw
-statement error
+statement error (42501)
 ALTER ROLE ers_vedernikoff RESET session_replication_role;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"
@@ -67,7 +67,7 @@ db error: ERROR: permission denied to set parameter "session_replication_role"
 
 onlyif serenedb
 connection c_ved_reset user=ers_vedernikoff password=ers_pw
-statement error
+statement error (42501)
 ALTER ROLE ers_vedernikoff RESET session_replication_role;
 ----
 db error: ERROR: permission denied to set parameter "session_replication_role"
@@ -139,7 +139,7 @@ CREATE ROLE ers_other;
 
 
 connection c_ved user=ers_vedernikoff password=ers_pw
-statement error
+statement error (42501)
 ALTER ROLE ers_other SET work_mem = '1MB';
 ----
 db error: ERROR: permission denied to alter role
@@ -147,14 +147,14 @@ DETAIL: Only roles with the CREATEROLE attribute and the ADMIN option on role "e
 
 
 onlyif postgres
-statement error
+statement error (42601)
 ALTER ROLE ALL WITH LOGIN;
 ----
 db error: ERROR: syntax error at or near "WITH"
 
 
 skipif postgres
-statement error
+statement error (42601)
 ALTER ROLE ALL WITH LOGIN;
 ----
 db error: ERROR: syntax error at or near "ALL"

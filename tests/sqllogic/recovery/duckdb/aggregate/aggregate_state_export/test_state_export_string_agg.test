@@ -61,7 +61,7 @@ SELECT finalize(combine(
 3|4|5|0|1|2
 
 # combining two states with different separators is an error
-statement error different parameters
+statement error (42804) different parameters
 SELECT finalize(combine(
 	(SELECT string_agg(d, '|') EXPORT_STATE FROM dummy WHERE d < 3),
 	(SELECT string_agg(d, '-') EXPORT_STATE FROM dummy WHERE d >= 3 AND d < 6)))
@@ -110,22 +110,22 @@ FROM dummy GROUP BY g ORDER BY g;
 ----
 
 # combining states reconstructed with different separators is an error
-statement error different parameters
+statement error (42804) different parameters
 SELECT finalize(combine(
 	to_aggregate_state(string_agg(d, '-') EXPORT_STATE, 'string_agg', ['VARCHAR', 'VARCHAR'], [NULL, '-']),
 	string_agg(d, '|') EXPORT_STATE)) FROM dummy;
 
 # a constant parameters list of the wrong length is an error
-statement error exactly one entry per argument
+statement error (22023) exactly one entry per argument
 SELECT to_aggregate_state(string_agg(d, '-') EXPORT_STATE, 'string_agg', ['VARCHAR', 'VARCHAR'], [NULL, NULL, '-']) FROM dummy;
 
 # the constant parameters must be a list
-statement error must be a list
+statement error (22023) must be a list
 SELECT to_aggregate_state(string_agg(d, '-') EXPORT_STATE, 'string_agg', ['VARCHAR', 'VARCHAR'], {'1': '-'}) FROM dummy;
 
 # the state (including the separator) can be persisted - finalize re-binds from the stored type
 # the import dropped DuckDB's load of a new database, so this part runs in the same database and finds the table above
-statement error
+statement error (42P07)
 create table dummy as select range % 10 g, range d from range(100);
 ----
 db error: ERROR: relation "dummy" already exists

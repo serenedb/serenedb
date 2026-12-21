@@ -29,7 +29,7 @@ SELECT datediff('week', DATE '5881580-07-10', DATE '-5877641-06-25');
 
 # Bug fix: datediff('microsecond') for dates used unchecked int64 subtraction
 # which silently overflowed and returned a negative number for a positive range
-statement error Overflow
+statement error (22003) Overflow
 SELECT datediff('microsecond', DATE '-290000-01-01', DATE '290000-01-01');
 
 # Microseconds should work for smaller date ranges

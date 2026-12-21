@@ -12,7 +12,7 @@ WHERE path_in_schema = 'x'
 ----
 0	8	0
 
-statement error
+statement error (22P04)
 SELECT count(*) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/parquet_column_num_values_mismatch.parquet') WHERE x = 3
 ----
 <slt:ignore>metadata is corrupt. Column has 0 values but row group has 8 rows<slt:ignore>
@@ -22,7 +22,7 @@ SELECT count(*) FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing
 statement ok
 PRAGMA disable_optimizer
 
-statement error
+statement error (22P04)
 SELECT x FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/parquet_column_num_values_mismatch.parquet')
 ----
 <REGEX>:.*Failed to read file .*metadata is corrupt. Column has 0 values but row group has 8 rows.*

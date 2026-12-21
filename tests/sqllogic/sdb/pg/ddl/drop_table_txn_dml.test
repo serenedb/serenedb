@@ -21,7 +21,7 @@ DROP TABLE dtx;
 statement ok
 COMMIT;
 
-statement error
+statement error (42P01)
 SELECT count(*) FROM dtx;
 ----
 db error: ERROR: Table with name dtx does not exist!

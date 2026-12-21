@@ -75,7 +75,7 @@ select count(*) from t;
 statement ok
 drop table t;
 
-statement error
+statement error (22P04)
 create table t as from read_csv('${TEST_RESOURCES}/duckdb/data/csv/unescaped_quotes/unescaped_quote_new_line_rn.csv', strict_mode=false, buffer_size = 20, header = 0, delim = ';')
 
 statement ok

@@ -19,7 +19,7 @@ statement ok
 SET memory_limit = '1GB';
 
 # DUCKDB_ERROR: Out of Memory
-statement error
+statement error (53200)
 SELECT sum(length(x))
 FROM (
 	SELECT string_agg(DISTINCT s, '|') OVER (PARTITION BY p ORDER BY j ROWS BETWEEN 3 PRECEDING AND CURRENT ROW) AS x

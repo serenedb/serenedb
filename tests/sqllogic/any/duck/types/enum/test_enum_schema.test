@@ -16,7 +16,7 @@ happy
 statement ok
 DROP TYPE s1.mood
 
-statement error does not exist
+statement error (42704) does not exist
 select 'happy'::s1.mood;
 
 # This works in postgres
@@ -73,7 +73,7 @@ CREATE SCHEMA "foo";
 statement ok
 CREATE TYPE foo.bar AS ENUM ('a', 'b');
 
-statement error
+statement error (42704)
 CREATE TABLE foo.baz (
 	bar_col "foo.bar" NOT NULL
 );
@@ -93,7 +93,7 @@ CREATE SCHEMA "foo";
 statement ok
 CREATE TYPE "foo.bar" AS ENUM ('a', 'b');
 
-statement error Type with name bar does not exist!
+statement error (42704) Type with name bar does not exist!
 CREATE TABLE foo.baz (
 	bar_col foo.bar NOT NULL
 );

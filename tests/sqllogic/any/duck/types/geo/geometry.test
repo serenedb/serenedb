@@ -115,7 +115,7 @@ select id, g::VARCHAR from t3 order by id;
 20	GEOMETRYCOLLECTION M (POINT M (1 1 1), LINESTRING M (0 0 0, 1 1 1))
 21	GEOMETRYCOLLECTION ZM (POINT ZM (1 1 1 1), LINESTRING ZM (0 0 0 0, 1 1 1 1))
 
-statement error Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 50
+statement error (22P02) Failed to parse geometry: Geometry has inconsistent Z/M dimensions at offset 50
 select 'GEOMETRYCOLLECTION Z (POINT Z (1 1 2), LINESTRING (0 0, 1 1))'::GEOMETRY;
 
 # Scientific notation coordinates must not be corrupted during text rendering
@@ -152,7 +152,7 @@ SELECT 'POINT(1 2)   '::GEOMETRY::VARCHAR;
 ----
 POINT (1 2)
 
-statement error
+statement error (22P02)
 SELECT 'POINT(1 2) garbage'::GEOMETRY::VARCHAR;
 
 query

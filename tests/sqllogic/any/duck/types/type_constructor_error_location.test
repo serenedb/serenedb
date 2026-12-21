@@ -12,7 +12,7 @@ SELECT NULL::DECIMAL(3, 4)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22023)
 SELECT NULL::DECIMAL(3, 4)
 
 
@@ -26,7 +26,7 @@ SELECT NULL::DECIMAL(NULL)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (42601)
 SELECT NULL::DECIMAL(NULL)
 
 
@@ -40,7 +40,7 @@ SELECT NULL::MAP
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22023)
 SELECT NULL::MAP
 
 
@@ -54,7 +54,7 @@ SELECT NULL::DECIMAL(1, 2, 3)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (22023)
 SELECT NULL::DECIMAL(1, 2, 3)
 
 
@@ -68,5 +68,5 @@ SELECT NULL::STRUCT(a INT, a INT)
 
 # DUCKDB_ERROR: <slt:ignore>^<slt:ignore>
 skipif duckdb
-statement error
+statement error (42601)
 SELECT NULL::STRUCT(a INT, a INT)

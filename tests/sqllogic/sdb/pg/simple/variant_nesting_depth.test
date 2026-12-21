@@ -21,7 +21,7 @@ is_null
 f
 f
 
-statement error
+statement error (54000)
 SELECT (repeat('{"a":', 20000) || '1' || repeat('}', 20000))::JSON::VARIANT::VARCHAR IS NULL;
 ----
 db error: ERROR: VARIANT exceeds maximum recursion depth of 128

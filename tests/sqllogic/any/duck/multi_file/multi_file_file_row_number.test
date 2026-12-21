@@ -64,5 +64,5 @@ ORDER BY v
 statement ok
 COPY (SELECT 1 AS file_row_number) TO '${__TEST_DIR__}/frn_clash.parquet'
 
-statement error Option file_row_number adds column "file_row_number"
+statement error (42701) Option file_row_number adds column "file_row_number"
 SELECT * FROM read_parquet('${__TEST_DIR__}/frn_clash.parquet', file_row_number=true)

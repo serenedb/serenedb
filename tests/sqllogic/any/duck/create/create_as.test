@@ -26,7 +26,7 @@ SELECT * FROM tbl3;
 ----
 3
 
-statement error
+statement error (42P07)
 CREATE TABLE tbl1 AS SELECT 3;
 
 statement ok
@@ -53,10 +53,10 @@ query
 SELECT * FROM tbl1;
 ----
 
-statement error syntax error at or near "IF"
+statement error (42601) syntax error at or near "IF"
 CREATE TABLE tbl4 IF NOT EXISTS AS SELECT 4;
 
-statement error syntax error at or near "IF"
+statement error (42601) syntax error at or near "IF"
 CREATE OR REPLACE TABLE tbl4 IF NOT EXISTS AS SELECT 4;
 
 ### CREATE TABLE t(col1, col2) AS SELECT ... 
@@ -102,7 +102,7 @@ SELECT * FROM tbl6;
 ----
 4	mismatch
 
-statement error
+statement error (42601)
 CREATE TABLE tbl7(col1, col2) AS SELECT 5;
 ----
 <slt:ignore>Target table has more column names than query result.<slt:ignore>

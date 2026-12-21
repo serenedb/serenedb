@@ -22,7 +22,7 @@ statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.geometry_type_crs;
 
 # no geometry types allowed in v2 tables.
-statement error
+statement error (0A000)
 create table my_datalake.default_${__DATABASE__}.geometry_type_crs (goe_type GEOMETRY('OGC:CRS83')) with ('format-version'='2');
 
 statement ok
@@ -32,5 +32,5 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.geometry_type_crs VALUES ('POINT(1 2)'::GEOMETRY), ('LINESTRING Z (5 5 5, 10 10 10)'::GEOMETRY);
 
 # cannot combine CRS systems
-statement error
+statement error (42846)
 insert into my_datalake.default_${__DATABASE__}.geometry_type_crs VALUES ('POINT(1 2)'::GEOMETRY('OGC:CRS84')), ('LINESTRING Z (5 5 5, 10 10 10)'::GEOMETRY);

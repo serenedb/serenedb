@@ -83,7 +83,7 @@ c
 # Cascade still works after recovery: the reloaded dependency graph still knows
 # the view depends on the function (RESTRICT refuses), and CASCADE drops it.
 connection after_crash
-statement error (?i)cannot drop .*babsky_f.* because other objects depend on it
+statement error (2BP01) (?i)cannot drop .*babsky_f.* because other objects depend on it
 DROP FUNCTION babsky_f(INT);
 
 
@@ -93,7 +93,7 @@ DROP FUNCTION babsky_f(INT) CASCADE;
 
 
 connection after_crash
-statement error (?i)(table|relation|view).*clickclack_v.*does not exist
+statement error (42P01) (?i)(table|relation|view).*clickclack_v.*does not exist
 SELECT * FROM clickclack_v;
 
 

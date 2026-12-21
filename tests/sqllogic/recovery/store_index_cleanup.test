@@ -92,7 +92,7 @@ statement ok
 INSERT INTO sic_dup VALUES (1), (1);
 
 
-statement error
+statement error (23505)
 CREATE UNIQUE INDEX sic_dup_idx ON sic_dup (a);
 
 

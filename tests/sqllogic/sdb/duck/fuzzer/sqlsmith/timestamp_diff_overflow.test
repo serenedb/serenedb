@@ -15,7 +15,7 @@ INSERT INTO ts VALUES('294247-01-10 04:00:54.775806');
 statement ok
 INSERT INTO ts VALUES(NULL);
 
-statement error Timestamp difference is out of bounds
+statement error (22008) Timestamp difference is out of bounds
 select
   subtract(
     cast(now() as timestamp),

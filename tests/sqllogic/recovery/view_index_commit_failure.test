@@ -16,7 +16,7 @@ statement ok
 SET sdb_faults = 'Search::FailOnCommit';
 
 
-statement error
+statement error (XX000)
 CREATE INDEX vicf_idx ON vicf_v USING inverted(id) INCLUDE(body)
   WITH (reindex_interval = 0, compaction_interval = 0);
 ----

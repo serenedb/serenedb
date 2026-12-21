@@ -98,7 +98,7 @@ SELECT 'abc' ~ ALL([]::VARCHAR[])
 t
 
 skipif duckdb
-statement error
+statement error (42704)
 SET regex_match_operator_semantics = 'full'
 ----
 db error: ERROR: unrecognized configuration parameter "regex_match_operator_semantics"

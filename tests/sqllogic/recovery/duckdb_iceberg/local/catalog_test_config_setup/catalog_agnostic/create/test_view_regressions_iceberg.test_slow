@@ -57,13 +57,13 @@ select * from base;
 ----
 42
 
-statement error
+statement error (42P07)
 create view base as select 99 as i;
 ----
 <REGEX>:.*Table with name "base" already exists.*
 
 
-statement error
+statement error (42809)
 drop view if exists base;
 ----
 <REGEX>:.*trying to drop type View.*
@@ -72,7 +72,7 @@ drop view if exists base;
 statement ok
 create view duplicate_names as select i as a, i + 1 as a from base;
 
-statement error
+statement error (42809)
 drop table if exists duplicate_names;
 ----
 <REGEX>:.*trying to drop type Table.*
@@ -140,7 +140,7 @@ select * from dotted_table_view;
 ----
 88
 
-statement error
+statement error (0A000)
 alter view dotted_table_view rename to renamed_view;
 ----
 <REGEX>:.*ALTER VIEW is not supported.*

@@ -1,4 +1,4 @@
-statement error
+statement error (42701)
 CREATE TABLE tindex (
     iq INTEGER,
     name VARCHAR,
@@ -6,7 +6,7 @@ CREATE TABLE tindex (
 );
 
 
-statement error
+statement error (42701)
 CREATE TABLE clickclack (
     vedernikoff INTEGER,
     babsky VARCHAR,
@@ -15,7 +15,7 @@ CREATE TABLE clickclack (
 );
 
 
-statement error
+statement error (42701)
 CREATE TABLE vedernikoff (
     yagami INTEGER,
     kostya VARCHAR,
@@ -25,7 +25,7 @@ CREATE TABLE vedernikoff (
 db error: ERROR: column "yagami" appears twice in primary key constraint
 
 
-statement error
+statement error (42701)
 CREATE TABLE babsky (
     deadinside INTEGER,
     makak VARCHAR,
@@ -36,7 +36,7 @@ CREATE TABLE babsky (
 db error: ERROR: column "deadinside" appears twice in primary key constraint
 
 
-statement error
+statement error (42701)
 CREATE TABLE pudge (
     vitalig INTEGER,
     lol VARCHAR,
@@ -47,7 +47,7 @@ CREATE TABLE pudge (
 db error: ERROR: column "lol" appears twice in primary key constraint
 
 
-statement error
+statement error (42703)
 CREATE TABLE clickclack (
     iq INTEGER,
     name VARCHAR,
@@ -55,7 +55,7 @@ CREATE TABLE clickclack (
 );
 
 
-statement error
+statement error (42703)
 CREATE TABLE tindex (
     vedernikoff INTEGER,
     babsky VARCHAR,
@@ -63,7 +63,7 @@ CREATE TABLE tindex (
 );
 
 
-statement error
+statement error (42703)
 CREATE TABLE kostya (
     yagami INTEGER,
     pudge VARCHAR,
@@ -76,13 +76,13 @@ statement ok
 CREATE TABLE vedernikoff (iq INTEGER PRIMARY KEY, name VARCHAR);
 
 
-statement error
+statement error (42P07)
 CREATE TABLE vedernikoff (iq INTEGER PRIMARY KEY, name VARCHAR);
 ----
 db error: ERROR: <slt:ignore>"vedernikoff" already exists<slt:ignore>
 
 
-statement error
+statement error (42701)
 CREATE TABLE babsky (
     makak INTEGER,
     bulatb VARCHAR,

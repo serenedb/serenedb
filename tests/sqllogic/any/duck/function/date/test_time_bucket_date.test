@@ -381,55 +381,55 @@ select w, d::TEXT, origin::TEXT, time_bucket(w, d, origin)::TEXT from dates;
 2 years	2032-12-06	1969-07-01	2031-07-01
 7 days	1832-05-03	1970-05-05	1832-05-01
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05'::date);
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05'::date, '1 hour 30 minutes'::interval);
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05'::date, '2019-04-05'::date);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05'::date);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05'::date, '1 week'::interval);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05'::date, '2019-04-05'::date);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05'::date);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05'::date, '1 hour 30 minutes'::interval);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05'::date, '2018-05-05'::date);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05'::date);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05'::date, '1 week'::interval);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2019-05-05'::date, '2019-05-05'::date);
 
-statement error
+statement error (22008)
 select time_bucket('3 days'::interval, '2019-05-05'::date, '2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 days'::interval, '2019-05-05'::date, '-2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 months'::interval, '2019-05-05'::date, '2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 months'::interval, '2019-05-05'::date, '-2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('1 month'::interval, '5877642-06-25 (BC)'::date);
 
 # read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold this date
@@ -438,10 +438,10 @@ select time_bucket('1 month'::interval, '5877642-07-01 (BC)'::date)::TEXT;
 ----
 5877642-07-01 (BC)
 
-statement error
+statement error (22008)
 select time_bucket('1 week'::interval, '5877642-07-01 (BC)'::date);
 
-statement error
+statement error (22008)
 select time_bucket('1 month'::interval, '5881580-07-10'::date, '-1 day'::interval);
 
 # as above
@@ -450,13 +450,13 @@ select time_bucket('1 month'::interval, '5881580-07-10'::date)::TEXT;
 ----
 5881580-07-01
 
-statement error
+statement error (22008)
 select time_bucket('1 week'::interval, '290309-12-21 (BC)'::date);
 
-statement error
+statement error (22003)
 select time_bucket('1 week'::interval, '290309-12-22 (BC)'::date);
 
-statement error
+statement error (22008)
 select time_bucket('1 day'::interval, '290309-12-21 (BC)'::date);
 
 # as above
@@ -465,7 +465,7 @@ select time_bucket('1 day'::interval, '290309-12-22 (BC)'::date)::TEXT;
 ----
 290309-12-22 (BC)
 
-statement error
+statement error (22008)
 select time_bucket('1 week'::interval, '294247-01-11'::date);
 
 query
@@ -473,7 +473,7 @@ select time_bucket('1 week'::interval, '294247-01-10'::date);
 ----
 294247-01-04
 
-statement error
+statement error (22008)
 select time_bucket('1 day'::interval, '294247-01-11'::date);
 
 query
@@ -594,5 +594,5 @@ FROM cte
 ----
 NULL
 
-statement error Overflow in addition
+statement error (22003) Overflow in addition
 SELECT time_bucket(INTERVAL '2147483647' MONTH, DATE '1700-01-01', DATE '1800-01-01');

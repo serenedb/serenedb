@@ -14,7 +14,7 @@ COPY (
     FROM read_text('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg/metadata/v2.metadata.json')
 ) TO '${__TEST_DIR__}/invalid_schema.metadata.json' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
-statement error Schema id 0 not found in Iceberg metadata
+statement error (XX001) Schema id 0 not found in Iceberg metadata
 SELECT * FROM iceberg_scan('${__TEST_DIR__}/invalid_schema.metadata.json', allow_moved_paths = true);
 
 query

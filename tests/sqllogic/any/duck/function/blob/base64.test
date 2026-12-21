@@ -81,34 +81,34 @@ select from_base64('AAAA');
 
 # malformed base64
 # must be multiple of 4
-statement error
+statement error (22023)
 SELECT from_base64('ab');
 ----
 <REGEX>:.*Could not decode string.*
 
 
 # unknown bytes
-statement error
+statement error (22023)
 SELECT from_base64('üab');
 ----
 <REGEX>:.*Could not decode string.*
 
 
 # padding is only accepted at the tail -- a '=' anywhere else is invalid
-statement error
+statement error (22023)
 SELECT from_base64('AB=D');
 ----
 <REGEX>:.*Could not decode string.*
 
 
-statement error
+statement error (22023)
 SELECT from_base64('=AAA');
 ----
 <REGEX>:.*Could not decode string.*
 
 
 # a partial, unpadded final chunk is rejected (strict last-chunk handling)
-statement error
+statement error (22023)
 SELECT from_base64('YWI');
 ----
 <REGEX>:.*Could not decode string.*
@@ -140,7 +140,7 @@ SELECT octet_length(from_base64(repeat('A', 64) || 'AP==')), from_base64(repeat(
 ----
 49	t
 
-statement error
+statement error (22023)
 SELECT from_base64('AP');
 ----
 <REGEX>:.*Could not decode string.*

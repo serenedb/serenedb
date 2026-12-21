@@ -48,7 +48,7 @@ SELECT [NULL, val, NULL, val] FROM test_vector_types(NULL::INT[], all_flat=${all
 
 # PostgreSQL's binary array format, which the extended protocol sends here, has no NULL sub-array
 onlyif pg-wire-extended
-query error
+query error (0A000)
 SELECT [NULL, val, NULL, val] FROM test_vector_types(NULL::INT[], all_flat=${all_flat}) t(val)
 ----
 db error: ERROR: cannot represent a NULL sub-array in a binary multi-dimensional array; use the text format
@@ -61,7 +61,7 @@ SELECT list(val) FROM test_vector_types(NULL::INT[], all_flat=${all_flat}) t(val
 
 # PostgreSQL's binary array format, which the extended protocol sends here, needs inner lists of one length
 onlyif pg-wire-extended
-query error
+query error (0A000)
 SELECT list(val) FROM test_vector_types(NULL::INT[], all_flat=${all_flat}) t(val)
 ----
 db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length

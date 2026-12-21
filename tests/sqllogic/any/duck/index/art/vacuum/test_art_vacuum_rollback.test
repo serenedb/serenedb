@@ -34,7 +34,7 @@ statement ok
 INSERT INTO t7 VALUES (42);
 
 connection con1
-statement error 42
+statement error (23505) 42
 COMMIT
 
 loop i 0 10

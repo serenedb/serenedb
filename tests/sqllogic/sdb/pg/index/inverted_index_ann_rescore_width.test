@@ -6,13 +6,13 @@ SET sdb_ann_rescore_width = 0.5;
 statement ok
 SET sdb_ann_rescore_width = 0;
 
-statement error
+statement error (22023)
 SET sdb_ann_rescore_width = -0.5;
 ----
 db error: ERROR: invalid value for parameter "sdb_ann_rescore_width": "-0.5"
 
 
-statement error
+statement error (22023)
 SET sdb_ann_rescore_width = 'nan';
 ----
 db error: ERROR: invalid value for parameter "sdb_ann_rescore_width": "nan"

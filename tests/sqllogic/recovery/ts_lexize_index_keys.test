@@ -44,7 +44,7 @@ statement ok
 CREATE TABLE lexize_per_row (id INTEGER PRIMARY KEY, dictionary VARCHAR, body VARCHAR);
 
 
-statement error Function "ts_lexize" is not immutable
+statement error (42P17) Function "ts_lexize" is not immutable
 CREATE INDEX lexize_per_row_idx ON lexize_per_row USING inverted (id, (ts_lexize(dictionary, body)));
 
 
@@ -72,7 +72,7 @@ statement ok
 INSERT INTO lexize_filtered VALUES (3, 'sad ok');
 
 
-statement error Could not convert string 'ok' to
+statement error (22P02) Could not convert string 'ok' to
 INSERT INTO lexize_typed VALUES (4, 'ok');
 
 

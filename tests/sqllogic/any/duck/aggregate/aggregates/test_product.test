@@ -3,7 +3,7 @@ show-column-names false
 # description: Test Product operator
 
 #Corner cases
-statement error
+statement error (42883)
 select product()
 
 query
@@ -16,7 +16,7 @@ select product(1)
 ----
 1
 
-statement error
+statement error (42883)
 select product(*)
 
 statement ok

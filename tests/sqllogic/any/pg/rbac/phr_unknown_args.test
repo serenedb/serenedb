@@ -23,14 +23,14 @@ CREATE ROLE phr_pavel;
 # ============================================================================
 
 # Unknown member name (first argument).
-statement error
+statement error (42704)
 SELECT pg_has_role('phr_gul_missing', 'phr_pavel', 'USAGE');
 ----
 db error: ERROR: role "phr_gul_missing" does not exist
 
 
 # Unknown target name (second argument).
-statement error
+statement error (42704)
 SELECT pg_has_role('phr_pavel', 'phr_gul_missing', 'USAGE');
 ----
 db error: ERROR: role "phr_gul_missing" does not exist

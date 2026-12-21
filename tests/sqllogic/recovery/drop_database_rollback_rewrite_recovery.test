@@ -16,7 +16,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (25001)
 DROP DATABASE ddrr_db;
 ----
 db error: ERROR: DROP DATABASE cannot run inside a transaction block

@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE t (i VARCHAR)
 
 # See https://github.com/duckdb/duckdb/issues/16826
-statement error
+statement error (42P10)
 FROM t, t AT (VERSION => i)
 ----
 <REGEX>:.*AT clause cannot contain column names.*

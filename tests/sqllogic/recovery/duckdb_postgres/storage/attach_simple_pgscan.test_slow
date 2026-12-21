@@ -32,10 +32,10 @@ SELECT * FROM simple.test
 42
 
 # insert into a non-existent table
-statement error test
+statement error (42P01) test
 INSERT INTO simple.tst VALUES (84)
 
-statement error test
+statement error (42P01) test
 INSERT INTO simple.tst VALUES (84)
 
 # create table as

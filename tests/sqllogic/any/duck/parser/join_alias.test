@@ -29,7 +29,7 @@ from (
 2	3
 2	4
 
-statement error has 2 columns available but 3 columns specified
+statement error (42P10) has 2 columns available but 3 columns specified
 from (
   (values (1), (2)) as t1 (a)
   cross join

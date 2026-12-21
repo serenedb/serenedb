@@ -54,7 +54,7 @@ REVOKE CONNECT ON DATABASE jocn_jobdb FROM PUBLIC;
 
 
 connection c_jocn database=jocn_jobdb
-statement error
+statement error (42501)
 EXECUTE JOB jocn_job;
 ----
 db error: ERROR: permission denied for database "jocn_jobdb"
@@ -90,7 +90,7 @@ ALTER DATABASE jocn_jobdb WITH ALLOW_CONNECTIONS false;
 
 
 connection c_jocn database=jocn_jobdb
-statement error
+statement error (55000)
 EXECUTE JOB jocn_job;
 ----
 db error: ERROR: database "jocn_jobdb" is not currently accepting connections

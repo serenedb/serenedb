@@ -212,7 +212,7 @@ t	0
 
 
 connection r1
-statement error
+statement error (55006)
 EXECUTE JOB jrec_midrun;
 ----
 db error: ERROR: Job "jrec_midrun" is already running<slt:ignore>

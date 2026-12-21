@@ -20,8 +20,8 @@ ROLLBACK
 statement ok
 SET enable_external_access=false
 
-statement error
+statement error (42501)
 IMPORT DATABASE '${__TEST_DIR__}/export_permissions_test'
 
-statement error
+statement error (42501)
 EXPORT DATABASE '${__TEST_DIR__}/export_permissions_test2' (FORMAT CSV)

@@ -82,10 +82,10 @@ select json_array(a, b, c, d, e) from test
 [42,1.0,"looooooooooooooong",[],42]
 [777,19.96,"duck",null,1]
 
-statement error JSON key cannot be NULL
+statement error (22004) JSON key cannot be NULL
 select json_object(d::varchar, d) from test where d is null
 
-statement error JSON key cannot be NULL
+statement error (22004) JSON key cannot be NULL
 select json_object(e::varchar, e) from test where e is null
 
 query
@@ -99,7 +99,7 @@ select json_quote(map(list(c), list(d))) from test
 {"short":[0,1,2,3,4,5,6,7,9],"looooooooooooooong":[],"2":[1,2,3],"duck":null,"goose":[4,2]}
 
 # Histogram not implemented for INT[]
-statement error
+statement error (22004)
 select json_quote(map(list(d), list(e))) from test
 
 query
@@ -119,7 +119,7 @@ SELECT json_object('a',1,'b',2.5,'c',null,'d','String Test');
 {"a":1,"b":2.5,"c":null,"d":"String Test"}
 
 # must have even number of args
-statement error
+statement error (22023)
 SELECT json_object('a',1,'b');
 
 query

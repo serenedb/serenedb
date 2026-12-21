@@ -10,21 +10,21 @@ statement ok
 CREATE INDEX irdt_idx ON irdt_t USING inverted(b);
 
 
-statement error
+statement error (42809)
 MERGE INTO irdt_idx USING (SELECT 1 AS a) s ON irdt_idx.a = s.a WHEN MATCHED THEN DELETE;
 ----
 db error: ERROR: cannot open relation "irdt_idx"
 DETAIL: This operation is not supported for indexes.
 
 
-statement error
+statement error (42809)
 UPDATE irdt_idx SET b = 0;
 ----
 db error: ERROR: cannot open relation "irdt_idx"
 DETAIL: This operation is not supported for indexes.
 
 
-statement error
+statement error (42809)
 DELETE FROM irdt_idx;
 ----
 db error: ERROR: cannot open relation "irdt_idx"

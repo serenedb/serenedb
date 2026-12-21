@@ -146,10 +146,10 @@ select g,histogram(g) over (partition by g%2)
 5	{"(1,2)","(3,1)","(5,1)"}
 
 #Corner cases
-statement error
+statement error (42883)
 select histogram()
 
-statement error
+statement error (42883)
 select histogram(*)
 
 # enums

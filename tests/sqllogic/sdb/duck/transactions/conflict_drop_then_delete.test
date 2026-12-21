@@ -30,7 +30,7 @@ COMMIT
 
 # serened refuses the write once another transaction has committed the drop, where DuckDB fails the COMMIT
 connection con1
-statement error
+statement error (40001)
 delete from original_table where rowid % 2 = 0
 ----
 db error: ERROR: Attempting to write to table original_table but another transaction dropped it
@@ -73,7 +73,7 @@ COMMIT
 
 # serened words the conflict its own way
 connection con1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Attempting to write to table original_table but another transaction dropped it

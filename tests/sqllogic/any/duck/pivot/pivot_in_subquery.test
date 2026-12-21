@@ -54,7 +54,7 @@ NL	Amsterdam	1065	1005	1158
 US	New York City	8175	8015	8772
 US	Seattle	608	564	738
 
-statement error
+statement error (42703)
 PIVOT Cities ON Year IN (SELECT xx FROM Cities) USING SUM(Population);
 ----
 <REGEX>:.*Referenced column.*not found.*

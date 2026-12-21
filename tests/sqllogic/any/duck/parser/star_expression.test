@@ -5,13 +5,13 @@ show-column-names false
 statement ok
 CREATE TABLE integers AS SELECT 42 i, 84 j UNION ALL SELECT 13, 14
 
-statement error
+statement error (42601)
 SELECT * FROM integers WHERE *
 ----
 <slt:ignore>Use COLUMNS(*) instead<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT * FROM integers WHERE * IS NOT NULL
 ----
 <slt:ignore>Use COLUMNS(*) instead<slt:ignore>
@@ -21,16 +21,16 @@ query
 SELECT * FROM integers WHERE COLUMNS(*) IS NULL ORDER BY ALL
 ----
 
-statement error not supported
+statement error (0A000) not supported
 SELECT * FROM integers GROUP BY COLUMNS(*)
 
-statement error not supported
+statement error (0A000) not supported
 SELECT * FROM integers GROUP BY * + 42
 
-statement error not supported
+statement error (0A000) not supported
 SELECT * FROM integers GROUP BY i HAVING * > 42
 
-statement error not supported
+statement error (0A000) not supported
 SELECT * FROM integers GROUP BY i HAVING COLUMNS(*)>42
 
 query
@@ -39,14 +39,14 @@ SELECT * FROM integers ORDER BY *, *
 13	14
 42	84
 
-statement error cannot be applied to a star expression
+statement error (0A000) cannot be applied to a star expression
 SELECT * FROM integers ORDER BY * + 42
 
-statement error not supported
+statement error (0A000) not supported
 INSERT INTO integers VALUES (*, *)
 
-statement error not supported
+statement error (0A000) not supported
 VALUES (*)
 
-statement error not supported
+statement error (0A000) not supported
 FROM read_csv(*, *);

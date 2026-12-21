@@ -42,7 +42,7 @@ statement ok
 commit
 
 connection con1
-statement error
+statement error (40001)
 commit
 ----
 <REGEX>:.*changed incompatibly while retrying commit.*

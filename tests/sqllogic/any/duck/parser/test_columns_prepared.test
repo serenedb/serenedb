@@ -44,8 +44,8 @@ test1	1
 test2	2
 test3	3
 
-statement error does not support NULL
+statement error (22004) does not support NULL
 EXECUTE v1(NULL::VARCHAR)
 
-statement error VARCHAR argument
+statement error (42804) VARCHAR argument
 EXECUTE v1(42)

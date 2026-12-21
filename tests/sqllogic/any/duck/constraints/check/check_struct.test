@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE tbl(t ROW(t INTEGER) CHECK(t.t=42));
 
-statement error
+statement error (23514)
 INSERT INTO tbl VALUES ({'t': 43})
 
 statement ok
@@ -18,7 +18,7 @@ DROP TABLE tbl;
 statement ok
 CREATE TABLE tbl(t ROW(t INTEGER) CHECK(tbl.t.t=42));
 
-statement error
+statement error (23514)
 INSERT INTO tbl VALUES ({'t': 43})
 
 statement ok

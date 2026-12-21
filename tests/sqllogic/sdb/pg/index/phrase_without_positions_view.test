@@ -117,7 +117,7 @@ id
 2
 5
 
-statement error
+statement error (22023)
 SELECT id FROM pwpv_bare WHERE body @@ ts_phrase('quick brown')
 ----
 db error: ERROR: ts_phrase on a column without positions needs the column's text in the index

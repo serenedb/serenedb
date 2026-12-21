@@ -7,13 +7,13 @@ u
 3
 
 
-statement error
+statement error (42P10)
 SELECT unnest([[1,2],[3]], recursive := (SELECT true)) AS u;
 ----
 <REGEX>:.*UNNEST (parameter "recursive" must be a constant|- unsupported extra argument).*
 
 
-statement error
+statement error (42P10)
 SELECT unnest([[1,2],[3]], recursive := random() > 2) AS u;
 ----
 <REGEX>:.*UNNEST parameter "recursive" must be a constant.*
@@ -27,19 +27,19 @@ statement ok
 INSERT INTO unco_lists VALUES ([[1,2],[3]], true);
 
 
-statement error
+statement error (42P10)
 SELECT unnest(l, recursive := b) AS u FROM unco_lists;
 ----
 <REGEX>:.*UNNEST (parameter "recursive" must be a constant|- unsupported extra argument).*
 
 
-statement error
+statement error (22004)
 SELECT unnest([[1,2],[3]], recursive := NULL) AS u;
 ----
 <REGEX>:.*UNNEST parameter "recursive" cannot be NULL.*
 
 
-statement error
+statement error (22004)
 SELECT unnest([[1,2],[3]], max_depth := NULL::INT) AS u;
 ----
 <REGEX>:.*UNNEST parameter "max_depth" cannot be NULL.*

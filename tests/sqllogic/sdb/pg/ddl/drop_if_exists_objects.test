@@ -238,13 +238,13 @@ n
 
 # --- kinds SereneDB does not support ---
 
-statement error
+statement error (0A000)
 DROP MATERIALIZED VIEW IF EXISTS die_mv;
 ----
 db error: ERROR: Cannot drop MATERIALIZED VIEW yet
 
 
-statement error
+statement error (0A000)
 DROP COLLATION IF EXISTS die_coll;
 ----
 db error: ERROR: Cannot drop collation yet

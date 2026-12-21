@@ -57,25 +57,25 @@ SELECT COLUMNS(['i']) + COLUMNS(['i']) FROM integers
 84
 
 # columns must be returned as strings
-statement error COLUMNS expression can only contain lambda parameters
+statement error (42601) COLUMNS expression can only contain lambda parameters
 SELECT COLUMNS([i, j]) FROM integers
 
 # nested columns
-statement error COLUMNS expression is not allowed inside another COLUMNS expression
+statement error (0A000) COLUMNS expression is not allowed inside another COLUMNS expression
 SELECT COLUMNS([x for x in COLUMNS(*)]) FROM integers
 
-statement error COLUMNS expression is not allowed inside another COLUMNS expression
+statement error (0A000) COLUMNS expression is not allowed inside another COLUMNS expression
 SELECT COLUMNS(COLUMNS(*)) FROM integers
 
-statement error cannot be applied to a star expression
+statement error (0A000) cannot be applied to a star expression
 SELECT * + 42 FROM integers
 
 # empty lambda
-statement error resulted in an empty set of columns
+statement error (42703) resulted in an empty set of columns
 SELECT COLUMNS([x for x in (*) if x = 'k']) FROM integers
 
 # columns that are not found
-statement error not found in the FROM clause
+statement error (42703) not found in the FROM clause
 SELECT COLUMNS(['k']) FROM integers
 
 # COLUMNS and joins
@@ -92,25 +92,25 @@ SELECT COLUMNS([x for x in (*) if x LIKE 'i']) FROM integers i1 JOIN integers i2
 42	42
 
 # wrong parameter type
-statement error VARCHAR argument
+statement error (42804) VARCHAR argument
 SELECT COLUMNS([43]) FROM integers
 
-statement error VARCHAR argument
+statement error (42804) VARCHAR argument
 SELECT COLUMNS([NULL]) FROM integers
 
-statement error empty set of columns
+statement error (42703) empty set of columns
 SELECT COLUMNS([]::VARCHAR[]) FROM integers
 
-statement error empty set of columns
+statement error (42703) empty set of columns
 SELECT COLUMNS(NULL::VARCHAR[]) FROM integers
 
-statement error does not support NULL
+statement error (22004) does not support NULL
 SELECT COLUMNS(NULL::VARCHAR) FROM integers
 
 # different columns
-statement error Multiple different STAR/COLUMNS in the same expression are not supported
+statement error (0A000) Multiple different STAR/COLUMNS in the same expression are not supported
 SELECT COLUMNS(['i']) + COLUMNS(['j']) FROM integers
 
 # star with replace
-statement error only allowed as the root element
+statement error (0A000) only allowed as the root element
 SELECT COLUMNS([x for x in (* REPLACE (i AS i))]) FROM integers

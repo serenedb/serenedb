@@ -71,7 +71,7 @@ WHERE status = 'open';
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW open_orders AS
 SELECT id, total
 FROM orders
@@ -132,7 +132,7 @@ GRANT SELECT ON shipped_orders TO doc_cv_support;
 statement ok
 SET ROLE doc_cv_support;
 
-statement error
+statement error (42501)
 SELECT * FROM shipped_orders;
 ----
 db error: ERROR: permission denied for table orders
@@ -180,7 +180,7 @@ WHERE total > 15;
 
 # DOCS_TEST: temporary_names
 
-statement error
+statement error (3F000)
 CREATE TEMP VIEW public.small_orders AS
 SELECT id
 FROM orders
@@ -260,7 +260,7 @@ Caro	1	8.25
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (2BP01)
 ALTER TABLE orders DROP COLUMN total;
 ----
 db error: ERROR: cannot drop column total of table orders because other objects depend on it
@@ -301,19 +301,19 @@ DROP VIEW order_archive;
 
 # DOCS_TEST: read_only
 
-statement error
+statement error (55000)
 DELETE FROM open_orders;
 ----
 db error: ERROR: Can only delete from base table
 
 
-statement error
+statement error (42601)
 CREATE MATERIALIZED VIEW stored_orders AS SELECT * FROM orders;
 ----
 db error: ERROR: syntax error at or near "MATERIALIZED"
 
 
-statement error
+statement error (42601)
 CREATE VIEW checked_orders AS SELECT * FROM orders WHERE status = 'open' WITH CHECK OPTION;
 ----
 db error: ERROR: syntax error at or near "WITH"

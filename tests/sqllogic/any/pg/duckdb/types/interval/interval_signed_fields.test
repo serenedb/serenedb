@@ -25,14 +25,14 @@ SELECT '1 year -2 mons +3 days'::INTERVAL = INTERVAL '10 mons 3 days'
 t
 
 # serened words this error as DuckDB does
-statement error
+statement error (22007)
 SELECT '+-1 day'::INTERVAL
 ----
 <REGEX>:.*(invalid input syntax for type interval: "\+-1 day"|Could not convert string '\+-1 day' to INTERVAL).*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT '1 day +'::INTERVAL
 ----
 <REGEX>:.*(invalid input syntax for type interval: "1 day \+"|Could not convert string '1 day \+' to INTERVAL).*

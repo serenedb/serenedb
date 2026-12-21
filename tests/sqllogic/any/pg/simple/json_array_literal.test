@@ -33,9 +33,9 @@ json_typeof
 string
 
 
-statement error
+statement error (22P02)
 SELECT '{"x"}'::json[]
 
 
-statement error
+statement error (22P02)
 SELECT '{1,2'::json[]

@@ -8,11 +8,11 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-statement error
+statement error (22023)
 SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', auto_detect=false)
 
 # can't read ndjson with array
-statement error Expected top-level JSON array
+statement error (22P04) Expected top-level JSON array
 SELECT * FROM read_json('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', columns={id: 'INTEGER', name: 'VARCHAR'}, format='array')
 
 # read_ndjson works
@@ -235,14 +235,14 @@ cancelled
 cancelled
 
 # if we try to read it as 'unstructured' records
-statement error
+statement error (22P02)
 select * from read_json('${TEST_RESOURCES}/duckdb/data/json/top_level_array.json', columns={conclusion: 'VARCHAR'}, format='unstructured', records=true)
 ----
 <slt:ignore>JSON transform error in file "<slt:ignore>/json/top_level_array.json", in record/value 1: Expected OBJECT, but got ARRAY<slt:ignore>
 
 
 # if we try to read an ndjson file as if it is an array of values, we get an error
-statement error Expected top-level JSON array
+statement error (22P04) Expected top-level JSON array
 select * from read_json_auto('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', format='array')
 
 # test that we can read a list of longer than STANDARD_VECTOR_SIZE properly
@@ -290,11 +290,11 @@ select * from '${__TEST_DIR__}/my_file.json'
 9
 
 # fails because it's not records
-statement error JSON transform error
+statement error (22P02) JSON transform error
 select * from read_json('${__TEST_DIR__}/my_file.json', format='array', columns={range: 'INTEGER'}, records=true)
 
 # fails because it's not records
-statement error json_read expected records
+statement error (22P04) json_read expected records
 select * from read_json_auto('${__TEST_DIR__}/my_file.json', format='array', records=true)
 
 query rowsort
@@ -312,7 +312,7 @@ select * from read_json('${__TEST_DIR__}/my_file.json', format='auto', records=f
 9
 
 # need to supply columns
-statement error
+statement error (22023)
 select * from read_json('${__TEST_DIR__}/my_file.json', format='auto', records='false', auto_detect=false)
 
 # read as unstructured values, so we just get the array
@@ -356,13 +356,13 @@ statement ok
 SET threads=2
 
 # issue 6646, this is not an array, but we try to read it as one
-statement error Expected top-level JSON array
+statement error (22P04) Expected top-level JSON array
 select json_structure(json ->> '$.metadata') as structure,
 from read_json('${TEST_RESOURCES}/duckdb/data/json/issue.json', format='array', columns={'json': 'JSON'}, maximum_object_size=104857600)
 limit 1;
 
 # let's try a variation
-statement error Expected top-level JSON array
+statement error (22P04) Expected top-level JSON array
 select json_structure(json ->> '$.metadata') as structure,
 from read_json('${TEST_RESOURCES}/duckdb/data/json/issue.json', format='array', records='false', columns={'json': 'JSON'}, maximum_object_size=104857600)
 limit 1;

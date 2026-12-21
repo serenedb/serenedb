@@ -26,7 +26,7 @@ statement ok
 CREATE VIEW omd_v AS SELECT omd_f('abcd') AS r;
 
 
-statement error
+statement error (2BP01)
 ALTER FUNCTION omd_f(text) RENAME TO omd_g;
 ----
 db error: ERROR: Cannot alter entry "omd_f" because there are entries that depend on it.
@@ -34,7 +34,7 @@ db error: ERROR: Cannot alter entry "omd_f" because there are entries that depen
 Drop the dependent entries first and recreate them after the change.
 
 
-statement error
+statement error (2BP01)
 ALTER FUNCTION omd_f(int) RENAME TO omd_g;
 ----
 db error: ERROR: Cannot alter entry "omd_f" because there are entries that depend on it.

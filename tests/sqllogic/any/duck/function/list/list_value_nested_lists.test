@@ -185,7 +185,7 @@ SELECT LIST_VALUE(a, b, c)::TEXT[] FROM nested_list_table;
 {"[[7, 7], [8, 8, 8]]",[[9]],"[[10, 10], [11, 11, 11]]"}
 
 # errors
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 SELECT LIST_VALUE([1, 1], ['a', 'a'], [ROW(2, 2), ROW(3, 3)]);
 
 # list with array

@@ -33,7 +33,7 @@ relacl
 
 
 connection after_crash
-statement error
+statement error (0LP01)
 GRANT SELECT ON pgoo_t TO PUBLIC WITH GRANT OPTION;
 ----
 db error: ERROR: grant options can only be granted to roles

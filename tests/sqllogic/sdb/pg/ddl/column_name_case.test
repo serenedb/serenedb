@@ -120,7 +120,7 @@ W	w
 
 # Two columns that differ in nothing but case are still one name when written
 # unquoted, because the parser folds both.
-statement error
+statement error (42701)
 CREATE TABLE zhirinovsky_folded (Xy INTEGER, xY INTEGER);
 ----
 db error: ERROR: Column with name "xy" already exists!

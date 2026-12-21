@@ -6,15 +6,15 @@ statement count 1
 INSERT INTO acc VALUES (1);
 
 
-statement error
+statement error (23502)
 ALTER TABLE acc ADD COLUMN b INT NOT NULL;
 
 
-statement error
+statement error (23502)
 ALTER TABLE acc ADD COLUMN b INT PRIMARY KEY;
 
 
-statement error
+statement error (0A000)
 ALTER TABLE acc ADD COLUMN b INT CHECK (b > 0);
 
 
@@ -31,7 +31,7 @@ statement ok
 ALTER TABLE acc_u ADD COLUMN b INT UNIQUE;
 
 
-statement error duplicate key
+statement error (23505) duplicate key
 UPDATE acc_u SET b = 5;
 
 
@@ -39,7 +39,7 @@ statement ok
 UPDATE acc_u SET b = a;
 
 
-statement error violates unique constraint
+statement error (23505) violates unique constraint
 INSERT INTO acc_u VALUES (3, 1);
 
 
@@ -69,7 +69,7 @@ statement ok
 ALTER TABLE acc ALTER COLUMN d SET NOT NULL;
 
 
-statement error
+statement error (23502)
 INSERT INTO acc (a, d) VALUES (2, NULL);
 
 
@@ -89,7 +89,7 @@ statement ok
 INSERT INTO acc_pk VALUES (1, 1);
 
 
-statement error
+statement error (23505)
 INSERT INTO acc_pk VALUES (2, 1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "acc_pk_pkey"
@@ -97,7 +97,7 @@ DETAIL: Key (id)=(1) already exists.
 
 
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO acc_pk VALUES (3, NULL);
 
 
@@ -117,7 +117,7 @@ statement ok
 INSERT INTO acc_rows VALUES (1), (2);
 
 
-statement error
+statement error (23505)
 ALTER TABLE acc_rows ADD COLUMN id INT DEFAULT 5 PRIMARY KEY;
 ----
 db error: ERROR: could not create unique index "acc_rows_pkey"
@@ -125,11 +125,11 @@ DETAIL: Key (id)=(5) is duplicated.
 
 
 
-statement error not supported
+statement error (0A000) not supported
 ALTER TABLE acc_rows ADD COLUMN c INT CHECK (c > 0);
 
 
-statement error not supported
+statement error (0A000) not supported
 ALTER TABLE acc_rows ADD COLUMN u INT CONSTRAINT u_named UNIQUE;
 
 

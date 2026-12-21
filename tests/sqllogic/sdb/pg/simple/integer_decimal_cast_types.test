@@ -235,61 +235,61 @@ id	i16_4	u16_4	i32_9	u32_9	i64_18	u64_18	i64_20	u64_20
 9	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
 10	NULL	0	NULL	0	NULL	0	NULL	0.0
 
-statement error
+statement error (22003)
 SELECT i8::DECIMAL(4,3) FROM integer_decimal_cast WHERE id = 7;
 ----
 db error: ERROR: Could not cast value 10 to DECIMAL(4,3) when casting from source column i8
 
 
-statement error
+statement error (22003)
 SELECT i16::DECIMAL(4,3) FROM integer_decimal_cast WHERE id = 8;
 ----
 db error: ERROR: Could not cast value -10 to DECIMAL(4,3) when casting from source column i16
 
 
-statement error
+statement error (22003)
 SELECT i32::DECIMAL(9,8) FROM integer_decimal_cast WHERE id = 9;
 ----
 db error: ERROR: Could not cast value 2147483647 to DECIMAL(9,8) when casting from source column i32
 
 
-statement error
+statement error (22003)
 SELECT i64::DECIMAL(18,17) FROM integer_decimal_cast WHERE id = 10;
 ----
 db error: ERROR: Could not cast value -9223372036854775808 to DECIMAL(18,17) when casting from source column i64
 
 
-statement error
+statement error (22003)
 SELECT u8::DECIMAL(38,37) FROM integer_decimal_cast WHERE id = 7;
 ----
 db error: ERROR: Could not cast value 10 to DECIMAL(38,37) when casting from source column u8
 
 
-statement error
+statement error (22003)
 SELECT u16::DECIMAL(9,8) FROM integer_decimal_cast WHERE id = 9;
 ----
 db error: ERROR: Could not cast value 65535 to DECIMAL(9,8) when casting from source column u16
 
 
-statement error
+statement error (22003)
 SELECT u32::DECIMAL(18,17) FROM integer_decimal_cast WHERE id = 9;
 ----
 db error: ERROR: Could not cast value 4294967295 to DECIMAL(18,17) when casting from source column u32
 
 
-statement error
+statement error (22003)
 SELECT u64::DECIMAL(38,19) FROM integer_decimal_cast WHERE id = 9;
 ----
 db error: ERROR: Could not cast value 18446744073709551615 to DECIMAL(38,19) when casting from source column u64
 
 
-statement error
+statement error (22003)
 SELECT i64::DECIMAL(38,20) FROM integer_decimal_cast WHERE id = 10;
 ----
 db error: ERROR: Could not cast value -9223372036854775808 to DECIMAL(38,20) when casting from source column i64
 
 
-statement error
+statement error (22003)
 SELECT i64::DECIMAL(18,0) FROM integer_decimal_cast ORDER BY id;
 ----
 db error: ERROR: Could not cast value 9223372036854775807 to DECIMAL(18,0) when casting from source column i64
@@ -303,25 +303,25 @@ SELECT 9999::SMALLINT::DECIMAL(4,0) AS s_hi, (-9999)::SMALLINT::DECIMAL(4,0) AS 
 s_hi	s_lo	i_hi	i_lo	b_hi	b_lo
 9999	-9999	999999999	-999999999	999999999999999999	-999999999999999999
 
-statement error
+statement error (22003)
 SELECT 10000::SMALLINT::DECIMAL(4,0);
 ----
 db error: ERROR: Could not cast value 10000 to DECIMAL(4,0)
 
 
-statement error
+statement error (22003)
 SELECT (-1000000000)::INTEGER::DECIMAL(9,0);
 ----
 db error: ERROR: Could not cast value -1000000000 to DECIMAL(9,0)
 
 
-statement error
+statement error (22003)
 SELECT 1000000000000000000::BIGINT::DECIMAL(18,0);
 ----
 db error: ERROR: Could not cast value 1000000000000000000 to DECIMAL(18,0)
 
 
-statement error
+statement error (22003)
 SELECT (-1000000000000000000)::BIGINT::DECIMAL(18,0);
 ----
 db error: ERROR: Could not cast value -1000000000000000000 to DECIMAL(18,0)

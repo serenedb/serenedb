@@ -10,16 +10,16 @@ INSERT INTO test VALUES ({'a': NULL, 'b': 1})
 
 # https://github.com/duckdb/duckdb/issues/25456 - this used to silently set NOT NULL on the
 # top-level column "s" instead of the nested field "s.a", leaving the NULL field unenforced
-statement error Setting a NOT NULL constraint on a nested field is not yet supported
+statement error (0A000) Setting a NOT NULL constraint on a nested field is not yet supported
 ALTER TABLE test ALTER s.a SET NOT NULL
 
-statement error Dropping a NOT NULL constraint on a nested field is not yet supported
+statement error (0A000) Dropping a NOT NULL constraint on a nested field is not yet supported
 ALTER TABLE test ALTER s.a DROP NOT NULL
 
-statement error Setting a default value on a nested field is not yet supported
+statement error (0A000) Setting a default value on a nested field is not yet supported
 ALTER TABLE test ALTER s.a SET DEFAULT 5
 
-statement error Changing the type of a nested field is not yet supported
+statement error (0A000) Changing the type of a nested field is not yet supported
 ALTER TABLE test ALTER s.a TYPE BIGINT
 
 # the row is untouched. none of the above silently applied to the wrong column
@@ -38,7 +38,7 @@ INSERT INTO simple VALUES (1, 1)
 statement ok
 ALTER TABLE simple ALTER a SET NOT NULL
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO simple VALUES (NULL, 2)
 
 statement ok

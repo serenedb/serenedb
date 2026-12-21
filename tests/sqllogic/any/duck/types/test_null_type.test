@@ -18,11 +18,11 @@ insert into null_table values (null)
 foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double varchar
 
 # explicit cast
-statement error
+statement error (42846)
 select 42::${type}::"null"
 
 # implicit cast
-statement error
+statement error (42846)
 insert into null_table values (42::${type})
 
 endloop
@@ -48,7 +48,7 @@ select i::${type}[] from null_list
 NULL
 {NULL}
 
-statement error
+statement error (42846)
 insert into null_list values ([42::${type}])
 
 endloop
@@ -74,7 +74,7 @@ select i::struct(n ${type}) from null_struct
 ()
 NULL
 
-statement error
+statement error (42846)
 insert into null_struct values ({n: 42::${type}})
 
 endloop
@@ -84,12 +84,12 @@ statement ok
 create table null_map (i map("null", "null"))
 
 # Map keys cant be NULL
-statement error
+statement error (22004)
 insert into null_map values (null), (map([null], [null]))
 
 foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint float double varchar
 
-statement error
+statement error (42846)
 insert into null_map values (map([42::${type}], [7::${type}]))
 
 endloop

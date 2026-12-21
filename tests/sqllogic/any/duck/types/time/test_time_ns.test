@@ -265,28 +265,28 @@ WHERE p <> {'timezone': 0, 'timezone_hour': 0, 'timezone_minute': 0}
 # Invalid parts
 foreach part year month day quarter dow isodow doy week yearweek
 
-statement error not recognized
+statement error (0A000) not recognized
 SELECT date_part('${part}', '23:59:59.123456789'::TIME_NS);
 
-statement error not recognized
+statement error (0A000) not recognized
 SELECT date_part(['${part}'], '23:59:59.123456789'::TIME_NS);
 
 endloop
 
 foreach isoyear era
 
-statement error not recognized
+statement error (22023) not recognized
 SELECT date_part('{part}', '23:59:59.123456789'::TIME_NS);
 
-statement error not recognized
+statement error (22023) not recognized
 SELECT date_part(['{part}'], '23:59:59.123456789'::TIME_NS);
 
 endloop
 
-statement error "time_ns" units "julian" not recognized
+statement error (0A000) "time_ns" units "julian" not recognized
 SELECT date_part('julian', '23:59:59.123456789'::TIME_NS);
 
-statement error not recognized
+statement error (0A000) not recognized
 SELECT date_part(['julian'], '23:59:59.123456789'::TIME_NS);
 
 #

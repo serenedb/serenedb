@@ -14,31 +14,31 @@ SELECT 100::TINYINT::DECIMAL(38,35), 100::TINYINT::DECIMAL(9,6)
 100.00000000000000000000000000000000000	100.000000
 
 # overflow
-statement error
+statement error (22003)
 SELECT 100::TINYINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 1::TINYINT::DECIMAL(3,3)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::TINYINT::DECIMAL(18,17)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::TINYINT::DECIMAL(9,7)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::TINYINT::DECIMAL(38,37)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
@@ -56,31 +56,31 @@ SELECT 100::SMALLINT::DECIMAL(38,35), 100::SMALLINT::DECIMAL(9,6)
 100.00000000000000000000000000000000000	100.000000
 
 # overflow
-statement error
+statement error (22003)
 SELECT 100::SMALLINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 1::SMALLINT::DECIMAL(3,3)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::SMALLINT::DECIMAL(18,17)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::SMALLINT::DECIMAL(9,7)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::SMALLINT::DECIMAL(38,37)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
@@ -98,43 +98,43 @@ SELECT 100::INTEGER::DECIMAL(38,35), 100::INTEGER::DECIMAL(9,6), 2147483647::INT
 100.00000000000000000000000000000000000	100.000000	2147483647	-2147483647
 
 # overflow
-statement error
+statement error (22003)
 SELECT 100::INTEGER::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 10000000::INTEGER::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT -10000000::INTEGER::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 1::INTEGER::DECIMAL(3,3)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::INTEGER::DECIMAL(18,17)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::INTEGER::DECIMAL(9,7)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::INTEGER::DECIMAL(38,37)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
@@ -157,43 +157,43 @@ SELECT 922337203685477580::BIGINT::DECIMAL(18,0), (-922337203685477580)::BIGINT:
 922337203685477580	-922337203685477580
 
 # overflow
-statement error
+statement error (22003)
 SELECT 100::BIGINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 10000000::BIGINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT -10000000::BIGINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 1::BIGINT::DECIMAL(3,3)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::BIGINT::DECIMAL(18,17)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::BIGINT::DECIMAL(9,7)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::BIGINT::DECIMAL(38,37)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
@@ -211,73 +211,73 @@ SELECT 100::HUGEINT::DECIMAL(38,35), 100::HUGEINT::DECIMAL(9,6), 170141183460469
 100.00000000000000000000000000000000000	100.000000	17014118346046923173168730371588410572	-17014118346046923173168730371588410572
 
 # overflow
-statement error
+statement error (22003)
 SELECT 100::HUGEINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 10000000::HUGEINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT -10000000::HUGEINT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 1::HUGEINT::DECIMAL(3,3)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::HUGEINT::DECIMAL(18,17)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::HUGEINT::DECIMAL(9,7)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::HUGEINT::DECIMAL(38,37)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::HUGEINT::DECIMAL(38,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::HUGEINT::DECIMAL(37,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::HUGEINT::DECIMAL(18,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::HUGEINT::DECIMAL(9,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::HUGEINT::DECIMAL(4,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
@@ -305,73 +305,73 @@ SELECT 1.25::FLOAT::DECIMAL(3,2)
 1.25
 
 # overflow
-statement error
+statement error (22003)
 SELECT 100::FLOAT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 10000000::FLOAT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT -10000000::FLOAT::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 1::FLOAT::DECIMAL(3,3)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::FLOAT::DECIMAL(18,17)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::FLOAT::DECIMAL(9,7)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::FLOAT::DECIMAL(38,37)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::FLOAT::DECIMAL(38,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::FLOAT::DECIMAL(37,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::FLOAT::DECIMAL(18,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::FLOAT::DECIMAL(9,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::FLOAT::DECIMAL(4,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
@@ -394,73 +394,73 @@ SELECT 1.25::DOUBLE::DECIMAL(3,2)
 1.25
 
 # overflow
-statement error
+statement error (22003)
 SELECT 100::DOUBLE::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 10000000::DOUBLE::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT -10000000::DOUBLE::DECIMAL(3,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 1::DOUBLE::DECIMAL(3,3)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::DOUBLE::DECIMAL(18,17)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::DOUBLE::DECIMAL(9,7)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 100::DOUBLE::DECIMAL(38,37)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::DOUBLE::DECIMAL(38,1)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::DOUBLE::DECIMAL(37,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::DOUBLE::DECIMAL(18,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::DOUBLE::DECIMAL(9,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*
 
 
-statement error
+statement error (22003)
 SELECT 17014118346046923173168730371588410572::DOUBLE::DECIMAL(4,0)
 ----
 <REGEX>:.*Could not cast.*to DECIMAL.*

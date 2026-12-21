@@ -151,22 +151,22 @@ t
 
 # test error cases
 
-statement error
+statement error (42883)
 select list_has_any(l1) from list_of_strings;
 
-statement error
+statement error (42883)
 select list_has_any(l1, l2, l1) from list_of_strings;
 
-statement error
+statement error (42883)
 select list_has_all(l1) from list_of_strings;
 
-statement error
+statement error (42883)
 select list_has_all(l1, l2, l1) from list_of_strings;
 
-statement error
+statement error (42883)
 select list_has_all([1, 2], 1);
 
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 select list_has_any([[1,2], [2,4]], ['abc', 'def']);
 
 # Test Function in Function
@@ -225,7 +225,7 @@ select l1 && l2 from tbl;
 t
 t
 
-statement error
+statement error (22P02)
 select 'hello' && l1 from tbl;
 
 query
@@ -251,10 +251,10 @@ select l1 <@ l2 from tbl;
 f
 t
 
-statement error
+statement error (22P02)
 select 'hello' @> l1 from tbl;
 
-statement error
+statement error (22P02)
 select 'hello' <@ l1 from tbl;
 
 query rowsort

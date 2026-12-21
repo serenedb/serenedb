@@ -19,7 +19,7 @@ ALTER TABLE t DROP COLUMN t.a
 
 # DUCKDB_ERROR: Cannot drop field from column "t"
 skipif duckdb
-statement error
+statement error (42703)
 ALTER TABLE t DROP COLUMN t.a
 
 onlyif duckdb
@@ -28,7 +28,7 @@ ALTER TABLE t DROP COLUMN main.t.a
 
 # DUCKDB_ERROR: Cannot drop field from column "main"
 skipif duckdb
-statement error
+statement error (42703)
 ALTER TABLE t DROP COLUMN main.t.a
 
 onlyif duckdb
@@ -37,7 +37,7 @@ ALTER TABLE t DROP COLUMN drop_col_dotted_name.main.t.a
 
 # DUCKDB_ERROR: Cannot drop field from column "drop_col_dotted_name"
 skipif duckdb
-statement error
+statement error (42703)
 ALTER TABLE t DROP COLUMN drop_col_dotted_name.main.t.a
 
 statement ok

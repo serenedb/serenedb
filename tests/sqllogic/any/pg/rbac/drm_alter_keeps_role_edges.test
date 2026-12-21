@@ -42,7 +42,7 @@ statement ok
 COMMENT ON TABLE dak_table IS 'kept';
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dak_reader;
 ----
 db error: ERROR: role "dak_reader" cannot be dropped because some objects depend on it<slt:ignore>
@@ -56,7 +56,7 @@ statement ok
 GRANT UPDATE ON dak_table TO dak_writer;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dak_writer;
 ----
 db error: ERROR: role "dak_writer" cannot be dropped because some objects depend on it<slt:ignore>
@@ -66,7 +66,7 @@ statement ok
 REVOKE SELECT ON dak_table FROM dak_reader;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dak_reader;
 ----
 db error: ERROR: role "dak_reader" cannot be dropped because some objects depend on it<slt:ignore>
@@ -84,7 +84,7 @@ statement ok
 ALTER TABLE dak_table OWNER TO dak_owner;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dak_owner;
 ----
 db error: ERROR: role "dak_owner" cannot be dropped because some objects depend on it<slt:ignore>
@@ -94,7 +94,7 @@ statement ok
 ALTER TABLE dak_table RENAME TO dak_renamed;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE dak_writer;
 ----
 db error: ERROR: role "dak_writer" cannot be dropped because some objects depend on it<slt:ignore>

@@ -128,7 +128,7 @@ SELECT json_extract('{"a":2,"c":[4,5,{"f":7}]}', '$.x');
 NULL
 
 # list of paths must be constant
-statement error
+statement error (42703)
 with tbl as (
     select '{"a":2,"c":[4,5],"f":7}' j, ['$.c','$.a'] p
 )
@@ -234,22 +234,22 @@ SELECT j::JSON->'$.b[#-000001]' a, a = (j::JSON->'$.b[-000001]') FROM t1;
 ----
 NULL	NULL
 
-statement error
+statement error (42601)
 SELECT json_extract(j, '$.b[#-]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_extract(j, '$.b[-]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_extract(j, '$.b[#9]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_extract(j, '$.b[#+2]') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_extract(j, '$.b[#-1') FROM t1;
 
-statement error
+statement error (42601)
 SELECT json_extract(j, '$.b[#-1x]') FROM t1;
 
 statement ok

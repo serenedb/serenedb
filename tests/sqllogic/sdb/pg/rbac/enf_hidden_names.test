@@ -38,70 +38,70 @@ control substitution on
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42P01)
 COPY ehn_hidden (zzz) FROM '${__TEST_DIR__}/ehn_absent.csv';
 ----
 db error: ERROR: Table with name ehn_hidden does not exist!<slt:ignore>
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42P01)
 COPY ehn_missing (zzz) FROM '${__TEST_DIR__}/ehn_absent.csv';
 ----
 db error: ERROR: Table with name ehn_missing does not exist!<slt:ignore>
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42883)
 SELECT ehn_closed.ehn_fn('x') OVER ();
 ----
 db error: ERROR: Aggregate Function with name ehn_fn does not exist!<slt:ignore>
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42883)
 SELECT ehn_closed.ehn_missing('x') OVER ();
 ----
 db error: ERROR: Aggregate Function with name ehn_missing does not exist!<slt:ignore>
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42883)
 PIVOT ehn_visible ON a USING ehn_closed.ehn_fn(b);
 ----
 db error: ERROR: Aggregate Function with name ehn_fn does not exist!<slt:ignore>
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42883)
 PIVOT ehn_visible ON a USING ehn_closed.ehn_missing(b);
 ----
 db error: ERROR: Aggregate Function with name ehn_missing does not exist!<slt:ignore>
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 SHOW TABLES FROM ehn_closed;
 ----
 db error: ERROR: SHOW TABLES FROM: No catalog + schema named "<slt:ignore>.ehn_closed" found.
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 SHOW TABLES FROM ehn_missing;
 ----
 db error: ERROR: SHOW TABLES FROM: No catalog + schema named "<slt:ignore>.ehn_missing" found.
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42P01)
 TRUNCATE ehn_serial RESTART IDENTITY;
 ----
 db error: ERROR: Table with name ehn_serial does not exist!<slt:ignore>
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42P01)
 TRUNCATE ehn_missing RESTART IDENTITY;
 ----
 db error: ERROR: Table with name ehn_missing does not exist!<slt:ignore>
@@ -155,42 +155,42 @@ CREATE TYPE ehn_home.ehn_mine_type AS ENUM ('a');
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 ALTER TABLE ehn_home.ehn_mine SET SCHEMA ehn_closed;
 ----
 db error: ERROR: schema "ehn_closed" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 ALTER TABLE ehn_home.ehn_mine SET SCHEMA ehn_missing;
 ----
 db error: ERROR: schema "ehn_missing" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 ALTER SEQUENCE ehn_home.ehn_mine_seq SET SCHEMA ehn_closed;
 ----
 db error: ERROR: schema "ehn_closed" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 ALTER VIEW ehn_home.ehn_mine_view SET SCHEMA ehn_closed;
 ----
 db error: ERROR: schema "ehn_closed" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 ALTER FUNCTION ehn_home.ehn_mine_fn() SET SCHEMA ehn_closed;
 ----
 db error: ERROR: schema "ehn_closed" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 ALTER TYPE ehn_home.ehn_mine_type SET SCHEMA ehn_closed;
 ----
 db error: ERROR: schema "ehn_closed" does not exist
@@ -206,42 +206,42 @@ relations	functions	types
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 VACUUM (compact_schema) ehn_closed;
 ----
 db error: ERROR: schema "ehn_closed" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 VACUUM (flush_schema) ehn_closed;
 ----
 db error: ERROR: schema "ehn_closed" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (3F000)
 VACUUM (compact_schema) ehn_missing;
 ----
 db error: ERROR: schema "ehn_missing" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42P01)
 ALTER SEQUENCE ehn_home.ehn_mine_seq OWNED BY ehn_hidden.a;
 ----
 db error: ERROR: relation "ehn_hidden" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42P01)
 ALTER SEQUENCE ehn_home.ehn_mine_seq OWNED BY ehn_missing.a;
 ----
 db error: ERROR: relation "ehn_missing" does not exist
 
 
 connection c_ehn user=ehn_reader password=ehn_pw
-statement error
+statement error (42P01)
 CREATE SEQUENCE ehn_home.ehn_owned_seq OWNED BY ehn_hidden.a;
 ----
 db error: ERROR: relation "ehn_hidden" does not exist
@@ -267,7 +267,7 @@ statement ok
 SET ROLE ehn_reader;
 
 
-statement error
+statement error (42P01)
 SELECT 'ehn_temp_view'::regclass;
 ----
 db error: ERROR: relation "ehn_temp_view" does not exist
@@ -280,7 +280,7 @@ missing
 t
 
 
-statement error
+statement error (42P01)
 SELECT pg_get_viewdef('ehn_temp_view');
 ----
 db error: ERROR: relation "ehn_temp_view" does not exist

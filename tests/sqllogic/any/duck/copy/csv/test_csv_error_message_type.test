@@ -11,31 +11,31 @@ CREATE TABLE venue (
     , venueseats     INTEGER
 );
 
-statement error
+statement error (22P02)
 copy venue from '${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv'
 ----
 <slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv', types=['SMALLINT','VARCHAR','VARCHAR','VARCHAR','INTEGER']);
 ----
 <slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv', types=['SMALLINT','VARCHAR','VARCHAR','VARCHAR','INTEGER']);
 ----
 <slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv', types={'venueseats':'INTEGER'});
 ----
 <slt:ignore>This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe_big.csv', sample_size = 1);
 ----
 <slt:ignore>This type was auto-detected from the CSV file.<slt:ignore>
@@ -83,7 +83,7 @@ INSERT INTO venue_2 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/ve
 statement ok
 copy venue_2 from '${TEST_RESOURCES}/duckdb/data/csv/venue_pipe_big.csv'
 
-statement error
+statement error (22P02)
 SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe_big.csv', sample_size = 1);
 ----
 <slt:ignore>This type was auto-detected from the CSV file.<slt:ignore>
@@ -101,5 +101,5 @@ Column venueseats is being converted as type INTEGER<slt:ignore>
 
 # DUCKDB_ERROR: <slt:ignore>Could not convert string "\N" to 'INTEGER'\n\nColumn venueseats is being converted as type INTEGER<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 INSERT INTO venue SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/venue_pipe.csv');

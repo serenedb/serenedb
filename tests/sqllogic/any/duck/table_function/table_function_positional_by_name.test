@@ -10,10 +10,10 @@ SELECT * FROM range(1, 5)
 3
 4
 
-statement error Invalid named parameter "stop" for function range
+statement error (42883) Invalid named parameter "stop" for function range
 SELECT * FROM range(1, stop := 5)
 
-statement error Invalid named parameter "col0" for function range
+statement error (42883) Invalid named parameter "col0" for function range
 SELECT * FROM range(col0 := 3)
 
 statement ok
@@ -24,5 +24,5 @@ statement error Invalid named parameter "table_name" for function pragma_table_i
 SELECT name FROM pragma_table_info(table_name := 't')
 
 skipif duckdb
-statement error No function matches the given name and argument types 'pragma_storage_info
+statement error (42883) No function matches the given name and argument types 'pragma_storage_info
 SELECT * FROM pragma_storage_info(table_name := 't')

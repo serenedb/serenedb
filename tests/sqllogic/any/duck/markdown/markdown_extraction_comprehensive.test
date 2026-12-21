@@ -53,17 +53,17 @@ SELECT len(md_extract_links(''));
 0
 
 # Test invalid parameter types - should fail
-statement error
+statement error (42883)
 SELECT md_extract_code_blocks(123);
 
-statement error
+statement error (42883)
 SELECT md_extract_links(123);
 
 # Test too many parameters - should fail
-statement error
+statement error (42883)
 SELECT md_extract_code_blocks('test', 'extra');
 
-statement error
+statement error (42883)
 SELECT md_extract_links('test', 'extra');
 
 #===================================================================

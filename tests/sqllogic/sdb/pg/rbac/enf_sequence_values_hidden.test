@@ -26,7 +26,7 @@ last_value
 
 
 connection repro_seqval_conn user=repro_seqval_reader password=repro_seqval_reader_pw
-query error
+query error (42501)
 SELECT last_value, coalesce(strpos(sql, 'START 4') > 0, false) AS sql_shows_next FROM sdb_sequences() WHERE sequence_name = 'repro_seqval_orders' AND database_name = current_database();
 ----
 db error: ERROR: permission denied for function sdb_sequences

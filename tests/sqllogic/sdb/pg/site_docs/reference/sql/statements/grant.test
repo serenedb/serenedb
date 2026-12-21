@@ -115,7 +115,7 @@ GRANT SELECT (note) ON doc_ledger TO PUBLIC;
 
 # DOCS_TEST_BODY
 
-statement error db error: ERROR: role "doc_nobody" does not exist
+statement error (42704) db error: ERROR: role "doc_nobody" does not exist
 GRANT SELECT ON doc_ledger TO doc_nobody;
 
 # DOCS_TEST: example_013

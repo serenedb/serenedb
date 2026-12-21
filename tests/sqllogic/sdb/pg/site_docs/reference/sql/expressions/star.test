@@ -421,7 +421,7 @@ result
 
 # DOCS_TEST_BODY
 
-query error
+query error (42883)
 SELECT greatest(*COLUMNS(*) + 1) AS result
 FROM (SELECT 1 AS a, 2 AS b, 3 AS c);
 ----

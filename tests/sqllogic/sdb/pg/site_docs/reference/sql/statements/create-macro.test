@@ -189,7 +189,7 @@ t	f
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42703)
 CREATE MACRO add_pair(a) AS a + b;
 ----
 db error: ERROR: Referenced column "b" was not found because the FROM clause is missing
@@ -219,7 +219,7 @@ x
 
 # DOCS_TEST_BODY
 
-query error
+query error (22P02)
 SELECT add_pair('hello', 3);
 ----
 db error: ERROR: Could not convert string 'hello' to INT32
@@ -276,7 +276,7 @@ x
 
 # DOCS_TEST_BODY
 
-query error
+query error (42703)
 SELECT a + b AS x;
 ----
 db error: ERROR: Referenced column "a" was not found because the FROM clause is missing
@@ -307,7 +307,7 @@ CREATE OR REPLACE FUNCTION countdown(n) AS (
     END
 );
 
-query error
+query error (54001)
 SELECT countdown(3);
 ----
 db error: ERROR: stack depth limit exceeded
@@ -357,7 +357,7 @@ CREATE MACRO scalar_sub() AS (SELECT max(x) FROM range(5) t(x));
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 SELECT * FROM range(scalar_sub());
 ----
 db error: ERROR: Table function cannot contain subqueries
@@ -570,7 +570,7 @@ SELECT who FROM visits;
 who
 ann
 
-statement error
+statement error (0A000)
 SELECT visit(name)
 FROM (VALUES ('bob'), ('eve')) v(name);
 ----

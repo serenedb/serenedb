@@ -25,7 +25,7 @@ insert into x default values returning (j);
 j
 2
 
-statement error
+statement error (42601)
 insert into x(i) default values;
 
 # on conflict
@@ -38,7 +38,7 @@ create table x (i int primary key default 1, j int default 2)
 statement ok
 insert into x default values;
 
-statement error
+statement error (23505)
 insert into x default values;
 ----
 db error: ERROR: duplicate key value violates unique constraint "x_pkey"

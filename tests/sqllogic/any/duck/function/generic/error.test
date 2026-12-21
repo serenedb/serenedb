@@ -2,10 +2,10 @@ show-column-names false
 
 # description: Error test
 
-statement error test
+statement error (P0001) test
 SELECT error('test')
 
-statement error Found unexpected value: baz
+statement error (P0001) Found unexpected value: baz
 SELECT
   CASE
     WHEN value = 'foo' THEN 'Value is foo.'
@@ -30,13 +30,13 @@ WHERE IF(x % 2 = 0, true, ERROR(FORMAT('x must be even but is {}', x)));
 
 # DUCKDB_ERROR: x must be even but is 3
 skipif duckdb
-statement error
+statement error (P0001)
 SELECT *
 FROM (SELECT 3 AS x)
 WHERE IF(x % 2 = 0, true, ERROR(FORMAT('x must be even but is {}', x)));
 
-statement error hello world
+statement error (P0001) hello world
 SELECT 42=error('hello world')
 
-statement error hello world
+statement error (P0001) hello world
 SELECT error('hello world') IS NULL

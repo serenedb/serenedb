@@ -12,5 +12,5 @@ alter table tbl alter a set type integer;
 
 # DUCKDB_ERROR: Cannot change the type of this column: an index depends on it!
 skipif duckdb
-statement error
+statement error (0A000)
 alter table tbl alter a set type integer;

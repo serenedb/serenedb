@@ -522,13 +522,13 @@ DROP VIEW rvp_ice_v CASCADE;
 statement ok
 CREATE TABLE rvp_t(id INT, body TEXT);
 
-statement error only applies to view-backed
+statement error (0A000) only applies to view-backed
 CREATE INDEX rvp_t_idx ON rvp_t USING inverted(body rvp_en) WITH (reindex_interval=100);
 
 statement ok
 CREATE INDEX rvp_t_idx ON rvp_t USING inverted(body rvp_en);
 
-statement error only applies to view-backed
+statement error (0A000) only applies to view-backed
 ALTER INDEX rvp_t_idx SET (reindex_interval=100);
 
 statement ok

@@ -31,5 +31,5 @@ SELECT epoch_ns(CAST('1677-09-21 00:12:43.145224192' AS TIMESTAMP_NS)),
 -9223372036854775808	-9223372036854775806
 
 # One nanosecond before the earliest finite timestamp is outside the storage range.
-statement error Could not convert string
+statement error (22007) Could not convert string
 SELECT CAST('1677-09-21 00:12:43.145224191' AS TIMESTAMP_NS)

@@ -42,7 +42,7 @@ SELECT binom(130, 65);
 ----
 95067625827960698145584333020095113100
 
-statement error Value out of range
+statement error (22003) Value out of range
 SELECT binom(131, 65);
 
 query
@@ -55,11 +55,11 @@ SELECT binom(NULL, 3), binom(3, NULL);
 ----
 NULL	NULL
 
-statement error binom with negative input is undefined
+statement error (22023) binom with negative input is undefined
 SELECT binom(-6, 3);
 
-statement error binom with negative input is undefined
+statement error (22023) binom with negative input is undefined
 SELECT binom(6, -3);
 
-statement error binom with negative input is undefined
+statement error (22023) binom with negative input is undefined
 SELECT binom(-6, -3);

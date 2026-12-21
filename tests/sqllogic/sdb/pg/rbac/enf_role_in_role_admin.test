@@ -20,7 +20,7 @@ statement ok
 SET ROLE rir_creator;
 
 
-statement error
+statement error (42501)
 CREATE ROLE rir_sneaky LOGIN IN ROLE postgres;
 ----
 db error: ERROR: permission denied to grant role "postgres"

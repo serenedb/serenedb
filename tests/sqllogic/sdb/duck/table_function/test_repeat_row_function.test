@@ -12,7 +12,7 @@ SELECT * FROM repeat_row(0, num_rows=3)
 0
 
 # "52" is a column name in serened, as in PostgreSQL: a bare name in a table function's arguments is a column
-statement error
+statement error (42703)
 SELECT * FROM repeat_row(NULL, 1, "52", true, num_rows=2)
 ----
 db error: ERROR: Referenced column "52" not found in FROM clause!
@@ -44,42 +44,42 @@ SELECT * FROM repeat_row(1, num_rows=10000)
 10000 values hashing to 532e2dcdbf025eccc86cb25898ca8e7a
 
 # num_rows missing entirely
-statement error
+statement error (42883)
 SELECT * FROM repeat_row(1)
 ----
 <REGEX>:.*No function matches.*repeat_row.*
 
 
 # no columns specified
-statement error
+statement error (42883)
 SELECT * FROM repeat_row(num_rows=3)
 ----
 <REGEX>:.*repeat_rows requires at least one column to be specified.*
 
 
 # neither columns nor num_rows specified - missing num_rows is checked first
-statement error
+statement error (42883)
 SELECT * FROM repeat_row()
 ----
 <REGEX>:.*No function matches.*repeat_row.*
 
 
 # num_rows is NULL
-statement error
+statement error (22004)
 SELECT * FROM repeat_row(1, num_rows=NULL)
 ----
 <REGEX>:.*num_rows should be an integer value >= 0.*
 
 
 # num_rows is negative
-statement error
+statement error (22023)
 SELECT * FROM repeat_row(1, num_rows=-1)
 ----
 <REGEX>:.*num_rows cannot be less than zero.*
 
 
 # num_rows is a large negative value
-statement error
+statement error (22023)
 SELECT * FROM repeat_row(1, num_rows=-9223372036854775808)
 ----
 <REGEX>:.*num_rows cannot be less than zero.*

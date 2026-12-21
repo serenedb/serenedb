@@ -5,13 +5,13 @@ show-column-names false
 statement ok
 CREATE TABLE t AS SELECT range a FROM generate_series(0,9) t(range);
 
-statement error cannot be combined with UPDATE or DELETE actions
+statement error (42601) cannot be combined with UPDATE or DELETE actions
 MERGE INTO t
   USING (SELECT range a from generate_series (10,19) t(range)) AS s
   USING(a)
   WHEN NOT MATCHED BY TARGET THEN DELETE RETURNING merge_action, *;
 
-statement error cannot be combined with UPDATE or DELETE actions
+statement error (42601) cannot be combined with UPDATE or DELETE actions
 MERGE INTO t
   USING (SELECT range a from generate_series (10,19) t(range)) AS s
   USING(a)

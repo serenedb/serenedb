@@ -14,5 +14,5 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
-statement error dbdoesnotexistx
+statement error (08001) dbdoesnotexistx
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=dbdoesnotexistx' AS s1 (TYPE POSTGRES)

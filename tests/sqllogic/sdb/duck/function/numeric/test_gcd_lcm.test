@@ -1,7 +1,7 @@
 # description: Test gcd and lcm
 
 # serened's gcd fails when an argument is the smallest BIGINT, where PostgreSQL and DuckDB return the gcd (https://github.com/serenedb/serenedb/issues/3739)
-statement error
+statement error (22003)
 SELECT a, b, gcd(a, b), gcd(a, -b), gcd(b, a), gcd(-b, a)
 FROM (VALUES (0::int8, 0::int8),
              (0::int8, 29893644334::int8),
@@ -20,7 +20,7 @@ SELECT gcd(42, NULL)
 gcd
 NULL
 
-statement error
+statement error (22P02)
 SELECT gcd(42, 'abcd')
 
 query
@@ -52,8 +52,8 @@ SELECT lcm(42, NULL)
 lcm
 NULL
 
-statement error
+statement error (22P02)
 SELECT lcm(42, 'abcd')
 
-statement error
+statement error (22003)
 select lcm(4200000000000000000,5700000000000000000)

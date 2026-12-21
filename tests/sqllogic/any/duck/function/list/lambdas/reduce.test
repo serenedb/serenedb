@@ -58,19 +58,19 @@ a - 2 - b - 3 - c - 4 - d
 
 #errors on simple reduce
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce([], lambda x, y, i: x + y + i);
 
-statement error
+statement error (42804)
 SELECT list_reduce([1, 2, 3], lambda x, y: (x * y)::VARCHAR || 'please work');
 
-statement error list_reduce expects a function with 2 or 3 arguments
+statement error (42601) list_reduce expects a function with 2 or 3 arguments
 SELECT list_reduce([1, 2], lambda x: x);
 
-statement error Invalid lambda expression!
+statement error (42601) Invalid lambda expression!
 SELECT list_reduce([1, 2], NULL);
 
-statement error syntax error at or near "AS"
+statement error (42601) syntax error at or near "AS"
 SELECt list_reduce([1, 2], (len('abc') AS x, y) - > x + y)
 
 # simple reduce on a table
@@ -114,7 +114,7 @@ NULL
 statement ok
 INSERT INTO t1 VALUES ([]);
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(a, lambda x, y: x + y) FROM t1;
 
 statement ok
@@ -140,7 +140,7 @@ with a list of strings
 statement ok
 INSERT INTO t1 VALUES ([]);
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(a, lambda x, y: x || ' ' || y) FROM t1;
 
 # reduce on a string only using the RHS
@@ -165,7 +165,7 @@ SELECT list_reduce([1, 2, 3], lambda x, y: list_reduce([4, 5, 6], lambda a, b: x
 ----
 63
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce([1, 2, 3], lambda x, y: list_reduce([], lambda a, b: x + y + a + b));
 
 query
@@ -173,7 +173,7 @@ SELECT list_reduce([1, 2, 3], lambda x, y, x_i: list_reduce([4, 5, 6], lambda a,
 ----
 92
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce([1, 2, 3], lambda x, y, x_i: list_reduce([], lambda a, b, a_i: x + y + a + b + x_i + a_i));
 
 query
@@ -244,7 +244,7 @@ NULL
 statement ok
 INSERT INTO nested VALUES ([4, 5, 6], []);
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(n, lambda x, y: list_reduce(l, lambda a, b: x + y + a + b)) FROM nested;
 
 statement ok
@@ -267,7 +267,7 @@ NULL
 statement ok
 INSERT INTO nested VALUES ([[4, 5, 6], []]);
 
-statement error Cannot perform list_reduce on an empty input list
+statement error (22023) Cannot perform list_reduce on an empty input list
 SELECT list_reduce(n, lambda x, y: list_pack(list_reduce(x, lambda l, m: l + m) + list_reduce(y, lambda j, k: j + k))) from nested;
 
 statement ok
@@ -422,10 +422,10 @@ list_reduce(
 (2,2)
 
 # errors thrown by the reduce lambda propagate as clean errors, not INTERNAL errors (#24616)
-statement error test error
+statement error (P0001) test error
 SELECT list_reduce([1, 2], lambda x, y: error('test error'));
 
-statement error
+statement error (22P02)
 SELECT list_reduce(['1', 'a'], lambda x, y: (x::INT + y::INT)::VARCHAR);
 
 query

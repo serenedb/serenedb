@@ -27,7 +27,7 @@ sized
 t
 
 
-statement error
+statement error (42501)
 SELECT pg_tablespace_size('tsso_${__DATABASE__}');
 ----
 db error: ERROR: permission denied for tablespace tsso_<slt:ignore>

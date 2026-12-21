@@ -56,21 +56,21 @@ insert into my_datalake.default_${__DATABASE__}.drop_struct_field VALUES (
 );
 
 # Path doesn't exist
-statement error
+statement error (42703)
 ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN not_a_struct.b;
 ----
 <slt:ignore>The column ('not_a_struct.b') doesnt exist on the table 'drop_struct_field', DROP COLUMN failed to remove the field<slt:ignore>
 
 
 # Path doesn't exist (partially)
-statement error
+statement error (42703)
 ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.not_existant.path;
 ----
 <slt:ignore>The column ('col.not_existant.path') doesnt exist on the table 'drop_struct_field', DROP COLUMN failed to remove the field<slt:ignore>
 
 
 # Can't delete last field!
-statement error
+statement error (0A000)
 ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.nested.d;
 ----
 <slt:ignore>Can't drop field 'col.nested.d' because it's the last field of the STRUCT!<slt:ignore>
@@ -108,7 +108,7 @@ select * from my_datalake.default_${__DATABASE__}.drop_struct_field order by all
 # ---------- Drop field from nested struct ----------
 
 # 'g' doesn't exist
-statement error
+statement error (42703)
 ALTER TABLE my_datalake.default_${__DATABASE__}.drop_struct_field DROP COLUMN col.also_nested.g;
 ----
 <slt:ignore>The column ('col.also_nested.g') doesnt exist on the table 'drop_struct_field', DROP COLUMN failed to remove the field<slt:ignore>

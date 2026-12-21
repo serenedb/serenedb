@@ -71,7 +71,7 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/22.csv', rejects_table='d')
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/23.csv', buffer_size=42);
 
-statement maybe .*
+statement maybe (42601) .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/24.csv', buffer_size=26, delim=';', header=true, allow_quoted_nulls=true, allow_quoted_nulls=true);
 
 statement maybe .*

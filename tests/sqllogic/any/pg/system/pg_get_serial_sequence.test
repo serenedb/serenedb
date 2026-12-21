@@ -26,37 +26,37 @@ no_table	no_column
 t	t
 
 
-statement error
+statement error (42703)
 SELECT pg_get_serial_sequence('gss_t', 'ID')
 ----
 db error: ERROR: column "ID" of relation "gss_t" does not exist
 
 
-statement error
+statement error (42703)
 SELECT pg_get_serial_sequence('gss_t', '"id"')
 ----
 db error: ERROR: column ""id"" of relation "gss_t" does not exist
 
 
-statement error
+statement error (42703)
 SELECT pg_get_serial_sequence('gss_t', '')
 ----
 db error: ERROR: column "" of relation "gss_t" does not exist
 
 
-statement error
+statement error (42P01)
 SELECT pg_get_serial_sequence('"GSS_T"', 'id')
 ----
 db error: ERROR: relation "GSS_T" does not exist
 
 
-statement error
+statement error (42P01)
 SELECT pg_get_serial_sequence('no_such_table', 'id')
 ----
 db error: ERROR: relation "no_such_table" does not exist
 
 
-statement error
+statement error (42703)
 SELECT pg_get_serial_sequence('gss_t', 'nosuch')
 ----
 db error: ERROR: column "nosuch" of relation "gss_t" does not exist
@@ -73,7 +73,7 @@ view_column
 NULL
 
 
-statement error
+statement error (42703)
 SELECT pg_get_serial_sequence('gss_v', 'nosuch')
 ----
 db error: ERROR: column "nosuch" of relation "gss_v" does not exist
@@ -177,7 +177,7 @@ statement ok
 ALTER TABLE gss_t DROP COLUMN "Id Col"
 
 
-statement error
+statement error (42703)
 SELECT pg_get_serial_sequence('gss_t', 'Id Col')
 ----
 db error: ERROR: column "Id Col" of relation "gss_t" does not exist

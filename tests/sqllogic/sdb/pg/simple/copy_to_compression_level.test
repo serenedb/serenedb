@@ -80,35 +80,35 @@ text_diff	csv_diff	bin_diff
 0	0	0
 
 
-statement error
+statement error (22023)
 COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.txt.gz' (FORMAT text, COMPRESSION_LEVEL 10);
 ----
 db error: ERROR: Compression level for gzip must be between 0 and 9
 
 
-statement error
+statement error (22023)
 COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.bin.zst' (FORMAT binary, COMPRESSION_LEVEL 23);
 ----
 db error: ERROR: Compression level for zstd must be between -131072 and 22
 
 
-statement error COMPRESSION_LEVEL needs a gzip or zstd compressed file: .*/ctcl_bad.csv
+statement error (0A000) COMPRESSION_LEVEL needs a gzip or zstd compressed file: .*/ctcl_bad.csv
 COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.csv' (FORMAT csv, COMPRESSION_LEVEL 3);
 
 
-statement error
+statement error (22023)
 COPY ctcl_text FROM '${__TEST_DIR__}/ctcl_9.txt.gz' (FORMAT text, COMPRESSION_LEVEL 3);
 ----
 db error: ERROR: COPY COMPRESSION_LEVEL cannot be used with COPY FROM
 
 
-statement error
+statement error (22023)
 COPY ctcl_bin FROM '${__TEST_DIR__}/ctcl_9.bin.gz' (FORMAT binary, COMPRESSION_LEVEL 3);
 ----
 db error: ERROR: COPY COMPRESSION_LEVEL cannot be used with COPY FROM
 
 
-statement error
+statement error (22P02)
 COPY ctcl_src TO '${__TEST_DIR__}/ctcl_bad.txt.gz' (FORMAT text, COMPRESSION_LEVEL 'x');
 ----
 db error: ERROR: invalid input syntax for type bigint: "x"

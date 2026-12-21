@@ -9,7 +9,7 @@ CREATE DATABASE db1;
 statement ok
 CREATE TABLE album(artistid INTEGER, albumname TEXT, albumcover TEXT, UNIQUE (artistid, albumname));
 
-statement error Table with name album does not exist
+statement error (42P01) Table with name album does not exist
 CREATE TABLE db1.song(songid INTEGER, songartist INTEGER, songalbum TEXT, songname TEXT, FOREIGN KEY(songartist, songalbum) REFERENCES album(artistid, albumname));
 
 statement ok

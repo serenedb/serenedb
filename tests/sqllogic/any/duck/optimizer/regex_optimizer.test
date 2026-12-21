@@ -48,11 +48,11 @@ select count(s) from test where regexp_matches(s, 'aaa.', 's');
 1 
 
 # when regexp_matches arguments are incorrect, an error is produced
-statement error
+statement error (42883)
 select count(s) from test where regexp_matches(s);
 
 # when regexp_matches arguments are incorrect, an error is produced
-statement error
+statement error (42883)
 select count(s) from test where regexp_matches('aaa');
 
 # Test regexp_matches with flags (like 'm') is properly optimized to contains

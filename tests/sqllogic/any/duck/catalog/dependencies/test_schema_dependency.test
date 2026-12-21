@@ -28,7 +28,7 @@ DROP SCHEMA s1
 # DUCKDB_ERROR: <slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
 skipif duckdb
 connection con1
-statement error
+statement error (2BP01)
 DROP SCHEMA s1
 
 
@@ -44,7 +44,7 @@ DROP SCHEMA s1 CASCADE
 
 # this also drops the table
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM s1.integers
 ----
 <slt:ignore>Table with name "s1.integers" does not exist because schema "s1" does not exist.<slt:ignore>
@@ -85,7 +85,7 @@ DROP SCHEMA s1
 # DUCKDB_ERROR: <slt:ignore>table "integers" depends on schema "s1".<slt:ignore>
 skipif duckdb
 connection con2
-statement error
+statement error (2BP01)
 DROP SCHEMA s1
 
 
@@ -140,5 +140,5 @@ statement ok
 ROLLBACK
 
 connection con2
-statement error Schema with name s1 does not exist
+statement error (3F000) Schema with name s1 does not exist
 CREATE TABLE s1.dummy(i INTEGER)

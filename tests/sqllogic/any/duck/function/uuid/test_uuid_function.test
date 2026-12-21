@@ -29,7 +29,7 @@ SELECT uuid_extract_version(gen_random_uuid());
 4
 
 # Test timestamp extraction with UUID v4.
-statement error
+statement error (22023)
 SELECT uuid_extract_timestamp(uuidv4());
 ----
 <slt:ignore>Given UUID is with version 4, not version 7.<slt:ignore>

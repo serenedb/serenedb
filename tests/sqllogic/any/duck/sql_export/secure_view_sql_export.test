@@ -132,7 +132,7 @@ SELECT first.b.d::BIGINT FROM secret.paths_twice ORDER BY second;
 NULL
 NULL
 
-statement error Could not convert string 'bad'
+statement error (22P02) Could not convert string 'bad'
 SELECT (first.b::STRUCT(c BIGINT,d BIGINT)).d FROM secret.paths_twice ORDER BY second;
 
 statement ok

@@ -177,7 +177,7 @@ statement ok
 CREATE VIEW coro_dep_v AS SELECT id FROM coro_dep;
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE coro_dep (x INT);
 ----
 db error: ERROR: cannot drop table coro_dep because other objects depend on it
@@ -210,7 +210,7 @@ statement ok
 CREATE MACRO coro_dep_tm() AS TABLE SELECT * FROM coro_dep;
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE coro_dep AS SELECT 1 AS x;
 ----
 db error: ERROR: cannot drop table coro_dep because other objects depend on it
@@ -256,7 +256,7 @@ statement ok
 CREATE TABLE coro_fk (id INT REFERENCES coro_pk (id));
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE coro_pk (id INT PRIMARY KEY, z INT);
 ----
 db error: ERROR: cannot drop table coro_pk because other objects depend on it
@@ -301,7 +301,7 @@ statement ok
 CREATE TABLE coro_def (id INT DEFAULT nextval('coro_def_seq'), v TEXT);
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE coro_def_seq;
 ----
 db error: ERROR: cannot drop sequence coro_def_seq because other objects depend on it
@@ -382,7 +382,7 @@ CREATE TRIGGER coro_src_trg AFTER INSERT ON coro_src FOR EACH STATEMENT
   INSERT INTO coro_sink VALUES ('fired', 0);
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE coro_sink (x INT);
 ----
 db error: ERROR: cannot drop table coro_sink because other objects depend on it
@@ -433,7 +433,7 @@ id
 
 
 # A query that fails part-way through leaves the old table in place.
-statement error
+statement error (22P02)
 CREATE OR REPLACE TABLE coro_ctas AS
   SELECT (CASE WHEN range = 150000 THEN 'x' ELSE range::TEXT END)::INT AS id FROM range(200000);
 ----
@@ -478,7 +478,7 @@ statement ok
 INSERT INTO coro_ctas VALUES (1);
 
 
-statement error
+statement error (23505)
 INSERT INTO coro_ctas VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "coro_ctas_pkey"
@@ -527,55 +527,55 @@ statement ok
 CREATE INDEX coro_ki ON coro_kt (a);
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE TABLE coro_kv (a INT);
 ----
 db error: ERROR: Existing object "coro_kv" is of type View, trying to replace with type Table
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE SEQUENCE coro_kt;
 ----
 db error: ERROR: Existing object "coro_kt" is of type Table, trying to replace with type Sequence
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE TABLE coro_ks (a INT);
 ----
 db error: ERROR: Existing object "coro_ks" is of type Sequence, trying to replace with type Table
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW coro_ks AS SELECT 1 AS a;
 ----
 db error: ERROR: Existing object "coro_ks" is of type Sequence, trying to replace with type View
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE SEQUENCE coro_kv;
 ----
 db error: ERROR: Existing object "coro_kv" is of type View, trying to replace with type Sequence
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE TABLE coro_ki (a INT);
 ----
 db error: ERROR: Existing object "coro_ki" is of type Index, trying to replace with type Table
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE INDEX coro_kt ON coro_kt (a);
 ----
 db error: ERROR: Existing object "coro_kt" is of type Table, trying to replace with type Index
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE INDEX coro_kv ON coro_kt USING inverted (a);
 ----
 db error: ERROR: Existing object "coro_kv" is of type View, trying to replace with type Index
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE INDEX coro_ks ON coro_kt (a);
 ----
 db error: ERROR: Existing object "coro_ks" is of type Sequence, trying to replace with type Index
@@ -612,49 +612,49 @@ DROP TABLE coro_kt;
 
 # --- OR REPLACE and IF NOT EXISTS exclude each other ------------------------
 
-statement error
+statement error (42601)
 CREATE OR REPLACE TABLE IF NOT EXISTS coro_x (a INT);
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE VIEW IF NOT EXISTS coro_x AS SELECT 1 AS a;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE MACRO IF NOT EXISTS coro_x(a) AS a;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE SEQUENCE IF NOT EXISTS coro_x;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE TYPE IF NOT EXISTS coro_x AS INT;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE SCHEMA IF NOT EXISTS coro_x;
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE SECRET IF NOT EXISTS coro_x (TYPE s3, KEY_ID 'k', SECRET 's', SCOPE 's3://coro-objects-bucket');
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE INDEX IF NOT EXISTS coro_x ON coro_x USING inverted (a);
 ----
 db error: ERROR: Cannot specify both OR REPLACE and IF NOT EXISTS within single create statement
@@ -1230,7 +1230,7 @@ statement ok
 CREATE OR REPLACE MACRO coro_tx_m(x) AS x;
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TABLE coro_tx (q INT);
 ----
 db error: ERROR: cannot drop table coro_tx because other objects depend on it
@@ -1238,7 +1238,7 @@ DETAIL: view coro_tx_v depends on table coro_tx
 HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
-statement error
+statement error (25P02)
 SELECT * FROM coro_tx;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
@@ -1430,7 +1430,7 @@ v
 
 # Writing into the old table is refused when that write commits.
 connection s2
-statement error
+statement error (40001)
 INSERT INTO coro_mc VALUES (3, 'c');
 ----
 db error: ERROR: Attempting to write to table coro_mc but another transaction is dropping it
@@ -1503,7 +1503,7 @@ v
 
 # That snapshot cannot write into the table that is gone.
 connection s1
-statement error
+statement error (40001)
 INSERT INTO coro_mc VALUES (3, 'c');
 ----
 db error: ERROR: Attempting to write to table coro_mc but another transaction dropped it
@@ -1539,7 +1539,7 @@ CREATE OR REPLACE TABLE coro_mc (w TEXT);
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Attempting to write to table coro_mc but another transaction dropped it
@@ -1575,7 +1575,7 @@ CREATE OR REPLACE TABLE coro_mc AS SELECT w || '!' AS w FROM coro_mc;
 
 
 connection s2
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Attempting to write to table coro_mc but another transaction dropped it
@@ -1602,21 +1602,21 @@ CREATE OR REPLACE TABLE coro_mc (first_wins INT);
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE OR REPLACE TABLE coro_mc (second INT);
 ----
 db error: ERROR: table <slt:ignore>
 
 
 connection s2
-statement error
+statement error (55006)
 DROP TABLE coro_mc;
 ----
 db error: ERROR: table <slt:ignore>
 
 
 connection s2
-statement error
+statement error (55006)
 ALTER TABLE coro_mc ADD COLUMN extra INT;
 ----
 db error: ERROR: table <slt:ignore>
@@ -1672,35 +1672,35 @@ CREATE OR REPLACE TYPE coro_race_ty AS INT;
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE TABLE coro_race_t (b INT);
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE VIEW coro_race_v AS SELECT 2 AS a;
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE MACRO coro_race_m(x) AS x + 1;
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE SEQUENCE coro_race_s;
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE TYPE coro_race_ty AS TEXT;
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
@@ -1792,7 +1792,7 @@ CREATE VIEW coro_od_v AS SELECT a FROM coro_od;
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "coro_od" because a dependency was created after the transaction started
@@ -1820,7 +1820,7 @@ CREATE OR REPLACE TABLE coro_od (b INT);
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX coro_od_idx ON coro_od (a);
 ----
 db error: ERROR: table "coro_od" is being changed by another transaction
@@ -1873,7 +1873,7 @@ INSERT INTO coro_od_seq_t (v) VALUES ('a');
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "coro_od_seq" because a dependency was created after the transaction started
@@ -1933,7 +1933,7 @@ CREATE VIEW coro_od_v AS SELECT a FROM coro_od;
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "coro_od" was dropped and re-created by another transaction
@@ -1962,7 +1962,7 @@ CREATE TABLE coro_od_seq_t (id INT DEFAULT nextval('coro_od_seq'));
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "coro_od_seq" was dropped and re-created by another transaction
@@ -1991,7 +1991,7 @@ CREATE TABLE coro_od_ty_t (m coro_od_ty);
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "coro_od_ty" was dropped and re-created by another transaction
@@ -2015,7 +2015,7 @@ CREATE OR REPLACE TABLE coro_od (c INT);
 
 
 connection s1
-statement error
+statement error (40001)
 CREATE INDEX coro_od_idx ON coro_od (b);
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coro_od"
@@ -2064,7 +2064,7 @@ CREATE MACRO coro_od_m(x) AS x;
 
 
 connection s1
-statement error
+statement error (40001)
 CREATE OR REPLACE TABLE coro_od (e INT);
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
@@ -2093,7 +2093,7 @@ CREATE OR REPLACE MACRO coro_od_m(x) AS x + 1;
 
 
 connection s1
-statement error
+statement error (40001)
 CREATE OR REPLACE MACRO coro_od_m(x) AS x + 2;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coro_od_m"
@@ -2336,7 +2336,7 @@ id	body
 
 
 # A CTAS replace that fails keeps the old documents.
-statement error
+statement error (22P02)
 CREATE OR REPLACE TABLE coro_s AS
   SELECT range::INT AS id, (CASE WHEN range = 150000 THEN 'x' ELSE range::TEXT END)::INT::TEXT AS body FROM range(200000);
 ----
@@ -2540,7 +2540,7 @@ statement ok
 CREATE INDEX coro_inv_idx ON coro_inv USING inverted (body coro_dict);
 
 
-statement error
+statement error (2BP01)
 DROP TEXT SEARCH DICTIONARY coro_dict;
 ----
 db error: ERROR: cannot drop text search dictionary coro_dict because other objects depend on it
@@ -2549,32 +2549,32 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 # There is no OR REPLACE form for a dictionary, used or not.
-statement error
+statement error (42601)
 CREATE OR REPLACE TEXT SEARCH DICTIONARY coro_dict AS keyword();
 ----
 db error: ERROR: syntax error at or near "TEXT"
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE TEXT SEARCH DICTIONARY coro_unused_dict AS keyword();
 ----
 db error: ERROR: syntax error at or near "TEXT"
 
 
 # Neither is there one for a database, a role or a foreign server.
-statement error
+statement error (42601)
 CREATE OR REPLACE DATABASE coro_db;
 ----
 db error: ERROR: syntax error at or near "DATABASE"
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE ROLE coro_role;
 ----
 db error: ERROR: syntax error at or near "ROLE"
 
 
-statement error
+statement error (42601)
 CREATE OR REPLACE SERVER coro_srv FOREIGN DATA WRAPPER postgres;
 ----
 db error: ERROR: syntax error at or near "SERVER"
@@ -2681,7 +2681,7 @@ statement ok
 CREATE OR REPLACE UNIQUE INDEX coro_ix_art ON coro_ix (id);
 
 
-statement error
+statement error (23505)
 INSERT INTO coro_ix VALUES (1, 'dup');
 ----
 db error: ERROR: duplicate key value violates unique constraint "coro_ix_art"
@@ -2696,7 +2696,7 @@ statement count 1
 INSERT INTO coro_ix VALUES (1, 'dup');
 
 
-statement error
+statement error (23505)
 CREATE OR REPLACE UNIQUE INDEX coro_ix_art ON coro_ix (id);
 ----
 db error: ERROR: could not create unique index "coro_ix_art"
@@ -2724,7 +2724,7 @@ statement count 1
 INSERT INTO coro_ix VALUES (1, 'dup');
 
 
-statement error
+statement error (23505)
 CREATE OR REPLACE UNIQUE INDEX coro_ix_art ON coro_ix (id);
 ----
 db error: ERROR: could not create unique index "coro_ix_art"
@@ -2820,7 +2820,7 @@ id
 4
 
 
-statement error
+statement error (22P02)
 CREATE OR REPLACE INDEX coro_ix_inv ON coro_ix USING inverted ((body::INT));
 ----
 db error: ERROR: Could not convert string <slt:ignore>
@@ -2955,7 +2955,7 @@ statement count 1
 INSERT INTO coro_ixt VALUES (1, 'c');
 
 
-statement error
+statement error (23505)
 INSERT INTO coro_ixt VALUES (3, 'a');
 ----
 db error: ERROR: duplicate key value violates unique constraint "coro_ixt_u"
@@ -3031,7 +3031,7 @@ statement count 1
 INSERT INTO coro_ixm VALUES (1, 10, 300);
 
 
-statement error
+statement error (23505)
 INSERT INTO coro_ixm VALUES (5, 50, 100);
 ----
 db error: ERROR: duplicate key value violates unique constraint "coro_ixm_2"
@@ -3087,7 +3087,7 @@ id	extra
 4	40
 
 
-statement error
+statement error (22P02)
 CREATE OR REPLACE INDEX coro_ixs_inv ON coro_ixs USING inverted ((body::INT));
 ----
 db error: ERROR: Could not convert string <slt:ignore>
@@ -3141,7 +3141,7 @@ id
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE OR REPLACE INDEX coro_ixs_inv ON coro_ixs USING inverted (id);
 ----
 db error: ERROR: table "coro_ixs" is being changed by another transaction
@@ -3365,7 +3365,7 @@ statement ok
 DROP MACRO coro_m_outer;
 
 
-statement error
+statement error (2BP01)
 DROP MACRO coro_m;
 ----
 db error: ERROR: cannot drop function coro_m(unknown) because other objects depend on it
@@ -3476,7 +3476,7 @@ a	b	g
 70	2	6
 
 
-statement error
+statement error (2BP01)
 DROP MACRO coro_mdef;
 ----
 db error: ERROR: cannot drop function coro_mdef() because other objects depend on it
@@ -3510,7 +3510,7 @@ statement count 1
 INSERT INTO coro_mchk_t VALUES (1);
 
 
-statement error
+statement error (23514)
 INSERT INTO coro_mchk_t VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
@@ -3524,7 +3524,7 @@ statement count 1
 INSERT INTO coro_mchk_t VALUES (-1);
 
 
-statement error
+statement error (23514)
 INSERT INTO coro_mchk_t VALUES (-10);
 ----
 db error: ERROR: CHECK constraint failed on table "coro_mchk_t" with expression CHECK(coro_mchk(a))
@@ -3538,7 +3538,7 @@ a
 1
 
 
-statement error
+statement error (2BP01)
 DROP MACRO coro_mchk;
 ----
 db error: ERROR: cannot drop function coro_mchk(unknown) because other objects depend on it
@@ -3583,7 +3583,7 @@ n
 1
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION coro_pgf;
 ----
 db error: ERROR: cannot drop function coro_pgf(integer) because other objects depend on it
@@ -3822,7 +3822,7 @@ r
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE MACRO coro_mx(x) AS x + 60;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coro_mx"
@@ -3882,7 +3882,7 @@ statement ok
 CREATE OR REPLACE SEQUENCE coro_seq START 100 INCREMENT 5;
 
 
-statement error
+statement error (55000)
 SELECT currval('coro_seq');
 ----
 db error: ERROR: currval: sequence is not yet defined in this session
@@ -3915,7 +3915,7 @@ statement ok
 CREATE TABLE coro_seq_t (id INT DEFAULT nextval('coro_seq'), v TEXT);
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE SEQUENCE coro_seq START 1;
 ----
 db error: ERROR: cannot drop sequence coro_seq because other objects depend on it
@@ -3943,7 +3943,7 @@ statement ok
 CREATE MACRO coro_seq_next() AS nextval('coro_seq');
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE SEQUENCE coro_seq START 1;
 ----
 db error: ERROR: cannot drop sequence coro_seq because other objects depend on it
@@ -3975,7 +3975,7 @@ statement count 1
 INSERT INTO coro_seq_ser (v) VALUES ('a');
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE SEQUENCE coro_seq_ser_id_seq START 100;
 ----
 db error: ERROR: cannot drop sequence coro_seq_ser_id_seq because other objects depend on it
@@ -4139,7 +4139,7 @@ n
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE SEQUENCE coro_seq_tx START 900;
 ----
 db error: ERROR: could not serialize access due to concurrent update of <slt:ignore>
@@ -4199,7 +4199,7 @@ statement count 1
 INSERT INTO coro_mood_t VALUES ('happy');
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
 db error: ERROR: cannot drop type coro_mood because other objects depend on it
@@ -4229,7 +4229,7 @@ statement ok
 CREATE VIEW coro_mood_v AS SELECT 'ok'::coro_mood AS m;
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
 db error: ERROR: cannot drop type coro_mood because other objects depend on it
@@ -4252,7 +4252,7 @@ statement ok
 CREATE MACRO coro_mood_f(x) AS CAST(x AS coro_mood);
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
 db error: ERROR: cannot drop type coro_mood because other objects depend on it
@@ -4268,7 +4268,7 @@ statement ok
 CREATE TYPE coro_mood_wrap AS STRUCT(m coro_mood);
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE TYPE coro_mood AS ENUM ('x', 'y');
 ----
 db error: ERROR: cannot drop type coro_mood because other objects depend on it
@@ -4281,7 +4281,7 @@ DROP TYPE coro_mood_wrap;
 
 
 # A type may not be replaced by one built on itself.
-statement error
+statement error (42P17)
 CREATE OR REPLACE TYPE coro_mood AS STRUCT(inner_mood coro_mood);
 ----
 db error: ERROR: CREATE OR REPLACE is not allowed to depend on itself
@@ -4402,7 +4402,7 @@ CREATE TABLE coro_mood_t (m coro_mood);
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "coro_mood" because a dependency was created after the transaction started
@@ -4459,7 +4459,7 @@ statement ok
 CREATE SECRET coro_sec (TYPE s3, KEY_ID 'coro_k1', SECRET 'coro_s1', REGION 'coro_r1', SCOPE 's3://coro-old-bucket');
 
 
-statement error
+statement error (42710)
 CREATE SECRET coro_sec (TYPE s3, KEY_ID 'coro_k2', SECRET 'coro_s2', SCOPE 's3://coro-objects-bucket');
 ----
 db error: ERROR: secret "coro_sec" already exists
@@ -4577,7 +4577,7 @@ gcs
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE SECRET coro_sec (TYPE s3, KEY_ID 'coro_k7', SECRET 'coro_s7', SCOPE 's3://coro-objects-bucket');
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coro_sec"
@@ -4821,7 +4821,7 @@ t2
 # A second replacer and a DROP of the same trigger are refused behind the open
 # replace.
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE TRIGGER coro_trg AFTER INSERT ON coro_trg_t2 FOR EACH STATEMENT
   INSERT INTO coro_audit VALUES ('t2_other', 0);
 ----
@@ -4829,7 +4829,7 @@ db error: ERROR: could not serialize access due to concurrent update of "coro_tr
 
 
 connection s2
-statement error
+statement error (40001)
 DROP TRIGGER coro_trg ON coro_trg_t2;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coro_trg"
@@ -4948,7 +4948,7 @@ a
 
 
 connection s2
-statement error
+statement error (40001)
 CREATE OR REPLACE VIEW coro_vv AS SELECT a FROM coro_vt WHERE a < 0;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "coro_vv"
@@ -4973,7 +4973,7 @@ statement ok
 CREATE OR REPLACE VIEW coro_vv AS SELECT a, b FROM coro_vv;
 
 
-statement error
+statement error (42P17)
 SELECT * FROM coro_vv;
 ----
 db error: ERROR: infinite recursion detected: attempting to recursively bind view "coro_vv"
@@ -4998,7 +4998,7 @@ statement count 1
 INSERT INTO coro_sch.coro_in_sch VALUES (1);
 
 
-statement error
+statement error (2BP01)
 CREATE OR REPLACE SCHEMA coro_sch;
 ----
 db error: ERROR: cannot drop schema coro_sch because other objects depend on it

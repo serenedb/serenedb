@@ -8,28 +8,28 @@ select timestamp '294247-01-10 04:00:54.775806'
 ----
 294247-01-10 04:00:54.775806
 
-statement error timestamp field value out of range
+statement error (22008) timestamp field value out of range
 select timestamp '294247-01-10 04:00:54.775807'
 
-statement error timestamp field value out of range
+statement error (22008) timestamp field value out of range
 select timestamp '294247-01-10 04:00:54.775808'
 
-statement error Date and time not in timestamp range
+statement error (22008) Date and time not in timestamp range
 select timestamp '294247-01-10 04:00:54.775806' + interval (1) microsecond
 
-statement error Date and time not in timestamp range
+statement error (22008) Date and time not in timestamp range
 select timestamp '294247-01-10 04:00:54.775806' + interval (1) second
 
-statement error Date and time not in timestamp range
+statement error (22008) Date and time not in timestamp range
 select timestamp '294247-01-10 04:00:54.775806' + interval (1) hour
 
-statement error Date and time not in timestamp range
+statement error (22008) Date and time not in timestamp range
 select timestamp '294247-01-10 04:00:54.775806' + interval (1) day
 
-statement error Date and time not in timestamp range
+statement error (22008) Date and time not in timestamp range
 select timestamp '294247-01-10 04:00:54.775806' + interval (1) month
 
-statement error Date and time not in timestamp range
+statement error (22008) Date and time not in timestamp range
 select timestamp '294247-01-10 04:00:54.775806' + interval (1) year
 
 # functions on limits

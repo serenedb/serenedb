@@ -106,7 +106,7 @@ srm_leaf	srm_leaf
 
 # === a stranger (no membership path) may not SET ROLE to grp ===
 connection c_str user=srm_stranger password=pw
-statement error
+statement error (42501)
 SET ROLE srm_grp;
 ----
 db error: ERROR: permission denied to set role "srm_grp"<slt:ignore>
@@ -114,7 +114,7 @@ db error: ERROR: permission denied to set role "srm_grp"<slt:ignore>
 
 # === nor to mid ===
 connection c_str user=srm_stranger password=pw
-statement error
+statement error (42501)
 SET ROLE srm_mid;
 ----
 db error: ERROR: permission denied to set role "srm_mid"<slt:ignore>
@@ -145,7 +145,7 @@ SET ROLE srm_grp;
 
 # unrelated role: refused, because the effective session is now non-super srm_leaf
 connection c_sess user=postgres
-statement error
+statement error (42501)
 SET ROLE srm_stranger;
 ----
 db error: ERROR: permission denied to set role "srm_stranger"<slt:ignore>

@@ -49,7 +49,7 @@ statement ok
 COPY test_csv TO '${__TEST_DIR__}/filename_as_column.csv' WITH HEADER;
 
 # This currently fails with a binder error
-statement error
+statement error (42701)
 SELECT id, filename FROM read_csv_auto('${__TEST_DIR__}/filename_as_column.csv',  FILENAME=1);
 
 # Parquet filename name conflict
@@ -60,7 +60,7 @@ statement ok
 COPY test TO '${__TEST_DIR__}/filename_as_column.parquet';
 
 # we currently don't support filename as a column name when using the filename option
-statement error
+statement error (42701)
 SELECT * FROM parquet_scan('${__TEST_DIR__}/filename_as_column.parquet', FILENAME=1);
 
 # Now also test copy
@@ -85,7 +85,7 @@ SELECT i, j, parse_path(filename)[-2:] FROM test_copy
 1	\\x61	{glob,t1.parquet}
 1	a	{glob,t1.parquet}
 
-statement error column count mismatch
+statement error (22P04) column count mismatch
 COPY test_copy FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/glob/t1.parquet';
 
 # Multiple row groups in same file

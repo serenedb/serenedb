@@ -50,7 +50,7 @@ row_name
 {alpha,beta}
 
 
-statement error
+statement error (42704)
 SELECT ts_lexize('fspd_dict', 'Alpha Beta');
 ----
 db error: ERROR: text search dictionary "fspd_dict" does not exist

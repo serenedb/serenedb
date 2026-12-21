@@ -25,7 +25,7 @@ SELECT b, c, d FROM tbl ORDER BY ALL;
 
 # We fail without a conflict target.
 
-statement error
+statement error (42601)
 INSERT INTO tbl(b, c, d) VALUES (3, 3, 3)
 ON CONFLICT DO UPDATE SET b = EXCLUDED.b, c = EXCLUDED.c, d = EXCLUDED.d;
 ----

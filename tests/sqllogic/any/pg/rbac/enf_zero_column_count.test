@@ -52,7 +52,7 @@ CREATE ROLE zc_vedernikoff LOGIN PASSWORD 'zc_vedernikoff_pw';
 # the relation -> needs SELECT, which is absent.
 onlyif postgres
 connection c_ved user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM zc_pb;
 ----
 db error: ERROR: permission denied for table zc_pb<slt:ignore>
@@ -60,7 +60,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM zc_pb;
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -69,7 +69,7 @@ db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
 # SELECT 1 FROM t reads no column of t but still scans it -> refused.
 onlyif postgres
 connection c_ved2 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT 1 FROM zc_pb;
 ----
 db error: ERROR: permission denied for table zc_pb<slt:ignore>
@@ -77,7 +77,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved2 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT 1 FROM zc_pb;
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -86,7 +86,7 @@ db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
 # A constant-false predicate still reads the relation -> refused.
 onlyif postgres
 connection c_ved3 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM zc_pb WHERE false;
 ----
 db error: ERROR: permission denied for table zc_pb<slt:ignore>
@@ -94,7 +94,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved3 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM zc_pb WHERE false;
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -103,7 +103,7 @@ db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
 # EXISTS over an ungranted relation is the same zero-column read -> refused.
 onlyif postgres
 connection c_ved4 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT EXISTS(SELECT 1 FROM zc_pb);
 ----
 db error: ERROR: permission denied for table zc_pb<slt:ignore>
@@ -111,7 +111,7 @@ db error: ERROR: permission denied for table zc_pb<slt:ignore>
 
 skipif postgres
 connection c_ved4 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT EXISTS(SELECT 1 FROM zc_pb);
 ----
 db error: ERROR: Table with name zc_pb does not exist!<slt:ignore>
@@ -190,7 +190,7 @@ f
 
 onlyif postgres
 connection c_ved7 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM zc_pa;
 ----
 db error: ERROR: permission denied for table zc_pa<slt:ignore>
@@ -198,7 +198,7 @@ db error: ERROR: permission denied for table zc_pa<slt:ignore>
 
 skipif postgres
 connection c_ved7 user=zc_vedernikoff password=zc_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM zc_pa;
 ----
 db error: ERROR: Table with name zc_pa does not exist!<slt:ignore>

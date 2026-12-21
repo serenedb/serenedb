@@ -14,32 +14,32 @@ SELECT avg(42) OVER ()
 42
 
 # window on non-aggregate function
-statement error
+statement error (42809)
 SELECT concat() OVER ()
 ----
 <REGEX>:.*concat is not an aggregate function.*
 
 
-statement error
+statement error (42883)
 SELECT nonexistingfunction() OVER ()
 ----
 <REGEX>:.*nonexistingfunction does not exist.*
 
 
 # nested window functions are not allowed
-statement error
+statement error (42P20)
 SELECT avg(row_number() over ()) over ()
 ----
 <REGEX>:.*window function calls cannot be nested.*
 
 
-statement error
+statement error (42P20)
 SELECT avg(42) over (partition by row_number() over ())
 ----
 <REGEX>:.*window functions are not allowed.*
 
 
-statement error
+statement error (42P20)
 SELECT avg(42) over (order by row_number() over ())
 ----
 <REGEX>:.*window functions are not allowed.*

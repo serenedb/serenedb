@@ -160,7 +160,7 @@ SELECT list_value(a, b, c)::TEXT[] FROM nested_array_table;
 # errors
 # ----------------------------------------------------------------------------------------
 
-statement error
+statement error (22P02)
 SELECT list_value([1, 2]::INTEGER[2], [3, 4, 5]::INTEGER[3], [6]::INTEGER[1]);
 ----
 <REGEX>:.*Cannot cast array of size 2 to array of size 3.*
@@ -172,5 +172,5 @@ CREATE TABLE mixed_array_table (a INTEGER[2], b VARCHAR[2], c DOUBLE[2]);
 statement ok
 INSERT INTO mixed_array_table VALUES ([1, 2], ['a', 'b'], [1.5, 2.5]);
 
-statement error Cannot deduce template type
+statement error (42804) Cannot deduce template type
 SELECT list_value(a, b, c) FROM mixed_array_table;

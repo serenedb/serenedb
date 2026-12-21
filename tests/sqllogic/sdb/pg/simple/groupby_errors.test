@@ -1,4 +1,4 @@
-query error
+query error (42803)
 SELECT
   grade as peklo, name as peklo
 FROM
@@ -12,7 +12,7 @@ db error: ERROR: column "grade" must appear in the GROUP BY clause or must be pa
 Either add it to the GROUP BY list, or use ANY_VALUE("grade") if the exact value of "grade" is not important.
 
 
-query error
+query error (42703)
 SELECT
   grade + weight as grade
 FROM
@@ -26,7 +26,7 @@ db error: ERROR: Referenced column "weight" not found in FROM clause!
 Candidate bindings: "grade"
 
 
-query error
+query error (42803)
 SELECT
   grade as superhot, name as superhot
 FROM
@@ -41,7 +41,7 @@ db error: ERROR: column "name" must appear in the GROUP BY clause or must be par
 Either add it to the GROUP BY list, or use ANY_VALUE("name") if the exact value of "name" is not important.
 
 
-query error
+query error (42803)
 SELECT
   *
 FROM
@@ -57,7 +57,7 @@ db error: ERROR: column "mark" must appear in the GROUP BY clause or must be par
 Either add it to the GROUP BY list, or use ANY_VALUE("mark") if the exact value of "mark" is not important.
 
 
-query error
+query error (42703)
 SELECT
   COUNT(a)
 FROM
@@ -71,7 +71,7 @@ db error: ERROR: Referenced column "a" not found in FROM clause!
 Candidate bindings: "mark"
 
 
-query error
+query error (42803)
 SELECT kostya_iq + vedernikoff_power + deadinside_level + babsky_magic
 FROM
 (
@@ -86,7 +86,7 @@ db error: ERROR: column "deadinside_level" must appear in the GROUP BY clause or
 Either add it to the GROUP BY list, or use ANY_VALUE("deadinside_level") if the exact value of "deadinside_level" is not important.
 
 
-query error
+query error (42803)
 SELECT kostya_iq
 FROM
 (
@@ -101,7 +101,7 @@ db error: ERROR: column "kostya_iq" must appear in the GROUP BY clause or must b
 Either add it to the GROUP BY list, or use ANY_VALUE("kostya_iq") if the exact value of "kostya_iq" is not important.
 
 
-query error
+query error (42803)
 SELECT kostya_iq + vedernikoff_power
 FROM
 (
@@ -116,7 +116,7 @@ db error: ERROR: column "kostya_iq" must appear in the GROUP BY clause or must b
 Either add it to the GROUP BY list, or use ANY_VALUE("kostya_iq") if the exact value of "kostya_iq" is not important.
 
 
-query error
+query error (42803)
 SELECT 2 * (3 + 4 * (5 + kostya_iq))
 FROM
 (
@@ -131,7 +131,7 @@ db error: ERROR: column "kostya_iq" must appear in the GROUP BY clause or must b
 Either add it to the GROUP BY list, or use ANY_VALUE("kostya_iq") if the exact value of "kostya_iq" is not important.
 
 
-query error
+query error (42803)
 SELECT kostya_iq + vedernikoff_power, AVG(AVG(babsky_magic)), deadinside_level + babsky_magic
 FROM
 (
@@ -145,7 +145,7 @@ ORDER BY deadinside_level + babsky_magic DESC;
 db error: ERROR: aggregate function calls cannot be nested
 
 
-query error
+query error (42803)
 SELECT AVG(kostya_iq), *
 FROM
 (
@@ -158,7 +158,7 @@ db error: ERROR: column "kostya_iq" must appear in the GROUP BY clause or must b
 Either add it to the GROUP BY list, or use ANY_VALUE("kostya_iq") if the exact value of "kostya_iq" is not important.
 
 
-query error
+query error (42809)
 SELECT LENGTH(DISTINCT student)
 FROM
 (
@@ -169,7 +169,7 @@ FROM
 db error: ERROR: Function "length" is a Scalar Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.
 
 
-query error
+query error (42809)
 SELECT LENGTH(student) FILTER (WHERE student = 'alice')
 FROM
 (
@@ -180,7 +180,7 @@ FROM
 db error: ERROR: Function "length" is a Scalar Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.
 
 
-query error
+query error (42809)
 SELECT LENGTH(student ORDER BY student)
 FROM
 (
@@ -191,7 +191,7 @@ FROM
 db error: ERROR: Function "length" is a Scalar Function. "DISTINCT", "FILTER", and "ORDER BY" are only applicable to window and aggregate functions.
 
 
-query error
+query error (42803)
 SELECT COUNT(kostya_iq)
 FROM
 (
@@ -203,7 +203,7 @@ WHERE AVG(vedernikoff_power) > 3;
 db error: ERROR: WHERE clause cannot contain aggregates!
 
 
-query error
+query error (42803)
 SELECT a.kostya_iq, b.vedernikoff_power
 FROM
 (
@@ -218,7 +218,7 @@ ON SUM(a.kostya_iq) = b.kostya_iq;
 db error: ERROR: WHERE clause cannot contain aggregates!
 
 
-query error
+query error (42803)
 SELECT COUNT(*)
 FROM
 (
@@ -228,7 +228,7 @@ FROM
 GROUP BY AVG(deadinside_level);
 
 
-query error
+query error (42803)
 SELECT kostya_iq
 FROM
 (
@@ -241,7 +241,7 @@ GROUP BY COUNT(babsky_magic)
 db error: ERROR: GROUP BY clause cannot contain aggregates!
 
 
-query error
+query error (42803)
 SELECT COUNT(kostya_iq) FILTER (WHERE SUM(vedernikoff_power) > 5)
 FROM
 (
@@ -252,7 +252,7 @@ FROM
 db error: ERROR: aggregate function calls cannot be nested
 
 
-query error
+query error (42803)
 SELECT ARRAY_AGG(student ORDER BY COUNT(student) DESC)
 FROM
 (
@@ -263,7 +263,7 @@ FROM
 db error: ERROR: aggregate function calls cannot be nested
 
 
-query error
+query error (42883)
 SELECT SUM(generate_series(1, kostya_iq))
 FROM
 (
@@ -283,7 +283,7 @@ db error: ERROR: No function matches the given name and argument types 'sum(BIGI
 	sum(arg BIGNUM, /) -> BIGNUM
 
 
-query error
+query error (42803)
 SELECT AVG(SUM(babsky_magic) + deadinside_level)
 FROM
 (
@@ -295,7 +295,7 @@ FROM
 db error: ERROR: aggregate function calls cannot be nested
 
 
-query error
+query error (42803)
 SELECT * FROM UNNEST(COUNT(1000 - 7))
 ----
 db error: ERROR: Table function cannot contain aggregates!
@@ -307,7 +307,7 @@ SELECT * FROM COUNT(1000 - 7)
 count
 1
 
-query error
+query error (42803)
 SELECT kostya_iq, SUM(babsky_magic)
 FROM
 (
@@ -320,7 +320,7 @@ GROUP BY kostya_iq, AVG(deadinside_level)
 db error: ERROR: GROUP BY clause cannot contain aggregates!
 
 
-query error
+query error (42803)
 SELECT vedernikoff_power
 FROM
 (

@@ -15,14 +15,14 @@ statement ok
 CREATE SUBSCRIPTION cat_sub_conninfo CONNECTION 'host=127.0.0.1 port=1 user=x password=cat_sub_secret dbname=y' PUBLICATION cat_sub_pub WITH (connect = false, slot_name = NONE);
 
 connection c_sub_intern user=cat_sub_intern password=cat_sub_intern_pw
-statement error
+statement error (42501)
 SELECT subconninfo FROM pg_subscription;
 ----
 db error: ERROR: permission denied for table pg_subscription<slt:ignore>
 
 
 connection c_sub_intern user=cat_sub_intern password=cat_sub_intern_pw
-statement error
+statement error (42501)
 SELECT * FROM pg_subscription;
 ----
 db error: ERROR: permission denied for table pg_subscription<slt:ignore>

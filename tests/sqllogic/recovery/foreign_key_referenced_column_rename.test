@@ -45,7 +45,7 @@ COMMENT ON TABLE fkcr_c IS 'children';
 
 
 connection after_restart
-statement error
+statement error (23503)
 INSERT INTO fkcr_c VALUES (2, NULL);
 ----
 db error: ERROR: insert or update on table "fkcr_c" violates foreign key constraint "fkcr_c_x_fkey"

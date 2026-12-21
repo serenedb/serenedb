@@ -26,7 +26,7 @@ EXECUTE p1(40 + 1)
 ----
 42
 
-statement error Could not convert string 'abc' to INT32
+statement error (22P02) Could not convert string 'abc' to INT32
 EXECUTE p1('abc')
 
 statement ok
@@ -45,7 +45,7 @@ EXECUTE p3(1, 'x')
 ----
 1
 
-statement error
+statement error (42601)
 EXECUTE p3(1)
 
 statement ok
@@ -72,5 +72,5 @@ EXECUTE p6(42)
 ----
 42!
 
-statement error nosuchtype
+statement error (42704) nosuchtype
 PREPARE p7(nosuchtype) AS SELECT 1

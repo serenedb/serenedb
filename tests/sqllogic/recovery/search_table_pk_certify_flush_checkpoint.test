@@ -11,7 +11,7 @@ SET sdb_faults = 'search_commit_prepared';
 
 
 connection writer
-statement async error
+statement async error (23505)
 INSERT INTO pkfc VALUES (9, 'parked');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pkfc_pkey"

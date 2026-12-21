@@ -18,7 +18,7 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 # serened's current schema is public, as PostgreSQL's is, so the row fails the CHECK; DuckDB's wording: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23514)
 INSERT INTO t1 VALUES(0);
 ----
 db error: ERROR: CHECK constraint failed on table "t1" with expression CHECK((current_schema() = 'main'))

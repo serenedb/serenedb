@@ -32,7 +32,7 @@ CREATE TABLE ccr_new AS SELECT range AS x FROM range(1000)
 
 
 connection s2
-statement error
+statement error (55006)
 DROP TABLE ccr_t
 ----
 db error: ERROR: table "ccr_t" is being changed by another transaction
@@ -65,7 +65,7 @@ DROP TABLE ccr_u
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "ccr_u" has been deleted

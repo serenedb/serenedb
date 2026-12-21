@@ -131,21 +131,21 @@ SELECT strftime('-infinity'::${datatype}, '%Y-%m-%d');
 endloop
 
 # non-constant format not supported
-statement error
+statement error (42P10)
 SELECT strftime(d, d::VARCHAR) FROM dates ORDER BY d;
 ----
 <REGEX>:.*must be a constant.*
 
 
 # unterminated escape
-statement error
+statement error (22007)
 SELECT strftime(DATE '1992-01-01', '%');
 ----
 <REGEX>:.*Failed to parse format.*
 
 
 # unrecognized code
-statement error
+statement error (22007)
 SELECT strftime(DATE '1992-01-01', '%R');
 ----
 <REGEX>:.*Failed to parse format.*
@@ -157,20 +157,20 @@ select strftime(strptime('023', '%g'), '%g'), strftime(strptime('0', '%g'), '%g'
 ----
 023	000	000	999
 
-statement error
+statement error (22007)
 SELECT strptime('-1', '%g');
 ----
 <REGEX>:.*Could not parse string.*
 
 
-statement error
+statement error (22007)
 SELECT strptime('1000', '%g');
 ----
 <REGEX>:.*Could not parse string.*
 
 
 # this won't work without explicit casts
-statement error
+statement error (42725)
 SELECT strftime('%Y', '1992-01-01');
 ----
 <REGEX>:.*Could not choose a best candidate.*

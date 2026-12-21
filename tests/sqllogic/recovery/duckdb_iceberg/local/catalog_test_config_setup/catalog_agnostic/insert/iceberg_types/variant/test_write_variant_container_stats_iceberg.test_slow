@@ -118,7 +118,7 @@ WITH ('format-version'='3');
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.variant_container_stats VALUES ([]::INTEGER[]::VARIANT);
 
-statement error NOT NULL constraint failed
+statement error (23502) NOT NULL constraint failed
 INSERT INTO my_datalake.default_${__DATABASE__}.variant_container_stats VALUES (NULL);
 
 query

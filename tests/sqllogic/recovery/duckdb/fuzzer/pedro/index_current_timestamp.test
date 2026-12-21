@@ -14,19 +14,19 @@ INSERT INTO t1(c1) VALUES(1);
 statement ok
 CREATE SEQUENCE seq
 
-statement error
+statement error (42P17)
 CREATE INDEX i1 ON t1((get_current_timestamp()), c1);
 ----
 <slt:ignore>Index keys cannot contain expressions with side effects.<slt:ignore>
 
 
-statement error
+statement error (42P17)
 CREATE INDEX i1 ON t1((random()), c1);
 ----
 <slt:ignore>Index keys cannot contain expressions with side effects.<slt:ignore>
 
 
-statement error
+statement error (42P17)
 CREATE INDEX i1 ON t1((nextval('seq')), c1);
 ----
 <slt:ignore>Index keys cannot contain expressions with side effects.<slt:ignore>
@@ -37,7 +37,7 @@ DELETE FROM t1;
 
 # now with an empty table
 
-statement error
+statement error (42P17)
 CREATE INDEX i1 ON t1((get_current_timestamp()), c1);
 ----
 <slt:ignore>Index keys cannot contain expressions with side effects.<slt:ignore>
@@ -56,7 +56,7 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (42P17)
 CREATE INDEX i1 ON t1((get_current_timestamp()), c1);
 ----
 <slt:ignore>Index keys cannot contain expressions with side effects.<slt:ignore>

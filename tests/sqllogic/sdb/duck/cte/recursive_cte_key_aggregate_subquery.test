@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: The aggregates of USING KEY run on the rows of the recursive CTE, so their arguments cannot contain subqueries
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE r(k, v) USING KEY (k, max((SELECT 1)) AS v) AS (
 	VALUES (1, 10)
 	UNION ALL
@@ -14,7 +14,7 @@ SELECT * FROM r ORDER BY k;
 <REGEX>:.*Subqueries are not yet supported for aggregates in USING KEY.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE r(k, v) USING KEY (k, max(v + (SELECT 1)) AS v) AS (
 	VALUES (1, 10)
 	UNION ALL
@@ -24,7 +24,7 @@ SELECT * FROM r ORDER BY k;
 <REGEX>:.*Subqueries are not yet supported for aggregates in USING KEY.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE r(k, v) USING KEY (k, max(EXISTS (SELECT 1)::INTEGER) AS v) AS (
 	VALUES (1, 10)
 	UNION ALL
@@ -34,7 +34,7 @@ SELECT * FROM r ORDER BY k;
 <REGEX>:.*Subqueries are not yet supported for aggregates in USING KEY.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE r(k, v) USING KEY (k, max((v IN (SELECT 10))::INTEGER) AS v) AS (
 	VALUES (1, 10)
 	UNION ALL
@@ -44,7 +44,7 @@ SELECT * FROM r ORDER BY k;
 <REGEX>:.*Subqueries are not yet supported for aggregates in USING KEY.*
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE r(k, v) USING KEY (k, max((SELECT max(k) FROM r)) AS v) AS (
 	VALUES (1, 10)
 	UNION ALL
@@ -75,7 +75,7 @@ SELECT * FROM r ORDER BY k;
 2	1
 
 
-statement error
+statement error (0A000)
 WITH RECURSIVE r(k, v) USING KEY (k, max(plus_sq(v)) AS v) AS (
 	VALUES (1, 10)
 	UNION ALL

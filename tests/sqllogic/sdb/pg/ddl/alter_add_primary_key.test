@@ -18,7 +18,7 @@ ALTER TABLE pk1 ADD PRIMARY KEY (i);
 
 
 # Uniqueness is enforced from this point on.
-statement error
+statement error (23505)
 INSERT INTO pk1 VALUES (1, 30);
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk1_pkey"
@@ -26,7 +26,7 @@ DETAIL: Key (i)=(1) already exists.
 
 
 # A PK column is implicitly NOT NULL.
-statement error
+statement error (23502)
 INSERT INTO pk1 VALUES (NULL, 30);
 ----
 db error: ERROR: NOT NULL constraint failed: pk1.i
@@ -111,7 +111,7 @@ statement ok
 INSERT INTO pk_multi VALUES (1, 'x', 100), (1, 'y', 100);
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_multi VALUES (1, 'x', 999);
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_multi_pkey"
@@ -141,7 +141,7 @@ statement ok
 INSERT INTO pk_empty VALUES (1, 'a');
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_empty VALUES (1, 'b');
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_empty_pkey"
@@ -160,7 +160,7 @@ statement ok
 INSERT INTO pk_dups VALUES (1), (1), (2);
 
 
-statement error
+statement error (23505)
 ALTER TABLE pk_dups ADD PRIMARY KEY (i);
 ----
 db error: ERROR: could not create unique index "pk_dups_pkey"
@@ -189,7 +189,7 @@ statement ok
 INSERT INTO pk_nulls VALUES (1), (NULL);
 
 
-statement error
+statement error (23502)
 ALTER TABLE pk_nulls ADD PRIMARY KEY (i);
 ----
 db error: ERROR: column "i" of relation "pk_nulls" contains null values
@@ -199,7 +199,7 @@ db error: ERROR: column "i" of relation "pk_nulls" contains null values
 # A table can have only one primary key.
 # ---------------------------------------------------------------------------
 
-statement error
+statement error (42P16)
 ALTER TABLE pk1 ADD PRIMARY KEY (j);
 ----
 db error: ERROR: table "pk1" can have only one primary key: PRIMARY KEY(i)
@@ -213,7 +213,7 @@ statement ok
 CREATE TABLE pk_badcol (i INTEGER);
 
 
-statement error
+statement error (42703)
 ALTER TABLE pk_badcol ADD PRIMARY KEY (nope);
 ----
 db error: ERROR: table "pk_badcol" does not have a column named "nope"
@@ -238,14 +238,14 @@ statement ok
 DROP INDEX pk_idx_b;
 
 
-statement error
+statement error (42P16)
 ALTER TABLE pk_idx ADD PRIMARY KEY (a);
 ----
 db error: ERROR: table "pk_idx" can have only one primary key: PRIMARY KEY(a)
 
 
 
-statement error
+statement error (23505)
 INSERT INTO pk_idx VALUES (1, 1), (1, 2);
 ----
 db error: ERROR: duplicate key value violates unique constraint "pk_idx_pkey"

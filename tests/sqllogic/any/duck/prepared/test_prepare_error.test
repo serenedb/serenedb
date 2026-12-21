@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 PREPARE v1 AS SELECT ?::VARCHAR::INT
 
-statement error
+statement error (22P02)
 EXECUTE v1('hello')
 
 query

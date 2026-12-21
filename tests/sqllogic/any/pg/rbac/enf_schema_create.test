@@ -41,7 +41,7 @@ f	f
 # Non-owner CREATE in a foreign schema is refused.
 onlyif postgres
 connection c_sc user=enf_sc_vedernikoff password=enf_sc_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE TABLE enf_sc_mop.intruder (x int);
 ----
 db error: ERROR: permission denied for schema enf_sc_mop<slt:ignore>
@@ -49,7 +49,7 @@ db error: ERROR: permission denied for schema enf_sc_mop<slt:ignore>
 
 skipif postgres
 connection c_sc user=enf_sc_vedernikoff password=enf_sc_vedernikoff_pw
-statement error
+statement error (3F000)
 CREATE TABLE enf_sc_mop.intruder (x int);
 ----
 db error: ERROR: Schema with name enf_sc_mop does not exist!<slt:ignore>
@@ -58,7 +58,7 @@ db error: ERROR: Schema with name enf_sc_mop does not exist!<slt:ignore>
 # Non-owner CREATE in public is refused (PG >= 15 does not grant CREATE on
 # public to PUBLIC).
 connection c_sc user=enf_sc_vedernikoff password=enf_sc_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE TABLE public.enf_sc_vedernikoff_pub (x int);
 ----
 db error: ERROR: permission denied for schema public<slt:ignore>

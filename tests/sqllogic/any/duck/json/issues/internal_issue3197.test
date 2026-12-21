@@ -4,5 +4,5 @@ control substitution on
 
 # description: Test internal issue 3197 - AFL++ issue: crashes (segfault) in json reader
 
-statement error
+statement error (22P02)
 from '${TEST_RESOURCES}/duckdb/data/json/internal_3197.json'

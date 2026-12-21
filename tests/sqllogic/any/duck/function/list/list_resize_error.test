@@ -12,22 +12,22 @@ prepare q2 as select array_resize(?, ?);
 
 foreach q q1 q2
 
-statement error
+statement error (22003)
 execute ${q}([1, 2, 3], -1);
 
-statement error
+statement error (22P02)
 execute ${q}([1, 2, 3], 'a');
 
-statement error
+statement error (42883)
 execute ${q}('cici n est pas een list', 2);
 
-statement error Could not convert string 'huh' to UINT64
+statement error (22P02) Could not convert string 'huh' to UINT64
 execute ${q}([1, 2, 3], 'huh');
 
-statement error
+statement error (42601)
 execute ${q}();
 
-statement error
+statement error (42601)
 execute ${q}([1, 2, 3]);
 
 endloop
@@ -40,13 +40,13 @@ prepare q4 as select array_resize(?, ?, ?);
 
 foreach q q3 q4
 
-statement error Could not convert string 'abc' to INT32
+statement error (22P02) Could not convert string 'abc' to INT32
 execute ${q}([1, 2, 3], 5, 'abc');
 
-statement error
+statement error (42601)
 execute ${q}([1, 2, 3], 2, 3, 4);
 
-statement error
+statement error (42846)
 execute ${q}([1, 2, 3], 1, [1, 2, 3]);
 ----
 <slt:ignore>Unimplemented type for cast (INTEGER[] -> INTEGER)<slt:ignore>

@@ -14,7 +14,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (25001)
 DROP DATABASE ddb_rb;
 ----
 db error: ERROR: DROP DATABASE cannot run inside a transaction block
@@ -35,7 +35,7 @@ statement ok
 BEGIN;
 
 
-statement error
+statement error (0A000)
 DETACH ddb_rb;
 ----
 db error: ERROR: cannot detach database "ddb_rb", use DROP DATABASE

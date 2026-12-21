@@ -44,7 +44,7 @@ located
 t
 
 
-statement error
+statement error (42P17)
 CREATE TABLESPACE again_${__DATABASE__} LOCATION 's3://${MINIO_BUCKET}/${__DATABASE__}_ts/segments/inside';
 ----
 db error: ERROR: tablespace location "s3://<slt:ignore>_ts/segments/inside" is inside the files of a tablespace
@@ -232,7 +232,7 @@ id
 4
 
 
-statement error
+statement error (55000)
 DROP TABLESPACE ts_s3_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty

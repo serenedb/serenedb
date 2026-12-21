@@ -60,5 +60,5 @@ Binder Error: BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be a positive number
 
 # DUCKDB_ERROR: Binder Error: BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be a positive number
 skipif duckdb
-statement error
+statement error (22023)
 COPY (SELECT i AS a FROM range(10000) t(i)) TO '${__TEST_DIR__}/zero_row_groups_per_file' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 0)

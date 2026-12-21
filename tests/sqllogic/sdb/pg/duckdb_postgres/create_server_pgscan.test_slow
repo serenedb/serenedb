@@ -158,7 +158,7 @@ n
 
 
 # Querying the dropped server errors (it was detached) -- a secondary check.
-statement error
+statement error (42P01)
 SELECT id FROM srv_${__DATABASE__}.csrvpg_ved.vedernikoff LIMIT 1;
 
 
@@ -181,7 +181,7 @@ DROP SERVER IF EXISTS srv_${__DATABASE__};
 # CREATE SERVER attaches eagerly to validate connectivity before persisting.
 # Trust auth accepts any password, so a NONEXISTENT ROLE (not a bad password) is
 # what forces the connection failure -- and the whole CREATE is rejected.
-statement error
+statement error (08001)
 CREATE SERVER atomic_${__DATABASE__} FOREIGN DATA WRAPPER postgres_fdw
   OPTIONS (host '${PGHOST}', port '${PGPORT}', database 'postgres',
            user 'sdb_nosuchrole_${__DATABASE__}');

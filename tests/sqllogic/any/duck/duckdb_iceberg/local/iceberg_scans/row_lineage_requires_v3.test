@@ -9,13 +9,13 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # v2 table
-statement error
+statement error (42703)
 SELECT _row_id FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds/metadata/v1.metadata.json');
 ----
 <REGEX>:.*Referenced column "_row_id" not found.*
 
 
-statement error
+statement error (42703)
 SELECT _last_updated_sequence_number FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/generated_bounds/metadata/v1.metadata.json');
 ----
 <REGEX>:.*Referenced column "_last_updated_sequence_number" not found.*

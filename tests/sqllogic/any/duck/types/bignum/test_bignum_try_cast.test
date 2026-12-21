@@ -50,5 +50,5 @@ SELECT TRY_CAST('.' AS BIGNUM)::VARCHAR
 ----
 NULL
 
-statement error Could not convert
+statement error (22P02) Could not convert
 SELECT CAST('hello' AS BIGNUM)

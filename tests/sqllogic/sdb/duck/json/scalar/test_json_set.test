@@ -29,5 +29,5 @@ SELECT CASE WHEN false THEN json_remove('{}', (1 // 0)::VARCHAR) ELSE '{}'::JSON
 ----
 {}
 
-statement error Division by zero
+statement error (22012) Division by zero
 SELECT json_set('{}', (1 // 0)::VARCHAR, '1')

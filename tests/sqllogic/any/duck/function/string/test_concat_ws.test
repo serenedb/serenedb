@@ -63,10 +63,10 @@ HuLlD,SUFFIX
 MotörHead,SUFFIX
 
 # concat WS needs at least two parameters
-statement error
+statement error (42883)
 select CONCAT_WS()
 
-statement error
+statement error (42883)
 select CONCAT_WS(',')
 
 # one entry: just returns the entry
@@ -218,7 +218,7 @@ a,b,5
 
 # nested lists are not supported
 
-statement error
+statement error (0A000)
 select CONCAT_WS(',', [['a', 'b'], ['c']])
 
 query

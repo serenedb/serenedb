@@ -73,7 +73,7 @@ n
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO cdo_db.cdo_s.cdo_t VALUES (1, 'dup');
 ----
 db error: ERROR: duplicate key value violates unique constraint "cdo_t_pkey"

@@ -20,7 +20,7 @@ statement ok
 BEGIN TRANSACTION
 
 connection con2
-statement error
+statement error (40001)
 INSERT INTO t VALUES(7777, NULL)
 
 connection con1
@@ -71,11 +71,11 @@ statement ok
 COMMIT
 
 connection con2
-statement error
+statement error (40001)
 COMMIT
 
 connection con1
-statement error
+statement error (23502)
 INSERT INTO t VALUES(7777, NULL)
 
 connection con1
@@ -106,7 +106,7 @@ statement ok
 BEGIN TRANSACTION
 
 connection con2
-statement error
+statement error (40001)
 INSERT INTO t VALUES(1, 1)
 
 connection con1
@@ -158,7 +158,7 @@ statement ok
 COMMIT
 
 connection con2
-statement error
+statement error (23502)
 INSERT INTO t VALUES(1, NULL)
 
 connection con2
@@ -204,11 +204,11 @@ COMMIT
 
 #Failed to commit
 connection con2
-statement error
+statement error (40001)
 COMMIT
 
 connection con2
-statement error
+statement error (23502)
 INSERT INTO t VALUES(2, NULL)
 
 connection con1
@@ -246,7 +246,7 @@ ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
 # Failed to commit
 connection con2
-statement error
+statement error (40001)
 COMMIT
 
 connection con1
@@ -255,7 +255,7 @@ COMMIT
 
 # Failed to insert null
 connection con2
-statement error
+statement error (23502)
 INSERT INTO t VALUES(2, NULL)
 
 connection con1
@@ -291,7 +291,7 @@ statement ok
 COMMIT
 
 connection con1
-statement error
+statement error (23502)
 ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
 connection con1

@@ -62,7 +62,7 @@ insert into my_datalake.default_${__DATABASE__}.cleanup_tbl_${i} values
 endloop
 
 connection con1
-statement error
+statement error (0A000)
 create table my_datalake.default_${__DATABASE__}.cleanup_new_tbl (
 	id int,
 	val varchar
@@ -85,7 +85,7 @@ select id from my_datalake.default_${__DATABASE__}.cleanup_tbl_${i} where val = 
 
 endloop
 
-statement error
+statement error (42P01)
 select * from my_datalake.default_${__DATABASE__}.cleanup_new_tbl;
 
 # ---------------------------------------------------------------------------

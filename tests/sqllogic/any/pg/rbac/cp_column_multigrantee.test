@@ -96,7 +96,7 @@ mop
 
 # babsky has only SELECT on mop, not UPDATE -> refused.
 connection c_bab2 user=cmg_babsky password=cmg_babsky_pw
-statement error
+statement error (42501)
 UPDATE cmg_iceberg SET mop = 99;
 ----
 db error: ERROR: permission denied for table cmg_iceberg<slt:ignore>
@@ -214,7 +214,7 @@ mop
 
 # vedernikoff has no grant on drift -> refused.
 connection c_ved6 user=cmg_vedernikoff password=cmg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT drift FROM cmg_split;
 ----
 db error: ERROR: permission denied for table cmg_split<slt:ignore>
@@ -231,7 +231,7 @@ drift
 
 # babsky has no grant on mop -> refused.
 connection c_bab4 user=cmg_babsky password=cmg_babsky_pw
-statement error
+statement error (42501)
 SELECT mop FROM cmg_split;
 ----
 db error: ERROR: permission denied for table cmg_split<slt:ignore>

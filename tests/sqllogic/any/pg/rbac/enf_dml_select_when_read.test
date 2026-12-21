@@ -46,7 +46,7 @@ DELETE FROM edm_iceberg WHERE 1 = 0;
 
 # A predicate that reads a column needs SELECT (which the role lacks).
 connection c_ved3 user=edm_vedernikoff password=edm_pw
-statement error
+statement error (42501)
 DELETE FROM edm_iceberg WHERE clickclack = 1;
 ----
 db error: ERROR: permission denied for table edm_iceberg<slt:ignore>
@@ -54,7 +54,7 @@ db error: ERROR: permission denied for table edm_iceberg<slt:ignore>
 
 # RETURNING reads the deleted rows -> needs SELECT.
 connection c_ved4 user=edm_vedernikoff password=edm_pw
-statement error
+statement error (42501)
 DELETE FROM edm_iceberg WHERE false RETURNING clickclack;
 ----
 db error: ERROR: permission denied for table edm_iceberg<slt:ignore>
@@ -79,7 +79,7 @@ UPDATE edm_iceberg SET mop = 99;
 
 # SET reading a column (mop = mop + 1) needs SELECT.
 connection c_ved6 user=edm_vedernikoff password=edm_pw
-statement error
+statement error (42501)
 UPDATE edm_iceberg SET mop = mop + 1;
 ----
 db error: ERROR: permission denied for table edm_iceberg<slt:ignore>
@@ -87,7 +87,7 @@ db error: ERROR: permission denied for table edm_iceberg<slt:ignore>
 
 # WHERE reading a column needs SELECT.
 connection c_ved7 user=edm_vedernikoff password=edm_pw
-statement error
+statement error (42501)
 UPDATE edm_iceberg SET mop = 1 WHERE clickclack = 1;
 ----
 db error: ERROR: permission denied for table edm_iceberg<slt:ignore>

@@ -37,14 +37,14 @@ SELECT SUM(a) FROM test
 # verify in a loop that the size of the system does not increase in case of rollbacks
 loop i 0 10
 
-statement error
+statement error (42703)
 INSERT INTO test SELECT * FROM range(1000000) UNION ALL SELECT concat('hello', i)::INTEGER FROM range(10)
 
-statement error
+statement error (42703)
 INSERT INTO test SELECT * FROM range(1000000) UNION ALL SELECT concat('hello', i)::INTEGER FROM range(10)
 
 # the import dropped the statements that create blocks and new_blocks, which read DuckDB's pragma_database_size
-statement error
+statement error (42P01)
 SELECT new_blocks.total_blocks - blocks.total_blocks < 20 FROM blocks, new_blocks
 ----
 db error: ERROR: Table with name blocks does not exist!
@@ -52,7 +52,7 @@ Did you mean "pg_locks"?
 
 
 # as above
-statement error
+statement error (42P01)
 DROP TABLE blocks;
 ----
 db error: ERROR: Table with name blocks does not exist!
@@ -60,7 +60,7 @@ Did you mean "pg_locks"?
 
 
 # as above
-statement error
+statement error (42P01)
 CREATE TEMPORARY TABLE blocks AS SELECT * FROM new_blocks;
 ----
 db error: ERROR: Table with name new_blocks does not exist!
@@ -68,7 +68,7 @@ Did you mean "pg_locks"?
 
 
 # as above
-statement error
+statement error (42P01)
 DROP TABLE new_blocks
 ----
 db error: ERROR: Table with name new_blocks does not exist!
@@ -87,7 +87,7 @@ statement ok
 CHECKPOINT;
 
 # as above
-statement error
+statement error (42P01)
 SELECT new_blocks.total_blocks - blocks.total_blocks < 20 FROM blocks, new_blocks
 ----
 db error: ERROR: Table with name blocks does not exist!

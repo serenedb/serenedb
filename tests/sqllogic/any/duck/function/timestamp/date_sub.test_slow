@@ -433,7 +433,7 @@ select DATESUB('microsecond', '12:00:00.000050'::TIME, '12:00:00'::TIME);
 
 foreach datepart year month day decade century millennium quarter week
 
-statement error
+statement error (0A000)
 select DATESUB('${datepart}', '12:00:00.000050'::TIME, '12:00:00'::TIME)
 
 endloop
@@ -590,6 +590,6 @@ endloop
 statement ok
 INSERT into parts VALUES('duck');
 
-statement error
+statement error (22023)
 SELECT datepart, DATESUB(datepart, '2004-01-31 12:00:00'::TIMESTAMP, '2004-02-29 13:05:47.123456'::TIMESTAMP)
 FROM parts;

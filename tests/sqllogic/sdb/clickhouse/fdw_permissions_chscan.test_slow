@@ -38,7 +38,7 @@ statement ok
 CREATE ROLE fp_other LOGIN PASSWORD 'other_pw';
 
 connection c_other user=fp_other password=other_pw
-statement error
+statement error (42501)
 CREATE SERVER fp_denied FOREIGN DATA WRAPPER clickhouse_fdw
   OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest');
 ----
@@ -59,7 +59,7 @@ statement ok
 GRANT CREATE ON DATABASE ${__DATABASE__} TO fp_owner;
 
 connection c_owner user=fp_owner password=owner_pw
-statement error
+statement error (42501)
 CREATE SERVER fp_srv FOREIGN DATA WRAPPER clickhouse_fdw
   OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest');
 ----
@@ -82,7 +82,7 @@ postgres
 
 # fp_other cannot drop someone else's server.
 connection c_other user=fp_other password=other_pw
-statement error
+statement error (42704)
 DROP SERVER fp_srv;
 ----
 db error: ERROR: server "fp_srv<slt:ignore>
@@ -92,7 +92,7 @@ db error: ERROR: server "fp_srv<slt:ignore>
 
 # fp_other is neither owner nor superuser and has no USAGE -- denied at query time.
 connection c_other user=fp_other password=other_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM fp_srv.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "fp_srv.chtest.vedernikoff" does not exist because schema "fp_srv<slt:ignore>
@@ -116,7 +116,7 @@ statement ok
 REVOKE USAGE ON FOREIGN SERVER fp_srv FROM fp_other;
 
 connection c_other user=fp_other password=other_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM fp_srv.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "fp_srv.chtest.vedernikoff" does not exist because schema "fp_srv<slt:ignore>
@@ -126,14 +126,14 @@ db error: ERROR: Table with name "fp_srv.chtest.vedernikoff" does not exist beca
 
 # SELECT is not a valid privilege on a foreign server.
 connection default
-statement error
+statement error (0LP01)
 GRANT SELECT ON FOREIGN SERVER fp_srv TO fp_other;
 ----
 db error: ERROR: invalid privilege type SELECT<slt:ignore>
 
 
 # GRANT USAGE on a nonexistent server blames the server.
-statement error
+statement error (42704)
 GRANT USAGE ON FOREIGN SERVER fp_nope TO fp_other;
 ----
 db error: ERROR: server "fp_nope" does not exist<slt:ignore>
@@ -154,7 +154,7 @@ statement ok
 GRANT USAGE ON FOREIGN DATA WRAPPER clickhouse_fdw TO fp_owner;
 
 connection c_owner user=fp_owner password=owner_pw
-statement error
+statement error (42501)
 CREATE SERVER fp_own FOREIGN DATA WRAPPER clickhouse_fdw
   OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest', user 'scanner', password 'pass word');
 ----
@@ -167,7 +167,7 @@ statement ok
 CREATE SERVER fp_own FOREIGN DATA WRAPPER clickhouse_fdw
   OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest', user 'scanner', password 'pass word');
 
-statement error
+statement error (42501)
 ALTER SERVER fp_own OWNER TO fp_owner;
 ----
 db error: ERROR: permission denied for foreign-data wrapper clickhouse_fdw

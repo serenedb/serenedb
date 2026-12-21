@@ -89,9 +89,9 @@ SELECT new_col FROM (SELECT * RENAME (i1.i AS new_col) FROM integers i1 FULL OUT
 1
 
 # conflict with exclude
-statement error Column "i" cannot occur in both EXCLUDE and RENAME list
+statement error (42601) Column "i" cannot occur in both EXCLUDE and RENAME list
 SELECT * EXCLUDE (i) RENAME (i AS renamed_col) FROM integers
 
 # conflict with replace
-statement error cannot occur in both REPLACE and RENAME list
+statement error (42601) cannot occur in both REPLACE and RENAME list
 SELECT * REPLACE (i + 1 AS i) RENAME (i AS renamed_col) FROM integers

@@ -8,7 +8,7 @@ quoted	small	tiny	variant
 t	t	t	t
 
 
-statement error
+statement error (22P02)
 SELECT minhash(['a', 'b', 'c'], 'three');
 ----
 db error: ERROR: Could not convert string 'three' to INT32
@@ -43,7 +43,7 @@ l
 a\\%
 
 
-query error
+query error (42883)
 SELECT acldefault('r'::bcat_fmt, 10) AS a;
 ----
 db error: ERROR: No function matches the given name and argument types 'acldefault(bcat_fmt, INTEGER_LITERAL)'. You might need to add explicit type casts.
@@ -58,13 +58,13 @@ h
 alpha beta gamma delta epsilon
 
 
-statement error
+statement error (42704)
 SELECT ts_lexize('english_stem'::bcat_fmt, 'Words');
 ----
 db error: ERROR: text search dictionary "english_stem" does not exist
 
 
-statement error
+statement error (22023)
 SELECT ts_offsets('bcat_no_dict'::bcat_fmt, '<p>Hello</p>', 'hello'::TSQUERY);
 ----
 db error: ERROR: ts_offsets(): text search dictionary not found: bcat_no_dict

@@ -59,7 +59,7 @@ ORDER BY ALL;
 
 # DUCKDB_ERROR: Type with name Q3 does not exist
 skipif duckdb
-statement error
+statement error (42704)
 SELECT * FROM Produce
 PIVOT(SUM(sales) FOR quarter IN ('Q1', 'Q2', Q3', $Q4'))
 ORDER BY ALL;

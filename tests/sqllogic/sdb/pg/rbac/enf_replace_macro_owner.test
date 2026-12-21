@@ -43,14 +43,14 @@ RESET ROLE;
 
 
 connection c_rmo user=rmo_other password=rmo_pw
-statement error
+statement error (42501)
 CREATE OR REPLACE MACRO rmo_s.rmo_m(x) AS x + 2;
 ----
 db error: ERROR: must be owner of function rmo_m
 
 
 connection c_rmo user=rmo_other password=rmo_pw
-statement error
+statement error (42501)
 CREATE OR REPLACE MACRO rmo_s.rmo_t(x) AS TABLE SELECT x + 1 AS v;
 ----
 db error: ERROR: must be owner of function rmo_t

@@ -5,7 +5,7 @@ search_path
 "$user", public
 
 
-query error
+query error (42704)
 SHOW non_existed_variable;
 ----
 db error: ERROR: unrecognized configuration parameter "non_existed_variable"<slt:ignore>
@@ -196,11 +196,11 @@ IntervalStyle
 postgres
 
 
-statement error syntax error
+statement error (42601) syntax error
 DESCRIBE TRANSACTION ISOLATION LEVEL;
 
 
-statement error syntax error
+statement error (42601) syntax error
 DESC TIME ZONE;
 
 

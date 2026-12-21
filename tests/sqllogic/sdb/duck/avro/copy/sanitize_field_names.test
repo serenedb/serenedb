@@ -8,10 +8,10 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # Disabled by default and explicitly: retain strict Avro naming.
-statement error Invalid Avro identifier
+statement error (22023) Invalid Avro identifier
 COPY (SELECT 1 AS "a b") TO '${__TEST_DIR__}/sanitize.avro' (FORMAT AVRO);
 
-statement error Invalid Avro identifier
+statement error (22023) Invalid Avro identifier
 COPY (SELECT 1 AS "a b") TO '${__TEST_DIR__}/sanitize.avro' (FORMAT AVRO, SANITIZE_FIELD_NAMES false);
 
 statement ok
@@ -51,10 +51,10 @@ FROM read_avro('${__TEST_DIR__}/sanitize_nested.avro');
 7	8	9
 
 # Collisions are errors within a record, including collisions with unchanged names.
-statement error SANITIZE_FIELD_NAMES maps both 'a b' and 'a_x20b' to 'a_x20b' in the same Avro record
+statement error (42701) SANITIZE_FIELD_NAMES maps both 'a b' and 'a_x20b' to 'a_x20b' in the same Avro record
 COPY (SELECT 1 AS "a b", 2 AS a_x20b) TO '${__TEST_DIR__}/sanitize_collision.avro' (SANITIZE_FIELD_NAMES true);
 
-statement error SANITIZE_FIELD_NAMES maps both '1a' and '_1a' to '_1a' in the same Avro record
+statement error (42701) SANITIZE_FIELD_NAMES maps both '1a' and '_1a' to '_1a' in the same Avro record
 COPY (SELECT {'1a': 1, '_1a': 2} AS nested) TO '${__TEST_DIR__}/sanitize_collision.avro' (SANITIZE_FIELD_NAMES true);
 
 # The same output field name is valid in separate records.
@@ -67,20 +67,20 @@ SELECT first.a_x20b, second.a_x20b FROM read_avro('${__TEST_DIR__}/sanitize_scop
 ----
 1	2
 
-statement error is not a valid Avro identifier
+statement error (22023) is not a valid Avro identifier
 COPY (SELECT 1 AS valid) TO '${__TEST_DIR__}/sanitize.avro' (SANITIZE_FIELD_NAMES true, ROOT_NAME 'invalid root');
 
 # a boolean option given without a value is set
 statement ok
 COPY (SELECT 1 AS valid) TO '${__TEST_DIR__}/sanitize.avro' (SANITIZE_FIELD_NAMES);
 
-statement error
+statement error (42601)
 COPY (SELECT 1 AS valid) TO '${__TEST_DIR__}/sanitize.avro' (SANITIZE_FIELD_NAMES NULL);
 ----
 <REGEX>:(?i).*sanitize_field_names.*non-null boolean.*
 
 
-statement error
+statement error (22023)
 COPY (SELECT 1 AS valid) TO '${__TEST_DIR__}/sanitize.avro' (SANITIZE_FIELD_NAMES 'maybe');
 ----
 <REGEX>:.*maybe.*

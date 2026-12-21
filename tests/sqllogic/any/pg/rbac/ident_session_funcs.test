@@ -167,7 +167,7 @@ id	mop
 # DETAIL line so the block is green on both engines.
 
 connection c_kostya user=ident_kostya password=ident_kostya_pw
-statement error
+statement error (42501)
 INSERT INTO ident_iceberg VALUES (3, 'pudge');
 ----
 db error: ERROR: permission denied for table ident_iceberg<slt:ignore>
@@ -188,7 +188,7 @@ f	f
 
 skipif postgres
 connection c_dead user=ident_deadinside password=ident_deadinside_pw
-statement error
+statement error (42P01)
 SELECT has_table_privilege('ident_iceberg','SELECT') AS sel,
        has_table_privilege('ident_iceberg','INSERT') AS ins;
 ----
@@ -197,7 +197,7 @@ db error: ERROR: relation "ident_iceberg" does not exist
 
 onlyif postgres
 connection c_dead user=ident_deadinside password=ident_deadinside_pw
-statement error
+statement error (42501)
 SELECT * FROM ident_iceberg;
 ----
 db error: ERROR: permission denied for table ident_iceberg<slt:ignore>
@@ -205,7 +205,7 @@ db error: ERROR: permission denied for table ident_iceberg<slt:ignore>
 
 skipif postgres
 connection c_dead user=ident_deadinside password=ident_deadinside_pw
-statement error
+statement error (42P01)
 SELECT * FROM ident_iceberg;
 ----
 db error: ERROR: Table with name ident_iceberg does not exist!<slt:ignore>

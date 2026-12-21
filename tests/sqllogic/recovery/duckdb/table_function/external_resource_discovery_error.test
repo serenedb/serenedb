@@ -24,7 +24,7 @@ statement ok
 CALL register_external_resource_type('nohandle@disc', kind := 'catalog', create_function := 'noop_create', list_function := 'nohandle_list');
 
 # DUCKDB_ERROR: <REGEX>:.*list callback "nohandle_list" did not return a "handle" column.*
-statement error
+statement error (42883)
 SELECT * FROM sdb_external_resources(discover := true);
 
 
@@ -39,7 +39,7 @@ statement ok
 CALL register_external_resource_type('badtype@disc', kind := 'catalog', create_function := 'noop_create', list_function := 'badtype_list');
 
 # DUCKDB_ERROR: <REGEX>:.*must return a MAP in its 'handle' column.*
-statement error
+statement error (42883)
 SELECT * FROM sdb_external_resources(discover := true);
 
 
@@ -52,7 +52,7 @@ statement ok
 CALL register_external_resource_type('broken@disc', kind := 'catalog', create_function := 'noop_create', list_function := 'no_such_list_fn');
 
 # DUCKDB_ERROR: <REGEX>:.*list callback "no_such_list_fn" failed.*
-statement error
+statement error (42883)
 SELECT * FROM sdb_external_resources(discover := true);
 
 
@@ -61,7 +61,7 @@ SELECT * FROM sdb_external_resources(discover := true);
 statement ok
 CREATE MACRO no_such_list_fn(opts) AS TABLE SELECT MAP {'id': 'c'} AS handle;
 
-statement error
+statement error (42883)
 SELECT count(*) FROM sdb_external_resources(discover := true);
 ----
 db error: ERROR: external resource discovery for type "nohandle@disc": the list callback "nohandle_list" failed: Catalog Error: Table Function with name nohandle_list does not exist!

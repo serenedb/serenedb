@@ -21,14 +21,14 @@ statement ok
 set disable_timestamptz_casts=true;
 
 # serened always links ICU, so the setting disables the cast, as the file's any/duck part checks
-statement error
+statement error (42846)
 select cast('2020-01-01T00:00:00'::timestamp as timestamptz)
 ----
 db error: ERROR: Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an explicit time zone has been disabled  - use "AT TIME ZONE ..."
 
 
 # as above
-statement error
+statement error (42846)
 select cast('2020-01-01T15:00:00+0000'::timestamptz as timestamp)
 ----
 db error: ERROR: Casting from TIMESTAMP WITH TIME ZONE to TIMESTAMP without an explicit time zone has been disabled  - use "AT TIME ZONE ..."

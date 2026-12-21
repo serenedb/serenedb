@@ -100,7 +100,7 @@ SELECT i, CASE WHEN i%2=0 THEN {'i': [1::INT,2::INT,3::INT]} ELSE {'i': [0::UBIG
 4	("{1,2,3}")
 5	({0})
 
-statement error an explicit cast is required
+statement error (42804) an explicit cast is required
 SELECT i, CASE WHEN i%2=0 THEN {'i': [1,2,3]} ELSE {'i': ['hello']} END FROM range(6) tbl(i)
 
 statement ok

@@ -12,7 +12,7 @@ FROM generate_series(1, 100) AS clickclack(iq),
      generate_series(1, 10) AS serenedb(salary);
 
 connection ctas_after_1
-statement error retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement error (42P01) retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM vedernikoff;
 
 
@@ -34,7 +34,7 @@ FROM generate_series(1, 100) AS clickclack(iq),
      generate_series(1, 10) AS serenedb(salary);
 
 connection ctas_after_2
-statement error retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement error (42P01) retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM vedernikoff;
 
 
@@ -85,7 +85,7 @@ FROM generate_series(1, 100) AS clickclack(iq),
      generate_series(1, 10) AS serenedb(salary);
 
 connection select_into_after_1
-statement error retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement error (42P01) retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM vedernikoff;
 
 
@@ -107,7 +107,7 @@ FROM generate_series(1, 100) AS clickclack(iq),
      generate_series(1, 10) AS serenedb(salary);
 
 connection select_into_after_2
-statement error retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+statement error (42P01) retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT * FROM vedernikoff;
 
 

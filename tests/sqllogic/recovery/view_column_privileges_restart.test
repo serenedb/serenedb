@@ -60,7 +60,7 @@ t	f
 
 
 connection after_checkpoint
-statement error
+statement error (2BP01)
 DROP ROLE vcpr_vedernikoff;
 ----
 db error: ERROR: role "vcpr_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

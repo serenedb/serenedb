@@ -70,7 +70,7 @@ aord_p	aord_alice
 
 
 connection c_alice user=aord_alice password=aord_pw
-statement error
+statement error (42501)
 ALTER FUNCTION aord_s.aord_f(int) OWNER TO aord_bob;
 ----
 db error: ERROR: must be able to SET ROLE "aord_bob"
@@ -81,7 +81,7 @@ GRANT aord_bob TO aord_alice;
 
 
 connection c_alice user=aord_alice password=aord_pw
-statement error
+statement error (42501)
 ALTER FUNCTION aord_s.aord_f(int) OWNER TO aord_bob;
 ----
 db error: ERROR: permission denied for schema aord_s
@@ -113,14 +113,14 @@ aord_p	aord_bob
 
 
 connection c_carol user=aord_carol password=aord_pw
-statement error
+statement error (42501)
 ALTER FUNCTION aord_s.aord_f(int) OWNER TO aord_carol;
 ----
 db error: ERROR: must be owner of function aord_f
 
 
 connection c_carol user=aord_carol password=aord_pw
-statement error
+statement error (42501)
 ALTER PROCEDURE aord_s.aord_p() OWNER TO aord_carol;
 ----
 db error: ERROR: must be owner of function aord_p
@@ -142,7 +142,7 @@ aord_alice
 
 
 connection c_alice user=aord_alice password=aord_pw
-statement error
+statement error (42501)
 ALTER DATABASE aord_db OWNER TO aord_bob;
 ----
 db error: ERROR: permission denied to change owner of database
@@ -165,13 +165,13 @@ aord_bob
 
 
 connection c_carol user=aord_carol password=aord_pw
-statement error
+statement error (42501)
 ALTER DATABASE aord_db OWNER TO aord_carol;
 ----
 db error: ERROR: must be owner of database aord_db
 
 
-statement error
+statement error (3D000)
 ALTER DATABASE aord_nosuch OWNER TO aord_carol;
 ----
 db error: ERROR: database "aord_nosuch" does not exist

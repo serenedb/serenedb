@@ -38,5 +38,5 @@ FROM codec_copy_from;
 ----
 42
 
-statement error Unsupported COMPRESSION 'nope' for Parquet
+statement error (22023) Unsupported COMPRESSION 'nope' for Parquet
 COPY codec_copy_from FROM '${__TEST_DIR__}/codec_copy_from.parquet' (FORMAT PARQUET, CODEC 'nope');

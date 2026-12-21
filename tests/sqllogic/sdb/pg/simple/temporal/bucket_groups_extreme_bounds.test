@@ -157,13 +157,13 @@ zoned strftime	7	1	2	36
 statement ok
 RESET disabled_optimizers;
 
-statement error
+statement error (22003)
 SELECT time_bucket(INTERVAL '1000 days', ts) AS k, count(*) AS c FROM ext GROUP BY 1;
 ----
 db error: ERROR: Overflow in subtraction of INT64 (-9223339622401000000 - 82857600000000)!
 
 
-statement error
+statement error (22003)
 SELECT time_bucket(INTERVAL '100000 days', ts) AS k, count(*) AS c FROM ext GROUP BY 1;
 ----
 db error: ERROR: Overflow in subtraction of INT64 (-9223339622401000000 - 946857600000000)!

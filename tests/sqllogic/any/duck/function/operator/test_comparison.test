@@ -15,13 +15,13 @@ SELECT 1 <> 1, 1 != 1, 1 <> 0, 1 != 0, 1 <> NULL
 f	f	t	t	NULL
 
 # chained comparisons are not supported; combine separate comparisons with AND
-statement error Chained comparisons are not supported, use AND to combine comparisons
+statement error (42601) Chained comparisons are not supported, use AND to combine comparisons
 SELECT 1 = 1 = 1;
 
-statement error Chained comparisons are not supported, use AND to combine comparisons
+statement error (42601) Chained comparisons are not supported, use AND to combine comparisons
 SELECT 1 < 2 < 3;
 
-statement error Chained comparisons are not supported, use AND to combine comparisons
+statement error (42601) Chained comparisons are not supported, use AND to combine comparisons
 SELECT 1 IS DISTINCT FROM 2 IS DISTINCT FROM 3;
 
 query
@@ -31,13 +31,13 @@ t
 
 # Test auto casting of comparison statements
 # string <> number comparisons should result in the string being cast to a number
-statement error
+statement error (22P02)
 select ('abc' between 20 and True);
 
-statement error
+statement error (22P02)
 select 'abc' > 10
 
-statement error
+statement error (22P02)
 select 20.0 = 'abc'
 
 # 1000 > 20

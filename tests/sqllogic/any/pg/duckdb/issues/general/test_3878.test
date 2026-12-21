@@ -24,7 +24,7 @@ create table x (x int primary key);
 statement ok
 create table y (y int references x(x));
 
-statement error
+statement error (23503)
 insert into y values (1);
 ----
 db error: ERROR: insert or update on table "y" violates foreign key constraint "y_y_fkey"
@@ -38,7 +38,7 @@ statement ok
 insert into y values (1);
 
 # serened words this error as DuckDB does: https://github.com/serenedb/serenedb/issues/2851
-statement error
+statement error (23502)
 insert into x values (NULL);
 ----
 <REGEX>:.*(null value in column "x" of relation "x" violates not-null constraint|NOT NULL constraint failed: x\.x).*
@@ -47,7 +47,7 @@ insert into x values (NULL);
 statement ok
 insert into y values (NULL);
 
-statement error
+statement error (23503)
 delete from x;
 ----
 db error: ERROR: update or delete on table "x" violates foreign key constraint "y_y_fkey" on table "y"

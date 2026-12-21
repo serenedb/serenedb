@@ -57,7 +57,7 @@ WHERE EXISTS
 
 # DUCKDB_ERROR: <REGEX>:.*Could not convert string.*to BOOL.*
 skipif duckdb
-statement error
+statement error (42P01)
 SELECT NULL AS c3
 FROM
   (SELECT NULL AS c0,

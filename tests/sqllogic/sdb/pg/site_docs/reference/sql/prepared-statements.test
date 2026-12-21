@@ -190,7 +190,7 @@ Bob
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42P05)
 PREPARE older_than(BIGINT) AS
     SELECT name
     FROM person;

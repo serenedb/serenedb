@@ -42,7 +42,7 @@ statement ok
 DROP TABLE obc_v;
 
 
-statement error (?i)depend on it
+statement error (2BP01) (?i)depend on it
 DROP TABLE "OBC_V";
 
 

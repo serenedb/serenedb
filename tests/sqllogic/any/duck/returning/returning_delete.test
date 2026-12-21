@@ -60,7 +60,7 @@ WHERE a>=10 AND a <=13  RETURNING c as aliasc, a as aliasa, b as aliasb;
 -3	13	-2
 
 # returning expression with aggregate function at top level is not allowed
-statement error
+statement error (42803)
 DELETE FROM table1 WHERE a >= 13 AND a <= 15 RETURNING SUM(a);
 ----
 <REGEX>:.*Aggregate functions are not supported.*
@@ -146,7 +146,7 @@ RETURNING *;
 #3	3	0
 
 # subquery not allowed in returning statement
-statement error
+statement error (0A000)
 DELETE FROM table1 WHERE a = 14 RETURNING a IN (SELECT a FROM table1);
 ----
 <REGEX>:.*SUBQUERY is not supported.*
@@ -627,7 +627,7 @@ statement ok
 INSERT INTO merge_rowid_source VALUES (1);
 
 # rowid is not supported in MERGE INTO DELETE RETURNING
-statement error
+statement error (42703)
 MERGE INTO merge_rowid_target t USING merge_rowid_source s ON t.id = s.id
 WHEN MATCHED THEN DELETE
 RETURNING t.rowid, t.id, t.val;

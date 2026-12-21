@@ -4,11 +4,11 @@ statement ok
 CREATE TABLE test(i INTEGER, j INTEGER)
 
 # cannot rename a column that does not exist
-statement error
+statement error (42703)
 ALTER TABLE test RENAME COLUMN blablabla TO k
 
 # cannot rename a column to an already existing column
-statement error
+statement error (42701)
 ALTER TABLE test RENAME COLUMN i TO j
 
 # after failure original columns should still be there

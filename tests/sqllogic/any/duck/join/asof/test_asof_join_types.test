@@ -44,7 +44,7 @@ ASOF ANTI JOIN right_table r
 ----
 1	2024-01-01 10:00:00	A	150.000
 
-statement error
+statement error (0A000)
 SELECT * 
 FROM left_table l 
 ASOF RIGHT JOIN right_table r 
@@ -55,7 +55,7 @@ ASOF RIGHT JOIN right_table r
 <slt:ignore>Unsupported ASOF JOIN type (RIGHT) with arbitrary predicate<slt:ignore>
 
 
-statement error
+statement error (0A000)
 SELECT * 
 FROM left_table l 
 ASOF FULL JOIN right_table r 

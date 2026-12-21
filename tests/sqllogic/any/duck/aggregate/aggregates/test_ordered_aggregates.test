@@ -85,10 +85,10 @@ FROM VALUES (11000), (3100), (2900), (2800), (2600), (2500) AS tab(col);
 {3100,2900,2600}
 
 # NULL fractions with DESC should not be inverted
-statement error
+statement error (22004)
 SELECT percentile_disc(strftime(DATE '1-11-25',NULL)) WITHIN GROUP (ORDER BY 1 DESC);
 
-statement error
+statement error (22004)
 SELECT percentile_cont(CASE 1 WHEN 2 THEN 3 END) WITHIN GROUP (ORDER BY 1 DESC);
 
 # Negative fractions are not allowed
@@ -118,13 +118,13 @@ SELECT percentile_cont(quantile := [0.25, 0.5, 0.75]) WITHIN GROUP (ORDER BY i) 
 {25,50,75}
 
 # A name that does not match any parameter is rejected (rather than crashing / being ignored)
-statement error
+statement error (42883)
 SELECT percentile_cont(frac := 0.5) WITHIN GROUP (ORDER BY i) FROM generate_series(0,100) tbl(i);
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (22004)
 SELECT percentile_cont(NULL::DOUBLE[]) WITHIN GROUP (ORDER BY i DESC) FROM generate_series(0, 4) tbl(i);
 ----
 <REGEX>:.*must not be NULL.*

@@ -375,7 +375,7 @@ statement ok
 SET sdb_faults = 'search_feed_pending_fails';
 
 connection before_commit
-statement error intentional debug error
+statement error (XX000) intentional debug error
 INSERT INTO wbuf VALUES (30001, 'never');
 
 connection before_commit

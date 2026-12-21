@@ -53,7 +53,7 @@ GRANT USAGE ON FOREIGN SERVER esdc_srv TO esdc_analyst;
 
 
 connection c_esdc_analyst user=esdc_analyst password=esdc_pw
-statement error Table with name "esdc_srv\.esdc_hr_\w+\.payroll" does not exist because schema "esdc_srv\.esdc_hr_\w+" does not exist\.
+statement error (42P01) Table with name "esdc_srv\.esdc_hr_\w+\.payroll" does not exist because schema "esdc_srv\.esdc_hr_\w+" does not exist\.
 SELECT x FROM esdc_srv.esdc_hr_${__DATABASE__}.payroll;
 
 

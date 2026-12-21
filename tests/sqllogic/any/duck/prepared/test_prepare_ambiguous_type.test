@@ -77,7 +77,7 @@ EXECUTE v4(TIMESTAMP '1992-01-01 23:00:20')
 statement ok
 PREPARE v5 AS SELECT printf('%s', ?)
 
-statement error
+statement error (22023)
 EXECUTE v5(4)
 ----
 <REGEX>:.*Invalid type specifier.*
@@ -96,7 +96,7 @@ EXECUTE v6(4)
 ----
 4
 
-statement error
+statement error (22023)
 EXECUTE v6('hello')
 ----
 <REGEX>:.*Invalid type specifier.*
@@ -285,7 +285,7 @@ EXECUTE v18(0)
 ----
 f
 
-statement error
+statement error (42804)
 EXECUTE v18([1])
 ----
 <REGEX>:.*Cannot deduce template type.*
@@ -299,7 +299,7 @@ EXECUTE v19([1, 2, 3])
 ----
 t
 
-statement error
+statement error (42883)
 EXECUTE v19(0)
 ----
 <REGEX>:.*No function matches.*

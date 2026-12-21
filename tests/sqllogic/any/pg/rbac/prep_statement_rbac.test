@@ -81,7 +81,7 @@ REVOKE SELECT (id, amt) ON prep_ledger FROM prep_vedernikoff;
 # Same prepared statement, re-checked on EXECUTE -> denied.
 onlyif postgres
 connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
-statement error
+statement error (42501)
 EXECUTE p_read;
 ----
 db error: ERROR: permission denied for table prep_ledger<slt:ignore>
@@ -89,7 +89,7 @@ db error: ERROR: permission denied for table prep_ledger<slt:ignore>
 
 skipif postgres
 connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
-statement error
+statement error (42P01)
 EXECUTE p_read;
 ----
 db error: ERROR: Table with name prep_ledger does not exist!<slt:ignore>
@@ -142,7 +142,7 @@ REVOKE SELECT (id, amt) ON prep_ledger FROM prep_vedernikoff;
 
 onlyif postgres
 connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
-statement error
+statement error (42501)
 EXECUTE p_param(1);
 ----
 db error: ERROR: permission denied for table prep_ledger<slt:ignore>
@@ -150,7 +150,7 @@ db error: ERROR: permission denied for table prep_ledger<slt:ignore>
 
 skipif postgres
 connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
-statement error
+statement error (42P01)
 EXECUTE p_param(1);
 ----
 db error: ERROR: Table with name prep_ledger does not exist!<slt:ignore>
@@ -208,7 +208,7 @@ REVOKE UPDATE ON prep_ledger FROM prep_vedernikoff;
 
 
 connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
-statement error
+statement error (42501)
 EXECUTE p_upd(88, 2);
 ----
 db error: ERROR: permission denied for table prep_ledger<slt:ignore>
@@ -221,7 +221,7 @@ REVOKE DELETE ON prep_ledger FROM prep_vedernikoff;
 
 
 connection c_ved user=prep_vedernikoff password=prep_vedernikoff_pw
-statement error
+statement error (42501)
 EXECUTE p_del(1);
 ----
 db error: ERROR: permission denied for table prep_ledger<slt:ignore>

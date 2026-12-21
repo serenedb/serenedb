@@ -57,7 +57,7 @@ count
 0
 
 # And the attachment is detached (querying the dropped server errors).
-statement error
+statement error (42P01)
 SELECT id FROM chsrv.chtest.vedernikoff LIMIT 1;
 
 # DROP SERVER IF EXISTS on a missing server is a no-op.
@@ -69,30 +69,30 @@ DROP SERVER IF EXISTS chsrv;
 # PG parity: a server name is a BARE identifier (PG's CREATE SERVER takes ColId,
 # servers are not schema-qualified) -- qualification is a syntax error, not a
 # server named "a.b".
-statement error
+statement error (42601)
 CREATE SERVER a.b FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS (host 'x');
 
-statement error
+statement error (42601)
 DROP SERVER a.b;
 
 # PG parity: DATA is required -- FOREIGN WRAPPER is a syntax error, like PG.
-statement error
+statement error (42601)
 CREATE SERVER cs_nodata FOREIGN WRAPPER clickhouse_fdw OPTIONS (host 'x');
 
 # PG parity: the server name is a ColId -- a bare reserved keyword is a syntax
 # error, not a server literally named "select".
-statement error
+statement error (42601)
 CREATE SERVER select FOREIGN DATA WRAPPER clickhouse_fdw OPTIONS (host 'x');
 
 # There is no USER MAPPING in the ClickHouse-style model: the whole
 # CREATE / DROP USER MAPPING grammar is gone (a syntax error).
-statement error
+statement error (42601)
 CREATE USER MAPPING FOR PUBLIC SERVER chsrv OPTIONS (user 'x');
 ----
 db error: ERROR: syntax error at or near "FOR"<slt:ignore>
 
 
-statement error
+statement error (42601)
 DROP USER MAPPING FOR PUBLIC SERVER chsrv;
 ----
 db error: ERROR: syntax error at or near "FOR"<slt:ignore>

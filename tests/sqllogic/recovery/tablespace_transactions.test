@@ -90,7 +90,7 @@ id	body
 1	committed fox
 2	committed dog
 
-statement error
+statement error (55000)
 DROP TABLESPACE tx_ts_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty
@@ -120,7 +120,7 @@ SELECT count(*) > 0 AS other_files FROM glob('${__TEST_DIR__}/tx/other/segments/
 other_files
 t
 
-statement error
+statement error (55000)
 DROP TABLESPACE tx_other_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty
@@ -144,7 +144,7 @@ CREATE INDEX indexed_body ON plain_view USING inverted(id, body tx_words) TABLES
 statement ok
 DROP TABLE committed;
 
-statement error
+statement error (55000)
 DROP TABLESPACE tx_ts_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty

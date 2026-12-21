@@ -9,11 +9,11 @@ create schema "dbt_temp"
 statement ok
 create or replace table "dbt_temp"."foo_2" as (select 42 as num_2);
 
-statement error "num_2"
+statement error (42703) "num_2"
 select "dbt_temp"."foo_2".num_3 FROM  "dbt_temp"."foo_2"
 
 # DUCKDB_ERROR: "foo_2"
-statement error
+statement error (42P01)
 select "dbt_temp"."foo_1".num_2 FROM  "dbt_temp"."foo_2"
 
 statement ok
@@ -25,19 +25,19 @@ create schema cat.schema
 statement ok
 create table cat.schema.tbl(col struct(v1 int));
 
-statement error "v1"
+statement error (42703) "v1"
 select cat.schema.tbl.col.v2 from cat.schema.tbl
 
-statement error "col"
+statement error (42703) "col"
 select cat.schema.tbl.cxl.v1 from cat.schema.tbl
 
-statement error
+statement error (42P01)
 select cat.schema.txl.col.v1 from cat.schema.tbl
 ----
 <slt:ignore>"cat.schema.tbl"<slt:ignore>
 
 
-statement error
+statement error (42P01)
 select cat.schxma.tbl.col.v1 from cat.schema.tbl
 ----
 <slt:ignore>"cat.schema.tbl"<slt:ignore>

@@ -21,7 +21,7 @@ CREATE SCHEMA edpd_other_${__DATABASE__}.edpd_bare;
 
 
 connection c_ved user=edpd_vedernikoff password=edpd_pw
-statement error
+statement error (3F000)
 CREATE TABLE edpd_other_${__DATABASE__}.edpd_bare.edpd_made (a integer);
 ----
 db error: ERROR: Schema with name edpd_bare does not exist!<slt:ignore>

@@ -112,5 +112,5 @@ SELECT regexp_extract_all('abc', '[0-9]+'), regexp_replace('abc', '[0-9]+', 'N',
 ----
 {}	abc
 
-statement error Cannot access group 1
+statement error (22023) Cannot access group 1
 SELECT regexp_extract_all('a1b22', '[0-9]+', 1);

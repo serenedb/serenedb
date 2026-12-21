@@ -99,25 +99,25 @@ SELECT l2_norm([]::${type}[]), l1_norm([]::${type}[]), l2_normalize([]::${type}[
 ----
 0.0	0.0	{}	0.0	NULL
 
-statement error l2_norm: argument can not contain NULL values
+statement error (22004) l2_norm: argument can not contain NULL values
 SELECT l2_norm([1, NULL, 3]::${type}[])
 
-statement error l1_normalize: argument can not contain NULL values
+statement error (22004) l1_normalize: argument can not contain NULL values
 SELECT l1_normalize([1, NULL, 3]::${type}[3])
 
-statement error "<#>": left argument can not contain NULL values
+statement error (22004) "<#>": left argument can not contain NULL values
 SELECT [1, NULL, 3]::${type}[] <#> [1, 2, 3]::${type}[]
 
-statement error
+statement error (22004)
 SELECT [1, 2, 3]::${type}[3] <+> [1, NULL, 3]::${type}[3]
 ----
 <slt:ignore>"<+>": right argument can not contain NULL values<slt:ignore>
 
 
-statement error l1_distance: list dimensions must be equal, got left length '3' and right length '2'
+statement error (2202E) l1_distance: list dimensions must be equal, got left length '3' and right length '2'
 SELECT l1_distance([1, 2, 3]::${type}[], [1, 2]::${type}[])
 
-statement error inner_product: Array arguments must be of the same size
+statement error (42804) inner_product: Array arguments must be of the same size
 SELECT inner_product([1, 2, 3]::${type}[3], [1, 2]::${type}[2])
 
 endloop

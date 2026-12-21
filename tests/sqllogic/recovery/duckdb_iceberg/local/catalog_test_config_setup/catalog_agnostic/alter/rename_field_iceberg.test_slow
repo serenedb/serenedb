@@ -53,14 +53,14 @@ insert into my_datalake.default_${__DATABASE__}.rename_struct_field VALUES (
 );
 
 # 'a' already exists - collision
-statement error
+statement error (42701)
 ALTER TABLE my_datalake.default_${__DATABASE__}.rename_struct_field RENAME COLUMN col.b TO a
 ----
 <slt:ignore>The column ('col.a') already exists on the table 'rename_struct_field', RENAME COLUMN failed to rename the field<slt:ignore>
 
 
 # field 'd' doesn't exist
-statement error
+statement error (42703)
 ALTER TABLE my_datalake.default_${__DATABASE__}.rename_struct_field RENAME COLUMN col.d TO c
 ----
 <slt:ignore>The column ('col.d') doesn't exist on the table 'rename_struct_field', RENAME COLUMN failed<slt:ignore>

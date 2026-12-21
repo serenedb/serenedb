@@ -29,7 +29,7 @@ statement ok
 CREATE TABLE rcol_t (id INTEGER PRIMARY KEY, a INTEGER, b INTEGER);
 
 
-statement error
+statement error (0A000)
 CREATE SUBSCRIPTION rcol_bad CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION rcol_pub_ab, rcol_pub_all WITH (slot_name = 'rcol_bad');
 ----
 db error: ERROR: cannot use different column lists for table "public.rcol_t" in different publications

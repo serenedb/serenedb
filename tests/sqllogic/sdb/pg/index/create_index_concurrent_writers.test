@@ -29,7 +29,7 @@ statement ok
 CREATE INDEX cicw_idx ON cicw USING inverted (id, body);
 
 connection cicw_bulk
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update

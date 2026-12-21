@@ -44,7 +44,7 @@ ROLLBACK;
 
 
 connection reader
-statement error
+statement error (42P01)
 SELECT count(*) FROM ddos_db.public.t;
 
 

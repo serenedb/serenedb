@@ -60,7 +60,7 @@ SET synchronous_commit = yes;
 
 
 onlyif serenedb
-statement error
+statement error (42704)
 SET synchronous_commit = yes;
 ----
 db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
@@ -75,7 +75,7 @@ on
 
 
 onlyif serenedb
-query error
+query error (42704)
 SHOW synchronous_commit;
 ----
 db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
@@ -87,7 +87,7 @@ SET synchronous_commit = '0';
 
 
 onlyif serenedb
-statement error
+statement error (42704)
 SET synchronous_commit = '0';
 ----
 db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
@@ -102,7 +102,7 @@ off
 
 
 onlyif serenedb
-query error
+query error (42704)
 SELECT current_setting('synchronous_commit') AS value;
 ----
 db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
@@ -114,7 +114,7 @@ RESET synchronous_commit;
 
 
 onlyif serenedb
-statement error
+statement error (42704)
 RESET synchronous_commit;
 ----
 db error: ERROR: unrecognized configuration parameter "synchronous_commit"<slt:ignore>
@@ -128,7 +128,7 @@ f	f
 
 
 skipif serenedb # SereneDB accepts any client_min_messages value
-statement error
+statement error (22023)
 SET client_min_messages = 'verbose';
 ----
 db error: ERROR: invalid value for parameter "client_min_messages": "verbose"
@@ -140,5 +140,5 @@ statement ok
 SET client_min_messages = 'verbose';
 
 
-statement error invalid value for parameter "bytea_output": "nope"
+statement error (22023) invalid value for parameter "bytea_output": "nope"
 SET bytea_output = 'nope';

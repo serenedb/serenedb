@@ -19,7 +19,7 @@ statement ok
 CREATE SEQUENCE db1.seq
 
 # the first CREATE TABLE above made db1.integers
-statement error
+statement error (42P07)
 CREATE TABLE db1.integers(i INTEGER DEFAULT nextval('db1.seq'))
 ----
 db error: ERROR: relation "integers" already exists

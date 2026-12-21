@@ -22,11 +22,11 @@ SELECT '1000_000_000'::INT
 ----
 1000000000
 
-statement error Could not convert string '1000__000__000' to INT32
+statement error (22P02) Could not convert string '1000__000__000' to INT32
 SELECT '1000__000__000'::INT
 
 # Floats
-statement error
+statement error (22P02)
 SELECT '1__2.1__2'::FLOAT
 ----
 <slt:ignore>Could not convert string '1__2.1__2' to FLOAT<slt:ignore>
@@ -69,36 +69,36 @@ SELECT '1_000_000_000.000_000_000_5'::DOUBLE
 1000000000
 
 # Cant start with an underscore
-statement error Could not convert string '_1_000_000_000_000_000_000_000' to DOUBLE
+statement error (22P02) Could not convert string '_1_000_000_000_000_000_000_000' to DOUBLE
 SELECT '_1_000_000_000_000_000_000_000'::DOUBLE == 1e+21
 
-statement error
+statement error (22P02)
 SELECT '._000_000_000_000_000_000_000_123'::DOUBLE == 123e-23
 ----
 <slt:ignore>Could not convert string '._000_000_000_000_000_000_000_123' to DOUBLE<slt:ignore>
 
 
 # Cant end with an underscore
-statement error Could not convert string '1_000_000_000_000_000_000_000_' to DOUBLE
+statement error (22P02) Could not convert string '1_000_000_000_000_000_000_000_' to DOUBLE
 SELECT '1_000_000_000_000_000_000_000_'::DOUBLE == 1e+21
 
-statement error
+statement error (22P02)
 SELECT '.000_000_000_000_000_000_000_123_'::DOUBLE == 123e-23
 ----
 <slt:ignore>Could not convert string '.000_000_000_000_000_000_000_123_' to DOUBLE<slt:ignore>
 
 
 # Exponents
-statement error Could not convert string '20e10_' to FLOAT
+statement error (22P02) Could not convert string '20e10_' to FLOAT
 select '20e10_'::FLOAT
 
-statement error Could not convert string '20e_10' to FLOAT
+statement error (22P02) Could not convert string '20e_10' to FLOAT
 select '20e_10'::FLOAT
 
-statement error Could not convert string '20e10_' to INT64
+statement error (22P02) Could not convert string '20e10_' to INT64
 select '20e10_'::BIGINT
 
-statement error Could not convert string '20e_10' to INT64
+statement error (22P02) Could not convert string '20e_10' to INT64
 select '20e_10'::BIGINT
 
 query
@@ -106,10 +106,10 @@ SELECT 12e1_0::BIGINT == 12e10::BIGINT
 ----
 t
 
-statement error Could not convert string '12e10_' to INT64
+statement error (22P02) Could not convert string '12e10_' to INT64
 SELECT '12e10_'::BIGINT == 12e10::BIGINT
 
-statement error Could not convert string '_12e10::BIGINT' to INT64
+statement error (22P02) Could not convert string '_12e10::BIGINT' to INT64
 SELECT '_12e10::BIGINT' == 12e10::BIGINT
 
 # Test decimals keep their width

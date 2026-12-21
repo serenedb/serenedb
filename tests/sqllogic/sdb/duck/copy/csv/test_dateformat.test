@@ -12,7 +12,7 @@ statement ok
 CREATE TABLE dates (d DATE);
 
 # base date format does not work here
-statement error Line: 1
+statement error (22P02) Line: 1
 COPY dates FROM '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv' (AUTO_DETECT 0, HEADER 0)
 
 statement ok
@@ -93,10 +93,10 @@ SELECT * FROM new_timestamps ORDER BY 1
 2003-06-30 12:03:10
 
 # incorrect date/timestamp format results in an error
-statement error Could not parse DATEFORMAT: Trailing format character %
+statement error (22007) Could not parse DATEFORMAT: Trailing format character %
 COPY dates FROM '${TEST_RESOURCES}/duckdb/data/csv/test/dateformat.csv' (HEADER 0, DATEFORMAT '%')
 
-statement error
+statement error (22007)
 COPY timestamps FROM '${TEST_RESOURCES}/duckdb/data/csv/test/timestampformat.csv' (HEADER 0, DELIMITER '|', TIMESTAMPFORMAT '%')
 
 query

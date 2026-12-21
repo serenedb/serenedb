@@ -147,7 +147,7 @@ statement ok
 insert into excluded values(1, '1');
 
 # error, ambiguous
-statement error
+statement error (42P09)
 insert into excluded values(1, '2') on conflict (key) do update set data = excluded.data RETURNING *;
 
 # ok, aliased
@@ -159,7 +159,7 @@ statement ok
 insert into excluded AS target values(1, '2') on conflict (key) do update set data = target.data RETURNING *;
 
 ## -- We don't support excluded in RETURNING
-statement error not supported in the RETURNING
+statement error (0A000) not supported in the RETURNING
 insert into excluded values(1, '2') on conflict (key) do update set data = 3 RETURNING excluded.*;
 
 # clean up

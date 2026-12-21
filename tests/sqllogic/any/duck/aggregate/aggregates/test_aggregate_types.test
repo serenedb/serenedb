@@ -54,10 +54,10 @@ SELECT g, COUNT(*), COUNT(s), MIN(s), MAX(s), STRING_AGG(s, ' ') FROM strings WH
 1	2	2	r	world	world r
 
 # unsupported aggregates
-statement error
+statement error (42883)
 SELECT SUM(s) FROM strings GROUP BY g ORDER BY g
 
-statement error
+statement error (42883)
 SELECT AVG(s) FROM strings GROUP BY g ORDER BY g
 
 # booleans
@@ -95,7 +95,7 @@ SELECT SUM(b) FROM booleans GROUP BY g ORDER BY g
 0
 1
 
-statement error
+statement error (42883)
 SELECT AVG(b) FROM booleans GROUP BY g ORDER BY g
 
 statement ok

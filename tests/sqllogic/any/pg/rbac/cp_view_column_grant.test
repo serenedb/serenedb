@@ -78,13 +78,13 @@ n
 1
 
 
-statement error
+statement error (42501)
 SELECT b FROM cvg_clickclack;
 ----
 db error: ERROR: permission denied for view cvg_clickclack
 
 
-statement error
+statement error (42501)
 SELECT * FROM cvg_clickclack;
 ----
 db error: ERROR: permission denied for view cvg_clickclack
@@ -121,14 +121,14 @@ SET ROLE cvg_vedernikoff;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 SELECT a FROM cvg_clickclack;
 ----
 db error: ERROR: permission denied for view cvg_clickclack
 
 
 skipif postgres
-statement error
+statement error (42P01)
 SELECT a FROM cvg_clickclack;
 ----
 db error: ERROR: Table with name cvg_clickclack does not exist!<slt:ignore>
@@ -142,7 +142,7 @@ statement ok
 GRANT SELECT (b) ON cvg_clickclack TO cvg_vedernikoff;
 
 
-statement error
+statement error (2BP01)
 DROP ROLE cvg_vedernikoff;
 ----
 db error: ERROR: role "cvg_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -236,7 +236,7 @@ x
 1
 
 
-statement error
+statement error (42501)
 SELECT a FROM cvg_mop;
 ----
 db error: ERROR: permission denied for view cvg_mop

@@ -428,7 +428,7 @@ REFERENCING OLD TABLE AS o NEW TABLE AS n
 FOR EACH STATEMENT
     INSERT INTO t_rb_unique SELECT 999 FROM o JOIN n ON o.id = n.id LIMIT 1;
 
-statement error
+statement error (23505)
 UPDATE t_rb SET val = val + 1;
 
 query rowsort

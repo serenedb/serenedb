@@ -21,7 +21,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/list_shape.ndjson", in line 1: Expected ARRAY, but got UBIGINT: 5\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_shape.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
 
 
@@ -38,7 +38,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/list_element.ndjson", in line 4: Failed to cast value to numerical: "x"\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_element.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
 
 
@@ -55,7 +55,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/list_shape_first.ndjson", in line 2: Failed to cast value to numerical: "x"\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_shape_first.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
 
 
@@ -72,7 +72,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/list_element_first.ndjson", in line 2: Failed to cast value to numerical: "x"\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/list_element_first.ndjson', columns := {id: 'BIGINT', l: 'BIGINT[]'});
 
 
@@ -89,7 +89,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/array_element.ndjson", in line 4: Failed to cast value to numerical: "x"\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/array_element.ndjson', columns := {id: 'BIGINT', a: 'BIGINT[2]'});
 
 
@@ -105,7 +105,7 @@ SELECT * FROM read_ndjson('${__TEST_DIR__}/array_size.ndjson', columns := {id: '
 
 # DUCKDB_ERROR: <slt:ignore>in line 1: Expected array of size 2, but got '[3]' with size 1<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/array_size.ndjson', columns := {id: 'BIGINT', a: 'BIGINT[2]'});
 
 
@@ -122,7 +122,7 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/map_value.ndjson", in line 3: Failed to cast value to numerical: "x"\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/map_value.ndjson', columns := {id: 'BIGINT', m: 'MAP(VARCHAR, BIGINT)'});
 
 
@@ -139,5 +139,5 @@ Try setting 'auto_detect' to true, specifying 'format' or 'records' manually, or
 
 # DUCKDB_ERROR: Invalid Input Error: JSON transform error in file "<slt:ignore>/map_shape_first.ndjson", in line 1: Failed to cast value to numerical: "x"\nTry setting 'auto_detect' to true, specifying 'format' or 'records' manually, or setting 'ignore_errors' to true.
 skipif duckdb
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson('${__TEST_DIR__}/map_shape_first.ndjson', columns := {id: 'BIGINT', m: 'MAP(VARCHAR, BIGINT)'});

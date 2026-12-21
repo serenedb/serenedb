@@ -27,5 +27,5 @@ CREATE TABLE a2.test (a INTEGER PRIMARY KEY, b INTEGER);
 statement ok
 CHECKPOINT a2
 
-statement error
+statement error (42P04)
 CREATE DATABASE a2;

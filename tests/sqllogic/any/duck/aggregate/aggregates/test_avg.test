@@ -88,13 +88,13 @@ select avg(f1) from interval_tbl;
 4 years 1 mon 10 days 04:18:23
 
 # invalid use of average
-statement error
+statement error (42883)
 SELECT AVG()
 
-statement error
+statement error (42883)
 SELECT AVG(1, 2, 3)
 
-statement error
+statement error (42803)
 SELECT AVG(AVG(1))
 
 # empty average

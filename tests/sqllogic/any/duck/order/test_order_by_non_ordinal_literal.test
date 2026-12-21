@@ -20,13 +20,13 @@ SELECT a, b FROM t ORDER BY 1, 2
 # Query ORDER BY: non-ordinal literals are rejected by default
 # ---------------------------------------------------------------------------
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a FROM t ORDER BY NULL, a
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a FROM t ORDER BY true, a
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a FROM t ORDER BY false, a
 
 # ---------------------------------------------------------------------------
@@ -47,27 +47,27 @@ SELECT a FROM t ORDER BY CAST('yes' AS BOOLEAN), a
 # UNION ORDER BY: same validation via OrderBinder
 # ---------------------------------------------------------------------------
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a FROM t UNION SELECT b FROM t ORDER BY true
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a FROM t UNION SELECT b FROM t ORDER BY false
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT a AS k FROM t UNION SELECT a AS k FROM t ORDER BY true, k
 
 # ---------------------------------------------------------------------------
 # DISTINCT ON: distinct targets use OrderBinder with DISTINCT ON error prefix
 # ---------------------------------------------------------------------------
 
-statement error DISTINCT ON non-integer literal has no effect
+statement error (42601) DISTINCT ON non-integer literal has no effect
 SELECT DISTINCT ON (true) a, b FROM t ORDER BY a, b
 
-statement error DISTINCT ON non-integer literal has no effect
+statement error (42601) DISTINCT ON non-integer literal has no effect
 SELECT DISTINCT ON (false) a, b FROM t ORDER BY a, b
 
 # ORDER BY clause in a DISTINCT ON query is validated separately
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT DISTINCT ON (a) a, b FROM t ORDER BY true, a
 
 # ---------------------------------------------------------------------------

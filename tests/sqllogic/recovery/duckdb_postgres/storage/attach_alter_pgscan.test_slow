@@ -33,7 +33,7 @@ SELECT i, j FROM s1.test
 42	NULL
 
 # duplicate column in rename
-statement error already exists
+statement error (42701) already exists
 ALTER TABLE s1.test RENAME j TO i
 
 # rename column
@@ -67,7 +67,7 @@ SELECT * FROM s1.test2
 42
 
 # non-existent table
-statement error does not exist
+statement error (42P01) does not exist
 ALTER TABLE s1.bla ADD COLUMN j INTEGER
 
 # if exists
@@ -75,20 +75,20 @@ statement ok
 ALTER TABLE IF EXISTS s1.bla ADD COLUMN j INTEGER
 
 # drop column if not exists
-statement error does not exist
+statement error (42703) does not exist
 ALTER TABLE s1.test2 DROP COLUMN z
 
 statement ok
 ALTER TABLE s1.test2 DROP COLUMN IF EXISTS z
 
 # add column if exists
-statement error already exists
+statement error (42701) already exists
 ALTER TABLE s1.test2 ADD COLUMN i INTEGER
 
 # unsupported alter table type
-statement error Unsupported ALTER TABLE type
+statement error (0A000) Unsupported ALTER TABLE type
 ALTER TABLE s1.test2 ALTER COLUMN i DROP NOT NULL
 
 # rename column does not exist
-statement error does not exist
+statement error (42703) does not exist
 ALTER TABLE s1.test2 RENAME zz TO i

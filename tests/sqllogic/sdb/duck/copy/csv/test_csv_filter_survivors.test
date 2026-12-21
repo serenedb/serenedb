@@ -37,13 +37,13 @@ SELECT count(*), sum(num) FROM read_csv('${__TEST_DIR__}/survivors.csv', types={
 ----
 714	845209.5
 
-statement error
+statement error (22P02)
 SELECT count(*), sum(num) FROM read_csv('${__TEST_DIR__}/survivors.csv', types={'num':'DOUBLE','u':'UUID'}) WHERE grp = 0 AND id < 9000;
 ----
 <REGEX>:.*on Line: 7779.*Could not convert string 'oops' to DOUBLE.*
 
 
-statement error
+statement error (22P02)
 SELECT count(*), max(u) FROM read_csv('${__TEST_DIR__}/survivors.csv', types={'num':'VARCHAR','u':'UUID'}) WHERE grp = 5 AND id > 8000;
 ----
 <REGEX>:.*on Line: 8890.*Error when converting column "u".*

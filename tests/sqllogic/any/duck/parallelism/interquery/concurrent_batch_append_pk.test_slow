@@ -21,7 +21,7 @@ SELECT COUNT(*), SUM(a) FROM test
 
 concurrentloop threadid 0 10
 
-statement error
+statement error (42601)
 INSERT INTO test VALUES ({${threadid} * 17171)
 
 endloop

@@ -29,7 +29,7 @@ DROP TABLE integers CASCADE
 # we can still execute v in con2
 # serened's transaction takes its snapshot at its first statement that reads a table, as in PostgreSQL, so con1's drop is visible
 connection con2
-statement error
+statement error (42P01)
 EXECUTE v
 ----
 db error: ERROR: Table with name integers does not exist!
@@ -39,7 +39,7 @@ Did you mean "<slt:ignore>"?
 # if we try to drop integers we get a conflict though
 # the failed EXECUTE aborted the transaction, as in PostgreSQL
 connection con2
-statement error
+statement error (25P02)
 DROP TABLE integers CASCADE
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block

@@ -31,18 +31,18 @@ SELECT list_distinct([]) WHERE 1 = 0
 
 # test incorrect syntax
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT list_distinct()
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT list_distinct(*)
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT list_distinct([1, 2], 2)
 
 # test incorrect parameter type
 
-statement error No function matches
+statement error (42883) No function matches
 SELECT list_distinct(NULL::boolean)
 
 # other tests

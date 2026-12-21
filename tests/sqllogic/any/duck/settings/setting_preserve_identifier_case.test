@@ -56,7 +56,7 @@ MyString
 # a single-quoted path in a table position is a path, not an identifier, so it keeps its case.
 # the error message is checked rather than a successful read, so that this also fails on a
 # case-insensitive filesystem, where a folded path would still resolve.
-statement error
+statement error (58P01)
 SELECT * FROM '${__TEST_DIR__}/NoSuch/Mixed/File.csv';
 ----
 <REGEX>:.*NoSuch/Mixed/File\.csv.*
@@ -65,7 +65,7 @@ SELECT * FROM '${__TEST_DIR__}/NoSuch/Mixed/File.csv';
 statement ok
 SET preserve_identifier_case TO 'lowercase';
 
-statement error
+statement error (58P01)
 SELECT * FROM '${__TEST_DIR__}/NoSuch/Mixed/File.csv';
 ----
 <REGEX>:.*NoSuch/Mixed/File\.csv.*
@@ -86,7 +86,7 @@ statement ok
 SET preserve_identifier_case TO ${truthy};
 
 skipif duckdb
-statement error
+statement error (22023)
 SET preserve_identifier_case TO ${truthy};
 ----
 <REGEX>:.*expected one of: preserve_case, lowercase, uppercase.*
@@ -101,7 +101,7 @@ statement ok
 SET preserve_identifier_case TO ${falsy};
 
 skipif duckdb
-statement error
+statement error (22023)
 SET preserve_identifier_case TO ${falsy};
 ----
 <REGEX>:.*expected one of: preserve_case, lowercase, uppercase.*
@@ -113,7 +113,7 @@ statement ok
 RESET preserve_identifier_case;
 
 # non-boolean garbage is still rejected
-statement error
+statement error (22023)
 SET preserve_identifier_case TO 'yesnt';
 ----
 <REGEX>:.*expected one of: preserve_case, lowercase, uppercase.*

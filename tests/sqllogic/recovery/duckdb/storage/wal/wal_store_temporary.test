@@ -24,7 +24,7 @@ statement ok
 DELETE FROM temp.a
 
 # check schema
-statement error
+statement error (42P01)
 DELETE FROM asdf.a
 
 # temporary sequences
@@ -81,7 +81,7 @@ statement ok
 SELECT * FROM persistent
 
 # temporary table is gone
-statement error
+statement error (42P01)
 SELECT * FROM a
 
 statement ok

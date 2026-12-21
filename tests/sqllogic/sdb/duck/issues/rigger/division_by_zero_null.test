@@ -36,11 +36,11 @@ INSERT INTO t1 VALUES(0.0);
 statement ok
 COMMIT;
 
-statement error value out of range: overflow
+statement error (22003) value out of range: overflow
 SELECT c0, exp(c0) IS NULL FROM t1;
 
-statement error value out of range: overflow
+statement error (22003) value out of range: overflow
 SELECT c0, exp(c0) FROM t1;
 
-statement error value out of range: overflow
+statement error (22003) value out of range: overflow
 SELECT c0 FROM t1 WHERE exp(c0) IS NULL;

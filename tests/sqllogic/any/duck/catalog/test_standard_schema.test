@@ -12,7 +12,7 @@ DROP SCHEMA main CASCADE;
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot drop entry.*
 skipif duckdb
-statement error
+statement error (3F000)
 DROP SCHEMA main CASCADE;
 
 
@@ -28,7 +28,7 @@ statement ok
 CREATE SCHEMA test;
 
 # duplicate schema
-statement error
+statement error (42P06)
 CREATE SCHEMA test;
 ----
 <REGEX>:.*already exists.*
@@ -43,7 +43,7 @@ statement ok
 CREATE TABLE test.hello(i INTEGER);
 
 # create table inside schema that does not exist should fail
-statement error
+statement error (3F000)
 CREATE TABLE test2.hello(i INTEGER);
 ----
 <REGEX>:.*does not exist.*
@@ -55,7 +55,7 @@ statement ok
 INSERT INTO test.hello VALUES (2), (3), (4)
 
 # select from table without schema specified should fail
-statement error
+statement error (42P01)
 SELECT * FROM hello
 ----
 <REGEX>:.*does not exist.*
@@ -79,7 +79,7 @@ DROP SCHEMA test;
 
 # DUCKDB_ERROR: <REGEX>:.*Cannot drop entry.*
 skipif duckdb
-statement error
+statement error (2BP01)
 DROP SCHEMA test;
 
 
@@ -92,7 +92,7 @@ statement ok
 DROP SCHEMA IF EXISTS test;
 
 # but drop schema without it should fail
-statement error
+statement error (3F000)
 DROP SCHEMA test;
 ----
 <REGEX>:.*does not exist.*

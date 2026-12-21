@@ -16,7 +16,7 @@ CREATE TABLE integers(
 statement ok
 INSERT INTO integers(i) SELECT i FROM range(5000) tbl(i);
 
-statement error
+statement error (21000)
 INSERT INTO integers(i, j)
 SELECT i % 5, i
 FROM range(5000) tbl(i) ON CONFLICT DO UPDATE SET

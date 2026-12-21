@@ -14,7 +14,7 @@ CREATE TABLE allow_empty_source(id INTEGER, payload VARCHAR);
 statement ok
 INSERT INTO allow_empty_source VALUES (1, 'first row'), (2, 'second row');
 
-statement error No files found that match the pattern
+statement error (58P01) No files found that match the pattern
 SELECT * FROM read_parquet(['${__TEST_DIR__}/allow_empty_missing.parquet']);
 
 query

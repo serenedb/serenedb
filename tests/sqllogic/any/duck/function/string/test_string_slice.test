@@ -15,19 +15,19 @@ CREATE TABLE nulltable(n VARCHAR);
 statement ok
 INSERT INTO nulltable VALUES (NULL)
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[off:length+off] FROM strings
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[NULL:length+NULL] FROM strings
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[off:NULL+off] FROM strings
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[off:NULL+off] FROM strings
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[NULL:NULL+NULL] FROM strings
 
 # test zero length

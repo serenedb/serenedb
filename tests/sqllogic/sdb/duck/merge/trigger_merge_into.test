@@ -193,7 +193,7 @@ MERGE INTO t_err_dst
     USING new_rows ON (t_err_dst.id = new_rows.id)
     WHEN MATCHED THEN ERROR 'duplicate detected';
 
-statement error
+statement error (P0001)
 INSERT INTO t_err_src VALUES (1);
 
 query
@@ -215,7 +215,7 @@ CREATE TRIGGER trg_on_other AFTER INSERT ON has_own_trigger FOR EACH STATEMENT
 statement ok
 CREATE TABLE merge_source_table (id INTEGER);
 
-statement error MERGE INTO is not supported on tables with triggers
+statement error (0A000) MERGE INTO is not supported on tables with triggers
 CREATE TRIGGER trg_merge_into_other AFTER INSERT ON merge_source_table
 REFERENCING NEW TABLE AS new_rows
 FOR EACH STATEMENT
@@ -230,7 +230,7 @@ CREATE TABLE row_target (id INTEGER);
 statement ok
 CREATE TABLE row_target_2 (id INTEGER);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER trg_row_merge AFTER INSERT ON row_target FOR EACH ROW
 MERGE INTO row_target_2
     USING (SELECT 1 AS id) AS s ON (row_target_2.id = s.id)

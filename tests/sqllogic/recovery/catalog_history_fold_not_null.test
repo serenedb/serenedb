@@ -126,14 +126,14 @@ chfnn_t_d_not_null	t
 
 
 connection after_restart
-statement error
+statement error (23502)
 INSERT INTO chfnn_t (a, c, d) VALUES (1, NULL, 2);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_t.c
 
 
 connection after_restart
-statement error
+statement error (23502)
 INSERT INTO chfnn_t (a, c, d) VALUES (1, 2, NULL);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_t.d
@@ -171,14 +171,14 @@ chfnn_r_y_not_null
 
 
 connection after_restart
-statement error
+statement error (23502)
 INSERT INTO chfnn_r VALUES (2, NULL, 21, 31);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_r.w
 
 
 connection after_restart
-statement error
+statement error (23502)
 INSERT INTO chfnn_r VALUES (2, 11, NULL, 31);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_r.y

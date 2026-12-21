@@ -14,7 +14,7 @@ SELECT sum(h) AS h, sum(u) AS u, sum(n) AS n FROM wide_sum;
 h	u	n
 170141183460469231731687303715884105726	36893488147419103231	9999999999999999999999999999.9999999999
 
-statement error
+statement error (22003)
 SELECT sum(h) FROM wide_sum WHERE id <> 2;
 ----
 db error: ERROR: Overflow in HUGEINT addition: 170141183460469231731687303715884105727 + 4
@@ -26,13 +26,13 @@ SELECT sum(-h) AS h FROM wide_sum WHERE id IN (1, 2);
 h
 -170141183460469231731687303715884105722
 
-statement error
+statement error (22003)
 SELECT sum(h) FILTER (WHERE id IN (1, 4)) FROM wide_sum;
 ----
 db error: ERROR: Overflow in HUGEINT addition: 170141183460469231731687303715884105727 + 4
 
 
-statement error
+statement error (22003)
 SELECT id, sum(h) OVER (ORDER BY id) FROM wide_sum WHERE id <> 2 ORDER BY id;
 ----
 db error: ERROR: Overflow in HUGEINT addition: 170141183460469231731687303715884105727 + 4

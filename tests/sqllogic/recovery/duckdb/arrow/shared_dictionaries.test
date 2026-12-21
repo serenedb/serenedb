@@ -34,7 +34,7 @@ WHERE op = 'READ' AND path LIKE '%dictionary_claims.arrow%';
 t
 
 # A footer that lists the dictionary block among the record batches is refused
-statement error names a dictionary batch as a record batch block
+statement error (22P04) names a dictionary batch as a record batch block
 SELECT k FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_dictionary_as_batch.arrow');
 
 statement ok

@@ -27,5 +27,5 @@ DROP DATABASE db;
 
 # DUCKDB_ERROR: Checkpoint aborted before header write because of PRAGMA checkpoint_abort flag
 connection con1
-statement error
+statement error (3D000)
 COMMIT;

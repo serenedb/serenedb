@@ -37,7 +37,7 @@ CREATE TABLE erhd_tb (c integer CHECK (erhd_f(c)));
 
 
 connection c_a user=erhd_a password=erhd_pw
-statement error
+statement error (2BP01)
 ALTER FUNCTION erhd_f(integer) RENAME TO erhd_g;
 ----
 db error: ERROR: Cannot alter entry "erhd_f" because there are entries that depend on it.

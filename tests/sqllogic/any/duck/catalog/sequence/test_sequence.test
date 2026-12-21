@@ -10,7 +10,7 @@ statement ok
 CREATE SEQUENCE seq;
 
 # cannot create duplicate sequence
-statement error
+statement error (42P07)
 CREATE SEQUENCE seq;
 ----
 <REGEX>:.*already exists.*
@@ -76,20 +76,20 @@ SELECT currval(NULL)
 ----
 NULL
 
-statement error
+statement error (42P10)
 SELECT nextval(a) FROM (VALUES ('seq'), (NULL), ('seq')) tbl1(a)
 ----
 <REGEX>:.*must be a constant expression.*
 
 
-statement error
+statement error (42P10)
 SELECT currval(a) FROM (VALUES ('seq'), (NULL), ('seq')) tbl1(a)
 ----
 <REGEX>:.*must be a constant expression.*
 
 
 # can't create a sequence that already exists
-statement error
+statement error (42P07)
 CREATE SEQUENCE seq;
 ----
 <REGEX>:.*already exists.*
@@ -100,7 +100,7 @@ statement ok
 DROP SEQUENCE seq;
 
 # can't drop non-existing sequence
-statement error
+statement error (42P01)
 DROP SEQUENCE seq;
 ----
 <REGEX>:.*Sequence.*does not exist.*
@@ -164,7 +164,7 @@ SELECT nextval('seq')
 2
 
 # max value exceeded
-statement error
+statement error (2200H)
 SELECT nextval('seq')
 ----
 <REGEX>:.*reached maximum value of sequence.*
@@ -267,7 +267,7 @@ SELECT currval('seq')
 ----
 0
 
-statement error
+statement error (2200H)
 SELECT nextval('seq')
 ----
 <REGEX>:.*reached minimum value of sequence.*
@@ -300,7 +300,7 @@ SELECT nextval('seq')
 ----
 2
 
-statement error
+statement error (2200H)
 SELECT nextval('seq')
 ----
 <REGEX>:.*reached maximum value of sequence.*
@@ -375,14 +375,14 @@ statement ok
 DROP SEQUENCE seq;
 
 # min_value defaults to 1, setting start to -1 gives start < min_value
-statement error
+statement error (22023)
 CREATE SEQUENCE seq INCREMENT 1 START -1 CYCLE;
 ----
 <REGEX>:.*cannot be less than MINVALUE.*
 
 
 # max_value defaults to -1, setting start to 1 gives start > max_value
-statement error
+statement error (22023)
 CREATE SEQUENCE seq INCREMENT -1 START 1 CYCLE;
 ----
 <REGEX>:.*cannot be greater than MAXVALUE.*
@@ -423,42 +423,42 @@ SELECT currval('"a"."seq"'), currval('"b".seq');
 2	2
 
 # unterminated quotes
-statement error
+statement error (42602)
 SELECT nextval('"a"."seq');
 ----
 <REGEX>:.*Unterminated quote.*
 
 
 # a deeper qualification is read as a nested schema path
-statement error
+statement error (42P01)
 SELECT nextval('a.b.c.d');
 ----
 <REGEX>:.*does not exist.*
 
 
 # start exceeds max value
-statement error
+statement error (22023)
 CREATE SEQUENCE seq MAXVALUE 5 START WITH 6;
 ----
 <REGEX>:.*cannot be greater than MAXVALUE.*
 
 
 # start preceeds min value
-statement error
+statement error (22023)
 CREATE SEQUENCE seq MINVALUE 5 START WITH 4;
 ----
 <REGEX>:.*cannot be less than MINVALUE.*
 
 
 # min value bigger than max
-statement error
+statement error (22023)
 CREATE SEQUENCE seq MINVALUE 7 MAXVALUE 5;
 ----
 <REGEX>:.*must be less than MAXVALUE.*
 
 
 # increment must not be 0
-statement error
+statement error (22023)
 CREATE SEQUENCE seq INCREMENT 0;
 ----
 <REGEX>:.*Increment must not be zero.*
@@ -503,13 +503,13 @@ seq	2
 seq2	2
 
 # we cannot use the strings from the table as input to the sequence
-statement error
+statement error (42P10)
 SELECT s, nextval(s) FROM strings
 ----
 <REGEX>:.*must be a constant expression.*
 
 
-statement error
+statement error (42P10)
 SELECT s, currval(s) FROM strings
 ----
 <REGEX>:.*must be a constant expression.*
@@ -519,7 +519,7 @@ SELECT s, currval(s) FROM strings
 statement ok
 INSERT INTO strings VALUES ('nonexistant_seq')
 
-statement error
+statement error (42P10)
 SELECT s, nextval(s) FROM strings
 ----
 <REGEX>:.*must be a constant expression.*
@@ -529,77 +529,77 @@ SELECT s, nextval(s) FROM strings
 statement ok
 CREATE SEQUENCE fresh;
 
-statement error
+statement error (55000)
 select currval('fresh');
 ----
 <REGEX>:.*sequence is not yet defined in this session.*
 
 
 # convert inputs into varchar if that's not the case
-statement error
+statement error (42883)
 select nextval(1 + 1);
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 select currval(true);
 ----
 <REGEX>:.*No function matches.*
 
 
 # max value specified more than once
-statement error Maxvalue should be passed at most once
+statement error (42601) Maxvalue should be passed at most once
 CREATE SEQUENCE wrongseq NO MAXVALUE MAXVALUE 2;
 
 # min value specified more than once
-statement error Minvalue should be passed at most once
+statement error (42601) Minvalue should be passed at most once
 CREATE SEQUENCE wrongseq MINVALUE 10 MINVALUE 2;
 
 # start value specified more than once
-statement error Start should be passed at most once
+statement error (42601) Start should be passed at most once
 CREATE SEQUENCE wrongseq START 13 START WITH 3;
 
 # cycle value specified more than once
-statement error Cycle should be passed at most once
+statement error (42601) Cycle should be passed at most once
 CREATE SEQUENCE wrongseq CYCLE MAXVALUE 2 MINVALUE 1 NO CYCLE;
 
 # increment value specified more than once
-statement error Increment should be passed at most once
+statement error (42601) Increment should be passed at most once
 CREATE SEQUENCE wrongseq INCREMENT 2 INCREMENT BY -1;
 
 # NULL is not a valid value for sequence options
-statement error
+statement error (42601)
 CREATE SEQUENCE wrongseq START NULL;
 ----
 <REGEX>:.*START value must not be NULL.*
 
 
-statement error
+statement error (42601)
 CREATE SEQUENCE wrongseq START WITH NULL;
 ----
 <REGEX>:.*START value must not be NULL.*
 
 
-statement error
+statement error (42601)
 CREATE SEQUENCE wrongseq MINVALUE NULL;
 ----
 <REGEX>:.*MINVALUE must not be NULL.*
 
 
-statement error
+statement error (42601)
 CREATE SEQUENCE wrongseq MAXVALUE NULL;
 ----
 <REGEX>:.*MAXVALUE must not be NULL.*
 
 
-statement error
+statement error (42601)
 CREATE SEQUENCE wrongseq INCREMENT BY NULL;
 ----
 <REGEX>:.*INCREMENT must not be NULL.*
 
 
-statement error
+statement error (42601)
 CREATE SEQUENCE wrongseq CYCLE START NULL;
 ----
 <REGEX>:.*START value must not be NULL.*

@@ -9,7 +9,7 @@ statement ok
 INSERT INTO names VALUES (1,2),(NULL,3),(1,2);
 
 # serened folds the unquoted name mixed to lower case, as PostgreSQL does, so it doesn't match the column "MiXeD"
-statement error
+statement error (42703)
 SELECT alias(mixed), alias(other) AS "explicit name" FROM names
 ----
 db error: ERROR: Referenced column "mixed" not found in FROM clause!
@@ -35,7 +35,7 @@ MiXeD
 MiXeD
 MiXeD
 
-statement error alias argument
+statement error (P0001) alias argument
 SELECT alias(error('alias argument'))
 
 query rowsort

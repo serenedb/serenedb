@@ -11,21 +11,21 @@ a	b	c
 294247-01-10 05:00:00+00	294247-01-10 09:00:00+00	294247-01-10 04:00:54.775807+00
 
 skipif postgres
-statement error
+statement error (22008)
 SELECT to_timestamp('294247-01-10 05:00', 'YYYY-MM-DD HH24:MI');
 ----
 db error: ERROR: timestamp out of range
 
 
 skipif postgres
-statement error
+statement error (22008)
 SELECT to_timestamp('294247-01-10 04:00 -05', 'YYYY-MM-DD HH24:MI TZH');
 ----
 db error: ERROR: timestamp out of range
 
 
 skipif postgres
-statement error
+statement error (22008)
 SELECT to_timestamp('294247-01-10 04:00:54.775807', 'YYYY-MM-DD HH24:MI:SS.US');
 ----
 db error: ERROR: timestamp out of range

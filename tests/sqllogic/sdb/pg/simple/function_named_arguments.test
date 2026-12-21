@@ -1,4 +1,4 @@
-statement error
+statement error (42883)
 SELECT to_base(10, 2, min_lenght := 8);
 ----
 db error: ERROR: No function matches the given name and argument types 'to_base(INTEGER_LITERAL, INTEGER_LITERAL, "min_lenght" := INTEGER_LITERAL)'. You might need to add explicit type casts.
@@ -8,7 +8,7 @@ db error: ERROR: No function matches the given name and argument types 'to_base(
 Did you mean "min_length"?
 
 
-statement error
+statement error (42883)
 SELECT to_base(10, radix := 2, min_length := [1]);
 ----
 db error: ERROR: No function matches the given name and argument types 'to_base(INTEGER_LITERAL, "radix" := INTEGER_LITERAL, "min_length" := INTEGER[])'. You might need to add explicit type casts.
@@ -16,7 +16,7 @@ db error: ERROR: No function matches the given name and argument types 'to_base(
 	to_base(number BIGINT, radix INTEGER, min_length INTEGER := 0) -> VARCHAR
 
 
-statement error
+statement error (42883)
 SELECT concat('a', bogus := 'b');
 ----
 db error: ERROR: No function matches the given name and argument types 'concat(STRING_LITERAL, "bogus" := STRING_LITERAL)'. You might need to add explicit type casts.

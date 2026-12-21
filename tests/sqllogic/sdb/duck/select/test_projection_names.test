@@ -20,7 +20,7 @@ DROP TABLE tbl
 
 # col1, col2
 # serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-statement error
+statement error (42703)
 CREATE TABLE tbl AS SELECT COL1, COL2 FROM integers
 ----
 db error: ERROR: Referenced column "col1" not found in FROM clause!
@@ -42,7 +42,7 @@ DROP TABLE tbl
 
 # explicit table reference
 # serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-statement error
+statement error (42703)
 CREATE TABLE tbl AS SELECT integers.COL1, integers.COL2 FROM integers
 ----
 db error: ERROR: Table "integers" does not have a column named "col1"
@@ -70,7 +70,7 @@ statement ok
 CREATE TABLE s1.integers("COL1" INTEGER, "COL2" INTEGER)
 
 # serened folds an unquoted name to lower case, as PostgreSQL does, so COL1 doesn't match the column "COL1"
-statement error
+statement error (42703)
 CREATE TABLE tbl AS SELECT s1.integers.COL1, s1.integers.COL2 FROM s1.integers
 ----
 db error: ERROR: Table "integers" does not have a column named "col1"

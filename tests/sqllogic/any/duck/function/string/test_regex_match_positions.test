@@ -24,13 +24,13 @@ SELECT string_split_regex(s, p), string_split_regex(s, p, 'i') FROM (VALUES ('aa
 {"",aa}	{"",aa}
 {aXb,c}	{a,b,c}
 
-statement error
+statement error (2201B)
 SELECT string_split_regex('abc', p) FROM (VALUES ('(a')) t(p);
 ----
 <slt:ignore>missing )<slt:ignore>
 
 
-statement error
+statement error (2201B)
 SELECT regexp_extract('abc', p) FROM (VALUES ('(a')) t(p);
 ----
 <slt:ignore>missing )<slt:ignore>

@@ -51,7 +51,7 @@ CREATE TABLE ehr_truncated_child (pid INTEGER REFERENCES ehr_truncated (id));
 
 
 connection c_ehr user=ehr_probe password=ehr_pw
-statement error
+statement error (23503)
 DELETE FROM ehr_parent WHERE id = 3;
 ----
 db error: ERROR: update or delete on table "ehr_parent" violates a foreign key constraint of another table
@@ -59,14 +59,14 @@ DETAIL: Key (id)=(3) is still referenced from another table.
 
 
 connection c_ehr user=ehr_probe password=ehr_pw
-statement error
+statement error (23503)
 INSERT INTO ehr_fk_child VALUES (99);
 ----
 db error: ERROR: insert or update on table "ehr_fk_child" violates foreign key constraint "ehr_fk_child_pid_fkey"
 DETAIL: Key (pid)=(99) is not present in another table.
 
 
-statement error
+statement error (23503)
 DELETE FROM ehr_parent WHERE id = 3;
 ----
 db error: ERROR: update or delete on table "ehr_parent" violates foreign key constraint "ehr_child_pid_fkey" on table "ehr_child"
@@ -74,7 +74,7 @@ DETAIL: Key (id)=(3) is still referenced from table "ehr_child".
 
 
 connection c_ehr user=ehr_probe password=ehr_pw
-statement error
+statement error (0A000)
 TRUNCATE ehr_truncated;
 ----
 db error: ERROR: cannot truncate a table referenced in a foreign key constraint
@@ -82,13 +82,13 @@ DETAIL: Another table references "ehr_truncated".
 
 
 connection c_ehr user=ehr_probe password=ehr_pw
-statement error
+statement error (42501)
 TRUNCATE ehr_truncated CASCADE;
 ----
 db error: ERROR: permission denied for another table that references "ehr_truncated"
 
 
-statement error
+statement error (0A000)
 TRUNCATE ehr_truncated;
 ----
 db error: ERROR: cannot truncate a table referenced in a foreign key constraint

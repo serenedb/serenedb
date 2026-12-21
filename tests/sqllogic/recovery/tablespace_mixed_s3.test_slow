@@ -196,7 +196,7 @@ placed
 t
 
 
-statement error
+statement error (55000)
 DROP TABLESPACE mix_a_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty

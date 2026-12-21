@@ -27,7 +27,7 @@ statement ok
 ALTER TABLE rcr.t RENAME TO t2;
 
 connection s2
-statement error
+statement error (55006)
 ALTER TABLE rcr.t RENAME TO t3;
 ----
 db error: ERROR: table "t" is being changed by another transaction
@@ -60,7 +60,7 @@ statement ok
 ALTER INDEX rcr.rcr_t_v RENAME TO rcr_t_v2;
 
 connection s2
-statement error
+statement error (40001)
 ALTER INDEX rcr.rcr_t_v RENAME TO rcr_t_v3;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "rcr_t_v"
@@ -92,7 +92,7 @@ statement ok
 ALTER SCHEMA rcr RENAME TO rcr2;
 
 connection s2
-statement error
+statement error (40001)
 ALTER SCHEMA rcr RENAME TO rcr3;
 ----
 db error: ERROR: could not serialize access due to concurrent update of "rcr"

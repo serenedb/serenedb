@@ -17,7 +17,7 @@ WITH RECURSIVE tbl2(a, b) USING KEY (a) AS (SELECT 5, 1 UNION ALL SELECT a, b + 
 ----
 5	5
 
-statement error Referenced column "b" not found in FROM clause!
+statement error (42703) Referenced column "b" not found in FROM clause!
 WITH RECURSIVE tbl(a) USING KEY (b) AS (SELECT 1 UNION ALL SELECT a.a+1 FROM tbl AS a, (SELECT * FROM recurring.tbl AS d WHERE d.a = 1) AS b WHERE a.a < 2) SELECT * FROM tbl;
 
 query rowsort
@@ -97,7 +97,7 @@ WITH RECURSIVE tbl(a,b,c) USING KEY (a) AS (
 # reference recurring table in wrong places
 ############################################
 
-statement error
+statement error (42P01)
 SELECT * FROM  recurring.tbl;
 ----
 <slt:ignore>Table with name "recurring.tbl" does not exist because schema "recurring" does not exist.<slt:ignore>
@@ -117,12 +117,12 @@ WITH RECURSIVE tbl2(a,b) AS (SELECT 1, NULL UNION ALL SELECT a.a+1, a.b FROM tbl
 2	NULL
 
 # second cte references recurring table of first cte while first cte does not
-statement error does not exist
+statement error (42P01) does not exist
 WITH RECURSIVE tbl(a, b) USING KEY (a) AS (SELECT 5, 1 UNION ALL SELECT a, b + 1 FROM tbl WHERE b < a),
 tbl1(a,b) AS (SELECT * FROM recurring.tbl) SELECT * FROM tbl1;
 
 # second cte references recurring table of first like the first cte
-statement error does not exist
+statement error (42P01) does not exist
 WITH RECURSIVE tbl(a, b) USING KEY (a) AS (SELECT  * FROM ((VALUES (5, 1), (6,1)) UNION ALL SELECT a, b + 1 FROM recurring.tbl WHERE b < a) WHERE a = 5),
 tbl1(a,b) AS (SELECT * FROM recurring.tbl) SELECT * FROM tbl1;
 
@@ -132,10 +132,10 @@ WITH RECURSIVE tbl2(a) AS (SELECT 1 UNION SELECT a.a+1 FROM tbl2 AS a, (SELECT *
 1
 2
 
-statement error does not exist
+statement error (42P01) does not exist
 WITH RECURSIVE tbl(a, b) USING KEY (a) AS (SELECT 5, 1 UNION ALL SELECT a, b + 1 FROM tbl WHERE b < a),tbl1(a,b) AS (SELECT * FROM recurring.tbl) SELECT * FROM tbl1;
 
-statement error does not exist
+statement error (42P01) does not exist
 WITH RECURSIVE tbl(a, b) USING KEY (a) AS MATERIALIZED (SELECT 5, 1 UNION ALL SELECT a, b + 1 FROM tbl WHERE b < a),tbl1(a,b) AS (SELECT * FROM recurring.tbl) SELECT * FROM tbl1;
 
 #######################

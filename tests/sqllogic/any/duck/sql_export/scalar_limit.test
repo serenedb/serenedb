@@ -47,17 +47,17 @@ query
 SELECT i FROM empty_limit_input LIMIT ((SELECT '-2147483648'::INTEGER)-1)
 ----
 
-statement error Overflow
+statement error (22003) Overflow
 SELECT i FROM range(1) t(i) LIMIT ((SELECT '-2147483648'::INTEGER)-1)
 
 query
 SELECT i FROM empty_limit_input LIMIT (SELECT 'bad')
 ----
 
-statement error Could not convert string
+statement error (22P02) Could not convert string
 SELECT i FROM range(1) t(i) LIMIT (SELECT 'bad')
 
-statement error More than one row returned by a subquery
+statement error (21000) More than one row returned by a subquery
 SELECT i FROM empty_limit_input LIMIT (SELECT 1 UNION ALL SELECT 2)
 
 query rowsort

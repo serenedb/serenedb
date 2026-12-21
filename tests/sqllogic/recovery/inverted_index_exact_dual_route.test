@@ -41,7 +41,7 @@ statement ok
 SET sdb_faults = 'irs::ExactReadsColumns';
 
 
-statement error
+statement error (XX000)
 SELECT id FROM exact_route WHERE n BETWEEN 0 AND 49999
   ORDER BY emb <-> exact_route_vec(123456) LIMIT 5;
 ----

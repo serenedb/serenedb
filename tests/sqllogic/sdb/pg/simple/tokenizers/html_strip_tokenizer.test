@@ -1,6 +1,6 @@
 # ERROR CASES
 
-statement error unknown option "case"
+statement error (42601) unknown option "case"
 CREATE TEXT SEARCH DICTIONARY html_err1 AS
     strip_html(case := 'lower')
 

@@ -15,7 +15,7 @@ statement ok
 SET debug_force_commit_failure = true;
 
 connection victim
-statement error
+statement error (40001)
 INSERT INTO ifc VALUES (1); COMMIT
 ----
 db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)

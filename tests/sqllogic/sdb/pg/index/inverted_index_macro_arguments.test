@@ -464,7 +464,7 @@ IRESEARCH_SCAN (est=1) Table: docs; Projections: id
 statement ok
 SET disabled_optimizers = '';
 
-statement error
+statement error (22023)
 SELECT id FROM docs WHERE dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(dup0(lower(s))))))))))))))))))))))))) @@ ts_regexp('chef.*');
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side
@@ -608,7 +608,7 @@ CREATE TABLE checked (id BIGINT, s VARCHAR);
 statement ok
 CREATE MACRO narrowed(x) AS CASE WHEN len(x) > 1000 THEN CAST(300 AS TINYINT)::VARCHAR ELSE x END;
 
-statement error
+statement error (22003)
 CREATE INDEX checked_narrowed_idx ON checked USING inverted (id, (narrowed(lower(s))) verbatim_dict);
 ----
 db error: ERROR: Type INT32 with value 300 can't be cast because the value is out of range for the destination type INT8
@@ -617,7 +617,7 @@ db error: ERROR: Type INT32 with value 300 can't be cast because the value is ou
 statement ok
 CREATE MACRO with_oid(x) AS CASE WHEN len(x) > 1000 THEN 'pg_class'::regclass::VARCHAR ELSE x END;
 
-statement error
+statement error (42P17)
 CREATE INDEX checked_oid_idx ON checked USING inverted (id, (with_oid(lower(s))) verbatim_dict);
 ----
 db error: ERROR: Index keys cannot convert to or from reg* types: the conversion reads the catalog.

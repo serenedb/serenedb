@@ -58,7 +58,7 @@ NULL	3
 statement ok
 ALTER TABLE export_dates ALTER id TYPE BIGINT
 
-statement error cached plan must not change result type
+statement error (0A000) cached plan must not change result type
 EXECUTE part_id('hour')
 
 query rowsort

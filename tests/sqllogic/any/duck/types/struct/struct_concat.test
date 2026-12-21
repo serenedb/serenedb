@@ -40,22 +40,22 @@ SELECT struct_concat(s, {'a': 2, 'b': NULL}) FROM t1 WHERE s.i % 2 = 0;
 (6,6,2,)
 (8,8,2,)
 
-statement error struct_concat: At least one argument is required
+statement error (42883) struct_concat: At least one argument is required
 SELECT struct_concat();
 
-statement error struct_concat: Argument at position "2" is not a STRUCT
+statement error (42804) struct_concat: Argument at position "2" is not a STRUCT
 SELECT struct_concat(NULL::STRUCT(k INT), 'not a struct');
 
-statement error struct_concat: Arguments contain duplicate STRUCT entry "a"
+statement error (42701) struct_concat: Arguments contain duplicate STRUCT entry "a"
 SELECT struct_concat({'a': 'first struct'}, {'a': 'second struct'});
 
-statement error struct_concat: Arguments contain case-insensitive duplicate STRUCT entry "A" and "a"
+statement error (42701) struct_concat: Arguments contain case-insensitive duplicate STRUCT entry "A" and "a"
 SELECT struct_concat({'a': 'first struct'}, {'A': 'second struct'});
 
-statement error struct_concat: Argument at position "2" is not a STRUCT
+statement error (42804) struct_concat: Argument at position "2" is not a STRUCT
 SELECT struct_concat({'a': 1}, NULL);
 
-statement error struct_concat: Cannot mix named and unnamed STRUCTs
+statement error (42804) struct_concat: Cannot mix named and unnamed STRUCTs
 SELECT struct_concat({'a': 'named struct'}, row(10));
 
 query

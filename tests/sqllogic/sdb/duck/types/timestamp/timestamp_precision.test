@@ -58,22 +58,22 @@ SELECT '2020-01-01 01:23:45.123456789'::TIMESTAMP(${i})::VARCHAR
 endloop
 
 # unsupported: precision too high
-statement error
+statement error (42P07)
 CREATE TABLE ts_precision(sec TIMESTAMP(10));
 
-statement error
+statement error (22023)
 CREATE TABLE ts_precision(sec TIMESTAMP(99999));
 
 # timestamp only supports a single modifier
-statement error
+statement error (22023)
 CREATE TABLE ts_precision(sec TIMESTAMP(1, 1));
 
 # Handle infinite values
-statement error
+statement error (22007)
 SELECT TIMESTAMP_NS '2262-04-11 23:47:16.854775807';
 ----
 <slt:ignore>Could not convert string '2262-04-11 23:47:16.854775807' to INT64<slt:ignore>
 
 
-statement error TIMESTAMP precision cannot be NULL
+statement error (42601) TIMESTAMP precision cannot be NULL
 SELECT '2020-01-01'::TIMESTAMP(NULL);

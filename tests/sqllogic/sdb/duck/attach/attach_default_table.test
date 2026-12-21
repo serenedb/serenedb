@@ -3,7 +3,7 @@ control comparemode duckdb
 
 # Or by the default delta table name (`delta_table`)
 # serened has no DuckDB database files, so no database ddb with the default table my_table is attached, as the docs of ATTACH say
-statement error
+statement error (42P01)
 from my_table
 ----
 db error: ERROR: Table with name my_table does not exist!
@@ -12,7 +12,7 @@ Did you mean "pg_tables"?
 
 # Or by specifying the default schema
 # as above, and serened has no schema main
-statement error
+statement error (42P01)
 from main.my_table
 ----
 db error: ERROR: Table with name "main.my_table" does not exist because schema "main" does not exist.

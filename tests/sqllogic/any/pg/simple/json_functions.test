@@ -64,13 +64,13 @@ n
 0
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_array_elements('{"a": 1}');
 ----
 db error: ERROR: cannot call json_array_elements on a non-array
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_array_elements('1');
 ----
 db error: ERROR: cannot call json_array_elements on a scalar
@@ -114,61 +114,61 @@ n
 0
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_array_elements_text('{"a": 1}');
 ----
 db error: ERROR: cannot call json_array_elements_text on a non-array
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_array_elements_text('"a"');
 ----
 db error: ERROR: cannot call json_array_elements_text on a scalar
 
 
-statement error
+statement error (22P05)
 SELECT * FROM json_array_elements_text('["a\u0000b"]');
 ----
 db error: ERROR: unsupported Unicode escape sequence
 DETAIL: \u0000 cannot be converted to text.
 
 
-statement error
+statement error (22P05)
 SELECT '{"a": "x\u0000"}'::json ->> 'a';
 ----
 db error: ERROR: unsupported Unicode escape sequence
 DETAIL: \u0000 cannot be converted to text.
 
 
-statement error
+statement error (22P05)
 SELECT '{"a": ["\u0000"]}'::json #>> '{a,0}';
 ----
 db error: ERROR: unsupported Unicode escape sequence
 DETAIL: \u0000 cannot be converted to text.
 
 
-statement error
+statement error (22P05)
 SELECT json_extract_path_text('{"a": {"b": "\u0000"}}', 'a', 'b');
 ----
 db error: ERROR: unsupported Unicode escape sequence
 DETAIL: \u0000 cannot be converted to text.
 
 
-statement error
+statement error (22P05)
 SELECT * FROM json_each_text('{"a": "\u0000"}');
 ----
 db error: ERROR: unsupported Unicode escape sequence
 DETAIL: \u0000 cannot be converted to text.
 
 
-statement error
+statement error (22P05)
 SELECT * FROM json_each_text('{"\u0000": 1}');
 ----
 db error: ERROR: unsupported Unicode escape sequence
 DETAIL: \u0000 cannot be converted to text.
 
 
-statement error
+statement error (22P05)
 SELECT * FROM json_object_keys('{"\u0000": 1}');
 ----
 db error: ERROR: unsupported Unicode escape sequence
@@ -210,13 +210,13 @@ n
 0
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_each_text('[1]');
 ----
 db error: ERROR: cannot deconstruct an array as an object
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_each_text('1');
 ----
 db error: ERROR: cannot deconstruct a scalar
@@ -269,13 +269,13 @@ n
 0
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_object_keys('[1]');
 ----
 db error: ERROR: cannot call json_object_keys on an array
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_object_keys('null');
 ----
 db error: ERROR: cannot call json_object_keys on a scalar
@@ -433,7 +433,7 @@ a	b	c	d
 {1,2,NULL}	{3,4}	{}	{{x,y}}
 
 
-statement error
+statement error (22P02)
 SELECT * FROM json_populate_record(NULL::jsonfn_arrays, '{"a": 1}');
 ----
 db error: ERROR: expected JSON array
@@ -455,7 +455,7 @@ p	q
 (1,x)	(2,y)
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_populate_record(NULL::jsonfn_nested, '{"p": [1]}');
 ----
 db error: ERROR: cannot call populate_composite on an array
@@ -523,34 +523,34 @@ a	b
 3	NULL
 
 
-statement error
+statement error (42804)
 SELECT json_populate_record(1, '{}');
 ----
 db error: ERROR: first argument of json_populate_record must be a row type
 
 
-statement error
+statement error (22023)
 SELECT json_populate_record(NULL::jsonfn_pair, '[1]');
 ----
 db error: ERROR: cannot call populate_composite on an array
 
 
 skipif serenedb
-statement error
+statement error (22P02)
 SELECT * FROM json_populate_record(NULL::jsonfn_pair, '{"a": "x"}');
 ----
 db error: ERROR: invalid input syntax for type integer: "x"
 
 
 onlyif serenedb
-statement error
+statement error (22P02)
 SELECT * FROM json_populate_record(NULL::jsonfn_pair, '{"a": "x"}');
 ----
 db error: ERROR: Could not convert string 'x' to INT32
 
 
 
-statement error
+statement error (22023)
 SELECT json_populate_record(NULL::jsonfn_pair, '"x"');
 ----
 db error: ERROR: cannot call populate_composite on a scalar
@@ -599,25 +599,25 @@ a	b
 4	NULL
 
 
-statement error
+statement error (42804)
 SELECT * FROM json_populate_recordset(1, '[]');
 ----
 db error: ERROR: first argument of json_populate_recordset must be a row type
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_populate_recordset(NULL::jsonfn_pair, '{"a": 1}');
 ----
 db error: ERROR: cannot call json_populate_recordset on an object
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_populate_recordset(NULL::jsonfn_pair, '1');
 ----
 db error: ERROR: cannot call json_populate_recordset on a scalar
 
 
-statement error
+statement error (22023)
 SELECT * FROM json_populate_recordset(NULL::jsonfn_pair, '[1]');
 ----
 db error: ERROR: argument of json_populate_recordset must be an array of objects
@@ -634,25 +634,25 @@ one_d	null_value	two_arrays	empty	two_d	escaped
 {"a" : "1", "b" : "2"}	{"a" : "1", "b" : null}	{"a" : "1", "b" : "2"}	{}	{"a" : "1", "b" : "2"}	{"a b" : "x\\"y"}
 
 
-statement error
+statement error (2202E)
 SELECT json_object('{a,1,b}');
 ----
 db error: ERROR: array must have even number of elements
 
 
-statement error
+statement error (22004)
 SELECT json_object('{a,1,NULL,2}');
 ----
 db error: ERROR: null value not allowed for object key
 
 
-statement error
+statement error (2202E)
 SELECT json_object(ARRAY['a','b'], ARRAY['1']);
 ----
 db error: ERROR: mismatched array dimensions
 
 
-statement error
+statement error (2202E)
 SELECT json_object(ARRAY[['a','1','x'],['b','2','y']]);
 ----
 db error: ERROR: array must have two columns

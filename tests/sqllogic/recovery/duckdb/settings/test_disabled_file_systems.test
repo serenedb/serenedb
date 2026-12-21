@@ -27,28 +27,28 @@ SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/auto/skip_row.csv
 statement ok
 SET disabled_filesystems='LocalFileSystem';
 
-statement error File system "LocalFileSystem" has been disabled previously
+statement error (55P02) File system "LocalFileSystem" has been disabled previously
 RESET disabled_filesystems;
 
-statement error File system LocalFileSystem has been disabled by configuration
+statement error (42501) File system LocalFileSystem has been disabled by configuration
 SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/auto/skip_row.csv')
 
-statement error Duplicate disabled file system
+statement error (22023) Duplicate disabled file system
 SET disabled_filesystems='LocalFileSystem,LocalFileSystem';
 
-statement error has been disabled previously
+statement error (55P02) has been disabled previously
 SET disabled_filesystems='';
 
 # querying a non-existent catalog or schema should not trigger the disabled filesystem error
-statement error
+statement error (42P01)
 SELECT * FROM abc.main.t1;
 ----
 <slt:ignore>schema "abc.main" does not exist<slt:ignore>
 
 
-statement error schema "abc" does not exist
+statement error (42P01) schema "abc" does not exist
 SELECT * FROM abc.t1;
 
 # but querying a known extension should still trigger the disabled filesystem error
-statement error File system LocalFileSystem has been disabled by configuration
+statement error (42501) File system LocalFileSystem has been disabled by configuration
 SELECT * FROM abc.csv;

@@ -140,7 +140,7 @@ statement ok
 CREATE TRIGGER fail_after AFTER INSERT ON fail_target FOR EACH STATEMENT
     INSERT INTO fail_log VALUES ('after_fired');
 
-statement error
+statement error (23505)
 INSERT INTO fail_target VALUES (1);
 
 # Nothing in fail_target (DML rolled back)
@@ -167,7 +167,7 @@ statement ok
 CREATE TRIGGER cyc_ba_before BEFORE INSERT ON cyc_ba_a FOR EACH STATEMENT
     INSERT INTO cyc_ba_b VALUES (1);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER cyc_ba_after AFTER INSERT ON cyc_ba_b FOR EACH STATEMENT
     INSERT INTO cyc_ba_a VALUES (1);
 ----
@@ -186,7 +186,7 @@ statement ok
 CREATE TRIGGER cyc_ab_after AFTER INSERT ON cyc_ab_a FOR EACH STATEMENT
     INSERT INTO cyc_ab_b VALUES (1);
 
-statement error
+statement error (0A000)
 CREATE TRIGGER cyc_ab_before BEFORE INSERT ON cyc_ab_b FOR EACH STATEMENT
     INSERT INTO cyc_ab_a VALUES (1);
 ----

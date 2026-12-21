@@ -194,7 +194,7 @@ DROP TABLE nullcat CASCADE;
 # the dictionary expression itself sees only its input $1;
 # referencing a table column there is rejected at dictionary creation
 
-statement error
+statement error (42703)
 CREATE TEXT SEARCH DICTIONARY sql_badcol AS
     (lambda x: lower(name) || x);
 

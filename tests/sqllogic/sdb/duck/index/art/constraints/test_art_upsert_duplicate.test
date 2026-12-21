@@ -13,7 +13,7 @@ statement ok
 CREATE INDEX ix_hero_age ON hero (age);
 
 # serened refuses a statement that proposes the same key twice, as PostgreSQL does and its INSERT docs say
-statement error
+statement error (21000)
 INSERT INTO hero (name, secret_name, age)
 VALUES
 	('Captain North America', 'Esteban Rogelios', 93),

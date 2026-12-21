@@ -11,7 +11,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT range::INTEGER AS id FROM range(3)) TO '${__TEST_DIR__}/copy_existing' (FORMAT ICEBERG);
 
-statement error an Iceberg table already exists at this location
+statement error (42P07) an Iceberg table already exists at this location
 COPY (SELECT 42 AS id) TO '${__TEST_DIR__}/copy_existing' (FORMAT ICEBERG);
 
 # The failed COPY left the table as it was, and wrote no files
@@ -35,7 +35,7 @@ FROM glob('${__TEST_DIR__}/copy_existing/**')
 statement ok
 COPY (SELECT 1 AS id WHERE false) TO '${__TEST_DIR__}/copy_existing_empty' (FORMAT ICEBERG);
 
-statement error an Iceberg table already exists at this location
+statement error (42P07) an Iceberg table already exists at this location
 COPY (SELECT 1 AS id) TO '${__TEST_DIR__}/copy_existing_empty' (FORMAT ICEBERG);
 
 # Two COPYs that create the same table at the same time: exactly one commits, the other fails and removes its files

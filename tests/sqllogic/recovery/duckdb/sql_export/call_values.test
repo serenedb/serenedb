@@ -74,7 +74,7 @@ SELECT constant_or_null(42, 1, i) FROM (VALUES (1), (NULL), (1)) t(i);
 42
 NULL
 
-statement error
+statement error (22P02)
 SELECT constant_or_null(42, 1, CAST(i AS INTEGER)) FROM (VALUES ('bad')) t(i);
 ----
 <REGEX>:.*Could not convert string 'bad' to INT32.*

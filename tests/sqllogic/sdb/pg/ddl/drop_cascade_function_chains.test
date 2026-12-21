@@ -32,7 +32,7 @@ vedernikoff_step5
 
 
 # RESTRICT refuses at every level except the leaf.
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_step1(INT);
 ----
 db error: ERROR: cannot drop function vedernikoff_step1(integer) because other objects depend on it
@@ -40,7 +40,7 @@ db error: ERROR: cannot drop function vedernikoff_step1(integer) because other o
 
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_step2(INT);
 ----
 db error: ERROR: cannot drop function vedernikoff_step2(integer) because other objects depend on it
@@ -48,7 +48,7 @@ db error: ERROR: cannot drop function vedernikoff_step2(integer) because other o
 
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_step3(INT);
 ----
 db error: ERROR: cannot drop function vedernikoff_step3(integer) because other objects depend on it
@@ -56,7 +56,7 @@ db error: ERROR: cannot drop function vedernikoff_step3(integer) because other o
 
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_step4(INT);
 ----
 db error: ERROR: cannot drop function vedernikoff_step4(integer) because other objects depend on it
@@ -110,11 +110,11 @@ statement ok
 DROP FUNCTION vedernikoff_step1(INT) CASCADE;
 
 
-statement error (?i)(macro|function).*vedernikoff_step2.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_step2.*does not exist
 SELECT vedernikoff_step2(0);
 
 
-statement error (?i)(macro|function).*vedernikoff_step5.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_step5.*does not exist
 SELECT vedernikoff_step5(0);
 
 
@@ -136,7 +136,7 @@ vedernikoff_iceberg_next_snap
 1
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_iceberg_snap_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_iceberg_snap_seq because other objects depend on it
@@ -149,7 +149,7 @@ statement ok
 DROP SEQUENCE vedernikoff_iceberg_snap_seq CASCADE;
 
 
-statement error (?i)(macro|function).*vedernikoff_iceberg_next_snap.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_iceberg_next_snap.*does not exist
 SELECT vedernikoff_iceberg_next_snap();
 
 
@@ -185,7 +185,7 @@ count
 3
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_solid_partition_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_solid_partition_seq because other objects depend on it
@@ -197,11 +197,11 @@ statement ok
 DROP SEQUENCE vedernikoff_solid_partition_seq CASCADE;
 
 
-statement error (?i)(macro|function).*vedernikoff_solid_next_partition.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_solid_next_partition.*does not exist
 SELECT vedernikoff_solid_next_partition();
 
 
-statement error (?i).*vedernikoff_solid_manifest_feed.*does not exist
+statement error (42P01) (?i).*vedernikoff_solid_manifest_feed.*does not exist
 SELECT * FROM vedernikoff_solid_manifest_feed;
 
 
@@ -238,7 +238,7 @@ CREATE VIEW vedernikoff_clickclack_view_c AS
   SELECT vedernikoff_clickclack_fan_root() * 2 AS v;
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_clickclack_fan_root();
 ----
 db error: ERROR: cannot drop function vedernikoff_clickclack_fan_root() because other objects depend on it
@@ -250,15 +250,15 @@ statement ok
 DROP FUNCTION vedernikoff_clickclack_fan_root() CASCADE;
 
 
-statement error (?i).*vedernikoff_clickclack_view_a.*does not exist
+statement error (42P01) (?i).*vedernikoff_clickclack_view_a.*does not exist
 SELECT * FROM vedernikoff_clickclack_view_a;
 
 
-statement error (?i).*vedernikoff_clickclack_view_b.*does not exist
+statement error (42P01) (?i).*vedernikoff_clickclack_view_b.*does not exist
 SELECT * FROM vedernikoff_clickclack_view_b;
 
 
-statement error (?i).*vedernikoff_clickclack_view_c.*does not exist
+statement error (42P01) (?i).*vedernikoff_clickclack_view_c.*does not exist
 SELECT * FROM vedernikoff_clickclack_view_c;
 
 
@@ -295,7 +295,7 @@ statement count 1
 INSERT INTO vedernikoff_mop_archived (body) VALUES ('arch1');
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_mop_next_listing();
 ----
 db error: ERROR: cannot drop function vedernikoff_mop_next_listing() because other objects depend on it
@@ -368,25 +368,25 @@ CREATE TABLE vedernikoff_iceberg_t_charlie (
 );
 
 
-statement error
+statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_alpha VALUES (500);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_alpha" with expression CHECK(vedernikoff_iceberg_threshold(v))
 
 
-statement error
+statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_bravo VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_bravo" with expression CHECK(vedernikoff_iceberg_threshold(v))
 
 
-statement error
+statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_charlie VALUES (10000);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_charlie" with expression CHECK(vedernikoff_iceberg_threshold(v))
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_iceberg_threshold(INT);
 ----
 db error: ERROR: cannot drop function vedernikoff_iceberg_threshold(integer) because other objects depend on it
@@ -451,7 +451,7 @@ statement count 1
 INSERT INTO vedernikoff_grand_records (payload) VALUES ('start');
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_grand_master_next();
 ----
 db error: ERROR: cannot drop function vedernikoff_grand_master_next() because other objects depend on it
@@ -464,11 +464,11 @@ DROP FUNCTION vedernikoff_grand_master_next() CASCADE;
 
 
 # View and function gone.
-statement error (?i).*vedernikoff_grand_pulse.*does not exist
+statement error (42P01) (?i).*vedernikoff_grand_pulse.*does not exist
 SELECT * FROM vedernikoff_grand_pulse;
 
 
-statement error (?i)(macro|function).*vedernikoff_grand_master_next.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_grand_master_next.*does not exist
 SELECT vedernikoff_grand_master_next();
 
 
@@ -519,7 +519,7 @@ v
 77
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_solid_root_fn();
 ----
 db error: ERROR: cannot drop function vedernikoff_solid_root_fn() because other objects depend on it
@@ -531,15 +531,15 @@ statement ok
 DROP FUNCTION vedernikoff_solid_root_fn() CASCADE;
 
 
-statement error (?i)(macro|function).*vedernikoff_solid_mid_fn.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_solid_mid_fn.*does not exist
 SELECT vedernikoff_solid_mid_fn();
 
 
-statement error (?i)(macro|function).*vedernikoff_solid_top_fn.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_solid_top_fn.*does not exist
 SELECT vedernikoff_solid_top_fn();
 
 
-statement error (?i).*vedernikoff_solid_dashboard.*does not exist
+statement error (42P01) (?i).*vedernikoff_solid_dashboard.*does not exist
 SELECT * FROM vedernikoff_solid_dashboard;
 
 
@@ -562,7 +562,7 @@ statement count 1
 INSERT INTO vedernikoff_ml_journal (body) VALUES ('entry_alpha');
 
 
-statement error
+statement error (2BP01)
 DROP SEQUENCE vedernikoff_ml_journal_seq;
 ----
 db error: ERROR: cannot drop sequence vedernikoff_ml_journal_seq because other objects depend on it
@@ -614,7 +614,7 @@ id	name
 12	first
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION vedernikoff_ml_base(INT);
 ----
 db error: ERROR: cannot drop function vedernikoff_ml_base(integer) because other objects depend on it
@@ -627,7 +627,7 @@ DROP FUNCTION vedernikoff_ml_base(INT) CASCADE;
 
 
 # Mid is gone, DEFAULT cleared.
-statement error (?i)(macro|function).*vedernikoff_ml_mid.*does not exist
+statement error (42883) (?i)(macro|function).*vedernikoff_ml_mid.*does not exist
 SELECT vedernikoff_ml_mid(1);
 
 

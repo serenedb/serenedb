@@ -3,7 +3,7 @@ show-column-names false
 # description: Test CORR operator
 
 #Corner cases
-statement error
+statement error (42883)
 select corr()
 
 query
@@ -17,7 +17,7 @@ select corr(1,1)
 ----
 NULL
 
-statement error
+statement error (42883)
 select corr(*)
 
 statement ok

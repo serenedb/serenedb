@@ -37,7 +37,7 @@ SELECT pg_sleep(3);
 
 
 connection default
-statement error
+statement error (22023)
 SET sdb_faults = '-pause_procedure_in_after_find:parked';
 ----
 db error: ERROR: failure point '-pause_procedure_in_after_find:parked' not set

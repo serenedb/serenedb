@@ -57,21 +57,21 @@ tablespaces
 3
 
 connection after_restart
-statement error
+statement error (55000)
 DROP TABLESPACE for_table;
 ----
 db error: ERROR: tablespace "for_table" is not empty
 
 
 connection after_restart
-statement error
+statement error (55000)
 DROP TABLESPACE for_index;
 ----
 db error: ERROR: tablespace "for_index" is not empty
 
 
 connection after_restart
-statement error
+statement error (55000)
 DROP TABLESPACE for_database;
 ----
 db error: ERROR: tablespace "for_database" is not empty
@@ -106,21 +106,21 @@ id	body
 1	kept
 
 connection after_rewrite
-statement error
+statement error (55000)
 DROP TABLESPACE for_table;
 ----
 db error: ERROR: tablespace "for_table" is not empty
 
 
 connection after_rewrite
-statement error
+statement error (55000)
 DROP TABLESPACE for_index;
 ----
 db error: ERROR: tablespace "for_index" is not empty
 
 
 connection after_rewrite
-statement error
+statement error (55000)
 DROP TABLESPACE for_database;
 ----
 db error: ERROR: tablespace "for_database" is not empty

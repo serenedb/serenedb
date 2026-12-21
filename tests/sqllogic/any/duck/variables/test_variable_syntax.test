@@ -90,7 +90,7 @@ statement ok
 RESET VARIABLE animal
 
 skipif pg-wire-extended
-statement error Values were not provided
+statement error (42P02) Values were not provided
 SELECT $animal
 
 # over the extended protocol a $name is a parameter the client must bind; the runner binds none
@@ -103,7 +103,7 @@ expected 1 parameters but got 0
 
 # $variable with non-existent variable gives a clear error
 skipif pg-wire-extended
-statement error Values were not provided
+statement error (42P02) Values were not provided
 SELECT $does_not_exist
 
 # over the extended protocol a $name is a parameter the client must bind; the runner binds none
@@ -160,7 +160,7 @@ Invalid Input Error: Values were not provided for the following parameters: 1
 
 # DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
 skipif duckdb
-statement error
+statement error (42601)
 EXECUTE stmt_positional_auto
 
 
@@ -181,7 +181,7 @@ Invalid Input Error: Values were not provided for the following parameters: 1
 
 # DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
 skipif duckdb
-statement error
+statement error (42601)
 EXECUTE stmt_positional_numbered
 
 

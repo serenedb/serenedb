@@ -2,5 +2,5 @@ show-column-names false
 
 # description: Pivot with non-aggregate function
 
-statement error Pivot expression must contain exactly one aggregate
+statement error (42601) Pivot expression must contain exactly one aggregate
 FROM (VALUES (42)) t(i) PIVOT (current_date() FOR (i) IN (41))

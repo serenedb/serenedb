@@ -33,14 +33,14 @@ SELECT 1;
 statement ok
 USE ${__DATABASE__}
 
-statement error
+statement error (42P16)
 ALTER TABLE test ADD PRIMARY KEY (i)
 ----
 <REGEX>:.*table "test" can have only one primary key.*
 
 
 # serened words the key violation as PostgreSQL does
-statement error
+statement error (23505)
 INSERT INTO test VALUES (2, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"

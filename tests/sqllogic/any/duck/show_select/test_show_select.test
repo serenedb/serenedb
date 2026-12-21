@@ -23,7 +23,7 @@ i	INTEGER	YES	NULL	NULL	NULL
 j	INTEGER	YES	NULL	NULL	NULL
 
 skipif duckdb
-statement error
+statement error (42601)
 SHOW SELECT * FROM integers
 ----
 db error: ERROR: syntax error at or near "SELECT"
@@ -44,7 +44,7 @@ SHOW SELECT i FROM integers
 i	INTEGER	YES	NULL	NULL	NULL
 
 skipif duckdb
-statement error
+statement error (42601)
 SHOW SELECT i FROM integers
 ----
 db error: ERROR: syntax error at or near "SELECT"
@@ -60,7 +60,7 @@ i	INTEGER	YES	NULL	NULL	NULL
 st	VARCHAR	YES	NULL	NULL	NULL
 
 skipif duckdb
-statement error
+statement error (42601)
 SHOW SELECT integers.i, integers2.st, integers2.d FROM integers, integers2 WHERE integers.i=integers2.i
 ----
 db error: ERROR: syntax error at or near "SELECT"
@@ -75,7 +75,7 @@ j	INTEGER	YES	NULL	NULL	NULL
 sum1	HUGEINT	YES	NULL	NULL	NULL
 
 skipif duckdb
-statement error
+statement error (42601)
 SHOW SELECT SUM(i) AS sum1, j FROM integers GROUP BY j HAVING j < 10
 ----
 db error: ERROR: syntax error at or near "SELECT"

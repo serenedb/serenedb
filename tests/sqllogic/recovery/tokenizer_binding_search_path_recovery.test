@@ -60,7 +60,7 @@ SET search_path = tbs_two, public;
 
 
 connection after_crash
-statement error
+statement error (22P02)
 INSERT INTO public.tbs VALUES (2, 'sad');
 ----
 db error: ERROR: Could not convert string 'sad' to mood when casting from source column input

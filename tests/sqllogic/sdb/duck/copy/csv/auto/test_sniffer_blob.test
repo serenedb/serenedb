@@ -5,7 +5,7 @@ control substitution on
 # description: Test reading a blob with the sniffer
 
 # This is the only way to try to trick the sniffer into checking blobs and it is not valid
-statement error Auto Type Candidate of type BLOB is not accepted as a valid input
+statement error (22023) Auto Type Candidate of type BLOB is not accepted as a valid input
 select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv',auto_type_candidates=['blob'])
 
 # All this is cool and should work.

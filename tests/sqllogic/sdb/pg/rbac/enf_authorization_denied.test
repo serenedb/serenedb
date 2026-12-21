@@ -56,28 +56,28 @@ CREATE ROLE vedernikoff_intern LOGIN PASSWORD 'vedernikoff_intern_pw';
 # ---- superuser-only role DDL must refuse a non-superuser ----
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42501)
 CREATE ROLE sneaky;
 ----
 db error: ERROR: permission denied to create role<slt:ignore>
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42501)
 DROP ROLE clickclack_admin;
 ----
 db error: ERROR: permission denied to drop role<slt:ignore>
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42501)
 ALTER ROLE clickclack_admin LOGIN;
 ----
 db error: ERROR: permission denied to alter role<slt:ignore>
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42501)
 GRANT clickclack_admin TO vedernikoff_intern;
 ----
 db error: ERROR: permission denied to grant role "clickclack_admin"<slt:ignore>
@@ -86,14 +86,14 @@ db error: ERROR: permission denied to grant role "clickclack_admin"<slt:ignore>
 # ---- GRANT/REVOKE on an unowned table must refuse (no self-service grants) ----
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 GRANT SELECT ON clickclack_vault TO vedernikoff_intern;
 ----
 db error: ERROR: Table with name clickclack_vault does not exist!<slt:ignore>
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 REVOKE SELECT ON clickclack_vault FROM PUBLIC;
 ----
 db error: ERROR: Table with name clickclack_vault does not exist!<slt:ignore>
@@ -102,21 +102,21 @@ db error: ERROR: Table with name clickclack_vault does not exist!<slt:ignore>
 # ---- DML gates beyond plain SELECT/INSERT ----
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 TRUNCATE clickclack_vault;
 ----
 db error: ERROR: Table with name clickclack_vault does not exist!<slt:ignore>
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 MERGE INTO clickclack_vault USING (SELECT 1 AS id) s ON clickclack_vault.id = s.id WHEN MATCHED THEN DO NOTHING;
 ----
 db error: ERROR: Table with name clickclack_vault does not exist!<slt:ignore>
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42501)
 COPY clickclack_vault TO '${__TEST_DIR__}/rbac_authorization_denied_never_written.csv';
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/rbac_authorization_denied_never_written.csv"
@@ -129,7 +129,7 @@ DETAIL: Only roles with privileges of the "pg_write_server_files" role may write
 # (The table-backed twin, gated on the base table, is covered in enforcement.test.)
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 SELECT * FROM clickclack_vault_v_idx;
 ----
 db error: ERROR: Table with name clickclack_vault_v_idx does not exist<slt:ignore>
@@ -155,7 +155,7 @@ REVOKE SELECT ON clickclack_vault_v FROM vedernikoff_intern;
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 SELECT * FROM clickclack_vault_v_idx;
 ----
 db error: ERROR: Table with name clickclack_vault_v_idx does not exist<slt:ignore>
@@ -220,7 +220,7 @@ DROP ROLE mop_committee;
 # Revoke + drop severed the inherited grant; the dangling membership edge must
 # not keep granting.
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 SELECT * FROM clickclack_vault;
 ----
 db error: ERROR: Table with name clickclack_vault does not exist!<slt:ignore>
@@ -234,7 +234,7 @@ CREATE ROLE mop_committee;
 
 
 connection c_intern user=vedernikoff_intern password=vedernikoff_intern_pw
-statement error
+statement error (42P01)
 SELECT * FROM clickclack_vault;
 ----
 db error: ERROR: Table with name clickclack_vault does not exist!<slt:ignore>

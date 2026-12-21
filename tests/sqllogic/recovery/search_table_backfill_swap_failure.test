@@ -24,7 +24,7 @@ statement ok
 SET sdb_faults = 'search_replacement_swap_fails';
 
 
-statement error
+statement error (XX000)
 CREATE INDEX bfs_idx ON bfs USING inverted (tag);
 ----
 db error: ERROR: index build: failed to swap in the rebuilt segments of table <slt:ignore>: intentional debug error

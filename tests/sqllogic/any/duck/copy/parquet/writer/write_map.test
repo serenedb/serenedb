@@ -29,7 +29,7 @@ SELECT * FROM '${__TEST_DIR__}/int_map.parquet'
 {"(42,1)","(84,2)"}
 {"(55,6)","(66,7)","(77,)"}
 
-statement error
+statement error (22004)
 INSERT INTO int_maps VALUES
 	(MAP([NULL], [NULL]))
 ;
@@ -38,7 +38,7 @@ INSERT INTO int_maps VALUES
 
 
 # parquet does not support keys with null values
-statement error
+statement error (42P01)
 COPY string_map TO '${__TEST_DIR__}/int_maps.parquet' (FORMAT PARQUET)
 ----
 <REGEX>:.*does not exist!.*
@@ -69,7 +69,7 @@ NULL
 {"(option,)"}
 {}
 
-statement error
+statement error (22004)
 INSERT INTO string_map VALUES
 	(MAP([NULL], [NULL]))
 ;
@@ -101,7 +101,7 @@ SELECT * FROM '${__TEST_DIR__}/list_map.parquet'
 {}
 
 # Keys can not be NULL;
-statement error
+statement error (22004)
 INSERT INTO list_map VALUES
 	(MAP([NULL], [NULL]))
 ;

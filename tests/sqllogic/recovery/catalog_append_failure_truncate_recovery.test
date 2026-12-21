@@ -16,7 +16,7 @@ statement ok
 SET sdb_faults = 'catalog_append_fails';
 
 
-statement error
+statement error (58030)
 CREATE TABLE cwt_refused (a INTEGER);
 ----
 db error: ERROR: catalog WAL: could not append the transaction

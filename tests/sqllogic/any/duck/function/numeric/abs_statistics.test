@@ -27,5 +27,5 @@ CREATE TABLE ineg AS SELECT * FROM (VALUES (-7::BIGINT), (-2::BIGINT), (NULL)) v
 statement ok
 CREATE TABLE imin AS SELECT * FROM (VALUES ((-128)::TINYINT), (3::TINYINT)) v(x);
 
-statement error Overflow on abs
+statement error (22003) Overflow on abs
 SELECT abs(x) FROM imin

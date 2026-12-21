@@ -49,7 +49,7 @@ SELECT a, b, c FROM lineitem ORDER BY a
 statement ok
 DROP TABLE lineitem
 
-statement error syntax error at or near "COMPRESSION"
+statement error (42601) syntax error at or near "COMPRESSION"
 COPY lineitem FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_comp.csv.gz' COMPRESSION 'none';
 
 statement ok

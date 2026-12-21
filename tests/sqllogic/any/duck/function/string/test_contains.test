@@ -132,7 +132,7 @@ NULL
 NULL
 NULL
 
-statement error Could not choose a best candidate function
+statement error (42725) Could not choose a best candidate function
 SELECT contains(NULL,NULL) FROM strings
 
 # Test empty pattern

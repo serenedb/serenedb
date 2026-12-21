@@ -34,7 +34,7 @@ statement ok
 set cache_local_files=true;
 
 # DUCKDB_ERROR: Out of Memory
-statement error
+statement error (53200)
 select count(*), sum(i) from '${__TEST_DIR__}/prefetch_tracked_big.parquet';
 
 # start from a clean buffer pool so nothing the failed query still holds is counted against the sync reads

@@ -81,13 +81,13 @@ FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(4,3)')
 ----
 NULL
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC(4,3)')
 ----
 <slt:ignore>A field with precision 4, scale 3 cannot hold an infinite value.<slt:ignore>
 
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(4,3)')
 ----
 <slt:ignore>A field with precision 4, scale 3 cannot hold an infinite value.<slt:ignore>
@@ -96,7 +96,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(4,3)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Could not cast value NaN to DECIMAL
+statement error (0A000) Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(4,3)')
 
 statement ok
@@ -116,13 +116,13 @@ FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(9,3)')
 ----
 NULL
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC(9,3)')
 ----
 <slt:ignore>A field with precision 9, scale 3 cannot hold an infinite value.<slt:ignore>
 
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(9,3)')
 ----
 <slt:ignore>A field with precision 9, scale 3 cannot hold an infinite value.<slt:ignore>
@@ -131,7 +131,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(9,3)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Could not cast value NaN to DECIMAL
+statement error (0A000) Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(9,3)')
 
 statement ok
@@ -151,13 +151,13 @@ FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(18,3)')
 ----
 NULL
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC(18,3)')
 ----
 <slt:ignore>A field with precision 18, scale 3 cannot hold an infinite value.<slt:ignore>
 
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(18,3)')
 ----
 <slt:ignore>A field with precision 18, scale 3 cannot hold an infinite value.<slt:ignore>
@@ -166,7 +166,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(18,3)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Could not cast value NaN to DECIMAL
+statement error (0A000) Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(18,3)')
 
 statement ok
@@ -186,13 +186,13 @@ FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(38,19)')
 ----
 NULL
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC(38,19)')
 ----
 <slt:ignore>A field with precision 38, scale 19 cannot hold an infinite value.<slt:ignore>
 
 
-statement error
+statement error (22003)
 FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(38,19)')
 ----
 <slt:ignore>A field with precision 38, scale 19 cannot hold an infinite value.<slt:ignore>
@@ -201,7 +201,7 @@ FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC(38,19)')
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Could not cast value NaN to DECIMAL
+statement error (0A000) Could not cast value NaN to DECIMAL
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC(38,19)')
 
 # plain scan
@@ -215,7 +215,7 @@ CALL postgres_execute('s', 'CREATE TABLE out_of_bounds_numeric_test(col1 INT, co
 statement ok
 CALL postgres_execute('s', 'INSERT INTO out_of_bounds_numeric_test values(42, ''NaN'')')
 
-statement error Could not cast value NaN to DECIMAL
+statement error (0A000) Could not cast value NaN to DECIMAL
 SELECT divide(col1, 1), col2 FROM s.out_of_bounds_numeric_test
 
 statement ok
@@ -238,16 +238,16 @@ FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
 ----
 NULL
 
-statement error Could not cast value Infinity to DECIMAL\(38,10\)
+statement error (22003) Could not cast value Infinity to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''Infinity''::NUMERIC')
 
-statement error Could not cast value -Infinity to DECIMAL\(38,10\)
+statement error (22003) Could not cast value -Infinity to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''-Infinity''::NUMERIC')
 
 statement ok
 SET pg_numeric_nan_as_null = FALSE
 
-statement error Could not cast value NaN to DECIMAL\(38,10\)
+statement error (0A000) Could not cast value NaN to DECIMAL\(38,10\)
 FROM postgres_query('s', 'SELECT ''NaN''::NUMERIC')
 
 statement ok

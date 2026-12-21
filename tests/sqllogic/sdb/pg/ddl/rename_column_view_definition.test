@@ -167,7 +167,7 @@ a
 2
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE rcv_t DROP COLUMN a2;
 ----
 db error: ERROR: cannot drop column a2 of table rcv_t because other objects depend on it
@@ -232,7 +232,7 @@ statement ok
 INSERT INTO rcv_c VALUES (1, 2);
 
 
-statement error
+statement error (23503)
 INSERT INTO rcv_c VALUES (5, 2);
 ----
 db error: ERROR: insert or update on table "rcv_c" violates foreign key constraint "rcv_c_x_fkey"
@@ -291,14 +291,14 @@ statement ok
 CREATE VIEW rcv_using AS SELECT v, w FROM rcv_l JOIN rcv_r USING (k);
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE rcv_l RENAME COLUMN k TO k2;
 ----
 db error: ERROR: cannot rename column k of table rcv_l because other objects depend on it
 DETAIL: view rcv_using refers to the column where its rename cannot be followed
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE rcv_l DROP COLUMN k;
 ----
 db error: ERROR: cannot drop column k of table rcv_l because other objects depend on it
@@ -341,7 +341,7 @@ statement ok
 CREATE VIEW rcv_corr_fn AS SELECT (SELECT a2 FROM range(1)) AS x FROM rcv_o;
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE rcv_o RENAME COLUMN a2 TO a3;
 ----
 db error: ERROR: cannot rename column a2 of table rcv_o because other objects depend on it

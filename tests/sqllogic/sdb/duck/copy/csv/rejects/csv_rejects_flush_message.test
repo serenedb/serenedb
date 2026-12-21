@@ -34,7 +34,7 @@ statement ok
 COPY (SELECT 1 AS a, 2 AS b, 'x' AS c) TO '${__TEST_DIR__}/flush_projected.csv' (HEADER)
 
 # serened names the column c that fails, and words its cast error, as DuckDB's own test expects; DuckDB 2.0.1 names a
-statement error
+statement error (22P02)
 SELECT c FROM read_csv('${__TEST_DIR__}/flush_projected.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER', 'c': 'UUID'}, header = true, auto_detect = false)
 ----
 <slt:ignore>Error when converting column "c". Could not convert string 'x' to UUID

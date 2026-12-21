@@ -154,7 +154,7 @@ id	a	c	t
 
 
 connection restarted
-statement error
+statement error (23514)
 INSERT INTO stcf_checked VALUES (2, -1, 2);
 ----
 db error: ERROR: CHECK constraint failed on table "stcf_checked" with expression CHECK(stcf_fs.stcf_pos(a))
@@ -231,7 +231,7 @@ id	a	c	t
 
 
 connection restarted_app database=stcf_app
-statement error
+statement error (23514)
 INSERT INTO stcf_t VALUES (2, -1, 2);
 ----
 db error: ERROR: CHECK constraint failed on table "stcf_t" with expression CHECK(stcf_app_pos(a))

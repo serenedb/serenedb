@@ -15,7 +15,7 @@ SELECT MAP(['name'], [i]) FROM ints;
 {"(name,2)"}
 {"(name,3)"}
 
-statement error The map key list does not align with the map value list
+statement error (22023) The map key list does not align with the map value list
 SELECT MAP(['x', 'y'], [i] ) FROM ints;
 
 query rowsort
@@ -84,7 +84,7 @@ CREATE TABLE MAP_input (keys INT[], values INT[]);
 statement ok
 INSERT INTO MAP_input VALUES ([1, 0], [2]), ([3], [4, 9]);
 
-statement error The map key list does not align with the map value list
+statement error (22023) The map key list does not align with the map value list
 SELECT MAP(keys, values) FROM MAP_input;
 
 statement ok
@@ -124,13 +124,13 @@ SELECT MAP(['x', 'y'], i) FROM align_tbl;
 statement ok
 INSERT INTO align_tbl VALUES ([1, 2, 3, 4, 5, 6]), ([20, 30, 40, 50]);
 
-statement error The map key list does not align with the map value list
+statement error (22023) The map key list does not align with the map value list
 SELECT MAP(['x', 'y'], i) FROM align_tbl;
 
-statement error The map key list does not align with the map value list
+statement error (22023) The map key list does not align with the map value list
 SELECT MAP(['x', 'y', '1', '2', '3', '4'], i) FROM align_tbl;
 
-statement error The map key list does not align with the map value list
+statement error (22023) The map key list does not align with the map value list
 SELECT MAP(i, ['x', 'y']) FROM align_tbl;
 
 # test all const

@@ -144,7 +144,7 @@ SELECT random() >= 0 AND random() < 1;
 ----
 t
 
-statement error generated execution reached
+statement error (P0001) generated execution reached
 SELECT error('generated execution reached');
 
 query

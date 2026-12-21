@@ -154,7 +154,7 @@ n
 3
 
 
-statement error
+statement error (2BP01)
 DROP ROLE roshan_shd_reader;
 
 

@@ -42,13 +42,13 @@ CREATE TABLE customers (
 
 # DOCS_TEST_END
 
-statement error
+statement error (42601)
 CREATE TYPE duplicate_names AS UNION(email VARCHAR, Email INTEGER);
 ----
 db error: ERROR: Duplicate type parameter email for type "union"
 
 
-statement error
+statement error (42601)
 CREATE TYPE no_members AS UNION();
 ----
 db error: ERROR: syntax error at or near ")"
@@ -81,7 +81,7 @@ WELCOME	NULL	5.00
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42703)
 SELECT value.percent
 FROM discounts;
 ----
@@ -151,7 +151,7 @@ quantity	ratio	note
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42846)
 INSERT INTO discounts VALUES ('SUMMER', '10');
 ----
 db error: ERROR: Type VARCHAR can't be cast as UNION(percent_off INTEGER, amount_off DECIMAL(10,2)). VARCHAR can't be implicitly cast to any of the union member types: INTEGER, DECIMAL(10,2)
@@ -166,13 +166,13 @@ INSERT INTO discounts VALUES ('SUMMER', union_value(percent_off := '10'));
 
 # DOCS_TEST_END
 
-statement error
+statement error (42846)
 SELECT 3.7::FLOAT::UNION(i INTEGER, v VARCHAR);
 ----
 db error: ERROR: Type FLOAT can't be cast as UNION(i INTEGER, v VARCHAR). FLOAT can't be implicitly cast to any of the union member types: INTEGER, VARCHAR
 
 
-statement error
+statement error (22P02)
 INSERT INTO discounts VALUES ('FALL', union_value(percent_off := 'ten'));
 ----
 db error: ERROR: Could not convert string 'ten' to INT32
@@ -182,7 +182,7 @@ db error: ERROR: Could not convert string 'ten' to INT32
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42846)
 INSERT INTO customers VALUES ('Ada', 'ada@example.com');
 ----
 db error: ERROR: Type VARCHAR can't be cast as UNION(email VARCHAR, phone VARCHAR). The cast is ambiguous, multiple possible members in target: 'email (VARCHAR)', 'phone (VARCHAR)'. Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the source value to a single member union before casting.
@@ -230,7 +230,7 @@ WELCOME	5
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42846)
 SELECT value::UNION(percent_off INTEGER)
 FROM discounts;
 ----
@@ -249,13 +249,13 @@ SELECT
 more_members	other_order	wider	narrower
 1	1	1	1
 
-statement error
+statement error (22003)
 SELECT union_value(a := 100000)::UNION(a SMALLINT);
 ----
 db error: ERROR: Type INT32 with value 100000 can't be cast because the value is out of range for the destination type INT16
 
 
-statement error
+statement error (42846)
 SELECT union_value(a := 1)::UNION(a DATE);
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> DATE)
@@ -293,7 +293,7 @@ email
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42846)
 SELECT value::INTEGER
 FROM discounts;
 ----
@@ -457,7 +457,7 @@ WELCOME	amount_off
 statement ok
 DELETE FROM discounts WHERE union_tag(value) = 'gift';
 
-statement error
+statement error (42846)
 ALTER TABLE discounts
 ALTER COLUMN value TYPE UNION(percent_off INTEGER, amount_off DECIMAL(10, 2));
 ----

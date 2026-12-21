@@ -213,7 +213,7 @@ pk
 99
 103
 
-statement error invalid value for parameter "sdb_hnsw_filter_mode"
+statement error (22023) invalid value for parameter "sdb_hnsw_filter_mode"
 SET sdb_hnsw_filter_mode = 'sideways';
 
 statement ok

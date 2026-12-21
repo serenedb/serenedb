@@ -105,7 +105,7 @@ count
 
 # An option the connector does not know is rejected at CREATE SERVER, like an
 # invalid option in postgres_fdw, and nothing is persisted.
-statement error
+statement error (HV00D)
 CREATE SERVER fc_failclosed FOREIGN DATA WRAPPER clickhouse_fdw
   OPTIONS (host '${CHHOST}', port '${CHPORT}', database 'chtest', user 'scanner',
            password 'pass word', sslpassword 'sup3r secret');
@@ -126,7 +126,7 @@ statement ok
 CREATE ROLE fc_snoop LOGIN PASSWORD 'fc_snoop_pw';
 
 connection c_snoop user=fc_snoop password=fc_snoop_pw
-statement error
+statement error (42501)
 SELECT srvname FROM pg_foreign_server WHERE srvname = 'fc_space';
 ----
 db error: ERROR: permission denied for table pg_foreign_server<slt:ignore>
@@ -150,7 +150,7 @@ CREATE SERVER fc_rbac FOREIGN DATA WRAPPER clickhouse_fdw
 
 # Without USAGE, fc_user is denied.
 connection c_user user=fc_user password=fc_user_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM fc_rbac.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "fc_rbac.chtest.vedernikoff" does not exist because schema "fc_rbac<slt:ignore>
@@ -175,7 +175,7 @@ statement ok
 REVOKE USAGE ON FOREIGN SERVER fc_rbac FROM fc_user;
 
 connection c_user user=fc_user password=fc_user_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM fc_rbac.chtest.vedernikoff;
 ----
 db error: ERROR: Table with name "fc_rbac.chtest.vedernikoff" does not exist because schema "fc_rbac<slt:ignore>

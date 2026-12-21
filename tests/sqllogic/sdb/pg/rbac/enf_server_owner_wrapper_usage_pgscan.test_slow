@@ -42,7 +42,7 @@ ALTER SERVER esow_${__DATABASE__} OWNER TO esow_root;
 
 
 connection c_esow user=esow_caller password=esow_pw
-statement error
+statement error (42501)
 ALTER SERVER esow_${__DATABASE__} OWNER TO esow_r;
 ----
 db error: ERROR: permission denied for foreign-data wrapper postgres_fdw

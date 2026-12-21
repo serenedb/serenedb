@@ -5,7 +5,7 @@ control substitution on
 # description: test iceberg metadata function
 
 # Before we load the extension, this will fail
-statement error
+statement error (58P01)
 SELECT * FROM ICEBERG_PARTITION_STATS('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table') order by all;
 
 query
@@ -31,7 +31,7 @@ SELECT * FROM ICEBERG_PARTITION_STATS('${TEST_RESOURCES}/duckdb_iceberg/data/per
 ----
 <slt:ignore>data/persistent/hive_partitioned_table/metadata/8f7c6cdd-f7e6-4743-857e-021adfe0b999-m0.avro	2541674261311761067	0	1000	event_date	{event_date}	identity	DATE	2024-01-01	2024-01-02	f	f
 
-statement error
+statement error (58P01)
 SELECT * FROM ICEBERG_PARTITION_STATS('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/hive_partitioned_table_nonexistent') order by all;
 ----
 <slt:ignore>Failed to read iceberg table. No version was provided and no version-hint could be found,<slt:ignore>

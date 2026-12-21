@@ -36,5 +36,5 @@ Invalid Input Error: Values were not provided for the following parameters: 1
 
 # DUCKDB_ERROR: Invalid Input Error: Values were not provided for the following parameters: 1
 skipif duckdb
-statement error
+statement error (42601)
 EXECUTE v2

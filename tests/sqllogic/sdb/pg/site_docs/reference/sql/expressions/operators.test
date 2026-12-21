@@ -60,7 +60,7 @@ f	t	f	t	NULL
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42601)
 SELECT 1 < 5 < 10 AS in_range;
 ----
 db error: ERROR: Chained comparisons are not supported, use AND to combine comparisons
@@ -104,7 +104,7 @@ SELECT
 same_types	same_text
 f	t
 
-statement error
+statement error (P0001)
 SELECT strict_eq(1, '1.1');
 ----
 db error: ERROR: cannot compare INTEGER with VARCHAR
@@ -112,7 +112,7 @@ db error: ERROR: cannot compare INTEGER with VARCHAR
 
 # DOCS_TEST_END
 
-statement error
+statement error (P0001)
 SELECT strict_eq(1, TRUE);
 ----
 db error: ERROR: cannot compare INTEGER with BOOLEAN
@@ -330,13 +330,13 @@ SELECT
 second_pair_skipped	nested_row	nested_list
 t	t	t
 
-statement error
+statement error (22012)
 SELECT (1, 1 / 0) < (1, 0);
 ----
 db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
 
 
-statement error
+statement error (42601)
 SELECT (1, 2) = (1, 2, 3);
 ----
 db error: ERROR: unequal number of entries in row expressions
@@ -361,7 +361,7 @@ SELECT (1, nextval('row_ids')) < (2, 0) AS decided_by_first;
 decided_by_first
 t
 
-statement error
+statement error (55000)
 SELECT currval('row_ids');
 ----
 db error: ERROR: currval: sequence is not yet defined in this session
@@ -439,7 +439,7 @@ SELECT
 not_zero	two_and_yes
 t	t
 
-statement error
+statement error (22P02)
 SELECT 'maybe' OR FALSE AS answer;
 ----
 db error: ERROR: Could not convert string 'maybe' to BOOL
@@ -496,7 +496,7 @@ name
 Desk lamp
 Floor lamp
 
-statement error
+statement error (42601)
 SELECT name
 FROM products
 WHERE category IN (
@@ -658,7 +658,7 @@ SELECT
 power_first	power_alias_first	integer_division_first	addition_before_concat	modulo_then_multiply	multiply_then_modulo	divide_then_multiply	integer_divide_then_multiply	subtract_then_add	power_left_to_right
 18	18	2	3x	6	2	8	6	4	64
 
-statement error
+statement error (42601)
 SELECT 1 = 1 = TRUE;
 ----
 db error: ERROR: Chained comparisons are not supported, use AND to combine comparisons

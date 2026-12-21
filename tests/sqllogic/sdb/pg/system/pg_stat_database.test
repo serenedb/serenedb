@@ -86,7 +86,7 @@ rollbacks	new_sessions	session_time_grew
 
 
 connection c_rubick_a database=rubick_stat_db
-statement error
+statement error (22012)
 SELECT 1 / 0;
 ----
 db error: ERROR: <slt:ignore>

@@ -89,14 +89,14 @@ statement ok
 ALTER FUNCTION bnf_hash(text) RENAME TO hash;
 
 
-statement error
+statement error (42725)
 DROP FUNCTION fsum;
 ----
 db error: ERROR: function name "fsum" is not unique
 HINT: Specify the argument list to select the function unambiguously.
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION lower(text);
 ----
 db error: ERROR: Cannot drop internal catalog entry "lower"!

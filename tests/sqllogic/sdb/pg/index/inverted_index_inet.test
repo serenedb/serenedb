@@ -30,7 +30,7 @@ INSERT INTO inet_idx_t VALUES
 statement ok
 CREATE TABLE inet_plain_t AS SELECT * FROM inet_idx_t;
 
-statement error has type INET and can not use the text search dictionary 'english'
+statement error (42804) has type INET and can not use the text search dictionary 'english'
 CREATE INDEX inet_bad_idx ON inet_idx_t USING inverted(pk, ip english);
 
 query
@@ -1024,10 +1024,10 @@ SELECT a.n, a.s IS NOT DISTINCT FROM b.s AS same FROM (SELECT count(*) AS n, str
 n	same
 419	t
 
-statement error Invalid INET value: ip_type must be 1 \(IPv4\) or 2 \(IPv6\)
+statement error (22P02) Invalid INET value: ip_type must be 1 \(IPv4\) or 2 \(IPv6\)
 INSERT INTO inet_expr_t VALUES (6001, {'ip_type': 3, 'address': 5, 'mask': 32});
 
-statement error Invalid INET value: the IPv4 mask exceeds 32
+statement error (22P02) Invalid INET value: the IPv4 mask exceeds 32
 INSERT INTO inet_expr_t VALUES (6002, {'ip_type': 1, 'address': 5, 'mask': 40});
 
 statement ok

@@ -6,19 +6,19 @@ statement ok
 CREATE TEMP TABLE temp_rel (a INT, b TEXT);
 
 
-statement error
+statement error (42P07)
 CREATE TEMP SEQUENCE temp_rel;
 ----
 db error: ERROR: relation "temp_rel" already exists
 
 
-statement error
+statement error (42P07)
 CREATE TEMP VIEW temp_rel AS SELECT 1 AS x;
 ----
 db error: ERROR: relation "temp_rel" already exists
 
 
-statement error
+statement error (42P07)
 CREATE INDEX temp_rel ON temp_rel (a);
 ----
 db error: ERROR: relation "temp_rel" already exists
@@ -47,7 +47,7 @@ mixed	folded
 1	2
 
 
-statement error
+statement error (42P01)
 SELECT * FROM tempmixed;
 ----
 db error: ERROR: Table with name tempmixed does not exist!
@@ -58,7 +58,7 @@ statement ok
 CREATE TEMP SEQUENCE temp_rel_seq;
 
 
-statement error
+statement error (42P07)
 CREATE TEMP TABLE temp_rel_seq (a INT);
 ----
 db error: ERROR: relation "temp_rel_seq" already exists
@@ -76,7 +76,7 @@ statement ok
 CREATE TEMP TABLE temp_option (a INT) WITH (compaction_interval = 0);
 
 
-statement error
+statement error (22023)
 CREATE TEMP TABLE temp_unknown_option (a INT) WITH (fillfactor = 10);
 ----
 db error: ERROR: unrecognized parameter "fillfactor"
@@ -98,13 +98,13 @@ partitioned	sorted
 3	one,two
 
 
-statement error
+statement error (42P16)
 CREATE TEXT SEARCH DICTIONARY temp.main.temp_words AS split_text(case := 'lower');
 ----
 db error: ERROR: Only TEMPORARY table names can use the "temp" catalog
 
 
-statement error
+statement error (42P16)
 CREATE JOB temp.main.temp_job EVERY 1 HOUR AS SELECT 1;
 ----
 db error: ERROR: Only TEMPORARY table names can use the "temp" catalog

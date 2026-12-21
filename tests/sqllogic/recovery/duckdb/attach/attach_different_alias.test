@@ -18,7 +18,7 @@ statement ok
 CREATE DATABASE alias2;
 
 # DuckDB attaches alias1's file again as alias2; serened's databases have no file and keep their names (sdb/pg/ddl/alter_database.test), so alias2 is empty
-statement error
+statement error (42P01)
 FROM alias2.tbl1
 ----
 db error: ERROR: Table with name tbl1 does not exist!

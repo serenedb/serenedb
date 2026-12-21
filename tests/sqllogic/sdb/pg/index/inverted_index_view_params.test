@@ -479,21 +479,21 @@ id
 # `auto_detect=false` without `columns=` for read_csv -- DuckDB rejects
 # this at bind. The view-body bind, the lookup-rebind, and the planner
 # should all surface the same readable error.
-statement error
+statement error (42883)
 CREATE VIEW p_csv_bogus_v AS
   SELECT * FROM read_csv('${__TEST_DIR__}/p_csv_quote.csv',
                           header=true, no_such_param=true);
 
 
 # Unknown named arg on read_json.
-statement error
+statement error (42883)
 CREATE VIEW p_json_bogus_v AS
   SELECT * FROM read_json('${__TEST_DIR__}/p_json_rec.jsonl',
                            format='nd', no_such_param=true);
 
 
 # Unknown named arg on read_parquet.
-statement error
+statement error (42883)
 CREATE VIEW p_pq_bogus_v AS
   SELECT * FROM read_parquet('${__TEST_DIR__}/p_pq_rg.parquet',
                               no_such_param=true);

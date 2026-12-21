@@ -28,7 +28,7 @@ statement ok
 COMMIT
 
 connection b
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "tdr_audit" because a dependency was created after the transaction started
@@ -47,7 +47,7 @@ statement ok
 DROP TABLE tdr_audit2
 
 connection a
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "tdr_audit2" has been deleted

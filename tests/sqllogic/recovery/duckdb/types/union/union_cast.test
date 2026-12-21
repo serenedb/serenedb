@@ -23,7 +23,7 @@ two
 # Test union -> value cast
 
 # cannot cast union to value in the general case
-statement error
+statement error (42846)
 SELECT u::int FROM tbl1;
 
 # but we can cast to VARCHAR
@@ -146,7 +146,7 @@ statement ok
 INSERT INTO tbl4 VALUES (1), ('010203'::BLOB), (3), ('070809'::BLOB);
 
 # fails since b is missing
-statement error
+statement error (42846)
 SELECT u::UNION(i SMALLINT, v VARCHAR) FROM tbl4;
 
 # succeeds since b is present
@@ -160,7 +160,7 @@ SELECT u::UNION(i SMALLINT, b VARCHAR) FROM tbl4 ORDER BY ALL;;
 \\x303730383039
 
 # fails since b is not compatible
-statement error
+statement error (42846)
 SELECT u::UNION(i SMALLINT, b INT) FROM tbl4;
 
 statement ok
@@ -255,7 +255,7 @@ SELECT union_tag((1::INTEGER::UNION(lu UNION(f1 VARCHAR, f2 BOOL), ru UNION(t BI
 t
 
 # Of course, this can also become ambiguos if there are multiple leaf types with the same cost
-statement error
+statement error (42846)
 SELECT union_tag(1::INTEGER::UNION(lu UNION(f1 VARCHAR, t2 BIGINT), ru UNION(t2 BIGINT, f3 TINYINT)));
 ----
 <slt:ignore>Type INTEGER can't be cast as UNION(lu UNION(f1 VARCHAR, t2 BIGINT), ru UNION(t2 BIGINT, f3 TINYINT)). The cast is ambiguous<slt:ignore>

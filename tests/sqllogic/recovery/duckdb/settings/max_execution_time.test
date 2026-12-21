@@ -46,7 +46,7 @@ statement ok
 SET max_execution_time=50
 
 # serened words a timeout as PostgreSQL's statement_timeout does
-statement error
+statement error (57014)
 SELECT COUNT(*) FROM range(100000000) t1, range(1000) t2
 ----
 db error: ERROR: canceling statement due to statement timeout
@@ -81,7 +81,7 @@ statement ok
 SET max_execution_time=100
 
 # as above
-statement error
+statement error (57014)
 WITH RECURSIVE cte AS (
     SELECT 1 as n
     UNION ALL
@@ -100,7 +100,7 @@ statement ok
 SET max_execution_time=50
 
 # as above
-statement error
+statement error (57014)
 SELECT i % 10000000 as g, COUNT(*) FROM range(100000000) t(i) GROUP BY 1
 ----
 db error: ERROR: canceling statement due to statement timeout
@@ -114,7 +114,7 @@ statement ok
 SET max_execution_time=50
 
 # as above
-statement error
+statement error (57014)
 SELECT * FROM range(50000000) ORDER BY random()
 ----
 db error: ERROR: canceling statement due to statement timeout
@@ -128,7 +128,7 @@ statement ok
 SET max_execution_time=50
 
 # as above
-statement error
+statement error (57014)
 SELECT i, SUM(i) OVER (PARTITION BY i % 1000000 ORDER BY i) FROM range(10000000) t(i)
 ----
 db error: ERROR: canceling statement due to statement timeout
@@ -142,7 +142,7 @@ statement ok
 SET max_execution_time=50
 
 # as above
-statement error
+statement error (57014)
 SELECT 
     CASE WHEN i % 2 = 0 THEN
         CASE WHEN i % 3 = 0 THEN
@@ -166,7 +166,7 @@ statement ok
 SET max_execution_time=50
 
 # as above
-statement error
+statement error (57014)
 SELECT DISTINCT i FROM range(50000000) t(i)
 ----
 db error: ERROR: canceling statement due to statement timeout
@@ -174,7 +174,7 @@ db error: ERROR: canceling statement due to statement timeout
 
 # sleep_ms wakes up before its full duration once the deadline passes
 # as above
-statement error
+statement error (57014)
 SELECT sleep_ms(5000)
 ----
 db error: ERROR: canceling statement due to statement timeout

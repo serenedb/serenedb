@@ -25,7 +25,7 @@ SELECT * FROM unit;
 # ON CREATE
 
 #Circular dependency
-statement error
+statement error (42P17)
 CREATE TABLE tbl2 (
 	circular INTEGER AS (dependency),
 	dependency INTEGER AS (circular)

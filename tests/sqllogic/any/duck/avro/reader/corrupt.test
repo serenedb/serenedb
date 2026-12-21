@@ -15,7 +15,7 @@ Invalid Input Error: Avro file block exceeds memory buffer
 
 # DUCKDB_ERROR: Invalid Input Error: Avro file block exceeds memory buffer\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_truncated.avro')
 
 
@@ -30,7 +30,7 @@ Invalid Input Error: Incorrect sync bytes
 
 # DUCKDB_ERROR: Invalid Input Error: Incorrect sync bytes\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_sync_marker.avro')
 
 
@@ -43,7 +43,7 @@ Invalid Input Error: Avro file contains invalid unicode string
 
 # DUCKDB_ERROR: Invalid Input Error: Avro file contains invalid unicode string
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_utf8.avro')
 
 
@@ -56,7 +56,7 @@ Invalid Input Error: Enum value out of range
 
 # DUCKDB_ERROR: Invalid Input Error: Enum value out of range
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum.avro')
 
 
@@ -69,7 +69,7 @@ Invalid Input Error: Enum value out of range
 
 # DUCKDB_ERROR: Invalid Input Error: Enum value out of range
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_enum_negative.avro')
 
 
@@ -82,7 +82,7 @@ Invalid Input Error: Invalid union discriminant value: (3)
 
 # DUCKDB_ERROR: Invalid Input Error: Invalid union discriminant value: (3)
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union.avro')
 
 
@@ -95,7 +95,7 @@ Invalid Input Error: Invalid union discriminant value: (2)
 
 # DUCKDB_ERROR: Invalid Input Error: Invalid union discriminant value: (2)
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_nullable.avro')
 
 
@@ -108,5 +108,5 @@ Invalid Input Error: Invalid union discriminant value: (-1)
 
 # DUCKDB_ERROR: Invalid Input Error: Invalid union discriminant value: (-1)
 skipif duckdb
-statement error
+statement error (22P04)
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_union_negative.avro')

@@ -6,7 +6,7 @@ control substitution on
 
 # we cannot check the error output for the specific byte, because on Windows the \n are replaced with \r\n
 # therefore, the byte count is different. So, we cut off the error message here
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/unterminated_quotes.ndjson')
 
 # now it should work!
@@ -30,7 +30,7 @@ SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_n.
 {"id":5,"name":"Raising Arizona"}
 
 # this one does not have the 'records' param
-statement error Invalid named parameter
+statement error (42883) Invalid named parameter
 SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson', records='false')
 
 query rowsort
@@ -73,7 +73,7 @@ SELECT * FROM read_json_objects('${TEST_RESOURCES}/duckdb/data/json/example_r.nd
 {"id":5,"name":"Raising Arizona"}
 
 # \r newlines are NOT valid according to ndjson spec - this does not work, all a single line
-statement error
+statement error (22P02)
 SELECT * FROM read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/example_r.ndjson')
 ----
 <slt:ignore>Malformed JSON in file "<slt:ignore>/json/example_r.ndjson"<slt:ignore>
@@ -149,13 +149,13 @@ select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/empty.ndjs
 ----
 
 # invalid json stuff
-statement error
+statement error (22P02)
 select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/unterminated_quotes.ndjson', format='nd')
 ----
 <slt:ignore>Malformed JSON in file "<slt:ignore>/json/unterminated_quotes.ndjson"<slt:ignore>
 
 
-statement error
+statement error (22P02)
 select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/unterminated_quotes.ndjson')
 ----
 <slt:ignore>Malformed JSON in file "<slt:ignore>/json/unterminated_quotes.ndjson"<slt:ignore>
@@ -182,27 +182,27 @@ select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/multiple_obj
 {"id":5,"name":"Raising Arizona"}
 
 # does not work for read_ndjson_objects
-statement error
+statement error (22P02)
 select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/multiple_objects_per_line.ndjson')
 ----
 <slt:ignore>Malformed JSON in file "<slt:ignore>/json/multiple_objects_per_line.ndjson"<slt:ignore>
 
 
 # what if we try to read a CSV?
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv')
 
-statement error
+statement error (22P02)
 select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/csv/tpcds_14.csv')
 ----
 <slt:ignore>Malformed JSON in file "<slt:ignore>/csv/tpcds_14.csv"<slt:ignore>
 
 
 # how about parquet?
-statement error Malformed JSON
+statement error (22P02) Malformed JSON
 select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/parquet-testing/blob.parquet')
 
-statement error
+statement error (22P02)
 select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/parquet-testing/blob.parquet')
 ----
 <slt:ignore>Malformed JSON in file "<slt:ignore>/parquet-testing/blob.parquet"<slt:ignore>
@@ -229,7 +229,7 @@ select * from read_json_objects('${TEST_RESOURCES}/duckdb/data/json/top_level_ar
 [{"conclusion":"cancelled"}, {"conclusion":"cancelled"}]
 
 # trailing content after an otherwise valid document makes the line invalid JSON
-statement error
+statement error (22P02)
 select * from read_ndjson_objects('${TEST_RESOURCES}/duckdb/data/json/trailing_content.ndjson')
 ----
 <slt:ignore>Malformed JSON in file "<slt:ignore>/json/trailing_content.ndjson"<slt:ignore>

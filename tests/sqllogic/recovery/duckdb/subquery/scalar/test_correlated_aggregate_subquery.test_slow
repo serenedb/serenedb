@@ -81,10 +81,10 @@ SELECT MIN(i), (SELECT SUM(i1.i)) FROM integers i1;
 1	6
 
 # this will fail, because "i" is not an aggregate but the SUM(i1.i) turns this query into an aggregate
-statement error
+statement error (42803)
 SELECT i, (SELECT SUM(i1.i)) FROM integers i1;
 
-statement error
+statement error (42803)
 SELECT i+1, (SELECT SUM(i1.i)) FROM integers i1;
 
 query
@@ -109,7 +109,7 @@ SELECT SUM(i), (SELECT SUM(i) FROM integers WHERE i>SUM(i1.i)) FROM integers i1;
 6	NULL
 
 # subquery with aggregation inside aggregation should fail
-statement error
+statement error (42803)
 SELECT SUM((SELECT SUM(i))) FROM integers
 
 # aggregate with correlation in filter
@@ -201,7 +201,7 @@ NULL	NULL	NULL
 2	2	2
 3	3	3
 
-statement error More than one row returned by a subquery
+statement error (21000) More than one row returned by a subquery
 SELECT i, SUM(i1.i), (SELECT SUM(i1.i) FROM integers) AS k FROM integers i1 GROUP BY i ORDER BY i;
 
 # aggregation of both entries inside subquery
@@ -267,7 +267,7 @@ NULL	NULL
 3	18
 
 # aggregate subqueries cannot be nested
-statement error
+statement error (42803)
 SELECT i, SUM((SELECT SUM(i)*SUM(i1.i) FROM integers)) AS k FROM integers i1 GROUP BY i ORDER BY i;
 
 # aggregation but ONLY inside subquery results in implicit aggregation
@@ -299,7 +299,7 @@ NULL	NULL
 2	2
 3	3
 
-statement error More than one row returned by a subquery
+statement error (21000) More than one row returned by a subquery
 SELECT i, SUM(i1.i) FROM integers i1 GROUP BY i ORDER BY (SELECT SUM(i1.i) FROM integers);
 
 # LIMIT 0 on correlated subquery

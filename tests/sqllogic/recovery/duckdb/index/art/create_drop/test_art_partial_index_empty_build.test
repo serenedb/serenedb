@@ -7,7 +7,7 @@ statement ok
 CREATE TABLE t (a INTEGER);
 
 # serened has no partial unique index on a table, as its CREATE INDEX docs say
-statement error
+statement error (0A000)
 CREATE UNIQUE INDEX empty_table ON t (a) WHERE a > 5;
 ----
 db error: ERROR: partial unique indexes are not supported on a table
@@ -17,7 +17,7 @@ statement ok
 INSERT INTO t VALUES (1), (2);
 
 # serened has no partial unique index on a table, as its CREATE INDEX docs say
-statement error
+statement error (0A000)
 CREATE UNIQUE INDEX below_range ON t (a) WHERE a > 5;
 ----
 db error: ERROR: partial unique indexes are not supported on a table

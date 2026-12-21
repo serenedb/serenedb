@@ -172,7 +172,7 @@ statement ok
 CREATE TYPE rfd_struct AS STRUCT(e rfd_enum);
 
 
-statement error
+statement error (2BP01)
 ALTER TYPE rfd_enum SET SCHEMA rfd_s;
 ----
 db error: ERROR: Cannot alter entry "rfd_enum" because there are entries that depend on it.

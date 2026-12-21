@@ -13,7 +13,7 @@ COPY (SELECT * FROM (VALUES ('abc,first'), ('1,x'), ('5,"unterminated')) v(l))
 TO '${__TEST_DIR__}/cfe_unterminated.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_unterminated.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -24,7 +24,7 @@ COPY (SELECT * FROM (VALUES ('1,x'), ('y,2')) v(l))
 TO '${__TEST_DIR__}/cfe_columns.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe_pair FROM '${__TEST_DIR__}/cfe_columns.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer: "x"
@@ -35,7 +35,7 @@ COPY (SELECT * FROM (VALUES ('abc')) v(l))
 TO '${__TEST_DIR__}/cfe_short.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_short.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -46,7 +46,7 @@ COPY (SELECT * FROM (VALUES ('abc,x,extra')) v(l))
 TO '${__TEST_DIR__}/cfe_long.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY cfe FROM '${__TEST_DIR__}/cfe_long.csv' (FORMAT csv);
 ----
 db error: ERROR: extra data after last expected column
@@ -57,7 +57,7 @@ COPY (SELECT * FROM (VALUES ('1'), ('abc,x')) v(l))
 TO '${__TEST_DIR__}/cfe_short_first.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY cfe FROM '${__TEST_DIR__}/cfe_short_first.csv' (FORMAT csv);
 ----
 db error: ERROR: missing data for column "label"
@@ -68,7 +68,7 @@ COPY (SELECT * FROM (VALUES (E'abc\tfirst'), ('1')) v(l))
 TO '${__TEST_DIR__}/cfe_short_after.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_short_after.txt';
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -79,7 +79,7 @@ COPY (SELECT * FROM (VALUES (E'1\tx'), (E'y\t2')) v(l))
 TO '${__TEST_DIR__}/cfe_columns.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe_pair FROM '${__TEST_DIR__}/cfe_columns.txt';
 ----
 db error: ERROR: invalid input syntax for type integer: "x"
@@ -90,7 +90,7 @@ COPY (SELECT * FROM (VALUES ('abc')) v(l))
 TO '${__TEST_DIR__}/cfe_short.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_short.txt';
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -101,7 +101,7 @@ COPY (SELECT * FROM (VALUES (E'abc\tx\textra')) v(l))
 TO '${__TEST_DIR__}/cfe_long.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY cfe FROM '${__TEST_DIR__}/cfe_long.txt';
 ----
 db error: ERROR: extra data after last expected column
@@ -112,7 +112,7 @@ COPY (SELECT * FROM (VALUES (E'1\tx'), ('abc')) v(l))
 TO '${__TEST_DIR__}/cfe_short_second.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_short_second.txt';
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -123,7 +123,7 @@ COPY (SELECT * FROM (VALUES ('abc,x'), ('1,D')) v(l))
 TO '${__TEST_DIR__}/cfe_marker_after.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_marker_after.csv' (FORMAT csv, DEFAULT 'D');
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -134,7 +134,7 @@ COPY (SELECT * FROM (VALUES ('D,"unterminated')) v(l))
 TO '${__TEST_DIR__}/cfe_marker_unterminated.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY cfe FROM '${__TEST_DIR__}/cfe_marker_unterminated.csv' (FORMAT csv, DEFAULT 'D');
 ----
 db error: ERROR: unexpected default marker in COPY data
@@ -146,7 +146,7 @@ COPY (SELECT * FROM (VALUES ('abc,x'), ('1,ÿ')) v(l))
 TO '${__TEST_DIR__}/cfe_bytes_after.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01', ENCODING 'LATIN1');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_bytes_after.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -157,7 +157,7 @@ COPY (SELECT * FROM (VALUES ('1,ÿ'), ('abc,x')) v(l))
 TO '${__TEST_DIR__}/cfe_bytes_first.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01', ENCODING 'LATIN1');
 
 
-statement error
+statement error (22021)
 COPY cfe FROM '${__TEST_DIR__}/cfe_bytes_first.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -168,7 +168,7 @@ COPY (SELECT * FROM (VALUES ('abc,ÿ')) v(l))
 TO '${__TEST_DIR__}/cfe_bytes_same_row.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01', ENCODING 'LATIN1');
 
 
-statement error
+statement error (22021)
 COPY cfe FROM '${__TEST_DIR__}/cfe_bytes_same_row.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -179,7 +179,7 @@ COPY (SELECT * FROM (VALUES ('1,x'), ('ÿ,y')) v(l))
 TO '${__TEST_DIR__}/cfe_bytes_number.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01', ENCODING 'LATIN1');
 
 
-statement error
+statement error (22021)
 COPY cfe FROM '${__TEST_DIR__}/cfe_bytes_number.csv' (FORMAT csv);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -190,7 +190,7 @@ COPY (SELECT * FROM (VALUES (E'abc\tx'), (E'1\tÿ')) v(l))
 TO '${__TEST_DIR__}/cfe_bytes_after.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01', ENCODING 'LATIN1');
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_bytes_after.txt';
 ----
 db error: ERROR: invalid input syntax for type integer: "abc"
@@ -219,13 +219,13 @@ statement ok
 SET threads = 4;
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_ranges.csv' (FORMAT csv, DEFAULT 'D');
 ----
 db error: ERROR: invalid input syntax for type integer: "xxxxxxx"
 
 
-statement error
+statement error (22P02)
 COPY cfe FROM '${__TEST_DIR__}/cfe_ranges.txt' (DEFAULT 'D');
 ----
 db error: ERROR: invalid input syntax for type integer: "xxxxxxx"

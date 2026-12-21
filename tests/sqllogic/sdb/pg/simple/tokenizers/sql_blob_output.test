@@ -65,7 +65,7 @@ ts_lexize
 
 # --- The per-row dictionary arm cannot retype its result, so it refuses binary tokens ---
 
-statement error
+statement error (42804)
 SELECT ts_lexize(d, 'ab') FROM (VALUES ('sql_blob_list')) AS t(d);
 ----
 db error: ERROR: text search dictionary "sql_blob_list" produces BLOB tokens; pass the dictionary name as a constant

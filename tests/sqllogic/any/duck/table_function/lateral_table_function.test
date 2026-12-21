@@ -8,9 +8,9 @@ SELECT * FROM read_csv(thisishopefullyanonexistentfile)
 
 # DUCKDB_ERROR: No files found that match the pattern
 skipif duckdb
-statement error
+statement error (42703)
 SELECT * FROM read_csv(thisishopefullyanonexistentfile)
 
 # lateral join parameter
-statement error does not support lateral join column parameters
+statement error (0A000) does not support lateral join column parameters
 SELECT * FROM (SELECT 'myfile.csv' AS thisishopefullyanonexistentfile), read_csv(thisishopefullyanonexistentfile)

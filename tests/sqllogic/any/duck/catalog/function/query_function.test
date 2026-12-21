@@ -80,10 +80,10 @@ SELECT * FROM query(NULL);
 <REGEX>:.*NULL.*
 
 
-statement error Expected a single SELECT statement
+statement error (42601) Expected a single SELECT statement
 SELECT * FROM query(' ');
 
-statement error Expected a single SELECT statement
+statement error (42601) Expected a single SELECT statement
 SELECT * FROM query('');
 
 onlyif duckdb
@@ -95,12 +95,12 @@ SELECT * FROM query('FROM query(FROM)');
 
 # DUCKDB_ERROR: <slt:ignore>syntax error at or near "FROM"<slt:ignore>
 skipif duckdb
-statement error
+statement error (42601)
 SELECT * FROM query('FROM query(FROM)');
 
 
 # multiple statements are not supported
-statement error Expected a single SELECT statement
+statement error (42601) Expected a single SELECT statement
 SELECT * FROM query('SELECT 1; SELECT 2');
 
 # invalid input
@@ -116,11 +116,11 @@ LINE 1: SELECT query(SELECT 1);
 
 # DUCKDB_ERROR: Parser Error: syntax error at or near "SELECT"\n\nLINE 1: SELECT query(SELECT 1);\n                     ^^^^^^
 skipif duckdb
-statement error
+statement error (42601)
 SELECT query(SELECT 1);
 
 
-statement error Expected a single SELECT statement
+statement error (42601) Expected a single SELECT statement
 SELECT * FROM query('CREATE TABLE tbl (a INT)');
 
 # test PIVOT statements in query() function
@@ -130,7 +130,7 @@ SELECT * FROM query('SELECT * FROM (PIVOT (SELECT 1 AS col) ON col IN (1) using 
 1
 
 # PIVOT without explicit IN clause should give helpful error message
-statement error
+statement error (0A000)
 SELECT * FROM query('SELECT * FROM (PIVOT (SELECT 1 AS col) ON col using first(col))');
 ----
 <slt:ignore>PIVOT statements without explicit IN clauses are not supported in query() function. Please specify the pivot values explicitly, e.g.: PIVOT ... ON col IN (val1, val2, ...)<slt:ignore>
@@ -185,57 +185,57 @@ FROM query_table(['tbl', 'tbl2']);
 9	8	7
 
 # test incorrect usage
-statement error
+statement error (42883)
 FROM query_table();
 ----
 <slt:ignore>No function matches the given name and argument types 'query_table()'.<slt:ignore>
 
 
-statement error
+statement error (22004)
 FROM query_table(NULL);
 ----
 <REGEX>:.*Cannot use NULL.*
 
 
 # the empty list is cast to the declared VARCHAR[] like any other argument, so the function itself reports it
-statement error Input list is empty
+statement error (22023) Input list is empty
 FROM query_table([]);
 
 # DuckDB 2.0.1 reports a zero-length identifier, serened a syntax error, as DuckDB's own test expects
-statement error
+statement error (42601)
 FROM query_table(['']);
 ----
 <REGEX>:.*(Zero-length identifier|syntax error at or near).*
 
 
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error
+statement error (42883)
 FROM query_table('tbl_int', 'tbl_varchar', 'tbl2_varchar');
 ----
 <slt:ignore>No function matches the given name and argument types 'query_table(STRING_LITERAL, STRING_LITERAL, STRING_LITERAL)'.<slt:ignore>
 
 
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error Set operations can only apply to expressions with the same number of result columns
+statement error (42601) Set operations can only apply to expressions with the same number of result columns
 FROM query_table(['tbl_int', 'tbl2']);
 
 # the table's name is a string: a bare name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error Table with name not_defined_tbl does not exist!
+statement error (42P01) Table with name not_defined_tbl does not exist!
 FROM query_table('not_defined_tbl');
 
-statement error
+statement error (42P01)
 FROM query_table('FROM query(''select 1 + 2;'')');
 ----
 <slt:ignore>Table with name FROM query('select 1 + 2;') does not exist!<slt:ignore>
 
 
-statement error
+statement error (42602)
 FROM query_table('FROM query("select 1 + 2;")');
 ----
 <slt:ignore>Unexpected quote in the middle of a qualified name component! (input: FROM query("select 1 + 2;"))<slt:ignore>
 
 
-statement error
+statement error (42P01)
 FROM query_table('(SELECT 17 + 25)');
 ----
 <slt:ignore>Table with name (SELECT 17 + 25) does not exist!<slt:ignore>
@@ -265,20 +265,20 @@ FROM query_table('(SELECT 17 + 25)');
 100
 
 # serened reports the syntax error at "17", as DuckDB's own test expects; DuckDB 2.0.1 reports it at "SELECT"
-statement error
+statement error (42601)
 FROM query_table(SELECT 17 + 25);
 ----
 <REGEX>:.*syntax error at or near.*
 
 
 # the quoted name is in a string: a quoted name in a table function's arguments is a column in serened, as in PostgreSQL
-statement error
+statement error (42P01)
 FROM query_table('"SELECT 4 + 2"');
 ----
 <slt:ignore>Table with name SELECT 4 + 2 does not exist!<slt:ignore>
 
 
-statement error
+statement error (42P01)
 FROM query_table('SELECT 4 + 2');
 ----
 <slt:ignore>Table with name SELECT 4 + 2 does not exist!<slt:ignore>
@@ -313,7 +313,7 @@ NULL	NULL	NULL	1?ch@racter$
 NULL	duckdb	NULL	NULL
 
 # test incorrect usage
-statement error
+statement error (42883)
 FROM query_table(true);
 ----
 <slt:ignore>No function matches the given name and argument types 'query_table(BOOLEAN)'.<slt:ignore>
@@ -328,7 +328,7 @@ FROM query_table('tbl2', true);
 6	5	4
 9	8	7
 
-statement error
+statement error (42P01)
 FROM query_table(['tbl_int', 'tbl_varchar', 'tbl_empty', '(select ''I am a subquery'')'], false);
 ----
 <slt:ignore>Table with name (select 'I am a subquery') does not exist!<slt:ignore>

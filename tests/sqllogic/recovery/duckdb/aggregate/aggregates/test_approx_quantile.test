@@ -167,31 +167,31 @@ FROM VALUES (0), (1), (2), (10) AS tab(col);
 {2,1,0}
 
 # Errors
-statement error
+statement error (22003)
 SELECT approx_quantile(r, -0.1) FROM quantile
 
-statement error
+statement error (22003)
 SELECT approx_quantile(r, 1.1) FROM quantile
 
-statement error
+statement error (22004)
 SELECT approx_quantile(r, NULL) FROM quantile
 
-statement error
+statement error (42P10)
 SELECT approx_quantile(r, r) FROM quantile
 
-statement error
+statement error (42883)
 SELECT approx_quantile(r::string, 0.5) FROM quantile
 
-statement error
+statement error (42883)
 SELECT approx_quantile(r) FROM quantile
 
-statement error
+statement error (42883)
 SELECT approx_quantile(r, 0.1, 0.2) FROM quantile
 
-statement error must not be NULL
+statement error (22004) must not be NULL
 SELECT approx_quantile(42, CAST(NULL AS INT[]));
 
-statement error cannot be NaN
+statement error (22003) cannot be NaN
 SELECT approx_quantile(r, 'nan'::FLOAT) FROM quantile
 
 statement ok
@@ -264,31 +264,31 @@ FROM (
     ) y
 GROUP BY a
 
-statement error
+statement error (42P10)
 SELECT reservoir_quantile(r, r)  from quantile
 
-statement error
+statement error (22004)
 SELECT reservoir_quantile(r, NULL)  from quantile
 
-statement error cannot be NaN
+statement error (22003) cannot be NaN
 SELECT reservoir_quantile(r, 'nan'::DOUBLE)  from quantile
 
-statement error cannot be NaN
+statement error (22003) cannot be NaN
 SELECT reservoir_quantile(r, [0.5, 'nan'::DOUBLE])  from quantile
 
-statement error
+statement error (42883)
 SELECT reservoir_quantile(r, r, r)  from quantile
 
-statement error
+statement error (22004)
 SELECT reservoir_quantile(r, 0.9, NULL)  from quantile
 
-statement error
+statement error (42883)
 SELECT reservoir_quantile(r, 0.9, r)  from quantile
 
-statement error
+statement error (42P10)
 SELECT reservoir_quantile(r, random()::float)  from quantile
 
-statement error
+statement error (42883)
 SELECT reservoir_quantile(r, 0.9, random()::float)  from quantile
 
 # DECIMAL binding
@@ -311,7 +311,7 @@ CREATE OR REPLACE TABLE tdigest_memory_test AS
     FROM range(100000) g(i)
     CROSS JOIN range(4) h(j);
 
-statement error
+statement error (53200)
 SELECT grp, APPROX_QUANTILE(r, 0.5) FROM tdigest_memory_test GROUP BY grp;
 ----
 db error: ERROR: <slt:ignore> of size <slt:ignore> used)

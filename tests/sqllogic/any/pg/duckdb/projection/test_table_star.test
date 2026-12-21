@@ -30,13 +30,13 @@ a	b
 12	21
 13	22
 
-statement error
+statement error (42P01)
 SELECT test.* FROM test t
 
-statement error
+statement error (42P01)
 SELECT xyz.* FROM test
 
-statement error
+statement error (42P01)
 SELECT xyz.*
 
 # issue 415

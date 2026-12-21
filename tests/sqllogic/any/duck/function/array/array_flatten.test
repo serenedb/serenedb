@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test array flatten function
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 select flatten(['a', 'b', 'c']::varchar[3]);
 
 query

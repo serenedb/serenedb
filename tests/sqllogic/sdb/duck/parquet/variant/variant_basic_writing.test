@@ -74,7 +74,7 @@ NULL
 [{"b":true,"c":"test"}]
 {"a":21,"b":null}
 
-statement error ColumnWriter of type 'VARIANT' requires a transform, but is not a root column, this isn't supported currently
+statement error (0A000) ColumnWriter of type 'VARIANT' requires a transform, but is not a root column, this isn't supported currently
 COPY (select [123::VARIANT]) TO '${__TEST_DIR__}/list_of_variant.parquet'
 
 statement ok

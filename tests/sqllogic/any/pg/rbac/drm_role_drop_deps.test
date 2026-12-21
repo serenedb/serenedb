@@ -76,14 +76,14 @@ drdd_babsky
 
 # DROP ROLE is refused while the role still owns the table.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drdd_babsky;
 ----
 db error: ERROR: role "drdd_babsky" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE drdd_babsky;
 ----
 db error: ERROR: role "drdd_babsky" cannot be dropped because some objects depend on it<slt:ignore>

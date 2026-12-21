@@ -22,7 +22,7 @@ statement ok
 INSERT INTO tf_grandchild VALUES (10);
 
 
-statement error
+statement error (0A000)
 TRUNCATE tf_parent;
 ----
 db error: ERROR: cannot truncate a table referenced in a foreign key constraint
@@ -30,7 +30,7 @@ DETAIL: Table "tf_child" references "tf_parent".
 HINT: Truncate table "tf_child" at the same time, or use TRUNCATE ... CASCADE.
 
 
-statement error
+statement error (0A000)
 TRUNCATE tf_parent, tf_child;
 ----
 db error: ERROR: cannot truncate a table referenced in a foreign key constraint

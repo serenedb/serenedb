@@ -80,19 +80,19 @@ SELECT * NOT ILIKE '\_NUM%' ESCAPE '\' AS val FROM (SELECT 1 AS number1, 2 AS _n
 1
 
 # non-constant pattern
-statement error must be a constant
+statement error (42P10) must be a constant
 SELECT * SIMILAR TO pattern FROM integers, (SELECT '.*col.*') t(pattern)
 
 # unsupported function
-statement error cannot be applied to a star expression
+statement error (0A000) cannot be applied to a star expression
 SELECT * + 42 FROM integers
 
 # replace
-statement error Replace list cannot be combined with a filtering operation
+statement error (42601) Replace list cannot be combined with a filtering operation
 SELECT * REPLACE (col1 + 42 AS col1) SIMILAR TO '.*col.*' FROM integers
 
 # rename
-statement error Rename list cannot be combined with a filtering operation
+statement error (42601) Rename list cannot be combined with a filtering operation
 SELECT * RENAME (col1 AS other_) SIMILAR TO '.*col.*' FROM integers
 
 # Create two tables with overlapping column name

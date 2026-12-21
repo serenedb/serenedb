@@ -13,7 +13,7 @@ statement ok
 DROP FUNCTION sfp_fixed;
 
 
-statement error
+statement error (0A000)
 CREATE FUNCTION sfp_variadic(VARIADIC a int[]) RETURNS int LANGUAGE sql AS 'SELECT 1';
 ----
 db error: ERROR: VARIADIC parameters are not supported

@@ -15,7 +15,7 @@ SELECT y, UNLIST(string_split("x", ', ')) alias, COUNT(*) FROM foo GROUP BY y, a
 statement ok
 select * from foo
 
-statement error
+statement error (0A000)
 SELECT y, UNLIST(string_split("x", ', ')) x, COUNT(*) FROM foo GROUP BY ALL;
 
 # essentially the same as above but with a subquery instead of a group by and unlist

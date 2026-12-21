@@ -392,7 +392,7 @@ DROP TABLE search_forced_numeric;
 statement ok
 DROP TABLE search_auto_numeric;
 
-statement error
+statement error (0A000)
 CREATE TABLE search_roaring_int (a INTEGER PRIMARY KEY, v INTEGER USING COMPRESSION roaring) WITH (compaction_interval = 0);
 ----
 db error: ERROR: Can't compress column "v" with type 'INTEGER' (physical: INT32) using compression type 'Roaring'
@@ -476,19 +476,19 @@ SELECT count(*) FROM search_col_levels WHERE v_zstd9 IS DISTINCT FROM 'z' || (a 
 count
 0
 
-statement error
+statement error (22023)
 CREATE TABLE search_level_fsst (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION dict_fsst(compression_level = 2));
 ----
 db error: ERROR: Column "v": compression 'dict_fsst' takes no compression_level
 
 
-statement error
+statement error (22023)
 CREATE TABLE search_level_range (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(compression_level = 99));
 ----
 db error: ERROR: Column "v": compression_level 99 is out of range for 'lz4' (1 to 12)
 
 
-statement error
+statement error (22023)
 CREATE TABLE search_level_option (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION lz4(speed = 3));
 ----
 db error: ERROR: Unknown compression option 'speed', expected compression_level
@@ -688,7 +688,7 @@ SELECT count(*) FROM search_nested_codecs WHERE attrs['service'] IS DISTINCT FRO
 count
 0
 
-statement error
+statement error (0A000)
 CREATE TABLE search_mixed_map_codec (a INTEGER PRIMARY KEY, m MAP(TEXT, INTEGER) USING COMPRESSION dict_fsst) WITH (compaction_interval = 0);
 ----
 db error: ERROR: Can't compress column "m" with type 'MAP(VARCHAR, INTEGER)' (physical: LIST) using compression type 'DICT_FSST'
@@ -733,7 +733,7 @@ CREATE TABLE search_mixed_uncompressed (a INTEGER PRIMARY KEY, m MAP(TEXT, INTEG
 statement ok
 DROP TABLE search_mixed_uncompressed;
 
-statement error
+statement error (0A000)
 CREATE TABLE search_mixed_fsst (a INTEGER PRIMARY KEY, m MAP(TEXT, INTEGER) USING COMPRESSION fsst) WITH (compaction_interval = 0);
 ----
 db error: ERROR: Can't compress column "m" with type 'MAP(VARCHAR, INTEGER)' (physical: LIST) using compression type 'FSST'
@@ -757,7 +757,7 @@ DICT_FSST	0
 statement ok
 DROP TABLE plain_nested_dict_fsst;
 
-statement error
+statement error (22023)
 CREATE TABLE search_internal_codec (a INTEGER PRIMARY KEY, v TEXT USING COMPRESSION compression_col_numeric) WITH (compaction_interval = 0);
 ----
 db error: ERROR: Enum value: unrecognized value "compression_col_numeric" for enum "CompressionType"<slt:ignore>
@@ -766,7 +766,7 @@ db error: ERROR: Enum value: unrecognized value "compression_col_numeric" for en
 statement ok
 CREATE TABLE search_internal_include (a INTEGER PRIMARY KEY, body TEXT, p TEXT) WITH (compaction_interval = 0);
 
-statement error
+statement error (22023)
 CREATE INDEX search_internal_include_idx ON search_internal_include USING inverted(body) INCLUDE (p included (compression = 'compression_col_numeric'));
 ----
 db error: ERROR: Column "p": unknown compression 'compression_col_numeric'
@@ -775,19 +775,19 @@ db error: ERROR: Column "p": unknown compression 'compression_col_numeric'
 statement ok
 DROP TABLE search_internal_include;
 
-statement error
+statement error (22023)
 SET GLOBAL force_compression = 'compression_col_sequence';
 ----
 db error: ERROR: Enum value: unrecognized value "compression_col_sequence" for enum "CompressionType"<slt:ignore>
 
 
-statement error
+statement error (22023)
 SET GLOBAL force_compression = 'enum_size';
 ----
 db error: ERROR: Enum value: unrecognized value "enum_size" for enum "CompressionType"<slt:ignore>
 
 
-statement error
+statement error (22023)
 SET GLOBAL force_compression = 'compression_serenedb_count';
 ----
 db error: ERROR: Enum value: unrecognized value "compression_serenedb_count" for enum "CompressionType"<slt:ignore>

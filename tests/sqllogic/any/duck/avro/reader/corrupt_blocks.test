@@ -13,7 +13,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate.avro')
 
 # DUCKDB_ERROR: <slt:ignore>Avro file block: Error decompressing block with deflate<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate.avro')
 
 
@@ -28,7 +28,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate_end.av
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error decompressing block with deflate, possible data error\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_deflate_end.avro')
 
 
@@ -43,7 +43,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_short.a
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Cannot allocate memory for snappy\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_short.avro')
 
 
@@ -56,7 +56,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_length.
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Uncompressed length<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_length.avro')
 
 
@@ -71,7 +71,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_data.av
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with Snappy\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_data.avro')
 
 
@@ -84,7 +84,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_checksu
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: CRC32 ch<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_checksum.avro')
 
 
@@ -97,7 +97,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard.avro
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with zstandard: Unknown frame descriptor<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard.avro')
 
 
@@ -112,7 +112,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_end.
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Truncated zstandard block\n\n<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_end.avro')
 
 
@@ -125,7 +125,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_cont
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with zstandard: Data corruption detected<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_zstandard_content_size.avro')
 
 
@@ -138,7 +138,7 @@ FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_declare
 
 # DUCKDB_ERROR: <slt:ignore>Invalid Input Error: Cannot decode file block: Error uncompressing block with<slt:ignore>
 skipif duckdb
-statement error
+statement error (22P04)
 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/corrupt_snappy_declared_length.avro')
 
 

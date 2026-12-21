@@ -126,7 +126,7 @@ FROM (SELECT TIMESTAMP '2020-01-01' + INTERVAL (i) DAY AS ts, (i * i)::DOUBLE AS
 {"(\\"2020-01-01 00:00:00\\",0)","(\\"2020-01-03 00:00:00\\",4)","(\\"2020-01-05 00:00:00\\",16)"}
 
 # the y axis is a measurement: timestamps are only supported on the x axis
-statement error
+statement error (42883)
 SELECT lttb(x::DOUBLE, ts, 3 ORDER BY x)
 FROM (SELECT i AS x, TIMESTAMP '2020-01-01' + INTERVAL (i * i) DAY AS ts FROM range(5) t(i))
 ----
@@ -181,21 +181,21 @@ FROM (SELECT i AS x, (i * i) AS y FROM range(10) t(i))
 STRUCT(x FLOAT, y DOUBLE)[]	STRUCT(x DOUBLE, y FLOAT)[]
 
 # the target count must be a constant
-statement error
+statement error (42P10)
 SELECT lttb(x::DOUBLE, y::DOUBLE, x::BIGINT ORDER BY x) FROM (SELECT i x, i::DOUBLE y FROM range(10) t(i))
 ----
 <REGEX>:.*must be a constant.*
 
 
 # the target count must be at least 2
-statement error
+statement error (22023)
 SELECT lttb(x::DOUBLE, y::DOUBLE, 1 ORDER BY x) FROM (SELECT i x, i::DOUBLE y FROM range(10) t(i))
 ----
 <REGEX>:.*at least 2.*
 
 
 # non-numeric arguments are rejected (no ANY overload)
-statement error
+statement error (42725)
 SELECT lttb('a', 'b', 5)
 ----
 <REGEX>:.*(No function matches|Could not|does not support).*

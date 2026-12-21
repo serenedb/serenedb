@@ -6,7 +6,7 @@ control substitution on
 # description: Test argmin and argmax operator
 
 #Corner cases
-statement error
+statement error (42883)
 select argmin()
 
 query
@@ -19,7 +19,7 @@ select argmin(1,1)
 ----
 1
 
-statement error
+statement error (42883)
 select argmin(*)
 
 query
@@ -32,7 +32,7 @@ select argmin(i,i) from range (100) tbl(i) where 1 = 0;
 ----
 NULL
 
-statement error
+statement error (42883)
 select argmax()
 
 query
@@ -45,7 +45,7 @@ select argmax(1,1)
 ----
 1
 
-statement error
+statement error (42883)
 select argmax(*)
 
 query

@@ -248,62 +248,62 @@ abcd
 # a 32-bit integer, since we need to be able to do the internal resulting string 
 # length calculations within a 64-bit integer to avoid overflows.
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, 9223372036854775807, -9223372036854775808) FROM strings
 ----
 <slt:ignore>Substring offset outside of supported range (> 4294967295)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, -9223372036854775808, -9223372036854775808) FROM strings
 ----
 <slt:ignore>Substring offset outside of supported range (< -4294967296)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, 9223372036854775807, 9223372036854775807) FROM strings
 ----
 <slt:ignore>Substring offset outside of supported range (> 4294967295)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, -9223372036854775808, 9223372036854775807) FROM strings
 ----
 <slt:ignore>Substring offset outside of supported range (< -4294967296)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, 0, 9223372036854775807) FROM strings
 ----
 <slt:ignore>Substring length outside of supported range (> 4294967295)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, 0, -9223372036854775808) FROM strings
 ----
 <slt:ignore>Substring length outside of supported range (< -4294967296)<slt:ignore>
 
 
 # int32_t limits
-statement error
+statement error (22011)
 SELECT ${FUN}(s, 4294967296, 2147483647) FROM strings
 ----
 <slt:ignore>Substring offset outside of supported range (> 4294967295)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, -4294967297, 2147483647) FROM strings
 ----
 <slt:ignore>Substring offset outside of supported range (< -4294967296)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, 0, 4294967296) FROM strings
 ----
 <slt:ignore>Substring length outside of supported range (> 4294967295)<slt:ignore>
 
 
-statement error
+statement error (22011)
 SELECT ${FUN}(s, 0, -4294967297) FROM strings
 ----
 <slt:ignore>Substring length outside of supported range (< -4294967296)<slt:ignore>

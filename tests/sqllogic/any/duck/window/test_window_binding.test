@@ -6,19 +6,19 @@ statement ok
 CREATE TABLE integers(i INTEGER)
 
 # we use columns here that are not part of the table
-statement error
+statement error (42703)
 SELECT MIN(a) OVER (PARTITION BY i ORDER BY i) FROM integers
 
-statement error
+statement error (42703)
 SELECT MIN(i) OVER (PARTITION BY a ORDER BY i) FROM integers
 
-statement error
+statement error (42703)
 SELECT MIN(i) OVER (PARTITION BY i ORDER BY a) FROM integers
 
-statement error
+statement error (42703)
 SELECT MIN(i) OVER (PARTITION BY i, a ORDER BY i) FROM integers
 
-statement error
+statement error (42703)
 SELECT MIN(i) OVER (PARTITION BY i ORDER BY i, a) FROM integers
 
 # now we only use the "proper" columns
@@ -30,7 +30,7 @@ SELECT MIN(i) OVER (PARTITION BY i ORDER BY i) FROM integers
 statement ok
 CREATE SEQUENCE w2nw_val024_seq START 1;
 
-statement error PARTITION BY window expressions cannot be volatile
+statement error (0A000) PARTITION BY window expressions cannot be volatile
 SELECT SUM(x) OVER (
   PARTITION BY (nextval('w2nw_val024_seq') % 2 = 0), x
   ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING
@@ -38,7 +38,7 @@ SELECT SUM(x) OVER (
 FROM (VALUES (1), (2), (3), (4), (5)) AS t(x)
 LIMIT 1;
 
-statement error ORDER BY window expressions cannot be volatile
+statement error (0A000) ORDER BY window expressions cannot be volatile
 SELECT LIST(x) OVER (
   ORDER BY (nextval('w2nw_val024_seq') % 2 = 0), x
   ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING

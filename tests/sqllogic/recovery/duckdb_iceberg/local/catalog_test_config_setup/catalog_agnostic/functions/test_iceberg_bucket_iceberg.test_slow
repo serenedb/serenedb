@@ -281,19 +281,19 @@ SELECT
 # ---- Non-bucketable types are rejected ----
 # The spec does not define bucketing for boolean, float, or double.
 
-statement error
+statement error (42883)
 SELECT iceberg_bucket(16, true);
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 SELECT iceberg_bucket(16, 1.0::FLOAT);
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 SELECT iceberg_bucket(16, 1.0::DOUBLE);
 ----
 <REGEX>:.*No function matches.*
@@ -321,19 +321,19 @@ t
 
 # ---- num_buckets must be a positive integer ----
 
-statement error
+statement error (22023)
 SELECT iceberg_bucket(0, 1000);
 ----
 <REGEX>:.*modulo must be a positive integer.*
 
 
-statement error
+statement error (22023)
 SELECT iceberg_bucket(n, 1000) FROM (VALUES (0)) t(n);
 ----
 <REGEX>:.*modulo must be a positive integer.*
 
 
-statement error
+statement error (22023)
 SELECT iceberg_bucket(n, 'iceberg') FROM (VALUES (-3)) t(n);
 ----
 <REGEX>:.*modulo must be a positive integer.*
@@ -349,7 +349,7 @@ SELECT TRY(iceberg_bucket(('x' || '')::INTEGER, 1.5::DECIMAL(4, 1)));
 ----
 NULL
 
-statement error
+statement error (22P02)
 SELECT iceberg_bucket(('x' || '')::INTEGER, 1000);
 ----
 <REGEX>:.*Could not convert string 'x' to INT32.*

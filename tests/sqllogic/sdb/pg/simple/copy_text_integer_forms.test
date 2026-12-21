@@ -88,13 +88,13 @@ v
 18446744073709551615
 
 
-statement error
+statement error (22003)
 COPY cif_i1 FROM '${__TEST_DIR__}/cif_unsigned.txt' (FORMAT text);
 ----
 db error: ERROR: value "255" is out of range for type tinyint
 
 
-statement error
+statement error (22003)
 COPY cif_u1 FROM '${__TEST_DIR__}/cif_signed.txt' (FORMAT text);
 ----
 db error: ERROR: value "-0x10" is out of range for type utinyint
@@ -120,31 +120,31 @@ statement count 1
 COPY (SELECT '0x10000000000000000') TO '${__TEST_DIR__}/cif_over_u8_hex.txt' (FORMAT text);
 
 
-statement error
+statement error (22003)
 COPY cif_u1 FROM '${__TEST_DIR__}/cif_over_u1.txt' (FORMAT text);
 ----
 db error: ERROR: value "256" is out of range for type utinyint
 
 
-statement error
+statement error (22003)
 COPY cif_u2 FROM '${__TEST_DIR__}/cif_over_u2.txt' (FORMAT text);
 ----
 db error: ERROR: value "65536" is out of range for type usmallint
 
 
-statement error
+statement error (22003)
 COPY cif_u4 FROM '${__TEST_DIR__}/cif_over_u4.txt' (FORMAT text);
 ----
 db error: ERROR: value "0x1_0000_0000" is out of range for type uinteger
 
 
-statement error
+statement error (22003)
 COPY cif_u8 FROM '${__TEST_DIR__}/cif_over_u8.txt' (FORMAT csv);
 ----
 db error: ERROR: value "18446744073709551616" is out of range for type ubigint
 
 
-statement error
+statement error (22003)
 COPY cif_u8 FROM '${__TEST_DIR__}/cif_over_u8_hex.txt' (FORMAT text);
 ----
 db error: ERROR: value "0x10000000000000000" is out of range for type ubigint
@@ -154,7 +154,7 @@ statement count 1
 COPY (SELECT '-170141183460469231731687303715884105729') TO '${__TEST_DIR__}/cif_over_hugeint.txt' (FORMAT text);
 
 
-statement error
+statement error (22003)
 COPY cif_hugeint FROM '${__TEST_DIR__}/cif_over_hugeint.txt' (FORMAT text);
 ----
 db error: ERROR: value "-170141183460469231731687303715884105729" is out of range for type hugeint
@@ -168,14 +168,14 @@ statement count 1
 COPY (SELECT '-1e+5') TO '${__TEST_DIR__}/cif_over_numeric_minus.txt' (FORMAT text);
 
 
-statement error
+statement error (22003)
 COPY cif_numeric FROM '${__TEST_DIR__}/cif_over_numeric_plus.txt' (FORMAT text);
 ----
 db error: ERROR: numeric field overflow
 DETAIL: A field with precision 4, scale 1 must round to an absolute value less than 10^3.
 
 
-statement error
+statement error (22003)
 COPY cif_numeric FROM '${__TEST_DIR__}/cif_over_numeric_minus.txt' (FORMAT text);
 ----
 db error: ERROR: numeric field overflow
@@ -202,29 +202,29 @@ statement count 1
 COPY (SELECT chr(1) || '5') TO '${__TEST_DIR__}/cif_control.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY cif_u1 FROM '${__TEST_DIR__}/cif_trailing_underscore.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type utinyint: "1_"
 
 
-statement error
+statement error (22P02)
 COPY cif_u2 FROM '${__TEST_DIR__}/cif_double_underscore.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type usmallint: "1__2"
 
 
-statement error
+statement error (22P02)
 COPY cif_u4 FROM '${__TEST_DIR__}/cif_leading_underscore.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type uinteger: "_12"
 
 
-statement error
+statement error (22P02)
 COPY cif_u8 FROM '${__TEST_DIR__}/cif_blank.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type ubigint: "   "
 
 
-statement error invalid input syntax for type tinyint
+statement error (22P02) invalid input syntax for type tinyint
 COPY cif_i1 FROM '${__TEST_DIR__}/cif_control.txt' (FORMAT text);

@@ -15,7 +15,7 @@ TO '${__TEST_DIR__}/incompatible_nested_types.parquet' (FIELD_IDS {s: 1, l: 2, m
 
 # Match columns by name
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -29,7 +29,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'STRUCT(a INTEGER)' to result-column of type 'INTEGER[]'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -44,7 +44,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'STRUCT(a INTEGER)' to result-column of type 'MAP(INTEGER, INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -58,7 +58,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'INTEGER[]' to result-column of type 'STRUCT(a INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -73,7 +73,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'INTEGER[]' to result-column of type 'MAP(INTEGER, INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -87,7 +87,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'MAP(INTEGER, INTEGER)' to result-column of type 'STRUCT(a INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -103,7 +103,7 @@ SELECT * FROM read_parquet(
 
 # Match columns by field ID
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -117,7 +117,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'STRUCT(a INTEGER)' to result-column of type 'INTEGER[]'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -132,7 +132,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'STRUCT(a INTEGER)' to result-column of type 'MAP(INTEGER, INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -146,7 +146,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'INTEGER[]' to result-column of type 'STRUCT(a INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -161,7 +161,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'INTEGER[]' to result-column of type 'MAP(INTEGER, INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -175,7 +175,7 @@ SELECT * FROM read_parquet(
 <slt:ignore>Failed to map file-column of type 'MAP(INTEGER, INTEGER)' to result-column of type 'STRUCT(a INTEGER)'<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT * FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {
@@ -190,7 +190,7 @@ SELECT * FROM read_parquet(
 
 
 # The same check applies recursively, including when projecting a struct child.
-statement error
+statement error (42804)
 SELECT x.a FROM read_parquet(
 	'${__TEST_DIR__}/incompatible_nested_types.parquet',
 	schema=map {

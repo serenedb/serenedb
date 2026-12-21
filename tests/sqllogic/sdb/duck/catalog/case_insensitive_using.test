@@ -9,7 +9,7 @@ statement ok
 create table B as select 1 as "X", 3 as "Z";
 
 # serened folds the unquoted X to x, and a has only "X": a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42703)
 select * from A join B using(X);
 ----
 db error: ERROR: Column "x" does not exist on left side of join!
@@ -36,14 +36,14 @@ statement ok
 create table B as select 1 as X, 3 as "Z";
 
 # serened folds the unquoted X to x, and a has only "X": a quoted name matches only its own case (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42703)
 select * from A join B using(X);
 ----
 db error: ERROR: Column "x" does not exist on left side of join!
 
 
 # as above
-statement error
+statement error (42703)
 select * from A join B using(X);
 ----
 db error: ERROR: Column "x" does not exist on left side of join!
@@ -74,42 +74,42 @@ statement ok
 create table E as select 1 as "heLLo", 6 as x5;
 
 # a quoted name matches only its own case in serened, so b has no column hello (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42703)
 SELECT * FROM a JOIN b USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a JOIN b USING (hello, "HELLO");
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a JOIN b USING (hello) JOIN c USING ("HELLO")
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello) JOIN d USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # a quoted name matches only its own case in serened, so a has no column "HELLO" (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42703)
 SELECT * FROM a JOIN b USING ("HELLO") JOIN c USING ("HeLLo") JOIN d USING (hello)
 ----
 db error: ERROR: Column "HELLO" does not exist on left side of join!
@@ -117,35 +117,35 @@ db error: ERROR: Column "HELLO" does not exist on left side of join!
 
 # full outer join
 # a quoted name matches only its own case in serened, so b has no column hello (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42703)
 SELECT * FROM a JOIN b USING (hello) JOIN c USING (hello) JOIN d USING (hello) JOIN e USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a FULL OUTER JOIN b USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a FULL OUTER JOIN b USING (hello) FULL OUTER JOIN c USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a FULL OUTER JOIN b USING (hello) FULL OUTER JOIN c USING (hello) FULL OUTER JOIN d USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
 
 
 # as above
-statement error
+statement error (42703)
 SELECT * FROM a FULL OUTER JOIN b USING (hello) FULL OUTER JOIN c USING (hello) FULL OUTER JOIN d USING (hello) FULL OUTER JOIN e USING (hello)
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!
@@ -242,7 +242,7 @@ SELECT * FROM (SELECT 1 "hello", 2 "HeLlO") t1 JOIN (SELECT 1 "hello", 2 "HeLlO"
 
 # ambiguous using column reference
 # a quoted name matches only its own case in serened, so b has no column hello (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42703)
 SELECT hello FROM (a JOIN b USING (hello)), (d JOIN e USING (hello))
 ----
 db error: ERROR: Column "hello" does not exist on right side of join!

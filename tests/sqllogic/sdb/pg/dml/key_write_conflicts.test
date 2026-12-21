@@ -20,7 +20,7 @@ statement ok
 INSERT INTO kwc VALUES (1, 10)
 
 connection b
-statement error
+statement error (40001)
 INSERT INTO kwc VALUES (1, 20) ON CONFLICT (id) DO UPDATE SET v = excluded.v
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -46,7 +46,7 @@ statement ok
 INSERT INTO kwc VALUES (2, 10)
 
 connection b
-statement error
+statement error (40001)
 INSERT INTO kwc VALUES (2, 20) ON CONFLICT DO NOTHING
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -72,7 +72,7 @@ statement ok
 INSERT INTO kwc VALUES (3, 10)
 
 connection b
-statement error
+statement error (40001)
 INSERT OR REPLACE INTO kwc VALUES (3, 20)
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -98,7 +98,7 @@ statement ok
 INSERT INTO kwc VALUES (4, 10)
 
 connection b
-statement error
+statement error (23505)
 INSERT INTO kwc VALUES (4, 20)
 ----
 db error: ERROR: duplicate key value violates unique constraint "kwc_pkey"
@@ -125,7 +125,7 @@ statement ok
 INSERT INTO kwc VALUES (5, 10)
 
 connection b
-statement error
+statement error (40001)
 MERGE INTO kwc t USING (SELECT 5 AS id, 20 AS v) s ON t.id = s.id WHEN MATCHED THEN UPDATE SET v = s.v WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v)
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -140,7 +140,7 @@ statement ok
 BEGIN ISOLATION LEVEL REPEATABLE READ
 
 connection b
-statement error
+statement error (23505)
 INSERT INTO kwc VALUES (100, 20)
 ----
 db error: ERROR: duplicate key value violates unique constraint "kwc_pkey"
@@ -191,7 +191,7 @@ statement ok
 INSERT INTO kwc VALUES (7, 10)
 
 connection b
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: could not serialize access due to concurrent update

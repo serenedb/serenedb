@@ -10,19 +10,19 @@
 
 # --- SAVEPOINT family is unsupported (clean syntax error) ---
 
-statement error
+statement error (42601)
 SAVEPOINT sp1;
 ----
 db error: ERROR: syntax error at or near "sp1"
 
 
-statement error
+statement error (42601)
 RELEASE SAVEPOINT sp1;
 ----
 db error: ERROR: syntax error at or near "SAVEPOINT"
 
 
-statement error
+statement error (42601)
 ROLLBACK TO SAVEPOINT sp1;
 ----
 db error: ERROR: syntax error at or near "TO"
@@ -42,7 +42,7 @@ statement ok
 BEGIN READ ONLY;
 
 
-statement error
+statement error (25006)
 INSERT INTO txro VALUES (2, 20);
 ----
 db error: ERROR: Cannot write to database "<slt:ignore>" - transaction is launched in read-only mode

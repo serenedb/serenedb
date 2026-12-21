@@ -8,13 +8,13 @@ CREATE TABLE t(i INTEGER)
 statement ok
 CREATE TEMPORARY TABLE tmp(i INTEGER)
 
-statement error
+statement error (0A000)
 CREATE TEMPORARY INDEX i1 ON t(i)
 ----
 <REGEX>:.*Temporary indexes are not supported.*
 
 
-statement error
+statement error (0A000)
 CREATE TEMP INDEX i1 ON t(i)
 ----
 <REGEX>:.*Temporary indexes are not supported.*

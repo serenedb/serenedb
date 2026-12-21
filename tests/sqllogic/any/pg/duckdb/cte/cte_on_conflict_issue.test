@@ -12,7 +12,7 @@ CREATE TABLE t2 (
     t2c1 BIGINT
 );
 
-statement error
+statement error (42601)
 WITH
 cte1 AS (
     SELECT 42 AS cte1c1, [84] AS cte1c2

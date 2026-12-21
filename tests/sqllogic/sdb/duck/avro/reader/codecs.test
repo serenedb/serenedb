@@ -101,7 +101,7 @@ SELECT count(*), sum(id) FROM read_avro([
 ----
 15000	22492500
 
-statement error Unknown codec bzip2
+statement error (0A000) Unknown codec bzip2
 SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/codec_bzip2.avro')
 
 query

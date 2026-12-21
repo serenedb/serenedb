@@ -32,7 +32,7 @@ statement ok
 ALTER FUNCTION sdes_create() OWNER TO sdes_owner;
 
 
-statement error
+statement error (42P01)
 SELECT * FROM sdes_drop();
 ----
 db error: ERROR: no such index [sdes_docs]
@@ -42,13 +42,13 @@ statement ok
 GRANT USAGE ON SCHEMA es TO sdes_owner;
 
 
-statement error
+statement error (42P01)
 SELECT * FROM sdes_drop();
 ----
 db error: ERROR: no such index [sdes_docs]
 
 
-statement error
+statement error (42501)
 SELECT * FROM sdes_create();
 ----
 db error: ERROR: permission denied for schema es

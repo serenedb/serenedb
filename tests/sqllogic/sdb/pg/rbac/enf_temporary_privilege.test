@@ -37,7 +37,7 @@ REVOKE TEMPORARY ON DATABASE ${__DATABASE__} FROM PUBLIC;
 
 
 connection c_etp2 user=etmp_vedernikoff password=etp_pw
-statement error
+statement error (42501)
 CREATE TEMP TABLE etp_scratch (a integer);
 ----
 db error: ERROR: permission denied to create temporary tables in database "<slt:ignore>"

@@ -47,26 +47,26 @@ t	t
 
 # --- conflicting / redundant options are refused (same option twice, or a flag
 # and its negation) ---
-statement error
+statement error (42601)
 CREATE ROLE cpe_bad LOGIN NOLOGIN;
 ----
 db error: ERROR: conflicting or redundant options<slt:ignore>
 
 
-statement error
+statement error (42601)
 CREATE ROLE cpe_bad CREATEDB CREATEDB;
 ----
 db error: ERROR: conflicting or redundant options<slt:ignore>
 
 
-statement error
+statement error (42601)
 CREATE ROLE cpe_bad SUPERUSER NOSUPERUSER;
 ----
 db error: ERROR: conflicting or redundant options<slt:ignore>
 
 
 # ALTER ROLE rejects conflicts too
-statement error
+statement error (42601)
 ALTER ROLE cpe_group SUPERUSER NOSUPERUSER;
 ----
 db error: ERROR: conflicting or redundant options<slt:ignore>

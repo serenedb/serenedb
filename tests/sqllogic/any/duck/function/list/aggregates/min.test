@@ -5,7 +5,7 @@ control substitution on
 # description: Test the list_min aggregate function
 
 # incorrect usage
-statement error
+statement error (42883)
 SELECT list_min()
 
 # test different types

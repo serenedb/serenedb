@@ -7,7 +7,7 @@ statement ok
 CREATE TABLE ubigints AS SELECT i::UBIGINT i FROM (VALUES (0), (18446744073709551615)) tbl(i)
 
 # unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM ubigints ORDER BY i
 
 query
@@ -16,7 +16,7 @@ SELECT TRY_CAST(i AS UTINYINT) FROM ubigints ORDER BY i
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM ubigints ORDER BY i
 
 query
@@ -25,7 +25,7 @@ SELECT TRY_CAST(i AS USMALLINT) FROM ubigints ORDER BY i
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM ubigints ORDER BY i
 
 query
@@ -35,7 +35,7 @@ SELECT TRY_CAST(i AS UINTEGER) FROM ubigints ORDER BY i
 NULL
 
 # signed
-statement error
+statement error (22003)
 SELECT i::TINYINT FROM ubigints ORDER BY i
 
 query
@@ -44,7 +44,7 @@ SELECT TRY_CAST(i AS TINYINT) FROM ubigints ORDER BY i
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::SMALLINT FROM ubigints ORDER BY i
 
 query
@@ -53,7 +53,7 @@ SELECT TRY_CAST(i AS SMALLINT) FROM ubigints ORDER BY i
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::INTEGER FROM ubigints ORDER BY i
 
 query
@@ -62,7 +62,7 @@ SELECT TRY_CAST(i AS INTEGER) FROM ubigints ORDER BY i
 0
 NULL
 
-statement error
+statement error (22003)
 SELECT i::BIGINT FROM ubigints ORDER BY i
 
 query
@@ -108,7 +108,7 @@ SELECT i::VARCHAR FROM ubigints ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000'), ('-1'), ('-0'), ('0'), ('18446744073709551615'), ('100000000000000000000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::UBIGINT FROM strings
 
 query rowsort
@@ -124,13 +124,13 @@ NULL
 NULL
 
 # -> decimal casts
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,0)::UBIGINT FROM ubigints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,0)::UBIGINT FROM ubigints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,0)::UBIGINT FROM ubigints ORDER BY i
 
 query
@@ -139,7 +139,7 @@ SELECT i::DECIMAL(38,0)::UBIGINT FROM ubigints ORDER BY i
 0
 18446744073709551615
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,20)::UBIGINT FROM ubigints ORDER BY i
 
 query

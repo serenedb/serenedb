@@ -10,7 +10,7 @@ statement ok
 insert into tbl values (1,2) on conflict do update set a = excluded.a;
 
 # We can not supply both a shorthand and a verbose version of the ON CONFLICT clause
-statement error
+statement error (42601)
 insert or replace into tbl values (4,3) on conflict do nothing;
 ----
 <REGEX>:.*You can not provide both OR.*
@@ -34,7 +34,7 @@ statement ok
 create or replace table tbl (a integer unique, b integer unique);
 
 # When there is more than 1 index on the table, OR REPLACE is not supported, just like DO UPDATE
-statement error
+statement error (42601)
 insert or replace into tbl values (1,2);
 ----
 <REGEX>:.*Conflict target has to be provided for a DO UPDATE.*

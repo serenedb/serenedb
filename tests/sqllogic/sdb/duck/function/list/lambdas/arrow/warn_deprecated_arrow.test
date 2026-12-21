@@ -3,7 +3,7 @@ control comparemode duckdb
 
 # description: Test warnings are outputted correctly
 
-statement error
+statement error (42601)
 SELECT list_reduce([1, 2, 3], (x, y) -> x + y);
 ----
 db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.
@@ -24,7 +24,7 @@ SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lam
 ----
 
 # Bind Error, should not log
-statement error
+statement error (42883)
 SELECT [split('01:08:22', ':'), x -> CAST (x AS INTEGER)];
 ----
 <REGEX>:.*failed to bind function, either.*This scalar function does not support lambdas!.*Referenced column.*was not found because the FROM clause is missing.*
@@ -44,7 +44,7 @@ query
 SELECT log_level, message[0:37] FROM sdb_logs WHERE message LIKE 'Deprecated lambda arrow%'
 ----
 
-statement error
+statement error (42601)
 PREPARE arrow_param AS SELECT list_transform($1, x -> x + 1);
 ----
 db error: ERROR: Deprecated lambda arrow (->) detected. Please transition to the new lambda syntax, i.e., lambda x, i: x + i.

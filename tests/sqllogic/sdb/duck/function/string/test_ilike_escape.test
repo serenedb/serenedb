@@ -29,7 +29,7 @@ ORDER BY str
 t	f
 f	f
 
-statement error
+statement error (22025)
 SELECT 'ab' ILIKE ('a' || chr(0)) ESCAPE chr(0)
 ----
 <REGEX>:.*LIKE pattern must not end with escape character.*

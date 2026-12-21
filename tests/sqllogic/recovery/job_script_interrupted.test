@@ -18,7 +18,7 @@ SET sdb_faults = 'pause_job_after_statement';
 
 
 connection runner
-statement async error canceling statement due to user request
+statement async error (57014) canceling statement due to user request
 EXECUTE JOB jsi_dropped;
 
 
@@ -73,7 +73,7 @@ SET sdb_faults = 'pause_job_after_statement';
 
 
 connection runner
-statement async error canceling statement due to user request
+statement async error (57014) canceling statement due to user request
 EXECUTE JOB jsi_replaced;
 
 

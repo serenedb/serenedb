@@ -339,7 +339,7 @@ INSERT INTO wide_mg_iceberg VALUES (4, 'vedernikoff');
 
 # kostya never had DELETE (not in the delete group): denied for real.
 connection c_kostya user=wide_mg_kostya password=wide_mg_kostya_pw
-statement error
+statement error (42501)
 DELETE FROM wide_mg_iceberg WHERE id = 1;
 ----
 db error: ERROR: permission denied for table wide_mg_iceberg<slt:ignore>
@@ -347,7 +347,7 @@ db error: ERROR: permission denied for table wide_mg_iceberg<slt:ignore>
 
 # vedernikoff lost SELECT entirely above: real SELECT is denied.
 connection c_ved user=wide_mg_vedernikoff password=wide_mg_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT * FROM wide_mg_iceberg;
 ----
 db error: ERROR: permission denied for table wide_mg_iceberg<slt:ignore>

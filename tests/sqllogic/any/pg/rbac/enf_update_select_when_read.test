@@ -45,7 +45,7 @@ UPDATE enf_us_ledger SET amount = 88 WHERE true;
 
 # WHERE reads a column -> SELECT is required, which vedernikoff lacks.
 connection c_us user=enf_us_vedernikoff password=enf_us_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE enf_us_ledger SET amount = 77 WHERE id = 1;
 ----
 db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
@@ -53,7 +53,7 @@ db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
 
 # SET RHS reads a column -> SELECT is required.
 connection c_us user=enf_us_vedernikoff password=enf_us_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE enf_us_ledger SET amount = amount + 1;
 ----
 db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
@@ -61,7 +61,7 @@ db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
 
 # RETURNING reads a column -> SELECT is required.
 connection c_us user=enf_us_vedernikoff password=enf_us_vedernikoff_pw
-statement error
+statement error (42501)
 UPDATE enf_us_ledger SET amount = 5 RETURNING amount;
 ----
 db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
@@ -108,7 +108,7 @@ INSERT INTO enf_us_ledger VALUES (1, 10), (2, 20);
 
 # DELETE with a column-reading predicate: needs SELECT, which pudge lacks.
 connection c_del user=enf_us_pudge password=enf_us_pudge_pw
-statement error
+statement error (42501)
 DELETE FROM enf_us_ledger WHERE id = 1;
 ----
 db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
@@ -125,7 +125,7 @@ CREATE ROLE enf_us_nobody LOGIN PASSWORD 'enf_us_nobody_pw';
 
 onlyif postgres
 connection c_nobody user=enf_us_nobody password=enf_us_nobody_pw
-statement error
+statement error (42501)
 UPDATE enf_us_ledger SET amount = 1;
 ----
 db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
@@ -133,7 +133,7 @@ db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
 
 skipif postgres
 connection c_nobody user=enf_us_nobody password=enf_us_nobody_pw
-statement error
+statement error (42P01)
 UPDATE enf_us_ledger SET amount = 1;
 ----
 db error: ERROR: Table with name enf_us_ledger does not exist!<slt:ignore>
@@ -142,7 +142,7 @@ db error: ERROR: Table with name enf_us_ledger does not exist!<slt:ignore>
 # Plain SELECT still requires the SELECT privilege.
 onlyif postgres
 connection c_nobody user=enf_us_nobody password=enf_us_nobody_pw
-statement error
+statement error (42501)
 SELECT * FROM enf_us_ledger;
 ----
 db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
@@ -150,7 +150,7 @@ db error: ERROR: permission denied for table enf_us_ledger<slt:ignore>
 
 skipif postgres
 connection c_nobody user=enf_us_nobody password=enf_us_nobody_pw
-statement error
+statement error (42P01)
 SELECT * FROM enf_us_ledger;
 ----
 db error: ERROR: Table with name enf_us_ledger does not exist!<slt:ignore>

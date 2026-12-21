@@ -36,16 +36,16 @@ SELECT approx_top_k({'i': skewed_groups}, 5) FROM integers
 ----
 {(8),(7),(6),(5),(4)}
 
-statement error k value must be > 0
+statement error (22023) k value must be > 0
 select approx_top_k(i, 0) from range(5) t(i)
 
-statement error k value must be > 0
+statement error (22023) k value must be > 0
 select approx_top_k(i, -1) from range(5) t(i)
 
-statement error k value must be < 1000000
+statement error (22023) k value must be < 1000000
 select approx_top_k(i, 999999999999999) from range(5) t(i)
 
-statement error NULL
+statement error (22004) NULL
 select approx_top_k(i, NULL) from range(5) t(i)
 
 # ordered approx_top_k with grouping - the sorted aggregate wrapper finalizes one group at a time at increasing
@@ -67,7 +67,7 @@ SELECT g FROM (SELECT g, approx_top_k(v, 3 ORDER BY v DESC) k FROM ordered_group
 WHERE len(k) <> 3;
 ----
 
-statement error The "k" argument in function "approx_top_k" must be a constant expression
+statement error (42P10) The "k" argument in function "approx_top_k" must be a constant expression
 SELECT approx_top_k(x, k) actual
 FROM (VALUES
   (1, 100, 1),
@@ -77,7 +77,7 @@ FROM (VALUES
   (5,  49, 2)
 ) AS t(id, x, k)
 
-statement error The "k" argument in function "approx_top_k" must be a constant expression
+statement error (42P10) The "k" argument in function "approx_top_k" must be a constant expression
 SELECT id,
        approx_top_k(x, k) OVER (
          ORDER BY id

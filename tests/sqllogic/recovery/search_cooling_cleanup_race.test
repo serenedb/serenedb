@@ -28,7 +28,7 @@ INSERT INTO ccr_rows VALUES (10, 'won');
 
 
 connection loser
-statement error
+statement error (23505)
 COMMIT;
 ----
 db error: ERROR: duplicate key value violates unique constraint "ccr_rows_pkey"

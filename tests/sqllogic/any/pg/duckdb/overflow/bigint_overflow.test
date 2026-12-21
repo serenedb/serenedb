@@ -7,13 +7,13 @@ SELECT 251658240::BIGINT * 251658240::BIGINT
 ?column?
 63331869759897600
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT 251658240::BIGINT * 1080863910568919040::BIGINT
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT 1080863910568919040::BIGINT * 251658240::BIGINT
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT 1080863910568919040::BIGINT * 1080863910568919040::BIGINT
 
 query
@@ -22,7 +22,7 @@ SELECT -1::BIGINT * 9223372036854775807::BIGINT
 ?column?
 -9223372036854775807
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT -2::BIGINT * 4611686018427387905::BIGINT
 
 query
@@ -31,7 +31,7 @@ SELECT 8589934592::BIGINT * 1073741823::BIGINT
 ?column?
 9223372028264841216
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT 10737418240::BIGINT * 1073741823::BIGINT
 
 query
@@ -40,7 +40,7 @@ SELECT 1073741823::BIGINT * 8589934592::BIGINT
 ?column?
 9223372028264841216
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT 1073741823::BIGINT * 10737418240::BIGINT
 
 query
@@ -50,16 +50,16 @@ SELECT 1073741823::BIGINT * 8589934592::BIGINT
 9223372028264841216
 
 # int64_min
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT (-9223372036854775808)::BIGINT * 2::BIGINT
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT (-9223372036854775808)::BIGINT * -1::BIGINT
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT -1::BIGINT * (-9223372036854775808)::BIGINT
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT -2::BIGINT * (-9223372036854775808)::BIGINT
 
 query
@@ -87,7 +87,7 @@ SELECT 1::BIGINT * (-9223372036854775808)::BIGINT
 -9223372036854775808
 
 # int64_min + 1
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT (-9223372036854775807)::BIGINT * 2::BIGINT
 
 query
@@ -102,7 +102,7 @@ SELECT -1::BIGINT * (-9223372036854775807)::BIGINT
 ?column?
 9223372036854775807
 
-statement error (bigint out of range|Overflow in multiplication of INT64)
+statement error (22003) (bigint out of range|Overflow in multiplication of INT64)
 SELECT -2::BIGINT * (-9223372036854775807)::BIGINT
 
 query

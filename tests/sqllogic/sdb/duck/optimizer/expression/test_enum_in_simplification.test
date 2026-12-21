@@ -266,7 +266,7 @@ FROM (
 physical_plan	<REGEX>:.*sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
 
 # as above, the query fails
-statement error
+statement error (22P02)
 SELECT count(*), max(n) 
 FROM (
 	select sym IN ('10', '11', '12') AS n
@@ -291,7 +291,7 @@ FROM (
 physical_plan	<REGEX>:.*NOT \(sym IN \(CAST\('10' AS sym_enum\).*IS NOT NULL.*
 
 # as above, the query fails
-statement error
+statement error (22P02)
 SELECT count(*), max(n) 
 FROM (
 	select sym NOT IN ('10', '11', '12') AS n

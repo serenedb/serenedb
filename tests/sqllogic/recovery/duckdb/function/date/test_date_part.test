@@ -143,13 +143,13 @@ NULL
 NULL
 NULL
 
-statement error
+statement error (0A000)
 SELECT date_part('timezone', d) FROM dates;
 
-statement error
+statement error (0A000)
 SELECT date_part('timezone_hour', d) FROM dates;
 
-statement error
+statement error (0A000)
 SELECT date_part('timezone_minute', d) FROM dates;
 
 # timestamps
@@ -284,10 +284,10 @@ select timezone(interval '-15 hours -59 minutes -59 seconds', '12:00:00+00'::TIM
 ----
 20:00:01-15:59:59
 
-statement error Timezone offset out of range
+statement error (22009) Timezone offset out of range
 select timezone(interval '16 hours', '12:00:00+00'::TIMETZ);
 
-statement error Timezone offset out of range
+statement error (22009) Timezone offset out of range
 select timezone(interval '9223372036854775807 microseconds', '12:00:00+00'::TIMETZ);
 
 #  last_day
@@ -322,7 +322,7 @@ NULL
 NULL
 NULL
 
-statement error Date out of range: 5881580-8-1
+statement error (22008) Date out of range: 5881580-8-1
 SELECT last_day(DATE '5881580-07-10');
 
 #  monthname

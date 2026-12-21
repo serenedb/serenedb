@@ -150,7 +150,7 @@ statement ok
 SELECT * FROM read_json_auto(['${TEST_RESOURCES}/duckdb/data/json/with_uuid.json', '${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson'])
 
 # both have 5 rows, so if we set sample_size=1, and maximum_sample_files=1, we cannot read them together anymore
-statement error
+statement error (22P02)
 SELECT * FROM read_json_auto(['${TEST_RESOURCES}/duckdb/data/json/with_uuid.json', '${TEST_RESOURCES}/duckdb/data/json/example_n.ndjson'], sample_size=1, maximum_sample_files=1)
 
 # if we increase maximum_sample_files, or set union_by_name=true, then we can read them again

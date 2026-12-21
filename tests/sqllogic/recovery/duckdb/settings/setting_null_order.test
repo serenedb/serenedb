@@ -31,7 +31,7 @@ NULL
 1
 2
 
-statement error
+statement error (22023)
 ${statement_type} ${null_order_type}='unknown_null_order'
 ----
 <REGEX>:.*Unrecognized parameter for option.*

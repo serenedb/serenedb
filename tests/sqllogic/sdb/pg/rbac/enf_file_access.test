@@ -28,7 +28,7 @@ GRANT INSERT, SELECT ON efa_sink TO efa_vedernikoff;
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT v FROM read_csv('${__TEST_DIR__}/efa_numbers.csv');
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
@@ -36,7 +36,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 COPY efa_sink FROM '${__TEST_DIR__}/efa_numbers.csv' (HEADER);
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
@@ -44,7 +44,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM glob('/etc/*');
 ----
 db error: ERROR: permission denied to access "/etc/*"
@@ -52,7 +52,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT content FROM read_text('/etc/hostname');
 ----
 db error: ERROR: permission denied to access "/etc/hostname"
@@ -60,7 +60,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM ST_ReadSHP('/etc/efa.shp');
 ----
 db error: ERROR: permission denied to access "/etc/efa.shp"
@@ -68,7 +68,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT * FROM read_csv('http://127.0.0.1:1/efa.csv');
 ----
 db error: ERROR: permission denied to access "http://127.0.0.1:1/efa.csv"
@@ -76,7 +76,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT count(*) AS listed FROM sql_auto_complete('SELECT * FROM ''/etc/host') WHERE suggestion LIKE 'host%';
 ----
 db error: ERROR: permission denied to access "/etc"
@@ -84,7 +84,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT "Columns" FROM sniff_csv('${__TEST_DIR__}/efa_numbers.csv'), efa_sink;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
@@ -92,7 +92,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM avro_metadata('${__TEST_DIR__}/efa_numbers.csv'), efa_sink;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
@@ -100,7 +100,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM read_binary('${__TEST_DIR__}/efa_numbers.csv', columns = {'v': 'VARCHAR'}), efa_sink;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
@@ -108,7 +108,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may read s
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM ST_ReadOSM('${__TEST_DIR__}/efa_numbers.csv'), efa_sink;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"
@@ -164,7 +164,7 @@ GRANT CREATE ON SCHEMA public TO efa_vedernikoff;
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 CREATE TEXT SEARCH DICTIONARY efa_stop AS split_text() | remove_stopwords(stopwords_path := '/etc/hostname');
 ----
 db error: ERROR: permission denied to use option "stopwords_path"
@@ -172,7 +172,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may refere
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 CREATE TEXT SEARCH DICTIONARY efa_stop AS split_text() | remove_stopwords(stopwords_path := '/nonexistent/efa_words');
 ----
 db error: ERROR: permission denied to use option "stopwords_path"
@@ -180,7 +180,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may refere
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 CREATE TEXT SEARCH DICTIONARY efa_model AS classify_text(model_location := '/etc/hostname');
 ----
 db error: ERROR: permission denied to use option "model_location"
@@ -218,7 +218,7 @@ tokens
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 CREATE VIEW efa_own_stop_view AS SELECT ts_lexize(split_text() | remove_stopwords(stopwords_path := '${__TEST_DIR__}/efa_words.txt'), 'the cat') AS tokens;
 ----
 db error: ERROR: permission denied to use option "stopwords_path"
@@ -226,7 +226,7 @@ DETAIL: Only roles with privileges of the "pg_read_server_files" role may refere
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 SELECT ts_lexize('split_text() | remove_stopwords(stopwords_path := ''${__TEST_DIR__}/efa_words.txt'')'::tokenizer, 'the cat') AS tokens;
 ----
 db error: ERROR: permission denied to use option "stopwords_path"
@@ -337,7 +337,7 @@ DROP TEXT SEARCH DICTIONARY efa_stop;
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 COPY efa_sink TO '${__TEST_DIR__}/efa_written.csv' (HEADER);
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_written.csv"
@@ -365,7 +365,7 @@ written
 
 
 connection c_ved user=efa_vedernikoff password=efa_pw
-statement error
+statement error (42501)
 COPY (SELECT v FROM read_csv('${__TEST_DIR__}/efa_numbers.csv')) TO '${__TEST_DIR__}/efa_copied.csv' (HEADER);
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/efa_numbers.csv"

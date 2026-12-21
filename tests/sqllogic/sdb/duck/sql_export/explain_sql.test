@@ -22,25 +22,25 @@ sql	<REGEX>:.*SELECT.*42.*
 statement ok
 SET explain_output='physical_only';
 
-statement error SQL must be provided once without arguments
+statement error (42601) SQL must be provided once without arguments
 EXPLAIN (SQL, SQL) SELECT 1;
 
-statement error SQL must be provided once without arguments
+statement error (42601) SQL must be provided once without arguments
 EXPLAIN (SQL true) SELECT 1;
 
-statement error
+statement error (22023)
 EXPLAIN (SQL, ANALYZE) SELECT 1;
 ----
 <slt:ignore>EXPLAIN (SQL) cannot be combined with ANALYZE or FORMAT<slt:ignore>
 
 
-statement error
+statement error (22023)
 EXPLAIN ANALYZE (SQL) SELECT 1;
 ----
 <slt:ignore>EXPLAIN (SQL) cannot be combined with ANALYZE or FORMAT<slt:ignore>
 
 
-statement error
+statement error (22023)
 EXPLAIN (FORMAT JSON, SQL) SELECT 1;
 ----
 <slt:ignore>EXPLAIN (SQL) cannot be combined with ANALYZE or FORMAT<slt:ignore>
@@ -49,19 +49,19 @@ EXPLAIN (FORMAT JSON, SQL) SELECT 1;
 statement ok
 CREATE TABLE explain_target(i INTEGER);
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) INSERT INTO explain_target VALUES (1);
 ----
 <slt:ignore>EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only<slt:ignore>
 
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) CREATE TABLE unexpected(i INTEGER);
 ----
 <slt:ignore>EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only<slt:ignore>
 
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) CALL range(3);
 ----
 <slt:ignore>EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only<slt:ignore>
@@ -70,7 +70,7 @@ EXPLAIN (SQL) CALL range(3);
 statement ok
 PREPARE query_to_explain AS SELECT 1;
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) EXECUTE query_to_explain;
 ----
 <slt:ignore>EXPLAIN (SQL) supports SELECT, VALUES and WITH queries only<slt:ignore>

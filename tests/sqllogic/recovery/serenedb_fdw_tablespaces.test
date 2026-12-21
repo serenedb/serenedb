@@ -52,14 +52,14 @@ CHECKPOINT;
 system ok
 rm -rf $__TEST_DIR__/sft_snap && mkdir -p $__TEST_DIR__/sft_snap && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/sft_snap/
 
-statement error
+statement error (0A000)
 CREATE SERVER sft_tables_snap FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sft_snap', database 'sft_tables');
 ----
 db error: ERROR: cannot attach "<slt:ignore>" read-only: table "notes" is placed in a tablespace
 
 
-statement error
+statement error (0A000)
 CREATE SERVER sft_indexes_snap FOREIGN DATA WRAPPER serenedb_fdw
   OPTIONS (path '${__TEST_DIR__}/sft_snap', database 'sft_indexes');
 ----

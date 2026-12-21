@@ -186,7 +186,7 @@ i	two
 
 
 connection after_crash
-statement error
+statement error (23505)
 INSERT INTO iciv_art VALUES (9, 'one');
 ----
 db error: ERROR: duplicate key value violates unique constraint "iciv_art_body"

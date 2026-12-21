@@ -48,7 +48,7 @@ SELECT l, list_filter(l, lambda l: l > 1) FROM l_filter_test;
 
 # don't allow qualified lambda parameters (LHS parameters)
 
-statement error
+statement error (42601)
 SELECT list_apply(i, lambda a.x: a.x + 1) FROM (VALUES (list_value(1, 2, 3))) tbl(i);
 ----
 <REGEX>:.*syntax error at or near.*
@@ -65,7 +65,7 @@ SELECT list_transform(qualified_tbl.x, lambda x: (qualified_tbl.x)[1] + 1 + x) F
 ----
 {3,4}
 
-statement error
+statement error (42601)
 SELECT list_transform(qualified_tbl.x, lambda qualified_tbl.x: qualified_tbl.x + 1) FROM qualified_tbl;
 ----
 <REGEX>:.*syntax error at or near.*
@@ -154,7 +154,7 @@ SELECT x, list_transform([1], lambda x: x) FROM tbl_qualified;
 ----
 42	{1}
 
-statement error
+statement error (42601)
 SELECT list_transform([1,2,3], lambda sqrt(xxx.z): xxx.z + 1) AS l ;
 ----
 <REGEX>:.*syntax error at or near.*
@@ -166,7 +166,7 @@ SELECT list_transform([1, 2, 3], lambda "x.y" : "x.y" + x.y) AS l FROM (VALUES (
 {43,44,45}
 {85,86,87}
 
-statement error
+statement error (42601)
 SELECT list_reduce([1, 2, 3, 4], lambda x *++++++++* y: x - y) AS l;
 ----
 <REGEX>:.*syntax error at or near.*

@@ -38,7 +38,7 @@ from (select col+5 AS col from s1.t1);
 
 # serened names the scalar subquery's column ?column?, so the view would rename col: https://github.com/serenedb/serenedb/issues/3641
 onlyif view_version=subquery_expr
-statement error
+statement error (42P16)
 create or replace view v1 as
 select (from s1.t1)
 ----

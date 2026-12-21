@@ -57,7 +57,7 @@ statement ok
 SET sdb_faults = 'scan_prepare_fails_last_segment';
 
 
-statement error
+statement error (XX000)
 SELECT id FROM swe_idx WHERE body @@ 'fox'
   ORDER BY bm25(swe_idx.tableoid) DESC LIMIT 10;
 ----
@@ -80,7 +80,7 @@ statement ok
 SET sdb_faults = 'topk_fetch_task_fails';
 
 
-statement error
+statement error (XX000)
 SELECT id FROM swe_idx WHERE body @@ 'fox'
   ORDER BY bm25(swe_idx.tableoid) DESC LIMIT 3000;
 ----

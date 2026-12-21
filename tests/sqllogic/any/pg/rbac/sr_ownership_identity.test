@@ -144,7 +144,7 @@ RESET ROLE;
 
 
 # SET ROLE to a non-existent role fails.
-statement error
+statement error (22023)
 SET ROLE sroi_no_such;
 ----
 db error: ERROR: role "sroi_no_such" does not exist<slt:ignore>

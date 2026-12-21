@@ -1,4 +1,4 @@
-query error
+query error (42P20)
 SELECT
   mark, student
 FROM
@@ -11,7 +11,7 @@ WHERE ROW_NUMBER() OVER (PARTITION BY student ORDER BY mark) = 1;
 db error: ERROR: WHERE clause cannot contain window functions!
 
 
-query error
+query error (42P20)
 SELECT
   ROW_NUMBER() OVER (PARTITION BY student ORDER BY mark) as row_num,
   COUNT(mark) as cnt
@@ -25,7 +25,7 @@ GROUP BY row_num;
 db error: ERROR: GROUP BY clause cannot contain window functions!
 
 
-query error
+query error (42P20)
 SELECT
   ROW_NUMBER() OVER (PARTITION BY student ORDER BY mark) as row_num,
   COUNT(mark) as cnt
@@ -39,7 +39,7 @@ GROUP BY ROW_NUMBER() OVER (PARTITION BY student ORDER BY mark);
 db error: ERROR: GROUP BY clause cannot contain window functions!
 
 
-query error
+query error (42P20)
 SELECT
   student, COUNT(mark) as cnt
 FROM
@@ -53,7 +53,7 @@ HAVING ROW_NUMBER() OVER (PARTITION BY student ORDER BY mark) > 1;
 db error: ERROR: HAVING clause cannot contain window functions!
 
 
-query error
+query error (42P20)
 SELECT
   mark, student,
   ROW_NUMBER() OVER (PARTITION BY RANK() OVER (ORDER BY mark) ORDER BY mark) as row_num
@@ -66,7 +66,7 @@ FROM
 db error: ERROR: window functions are not allowed in window definitions
 
 
-query error
+query error (42P20)
 SELECT
   mark, student,
   ROW_NUMBER() OVER (PARTITION BY student ORDER BY ROW_NUMBER() OVER (ORDER BY mark)) as row_num
@@ -79,7 +79,7 @@ FROM
 db error: ERROR: window functions are not allowed in window definitions
 
 
-query error
+query error (42P20)
 SELECT
   mark, student,
   SUM(mark) OVER (ORDER BY mark ROWS BETWEEN ROW_NUMBER() OVER (ORDER BY mark) PRECEDING AND CURRENT ROW) as sum_mark
@@ -92,7 +92,7 @@ FROM
 db error: ERROR: window functions are not allowed in window definitions
 
 
-query error
+query error (42803)
 SELECT
   2 * mark + 228,
   ROW_NUMBER() OVER (PARTITION BY 2 * mark)

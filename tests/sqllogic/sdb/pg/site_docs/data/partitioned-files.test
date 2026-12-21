@@ -244,7 +244,7 @@ id	customer	amount	ordered_on
 5	Ben	33.30	2026-02-02
 6	Dora	27.40	2026-03-05
 
-query error
+query error (22P04)
 SELECT *
 FROM read_parquet(
     ['${__TEST_DIR__}/orders/year=2026/month=2/data_0.parquet', '${__TEST_DIR__}/new_orders.parquet'],
@@ -446,7 +446,7 @@ WHERE warehouse = 7;
 id
 1
 
-statement error
+statement error (42883)
 SELECT id
 FROM read_parquet('${__TEST_DIR__}/shipments')
 WHERE warehouse > 7;
@@ -539,14 +539,14 @@ id	day	day_type	warehouse	warehouse_type
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42703)
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/shipments', hive_types = {'region': 'INTEGER'});
 ----
 db error: ERROR: Unknown hive_type: "region" does not appear to be a partition
 
 
-statement error
+statement error (22P02)
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/shipments', hive_types = {'warehouse': 'DATE'});
 ----
@@ -555,7 +555,7 @@ db error: ERROR: Unable to cast '007' (from hive partition column 'WAREHOUSE') t
 
 # DOCS_TEST_END
 
-statement error
+statement error (42601)
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/shipments', hive_types = {'warehouse': 'INTEGER'}, hive_partitioning = false);
 ----
@@ -573,7 +573,7 @@ WHERE year = 2025;
 year_type
 INTEGER
 
-statement error
+statement error (42703)
 SELECT *
 FROM read_parquet('${__TEST_DIR__}/Year=2025/*.parquet', hive_types = {'year': 'INTEGER'});
 ----
@@ -708,7 +708,7 @@ A/B	/slash/name=A%2FB/data_0.parquet
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42703)
 COPY orders TO '${__TEST_DIR__}/by_region' (FORMAT parquet, PARTITION_BY (region));
 ----
 db error: ERROR: "partition_by" expected to find region, but it was not found in the table
@@ -776,7 +776,7 @@ FROM orders_copy;
 orders
 5
 
-statement error
+statement error (22P04)
 COPY order_archive FROM '${__TEST_DIR__}/orders/*/*/*.parquet';
 ----
 db error: ERROR: Failed to read file(s) "<slt:ignore>" - column count mismatch: expected 6 columns but found 4
@@ -854,7 +854,7 @@ id	customer	year	month
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (58P02)
 COPY (
     SELECT
         *,

@@ -68,19 +68,19 @@ SELECT repeat(blob '00', 2);
 \\x30303030
 
 # test incorrect usage of reverse
-statement error
+statement error (42883)
 select REPEAT()
 
-statement error
+statement error (42883)
 select REPEAT(1)
 
-statement error
+statement error (22P02)
 select REPEAT('hello', 'world')
 
-statement error
+statement error (42883)
 select REPEAT('hello', 'world', 3)
 
-statement error
+statement error (54000)
 select REPEAT('xx', 2147483648)
 ----
 <REGEX>:.*maximum supported string size.*

@@ -94,13 +94,13 @@ SELECT parse_path('/\\/', 'both_slash');
 {/}
 
 # test incorrect usage
-statement error
+statement error (42883)
 SELECT parse_path();
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_path()'. You might need to add explicit type casts.<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT parse_path('/path/to', true, 'system');
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_path(STRING_LITERAL, BOOLEAN, STRING_LITERAL)'.<slt:ignore>
@@ -196,13 +196,13 @@ SELECT parse_dirname('', '');
 (empty)
 
 # test incorrect usage
-statement error
+statement error (42883)
 SELECT parse_dirname();
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_dirname()'.<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT parse_dirname('/path/to', true, 'system');
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_dirname(STRING_LITERAL, BOOLEAN, STRING_LITERAL)'.<slt:ignore>
@@ -298,13 +298,13 @@ SELECT parse_dirpath('', '');
 (empty)
 
 # test incorrect usage
-statement error
+statement error (42883)
 SELECT parse_dirpath();
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_dirpath()'.<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT parse_dirpath('/path/to', true, 'system');
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_dirpath(STRING_LITERAL, BOOLEAN, STRING_LITERAL)'.<slt:ignore>
@@ -463,22 +463,22 @@ SELECT parse_filename('');
 (empty)
 
 # test incorrect usage
-statement error
+statement error (42883)
 SELECT parse_filename(true);
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_filename(BOOLEAN)'.<slt:ignore>
 
 
-statement error
+statement error (42883)
 SELECT parse_filename('path/to/file.csv', 'system', true);
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_filename(STRING_LITERAL, STRING_LITERAL, BOOLEAN)'.<slt:ignore>
 
 
-statement error Could not convert string 'system' to BOOL
+statement error (22P02) Could not convert string 'system' to BOOL
 SELECT parse_filename('path/to/file.csv', 'system', 'true');
 
-statement error
+statement error (42883)
 SELECT parse_filename();
 ----
 <slt:ignore>No function matches the given name and argument types 'parse_filename()'.<slt:ignore>

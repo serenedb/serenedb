@@ -163,7 +163,7 @@ id	a	s
 2009	7	again
 
 
-statement error
+statement error (23502)
 UPDATE up SET n = NULL WHERE id = 5;
 ----
 db error: ERROR: NOT NULL constraint failed: up.n
@@ -347,7 +347,7 @@ UPDATE up SET a = -6 WHERE id = 20;
 
 
 connection up_first
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -369,7 +369,7 @@ DELETE FROM up WHERE id = 21;
 
 
 connection up_first
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -391,7 +391,7 @@ UPDATE up SET a = 1 WHERE id = 22;
 
 
 connection up_first
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -463,7 +463,7 @@ UPDATE up SET a = 4 WHERE id IN (40, 44);
 
 
 connection up_first
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -505,7 +505,7 @@ UPDATE up SET a = 8 WHERE id IN (60, 62, 64);
 
 
 connection up_first
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -577,7 +577,7 @@ segments
 
 
 connection up_first
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: could not serialize access due to concurrent update

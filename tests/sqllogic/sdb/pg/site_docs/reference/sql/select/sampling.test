@@ -75,7 +75,7 @@ FROM readings TABLESAMPLE bernoulli(10);
 
 # DOCS_TEST: rows_need_reservoir
 # DOCS_TEST_BODY
-query error db error: ERROR: Sample method Bernoulli cannot be used with a discrete sample count, either switch to reservoir sampling or use a sample_size
+query error (2202H) db error: ERROR: Sample method Bernoulli cannot be used with a discrete sample count, either switch to reservoir sampling or use a sample_size
 SELECT *
 FROM readings
 USING SAMPLE 10 ROWS (bernoulli);

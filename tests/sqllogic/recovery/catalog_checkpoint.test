@@ -167,7 +167,7 @@ count
 
 # The edges came back with the definitions, so RESTRICT still refuses.
 connection after_checkpoint
-statement error
+statement error (2BP01)
 DROP TABLE ckp.t;
 ----
 db error: ERROR: cannot drop table ckp.t because other objects depend on it
@@ -538,7 +538,7 @@ SELECT setval('ckp_seq_window.s', 899);
 
 
 connection after_seq_window
-statement error
+statement error (2200H)
 SELECT nextval('ckp_seq_window.s');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "s" (900)
@@ -625,7 +625,7 @@ count
 
 # RESTRICT still refuses: the index-to-dictionary edge came back with them.
 connection after_dict_window
-statement error
+statement error (2BP01)
 DROP TEXT SEARCH DICTIONARY ckp_dict_window.d;
 ----
 db error: ERROR: cannot drop text search dictionary d because other objects depend on it

@@ -29,7 +29,7 @@ a	b
 
 # The NOT NULL constraint still enforces after restart.
 connection after_crash
-statement error
+statement error (23502)
 INSERT INTO pudge VALUES (2, NULL);
 
 connection after_crash

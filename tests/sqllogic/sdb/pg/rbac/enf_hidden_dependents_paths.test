@@ -71,7 +71,7 @@ CREATE VIEW hdp_priv.hdp_v_fn AS SELECT hdp_s.hdp_f(1) AS v;
 
 
 connection c_owner user=hdp_owner password=hdp_pw
-statement error
+statement error (2BP01)
 ALTER TABLE hdp_s.hdp_t DROP COLUMN b;
 ----
 db error: ERROR: cannot drop column b of table hdp_s.hdp_t because other objects depend on it
@@ -80,7 +80,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection c_owner user=hdp_owner password=hdp_pw
-statement error
+statement error (2BP01)
 DROP TABLE hdp_s.hdp_t, hdp_s.hdp_t2;
 ----
 db error: ERROR: cannot drop desired object(s) because other objects depend on them
@@ -89,7 +89,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 connection c_owner user=hdp_owner password=hdp_pw
-statement error
+statement error (2BP01)
 CREATE OR REPLACE FUNCTION hdp_s.hdp_f(x INTEGER) RETURNS TEXT LANGUAGE SQL AS 'SELECT ''t''';
 ----
 db error: ERROR: Cannot alter entry "hdp_f" because there are entries that depend on it.

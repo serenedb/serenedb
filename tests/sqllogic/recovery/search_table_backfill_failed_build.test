@@ -27,7 +27,7 @@ statement ok
 SET sdb_faults = 'SearchIncludeFetchFault';
 
 
-statement error
+statement error (XX000)
 CREATE INDEX bff_idx ON bff USING inverted (tag);
 ----
 db error: ERROR: intentional debug error

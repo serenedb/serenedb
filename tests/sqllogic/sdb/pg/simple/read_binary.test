@@ -44,7 +44,7 @@ a.bin	10000
 b.bin	20000
 
 
-statement error read_binary needs the columns of the file
+statement error (22023) read_binary needs the columns of the file
 SELECT * FROM read_binary('${__TEST_DIR__}/read_binary_a.bin');
 
 
@@ -56,7 +56,7 @@ statement count 100
 COPY narrow TO '${__TEST_DIR__}/read_binary_real.bin' (FORMAT binary);
 
 
-statement error incorrect binary data format
+statement error (22P03) incorrect binary data format
 SELECT * FROM read_binary('${__TEST_DIR__}/read_binary_real.bin', columns := {'id': 'BIGINT', 'amount': 'DOUBLE'});
 
 
@@ -151,7 +151,7 @@ id
 2
 
 
-statement error
+statement error (22021)
 SELECT id, t FROM read_binary('${__TEST_DIR__}/read_binary_bad_text.bin', columns := {'id': 'INTEGER', 't': 'TEXT'}) WHERE id = 2;
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

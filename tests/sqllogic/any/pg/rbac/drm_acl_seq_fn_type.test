@@ -63,14 +63,14 @@ GRANT CONNECT ON DATABASE postgres TO daft_vedernikoff;
 
 # The CONNECT grant makes the role a dependency of the database.
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -97,14 +97,14 @@ GRANT USAGE ON SCHEMA daft_kostya_schema TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -131,14 +131,14 @@ GRANT CREATE ON SCHEMA daft_kostya_schema TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -162,14 +162,14 @@ GRANT USAGE, CREATE ON SCHEMA daft_kostya_schema TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -196,14 +196,14 @@ GRANT USAGE ON SEQUENCE daft_clickclack_seq TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -227,14 +227,14 @@ GRANT SELECT, UPDATE ON SEQUENCE daft_clickclack_seq TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -263,14 +263,14 @@ GRANT USAGE ON SEQUENCE daft_clickclack_seq TO daft_vedernikoff WITH GRANT OPTIO
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -281,14 +281,14 @@ REVOKE GRANT OPTION FOR USAGE ON SEQUENCE daft_clickclack_seq FROM daft_vedernik
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -315,14 +315,14 @@ GRANT EXECUTE ON FUNCTION daft_mop_fn(int) TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -346,14 +346,14 @@ GRANT EXECUTE ON FUNCTION daft_mop_fn(int) TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -377,14 +377,14 @@ GRANT EXECUTE ON FUNCTION daft_mop_fn(int) TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -415,14 +415,14 @@ GRANT USAGE ON TYPE daft_iceberg_type TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -446,14 +446,14 @@ GRANT USAGE ON TYPE daft_iceberg_type TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -504,14 +504,14 @@ GRANT USAGE ON TYPE daft_iceberg_type TO daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -522,14 +522,14 @@ REVOKE CONNECT ON DATABASE postgres FROM daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -540,14 +540,14 @@ REVOKE USAGE ON SCHEMA daft_kostya_schema FROM daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -558,14 +558,14 @@ REVOKE USAGE ON SEQUENCE daft_clickclack_seq FROM daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -576,14 +576,14 @@ REVOKE EXECUTE ON FUNCTION daft_mop_fn(int) FROM daft_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE daft_vedernikoff;
 ----
 db error: ERROR: role "daft_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

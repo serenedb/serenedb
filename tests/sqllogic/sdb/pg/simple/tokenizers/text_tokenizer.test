@@ -5,13 +5,13 @@ control substitution on
 
 # --- Missing required parameter: template ---
 
-statement error is not a stage
+statement error (42601) is not a stage
 CREATE TEXT SEARCH DICTIONARY t_err1 AS 'en_US.UTF-8'
 
 
 # --- Invalid template value ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_err2 AS
     whaaat(locale := 'en_US.UTF-8')
 ----
@@ -21,14 +21,14 @@ db error: ERROR: unknown stage "whaaat"
 
 # --- Duplicate option ---
 
-statement error given more than once
+statement error (42601) given more than once
 CREATE TEXT SEARCH DICTIONARY t_err3 AS
     split_text('lower', case := 'upper')
 
 
 # --- Invalid case value ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_err4 AS
     split_text(case := 'invalid') | stem_words('en_US.UTF-8')
 ----
@@ -39,7 +39,7 @@ HINT: Text case conversion: none, lower, upper
 
 # --- Option not supported by tokenizer ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err5 AS
     generate_ngrams(locale := 'en_US.UTF-8')
 ----
@@ -48,7 +48,7 @@ HINT: known names: min_gram, max_gram, preserve_original, input_type, start_mark
 
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err6 AS
     stem_words(stopwords := ['a', 'the'])
 ----
@@ -57,7 +57,7 @@ HINT: known names: locale
 
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err7 AS
     split_text(accent := true)
 ----
@@ -66,7 +66,7 @@ HINT: known names: case, break
 
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err8 AS
     split_text(ngram_size := 5)
 ----
@@ -75,7 +75,7 @@ HINT: known names: case, break
 
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err9 AS
     normalize_tokens('en_US.UTF-8', delimiter := ',')
 ----
@@ -84,7 +84,7 @@ HINT: known names: locale, case, accent, form, keep_marks
 
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err10 AS
     collate_tokens('en_US.UTF-8', min_gram := 2)
 ----
@@ -95,21 +95,21 @@ HINT: known names: locale
 
 # --- Invalid boolean value ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err11 AS
     split_text() | normalize_tokens('en_US.UTF-8', accent := 'maybe') | stem_words('en_US.UTF-8')
 ----
 db error: ERROR: invalid value for normalize_tokens() parameter "accent": "maybe"
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err12 AS
     remove_stopwords(hex := 'perhaps')
 ----
 db error: ERROR: invalid value for remove_stopwords() parameter "hex": "perhaps"
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err13 AS
     generate_ngrams(2, 3, preserve_original := 'aaa')
 ----
@@ -123,7 +123,7 @@ CREATE TEXT SEARCH DICTIONARY t_stopwords_empty_tokens AS
     split_text() | remove_stopwords(['a', 'b']) | stem_words('en_US.UTF-8')
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_stopwords_lone_quote AS
     split_text() | remove_stopwords('a, "') | stem_words('en_US.UTF-8')
 ----
@@ -132,14 +132,14 @@ db error: ERROR: Invalid format of list of words(should be comma-separated and q
 
 # --- Invalid integer value ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err14 AS
     generate_ngrams('abc', 3)
 ----
 db error: ERROR: invalid value for generate_ngrams() parameter "min_gram": "abc"
 
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_err15 AS
     generate_ngrams(2, 'three')
 ----
@@ -148,7 +148,7 @@ db error: ERROR: invalid value for generate_ngrams() parameter "max_gram": "thre
 
 # --- Invalid threshold (out of range 0.0 to 1.0) ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_err17 AS
     classify_text(threshold := 1.5)
 ----
@@ -156,7 +156,7 @@ db error: ERROR: invalid value in "threshold" parameter. Should be in [0, 1]
 HINT: Minimum confidence score [0.0..1.0]
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_err18 AS
     classify_text(threshold := -0.1)
 ----
@@ -166,7 +166,7 @@ HINT: Minimum confidence score [0.0..1.0]
 
 # --- ts_lexize on non-existent dictionary ---
 
-query error
+query error (42704)
 SELECT ts_lexize('other_tokenizer', 'a QUICK Brown Fox');
 ----
 db error: ERROR: text search dictionary "other_tokenizer" does not exist
@@ -249,7 +249,7 @@ t
 
 
 # Non-existent dict raises -- same error as the scalar overload.
-statement error
+statement error (42704)
 SELECT ts_lexize('does_not_exist', ARRAY['Hello']);
 
 
@@ -660,7 +660,7 @@ ts_lexize
 {hello}
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY norm_bad_form AS
     normalize_tokens(form := 'nfx')
 ----
@@ -668,7 +668,7 @@ db error: ERROR: invalid value in "form" parameter
 HINT: Unicode normalization form: nfc, nfd, nfkc, nfkd, nfkc_cf
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY norm_bad_case AS
     normalize_tokens(case := 'folded')
 ----
@@ -969,7 +969,7 @@ array_length
 2
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY seg_bad_break AS
     split_text(break := 'word')
 ----
@@ -1087,7 +1087,7 @@ ts_lexize
 
 # FEATURES (norm, frequency, position, offset)
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY text_norm_feature AS
     split_text() | stem_words('en_US.UTF-8')
     WITH (norm)
@@ -1120,7 +1120,7 @@ CREATE TEXT SEARCH DICTIONARY nearest_neighbors_top_k2 AS
     find_nearest_words(model_location := '${RESOURCES}/tests/iresearch/model_cooking.bin', top_k := 2)
 
 
-statement error
+statement error (F0000)
 CREATE TEXT SEARCH DICTIONARY nearest_neighbors_no_file AS
     find_nearest_words(model_location := '${RESOURCES}/tests/iresearch/model_cookies.bin', top_k := 2)
 
@@ -1156,7 +1156,7 @@ ts_lexize
 # PIPELINE TEMPLATE
 
 # --- Invalid step template ---
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY pipe_err1 AS
     split_text(case := 'lower') | invalid_tokenizer()
 ----
@@ -1273,7 +1273,7 @@ ts_lexize
 # STORED DICTIONARIES AS STAGES
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY copy_err AS
     split_text(case := 'whaaat?') | stem_words('en_US.UTF-8')
 ----
@@ -1281,7 +1281,7 @@ db error: ERROR: invalid value in "case" parameter
 HINT: Text case conversion: none, lower, upper
 
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY copy_err AS
     t1(ngram_size := 2)
 ----
@@ -1434,7 +1434,7 @@ ts_lexize
 
 # --- OFFSET = true must be rejected for union ---
 
-statement error Unsupported index features are specified
+statement error (0A000) Unsupported index features are specified
 CREATE TEXT SEARCH DICTIONARY union_offset_err AS
     [split_text() | stem_words('en_US.UTF-8')]
     WITH (frequency, position, offset)
@@ -1442,7 +1442,7 @@ CREATE TEXT SEARCH DICTIONARY union_offset_err AS
 
 # --- OFFSET = true must be rejected for pipeline containing union ---
 
-statement error Unsupported index features are specified
+statement error (0A000) Unsupported index features are specified
 CREATE TEXT SEARCH DICTIONARY pipe_union_offset_err AS
     [split_text() | stem_words('en_US.UTF-8'), split_text_csv(' ')]
     WITH (frequency, position, offset)
@@ -1514,7 +1514,7 @@ ts_lexize
 
 # --- Error: empty union (no tokenizer<N>_ children) ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY union_empty_err AS
     []
     WITH (frequency)
@@ -1522,13 +1522,13 @@ CREATE TEXT SEARCH DICTIONARY union_empty_err AS
 
 # --- Error: empty union ---
 
-statement error a list stage must hold analyzers
+statement error (42601) a list stage must hold analyzers
 CREATE TEXT SEARCH DICTIONARY union_sparse AS [] WITH (frequency, position)
 
 
 # --- Error: invalid child template ---
 
-statement error db error: ERROR: unknown stage "nonexistent_type"
+statement error (22023) db error: ERROR: unknown stage "nonexistent_type"
 CREATE TEXT SEARCH DICTIONARY union_badchild AS
     [nonexistent_type()]
     WITH (frequency)
@@ -1536,7 +1536,7 @@ CREATE TEXT SEARCH DICTIONARY union_badchild AS
 
 # --- Error: missing required child option (delimiter without delimiter=) ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY union_missing_opt AS
     [split_text_csv()]
     WITH (frequency)
@@ -1574,7 +1574,7 @@ CREATE TEXT SEARCH DICTIONARY wildcard_text_base AS
 
 # --- Invalid: ngram_size=1 (below minimum 2) ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_ngram1 AS
     generate_wildcard_ngrams(split_text_csv(' '), 1)
 ----
@@ -1584,7 +1584,7 @@ HINT: N-gram size for wildcard prefix indexing (minimum 2)
 
 # --- Invalid: ngram_size=0 ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_ngram0 AS
     generate_wildcard_ngrams(split_text_csv(' '), 0)
 ----
@@ -1594,7 +1594,7 @@ HINT: N-gram size for wildcard prefix indexing (minimum 2)
 
 # --- Invalid: ngram_size not an integer ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_ngram_str AS
     generate_wildcard_ngrams(split_text_csv(' '), 'three')
 ----
@@ -1603,7 +1603,7 @@ db error: ERROR: invalid value for generate_wildcard_ngrams() parameter "ngram_s
 
 # --- Invalid: option not applicable to wildcard ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_option AS
     generate_wildcard_ngrams(split_text_csv(' '), 3, locale := 'en_US.UTF-8')
 ----
@@ -1613,13 +1613,13 @@ HINT: known names: ngram_size
 
 # --- Invalid: missing required tokenizer_template ---
 
-statement error requires a nested analyzer as its first argument
+statement error (42601) requires a nested analyzer as its first argument
 CREATE TEXT SEARCH DICTIONARY wildcard_no_analyzer AS generate_wildcard_ngrams(3)
 
 
 # --- Invalid: inner tokenizer missing its required option (delimiter without delimiter param) ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY wildcard_bad_inner AS
     generate_wildcard_ngrams(split_text_csv(), 3)
 ----
@@ -1712,21 +1712,21 @@ x\\377
 # latitude / longitude must be both set or both empty -- empty is the
 # array-mode default; half-set is ambiguous and rejected at CREATE time.
 
-statement error 'latitude' and 'longitude' must be both set or both left empty
+statement error (22023) 'latitude' and 'longitude' must be both set or both left empty
 CREATE TEXT SEARCH DICTIONARY t_gp_err1 AS
     encode_geopoint(longitude := 'lng')
 
 
 # --- Error: half-set (latitude without longitude) ---
 
-statement error 'latitude' and 'longitude' must be both set or both left empty
+statement error (22023) 'latitude' and 'longitude' must be both set or both left empty
 CREATE TEXT SEARCH DICTIONARY t_gp_err2 AS
     encode_geopoint('lat')
 
 
 # --- Error: invalid integer for max_cells ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_gp_err3 AS
     encode_geopoint('lat', 'lng', max_cells := 'many')
 ----
@@ -1735,7 +1735,7 @@ db error: ERROR: invalid value for encode_geopoint() parameter "max_cells": "man
 
 # --- Error: invalid boolean for optimize_for_space ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_gp_err4 AS
     encode_geopoint('lat', 'lng', optimize_for_space := 'perhaps')
 ----
@@ -1744,7 +1744,7 @@ db error: ERROR: invalid value for encode_geopoint() parameter "optimize_for_spa
 
 # --- Error: option not applicable to geopoint ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_gp_err5 AS
     encode_geopoint('lat', 'lng', locale := 'en_US.UTF-8')
 ----
@@ -1754,7 +1754,7 @@ HINT: known names: latitude, longitude, max_cells, min_level, max_level, level_m
 
 # --- Error: geo analyzers do not support index features ---
 
-statement error Unsupported index features are specified
+statement error (0A000) Unsupported index features are specified
 CREATE TEXT SEARCH DICTIONARY t_gp_err6 AS
     encode_geopoint('lat', 'lng')
     WITH (frequency)
@@ -1813,7 +1813,7 @@ count
 
 # --- Error: invalid type value ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_gj_err1 AS
     encode_geojson(type := 'invalid')
 ----
@@ -1823,7 +1823,7 @@ HINT: GeoJson shape type: shape, centroid, point
 
 # --- Error: invalid coding value ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_gj_err2 AS
     encode_geojson(coding := 'binary')
 ----
@@ -1833,7 +1833,7 @@ HINT: Encoding format: source, s2point, s2latlngf64, s2latlngu32
 
 # --- Error: vpack coding is not exposed via SQL ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY t_gj_err_vpack AS
     encode_geojson(coding := 'vpack')
 ----
@@ -1843,7 +1843,7 @@ HINT: Encoding format: source, s2point, s2latlngf64, s2latlngu32
 
 # --- Error: option not applicable to geojson ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY t_gj_err3 AS
     encode_geojson(locale := 'en_US.UTF-8')
 ----
@@ -1853,7 +1853,7 @@ HINT: known names: type, coding, max_cells, min_level, max_level, level_mod, opt
 
 # --- Error: geo analyzers do not support index features ---
 
-statement error Unsupported index features are specified
+statement error (0A000) Unsupported index features are specified
 CREATE TEXT SEARCH DICTIONARY t_gj_err4 AS
     encode_geojson()
     WITH (frequency)
@@ -1952,7 +1952,7 @@ count
 
 # HELP
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY a AS keyword() WITH (help);
 ----
 db error: ERROR: 

@@ -9,7 +9,7 @@ public
 statement ok
 CREATE SCHEMA test
 
-statement error
+statement error (42P06)
 CREATE SCHEMA test
 ----
 db error: ERROR: <slt:ignore>"test" already exists<slt:ignore>
@@ -28,7 +28,7 @@ CREATE TABLE test.test(i int)
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP SCHEMA test
 ----
 db error: ERROR: cannot drop schema test because other objects depend on it
@@ -46,7 +46,7 @@ public
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP SCHEMA test
 ----
 db error: ERROR: cannot drop schema test because other objects depend on it
@@ -58,7 +58,7 @@ statement ok
 DROP SCHEMA test CASCADE
 
 
-statement error
+statement error (3F000)
 DROP SCHEMA test
 ----
 db error: ERROR: <slt:ignore>test<slt:ignore> does not exist<slt:ignore>

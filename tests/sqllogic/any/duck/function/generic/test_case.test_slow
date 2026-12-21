@@ -80,7 +80,7 @@ NULL
 NULL
 
 # fail case on types that can't be cast to boolean
-statement error
+statement error (22P02)
 SELECT CASE WHEN 'hello' THEN b ELSE a END FROM test
 
 # but only when cast cannot be performed

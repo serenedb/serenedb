@@ -91,20 +91,20 @@ region=us/other_col=us-east-1	{3}
 val1/val2	{1,4}
 
 # || propagates NULL
-statement error PARTITION_PATH evaluated to NULL for partition region=us, other_col=NULL
+statement error (22004) PARTITION_PATH evaluated to NULL for partition region=us, other_col=NULL
 COPY regions TO '${__TEST_DIR__}/partition_path_multi_case_null' (FORMAT parquet, PARTITION_BY (region, other_col),
 PARTITION_PATH 'region=' || region || '/other_col=' || other_col);
 
 # partitions cannot share a directory
-statement error in the same directory "all"
+statement error (22023) in the same directory "all"
 COPY sales TO '${__TEST_DIR__}/partition_path_const' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH 'all');
 
 # every partition needs a directory of its own, so the path cannot be empty
-statement error PARTITION_PATH evaluated to an empty path for partition region=eu
+statement error (22023) PARTITION_PATH evaluated to an empty path for partition region=eu
 COPY (FROM sales WHERE region = 'eu') TO '${__TEST_DIR__}/partition_path_empty' (FORMAT parquet, PARTITION_BY (region),
 PARTITION_PATH '');
 
-statement error PARTITION_PATH evaluated to an empty path for partition
+statement error (22023) PARTITION_PATH evaluated to an empty path for partition
 COPY sales TO '${__TEST_DIR__}/partition_path_empty_dot' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH './');
 
 # a partition directory can be nested inside the directory of another partition
@@ -348,63 +348,63 @@ ORDER BY dir;
 a	1	(a)
 
 # errors
-statement error PARTITION_PATH requires PARTITION_BY
+statement error (22023) PARTITION_PATH requires PARTITION_BY
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_PATH 'dir');
 
-statement error PARTITION_PATH expects an expression
+statement error (42601) PARTITION_PATH expects an expression
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH);
 
 # a parenthesized value is parsed as an ORDER BY list, which may only hold a single expression without modifiers
-statement error PARTITION_PATH expects a single expression
+statement error (42601) PARTITION_PATH expects a single expression
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH (region, region));
 
-statement error PARTITION_PATH expects a single expression
+statement error (42601) PARTITION_PATH expects a single expression
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH (region DESC));
 
-statement error Column "id" referenced in PARTITION_PATH is not a PARTITION_BY column
+statement error (42P10) Column "id" referenced in PARTITION_PATH is not a PARTITION_BY column
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH id::VARCHAR);
 
-statement error Column "nonexistent" referenced in PARTITION_PATH is not a PARTITION_BY column
+statement error (42P10) Column "nonexistent" referenced in PARTITION_PATH is not a PARTITION_BY column
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH nonexistent);
 
 # a qualified reference to a partition column is not supported
-statement error
+statement error (42P10)
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH sales.region);
 ----
 <slt:ignore>Column "sales.region" referenced in PARTITION_PATH is not a PARTITION_BY column<slt:ignore>
 
 
-statement error
+statement error (42P10)
 COPY structs TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (p), PARTITION_PATH p.x);
 ----
 <slt:ignore>Column "p.x" referenced in PARTITION_PATH is not a PARTITION_BY column<slt:ignore>
 
 
-statement error aggregate functions are not allowed in PARTITION_PATH
+statement error (42803) aggregate functions are not allowed in PARTITION_PATH
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH max(region));
 
-statement error window functions are not allowed in PARTITION_PATH
+statement error (42P20) window functions are not allowed in PARTITION_PATH
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH row_number() OVER ());
 
-statement error cannot use subquery in PARTITION_PATH
+statement error (0A000) cannot use subquery in PARTITION_PATH
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH (SELECT 'dir'));
 
-statement error lambda functions are not allowed in PARTITION_PATH
+statement error (0A000) lambda functions are not allowed in PARTITION_PATH
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH list_transform([region], lambda x: upper(x))[1]);
 
-statement error Can't combine HIVE_FILE_PATTERN and PARTITION_PATH
+statement error (42601) Can't combine HIVE_FILE_PATTERN and PARTITION_PATH
 COPY sales TO '${__TEST_DIR__}/partition_path_error' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH 'dir', HIVE_FILE_PATTERN false);
 
-statement error Option partition_path is not supported for reading
+statement error (0A000) Option partition_path is not supported for reading
 COPY sales FROM '${__TEST_DIR__}/partition_path_error.csv' (PARTITION_PATH 'dir');
 
-statement error PARTITION_PATH evaluated to NULL for partition region=NULL
+statement error (22004) PARTITION_PATH evaluated to NULL for partition region=NULL
 COPY sales TO '${__TEST_DIR__}/partition_path_error_null' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH region);
 
-statement error PARTITION_PATH must be relative to the COPY target
+statement error (22023) PARTITION_PATH must be relative to the COPY target
 COPY sales TO '${__TEST_DIR__}/partition_path_error_absolute' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH '${__TEST_DIR__}/' || coalesce(region, 'none'));
 
-statement error
+statement error (22023)
 COPY sales TO '${__TEST_DIR__}/partition_path_error_parent' (FORMAT parquet, PARTITION_BY (region), PARTITION_PATH '../' || coalesce(region, 'none'));
 ----
 <slt:ignore>PARTITION_PATH cannot contain ".."<slt:ignore>

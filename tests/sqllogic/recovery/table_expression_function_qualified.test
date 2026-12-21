@@ -78,7 +78,7 @@ INSERT INTO tefq_t VALUES (2, 2);
 
 
 connection restarted_db database=tefq_db
-statement error
+statement error (23514)
 INSERT INTO tefq_t VALUES (3, -3);
 ----
 db error: ERROR: CHECK constraint failed on table "tefq_t" with expression <slt:ignore>

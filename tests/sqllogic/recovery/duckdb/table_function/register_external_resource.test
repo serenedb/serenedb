@@ -29,33 +29,33 @@ SELECT name, uri, attached_db_type, handle FROM sdb_external_resources() WHERE n
 r2	NULL	NULL	{"(id,def)"}
 
 # A name is claimed by its first registration.
-statement error
+statement error (42710)
 CALL register_external_resource('mock@local', 'r1', MAP {'id': 'other'});
 ----
 <REGEX>:.*already registered.*
 
 
 # name and type are both required.
-statement error
+statement error (22023)
 CALL register_external_resource('mock@local', '', MAP {'id': 'x'});
 ----
 <REGEX>:.*must have a name.*
 
 
-statement error
+statement error (22023)
 CALL register_external_resource('', 'r3', MAP {'id': 'x'});
 ----
 <REGEX>:.*a type is required.*
 
 
 # NULL is rejected up front: it would otherwise reach StringValue::Get and surface as an internal error.
-statement error
+statement error (22004)
 CALL register_external_resource(NULL, 'r3', MAP {'id': 'x'});
 ----
 <REGEX>:.*must not be NULL.*
 
 
-statement error
+statement error (22004)
 CALL register_external_resource('mock@local', NULL, MAP {'id': 'x'});
 ----
 <REGEX>:.*must not be NULL.*
@@ -91,7 +91,7 @@ SELECT count(*) FROM sdb_external_resources();
 1
 
 # Deregistering an unknown name is an error.
-statement error
+statement error (42704)
 CALL deregister_external_resource('nope');
 ----
 <REGEX>:.*not registered.*

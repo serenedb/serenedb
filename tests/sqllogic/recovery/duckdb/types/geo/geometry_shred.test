@@ -4,7 +4,7 @@ control comparemode duckdb
 control substitution on
 
 # serened has no setting geometry_minimum_shredding_size: its docs on settings list none
-statement error
+statement error (42704)
 SET geometry_minimum_shredding_size = 0;
 ----
 db error: ERROR: unrecognized configuration parameter "geometry_minimum_shredding_size"

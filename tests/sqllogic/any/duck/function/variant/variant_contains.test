@@ -341,13 +341,13 @@ ORDER BY ALL;
 1	2048
 
 # Incorrect parameter counts should produce binder errors.
-statement error
+statement error (42883)
 SELECT variant_contains(1::VARIANT);
 ----
 <REGEX>:.*No function matches.*variant_contains.*
 
 
-statement error
+statement error (42883)
 SELECT variant_contains(1::VARIANT, 1::VARIANT, 1::VARIANT);
 ----
 <REGEX>:.*No function matches.*variant_contains.*

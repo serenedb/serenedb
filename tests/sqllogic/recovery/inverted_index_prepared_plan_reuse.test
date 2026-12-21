@@ -66,7 +66,7 @@ CHECKPOINT;
 statement ok
 SET sdb_faults = 'connector::ScanBind';
 
-statement error
+statement error (XX000)
 EXECUTE pru_knn(3, [150, 0]::FLOAT[2], 2);
 ----
 db error: ERROR: intentional debug error

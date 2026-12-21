@@ -23,13 +23,13 @@ v
 statement ok
 ALTER DOMAIN d_sd DROP DEFAULT;
 
-statement error
+statement error (23502)
 INSERT INTO t_sd (id) VALUES (1);
 
 statement ok
 CREATE TYPE e_not_dom AS ENUM ('a');
 
-statement error db error: ERROR: e_not_dom is not a domain
+statement error (42809) db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom SET DEFAULT 'a';
 
 # SET SCHEMA and OWNER TO take only a domain too. A domain moved to another schema keeps its checks.
@@ -37,10 +37,10 @@ ALTER DOMAIN e_not_dom SET DEFAULT 'a';
 statement ok
 CREATE SCHEMA s_dom_move;
 
-statement error db error: ERROR: e_not_dom is not a domain
+statement error (42809) db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom SET SCHEMA s_dom_move;
 
-statement error db error: ERROR: e_not_dom is not a domain
+statement error (42809) db error: ERROR: e_not_dom is not a domain
 ALTER DOMAIN e_not_dom OWNER TO CURRENT_USER;
 
 statement ok
@@ -58,7 +58,7 @@ CREATE TABLE t_move (v s_dom_move.d_move);
 statement ok
 INSERT INTO t_move VALUES (1);
 
-statement error db error: ERROR: value for domain (s_dom_move\.)?d_move violates check constraint "d_move_check"
+statement error (23514) db error: ERROR: value for domain (s_dom_move\.)?d_move violates check constraint "d_move_check"
 INSERT INTO t_move VALUES (-1);
 
 query
@@ -82,7 +82,7 @@ INSERT INTO t_email VALUES ('a@b.com');
 statement ok
 ALTER DOMAIN email_add ADD CONSTRAINT c CHECK (length(VALUE) > 10) NOT VALID;
 
-statement error db error: ERROR: value for domain email_add violates check constraint "c"
+statement error (23514) db error: ERROR: value for domain email_add violates check constraint "c"
 INSERT INTO t_email VALUES ('b@a.com');
 
 query
@@ -98,7 +98,7 @@ CREATE DOMAIN d_add AS text
     NOT NULL
     CHECK(length(VALUE) > 0);
 
-statement error
+statement error (42710)
 ALTER DOMAIN d_add ADD CONSTRAINT nonempty CHECK (VALUE LIKE '%@%') NOT VALID;
 
 # A row a NOT VALID constraint lets stay is still updated when the statement does not write its domain column.
@@ -121,7 +121,7 @@ UPDATE t_nv SET w = 1;
 statement count 1
 INSERT INTO t_nv VALUES (1, 3, 9) ON CONFLICT (id) DO UPDATE SET w = excluded.w;
 
-statement error
+statement error (23514)
 UPDATE t_nv SET v = -1;
 ----
 db error: ERROR: value for domain d_nv violates check constraint "d_nv_pos"
@@ -139,7 +139,7 @@ statement ok
 CREATE DOMAIN d_drop AS text
     CONSTRAINT nonempty CHECK(length(VALUE) > 0);
 
-statement error
+statement error (42704)
 ALTER DOMAIN d_drop DROP CONSTRAINT missed;
 
 statement ok
@@ -177,19 +177,19 @@ id	v
 statement ok
 CREATE DOMAIN d_rc AS int4 CONSTRAINT pos CHECK (VALUE > 0);
 
-statement error
+statement error (42710)
 ALTER DOMAIN d_rc RENAME CONSTRAINT pos TO pos;
 
 statement ok
 ALTER DOMAIN d_rc RENAME CONSTRAINT pos TO positive;
 
-statement error
+statement error (42704)
 ALTER DOMAIN d_rc DROP CONSTRAINT pos;
 
 statement ok
 ALTER DOMAIN d_rc DROP CONSTRAINT positive;
 
-statement error
+statement error (42704)
 ALTER DOMAIN d_rc RENAME CONSTRAINT none TO pos;
 
 # RENAME TO: the old name is gone, columns follow the new one.
@@ -200,7 +200,7 @@ CREATE DOMAIN d_rn_old AS int4;
 statement ok
 ALTER DOMAIN d_rn_old RENAME TO d_rn_new;
 
-statement error
+statement error (42704)
 SELECT 1::d_rn_old;
 
 query
@@ -219,7 +219,7 @@ statement count 1
 INSERT INTO t_rn VALUES (1);
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 ALTER DOMAIN d_rn_tab RENAME TO d_rn_tab2;
 ----
 db error: ERROR: Cannot alter entry "d_rn_tab" because there are entries that depend on it.
@@ -252,10 +252,10 @@ INSERT INTO dom_alt_t VALUES (1, -1);
 statement ok
 ALTER DOMAIN dom_alt ADD CONSTRAINT dom_alt_pos CHECK (VALUE > 0) NOT VALID;
 
-statement error
+statement error (23514)
 SELECT (-5)::dom_alt;
 
-statement error
+statement error (23514)
 INSERT INTO dom_alt_t VALUES (2, -2);
 
 statement ok
@@ -268,7 +268,7 @@ id	v
 1	-1
 3	3
 
-statement error
+statement error (42710)
 ALTER DOMAIN dom_alt ADD CONSTRAINT dom_alt_pos CHECK (VALUE < 100) NOT VALID;
 
 statement ok
@@ -277,10 +277,10 @@ ALTER DOMAIN dom_alt ADD CHECK (VALUE < 100) NOT VALID;
 statement ok
 ALTER DOMAIN dom_alt ADD CHECK (VALUE <> 50) NOT VALID;
 
-statement error
+statement error (23514)
 SELECT 100::dom_alt;
 
-statement error
+statement error (23514)
 SELECT 50::dom_alt;
 
 statement ok
@@ -295,13 +295,13 @@ v
 statement ok
 ALTER DOMAIN dom_alt RENAME CONSTRAINT dom_alt_check TO dom_alt_lt;
 
-statement error
+statement error (42704)
 ALTER DOMAIN dom_alt RENAME CONSTRAINT dom_alt_check TO dom_alt_other;
 
-statement error
+statement error (42710)
 ALTER DOMAIN dom_alt RENAME CONSTRAINT dom_alt_lt TO dom_alt_pos;
 
-statement error
+statement error (42704)
 ALTER DOMAIN dom_alt DROP CONSTRAINT dom_alt_check;
 
 statement ok
@@ -316,7 +316,7 @@ SELECT 100::dom_alt AS v;
 v
 100
 
-statement error
+statement error (23514)
 SELECT 0::dom_alt;
 
 statement ok
@@ -356,7 +356,7 @@ id	v
 statement ok
 CREATE DOMAIN dom_alt_nn AS int4 NOT NULL;
 
-statement error
+statement error (23502)
 SELECT NULL::dom_alt_nn;
 
 statement ok
@@ -380,13 +380,13 @@ SELECT 7::dom_alt_new AS v;
 v
 7
 
-statement error
+statement error (42704)
 SELECT 7::dom_alt_old;
 
 statement ok
 CREATE TYPE dom_alt_enum AS ENUM ('a', 'b');
 
-statement error
+statement error (42809)
 ALTER DOMAIN dom_alt_enum DROP DEFAULT;
 
 statement ok
@@ -419,10 +419,10 @@ v
 statement ok
 ALTER DOMAIN dom_alt_prep ADD CONSTRAINT dom_alt_prep_pos CHECK (VALUE > 0) NOT VALID;
 
-statement error
+statement error (23514)
 EXECUTE dom_alt_p1(-1);
 
-statement error
+statement error (23514)
 EXECUTE dom_alt_p2(-1);
 
 statement ok
@@ -452,13 +452,13 @@ ALTER DOMAIN d_dfd ADD CONSTRAINT d_dfd_pos CHECK (f_dfd_check(VALUE)) NOT VALID
 statement ok
 ALTER DOMAIN d_dfd SET DEFAULT f_dfd_default();
 
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfd_check(int4);
 
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfd_default();
 
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfd_keep(int4);
 
 statement ok
@@ -467,7 +467,7 @@ ALTER DOMAIN d_dfd DROP CONSTRAINT d_dfd_pos;
 statement ok
 DROP FUNCTION f_dfd_check(int4);
 
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfd_keep(int4);
 
 statement ok
@@ -476,7 +476,7 @@ ALTER DOMAIN d_dfd DROP DEFAULT;
 statement ok
 DROP FUNCTION f_dfd_default();
 
-statement error
+statement error (2BP01)
 DROP FUNCTION f_dfd_keep(int4);
 
 statement ok
@@ -502,10 +502,10 @@ ALTER DOMAIN d_dfd_enum SET DEFAULT 'a';
 statement ok
 ALTER DOMAIN d_dfd_over SET DEFAULT 1;
 
-statement error
+statement error (2BP01)
 DROP TYPE e_dfd;
 
-statement error
+statement error (2BP01)
 DROP DOMAIN d_dfd;
 
 statement ok
@@ -517,7 +517,7 @@ CREATE DOMAIN d_dfd_arr AS e_dfd_arr[];
 statement ok
 ALTER DOMAIN d_dfd_arr ADD CONSTRAINT d_dfd_arr_nn CHECK (VALUE IS NOT NULL) NOT VALID;
 
-statement error
+statement error (2BP01)
 DROP TYPE e_dfd_arr;
 
 # A virtual generated column cannot have a domain type, nor an array of one. A stored one can, and its
@@ -526,22 +526,22 @@ DROP TYPE e_dfd_arr;
 statement ok
 CREATE DOMAIN d_val_gen AS int4 CHECK (VALUE <> 13);
 
-statement error db error: ERROR: virtual generated column "g" cannot have a domain type
+statement error (0A000) db error: ERROR: virtual generated column "g" cannot have a domain type
 CREATE TABLE t_val_gen_v (x int4, g d_val_gen GENERATED ALWAYS AS (x + 1) VIRTUAL);
 
-statement error db error: ERROR: virtual generated column "g" cannot have a domain type
+statement error (0A000) db error: ERROR: virtual generated column "g" cannot have a domain type
 CREATE TABLE t_val_gen_va (x int4, g d_val_gen[] GENERATED ALWAYS AS (ARRAY[x]) VIRTUAL);
 
 statement ok
 CREATE TABLE t_val_gen_add (x int4);
 
-statement error
+statement error (0A000)
 ALTER TABLE t_val_gen_add ADD COLUMN g d_val_gen GENERATED ALWAYS AS (x) VIRTUAL;
 
 statement ok
 CREATE TABLE t_val_gen_s (x int4, g d_val_gen GENERATED ALWAYS AS (x + 1) STORED);
 
-statement error db error: ERROR: value for domain d_val_gen violates check constraint "d_val_gen_check"
+statement error (23514) db error: ERROR: value for domain d_val_gen violates check constraint "d_val_gen_check"
 INSERT INTO t_val_gen_s (x) VALUES (12);
 
 statement ok

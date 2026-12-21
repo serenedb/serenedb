@@ -75,11 +75,11 @@ statement ok
 COMMIT;
 
 
-statement error cannot drop type rr2b.mood because other objects depend on it
+statement error (2BP01) cannot drop type rr2b.mood because other objects depend on it
 DROP TYPE rr2b.mood;
 
 
-statement error cannot drop table rr2b.y because other objects depend on it
+statement error (2BP01) cannot drop table rr2b.y because other objects depend on it
 DROP TABLE rr2b.y;
 
 
@@ -91,7 +91,7 @@ statement ok
 INSERT INTO rr2b.z VALUES ('ok', 1);
 
 
-statement error insert or update on table "z" violates foreign key constraint
+statement error (23503) insert or update on table "z" violates foreign key constraint
 INSERT INTO rr2b.z VALUES ('meh', 2);
 
 
@@ -283,7 +283,7 @@ ALTER TABLE rr6 RENAME TO rr6b;
 
 
 connection s2
-statement error
+statement error (55006)
 CREATE INDEX rr6_i ON rr6 (a);
 ----
 db error: ERROR: table "rr6" is being changed by another transaction
@@ -566,17 +566,17 @@ ALTER TABLE rr1.t2 RENAME TO t3;
 
 
 connection after_crash
-statement error cannot drop type rr2b.mood because other objects depend on it
+statement error (2BP01) cannot drop type rr2b.mood because other objects depend on it
 DROP TYPE rr2b.mood;
 
 
 connection after_crash
-statement error cannot drop table rr2b.y because other objects depend on it
+statement error (2BP01) cannot drop table rr2b.y because other objects depend on it
 DROP TABLE rr2b.y;
 
 
 connection after_crash
-statement error insert or update on table "z" violates foreign key constraint
+statement error (23503) insert or update on table "z" violates foreign key constraint
 INSERT INTO rr2b.z VALUES ('meh', 2);
 
 

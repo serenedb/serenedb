@@ -41,7 +41,7 @@ statement error
 SELECT blablabla FROM pragma_table_info('integers');
 
 skipif duckdb
-statement error
+statement error (42703)
 SELECT blablabla FROM sdb_columns();
 
 # join with table function

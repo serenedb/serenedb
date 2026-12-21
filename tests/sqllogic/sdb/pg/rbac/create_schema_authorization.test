@@ -86,13 +86,13 @@ csa_babsky	csa_babsky
 csa_owned	csa_mop
 
 
-statement error
+statement error (42704)
 CREATE SCHEMA csa_nobody AUTHORIZATION csa_ghost;
 ----
 db error: ERROR: role "csa_ghost" does not exist
 
 
-statement error
+statement error (42601)
 CREATE SCHEMA;
 ----
 db error: ERROR: CREATE SCHEMA requires a schema name or AUTHORIZATION
@@ -117,7 +117,7 @@ CREATE SCHEMA csa_mine AUTHORIZATION csa_mop;
 
 # Not to a role it merely inherits from.
 connection c_ved2 user=csa_vedernikoff password=csa_vedernikoff_pw
-statement error
+statement error (42501)
 CREATE SCHEMA csa_theirs AUTHORIZATION csa_iceberg;
 ----
 db error: ERROR: must be able to SET ROLE "csa_iceberg"
@@ -142,7 +142,7 @@ csa_self	csa_vedernikoff
 
 # The owner rules the schema: babsky's schema is not vedernikoff's to drop.
 connection c_ved4 user=csa_vedernikoff password=csa_vedernikoff_pw
-statement error
+statement error (3F000)
 DROP SCHEMA csa_babsky;
 ----
 db error: ERROR: Schema with name csa_babsky does not exist!<slt:ignore>

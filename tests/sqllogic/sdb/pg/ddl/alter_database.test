@@ -9,7 +9,7 @@ statement ok
 CREATE DATABASE adb_target
 
 
-statement error
+statement error (0A000)
 ALTER DATABASE adb_target SET ALIAS TO adb_renamed
 ----
 db error: ERROR: renaming a database is not supported

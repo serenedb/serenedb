@@ -179,7 +179,7 @@ statement ok
 copy conclusions from '${TEST_RESOURCES}/duckdb/data/json/top_level_array.json'
 
 # doesn't work if we disable auto-detection
-statement error
+statement error (22P02)
 copy conclusions from '${TEST_RESOURCES}/duckdb/data/json/top_level_array.json' (AUTO_DETECT FALSE)
 
 statement ok
@@ -196,7 +196,7 @@ cancelled
 cancelled
 
 # same with ARRAY FALSE
-statement error
+statement error (22P02)
 copy conclusions from '${TEST_RESOURCES}/duckdb/data/json/top_level_array.json' (ARRAY FALSE)
 
 # we can also write JSON arrays instead of newline-delimited
@@ -218,7 +218,7 @@ select * from read_json_auto('${__TEST_DIR__}/my.json', format='array')
 9
 
 # compression stuff (cannot be empty)
-statement error
+statement error (42601)
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.json' (COMPRESSION)
 
 statement ok

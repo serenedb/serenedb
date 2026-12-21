@@ -68,7 +68,7 @@ select
 ----
 {4,4,3,3,2,2,1,1}
 
-statement error Referenced table "x" not found
+statement error (42P01) Referenced table "x" not found
 select
   array(select distinct i from t order by x.i desc) as a
 
@@ -91,21 +91,21 @@ select array(select * from unnest(['a', 'b']) as _t(u) order by if(u='a',100, 1)
 ----
 {a,b}
 
-statement error ORDER term out of range
+statement error (42P10) ORDER term out of range
 SELECT ARRAY
   (SELECT 1 UNION ALL
    SELECT 2 UNION ALL
    SELECT 3
    ORDER by -1) AS new_array;
 
-statement error ORDER term out of range
+statement error (42P10) ORDER term out of range
 SELECT ARRAY
   (SELECT 1 UNION ALL
    SELECT 2 UNION ALL
    SELECT 3
    ORDER by 2) AS new_array;
 
-statement error ORDER BY non-integer literal has no effect
+statement error (42601) ORDER BY non-integer literal has no effect
 SELECT ARRAY
   (SELECT 1 UNION ALL
    SELECT 2 UNION ALL

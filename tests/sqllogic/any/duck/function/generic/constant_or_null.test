@@ -25,8 +25,8 @@ NULL
 NULL
 NULL
 
-statement error
+statement error (42883)
 SELECT constant_or_null(1);
 
-statement error
+statement error (42883)
 SELECT constant_or_null();

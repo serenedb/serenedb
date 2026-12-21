@@ -83,7 +83,7 @@ ord	e
 
 # GRANT USAGE ON a built-in TYPE: PG mutates pg_type.typacl, SereneDB refuses.
 onlyif serenedb
-statement error
+statement error (42501)
 GRANT USAGE ON TYPE int4 TO catacl_vedernikoff;
 ----
 db error: ERROR: Cannot alter entry "int4" because it is an internal system entry

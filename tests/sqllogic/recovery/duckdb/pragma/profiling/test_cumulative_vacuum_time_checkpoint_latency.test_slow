@@ -4,7 +4,7 @@ control comparemode duckdb
 control substitution on
 
 # serened has no PRAGMA disable_checkpoint_on_shutdown, which its PRAGMA list in docs/reference/settings.md leaves out
-statement error
+statement error (42883)
 PRAGMA disable_checkpoint_on_shutdown;
 ----
 db error: ERROR: Pragma Function with name disable_checkpoint_on_shutdown does not exist!
@@ -15,7 +15,7 @@ statement ok
 PRAGMA disable_profiling;
 
 # serened has no max_vacuum_tasks, which its settings in docs/reference/settings.md leave out: its tables are its own
-statement error
+statement error (42704)
 SET max_vacuum_tasks = 1000;
 ----
 db error: ERROR: unrecognized configuration parameter "max_vacuum_tasks"
@@ -68,7 +68,7 @@ statement ok
 CREATE OR REPLACE TABLE single_thread_vacuum_metrics AS SELECT * FROM '${__TEST_DIR__}/single_thread_vacuum_latency.json';
 
 # serened's profile holds none of the storage.* metrics that sdb_available_metrics() lists: https://github.com/serenedb/serenedb/issues/3718
-statement error
+statement error (42P01)
 SELECT CASE
 	WHEN storage.total_vacuum_time > 0 AND storage.total_vacuum_time < storage.checkpoint_latency THEN 'true'
 	ELSE printf('single_thread vacuum=%.9f checkpoint=%.9f', storage.total_vacuum_time, storage.checkpoint_latency)

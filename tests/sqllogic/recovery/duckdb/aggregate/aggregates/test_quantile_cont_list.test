@@ -35,7 +35,7 @@ FROM quantiles
 ----
 {"2021-04-15 03:45:00+00","2021-07-28 07:30:00+00","2021-11-09 11:15:00+00"}
 
-statement error
+statement error (42883)
 SELECT quantile_cont(interval (r/100) second, [0.25, 0.5, 0.75]) FROM quantiles
 
 # single GROUP
@@ -132,20 +132,20 @@ SELECT quantile_cont(r, []) FROM quantiles
 ----
 {}
 
-statement error
+statement error (22023)
 SELECT quantile_cont(r, [-0.25, 0.5, 0.75]) FROM quantiles
 
-statement error
+statement error (42883)
 SELECT quantile_cont(r, (0.25, 0.5, 1.1)) FROM quantiles
 
-statement error
+statement error (22004)
 SELECT quantile_cont(r, [0.25, 0.5, NULL]) FROM quantiles
 
-statement error
+statement error (42703)
 SELECT quantile_cont(r, ["0.25", "0.5", "0.75"]) FROM quantiles
 
-statement error
+statement error (42883)
 SELECT quantile_cont(r::string, [0.25, 0.5, 0.75]) FROM quantiles
 
-statement error
+statement error (42883)
 SELECT quantile_cont(r, [0.25, 0.5, 0.75], 50) FROM quantiles

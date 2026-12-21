@@ -18,7 +18,7 @@ statement ok
 SET sdb_faults = 'SegmentSession::Flush';
 
 
-statement error
+statement error (XX000)
 CREATE INDEX cif_idx ON cif_t USING inverted(id) INCLUDE(value);
 ----
 db error: ERROR: intentional debug error

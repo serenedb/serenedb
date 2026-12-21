@@ -32,7 +32,7 @@ SELECT count(*), min(column0), max(column2) FROM read_csv('${TEST_RESOURCES}/duc
 ----
 20000	0	20001
 
-statement error
+statement error (22P04)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/mixed_new_line.csv', columns = {'a': 'INTEGER', 'b': 'INTEGER', 'c': 'INTEGER'}, new_line = '\r\n', header = false, strict_mode = true, delim = ',', auto_detect = false)
 ----
 <slt:ignore>The CSV Parser state machine reached an invalid state.<slt:ignore>

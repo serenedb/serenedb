@@ -168,7 +168,7 @@ CREATE INDEX jtok_idx ON jtok USING inverted ((doc->'meta') ste_words);
 statement ok
 INSERT INTO jtok VALUES (1, '{"meta":"quick fox"}');
 
-statement error
+statement error (42804)
 INSERT INTO jtok VALUES (2, '{"meta":{"a":1}}');
 ----
 db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array

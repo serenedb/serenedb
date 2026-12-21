@@ -20,14 +20,14 @@ statement ok
 CREATE MACRO number_columns() AS {'id': 'INTEGER', 'd': 'DECIMAL(18,2)', 's': 'STRUCT(d DECIMAL(38,2))', 'b': 'BIGNUM'};
 
 # serened computes a BIGNUM but can't send it to a client: https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement error (0A000)
 SELECT id, d, s, b FROM read_ndjson('${__TEST_DIR__}/numbers.ndjson', columns = number_columns()) ORDER BY id;
 ----
 db error: ERROR: Type 'BIGNUM' is not supported
 
 
 # as above
-statement error
+statement error (0A000)
 SELECT id, d, s, b FROM read_json('${__TEST_DIR__}/numbers.ndjson', columns = number_columns(), format = 'unstructured') ORDER BY id;
 ----
 db error: ERROR: Type 'BIGNUM' is not supported

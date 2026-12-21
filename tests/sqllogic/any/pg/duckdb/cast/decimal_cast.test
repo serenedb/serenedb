@@ -31,14 +31,14 @@ numeric
 9.900000000000000000000000000000000000
 
 # serened words this error as DuckDB does
-statement error
+statement error (22003)
 SELECT '9.995'::DECIMAL(4,3)::DECIMAL(3,2);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "9\.995" to type DECIMAL\(3,2\) failed: value is out of range!).*
 
 
 # as above
-statement error
+statement error (22003)
 SELECT '9.99999995'::DECIMAL(9,8)::DECIMAL(8,7);
 ----
 <REGEX>:.*(numeric field overflow|Casting value "9\.99999995" to type DECIMAL\(8,7\) failed: value is out of range!).*

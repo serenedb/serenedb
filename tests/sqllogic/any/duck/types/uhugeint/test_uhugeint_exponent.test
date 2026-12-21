@@ -23,10 +23,10 @@ select (0.00000000000000000000002e+44)::UHUGEINT;
 2000000000000000000000
 
 # overflow
-statement error
+statement error (22P02)
 select '340282366920938463463374607431768211456e0'::UHUGEINT
 
-statement error
+statement error (22P02)
 select '3.4e39'::UHUGEINT
 
 query
@@ -34,5 +34,5 @@ select '3.4e38'::UHUGEINT
 ----
 340000000000000000000000000000000000000
 
-statement error
+statement error (22P02)
 select '3.5e38'::UHUGEINT

@@ -14,7 +14,7 @@ statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=chtest' AS cherr (TYPE clickhouse);
 
 # Nonexistent table -> clean catalog error (not a connection error / hang).
-statement error
+statement error (42P01)
 SELECT * FROM cherr.chtest.no_such_table_xyz LIMIT 1;
 
 # An existing table still resolves after the miss (the cache was not poisoned).
@@ -38,16 +38,16 @@ DROP TABLE IF EXISTS cherr2.default.err_dt;
 statement ok
 CREATE TABLE cherr2.default.err_dt (id BIGINT PRIMARY KEY, d DATE, ts TIMESTAMP);
 
-statement error
+statement error (22008)
 INSERT INTO cherr2.default.err_dt VALUES (1, 'infinity'::DATE, NULL);
 
-statement error
+statement error (22008)
 INSERT INTO cherr2.default.err_dt VALUES (2, NULL, 'infinity'::TIMESTAMP);
 
 # Negative-infinity TIMESTAMP must also be rejected: DuckDB's -infinity sentinel is
 # -INT64_MAX, not INT64_MIN, so the DateTime64 guard checks IsFinite() (not an
 # explicit INT64_MIN compare, which silently wrote a garbage tick count).
-statement error
+statement error (22008)
 INSERT INTO cherr2.default.err_dt VALUES (4, NULL, '-infinity'::TIMESTAMP);
 
 # A finite row still inserts fine (the rejected inserts sent nothing).
@@ -67,34 +67,34 @@ statement ok
 DETACH cherr2;
 
 # A malformed remote statement surfaces a clean error.
-statement error
+statement error (HV000)
 SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}', 'THIS IS NOT SQL');
 
-statement error
+statement error (08001)
 ATTACH 'host=${CHHOST} port=${CHPORT} secure=true' AS cherr_tls (TYPE clickhouse);
 ----
 db error: ERROR: Failed to connect to ClickHouse at <slt:ignore>ClickHouse error connecting: SSL error<slt:ignore>
 
 
-statement error
+statement error (22023)
 SELECT * FROM clickhouse_execute('host=${CHHOST} port=${CHPORT} compression=brotli', 'SELECT 1');
 ----
 db error: ERROR: Unknown ClickHouse compression method "brotli"
 
 
-statement error
+statement error (22023)
 SELECT * FROM clickhouse_execute('host=${CHHOST} port=0', 'SELECT 1');
 ----
 db error: ERROR: Invalid ClickHouse port: '0'
 
 
-statement error
+statement error (42601)
 SELECT * FROM clickhouse_execute('host=${CHHOST} port', 'SELECT 1');
 ----
 db error: ERROR: Invalid ClickHouse connection option "port": expected key=value
 
 
-statement error
+statement error (42601)
 SELECT * FROM clickhouse_execute('host=${CHHOST} password=''open', 'SELECT 1');
 ----
 db error: ERROR: Invalid ClickHouse connection string: unterminated quoted value for "password"
@@ -109,13 +109,13 @@ n
 statement ok
 SET http_retries = 0;
 
-statement error
+statement error (08006)
 SELECT * FROM clickhouse_execute('clickhouse://default@[::1]:1/default', 'SELECT 1');
 ----
 db error: ERROR: ClickHouse error executing statement: <slt:ignore>
 
 
-statement error
+statement error (08006)
 SELECT * FROM clickhouse_execute('clickhouse://default@sdb.invalid/default', 'SELECT 1');
 ----
 db error: ERROR: ClickHouse error executing statement: <slt:ignore>
@@ -134,31 +134,31 @@ n
 statement ok
 ATTACH 'host=${CHHOST} port=${CHPORT} database=default' AS cherr4 (TYPE clickhouse);
 
-statement error
+statement error (22008)
 INSERT INTO cherr4.default.err_narrow VALUES (1, DATE '1969-12-31', NULL, [], MAP {}, {'x': NULL});
 ----
 db error: ERROR: DATE value 1969-12-31 is outside the range of the ClickHouse Date type
 
 
-statement error
+statement error (22008)
 INSERT INTO cherr4.default.err_narrow VALUES (2, NULL, TIMESTAMP '1969-12-31 23:59:59', [], MAP {}, {'x': NULL});
 ----
 db error: ERROR: TIMESTAMP value 1969-12-31 23:59:59 is outside the range of the ClickHouse DateTime type
 
 
-statement error
+statement error (22008)
 INSERT INTO cherr4.default.err_narrow VALUES (3, NULL, NULL, [TIMESTAMP '1800-01-01 00:00:00'], MAP {}, {'x': NULL});
 ----
 db error: ERROR: TIMESTAMP value 1800-01-01 00:00:00 is outside the range of the ClickHouse DateTime64 type
 
 
-statement error
+statement error (22008)
 INSERT INTO cherr4.default.err_narrow VALUES (4, NULL, NULL, [], MAP {'k': DATE '2200-01-01'}, {'x': NULL});
 ----
 db error: ERROR: DATE value 2200-01-01 is outside the range of the ClickHouse Date type
 
 
-statement error
+statement error (22008)
 INSERT INTO cherr4.default.err_narrow VALUES (5, NULL, NULL, [], MAP {}, {'x': TIMESTAMP '2200-01-01 00:00:00'});
 ----
 db error: ERROR: TIMESTAMP value 2200-01-01 00:00:00 is outside the range of the ClickHouse DateTime type
@@ -173,13 +173,13 @@ SELECT id, d, dt, a, m, t FROM cherr4.default.err_narrow;
 id	d	dt	a	m	t
 6	2021-06-19	2021-06-19 12:00:00	{"2021-06-19 12:00:00.5"}	{"(k,2021-06-19)"}	("2021-06-19 12:00:00")
 
-statement error
+statement error (22008)
 UPDATE cherr4.default.err_narrow SET d = DATE '1800-01-01' WHERE id = 6;
 ----
 db error: ERROR: DATE value 1800-01-01 is outside the range of the ClickHouse Date32 type
 
 
-statement error
+statement error (22008)
 UPDATE cherr4.default.err_narrow SET dt = 'infinity'::TIMESTAMP WHERE id = 6;
 ----
 db error: ERROR: TIMESTAMP value infinity is outside the range of the ClickHouse DateTime64 type

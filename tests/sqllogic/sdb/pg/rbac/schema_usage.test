@@ -55,7 +55,7 @@ nspacl
 
 
 connection su user=su_reader password=su_reader_pw
-statement error
+statement error (42P01)
 SELECT a FROM su_s.t;
 ----
 db error: ERROR: Table with name "su_s.t" does not exist because schema "su_s" does not exist.<slt:ignore>

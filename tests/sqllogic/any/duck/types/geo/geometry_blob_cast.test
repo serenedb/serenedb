@@ -63,14 +63,14 @@ select hex('POINT(1 2)'::GEOMETRY('OGC:CRS84')::BLOB);
 0101000000000000000000F03F0000000000000040
 
 # Invalid WKB
-statement error Could not convert BLOB to GEOMETRY
+statement error (22P03) Could not convert BLOB to GEOMETRY
 select from_hex('0102')::BLOB::GEOMETRY;
 
-statement error Could not convert BLOB to GEOMETRY: Unexpected trailing data at position 21
+statement error (22P03) Could not convert BLOB to GEOMETRY: Unexpected trailing data at position 21
 select (ST_AsWKB('POINT(1 2)'::GEOMETRY) || ST_AsWKB('POINT(9 9)'::GEOMETRY))::GEOMETRY;
 
 # Unsupported geometry type
-statement error Could not convert BLOB to GEOMETRY
+statement error (22P03) Could not convert BLOB to GEOMETRY
 select from_hex('0108000000')::BLOB::GEOMETRY;
 
 query
@@ -92,7 +92,7 @@ order by id;
 4	01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
 
 # BLOB is not implicitly cast to GEOMETRY
-statement error No function matches
+statement error (42883) No function matches
 select ST_AsText(ST_AsWKB('POINT(1 2)'::GEOMETRY));
 
 # Storage roundtrip through a BLOB column

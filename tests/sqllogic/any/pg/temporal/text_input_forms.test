@@ -29,7 +29,7 @@ spaced	upper_true	prefix	yes	n	off_prefix	on_spaced
 t	t	f	t	f	f	t
 
 
-statement error (invalid input syntax for type boolean|Could not convert string)
+statement error (22P02) (invalid input syntax for type boolean|Could not convert string)
 SELECT 'o'::bool;
 
 
@@ -85,13 +85,13 @@ with_precision
 2026-10-10 15:25:01+05:30
 
 
-statement error
+statement error (22007)
 SET TIME ZONE INTERVAL 'fast' HOUR TO MINUTE;
 ----
 db error: ERROR: invalid input syntax for type interval: "fast"
 
 
-statement error (invalid interval value for time zone|invalid value for parameter "TimeZone")
+statement error (22023) (invalid interval value for time zone|invalid value for parameter "TimeZone")
 SET TIME ZONE INTERVAL '1 month';
 
 
@@ -106,7 +106,7 @@ east
 2026-10-10 14:55:01+05
 
 
-statement error
+statement error (22023)
 SET TIME ZONE 'no/such_zone';
 ----
 db error: ERROR: invalid value for parameter "TimeZone": "no/such_zone"

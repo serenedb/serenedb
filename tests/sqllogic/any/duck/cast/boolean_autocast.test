@@ -130,8 +130,8 @@ SELECT false='true';
 f
 
 # failed to auto cast
-statement error
+statement error (22P02)
 SELECT false='unknownbool';
 
-statement error
+statement error (22P02)
 SELECT 'unknownbool'=false;

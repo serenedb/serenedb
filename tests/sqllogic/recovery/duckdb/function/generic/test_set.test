@@ -4,10 +4,10 @@ control comparemode duckdb
 # description: Test SET function
 
 # unrecognized configuration parameter
-statement error
+statement error (42704)
 SELECT CURRENT_SETTING('a');
 
-statement error
+statement error (42704)
 SELECT CURRENT_SETTING('memori_limit');
 
 statement ok
@@ -38,20 +38,20 @@ SELECT * FROM range(3) UNION ALL SELECT NULL ORDER BY 1
 2
 NULL
 
-statement error
+statement error (42704)
 SELECT CURRENT_SETTING(i::VARCHAR) FROM range(1) tbl(i)
 
-statement error
+statement error (22004)
 SELECT CURRENT_SETTING(NULL)
 
-statement error
+statement error (22004)
 SELECT CURRENT_SETTING(CAST(NULL AS TEXT))
 
-statement error
+statement error (42704)
 SELECT CURRENT_SETTING('')
 
-statement error cannot contain column names
+statement error (42601) cannot contain column names
 SET default_null_order = colref || '_last';
 
-statement error cannot contain subqueries
+statement error (42601) cannot contain subqueries
 SET default_null_order = (SELECT 'nulls_last')

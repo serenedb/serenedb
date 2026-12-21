@@ -25,7 +25,7 @@ FROM test_all_types()
 physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 
 # serened can't send a BIGNUM to a client yet: https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement error (0A000)
 SELECT 
 	lag(COLUMNS(*), 1) OVER (), 
 	lead(COLUMNS(*), -1) OVER()
@@ -44,7 +44,7 @@ FROM test_all_types()
 physical_plan	<REGEX>:.*STREAMING_WINDOW.*
 
 # serened can't send a BIGNUM to a client yet: https://github.com/serenedb/serenedb/issues/2960
-statement error
+statement error (0A000)
 SELECT 
 	lag(COLUMNS(*), -1) OVER(), 
 	lead(COLUMNS(*), 1) OVER()

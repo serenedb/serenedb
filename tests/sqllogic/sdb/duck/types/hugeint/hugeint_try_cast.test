@@ -3,16 +3,16 @@ control comparemode duckdb
 
 # description: Test try_cast for hugeint
 
-statement error
+statement error (22003)
 SELECT CAST('170141183460469231731687303715884105728' AS HUGEINT)
 
-statement error
+statement error (22003)
 SELECT CAST('170141183460469231731687303715884105728'::DOUBLE AS HUGEINT)
 
-statement error
+statement error (22003)
 SELECT CAST('-170141183460469231731687303715884105729' AS HUGEINT)
 
-statement error
+statement error (22003)
 SELECT CAST('-170141183460469231731687303715884105729'::DOUBLE AS HUGEINT)
 
 query

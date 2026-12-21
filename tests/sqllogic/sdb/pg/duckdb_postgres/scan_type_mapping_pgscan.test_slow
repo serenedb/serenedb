@@ -43,16 +43,16 @@ id	n	n10_2	n50_4	n3_5	n5_neg2
 statement ok
 SET pg_numeric_nan_as_null = false;
 
-statement error Could not cast value NaN to DECIMAL\(38,10\)
+statement error (0A000) Could not cast value NaN to DECIMAL\(38,10\)
 SELECT n FROM pgtm_${__DATABASE__}.public.numerics WHERE id = 3;
 
 statement ok
 RESET pg_numeric_nan_as_null;
 
-statement error Could not cast value Infinity to DECIMAL\(38,10\)
+statement error (22003) Could not cast value Infinity to DECIMAL\(38,10\)
 SELECT * FROM postgres_query('pgtm_${__DATABASE__}', 'SELECT ''Infinity''::numeric');
 
-statement error Could not cast value 123456789012345678901234567890.123 to DECIMAL\(38,10\)
+statement error (22003) Could not cast value 123456789012345678901234567890.123 to DECIMAL\(38,10\)
 SELECT * FROM postgres_query('pgtm_${__DATABASE__}', 'SELECT 123456789012345678901234567890.123::numeric');
 
 statement ok

@@ -52,7 +52,7 @@ ON CONFLICT (key) DO UPDATE SET fruit = excluded.fruit, key = excluded.key;
 # RETURNING:
 
 ## -- We don't support 'excluded' qualified columns in the RETURNING clause yet -- ##
-statement error
+statement error (0A000)
 insert into insertconflicttest values (1, 'Apple') on conflict (key) do update set fruit = excluded.fruit RETURNING excluded.fruit;
 ----
 <REGEX>:.*not supported in the RETURNING clause yet.*
@@ -60,7 +60,7 @@ insert into insertconflicttest values (1, 'Apple') on conflict (key) do update s
 
 # Only suggest <table>.* column when inference element misspelled:
 
-statement error
+statement error (42703)
 insert into insertconflicttest values (1, 'Apple') on conflict (keyy) do update set fruit = excluded.fruit;
 ----
 <REGEX>:.*Table "insertconflicttest" does not have a column.*
@@ -68,7 +68,7 @@ insert into insertconflicttest values (1, 'Apple') on conflict (keyy) do update 
 
 # Have useful HINT for EXCLUDED.* RTE within UPDATE:
 
-statement error
+statement error (42703)
 insert into insertconflicttest values (1, 'Apple') on conflict (key) do update set fruit = excluded.fruitt;
 ----
 <REGEX>:.*does not have a column named "fruitt".*
@@ -76,25 +76,25 @@ insert into insertconflicttest values (1, 'Apple') on conflict (key) do update s
 
 # inference fails:
 
-statement error
+statement error (42P10)
 insert into insertconflicttest values (3, 'Kiwi') on conflict (key, fruit) do update set fruit = excluded.fruit;
 ----
 <REGEX>:.*not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX.*
 
 
-statement error
+statement error (42P10)
 insert into insertconflicttest values (4, 'Mango') on conflict (fruit, key) do update set fruit = excluded.fruit;
 ----
 <REGEX>:.*not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX.*
 
 
-statement error
+statement error (42P10)
 insert into insertconflicttest values (5, 'Lemon') on conflict (fruit) do update set fruit = excluded.fruit;
 ----
 <REGEX>:.*not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX.*
 
 
-statement error
+statement error (42P10)
 insert into insertconflicttest values (6, 'Passionfruit') on conflict (fruit) do update set fruit = excluded.fruit;
 ----
 <REGEX>:.*not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX.*
@@ -113,7 +113,7 @@ insert into insertconflicttest AS ict values (6, 'Passionfruit') on conflict (ke
 # ok, alias
 
 # error, references aliased away name
-statement error
+statement error (42P01)
 insert into insertconflicttest AS ict values (6, 'Passionfruit') on conflict (key) do update set fruit = insertconflicttest.fruit;
 ----
 <REGEX>:.*Referenced table.*not found.*

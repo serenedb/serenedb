@@ -121,7 +121,7 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_tr
 (2, '2021-09-09'::DATE),
 (3, '2022-08-08'::DATE) t(a, date));
 
-statement error
+statement error (22023)
 Alter table my_datalake.default_${__DATABASE__}.alter_table_partitioned_date_transform SET PARTITIONED BY (invalid(date));
 ----
 <REGEX>:.*Unrecognized transform.*

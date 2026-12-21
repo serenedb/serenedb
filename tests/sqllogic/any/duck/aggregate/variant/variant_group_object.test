@@ -2,7 +2,7 @@ show-column-names false
 
 # NULL key is not accepted
 
-statement error
+statement error (22004)
 select variant_group_object(NULL, 'goose'::VARIANT);
 ----
 <REGEX>:.*variant_group_object key cannot be NULL.*
@@ -19,7 +19,7 @@ NULL
 
 # NULL key is not accepted when processing multiple rows
 
-statement error
+statement error (22004)
 select variant_group_object(k, v)
 from (values ('valid', 1::VARIANT), (NULL, 2::VARIANT)) t(k, v);
 ----
@@ -153,7 +153,7 @@ from (values
 ----
 t
 
-statement error
+statement error (22030)
 select variant_group_object(DISTINCT k, v)
 from (values ('a', 1::VARIANT), ('a', 2::VARIANT)) t(k, v);
 ----
@@ -165,13 +165,13 @@ from (values ('a', 1::VARIANT), ('a', 2::VARIANT)) t(k, v);
 statement ok
 insert into base values ('duck', 1::VARIANT);
 
-statement error
+statement error (22030)
 select variant_group_object(k, v) from base;
 ----
 <REGEX>:.*variant_group_object contains duplicate key.*
 
 
-statement error
+statement error (22030)
 select variant_group_object(
     case when i in (0, 2048) then 'duplicate_key' else printf('key_%d', i) end,
     i::VARIANT)
@@ -182,13 +182,13 @@ from range(4096) t(i);
 
 # Invalid arity and argument types are rejected by binding.
 
-statement error
+statement error (42883)
 select variant_group_object();
 ----
 <REGEX>:.*No function matches the given name and argument types 'variant_group_object\(\)'.*
 
 
-statement error
+statement error (42883)
 select variant_group_object(1, 2);
 ----
 <REGEX>:.*No function matches the given name and argument types 'variant_group_object\(INTEGER_LITERAL, INTEGER_LITERAL\)'.*

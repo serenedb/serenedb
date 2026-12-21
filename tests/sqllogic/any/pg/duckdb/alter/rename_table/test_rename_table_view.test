@@ -12,7 +12,7 @@ CREATE VIEW v1 AS SELECT * FROM tbl
 statement ok
 ALTER TABLE v1 RENAME TO v2
 
-statement error
+statement error (42P01)
 SELECT * FROM v1
 
 query rowsort

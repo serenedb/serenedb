@@ -161,7 +161,7 @@ same_name	a
 same_name	b
 
 # Duplicate on same table should error
-statement error already exists
+statement error (42710) already exists
 CREATE TRIGGER same_name AFTER DELETE ON a INSERT INTO log_ab VALUES (3);
 
 # IF NOT EXISTS on same table should succeed silently

@@ -136,7 +136,7 @@ n
 
 # kostya still cannot INSERT (it only ever held SELECT).
 connection c_k user=xog_j_kostya password=xog_j_kostya_pw
-statement error
+statement error (42501)
 INSERT INTO xog_j_iceberg VALUES (3, 'nope');
 ----
 db error: ERROR: permission denied for table xog_j_iceberg<slt:ignore>

@@ -33,7 +33,7 @@ SELECT i % 2 AS k, SUM(i) FROM integers WHERE i IS NOT NULL GROUP BY 1 HAVING i%
 1	4
 
 # constant out of range
-statement error
+statement error (42P10)
 SELECT i % 2 AS k, SUM(i) FROM integers WHERE i IS NOT NULL GROUP BY 42 HAVING i%2>0;
 
 # entry in GROUP BY should refer to base column
@@ -87,7 +87,7 @@ NULL	NULL
 # this query is refused by Postgres and MonetDB
 # but SQLite resolves it by first pushing a "FIRST(i)" aggregate into the projection, and then ordering by that
 # aggregate
-statement error
+statement error (42803)
 SELECT (10-i) AS k, SUM(i) FROM integers GROUP BY k ORDER BY i;
 
 # we can manually get this behavior by pushing FIRST

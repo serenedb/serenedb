@@ -11,23 +11,23 @@ CREATE DATABASE w;
 statement ok
 CREATE TABLE w.t(v BIGINT, s VARCHAR);
 
-statement error Index keys cannot contain expressions with side effects
+statement error (42P17) Index keys cannot contain expressions with side effects
 CREATE INDEX i1 ON w.t((v + epoch_ms(now())));
 
 # DUCKDB_ERROR: Index keys cannot contain expressions with side effects
-statement error
+statement error (42P17)
 CREATE UNIQUE INDEX i2 ON w.t((v + txid_current()));
 
 statement ok
 SET VARIABLE x = 42;
 
-statement error Index keys cannot contain expressions with side effects
+statement error (42P17) Index keys cannot contain expressions with side effects
 CREATE INDEX i4 ON w.t((v + getvariable('x')));
 
-statement error Index keys cannot contain expressions with side effects
+statement error (42P17) Index keys cannot contain expressions with side effects
 CREATE INDEX i5 ON w.t((s || current_setting('threads')::VARCHAR));
 
-statement error Index keys cannot contain expressions with side effects
+statement error (42P17) Index keys cannot contain expressions with side effects
 CREATE INDEX i6 ON w.t((s || current_schema()));
 
 # deterministic expressions are still allowed

@@ -22,7 +22,7 @@ create table foo.bar as select 42;
 
 # This now fails because the 'create table' was committed
 connection con2
-statement error Could not commit DROP
+statement error (40001) Could not commit DROP
 COMMIT;
 
 statement ok

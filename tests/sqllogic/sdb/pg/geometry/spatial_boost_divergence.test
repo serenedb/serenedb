@@ -1,12 +1,12 @@
 # --- 1. mixed-dimension set operations ---
 
-statement error
+statement error (0A000)
 SELECT ST_Union('POINT(9 9)'::GEOMETRY, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY);
 ----
 db error: ERROR: this function needs both geometries to have the same dimension: mixing points, lines and polygons would produce a GEOMETRYCOLLECTION, which the geometry engine cannot build
 
 
-statement error
+statement error (0A000)
 SELECT ST_SymDifference('LINESTRING(9 9,10 10)'::GEOMETRY, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY);
 ----
 db error: ERROR: this function needs both geometries to have the same dimension: mixing points, lines and polygons would produce a GEOMETRYCOLLECTION, which the geometry engine cannot build
@@ -48,13 +48,13 @@ t
 
 # --- 3. GEOMETRYCOLLECTION arguments ---
 
-statement error
+statement error (0A000)
 SELECT ST_Contains('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY, 'GEOMETRYCOLLECTION(POINT(1 1),POINT(2 2))'::GEOMETRY);
 ----
 db error: ERROR: this predicate does not support GEOMETRYCOLLECTION arguments
 
 
-statement error
+statement error (0A000)
 SELECT ST_Intersection('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY, 'GEOMETRYCOLLECTION(POINT(1 1))'::GEOMETRY);
 ----
 db error: ERROR: this function does not support GEOMETRYCOLLECTION arguments
@@ -70,25 +70,25 @@ intersects	disjoint
 t	t
 
 
-statement error
+statement error (22023)
 SELECT ST_Intersection('POLYGON((0 0,10 0,5 5,10 10,0 10,5 5,0 0))'::GEOMETRY, 'POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY);
 ----
 db error: ERROR: Input polygon is not valid (ST_IsValid returns false)
 
 
-statement error
+statement error (22023)
 SELECT ST_Union('POLYGON((0 0,10 10,10 0,0 10,0 0))'::GEOMETRY, 'POLYGON((20 20,30 20,30 30,20 30,20 20))'::GEOMETRY);
 ----
 db error: ERROR: Input polygon is not valid (ST_IsValid returns false)
 
 
-statement error
+statement error (22023)
 SELECT ST_Union_Agg(g) FROM (VALUES ('POLYGON((0 0,4 0,4 4,0 4,0 0))'::GEOMETRY), ('POLYGON((0 0,10 10,10 0,0 10,0 0))'::GEOMETRY)) t(g);
 ----
 db error: ERROR: Input polygon is not valid (ST_IsValid returns false)
 
 
-statement error
+statement error (22023)
 SELECT ST_Intersection_Agg(g) FROM (VALUES ('POLYGON((0 0,10 10,10 0,0 10,0 0))'::GEOMETRY)) t(g);
 ----
 db error: ERROR: Input polygon is not valid (ST_IsValid returns false)

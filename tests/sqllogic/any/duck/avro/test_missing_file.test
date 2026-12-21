@@ -2,5 +2,5 @@ show-column-names false
 
 # description: test avro extension and external file cache
 
-statement error No files found that match the pattern "not_exists"
+statement error (58P01) No files found that match the pattern "not_exists"
 from read_avro('not_exists');

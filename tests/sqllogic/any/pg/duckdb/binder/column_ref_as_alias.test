@@ -15,25 +15,25 @@ order by item_id;
 item_id
 1
 
-statement error (ORDER BY "item_id" is ambiguous|Ambiguous reference to column name "item_id")
+statement error (42702) (ORDER BY "item_id" is ambiguous|Ambiguous reference to column name "item_id")
 select ss_items.item_id, cs_items.item_id
 from ss_items,cs_items
 where ss_items.item_id = cs_items.item_id
 order by item_id;
 
-statement error (column reference "item_id" is ambiguous|Ambiguous reference to column name "item_id")
+statement error (42702) (column reference "item_id" is ambiguous|Ambiguous reference to column name "item_id")
 select ss_items.item_id
 from ss_items,cs_items
 where ss_items.item_id = cs_items.item_id
 group by item_id;
 
 # check that error location is reported
-statement error (column reference "item_id" is ambiguous|Ambiguous reference to column name "item_id")
+statement error (42702) (column reference "item_id" is ambiguous|Ambiguous reference to column name "item_id")
 select item_id
 from ss_items,cs_items
 where ss_items.item_id = cs_items.item_id;
 
-statement error (ORDER BY "item_id" is ambiguous|Ambiguous reference to column name "item_id")
+statement error (42702) (ORDER BY "item_id" is ambiguous|Ambiguous reference to column name "item_id")
 select ss_items.item_id, cs_items.item_id
 from ss_items,cs_items
 where ss_items.item_id = cs_items.item_id

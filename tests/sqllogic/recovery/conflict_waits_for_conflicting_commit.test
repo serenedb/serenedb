@@ -20,7 +20,7 @@ SET sdb_faults = '-pause_wal_sync:parked'
 
 
 connection s2
-statement async error
+statement async error (40001)
 DELETE FROM cwc WHERE id = 1
 ----
 db error: ERROR: could not serialize access due to concurrent update

@@ -134,7 +134,7 @@ statement ok
 DROP JOB jei_paused;
 
 
-statement error
+statement error (42704)
 EXECUTE JOB jei_runner;
 ----
 db error: ERROR: Job with name jei_paused does not exist!<slt:ignore>

@@ -18,7 +18,7 @@ statement ok
 SELECT sum(1) WHERE 42=0
 
 # the name sum also finds pg_catalog's aggregates, so serened, as PostgreSQL, needs an argument list
-statement error
+statement error (42725)
 DROP MACRO sum
 ----
 db error: ERROR: function name "sum" is not unique
@@ -27,7 +27,7 @@ HINT: Specify the argument list to select the function unambiguously.
 
 # recursive macro with explicit qualification
 # the macro sum is still there: DROP MACRO failed above
-statement error
+statement error (42723)
 CREATE MACRO "sum"(x) AS (CASE WHEN system.main.sum(x) IS NULL THEN 0 ELSE system.main.sum(x) END);
 ----
 db error: ERROR: function "sum" already exists with same argument types

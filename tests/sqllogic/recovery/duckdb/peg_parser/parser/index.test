@@ -41,7 +41,7 @@ expression_index	CREATE INDEX expression_index ON public.create_index_syntax USI
 plain_index	CREATE INDEX plain_index ON public.create_index_syntax USING inverted (a, b);	[a, b]
 using_index	CREATE INDEX using_index ON public.create_index_syntax USING inverted (a);	[a]
 
-statement error
+statement error (42703)
 CREATE INDEX missing_column_index ON create_index_syntax(missing);
 ----
 <REGEX>:.*Table "create_index_syntax" does not have a column named "missing".*

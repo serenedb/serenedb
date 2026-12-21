@@ -455,7 +455,7 @@ CREATE INDEX pj_list_text_idx ON pj_list USING inverted(id, tags pj_nopos) INCLU
 statement ok
 CREATE INDEX pj_list_pos_idx ON pj_list USING inverted(id, tags pj_pos);
 
-statement error
+statement error (22023)
 SELECT id FROM pj_list_text_idx WHERE tags @@ ts_phrase('red fox');
 ----
 db error: ERROR: ts_phrase on a list of JSON values needs positions

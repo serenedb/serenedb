@@ -16,7 +16,7 @@ g
 
 
 skipif serenedb
-statement error operator does not exist: text = integer
+statement error (42883) operator does not exist: text = integer
 PREPARE case_operand_param AS SELECT CASE $1 WHEN 1 THEN 'one' WHEN 2 THEN 'two' END AS r;
 
 
@@ -139,15 +139,15 @@ a	r
 3	NULL
 
 
-statement error must appear in the GROUP BY clause
+statement error (42803) must appear in the GROUP BY clause
 SELECT CASE a WHEN 1 THEN 'x' END FROM case_operand_rows GROUP BY CASE b WHEN 1 THEN 'x' END;
 
 
-statement error must appear in the GROUP BY clause
+statement error (42803) must appear in the GROUP BY clause
 SELECT CASE b WHEN a THEN 'x' END FROM case_operand_rows GROUP BY b;
 
 
-statement error no_such_column
+statement error (42703) no_such_column
 SELECT CASE 1 WHEN no_such_column THEN 'x' END;
 
 
@@ -159,7 +159,7 @@ statement ok
 INSERT INTO case_operand_checked VALUES (1);
 
 
-statement error (?i)check constraint
+statement error (23514) (?i)check constraint
 INSERT INTO case_operand_checked VALUES (0);
 
 

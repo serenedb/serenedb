@@ -74,5 +74,5 @@ SELECT currval('s');
 3
 
 # The rewrite must preserve throwing expressions
-statement error expected
+statement error (P0001) expected
 SELECT count(*) FROM booleans WHERE (error('expected')::INTEGER > 0) IS TRUE;

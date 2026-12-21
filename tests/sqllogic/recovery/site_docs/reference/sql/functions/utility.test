@@ -336,7 +336,7 @@ currval
 
 # DOCS_TEST: error
 # DOCS_TEST_BODY
-query error
+query error (P0001)
 SELECT error('access_mode');
 ----
 db error: ERROR: access_mode
@@ -677,11 +677,11 @@ south	q3	11
 
 # DOCS_TEST_END
 
-statement error does not support lateral join column parameters
+statement error (0A000) does not support lateral join column parameters
 SELECT *
 FROM (VALUES ('readings')) AS v(name), query_table(v.name);
 
-statement error Expected a single SELECT statement
+statement error (42601) Expected a single SELECT statement
 SELECT *
 FROM query('CREATE TABLE never_made (i INTEGER)');
 

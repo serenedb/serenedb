@@ -62,12 +62,12 @@ CREATE TABLE db2.tbl2 AS SELECT 42;
 
 # error message should say that the table does not exist
 connection con1
-statement error Table with name non_existent_table does not exist!
+statement error (42P01) Table with name non_existent_table does not exist!
 FROM db2.non_existent_table;
 
 # querying within the detached catalog fails
 connection con1
-statement error Catalog "db1" does not exist!
+statement error (3D000) Catalog "db1" does not exist!
 SHOW TABLES;
 
 # swithcing to another catalog should work

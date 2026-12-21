@@ -44,55 +44,55 @@ statement ok
 SET ROLE ebfr_reader;
 
 
-statement error
+statement error (42501)
 CREATE TEMP VIEW ebfr_probe AS SELECT nosuch FROM read_csv('${__TEST_DIR__}/ebfr_secret.csv', header = true);
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/ebfr_secret.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
 
 
-statement error
+statement error (42501)
 CREATE TEMP MACRO ebfr_probe() AS TABLE SELECT nosuch FROM read_csv('${__TEST_DIR__}/ebfr_secret.csv');
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/ebfr_secret.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
 
 
-statement error
+statement error (42501)
 CREATE TEMP VIEW ebfr_setting AS SELECT * FROM range(current_setting('s3_secret_access_key')::int);
 ----
 db error: ERROR: permission denied to examine "s3_secret_access_key"
 DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 
-statement error
+statement error (42501)
 CREATE TEMP MACRO ebfr_setting() AS TABLE SELECT * FROM range(current_setting('s3_secret_access_key')::int);
 ----
 db error: ERROR: permission denied to examine "s3_secret_access_key"
 DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 
-statement error
+statement error (42501)
 CREATE TEMP VIEW ebfr_proxy AS SELECT * FROM read_csv(current_setting('http_proxy_password'));
 ----
 db error: ERROR: permission denied to examine "http_proxy_password"
 DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 
-statement error
+statement error (42501)
 CREATE TEMP VIEW ebfr_steal AS SELECT * FROM (SELECT ebfr_definer() AS n) AS s, read_csv(ebfr_key());
 ----
 db error: ERROR: permission denied to examine "http_proxy_password"
 DETAIL: Only roles with the SUPERUSER attribute may examine this parameter.
 
 
-statement error
+statement error (42501)
 CREATE TEMP VIEW ebfr_pg AS SELECT nosuch FROM postgres_scan('host=127.0.0.1 port=1 user=postgres dbname=postgres', 'public', 'ebfr_t');
 ----
 db error: ERROR: permission denied for function postgres_scan
 
 
-statement error
+statement error (42501)
 CREATE TEMP MACRO ebfr_pg() AS TABLE SELECT nosuch FROM postgres_scan('host=127.0.0.1 port=1 user=postgres dbname=postgres', 'public', 'ebfr_t');
 ----
 db error: ERROR: permission denied for function postgres_scan
@@ -106,7 +106,7 @@ statement ok
 CREATE TEMP TABLE ebfr_log (a TEXT);
 
 
-statement error
+statement error (42501)
 CREATE TRIGGER ebfr_tr AFTER INSERT ON ebfr_t FOR EACH ROW
 INSERT INTO ebfr_log SELECT nosuch FROM read_csv('${__TEST_DIR__}/ebfr_secret.csv');
 ----
@@ -133,28 +133,28 @@ id
 2
 
 
-statement error
+statement error (42501)
 SELECT g.id, t.content FROM ebfr_glob AS g, read_text([{'filename': '${__TEST_DIR__}/ebfr_d_1.csv'}]) AS t;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/ebfr_d_1.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
 
 
-statement error
+statement error (42501)
 SELECT g.id, b.size FROM ebfr_glob AS g, read_blob('${__TEST_DIR__}/ebfr_d_2.csv') AS b;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/ebfr_d_2.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
 
 
-statement error
+statement error (42501)
 SELECT count(*) FROM ebfr_glob, read_csv(['${__TEST_DIR__}/ebfr_d_1.csv', '${__TEST_DIR__}/ebfr_secret.csv']);
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/ebfr_d_1.csv"
 DETAIL: Only roles with privileges of the "pg_read_server_files" role may read server files and URLs.
 
 
-statement error
+statement error (42501)
 SELECT g.id, r.id AS other FROM ebfr_glob AS g, read_single_csv_file('${__TEST_DIR__}/ebfr_d_2.csv', auto_detect = false, header = true, columns = {'id': 'INTEGER'}) AS r;
 ----
 db error: ERROR: permission denied to access "<slt:ignore>/ebfr_d_2.csv"

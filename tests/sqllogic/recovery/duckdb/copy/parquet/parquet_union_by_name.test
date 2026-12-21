@@ -43,7 +43,7 @@ statement ok
 COPY ubn3 TO '${__TEST_DIR__}/ubn3.parquet' WITH (FORMAT PARQUET);
 
 # If use SELECT * some filesystem may surprisingly success
-statement error
+statement error (42703)
 SELECT a,b,c FROM parquet_scan('${__TEST_DIR__}/ubn*.parquet')
 
 query
@@ -60,7 +60,7 @@ ORDER BY a;
 9223372036854775807	NULL	NULL
 
 # without union by name, parquet reader will use the first parquet files's type
-statement error
+statement error (22003)
 SELECT a 
 FROM parquet_scan(['${__TEST_DIR__}/ubn2.parquet', '${__TEST_DIR__}/ubn1.parquet', '${__TEST_DIR__}/ubn3.parquet'])
 ORDER BY a;
@@ -79,7 +79,7 @@ ORDER BY a;
 102
 9223372036854775807
 
-statement error
+statement error (42703)
 SELECT b
 FROM parquet_scan('${__TEST_DIR__}/ubn*.parquet')
 ORDER BY b;

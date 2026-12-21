@@ -21,5 +21,5 @@ COPY (
   FROM lineitem) TO '${__TEST_DIR__}/lineitem_malformed.csv' (HEADER);
 
 # Should return 1234567 + 1 (Header)
-statement error CSV Error on Line: 1234568
+statement error (22P02) CSV Error on Line: 1234568
 COPY lineitem FROM '${__TEST_DIR__}/lineitem_malformed.csv';

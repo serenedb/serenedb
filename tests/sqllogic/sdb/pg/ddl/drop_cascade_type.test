@@ -23,7 +23,7 @@ statement ok
 CREATE VIEW clickclack_v_cast AS SELECT CAST(s AS clickclack_flavor) AS f FROM clickclack_strs;
 
 
-statement error
+statement error (2BP01)
 DROP TYPE clickclack_flavor;
 ----
 db error: ERROR: cannot drop type clickclack_flavor because other objects depend on it
@@ -36,7 +36,7 @@ statement ok
 DROP TYPE clickclack_flavor CASCADE;
 
 
-statement error (?i)(table|relation|view).*clickclack_v_cast.*does not exist
+statement error (42P01) (?i)(table|relation|view).*clickclack_v_cast.*does not exist
 SELECT * FROM clickclack_v_cast;
 
 
@@ -54,7 +54,7 @@ statement ok
 CREATE FUNCTION babsky_fn_cast(x TEXT) AS CAST(x AS babsky_kind);
 
 
-statement error
+statement error (2BP01)
 DROP TYPE babsky_kind;
 ----
 db error: ERROR: cannot drop type babsky_kind because other objects depend on it
@@ -67,7 +67,7 @@ statement ok
 DROP TYPE babsky_kind CASCADE;
 
 
-statement error (?i)(function|macro|scalar).*babsky_fn_cast.* does not exist
+statement error (42883) (?i)(function|macro|scalar).*babsky_fn_cast.* does not exist
 SELECT babsky_fn_cast('a');
 
 
@@ -81,7 +81,7 @@ statement ok
 CREATE FUNCTION kostya_fn_param(x kostya_param) AS x;
 
 
-statement error
+statement error (2BP01)
 DROP TYPE kostya_param;
 ----
 db error: ERROR: cannot drop type kostya_param because other objects depend on it
@@ -104,7 +104,7 @@ statement ok
 CREATE FUNCTION deadinside_fn_ret() RETURNS deadinside_ret AS 'r'::deadinside_ret;
 
 
-statement error
+statement error (2BP01)
 DROP TYPE deadinside_ret;
 ----
 db error: ERROR: cannot drop type deadinside_ret because other objects depend on it
@@ -117,11 +117,11 @@ statement ok
 DROP TYPE deadinside_ret CASCADE;
 
 
-statement error (?i)(function|macro|scalar).*deadinside_fn_ret.* does not exist
+statement error (42883) (?i)(function|macro|scalar).*deadinside_fn_ret.* does not exist
 SELECT deadinside_fn_ret();
 
 
-statement error (?i)(function|macro|scalar).*kostya_fn_param.* does not exist
+statement error (42883) (?i)(function|macro|scalar).*kostya_fn_param.* does not exist
 SELECT kostya_fn_param('p');
 
 
@@ -135,7 +135,7 @@ statement ok
 CREATE TABLE iceberg_t_check (s TEXT, CHECK (CAST(s AS iceberg_check) IS NOT NULL));
 
 
-statement error
+statement error (2BP01)
 DROP TYPE iceberg_check;
 ----
 db error: ERROR: cannot drop type iceberg_check because other objects depend on it
@@ -167,7 +167,7 @@ statement ok
 CREATE TABLE mop_t_def (x TEXT DEFAULT CAST('d' AS mop_def)::TEXT);
 
 
-statement error
+statement error (2BP01)
 DROP TYPE mop_def;
 ----
 db error: ERROR: cannot drop type mop_def because other objects depend on it
@@ -197,7 +197,7 @@ statement ok
 CREATE TABLE saga_t_arr (xs saga_box[]);
 
 
-statement error
+statement error (2BP01)
 DROP TYPE saga_box;
 ----
 db error: ERROR: cannot drop type saga_box because other objects depend on it
@@ -223,7 +223,7 @@ statement ok
 CREATE TABLE saga_t_struct (s STRUCT(a INT, b saga_box));
 
 
-statement error
+statement error (2BP01)
 DROP TYPE saga_box;
 ----
 db error: ERROR: cannot drop type saga_box because other objects depend on it
@@ -259,7 +259,7 @@ CREATE FUNCTION manifest.useflav(s TEXT) AS CAST(s AS jira_ticket.flav);
 
 
 # RESTRICT blocked because the function in sb depends on the type in sa.
-statement error
+statement error (2BP01)
 DROP TYPE jira_ticket.flav;
 ----
 db error: ERROR: cannot drop type jira_ticket.flav because other objects depend on it
@@ -273,7 +273,7 @@ statement ok
 DROP TYPE jira_ticket.flav CASCADE;
 
 
-statement error (?i)(function|macro|scalar).*useflav.* does not exist
+statement error (42883) (?i)(function|macro|scalar).*useflav.* does not exist
 SELECT manifest.useflav('x');
 
 
@@ -334,7 +334,7 @@ CREATE TABLE shred_check_t (
 );
 
 
-statement error
+statement error (2BP01)
 DROP TYPE shred_check_kind;
 ----
 <slt:ignore>
@@ -369,7 +369,7 @@ CREATE TABLE shred_pair_t (
 );
 
 
-statement error
+statement error (2BP01)
 DROP TYPE shred_pair_kind;
 ----
 <slt:ignore>
@@ -380,7 +380,7 @@ DROP TYPE shred_pair_kind CASCADE;
 
 
 # The unrelated NOT-NULL check on `n` survives -- inserting NULL still fails.
-statement error
+statement error (23514)
 INSERT INTO shred_pair_t VALUES ('x', NULL);
 
 
@@ -402,7 +402,7 @@ statement ok
 CREATE TABLE shred_def_t (x TEXT DEFAULT CAST(CAST('p' AS shred_def_kind)::VARIANT AS TEXT));
 
 
-statement error
+statement error (2BP01)
 DROP TYPE shred_def_kind;
 ----
 <slt:ignore>
@@ -430,7 +430,7 @@ statement ok
 CREATE VIEW shred_view_v AS SELECT CAST(s AS shred_view_kind)::VARIANT AS f FROM shred_view_src;
 
 
-statement error
+statement error (2BP01)
 DROP TYPE shred_view_kind;
 ----
 <slt:ignore>
@@ -440,7 +440,7 @@ statement ok
 DROP TYPE shred_view_kind CASCADE;
 
 
-statement error
+statement error (42P01)
 SELECT * FROM shred_view_v;
 ----
 db error: ERROR: Table with name shred_view_v does not exist!
@@ -461,7 +461,7 @@ statement ok
 CREATE FUNCTION shred_fn_use(x TEXT) AS CAST(x AS shred_fn_kind)::VARIANT;
 
 
-statement error
+statement error (2BP01)
 DROP TYPE shred_fn_kind;
 ----
 <slt:ignore>
@@ -471,7 +471,7 @@ statement ok
 DROP TYPE shred_fn_kind CASCADE;
 
 
-statement error
+statement error (42883)
 SELECT shred_fn_use('m');
 ----
 db error: ERROR: Scalar Function with name shred_fn_use does not exist!

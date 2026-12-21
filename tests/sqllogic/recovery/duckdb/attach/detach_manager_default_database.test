@@ -12,7 +12,7 @@ statement ok
 USE other;
 
 # DuckDB's default database memory is the file's own database here, and serened's DETACH refuses a database CREATE DATABASE made, as its docs say
-statement error
+statement error (0A000)
 DETACH ${__DATABASE__};
 ----
 db error: ERROR: cannot detach database "<slt:ignore>", use DROP DATABASE

@@ -3,7 +3,7 @@ show-column-names false
 # description: Usage of valid generated columns that do not reference any columns
 
 # Aggregate functions are not supported here
-statement error
+statement error (42803)
 CREATE TABLE tbl (
 	price INTEGER,
 	amount_sold INTEGER,

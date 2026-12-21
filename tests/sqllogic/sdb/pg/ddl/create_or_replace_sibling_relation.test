@@ -2,13 +2,13 @@ statement ok
 CREATE SEQUENCE corsr_seq;
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE TABLE corsr_seq (a INT);
 ----
 db error: ERROR: Existing object "corsr_seq" is of type Sequence, trying to replace with type Table
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corsr_seq AS SELECT 1 AS one;
 ----
 db error: ERROR: Existing object "corsr_seq" is of type Sequence, trying to replace with type View
@@ -25,7 +25,7 @@ statement ok
 CREATE TABLE corsr_t (a INT);
 
 
-statement error
+statement error (42809)
 CREATE OR REPLACE VIEW corsr_t AS SELECT 1 AS a;
 ----
 db error: ERROR: Existing object "corsr_t" is of type Table, trying to replace with type View

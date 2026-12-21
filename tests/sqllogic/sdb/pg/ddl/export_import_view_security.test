@@ -79,7 +79,7 @@ statement ok
 SET ROLE eivs_reader_${__DATABASE__};
 
 
-statement error
+statement error (42501)
 SELECT v FROM by_invoker;
 ----
 db error: ERROR: permission denied for table secret

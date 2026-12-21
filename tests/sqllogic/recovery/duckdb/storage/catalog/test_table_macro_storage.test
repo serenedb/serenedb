@@ -51,7 +51,7 @@ statement ok
 DROP MACRO TABLE xt;
 
 # as above
-statement error
+statement error (42883)
 SELECT * from pg_temp.my_seq(0,10,2);
 
 # create another macro to check  the WAL
@@ -74,11 +74,11 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-statement error
+statement error (42883)
 SELECT * FROM xt(100, 'joe');
 
 # as above
-statement error
+statement error (42883)
 SELECT * FROM pg_temp.my_seq(0,3,2);
 
 query rowsort

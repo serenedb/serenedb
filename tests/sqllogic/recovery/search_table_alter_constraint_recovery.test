@@ -25,7 +25,7 @@ statement ok
 INSERT INTO sacr VALUES (3, 'z', NULL);
 
 
-statement error
+statement error (23502)
 ALTER TABLE sacr ALTER COLUMN n SET NOT NULL;
 ----
 db error: ERROR: column "n" of relation "sacr" contains null values
@@ -50,14 +50,14 @@ id	b	n
 
 
 connection restarted
-statement error
+statement error (23502)
 INSERT INTO sacr VALUES (4, NULL, 4);
 ----
 db error: ERROR: NOT NULL constraint failed: sacr.b
 
 
 connection restarted
-statement error
+statement error (23514)
 INSERT INTO sacr VALUES (4, 'w', -4);
 ----
 db error: ERROR: CHECK constraint failed on table "sacr" with expression CHECK((n > 0))

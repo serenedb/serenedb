@@ -59,7 +59,7 @@ h
 h
 
 # test substrings with constant nulls in different places
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[off] FROM strings
 
 query rowsort
@@ -70,13 +70,13 @@ NULL
 NULL
 NULL
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[NULL] FROM strings
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[off] FROM strings
 
-statement error
+statement error (42601)
 SELECT NULL::VARCHAR[NULL] FROM strings
 
 # negative offset

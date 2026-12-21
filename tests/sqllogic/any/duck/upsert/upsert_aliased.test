@@ -78,5 +78,5 @@ select * from tbl order by all
 
 # When we alias to 'excluded' we create an ambiguity error
 
-statement error Ambiguous reference to table "excluded"
+statement error (42712) Ambiguous reference to table "excluded"
 insert into tbl as excluded values (8,3) on conflict (j) do update set i = excluded.i;

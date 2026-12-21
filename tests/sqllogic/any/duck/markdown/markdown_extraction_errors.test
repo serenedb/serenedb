@@ -11,27 +11,27 @@ LOAD markdown
 #===================================================================
 
 # Test non-string types that should fail
-statement error
+statement error (42883)
 SELECT md_extract_code_blocks(42);
 
-statement error
+statement error (42883)
 SELECT md_extract_links(3.14);
 
-statement error
+statement error (42883)
 SELECT md_extract_images(true);
 
-statement error
+statement error (42883)
 SELECT md_extract_table_rows([1, 2, 3]);
 
-statement error
+statement error (42883)
 SELECT md_extract_tables_json({'key': 'value'});
 
 # Test with DATE type
-statement error
+statement error (42883)
 SELECT md_extract_code_blocks(DATE '2023-01-01');
 
 # Test with TIMESTAMP type
-statement error
+statement error (42883)
 SELECT md_extract_links(TIMESTAMP '2023-01-01 12:00:00');
 
 #===================================================================
@@ -39,35 +39,35 @@ SELECT md_extract_links(TIMESTAMP '2023-01-01 12:00:00');
 #===================================================================
 
 # Test no parameters
-statement error
+statement error (42883)
 SELECT md_extract_code_blocks();
 
-statement error
+statement error (42883)
 SELECT md_extract_links();
 
-statement error
+statement error (42883)
 SELECT md_extract_images();
 
-statement error
+statement error (42883)
 SELECT md_extract_table_rows();
 
-statement error
+statement error (42883)
 SELECT md_extract_tables_json();
 
 # Test too many parameters
-statement error
+statement error (42883)
 SELECT md_extract_code_blocks('markdown', 'extra');
 
-statement error
+statement error (42883)
 SELECT md_extract_links('markdown', 'extra', 'another');
 
-statement error
+statement error (42883)
 SELECT md_extract_images('markdown', 123);
 
-statement error
+statement error (42883)
 SELECT md_extract_table_rows('markdown', true);
 
-statement error
+statement error (42883)
 SELECT md_extract_tables_json('markdown', NULL);
 
 #===================================================================
@@ -75,19 +75,19 @@ SELECT md_extract_tables_json('markdown', NULL);
 #===================================================================
 
 # Test that named parameters are not supported
-statement error
+statement error (42883)
 SELECT md_extract_code_blocks('markdown', language => 'python');
 
-statement error
+statement error (42883)
 SELECT md_extract_links('markdown', include_anchors => true);
 
-statement error
+statement error (42883)
 SELECT md_extract_images('markdown', include_titles => false);
 
-statement error
+statement error (42883)
 SELECT md_extract_table_rows('markdown', format => 'json');
 
-statement error
+statement error (42883)
 SELECT md_extract_tables_json('markdown', pretty => true);
 
 #===================================================================

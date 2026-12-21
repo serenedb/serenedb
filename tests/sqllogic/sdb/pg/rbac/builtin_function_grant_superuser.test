@@ -20,7 +20,7 @@ statement ok
 SET ROLE bfgs_admin;
 
 
-statement error
+statement error (42501)
 SELECT count(*) >= 0 AS listed FROM sdb_secrets();
 ----
 db error: ERROR: permission denied for function sdb_secrets
@@ -30,7 +30,7 @@ statement ok
 RESET ROLE;
 
 
-statement error
+statement error (42501)
 GRANT EXECUTE ON FUNCTION sdb_secrets() TO bfgs_admin;
 ----
 db error: ERROR: Cannot alter entry "sdb_secrets" because it is an internal system entry
@@ -90,7 +90,7 @@ statement ok
 SET ROLE bfgs_checkpointer;
 
 
-statement error
+statement error (42501)
 FORCE CHECKPOINT;
 ----
 db error: ERROR: permission denied to execute CHECKPOINT command

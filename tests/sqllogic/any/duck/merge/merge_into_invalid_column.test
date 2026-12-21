@@ -5,7 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE v0 (v1 INTEGER PRIMARY KEY);
 
-statement error
+statement error (42703)
 INSERT INTO v0(x) VALUES (2) ON CONFLICT DO NOTHING;
 ----
 <REGEX>:.*does not have a column with name.*

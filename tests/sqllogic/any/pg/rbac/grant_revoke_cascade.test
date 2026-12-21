@@ -82,7 +82,7 @@ n
 
 # RESTRICT (the default) refuses while the dependent grant exists.
 connection default
-statement error
+statement error (2BP01)
 REVOKE SELECT ON dgrc_clickclack FROM dgrc_alice RESTRICT;
 ----
 db error: ERROR: dependent privileges exist
@@ -128,7 +128,7 @@ f	f
 # expected block ends with an ignore marker that matches both engines.
 onlyif postgres
 connection c_bob2 user=dgrc_bob password=dgrc_bob_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM dgrc_clickclack;
 ----
 db error: ERROR: permission denied for table dgrc_clickclack<slt:ignore>
@@ -136,7 +136,7 @@ db error: ERROR: permission denied for table dgrc_clickclack<slt:ignore>
 
 skipif postgres
 connection c_bob2 user=dgrc_bob password=dgrc_bob_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM dgrc_clickclack;
 ----
 db error: ERROR: Table with name dgrc_clickclack does not exist!<slt:ignore>

@@ -12,7 +12,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET threads=1
 
-statement error
+statement error (22023)
 SET debug_verify_progress='unknown'
 ----
 <REGEX>:.*unrecognized value "unknown" for enum "DebugProgressVerification".*
@@ -29,7 +29,7 @@ SET debug_verify_progress_ignore=''
 
 # a sequential scan feeding an ungrouped aggregate reports correct progress
 # serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
-query error
+query error (XX000)
 SELECT sum(i) FROM integers
 ----
 db error: ERROR: Progress verification failed:
@@ -116,7 +116,7 @@ statement ok
 CREATE TABLE groups AS SELECT (i % 10000)::SMALLINT g FROM range(100000) t(i)
 
 # serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
-query error
+query error (XX000)
 SELECT count(*), sum(c) FROM (SELECT g, count(*) c FROM groups GROUP BY g)
 ----
 db error: ERROR: Progress verification failed:
@@ -132,7 +132,7 @@ statement ok
 CREATE TABLE modified AS SELECT i FROM range(10000) t(i)
 
 # serened's UPDATE in a CTE reports no progress: https://github.com/serenedb/serenedb/issues/3567
-query error
+query error (XX000)
 WITH u AS (UPDATE modified SET i = i + 1 RETURNING i) SELECT count(*) FROM u
 ----
 db error: ERROR: Progress verification failed:
@@ -141,7 +141,7 @@ Ignore with SET debug_verify_progress_ignore='UNSUPPORTED_SOURCE:EXTENSION'
 
 
 # serened's DELETE in a CTE reports no progress: https://github.com/serenedb/serenedb/issues/3567
-query error
+query error (XX000)
 WITH d AS (DELETE FROM modified RETURNING i) SELECT count(*), sum(i) FROM d
 ----
 db error: ERROR: Progress verification failed:
@@ -168,7 +168,7 @@ SELECT count(*) FROM (SELECT i, count(*) FROM range(500000) t(i) GROUP BY i)
 
 # table scans report progress within a row group
 # serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
-query error
+query error (XX000)
 SELECT sum(i) FROM (SELECT i FROM integers LIMIT 100000 OFFSET 10)
 ----
 db error: ERROR: Progress verification failed:
@@ -239,7 +239,7 @@ WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT i, 0 FROM range(10000) t(i) UNIO
 10000	30000
 
 # the unnest table function does not report progress - this fails the query in error mode
-statement error
+statement error (XX000)
 SELECT sum(i) FROM unnest(range(500000)) t(i)
 ----
 <REGEX>:.*Progress verification failed:.*UNSUPPORTED_SOURCE \[UNNEST\] in pipeline UNNEST -> UNGROUPED_AGGREGATE.*debug_verify_progress_ignore='UNSUPPORTED_SOURCE:UNNEST'.*
@@ -264,7 +264,7 @@ foreach ignore UNSUPPORTED_SINK:UNNEST UNSUPPORTED_SOURCE:SEQ_SCAN STALLED
 statement ok
 SET debug_verify_progress_ignore='${ignore}'
 
-statement error
+statement error (XX000)
 SELECT sum(i) FROM unnest(range(500000)) t(i)
 ----
 <REGEX>:.*UNSUPPORTED_SOURCE \[UNNEST\].*

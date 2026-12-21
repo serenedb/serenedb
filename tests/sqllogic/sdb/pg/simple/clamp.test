@@ -36,7 +36,7 @@ n	lo	hi
 1000	10	20
 
 
-statement error
+statement error (22023)
 SELECT clamp(5, 3, 1);
 ----
 db error: ERROR: clamp minimum cannot be greater than maximum

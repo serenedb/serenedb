@@ -59,13 +59,13 @@ SELECT s FROM '${__TEST_DIR__}/throwing_filter_pushdown.parquet' WHERE s::INT = 
 10
 
 # the error is still raised when the rows that cannot be converted are actually scanned
-statement error
+statement error (22P02)
 SELECT count(*) FROM dict_strings WHERE s::INT = 10
 ----
 <REGEX>:.*not_a_number.*
 
 
-statement error
+statement error (22P02)
 SELECT count(*) FROM '${__TEST_DIR__}/throwing_filter_pushdown.parquet' WHERE s::INT = 10
 ----
 <REGEX>:.*not_a_number.*

@@ -122,7 +122,7 @@ CREATE SCHEMA myschema;
 statement ok
 CREATE TABLE myschema.t1 (i INTEGER);
 
-statement error cannot drop schema myschema because other objects depend on it
+statement error (2BP01) cannot drop schema myschema because other objects depend on it
 DROP SCHEMA myschema;
 
 # DOCS_TEST: example_011
@@ -163,7 +163,7 @@ CREATE VIEW large_orders AS SELECT * FROM orders WHERE amount > 100;
 statement ok
 CREATE VIEW large_order_ids AS SELECT id FROM large_orders;
 
-statement error
+statement error (2BP01)
 DROP VIEW large_orders;
 ----
 db error: ERROR: cannot drop view large_orders because other objects depend on it

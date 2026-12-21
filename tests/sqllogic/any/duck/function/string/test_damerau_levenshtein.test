@@ -143,13 +143,13 @@ SELECT damerau_levenshtein(NULL, '')
 ----
 NULL
 
-statement error
+statement error (42883)
 SELECT damerau_levenshtein('one', 'two', 'three')
 
-statement error
+statement error (42883)
 SELECT damerau_levenshtein('one')
 
-statement error
+statement error (42883)
 SELECT damerau_levenshtein()
 
 statement ok

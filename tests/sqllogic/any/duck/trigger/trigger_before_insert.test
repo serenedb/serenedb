@@ -75,12 +75,12 @@ SELECT COUNT(*) FROM pre_target;
 4
 
 # BEFORE FOR EACH ROW is rejected at CREATE TRIGGER time
-statement error BEFORE FOR EACH ROW triggers are not yet supported
+statement error (0A000) BEFORE FOR EACH ROW triggers are not yet supported
 CREATE TRIGGER trg_row BEFORE INSERT ON target FOR EACH ROW
     INSERT INTO audit VALUES ('row');
 
 # REFERENCING (transition tables) is rejected for BEFORE triggers
-statement error Transition tables can only be specified for AFTER triggers
+statement error (42P17) Transition tables can only be specified for AFTER triggers
 CREATE TRIGGER trg_ref BEFORE INSERT ON target REFERENCING NEW TABLE AS new_rows FOR EACH STATEMENT
     INSERT INTO audit SELECT 'ref' FROM new_rows;
 
@@ -98,7 +98,7 @@ statement ok
 CREATE TRIGGER trg_fail BEFORE INSERT ON strict_target FOR EACH STATEMENT
     INSERT INTO strict_log VALUES (999);
 
-statement error
+statement error (23505)
 INSERT INTO strict_target VALUES (1);
 
 # strict_target still empty: BEFORE body's failure aborted the INSERT
@@ -200,7 +200,7 @@ CREATE TABLE rec_a (id INTEGER);
 statement ok
 CREATE TABLE rec_b (id INTEGER);
 
-statement error Recursive trigger chains are not yet supported
+statement error (0A000) Recursive trigger chains are not yet supported
 CREATE TRIGGER trg_cycle BEFORE INSERT ON rec_a FOR EACH STATEMENT
     INSERT INTO rec_a VALUES (1);
 

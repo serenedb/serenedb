@@ -8,7 +8,7 @@ control substitution on
 statement ok
 CREATE DATABASE persistent_attach;
 
-statement error
+statement error (42P04)
 CREATE DATABASE persistent_attach;
 
 statement ok

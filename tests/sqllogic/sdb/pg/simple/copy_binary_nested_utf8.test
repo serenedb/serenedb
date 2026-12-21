@@ -54,13 +54,13 @@ COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
 TO '${__TEST_DIR__}/cbn_rec_nul.bin' (FORMAT blob);
 
 
-statement error
+statement error (22021)
 COPY cbn_arr FROM '${__TEST_DIR__}/cbn_arr_nul.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
 
 
-statement error
+statement error (22021)
 COPY cbn_arr FROM '${__TEST_DIR__}/cbn_arr_ff.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -77,13 +77,13 @@ a	len
 {a}	1
 
 
-statement error
+statement error (22021)
 COPY cbn_rec FROM '${__TEST_DIR__}/cbn_rec_ff.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_rec FROM '${__TEST_DIR__}/cbn_rec_nul.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
@@ -173,43 +173,43 @@ COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
 TO '${__TEST_DIR__}/cbn_tsq_arr_ff.bin' (FORMAT blob);
 
 
-statement error
+statement error (22021)
 COPY cbn_map FROM '${__TEST_DIR__}/cbn_map_ff.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_arr FROM '${__TEST_DIR__}/cbn_arr_long.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_json FROM '${__TEST_DIR__}/cbn_json_ff.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_xml FROM '${__TEST_DIR__}/cbn_xml_ff.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_tsq FROM '${__TEST_DIR__}/cbn_tsq_nul.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
 
 
-statement error
+statement error (22021)
 COPY cbn_tsq FROM '${__TEST_DIR__}/cbn_tsq_ff.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_tsq_arr FROM '${__TEST_DIR__}/cbn_tsq_arr_ff.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
@@ -298,43 +298,43 @@ COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
 TO '${__TEST_DIR__}/cbn_long_cut_block.bin' (FORMAT blob);
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_nul_block.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_nul_tail.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_nul_second.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_ff_block.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_ff_tail.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_cut.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xc3
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_cut_block.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xc3
@@ -394,25 +394,25 @@ COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
 TO '${__TEST_DIR__}/cbn_long_cut_600.bin' (FORMAT blob);
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_nul_600.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0x00
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_ff_600.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_ff_after_utf8_600.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 COPY cbn_long FROM '${__TEST_DIR__}/cbn_long_cut_600.bin' (FORMAT binary);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xc3
@@ -456,13 +456,13 @@ COPY (SELECT '\x5047434f50590aff0d0a00'::BYTEA || '\x0000000000000000'::BYTEA
 TO '${__TEST_DIR__}/cbn_filtered.bin' (FORMAT blob);
 
 
-statement error
+statement error (22021)
 COPY cbn_filtered FROM '${__TEST_DIR__}/cbn_filtered.bin' (FORMAT binary) WHERE t = repeat('a', 20);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff
 
 
-statement error
+statement error (22021)
 SELECT count(*) FROM read_binary('${__TEST_DIR__}/cbn_filtered.bin', columns := {'t': 'TEXT'}) WHERE t = repeat('a', 20);
 ----
 db error: ERROR: invalid byte sequence for encoding "UTF8": 0xff

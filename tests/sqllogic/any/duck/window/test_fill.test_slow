@@ -9,19 +9,19 @@ control substitution on
 #
 
 # Only one ordering allowed
-statement error FILL functions must have only one ORDER BY expression
+statement error (42P20) FILL functions must have only one ORDER BY expression
 select fill(i) over (order by i, 10-i) from range(3) tbl(i);
 
 # Streaming not supported because the interpolation values might be too far away.
-statement error FILL functions must have only one ORDER BY expression
+statement error (42P20) FILL functions must have only one ORDER BY expression
 select fill(i) over () from range(3) tbl(i);
 
 # Argument must be numeric
-statement error FILL argument must support subtraction
+statement error (42804) FILL argument must support subtraction
 select fill(i::VARCHAR) over (order by i) from range(3) tbl(i);
 
 # Ordering must be numeric
-statement error FILL ordering must support subtraction
+statement error (0A000) FILL ordering must support subtraction
 select fill(i) over (order by i::VARCHAR) from range(3) tbl(i);
 
 # No values in partition chunk

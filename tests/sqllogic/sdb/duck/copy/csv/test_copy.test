@@ -50,7 +50,7 @@ SELECT * FROM test2 ORDER BY 1 LIMIT 3;
 statement ok
 CREATE TABLE test_too_few_rows (a INTEGER, b INTEGER, c VARCHAR, d INTEGER);
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error (22P04) It was not possible to automatically detect the CSV parsing dialect
 COPY test_too_few_rows FROM '${__TEST_DIR__}/test2.csv' (NULL_PADDING 0);
 
 # create CSV file from query
@@ -91,27 +91,27 @@ SELECT * FROM test4 ORDER BY 1 LIMIT 3;
 
 # unsupported type for HEADER
 # DUCKDB_ERROR: <REGEX>:.*"(HEADER|header)" expected an argument of type BOOLEAN.*
-statement error
+statement error (42601)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP ',', HEADER 0.2);
 
 
 # empty delimiter
 # DUCKDB_ERROR: <REGEX>:.*(SEP|"sep") requires an argument of type VARCHAR.*
-statement error
+statement error (0A000)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP);
 
 
 # number as delimiter
 # DUCKDB_ERROR: <REGEX>:.*(SEP|"sep") expected an argument of type VARCHAR.*
-statement error
+statement error (22P04)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP 1);
 
 
 # multiple format options
-statement error duplicate option
+statement error (42601) duplicate option
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT 'csv', FORMAT 'some_other_copy_function');
 
-statement error duplicate option
+statement error (42601) duplicate option
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT 'some_other_copy_function', FORMAT 'csv');
 
 # number as escape string
@@ -122,7 +122,7 @@ COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ESCAPE 1);
 
 # no escape string
 # serened checks COPY's options as PostgreSQL does and words the error that way
-statement error
+statement error (0A000)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ESCAPE);
 ----
 db error: ERROR: COPY escape must be a single one-byte character
@@ -130,7 +130,7 @@ db error: ERROR: COPY escape must be a single one-byte character
 
 # number as quote string
 # serened takes a number as the quote character's text, 1, as PostgreSQL's COPY does, and then no CSV dialect fits the file
-statement error
+statement error (22P04)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (QUOTE 1);
 ----
 db error: ERROR: Error when sniffing file "<slt:ignore>/test4.csv".
@@ -157,14 +157,14 @@ Possible fixes:
 
 # no quote string
 # serened checks COPY's options as PostgreSQL does and words the error that way
-statement error
+statement error (0A000)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (QUOTE);
 ----
 db error: ERROR: COPY quote must be a single one-byte character
 
 
 # no format string
-statement error
+statement error (42601)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT);
 ----
 <slt:ignore>Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'<slt:ignore>
@@ -172,21 +172,21 @@ COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT);
 
 # encoding must not be empty and must have the correct parameter type and value
 # serened checks the encoding's name as PostgreSQL does and words the error that way
-statement error
+statement error (22023)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ENCODING);
 ----
 db error: ERROR: argument to option "encoding" must be a valid encoding name
 
 
 # as above
-statement error
+statement error (22023)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ENCODING 42);
 ----
 db error: ERROR: argument to option "encoding" must be a valid encoding name
 
 
 # as above
-statement error
+statement error (22023)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ENCODING 'utf-42');
 ----
 db error: ERROR: argument to option "encoding" must be a valid encoding name
@@ -194,7 +194,7 @@ db error: ERROR: argument to option "encoding" must be a valid encoding name
 
 # don't allow for non-existant copy options
 # serened words this error its own way
-statement error
+statement error (42601)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (MAGIC '42');
 ----
 db error: ERROR: Unsupported option for COPY FROM: "magic"
@@ -262,7 +262,7 @@ statement count 10
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_pipe.csv' (SEPARATOR '|');
 
 # throw exception if a line contains too many values
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error (22P04) It was not possible to automatically detect the CSV parsing dialect
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/too_many_values.csv';
 
 # test default null string
@@ -270,7 +270,7 @@ statement count 1
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/test_null_csv.csv' DELIMITER '|';
 
 # test invalid UTF-8
-statement error
+statement error (22021)
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/invalid_utf.csv' DELIMITER '|';
 ----
 <slt:ignore>Invalid unicode (byte sequence mismatch) detected.<slt:ignore>
@@ -280,14 +280,14 @@ COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/invalid_utf.csv' DELIMITE
 statement ok
 CREATE TABLE empty_table (a INTEGER, b INTEGER, c VARCHAR(10));
 
-statement error It was not possible to automatically detect the CSV parsing dialect
+statement error (22P04) It was not possible to automatically detect the CSV parsing dialect
 COPY empty_table FROM '${TEST_RESOURCES}/duckdb/data/csv/test/empty.csv' (HEADER 0);
 
 # unterminated quotes
 statement ok
 CREATE TABLE unterminated (a VARCHAR);
 
-statement error
+statement error (22P04)
 COPY unterminated FROM '${TEST_RESOURCES}/duckdb/data/csv/test/unterminated.csv' (HEADER 0, AUTO_DETECT FALSE, strict_mode TRUE);
 ----
 <slt:ignore>Value with unterminated quote found.<slt:ignore>

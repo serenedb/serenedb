@@ -206,13 +206,13 @@ q	f	w
 9	9	2
 
 
-statement error
+statement error (2200H)
 SELECT nextval('s1.done');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "done" (2)
 
 
-statement error
+statement error (2200H)
 SELECT nextval('s1.top');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "top" (9223372036854775807)

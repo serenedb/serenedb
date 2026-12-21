@@ -1090,55 +1090,55 @@ select w, t, timezone, time_bucket(w, t, timezone) from timestamps_tz;
 333:00:00	2000-10-29 01:00:00-08	Europe/London	2000-10-20 02:00:00-07
 7 days	2010-05-02 19:02:19.003003-07	UTC	2010-05-02 17:00:00-07
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05 00:00:00+03'::timestamptz);
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05 00:00:00+03'::timestamptz, '1 hour 30 minutes'::interval);
 
-statement error
+statement error (22023)
 select time_bucket('-3 hours'::interval, '2019-04-05 00:00:00+03'::timestamptz, '2019-04-05 00:00:00+03'::timestamptz);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05 00:00:00-11'::timestamptz);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05 00:00:00-11'::timestamptz, '1 hour 30 minutes'::interval);
 
-statement error
+statement error (22023)
 select time_bucket('-1 month'::interval, '2019-04-05 00:00:00-11'::timestamptz, '2018-04-05 00:00:00+11'::timestamptz);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05 00:00:00+07'::timestamptz);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05 00:00:00+07'::timestamptz, '1 hour 30 minutes'::interval);
 
-statement error
+statement error (22007)
 select time_bucket('1 day - 172800 seconds'::interval, '2018-05-05 00:00:00+07'::timestamptz, '2018-05-05 00:00:00+07'::timestamptz);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05 00:00:00+02'::timestamptz);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05 00:00:00+02'::timestamptz, '1 hour 30 minutes'::interval);
 
-statement error
+statement error (0A000)
 select time_bucket('1 month 1 day'::interval, '2018-05-05 00:00:00+02'::timestamptz, '2018-05-05 00:00:00+02'::timestamptz);
 
-statement error
+statement error (22008)
 select time_bucket('3 days'::interval, '2019-05-05 00:00:00+09'::timestamptz, '2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 days'::interval, '2019-05-05 00:00:00+09'::timestamptz, '-2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 months'::interval, '2019-05-05 00:00:00+00'::timestamptz, '2000000000 months'::interval);
 
-statement error
+statement error (22008)
 select time_bucket('3 months'::interval, '2019-05-05 00:00:00+00'::timestamptz, '-2000000000 months'::interval);
 
-statement error
+statement error (22003)
 select time_bucket('1 microseconds'::interval, '290279-12-24 (BC) 19:59:05.224191+00'::timestamptz);
 
 # read as text with strftime: over the extended protocol the runner prints a value before 1 AD itself, and serened's ::VARCHAR drops the offset's seconds (https://github.com/serenedb/serenedb/issues/1965)
@@ -1153,7 +1153,7 @@ select time_bucket('1 microseconds'::interval, '294247-01-10 04:00:54.775+00'::t
 ----
 294247-01-09 20:00:54.775-08
 
-statement error Can't bucket using zero days
+statement error (22023) Can't bucket using zero days
 SELECT TIME_BUCKET(CAST('0.' AS INTERVAL), CAST('2000-01-01 00:00:00+00' AS TIMESTAMPTZ));
 
 query

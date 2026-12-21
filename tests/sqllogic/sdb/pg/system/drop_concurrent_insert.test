@@ -17,7 +17,7 @@ CREATE OR REPLACE TABLE dci (id INT, v INT)
 
 
 connection s2
-statement error
+statement error (40001)
 INSERT INTO dci VALUES (2, 2)
 ----
 db error: ERROR: Attempting to write to table dci but another transaction is dropping it
@@ -52,7 +52,7 @@ DROP TABLE dci
 
 
 connection s2
-statement error
+statement error (40001)
 INSERT INTO dci VALUES (4, 4)
 ----
 db error: ERROR: Attempting to write to table dci but another transaction is dropping it
@@ -89,7 +89,7 @@ DROP TABLE dci
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Attempting to write to table dci but another transaction is dropping it
@@ -125,7 +125,7 @@ DROP TABLE dci
 
 
 connection s1
-statement error
+statement error (40001)
 COMMIT
 ----
 db error: ERROR: Attempting to write to table dci but another transaction dropped it

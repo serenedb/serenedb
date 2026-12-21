@@ -174,7 +174,7 @@ SELECT a, b, c FROM read_parquet('${__TEST_DIR__}/multi_*.parquet', union_by_nam
 2	y	NULL
 3	NULL	z
 
-statement error
+statement error (58P01)
 SELECT * FROM read_parquet('${__TEST_DIR__}/this_file_does_not_exist.parquet')
 ----
 <REGEX>:.*No files found.*

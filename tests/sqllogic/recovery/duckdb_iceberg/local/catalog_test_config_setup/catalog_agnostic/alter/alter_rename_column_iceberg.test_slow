@@ -41,7 +41,7 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.tbl VALUES ('hello world', true);
 
 # 'b' already exists
-statement error Column with name 'b' already exists on the table 'tbl', RENAME COLUMN failed
+statement error (42701) Column with name 'b' already exists on the table 'tbl', RENAME COLUMN failed
 ALTER TABLE my_datalake.default_${__DATABASE__}.tbl RENAME a TO b;
 
 skipif postgres
@@ -124,7 +124,7 @@ select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
 a	c
 
 connection con2
-statement error
+statement error (40001)
 commit
 ----
 <REGEX>:.*Failed to commit:.*
@@ -178,7 +178,7 @@ select alias(COLUMNS(*)) from my_datalake.default_${__DATABASE__}.tbl limit 1
 a	c
 
 connection con2
-statement error
+statement error (40001)
 commit
 ----
 <REGEX>:.*Failed to commit.*

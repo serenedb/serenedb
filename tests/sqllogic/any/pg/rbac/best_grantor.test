@@ -254,7 +254,7 @@ statement ok
 SET ROLE bgr_only_col;
 
 
-statement error
+statement error (42501)
 GRANT SELECT ON bgr_t3 TO bgr_only_x;
 ----
 db error: ERROR: permission denied for table bgr_t3
@@ -264,7 +264,7 @@ statement ok
 GRANT SELECT (a) ON bgr_t3 TO bgr_only_x;
 
 
-statement error
+statement error (42501)
 GRANT SELECT (b) ON bgr_t3 TO bgr_only_x;
 ----
 db error: ERROR: permission denied for column "b" of relation "bgr_t3"
@@ -462,14 +462,14 @@ SET ROLE bgr_view_n;
 
 
 onlyif postgres
-statement error
+statement error (42501)
 GRANT SELECT ON bgr_v TO bgr_view_x;
 ----
 db error: ERROR: permission denied for table bgr_v
 
 
 skipif postgres
-statement error
+statement error (42P01)
 GRANT SELECT ON bgr_v TO bgr_view_x;
 ----
 db error: ERROR: Table with name bgr_v does not exist!<slt:ignore>

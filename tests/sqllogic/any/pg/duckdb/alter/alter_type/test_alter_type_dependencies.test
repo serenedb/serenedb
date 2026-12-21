@@ -22,7 +22,7 @@ i	j
 statement ok
 ALTER TABLE test ALTER i TYPE VARCHAR USING i::VARCHAR
 
-statement error cached plan must not change result type
+statement error (0A000) cached plan must not change result type
 EXECUTE v1
 
 statement ok

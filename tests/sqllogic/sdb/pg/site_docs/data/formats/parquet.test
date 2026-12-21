@@ -480,7 +480,7 @@ count
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P04)
 COPY ticket_archive FROM '${__TEST_DIR__}/tickets.parquet';
 ----
 db error: ERROR: Failed to read file(s) "<slt:ignore>" - column count mismatch: expected 6 columns but found 5
@@ -648,7 +648,7 @@ GZIP
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY urgent_tickets TO '${__TEST_DIR__}/urgent_lzo.parquet' (COMPRESSION lzo);
 ----
 db error: ERROR: Unsupported COMPRESSION 'lzo' for Parquet, expected one of: uncompressed, snappy, gzip, zstd, zstandard, brotli, lz4_raw, lz4
@@ -658,7 +658,7 @@ db error: ERROR: Unsupported COMPRESSION 'lzo' for Parquet, expected one of: unc
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 COPY urgent_tickets TO '${__TEST_DIR__}/urgent_zstd.parquet' (COMPRESSION zstd, COMPRESSION_LEVEL 23);
 ----
 db error: ERROR: Compression level for zstd must be between -131072 and 22
@@ -985,7 +985,7 @@ COPY (SELECT 2 AS id, 'not a mac' AS mac) TO '${__TEST_DIR__}/bad.parquet';
 statement ok
 CREATE TABLE macs (id INTEGER, mac MACADDR);
 
-statement error
+statement error (22P02)
 COPY macs FROM '${__TEST_DIR__}/bad.parquet';
 ----
 db error: ERROR: Error while reading file "<slt:ignore>": failed to cast column "mac" from type VARCHAR to macaddr: invalid input syntax for type macaddr: "not a mac"

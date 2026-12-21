@@ -76,7 +76,7 @@ count
 
 # View that referenced the owner is gone.
 connection after_crash
-statement error (?i).*vedernikoff_clickclack_view.* does not exist
+statement error (42P01) (?i).*vedernikoff_clickclack_view.* does not exist
 SELECT * FROM vedernikoff_clickclack_view;
 
 

@@ -338,7 +338,7 @@ SELECT cast(ACOS(n::double)*1000 as bigint) FROM numbers  WHERE n between -1 and
 1571
 0
 
-statement error
+statement error (22003)
 SELECT cast(ASIN(n)*1000 as bigint) FROM numbers ORDER BY n
 
 query
@@ -452,13 +452,13 @@ NULL
 statement ok
 SET ieee_floating_point_ops = false;
 
-statement error
+statement error (22003)
 select asin(-2);
 ----
 <slt:ignore>ASIN is undefined outside [-1,1]<slt:ignore>
 
 
-statement error
+statement error (22003)
 select acos(-2);
 ----
 <slt:ignore>ACOS is undefined outside [-1,1]<slt:ignore>
@@ -466,15 +466,15 @@ select acos(-2);
 
 foreach unary_func sin cos tan cot
 
-statement error input value inf is out of range for numeric function
+statement error (22003) input value inf is out of range for numeric function
 select ${unary_func}('inf'::DOUBLE);
 
-statement error input value -inf is out of range for numeric function
+statement error (22003) input value -inf is out of range for numeric function
 select ${unary_func}('-inf'::DOUBLE);
 
 endloop
 
-statement error
+statement error (22003)
 select cot(0::DOUBLE);
 ----
 <slt:ignore>input value 0.000000 is out of range for numeric function cotangent<slt:ignore>
@@ -485,7 +485,7 @@ select cot(0::DOUBLE);
 # ATANH
 foreach value 1.1 -1.1
 
-statement error
+statement error (22003)
 select atanh(${value});
 ----
 <slt:ignore>ATANH is undefined outside [-1,1]<slt:ignore>

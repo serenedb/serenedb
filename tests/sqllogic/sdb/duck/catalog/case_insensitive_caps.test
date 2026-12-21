@@ -8,7 +8,7 @@ CREATE TABLE mytable(mycolumn INTEGER, myothercolumn INTEGER);
 
 # we can query the column using quoted text
 # a quoted name matches only its own case in serened (docs/reference/sql/identifiers-and-keywords.md)
-statement error
+statement error (42P01)
 SELECT "MYCOLUMN" FROM "MYTABLE";
 ----
 db error: ERROR: Table with name MYTABLE does not exist!
@@ -16,28 +16,28 @@ db error: ERROR: Table with name MYTABLE does not exist!
 
 # we can also alter in this manner
 # as above
-statement error
+statement error (42P01)
 ALTER TABLE "MYTABLE" DROP COLUMN "MYCOLUMN";
 ----
 db error: ERROR: Table with name MYTABLE does not exist!
 
 
 # as above
-statement error
+statement error (42P01)
 ALTER TABLE "MYTABLE" ADD COLUMN mycolumn INTEGER;
 ----
 db error: ERROR: Table with name MYTABLE does not exist!
 
 
 # as above
-statement error
+statement error (42P01)
 ALTER TABLE "MYTABLE" ALTER COLUMN "MYCOLUMN" SET DEFAULT 3
 ----
 db error: ERROR: Table with name MYTABLE does not exist!
 
 
 # as above
-statement error
+statement error (42P01)
 DROP TABLE "MYTABLE"
 ----
 db error: ERROR: Table with name MYTABLE does not exist!

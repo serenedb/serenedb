@@ -21,21 +21,21 @@ n
 
 
 connection donsimon
-statement error
+statement error (3D000)
 CREATE TABLE papich_ghost.public.ghost_t (x INT);
 ----
 db error: ERROR: database "papich_ghost" does not exist
 
 
 connection donsimon
-statement error
+statement error (42P04)
 CREATE DATABASE papich_ghost;
 ----
 db error: ERROR: database "papich_ghost" is being created by another transaction
 
 
 connection donsimon
-statement error
+statement error (42P04)
 CREATE DATABASE IF NOT EXISTS papich_ghost;
 ----
 db error: ERROR: database "papich_ghost" is being created by another transaction
@@ -75,7 +75,7 @@ BEGIN;
 
 
 connection donsimon
-statement error
+statement error (25001)
 DROP DATABASE papich_ghost;
 ----
 db error: ERROR: DROP DATABASE cannot run inside a transaction block

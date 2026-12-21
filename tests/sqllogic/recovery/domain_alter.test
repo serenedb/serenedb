@@ -37,11 +37,11 @@ SELECT 1;
 
 
 connection after_crash
-statement error
+statement error (23514)
 INSERT INTO t_alt VALUES (2, -2);
 
 connection after_crash
-statement error
+statement error (23514)
 INSERT INTO t_alt VALUES (3, 100);
 
 connection after_crash
@@ -90,7 +90,7 @@ statement ok
 INSERT INTO t_alt VALUES (5, 100);
 
 connection after_checkpoint
-statement error
+statement error (23514)
 INSERT INTO t_alt VALUES (6, -6);
 
 connection after_checkpoint

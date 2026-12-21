@@ -131,47 +131,47 @@ parse_ident	parse_ident	parse_ident	parse_ident
 {a,b}	{a}	NULL	NULL
 
 
-statement error
+statement error (22023)
 SELECT parse_ident('a.b junk');
 ----
 db error: ERROR: string is not a valid identifier: "a.b junk"
 
 
-statement error
+statement error (22023)
 SELECT parse_ident('a.');
 ----
 db error: ERROR: string is not a valid identifier: "a."
 DETAIL: No valid identifier after ".".
 
 
-statement error
+statement error (22023)
 SELECT parse_ident('.a');
 ----
 db error: ERROR: string is not a valid identifier: ".a"
 DETAIL: No valid identifier before ".".
 
 
-statement error
+statement error (22023)
 SELECT parse_ident('"a');
 ----
 db error: ERROR: string is not a valid identifier: ""a"
 DETAIL: String has unclosed double quotes.
 
 
-statement error
+statement error (22023)
 SELECT parse_ident('""');
 ----
 db error: ERROR: string is not a valid identifier: """"
 DETAIL: Quoted identifier must not be empty.
 
 
-statement error
+statement error (22023)
 SELECT parse_ident('');
 ----
 db error: ERROR: string is not a valid identifier: ""
 
 
-statement error
+statement error (22023)
 SELECT parse_ident('1a');
 ----
 db error: ERROR: string is not a valid identifier: "1a"
@@ -202,7 +202,7 @@ similar_escape	similar_escape	similar_escape	similar_escape
 ^(?:abc.*)$	^(?:a\\%b.)$	^(?:a|b)$	NULL
 
 
-statement error invalid escape string
+statement error (22025) invalid escape string
 SELECT similar_escape('abc', '##');
 
 
@@ -277,56 +277,56 @@ unistr	unistr	unistr	unistr	unistr	unistr
 data	data	\\A	😀	(empty)	NULL
 
 
-statement error
+statement error (42601)
 SELECT unistr('wrong: \db99');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (42601)
 SELECT unistr('wrong: \db99\0061');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (42601)
 SELECT unistr('wrong: \+00db99\+000061');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (22023)
 SELECT unistr('wrong: \+2FFFFF');
 ----
 db error: ERROR: invalid Unicode code point: 2FFFFF
 
 
-statement error
+statement error (42601)
 SELECT unistr('wrong: ' || chr(92) || 'udb99' || chr(92) || 'u0061');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (42601)
 SELECT unistr('wrong: \U0000db99\U00000061');
 ----
 db error: ERROR: invalid Unicode surrogate pair
 
 
-statement error
+statement error (22023)
 SELECT unistr('wrong: \U002FFFFF');
 ----
 db error: ERROR: invalid Unicode code point: 2FFFFF
 
 
-statement error
+statement error (42601)
 SELECT unistr('wrong: \xyz');
 ----
 db error: ERROR: invalid Unicode escape
 HINT: Unicode escapes must be \XXXX, \+XXXXXX, \uXXXX, or \UXXXXXXXX.
 
 
-statement error
+statement error (22023)
 SELECT unistr('\0000');
 ----
 db error: ERROR: invalid Unicode code point: 0000

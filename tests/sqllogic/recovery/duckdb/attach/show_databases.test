@@ -34,7 +34,7 @@ SELECT * FROM new_database.tbl
 ----
 42
 
-statement error
+statement error (3F000)
 USE blablabla
 ----
 <slt:ignore>No catalog + schema named "blablabla" found<slt:ignore>

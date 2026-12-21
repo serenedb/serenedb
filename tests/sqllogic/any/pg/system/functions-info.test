@@ -308,25 +308,25 @@ SELECT pg_has_role(current_user, 'postgres', 'USAGE');
 pg_has_role
 t
 
-statement error
+statement error (42P01)
 SELECT has_sequence_privilege('seq_name', 'USAGE');
 ----
 db error: ERROR: relation "seq_name" does not exist
 
 
-statement error
+statement error (42P01)
 SELECT has_sequence_privilege(current_user, 'seq_name', 'USAGE');
 ----
 db error: ERROR: relation "seq_name" does not exist
 
 
-statement error
+statement error (42704)
 SELECT has_server_privilege('server_name', 'USAGE');
 ----
 db error: ERROR: server "server_name" does not exist
 
 
-statement error
+statement error (42704)
 SELECT has_server_privilege(current_user, 'server_name', 'USAGE');
 ----
 db error: ERROR: server "server_name" does not exist
@@ -346,13 +346,13 @@ has_tablespace_privilege
 t
 
 
-statement error
+statement error (42704)
 SELECT has_foreign_data_wrapper_privilege('fdw_name', 'USAGE');
 ----
 db error: ERROR: foreign-data wrapper "fdw_name" does not exist
 
 
-statement error
+statement error (42704)
 SELECT has_foreign_data_wrapper_privilege(current_user, 'fdw_name', 'USAGE');
 ----
 db error: ERROR: foreign-data wrapper "fdw_name" does not exist
@@ -751,7 +751,7 @@ valid
 f
 
 
-statement error
+statement error (22015)
 SELECT '1000000000000 years'::interval;
 ----
 db error: ERROR: interval field value out of range: "1000000000000 years"
@@ -772,7 +772,7 @@ pg_column_size
 
 
 onlyif serenedb
-query error
+query error (0A000)
 SELECT pg_current_xact_id();
 ----
 db error: ERROR: Function is not supported in SereneDB
@@ -780,7 +780,7 @@ db error: ERROR: Function is not supported in SereneDB
 
 # TODO(Pasha): add type convertion to xid8
 onlyif serenedb
-query error
+query error (0A000)
 SELECT pg_xact_status('1'::xid8);
 ----
 db error: ERROR: Function is not supported in SereneDB

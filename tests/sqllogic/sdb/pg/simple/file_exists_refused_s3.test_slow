@@ -51,7 +51,7 @@ CREATE OR REPLACE SECRET fer_bad_${__DATABASE__} (
 );
 
 
-statement error
+statement error (42501)
 SELECT count(filename) AS n FROM read_text('s3://${MINIO_BUCKET}/${__DATABASE__}_bad/hero.csv');
 ----
 db error: ERROR: HTTP GET error reading 's3://<slt:ignore>_bad/hero.csv' (HTTP 403 Forbidden)<slt:ignore>

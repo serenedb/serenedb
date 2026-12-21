@@ -49,7 +49,7 @@ SELECT v::VARCHAR IS NOT NULL FROM t WHERE d = 127;
 ----
 t
 
-statement error
+statement error (54000)
 WITH RECURSIVE t(d, v) AS (
     SELECT 0, 1::VARIANT
     UNION ALL

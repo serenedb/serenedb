@@ -10,7 +10,7 @@ CREATE TABLE test (
 );
 
 #Inserting into a generated column by name
-statement error
+statement error (428C9)
 INSERT INTO test (bar) VALUES (5)
 ----
 <REGEX>:.*Cannot insert.*
@@ -31,7 +31,7 @@ SELECT * FROM test
 12	13	5
 
 #Using VALUES with not enough values - cant rely on DEFAULT here
-statement error
+statement error (42601)
 INSERT INTO test VALUES (22)
 ----
 <REGEX>:.*table "test" has 2 columns.*
@@ -42,7 +42,7 @@ statement ok
 INSERT INTO test VALUES (22, 10);
 
 #Using VALUES incorrectly, too many values
-statement error
+statement error (42601)
 INSERT INTO test VALUES (22, 10, 10)
 ----
 <REGEX>:.*table "test" has 2 columns.*
@@ -77,7 +77,7 @@ CREATE TABLE tbl2 (
 	y BOOLEAN AS (x),
 );
 
-statement error
+statement error (22P02)
 INSERT INTO tbl2 VALUES ('test');
 ----
 <REGEX>:.*Incorrect value for generated column.*

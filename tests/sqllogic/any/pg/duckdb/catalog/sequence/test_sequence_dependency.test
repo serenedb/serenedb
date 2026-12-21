@@ -7,7 +7,7 @@ statement ok
 create table integers(i integer default nextval('seq'));
 
 # can't drop the sequence
-statement error
+statement error (2BP01)
 drop sequence seq;
 
 statement ok

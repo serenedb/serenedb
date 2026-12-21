@@ -32,7 +32,7 @@ ALTER ROLE dsdr_first IN DATABASE ${__DATABASE__} SET extra_float_digits = 2;
 
 
 connection c_drop
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit DROP of "dsdr_first" because a dependency was created after the transaction started
@@ -53,7 +53,7 @@ DROP ROLE dsdr_second;
 
 
 connection c_alter
-statement error
+statement error (40001)
 COMMIT;
 ----
 db error: ERROR: Failed to commit: Could not commit creation of dependency, subject "dsdr_second" has been deleted

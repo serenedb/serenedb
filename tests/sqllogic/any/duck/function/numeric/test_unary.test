@@ -47,23 +47,23 @@ CREATE TABLE minima (t TINYINT, s SMALLINT, i INTEGER, b BIGINT);
 statement ok
 INSERT INTO minima VALUES (-128, -32768, -2147483648, -9223372036854775808);
 
-statement error
+statement error (22003)
 SELECT -t from minima;
 
-statement error
+statement error (22003)
 SELECT -s from minima;
 
-statement error
+statement error (22003)
 SELECT -i from minima;
 
-statement error
+statement error (22003)
 SELECT -b from minima;
 
 # cannot apply these to a string
-statement error
+statement error (42725)
 SELECT +'hello'
 
-statement error
+statement error (42725)
 SELECT -'hello'
 
 # cannot apply these to a date either
@@ -73,8 +73,8 @@ CREATE TABLE dates(d DATE)
 statement ok
 INSERT INTO dates VALUES ('1992-02-02')
 
-statement error
+statement error (42883)
 SELECT +d FROM dates
 
-statement error
+statement error (42883)
 SELECT -d FROM dates

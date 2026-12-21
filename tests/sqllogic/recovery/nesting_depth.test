@@ -14,97 +14,97 @@ statement ok
 SET sdb_faults = 'small_stack';
 
 
-statement error
+statement error (54001)
 SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || 'true')
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || '(SELECT true)')
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT * FROM query('SELECT ' || repeat('abs(', 10000) || '1' || repeat(')', 10000))
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT * FROM query('SELECT 1 FROM generate_series(1, 1) AS t0' || repeat(' CROSS JOIN generate_series(1, 1)', 10000))
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT * FROM query('SELECT ' || repeat('(SELECT ', 10000) || '67' || repeat(')', 10000))
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT json_structure(repeat('[', 100000) || repeat(']', 100000)) AS s
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT json_structure(repeat('{"a":', 100000) || '1' || repeat('}', 100000)) AS s
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT ts_explain_json(doc::VARIANT) FROM explain_doc
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT (repeat('GEOMETRYCOLLECTION(', 100000) || 'POINT(1 2)' || repeat(')', 100000))::GEOMETRY
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT TRY_CAST(repeat('GEOMETRYCOLLECTION(', 100000) || 'POINT(1 2)' || repeat(')', 100000) AS GEOMETRY)
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT TRY_CAST((repeat('{"type":"GeometryCollection","geometries":[', 100000) || '{"type":"Point","coordinates":[1,2]}' || repeat(']}', 100000))::JSON AS GEOMETRY)
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT ST_AsText(ST_GeomFromWKB(from_hex(repeat('010700000001000000', 100000) || '0101000000000000000000F03F0000000000000040')))
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT ST_AsGeoJSON(ST_GeomFromWKB(from_hex(repeat('010700000001000000', 100000) || '0101000000000000000000F03F0000000000000040')))
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT ST_Intersects(ST_GeomFromWKB(from_hex(repeat('010700000001000000', 100000) || '0101000000000000000000F03F0000000000000040')), 'POINT(1 2)'::GEOMETRY)
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT ST_GeomFromGeoJSON(repeat('{"type":"GeometryCollection","geometries":[', 100000) || '{"type":"Point","coordinates":[1,2]}' || repeat(']}', 100000))
 ----
 db error: ERROR: stack depth limit exceeded
 
 
-statement error
+statement error (54001)
 SELECT ST_GeomFromGeoJSON('{"type":"Point","coordinates":' || repeat('[', 100000) || repeat(']', 100000) || '}')
 ----
 db error: ERROR: stack depth limit exceeded
@@ -117,7 +117,7 @@ count
 1
 
 
-statement error
+statement error (0A000)
 SELECT * FROM query('SELECT ' || repeat('NOT ', 10000) || 'true, $1, $a')
 ----
 db error: ERROR: Mixing named and positional parameters is not supported yet

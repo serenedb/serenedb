@@ -20,7 +20,7 @@ create table t as FROM '${__TEST_DIR__}/bigval.csv'
 
 # DUCKDB_ERROR: <slt:ignore>Possible Solution: Change the maximum length size, e.g., max_line_size=31999996<slt:ignore>
 skipif duckdb
-statement error
+statement error (54000)
 create table t as FROM '${__TEST_DIR__}/bigval.csv'
 
 

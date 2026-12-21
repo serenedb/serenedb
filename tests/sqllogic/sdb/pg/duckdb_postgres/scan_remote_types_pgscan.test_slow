@@ -94,7 +94,7 @@ QUERY PLAN
 PROJECTION (est=0) Projections: id
   POSTGRES_SCAN (est=0) Table: docs; Projections: id; Column Filter: (rowid >= 0)
 
-statement error Error reading table "docs" - cast to varchar not implemented for composite column "q"
+statement error (0A000) Error reading table "docs" - cast to varchar not implemented for composite column "q"
 SELECT id, q FROM pgst_${__DATABASE__}.s${__DATABASE__}_st.docs;
 
 

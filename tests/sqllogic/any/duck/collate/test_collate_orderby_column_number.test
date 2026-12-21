@@ -22,16 +22,16 @@ SELECT 999::VARCHAR ORDER BY 1 COLLATE NOCASE;
 ----
 999
 
-statement error syntax error at or near "ORDER"
+statement error (42601) syntax error at or near "ORDER"
 SELECT 999 FROM ORDER BY 1 COLLATE NOCASE;
 
-statement error syntax error at or near "ORDER"
+statement error (42601) syntax error at or near "ORDER"
 SELECT 'a' FROM ORDER BY -1 COLLATE NOCASE;
 
-statement error syntax error at or near "ORDER"
+statement error (42601) syntax error at or near "ORDER"
 SELECT 'a' FROM ORDER BY 0 COLLATE NOCASE;
 
-statement error syntax error at or near "ORDER"
+statement error (42601) syntax error at or near "ORDER"
 SELECT 'a' FROM ORDER BY -0 COLLATE NOCASE;
 
 statement ok
@@ -96,7 +96,7 @@ A
 B
 ã
 
-statement error
+statement error (42703)
 SELECT (SELECT s) AS c1 FROM collate_test ORDER BY c11 COLLATE NOCASE;
 
 query

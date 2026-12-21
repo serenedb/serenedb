@@ -16,7 +16,7 @@ CREATE TABLE blobs (b BYTEA);
 
 # We must set auto_detect to 0 since blobs are not supported in auto-detection
 # serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits, so DuckDB's \x00\x01 text of each byte does not load
-statement error
+statement error (22P02)
 COPY blobs FROM '${TEST_RESOURCES}/duckdb/data/csv/test/blob.csv' (HEADER 0, AUTO_DETECT 0);
 ----
 db error: ERROR: CSV Error on Line: 1

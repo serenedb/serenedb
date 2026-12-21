@@ -15,7 +15,7 @@ ALTER TABLE test ADD PRIMARY KEY (j)
 statement ok
 COMMIT
 
-statement error
+statement error (23505)
 INSERT INTO test VALUES (2, 1)
 ----
 db error: ERROR: duplicate key value violates unique constraint "test_pkey"

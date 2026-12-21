@@ -24,7 +24,7 @@ EXECUTE runtime_percent(NULL)
 8
 9
 
-statement error
+statement error (2201W)
 EXECUTE runtime_percent(-1)
 ----
 <REGEX>:.*Limit percent out of range.*

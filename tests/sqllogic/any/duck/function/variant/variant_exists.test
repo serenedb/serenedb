@@ -77,7 +77,7 @@ select variant_exists(a, ['', 'c']) from struct_cast_data();
 {t,f}
 {t,t}
 
-statement error 'variant_exists' does not accept NULL paths
+statement error (22004) 'variant_exists' does not accept NULL paths
 select variant_exists(a, [NULL, 'c']) from struct_cast_data();
 
 # FIXME: map type is currently casted into a shape inconsistent with respect to JSON (should produce true)
@@ -132,19 +132,19 @@ f
 
 # Incorrect parameters
 
-statement error
+statement error (42883)
 select variant_exists({'a': 1}::VARIANT, [1]);
 ----
 <REGEX>:.*No function matches the given name and argument types 'variant_exists\(VARIANT, INTEGER\[\]\)'.*
 
 
-statement error 'variant_exists' does not accept NULL paths
+statement error (22004) 'variant_exists' does not accept NULL paths
 select variant_exists({'a': 1}::VARIANT, [NULL]);
 
-statement error 'variant_exists' does not accept NULL paths
+statement error (22004) 'variant_exists' does not accept NULL paths
 select variant_exists({'a': 1}::VARIANT, [NULL::VARCHAR]);
 
-statement error 'variant_exists' does not accept NULL paths
+statement error (22004) 'variant_exists' does not accept NULL paths
 select variant_exists({'c': 1}::VARIANT, ['c', NULL]::VARCHAR[]);
 
 query

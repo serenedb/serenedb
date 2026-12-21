@@ -72,7 +72,7 @@ a	b_null	c_null	c_empty	d
 six	t	f	t	seven
 
 
-statement error
+statement error (22P04)
 COPY beast_two FROM '${__TEST_DIR__}/semicolon_header.csv' (FORMAT csv);
 ----
 db error: ERROR: missing data for column "beast"
@@ -350,31 +350,31 @@ n
 120000
 
 
-statement error
+statement error (22023)
 EXPORT DATABASE '${__TEST_DIR__}/beast_export_reject' (FORMAT csv, REJECT_LIMIT 5);
 ----
 db error: ERROR: COPY REJECT_LIMIT requires ON_ERROR to be set to IGNORE
 
 
-statement error
+statement error (22P02)
 EXPORT DATABASE '${__TEST_DIR__}/beast_export_limit' (FORMAT csv, REJECT_LIMIT '5x');
 ----
 db error: ERROR: invalid input syntax for type bigint: "5x"
 
 
-statement error
+statement error (22023)
 EXPORT DATABASE '${__TEST_DIR__}/beast_export_force' (FORMAT csv, FORCE_QUOTE);
 ----
 db error: ERROR: FORCE_QUOTE expects a column list or * as parameter
 
 
-statement error
+statement error (0A000)
 EXPORT DATABASE '${__TEST_DIR__}/beast_export_default' (FORMAT csv, DEFAULT 'x');
 ----
 db error: ERROR: COPY DEFAULT cannot be used with COPY TO
 
 
-statement error
+statement error (42601)
 EXPORT DATABASE '${__TEST_DIR__}/beast_export_default' (FORMAT csv, DEFAULT);
 ----
 db error: ERROR: default requires a parameter

@@ -25,7 +25,7 @@ SELECT count(*), sum(i), sum(j) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/a
 1000	499500	999000
 
 # The footer is the schema of record, so one spliced from another file fails as it does in pyarrow
-statement error Expected continuation token
+statement error (22P04) Expected continuation token
 SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/corrupt/footer_schema_mismatch.arrow');
 
 # A file without a footer is a partial copy, even when its stream section is complete
@@ -35,14 +35,14 @@ COPY (SELECT i FROM range(2048) t(i)) TO '${__TEST_DIR__}/part.arrows' (FORMAT a
 statement ok
 COPY (SELECT from_hex('4152524F57310000')::BLOB || content FROM read_blob('${__TEST_DIR__}/part.arrows')) TO '${__TEST_DIR__}/cut.arrow' (FORMAT BLOB);
 
-statement error is truncated, it has no footer
+statement error (22P04) is truncated, it has no footer
 SELECT count(*) FROM read_arrow('${__TEST_DIR__}/cut.arrow');
 
 # The name of a remote file skips the footer, and the magic still asks for its end
 statement ok
 COPY (SELECT content FROM read_blob('${__TEST_DIR__}/cut.arrow')) TO '${__TEST_DIR__}/cut.arrows' (FORMAT BLOB);
 
-statement error is truncated, it has no footer
+statement error (22P04) is truncated, it has no footer
 SELECT count(*) FROM read_arrow('${__TEST_DIR__}/cut.arrows');
 
 # A file with no record batches has a footer without blocks, so its stream is read to its end

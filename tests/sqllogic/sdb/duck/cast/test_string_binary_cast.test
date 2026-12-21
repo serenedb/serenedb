@@ -6,18 +6,18 @@ control substitution on
 foreach prefix 0b 0B
 
 # Empty binary should fail
-statement error
+statement error (22P02)
 SELECT '${prefix}'::INT
 
 # Binary with invalid characters should fail
-statement error
+statement error (22P02)
 SELECT '${prefix}2'::INT
 
-statement error
+statement error (22P02)
 SELECT '${prefix}10105'::INT
 
 # Negative binary should fail
-statement error
+statement error (22P02)
 SELECT '${prefix}-1'::INT
 
 # Basic asserts
@@ -73,10 +73,10 @@ SELECT '${prefix}_1_0'::INT
 2
 
 # But dont allow them at the end
-statement error
+statement error (22P02)
 SELECT '${prefix}1_'::INT
 
-statement error
+statement error (22P02)
 SELECT '${prefix}1_0_'::INT
 
 # Property check! 
@@ -105,7 +105,7 @@ SELECT '${prefix}0000000000000000000000000000000011111111'::UINT8
 ----
 255
 
-statement error
+statement error (22003)
 SELECT '${prefix}00000000000000000000000000000000111111111'::TINYINT
 
 query
@@ -113,7 +113,7 @@ SELECT '${prefix}1111111111111111111111111111111'::INT
 ----
 2147483647
 
-statement error
+statement error (22003)
 SELECT '${prefix}11111111111111111111111111111111'::INT
 
 query
@@ -136,7 +136,7 @@ SELECT '${prefix}111111111111111111111111111111111111111111111111111111111111111
 ----
 9223372036854775807
 
-statement error
+statement error (22003)
 SELECT '${prefix}1111111111111111111111111111111111111111111111111111111111111111'::BIGINT
 
 query

@@ -12,7 +12,7 @@ statement ok
 EXECUTE ps1(43, 'asdf')
 
 # wrong non-castable types
-statement error
+statement error (22P02)
 EXECUTE ps1('asdf', 'asdf')
 
 statement ok

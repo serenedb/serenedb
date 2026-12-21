@@ -16,7 +16,7 @@ a	b	c
 t	t	t
 
 
-statement error
+statement error (22P02)
 SELECT int4range(1, 10) @> '[2,3)';
 ----
 db error: ERROR: Could not convert string '[2,3)' to INT32<slt:ignore>
@@ -57,7 +57,7 @@ statement ok
 INSERT INTO range_unique VALUES ('[2020-01-01 00:00:00+00,2020-01-02 00:00:00+00)');
 
 
-statement error
+statement error (23505)
 INSERT INTO range_unique VALUES ('[2020-01-01 00:00:00+00,2020-01-02 00:00:00+00)');
 ----
 db error: ERROR: duplicate key value violates unique constraint "range_unique_r_key"
@@ -132,34 +132,34 @@ a	b
 [2,6)	t
 
 
-statement error
+statement error (22000)
 SELECT CAST({'nonempty': true, 'lower_finite': true, 'lower': 5, 'lower_exclusive': false, 'upper_infinite': false,
              'upper': 1, 'upper_inclusive': false} AS int4range);
 ----
 db error: ERROR: range lower bound must be less than or equal to range upper bound
 
 
-statement error
+statement error (22000)
 SELECT CAST({'nonempty': true, 'lower_finite': true, 'lower': 5::BIGINT, 'lower_exclusive': false, 'upper_infinite': false,
              'upper': 1::BIGINT, 'upper_inclusive': false} AS int4range);
 ----
 db error: ERROR: range lower bound must be less than or equal to range upper bound
 
 
-statement error
+statement error (22000)
 SELECT ROW(true, true, 9, false, false, 5, false)::int4range;
 ----
 db error: ERROR: range lower bound must be less than or equal to range upper bound
 
 
-statement error
+statement error (22000)
 SELECT '{"nonempty": true, "lower_finite": true, "lower": 9, "lower_exclusive": false, "upper_infinite": false,
          "upper": 5, "upper_inclusive": false}'::json::int4range;
 ----
 db error: ERROR: range lower bound must be less than or equal to range upper bound
 
 
-statement error
+statement error (22000)
 SELECT ({'nonempty': true, 'lower_finite': true, 'lower': 9, 'lower_exclusive': false, 'upper_infinite': false,
          'upper': 5, 'upper_inclusive': false}::VARIANT)::int4range;
 ----
@@ -194,13 +194,13 @@ statement ok
 RESET TimeZone
 
 
-statement error
+statement error (22008)
 SELECT daterange('5881580-07-10', NULL, '(]');
 ----
 db error: ERROR: date out of range
 
 
-statement error
+statement error (22008)
 SELECT daterange('2020-01-01', '5881580-07-10', '[]');
 ----
 db error: ERROR: date out of range

@@ -12,15 +12,15 @@ statement ok
 SET sdb_faults = 'catalog_append_fails';
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 CREATE TABLE cafr_x1 (a INTEGER);
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 CREATE TABLE cafr_x2 (a INTEGER);
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 CREATE TABLE cafr_x3 (a INTEGER);
 
 
@@ -36,7 +36,7 @@ statement ok
 SET sdb_faults = 'catalog_append_fails';
 
 
-statement error could not append the transaction
+statement error (58030) could not append the transaction
 CREATE ROLE cafr_x4;
 
 

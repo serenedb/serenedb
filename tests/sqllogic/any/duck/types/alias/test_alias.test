@@ -15,7 +15,7 @@ CREATE TYPE alias AS INTEGER;
 
 # DUCKDB_ERROR: <REGEX>:.*Type with name.*already exists!.*
 skipif duckdb
-statement error
+statement error (42710)
 CREATE TYPE alias AS INTEGER;
 
 
@@ -24,7 +24,7 @@ statement ok
 DROP TYPE alias;
 
 #This won't work because alias was already deleted
-statement error
+statement error (42704)
 DROP TYPE alias;
 ----
 <REGEX>:.*Type with name.*does not exist!.*
@@ -50,7 +50,7 @@ statement ok
 DROP TYPE IF EXISTS alias;
 
 # create a type with a non-existant type as source
-statement error
+statement error (42704)
 CREATE TYPE alias as BLOBL;
 ----
 <REGEX>:.*Type with name.*does not exist!.*

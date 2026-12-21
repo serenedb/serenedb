@@ -88,7 +88,7 @@ FROM (
 document
 {"id":3,"customer":"Ana"}
 
-query error
+query error (0A000)
 SELECT to_json(orders.*)
 FROM orders;
 ----
@@ -200,13 +200,13 @@ SELECT
 to_jsonb	json_quote	array_to_json	array_value	row_to_json	unnamed_row	null_value
 {"id":7}	"Ana"	["new","vip"]	[1,2]	{"id":7}	{"f1":7,"f2":"Ana"}	t
 
-query error
+query error (42883)
 SELECT array_to_json({id: 7});
 ----
 db error: ERROR: array_to_json() argument type must be LIST or ARRAY
 
 
-query error
+query error (42883)
 SELECT row_to_json([7]);
 ----
 db error: ERROR: row_to_json() argument type must be STRUCT
@@ -263,7 +263,7 @@ SELECT
 empty_object	build_object	repeated_key	from_arrays	without_nulls
 {}	{"id":7}	{"id":1,"id":2}	{"id" : "7", "name" : "Ana"}	{"name":"Ana"}
 
-query error
+query error (22023)
 SELECT json_object('id', 7, 'name');
 ----
 db error: ERROR: json_object() requires an even number of arguments
@@ -273,7 +273,7 @@ db error: ERROR: json_object() requires an even number of arguments
 
 # DOCS_TEST_BODY
 
-query error
+query error (42804)
 SELECT json_object(id, customer)
 FROM orders;
 ----
@@ -292,7 +292,7 @@ document
 
 # DOCS_TEST_END
 
-query error
+query error (22004)
 SELECT json_object(NULL::TEXT, 7);
 ----
 db error: ERROR: JSON key cannot be NULL
@@ -598,7 +598,7 @@ venus
 statement ok
 SET json_strict_paths = true;
 
-statement error
+statement error (22P02)
 SELECT json_extract_string('{"planet": "venus", "moons": [,]}', '$.planet') AS planet;
 ----
 db error: ERROR: Malformed JSON at byte 30 of input: unexpected character.  Input: "{"planet": "venus", "moons": [,]}"
@@ -978,7 +978,7 @@ json_transform
 
 # DOCS_TEST_BODY
 
-query error
+query error (22P02)
 SELECT json_transform_strict(j, '{"family": "TINYINT", "coolness": "DOUBLE"}') FROM example;
 ----
 db error: ERROR: Could not convert string '"terrestrial"' to TINYINT
@@ -1195,7 +1195,7 @@ SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT 1 + 2'));
 
 # DOCS_TEST_BODY
 
-query error
+query error (22P02)
 SELECT * FROM json_execute_serialized_sql(json_serialize_sql('TOTALLY NOT VALID SQL'));
 ----
 db error: ERROR: Error parsing json: parser: syntax error at or near "VALID"

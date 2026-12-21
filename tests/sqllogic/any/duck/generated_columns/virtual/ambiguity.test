@@ -10,7 +10,7 @@ CREATE TABLE unit (
 );
 
 # Not allowed to have qualified (tbl.name) column references
-statement error
+statement error (42601)
 CREATE TABLE unit2 (
 	price INTEGER,
 	amount_sold INTEGER,
@@ -30,7 +30,7 @@ statement ok
 INSERT INTO unit VALUES (5,4)
 
 # Ambiguous, both have 'total_profit'
-statement error
+statement error (42702)
 SELECT total_profit FROM unit, unit2
 
 statement ok

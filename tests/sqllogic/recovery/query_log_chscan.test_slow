@@ -29,7 +29,7 @@ logged	timed
 t	t
 
 
-statement error
+statement error (HV000)
 SELECT count(*) AS n FROM clickhouse_execute('host=${CHHOST} port=${CHPORT}',
   'DROP TABLE default.no_such_table_qlog');
 ----

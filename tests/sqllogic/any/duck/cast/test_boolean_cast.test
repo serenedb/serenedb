@@ -77,7 +77,7 @@ SELECT CAST('n' AS BOOLEAN)
 ----
 f
 
-statement error
+statement error (22P02)
 SELECT CAST('12345' AS BOOLEAN)
 
 statement ok
@@ -88,7 +88,7 @@ SELECT CAST(yes AS BOOLEAN) FROM tbl
 ----
 f
 
-statement error Referenced column "yes" was not found because the FROM clause
+statement error (42703) Referenced column "yes" was not found because the FROM clause
 SELECT CAST(yes AS BOOLEAN)
 
 query

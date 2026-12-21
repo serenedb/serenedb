@@ -100,19 +100,19 @@ numeric
 
 
 
-query error
+query error (22P02)
 SELECT 1::numeric('true');
 
 
-query error
+query error (22P02)
 SELECT 1::numeric(10, 'true');
 
 
-query error
+query error (22P02)
 SELECT 1::numeric('aboba');
 
 
-query error
+query error (22P02)
 SELECT 1::numeric(10, 'aboba');
 
 

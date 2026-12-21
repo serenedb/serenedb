@@ -45,17 +45,17 @@ SELECT i - 5 FROM dates
 NULL
 
 # HOWEVER, we can't divide or multiply or modulo
-statement error
+statement error (42883)
 SELECT i * 3 FROM dates
 
-statement error
+statement error (42883)
 SELECT i / 3 FROM dates
 
-statement error
+statement error (42883)
 SELECT i % 3 FROM dates
 
 # we also can't add two dates together
-statement error
+statement error (42883)
 SELECT i + i FROM dates
 
 # but we can subtract them! resulting in an integer
@@ -65,25 +65,25 @@ SELECT (i + 5) - i FROM dates
 5
 NULL
 
-statement error
+statement error (22007)
 SELECT ''::DATE
 
-statement error
+statement error (22007)
 SELECT '  '::DATE
 
-statement error
+statement error (22007)
 SELECT '1992'::DATE
 
-statement error
+statement error (22007)
 SELECT '1992-'::DATE
 
-statement error
+statement error (22007)
 SELECT '1992-01'::DATE
 
-statement error
+statement error (22007)
 SELECT '1992-01-'::DATE
 
-statement error
+statement error (22007)
 SELECT '30000307-01-01 (BC)'::DATE
 
 # many ways to rome, we can use DATE also as a function

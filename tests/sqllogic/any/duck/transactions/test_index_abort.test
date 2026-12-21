@@ -56,7 +56,7 @@ COMMIT
 # DUCKDB_ERROR: <REGEX>:.*Failed to commit.*duplicate key.*
 skipif duckdb
 connection con2
-statement error
+statement error (23505)
 COMMIT
 
 
@@ -72,7 +72,7 @@ SELECT * FROM integers ORDER BY i
 
 # table test should not exist
 connection con1
-statement error
+statement error (42P01)
 SELECT * FROM test
 ----
 <REGEX>:.*does not exist.*

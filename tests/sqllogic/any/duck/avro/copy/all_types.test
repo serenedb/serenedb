@@ -59,13 +59,13 @@ COPY (
 
 # DUCKDB_ERROR: <slt:ignore>Can't convert logical type 'ENUM('a', 'abc', 'decently long enum value')' to Avro type<slt:ignore>
 skipif duckdb
-statement error
+statement error (0A000)
 COPY (
 	select 'decently long enum value'::my_enum a
 ) TO '${__TEST_DIR__}/enum_type.avro';
 
 
-statement error
+statement error (0A000)
 COPY (
 	select union_value(b := 'abc')::UNION(a INTEGER, b VARCHAR, c FLOAT) a
 ) TO '${__TEST_DIR__}/union_type.avro';

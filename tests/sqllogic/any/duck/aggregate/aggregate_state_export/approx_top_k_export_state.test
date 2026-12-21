@@ -106,14 +106,14 @@ SELECT r[1], list_sort(r) FROM (SELECT finalize(combine_aggr(s)) AS r FROM (
 a	{a,b,c}
 
 # combining states with different k values is an error
-statement error
+statement error (0A000)
 SELECT finalize(combine(approx_top_k(x, 2) EXPORT_STATE, (SELECT approx_top_k(y, 3) EXPORT_STATE FROM (VALUES ('a')) s(y)))) FROM (VALUES ('a')) t(x);
 ----
 <REGEX>:.*cannot combine approx_top_K with different k values.*
 
 
 # importing a state with duplicate values is an error
-statement error
+statement error (22023)
 SELECT finalize(to_aggregate_state({
 	'k': 2::UBIGINT,
 	'values': [
@@ -127,7 +127,7 @@ SELECT finalize(to_aggregate_state({
 
 
 # importing a state with a zero count is an error
-statement error
+statement error (22023)
 SELECT finalize(to_aggregate_state({
 	'k': 2::UBIGINT,
 	'values': [
@@ -140,7 +140,7 @@ SELECT finalize(to_aggregate_state({
 
 
 # importing a state whose counts are not in descending order is an error
-statement error
+statement error (22023)
 SELECT finalize(to_aggregate_state({
 	'k': 2::UBIGINT,
 	'values': [

@@ -48,7 +48,7 @@ d_base
 
 # A domain over a type that does not exist is rejected.
 
-statement error
+statement error (42704)
 CREATE DOMAIN d_missing AS no_such_type;
 
 # A domain name that is already taken is rejected.
@@ -56,12 +56,12 @@ CREATE DOMAIN d_missing AS no_such_type;
 statement ok
 CREATE DOMAIN d_dup AS int4;
 
-statement error
+statement error (42710)
 CREATE DOMAIN d_dup AS int4;
 
 # DROP DOMAIN: IF EXISTS, RESTRICT refuses while a column uses it, CASCADE drops that column.
 
-statement error
+statement error (42704)
 DROP DOMAIN d_drp_none;
 
 statement ok
@@ -73,7 +73,7 @@ CREATE DOMAIN d_drp AS int4;
 statement ok
 CREATE TABLE t_drp (id int, v d_drp);
 
-statement error
+statement error (2BP01)
 DROP DOMAIN d_drp RESTRICT;
 
 query
@@ -109,13 +109,13 @@ SELECT f_dom_id(5);
 f_dom_id
 5
 
-statement error
+statement error (23514)
 SELECT f_dom_id(-1);
 
 statement ok
 CREATE FUNCTION f_dom_bad() RETURNS d_fn LANGUAGE sql AS 'SELECT -1';
 
-statement error
+statement error (23514)
 SELECT f_dom_bad();
 
 # A type cannot be defined as a domain: it would drop the constraints of the domain.
@@ -128,7 +128,7 @@ statement ok
 CREATE TYPE t_dom_alias_arr AS d_fn[];
 
 onlyif serenedb
-statement error
+statement error (23514)
 SELECT ARRAY[-1]::t_dom_alias_arr;
 
 # CREATE DOMAIN looks up the functions of its CHECK on the search_path of the session, not in the schema of the
@@ -152,5 +152,5 @@ SELECT (-1)::s_dq.d_dq AS v;
 v
 -1
 
-statement error
+statement error (23514)
 SELECT 1::s_dq.d_dq;

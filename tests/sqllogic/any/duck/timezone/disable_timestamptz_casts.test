@@ -27,11 +27,11 @@ select cast('2020-01-01T00:00:00'::timestamp as timestamptz)
 statement ok
 set disable_timestamptz_casts=true;
 
-statement error Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an explicit time zone has been disabled
+statement error (42846) Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an explicit time zone has been disabled
 select cast('2020-01-01T00:00:00'::timestamp as timestamptz)
 
-statement error Casting from TIMESTAMP WITH TIME ZONE to TIMESTAMP without an explicit time zone has been disabled
+statement error (42846) Casting from TIMESTAMP WITH TIME ZONE to TIMESTAMP without an explicit time zone has been disabled
 select cast('2020-01-01T15:00:00+0000'::timestamptz as timestamp)
 
-statement error Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone has been disabled
+statement error (42846) Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone has been disabled
 select cast('2020-01-01T13:00:00+00'::timestamptz as date)

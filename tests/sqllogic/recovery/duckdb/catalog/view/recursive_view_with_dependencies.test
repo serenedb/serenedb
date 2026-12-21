@@ -28,7 +28,7 @@ statement ok
 CREATE OR REPLACE VIEW foo2 AS (SELECT * FROM foo);
 
 # serened names the scalar subquery's column ?column?, so the view would rename val: https://github.com/serenedb/serenedb/issues/3641
-statement error
+statement error (42P16)
 CREATE OR REPLACE VIEW foo AS (SELECT (SELECT * FROM foo2));
 ----
 db error: ERROR: cannot change name of view column "val" to "?column?"

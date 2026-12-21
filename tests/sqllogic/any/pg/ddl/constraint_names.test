@@ -50,7 +50,7 @@ cn_u_pkey	p
 cn_u_w_not_null	n
 
 
-statement error constraint "cn_t_pkey" for relation "cn_renamed" already exists
+statement error (42710) constraint "cn_t_pkey" for relation "cn_renamed" already exists
 ALTER TABLE cn_renamed RENAME CONSTRAINT cn_t_v_not_null TO cn_t_pkey;
 
 

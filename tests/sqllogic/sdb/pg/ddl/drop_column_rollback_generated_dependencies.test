@@ -22,7 +22,7 @@ statement ok
 ALTER TABLE donsimon_runs DROP COLUMN x;
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE donsimon_runs DROP COLUMN a;
 ----
 db error: ERROR: Cannot drop column: column is a dependency of 1 or more generated column(s)
@@ -51,7 +51,7 @@ statement ok
 ROLLBACK;
 
 
-statement error
+statement error (2BP01)
 ALTER TABLE pudge_hooks DROP COLUMN a;
 ----
 db error: ERROR: Cannot drop column: column is a dependency of 1 or more generated column(s)

@@ -59,26 +59,26 @@ statement count 1
 COPY (SELECT '9,x,1,D' AS l) TO '${__TEST_DIR__}/cdm_nodefault.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY cdm FROM '${__TEST_DIR__}/cdm_nodefault.csv' (FORMAT csv, DEFAULT 'D');
 ----
 db error: ERROR: unexpected default marker in COPY data
 DETAIL: Column "d" has no default value.
 
 
-statement error
+statement error (0A000)
 COPY cdm FROM '${__TEST_DIR__}/cdm.csv' (FORMAT csv, DEFAULT '');
 ----
 db error: ERROR: NULL specification and DEFAULT specification cannot be the same
 
 
-statement error
+statement error (0A000)
 COPY cdm FROM '${__TEST_DIR__}/cdm.csv' (FORMAT csv, DEFAULT 'a,b');
 ----
 db error: ERROR: COPY delimiter character must not appear in the DEFAULT specification
 
 
-statement error
+statement error (0A000)
 COPY cdm TO '${__TEST_DIR__}/cdm_out.csv' (FORMAT csv, DEFAULT 'D');
 ----
 db error: ERROR: COPY DEFAULT cannot be used with COPY TO
@@ -102,7 +102,7 @@ COPY (SELECT * FROM (VALUES ('a	c'), ('1	x')) v(l))
 TO '${__TEST_DIR__}/chm_bad.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY chm FROM '${__TEST_DIR__}/chm_bad.txt' (FORMAT text, HEADER MATCH);
 ----
 db error: ERROR: column name mismatch in header line field 2: got "c", expected "b"
@@ -113,7 +113,7 @@ COPY (SELECT * FROM (VALUES ('a'), ('1	x')) v(l))
 TO '${__TEST_DIR__}/chm_short.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY chm FROM '${__TEST_DIR__}/chm_short.txt' (FORMAT text, HEADER MATCH);
 ----
 db error: ERROR: wrong number of fields in header line: got 1, expected 2
@@ -124,7 +124,7 @@ COPY (SELECT * FROM (VALUES ('a	\N'), ('1	x')) v(l))
 TO '${__TEST_DIR__}/chm_null.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY chm FROM '${__TEST_DIR__}/chm_null.txt' (FORMAT text, HEADER MATCH);
 ----
 db error: ERROR: column name mismatch in header line field 2: got null value ("\N"), expected "b"
@@ -165,7 +165,7 @@ COPY (SELECT * FROM (VALUES ('a,"b""c",d'), ('1,x,y')) v(l))
 TO '${__TEST_DIR__}/chq_extra.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY chq FROM '${__TEST_DIR__}/chq_extra.csv' (FORMAT csv, HEADER MATCH);
 ----
 db error: ERROR: wrong number of fields in header line: got 3, expected 2
@@ -176,7 +176,7 @@ COPY (SELECT * FROM (VALUES ('a,'), ('1,x')) v(l))
 TO '${__TEST_DIR__}/chq_null.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY chq FROM '${__TEST_DIR__}/chq_null.csv' (FORMAT csv, HEADER MATCH);
 ----
 db error: ERROR: column name mismatch in header line field 2: got null value (""), expected "b"c"
@@ -186,7 +186,7 @@ statement count 1
 COPY (SELECT '"a,b' AS l) TO '${__TEST_DIR__}/chq_open.csv' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY chq FROM '${__TEST_DIR__}/chq_open.csv' (FORMAT csv, HEADER MATCH);
 ----
 db error: ERROR: unterminated CSV quoted field
@@ -204,7 +204,7 @@ COPY (SELECT '9' || chr(9) || 'x' || chr(9) || '1' || chr(9) || 'D' AS l)
 TO '${__TEST_DIR__}/cdm_nodefault.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (22P04)
 COPY cdm FROM '${__TEST_DIR__}/cdm_nodefault.txt' (DEFAULT 'D');
 ----
 db error: ERROR: unexpected default marker in COPY data
@@ -245,13 +245,13 @@ n	lo	hi	b	c	d
 60	171	230	dflt	360	z
 
 
-statement error
+statement error (22023)
 COPY cdm FROM '${__TEST_DIR__}/cdm.csv' (FORMAT csv, DEFAULT E'\r');
 ----
 db error: ERROR: COPY default representation cannot use newline or carriage return
 
 
-statement error
+statement error (0A000)
 COPY cdm FROM '${__TEST_DIR__}/cdm.csv' (FORMAT csv, DEFAULT '"D');
 ----
 db error: ERROR: CSV quote character must not appear in the DEFAULT specification
@@ -265,7 +265,7 @@ statement count 1
 COPY (SELECT '1' || chr(9) AS l) TO '${__TEST_DIR__}/cdm_param.txt' (FORMAT csv, DELIMITER E'\x02', QUOTE E'\x01');
 
 
-statement error
+statement error (42601)
 COPY cdm_param FROM '${__TEST_DIR__}/cdm_param.txt' (DEFAULT);
 ----
 db error: ERROR: default requires a parameter

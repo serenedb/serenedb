@@ -116,7 +116,7 @@ statement ok
 DROP TABLE ppt;
 
 
-statement error
+statement error (42P18)
 PREPARE ppt_gap AS SELECT $2::int AS second;
 ----
 db error: ERROR: could not determine data type of parameter $1

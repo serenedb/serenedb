@@ -99,7 +99,7 @@ NULL	NULL	1
 1	1	0
 
 # we CANNOT mix aggregates and groups
-statement error
+statement error (42803)
 SELECT (g+i)%2 + SUM(i), SUM(i), SUM(g) FROM integers GROUP BY ALL ORDER BY 1
 
 # multiple groups

@@ -55,7 +55,7 @@ a
 
 onlyif postgres
 connection c_dpa_reader user=dpa_vedernikoff password=dpa_pw2
-statement error
+statement error (42501)
 SELECT a FROM dpa_before;
 ----
 db error: ERROR: permission denied for table dpa_before
@@ -63,7 +63,7 @@ db error: ERROR: permission denied for table dpa_before
 
 skipif postgres
 connection c_dpa_reader user=dpa_vedernikoff password=dpa_pw2
-statement error
+statement error (42P01)
 SELECT a FROM dpa_before;
 ----
 db error: ERROR: Table with name dpa_before does not exist!<slt:ignore>

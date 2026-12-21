@@ -34,7 +34,7 @@ timestamp_array TIMESTAMP[],
 timestamptz_array TIMESTAMPTZ[]
 );
 
-statement error
+statement error (22008)
 insert into my_datalake.default_${__DATABASE__}.bounds_nested_types values
 (
     [DATE 'infinity'],

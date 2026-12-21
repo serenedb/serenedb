@@ -74,13 +74,13 @@ SELECT (SELECT v FROM t WHERE id = 1) = (SELECT v FROM t WHERE id = 100000);
 ----
 t
 
-statement error
+statement error (22P02)
 SELECT CAST(v AS STRUCT(zz INTEGER)) FROM t WHERE id = 1;
 ----
 <slt:ignore>VARIANT(OBJECT(l,o)) is missing key 'zz'<slt:ignore>
 
 
-statement error
+statement error (22P02)
 SELECT CAST(v AS STRUCT(zz INTEGER)) FROM t WHERE id = 100000;
 ----
 <slt:ignore>VARIANT(OBJECT(l,o)) is missing key 'zz'<slt:ignore>

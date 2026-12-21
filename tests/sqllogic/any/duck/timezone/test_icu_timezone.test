@@ -23,10 +23,10 @@ SELECT '-infinity'::${datatype} AT TIME ZONE 'America/Denver';
 ----
 -infinity
 
-statement error Unknown TimeZone
+statement error (22023) Unknown TimeZone
 SELECT 'infinity'::${datatype} AT TIME ZONE 'Europe/Duck';
 
-statement error Unknown TimeZone
+statement error (22023) Unknown TimeZone
 SELECT '-infinity'::${datatype} AT TIME ZONE 'Europe/Duck';
 
 endloop

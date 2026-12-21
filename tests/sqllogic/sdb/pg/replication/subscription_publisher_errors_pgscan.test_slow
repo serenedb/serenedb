@@ -61,13 +61,13 @@ statement ok
 CREATE TABLE spe_more (id INTEGER PRIMARY KEY);
 
 
-statement error
+statement error (42P01)
 CREATE SUBSCRIPTION spe_remote CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION spe_remote_pub;
 ----
 db error: ERROR: relation "public.spe_remote_only" does not exist
 
 
-statement error
+statement error (08P01)
 CREATE SUBSCRIPTION spe_taken CONNECTION 'host=${PGHOST} port=${PGPORT} dbname=${__DATABASE__} user=${PGUSER}' PUBLICATION spe_pub WITH (slot_name = 'spe_taken');
 ----
 db error: ERROR: could not create replication slot "spe_taken": replication slot "spe_taken" already exists
@@ -113,7 +113,7 @@ advanced
 t
 
 
-statement error
+statement error (22023)
 ALTER SUBSCRIPTION spe_sub SKIP (lsn = '0/1');
 ----
 db error: ERROR: skip WAL location (LSN 0/1) must be greater than origin LSN <slt:ignore>
@@ -138,13 +138,13 @@ statement ok
 ALTER SUBSCRIPTION spe_sub SET (slot_name = 'spe_gone');
 
 
-statement error
+statement error (08P01)
 ALTER SUBSCRIPTION spe_sub SET (failover = false);
 ----
 db error: ERROR: could not alter replication slot "spe_gone": replication slot "spe_gone" does not exist
 
 
-statement error
+statement error (08006)
 DROP SUBSCRIPTION spe_sub;
 ----
 db error: ERROR: could not drop replication slot "spe_gone" on publisher: replication slot "spe_gone" does not exist

@@ -52,32 +52,32 @@ NULL
 (3,)
 
 # incorrect number of struct entries
-statement error
+statement error (42846)
 INSERT INTO a VALUES (ROW(1, 2, 3))
 ----
 <REGEX>:.*Cannot cast STRUCTs of different size.*
 
 
-statement error
+statement error (42846)
 INSERT INTO a VALUES (ROW(1))
 ----
 <REGEX>:.*Cannot cast STRUCTs of different size.*
 
 
 # incorrect types
-statement error
+statement error (22P02)
 INSERT INTO a VALUES (ROW('hello', 1))
 ----
 <REGEX>:.*Could not convert string.*to INT32.*
 
 
-statement error
+statement error (22P02)
 INSERT INTO a VALUES (ROW('hello', [1, 2]))
 ----
 <REGEX>:.*Could not convert string.*to INT32.*
 
 
-statement error
+statement error (42846)
 INSERT INTO a VALUES (ROW(1, ROW(1, 7)))
 ----
 <REGEX>:.*Unimplemented type for cast.*

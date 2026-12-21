@@ -25,5 +25,5 @@ CREATE TABLE db.test AS SELECT 1;
 statement ok
 DROP DATABASE db;
 
-statement error
+statement error (53200)
 SELECT * FROM sdb_logs;

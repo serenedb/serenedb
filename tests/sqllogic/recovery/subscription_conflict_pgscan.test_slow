@@ -132,7 +132,7 @@ id	email	code
 50	f@x	6
 
 
-statement error
+statement error (55006)
 SELECT pg_replication_origin_advance('pg_' || oid, '0/1') FROM pg_subscription WHERE subname = 'rcon_sub';
 ----
 db error: ERROR: replication origin with ID <slt:ignore> is already active for the apply worker of subscription "rcon_sub"
@@ -190,7 +190,7 @@ ids
 {71}
 
 
-statement error
+statement error (55006)
 SELECT pg_replication_origin_drop('pg_' || oid) FROM pg_subscription WHERE subname = 'rcon_sub';
 ----
 db error: ERROR: could not drop replication origin with ID <slt:ignore>, in use by subscription "rcon_sub"
@@ -205,7 +205,7 @@ CREATE ROLE rcon_plain LOGIN PASSWORD 'rcon_pw';
 
 
 connection plain user=rcon_plain password=rcon_pw
-statement error
+statement error (42501)
 SELECT pg_stat_reset_subscription_stats(NULL);
 ----
 db error: ERROR: permission denied for function pg_stat_reset_subscription_stats

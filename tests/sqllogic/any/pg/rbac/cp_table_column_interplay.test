@@ -122,7 +122,7 @@ mop	(none)
 # Even the once-column-granted clickclack is now refused.
 onlyif postgres
 connection c_ved2 user=tci_vedernikoff password=tci_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT clickclack FROM tci_iceberg;
 ----
 db error: ERROR: permission denied for table tci_iceberg<slt:ignore>
@@ -130,7 +130,7 @@ db error: ERROR: permission denied for table tci_iceberg<slt:ignore>
 
 skipif postgres
 connection c_ved2 user=tci_vedernikoff password=tci_vedernikoff_pw
-statement error
+statement error (42P01)
 SELECT clickclack FROM tci_iceberg;
 ----
 db error: ERROR: Table with name tci_iceberg does not exist!<slt:ignore>
@@ -302,7 +302,7 @@ mop	(none)
 # With both INSERT grants gone, the grantee can no longer insert.
 onlyif postgres
 connection c_kal user=tci_kalganov password=tci_kalganov_pw
-statement error
+statement error (42501)
 INSERT INTO tci_mop (clickclack) VALUES (99);
 ----
 db error: ERROR: permission denied for table tci_mop<slt:ignore>
@@ -310,7 +310,7 @@ db error: ERROR: permission denied for table tci_mop<slt:ignore>
 
 skipif postgres
 connection c_kal user=tci_kalganov password=tci_kalganov_pw
-statement error
+statement error (42P01)
 INSERT INTO tci_mop (clickclack) VALUES (99);
 ----
 db error: ERROR: Table with name tci_mop does not exist!<slt:ignore>

@@ -146,7 +146,7 @@ SELECT count(*) FROM (
 0
 
 # serened folds an unquoted name to lower case, as PostgreSQL does
-statement error
+statement error (42703)
 SELECT __mr_define_A FROM ev MATCH_RECOGNIZE(
     ORDER BY i MEASURES A.i AS a_val ONE ROW PER MATCH PATTERN (A B+) DEFINE A as v=1, B as v=0
 )
@@ -294,7 +294,7 @@ FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
 {1}	1	1
 
 # an aggregate reads the rows of one variable
-statement error
+statement error (42601)
 FROM (VALUES (1), (2)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES sum(A.x + B.x) AS s PATTERN (A B)
  DEFINE A AS true)
@@ -396,7 +396,7 @@ FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
 ----
 20
 
-statement error reads the rows of one pattern variable
+statement error (42601) reads the rows of one pattern variable
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x
     MEASURES sum(A.x) FILTER (WHERE B.x > 15) AS s
@@ -466,7 +466,7 @@ FROM (VALUES (10), (20), (30)) t(x) MATCH_RECOGNIZE (
 ----
 {30,20,10}
 
-statement error reads the rows of one pattern variable
+statement error (42601) reads the rows of one pattern variable
 FROM (VALUES (10), (20)) t(x) MATCH_RECOGNIZE (
     ORDER BY x MEASURES sum(A.x + B.x) AS s PATTERN (A B) DEFINE B AS x > 15
 )

@@ -7,7 +7,7 @@ CREATE ROLE cat_fs_intern LOGIN PASSWORD 'cat_fs_intern_pw';
 
 
 connection c_fs_intern user=cat_fs_intern password=cat_fs_intern_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_foreign_server;
 ----
 db error: ERROR: permission denied for table pg_foreign_server<slt:ignore>

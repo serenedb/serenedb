@@ -14,7 +14,7 @@ COPY (SELECT * FROM (VALUES ('abc'), ('x'), (NULL)) t(s)) TO '${__TEST_DIR__}/pu
 # Retaining scan invocation arguments across serialization requires the v2 format.
 foreach serializer false true
 
-statement error
+statement error (0A000)
 EXPLAIN (SQL) SELECT strlen(s) FROM read_parquet('${__TEST_DIR__}/pushed_projection.parquet');
 ----
 <slt:ignore>EXPLAIN (SQL) cannot render table function<slt:ignore>

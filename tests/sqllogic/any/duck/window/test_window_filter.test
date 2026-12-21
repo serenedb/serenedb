@@ -109,7 +109,7 @@ FROM generate_series(0,10) tbl(x);
 
 foreach nullary rank dense_rank row_number percent_rank cume_dist
 
-statement error
+statement error (0A000)
 SELECT
 	 x
 	,y
@@ -124,7 +124,7 @@ endloop
 
 foreach unary ntile first_value last_value lead lag
 
-statement error
+statement error (0A000)
 SELECT
 	 x
 	,y
@@ -139,7 +139,7 @@ endloop
 
 foreach binary nth_value
 
-statement error
+statement error (0A000)
 SELECT
 	 x
 	,y

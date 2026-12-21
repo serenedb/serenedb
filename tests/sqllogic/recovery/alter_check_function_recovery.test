@@ -148,7 +148,7 @@ id	a	c	t
 
 
 connection restarted
-statement error
+statement error (23514)
 INSERT INTO acf_checked VALUES (2, -1, 2);
 ----
 db error: ERROR: CHECK constraint failed on table "acf_checked" with expression CHECK(acf_fs.acf_pos(a))
@@ -205,7 +205,7 @@ id	a	c	t
 
 
 connection restarted_app database=acf_app
-statement error
+statement error (23514)
 INSERT INTO acf_t VALUES (2, -1, 2);
 ----
 db error: ERROR: CHECK constraint failed on table "acf_t" with expression CHECK(acf_app_pos(a))

@@ -24,12 +24,12 @@ Invalid Input Error: Unable to cast '42' to DATE
 
 # DUCKDB_ERROR: Invalid Input Error: Unable to cast '42' to DATE
 skipif duckdb
-statement error
+statement error (22P02)
 select from_json_strict('42', '"DATE"')
 
 
 # singletons
-statement error
+statement error (22023)
 select json_transform('42', '42')
 ----
 <REGEX>:.*invalid JSON structure.*
@@ -71,19 +71,19 @@ select json_transform('{"a": 42}', '{"a":"UBIGINT"}')
 ----
 (42)
 
-statement error
+statement error (22P02)
 select json_transform_strict('{"a": 42, "a":43}', '{"a":"UBIGINT"}')
 ----
 <REGEX>:.*has duplicate key.*
 
 
-statement error
+statement error (22P02)
 select json_transform_strict('{}', '{"a":"UBIGINT"}')
 ----
 <REGEX>:.*does not have key.*
 
 
-statement error
+statement error (22P02)
 select json_transform_strict('{}', '["UBIGINT"]')
 ----
 <REGEX>:.*Expected ARRAY, but got OBJECT.*
@@ -120,12 +120,12 @@ Possible examples as suggestions:
 
 # DUCKDB_ERROR: Invalid Input Error: Value "ARRAY" can not be converted to a DuckDB Type.\nPossible examples as suggestions: \n* VARCHAR\n* VARBINARY\n* REAL\n* BINARY,\n* INTERVAL
 skipif duckdb
-statement error
+statement error (42601)
 select json_transform('{"a": 42}', '{"a":"ARRAY"}')
 
 
 # arrays
-statement error
+statement error (22023)
 select json_transform('[1,2,3]', '["UBIGINT", "BIGINT"]')
 ----
 <REGEX>:.*Too many values in array.*
@@ -178,21 +178,21 @@ FROM (VALUES ('{"a":1}'::JSON), ('[]'::JSON), ('null'::JSON)) values_(j);
 NULL
 
 # Strict vectorized transforms report container and fixed-array mismatches
-statement error
+statement error (22P02)
 SELECT from_json_strict(j, '"INTEGER[2]"')
 FROM (VALUES ('[1]'::JSON), ('[2,3]'::JSON)) values_(j);
 ----
 <REGEX>:.*Expected array of size 2.*
 
 
-statement error
+statement error (22P02)
 SELECT from_json_strict(j, '["INTEGER"]')
 FROM (VALUES ('{}'::JSON), ('[1]'::JSON)) values_(j);
 ----
 <REGEX>:.*Expected ARRAY, but got OBJECT.*
 
 
-statement error
+statement error (22P02)
 SELECT from_json_strict(j, '{"a":"INTEGER"}')
 FROM (VALUES ('[]'::JSON), ('{"a":1}'::JSON)) values_(j);
 ----
@@ -226,7 +226,7 @@ select json_transform(j, '{"family": "VARCHAR", "coolness": "UBIGINT", "species"
 NULL
 
 # conflicting names
-statement error
+statement error (22023)
 select json_transform('{"a": 4, "a": 2}', '{"a": "UBIGINT", "a": "UBIGINT"}')
 ----
 <REGEX>:.*Duplicate keys in object.*
@@ -279,14 +279,14 @@ select json_transform('{}', '"${type}"')
 NULL
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 select json_transform_strict('[]', '"${type}"')
 ----
 db error: ERROR: Could not convert string '[]' to <slt:ignore>
 
 
 # as above
-statement error
+statement error (22P02)
 select json_transform_strict('{}', '"${type}"')
 ----
 db error: ERROR: Could not convert string '{}' to <slt:ignore>
@@ -318,7 +318,7 @@ Invalid Input Error: Failed to cast value to numerical: -42
 
 # DUCKDB_ERROR: Invalid Input Error: Failed to cast value to numerical: -42
 skipif duckdb
-statement error
+statement error (22P02)
 select json_transform_strict('-42', '"UINTEGER"')
 
 
@@ -451,19 +451,19 @@ select json_transform('{}', '"DECIMAL(2,1)"')
 NULL
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 select json_transform_strict('42', '"DECIMAL(2,1)"')
 ----
 db error: ERROR: Could not convert string '42' to DECIMAL(2,1)
 
 
-statement error DECIMAL type width must be between 1 and 38
+statement error (22023) DECIMAL type width must be between 1 and 38
 select json_transform('42', '"DECIMAL(39)"')
 
-statement error DECIMAL type scale cannot be greater than width
+statement error (22023) DECIMAL type scale cannot be greater than width
 select json_transform('42', '"DECIMAL(2,4)"')
 
-statement error
+statement error (22023)
 select json_transform('42', '"DECIMAL(5,1,1)"')
 ----
 <REGEX>:.*does not accept type parameters \(INTEGER, INTEGER, INTEGER\).*
@@ -481,7 +481,7 @@ select json_transform('42', '"UUID"')
 NULL
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 select json_transform_strict('42', '"UUID"')
 ----
 db error: ERROR: Could not convert string '42' to UUID
@@ -513,7 +513,7 @@ select json_transform('null', '"UUID"')
 NULL
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 select json_transform_strict('42', '"UUID"')
 ----
 db error: ERROR: Could not convert string '42' to UUID
@@ -576,7 +576,7 @@ select json_transform('{}', '"DATE"')
 NULL
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 select json_transform_strict('false', '"DATE"')
 ----
 db error: ERROR: Could not convert string 'false' to DATE
@@ -614,7 +614,7 @@ select json_transform('42', '"TIMESTAMP"')
 NULL
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 select json_transform_strict('42', '"TIMESTAMP"')
 ----
 db error: ERROR: Could not convert string '42' to TIMESTAMP
@@ -660,7 +660,7 @@ SELECT json_transform('{"a": 18446744073709551616}', '{"a": "VARCHAR"}')
 ----
 (18446744073709551616)
 
-statement error
+statement error (22P02)
 SELECT json_transform(j, '{"a": "INTEGER"}') FROM (VALUES ('{"a": 1}'), ('{"a": ')) t(j)
 ----
 <REGEX>:.*Malformed JSON at byte.*
@@ -671,14 +671,14 @@ SELECT from_json('{"a":1}', '"INTEGER[2]"')
 ----
 NULL
 
-statement error
+statement error (22P02)
 SELECT from_json_strict(j, '"INTEGER[2]"') FROM (VALUES ('{}'::JSON), ('[1,2]'::JSON)) values_(j)
 ----
 <REGEX>:.*Expected ARRAY, but got OBJECT.*
 
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 SELECT from_json_strict('["x", 1]', '"INTEGER[2]"')
 ----
 db error: ERROR: Could not convert string '"x"' to INTEGER
@@ -689,13 +689,13 @@ SELECT from_json('[1]', '"MAP(VARCHAR, INTEGER)"')
 ----
 NULL
 
-statement error
+statement error (22P02)
 SELECT from_json_strict(j, '"MAP(VARCHAR, INTEGER)"') FROM (VALUES ('[1]'::JSON), ('2'::JSON), ('{"a":1}'::JSON)) values_(j)
 ----
 <REGEX>:.*Expected OBJECT, but got ARRAY.*
 
 
-statement error
+statement error (22P02)
 SELECT j::TUPLE(INTEGER, VARCHAR) FROM (VALUES ('{"a":1}'::JSON), ('2'::JSON)) t(j)
 ----
 <REGEX>:.*Expected ARRAY, but got OBJECT.*
@@ -713,14 +713,14 @@ SELECT from_json(j, '"TUPLE(INTEGER, VARCHAR)"') FROM (VALUES ('[1,"a"]'::JSON),
 NULL
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22023)
 SELECT '[1, "x"]'::JSON::TUPLE(INTEGER, INTEGER)
 ----
 db error: ERROR: Could not convert string '"x"' to INTEGER
 
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22023)
 SELECT '{"a": "x"}'::JSON::UNION(a INTEGER, b VARCHAR)
 ----
 db error: ERROR: Could not convert string '"x"' to INTEGER
@@ -734,7 +734,7 @@ NULL
 POINT (1 2)
 
 # serened words a failed conversion as its casts do, as DuckDB's own test expects
-statement error
+statement error (22P02)
 SELECT json_transform_strict(j, '{"g": "GEOMETRY"}') FROM (VALUES ('{"g": {"type": "Point", "coordinates": [1, 2]}}'), ('{"g": 1}')) t(j)
 ----
 db error: ERROR: Could not convert string '1' to GEOMETRY

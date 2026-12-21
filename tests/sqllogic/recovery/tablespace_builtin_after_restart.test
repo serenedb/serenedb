@@ -70,14 +70,14 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 connection after_second_restart
-statement error
+statement error (42704)
 SELECT pg_tablespace_size('PG_GLOBAL');
 ----
 db error: ERROR: tablespace "PG_GLOBAL" does not exist
 
 
 connection after_second_restart
-statement error
+statement error (42704)
 CREATE TABLE upper_default (id INT) TABLESPACE "PG_DEFAULT";
 ----
 db error: ERROR: tablespace "PG_DEFAULT" does not exist

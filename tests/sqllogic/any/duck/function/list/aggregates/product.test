@@ -3,7 +3,7 @@ show-column-names false
 # description: Test the list_product aggregate function
 
 # incorrect usage
-statement error
+statement error (42883)
 select list_product()
 
 statement ok

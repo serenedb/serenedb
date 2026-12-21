@@ -10,7 +10,7 @@ INSERT INTO bits VALUES('00001111');
 
 #                   cast to bool
 # ---------------------------------------------------
-statement error Bitstring doesn't fit inside of UINT8
+statement error (22003) Bitstring doesn't fit inside of UINT8
 SELECT bitstring('1', 9)::BOOL;
 
 query
@@ -151,22 +151,22 @@ f	0	0
 
 #  bitstrings that are too large for casted-to type
 # ---------------------------------------------------
-statement error Bitstring doesn't fit inside of INT8
+statement error (22003) Bitstring doesn't fit inside of INT8
 SELECT bitstring('1', 9)::TINYINT;
 
-statement error Bitstring doesn't fit inside of INT16
+statement error (22003) Bitstring doesn't fit inside of INT16
 SELECT bitstring('1', 17)::SMALLINT;
 
-statement error Bitstring doesn't fit inside of INT32
+statement error (22003) Bitstring doesn't fit inside of INT32
 SELECT bitstring('1', 33)::INT;
 
-statement error Bitstring doesn't fit inside of INT64
+statement error (22003) Bitstring doesn't fit inside of INT64
 SELECT bitstring('1', 65)::BIGINT;
 
-statement error Bitstring doesn't fit inside of FLOAT
+statement error (22003) Bitstring doesn't fit inside of FLOAT
 SELECT bitstring('1', 33)::FLOAT;
 
-statement error Bitstring doesn't fit inside of DOUBLE
+statement error (22003) Bitstring doesn't fit inside of DOUBLE
 SELECT bitstring('1', 65)::DOUBLE;
 
 #               casting to BLOB type

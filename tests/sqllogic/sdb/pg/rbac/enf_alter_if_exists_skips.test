@@ -44,7 +44,7 @@ ALTER SCHEMA IF EXISTS aies_hidden RENAME TO aies_renamed;
 
 
 connection c_aies user=aies_user password=aies_pw
-statement error
+statement error (3F000)
 ALTER SCHEMA aies_hidden RENAME TO aies_renamed;
 ----
 db error: ERROR: Schema with name aies_hidden does not exist!

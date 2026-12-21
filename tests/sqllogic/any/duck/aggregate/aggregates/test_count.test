@@ -8,10 +8,10 @@ SELECT COUNT(*), COUNT(1), COUNT(100), COUNT(NULL), COUNT(DISTINCT 1)
 ----
 1	1	1	0	1
 
-statement error DISTINCT requires at least one argument
+statement error (42601) DISTINCT requires at least one argument
 SELECT COUNT(DISTINCT)
 
-statement error ALL requires at least one argument
+statement error (42601) ALL requires at least one argument
 SELECT COUNT(ALL)
 
 # test counts on a set of values
@@ -33,5 +33,5 @@ SELECT COUNT(1 ORDER BY 1)
 1
 
 # cannot do DISTINCT *
-statement error STAR expression is only allowed as the root element
+statement error (0A000) STAR expression is only allowed as the root element
 SELECT COUNT(DISTINCT *) FROM integers

@@ -36,7 +36,7 @@ create type another_custom_type as integer;
 # And even with a different type alias that also resolves to 'integer'
 
 # serened refuses a foreign key between two aliases of INTEGER: https://github.com/serenedb/serenedb/issues/2210
-statement error
+statement error (42804)
 create table child (
 	parent another_custom_type references parent
 );

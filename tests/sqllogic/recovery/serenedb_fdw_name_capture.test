@@ -28,7 +28,7 @@ statement ok
 CREATE ROLE sfnc_tenant LOGIN PASSWORD 'sfnc_pw' CREATEDB;
 
 connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
-statement error
+statement error (42P04)
 CREATE DATABASE sfnc_archive;
 ----
 db error: ERROR: database "sfnc_archive" already exists
@@ -39,7 +39,7 @@ statement ok
 BEGIN;
 
 connection c_sfnc_tenant user=sfnc_tenant password=sfnc_pw
-statement error
+statement error (42P04)
 CREATE DATABASE sfnc_archive;
 ----
 db error: ERROR: database "sfnc_archive" already exists

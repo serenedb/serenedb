@@ -325,13 +325,13 @@ id
 # shape parse at bind time with the precise reason (geo functions have no
 # non-index execution, so there is nothing to fall back to).
 
-statement error
+statement error (22023)
 SELECT id FROM geo_idx WHERE ST_Intersects(geo, '{"type":"Unknown","coordinates":[]}')
 ----
 db error: ERROR: Geo argument is not valid GeoJSON
 
 
-statement error
+statement error (22023)
 SELECT id FROM geo_idx WHERE ST_Contains(geo, '{"type":"Unknown","coordinates":[]}')
 ----
 db error: ERROR: Geo argument is not valid GeoJSON
@@ -353,13 +353,13 @@ statement ok
 INSERT INTO geo_plain VALUES (1, '{"type":"Point","coordinates":[0,0]}')
 
 
-statement error
+statement error (22023)
 SELECT id FROM geo_plain_idx WHERE ST_Intersects(geo, '{"type":"Point","coordinates":[0,0]}')
 ----
 db error: ERROR: Tokenizer for field is not a geo analyzer
 
 
-statement error
+statement error (22023)
 SELECT id FROM geo_plain_idx WHERE ST_Contains(geo, '{"type":"Point","coordinates":[0,0]}')
 ----
 db error: ERROR: Tokenizer for field is not a geo analyzer
@@ -538,21 +538,21 @@ id
 # of the box; arbitrary EPSG codes (EPSG:3857 etc.) are rejected even
 # earlier with "unrecognized coordinate system".
 
-statement error
+statement error (42804)
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT(0 0)'::GEOMETRY('OGC:CRS83'))
 ----
 db error: ERROR: Cannot call function "ST_Intersects" with geometries of different coordinate reference systems (CRS).<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT id FROM geo_data_g_idx
 WHERE ST_Contains(geo, 'POINT(0 0)'::GEOMETRY('OGC:CRS83'))
 ----
 db error: ERROR: Cannot call function "ST_Contains" with geometries of different coordinate reference systems (CRS).<slt:ignore>
 
 
-statement error
+statement error (42804)
 SELECT id FROM geo_data_g_idx
 WHERE ST_Contains('POLYGON((0 0, 1 0, 1 1, 0 1, 0 0))'::GEOMETRY('OGC:CRS83'), geo)
 ----
@@ -564,28 +564,28 @@ db error: ERROR: Cannot call function "ST_Contains" with geometries of different
 # ParseShapeWKB rejects values whose WKB type word has the Z or M flag bit
 # set; the filter builder reports it at bind time.
 
-statement error
+statement error (22023)
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT Z (37.615 55.706 0)'::GEOMETRY('OGC:CRS84'))
 ----
 db error: ERROR: GEOMETRY constant is not valid WKB
 
 
-statement error
+statement error (22023)
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT M (37.615 55.706 0)'::GEOMETRY('OGC:CRS84'))
 ----
 db error: ERROR: GEOMETRY constant is not valid WKB
 
 
-statement error
+statement error (22023)
 SELECT id FROM geo_data_g_idx
 WHERE ST_Intersects(geo, 'POINT ZM (37.615 55.706 0 0)'::GEOMETRY('OGC:CRS84'))
 ----
 db error: ERROR: GEOMETRY constant is not valid WKB
 
 
-statement error
+statement error (22023)
 SELECT id FROM geo_data_g_idx
 WHERE ST_Contains(geo, 'POINT Z (37.615 55.706 0)'::GEOMETRY('OGC:CRS84'))
 ----
@@ -682,7 +682,7 @@ CREATE TEXT SEARCH DICTIONARY geojson_latlng AS
 statement ok
 CREATE TABLE geo_data_g_bad (id INTEGER PRIMARY KEY, geo GEOMETRY('OGC:CRS84'))
 
-statement error
+statement error (0A000)
 CREATE INDEX geo_data_g_bad_idx ON geo_data_g_bad USING inverted(id, geo geojson_latlng)
 ----
 db error: ERROR: Column 'geo': encode_geojson: a LatLng coding does not take GEOMETRY
@@ -698,7 +698,7 @@ statement ok
 CREATE TEXT SEARCH DICTIONARY geopoint_dict AS
     encode_geopoint('lat', 'lng')
 
-statement error
+statement error (42804)
 CREATE INDEX geo_data_g_pt_idx ON geo_data_g_bad USING inverted(id, geo geopoint_dict)
 ----
 db error: ERROR: Column 'geo': encode_geopoint: takes JSON text, not GEOMETRY('OGC:CRS84')
@@ -712,7 +712,7 @@ HINT: Use encode_geojson for GEOMETRY values.
 statement ok
 CREATE TABLE geo_data_g_no_crs (id INTEGER PRIMARY KEY, geo GEOMETRY)
 
-statement error
+statement error (22023)
 CREATE INDEX geo_data_g_no_crs_idx ON geo_data_g_no_crs USING inverted(id, geo geojson_s2point)
 ----
 db error: ERROR: Column 'geo': GEOMETRY type has no CRS attached;<slt:ignore>
@@ -726,7 +726,7 @@ db error: ERROR: Column 'geo': GEOMETRY type has no CRS attached;<slt:ignore>
 statement ok
 CREATE TABLE geo_data_v (id INTEGER PRIMARY KEY, geo VARCHAR)
 
-statement error
+statement error (42804)
 CREATE INDEX geo_data_v_idx ON geo_data_v USING inverted(id, geo geojson_shape)
 ----
 db error: ERROR: Column 'geo' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY<slt:ignore>
@@ -999,7 +999,7 @@ QUERY PLAN
 IRESEARCH_SCAN (est=1) Index: geo_data_g_idx; Lookup: search; Projections: id; Column Filter: ((geo <-> 'POINT (37.616 55.704)'::GEOMETRY) < 0.01)
 
 
-query error
+query error (42883)
 SELECT id FROM geo_idx
 WHERE geo <-> '{"type":"Point","coordinates":[37.616,55.704]}' < 500.0
 ----

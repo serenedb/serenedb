@@ -122,7 +122,7 @@ statement ok
 RESET json_geometry_format;
 
 # An invalid value is rejected by SET, rather than by every later conversion
-statement error
+statement error (22023)
 SET json_geometry_format='bogus';
 ----
 <REGEX>:.*Invalid value "bogus" for json_geometry_format, expected 'wkt' or 'geojson'.*

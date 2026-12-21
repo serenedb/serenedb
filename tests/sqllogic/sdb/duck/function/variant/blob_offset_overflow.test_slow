@@ -36,14 +36,14 @@ statement ok
 CREATE TABLE overflow_boundary AS SELECT repeat('a', 2000000000) a, repeat('b', 2000000000) b, repeat('c', 295067278) c;
 
 # encoded row size is ~100000 bytes over UINT32_MAX
-statement error exceeds the maximum
+statement error (54000) exceeds the maximum
 SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM overflow_boundary;
 
 statement ok
 CREATE TABLE overflow_report AS SELECT repeat('a', 1600000000) a, repeat('b', 1600000000) b, repeat('c', 1600000000) c;
 
 # https://github.com/duckdb/duckdb/issues/25078#issue-5276576528 equivalent: 1600000000 * 3 > UINT32_MAX
-statement error exceeds the maximum
+statement error (54000) exceeds the maximum
 SELECT CAST(ROW(a, b, c) AS VARIANT) IS NOT NULL FROM overflow_report;
 
 mode unskip

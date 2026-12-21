@@ -28,7 +28,7 @@ FROM query_table(['${__TEST_DIR__}/query_table_path.parquet', '${__TEST_DIR__}/.
 42
 
 # every host label is kept
-statement error
+statement error (58P01)
 FROM query_table('nonexistent://blobs.duckdb.org/data/query_table_path.parquet')
 ----
 <slt:ignore>nonexistent://blobs.duckdb.org/data/query_table_path.parquet<slt:ignore>

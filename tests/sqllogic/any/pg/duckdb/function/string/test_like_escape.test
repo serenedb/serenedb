@@ -15,10 +15,10 @@ SELECT '%++' NOT LIKE '*%++' ESCAPE '*';
 f
 
 # unterminated escapes
-statement error
+statement error (22025)
 SELECT '%' LIKE '%' ESCAPE '%';
 
-statement error
+statement error (22025)
 SELECT '%' LIKE '*' ESCAPE '*';
 
 # Default tests
@@ -65,10 +65,10 @@ SELECT '*%' NOT LIKE '*%' ESCAPE '*';
 t
 
 # It should fail when more than one escape character is specified
-statement error
+statement error (22025)
 SELECT '%_' LIKE '%_' ESCAPE '\\';
 
-statement error
+statement error (22025)
 SELECT '%_' LIKE '%_' ESCAPE '**';
 
 statement ok

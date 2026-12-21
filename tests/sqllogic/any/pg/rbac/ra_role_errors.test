@@ -25,7 +25,7 @@ statement ok
 CREATE ROLE ra_iceberg_dup NOLOGIN;
 
 
-statement error
+statement error (42710)
 CREATE ROLE ra_iceberg_dup;
 ----
 db error: ERROR: <slt:ignore>already exists<slt:ignore>
@@ -33,14 +33,14 @@ db error: ERROR: <slt:ignore>already exists<slt:ignore>
 
 # A LOGIN/PASSWORD variant of the duplicate is rejected the same way -- the
 # clash is on the name, not the attributes.
-statement error
+statement error (42710)
 CREATE ROLE ra_iceberg_dup LOGIN;
 ----
 db error: ERROR: <slt:ignore>already exists<slt:ignore>
 
 
 # CREATE USER collides with an existing role of the same name identically.
-statement error
+statement error (42710)
 CREATE USER ra_iceberg_dup;
 ----
 db error: ERROR: <slt:ignore>already exists<slt:ignore>
@@ -50,7 +50,7 @@ db error: ERROR: <slt:ignore>already exists<slt:ignore>
 # DROP ROLE of a missing role errors; the IF EXISTS form suppresses it.
 # ----------------------------------------------------------------------
 
-statement error
+statement error (42704)
 DROP ROLE ra_negaimorit_mop;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
@@ -64,7 +64,7 @@ DROP ROLE IF EXISTS ra_negaimorit_mop;
 # engine-specific text: PostgreSQL reaches the role lookup and reports the
 # missing name, while serenedb rejects PASSWORD before the lookup runs. Match
 # the shared error prefix so the same file passes against either engine.
-statement error
+statement error (42704)
 ALTER ROLE ra_negaimorit_mop PASSWORD 'x';
 ----
 db error: ERROR: <slt:ignore>
@@ -79,20 +79,20 @@ statement ok
 CREATE ROLE ra_iceberg_grp;
 
 
-statement error
+statement error (42704)
 GRANT ra_negaimorit_mop TO ra_iceberg_grp;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
-statement error
+statement error (42704)
 GRANT ra_iceberg_grp TO ra_negaimorit_mop;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
 
 
 # REVOKE of a membership where the granted role does not exist errors likewise.
-statement error
+statement error (42704)
 REVOKE ra_negaimorit_mop FROM ra_iceberg_grp;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>
@@ -118,7 +118,7 @@ count
 0
 
 
-statement error
+statement error (42704)
 DROP ROLE ra_iceberg_mem;
 ----
 db error: ERROR: <slt:ignore>does not exist<slt:ignore>

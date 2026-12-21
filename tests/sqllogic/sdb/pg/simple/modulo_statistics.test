@@ -183,7 +183,7 @@ SELECT stats(i64 % (p + 1)) AS s FROM modulo_statistics LIMIT 1;
 s
 {"has_no_null":true,"has_null":true,"max":9,"min":-9}
 
-statement error
+statement error (22012)
 SELECT i32 % z FROM modulo_statistics;
 ----
 db error: ERROR: Division by zero in expression (i32 % z). Use TRY(...) to return NULL for this expression.

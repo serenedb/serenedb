@@ -12,7 +12,7 @@ COPY (SELECT 1 as a, 2 as a, 3 as a) TO '${__TEST_DIR__}/dupe_cols.csv' (FORMAT 
 
 # The duplicate column(s) get `:{index}` appended to it
 # serened's COPY TO writes a repeated name as the query gives it, as PostgreSQL does, and read_csv names the repeats a_1 and a_2, so the file has no column a:1
-statement error
+statement error (42703)
 SELECT a, "a:1", "a:2" FROM '${__TEST_DIR__}/dupe_cols.csv';
 ----
 db error: ERROR: Referenced column "a:1" not found in FROM clause!
@@ -23,7 +23,7 @@ statement ok
 COPY (SELECT 1 as a, 2 as a, 3 as "a:1") TO '${__TEST_DIR__}/dupe_cols.csv' (FORMAT CSV, HEADER);
 
 # as above: the repeated a is a_1
-statement error
+statement error (42703)
 SELECT a, "a:2", "a:1" FROM '${__TEST_DIR__}/dupe_cols.csv';
 ----
 db error: ERROR: Referenced column "a:2" not found in FROM clause!
@@ -34,7 +34,7 @@ statement ok
 COPY (SELECT 1 as a, 3 as "a:1", 2 as a) TO '${__TEST_DIR__}/dupe_cols.csv' (FORMAT CSV, HEADER);
 
 # as above
-statement error
+statement error (42703)
 SELECT a, "a:1", "a:2" FROM '${__TEST_DIR__}/dupe_cols.csv';
 ----
 db error: ERROR: Referenced column "a:2" not found in FROM clause!

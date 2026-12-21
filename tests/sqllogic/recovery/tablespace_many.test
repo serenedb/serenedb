@@ -135,7 +135,7 @@ many_b	t
 many_c	t
 many_unused	f
 
-statement error
+statement error (55000)
 DROP TABLESPACE many_a_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty
@@ -144,7 +144,7 @@ db error: ERROR: tablespace "<slt:ignore>" is not empty
 statement ok
 DROP TABLE articles;
 
-statement error
+statement error (55000)
 DROP TABLESPACE many_a_${__DATABASE__};
 ----
 db error: ERROR: tablespace "<slt:ignore>" is not empty

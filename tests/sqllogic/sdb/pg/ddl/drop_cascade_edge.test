@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE clickclack_dashboard (id BIGINT DEFAULT nextval('public.clickclack_query_log_id_seq'), v TEXT);
 
 
-statement error
+statement error (2BP01)
 DROP TABLE clickclack_query_log;
 ----
 db error: ERROR: cannot drop table clickclack_query_log because other objects depend on it
@@ -15,7 +15,7 @@ HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
 
 
-statement error
+statement error (2BP01)
 DROP TABLE clickclack_query_log RESTRICT;
 ----
 db error: ERROR: cannot drop table clickclack_query_log because other objects depend on it
@@ -169,7 +169,7 @@ statement count 1
 INSERT INTO clickclack_ingest_log (v) VALUES ('r');
 
 
-statement error
+statement error (2BP01)
 DROP TABLE clickclack_ingest_job RESTRICT;
 ----
 db error: ERROR: cannot drop table clickclack_ingest_job because other objects depend on it
@@ -245,7 +245,7 @@ statement count 1
 INSERT INTO public.clickclack_audit_ref (v) VALUES ('cross');
 
 
-statement error
+statement error (2BP01)
 DROP TABLE iceberg_audits.snapshots;
 ----
 db error: ERROR: cannot drop table iceberg_audits.snapshots because other objects depend on it

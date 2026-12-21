@@ -19,7 +19,7 @@ mydb
 
 # Detaching with different case should be blocked (it's the default database)
 # serened refuses to drop the database the session switched to with USE, as the docs of DROP DATABASE say
-statement error
+statement error (55006)
 DROP DATABASE MyDB;
 ----
 db error: ERROR: cannot drop the currently open database
@@ -27,7 +27,7 @@ db error: ERROR: cannot drop the currently open database
 
 # Detaching with exact case should also be blocked
 # serened's DETACH refuses a database CREATE DATABASE made, as the docs of DETACH say
-statement error
+statement error (0A000)
 DETACH MyDB;
 ----
 db error: ERROR: cannot detach database "mydb", use DROP DATABASE

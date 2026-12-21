@@ -101,21 +101,21 @@ public	espc_both	t
 
 
 connection c_espc user=espc_vedernikoff password=espc_pw
-statement error
+statement error (42501)
 SELECT 'espc_hidden.espc_both'::regclass;
 ----
 db error: ERROR: permission denied for schema espc_hidden
 
 
 connection c_espc user=espc_vedernikoff password=espc_pw
-statement error
+statement error (42501)
 SELECT to_regclass('espc_hidden.espc_both');
 ----
 db error: ERROR: permission denied for schema espc_hidden
 
 
 connection c_espc user=espc_vedernikoff password=espc_pw
-statement error
+statement error (42501)
 SELECT 'espc_hidden.espc_both'::regtype;
 ----
 db error: ERROR: permission denied for schema espc_hidden
@@ -143,7 +143,7 @@ t
 
 
 connection c_espc user=espc_vedernikoff password=espc_pw
-statement error
+statement error (3F000)
 CREATE TABLE espc_lost (a integer);
 ----
 db error: ERROR: no schema has been selected to create in

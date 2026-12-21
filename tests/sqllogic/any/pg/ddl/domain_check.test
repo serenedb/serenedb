@@ -6,10 +6,10 @@ CREATE DOMAIN d_nn as INT4 NOT NULL;
 statement ok
 CREATE TABLE t_nn_check (v d_nn);
 
-statement error db error: ERROR: domain d_nn does not allow null values
+statement error (23502) db error: ERROR: domain d_nn does not allow null values
 INSERT INTO t_nn_check VALUES (NULL);
 
-statement error
+statement error (23502)
 SELECT NULL::d_nn;
 
 statement ok
@@ -41,13 +41,13 @@ CREATE DOMAIN postal_code AS char(6)
 statement ok
 CREATE TABLE receipts (login email, amount positive_money, address postal_code);
 
-statement error db error: ERROR: value for domain email violates check constraint "email_check"
+statement error (23514) db error: ERROR: value for domain email violates check constraint "email_check"
 INSERT INTO receipts VALUES (42, 60, 123456);
 
-statement error db error: ERROR: value for domain positive_money violates check constraint "positive_money_check"
+statement error (23514) db error: ERROR: value for domain positive_money violates check constraint "positive_money_check"
 INSERT INTO receipts VALUES ('test@gmail.com', -60, 123456);
 
-statement error db error: ERROR: value for domain postal_code violates check constraint "postal_code_check"
+statement error (23514) db error: ERROR: value for domain postal_code violates check constraint "postal_code_check"
 INSERT INTO receipts VALUES ('test@gmail.com', 60, 0);
 
 statement ok
@@ -86,13 +86,13 @@ CREATE TABLE dom_base (id int4, v int4);
 statement ok
 INSERT INTO dom_base VALUES (1, NULL), (2, 2);
 
-statement error
+statement error (23502)
 SELECT v::dom_nn FROM dom_base WHERE id = 1;
 
-statement error
+statement error (23502)
 SELECT NULL::dom_nn;
 
-statement error
+statement error (23502)
 SELECT CAST(NULL AS dom_nn);
 
 statement ok
@@ -101,19 +101,19 @@ CREATE TABLE dom_nulls (v int4);
 statement ok
 INSERT INTO dom_nulls VALUES (NULL), (NULL);
 
-statement error
+statement error (23502)
 SELECT v::dom_nn FROM dom_nulls;
 
-statement error
+statement error (23502)
 SELECT count(*) FROM dom_base WHERE v::dom_nn IS NOT NULL;
 
-statement error
+statement error (23502)
 SELECT count(*) FROM dom_base WHERE v::dom_nn IS NULL;
 
-statement error
+statement error (23502)
 SELECT count(*) FROM dom_base WHERE v::dom_nn > 0;
 
-statement error
+statement error (23502)
 SELECT id FROM (SELECT id, v::dom_nn AS n FROM dom_base) s WHERE n > 0;
 
 query
@@ -142,28 +142,28 @@ CREATE TABLE dom_s_t (id int4, n dom_s.dom_s_nn);
 statement ok
 INSERT INTO dom_s_t VALUES (1, 1);
 
-statement error
+statement error (23502)
 INSERT INTO dom_s_t VALUES (2, NULL);
 
-statement error
+statement error (23502)
 SELECT NULL::dom_s.dom_s_nn;
 
-statement error
+statement error (23502)
 SELECT v::dom_s.dom_s_nn FROM dom_base WHERE id = 1;
 
 statement ok
 CREATE TABLE dom_s.dom_s_t2 (id int4, n dom_s.dom_s_nn);
 
-statement error
+statement error (23502)
 INSERT INTO dom_s.dom_s_t2 VALUES (1, NULL);
 
 statement ok
 SET search_path TO dom_s, public;
 
-statement error
+statement error (23502)
 SELECT NULL::dom_s_nn;
 
-statement error
+statement error (23502)
 INSERT INTO dom_s_t2 VALUES (2, NULL);
 
 statement ok
@@ -201,10 +201,10 @@ CREATE DOMAIN dom_pos AS int4 CHECK (VALUE > 0);
 statement ok
 CREATE DOMAIN dom_upper AS text CHECK (upper(VALUE) = VALUE);
 
-statement error
+statement error (23514)
 SELECT (-1)::dom_pos;
 
-statement error
+statement error (23514)
 SELECT 'abc'::dom_upper;
 
 query
@@ -213,10 +213,10 @@ SELECT 'ABC'::dom_upper AS u, 5::dom_pos AS p;
 u	p
 ABC	5
 
-statement error
+statement error (23502)
 SELECT ARRAY[1, NULL]::dom_nn[];
 
-statement error
+statement error (23514)
 SELECT ARRAY[1, -1]::dom_pos[];
 
 query
@@ -233,13 +233,13 @@ CREATE TABLE t_cast_filter (x int4, a int4[]);
 statement ok
 INSERT INTO t_cast_filter VALUES (1, ARRAY[1]), (-1, ARRAY[-1]);
 
-statement error
+statement error (23514)
 SELECT count(*) FROM t_cast_filter WHERE x::dom_pos = 1;
 ----
 db error: ERROR: value for domain dom_pos violates check constraint "dom_pos_check"
 
 
-statement error
+statement error (23514)
 SELECT count(*) FROM t_cast_filter WHERE a::dom_pos[] = ARRAY[1]::dom_pos[];
 ----
 db error: ERROR: value for domain dom_pos violates check constraint "dom_pos_check"
@@ -264,7 +264,7 @@ statement ok
 INSERT INTO t_try_nn VALUES (1, 1);
 
 onlyif serenedb
-statement error db error: ERROR: domain dom_try_nn does not allow null values
+statement error (23502) db error: ERROR: domain dom_try_nn does not allow null values
 UPDATE t_try_nn SET a = TRY_CAST(-1 AS dom_try_nn);
 
 onlyif serenedb
@@ -272,7 +272,7 @@ statement ok
 CREATE TABLE t_try_nn_default (id int4, a dom_try_nn DEFAULT TRY_CAST(-1 AS dom_try_nn));
 
 onlyif serenedb
-statement error db error: ERROR: domain dom_try_nn does not allow null values
+statement error (23502) db error: ERROR: domain dom_try_nn does not allow null values
 INSERT INTO t_try_nn_default (id) VALUES (1);
 
 # TRY_CAST turns only a violation into NULL: an error the CHECK raises itself is raised as with CAST.
@@ -281,7 +281,7 @@ statement ok
 CREATE DOMAIN dom_try_div AS int4 CHECK (10 / VALUE > 1);
 
 onlyif serenedb
-statement error db error: ERROR: Division by zero
+statement error (22012) db error: ERROR: Division by zero
 SELECT TRY_CAST(0 AS dom_try_div);
 
 onlyif serenedb
@@ -303,31 +303,31 @@ CREATE DOMAIN d_msg_2 AS d_msg_1 CHECK (VALUE < 100);
 statement ok
 CREATE DOMAIN d_msg_3 AS d_msg_2;
 
-statement error db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_1_check"
+statement error (23514) db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_1_check"
 SELECT 0::d_msg_2;
 
-statement error db error: ERROR: domain d_msg_2 does not allow null values
+statement error (23502) db error: ERROR: domain d_msg_2 does not allow null values
 SELECT NULL::d_msg_2;
 
-statement error db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_2_check"
+statement error (23514) db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_2_check"
 SELECT 100::d_msg_2;
 
-statement error db error: ERROR: value for domain d_msg_3 violates check constraint "d_msg_1_check"
+statement error (23514) db error: ERROR: value for domain d_msg_3 violates check constraint "d_msg_1_check"
 SELECT 0::d_msg_3;
 
-statement error db error: ERROR: domain d_msg_3 does not allow null values
+statement error (23502) db error: ERROR: domain d_msg_3 does not allow null values
 SELECT NULL::d_msg_3;
 
 statement ok
 CREATE TABLE t_msg (v d_msg_2);
 
-statement error db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_1_check"
+statement error (23514) db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_1_check"
 INSERT INTO t_msg VALUES (0);
 
-statement error db error: ERROR: domain d_msg_2 does not allow null values
+statement error (23502) db error: ERROR: domain d_msg_2 does not allow null values
 INSERT INTO t_msg VALUES (NULL);
 
-statement error db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_2_check"
+statement error (23514) db error: ERROR: value for domain d_msg_2 violates check constraint "d_msg_2_check"
 INSERT INTO t_msg VALUES (100);
 
 statement ok
@@ -362,7 +362,7 @@ SELECT count(*) AS n, count(v) AS v FROM t_multi;
 n	v
 5000	3334
 
-statement error db error: ERROR: value for domain d_multi violates check constraint "d_multi_check1"
+statement error (23514) db error: ERROR: value for domain d_multi violates check constraint "d_multi_check1"
 INSERT INTO t_multi SELECT CASE WHEN i <= 2048 THEN NULL WHEN i = 4000 THEN 500 ELSE 1 END FROM generate_series(1, 5000) g(i);
 
 query
@@ -395,49 +395,49 @@ CREATE TABLE t_mrg (id int4 PRIMARY KEY, v d_mrg, n d_mrg_nn);
 statement ok
 INSERT INTO t_mrg VALUES (1, 1, 1);
 
-statement error
+statement error (23514)
 MERGE INTO t_mrg t USING (VALUES (2, -2)) s(id, v) ON t.id = s.id WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.v, 2);
 ----
 db error: ERROR: value for domain d_mrg violates check constraint "d_mrg_check"
 
 
-statement error
+statement error (23514)
 MERGE INTO t_mrg t USING (VALUES (1, -1)) s(id, v) ON t.id = s.id WHEN MATCHED THEN UPDATE SET v = s.v;
 ----
 db error: ERROR: value for domain d_mrg violates check constraint "d_mrg_check"
 
 
-statement error
+statement error (23502)
 MERGE INTO t_mrg t USING (VALUES (1)) s(id) ON t.id = s.id WHEN MATCHED THEN UPDATE SET n = NULL;
 ----
 db error: ERROR: domain d_mrg_nn does not allow null values
 
 
-statement error
+statement error (23514)
 INSERT INTO t_mrg VALUES (1, 5, 5) ON CONFLICT (id) DO UPDATE SET v = -excluded.v;
 ----
 db error: ERROR: value for domain d_mrg violates check constraint "d_mrg_check"
 
 
-statement error
+statement error (23514)
 INSERT INTO t_mrg VALUES (3, -3, 3) ON CONFLICT (id) DO UPDATE SET v = excluded.v;
 ----
 db error: ERROR: value for domain d_mrg violates check constraint "d_mrg_check"
 
 
-statement error
+statement error (23514)
 INSERT INTO t_mrg VALUES (4, -4, 4) ON CONFLICT (id) DO NOTHING;
 ----
 db error: ERROR: value for domain d_mrg violates check constraint "d_mrg_check"
 
 
-statement error
+statement error (23514)
 INSERT INTO t_mrg VALUES (1, -1, 1) ON CONFLICT (id) DO NOTHING;
 ----
 db error: ERROR: value for domain d_mrg violates check constraint "d_mrg_check"
 
 
-statement error
+statement error (23502)
 UPDATE t_mrg SET n = NULL WHERE id = 1;
 ----
 db error: ERROR: domain d_mrg_nn does not allow null values
@@ -458,7 +458,7 @@ CREATE TABLE t_elems (a dom_pos[]);
 statement ok
 INSERT INTO t_elems SELECT ARRAY[i, i + 1] FROM generate_series(1, 2000) g(i);
 
-statement error db error: ERROR: value for domain dom_pos violates check constraint "dom_pos_check"
+statement error (23514) db error: ERROR: value for domain dom_pos violates check constraint "dom_pos_check"
 INSERT INTO t_elems SELECT ARRAY[1, CASE WHEN i = 1500 THEN -1 ELSE 1 END] FROM generate_series(1, 2000) g(i);
 
 query

@@ -40,82 +40,82 @@ CREATE TABLE m_reject(pk INTEGER PRIMARY KEY,
                      g GEOMETRY('OGC:CRS84'));
 
 # Text tokenizer kw_dict on non-string scalars: rejected.
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_i ON m_reject USING inverted(pk, i kw_dict);
 ----
 db error: ERROR: Column 'i' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got INTEGER)
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_bi ON m_reject USING inverted(pk, bi kw_dict);
 ----
 db error: ERROR: Column 'bi' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got BIGINT)
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_db ON m_reject USING inverted(pk, db kw_dict);
 ----
 db error: ERROR: Column 'db' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got DOUBLE)
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_bo ON m_reject USING inverted(pk, bo kw_dict);
 ----
 db error: ERROR: Column 'bo' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got BOOLEAN)
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_dt ON m_reject USING inverted(pk, dt kw_dict);
 ----
 db error: ERROR: Column 'dt' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got DATE)
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_ts ON m_reject USING inverted(pk, ts kw_dict);
 ----
 db error: ERROR: Column 'ts' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got TIMESTAMP)
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_u ON m_reject USING inverted(pk, u kw_dict);
 ----
 db error: ERROR: Column 'u' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got UUID)
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_iv ON m_reject USING inverted(pk, iv kw_dict);
 ----
 db error: ERROR: Column 'iv' has unsupported type INTERVAL and can not be indexed
 
 
 # Text tokenizer ng_dict on non-string scalar: rejected.
-statement error
+statement error (42804)
 CREATE INDEX m_reject_ng_i ON m_reject USING inverted(pk, i ng_dict);
 ----
 db error: ERROR: Column 'i' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got INTEGER)
 
 
 # Text tokenizer on non-string LIST / ARRAY: rejected.
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_il ON m_reject USING inverted(pk, il kw_dict);
 ----
 db error: ERROR: Column 'il' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got INTEGER[])
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_ng_bl ON m_reject USING inverted(pk, bl ng_dict);
 ----
 db error: ERROR: Column 'bl' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got BOOLEAN[])
 
 
 # Text tokenizer on GEOMETRY scalar: rejected.
-statement error
+statement error (42804)
 CREATE INDEX m_reject_kw_g ON m_reject USING inverted(pk, g kw_dict);
 ----
 db error: ERROR: Column 'g' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got GEOMETRY('OGC:CRS84'))
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_ng_g ON m_reject USING inverted(pk, g ng_dict);
 ----
 db error: ERROR: Column 'g' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/ARRAY of VARCHAR/BLOB (got GEOMETRY('OGC:CRS84'))
@@ -123,31 +123,31 @@ db error: ERROR: Column 'g' uses a tokenizer; must be VARCHAR, BLOB, or a LIST/A
 
 # Geo tokenizer on non-JSON VARCHAR / BLOB / numerics: rejected.
 # (VARCHAR is accepted only when carrying GeoJSON content via the JSON alias.)
-statement error
+statement error (42804)
 CREATE INDEX m_reject_s2_vs ON m_reject USING inverted(pk, vs geo_s2_dict);
 ----
 db error: ERROR: Column 'vs' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_src_vs ON m_reject USING inverted(pk, vs geo_src_dict);
 ----
 db error: ERROR: Column 'vs' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_s2_bs ON m_reject USING inverted(pk, bs geo_s2_dict);
 ----
 db error: ERROR: Column 'bs' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_s2_i ON m_reject USING inverted(pk, i geo_s2_dict);
 ----
 db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
 
 
-statement error
+statement error (42804)
 CREATE INDEX m_reject_src_i ON m_reject USING inverted(pk, i geo_src_dict);
 ----
 db error: ERROR: Column 'i' uses a geo analyzer; must be JSON (GeoJSON) or GEOMETRY
@@ -195,42 +195,42 @@ CREATE TABLE g5_reject(pk INTEGER PRIMARY KEY,
                        h HUGEINT);
 
 # (a) GEOMETRY without OGC:CRS84 annotation: CRS84 validator rejects.
-statement error
+statement error (22023)
 CREATE INDEX g5_reject_s2_nocrs ON g5_reject USING inverted(pk, g_nocrs geo_s2_dict);
 ----
 db error: ERROR: Column 'g_nocrs': GEOMETRY type has no CRS attached; declare it with ::GEOMETRY('OGC:CRS84')
 
 
 # (b) ivf on scalar FLOAT: must be ARRAY(FLOAT, N).
-statement error
+statement error (42804)
 CREATE INDEX g5_reject_ivf_f ON g5_reject USING inverted(pk, f ivf (metric = 'l2'));
 ----
 db error: ERROR: Column 'f' must be FLOAT[N] to use the 'ivf' opclass, not FLOAT
 
 
 # (c) ivf on LIST<FLOAT>: must be ARRAY(FLOAT, N), not a variable-length list.
-statement error
+statement error (42804)
 CREATE INDEX g5_reject_ivf_fl ON g5_reject USING inverted(pk, fl ivf (metric = 'l2'));
 ----
 db error: ERROR: Column 'fl' must be FLOAT[N] to use the 'ivf' opclass, not FLOAT[]
 
 
 # (d) ivf on ARRAY<DOUBLE,3>: element type must be FLOAT, not DOUBLE.
-statement error
+statement error (42804)
 CREATE INDEX g5_reject_ivf_da ON g5_reject USING inverted(pk, da ivf (metric = 'l2'));
 ----
 db error: ERROR: Column 'da' must be FLOAT[N] to use the 'ivf' opclass, not DOUBLE[3]
 
 
 # (e) ivf on ARRAY<INTEGER,3>: element type must be FLOAT, not INTEGER.
-statement error
+statement error (42804)
 CREATE INDEX g5_reject_ivf_ia ON g5_reject USING inverted(pk, ia ivf (metric = 'l2'));
 ----
 db error: ERROR: Column 'ia' must be FLOAT[N] to use the 'ivf' opclass, not INTEGER[3]
 
 
 # (f) ivf on scalar VARCHAR: not ARRAY at all.
-statement error
+statement error (42804)
 CREATE INDEX g5_reject_ivf_v ON g5_reject USING inverted(pk, v ivf (metric = 'l2'));
 ----
 db error: ERROR: Column 'v' must be FLOAT[N] to use the 'ivf' opclass, not VARCHAR
@@ -245,7 +245,7 @@ statement ok
 CREATE INDEX g5_reject_imp_d ON g5_reject USING inverted(pk, d);
 
 # (i) implicit (no opclass) on INTERVAL: term_dict has no codec for INTERVAL.
-statement error
+statement error (42804)
 CREATE INDEX g5_reject_imp_iv ON g5_reject USING inverted(pk, iv);
 ----
 db error: ERROR: Column 'iv' has unsupported type INTERVAL and can not be indexed

@@ -87,30 +87,30 @@ SELECT * FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width
 0	0	-123456789012	10000000000000000000000000000000000000	-1234	123456789	-123456789012345678
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/decimal_width.avro" is corrupt at the block at offset 1281: a decimal value does not fit its precision<slt:ignore>
-statement error
+statement error (22P04)
 SELECT b4 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro') WHERE id = 1
 
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/decimal_width.avro" is corrupt at the block at offset 1281: a decimal value does not fit its precision<slt:ignore>
-statement error
+statement error (22P04)
 SELECT b4 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro') WHERE id = 2
 
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/decimal_width.avro" is corrupt at the block at offset 1281: a decimal value does not fit its precision<slt:ignore>
-statement error
+statement error (22P04)
 SELECT b38 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro') WHERE id = 3
 
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/decimal_width.avro" is corrupt at the block at offset 1281: a decimal value does not fit its precision<slt:ignore>
-statement error
+statement error (22P04)
 SELECT b38 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro') WHERE id = 4
 
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/decimal_width.avro" is corrupt at the block at offset 1281: a decimal value does not fit its precision<slt:ignore>
-statement error
+statement error (22P04)
 SELECT f18 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro') WHERE id = 5
 
 
 # DUCKDB_ERROR: <slt:ignore>Avro file "data/avro/reader/decimal_width.avro" is corrupt at the block at offset 1281: a decimal value does not fit its precision<slt:ignore>
-statement error
+statement error (22P04)
 SELECT f4 FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/reader/decimal_width.avro') WHERE id = 6

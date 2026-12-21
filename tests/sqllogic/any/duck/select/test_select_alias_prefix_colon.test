@@ -17,7 +17,7 @@ SELECT "j" : 42;
 ----
 42
 
-statement error
+statement error (42601)
 SELECT 'j': 42
 
 query
@@ -71,14 +71,14 @@ SELECT b.i FROM b : a
 ----
 42
 
-statement error
+statement error (42P01)
 SELECT a.i FROM b : a
 ----
 <slt:ignore>Referenced table "a" not found!
 Candidate tables: "b"<slt:ignore>
 
 
-statement error syntax error
+statement error (42601) syntax error
 SELECT a : 42 AS b
 
 query

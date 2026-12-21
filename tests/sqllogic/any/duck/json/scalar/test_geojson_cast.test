@@ -70,7 +70,7 @@ SELECT ST_AsText(from_json('{"g":{"type":"Point","coordinates":[5,6]}}', '{"g":"
 ----
 POINT (5 6)
 
-statement error
+statement error (22P02)
 SELECT '{"type":"Point","coordinates":["a","b"]}'::JSON::GEOMETRY;
 ----
 <REGEX>:.*must contain only numbers.*

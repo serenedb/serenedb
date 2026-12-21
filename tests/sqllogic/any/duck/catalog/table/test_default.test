@@ -27,7 +27,7 @@ DROP TABLE test
 statement ok
 CREATE TABLE test (a INTEGER NOT NULL, b INTEGER);
 
-statement error
+statement error (23502)
 INSERT INTO test (b) VALUES (3);
 
 statement ok
@@ -106,7 +106,7 @@ SELECT * FROM test ORDER BY 1
 5	4
 
 # cannot drop sequence now
-statement error
+statement error (2BP01)
 DROP SEQUENCE seq
 
 statement ok
@@ -135,19 +135,19 @@ SELECT * FROM test ORDER BY 1
 2	1
 
 # cannot use subquery in DEFAULT expression
-statement error
+statement error (0A000)
 CREATE TABLE test (a INTEGER DEFAULT (SELECT 42), b INTEGER);
 
 # aggregate functions are not allowed in DEFAULT expressions
-statement error
+statement error (42803)
 CREATE TABLE test (a INTEGER DEFAULT SUM(42), b INTEGER);
 
 # window functions are not allowed in DEFAULT expressions
-statement error
+statement error (42P20)
 CREATE TABLE test (a INTEGER DEFAULT row_number() OVER (), b INTEGER);
 
 # default value must be scalar expression
-statement error
+statement error (0A000)
 CREATE TABLE test (a INTEGER DEFAULT b+1, b INTEGER);
 
 # test default with random

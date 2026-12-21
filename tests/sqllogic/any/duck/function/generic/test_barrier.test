@@ -28,7 +28,7 @@ SELECT __internal_barrier(i) FROM range(3) t(i) ORDER BY 1
 2
 
 # errors inside the barrier still propagate
-statement error
+statement error (P0001)
 SELECT __internal_barrier(error('boom'))
 ----
 <REGEX>:.*boom.*

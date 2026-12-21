@@ -97,7 +97,7 @@ NULL	NULL	NULL
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22012)
 SELECT TRY_CAST(1 / 0 AS TEXT) AS ratio;
 ----
 db error: ERROR: Division by zero in expression (1 // 0). Use TRY(...) to return NULL for this expression.
@@ -113,7 +113,7 @@ NULL
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22P02)
 SELECT
     id,
     CAST(qty AS INTEGER) AS qty
@@ -125,49 +125,49 @@ db error: ERROR: Could not convert string 'n/a' to INT32 when casting from sourc
 
 # DOCS_TEST_END
 
-statement error
+statement error (22P02)
 SELECT CAST('hello' AS INTEGER);
 ----
 db error: ERROR: Could not convert string 'hello' to INT32
 
 
-statement error
+statement error (22P02)
 SELECT CAST('hello' AS SMALLINT);
 ----
 db error: ERROR: Could not convert string 'hello' to INT16
 
 
-statement error
+statement error (22003)
 SELECT CAST(300 AS TINYINT);
 ----
 db error: ERROR: Type INT32 with value 300 can't be cast because the value is out of range for the destination type INT8
 
 
-statement error
+statement error (22003)
 SELECT CAST(12345.6 AS DECIMAL(4, 2));
 ----
 db error: ERROR: Casting value "12345.6" to type DECIMAL(4,2) failed: value is out of range!
 
 
-statement error
+statement error (22007)
 SELECT CAST('03/15/2024' AS DATE);
 ----
 db error: ERROR: invalid date field format: "03/15/2024", expected format is (YYYY-MM-DD)
 
 
-statement error
+statement error (22008)
 SELECT CAST('2024-02-30' AS DATE);
 ----
 db error: ERROR: date field value out of range: "2024-02-30"
 
 
-statement error
+statement error (42846)
 SELECT CAST(1 AS DATE);
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> DATE)
 
 
-statement error
+statement error (42846)
 SELECT CAST(1 AS TIMESTAMP);
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP)
@@ -183,7 +183,7 @@ BIGINT
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42846)
 SELECT CAST(1710513000 AS TIMESTAMPTZ);
 ----
 db error: ERROR: Unimplemented type for cast (INTEGER -> TIMESTAMP WITH TIME ZONE)
@@ -388,13 +388,13 @@ SELECT
 double_to_cents	double_to_whole_decimal	float_to_cents
 0.13	3	0.13
 
-statement error
+statement error (22003)
 SELECT CAST('NaN'::DOUBLE AS INTEGER);
 ----
 db error: ERROR: Type DOUBLE with value nan can't be cast because the value is out of range for the destination type INT32
 
 
-statement error
+statement error (22003)
 SELECT CAST('Infinity'::DOUBLE AS BIGINT);
 ----
 db error: ERROR: Type DOUBLE with value inf can't be cast because the value is out of range for the destination type INT64
@@ -453,13 +453,13 @@ SELECT
 lower_nan	upper_negative	plus_inf	float_inf
 NaN	-Infinity	Infinity	Infinity
 
-statement error
+statement error (22003)
 SELECT CAST('2147483648' AS INTEGER);
 ----
 db error: ERROR: Could not convert string '2147483648' to INT32
 
 
-statement error
+statement error (22P02)
 SELECT CAST('0x10' AS DOUBLE);
 ----
 db error: ERROR: Could not convert string '0x10' to DOUBLE
@@ -495,13 +495,13 @@ SELECT
 a	b	c	d	e	f	g	h
 t	f	f	t	f	t	t	f
 
-statement error
+statement error (22P02)
 SELECT CAST('maybe' AS BOOLEAN);
 ----
 db error: ERROR: Could not convert string 'maybe' to BOOL
 
 
-statement error
+statement error (22P02)
 SELECT CAST('2' AS BOOLEAN);
 ----
 db error: ERROR: Could not convert string '2' to BOOL
@@ -543,13 +543,13 @@ SELECT
 epoch_day	past_day	future_time
 1970-01-01	-infinity	infinity
 
-statement error
+statement error (22007)
 SELECT CAST('today' AS DATE);
 ----
 db error: ERROR: invalid date field format: "today", expected format is (YYYY-MM-DD)
 
 
-statement error
+statement error (22007)
 SELECT CAST('now' AS TIMESTAMP);
 ----
 db error: ERROR: invalid timestamp field format: "now", expected format is (YYYY-MM-DD HH:MM[:SS[.US]][±HH[:MM[:SS]]| ZONE])
@@ -567,7 +567,7 @@ DATE	TIMESTAMP WITH TIME ZONE
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22007)
 SELECT '03/15/2024'::DATE AS day;
 ----
 db error: ERROR: invalid date field format: "03/15/2024", expected format is (YYYY-MM-DD)
@@ -697,7 +697,7 @@ parsed	array	object	date
 
 # DOCS_TEST_END
 
-statement error
+statement error (22P02)
 SELECT CAST('n/a' AS JSON);
 ----
 db error: ERROR: Malformed JSON at byte 0 of input: invalid literal, expected 'null'.  Input: "n/a"
@@ -727,7 +727,7 @@ SELECT [0.1, 0.2, 0.3]::FLOAT[3] AS embedding;
 embedding
 {0.1,0.2,0.3}
 
-statement error
+statement error (2202E)
 SELECT [0.1, 0.2]::FLOAT[3] AS embedding;
 ----
 db error: ERROR: Cannot cast list with length 2 to array with length 3
@@ -762,7 +762,7 @@ reordered	added	dropped	by_position
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42846)
 SELECT {'id': 7}::STRUCT(email TEXT) AS contact;
 ----
 db error: ERROR: STRUCT to STRUCT cast must have at least one matching member, inputs are (STRUCT(id INTEGER)) and (STRUCT(email VARCHAR))
@@ -793,7 +793,7 @@ SELECT
 table_name	type_name
 orders	bigint
 
-statement error
+statement error (42P01)
 SELECT 'no_such_table'::REGCLASS;
 ----
 db error: ERROR: relation "no_such_table" does not exist
@@ -825,7 +825,7 @@ id	amount
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42725)
 SELECT year('2024-03-15') AS y;
 ----
 db error: ERROR: Could not choose a best candidate function for the function call "year(STRING_LITERAL)". In order to select one, please add explicit type casts.
@@ -872,7 +872,7 @@ SMALLINT	INTEGER	42	DOUBLE
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (42883)
 SELECT left(12345, 2) AS prefix;
 ----
 db error: ERROR: No function matches the given name and argument types 'left(INTEGER_LITERAL, INTEGER_LITERAL)'. You might need to add explicit type casts.
@@ -988,7 +988,7 @@ CREATE TABLE readings (sensor TEXT, value TEXT);
 statement ok
 INSERT INTO readings VALUES ('a', '20'), ('b', '25'), ('c', 'offline');
 
-statement error
+statement error (22P02)
 SELECT sensor
 FROM readings
 WHERE value = 25;
@@ -996,7 +996,7 @@ WHERE value = 25;
 db error: ERROR: Could not convert string 'offline' to INT32 when casting from source column value
 
 
-statement error
+statement error (42883)
 SELECT sensor
 FROM readings
 WHERE value < 25;
@@ -1030,13 +1030,13 @@ SELECT '2024-01-01'::TEXT = DATE '2024-01-01' AS text_equals_date;
 text_equals_date
 t
 
-statement error
+statement error (42883)
 SELECT '2024-01-01'::TEXT < DATE '2024-02-01' AS text_before_date;
 ----
 db error: ERROR: Cannot compare values of type VARCHAR and type DATE - an explicit cast is required
 
 
-statement error
+statement error (42883)
 SELECT sensor
 FROM readings
 WHERE 25 BETWEEN value AND value;
@@ -1044,7 +1044,7 @@ WHERE 25 BETWEEN value AND value;
 db error: ERROR: Cannot mix values of type INTEGER_LITERAL and VARCHAR in BETWEEN clause - an explicit cast is required
 
 
-statement error
+statement error (22P02)
 SELECT sensor
 FROM readings
 WHERE value IN (20, 25);
@@ -1052,7 +1052,7 @@ WHERE value IN (20, 25);
 db error: ERROR: Could not convert string 'offline' to INT32 when casting from source column value
 
 
-statement error
+statement error (22P02)
 SELECT sensor
 FROM readings
 WHERE value IS DISTINCT FROM 25;
@@ -1125,7 +1125,7 @@ a
 b
 c
 
-statement error
+statement error (42804)
 SELECT
     CASE WHEN sensor = 'a' THEN 42 ELSE value END AS reading
 FROM readings;
@@ -1135,7 +1135,7 @@ db error: ERROR: Cannot mix values of type VARCHAR and INTEGER_LITERAL in CASE e
 
 # DOCS_TEST_END
 
-statement error
+statement error (42804)
 SELECT COALESCE(length(sensor), value) AS reading
 FROM readings;
 ----
@@ -1168,7 +1168,7 @@ FROM (
 label_type
 VARCHAR
 
-statement error
+statement error (42804)
 SELECT [sensor, 42] AS mixed
 FROM readings;
 ----
@@ -1178,7 +1178,7 @@ Type 'T' was inferred to be:
  - 'INTEGER_LITERAL', which is incompatible with previously inferred type!
 
 
-statement error
+statement error (42804)
 SELECT v
 FROM (VALUES ('a'), (42)) AS t(v);
 ----
@@ -1269,7 +1269,7 @@ FROM line_items;
 id	shipped	price	note
 3	2024-03-15	20.00	42
 
-statement error
+statement error (22P02)
 INSERT INTO line_items (id) VALUES ('three');
 ----
 db error: ERROR: Could not convert string 'three' to INT32
@@ -1295,7 +1295,7 @@ id
 3
 4
 
-statement error
+statement error (42846)
 INSERT INTO line_items (id) VALUES (DATE '2024-03-15');
 ----
 db error: ERROR: Unimplemented type for cast (DATE -> INTEGER)
@@ -1363,7 +1363,7 @@ CREATE MACRO add_without_cast(value, amount) AS
         ELSE value
     END;
 
-statement error
+statement error (42804)
 SELECT add_without_cast(COLUMNS(*), 100)
 FROM stock;
 ----

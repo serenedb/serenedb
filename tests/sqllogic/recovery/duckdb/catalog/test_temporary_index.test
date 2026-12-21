@@ -10,13 +10,13 @@ statement ok
 CREATE TEMPORARY TABLE tmp(i INTEGER)
 
 # also rejected on a temporary table, where it would merely be redundant
-statement error
+statement error (0A000)
 CREATE TEMPORARY INDEX i1 ON tmp(i)
 ----
 <REGEX>:.*Temporary indexes are not supported.*
 
 
-statement error
+statement error (0A000)
 CREATE TEMPORARY INDEX IF NOT EXISTS i1 ON t(i)
 ----
 <REGEX>:.*Temporary indexes are not supported.*

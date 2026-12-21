@@ -14,5 +14,5 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
-statement error
+statement error (0A000)
 select * from postgres_scan('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', 'public', 'does_not_exist')

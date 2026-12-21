@@ -65,5 +65,5 @@ j
 {"a": [1, 2.5, "x", true, null]}
 
 
-statement error invalid input syntax for type json
+statement error (22P02) invalid input syntax for type json
 SELECT jsonin('{"a": }');

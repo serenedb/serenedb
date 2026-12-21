@@ -61,7 +61,7 @@ REVOKE SELECT ON xsess_ledger FROM xsess_intern;
 
 # The intern's very next statement on the SAME live session is now denied.
 connection c_intern user=xsess_intern password=xsess_intern_pw
-statement error
+statement error (42P01)
 SELECT count(*) FROM xsess_ledger;
 ----
 db error: ERROR: Table with name xsess_ledger does not exist!<slt:ignore>
@@ -106,7 +106,7 @@ REVOKE xsess_babsky FROM xsess_intern;
 
 # A fresh intern session can no longer SET ROLE babsky (membership gone).
 connection c_intern3 user=xsess_intern password=xsess_intern_pw
-statement error
+statement error (42501)
 SET ROLE xsess_babsky;
 ----
 db error: ERROR: permission denied to set role "xsess_babsky"<slt:ignore>

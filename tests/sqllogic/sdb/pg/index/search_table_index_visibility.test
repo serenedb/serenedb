@@ -49,7 +49,7 @@ IRESEARCH_SCAN (est=1) Table: stiv_t; Projections: id
 
 
 connection other
-statement error
+statement error (22023)
 SELECT id FROM stiv_t WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side
@@ -62,7 +62,7 @@ INSERT INTO stiv_t VALUES (3, 'red fox');
 
 
 connection other
-statement error
+statement error (22023)
 SELECT id FROM stiv_t WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side
@@ -95,7 +95,7 @@ statement ok
 DROP INDEX stiv_idx;
 
 
-statement error
+statement error (22023)
 SELECT id FROM stiv_t WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side
@@ -142,7 +142,7 @@ n
 
 
 connection other
-statement error
+statement error (40001)
 SELECT id FROM stiv_u_idx WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: could not serialize access due to concurrent update
@@ -177,7 +177,7 @@ CREATE INDEX stiv_u_idx ON stiv_u USING inverted (body stiv_text);
 
 
 connection other
-statement error
+statement error (22023)
 SELECT id FROM stiv_u WHERE body @@ ts_phrase('fox');
 ----
 db error: ERROR: @@ requires an inverted-indexed column on one side

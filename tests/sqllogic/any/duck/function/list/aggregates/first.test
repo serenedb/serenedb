@@ -10,7 +10,7 @@ SELECT list_aggr([1, 2], 'arbitrary')
 1
 
 # incorrect usage
-statement error
+statement error (42883)
 SELECT list_first()
 
 # different types

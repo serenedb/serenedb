@@ -545,21 +545,21 @@ INSERT INTO multiples VALUES
 	('2022-03-05 17:59:17.877', '%Y-%m-%d %H:%M:%S.%g'),
 ;
 
-statement error
+statement error (42P10)
 SELECT strptime(s, f) FROM multiples;
 
 # Invalid format
-statement error
+statement error (22007)
 select strptime('2022-03-05 17:59:17.877 CST', '%C');
 
 # Parse error
-statement error
+statement error (22007)
 select strptime('2022-03-05 17:59:17.877 CST', '%Y-%m-%d %H:%M:%S.%g');
 
 #
 # Cast VARCHAR => TIMESTAMPTZ
 #
-statement error
+statement error (22007)
 select 'fnord'::timestamptz;
 
 query
@@ -588,7 +588,7 @@ select 'epoch'::timestamptz;
 1969-12-31 16:00:00-08
 
 # This is expected behaviour (ICU precision)
-statement error ICU date overflows timestamp range
+statement error (22008) ICU date overflows timestamp range
 SELECT TIMESTAMPTZ '294247-01-10 04:00:54.7758';
 
 # Invalid time zones should produce NULL, not an error

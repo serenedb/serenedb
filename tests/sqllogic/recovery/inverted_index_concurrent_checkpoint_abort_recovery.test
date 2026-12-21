@@ -49,7 +49,7 @@ SET debug_checkpoint_abort = 'before_header';
 
 
 connection donsimon
-statement async error Checkpoint aborted before header write
+statement async error (XX000) Checkpoint aborted before header write
 CHECKPOINT melstroi;
 
 

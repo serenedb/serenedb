@@ -35,7 +35,7 @@ SELECT t FROM s.public.valid ORDER BY t
 café
 plain
 
-statement error
+statement error (22021)
 SELECT t FROM s.public.invalid
 ----
 <REGEX>:.*invalid byte sequence for encoding "UTF8".*

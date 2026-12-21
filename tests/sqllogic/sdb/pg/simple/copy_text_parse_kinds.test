@@ -23,7 +23,7 @@ statement count 1
 COPY (SELECT '1.5') TO '${__TEST_DIR__}/ctpk_huge_fraction.txt' (FORMAT text);
 
 
-statement error
+statement error (22P02)
 COPY ctpk_huge FROM '${__TEST_DIR__}/ctpk_huge_fraction.txt' (FORMAT text);
 ----
 db error: ERROR: invalid input syntax for type hugeint: "1.5"
@@ -41,14 +41,14 @@ statement count 1
 COPY (SELECT '2023-02-29 10:00:00') TO '${__TEST_DIR__}/ctpk_ts_day.txt' (FORMAT text);
 
 
-statement error
+statement error (22008)
 COPY ctpk_ts FROM '${__TEST_DIR__}/ctpk_ts_month.txt' (FORMAT text);
 ----
 db error: ERROR: date/time field value out of range: "2024-13-01 10:00:00"
 HINT: Perhaps you need a different "DateStyle" setting.
 
 
-statement error
+statement error (22008)
 COPY ctpk_ts FROM '${__TEST_DIR__}/ctpk_ts_day.txt' (FORMAT text);
 ----
 db error: ERROR: date/time field value out of range: "2023-02-29 10:00:00"
@@ -73,7 +73,7 @@ t	ns	ms
 10:11:12.123456789	2024-02-29 23:59:59.987654321	2024-02-29 23:59:59.987
 
 
-statement error
+statement error (22003)
 SELECT '(1e400,1)'::point;
 ----
 db error: ERROR: "1e400" is out of range for type double precision

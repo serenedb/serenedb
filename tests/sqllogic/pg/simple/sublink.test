@@ -40,7 +40,7 @@ select (select 1)
 1
 
 
-statement error
+statement error (42601)
 select (select 1,2,3)
 ----
 db error: ERROR: subquery must return only one column

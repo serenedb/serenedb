@@ -410,7 +410,7 @@ ADD PRIMARY KEY (i, j);
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 ALTER TABLE my_table
 SET ('option_name' = 'value');
 ----
@@ -421,7 +421,7 @@ db error: ERROR: unrecognized parameter "option_name"
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 ALTER TABLE my_table
 RESET ('option_name');
 ----
@@ -432,14 +432,14 @@ db error: ERROR: unrecognized parameter "option_name"
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (22023)
 ALTER TABLE my_table
 SET ('option1' = 'value1', 'option2' = 'value2');
 ----
 db error: ERROR: unrecognized parameter "option1"
 
 
-statement error
+statement error (22023)
 ALTER TABLE my_table
 RESET ('option1', 'option2');
 ----

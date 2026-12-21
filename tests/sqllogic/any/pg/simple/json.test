@@ -1,16 +1,16 @@
-query error
+query error (22P02)
 SELECT 'blob'::json;
 
 
-query error
+query error (42601)
 SELECT '[1e10blob]`::json;
 
 
-query error
+query error (22P02)
 SELECT 'nothing'::json;
 
 
-query error
+query error (22P02)
 SELECT '["a", "b", c]'::json;
 
 

@@ -75,7 +75,7 @@ postgres
 
 
 # (4) superuser -> nonexistent role: same error string on both engines
-statement error
+statement error (42704)
 ALTER TABLE xao_sut_clickclack OWNER TO xao_sut_ghost;
 ----
 db error: ERROR: role "xao_sut_ghost" does not exist<slt:ignore>

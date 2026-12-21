@@ -10,7 +10,7 @@ CREATE DATABASE dom_xdb;
 statement ok
 CREATE DOMAIN dom_xdb.public.dom_xdb_pos AS int4 CHECK (VALUE > 0);
 
-statement error db error: ERROR: cross-database references are not implemented: dom_xdb.public.dom_xdb_pos
+statement error (0A000) db error: ERROR: cross-database references are not implemented: dom_xdb.public.dom_xdb_pos
 CREATE DOMAIN dom_over_xdb AS dom_xdb.public.dom_xdb_pos;
 
 statement ok

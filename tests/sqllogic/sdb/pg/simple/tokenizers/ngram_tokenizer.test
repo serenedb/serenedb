@@ -5,7 +5,7 @@ control substitution on
 
 # --- Invalid template value ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY eng_err_bad_template AS
     edge_ngram_typo(min_gram := 2, max_gram := 3)
 ----
@@ -14,7 +14,7 @@ db error: ERROR: unknown stage "edge_ngram_typo"
 
 # --- Option not applicable (locale belongs to text/stem/...) ---
 
-statement error
+statement error (42601)
 CREATE TEXT SEARCH DICTIONARY eng_err_locale AS
     generate_ngrams(2, 3, mode := 'only_prefix', locale := 'en_US.UTF-8')
 ----
@@ -24,7 +24,7 @@ HINT: known names: min_gram, max_gram, preserve_original, input_type, start_mark
 
 # --- Unknown input_type ---
 
-statement error
+statement error (22023)
 CREATE TEXT SEARCH DICTIONARY repro_ngram_bad_input_type AS
     generate_ngrams(2, 3, input_type := 'utf-8')
 ----

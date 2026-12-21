@@ -97,7 +97,7 @@ SELECT remap_struct(
 {"(\\"{1,2,3}\\",test)","(\\"{6,4,5}\\",world)"}
 
 # Type modification from MAP -> STRUCT is not allowed
-statement error Can't change source type
+statement error (42846) Can't change source type
 SELECT remap_struct(
 	MAP {
 		[1,2,3] : 'test',
@@ -112,7 +112,7 @@ SELECT remap_struct(
 );
 
 # Type modification of LIST -> MAP is not allowed (nested type this time)
-statement error Can't change source type
+statement error (42846) Can't change source type
 SELECT remap_struct(
 	MAP {
 		[1,2,3] : ['test'],

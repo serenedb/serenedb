@@ -61,7 +61,7 @@ CREATE TABLE timetzs (ttz TIMETZ);
 
 # Coverage
 # serened words this error as DuckDB does
-statement error
+statement error (22007)
 SELECT '02:30:00>04'::TIMETZ;
 ----
 <REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "02:30:00>04".*
@@ -74,14 +74,14 @@ timetz	timetz
 02:30:00+04	02:30:00+04:30
 
 # as above
-statement error
+statement error (22007)
 SELECT '02:30:00+4xx'::TIMETZ;
 ----
 <REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "02:30:00\+4xx".*
 
 
 # as above
-statement error
+statement error (22007)
 SELECT '02:30:00+04xx'::TIMETZ;
 ----
 <REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "02:30:00\+04xx".*
@@ -109,7 +109,7 @@ SELECT '02:30:00+20:45:xx'::TIMETZ;
 
 
 # as above
-statement error
+statement error (22007)
 SELECT 'infinity'::TIMETZ;
 ----
 <REGEX>:.*(invalid input syntax for type time with time zone|time field value out of range): "infinity".*

@@ -42,14 +42,14 @@ starelid
 
 
 connection meepo_statistic user=meepo_statistic_clone password=meepo_statistic_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM pg_statistic;
 ----
 db error: ERROR: permission denied for table pg_statistic<slt:ignore>
 
 
 connection meepo_statistic user=meepo_statistic_clone password=meepo_statistic_pw
-statement error
+statement error (42501)
 SELECT starelid FROM pg_statistic WHERE starelid = 'meepo_poof'::regclass;
 ----
 db error: ERROR: permission denied for table pg_statistic<slt:ignore>

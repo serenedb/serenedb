@@ -61,7 +61,7 @@ foreach header {"count":1 {count:1} {"cou {"count" {"count"1} {"count": {"name":
 statement ok
 COPY (SELECT encode('${header}')) TO '${__TEST_DIR__}/cut_header.geojson' (FORMAT BLOB);
 
-statement error
+statement error (22P02)
 SELECT * FROM read_json('${__TEST_DIR__}/cut_header.geojson');
 ----
 <REGEX>:.*Malformed JSON in file.*
@@ -72,7 +72,7 @@ endloop
 statement ok
 COPY (SELECT '{"count": 1' AS c) TO '${__TEST_DIR__}/cut_line.geojson' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT * FROM read_json('${__TEST_DIR__}/cut_line.geojson');
 ----
 <REGEX>:.*Malformed JSON in file.*
@@ -84,7 +84,7 @@ COPY (SELECT line FROM (VALUES
 	(2, '{"type":"Feature","geometry":{"type":"Point","coordinates":["x","y"]},"properties":{"k":2}}')
 ) t(i, line) ORDER BY i) TO '${__TEST_DIR__}/bad_geometry.geojsonl' (FORMAT CSV, HEADER false, QUOTE '', ESCAPE '');
 
-statement error
+statement error (22P02)
 SELECT k, ST_AsText(geometry) FROM read_json('${__TEST_DIR__}/bad_geometry.geojsonl');
 ----
 <REGEX>:.*must contain only numbers.*

@@ -105,10 +105,10 @@ SELECT html_escape('', false);
 ----
 (empty)
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT html_escape();
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT html_escape('<script>', 'false', true);
 
 # html_unescape
@@ -478,8 +478,8 @@ SELECT html_unescape('');
 ----
 (empty)
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT html_unescape();
 
-statement error No function matches the given name and argument types
+statement error (42883) No function matches the given name and argument types
 SELECT html_unescape('&notin', '&notin;');

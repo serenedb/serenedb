@@ -7,16 +7,16 @@ statement ok
 CREATE TABLE tinyints AS SELECT i::TINYINT i FROM (VALUES (-128), (0), (127)) tbl(i)
 
 # tinyint -> unsigned
-statement error
+statement error (22003)
 SELECT i::UTINYINT FROM tinyints
 
-statement error
+statement error (22003)
 SELECT i::USMALLINT FROM tinyints
 
-statement error
+statement error (22003)
 SELECT i::UINTEGER FROM tinyints
 
-statement error
+statement error (22003)
 SELECT i::UBIGINT FROM tinyints
 
 query
@@ -135,7 +135,7 @@ SELECT i::VARCHAR::TINYINT FROM tinyints ORDER BY i
 statement ok
 CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000'), ('-128'), ('0'), ('127'), ('1000')) tbl(s)
 
-statement error
+statement error (22P02)
 SELECT s::TINYINT FROM strings
 
 query rowsort
@@ -178,16 +178,16 @@ SELECT i::DECIMAL(38,0)::TINYINT FROM tinyints ORDER BY i
 0
 127
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(3,1)::TINYINT FROM tinyints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(9,7)::TINYINT FROM tinyints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(18,16)::TINYINT FROM tinyints ORDER BY i
 
-statement error
+statement error (22003)
 SELECT i::DECIMAL(38,36)::TINYINT FROM tinyints ORDER BY i
 
 query

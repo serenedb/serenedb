@@ -80,7 +80,7 @@ UPDATE cag_iceberg SET a = 9;
 
 # But is refused on the ungranted column b.
 connection c_ved3 user=cag_vedernikoff password=cag_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT b FROM cag_iceberg;
 ----
 db error: ERROR: permission denied for table cag_iceberg<slt:ignore>
@@ -109,19 +109,19 @@ b	<slt:ignore>cag_babsky=arwx/postgres<slt:ignore>
 
 # === Non-column privileges named with a column list are rejected ===
 
-statement error
+statement error (0LP01)
 GRANT DELETE (a) ON cag_iceberg TO cag_vedernikoff;
 ----
 db error: ERROR: invalid privilege type DELETE for column<slt:ignore>
 
 
-statement error
+statement error (0LP01)
 GRANT TRUNCATE (a) ON cag_iceberg TO cag_vedernikoff;
 ----
 db error: ERROR: invalid privilege type TRUNCATE for column<slt:ignore>
 
 
-statement error
+statement error (0LP01)
 GRANT TRIGGER (a) ON cag_iceberg TO cag_vedernikoff;
 ----
 db error: ERROR: invalid privilege type TRIGGER for column<slt:ignore>
@@ -154,7 +154,7 @@ b	NULL
 
 # REFERENCES is not SELECT: the role cannot read the column it can reference.
 connection c_ved4 user=cag_vedernikoff password=cag_vedernikoff_pw
-statement error
+statement error (42501)
 SELECT a FROM cag_mop;
 ----
 db error: ERROR: permission denied for table cag_mop<slt:ignore>

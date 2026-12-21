@@ -15,11 +15,11 @@ select 'happy'::mood;
 happy
 
 # Casts should fail if not in the enum
-statement error
+statement error (22P02)
 select 'awesome-bro'::mood;
 
 # Non-String keys should fail
-statement error
+statement error (42846)
 select 0::mood;
 
 # Postgres accept empty ENUMs
@@ -27,7 +27,7 @@ statement ok
 CREATE TYPE bla AS ENUM ();
 
 #Enums with the same name shouldn't work
-statement error
+statement error (42710)
 CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy');
 
 # unless we use IF NOT EXISTS
@@ -38,15 +38,15 @@ statement ok
 DROP TYPE bla;
 
 # We should only accept strings
-statement error
+statement error (22023)
 CREATE TYPE bla AS ENUM (1,2,3);
 
 # Shouldn't accept NULL
-statement error
+statement error (42601)
 CREATE TYPE bla AS ENUM ('sad',NULL);
 
 # We don't accept repeated elements?
-statement error
+statement error (42710)
 CREATE TYPE bla AS ENUM ('sad','sad');
 
 # This should be case sensitive
@@ -55,13 +55,13 @@ CREATE TYPE mood_2 AS ENUM ('sad','Sad','SAD');
 
 #We should be able to update enums eventually
 # both engines refuse these statements; serened's docs on enums say ALTER TYPE ... ADD VALUE isn't supported
-statement error
+statement error (42601)
 ALTER TYPE mood ADD VALUE 'depressive';
 ----
 <REGEX>:.*syntax error at or near.*
 
 
-statement error
+statement error (42601)
 ALTER TYPE mood REMOVE VALUE 'depressive';
 ----
 <REGEX>:.*syntax error at or near.*
@@ -75,7 +75,7 @@ statement ok
 DROP TYPE mood_2;
 
 #This won't work because mood was already deleted
-statement error
+statement error (42704)
 DROP TYPE mood;
 
 # We can create mood again
@@ -98,7 +98,7 @@ statement ok
 DROP TYPE IF EXISTS mood;
 
 # We shouldn't be able to add NULL values to ENUMs
-statement error
+statement error (42601)
 CREATE TYPE mood AS ENUM ('sad', 'ok', 'happy', NULL);
 
 #Enums in structs/lists/maps
@@ -120,10 +120,10 @@ select ['happy','ok','ok']::mood[]
 ----
 {happy,ok,ok}
 
-statement error
+statement error (22P02)
 select ['bla']::mood[]
 
-statement error
+statement error (42846)
 select [1]::mood[]
 
 query
@@ -151,10 +151,10 @@ select {'a': 'happy'::mood, 'b': 1, 'c': 'ok'::mood};
 ----
 (happy,1,ok)
 
-statement error
+statement error (22P02)
 select {'a': 'happy'::mood, 'b': 'bla'::mood};
 
-statement error
+statement error (22P02)
 select {'a': 'bla'::mood};
 
 query
@@ -162,7 +162,7 @@ select MAP([1,2,3,4],['happy','ok','ok','sad']::mood[])
 ----
 {"(1,happy)","(2,ok)","(3,ok)","(4,sad)"}
 
-statement error
+statement error (22P02)
 select MAP([1,2,3,4],['bla','ok','ok','sad']::mood[])
 
 statement ok

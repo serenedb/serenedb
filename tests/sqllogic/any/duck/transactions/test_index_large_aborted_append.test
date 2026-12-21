@@ -38,7 +38,7 @@ COMMIT;
 
 # con2 fails to commit because of the conflict
 connection con2
-statement error
+statement error (23505)
 COMMIT;
 
 connection con1

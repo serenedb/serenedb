@@ -102,7 +102,7 @@ commit
 # con3 commits after con4 — a concurrent delete touched the same data, so con3
 # aborts instead of re-applying unsafely.
 connection con3
-statement error conflicts with a concurrent commit
+statement error (40001) conflicts with a concurrent commit
 commit
 
 # con4's delete applied; con3's did not.

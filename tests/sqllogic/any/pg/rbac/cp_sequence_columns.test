@@ -16,7 +16,7 @@ by_name	by_number	past_last	number_zero
 t	t	NULL	NULL
 
 
-statement error
+statement error (42703)
 SELECT has_column_privilege('cp_seq_counter', 'cp_seq_nosuch', 'SELECT');
 ----
 db error: ERROR: column "cp_seq_nosuch" of relation "cp_seq_counter" does not exist

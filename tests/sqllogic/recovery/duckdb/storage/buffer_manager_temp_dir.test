@@ -19,7 +19,7 @@ PRAGMA memory_limit='12MB'
 
 # we can't offload anything to disk now
 # hence this creation should fail as the table does not fit within our memory limit
-statement error
+statement error (53200)
 CREATE TABLE t2 AS SELECT * FROM range(1000000) ORDER BY range DESC;
 ----
 <REGEX>:.*could not allocate block of size.*
@@ -35,7 +35,7 @@ statement ok
 CREATE TABLE t2 AS SELECT * FROM range(1000000) ORDER BY range DESC;
 
 # after the temp directory is created, we can't change the temp directory again
-statement error
+statement error (55P02)
 PRAGMA temp_directory=''
 ----
 <REGEX>:.*Cannot switch temporary directory.*

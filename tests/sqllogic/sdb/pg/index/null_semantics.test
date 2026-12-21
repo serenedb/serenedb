@@ -204,7 +204,7 @@ SELECT id FROM ns_idx WHERE body @@ !!(ts_phrase('red', 'blue')) ORDER BY id
 id
 3
 
-query error
+query error (42883)
 SELECT id FROM ns_idx WHERE body @@ !!(ts_prefix('blu')) ORDER BY id
 ----
 db error: ERROR: Scalar Function with name ts_prefix does not exist!

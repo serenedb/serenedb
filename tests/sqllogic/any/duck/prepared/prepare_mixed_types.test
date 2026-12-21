@@ -29,7 +29,7 @@ EXECUTE v3(42)
 ----
 42	42
 
-statement error
+statement error (22003)
 EXECUTE v3(-1)
 
 # mixed varchar types

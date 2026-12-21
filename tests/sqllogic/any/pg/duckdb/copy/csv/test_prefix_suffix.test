@@ -17,7 +17,7 @@ copy (select 42) to '${__TEST_DIR__}/file.csv' (prefix 'a', suffix 'b', header);
 
 
 # serened writes a .csv file in the csv format, whose escape takes one byte, and PostgreSQL in the text format, which takes no ESCAPE: a regex matches both messages
-statement error
+statement error (0A000)
 copy (select 42) to '${__TEST_DIR__}/file.csv' (escape 'null', null 'null');
 ----
 <REGEX>:.*(COPY ESCAPE requires CSV mode|COPY escape must be a single one-byte character).*

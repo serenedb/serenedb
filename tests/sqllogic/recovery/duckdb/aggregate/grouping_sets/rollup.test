@@ -127,12 +127,12 @@ Math	NULL	1
 Math	Masters	1
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error.*syntax error at or near.*|.*Parser Error.*CUBE or ROLLUP column list cannot be empty.*)
-statement error
+statement error (42601)
 select course, count(*) from students group by rollup () order by 1, 2;
 
 
-statement error Scalar Function with name rollup does not exist
+statement error (42883) Scalar Function with name rollup does not exist
 select course, count(*) from students group by rollup (rollup (course)) order by 1, 2;
 
-statement error Scalar Function with name grouping_sets does not exist
+statement error (42883) Scalar Function with name grouping_sets does not exist
 select course, count(*) from students group by rollup (grouping_sets (course)) order by 1, 2;

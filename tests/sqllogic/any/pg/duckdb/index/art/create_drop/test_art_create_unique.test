@@ -9,7 +9,7 @@ CREATE UNIQUE INDEX i0 ON t0(c0);
 statement ok
 INSERT INTO t0(c0) VALUES (1);
 
-statement error
+statement error (23505)
 INSERT INTO t0(c0) VALUES (1);
 ----
 db error: ERROR: duplicate key value violates unique constraint "i0"

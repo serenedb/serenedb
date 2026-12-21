@@ -64,19 +64,19 @@ Motöread
 ello
 
 # test incorrect usage of replace
-statement error
+statement error (42883)
 select REPLACE(1)
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 select REPLACE(1, 2)
 ----
 <REGEX>:.*No function matches.*
 
 
-statement error
+statement error (42883)
 select REPLACE(1, 2, 3, 4)
 ----
 <REGEX>:.*No function matches.*

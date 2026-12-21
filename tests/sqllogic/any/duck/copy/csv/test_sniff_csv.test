@@ -41,7 +41,7 @@ FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv');
 |	(empty)	(empty)	\\n	(empty)	0	f	{"(column00,BIGINT)","(column01,BIGINT)","(column02,BIGINT)","(column03,BIGINT)","(column04,BIGINT)","(column05,DOUBLE)","(column06,DOUBLE)","(column07,DOUBLE)","(column08,VARCHAR)","(column09,VARCHAR)","(column10,DATE)","(column11,DATE)","(column12,DATE)","(column13,VARCHAR)","(column14,VARCHAR)","(column15,VARCHAR)"}	%Y-%m-%d	NULL	NULL	FROM read_csv('<slt:ignore>data/csv/real/lineitem_sample.csv', auto_detect=false, delim='|', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column00': 'BIGINT', 'column01': 'BIGINT', 'column02': 'BIGINT', 'column03': 'BIGINT', 'column04': 'BIGINT', 'column05': 'DOUBLE', 'column06': 'DOUBLE', 'column07': 'DOUBLE', 'column08': 'VARCHAR', 'column09': 'VARCHAR', 'column10': 'DATE', 'column11': 'DATE', 'column12': 'DATE', 'column13': 'VARCHAR', 'column14': 'VARCHAR', 'column15': 'VARCHAR'}, dateformat='%Y-%m-%d');
 
 # Test Invalid Path
-statement error
+statement error (58P01)
 FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/real/non_ecziste.csv');
 ----
 <slt:ignore>No files found that match the pattern "<slt:ignore>/csv/real/non_ecziste.csv"<slt:ignore>
@@ -54,7 +54,7 @@ FROM sniff_csv('${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad.csv', s
 ----
 ,	(empty)	(empty)	\\n	(empty)	0	f	{"(column0,BIGINT)","(column1,VARCHAR)"}	NULL	NULL	sample_size=1	FROM read_csv('<slt:ignore>data/csv/error/mismatch/big_bad.csv', auto_detect=false, delim=',', quote='', escape='', new_line='\\n', skip=0, comment='', header=false, columns={'column0': 'BIGINT', 'column1': 'VARCHAR'}, sample_size=1);
 
-statement error CSV Error on Line: 2176
+statement error (22P02) CSV Error on Line: 2176
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/error/mismatch/big_bad.csv', auto_detect=false, delim=',', quote='"', escape='"', new_line='\n', skip=0, header=0, columns={'column0': 'BIGINT', 'column1': 'VARCHAR'}, sample_size=1);
 
 query

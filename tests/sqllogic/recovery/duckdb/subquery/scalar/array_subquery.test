@@ -92,5 +92,5 @@ NULL	{}
 
 # should only allow one column in array subquery
 # DUCKDB_ERROR: <REGEX>:.*inder Error.*Subquery returns 2 columns.*
-statement error
+statement error (42601)
 select array(select 1,2)

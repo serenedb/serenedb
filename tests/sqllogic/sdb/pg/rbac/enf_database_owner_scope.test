@@ -46,7 +46,7 @@ CREATE TABLE edos_second_db.public.edos_cross (x TEXT);
 
 
 connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
-statement error
+statement error (42P01)
 DROP TABLE ${__DATABASE__}.public.edos_boss;
 ----
 db error: ERROR: Table with name edos_boss does not exist!
@@ -54,7 +54,7 @@ Did you mean "public.edos_own"?
 
 
 connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
-statement error
+statement error (42501)
 CREATE TABLE ${__DATABASE__}.public.edos_backdoor (x TEXT);
 ----
 db error: ERROR: permission denied for schema public
@@ -66,7 +66,7 @@ GRANT CREATE ON SCHEMA ${__DATABASE__}.public TO PUBLIC;
 
 
 connection c_edos_db user=edos_tenant password=edos_pw database=edos_tenant_db
-statement error
+statement error (42501)
 CREATE TABLE ${__DATABASE__}.public.edos_backdoor (x TEXT);
 ----
 db error: ERROR: permission denied for schema public

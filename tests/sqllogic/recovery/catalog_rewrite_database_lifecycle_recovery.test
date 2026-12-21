@@ -41,7 +41,7 @@ BEGIN;
 
 
 connection dropper
-statement error
+statement error (25001)
 DROP DATABASE crl_existing;
 ----
 db error: ERROR: DROP DATABASE cannot run inside a transaction block

@@ -78,7 +78,7 @@ t
 
 
 connection after_crash
-statement error
+statement error (2200H)
 SELECT nextval('slv_top');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "slv_top" (9223372036854775807)
@@ -131,7 +131,7 @@ t	t
 
 
 connection after_second_crash
-statement error
+statement error (2200H)
 SELECT nextval('slv_top');
 ----
 db error: ERROR: nextval: reached maximum value of sequence "slv_top" (9223372036854775807)

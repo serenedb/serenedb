@@ -82,7 +82,7 @@ n
 
 # Per-column row_group_size is not a thing: block boundaries must be uniform
 # across the columnstore, norm columns included.
-statement error
+statement error (22023)
 CREATE INDEX mxb_bad_idx ON mxb
     USING inverted(id, body mxb_en)
     INCLUDE (g included (row_group_size = 1000), tag);

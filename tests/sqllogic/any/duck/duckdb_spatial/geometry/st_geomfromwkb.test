@@ -70,19 +70,19 @@ POLYGON EMPTY
 statement ok
 CREATE TABLE empty_wkb AS SELECT ''::BLOB AS w;
 
-statement error Unexpected end of binary data at position 0
+statement error (22P03) Unexpected end of binary data at position 0
 SELECT ST_GeometryType(ST_GeomFromWKB(w)) FROM empty_wkb;
 
-statement error Unexpected end of binary data at position 0
+statement error (22P03) Unexpected end of binary data at position 0
 SELECT ST_IsEmpty(ST_GeomFromWKB(w)) FROM empty_wkb;
 
-statement error Unexpected end of binary data at position 0
+statement error (22P03) Unexpected end of binary data at position 0
 SELECT ST_Dimension(ST_GeomFromWKB(w)) FROM empty_wkb;
 
-statement error Unexpected end of binary data at position 0
+statement error (22P03) Unexpected end of binary data at position 0
 SELECT ST_NPoints(ST_GeomFromWKB(w)) FROM empty_wkb;
 
-statement error Unexpected end of binary data at position 0
+statement error (22P03) Unexpected end of binary data at position 0
 SELECT ST_X(ST_GeomFromWKB(w)) FROM empty_wkb;
 
 # TRY() should catch the error and return NULL

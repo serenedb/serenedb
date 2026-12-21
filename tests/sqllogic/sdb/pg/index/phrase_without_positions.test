@@ -843,14 +843,14 @@ id
 2
 6
 
-statement error
+statement error (22023)
 SELECT id FROM pwp_expr_bare WHERE lower(body) @@ ts_phrase('brown fox')
 ----
 db error: ERROR: ts_phrase on a column without positions needs the column's text in the index
 HINT: Add `position` to the dictionary, keep the column's text in the index with `INCLUDE` or an expression's value with `included()`, or query with a single-term ts_phrase / ts_like.
 
 
-statement error
+statement error (22023)
 SELECT id FROM pwp_expr_inputs WHERE lower(body) @@ ts_phrase('brown fox')
 ----
 db error: ERROR: ts_phrase on a column without positions needs the column's text in the index
@@ -965,14 +965,14 @@ SELECT id FROM pwp_kw_idx WHERE body @@ websearch_to_tsquery('"quick brown dog"'
 id
 2
 
-statement error
+statement error (22023)
 SELECT id FROM pwp_kw_idx WHERE body @@ ts_phrase('quick', 'brown')
 ----
 db error: ERROR: ts_phrase on a column without a text search dictionary matches only whole values
 HINT: Index the column with a text search dictionary, or query with a single-term ts_phrase / ts_like.
 
 
-statement error
+statement error (22023)
 SELECT id FROM pwp_kw_idx WHERE body @@ ('quick' ## 'brown')
 ----
 db error: ERROR: ## on a column without a text search dictionary matches only whole values
@@ -1048,7 +1048,7 @@ id
 statement ok
 CREATE INDEX pwp_search_upper ON pwp_search USING inverted ((upper(body)) pwp_raw)
 
-statement error
+statement error (22023)
 SELECT id FROM pwp_search_upper WHERE upper(body) @@ ts_phrase('QUICK BROWN') ORDER BY id
 ----
 db error: ERROR: ts_phrase on a column without positions needs the column's text in the index

@@ -107,7 +107,7 @@ count
 # The dependency edges survived: dropping the table without CASCADE must still
 # be refused because the view and the indexes hang off it.
 connection after_crash
-statement error
+statement error (2BP01)
 DROP TABLE bootreg.t;
 ----
 db error: ERROR: cannot drop table bootreg.t because other objects depend on it

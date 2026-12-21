@@ -14,7 +14,7 @@ SELECT TRY(epoch_ns(o)) FROM t;
 946684800000000000
 NULL
 
-statement error
+statement error (22008)
 SELECT epoch_ns(o) FROM t;
 
 statement ok
@@ -42,5 +42,5 @@ SELECT TRY(epoch_us(o)) FROM d_us;
 946684800000000
 NULL
 
-statement error
+statement error (22008)
 SELECT epoch_us(o) FROM d_us;

@@ -22,7 +22,7 @@ statement ok
 VACUUM pudge_analyze;
 
 
-statement error
+statement error (42703)
 ANALYZE pudge_analyze (nope);
 ----
 db error: ERROR: Column with name "nope" does not exist

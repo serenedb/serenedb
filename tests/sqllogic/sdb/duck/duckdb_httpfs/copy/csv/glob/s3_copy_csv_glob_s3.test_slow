@@ -72,7 +72,7 @@ SELECT * FROM dates ORDER BY 1
 2019-08-25
 
 # nothing matches the glob
-statement error No files found that match the pattern
+statement error (58P01) No files found that match the pattern
 INSERT INTO dates FROM read_csv('s3://test-bucket/${__DATABASE__}/copy_csv_glob_s3/copy/*/a*a.csv', auto_detect=1)
 
 endloop

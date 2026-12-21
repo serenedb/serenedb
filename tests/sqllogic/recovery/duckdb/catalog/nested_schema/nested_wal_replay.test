@@ -200,7 +200,7 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 # DUCKDB_ERROR: <REGEX>:.*primary key.*
-statement error
+statement error (23505)
 INSERT INTO parent.child.pk VALUES (1);
 
 

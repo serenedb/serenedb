@@ -85,7 +85,7 @@ id	name	email
 
 # DOCS_TEST_BODY
 
-query error
+query error (22023)
 SELECT *
 FROM '${__TEST_DIR__}/customers.parquet';
 ----
@@ -95,7 +95,7 @@ db error: ERROR: File '<slt:ignore>/customers.parquet' is encrypted, but 'encryp
 statement ok
 PRAGMA add_parquet_key('other_key', 'fedcba9876543210fedcba9876543210');
 
-query error
+query error (39000)
 SELECT *
 FROM read_parquet(
     '${__TEST_DIR__}/customers.parquet',
@@ -107,7 +107,7 @@ db error: ERROR: Computed AES tag differs from read AES tag, are you using the r
 
 # DOCS_TEST_END
 
-query error
+query error (42704)
 SELECT *
 FROM read_parquet(
     '${__TEST_DIR__}/customers.parquet',
@@ -120,7 +120,7 @@ db error: ERROR: No key with name "CUSTOMERS_KEY" exists. Add it with PRAGMA add
 statement ok
 COPY customers TO '${__TEST_DIR__}/customers_plain.parquet' (FORMAT parquet);
 
-query error
+query error (22023)
 SELECT *
 FROM read_parquet(
     '${__TEST_DIR__}/customers_plain.parquet',
@@ -146,7 +146,7 @@ PRAGMA add_parquet_key('key_256', '0123456789abcdef0123456789abcdef');
 statement ok
 PRAGMA add_parquet_key('key_256_base64', 'MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=');
 
-statement error
+statement error (22023)
 PRAGMA add_parquet_key('short_key', 'secret');
 ----
 db error: ERROR: Invalid AES key. Not a plain AES key NOR a base64 encoded string
@@ -164,13 +164,13 @@ FROM read_parquet(
 customers
 3
 
-statement error
+statement error (22023)
 PRAGMA add_parquet_key('short_key', 'c2VjcmV0');
 ----
 db error: ERROR: Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)
 
 
-statement error
+statement error (22004)
 PRAGMA add_parquet_key('short_key', NULL);
 ----
 db error: ERROR: add_parquet_key: key name and key cannot be NULL
@@ -182,7 +182,7 @@ CREATE ROLE "parquet_encryption_${__DATABASE__}";
 statement ok
 SET ROLE "parquet_encryption_${__DATABASE__}";
 
-statement error
+statement error (42501)
 PRAGMA add_parquet_key('analyst_key', '0123456789abcdef');
 ----
 db error: ERROR: permission denied for function add_parquet_key
@@ -300,7 +300,7 @@ id	INTEGER	YES	NULL	NULL	NULL
 name	VARCHAR	YES	NULL	NULL	NULL
 email	VARCHAR	YES	NULL	NULL	NULL
 
-query error
+query error (22023)
 SELECT name, type
 FROM parquet_schema('${__TEST_DIR__}/customers.parquet');
 ----
@@ -341,7 +341,7 @@ customers
 
 # DOCS_TEST_END
 
-query error
+query error (XX000)
 SELECT *
 FROM read_parquet(
     '${__TEST_DIR__}/customers_export.parquet',
@@ -364,7 +364,7 @@ db error: ERROR: Invalid AES key length for GCM
 
 # DOCS_TEST_BODY
 
-statement error
+statement error (0A000)
 COPY customers TO '${__TEST_DIR__}/customers.parquet' (
     FORMAT parquet,
     ENCRYPTION_CONFIG {

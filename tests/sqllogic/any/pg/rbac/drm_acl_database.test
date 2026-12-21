@@ -33,14 +33,14 @@ GRANT TEMP ON DATABASE postgres TO dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -67,14 +67,14 @@ GRANT TEMPORARY ON DATABASE postgres TO dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -101,14 +101,14 @@ GRANT CREATE ON DATABASE postgres TO dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -136,14 +136,14 @@ GRANT CONNECT, TEMP, CREATE ON DATABASE postgres TO dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -154,14 +154,14 @@ REVOKE CONNECT ON DATABASE postgres FROM dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -172,14 +172,14 @@ REVOKE TEMP ON DATABASE postgres FROM dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -207,14 +207,14 @@ GRANT CONNECT, TEMP, CREATE ON DATABASE postgres TO dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -242,14 +242,14 @@ GRANT CONNECT ON DATABASE postgres TO dadb_vedernikoff WITH GRANT OPTION;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
@@ -260,14 +260,14 @@ REVOKE GRANT OPTION FOR CONNECT ON DATABASE postgres FROM dadb_vedernikoff;
 
 
 skipif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>
 
 
 onlyif serenedb
-statement error
+statement error (2BP01)
 DROP ROLE dadb_vedernikoff;
 ----
 db error: ERROR: role "dadb_vedernikoff" cannot be dropped because some objects depend on it<slt:ignore>

@@ -10,7 +10,7 @@ statement ok
 CREATE INDEX ridx_by_step ON ridx_events(ridx_step(qps));
 
 
-statement error
+statement error (2BP01)
 DROP FUNCTION ridx_step(INT);
 ----
 db error: ERROR: cannot drop function ridx_step(integer) because other objects depend on it
@@ -25,7 +25,7 @@ ALTER INDEX ridx_by_step RENAME TO ridx_by_step_renamed;
 
 # The rename rebuilt the index definition; the edges its expression resolved
 # to must survive the rebuild, or the drop below would orphan the index.
-statement error
+statement error (2BP01)
 DROP FUNCTION ridx_step(INT);
 ----
 db error: ERROR: cannot drop function ridx_step(integer) because other objects depend on it

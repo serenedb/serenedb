@@ -13,7 +13,7 @@ statement ok
 INSERT INTO t VALUES (2, 5);
 
 # Duplicate on the UNIQUE column must be rejected.
-statement error
+statement error (23505)
 INSERT INTO t VALUES (3, 5);
 ----
 <REGEX>:.*(unique|UNIQUE).*

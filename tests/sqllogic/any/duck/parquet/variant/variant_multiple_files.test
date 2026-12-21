@@ -35,7 +35,7 @@ t	t
 
 # Test with a VARIANT in a nested type (STRUCT)
 
-statement error ColumnWriter of type 'VARIANT' requires a transform, but is not a root column, this isn't supported currently
+statement error (0A000) ColumnWriter of type 'VARIANT' requires a transform, but is not a root column, this isn't supported currently
 copy (
     (
         select {'a': {duck: range}::variant} v

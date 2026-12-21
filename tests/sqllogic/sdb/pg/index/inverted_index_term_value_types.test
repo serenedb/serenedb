@@ -27,7 +27,7 @@ id
 1
 
 
-query error
+query error (22P02)
 SELECT id FROM tvt_idx WHERE b @@ 'maybe' ORDER BY id;
 ----
 db error: ERROR: Could not convert string 'maybe' to BOOL
@@ -68,21 +68,21 @@ id
 1
 
 
-statement error
+statement error (22023)
 SELECT id FROM tvt_idx WHERE g @@ 'POINT(1 1)';
 ----
 db error: ERROR: Unsupported type for term filter: 60
 HINT: The value's type must match the column's indexed type.
 
 
-statement error
+statement error (22023)
 SELECT id FROM tvt_idx WHERE g @@ ts_between(1, 2, true, true);
 ----
 db error: ERROR: ts_between: unsupported column type GEOMETRY('OGC:CRS84')
 HINT: Range comparisons are supported on VARCHAR, BLOB, BOOLEAN and numeric columns.
 
 
-statement error
+statement error (22023)
 SELECT id FROM tvt_idx WHERE body @@ ('quick' ## body);
 ----
 db error: ERROR: ## part expression class: 28

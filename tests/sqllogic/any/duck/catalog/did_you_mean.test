@@ -11,10 +11,10 @@ CREATE SCHEMA test;
 statement ok
 CREATE TABLE test.bye(i INTEGER);
 
-statement error Did you mean "hello"
+statement error (42P01) Did you mean "hello"
 SELECT * FROM helloo;
 
-statement error
+statement error (42P01)
 SELECT * FROM bye;
 ----
 <slt:ignore>Did you mean "test.bye<slt:ignore>
@@ -26,7 +26,7 @@ CREATE SCHEMA a;
 statement ok
 CREATE TABLE a.foo(name text);
 
-statement error
+statement error (42P01)
 SELECT * FROM foo;
 ----
 <slt:ignore>Did you mean "a.foo"?<slt:ignore>
@@ -38,7 +38,7 @@ CREATE SCHEMA b;
 statement ok
 CREATE TABLE b.foo(name text);
 
-statement error
+statement error (42P01)
 SELECT * FROM foo;
 ----
 <slt:ignore>Did you mean "a.foo or b.foo"?<slt:ignore>
@@ -50,13 +50,13 @@ CREATE SCHEMA c;
 statement ok
 CREATE TABLE c.foo(name text);
 
-statement error
+statement error (42P01)
 SELECT * FROM foo;
 ----
 <slt:ignore>Did you mean "a.foo, b.foo, or c.foo"?<slt:ignore>
 
 
-statement error
+statement error (42P01)
 SELECT * FROM a.fooo;
 ----
 <slt:ignore>Did you mean "foo"?<slt:ignore>

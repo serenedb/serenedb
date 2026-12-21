@@ -96,7 +96,7 @@ INSERT INTO esen_with_check VALUES (1);
 
 onlyif postgres
 connection c_ved user=esen_vedernikoff password=esen_pw
-statement error
+statement error (23514)
 INSERT INTO esen_with_check VALUES (-1);
 ----
 db error: ERROR: new row for relation "esen_with_check" violates check constraint "esen_with_check_a_check"
@@ -105,7 +105,7 @@ DETAIL: Failing row contains (-1).
 
 skipif postgres
 connection c_ved user=esen_vedernikoff password=esen_pw
-statement error
+statement error (23514)
 INSERT INTO esen_with_check VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "esen_with_check" with expression CHECK(esen_hidden.esen_positive(a))
@@ -113,7 +113,7 @@ db error: ERROR: CHECK constraint failed on table "esen_with_check" with express
 
 onlyif postgres
 connection c_ved user=esen_vedernikoff password=esen_pw
-statement error
+statement error (42501)
 SELECT nextval('esen_hidden.esen_ids');
 ----
 db error: ERROR: permission denied for schema esen_hidden
@@ -121,7 +121,7 @@ db error: ERROR: permission denied for schema esen_hidden
 
 skipif postgres
 connection c_ved user=esen_vedernikoff password=esen_pw
-statement error
+statement error (42P01)
 SELECT nextval('esen_hidden.esen_ids');
 ----
 db error: ERROR: Sequence with name esen_ids does not exist!<slt:ignore>
@@ -140,7 +140,7 @@ REVOKE USAGE ON SEQUENCE esen_hidden.esen_ids FROM esen_vedernikoff;
 
 
 connection c_ved user=esen_vedernikoff password=esen_pw
-statement error
+statement error (42501)
 INSERT INTO esen_with_default (a) VALUES (2);
 ----
 db error: ERROR: permission denied for sequence esen_ids

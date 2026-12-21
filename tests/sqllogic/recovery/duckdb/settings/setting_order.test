@@ -27,7 +27,7 @@ SELECT * FROM range(3) ORDER BY 1
 1
 2
 
-statement error
+statement error (22023)
 ${statement_type} default_order='unknown_order'
 ----
 <REGEX>:.*Unrecognized parameter.*

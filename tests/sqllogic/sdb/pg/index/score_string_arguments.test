@@ -27,26 +27,26 @@ id
 2
 3
 
-statement error No function matches the given name and argument types 'constant\(BIGINT, DOUBLE, INTEGER_LITERAL\)'
+statement error (42883) No function matches the given name and argument types 'constant\(BIGINT, DOUBLE, INTEGER_LITERAL\)'
 SELECT id FROM ssa_idx
   WHERE body @@ 'red' OR (body @@ 'fox')::score('constant(2::DOUBLE, 3)');
 
-statement error No function matches the given name and argument types 'constant\(BIGINT, INTEGER_LITERAL, INTEGER_LITERAL\)'
+statement error (42883) No function matches the given name and argument types 'constant\(BIGINT, INTEGER_LITERAL, INTEGER_LITERAL\)'
 SELECT id FROM ssa_idx
   WHERE body @@ 'red' OR (body @@ 'fox')::score('constant(2, 3)');
 
-statement error No function matches the given name and argument types 'bm25\(BIGINT, DECIMAL\(2,1\)\)'
+statement error (42883) No function matches the given name and argument types 'bm25\(BIGINT, DECIMAL\(2,1\)\)'
 SELECT id FROM ssa_idx
   WHERE body @@ 'red' OR (body @@ 'fox')::score('bm25(2.0)');
 
-statement error
+statement error (42601)
 SELECT id FROM ssa_idx
   WHERE body @@ 'red' OR (body @@ 'fox')::score('bm25(NULL::DOUBLE, 0.5)');
 ----
 db error: ERROR: '::score' did not bind to a scorer function: 'bm25(NULL::DOUBLE, 0.5)'
 
 
-statement error
+statement error (42601)
 SELECT id FROM ssa_idx
   WHERE body @@ 'red' OR (body @@ 'fox')::score('bm25(NULL, 0.5)');
 ----

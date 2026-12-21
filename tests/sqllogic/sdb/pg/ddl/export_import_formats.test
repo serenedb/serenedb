@@ -141,7 +141,7 @@ iv
 -1 days
 
 
-statement error
+statement error (0A000)
 EXPORT DATABASE '${__TEST_DIR__}/exf_parquet_neg' (FORMAT parquet);
 ----
 db error: ERROR: Parquet files do not support negative intervals

@@ -113,13 +113,13 @@ zero	dash
 -	0
 
 
-statement error
+statement error (42704)
 SELECT 'pudge_tsd_rot'::regdictionary;
 ----
 db error: ERROR: text search dictionary "pudge_tsd_rot" does not exist<slt:ignore>
 
 
-statement error
+statement error (42704)
 SELECT 'pudge_tsd_nope'::regdictionary;
 ----
 db error: ERROR: text search dictionary "pudge_tsd_nope" does not exist<slt:ignore>
@@ -165,7 +165,7 @@ pudge_tsd_rot	f	t
 
 
 connection pudge_conn user=pudge_tsd_butcher password=pudge_tsd_butcher_pw
-statement error
+statement error (42501)
 DROP TEXT SEARCH DICTIONARY pudge_tsd_hook;
 ----
 db error: ERROR: must be owner of text search dictionary pudge_tsd_hook<slt:ignore>
@@ -205,7 +205,7 @@ statement ok
 CREATE INDEX pudge_tsd_meat_idx ON pudge_tsd_meat USING inverted (id, body pudge_tsd_hook);
 
 
-statement error
+statement error (2BP01)
 DROP TEXT SEARCH DICTIONARY pudge_tsd_hook;
 
 

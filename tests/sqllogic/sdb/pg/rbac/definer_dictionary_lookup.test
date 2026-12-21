@@ -43,7 +43,7 @@ ALTER FUNCTION ddlk_lexize_list(text) OWNER TO ddlk_owner;
 
 
 connection c_caller user=ddlk_caller password=ddlk_pw
-statement error
+statement error (42704)
 SELECT ts_lexize(d, 'Word') FROM (VALUES ('ddlk_private.ddlk_kw')) AS t(d);
 ----
 db error: ERROR: text search dictionary "ddlk_private.ddlk_kw" does not exist

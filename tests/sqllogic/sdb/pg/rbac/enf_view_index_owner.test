@@ -62,7 +62,7 @@ n
 
 
 connection c_reader user=evio_reader password=evio_pw
-statement error
+statement error (42501)
 REINDEX INDEX evio_v_idx;
 ----
 db error: ERROR: permission denied for index evio_v_idx
@@ -78,14 +78,14 @@ INSERT INTO evio_src VALUES (3, 'gamma');
 
 
 connection c_owner user=evio_owner password=evio_pw
-statement error
+statement error (42501)
 SELECT count(*) FROM evio_v;
 ----
 db error: ERROR: permission denied for table evio_src
 
 
 connection c_owner user=evio_owner password=evio_pw
-statement error
+statement error (42501)
 REINDEX INDEX evio_v_idx;
 ----
 db error: ERROR: permission denied for table evio_src

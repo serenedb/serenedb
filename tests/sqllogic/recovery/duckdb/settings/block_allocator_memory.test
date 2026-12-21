@@ -14,10 +14,10 @@ SET block_allocator_memory='100MiB';
 statement ok
 SET memory_limit='200MiB';
 
-statement error Unable to parse valid percentage
+statement error (22023) Unable to parse valid percentage
 SET block_allocator_memory='-3%';
 
-statement error Unable to parse valid percentage
+statement error (22023) Unable to parse valid percentage
 SET block_allocator_memory='150%';
 
 statement ok
@@ -29,10 +29,10 @@ SELECT value FROM sdb_settings() WHERE name = 'block_allocator_memory';
 150.0 MiB
 
 # cannot be reduced
-statement error cannot be reduced
+statement error (22023) cannot be reduced
 RESET block_allocator_memory;
 
-statement error cannot be reduced
+statement error (22023) cannot be reduced
 SET block_allocator_memory='50MiB';
 
 # can be increased
@@ -40,5 +40,5 @@ statement ok
 SET block_allocator_memory='200MiB';
 
 # cannot be greater than VM size
-statement error cannot be greater than the virtual memory size
+statement error (22023) cannot be greater than the virtual memory size
 SET block_allocator_memory='200TiB';

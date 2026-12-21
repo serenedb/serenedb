@@ -3,7 +3,7 @@
 statement ok
 CREATE TABLE pk_col(i INTEGER PRIMARY KEY, j INTEGER);
 
-statement error
+statement error (42P16)
 ALTER TABLE pk_col ALTER COLUMN i DROP NOT NULL
 ----
 <REGEX>:.*column "i" is in a primary key.*

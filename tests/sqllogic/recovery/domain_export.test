@@ -48,19 +48,19 @@ SELECT conname, convalidated FROM pg_constraint WHERE conname = 'dx_pos_odd'
 conname	convalidated
 dx_pos_odd	f
 
-statement error
+statement error (23514)
 INSERT INTO dx_t VALUES (2, 4, 5, 'sad', 'y')
 ----
 db error: ERROR: value for domain dx_pos violates check constraint "dx_pos_odd"
 
 
-statement error
+statement error (23514)
 INSERT INTO dx_t VALUES (3, 1, 201, 'sad', 'y')
 ----
 db error: ERROR: value for domain dx_small violates check constraint "dx_small_check"
 
 
-statement error
+statement error (23502)
 INSERT INTO dx_t (id, a) VALUES (4, NULL)
 ----
 db error: ERROR: domain dx_pos does not allow null values

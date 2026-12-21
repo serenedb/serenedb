@@ -15,19 +15,19 @@ PRAGMA tpch(${i})
 endloop
 
 # out of range
-statement error
+statement error (22023)
 PRAGMA tpch(-1)
 
-statement error
+statement error (22003)
 PRAGMA tpch(3290819023812038903)
 
-statement error
+statement error (22003)
 PRAGMA tpch(32908301298)
 
-statement error
+statement error (42883)
 PRAGMA tpch(1.1)
 
-statement error
+statement error (22004)
 PRAGMA tpch(NULL)
 ----
 <REGEX>:.*Cannot use NULL as argument for the TPC-H query number.*

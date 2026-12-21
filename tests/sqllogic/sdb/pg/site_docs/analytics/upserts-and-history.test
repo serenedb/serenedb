@@ -200,7 +200,7 @@ merge_action	employee_id
 
 # DOCS_TEST: duplicate_source_rows
 
-statement error
+statement error (21000)
 MERGE INTO employee_history AS history
 USING (VALUES (101, 'Office C'), (101, 'Office D')) AS today(employee_id, office)
 ON history.employee_id = today.employee_id AND history.is_current

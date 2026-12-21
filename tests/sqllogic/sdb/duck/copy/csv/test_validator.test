@@ -30,19 +30,19 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', h
 123
 one
 
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0, columns = {'a': 'integer'}, auto_detect = false)
 ----
 <slt:ignore>Error when converting column "a". Could not convert string 'one' to INTEGER<slt:ignore>
 
 
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0, columns = {'a': 'integer'}, auto_detect = false, buffer_size = 11)
 ----
 <slt:ignore>Error when converting column "a". Could not convert string 'one' to INTEGER<slt:ignore>
 
 
-statement error
+statement error (22P02)
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/validator/single_column.csv', header = 0, columns = {'a': 'integer'}, auto_detect = false, buffer_size = 11, parallel = false)
 ----
 <slt:ignore>Error when converting column "a". Could not convert string 'one' to INTEGER<slt:ignore>

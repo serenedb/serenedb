@@ -270,7 +270,7 @@ For more information, see https://duckdb.org/docs/current/dev/internal_errors
 
 # DUCKDB_ERROR: INTERNAL Error: Function "__internal_json_copy_to_geojson" changed the type of argument 1 from STRUCT(geom GEOMETRY, prop VARIANT) to STRUCT(geom GEOMETRY, prop JSON) in its bind callback - argument types must be resolved in the resolve_types callback\n\nStack Trace:\n\n<slt:ignore>\n\nThis error signals an assertion failure within DuckDB. This usually occurs due to unexpected conditions or errors in the program's logic.\nFor more information, see https://duckdb.org/docs/current/dev/internal_errors
 skipif duckdb
-statement error
+statement error (54000)
 COPY (
     WITH RECURSIVE t(d, v) AS (
         SELECT 0, [1]::VARIANT
@@ -281,50 +281,50 @@ COPY (
 ) TO '${__TEST_DIR__}/deep_variant.geojson' (FORMAT GEOJSON);
 
 
-statement error
+statement error (42804)
 COPY (SELECT 1 AS id, 'x' AS name) TO '${__TEST_DIR__}/no_geom.geojson' (FORMAT GEOJSON);
 ----
 <REGEX>:.*requires a GEOMETRY column.*
 
 
-statement error
+statement error (42703)
 COPY ids TO '${__TEST_DIR__}/bad_id.geojson' (FORMAT GEOJSON, ID_COLUMN nope);
 ----
 <REGEX>:.*ID_COLUMN refers to column "nope", which is not being written.*
 
 
-statement error
+statement error (42804)
 COPY ids TO '${__TEST_DIR__}/bad_geom.geojson' (FORMAT GEOJSON, GEOMETRY_COLUMN name);
 ----
 <REGEX>:.*GEOMETRY_COLUMN refers to column "name", which has type VARCHAR instead of GEOMETRY.*
 
 
-statement error
+statement error (42601)
 COPY ids TO '${__TEST_DIR__}/same_col.geojson' (FORMAT GEOJSON, ID_COLUMN geom);
 ----
 <REGEX>:.*same column as both the geometry and the Feature id.*
 
 
 # The GeoJSON-only options are not accepted by FORMAT JSON
-statement error
+statement error (42601)
 COPY ids TO '${__TEST_DIR__}/opt.json' (FORMAT JSON, ID_COLUMN id);
 ----
 <REGEX>:.*Unknown option for COPY \.\.\. TO \.\.\. \(FORMAT JSON\): id_column.*
 
 
-statement error
+statement error (42601)
 COPY ids TO '${__TEST_DIR__}/opt.json' (FORMAT JSON, BBOX true);
 ----
 <REGEX>:.*Unknown option for COPY \.\.\. TO \.\.\. \(FORMAT JSON\): bbox.*
 
 
-statement error
+statement error (42601)
 COPY ids TO '${__TEST_DIR__}/opt.json' (FORMAT JSON, GEOMETRY_COLUMN geom);
 ----
 <REGEX>:.*Unknown option for COPY \.\.\. TO \.\.\. \(FORMAT JSON\): geometry_column.*
 
 
-statement error
+statement error (42601)
 COPY places TO '${__TEST_DIR__}/bad_option.geojson' (FORMAT GEOJSON, NONSENSE 1);
 ----
 <REGEX>:.*Unknown option for COPY \.\.\. TO \.\.\. \(FORMAT GEOJSON\).*

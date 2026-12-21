@@ -113,7 +113,7 @@ SELECT count(*), count(id) FROM uncastable;
 statement ok
 COPY (SELECT encode('[' || repeat('{"s":"' || repeat('c', 100) || '"},', 15000) || '{"s":"last"}]' || repeat(' ', 1500000) || 'x')) TO '${__TEST_DIR__}/junk.json' (FORMAT BLOB);
 
-statement error at byte 1 in record/value 15002: unexpected character, expected a JSON value
+statement error (22P02) at byte 1 in record/value 15002: unexpected character, expected a JSON value
 SELECT count(*) FROM read_json('${__TEST_DIR__}/junk.json', format = 'array', columns = {s: 'VARCHAR'});
 
 # unstructured files: top-level values one after another, objects spread over lines
@@ -180,5 +180,5 @@ SELECT count(*), count(*) FILTER (WHERE s = 'last') FROM read_json('${__TEST_DIR
 statement ok
 COPY (SELECT encode(string_agg('{"id":' || CASE WHEN i IN (18390, 26000) THEN 'tru' ELSE i::VARCHAR END || ',' || chr(10) || ' "pad":"' || repeat('p', 40) || '"}', chr(10) ORDER BY i)) FROM range(60000) t(i)) TO '${__TEST_DIR__}/bad_values.json' (FORMAT BLOB);
 
-statement error at byte 7 in record/value 18391: invalid literal, expected 'true'
+statement error (22P02) at byte 7 in record/value 18391: invalid literal, expected 'true'
 SELECT sum(id) FROM read_json('${__TEST_DIR__}/bad_values.json', format = 'unstructured', columns = {id: 'BIGINT', pad: 'VARCHAR'});

@@ -109,7 +109,7 @@ ok
 t
 
 
-statement error
+statement error (42704)
 SELECT pg_database_size(999999::oid);
 ----
 db error: ERROR: database with OID 999999 does not exist
@@ -306,7 +306,7 @@ statement ok
 DROP TYPE size_test_composite
 
 
-statement error
+statement error (22023)
 SELECT pg_relation_size('size_test'::regclass, 'bogus');
 ----
 db error: ERROR: invalid fork name<slt:ignore>
@@ -363,21 +363,21 @@ rel	rel_fork	tbl	total	idx
 t	t	t	t	t
 
 
-statement error
+statement error (22023)
 SELECT pg_relation_size('size_test', 'bogus');
 ----
 db error: ERROR: invalid fork name
 HINT: Valid fork names are "main", "fsm", "vm", and "init".
 
 
-statement error
+statement error (22023)
 SELECT pg_relation_size('size_test', 'MAIN');
 ----
 db error: ERROR: invalid fork name
 HINT: Valid fork names are "main", "fsm", "vm", and "init".
 
 
-statement error
+statement error (42704)
 SELECT pg_database_size(2000000000::oid);
 ----
 db error: ERROR: database with OID 2000000000 does not exist
@@ -528,5 +528,5 @@ statement ok
 DROP TABLE size_test
 
 
-statement error database "memory" does not exist
+statement error (3D000) database "memory" does not exist
 SELECT pg_database_size('memory')

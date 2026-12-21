@@ -10,7 +10,7 @@
 # ----------------------------------------------------------------------
 
 # Named DEALLOCATE on a fresh connection where nothing was prepared.
-statement error
+statement error (26000)
 DEALLOCATE drv_dealloc_nope;
 ----
 db error: ERROR: <slt:ignore>repared statement "drv_dealloc_nope" does not exist<slt:ignore>
@@ -46,7 +46,7 @@ statement ok
 DEALLOCATE ALL;
 
 
-statement error
+statement error (26000)
 EXECUTE drv_dealloc_test;
 ----
 db error: ERROR: <slt:ignore>repared statement "drv_dealloc_test" does not exist<slt:ignore>
@@ -61,7 +61,7 @@ statement ok
 DEALLOCATE PREPARE ALL;
 
 
-statement error
+statement error (26000)
 EXECUTE drv_dealloc_test;
 ----
 db error: ERROR: <slt:ignore>repared statement "drv_dealloc_test" does not exist<slt:ignore>
@@ -87,7 +87,7 @@ EXECUTE drv_keep;
 10
 
 
-statement error
+statement error (26000)
 EXECUTE drv_drop;
 ----
 db error: ERROR: <slt:ignore>repared statement "drv_drop" does not exist<slt:ignore>

@@ -9,7 +9,7 @@ statement ok
 INSERT INTO test VALUES (1, 1), (2, 2)
 
 # cannot drop primary key column
-statement error
+statement error (2BP01)
 ALTER TABLE test DROP COLUMN i
 
 # but we can drop column "j"

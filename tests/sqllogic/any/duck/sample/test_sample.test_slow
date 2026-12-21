@@ -97,14 +97,14 @@ SELECT (SELECT COUNT(*) + tbl.i FROM test USING SAMPLE 1) FROM range(3) tbl(i) O
 3
 
 # negative sample size not allowed
-statement error
+statement error (42601)
 SELECT COUNT(*) FROM test USING SAMPLE -1
 
 # must be a number
-statement error
+statement error (42601)
 SELECT COUNT(*) FROM test USING SAMPLE 'hello'
 
-statement error
+statement error (42601)
 SELECT COUNT(*) FROM test USING SAMPLE DATE '1992-01-01'
 
 # we can also use postgres/sqlserver-style tablesample syntax
@@ -194,11 +194,11 @@ select count(*) from range(1000) using sample reservoir(0.1%);
 1
 
 # cannot use bernoulli or system sampling with X number of rows
-statement error
+statement error (2202H)
 select * from integers using sample bernoulli(5 rows);
 
 # sample_size is out of range
-statement error
+statement error (2202H)
 select * from integers using sample 10000%;
 
 connection noresult

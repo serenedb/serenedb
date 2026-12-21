@@ -48,11 +48,11 @@ SELECT cardinality(l) FROM lists
 3
 NULL
 
-statement error
+statement error (42883)
 SELECT cardinality(42)
 ----
 <REGEX>:.*Cardinality can only operate on MAPs, LISTs and ARRAYs.*
 
 
-statement error
+statement error (42804)
 SELECT cardinality('abc')

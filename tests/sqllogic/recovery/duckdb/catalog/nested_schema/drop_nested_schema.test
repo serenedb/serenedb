@@ -61,7 +61,7 @@ SELECT count(*) FROM sdb_schemas() WHERE database_name = '${__DATABASE__}' AND s
 
 # RESTRICT drop of a schema that still has nested schemas fails (s1.child.grandchild already exists)
 # serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
-statement error
+statement error (2BP01)
 DROP SCHEMA s1.child;
 ----
 db error: ERROR: cannot drop schema child because other objects depend on it
@@ -107,7 +107,7 @@ statement ok
 CREATE SCHEMA s1.child.grandchild;
 
 # serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
-statement error
+statement error (2BP01)
 DROP SCHEMA s1;
 ----
 db error: ERROR: cannot drop schema s1 because other objects depend on it
@@ -136,7 +136,7 @@ CREATE SCHEMA db2.a.b;
 
 # RESTRICT is blocked, CASCADE drops the nested subtree
 # serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
-statement error
+statement error (2BP01)
 DROP SCHEMA db2.a;
 ----
 db error: ERROR: cannot drop schema a because other objects depend on it
@@ -163,14 +163,14 @@ statement ok
 DROP SCHEMA IF EXISTS s1.does_not_exist;
 
 # without IF EXISTS, dropping a missing nested schema errors
-statement error
+statement error (3F000)
 DROP SCHEMA s1.does_not_exist;
 ----
 <REGEX>:.*does not exist.*
 
 
 # a nested drop whose parent schema does not exist
-statement error Schema with name missing does not exist
+statement error (3F000) Schema with name missing does not exist
 DROP SCHEMA s1.missing.child;
 
 # CREATE OR REPLACE on a nested schema that has nested children fails (REPLACE does not cascade)
@@ -181,7 +181,7 @@ statement ok
 CREATE SCHEMA s1.child.grandchild;
 
 # serened words the error as PostgreSQL does, and its DETAIL names a nested schema by its last part (https://github.com/serenedb/serenedb/issues/2931)
-statement error
+statement error (2BP01)
 CREATE OR REPLACE SCHEMA s1.child;
 ----
 db error: ERROR: cannot drop schema child because other objects depend on it

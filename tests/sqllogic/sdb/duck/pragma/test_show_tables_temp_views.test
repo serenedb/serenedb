@@ -43,7 +43,7 @@ statement ok
 SET schema='s1';
 
 # SET schema sets the search path to s1 alone, as PostgreSQL's SET SCHEMA does, so v2 in public isn't found
-statement error
+statement error (42P01)
 FROM v2
 ----
 db error: ERROR: Table with name v2 does not exist!

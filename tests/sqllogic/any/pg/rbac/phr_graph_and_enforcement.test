@@ -101,7 +101,7 @@ count
 
 
 connection c_phr user=phr_clickclack password=phr_clickclack_pw
-statement error
+statement error (42501)
 INSERT INTO phr_iceberg VALUES (1, 'clickclack');
 ----
 db error: ERROR: permission denied for table phr_iceberg<slt:ignore>
@@ -129,7 +129,7 @@ t	f	f
 # The live path agrees: SELECT is now denied on the second connection.
 onlyif postgres
 connection c_phr user=phr_clickclack password=phr_clickclack_pw
-statement error
+statement error (42501)
 SELECT * FROM phr_iceberg;
 ----
 db error: ERROR: permission denied for table phr_iceberg<slt:ignore>
@@ -137,7 +137,7 @@ db error: ERROR: permission denied for table phr_iceberg<slt:ignore>
 
 skipif postgres
 connection c_phr user=phr_clickclack password=phr_clickclack_pw
-statement error
+statement error (42P01)
 SELECT * FROM phr_iceberg;
 ----
 db error: ERROR: Table with name phr_iceberg does not exist!<slt:ignore>

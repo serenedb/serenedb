@@ -17,7 +17,7 @@ ALTER TABLE tbl1 SET ('foo'='baz', 'buzz'='wizz');
 
 # DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB tables.*
 skipif duckdb
-statement error
+statement error (22023)
 ALTER TABLE tbl1 SET ('foo'='baz', 'buzz'='wizz');
 
 
@@ -30,7 +30,7 @@ ALTER TABLE tbl1 SET (foo='baz', buzz='wizz');
 
 # DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB tables.*
 skipif duckdb
-statement error
+statement error (22023)
 ALTER TABLE tbl1 SET (foo='baz', buzz='wizz');
 
 
@@ -44,7 +44,7 @@ ALTER TABLE tbl1 SET (foo=getvariable('location'));
 
 # DUCKDB_ERROR: <REGEX>:.*SET .*options.* is not supported for DuckDB tables.*
 skipif duckdb
-statement error
+statement error (22023)
 ALTER TABLE tbl1 SET (foo=getvariable('location'));
 
 
@@ -57,7 +57,7 @@ ALTER TABLE tbl1 RESET ('foo', 'buzz');
 
 # DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB tables.*
 skipif duckdb
-statement error
+statement error (22023)
 ALTER TABLE tbl1 RESET ('foo', 'buzz');
 
 
@@ -70,7 +70,7 @@ ALTER TABLE tbl1 RESET (foo, buzz);
 
 # DUCKDB_ERROR: <REGEX>:.*RESET .*options.* is not supported for DuckDB tables.*
 skipif duckdb
-statement error
+statement error (22023)
 ALTER TABLE tbl1 RESET (foo, buzz);
 
 
@@ -84,7 +84,7 @@ ALTER TABLE tbl1 RESET ('foo'='baz', 'buzz'='wizz');
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error.*"'baz'".*|.*Parser Error.* Reset option.*cannot set any value.*)
 skipif duckdb
-statement error
+statement error (42601)
 ALTER TABLE tbl1 RESET ('foo'='baz', 'buzz'='wizz');
 
 
@@ -97,17 +97,17 @@ ALTER TABLE tbl1 RESET (foo='baz', buzz='wizz');
 
 # DUCKDB_ERROR: <REGEX>:(.*Parser Error.*"'baz'".*|.*Parser Error.* Reset option.*cannot set any value.*)
 skipif duckdb
-statement error
+statement error (42601)
 ALTER TABLE tbl1 RESET (foo='baz', buzz='wizz');
 
 
-statement error
+statement error (42601)
 ALTER TABLE tbl1 RESET ();
 ----
 <REGEX>:.*syntax error.*
 
 
-statement error
+statement error (42601)
 ALTER TABLE tbl1 SET ();
 ----
 <REGEX>:.*syntax error.*

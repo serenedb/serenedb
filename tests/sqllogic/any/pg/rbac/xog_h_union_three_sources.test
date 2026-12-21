@@ -87,7 +87,7 @@ UPDATE xog_h_iceberg SET payload = 'reowned' WHERE id = 1;
 
 # DELETE is in no source -> denied for real.
 connection c_n user=xog_h_negaimorit password=xog_h_negaimorit_pw
-statement error
+statement error (42501)
 DELETE FROM xog_h_iceberg WHERE id = 1;
 ----
 db error: ERROR: permission denied for table xog_h_iceberg<slt:ignore>
@@ -110,7 +110,7 @@ t	f	t
 
 # INSERT now denied on the real path; SELECT still works.
 connection c_n user=xog_h_negaimorit password=xog_h_negaimorit_pw
-statement error
+statement error (42501)
 INSERT INTO xog_h_iceberg VALUES (3, 'gone');
 ----
 db error: ERROR: permission denied for table xog_h_iceberg<slt:ignore>
@@ -142,7 +142,7 @@ f	t
 # no longer has -- the oracle above already pins UPDATE=t at the privilege
 # level, which is the byte-identical surface.)
 connection c_n user=xog_h_negaimorit password=xog_h_negaimorit_pw
-statement error
+statement error (42501)
 SELECT * FROM xog_h_iceberg;
 ----
 db error: ERROR: permission denied for table xog_h_iceberg<slt:ignore>

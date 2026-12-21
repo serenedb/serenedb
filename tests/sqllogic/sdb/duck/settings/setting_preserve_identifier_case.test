@@ -79,19 +79,19 @@ SELECT value FROM sdb_settings() WHERE name='preserve_identifier_case'
 ----
 lowercase
 
-statement error
+statement error (22023)
 SET preserve_identifier_case TO 'bogus';
 ----
 <REGEX>:.*Unrecognized parameter for option preserve_identifier_case "bogus", expected one of: preserve_case, lowercase, uppercase.*
 
 
-statement error
+statement error (22023)
 SET preserve_identifier_case TO NULL;
 ----
 <REGEX>:.*preserve_identifier_case setting cannot be NULL.*
 
 
-statement error
+statement error (22023)
 SET preserve_identifier_case TO true;
 ----
 <REGEX>:.*Unrecognized parameter for option preserve_identifier_case "true", expected one of: preserve_case, lowercase, uppercase.*

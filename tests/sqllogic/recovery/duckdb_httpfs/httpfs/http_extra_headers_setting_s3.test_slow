@@ -1,39 +1,55 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Test extra HTTP headers from the extra_http_headers setting
+# The _s3 fixture replaces DuckDB's Python server. S3 GETs must honor HTTP headers and secrets.
+# The recovery server isolates global headers and permits a restart after the secret checks.
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# FIXME: extra_http_headers is not yet in duckdb's autoload registry
-onlyif duckdb
-statement ok
-LOAD httpfs;
-
 statement ok
 SET enable_external_file_cache=false;
 
+# HTTPFS is built in. SereneDB displays the empty header map as {}.
 query
 SELECT current_setting('extra_http_headers');
 ----
-()
+{}
 
 statement ok
-COPY (SELECT 1 AS a) TO '${PYTHON_HTTP_SERVER_DIR}/extra_http_headers.csv';
+COPY (SELECT 1 AS a) TO 's3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv' (HEADER);
 
 statement ok
 SET extra_http_headers = MAP {'X-Setting-One': 'one', 'X-Setting-Two': 'two'};
 
+# The in-memory log exposes the GET headers, including overrides from HTTP secrets.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
-SELECT * FROM read_csv_auto('${PYTHON_HTTP_SERVER_URL}/extra_http_headers.csv');
+SELECT * FROM read_csv_auto('s3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv');
 
 query
 SELECT DISTINCT request.headers['X-Setting-One'], request.headers['X-Setting-Two']
@@ -54,7 +70,7 @@ CREATE SECRET extra_http_headers_setting_override (
 );
 
 statement ok
-SELECT * FROM read_csv_auto('${PYTHON_HTTP_SERVER_URL}/extra_http_headers.csv');
+SELECT * FROM read_csv_auto('s3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv');
 
 query
 SELECT DISTINCT request.headers['X-Setting-One'], request.headers['X-Setting-Two']
@@ -70,19 +86,8 @@ DROP SECRET extra_http_headers_setting_override;
 statement ok
 SET extra_http_headers = map_concat(current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR), MAP {'X-Setting-Three': 'three'});
 
-statement ok
-SET sdb_faults = 'shutdown_on_packet';
-
-statement error connection closed
-SELECT 1;
-
-statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT 1;
-
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
+# A second connection sees the global headers for the lifetime of the running server.
+connection other
 query
 SELECT (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-One'], (current_setting('extra_http_headers')::MAP(VARCHAR, VARCHAR))['X-Setting-Three'];
 ----
@@ -104,4 +109,22 @@ CREATE SECRET extra_http_headers_null (
 );
 
 statement error extra_http_headers value for "X-Secret-Null" must not be NULL
-SELECT * FROM read_csv_auto('${PYTHON_HTTP_SERVER_URL}/extra_http_headers.csv')
+SELECT * FROM read_csv_auto('s3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv')
+
+# A server restart discards runtime settings, so the new connection should see the empty map again.
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT current_setting('extra_http_headers');
+----
+{}

@@ -1,0 +1,83 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test that parsing http url parts like /.//file works with localhost
+# The _azure fixture accepts literal dot segments that MinIO rejects.
+
+statement ok
+SET azure_storage_connection_string='${AZURITE_CONNECTION_STRING}';
+
+statement ok
+SET VARIABLE url = regexp_extract('${AZURITE_CONNECTION_STRING}', 'BlobEndpoint=([^;]+)', 1) || '/testing-public/${__DATABASE__}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE lineitem as (SELECT 1 AS "1" FROM range(0,5));
+
+# SereneDB omits headers by default. The numeric header counts as the sixth row during CSV detection.
+statement ok
+copy lineitem to 'az://testing-public/${__DATABASE__}/relative_path_lineitem.csv' (HEADER);
+
+# A filesystem server resolves all four spellings to the same file. Separate blob keys
+# alone could hide a failure to read that single original file through a relative URL.
+statement ok
+COPY lineitem TO '${__TEST_DIR__}/relative_path_lineitem.csv' (HEADER);
+
+system async ok
+cd '$__TEST_DIR__' && python3 - <<'PY'
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from os import environ
+from pathlib import Path
+from time import monotonic
+with ThreadingHTTPServer(('127.0.0.1', 0), SimpleHTTPRequestHandler) as server:
+    url = Path('server.url')
+    url.write_text(f'http://127.0.0.1:{server.server_port}')
+    server.timeout = 0.1
+    deadline = monotonic() + 30 * float(environ['SDB_SLOWDOWN'])
+    while url.exists() and monotonic() < deadline:
+        server.handle_request()
+PY
+
+system ok retry 40 backoff 250ms
+test -s '$__TEST_DIR__/server.url'
+
+statement ok
+SET VARIABLE file_server = (SELECT content FROM read_text('${__TEST_DIR__}/server.url'));
+
+query
+SELECT count(*) FROM read_csv(getvariable('file_server') || '/relative_path_lineitem.csv');
+----
+6
+
+query
+SELECT count(*) FROM read_csv(getvariable('url') || '/relative_path_lineitem.csv');
+----
+6
+
+# Azurite treats these spellings as distinct blob names. Each path needs its own copy of the same CSV.
+foreach parts ./ // /./
+
+query
+SELECT count(*) FROM read_csv(getvariable('file_server') || '/${parts}relative_path_lineitem.csv');
+----
+6
+
+statement ok
+COPY lineitem TO 'az://testing-public/${__DATABASE__}/${parts}relative_path_lineitem.csv' (HEADER);
+
+query
+SELECT count(*) FROM read_csv(getvariable('url') || '/${parts}relative_path_lineitem.csv');
+----
+6
+
+endloop
+
+system ok
+rm '$__TEST_DIR__/server.url'
+
+wait

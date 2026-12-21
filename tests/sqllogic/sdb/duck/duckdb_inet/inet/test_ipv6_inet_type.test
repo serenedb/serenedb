@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
 show-column-names false
 control comparemode duckdb
 
@@ -6,6 +5,6 @@ control comparemode duckdb
 
 # IPv4 notation: deprecated (but supported) IPv4 compatible IPv6 Address
 query
-SELECT '::192.0.2.128/96'::INET, '::c000:280/96'::INET;
+SELECT '::192.0.2.128/96'::INET::TEXT, '::c000:280/96'::INET::TEXT;
 ----
 ::192.0.2.128/96	::192.0.2.128/96

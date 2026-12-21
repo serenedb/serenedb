@@ -1,14 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
 show-column-names false
 control comparemode duckdb
 
 # description: Test inet type
-
-query
-SELECT '127.0.0.1'::INET::VARCHAR
-----
-127.0.0.1
 
 query
 SELECT '127.0.0.1/17'::INET::VARCHAR

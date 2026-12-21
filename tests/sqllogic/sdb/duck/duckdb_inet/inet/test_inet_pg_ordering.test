@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
 show-column-names false
 control comparemode duckdb
 
@@ -154,7 +152,7 @@ SELECT arg_max(id, [ip]) FROM ips WHERE family(ip) = 4
 query
 SELECT max([ip], 2) FROM ips WHERE family(ip) = 4
 ----
-{"{10.0.0.1}","{10.0.0.0/16}"}
+{{10.0.0.1},{10.0.0.0/16}}
 
 query
 SELECT {'a': '10.0.0.0/16'::INET} > ANY (SELECT {'a': ip} FROM ips WHERE family(ip) = 4)

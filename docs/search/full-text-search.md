@@ -225,6 +225,8 @@ A predicate the index cannot serve shows up as a `Column Filter` instead, checke
 
 A search composes with the rest of SQL: a `JOIN`, a `GROUP BY`, or an `ORDER BY <scorer>` over the same query is planned and run as one statement. See [Profiling](../analytics/performance/query-plans.md#search-queries) for reading the profile of a search, and [Ranking](./relevance.md#top-k-queries-and-wand-pruning) for the WAND-optimized `Top: k, optimized` plan.
 
+How fast these queries run at scale is measured on the [benchmarks page](../resources/benchmarks.md#searchbench): term, phrase, prefix, regexp, wildcard, fuzzy and negation matching over 100M and 1B log rows, with dated results per query family.
+
 ## Relevance ranking {#relevance-ranking}
 
 Matching is a yes/no filter. To score and order matches by relevance — `BM25` and other scorers, boosting, and WAND-accelerated top-K queries — see the dedicated [Ranking](./relevance.md) page.

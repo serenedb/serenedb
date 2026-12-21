@@ -126,6 +126,8 @@ Use `BM25(<index>.tableoid)` in the SELECT and ORDER BY clauses to rank results 
 
 <SqlLogicTest id="search/bm25-vs-tf-idf/example_001" />
 
+A top 100 ranked by BM25 is one of the collection modes the [benchmarks](../resources/benchmarks.md#search-benchmark-game) time, with a median latency per query type for SereneDB, Lucene and Tantivy.
+
 ### Custom parameters
 
 Pass `k1` and `b` to tune the ranking:

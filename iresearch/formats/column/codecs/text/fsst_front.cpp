@@ -226,9 +226,8 @@ ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, const char* in,
     size_t dec = 0;
     if (enc * fsst::kMaxExpansion + kCopyChunk <= room) {
       CopyChunks(out + off, out + prev_off, lcp);
-      if (enc != 0) {
-        dec = fsst.DecodePrefix(in + enc_off, enc, out + off + lcp, room);
-      }
+      dec = fsst.Decode(in + enc_off, enc, out + off + lcp,
+                        enc * fsst::kMaxExpansion);
     } else {
       if (lcp != 0) {
         std::memcpy(out + off, out + prev_off, lcp);

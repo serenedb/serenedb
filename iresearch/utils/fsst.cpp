@@ -1066,30 +1066,10 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept {
 }
 
 size_t detail::DecompressClipped(const Decoder& decoder, const uint8_t* in,
-                                 const uint8_t* end, uint8_t* begin,
-                                 size_t size, size_t capacity) noexcept {
-  while (in < end) {
-    const uint8_t code = *in++;
-    if (code != kEscape) {
-      const size_t length = decoder.lengths[code];
-      const auto* symbol =
-        reinterpret_cast<const uint8_t*>(&decoder.symbols[code]);
-      for (size_t i = 0; i < length && size + i < capacity; ++i) {
-        begin[size + i] = symbol[i];
-      }
-      size += length;
-    } else {
-      if (in == end) {
-        return kCorrupt;
-      }
-      if (size < capacity) {
-        begin[size] = *in;
-      }
-      ++in;
-      ++size;
-    }
-  }
-  return size;
+                                 size_t in_size, uint8_t* out,
+                                 size_t capacity) noexcept {
+  return Decode<true>(decoder, in, in_size, out, capacity,
+                      [](size_t) { return true; });
 }
 
 }  // namespace irs::fsst

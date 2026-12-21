@@ -429,4 +429,11 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept {
   return static_cast<uint32_t>(pos);
 }
 
+size_t detail::DecompressClipped(const Decoder& decoder, const uint8_t* in,
+                                 size_t in_size, uint8_t* out,
+                                 size_t capacity) noexcept {
+  return Decode<true>(decoder, in, in_size, out, capacity,
+                      [](size_t) { return true; });
+}
+
 }  // namespace irs::fsst12

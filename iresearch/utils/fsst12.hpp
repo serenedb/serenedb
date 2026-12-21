@@ -63,21 +63,57 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept;
 
 namespace detail {
 
-inline void PutClipped(const Decoder& decoder, uint32_t code, uint8_t* out,
-                       size_t& size, size_t capacity) noexcept {
+template<bool kClip>
+IRS_FORCE_INLINE inline void Put(const Decoder& decoder, uint32_t code,
+                                 uint8_t* IRS_RESTRICT out, size_t& size,
+                                 size_t capacity) noexcept {
   const size_t length = decoder.lengths[code];
-  const auto* symbol = reinterpret_cast<const uint8_t*>(&decoder.symbols[code]);
-  for (size_t i = 0; i < length && size + i < capacity; ++i) {
-    out[size + i] = symbol[i];
+  if (!kClip || size + sizeof(uint64_t) <= capacity) {
+    std::memcpy(out + size, &decoder.symbols[code], sizeof(uint64_t));
+  } else {
+    const auto* symbol =
+      reinterpret_cast<const uint8_t*>(&decoder.symbols[code]);
+    for (size_t i = 0; i < length && size + i < capacity; ++i) {
+      out[size + i] = symbol[i];
+    }
   }
   size += length;
 }
 
-inline void Put(const Decoder& decoder, uint32_t code, uint8_t* out,
-                size_t& size) noexcept {
-  std::memcpy(out + size, &decoder.symbols[code], sizeof(uint64_t));
-  size += decoder.lengths[code];
+template<bool kClip, typename Room>
+IRS_FORCE_INLINE inline size_t Decode(const Decoder& decoder, const uint8_t* in,
+                                      size_t in_size, uint8_t* IRS_RESTRICT out,
+                                      size_t capacity, Room room) noexcept {
+  size_t pos = 0;
+  size_t size = 0;
+  while (room(size) && pos + 3 <= in_size) {
+    uint32_t code = 0;
+    std::memcpy(&code, in + pos, 3);
+    pos += 3;
+    Put<kClip>(decoder, code & 4095, out, size, capacity);
+    Put<kClip>(decoder, code >> 12, out, size, capacity);
+  }
+  if (room(size) && pos != in_size) {
+    if (in_size - pos != 2) {
+      return kCorrupt;
+    }
+    uint16_t code;
+    std::memcpy(&code, in + pos, sizeof(code));
+    Put<kClip>(decoder, code & 4095, out, size, capacity);
+  }
+  return size;
 }
+
+IRS_FORCE_INLINE inline size_t DecodeAll(const Decoder& decoder,
+                                         const uint8_t* in, size_t in_size,
+                                         uint8_t* IRS_RESTRICT out) noexcept {
+  return Decode<false>(decoder, in, in_size, out, 0,
+                       [](size_t) { return true; });
+}
+
+size_t DecompressClipped(const Decoder& decoder, const uint8_t* in,
+                         size_t in_size, uint8_t* out,
+                         size_t capacity) noexcept;
 
 }  // namespace detail
 
@@ -85,36 +121,10 @@ IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
                                           const uint8_t* in, size_t in_size,
                                           uint8_t* IRS_RESTRICT out,
                                           size_t capacity) noexcept {
-  size_t pos = 0;
-  size_t size = 0;
-  while (size + 16 <= capacity && pos + 4 < in_size) {
-    uint32_t code;
-    std::memcpy(&code, in + pos, sizeof(code));
-    pos += 3;
-    detail::Put(decoder, code & 4095, out, size);
-    detail::Put(decoder, (code >> 12) & 4095, out, size);
+  if (in_size > capacity / sizeof(uint64_t)) [[unlikely]] {
+    return detail::DecompressClipped(decoder, in, in_size, out, capacity);
   }
-  while (pos + 4 < in_size) {
-    uint32_t code;
-    std::memcpy(&code, in + pos, sizeof(code));
-    pos += 3;
-    detail::PutClipped(decoder, code & 4095, out, size, capacity);
-    detail::PutClipped(decoder, (code >> 12) & 4095, out, size, capacity);
-  }
-  const size_t left = in_size - pos;
-  if (left == 2) {
-    uint16_t code;
-    std::memcpy(&code, in + pos, sizeof(code));
-    detail::PutClipped(decoder, code & 4095, out, size, capacity);
-  } else if (left == 3) {
-    uint32_t code = 0;
-    std::memcpy(&code, in + pos, 3);
-    detail::PutClipped(decoder, code & 4095, out, size, capacity);
-    detail::PutClipped(decoder, (code >> 12) & 4095, out, size, capacity);
-  } else if (left != 0) {
-    return kCorrupt;
-  }
-  return size;
+  return detail::DecodeAll(decoder, in, in_size, out);
 }
 
 IRS_FORCE_INLINE inline size_t DecompressPrefix(const Decoder& decoder,
@@ -122,31 +132,9 @@ IRS_FORCE_INLINE inline size_t DecompressPrefix(const Decoder& decoder,
                                                 size_t in_size,
                                                 uint8_t* IRS_RESTRICT out,
                                                 size_t bytes) noexcept {
-  size_t pos = 0;
-  size_t size = 0;
-  while (size < bytes && pos + 4 <= in_size) {
-    uint32_t code;
-    std::memcpy(&code, in + pos, sizeof(code));
-    pos += 3;
-    detail::Put(decoder, code & 4095, out, size);
-    detail::Put(decoder, (code >> 12) & 4095, out, size);
-  }
-  if (size < bytes && pos + 3 == in_size) {
-    uint32_t code = 0;
-    std::memcpy(&code, in + pos, 3);
-    pos += 3;
-    detail::Put(decoder, code & 4095, out, size);
-    detail::Put(decoder, (code >> 12) & 4095, out, size);
-  }
-  if (size < bytes && pos != in_size) {
-    if (in_size - pos != 2) {
-      return kCorrupt;
-    }
-    uint16_t code;
-    std::memcpy(&code, in + pos, sizeof(code));
-    detail::Put(decoder, code & 4095, out, size);
-  }
-  return size;
+  return detail::Decode<false>(
+    decoder, in, in_size, out, 0,
+    [bytes](size_t written) { return written < bytes; });
 }
 
 }  // namespace irs::fsst12

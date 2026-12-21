@@ -65,20 +65,94 @@ uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept;
 
 namespace detail {
 
-IRS_FORCE_INLINE inline uint64_t EscapeMask(uint64_t block) noexcept {
-  return (block & 0x8080808080808080ULL) &
-         ((((~block) & 0x7F7F7F7F7F7F7F7FULL) + 0x7F7F7F7F7F7F7F7FULL) ^
-          0x8080808080808080ULL);
+IRS_FORCE_INLINE inline uint32_t EscapeMask(uint32_t block) noexcept {
+  return (block & 0x80808080U) &
+         ((((~block) & 0x7F7F7F7FU) + 0x7F7F7F7FU) ^ 0x80808080U);
 }
 
+template<bool kClip>
 IRS_FORCE_INLINE inline void Put(const Decoder& decoder, uint8_t code,
-                                 uint8_t* IRS_RESTRICT& out) noexcept {
-  std::memcpy(out, &decoder.symbols[code], sizeof(uint64_t));
-  out += decoder.lengths[code];
+                                 uint8_t* IRS_RESTRICT out, size_t& size,
+                                 size_t capacity) noexcept {
+  const size_t length = decoder.lengths[code];
+  if (!kClip || size + sizeof(uint64_t) <= capacity) {
+    std::memcpy(out + size, &decoder.symbols[code], sizeof(uint64_t));
+  } else {
+    const auto* symbol =
+      reinterpret_cast<const uint8_t*>(&decoder.symbols[code]);
+    for (size_t i = 0; i < length && size + i < capacity; ++i) {
+      out[size + i] = symbol[i];
+    }
+  }
+  size += length;
+}
+
+template<bool kClip>
+IRS_FORCE_INLINE inline void PutByte(uint8_t byte, uint8_t* IRS_RESTRICT out,
+                                     size_t& size, size_t capacity) noexcept {
+  if (!kClip || size < capacity) {
+    out[size] = byte;
+  }
+  ++size;
+}
+
+template<bool kClip, typename Room>
+IRS_FORCE_INLINE inline size_t Decode(const Decoder& decoder, const uint8_t* in,
+                                      size_t in_size, uint8_t* IRS_RESTRICT out,
+                                      size_t capacity, Room room) noexcept {
+  size_t pos = 0;
+  size_t size = 0;
+  while (room(size) && pos + 4 <= in_size) {
+    uint32_t block;
+    std::memcpy(&block, in + pos, sizeof(block));
+    const uint32_t escapes = EscapeMask(block);
+    if (!escapes) [[likely]] {
+      for (size_t k = 0; k < 4; ++k) {
+        Put<kClip>(decoder, in[pos + k], out, size, capacity);
+      }
+      pos += 4;
+      continue;
+    }
+    if ((block & 0x00FF00FFU) == 0x00FF00FFU && room(size + 1)) {
+      PutByte<kClip>(in[pos + 1], out, size, capacity);
+      PutByte<kClip>(in[pos + 3], out, size, capacity);
+      pos += 4;
+      continue;
+    }
+    const auto first = static_cast<size_t>(std::countr_zero(escapes) >> 3);
+    for (size_t k = 0; k < first; ++k) {
+      Put<kClip>(decoder, in[pos + k], out, size, capacity);
+    }
+    pos += first;
+    if (pos + 1 >= in_size) {
+      return kCorrupt;
+    }
+    PutByte<kClip>(in[pos + 1], out, size, capacity);
+    pos += 2;
+  }
+  while (room(size) && pos < in_size) {
+    const uint8_t code = in[pos++];
+    if (code != kEscape) {
+      Put<kClip>(decoder, code, out, size, capacity);
+      continue;
+    }
+    if (pos == in_size) {
+      return kCorrupt;
+    }
+    PutByte<kClip>(in[pos++], out, size, capacity);
+  }
+  return size;
+}
+
+IRS_FORCE_INLINE inline size_t DecodeAll(const Decoder& decoder,
+                                         const uint8_t* in, size_t in_size,
+                                         uint8_t* IRS_RESTRICT out) noexcept {
+  return Decode<false>(decoder, in, in_size, out, 0,
+                       [](size_t) { return true; });
 }
 
 size_t DecompressClipped(const Decoder& decoder, const uint8_t* in,
-                         const uint8_t* end, uint8_t* begin, size_t size,
+                         size_t in_size, uint8_t* out,
                          size_t capacity) noexcept;
 
 }  // namespace detail
@@ -87,60 +161,10 @@ IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
                                           const uint8_t* in, size_t in_size,
                                           uint8_t* IRS_RESTRICT out,
                                           size_t capacity) noexcept {
-  const uint8_t* const end = in + in_size;
-  uint8_t* const begin = out;
-  if (capacity >= 64 && in_size >= 8) {
-    const uint8_t* const block_end = end - 8;
-    uint8_t* const out_end = begin + capacity - 64;
-    while (out <= out_end && in <= block_end) {
-      uint64_t block;
-      std::memcpy(&block, in, sizeof(block));
-      const uint64_t escapes = detail::EscapeMask(block);
-      if (!escapes) [[likely]] {
-        for (size_t k = 0; k < 8; ++k) {
-          detail::Put(decoder, in[k], out);
-        }
-        in += 8;
-        continue;
-      }
-      if ((static_cast<uint32_t>(block) & static_cast<uint32_t>(block >> 32) &
-           0x00FF00FFU) == 0x00FF00FFU) {
-        out[0] = in[1];
-        out[1] = in[3];
-        out[2] = in[5];
-        out[3] = in[7];
-        out += 4;
-        in += 8;
-        continue;
-      }
-      const auto first = static_cast<size_t>(std::countr_zero(escapes) >> 3);
-      for (size_t k = 0; k < first; ++k) {
-        detail::Put(decoder, in[k], out);
-      }
-      if (first == 7) {
-        in += 7;
-        continue;
-      }
-      *out++ = in[first + 1];
-      in += first + 2;
-    }
+  if (in_size > capacity / sizeof(uint64_t)) [[unlikely]] {
+    return detail::DecompressClipped(decoder, in, in_size, out, capacity);
   }
-  const auto left = [&] { return static_cast<size_t>(out - begin); };
-  while (in < end && left() + 8 <= capacity) {
-    const uint8_t code = *in++;
-    if (code != kEscape) {
-      detail::Put(decoder, code, out);
-    } else {
-      if (in == end) {
-        return kCorrupt;
-      }
-      *out++ = *in++;
-    }
-  }
-  if (in == end) {
-    return left();
-  }
-  return detail::DecompressClipped(decoder, in, end, begin, left(), capacity);
+  return detail::DecodeAll(decoder, in, in_size, out);
 }
 
 IRS_FORCE_INLINE inline size_t DecompressPrefix(const Decoder& decoder,
@@ -148,46 +172,9 @@ IRS_FORCE_INLINE inline size_t DecompressPrefix(const Decoder& decoder,
                                                 size_t in_size,
                                                 uint8_t* IRS_RESTRICT out,
                                                 size_t bytes) noexcept {
-  const uint8_t* const end = in + in_size;
-  uint8_t* const begin = out;
-  uint8_t* const limit = out + bytes;
-  if (in_size >= 4) {
-    const uint8_t* const block_end = end - 4;
-    while (out < limit && in <= block_end) {
-      uint32_t block;
-      std::memcpy(&block, in, sizeof(block));
-      const uint32_t escapes = static_cast<uint32_t>(detail::EscapeMask(block));
-      if (!escapes) [[likely]] {
-        for (size_t k = 0; k < 4; ++k) {
-          detail::Put(decoder, in[k], out);
-        }
-        in += 4;
-        continue;
-      }
-      const auto first = static_cast<size_t>(std::countr_zero(escapes) >> 3);
-      for (size_t k = 0; k < first; ++k) {
-        detail::Put(decoder, in[k], out);
-      }
-      in += first;
-      if (in + 1 >= end) {
-        return kCorrupt;
-      }
-      *out++ = in[1];
-      in += 2;
-    }
-  }
-  while (out < limit && in < end) {
-    const uint8_t code = *in++;
-    if (code != kEscape) {
-      detail::Put(decoder, code, out);
-    } else {
-      if (in == end) {
-        return kCorrupt;
-      }
-      *out++ = *in++;
-    }
-  }
-  return static_cast<size_t>(out - begin);
+  return detail::Decode<false>(
+    decoder, in, in_size, out, 0,
+    [bytes](size_t written) { return written < bytes; });
 }
 
 }  // namespace irs::fsst

@@ -121,10 +121,12 @@ void RoundTrip8(const std::vector<std::string>& values,
   std::vector<uint8_t> out(1 << 16);
   for (size_t i = 0; i < c.done; ++i) {
     const auto& want = rows.values[i];
-    const size_t size = irs::fsst::Decompress(
-      decoder, c.starts[i], c.lengths[i], out.data(), want.size() + 64);
-    ASSERT_EQ(size, want.size());
-    ASSERT_EQ(std::memcmp(out.data(), want.data(), size), 0);
+    for (const size_t room : {want.size() + 64, c.lengths[i] * 8}) {
+      const size_t size = irs::fsst::Decompress(decoder, c.starts[i],
+                                                c.lengths[i], out.data(), room);
+      ASSERT_EQ(size, want.size());
+      ASSERT_EQ(std::memcmp(out.data(), want.data(), size), 0);
+    }
     for (const size_t capacity : {size_t{0}, size_t{1}, want.size() / 2}) {
       std::fill(out.begin(), out.end(), 0);
       ASSERT_EQ(irs::fsst::Decompress(decoder, c.starts[i], c.lengths[i],
@@ -284,10 +286,12 @@ void RoundTrip12(const std::vector<std::string>& values) {
   std::vector<uint8_t> out(1 << 16);
   for (size_t i = 0; i < c.done; ++i) {
     const auto& want = rows.values[i];
-    ASSERT_EQ(irs::fsst12::Decompress(*decoder, c.starts[i], c.lengths[i],
-                                      out.data(), want.size() + 32),
-              want.size());
-    ASSERT_EQ(std::memcmp(out.data(), want.data(), want.size()), 0);
+    for (const size_t room : {want.size() + 32, c.lengths[i] * 8}) {
+      ASSERT_EQ(irs::fsst12::Decompress(*decoder, c.starts[i], c.lengths[i],
+                                        out.data(), room),
+                want.size());
+      ASSERT_EQ(std::memcmp(out.data(), want.data(), want.size()), 0);
+    }
     for (const size_t capacity : {size_t{0}, size_t{1}, want.size() / 2}) {
       std::fill(out.begin(), out.end(), 0);
       ASSERT_EQ(irs::fsst12::Decompress(*decoder, c.starts[i], c.lengths[i],
@@ -374,6 +378,8 @@ TEST(fsst12_test, corrupt_codes_and_tables_are_rejected) {
   EXPECT_EQ(irs::fsst12::Decompress(*decoder, codes, 1, out, sizeof(out)),
             irs::fsst12::kCorrupt);
   EXPECT_EQ(irs::fsst12::Decompress(*decoder, codes, 4, out, sizeof(out)),
+            irs::fsst12::kCorrupt);
+  EXPECT_EQ(irs::fsst12::Decompress(*decoder, codes, 4, out, 4),
             irs::fsst12::kCorrupt);
   EXPECT_EQ(irs::fsst12::DecompressPrefix(*decoder, codes, 4, out, 40),
             irs::fsst12::kCorrupt);

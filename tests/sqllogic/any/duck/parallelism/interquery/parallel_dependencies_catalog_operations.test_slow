@@ -1,0 +1,74 @@
+control substitution on
+
+# description: Test concurrent dependencies with catalog operations
+
+# Both engines support FROM-first reads while a concurrent DROP invalidates the schema.
+concurrentloop threadid 0 11
+
+loop x 0 100
+
+onlyif threadid=0
+statement maybe already exists
+CREATE SCHEMA s1
+
+onlyif threadid=0
+statement maybe (?i)(a dependency was created after the transaction started|does not exist|conflict|could not serialize access|another transaction|deleted|dropped)
+DROP SCHEMA s1 CASCADE
+
+endloop
+
+loop x 0 100
+
+onlyif threadid>0
+statement maybe (?i)(already exists|does not exist|not found|conflict|could not serialize access|another transaction|deleted|dropped)
+CREATE TABLE s1.tbl${threadid}(i INTEGER)
+
+onlyif threadid>0
+statement maybe (?i)(already exists|does not exist|not found|conflict|could not serialize access|another transaction|deleted|dropped)
+INSERT INTO s1.tbl${threadid} VALUES (1), (2), (3), (4), (5)
+
+onlyif threadid>0
+statement maybe (?i)(already exists|does not exist|not found|conflict|could not serialize access|another transaction|deleted|dropped)
+CREATE VIEW s1.view${threadid} AS SELECT 42
+
+onlyif threadid>0
+statement error (?i)(does not exist|not found)
+FROM s1.tbl;
+
+onlyif threadid>0
+statement error (?i)(does not exist|not found)
+FROM s1.view;
+
+# The unnumbered names above always miss. Also read this worker's table and view.
+onlyif threadid>0
+statement maybe (?i)(does not exist|not found|conflict|could not serialize access|another transaction|deleted|dropped)
+FROM s1.tbl${threadid};
+
+onlyif threadid>0
+statement maybe (?i)(does not exist|not found|conflict|could not serialize access|another transaction|deleted|dropped)
+FROM s1.view${threadid};
+
+endloop
+
+endloop
+
+statement ok
+DROP SCHEMA IF EXISTS s1 CASCADE;
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE TABLE s1.tbl(i INTEGER);
+
+statement ok
+INSERT INTO s1.tbl VALUES (42);
+
+statement ok
+CREATE VIEW s1.view AS FROM s1.tbl;
+
+query
+FROM s1.view;
+----
+i
+42

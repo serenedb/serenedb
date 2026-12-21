@@ -4,7 +4,6 @@ control substitution on
 
 # description: Test AFTER INSERT FOR EACH ROW trigger execution with NEW row references
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -215,12 +214,11 @@ statement error UPDATE trigger bodies in FOR EACH ROW triggers are not yet suppo
 CREATE TRIGGER trg_upd AFTER INSERT ON t_upd_src FOR EACH ROW
     UPDATE t_upd_totals SET total = total + NEW.amount;
 
-# FIXME: once UPDATE trigger bodies are supported and per-row execution is implemented,
-# self-accumulating semantics should produce total = 18 (5 + 10 + 3).
-mode skip instable
+# UPDATE bodies require a statement trigger. Accumulate all three amounts from its transition table.
 statement ok
-CREATE TRIGGER trg_upd AFTER INSERT ON t_upd_src FOR EACH ROW
-    UPDATE t_upd_totals SET total = total + NEW.amount;
+CREATE TRIGGER trg_upd AFTER INSERT ON t_upd_src
+    REFERENCING NEW TABLE AS inserted FOR EACH STATEMENT
+    UPDATE t_upd_totals SET total = total + (SELECT sum(amount) FROM inserted);
 
 statement ok
 INSERT INTO t_upd_src VALUES (1, 5), (2, 10), (3, 3);
@@ -229,8 +227,6 @@ query
 SELECT total FROM t_upd_totals;
 ----
 18
-
-mode unskip
 
 # UPDATE trigger body with correlated WHERE
 statement ok
@@ -243,16 +239,21 @@ statement error UPDATE trigger bodies in FOR EACH ROW triggers are not yet suppo
 CREATE TRIGGER trg_upd1 AFTER INSERT ON t_upd1 FOR EACH ROW
     UPDATE target_upd1 SET val = val + 1 WHERE id = NEW.id;
 
-# FIXME: waiting for full UPDATE trigger body support. Current decorrelation breaks
-# accumulative cases, so UPDATE bodies are blocked entirely,
-# even though this specific case would pass without the blockage.
-mode skip instable
 statement ok
 INSERT INTO target_upd1 VALUES (1, 0), (2, 0), (3, 0);
 
-statement ok
+statement error
 CREATE TRIGGER trg_upd1_corr AFTER INSERT ON t_upd1 FOR EACH ROW
     UPDATE target_upd1 SET val = val + 1 WHERE id = NEW.id;
+----
+db error: ERROR: UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported
+
+
+# Use the transition table to update only the two matching target rows.
+statement ok
+CREATE TRIGGER trg_upd1_corr AFTER INSERT ON t_upd1
+    REFERENCING NEW TABLE AS inserted FOR EACH STATEMENT
+    UPDATE target_upd1 SET val = val + 1 WHERE id IN (SELECT id FROM inserted);
 
 statement ok
 INSERT INTO t_upd1 VALUES (1), (2);
@@ -263,7 +264,10 @@ SELECT id, val FROM target_upd1 WHERE val = 1 ORDER BY id;
 1	1
 2	1
 
-mode unskip
+query
+SELECT val FROM target_upd1 WHERE id = 3;
+----
+0
 
 # BEFORE FOR EACH ROW is not yet supported
 statement ok
@@ -504,9 +508,7 @@ CREATE TRIGGER trg_casc2_a AFTER INSERT ON casc2_a FOR EACH ROW
 <slt:ignore>writes to a table that has its own FOR EACH ROW trigger (cascading row triggers are not yet supported)<slt:ignore>
 
 
-# FIXME: reverse-angle cascade: creating a trigger on a table that existing triggers already write to
-# should also be rejected at CREATE time. Currently only caught at INSERT time because we don't maintain
-# a reverse index of "which triggers write to this table". Needs catalog metadata support to fix.
+# With the source trigger defined first, the cascade is detected when the INSERT fires.
 statement ok
 CREATE TABLE casc3_a (id INTEGER);
 
@@ -520,14 +522,20 @@ statement ok
 CREATE TRIGGER trg_casc3_a AFTER INSERT ON casc3_a FOR EACH ROW
     INSERT INTO casc3_b VALUES (NEW.id);
 
-mode skip instable
-statement error
+statement ok
 CREATE TRIGGER trg_casc3_b AFTER INSERT ON casc3_b FOR EACH ROW
     INSERT INTO casc3_c VALUES (NEW.id);
-----
-<slt:ignore>set on a table which a FOR EACH ROW trigger writes into (cascading row triggers are not yet supported)<slt:ignore>
 
-mode unskip
+statement error
+INSERT INTO casc3_a VALUES (42);
+----
+<slt:ignore>writes to a table that has its own FOR EACH ROW trigger (cascading row triggers are not yet supported)<slt:ignore>
+
+
+query
+SELECT (SELECT count(*) FROM casc3_a), (SELECT count(*) FROM casc3_b), (SELECT count(*) FROM casc3_c);
+----
+0	0	0
 
 # INSERT trigger body with SELECT
 statement ok

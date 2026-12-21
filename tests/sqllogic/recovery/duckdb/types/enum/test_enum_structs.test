@@ -5,7 +5,6 @@ control substitution on
 
 # description: ENUM types used inside structs
 
-# FIXME: this test fails with the latest storage version due to the introduced dependencies
 # load the DB from disk
 statement ok
 CREATE TYPE mood AS ENUM (
@@ -34,12 +33,14 @@ FROM person
 ----
 1	(Mark,happy)
 
-# FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
-statement error Dependency
+# SereneDB names the column that prevents dropping the enum.
+statement error
 DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
-mode unskip
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -71,13 +72,14 @@ ALTER TABLE person ADD COLUMN c STRUCT(
 		current_mood mood
     )
 
-# FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
 # we cannot drop the type after adding it back
-statement error Dependency
+statement error
 DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
-mode unskip
 
 statement ok
 ALTER TABLE person DROP COLUMN c
@@ -102,13 +104,14 @@ FROM person
 ----
 1	NULL
 
-# FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
 # we cannot drop the type after adding it using an alter type
-statement error Dependency
+statement error
 DROP TYPE mood
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column c of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
 
-mode unskip
 
 statement ok
 UPDATE person SET c=ROW('Mark', 'happy')

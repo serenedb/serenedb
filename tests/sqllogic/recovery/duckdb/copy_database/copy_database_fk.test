@@ -3,8 +3,8 @@ control comparemode duckdb
 
 # description: Test COPY DATABASE with foreign key constraint
 
-# FIXME - this is not working right now - we need to correctly take dependencies into account for COPY FROM DATABASE
-mode skip instable
+control substitution on
+
 statement ok
 CREATE TABLE pk_integers(i INTEGER PRIMARY KEY)
 
@@ -21,8 +21,9 @@ INSERT INTO fk_integers VALUES (1), (2)
 statement ok
 CREATE DATABASE db1;
 
+# The source is the runner's database. SereneDB has no default memory catalog.
 statement ok
-COPY FROM DATABASE memory TO db1
+COPY FROM DATABASE ${__DATABASE__} TO db1
 
 statement ok
 USE db1
@@ -30,12 +31,20 @@ USE db1
 # check foreign key constraint
 statement error
 INSERT INTO fk_integers VALUES (4)
+----
+db error: ERROR: insert or update on table "fk_integers" violates foreign key constraint "fk_integers_j_fkey"
+DETAIL: Key (j)=(4) is not present in table "pk_integers".
+
 
 statement ok
 INSERT INTO fk_integers VALUES (3)
 
 statement error
 DELETE FROM pk_integers WHERE i=3
+----
+db error: ERROR: update or delete on table "pk_integers" violates foreign key constraint "fk_integers_j_fkey" on table "fk_integers"
+DETAIL: Key (i)=(3) is still referenced from table "fk_integers".
+
 
 statement ok
 DELETE FROM fk_integers WHERE j=3
@@ -45,15 +54,35 @@ DELETE FROM pk_integers WHERE i=3
 
 statement error
 UPDATE pk_integers SET i=5 WHERE i=2
+----
+db error: ERROR: update or delete on table "pk_integers" violates foreign key constraint "fk_integers_j_fkey" on table "fk_integers"
+DETAIL: Key (i)=(2) is still referenced from table "fk_integers".
 
+
+# The original assignment to i fails at binding. Repeat it against the actual
+# child key j to exercise the copied foreign key.
 statement error
 UPDATE fk_integers SET i=4 WHERE j=2
+----
+db error: ERROR: Referenced update column i not found in table!
+
+Did you mean: "j"
+
 
 statement error
-UPDATE fk_integers SET i=4 WHERE j=2
+UPDATE fk_integers SET j=4 WHERE j=2
+----
+db error: ERROR: insert or update on table "fk_integers" violates foreign key constraint "fk_integers_j_fkey"
+DETAIL: Key (j)=(4) is not present in table "pk_integers".
+
 
 statement error
 DROP TABLE pk_integers;
+----
+db error: ERROR: cannot drop table pk_integers because other objects depend on it
+DETAIL: constraint fk_integers_j_fkey on table fk_integers depends on table pk_integers
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 statement ok
 DROP TABLE fk_integers;

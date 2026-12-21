@@ -434,6 +434,20 @@ IRS_FORCE_INLINE inline uint32_t WordLength(const WordCodePoints& table,
   return IsWordCodePoint<Letters>(table, cp) ? 4 : 0;
 }
 
+template<bool Letters>
+IRS_NO_INLINE uint64_t LeadWordBits(const WordCodePoints& table,
+                                    const byte_type* p, const byte_type* end,
+                                    uint64_t leads) noexcept {
+  uint64_t word = 0;
+  while (leads != 0) {
+    const auto at = static_cast<uint32_t>(std::countr_zero(leads));
+    leads &= leads - 1;
+    word |= ((uint64_t{1} << WordLength<Letters>(table, p + at, end)) - 1)
+            << at;
+  }
+  return word;
+}
+
 }  // namespace detail
 
 template<bool Letters, typename OnRun, typename Progress = classify::NoProgress>
@@ -465,13 +479,9 @@ IRS_FORCE_INLINE void ForEachAlnumRun(const byte_type* data, size_t size,
     const uint64_t three = sure.three & three_valid;
     uint64_t word =
       carry | two | (two << 1) | three | (three << 1) | (three << 2);
-    uint32_t rest = high & ~cont & ~static_cast<uint32_t>(two | three);
-    while (rest != 0) {
-      const auto at = static_cast<uint32_t>(std::countr_zero(rest));
-      rest &= rest - 1;
-      const uint32_t len =
-        detail::WordLength<Letters>(table, p + at, data + size);
-      word |= ((uint64_t{1} << len) - 1) << at;
+    const uint32_t rest = high & ~cont & ~static_cast<uint32_t>(two | three);
+    if (rest != 0) {
+      word |= detail::LeadWordBits<Letters>(table, p, data + size, rest);
     }
     carry = word >> kBlock;
     return ascii | static_cast<uint32_t>(word);
@@ -530,44 +540,47 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE void ForEachAlnumRun512(
   uint64_t carry = 0;
   const auto word_of =
     [&](const byte_type* p, detail::Block64 v0, auto&& load_next,
-        uint64_t two_valid, uint64_t three_valid)
-      IRS_TARGET_AVX512 IRS_FORCE_INLINE {
-        const detail::Cmp64 digit = (v0 >= uint8_t{'0'}) & (v0 <= uint8_t{'9'});
-        const detail::Block64 folded = v0 | uint8_t{0x20};
-        const detail::Cmp64 alpha =
-          (folded >= uint8_t{'a'}) & (folded <= uint8_t{'z'});
-        const uint64_t ascii =
-          Letters ? simd::MoveMask(alpha) : simd::MoveMask(alpha | digit);
-        const uint64_t high =
-          simd::MoveMask(__builtin_bit_cast(detail::Cmp64, v0) < 0);
-        if (high == 0) {
-          const auto bits = ascii | carry;
-          carry = 0;
-          return bits;
+        uint64_t two_valid,
+        uint64_t three_valid) IRS_TARGET_AVX512 IRS_FORCE_INLINE {
+      const detail::Cmp64 digit = (v0 >= uint8_t{'0'}) & (v0 <= uint8_t{'9'});
+      const detail::Block64 folded = v0 | uint8_t{0x20};
+      const detail::Cmp64 alpha =
+        (folded >= uint8_t{'a'}) & (folded <= uint8_t{'z'});
+      const uint64_t ascii =
+        Letters ? simd::MoveMask(alpha) : simd::MoveMask(alpha | digit);
+      const uint64_t high =
+        simd::MoveMask(__builtin_bit_cast(detail::Cmp64, v0) < 0);
+      if (high == 0) {
+        const auto bits = ascii | carry;
+        carry = 0;
+        return bits;
+      }
+      const uint64_t cont =
+        simd::MoveMask((v0 & uint8_t{0xC0}) == uint8_t{0x80});
+      const auto sure = detail::SureWordLeadsOf(v0, load_next());
+      const uint64_t two = sure.two & two_valid;
+      const uint64_t three = sure.three & three_valid;
+      uint64_t word =
+        carry | two | (two << 1) | three | (three << 1) | (three << 2);
+      uint64_t spill = (two >> 63) | (three >> 63) | (three >> 62);
+      const uint64_t rest = high & ~cont & ~(two | three);
+      if (rest != 0) {
+        const auto last = static_cast<uint32_t>(63 - std::countl_zero(rest));
+        const uint64_t others = rest & ~(uint64_t{1} << last);
+        if (others != 0) {
+          word |= detail::LeadWordBits<Letters>(table, p, data + size, others);
         }
-        const uint64_t cont =
-          simd::MoveMask((v0 & uint8_t{0xC0}) == uint8_t{0x80});
-        const auto sure = detail::SureWordLeadsOf(v0, load_next());
-        const uint64_t two = sure.two & two_valid;
-        const uint64_t three = sure.three & three_valid;
-        uint64_t word =
-          carry | two | (two << 1) | three | (three << 1) | (three << 2);
-        uint64_t spill = (two >> 63) | (three >> 63) | (three >> 62);
-        uint64_t rest = high & ~cont & ~(two | three);
-        while (rest != 0) {
-          const auto at = static_cast<uint32_t>(std::countr_zero(rest));
-          rest &= rest - 1;
-          const uint32_t len =
-            detail::WordLength<Letters>(table, p + at, data + size);
-          const uint64_t bits = (uint64_t{1} << len) - 1;
-          word |= bits << at;
-          if (at + len > kBlock) {
-            spill |= bits >> (kBlock - at);
-          }
+        const uint32_t len =
+          detail::WordLength<Letters>(table, p + last, data + size);
+        const uint64_t bits = (uint64_t{1} << len) - 1;
+        word |= bits << last;
+        if (last + len > kBlock) {
+          spill |= bits >> (kBlock - last);
         }
-        carry = spill;
-        return ascii | word;
-      };
+      }
+      carry = spill;
+      return ascii | word;
+    };
   const auto load = [](const byte_type* at) IRS_TARGET_AVX512 {
     detail::Block64 v;
     std::memcpy(&v, at, sizeof v);

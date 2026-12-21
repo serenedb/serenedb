@@ -90,7 +90,7 @@ On [`BYTEA`](../types/binary.md) values, `LIKE` and `NOT LIKE` compare bytes, as
 
 The pattern mixes `LIKE` wildcards with regular expression operators:
 
-- `_` matches one character and `%` any run of characters, as in `LIKE`.
+- `_` matches one character and `%` any run of characters, line breaks included, as in `LIKE`.
 - `|` separates alternatives, and parentheses group them.
 - `*`, `+`, `?` and `{n}` repeat the item before them, and `[...]` matches one character from a set.
 - `.` is not a wildcard: it matches a period.

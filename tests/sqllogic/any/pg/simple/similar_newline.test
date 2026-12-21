@@ -1,0 +1,53 @@
+query
+SELECT E'a\nb' SIMILAR TO 'a%b' AS percent, E'a\nb' SIMILAR TO 'a_b' AS underscore, E'a\n\nb' SIMILAR TO 'a_b' AS two_chars,
+  E'a\nb' SIMILAR TO 'a[^x]b' AS negated_set, E'a\nb' NOT SIMILAR TO 'a%b' AS negated, E'a\nb' SIMILAR TO 'a#%b' ESCAPE '#' AS escaped;
+----
+percent	underscore	two_chars	negated_set	negated	escaped
+t	t	f	t	f	f
+
+query
+SELECT E'ab\n' SIMILAR TO 'ab' AS trailing, E'ab\ncd' SIMILAR TO 'ab' AS first_line, E'ab\ncd' SIMILAR TO '%cd' AS last_line;
+----
+trailing	first_line	last_line
+f	f	t
+
+query
+SELECT substring(E'x\nfoo\ny' similar '%#"f_o#"%' escape '#') AS part, substring(E'f\no' similar '#"f_o#"' escape '#') = E'f\no' AS newline;
+----
+part	newline
+foo	t
+
+statement ok
+CREATE TABLE similar_newline (id INT, s TEXT, p TEXT);
+
+statement ok
+INSERT INTO similar_newline VALUES (1, E'line one\nline two', 'line%two'), (2, 'line one line two', 'line%two'), (3, E'line one\n', 'line one'),
+  (4, NULL, '%'), (5, E'\n', '_'), (6, 'x', NULL);
+
+query
+SELECT id, s SIMILAR TO 'line%two' AS constant_pattern, s SIMILAR TO p AS column_pattern FROM similar_newline ORDER BY id;
+----
+id	constant_pattern	column_pattern
+1	t	t
+2	t	t
+3	f	f
+4	NULL	NULL
+5	f	t
+6	f	NULL
+
+statement ok
+CREATE VIEW similar_newline_view AS SELECT id FROM similar_newline WHERE s SIMILAR TO '%(two|x)';
+
+query
+SELECT id FROM similar_newline_view ORDER BY id;
+----
+id
+1
+2
+6
+
+statement ok
+DROP VIEW similar_newline_view;
+
+statement ok
+DROP TABLE similar_newline;

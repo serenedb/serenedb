@@ -544,7 +544,7 @@ WHERE svc SIMILAR TO 'front%' GROUP BY sev
 QUERY PLAN
 PROJECTION (est=1) Projections: sev, CAST(#1 AS BIGINT)
   HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: regexp_full_match(svc, '^(?:front.*)$')
+    IRESEARCH_SCAN (est=1) Index: cev_idx; Lookup: search; TsDict: sev; Projections: sdb_inverted_index_term$sev, sdb_inverted_index_term_count$sev; Column Filter: regexp_full_match(svc, '(?s)^(?:front.*)$')
 
 query TI
 SELECT sev, count(*) AS n FROM cev_idx

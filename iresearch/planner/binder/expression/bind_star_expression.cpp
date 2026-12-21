@@ -223,6 +223,14 @@ void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root) {
 		throw BinderException(*root, "Function %s cannot be applied to a star expression", function.FunctionName());
 	}
 	auto &right = function.GetArgumentsMutable()[1];
+	if (function.FunctionName() == "regexp_full_match" &&
+	    right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
+		auto &prefixed = right.GetExpressionMutable()->Cast<FunctionExpression>();
+		if (prefixed.FunctionName() == "||" && prefixed.GetArguments().size() == 2) {
+			auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
+			right = std::move(pattern);
+		}
+	}
 	// `* SIMILAR TO '[regex]'` filters column names by regex (it becomes COLUMNS('[regex]') below), so it
 	// is not the SQL SIMILAR TO predicate the parser translates through similar_to_escape. Undo that
 	// translation here to keep the pattern a regex -- and a constant.

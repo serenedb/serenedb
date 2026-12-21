@@ -381,9 +381,10 @@ UpdateSetInfo:
   type: "std::unique_ptr<UpdateSetInfo>"
   by_value: true
   rules:
+    - UpdateSetClauseList
     - UpdateSetClause
     - UpdateSetTuple
-    - UpdateSetElementList
+    - UpdateSetElement
     - UpdateMatchSetClause
     - UpdateMatchSetInfo
 
@@ -881,6 +882,7 @@ GenericCopyOptionList:
     - CopyOptions
     - CopyOptionList
     - SpecializedOptionList
+    - ExportOptions
     - ExplainOptionList
 
 WindowBoundaryExpressionList:
@@ -1054,6 +1056,7 @@ GenericCopyOption:
   by_value: false
   rules:
     - GenericCopyOption
+    - CopyLegacyOption
     - CopyGenericOption
     - OrderByCopyOption
     - PartitionedByCopyOption
@@ -1090,10 +1093,8 @@ GenericCopyOptionValue:
   rules:
     - GenericCopyOptionValue
     - GenericCopyOptionOrderList
-    - CopyFormatKeyword
-    - CopyBooleanKeyword
-    - CopyVerboseKeyword
     - GenericCopyOptionExpression
+    - GenericCopyOptionKeyword
 
 MacroParameter:
   type: "MacroParameter"
@@ -1992,10 +1993,6 @@ overrides:
   NullsFirstOrLast:
     type: "OrderByNullType"
     default_initializer: "ORDER_DEFAULT"
-  # update.gram
-  UpdateSetElement:
-    type: "std::pair<std::string, std::unique_ptr<ParsedExpression>>"
-    by_value: true
 
 # ---------------------------------------------------------------------------
 # matcher.cpp rule overrides
@@ -2187,6 +2184,7 @@ packrat_memoized_rules:
 excluded_rules:
   # Syntax only: the 'EXTERNAL' 'RESOURCE' keyword pair, shared by every singular form.
   - ExternalResourceKeyword
+  - IndexConcurrently
   # Suggestion-only: exists so autocomplete offers the special SHOW forms as keywords; parsing of e.g.
   # "SHOW databases" resolves through ShowSettingName (the identifier), which the transformer special-cases.
   - ShowSpecialForm

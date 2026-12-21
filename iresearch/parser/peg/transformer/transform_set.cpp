@@ -174,11 +174,13 @@ PEGTransformerFactory::TransformSetStatement(PEGTransformer &transformer,
 	return std::move(set_assignment_or_time_zone);
 }
 
-// SetSchema <- 'SCHEMA' StringLiteral
+// SetSchema <- SettingScope? 'SCHEMA' StringLiteral
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetSchema(PEGTransformer &transformer,
+                                                                   const std::optional<SetScope> &setting_scope,
                                                                    const std::string &string_literal) {
 	auto value = ConstantExpression::String(string_literal);
-	return std::make_unique<SetVariableStatement>("schema", std::move(value), SetScope::AUTOMATIC);
+	return std::make_unique<SetVariableStatement>("schema", std::move(value),
+	                                              setting_scope.value_or(SetScope::AUTOMATIC));
 }
 
 // ZoneLocal <- 'LOCAL'
@@ -203,13 +205,15 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneIdentifier
 	return ConstantExpression::String(identifier.GetIdentifierName());
 }
 
-// SetTimeZone <- 'TIME' 'ZONE' ZoneValue
+// SetTimeZone <- SettingScope? 'TIME' 'ZONE' ZoneValue
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTimeZone(PEGTransformer &transformer,
+                                                                     const std::optional<SetScope> &setting_scope,
                                                                      std::unique_ptr<ParsedExpression> zone_value) {
+	const auto scope = setting_scope.value_or(SetScope::AUTOMATIC);
 	if (zone_value->GetExpressionClass() == ExpressionClass::DEFAULT) {
-		return std::make_unique<ResetVariableStatement>("timezone", SetScope::AUTOMATIC);
+		return std::make_unique<ResetVariableStatement>("timezone", scope);
 	}
-	return std::make_unique<SetVariableStatement>("timezone", std::move(zone_value), SetScope::AUTOMATIC);
+	return std::make_unique<SetVariableStatement>("timezone", std::move(zone_value), scope);
 }
 
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetRole(PEGTransformer &transformer,
@@ -271,7 +275,8 @@ PEGTransformerFactory::TransformStandardAssignment(PEGTransformer &transformer,
 	if (value->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		// SET value cannot be a column reference
 		auto &col_ref = value->Cast<ColumnRefExpression>();
-		value = ConstantExpression::String(col_ref.GetColumnName().GetIdentifierName());
+		value = ConstantExpression::String(col_ref.IsQualified() ? col_ref.ToString()
+		                                                         : col_ref.GetColumnName().GetIdentifierName());
 	} else if (value->GetExpressionClass() == ExpressionClass::DEFAULT) {
 		return std::make_unique<ResetVariableStatement>(set_variable_or_setting.name, set_variable_or_setting.scope);
 	}

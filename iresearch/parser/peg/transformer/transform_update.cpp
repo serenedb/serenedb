@@ -81,20 +81,26 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 	return result;
 }
 
-std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetElementList(
-    PEGTransformer &transformer, std::vector<std::pair<std::string, std::unique_ptr<ParsedExpression>>> update_set_element) {
+std::unique_ptr<UpdateSetInfo>
+PEGTransformerFactory::TransformUpdateSetClauseList(PEGTransformer &transformer,
+                                                    std::vector<std::unique_ptr<UpdateSetInfo>> update_set_clause) {
 	auto result = std::make_unique<UpdateSetInfo>();
-	for (auto &element : update_set_element) {
-		result->columns.emplace_back(std::move(element.first));
-		result->expressions.push_back(std::move(element.second));
+	for (auto &info : update_set_clause) {
+		for (size_t i = 0; i < info->columns.size(); i++) {
+			result->columns.emplace_back(std::move(info->columns[i]));
+			result->expressions.push_back(std::move(info->expressions[i]));
+		}
 	}
 	return result;
 }
 
-std::pair<std::string, std::unique_ptr<ParsedExpression>>
-PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer, const std::string &update_set_column_target,
-                                                 std::unique_ptr<ParsedExpression> expression) {
-	return {update_set_column_target, std::move(expression)};
+std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer,
+                                                                           const std::string &update_set_column_target,
+                                                                           std::unique_ptr<ParsedExpression> expression) {
+	auto result = std::make_unique<UpdateSetInfo>();
+	result->columns.emplace_back(update_set_column_target);
+	result->expressions.push_back(std::move(expression));
+	return result;
 }
 
 std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(PEGTransformer &transformer, const Identifier &column_name,

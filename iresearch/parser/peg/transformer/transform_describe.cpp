@@ -233,6 +233,9 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowAliasedSetting(PE
 
 DescribeTarget PEGTransformerFactory::TransformDescribeStringLiteral(PEGTransformer &transformer,
                                                                      const std::string &string_literal) {
+	if (string_literal.empty()) {
+		throw ParserException("Expected a table name, but got an empty string");
+	}
 	DescribeTarget result;
 	result.is_table_name = true;
 	result.table_name = Identifier(string_literal);

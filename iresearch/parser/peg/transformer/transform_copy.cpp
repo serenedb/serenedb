@@ -43,7 +43,9 @@ void SetCopyOptions(std::unique_ptr<CopyInfo> &info, std::vector<GenericCopyOpti
 				info->parsed_options[option.name] = std::move(row_func);
 			}
 		} else if (option.name == "HEADER" || option.name == "ESCAPE") {
-			if (option.children.empty()) {
+			if (option.expression) {
+				info->parsed_options[option.name] = std::move(option.expression);
+			} else if (option.children.empty()) {
 				info->parsed_options[option.name] = nullptr;
 			} else {
 				info->parsed_options[option.name] = ConstantExpression::FromValue(option.children[0]);
@@ -143,6 +145,7 @@ std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformCopyTable(PEGTransformer &transformer, std::unique_ptr<BaseTableRef> base_table_name,
                                           const std::optional<std::vector<std::string>> &insert_column_list, const bool &from_or_to,
                                           std::unique_ptr<ParsedExpression> copy_file_name,
+                                          const std::optional<GenericCopyOption> &copy_legacy_option,
                                           const std::optional<std::vector<GenericCopyOption>> &copy_options,
                                           std::optional<std::unique_ptr<ParsedExpression>> where_clause) {
 	auto result = std::make_unique<CopyStatement>();
@@ -160,8 +163,14 @@ PEGTransformerFactory::TransformCopyTable(PEGTransformer &transformer, std::uniq
 		info->file_path_expression = std::move(copy_file_name);
 	}
 
+	std::vector<GenericCopyOption> generic_options;
+	if (copy_legacy_option) {
+		generic_options.push_back(*copy_legacy_option);
+	}
 	if (copy_options) {
-		auto generic_options = *copy_options;
+		generic_options.insert(generic_options.end(), copy_options->begin(), copy_options->end());
+	}
+	if (!generic_options.empty()) {
 		SetCopyOptions(info, generic_options);
 	}
 
@@ -176,6 +185,11 @@ PEGTransformerFactory::TransformCopyTable(PEGTransformer &transformer, std::uniq
 	info->format = ResolveCopyFormat(info->format, info->file_path);
 	result->info = std::move(info);
 	return std::move(result);
+}
+
+GenericCopyOption PEGTransformerFactory::TransformCopyLegacyOption(PEGTransformer &transformer, const bool &has_result,
+                                                                   const std::string &string_literal) {
+	return GenericCopyOption("delimiter", Value(string_literal));
 }
 
 bool PEGTransformerFactory::TransformCopyFrom(PEGTransformer &transformer) {

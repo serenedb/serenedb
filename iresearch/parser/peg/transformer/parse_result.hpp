@@ -472,6 +472,7 @@ public:
 	}
 
 	DUCKDB_API std::unique_ptr<ParsedExpression> ToExpression();
+	DUCKDB_API std::string Text() const;
 
 	std::string_view result;
 

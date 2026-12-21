@@ -9,8 +9,9 @@
 namespace duckdb {
 
 std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt(
-    PEGTransformer &transformer, const std::optional<bool> &unique_index, const std::optional<bool> &if_not_exists,
-    const std::optional<Identifier> &index_name, std::unique_ptr<BaseTableRef> base_table_name,
+    PEGTransformer &transformer, const std::optional<bool> &unique_index, const bool &concurrently,
+    const std::optional<bool> &if_not_exists, const std::optional<Identifier> &index_name,
+    std::unique_ptr<BaseTableRef> base_table_name,
     const std::optional<Identifier> &index_type, IndexColumnsDefinition index_columns,
     std::optional<case_insensitive_map_t<std::unique_ptr<ParsedExpression>>> with_list,
     const std::optional<Identifier> &tablespace_clause, std::optional<std::unique_ptr<ParsedExpression>> where_clause) {

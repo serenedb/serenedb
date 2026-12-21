@@ -11,14 +11,14 @@ namespace duckdb {
 std::unique_ptr<SQLStatement>
 PEGTransformerFactory::TransformExportStatement(PEGTransformer &transformer, const std::optional<std::string> &export_source,
                                                 const std::string &string_literal,
-                                                const std::optional<std::vector<GenericCopyOption>> &generic_copy_option_list) {
+                                                const std::optional<std::vector<GenericCopyOption>> &export_options) {
 	auto info = std::make_unique<CopyInfo>();
 	info->file_path = string_literal;
 	info->format = "csv";
 	info->is_from = false;
 
-	if (generic_copy_option_list) {
-		for (const auto &option : *generic_copy_option_list) {
+	if (export_options) {
+		for (const auto &option : *export_options) {
 			if (option.name == "format") {
 				if (option.expression) {
 					throw ParserException(

@@ -183,24 +183,11 @@ PEGTransformerFactory::TransformGenericCopyOptionExpression(PEGTransformer &tran
 	return result;
 }
 
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyFormatKeyword(PEGTransformer &transformer) {
+GenericCopyOptionValue PEGTransformerFactory::TransformGenericCopyOptionKeyword(PEGTransformer &transformer,
+                                                                                const std::string &col_label) {
 	GenericCopyOptionValue result;
 	result.has_value = true;
-	result.expression = ConstantExpression::String("binary");
-	return result;
-}
-
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyBooleanKeyword(PEGTransformer &transformer) {
-	GenericCopyOptionValue result;
-	result.has_value = true;
-	result.expression = ConstantExpression::String("on");
-	return result;
-}
-
-GenericCopyOptionValue PEGTransformerFactory::TransformCopyVerboseKeyword(PEGTransformer &transformer) {
-	GenericCopyOptionValue result;
-	result.has_value = true;
-	result.expression = ConstantExpression::String("verbose");
+	result.expression = std::make_unique<ColumnRefExpression>(Identifier(col_label));
 	return result;
 }
 

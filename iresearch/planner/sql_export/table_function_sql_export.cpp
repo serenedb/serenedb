@@ -1,4 +1,5 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
+#include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -47,7 +48,7 @@ static std::string SQLFunctionCallGuard(const LogicalGet &get, bool has_input) {
 		return "scan_partitions";
 	}
 	{
-		auto name = get.function.GetQualifiedName();
+		const auto &name = get.function.GetQualifiedName();
 		if (name.Catalog().empty()) {
 			return "catalog_identifier";
 		}
@@ -269,7 +270,13 @@ SQLSourceQueryResult LogicalPlanSQLExportHelpers::ReconstructSQLSource(ClientCon
 			                                                     std::make_unique<ColumnRefExpression>(parameter.first),
 			                                                     std::move(exported.GetValue())));
 		}
-		function->function = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
+		auto call = std::make_unique<FunctionExpression>(get.function.GetQualifiedName(), std::move(parameters));
+		auto &name = call->GetQualifiedNameMutable();
+		const auto &system = Catalog::GetSystemCatalog(context);
+		if (name.Catalog() == system.GetName() && name.Schema() == system.GetDefaultSchema()) {
+			name.StripCatalog();
+		}
+		function->function = std::move(call);
 		source = std::move(function);
 	}
 	if (get.at_clause) {

@@ -3,6 +3,7 @@
 #include "iresearch/optimizer/statistics_propagator.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
+#include "iresearch/planner/logical_operator_visitor.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
 #include "iresearch/planner/operator/logical_cross_product.hpp"
@@ -185,10 +186,8 @@ void StatisticsPropagator::PropagateStatistics(LogicalComparisonJoin &join, std:
 			if (stats_left && stats_right && updated_stats_left && updated_stats_right &&
 			    condition.GetLHS().GetExpressionType() == ExpressionType::BOUND_COLUMN_REF &&
 			    condition.GetRHS().GetExpressionType() == ExpressionType::BOUND_COLUMN_REF) {
-				CreateFilterFromJoinStats(join.children[0], condition.LeftReference(), *stats_left,
-				                          *updated_stats_left);
-				CreateFilterFromJoinStats(join.children[1], condition.RightReference(), *stats_right,
-				                          *updated_stats_right);
+				CreateFilterFromJoinStats(join, 0, condition.LeftReference(), *stats_left, *updated_stats_left);
+				CreateFilterFromJoinStats(join, 1, condition.RightReference(), *stats_right, *updated_stats_right);
 
 				// Update join_stats when is already part of the join
 				condition.SetLeftStats(std::move(updated_stats_left));
@@ -375,7 +374,8 @@ std::unique_ptr<NodeStatistics> StatisticsPropagator::PropagateStatistics(Logica
 	return result;
 }
 
-void StatisticsPropagator::CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator> &child, std::unique_ptr<Expression> &expr,
+void StatisticsPropagator::CreateFilterFromJoinStats(LogicalOperator &join, idx_t child_index,
+                                                     std::unique_ptr<Expression> &expr,
                                                      const BaseStatistics &stats_before,
                                                      const BaseStatistics &stats_after) {
 	// Only do this for integral colref's that have stats
@@ -406,18 +406,18 @@ void StatisticsPropagator::CreateFilterFromJoinStats(std::unique_ptr<LogicalOper
 		return;
 	}
 
-	auto filter = std::make_unique<LogicalFilter>();
-	filter->children.emplace_back(std::move(child));
-	child = std::move(filter);
+	LogicalOperatorVisitor::RewriteChild(join, child_index, [&](std::unique_ptr<LogicalOperator> &child) {
+		auto filter = std::make_unique<LogicalFilter>();
+		filter->children.emplace_back(std::move(child));
+		for (auto &filter_expr : filter_exprs) {
+			filter->expressions.emplace_back(std::move(filter_expr));
+		}
 
-	for (auto &filter_expr : filter_exprs) {
-		child->expressions.emplace_back(std::move(filter_expr));
-	}
-
-	// not allowed to let filter pushdown change mark joins to semi joins.
-	// semi joins are potentially slower AND the conversion can ruin column binding information
-	FilterPushdown filter_pushdown(optimizer, false);
-	child = filter_pushdown.Rewrite(std::move(child));
+		// not allowed to let filter pushdown change mark joins to semi joins.
+		// semi joins are potentially slower AND the conversion can ruin column binding information
+		FilterPushdown filter_pushdown(optimizer, false);
+		child = filter_pushdown.Rewrite(std::move(filter));
+	});
 	types_resolved = false;
 	PropagateExpression(expr);
 }

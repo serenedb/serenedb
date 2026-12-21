@@ -2,10 +2,7 @@ control substitution on
 
 # description: Test concurrent table insertions
 
-# Fails with VERIFY_VECTOR=dictionary_expression.
-# The test calls into VerifyFlatVector after emitting a dictionary vector.
-# This is spurious and I cannot reproduce it locally.
-mode skip flaky
+# CREATE OR REPLACE TEMP TABLE must isolate each writer's copy in DuckDB and SereneDB.
 statement ok
 CREATE OR REPLACE TABLE d (x INT, y INT, z INT);
 
@@ -28,3 +25,15 @@ INSERT INTO d SELECT * FROM _tt
 endloop
 
 endloop
+
+# Every writer inserts a seed for each z before duplicating a bounded snapshot.
+query
+SELECT count(*) AS iterations, min(z) AS first_z, max(z) AS last_z,
+       min(seeds) >= 100 AS all_seeds, bool_and(valid) AS valid
+FROM (
+    SELECT z, count(*) AS seeds, bool_and(x = 1 AND y >= 0) AS valid
+    FROM d GROUP BY z
+) t;
+----
+iterations	first_z	last_z	all_seeds	valid
+10	0	9	t	t

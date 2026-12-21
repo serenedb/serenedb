@@ -1,0 +1,13 @@
+# Both engines expose suffix and print its boolean result in PostgreSQL wire format.
+# suffixes of 2^31 bytes or more used to overflow the comparison index
+query
+SELECT suffix(repeat('a', 2147483648), repeat('b', 2147483648)) AS matches
+----
+matches
+f
+
+query
+SELECT suffix(repeat('a', 2147483648), repeat('a', 2147483648)) AS matches
+----
+matches
+t

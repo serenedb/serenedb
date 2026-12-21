@@ -1,0 +1,8 @@
+# description: Test INT Varchar produces same blobs
+
+# DuckDB and SereneDB support BIGNUM. Both return t for a true wire boolean.
+query
+select distinct i::varchar::bignum = i::bignum AS same_value from range(0, 2147483646) t(i);
+----
+same_value
+t

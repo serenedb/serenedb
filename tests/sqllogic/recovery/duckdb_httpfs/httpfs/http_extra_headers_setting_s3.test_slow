@@ -105,3 +105,20 @@ CREATE SECRET extra_http_headers_null (
 
 statement error extra_http_headers value for "X-Secret-Null" must not be NULL
 SELECT * FROM read_csv_auto('s3://test-bucket-public/${__DATABASE__}/extra_http_headers.csv')
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT current_setting('extra_http_headers');
+----
+{}

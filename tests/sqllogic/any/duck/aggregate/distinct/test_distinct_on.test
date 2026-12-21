@@ -131,14 +131,23 @@ SELECT DISTINCT ON (2) i FROM integers
 statement error DISTINCT ON non-integer literal has no effect
 SELECT DISTINCT ON(i, 'literal') i FROM integers
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=true
 
+onlyif duckdb
 query
 SELECT DISTINCT ON(i, 'literal') i FROM integers ORDER BY ALL
 ----
 2
 4
+
+skipif duckdb
+statement error
+SELECT DISTINCT ON(i, 'literal') i FROM integers ORDER BY ALL
+----
+db error: ERROR: DISTINCT ON non-integer literal has no effect.
+
 
 statement error Parameter not supported in DISTINCT ON clause
 PREPARE v1 AS select distinct on (?) 42;

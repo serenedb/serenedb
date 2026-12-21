@@ -383,7 +383,6 @@ createrole_self_grant
 DateStyle
 default_collation
 default_null_order
-default_order
 default_table_access_method
 default_tablespace
 default_transaction_invalidation_policy
@@ -420,7 +419,6 @@ merge_join_threshold
 nested_loop_join_threshold
 null_order
 operator_memory_limit
-order_by_non_integer_literal
 ordered_aggregate_threshold
 partitioned_write_flush_threshold
 partitioned_write_max_open_files

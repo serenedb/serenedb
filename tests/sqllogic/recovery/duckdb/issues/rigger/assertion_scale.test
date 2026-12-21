@@ -20,13 +20,6 @@ CREATE VIEW v0(c0, c1) AS SELECT 888938716, '' FROM t0 GROUP BY t0.rowid, t0.row
 
 # the binder error aborts the transaction all the same (https://github.com/serenedb/serenedb/issues/3574)
 statement error
-SET order_by_non_integer_literal=true
-----
-db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
-
-
-# as above
-statement error
 CREATE VIEW v0(c0, c1) AS SELECT 888938716, '' FROM t0 GROUP BY t0.rowid, t0.rowid, t0.c1 ORDER BY 0.9507538105182436 OFFSET 686929302;
 ----
 db error: ERROR: current transaction is aborted, commands ignored until end of transaction block

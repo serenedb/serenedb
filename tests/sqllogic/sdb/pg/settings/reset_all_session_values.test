@@ -1,8 +1,4 @@
 statement ok
-SET SESSION default_order = 'desc';
-
-
-statement ok
 SET SESSION default_null_order = 'nulls_first';
 
 
@@ -43,7 +39,7 @@ BEGIN;
 
 
 statement ok
-SET SESSION default_order = 'desc';
+SET SESSION default_collation = 'nocase';
 
 
 statement ok

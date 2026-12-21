@@ -382,15 +382,11 @@ The same, descending:
 
 ### `NULL` Order Modifier
 
-By default, SereneDB sorts in ascending order (`ASC`) and puts `NULL` values last (`NULLS LAST`). `DESC` also puts them last. A query written for a PostgreSQL server expects `NULL` values first in `DESC` order: add `NULLS FIRST` or `NULLS LAST` to it, or set `default_null_order` to `NULLS_LAST_ON_ASC_FIRST_ON_DESC`. Two settings change the defaults.
+By default, SereneDB sorts in ascending order (`ASC`) and puts `NULL` values last (`NULLS LAST`). `DESC` also puts them last. A query written for a PostgreSQL server expects `NULL` values first in `DESC` order: add `NULLS FIRST` or `NULLS LAST` to it, or set `default_null_order` to `NULLS_LAST_ON_ASC_FIRST_ON_DESC`.
 
 `default_null_order` sets where `NULL` values go when an `ORDER BY` item doesn't say: `NULLS_FIRST`, `NULLS_LAST`, `NULLS_FIRST_ON_ASC_LAST_ON_DESC` or `NULLS_LAST_ON_ASC_FIRST_ON_DESC`:
 
 <SqlLogicTest id="reference/sql/select/index/orderby_001" />
-
-`default_order` sets the direction of an `ORDER BY` item that doesn't give one, `ASC` or `DESC`:
-
-<SqlLogicTest id="reference/sql/select/index/orderby_002" />
 
 ### Collations
 

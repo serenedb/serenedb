@@ -988,7 +988,7 @@ For a list that is not nested and holds at least one non-`NULL` element, `string
 
 `list_sort` sorts the elements of a list from smallest to largest or the other way round, and lets you choose whether `NULL` values go first or last. It compares values, nested ones included, exactly as `ORDER BY` does.
 
-Without extra arguments, the order is `ASC NULLS LAST`: smallest value first, `NULL` values at the end. The settings `default_order` and `default_null_order` change these defaults, as described under [`NULL` order modifier](../select/index.md#null-order-modifier).
+Without extra arguments, the order is `ASC NULLS LAST`: smallest value first, `NULL` values at the end. The setting `default_null_order` changes the default `NULL` order, as described under [`NULL` order modifier](../select/index.md#null-order-modifier).
 
 `list_sort` takes two optional arguments after the list. The first is the direction, `'ASC'` or `'DESC'`. The second is the place of `NULL` values, `'NULLS FIRST'` or `'NULLS LAST'`.
 

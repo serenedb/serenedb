@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3044
 show-column-names false
 
 # description: Test correct quotes in sqlite_master
@@ -7,10 +6,17 @@ show-column-names false
 statement ok
 CREATE TABLE "a b c"("d e" INTEGER, f INTEGER);
 
+onlyif duckdb
 query
 SELECT * FROM sqlite_master;
 ----
 table	a b c	a b c	0	CREATE TABLE "a b c"("d e" INTEGER, f INTEGER);
+
+skipif duckdb
+query
+SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+----
+a b c	CREATE TABLE public."a b c"("d e" INTEGER, f INTEGER);
 
 statement ok
 DROP TABLE "a b c";
@@ -19,10 +25,17 @@ DROP TABLE "a b c";
 statement ok
 CREATE TABLE "inte""gers"(i INTEGER);
 
+onlyif duckdb
 query
 SELECT * FROM sqlite_master;
 ----
 table	inte"gers	inte"gers	0	CREATE TABLE "inte""gers"(i INTEGER);
+
+skipif duckdb
+query
+SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+----
+inte"gers	CREATE TABLE public."inte""gers"(i INTEGER);
 
 statement ok
 DROP TABLE "inte""gers"
@@ -31,10 +44,17 @@ DROP TABLE "inte""gers"
 statement ok
 CREATE TABLE integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"))
 
+onlyif duckdb
 query
 SELECT * FROM sqlite_master;
 ----
 table	integers	integers	0	CREATE TABLE integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"));
+
+skipif duckdb
+query
+SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+----
+integers	CREATE TABLE public.integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"));
 
 statement ok
 DROP TABLE integers
@@ -43,7 +63,14 @@ DROP TABLE integers
 statement ok
 CREATE TABLE "1a"(a1 INTEGER, a2 INTEGER);
 
+onlyif duckdb
 query
 SELECT * FROM sqlite_master;
 ----
 table	1a	1a	0	CREATE TABLE "1a"(a1 INTEGER, a2 INTEGER);
+
+skipif duckdb
+query
+SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+----
+1a	CREATE TABLE public."1a"(a1 INTEGER, a2 INTEGER);

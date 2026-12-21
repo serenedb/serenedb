@@ -27,7 +27,7 @@
 
 #if defined(__x86_64__)
 #include <cpuid.h>
-#elif defined(__aarch64__)
+#elif defined(__linux__) && defined(__aarch64__)
 #include <elf.h>
 #endif
 

@@ -39,6 +39,7 @@
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
+#include <iresearch/utils/posix.hpp>
 #include <limits>
 #include <span>
 
@@ -465,13 +466,11 @@ void Connection::Configure(const ConnInfo& conninfo) {
     return;
   }
   using Idle =
-    asio_ns::detail::socket_option::integer<IPPROTO_TCP, TCP_KEEPIDLE>;
+    asio_ns::detail::socket_option::integer<IPPROTO_TCP, kTcpKeepIdle>;
   using Interval =
     asio_ns::detail::socket_option::integer<IPPROTO_TCP, TCP_KEEPINTVL>;
   using Count =
     asio_ns::detail::socket_option::integer<IPPROTO_TCP, TCP_KEEPCNT>;
-  using UserTimeout =
-    asio_ns::detail::socket_option::integer<IPPROTO_TCP, TCP_USER_TIMEOUT>;
   auto& socket = _stream->Lowest();
   asio_ns::error_code ignored;
   socket.set_option(asio_ns::socket_base::keep_alive{true}, ignored);
@@ -484,9 +483,13 @@ void Connection::Configure(const ConnInfo& conninfo) {
   if (conninfo.keepalives_count > 0) {
     socket.set_option(Count{conninfo.keepalives_count}, ignored);
   }
+#ifdef TCP_USER_TIMEOUT
+  using UserTimeout =
+    asio_ns::detail::socket_option::integer<IPPROTO_TCP, TCP_USER_TIMEOUT>;
   if (conninfo.tcp_user_timeout > 0) {
     socket.set_option(UserTimeout{conninfo.tcp_user_timeout}, ignored);
   }
+#endif
 }
 
 bool Connection::NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,

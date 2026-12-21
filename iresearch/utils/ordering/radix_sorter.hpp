@@ -341,31 +341,48 @@ class RadixSorter {
     return tied;
   }
 
-  void FixGroups(T* items, T* spare, size_t n, size_t depth, uint32_t shift,
-                 bool same_word, uint32_t levels) {
+  template<typename Visit>
+  void ForEachGroup(const T* items, size_t n, size_t depth, uint32_t shift,
+                    Visit visit) const {
     size_t begin = 0;
     Word group = _keys.Word(items[0], depth) >> shift;
-    const auto finish = [&](size_t end) {
-      const size_t size = end - begin;
-      if (size > 1) {
-        const bool split = same_word && !IsTied(items + begin, size, depth);
-        if (split && size <= tuning::kComparedItems<T>) {
-          SortByComparing(items + begin, size, depth);
-        } else {
-          SortGroup(items + begin, spare + begin, size, items + begin, depth,
-                    split, levels - 1);
-        }
-      }
-    };
     for (size_t i = 1; i < n; ++i) {
       const Word next = _keys.Word(items[i], depth) >> shift;
       if (next != group) {
-        finish(i);
+        visit(begin, i);
         begin = i;
         group = next;
       }
     }
-    finish(n);
+    visit(begin, n);
+  }
+
+  void FixGroups(T* items, T* spare, size_t n, size_t depth, uint32_t shift,
+                 bool same_word, uint32_t levels) {
+    if constexpr (requires { _keys.Prefetch(items, n, depth); }) {
+      if (!same_word && !_keys.Last(items[0], depth) &&
+          _keys.Prefetches(_keys.Next(items[0], depth))) {
+        ForEachGroup(items, n, depth, shift, [&](size_t begin, size_t end) {
+          if (end - begin > 1 && !_keys.Last(items[begin], depth)) {
+            _keys.Prefetch(items + begin, end - begin,
+                           _keys.Next(items[begin], depth));
+          }
+        });
+      }
+    }
+    ForEachGroup(items, n, depth, shift, [&](size_t begin, size_t end) {
+      const size_t size = end - begin;
+      if (size <= 1) {
+        return;
+      }
+      const bool split = same_word && !IsTied(items + begin, size, depth);
+      if (split && size <= tuning::kComparedItems<T>) {
+        SortByComparing(items + begin, size, depth);
+      } else {
+        SortGroup(items + begin, spare + begin, size, items + begin, depth,
+                  split, levels - 1);
+      }
+    });
   }
 
   template<typename Digits>

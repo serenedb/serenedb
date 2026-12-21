@@ -166,6 +166,18 @@ class CachedWord {
     }
   }
 
+  bool Prefetches(size_t depth) const
+    requires requires(const Rows& rows) { rows.Prefetches(depth); }
+  {
+    return _rows.Prefetches(depth);
+  }
+
+  void Prefetch(const WordRow* items, size_t n, size_t depth) const
+    requires requires(const Rows& rows) { rows.Prefetch(items, n, depth); }
+  {
+    _rows.Prefetch(items, n, depth);
+  }
+
   size_t Next(const WordRow& item, size_t depth) const {
     return _rows.Next(item, depth);
   }

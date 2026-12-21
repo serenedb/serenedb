@@ -84,6 +84,14 @@ class KeyPlan {
       _plan->LoadWords(items, n, depth);
     }
 
+    bool Prefetches(size_t depth) const {
+      return _plan->_steps[StepOf(depth)].is_text;
+    }
+
+    void Prefetch(const WordRow* items, size_t n, size_t depth) const {
+      _plan->PrefetchWords(items, n, depth);
+    }
+
     uint64_t Word(uint64_t row, size_t depth) const {
       WordRow item{0, row};
       Load(&item, 1, depth);
@@ -187,16 +195,25 @@ class KeyPlan {
 
   void LoadFromMemory(WordRow* items, size_t n) const {
     constexpr size_t kAtOnce = 64;
-    const Step& step = _steps.front();
-    if (!step.is_text) {
+    if (!_steps.front().is_text) {
       return LoadWords(items, n, 0);
     }
     for (size_t begin = 0; begin < n; begin += kAtOnce) {
       const size_t count = std::min(n - begin, kAtOnce);
-      for (size_t i = 0; i < count; ++i) {
-        __builtin_prefetch(TextOf(step, items[begin + i].row).data());
-      }
+      PrefetchWords(items + begin, count, 0);
       LoadWords(items + begin, count, 0);
+    }
+  }
+
+  void PrefetchWords(const WordRow* items, size_t n, size_t depth) const {
+    const Step& step = _steps[StepOf(depth)];
+    if (!step.is_text) {
+      return;
+    }
+    const size_t at = step.BytesAt(depth);
+    for (size_t i = 0; i < n; ++i) {
+      const std::string_view text = TextOf(step, items[i].row);
+      __builtin_prefetch(text.data() + std::min(at, text.size()));
     }
   }
 

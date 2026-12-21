@@ -1,0 +1,17 @@
+VACUUM (FLUSH_TABLE) customer;
+VACUUM (FLUSH_TABLE) lineitem;
+VACUUM (FLUSH_TABLE) nation;
+VACUUM (FLUSH_TABLE) orders;
+VACUUM (FLUSH_TABLE) part;
+VACUUM (FLUSH_TABLE) partsupp;
+VACUUM (FLUSH_TABLE) region;
+VACUUM (FLUSH_TABLE) supplier;
+SET sdb_compact_target_segments = 8;
+VACUUM (COMPACT_TABLE) customer;
+VACUUM (COMPACT_TABLE) lineitem;
+VACUUM (COMPACT_TABLE) nation;
+VACUUM (COMPACT_TABLE) orders;
+VACUUM (COMPACT_TABLE) part;
+VACUUM (COMPACT_TABLE) partsupp;
+VACUUM (COMPACT_TABLE) region;
+VACUUM (COMPACT_TABLE) supplier;

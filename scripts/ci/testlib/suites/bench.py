@@ -60,8 +60,9 @@ def scale_for(args, bench):
 def _checked(bench, scale):
     if scale == "large":
         scale = bench.large_scale or bench.default_scale
-    if scale not in bench.scales:
-        raise SystemExit(f"{bench.name} has no scale {scale!r}: {', '.join(bench.scales)}")
+    if not bench.has_scale(scale):
+        accepted = ", ".join(bench.scales) + (" or a scale factor" if bench.factor_scale else "")
+        raise SystemExit(f"{bench.name} has no scale {scale!r}: {accepted}")
     return scale
 
 
@@ -164,7 +165,7 @@ def bench_units(ctx, args, skips):
             ids = [c.id for c in bench.cases(setup.head)]
         except (OSError, ValueError, KeyError) as e:
             raise SystemExit(f"{bench.dir}: {e}")
-        cost, timeout = plan(ctx, uid, bench.cost.get(scale, DEFAULT_COST))
+        cost, timeout = plan(ctx, uid, bench.scale_cost(scale) or DEFAULT_COST)
         units.append(Unit(uid, "bench", _run(ctx, setup, bench, scale, uid), cpus=ctx.jobs, mem_gb=ctx.mem_gb,
                           cost=cost, timeout=timeout, members=tuple(f"{uid}:{i}" for i in ids), label=False))
     ctx.bench = setup
@@ -176,7 +177,7 @@ def _log(msg):
 
 
 def _disk_check(setup, bench, scale, work):
-    need = bench.disk_gb.get(scale)
+    need = bench.scale_disk(scale)
     if not need:
         return ""
     data_gb, side_gb = need

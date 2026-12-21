@@ -806,17 +806,18 @@ def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
 def test_every_shipped_benchmark_loads_and_parses_its_cases():
     head = api.Side("head", None, ROOT)
     found = {b.name: b for b in bench.discover(ROOT)}
-    assert {"clickbench", "searchbench", "search-benchmark-game", "vectorbench"} <= found.keys()
+    assert {"clickbench", "searchbench", "search-benchmark-game", "vectorbench", "tpch", "tpcds"} <= found.keys()
     counts = {name: len(b.cases(head)) for name, b in found.items()}
     assert counts["clickbench"] == 43 and counts["searchbench"] == 92 and counts["vectorbench"] >= 3
     assert counts["search-benchmark-game"] > 3 * 10
+    assert counts["tpch"] == 22 and counts["tpcds"] == 99
     assert all(c.title for b in found.values() for c in b.cases(head))
     game = {c.id: c.title for c in found["search-benchmark-game"].cases(head)}
     assert game["count/two-phase-critic"] == '1 query: +"the who" +uk'
     assert game["top_100/bool_and"].startswith('20 queries: +"griffith observatory" +the · ')
     for b in found.values():
-        assert b.default_scale in b.scales and set(b.cost) == set(b.scales) == set(b.disk_gb)
-        assert not b.large_scale or b.large_scale in b.scales
+        assert b.default_scale in b.scales and all(b.scale_cost(s) and b.scale_disk(s) for s in b.scales)
+        assert not b.large_scale or b.has_scale(b.large_scale)
         if isinstance(b, api.SqlBenchmark):
             for _, files in b.phases:
                 for name in files:
@@ -827,12 +828,66 @@ def test_the_large_scale_is_each_benchmarks_own():
     found = {b.name: b for b in bench.discover(ROOT)}
     scale = {name: bench.scale_for(SimpleNamespace(bench_scale=["large"]), b) for name, b in found.items()}
     assert scale["searchbench"] == "1b" and scale["clickbench"] == "full" and scale["vectorbench"] == "10m"
-    assert scale["search-benchmark-game"] == "ci"
+    assert scale["search-benchmark-game"] == "ci" and scale["tpch"] == scale["tpcds"] == "10"
     pinned = SimpleNamespace(bench_scale=["large", "searchbench=smoke"])
     assert bench.scale_for(pinned, found["searchbench"]) == "smoke"
     assert bench.scale_for(pinned, found["clickbench"]) == "full"
     with pytest.raises(SystemExit, match="no scale 'huge'"):
         bench.scale_for(SimpleNamespace(bench_scale=["huge"]), found["clickbench"])
+
+
+def test_a_tpc_scale_is_any_scale_factor():
+    found = {b.name: b for b in bench.discover(ROOT)}
+    tpch = found["tpch"]
+    assert bench.scale_for(SimpleNamespace(bench_scale=["ci", "tpch=2.5"]), tpch) == "2.5"
+    assert tpch.scale_params("2.5") == 2.5 and tpch.scale_params("smoke") == 0.01
+    assert tpch.scale_cost("10") > tpch.scale_cost("ci") and tpch.scale_disk("10") == pytest.approx((4.0, 15.0))
+    for bad in ("0", "-1", "nan", "huge"):
+        with pytest.raises(SystemExit, match=f"no scale '{bad}': smoke, ci or a scale factor"):
+            bench.scale_for(SimpleNamespace(bench_scale=[f"tpch={bad}"]), tpch)
+    with pytest.raises(SystemExit, match="no scale '10'"):
+        bench.scale_for(SimpleNamespace(bench_scale=["clickbench=10"]), found["clickbench"])
+
+
+def test_tpc_data_is_generated_in_parts_and_every_part_is_loaded(tmp_path):
+    found = {b.name: b for b in bench.discover(ROOT)}
+    calls = []
+
+    class Env:
+        params = 25.0
+
+        def shell(self, sql, cwd):
+            calls.append(sql)
+            for statement in sql.split("; ")[1:]:
+                Path(statement.split("'")[1]).write_text("")
+
+        def prepared(self, name, build):
+            (tmp_path / name).mkdir()
+            build(tmp_path / name)
+            return tmp_path / name
+
+    tpch, tpcds = found["tpch"], found["tpcds"]
+    tpch.prepare(Env())
+    assert [c.split("; ")[0] for c in calls] == [f"CALL dbgen(sf=25, children=3, step={i})" for i in range(3)]
+    assert all(c.count("; COPY ") == len(tpch.tables()) == 8 for c in calls)
+    assert tpch.substitutions(None)["lineitem"].count("lineitem.parquet") == 3 and len(tpch.inputs(None)) == 24
+    calls.clear()
+    tmp_path = tmp_path / "ds"
+    tmp_path.mkdir()
+    tpcds.prepare(Env())
+    assert len(calls) == 1 and calls[0].startswith("CALL dsdgen(sf=25); COPY ") and len(tpcds.tables()) == 24
+
+
+def test_tpc_cases_are_the_queries_the_generators_are_built_with():
+    head = api.Side("head", None, ROOT)
+    found = {b.name: b for b in bench.discover(ROOT)}
+    tpch = {c.id: c for c in found["tpch"].cases(head)}
+    assert list(tpch) == [f"Q{i:02d}" for i in range(1, 23)]
+    assert tpch["Q01"].check == "sorted" and tpch["Q03"].check == "count"
+    assert tpch["Q01"].sql == (ROOT / "third_party" / "dbgen" / "queries" / "q01.sql").read_text().strip().rstrip(";")
+    tpcds = {c.id: c for c in found["tpcds"].cases(head)}
+    assert list(tpcds) == [f"Q{i:02d}" for i in range(1, 100)]
+    assert sum(c.check == "count" for c in tpcds.values()) == 84
 
 
 def test_the_trigger_offers_a_box_per_benchmark():

@@ -550,7 +550,8 @@ LogicalType PEGTransformerFactory::TransformSetofType(PEGTransformer &transforme
 
 // StringLiteral <- '\'' [^\']* '\''
 std::string PEGTransformerFactory::TransformStringLiteral(PEGTransformer &transformer, ParseResult &parse_result) {
-	return parse_result.Cast<StringLiteralParseResult>().Text();
+	auto &string_literal_pr = parse_result.Cast<StringLiteralParseResult>();
+	return std::string(string_literal_pr.result);
 }
 
 Identifier PEGTransformerFactory::TransformConstraintName(PEGTransformer &transformer,

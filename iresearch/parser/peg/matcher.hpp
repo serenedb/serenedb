@@ -576,6 +576,7 @@ public:
 	std::string_view Lower(std::string_view text);
 	std::string_view Upper(std::string_view text);
 	std::string_view Unquote(std::string_view body, char quote);
+	std::string_view Unescape(std::string_view body);
 	char *AllocateText(idx_t capacity) {
 		return char_ptr_cast(arena.Allocate(capacity));
 	}

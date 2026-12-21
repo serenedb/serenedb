@@ -48,7 +48,7 @@ std::string QualifiedTableName(PEGTransformer &transformer, ParseResult &qname_p
 // literal is parsed here so the value travels typed; a bad literal is a parse
 // error (sqlstate diverges from PG's 22007, which is accepted).
 int64_t TransformValidUntil(ParseResult &opt) {
-	const auto literal = opt.Cast<ListParseResult>().GetChild(2).Cast<StringLiteralParseResult>().Text();
+	const auto literal = opt.Cast<ListParseResult>().GetChild(2).Cast<StringLiteralParseResult>().result;
 	timestamp_t parsed;
 	if (Timestamp::TryConvertTimestamp(literal.data(), literal.size(), parsed,
 	                                   /*use_offset=*/true) != TimestampCastResult::SUCCESS) {
@@ -102,14 +102,14 @@ optional_ptr<const RoleOptionKeyword> RoleOptionOf(ParseResult &option, bool &on
 	return named == std::end(ROLE_OPTIONS) ? nullptr : named;
 }
 
-std::string TransformPassword(ParseResult &opt) {
+std::string_view TransformPassword(ParseResult &opt) {
 	auto &list = opt.Cast<ListParseResult>();
 	auto &encryption = list.Child<OptionalParseResult>(0);
 	if (encryption.HasResult() && absl::EqualsIgnoreCase(FirstKeyword(encryption.GetResult()).keyword, "UNENCRYPTED")) {
 		throw NotImplementedException({{"hint", "Remove UNENCRYPTED to store the password in encrypted form instead."}},
 		                              "UNENCRYPTED PASSWORD is no longer supported");
 	}
-	return list.GetChild(2).Cast<StringLiteralParseResult>().Text();
+	return list.GetChild(2).Cast<StringLiteralParseResult>().result;
 }
 
 // An optional OptionBool ('TRUE'/'FALSE') child of a member option. Returns a

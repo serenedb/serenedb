@@ -52,11 +52,22 @@ Local paths and `s3://` URLs (via httpfs) both work, as do **globs** (`'…/*.pa
 
 ## How it works
 
+The examples below search three log lines. The setup writes them to a Parquet file and a CSV file in the server's `/tmp` directory; run it in an empty database, and every example on the page runs in order:
+
+<details>
+<summary>Setup: sample files</summary>
+
+<SqlLogicTest id="search/files-and-data-lakes/setup" />
+
+</details>
+
 Define a view over the reader, then create the index on the view. The reader's row identity (`file_row_number`, byte offset or a `(file_index, position)` pair for globs) is detected automatically — no `WITH (pk = ...)` needed:
 
 <SqlLogicTest id="search/files-and-data-lakes/example_001" />
 
-Local files work the same way:
+Files on S3 work the same way, and a glob reads a whole partitioned dataset: `read_parquet('s3://my-bucket/logs/2025/*.parquet')`.
+
+CSV files work the same way, and so does a local glob such as `read_csv('/data/logs/*.csv')`:
 
 <SqlLogicTest id="search/files-and-data-lakes/example_002" />
 

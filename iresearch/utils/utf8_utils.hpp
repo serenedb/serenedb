@@ -82,7 +82,7 @@ constexpr Lead ClassifyLead(uint8_t lead) noexcept {
   return {1, 0xFF, 0x00};
 }
 
-inline constexpr size_t kSimdAsciiBytes = 256;
+inline constexpr size_t kSimdAsciiBytes = 1024;
 inline constexpr size_t kShortAsciiBytes = 64;
 
 inline size_t AsciiPrefix(const char* s, size_t len) noexcept {

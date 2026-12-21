@@ -370,7 +370,7 @@ TEST(utf8_utils_test, general_category_of_the_last_code_points) {
 }
 
 TEST(utf8_utils_test, ascii_every_length_and_position) {
-  for (size_t size = 0; size <= 600; ++size) {
+  for (size_t size = 0; size <= irs::utf8_utils::kSimdAsciiBytes + 64; ++size) {
     std::vector<char> text(size);
     for (size_t i = 0; i < size; ++i) {
       text[i] = static_cast<char>(1 + i % 127);

@@ -19,7 +19,15 @@ relation	schema
 t	t
 
 
-statement error
+skipif postgres
+statement error (22023)
+SELECT acldefault('x', 'postgres'::regrole::oid)
+----
+db error: ERROR: unrecognized object type abbreviation: x
+
+
+onlyif postgres
+statement error (XX000)
 SELECT acldefault('x', 'postgres'::regrole::oid)
 ----
 db error: ERROR: unrecognized object type abbreviation: x

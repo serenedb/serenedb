@@ -17,8 +17,6 @@ namespace duckdb {
 
 SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                   OperatorSourceInput &input) const {
-	// The 4 grammar forms are accepted at parse time. `CONNECT LOCAL` and bare `CONNECT` stay as
-	// per-form NotImplementedException placeholders and get swapped in by follow-up PRs.
 	if (info->target_is_local) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("CONNECT LOCAL is not yet implemented"));
 	}

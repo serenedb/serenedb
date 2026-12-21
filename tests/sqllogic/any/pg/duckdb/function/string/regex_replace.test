@@ -56,8 +56,19 @@ HELLO
 world
 
 # we cannot use non-constant options (currently)
-statement error
+onlyif postgres
+statement error (22023)
 SELECT regexp_replace(v, 'h.*', 'world', v) FROM test ORDER BY v
+----
+db error: ERROR: invalid regular expression option: "h"
+
+
+skipif postgres
+statement error (42P10)
+SELECT regexp_replace(v, 'h.*', 'world', v) FROM test ORDER BY v
+----
+db error: ERROR: The "options" argument in function "regexp_replace" must be a constant expression
+
 
 # this used to fail as it should but lets make sure it still fails
 # serened words this error as DuckDB does

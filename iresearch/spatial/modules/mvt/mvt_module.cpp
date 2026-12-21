@@ -969,10 +969,7 @@ struct ST_AsMVT {
 
 				if (valid_property_types.find(type.id()) == valid_property_types.end()) {
 					auto type_name = type.ToString();
-					throw InvalidInputException("ST_AsMVT: property column \"%s\" has unsupported type \"%s\"\n"
-					                            "Only the following property types are supported: VARCHAR, FLOAT, "
-					                            "DOUBLE, INTEGER, BIGINT, BOOLEAN",
-					                            name.c_str(), type_name.c_str());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ST_AsMVT: property column \"", name.GetIdentifierName(), "\" has unsupported type \"", type_name, "\"\nOnly the following property types are supported: VARCHAR, FLOAT, DOUBLE, INTEGER, BIGINT, BOOLEAN"));
 				}
 				result->tag_names.emplace_back(name);
 			}

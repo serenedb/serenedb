@@ -120,7 +120,12 @@ SELECT (SELECT MAX(add(i1.a, a)) FROM integers) FROM integers i1
 82
 
 # parameter expression
-statement error
+skipif pg-wire-extended
+statement error (42P02)
+CREATE MACRO prep(x) AS ?+1
+
+onlyif pg-wire-extended
+statement error expected 1 parameters but got 0
 CREATE MACRO prep(x) AS ?+1
 
 # prepared statements

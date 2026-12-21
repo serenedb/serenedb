@@ -309,7 +309,11 @@ std::optional<string_t> VariantJSONWriter::Into(StringHeap &target, idx_t blob_s
 	const bool written = JSONWriteToHeap(target, 2 * blob_size, writer, result, [&]() {
 		try {
 			visit();
-		} catch (SerializationException &) {
+		} catch (const irs::SqlException &ex) {
+			const auto code = ex.Error().errcode;
+			if (code != ERRCODE_CHARACTER_NOT_IN_REPERTOIRE && code != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			return false;
 		}
 		return true;

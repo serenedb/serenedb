@@ -165,8 +165,11 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input,
 			// use our error message.
 			try {
 				return BindToUnionMemberCast(input, source, target);
-			} catch (ConversionException &_) {
-			};
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode != ERRCODE_CANNOT_COERCE) {
+					throw;
+				}
+			}
 			// no matching member tag found in the target set
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
 			                ERR_MSG("Type ", source.ToString(), " can't be cast as ", target.ToString(), ". The member ",

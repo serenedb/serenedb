@@ -134,8 +134,10 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 				addDirectory(markdown_path);
 				return;
 			}
-		} catch (const NotImplementedException &) {
-			// File system doesn't support directory existence checking
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 		}
 
 		if (ignore_errors) {
@@ -183,8 +185,10 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 			} else {
 				context.WarnUser(absl::StrCat("Skipped ", file.path, ", it does not exist"));
 			}
-		} catch (const NotImplementedException &) {
-			// File system doesn't support file existence checking, assume it exists
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			markdown_files.push_back(std::move(file));
 		}
 	}
@@ -204,7 +208,10 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, c
 		if (!fs.HasGlob(pattern)) {
 			return result;
 		}
-	} catch (const NotImplementedException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 		return result;
 	}
 
@@ -216,7 +223,10 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, c
 			if (!directory && supports_directory_exists) {
 				try {
 					directory = fs.DirectoryExists(file.path);
-				} catch (const NotImplementedException &) {
+				} catch (const irs::SqlException &ex) {
+					if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+						throw;
+					}
 					supports_directory_exists = false;
 				}
 			}
@@ -224,8 +234,10 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, c
 				result.push_back(std::move(file));
 			}
 		}
-	} catch (const NotImplementedException &) {
-		// No glob support
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 	}
 	absl::c_sort(result);
 	return result;
@@ -289,7 +301,10 @@ std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext 
 	bool is_glob_pattern = false;
 	try {
 		is_glob_pattern = fs.HasGlob(table_name);
-	} catch (const NotImplementedException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 	}
 
 	std::vector<std::unique_ptr<ParsedExpression>> children;

@@ -140,11 +140,10 @@ class Upload {
   void BeginWrite();
   std::unique_ptr<Buffered> BeginFinalize(bool& done);
   void Release();
-  void Latch(duckdb::ErrorData error, bool ambiguous)
-    ABSL_LOCKS_EXCLUDED(_mutex);
-  void LatchLocked(std::shared_ptr<const duckdb::ErrorData> error,
-                   bool ambiguous) ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
-  [[noreturn]] void Fail(duckdb::ErrorData error, bool ambiguous);
+  void Latch(duckdb::ErrorData error) ABSL_LOCKS_EXCLUDED(_mutex);
+  void LatchLocked(std::shared_ptr<const duckdb::ErrorData> error)
+    ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
+  [[noreturn]] void Fail(duckdb::ErrorData error);
   std::string ClaimCleanup() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   void RunCleanup(const std::string& upload) noexcept;
   [[noreturn]] static void Throw(const Failure& failure);

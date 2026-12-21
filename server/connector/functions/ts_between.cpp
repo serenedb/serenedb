@@ -159,7 +159,7 @@ RangeArgs ParseRangeArgs(const duckdb::BoundFunctionExpression& func) {
   for (size_t i = 0; i < 2; ++i) {
     const auto* val = TryGetConstant(*func.GetChildren()[i]);
     if (!val) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                       ERR_MSG("ts_between bound ", i, " must be a constant"),
                       ERR_HINT(kSyntaxHint));
     }
@@ -209,7 +209,7 @@ void FromHalfRange(BoolTarget parent, const FilterContext& ctx,
   SDB_ASSERT(func.GetChildren().size() == 1);
   const auto* bound_val = TryGetConstant(*func.GetChildren()[0]);
   if (!bound_val) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG(label, " bound must be a constant"),
                     ERR_HINT(kSyntaxHint));
   }

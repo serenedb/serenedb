@@ -572,13 +572,13 @@ bool RefreshSecret(duckdb::ClientContext& context,
     return true;
   } catch (std::exception& ex) {
     duckdb::ErrorData error{ex};
-    throw duckdb::Exception(
-      error.Type(),
+    auto message =
       absl::StrCat("Exception thrown while trying to refresh secret ",
                    duckdb::SQLQuotedIdentifier::ToString(secret.GetName()),
                    ". To fix this, please recreate or remove the secret and "
                    "try again. Error: '",
-                   error.Message(), "'"));
+                   error.Message(), "'");
+    THROW_SQL_ERROR(ERR_CODE(error.Code()), ERR_MSG(std::move(message)));
   }
 }
 

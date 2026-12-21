@@ -40,3 +40,19 @@ SELECT 42=error('hello world')
 
 statement error (P0001) hello world
 SELECT error('hello world') IS NULL
+
+skipif duckdb
+statement error (P0002) no row
+SELECT error('no row', 'P0002')
+
+skipif duckdb
+statement error (P0001) null code
+SELECT error('null code', NULL)
+
+skipif duckdb
+statement error (42704) unrecognized exception condition
+SELECT error('boom', 'p0001')
+
+skipif duckdb
+statement error (42704) unrecognized exception condition
+SELECT error('boom', 'P00010')

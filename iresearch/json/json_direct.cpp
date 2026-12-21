@@ -422,16 +422,18 @@ void JsonDirectDecoder::Grow(idx_t id) {
 	}
 }
 
-bool JsonDirectDecoder::Fail(std::string message) {
+bool JsonDirectDecoder::Fail(std::string message, int sqlstate) {
 	if (keep_going) {
 		if (!failed) {
 			failed = true;
 			first_error = std::move(message);
 			first_error_row = current_row;
+			first_error_sqlstate = sqlstate;
 		}
 		return true;
 	}
 	options.error_message = std::move(message);
+	first_error_sqlstate = sqlstate;
 	conversion = true;
 	return false;
 }
@@ -1135,7 +1137,10 @@ bool JsonDirectDecoder::Value(JsonDirectKind kind, data_ptr_t data, ValidityMask
 	}
 	validity.SetInvalid(row);
 	if (strict) {
-		return Fail(CastStringExceptionText(ErrorValue(value), column_type.ToString()));
+		const bool number_out_of_range =
+		    shape == JsonShape::SCALAR && scalar.kind != JsonScalar::Kind::BOOLEAN && column_type.IsNumeric();
+		return Fail(CastStringExceptionText(ErrorValue(value), column_type.ToString()),
+		            number_out_of_range ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE : ERRCODE_INVALID_PARAMETER_VALUE);
 	}
 	return shape == JsonShape::OBJECT || shape == JsonShape::ARRAY ? !ValidateJSONValue(value) : true;
 }
@@ -1161,7 +1166,7 @@ bool JsonDirectDecoder::StringValue(JsonDirectKind kind, data_ptr_t data, Validi
 	}
 	validity.SetInvalid(row);
 	if (options.strict_cast) {
-		return Fail(CastStringExceptionText(error_text(), column_type.ToString()));
+		return Fail(CastStringExceptionText(error_text(), column_type.ToString()), ERRCODE_INVALID_PARAMETER_VALUE);
 	}
 	return true;
 }

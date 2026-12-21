@@ -39,7 +39,8 @@ idx_t IcebergPositionalDeleteFilter::Filter(row_t start_row_index, idx_t count, 
 	using namespace roaring::api;
 	std::unique_ptr<roaring64_iterator_t, RoaringIteratorFree> deleted(roaring64_iterator_create(data->invalid_rows.get()));
 	if (!deleted) {
-		throw OutOfMemoryException("Failed to allocate Iceberg positional delete iterator");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Failed to allocate Iceberg positional delete iterator\n\n", OUT_OF_MEMORY_HINT));
 	}
 	roaring64_iterator_move_equalorlarger(deleted.get(), start);
 	constexpr idx_t BATCH_SIZE = 256;

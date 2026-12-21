@@ -21,7 +21,7 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex &op) {
 			return Make<PhysicalDummyScan>(op.types, op.estimated_cardinality);
 		}
 		if (op.info->on_conflict != OnCreateConflict::REPLACE_ON_CONFLICT) {
-			throw CatalogException::EntryAlreadyExists(entry->type, op.info->GetIndexName());
+			THROW_SQL_ERROR_FROM_DATA(EntryAlreadyExistsError(entry->type, op.info->GetIndexName()));
 		}
 		if (entry->type != CatalogType::INDEX_ENTRY) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),

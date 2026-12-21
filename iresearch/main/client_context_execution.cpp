@@ -90,7 +90,7 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 			error = ErrorData(ex);
 			ProcessError(error, active_query->query);
 			success = false;
-			invalidate_transaction = ErrorInvalidatesTransaction(error.Type());
+			invalidate_transaction = ErrorInvalidatesTransaction(error.Code());
 			previous_error = &error;
 		}
 	}
@@ -123,7 +123,7 @@ ErrorData ClientContext::EndQueryInternal(ClientContextLock &lock, bool success,
 		}
 	} catch (std::exception &ex) {
 		error = ErrorData(ex);
-		if (Exception::InvalidatesDatabase(error.Type()) || error.Type() == ExceptionType::INTERNAL) {
+		if (error.IsInternal()) {
 			auto &db_inst = DatabaseInstance::GetDatabase(*this);
 			ValidChecker::Invalidate(db_inst, error.RawMessage());
 		}
@@ -368,7 +368,7 @@ QueryResultState ClientContext::ExecuteTaskInternal(ClientContextLock &lock, Bas
 		// IsInterrupted() rather than InterruptCheck(): we must not enforce query_deadline here.
 		// Skip when the executor already has an error: ExecuteTask rethrows that with its original type.
 		if (IsInterrupted() && !active_query->executor->HasError()) {
-			throw InterruptException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 		}
 		auto state = active_query->executor->ExecuteTask(std::move(on_reschedule_arg));
 		UpdateProgressInternal(state);
@@ -398,17 +398,16 @@ void ClientContext::StopReadingProgressInternal() {
 
 QueryResultState ClientContext::FailQueryInternal(ClientContextLock &lock, BaseQueryResult &result, ErrorData error) {
 	bool invalidate_transaction = true;
-	if (error.Type() == ExceptionType::INTERRUPT) {
+	if (error.Code() == ERRCODE_QUERY_CANCELED) {
 		auto &executor = *active_query->executor;
 		if (executor.HasError()) {
 			// Interrupted by an exception caused in a worker thread
 			error = executor.GetError();
-			invalidate_transaction = ErrorInvalidatesTransaction(error.Type());
+			invalidate_transaction = ErrorInvalidatesTransaction(error.Code());
 		}
-	} else if (!ErrorInvalidatesTransaction(error.Type())) {
+	} else if (!ErrorInvalidatesTransaction(error.Code())) {
 		invalidate_transaction = false;
-	} else if (Exception::InvalidatesDatabase(error.Type()) || error.Type() == ExceptionType::INTERNAL) {
-		// fatal exceptions invalidate the entire database
+	} else if (error.IsInternal()) {
 		auto &db_instance = DatabaseInstance::GetDatabase(*this);
 		ValidChecker::Invalidate(db_instance, error.RawMessage());
 	}

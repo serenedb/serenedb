@@ -31,10 +31,6 @@ constexpr idx_t kFooterReadBytes = 64 * 1024;
 //! A remote request costs a round trip, which is worth about this many bytes of transfer
 constexpr idx_t kRemoteCoalesceGapBytes = 1024 * 1024;
 
-IOException UnexpectedToken(uint32_t token) {
-	return IOException(absl::StrCat("Expected continuation token (0xFFFFFFFF) but got ", token));
-}
-
 //! Whether bytes end with the magic that closes every file, which a cut file lacks
 bool EndsWithMagic(const_data_ptr_t end) {
 	return std::memcmp(end - kArrowIPCFileMagicSize, kArrowIPCFileMagic, kArrowIPCFileMagicSize) == 0;
@@ -175,7 +171,10 @@ std::unique_ptr<ArrowIpcFooter> IPCFileStreamReader::DecodeFooter(IpcBytes windo
 	const auto footer_size = window.size - kArrowIPCFileFooterTailSize;
 	try {
 		return std::make_unique<ArrowIpcFooter>(ArrowIpcDecodeFooter(window.data, footer_size));
-	} catch (IOException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+			throw;
+		}
 		return nullptr;
 	}
 }
@@ -238,7 +237,10 @@ bool IPCFileStreamReader::TryIndexStream() {
 		header = view(offset, size);
 		try {
 			scratch = ArrowIpcMessage::Parse(header + sizeof(prefix), size - sizeof(prefix));
-		} catch (IOException &) {
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+				throw;
+			}
 			return false;
 		}
 		return true;
@@ -278,7 +280,10 @@ bool IPCFileStreamReader::TryIndexStream() {
 			try {
 				lengths.push_back(static_cast<idx_t>(
 				    decoder->CountedLength(scratch, ArrowIpcBody {nullptr, nullptr, body_size}, count_column)));
-			} catch (IOException &) {
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+					throw;
+				}
 				counted = false;
 			}
 		} else {
@@ -394,7 +399,10 @@ bool IPCFileStreamReader::ProjectedRanges(const_data_ptr_t base, idx_t body_size
 		std::vector<std::pair<idx_t, idx_t>> spans;
 		try {
 			decoder->ColumnRanges(message, projected_columns, spans);
-		} catch (IOException &) {
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+				throw;
+			}
 			return false;
 		}
 		for (auto &span : spans) {
@@ -517,7 +525,9 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
 		while (done < size) {
 			const auto got = host->Read(char_ptr_cast(target + done), size - done, read_offset + done);
 			if (got == 0 && (host->End().IsValid() || !host->Live())) {
-				throw SerializationException("not enough data in file to deserialize result");
+				ran_out = true;
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("not enough data in file to deserialize result"));
 			}
 			done += got;
 		}
@@ -538,7 +548,8 @@ void IPCFileStreamReader::SequentialRead(data_ptr_t target, idx_t size) {
 	const auto got = read_ahead->Read(char_ptr_cast(target), size, read_offset);
 	read_offset += got;
 	if (got < size) {
-		throw SerializationException("not enough data in file to deserialize result");
+		ran_out = true;
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("not enough data in file to deserialize result"));
 	}
 }
 
@@ -553,7 +564,9 @@ void IPCFileStreamReader::SequentialSeek(idx_t location) {
 	}
 	if (read_ahead) {
 		if (location > file_reader.FileSize()) {
-			throw SerializationException("not enough data in file to deserialize result");
+			ran_out = true;
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("not enough data in file to deserialize result"));
 		}
 		read_offset = location;
 	} else {
@@ -799,7 +812,9 @@ std::shared_ptr<void> IPCFileStreamReader::MappedOwner(idx_t begin, idx_t end) c
 bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock &block, const FetchedBlock &fetched) {
 	std::memcpy(&message_prefix, fetched.ptr, sizeof(message_prefix));
 	if (message_prefix.continuation_token != kContinuationToken) {
-		throw UnexpectedToken(message_prefix.continuation_token);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		    ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ", message_prefix.continuation_token));
 	}
 	const auto header_size = DecodeMetadata();
 	if (header_size > static_cast<idx_t>(block.metadata_length)) {
@@ -982,9 +997,14 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 			SequentialRead(reinterpret_cast<data_ptr_t>(&message_prefix.metadata_size),
 			               sizeof(message_prefix.metadata_size));
 		} else if (message_prefix.continuation_token != kContinuationToken) {
-			throw UnexpectedToken(message_prefix.continuation_token);
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			    ERR_MSG("Expected continuation token (0xFFFFFFFF) but got ", message_prefix.continuation_token));
 		}
-	} catch (SerializationException &e) {
+	} catch (const irs::SqlException &) {
+		if (!RanOut()) {
+			throw;
+		}
 		// A stream may stop at a message boundary, but a pipe has no size to compare against
 		if (SequentialOffset() > message_start || message_start < file_reader.FileSize()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
@@ -996,8 +1016,12 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 
 	try {
 		return DecodeMessage();
-	} catch (SerializationException &e) {
-		throw IOException("Arrow IPC stream is truncated, it ends inside a message");
+	} catch (const irs::SqlException &) {
+		if (!RanOut()) {
+			throw;
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Arrow IPC stream is truncated, it ends inside a message"));
 	}
 }
 

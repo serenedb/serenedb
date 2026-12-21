@@ -17,7 +17,7 @@ connection failer
 statement error (40001)
 INSERT INTO bfc VALUES (1);
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: Forced commit failure (debug_force_commit_failure)
 
 
 connection default

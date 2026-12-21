@@ -388,7 +388,8 @@ ClickHouseExchange::ClickHouseExchange(optional_ptr<ClientContext> context,
   if (const auto status = _reader.GetHead().status; status != 200) {
     std::string text(kErrorLimit, '\0');
     text.resize(ReadUpTo(text));
-    Fail(text.empty() ? absl::StrCat("HTTP status ", status) : text);
+    Fail(ERRCODE_FDW_ERROR,
+         text.empty() ? absl::StrCat("HTTP status ", status) : text);
   }
 }
 
@@ -412,16 +413,17 @@ size_t ClickHouseExchange::ReadUpTo(std::span<char> into) {
   return filled;
 }
 
-void ClickHouseExchange::Fail(std::string_view message) {
-  throw IOException("ClickHouse error %s: %s\nSQL: %s", _op,
-                    std::string{Clean(message)}, _sql);
+void ClickHouseExchange::Fail(int code, std::string_view message) {
+  THROW_SQL_ERROR(ERR_CODE(code), ERR_MSG("ClickHouse error ", _op, ": ",
+                                          Clean(message), "\nSQL: ", _sql));
 }
 
 void ClickHouseExchange::Fail(irs::http::Result result) {
   if (result.interrupted) {
-    throw InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG("canceling statement due to user request"));
   }
-  Fail(result.error);
+  Fail(ERRCODE_CONNECTION_FAILURE, result.error);
 }
 
 void ClickHouseExchange::FailWithBody(std::string_view read) {
@@ -429,7 +431,7 @@ void ClickHouseExchange::FailWithBody(std::string_view read) {
   const auto size = text.size();
   text.resize(size + kErrorLimit);
   text.resize(size + ReadUpTo(std::span{text}.subspan(size)));
-  Fail(text);
+  Fail(ERRCODE_FDW_ERROR, text);
 }
 
 void ClickHouseExecute(optional_ptr<ClientContext> context,
@@ -461,7 +463,8 @@ ClickHouseResult::ClickHouseResult(
     _sources{sources},
     _state{std::make_unique<ArrowArrayWrapper>(), context} {
   if (Message() != ArrowIpcMessageType::SCHEMA) {
-    _exchange.Fail("the response has no Arrow schema");
+    _exchange.Fail(ERRCODE_PROTOCOL_VIOLATION,
+                   "the response has no Arrow schema");
   }
   auto schema = ArrowIpcDecodeSchema(_message.schema);
   _decoder =
@@ -470,7 +473,8 @@ ClickHouseResult::ClickHouseResult(
   const auto columns = static_cast<idx_t>(_schema->n_children);
   if (types) {
     if (types->size() > columns) {
-      _exchange.Fail(absl::StrCat("the response has ", columns,
+      _exchange.Fail(ERRCODE_PROTOCOL_VIOLATION,
+                     absl::StrCat("the response has ", columns,
                                   " columns, expected ", types->size()));
     }
     for (idx_t i = 0; i < types->size(); ++i) {
@@ -514,7 +518,8 @@ ArrowIpcMessageType ClickHouseResult::Message() {
   }
   const auto fill = [&](std::span<char> into) {
     if (_exchange.ReadUpTo(into) != into.size()) {
-      _exchange.Fail("the response ends inside an Arrow message");
+      _exchange.Fail(ERRCODE_PROTOCOL_VIOLATION,
+                     "the response ends inside an Arrow message");
     }
   };
   _metadata.resize(static_cast<size_t>(size));
@@ -548,7 +553,8 @@ bool ClickHouseResult::NextBatch() {
     return false;
   }
   if (type != ArrowIpcMessageType::RECORD_BATCH) {
-    _exchange.Fail("the response has an unexpected Arrow message");
+    _exchange.Fail(ERRCODE_PROTOCOL_VIOLATION,
+                   "the response has an unexpected Arrow message");
   }
   auto batch = std::make_shared<ArrowArrayWrapper>();
   _decoder->DecodeBatch(_message, _body, {}, batch->arrow_array);

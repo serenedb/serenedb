@@ -345,7 +345,7 @@ std::unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalar
 		LogicalType next_type = LogicalTypeId::INVALID;
 		switch (return_type.id()) {
 		case LogicalTypeId::UNKNOWN:
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		case LogicalTypeId::LIST:
 			next_type = ListType::GetChildType(return_type);
 			break;
@@ -416,7 +416,7 @@ std::unique_ptr<FunctionData> BindConcatFunctionInternal(ClientContext &context,
 	}
 	if (list_concat) {
 		if (has_unknown) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 		return BindListConcat(context, bound_function, arguments, is_operator);
 	}

@@ -163,6 +163,8 @@ Use `CASE` when a result comes from a column, and for other types such as dates.
 
 `TRY(expression)` returns `NULL` for each row where the expression fails on that row's values. The other rows keep their results, and the query runs to the end.
 
+`TRY` catches the errors a value causes: SQLSTATE class `22` (`data_exception`, such as a failed conversion, an overflow or a division by zero), `54000` (`program_limit_exceeded`, such as a string over the [size limit](../../limits.md)) and `42846` (`cannot_coerce`). Any other error, such as a missing privilege or a cancelled query, fails the query as it does without `TRY`.
+
 <DocCallout type="tip">
 `TRY` works like [`TRY_CAST`](./casting.md#try_cast) for any expression. `TRY_CAST` catches only a failed conversion, and `TRY` catches an error anywhere in the expression it wraps.
 </DocCallout>

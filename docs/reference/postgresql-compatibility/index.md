@@ -17,9 +17,9 @@ That said, SereneDB is a different engine built from scratch. Some PostgreSQL fe
 
 See [PostgreSQL Compatibility](./sql.md) for a detailed breakdown of supported statements and functions, together with the [behavioral differences](./sql.md#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL, and [Data Type Compatibility](./data-types.md) for every PostgreSQL type.
 
-A file that cannot be opened, read or written, whether by `COPY`, a file reader such as `read_csv`, `ATTACH` or a search index, fails with the SQLSTATE PostgreSQL gives the operating system's error: `58P01` (`undefined_file`) when the file or its directory does not exist, `42501` (`insufficient_privilege`) when permission is denied and `53100` (`disk_full`) when the disk is full. Any other I/O failure, including a file pattern that matches no file, fails with `58030` (`io_error`).
+A file that cannot be opened, read or written, whether by `COPY`, a file reader such as `read_csv`, `ATTACH` or a search index, fails with the SQLSTATE PostgreSQL gives the operating system's error: `58P01` (`undefined_file`) when the file or its directory does not exist, as when no file matches a path that `COPY ... FROM` or a file reader reads (SereneDB reads such a path as a file pattern), `42501` (`insufficient_privilege`) when permission is denied and `53100` (`disk_full`) when the disk is full. Any other I/O failure fails with `58030` (`io_error`). A file in object storage or on an HTTP server fails with the code of the status the server answers: `58P01` for `404 Not Found`, `42501` for `403 Forbidden`.
 
-[Error codes](../error-codes.md) lists the SQLSTATE codes SereneDB returns and the errors that get another code than in PostgreSQL.
+Every error carries the SQLSTATE PostgreSQL reports for the same situation, and an error PostgreSQL has no counterpart for carries the closest class, so a client handles errors by code as it would with PostgreSQL. An error with SQLSTATE `XX000` (`internal_error`) is a bug in SereneDB: report it at https://github.com/serenedb/serenedb/issues with the statement that caused it. [Error codes](../error-codes.md) lists the SQLSTATE codes SereneDB returns and the errors that get another code than in PostgreSQL.
 
 ## SQL Dialect
 

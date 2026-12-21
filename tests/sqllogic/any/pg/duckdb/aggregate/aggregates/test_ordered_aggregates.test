@@ -25,13 +25,27 @@ mode
 #
 
 # Cannot use multiple ORDER BY clauses with WITHIN GROUP
-statement error
+skipif postgres
+statement error (42883)
+SELECT "dest", mode() WITHIN GROUP (ORDER BY "arr_delay", "arr_time") AS "median_delay"
+FROM "flights"
+GROUP BY "dest"
+
+onlyif postgres
+statement error (42P01)
 SELECT "dest", mode() WITHIN GROUP (ORDER BY "arr_delay", "arr_time") AS "median_delay"
 FROM "flights"
 GROUP BY "dest"
 
 # Unknown ordered aggregate "duck".
-statement error
+skipif postgres
+statement error (42809)
+SELECT "dest", duck(0.5) WITHIN GROUP (ORDER BY "arr_delay") AS "duck_delay"
+FROM "flights"
+GROUP BY "dest"
+
+onlyif postgres
+statement error (42P01)
 SELECT "dest", duck(0.5) WITHIN GROUP (ORDER BY "arr_delay") AS "duck_delay"
 FROM "flights"
 GROUP BY "dest"
@@ -55,7 +69,12 @@ statement error (22003)
 SELECT percentile_disc(CAST('NaN' AS REAL)) WITHIN GROUP (ORDER BY 1);
 
 # Empty list is also not allowed
-statement error
+skipif postgres
+statement error (22023)
+SELECT percentile_disc([]) WITHIN GROUP (ORDER BY LAST);
+
+onlyif postgres
+statement error (42601)
 SELECT percentile_disc([]) WITHIN GROUP (ORDER BY LAST);
 
 # Wrong number of arguments for MODE
@@ -78,12 +97,24 @@ SELECT percentile_disc(sum(1)) WITHIN GROUP (ORDER BY 1 DESC);
 
 foreach sense ASC DESC
 
-statement error
-SELECT percentile_disc(-.5) WITHIN GROUP (order by col ${sense}) 
+skipif postgres
+statement error (22003)
+SELECT percentile_disc(-.5) WITHIN GROUP (order by col ${sense})
 FROM VALUES (11000), (3100), (2900), (2800), (2600), (2500) AS tab(col);
 
-statement error
-SELECT percentile_disc([-.25, .5, .75]) WITHIN GROUP (order by col ${sense}) 
+onlyif postgres
+statement error (42601)
+SELECT percentile_disc(-.5) WITHIN GROUP (order by col ${sense})
+FROM VALUES (11000), (3100), (2900), (2800), (2600), (2500) AS tab(col);
+
+skipif postgres
+statement error (22003)
+SELECT percentile_disc([-.25, .5, .75]) WITHIN GROUP (order by col ${sense})
+FROM VALUES (11000), (3100), (2900), (2800), (2600), (2500) AS tab(col);
+
+onlyif postgres
+statement error (42601)
+SELECT percentile_disc([-.25, .5, .75]) WITHIN GROUP (order by col ${sense})
 FROM VALUES (11000), (3100), (2900), (2800), (2600), (2500) AS tab(col);
 
 endloop

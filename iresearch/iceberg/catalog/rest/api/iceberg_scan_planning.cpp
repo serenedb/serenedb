@@ -94,10 +94,10 @@ static irs::http::HeaderMap PlanningHeaders(ClientContext &context) {
 }
 
 static void ThrowResponseError(const IRCEndpointBuilder &endpoint, const irs::http::Response &response) {
-	throw HTTPException(int(response.status), response.body, response.headers,
-	                    HTTPStatusMessage(ToHTTPStatusCode(response.status)),
-	                    "Iceberg server-side scan-planning request to '%s' failed (HTTP %n). Reason: %s, body: %s",
-	                    endpoint.GetURLEncoded(), int(response.status), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+	THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+	                ERR_MSG("Iceberg server-side scan-planning request to '", endpoint.GetURLEncoded(), "' failed (HTTP ",
+	                        response.status, "). Reason: ", HTTPStatusMessage(ToHTTPStatusCode(response.status)),
+	                        ", body: ", response.body));
 }
 
 static std::string_view GetRequiredString(JSONValue obj, const char *key) {
@@ -295,7 +295,7 @@ static void FetchPlanTasks(ClientContext &context, IcebergTable &table_info, Pla
 	// Task responses may contain further plan tasks. Drain the growing queue completely.
 	while (accumulator.plan_tasks.TryGetNextTask(task_identifier)) {
 		if (context.IsInterrupted()) {
-			throw InterruptException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 		}
 		auto endpoint = TableEndpoint(table_info);
 		endpoint.AddPathComponent(IRCPathComponent::RegularComponent("tasks"));
@@ -326,7 +326,7 @@ static void FetchCredentials(ClientContext &context, IcebergTable &table_info, c
 		return;
 	}
 	if (context.IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	// Some services scope vended credentials to the files produced by a plan.
 	auto endpoint = TableEndpoint(table_info);
@@ -365,7 +365,7 @@ static idx_t GetPollDelay(ClientContext &context, const irs::http::Response &res
 static void WaitForPoll(ClientContext &context, idx_t delay_ms) {
 	while (delay_ms > 0) {
 		if (context.IsInterrupted()) {
-			throw InterruptException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 		}
 		auto step_ms = MinValue<idx_t>(delay_ms, 100);
 		std::this_thread::sleep_for(std::chrono::milliseconds(step_ms));
@@ -450,7 +450,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			}
 			if (status == "cancelled") {
 				active_plan_id.reset();
-				throw InterruptException("Iceberg server-side scan planning was cancelled by the server");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 			}
 			if (status != "submitted") {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG("Unknown Iceberg server-side scan-planning status '", status, "'"));
@@ -458,7 +458,7 @@ bool IcebergServerSideScanPlanning::Plan(ClientContext &context, IcebergTable &t
 			active_plan_id = GetRequiredString(root, "plan-id");
 			result.plan_id = active_plan_id;
 			if (context.IsInterrupted()) {
-				throw InterruptException();
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 			}
 			WaitForPoll(context, GetPollDelay(context, response, poll_delay_ms));
 			poll_delay_ms = MinValue<idx_t>(poll_delay_ms * 2, 1000);

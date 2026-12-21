@@ -427,7 +427,10 @@ public:
 		}
 		auto error = lifecycle.GetError();
 		if (!error) {
-			error = std::make_exception_ptr(InternalException("COPY file task was cancelled before it could run"));
+			auto data = SQL_ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                           ERR_MSG("COPY file task was cancelled before it could run"));
+			irs::CompleteSqlError(data);
+			error = std::make_exception_ptr(irs::SqlException {std::move(data), std::source_location::current()});
 		}
 		job->CompleteException(error);
 	}

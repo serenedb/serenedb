@@ -377,8 +377,7 @@ def test_ddl_and_utility_command_tags():
 
 def test_invalid_input_sqlstate_not_internal():
     """A bad SET value (uncastable) is a user error -- invalid_parameter_value
-    (22023) -- not internal_error (XX000). DuckDB raises InvalidInputException
-    for it, which used to fall through to XX000.
+    (22023) -- not internal_error (XX000).
     """
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
     try:
@@ -604,7 +603,7 @@ def test_job_error_sqlstates():
     try:
         with c.cursor() as cur:
             cases = [
-                (f'EXECUTE JOB "{job}_missing"', "42P01"),
+                (f'EXECUTE JOB "{job}_missing"', "42704"),
                 (f'CREATE JOB "{job}" EVERY 1 HOUR OFFSET 2 HOURS AS SELECT 1', "22023"),
             ]
             for sql, code in cases:
@@ -646,9 +645,9 @@ def test_execute_job_prepared_rebinds():
 
 
 def test_file_error_sqlstates():
-    """A failed file operation reports the SQLSTATE PostgreSQL gives its cause
-    (undefined_file for a missing directory), and an I/O error without one is
-    io_error (58030), never connection_exception (08000).
+    """A failed file operation reports the SQLSTATE PostgreSQL gives its cause:
+    undefined_file for a missing directory and for a file pattern that matches
+    no file.
     """
     missing = f"/serenedb_missing_{os.getpid()}/x.csv"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)
@@ -656,7 +655,7 @@ def test_file_error_sqlstates():
         with c.cursor() as cur:
             cases = [
                 (f"COPY (SELECT 1) TO '{missing}'", "58P01"),
-                (f"SELECT * FROM read_csv('{missing}')", "58030"),
+                (f"SELECT * FROM read_csv('{missing}')", "58P01"),
             ]
             for sql, code in cases:
                 with pytest.raises(psycopg.Error) as ei:
@@ -1136,7 +1135,7 @@ def test_vacuum_walk_warns_only_about_tables_the_role_can_see():
         try:
             c.execute("VACUUM (COMPACT_ALL)")
             c.execute("VACUUM (FLUSH_ALL)")
-            with pytest.raises(psycopg.errors.UndefinedObject) as ei:
+            with pytest.raises(psycopg.errors.UndefinedTable) as ei:
                 c.execute(f"VACUUM (FLUSH_INDEX) {index}")
             assert ei.value.diag.message_primary == f'relation "{index}" does not exist'
         finally:

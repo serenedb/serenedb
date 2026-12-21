@@ -22,9 +22,9 @@ static const DefaultMacro internal_macros[] = {
     {"pg_catalog", "pg_sleep", "(seconds) AS sleep_ms(CAST(seconds * 1000 AS BIGINT))"},
     {DEFAULT_SCHEMA, "if", "(a, b, c) AS CASE WHEN a THEN b ELSE c END"},
     {DEFAULT_SCHEMA, "assert_true",
-     "(condition) AS CASE WHEN condition THEN NULL ELSE error('Assertion failed') END, "
+     "(condition) AS CASE WHEN condition THEN NULL ELSE error('Assertion failed', 'P0004') END, "
      "(condition, message) AS CASE WHEN condition THEN NULL ELSE "
-     "error(COALESCE('Assertion: ' || message, 'Assertion failed')) END"},
+     "error(COALESCE('Assertion: ' || message, 'Assertion failed'), 'P0004') END"},
     {DEFAULT_SCHEMA, "list_append", "(l, e) AS list_concat(l, list_value(e))"},
     {DEFAULT_SCHEMA, "array_append", "(arr, el) AS list_append(arr, el)"},
     {DEFAULT_SCHEMA, "list_prepend", "(e, l) AS list_concat(list_value(e), l)"},

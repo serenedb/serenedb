@@ -296,8 +296,8 @@ void WriteDiagnostic(message::Buffer& out, char type, std::string_view severity,
     if (!data.context.empty()) {
       WriteNoticeField(w, 'W', data.context);
     }
-    if (data.cursorpos > 0) {
-      WriteNoticeField(w, 'P', absl::StrCat(data.cursorpos));
+    if (data.location.IsValid()) {
+      WriteNoticeField(w, 'P', absl::StrCat(size_t{data.location.offset} + 1));
     }
     w.Write(kNull);
   });
@@ -313,12 +313,24 @@ void WriteFatalResponse(message::Buffer& out,
   WriteDiagnostic(out, PQ_MSG_ERROR_RESPONSE, "FATAL", error);
 }
 
+namespace {
+
+std::string_view NoticeSeverity(irs::pg::NoticeLevel level) {
+  switch (level) {
+    case irs::pg::NoticeLevel::Notice:
+      return "NOTICE";
+    case irs::pg::NoticeLevel::Warning:
+      return "WARNING";
+  }
+  SDB_UNREACHABLE();
+}
+
+}  // namespace
+
 void WriteNoticeResponse(message::Buffer& out,
-                         const irs::pg::SqlErrorData& notice) {
-  WriteDiagnostic(
-    out, PQ_MSG_NOTICE_RESPONSE,
-    notice.errcode == ERRCODE_SUCCESSFUL_COMPLETION ? "NOTICE" : "WARNING",
-    notice);
+                         const irs::pg::SqlErrorData& notice,
+                         irs::pg::NoticeLevel level) {
+  WriteDiagnostic(out, PQ_MSG_NOTICE_RESPONSE, NoticeSeverity(level), notice);
 }
 
 void WriteParameterDescription(message::Buffer& out,

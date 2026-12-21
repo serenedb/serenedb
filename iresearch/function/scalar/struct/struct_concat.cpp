@@ -38,7 +38,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 		const auto &arg = arguments[arg_idx];
 
 		if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 
 		if (!StructType::IsStruct(arg->GetReturnType())) {

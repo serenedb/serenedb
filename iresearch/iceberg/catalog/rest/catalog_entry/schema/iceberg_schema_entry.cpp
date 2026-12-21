@@ -78,8 +78,9 @@ bool IcebergSchemaEntry::HandleCreateConflict(CatalogTransaction &transaction, C
 	}
 	switch (on_conflict) {
 	case OnCreateConflict::ERROR_ON_CONFLICT:
-		throw CatalogException("%s with name \"%s\" already exists!", CatalogTypeToString(existing_entry->type),
-		                       entry_name);
+		THROW_SQL_ERROR(ERR_CODE(CatalogTypeDuplicateCode(existing_entry->type)),
+		                ERR_MSG(CatalogTypeToString(existing_entry->type), " with name \"", entry_name,
+		                        "\" already exists!"));
 	case OnCreateConflict::IGNORE_ON_CONFLICT: {
 		// ignore - skip without throwing an error
 		return false;
@@ -247,8 +248,9 @@ optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateView(CatalogTransaction tra
 			return existing_entry;
 		}
 		// ERROR_ON_CONFLICT
-		throw CatalogException("%s with name \"%s\" already exists!", CatalogTypeToString(existing_entry->type),
-		                       info.GetViewName().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(CatalogTypeDuplicateCode(existing_entry->type)),
+		                ERR_MSG(CatalogTypeToString(existing_entry->type), " with name \"",
+		                        info.GetViewName().GetIdentifierName(), "\" already exists!"));
 	}
 
 	// The view is only sent at commit, so reject catalogs without a create view endpoint here.
@@ -347,7 +349,7 @@ static void VerifySchemaEvolution(const IcebergTableMetadata &table_metadata, co
 		    "Column '", column.name, "' of type '", original_type.ToString(), "' can't be altered to type '",
 		    target_type.ToString(), "' (there is a sort order that refers to the column (sort_order_id: ", sort_order_id,
 		    ", transform: ", sort_order_field->transform.RawType(), ", direction: ", sort_order_field->direction,
-		    ", null_order: ", sort_order_field->null_order, "))"));
+		    ", null_order: ", sort_order_field->null_order, "))")));
 	}
 	switch (original_type.id()) {
 	case LogicalTypeId::SQLNULL: {
@@ -801,7 +803,7 @@ void IcebergSchemaEntry::Alter(CatalogTransaction transaction, AlterInfo &info) 
 			auto expr_copy = option.second->Copy();
 			auto bound_expr = property_binder.Bind(expr_copy);
 			if (bound_expr->HasParameter()) {
-				throw ParameterNotResolvedException();
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 			}
 			auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
 			if (val.IsNull()) {

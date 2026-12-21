@@ -14,7 +14,12 @@ a	b	c	high
 0/1	0/2	0/3	1/0
 
 
-statement error (pg_lsn out of range|Failed to cast decimal value -1 to type UINT64)
+skipif postgres
+statement error (22003) Failed to cast decimal value -1 to type UINT64
+SELECT pg_lsn(-1::numeric);
+
+onlyif postgres
+statement error (22023) pg_lsn out of range
 SELECT pg_lsn(-1::numeric);
 
 
@@ -59,11 +64,21 @@ backward	full_range	t
 -1233	18446744073709551615	numeric
 
 
-statement error (pg_lsn out of range|Failed to cast decimal value -15 to type UINT64)
+skipif postgres
+statement error (22003) Failed to cast decimal value -15 to type UINT64
+SELECT '0/1'::pg_lsn - 16;
+
+onlyif postgres
+statement error (22023) pg_lsn out of range
 SELECT '0/1'::pg_lsn - 16;
 
 
-statement error (pg_lsn out of range|Failed to cast decimal value 18446744073709551616 to type UINT64)
+skipif postgres
+statement error (22003) Failed to cast decimal value 18446744073709551616 to type UINT64
+SELECT 'FFFFFFFF/FFFFFFFF'::pg_lsn + 1;
+
+onlyif postgres
+statement error (22023) pg_lsn out of range
 SELECT 'FFFFFFFF/FFFFFFFF'::pg_lsn + 1;
 
 

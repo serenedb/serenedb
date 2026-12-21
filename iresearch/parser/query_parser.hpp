@@ -735,6 +735,7 @@ struct ParserContext {
     }
     if (built->type() != irs::Type<irs::ByTerm>::id()) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("a fuzziness applies to a term or a phrase, not to this"));
     }
     auto& term = irs::utils::downCast<irs::ByTerm>(*built);
@@ -796,6 +797,7 @@ struct ParserContext {
 
   irs::Filter& AddFieldExists() {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG("field existence queries (`field:*`) are not supported"),
       ERR_HINT("A `*` on its own asks whether the field exists. A prefix is "
                "`term*`, a fuzzy prefix `term*~N`."));

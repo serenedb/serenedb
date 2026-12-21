@@ -356,7 +356,7 @@ class HttpSession final : public StreamTransport<HttpSession>,
     try {
       _connection_ctx->SetSettingChecked("role", _run_as);
     } catch (const std::exception& e) {
-      if (irs::pg::ToSqlError(e).errcode != ERRCODE_UNDEFINED_OBJECT) {
+      if (irs::pg::ToSqlError(e).errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
         throw;
       }
       THROW_SQL_ERROR(

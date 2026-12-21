@@ -29,7 +29,13 @@ statement error (42703)
 ALTER SEQUENCE ob_s OWNED BY ob_t.nope
 
 
-statement error
+skipif postgres
+statement error (42601)
+ALTER SEQUENCE ob_s OWNED BY NONE.x
+
+
+onlyif postgres
+statement error (42P01)
 ALTER SEQUENCE ob_s OWNED BY NONE.x
 
 

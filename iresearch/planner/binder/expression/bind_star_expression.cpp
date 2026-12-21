@@ -479,7 +479,7 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		if (!result->IsFoldable()) {
 			// cannot resolve parameters here
 			if (star->Expression()->HasParameter()) {
-				throw ParameterNotResolvedException();
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 			} else {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG("Unsupported expression in COLUMNS"));
 			}
@@ -533,9 +533,10 @@ void Binder::ExpandStarExpression(std::unique_ptr<ParsedExpression> expr,
 		           ListType::GetChildType(val.type()).id() == LogicalTypeId::VARCHAR) {
 			// list of varchar columns
 			if (val.IsNull() || ListValue::GetChildren(val).empty()) {
-				auto err =
-				    absl::StrCat("Star expression \"", star->ToString(), "\" resulted in an empty set of columns");
-				throw BinderException(*star, err);
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+				    ERR_MSG("Star expression \"", star->ToString(), "\" resulted in an empty set of columns"),
+				    CURSOR_POS(star->GetQueryLocation()));
 			}
 			auto &children = ListValue::GetChildren(val);
 			std::vector<std::unique_ptr<ParsedExpression>> new_list;

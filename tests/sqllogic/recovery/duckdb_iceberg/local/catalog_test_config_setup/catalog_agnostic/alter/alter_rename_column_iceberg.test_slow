@@ -127,7 +127,7 @@ connection con2
 statement error (40001)
 commit
 ----
-<REGEX>:.*Failed to commit:.*
+<REGEX>:.*Failed to commit Iceberg transaction.*
 
 
 # Rename to same name (second alter after commit)

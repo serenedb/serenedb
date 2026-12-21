@@ -61,13 +61,15 @@ struct VectorTextParseOperator {
 	template <class INPUT_TYPE, class RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, ValidityMask &mask, idx_t idx, VectorTryCastData &data) {
 		RESULT_TYPE output;
-		if (DUCKDB_LIKELY(
-		        TextParse::Number<FORM>(input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output).Ok())) {
+		const auto parsed =
+		    TextParse::Number<FORM>(input.GetData(), input.GetSize(), TextParse::Limit(input), '.', output);
+		if (DUCKDB_LIKELY(parsed.Ok())) {
 			return output;
 		}
 		return HandleVectorCastError::Operation<RESULT_TYPE>(
 		    HandleVectorCastError::NeedsMessage(data) ? CastExceptionText<INPUT_TYPE, RESULT_TYPE>(input) : std::string(),
-		    mask, idx, data);
+		    mask, idx, data,
+		    parsed.OutOfRange() ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE : ERRCODE_INVALID_TEXT_REPRESENTATION);
 	}
 };
 

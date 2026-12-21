@@ -1559,8 +1559,8 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 	    binder, macro_func, function, positional_arguments, named_arguments, depth, lambda_bindings,
 	    can_bind_arguments ? this : nullptr, can_bind_arguments ? &bound_arguments : nullptr);
 	std::move(restore_binding_argument).Invoke();
-	if (!bind_result.error.empty()) {
-		throw BinderException(*expr, bind_result.error);
+	if (bind_result.error.HasError()) {
+		bind_result.error.Throw();
 	}
 	auto &macro_def = macro_func.macros[bind_result.function_idx.GetIndex()]->Cast<ScalarMacroFunction>();
 	if (macro_def.is_procedure) {

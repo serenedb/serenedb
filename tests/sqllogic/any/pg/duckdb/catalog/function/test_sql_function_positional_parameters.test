@@ -27,11 +27,19 @@ SELECT add_atomic(40, 2);
 add_atomic
 42
 
-# serened refuses $2 with DuckDB's message about parameters in macros
-statement error
+onlyif postgres
+statement error (42P02)
 CREATE FUNCTION add_missing(integer) RETURNS integer LANGUAGE sql RETURN $2;
 ----
-<REGEX>:.*(there is no parameter \$2|Parameter expressions within macro's are not supported).*
+<REGEX>:.*there is no parameter \$2.*
+
+
+# serened refuses $2 with DuckDB's message about parameters in macros
+skipif postgres
+statement error (0A000)
+CREATE FUNCTION add_missing(integer) RETURNS integer LANGUAGE sql RETURN $2;
+----
+<REGEX>:.*Parameter expressions within macro's are not supported.*
 
 
 statement ok

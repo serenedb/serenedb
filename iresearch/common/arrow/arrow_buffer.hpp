@@ -97,7 +97,8 @@ private:
 			new_ptr = data_ptr_cast(malloc(bytes));
 		}
 		if (!new_ptr) {
-			throw OutOfMemoryException("ArrowBuffer: failed to allocate %llu bytes", bytes);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+			                ERR_MSG("ArrowBuffer: failed to allocate ", bytes, " bytes\n\n", OUT_OF_MEMORY_HINT));
 		}
 		dataptr = new_ptr;
 		capacity = bytes;

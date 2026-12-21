@@ -39,31 +39,71 @@ text
 14:42:04.5
 
 # out of range
-statement error
+onlyif postgres
+statement error (22008)
 SELECT '50:42:04.500'::TIME::VARCHAR
 ----
 <REGEX>:.*time field value out of range.*
 
 
-statement error
+skipif postgres
+statement error (22007)
+SELECT '50:42:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+onlyif postgres
+statement error (22008)
 SELECT '100:42:04.500'::TIME::VARCHAR
 ----
 <REGEX>:.*time field value out of range.*
 
 
-statement error
+skipif postgres
+statement error (22007)
+SELECT '100:42:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+onlyif postgres
+statement error (22008)
 SELECT '14:70:04.500'::TIME::VARCHAR
 ----
 <REGEX>:.*time field value out of range.*
 
 
-statement error
+skipif postgres
+statement error (22007)
+SELECT '14:70:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+onlyif postgres
+statement error (22008)
 SELECT '14:100:04.500'::TIME::VARCHAR
 ----
 <REGEX>:.*time field value out of range.*
 
 
-statement error
+skipif postgres
+statement error (22007)
+SELECT '14:100:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+onlyif postgres
+statement error (22008)
+SELECT '14:42:70.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+skipif postgres
+statement error (22007)
 SELECT '14:42:70.500'::TIME::VARCHAR
 ----
 <REGEX>:.*time field value out of range.*
@@ -71,7 +111,15 @@ SELECT '14:42:70.500'::TIME::VARCHAR
 
 # invalid separator
 # serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (22009)
 SELECT '14-42-04'::TIME::VARCHAR
 ----
-<REGEX>:.*(time zone displacement out of range|time field value out of range): "14-42-04".*
+<REGEX>:.*time zone displacement out of range: "14-42-04".*
+
+
+skipif postgres
+statement error (22007)
+SELECT '14-42-04'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range: "14-42-04".*

@@ -32,7 +32,7 @@ static std::unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &
 	D_ASSERT(bound_function.GetArguments().size() == 2);
 	auto &child_type = arguments[0]->GetReturnType();
 	if (child_type.id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	D_ASSERT(StructType::IsStruct(child_type));
 	auto &struct_children = StructType::GetChildTypes(child_type);
@@ -90,7 +90,7 @@ static std::unique_ptr<FunctionData> StructExtractBindInternal(BindScalarFunctio
 	D_ASSERT(bound_function.GetArguments().size() == 2);
 	auto &child_type = arguments[0]->GetReturnType();
 	if (child_type.id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	D_ASSERT(StructType::IsStruct(child_type));
 	auto &struct_children = StructType::GetChildTypes(child_type);

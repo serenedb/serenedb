@@ -595,7 +595,8 @@ class UseGramPreviewEmitter:
             lines.append("\tauto child_rule = choice_result.GetRule();")
             lines.append("\tif (!child_rule) {")
             lines.append(
-                "\t\tthrow InternalException(\"No transform process registered for rule '%s'\", choice_result.Name());"
+                "\t\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), "
+                "ERR_MSG(\"No transform process registered for rule '\", choice_result.Name(), \"'\"));"
             )
             lines.append("\t}")
             lines.append("\tprocess.PushChild({*child_rule, choice_result}, 0);")
@@ -1095,7 +1096,8 @@ class UseGramPreviewEmitter:
         else:
             lines.append("\tif (!has_transform_process) {")
             lines.append(
-                "\t\tthrow InternalException(\"No transform process registered for rule '%s'\", choice_result.Name());"
+                "\t\tTHROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), "
+                "ERR_MSG(\"No transform process registered for rule '\", choice_result.Name(), \"'\"));"
             )
             lines.append("\t}")
         lines.append("\tprocess.PushChild({*child_rule, choice_result}, 0);")

@@ -115,7 +115,8 @@ void WriteErrorResponse(message::Buffer& out,
                         const irs::pg::SqlErrorData& error);
 
 void WriteNoticeResponse(message::Buffer& out,
-                         const irs::pg::SqlErrorData& notice);
+                         const irs::pg::SqlErrorData& notice,
+                         irs::pg::NoticeLevel level);
 
 void WriteReadyForQuery(message::Buffer& out, char txn_status);
 

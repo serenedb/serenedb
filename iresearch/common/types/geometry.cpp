@@ -208,13 +208,13 @@ public:
 		return absl::StrCat("Failed to parse geometry: ", error_message, " at offset ", error_offset);
 	}
 
-	InvalidInputException MakeError() const {
-		if (query_location.IsValid()) {
-			// point at the specific byte within the WKT literal where parsing failed
-			const QueryLocation expr_location(query_location.Start() + error_offset, 0);
-			return InvalidInputException(Exception::InitializeExtraInfo(expr_location), GetErrorMessage());
-		}
-		return InvalidInputException(GetErrorMessage());
+	irs::pg::SqlErrorData MakeError() const {
+		// point at the specific byte within the WKT literal where parsing failed
+		const auto location = query_location.IsValid()
+		                          ? QueryLocation(query_location.Start() + error_offset, 0)
+		                          : QueryLocation();
+		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(GetErrorMessage()),
+		                      CURSOR_POS(location));
 	}
 
 	void SetQueryLocation(QueryLocation location) {
@@ -1014,10 +1014,10 @@ static bool ReadWKB(const string_t &wkb, string_t &result, StringHeap &heap, boo
 	WKBAnalysis analysis;
 	try {
 		analysis = AnalyzeWKB(reader);
-	} catch (InvalidInputException &) {
+	} catch (const irs::SqlException &ex) {
 		// Truncated input (e.g. a collection declaring more children than are present) must
 		// uphold the non-strict contract: report failure instead of throwing.
-		if (strict) {
+		if (strict || ex.Error().errcode != ERRCODE_INVALID_BINARY_REPRESENTATION) {
 			throw;
 		}
 		return false;

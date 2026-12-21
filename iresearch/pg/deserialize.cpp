@@ -1178,8 +1178,9 @@ struct IntervalText {
   template<typename Sink>
   static bool Decode(DeserializeContext&, std::string_view data, Sink& sink) {
     duckdb::interval_t result;
+    duckdb::CastParameters parameters{true, nullptr};
     if (!duckdb::Interval::FromCString(data.data(), data.size(), result,
-                                       nullptr, /*strict=*/true)) {
+                                       parameters)) {
       return false;
     }
     sink.Fixed(result);

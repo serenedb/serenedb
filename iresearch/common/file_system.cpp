@@ -176,7 +176,8 @@ std::string FileSystem::GetWorkingDirectory() {
 	auto buffer = std::make_unique<char[]>(PATH_MAX);
 	char *ret = getcwd(buffer.get(), PATH_MAX);
 	if (!ret) {
-		throw IOException("Could not get working directory!");
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)), ERR_MSG("Could not get working directory!"));
 	}
 	return std::string(buffer.get());
 }
@@ -572,9 +573,8 @@ void FileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 
 FileExistence FileSystem::ClassifyExistenceFailure(const std::exception &ex, optional_ptr<ErrorData> error) {
 	ErrorData data(ex);
-	auto status = data.ExtraInfo().find("status_code");
-	const bool forbidden = data.Type() == ExceptionType::PERMISSION ||
-	                       (status != data.ExtraInfo().end() && (status->second == "401" || status->second == "403"));
+	const auto status = data.Error().http_status;
+	const bool forbidden = data.Code() == ERRCODE_INSUFFICIENT_PRIVILEGE || status == 401 || status == 403;
 	if (error) {
 		*error = std::move(data);
 	}

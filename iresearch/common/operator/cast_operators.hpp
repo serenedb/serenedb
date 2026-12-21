@@ -35,8 +35,8 @@ struct ValidityMask;
 class Vector;
 
 struct TryCast {
-	static ConversionException UnimplementedErrorMessage(PhysicalType source, PhysicalType target,
-	                                                     optional_ptr<CastParameters> parameters);
+	static irs::pg::SqlErrorData UnimplementedErrorMessage(PhysicalType source, PhysicalType target,
+	                                                       optional_ptr<CastParameters> parameters);
 	static std::string UnimplementedCastMessage(const LogicalType &source, const LogicalType &target);
 
 	template <class SRC, class DST>
@@ -100,22 +100,26 @@ struct Cast {
 	static inline DST Operation(SRC input) {
 		DST result;
 		if (!TryCast::Operation(input, result)) {
-			throw InvalidInputException(CastExceptionText<SRC, DST>(input));
+			const bool out_of_range = TypeIsNumber<SRC>() && TypeIsNumber<DST>();
+			const bool datetime_text = std::is_same_v<SRC, string_t> && TypeIsDateTime<DST>();
+			const bool datetime_out_of_range = TypeIsDateTime<SRC>() || TypeIsDateTime<DST>();
+			THROW_SQL_ERROR(ERR_CODE(out_of_range            ? ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE
+			                         : datetime_text         ? ERRCODE_INVALID_DATETIME_FORMAT
+			                         : datetime_out_of_range ? ERRCODE_DATETIME_VALUE_OUT_OF_RANGE
+			                                                 : ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG(CastExceptionText<SRC, DST>(input)));
 		}
 		return result;
 	}
 };
 
 struct HandleCastError {
-	static constexpr std::string_view NUMERIC_VALUE_OUT_OF_RANGE = "NUMERIC_VALUE_OUT_OF_RANGE";
-	static constexpr std::string_view FEATURE_NOT_SUPPORTED = "FEATURE_NOT_SUPPORTED";
-
 	static void AssignError(std::string_view error_message, CastParameters &parameters,
-	                        std::string_view error_subtype = std::string_view());
+	                        int sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION);
 	static void AssignError(std::string_view error_message, std::string *error_message_ptr,
 	                        optional_ptr<const Expression> cast_source = nullptr,
 	                        QueryLocation error_location = QueryLocation(),
-	                        std::string_view error_subtype = std::string_view());
+	                        int sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION);
 	static void AssignStringToDecimalError(string_t input, uint8_t width, uint8_t scale, char decimal_separator,
 	                                       CastParameters &parameters);
 };
@@ -978,7 +982,8 @@ struct CastFromBitToNumeric {
 		// Currently only allows bitstring -> numeric if the full bitstring fits inside the numeric type
 		if (input.GetSize() - 1 > sizeof(DST)) {
 			HandleCastError::AssignError(
-			    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<DST>())), parameters);
+			    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<DST>())), parameters,
+			    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 			return false;
 		}
 		Bit::BitToNumeric(input, result);

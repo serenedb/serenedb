@@ -599,7 +599,15 @@ SELECT has_tablespace_privilege('pfn_nosuch', 'CREATE');
 db error: ERROR: tablespace "pfn_nosuch" does not exist
 
 
-statement error
+skipif postgres
+statement error (22023)
+SELECT acldefault('x', 10);
+----
+db error: ERROR: unrecognized object type abbreviation: x
+
+
+onlyif postgres
+statement error (XX000)
 SELECT acldefault('x', 10);
 ----
 db error: ERROR: unrecognized object type abbreviation: x

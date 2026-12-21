@@ -21,7 +21,12 @@ endloop
 # statement error for BOOLEAN
 foreach func_name avg favg bit_and bit_or bit_xor kurtosis mad product sem skewness fsum sumKahan kahan_sum var_samp var_pop stddev stddev_pop variance stddev_samp
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_aggr([False], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr([False], '${func_name}')
 
 endloop
@@ -41,7 +46,12 @@ endloop
 # statement error for VARCHAR
 foreach func_name avg favg bit_and bit_or bit_xor bool_and bool_or kurtosis mad product sem skewness sum fsum sumKahan kahan_sum var_samp var_pop stddev stddev_pop variance stddev_samp
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_aggr(['hello'], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr(['hello'], '${func_name}')
 
 endloop
@@ -70,7 +80,12 @@ foreach func_name bool_and bool_or
 
 foreach type tinyint smallint integer bigint hugeint utinyint usmallint uinteger ubigint uhugeint
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_aggr([1::${type}], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr([1::${type}], '${func_name}')
 
 endloop
@@ -101,7 +116,12 @@ foreach func_name bit_and bit_or bit_xor bool_and bool_or
 
 foreach type float double decimal(4,1) decimal(9,4) decimal(18,6) decimal(38,10)
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_aggr([1::${type}], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr([1::${type}], '${func_name}')
 
 endloop
@@ -148,12 +168,22 @@ foreach func_name favg bit_and bit_or bit_xor bool_and bool_or kurtosis product 
 
 foreach type date time timestamp timestamp_s timestamp_ms timestamp_ns timetz timestamptz
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_aggr(['2021-08-20'::${type}], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr(['2021-08-20'::${type}], '${func_name}')
 
 endloop
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_aggr([INTERVAL 1 YEAR], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr([INTERVAL 1 YEAR], '${func_name}')
 
 endloop
@@ -178,7 +208,12 @@ endloop
 # statement error for BLOB
 foreach func_name avg favg bit_and bit_or bit_xor bool_and bool_or kurtosis mad product sem skewness sum fsum sumKahan kahan_sum var_samp var_pop stddev stddev_pop variance stddev_samp
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_aggr(['{a: 1}'::BLOB], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr(['{a: 1}'::BLOB], '${func_name}')
 
 endloop
@@ -227,10 +262,20 @@ endloop
 # list, struct
 foreach func_name avg favg bit_and bit_or bit_xor bool_and bool_or kurtosis mad product sem skewness sum fsum sumKahan kahan_sum var_samp var_pop stddev stddev_pop variance stddev_samp
 
-statement error
+skipif postgres
+statement error (42883)
 SELECT list_aggr([[1]], '${func_name}')
 
-statement error
+onlyif postgres
+statement error (42601)
+SELECT list_aggr([[1]], '${func_name}')
+
+skipif postgres
+statement error (42883)
+SELECT list_aggr([{'a': 1}], '${func_name}')
+
+onlyif postgres
+statement error (42601)
 SELECT list_aggr([{'a': 1}], '${func_name}')
 
 endloop

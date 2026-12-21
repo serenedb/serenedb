@@ -502,7 +502,7 @@ bool Connection::NegotiateTls(const ConnInfo& conninfo, const ConnHost& host,
   try {
     settings = MakeTlsSettings(conninfo);
   } catch (const SqlException& ex) {
-    ConnectFailed(identity, ex.message(), ERRCODE_CONNECTION_FAILURE);
+    ConnectFailed(identity, ex.Message(), ERRCODE_CONNECTION_FAILURE);
     return false;
   }
   if (conninfo.sslnegotiation == SslNegotiation::Postgres) {

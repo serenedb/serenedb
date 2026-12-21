@@ -13,7 +13,8 @@ SourceResultType PhysicalPrepare::GetDataInternal(ExecutionContext &context, Dat
 	auto entry = std::make_shared<PreparedStatementEntry>(prepared);
 	entry->from_sql = !ClientContext::IsPreparedStatementHandle(Identifier(identifier));
 	if (!ClientData::Get(client).prepared_statements.try_emplace(identifier, std::move(entry)).second) {
-		throw CatalogException::DuplicatePreparedStatement(Identifier(identifier));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
+		                ERR_MSG("prepared statement \"", identifier, "\" already exists"));
 	}
 
 	return SourceResultType::FINISHED;

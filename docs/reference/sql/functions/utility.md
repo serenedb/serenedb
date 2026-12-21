@@ -34,7 +34,7 @@ This page gathers general-purpose functions that don't belong to one data type. 
 | [`current_schemas(boolean)`](#current_schemasboolean)                                                | The list of schemas on the search path. With `true`, it also lists the implicit ones. |
 | [`current_setting('setting_name')`](#current_settingsetting_name)                                    | The value of a configuration setting. |
 | [`currval('sequence_name')`](#currvalsequence_name)                                                  | The value `nextval` last returned for the sequence in this session. `nextval` must run before it. |
-| [`error(message)`](#errormessage)                                                                    | Fails the query with `message` as the error. |
+| [`error(message, sqlstate := 'P0001')`](#errormessage-sqlstate--p0001)                               | Fails the query with `message` as the error and `sqlstate` as its SQLSTATE. |
 | [`equi_width_bins(min, max, bincount, nice := false)`](#equi_width_binsmin-max-bincount-nice--false) | The upper bounds of `bincount` bins of equal width between `min` and `max`, to pass to functions such as [`histogram`](aggregates.md#histogramarg-boundaries). With `nice = true`, the bounds and the bin count can shift to rounder numbers. |
 | [`format_type(type_oid, typemod)`](#format_typetype_oid-typemod)                                     | Returns the SQL name of the type with the given oid and type modifier, such as `numeric(10,2)`.                                                                                                                                                                                                                                                                                     |
 | [`gen_random_uuid()`](#gen_random_uuid)                                                              | A random UUID, such as `eeccb8c5-9943-b2bb-bb5e-222f4e14b687`. |
@@ -171,9 +171,11 @@ Returns the value that `nextval` last returned for this sequence in this session
 
 <SqlLogicTest id="reference/sql/functions/utility/currval" />
 
-#### `error(message)`
+<a id="errormessage"></a>
 
-Fails the query with the error `message`.
+#### `error(message, sqlstate := 'P0001')`
+
+Fails the query with the error `message` and the SQLSTATE `sqlstate`, `P0001` (`raise_exception`) when it is not given or `NULL`, as PL/pgSQL's `RAISE EXCEPTION ... USING ERRCODE` does. A `sqlstate` that is not five digits or upper-case letters fails with `unrecognized exception condition`. A `NULL` message returns `NULL` instead of failing.
 
 <SqlLogicTest id="reference/sql/functions/utility/error" />
 

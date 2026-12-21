@@ -322,7 +322,7 @@ Value Value::MinimumValue(const LogicalType &type) {
 		    "4589535143824642343213268894641827684675467035375169860499105765512820762454900903893289440758685084551339"
 		    "42304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368"));
 	default:
-		throw InvalidTypeException(type, "MinimumValue requires numeric type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Type [", type.ToString(), "]: MinimumValue requires numeric type"));
 	}
 }
 
@@ -422,7 +422,7 @@ Value Value::MaximumValue(const LogicalType &type) {
 		    "5895351438246423432132688946418276846754670353751698604991057655128207624549009038932894407586850845513394"
 		    "2304583236903222948165808559332123348274797826204144723168738177180919299881250404026184124858368"));
 	default:
-		throw InvalidTypeException(type, "MaximumValue requires numeric type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Type [", type.ToString(), "]: MaximumValue requires numeric type"));
 	}
 }
 
@@ -447,7 +447,7 @@ Value Value::Infinity(const LogicalType &type) {
 	case LogicalTypeId::DOUBLE:
 		return Value::DOUBLE(std::numeric_limits<double>::infinity());
 	default:
-		throw InvalidTypeException(type, "Infinity requires numeric type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Type [", type.ToString(), "]: Infinity requires numeric type"));
 	}
 }
 
@@ -472,7 +472,7 @@ Value Value::NegativeInfinity(const LogicalType &type) {
 	case LogicalTypeId::DOUBLE:
 		return Value::DOUBLE(-std::numeric_limits<double>::infinity());
 	default:
-		throw InvalidTypeException(type, "NegativeInfinity requires numeric type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Type [", type.ToString(), "]: NegativeInfinity requires numeric type"));
 	}
 }
 
@@ -1467,7 +1467,7 @@ Value Value::Numeric(const LogicalType &type, int64_t value) {
 	case LogicalTypeId::ENUM:
 		return Value::ENUM(NumericCast<uint64_t>(value), type);
 	default:
-		throw InvalidTypeException(type, "Numeric requires numeric type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Type [", type.ToString(), "]: Numeric requires numeric type"));
 	}
 }
 
@@ -2253,7 +2253,8 @@ Value Value::Deserialize(Deserializer &deserializer) {
 	}
 	new_value.is_null = false;
 	if (type.IsNested() && !type.HasParameters()) {
-		throw SerializationException("Failed to deserialize value: type %s is missing its type info", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+		                ERR_MSG("Failed to deserialize value: type ", type.ToString(), " is missing its type info"));
 	}
 
 	if (type.id() == LogicalTypeId::TYPE) {
@@ -2264,7 +2265,7 @@ Value Value::Deserialize(Deserializer &deserializer) {
 
 	switch (type.InternalType()) {
 	case PhysicalType::BIT:
-		throw InternalException("BIT type should not be deserialized");
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("BIT type should not be deserialized"));
 	case PhysicalType::BOOL:
 		new_value.value_.boolean = deserializer.ReadProperty<bool>(102, "value");
 		break;
@@ -2315,7 +2316,8 @@ Value Value::Deserialize(Deserializer &deserializer) {
 			auto text = deserializer.ReadProperty<std::string>(102, "value");
 			auto type = deserializer.ReadProperty<GeometryStorageType>(103, "geometry_format");
 			if (type != GeometryStorageType::WKB) {
-				throw InternalException("Unknown geometry format in value deserialization");
+				THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+				                ERR_MSG("Unknown geometry format in value deserialization"));
 			}
 			new_value.value_info_ = std::make_shared<StringValueInfo>(Blob::ToBlob(text));
 		} else {

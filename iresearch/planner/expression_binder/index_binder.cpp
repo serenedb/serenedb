@@ -88,9 +88,13 @@ BindResult IndexBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_p
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::WINDOW:
-		return BindResult(BinderException::Unsupported(expr, "window functions are not allowed in index expressions"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                             ERR_MSG("window functions are not allowed in index expressions"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::SUBQUERY:
-		return BindResult(BinderException::Unsupported(expr, "cannot use subquery in index expressions"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                             ERR_MSG("cannot use subquery in index expressions"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}

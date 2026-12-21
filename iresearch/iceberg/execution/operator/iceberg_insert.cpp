@@ -1048,7 +1048,7 @@ static std::unique_ptr<IcebergTableMetadata> BuildPlaceholderMetadata(ClientCont
 		auto expr_copy = option.second->Copy();
 		auto bound_expr = property_binder.Bind(expr_copy);
 		if (bound_expr->HasParameter()) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 		auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
 		if (option.first == "format-version") {

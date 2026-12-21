@@ -42,7 +42,7 @@ std::string ErrorManager::FormatExceptionRecursive(ErrorType error_type, std::ve
 	return ExceptionFormatValue::Format(error, values);
 }
 
-InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, std::string_view context) {
+irs::pg::SqlErrorData ErrorManager::InvalidUnicodeError(std::string_view input, std::string_view context) {
 	UnicodeInvalidReason reason;
 	size_t pos;
 	auto unicode = Utf8Proc::Analyze(input.data(), input.size(), &reason, &pos);
@@ -62,12 +62,13 @@ InvalidInputException ErrorManager::InvalidUnicodeError(std::string_view input, 
 	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG(absl::StrCat(base_message, " detected in ", context)));
 }
 
-FatalException ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
-	return FatalException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_DATABASE, invalidated_msg));
+irs::pg::SqlErrorData ErrorManager::InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg) {
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ErrorManager::FormatException(
+	                                                      context, ErrorType::INVALIDATED_DATABASE, invalidated_msg)));
 }
 
-TransactionException ErrorManager::InvalidatedTransaction(ClientContext &context) {
-	return TransactionException(ErrorManager::FormatException(context, ErrorType::INVALIDATED_TRANSACTION));
+irs::pg::SqlErrorData ErrorManager::InvalidatedTransaction(ClientContext &context) {
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION), ERR_MSG(ErrorManager::FormatException(context, ErrorType::INVALIDATED_TRANSACTION)));
 }
 
 ErrorManager &ErrorManager::Get(ClientContext &context) {

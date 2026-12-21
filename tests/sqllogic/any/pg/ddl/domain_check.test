@@ -21,8 +21,8 @@ SELECT typnotnull FROM pg_type WHERE typname = 'd_null';
 typnotnull
 f
 
-statement error
-CREATE DOMAIN d_null AS int4 NULL NOT NULL;
+statement error (42601)
+CREATE DOMAIN d_null_conflict AS int4 NULL NOT NULL;
 
 # CHECK over VALUE rejects a row whose value violates it.
 

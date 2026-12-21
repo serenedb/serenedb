@@ -59,7 +59,7 @@ const catalog::TokenizerCatalogEntry& LookupTokenizerDict(
     dict_name);
   if (!dict) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
       ERR_MSG("text search dictionary \"", dict_name, "\" does not exist"));
   }
   return *dict;
@@ -223,7 +223,7 @@ std::unique_ptr<duckdb::FunctionData> TsLexizeBind(
     auto entry = BindDictionary(input, dict_name);
     if (!entry) {
       THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
         ERR_MSG("text search dictionary \"", dict_name, "\" does not exist"));
     }
     return BindDictionaryLexize(context, fn, *entry);

@@ -402,7 +402,7 @@ def test_startup_refused_role_setting_is_a_warning(conn):
         status = dict(param_status(m))
         assert status.get("application_name") == "stored", status
         warns = notices(m)
-        assert [(n.get("S"), n.get("C")) for n in warns] == [("WARNING", "01000")], warns
+        assert [(n.get("S"), n.get("C")) for n in warns] == [("WARNING", "22023")], warns
         assert "statement_timeout" in warns[0]["M"], warns
     finally:
         conn.run_ok(f"DROP ROLE {login}")

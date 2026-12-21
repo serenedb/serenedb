@@ -47,8 +47,11 @@ db error: ERROR: Enum value: unrecognized value "{}" for enum "LiteralKind"
 Candidates: "BIT"
 
 
-statement error Error parsing json: parser: syntax error at or near "AND"
+statement error (22P02)
 SELECT json_deserialize_sql(json_serialize_sql('SELECT AND LAUNCH ROCKETS WHERE 1 = 1'));
+----
+db error: ERROR: Error parsing json: 42601: syntax error at or near "AND"
+
 
 statement ok
 CREATE TABLE tbl2 (a INT, b INT, c INT);

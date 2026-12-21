@@ -157,7 +157,8 @@ buffer_ptr<VectorBuffer> VectorBuffer::Deserialize(Deserializer &deserializer, V
 	case VectorType::SHREDDED_VECTOR:
 		return ShreddedVectorBuffer::Deserialize(deserializer, type, count);
 	default:
-		throw SerializationException("Unsupported vector type %s for deserialization", magic_enum::enum_name(vector_type));
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+		                ERR_MSG("Unsupported vector type ", magic_enum::enum_name(vector_type), " for deserialization"));
 	}
 }
 

@@ -62,5 +62,11 @@ SELECT random_normal(5.0, 0.0) AS mean;
 mean
 5
 
+statement error (22023)
+SELECT setseed(2);
+----
+db error: ERROR: SETSEED accepts seed values between -1.0 and 1.0, inclusive
+
+
 statement ok
 DROP TABLE random_normal_seed;

@@ -254,7 +254,12 @@ std::unique_ptr<FileBuffer> BlockCopyStore::Read(QueryContext context, const Blo
 				}
 			}
 		}
-	} catch (IOException &) { // NOLINT: a copy that cannot be read is fetched again
+	} catch (const irs::SqlException &ex) {
+		const auto code = ex.Error().errcode;
+		if (ERRCODE_TO_CATEGORY(code) != ERRCODE_SYSTEM_ERROR && code != ERRCODE_DATA_CORRUPTED &&
+		    code != ERRCODE_INSUFFICIENT_PRIVILEGE) {
+			throw;
+		}
 	}
 	if (!result) {
 		Remove(name);

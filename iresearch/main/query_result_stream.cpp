@@ -14,8 +14,7 @@ ResultStreamBase::ResultStreamBase(std::unique_ptr<QueryResult> result, const ch
 		                ERR_MSG("Attempting to open a stream on a query result that does not exist"));
 	}
 	if (handle->HasError()) {
-		throw InvalidInputException("Attempting to open a stream on an unsuccessful query result\nError: %s",
-		                            handle->GetError());
+		handle->GetErrorObject().Throw("Attempting to open a stream on an unsuccessful query result\nError: ");
 	}
 	if (handle->GetStatementProperties().result_eagerness == ResultEagerness::FORCED) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),

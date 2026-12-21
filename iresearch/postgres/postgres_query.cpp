@@ -200,7 +200,8 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 		const bool prepared = conn.Describe(schema_sql, described);
 		PostgresConnection::LogQuery(context, schema_sql, start);
 		if (!prepared) {
-			throw BinderException("Failed to prepare query \"%s\": %s", schema_sql, conn.ErrorText());
+			THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode),
+			                ERR_MSG("Failed to prepare query \"", schema_sql, "\": ", conn.ErrorText()));
 		}
 		const auto fields = described.Fields();
 		const auto described_params = described.ParameterTypes();

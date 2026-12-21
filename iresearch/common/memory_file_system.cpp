@@ -44,12 +44,9 @@ std::string DirectoryPrefix(std::string_view directory) {
 	return directory.ends_with('/') ? std::string(directory) : absl::StrCat(directory, "/");
 }
 
-irs::containers::NodeHashMap<std::string, std::string> ErrnoInfo(int error) {
-	return {{"errno", absl::StrCat(error)}};
-}
-
 [[noreturn]] void ThrowMissing(const char *verb, const std::string &path) {
-	throw IOException(ErrnoInfo(ENOENT), "Cannot %s file \"%s\": No such file or directory", verb, path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+	                ERR_MSG("Cannot ", verb, " file \"", path, "\": No such file or directory"));
 }
 
 void RequireClosed(const MemoryFile &file, const char *verb) {
@@ -479,7 +476,8 @@ FileExistence MemoryFileSystem::TryFileExists(const std::string &filename, optio
 
 void MemoryFileSystem::RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	if (!TryRemoveFile(filename, opener)) {
-		throw IOException(ErrnoInfo(ENOENT), "Could not remove file \"%s\": No such file or directory", filename);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+		                ERR_MSG("Could not remove file \"", filename, "\": No such file or directory"));
 	}
 }
 

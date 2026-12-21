@@ -437,11 +437,17 @@ statement error (0A000) COPY (quote|escape) must be a single one-byte character
 COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, QUOTE '');
 
 
-statement error (COPY delimiter must be a single one-byte character|delimiter requires a parameter)
+onlyif postgres
+statement error (42601) (COPY delimiter must be a single one-byte character|delimiter requires a parameter)
 COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, DELIMITER);
 
 
-statement error
+skipif postgres
+statement error (0A000) (COPY delimiter must be a single one-byte character|delimiter requires a parameter)
+COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, DELIMITER);
+
+
+statement error (42601)
 COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_force.csv' (FORMAT csv, FREEZE 'maybe');
 ----
 db error: ERROR: freeze requires a Boolean value
@@ -631,7 +637,13 @@ COPY ccsv_three FROM '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, DELIMITER E'\r'
 db error: ERROR: COPY delimiter cannot be newline or carriage return
 
 
-statement error (encoding requires a parameter|argument to option "encoding" must be a valid encoding name)
+onlyif postgres
+statement error (42601) (encoding requires a parameter|argument to option "encoding" must be a valid encoding name)
+COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, ENCODING);
+
+
+skipif postgres
+statement error (22023) (encoding requires a parameter|argument to option "encoding" must be a valid encoding name)
 COPY ccsv_src TO '${__TEST_DIR__}/ccsv_bad.csv' (FORMAT csv, ENCODING);
 
 

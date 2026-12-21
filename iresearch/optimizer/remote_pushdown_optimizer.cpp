@@ -1208,7 +1208,10 @@ RemotePushdownOptimizer::TryConstantFold(std::unique_ptr<ParsedExpression> &expr
 	std::unique_ptr<ParsedExpression> folded;
 	try {
 		folded = ConstantExpression::FromValue(fold_result);
-	} catch (const NotImplementedException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
 		return ConstantFoldResult::NOT_FOLDABLE;
 	}
 	// preserve the result column name of the original expression (GetColumnName,

@@ -224,7 +224,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 		}
 		if (error.HasError()) {
 			// FIXME: this is extremely lenient...
-			if (error.Type() == ExceptionType::INTERNAL) {
+			if (error.Code() == ERRCODE_INTERNAL_ERROR) {
 				error.Throw("Failed prepare during verify: ");
 			}
 			return;

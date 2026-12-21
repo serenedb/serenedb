@@ -225,12 +225,6 @@ public:
 	//! empty map is returned
 	DUCKDB_API static irs::containers::NodeHashMap<std::string, std::string> ParseJSONMap(std::string_view json, bool ignore_errors = false);
 
-	//! JSON method that constructs a { string: value } JSON map
-	//! This is the inverse of ParseJSONMap
-	//! NOTE: this method is not efficient
-	DUCKDB_API static std::string ExceptionToJSONMap(ExceptionType type, std::string_view message,
-	                                            const irs::containers::NodeHashMap<std::string, std::string> &map);
-
 	//! Transforms an unordered map to a JSON string
 	DUCKDB_API static std::string ToJSONMap(const irs::containers::NodeHashMap<std::string, std::string> &map);
 

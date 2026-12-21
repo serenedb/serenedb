@@ -754,10 +754,13 @@ void Decode(std::string_view wire, Request& out, std::string_view what,
             DecodeOne decode_one) {
   try {
     DecodeRequest(wire, out, decode_one);
-  } catch (const duckdb::InvalidInputException& error) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-                    ERR_MSG("OTLP/protobuf: malformed ", what, ": ",
-                            duckdb::ErrorData(error).RawMessage()));
+  } catch (const irs::SqlException& error) {
+    if (error.Error().errcode != ERRCODE_INVALID_BINARY_REPRESENTATION) {
+      throw;
+    }
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+      ERR_MSG("OTLP/protobuf: malformed ", what, ": ", error.Message()));
   }
 }
 

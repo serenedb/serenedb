@@ -235,7 +235,8 @@ CREATE TABLE koshareff (
 );
 
 
-statement error
+onlyif serenedb
+statement error (428C9)
 INSERT INTO vedernikoff (z, y) VALUES (99, 999);
 
 
@@ -383,3 +384,17 @@ a	g	c
 
 statement ok
 DROP TABLE genpos;
+
+
+skipif postgres
+statement error (0A000)
+CREATE TABLE default_colref (i INTEGER DEFAULT (i + 1));
+----
+db error: ERROR: DEFAULT value cannot contain column names
+
+
+onlyif postgres
+statement error (0A000)
+CREATE TABLE default_colref (i INTEGER DEFAULT (i + 1));
+----
+db error: ERROR: cannot use column reference in DEFAULT expression

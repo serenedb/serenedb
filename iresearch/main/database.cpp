@@ -401,12 +401,17 @@ public:
 			try {
 				SDB_IF_FAILURE("remote_write_cache_block") {
 					if (appender->Size() > 0) {
-						throw OutOfMemoryException("Injected failure to get an external file cache block");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+						                ERR_MSG("Injected failure to get an external file cache block\n\n",
+						                        OUT_OF_MEMORY_HINT));
 					}
 				}
 				window = appender->Window();
 				return window;
-			} catch (const OutOfMemoryException &) {
+			} catch (const irs::SqlException &ex) {
+				if (ERRCODE_TO_CATEGORY(ex.Error().errcode) != ERRCODE_INSUFFICIENT_RESOURCES) {
+					throw;
+				}
 				appender->Abandon();
 				appender.reset();
 			}

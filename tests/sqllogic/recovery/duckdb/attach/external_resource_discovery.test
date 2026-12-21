@@ -36,7 +36,7 @@ quack@disco	qk_list
 statement error (42883)
 CREATE EXTERNAL RESOURCE 'quack@disco' AS mine;
 ----
-db error: ERROR: EXTERNAL RESOURCE: provisioning 'quack@disco' failed: IO Error: create_external_resource: create function "qk_create" failed: Catalog Error: Table Function with name qk_create does not exist!
+db error: ERROR: EXTERNAL RESOURCE: provisioning 'quack@disco' failed: create_external_resource: create function "qk_create" failed: Table Function with name qk_create does not exist!
 
 
 # Without `all`, only the locally managed resource is listed.
@@ -51,7 +51,7 @@ SELECT name, type, managed FROM sdb_external_resources() ORDER BY name;
 statement error (42883)
 SELECT name, type, managed, state FROM sdb_external_resources(discover := true) ORDER BY managed DESC, reference;
 ----
-db error: ERROR: external resource discovery for type "quack@disco": the list callback "qk_list" failed: Catalog Error: Table Function with name qk_list does not exist!
+db error: ERROR: external resource discovery for type "quack@disco": the list callback "qk_list" failed: Table Function with name qk_list does not exist!
 
 
 # The orphan carries the reference the list callback reported.
@@ -59,4 +59,4 @@ db error: ERROR: external resource discovery for type "quack@disco": the list ca
 statement error (42883)
 SELECT reference, state FROM sdb_external_resources(discover := true) WHERE managed = false;
 ----
-db error: ERROR: external resource discovery for type "quack@disco": the list callback "qk_list" failed: Catalog Error: Table Function with name qk_list does not exist!
+db error: ERROR: external resource discovery for type "quack@disco": the list callback "qk_list" failed: Table Function with name qk_list does not exist!

@@ -144,6 +144,11 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Bound
 	return result;
 }
 
+static bool TryCatchesError(int sqlstate) {
+	return Exception::IsExecutionError(sqlstate) || sqlstate == ERRCODE_PROGRAM_LIMIT_EXCEEDED ||
+	       sqlstate == ERRCODE_CANNOT_COERCE;
+}
+
 void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, ExpressionState *state,
                                  const SelectionVector *sel, idx_t count, Vector &result) {
 	// special handling for special snowflake 'IN'
@@ -277,11 +282,12 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			Execute(*expr.GetChildren()[0], &child_state, sel, count, try_result);
 			result.Reference(try_result);
 			return;
-		} catch (ObjectSizeException &) {
+		} catch (const irs::SqlException &ex) {
+			if (!TryCatchesError(ex.Error().errcode)) {
+				throw;
+			}
 		} catch (std::exception &ex) {
-			ErrorData error(ex);
-			auto error_type = error.Type();
-			if (!Exception::IsExecutionError(error_type)) {
+			if (!TryCatchesError(ErrorData(ex).Code())) {
 				throw;
 			}
 		}
@@ -304,11 +310,12 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			try {
 				Execute(*expr.GetChildren()[0], &child_state, &selvec, 1, intermediate.data[0]);
 				val = intermediate.GetValue(0, 0);
-			} catch (ObjectSizeException &) {
+			} catch (const irs::SqlException &ex) {
+				if (!TryCatchesError(ex.Error().errcode)) {
+					throw;
+				}
 			} catch (std::exception &ex) {
-				ErrorData error(ex);
-				auto error_type = error.Type();
-				if (!Exception::IsExecutionError(error_type)) {
+				if (!TryCatchesError(ErrorData(ex).Code())) {
 					throw;
 				}
 			}

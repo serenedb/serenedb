@@ -107,15 +107,14 @@ public:
 	}
 
 	//! Splits the argument types a plan recorded into those passed by position and those passed by name
-	static void SplitArgumentTypes(const QualifiedName &qualified_name, const std::vector<LogicalType> &arguments,
-	                               idx_t positional_count, const std::vector<Identifier> &named_arguments,
-	                               std::vector<LogicalType> &positional_types,
+	static void SplitArgumentTypes(const Deserializer &deserializer, const QualifiedName &qualified_name,
+	                               const std::vector<LogicalType> &arguments, idx_t positional_count,
+	                               const std::vector<Identifier> &named_arguments, std::vector<LogicalType> &positional_types,
 	                               std::vector<std::pair<Identifier, LogicalType>> &keyword_types) {
 		if (positional_count + named_arguments.size() != arguments.size()) {
-			throw SerializationException("Function %s has %llu argument types, but %llu positional and %llu named "
-			                             "arguments",
-			                             qualified_name.ToString(), arguments.size(), positional_count,
-			                             named_arguments.size());
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Function ", qualified_name.ToString(), " has ", arguments.size(),
+			                        " argument types, but ", positional_count, " positional and ",
+			                        named_arguments.size(), " named arguments"));
 		}
 		for (idx_t arg_idx = 0; arg_idx < arguments.size(); arg_idx++) {
 			if (arg_idx < positional_count) {
@@ -141,22 +140,23 @@ public:
 
 		auto &func_catalog = LookupFunction(context, CatalogType::TABLE_FUNCTION_ENTRY, qualified_name);
 		if (func_catalog.type != CatalogType::TABLE_FUNCTION_ENTRY) {
-			throw InternalException("DeserializeTableFunction - cant find catalog entry for function %s",
-			                        qualified_name.Name().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+			                ERR_MSG("DeserializeTableFunction - cant find catalog entry for function ",
+			                        qualified_name.Name().GetIdentifierName()));
 		}
 		auto &functions = func_catalog.Cast<TableFunctionCatalogEntry>().functions;
 
 		// the named arguments take part in selecting the overload, exactly as they did when the call was bound
 		std::vector<LogicalType> positional_types;
 		std::vector<std::pair<Identifier, LogicalType>> keyword_types;
-		SplitArgumentTypes(qualified_name, arguments, positional_count, named_arguments, positional_types,
-		                   keyword_types);
+		SplitArgumentTypes(deserializer, qualified_name, arguments, positional_count, named_arguments,
+		                   positional_types, keyword_types);
 		FunctionBinder binder(context);
 		ErrorData error;
 		auto func_idx = binder.BindFunction(qualified_name.Name(), functions, positional_types, keyword_types, error);
 		if (!func_idx.IsValid()) {
-			throw SerializationException("Failed to find function %s(%s)\n%s", qualified_name.ToString(),
-			                             absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
+			error.Throw(absl::StrCat("Failed to find function ", qualified_name.ToString(), "(",
+			                         absl::StrJoin(arguments, ",", ToStringFormatter()), ")\n"));
 		}
 
 		BoundTableFunction function(functions.GetFunctionByOffset(func_idx.GetIndex()));
@@ -168,8 +168,8 @@ public:
 	template <class FUNC>
 	static std::unique_ptr<FunctionData> FunctionDeserialize(Deserializer &deserializer, FUNC &function) {
 		if (!function.GetDeserializeCallback()) {
-			throw SerializationException("Function requires deserialization but no deserialization function for %s",
-			                             function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Function requires deserialization but no deserialization function for ",
+			                        SQLQuotedIdentifier::ToString(function.GetName())));
 		}
 		std::unique_ptr<FunctionData> result;
 		deserializer.ReadObject(504, "function_data",
@@ -241,8 +241,9 @@ public:
 		auto &func_catalog = LookupFunction(context, catalog_type, qualified_name);
 
 		if (func_catalog.type != catalog_type) {
-			throw InternalException("DeserializeFunction - cant find catalog entry for function %s",
-			                        qualified_name.Name().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+			                ERR_MSG("DeserializeFunction - cant find catalog entry for function ",
+			                        qualified_name.Name().GetIdentifierName()));
 		}
 
 		auto &functions = func_catalog.Cast<CATALOG_ENTRY>().functions;
@@ -255,9 +256,9 @@ public:
 		// Sanity check: The named arguments are the last arguments, so the number of arguments has to add up
 		const auto has_valid_count = positional_count + named_arguments.size() == arguments.size();
 		if (!has_valid_count || (!named_arguments.empty() && children.size() != arguments.size())) {
-			throw SerializationException(
-			    "Function %s has %llu argument types and %llu arguments, but %llu positional and %llu named arguments",
-			    qualified_name.ToString(), arguments.size(), children.size(), positional_count, named_arguments.size());
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Function ", qualified_name.ToString(), " has ", arguments.size(),
+			                        " argument types and ", children.size(), " arguments, but ", positional_count,
+			                        " positional and ", named_arguments.size(), " named arguments"));
 		}
 
 		// Split types by positional and keyword arguments
@@ -281,8 +282,8 @@ public:
 
 		// Ensure the function overload was found
 		if (!func_idx.IsValid()) {
-			throw SerializationException("Failed to find function %s(%s)\n%s", qualified_name.ToString(),
-			                             absl::StrJoin(arguments, ",", ToStringFormatter()), error.RawMessage());
+			error.Throw(absl::StrCat("Failed to find function ", qualified_name.ToString(), "(",
+			                         absl::StrJoin(arguments, ",", ToStringFormatter()), ")\n"));
 		}
 
 		const auto function = functions.GetFunctionByOffset(func_idx.GetIndex());
@@ -309,9 +310,7 @@ public:
 
 				return std::make_pair(std::move(bound_function), std::move(bound_data));
 			} catch (std::exception &ex) {
-				ErrorData inner_error(ex);
-				throw SerializationException("Error during bind of function in deserialization: %s",
-				                             inner_error.RawMessage());
+				ErrorData(ex).Throw("Error during bind of function in deserialization: ");
 			}
 		}
 

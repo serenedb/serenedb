@@ -710,7 +710,7 @@ void Vector::Deserialize(Deserializer &deserializer, idx_t count) {
 
 	if (logical_type.id() == LogicalTypeId::GEOMETRY &&
 	    deserializer.ReadProperty<GeometryStorageType>(99, "geometry_format") != GeometryStorageType::WKB) {
-		throw InternalException("Unsupported geometry format in vector serialization");
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Unsupported geometry format in vector serialization"));
 	}
 
 	auto &validity = FlatVector::ValidityMutable(*this);

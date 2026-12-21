@@ -44,7 +44,7 @@ std::string QualifiedTableName(PEGTransformer &transformer, ParseResult &qname_p
 
 // 'VALID' 'UNTIL' StringLiteral -> microseconds since the Unix epoch (UTC). The
 // literal is parsed here so the value travels typed; a bad literal is a parse
-// error (sqlstate diverges from PG's 22007, which is accepted).
+// error.
 int64_t TransformValidUntil(ParseResult &opt) {
 	const auto literal = opt.Cast<ListParseResult>().GetChild(2).Cast<StringLiteralParseResult>().result;
 	timestamp_t parsed;
@@ -106,8 +106,7 @@ std::string_view TransformPassword(ParseResult &opt) {
 	auto &list = opt.Cast<ListParseResult>();
 	auto &encryption = list.Child<OptionalParseResult>(0);
 	if (encryption.HasResult() && absl::EqualsIgnoreCase(FirstKeyword(encryption.GetResult()).keyword, "UNENCRYPTED")) {
-		throw NotImplementedException({{"hint", "Remove UNENCRYPTED to store the password in encrypted form instead."}},
-		                              "UNENCRYPTED PASSWORD is no longer supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UNENCRYPTED PASSWORD is no longer supported"), ERR_HINT("Remove UNENCRYPTED to store the password in encrypted form instead."));
 	}
 	return list.GetChild(2).Cast<StringLiteralParseResult>().result;
 }
@@ -138,8 +137,7 @@ RoleSpec TransformGrantee(PEGTransformer &transformer, ParseResult &grantee_list
 Identifier TransformNewRoleName(PEGTransformer &transformer, ParseResult &spec) {
 	auto role = PEGTransformerFactory::TransformOwnerRoleSpec(transformer, spec);
 	if (role.type != RoleSpecType::NAME) {
-		throw Exception({{"error_subtype", "RESERVED_NAME"}}, ExceptionType::INVALID_INPUT,
-		                absl::StrCat(role.ToString(), " cannot be used as a role name here"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME), ERR_MSG(role.ToString(), " cannot be used as a role name here"));
 	}
 	return std::move(role.name);
 }

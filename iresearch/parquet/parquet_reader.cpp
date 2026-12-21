@@ -2411,8 +2411,7 @@ AsyncResult ParquetReader::Process(ClientContext &context, ParquetReaderScanStat
 			ColumnReaderInput reader_input(scan_count, define_ptr, repeat_ptr);
 			auto rows_read = child_reader.Read(reader_input, result_vector);
 			if (rows_read != scan_count) {
-				throw InvalidInputException("Mismatch in parquet read for column %llu, expected %llu rows, got %llu",
-				                            file_col_idx, scan_count, rows_read);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Mismatch in parquet read for column ", file_col_idx.GetId(), ", expected ", scan_count, " rows, got ", rows_read));
 			}
 		}
 		if (sample_selection) {

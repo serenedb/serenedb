@@ -123,7 +123,9 @@ struct BitStringAggOperation {
 	template <class INPUT_TYPE>
 	static idx_t GetRange(INPUT_TYPE min, INPUT_TYPE max) {
 		if (min > max) {
-			throw InvalidInputException("Invalid explicit bitstring range: Minimum (%d) > maximum (%d)", min, max);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid explicit bitstring range: Minimum (", NumericHelper::ToString(min),
+			                        ") > maximum (", NumericHelper::ToString(max), ")"));
 		}
 		INPUT_TYPE result;
 		if (!TrySubtractOperator::Operation(max, min, result)) {

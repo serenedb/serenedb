@@ -160,12 +160,6 @@ struct UploadPart {
   std::string id;
 };
 
-class AmbiguousUpload : public duckdb::IOException {
- public:
-  explicit AmbiguousUpload(const std::string& message)
-    : duckdb::IOException{message} {}
-};
-
 using Body = std::span<const std::span<const char>>;
 
 class Store {
@@ -307,7 +301,8 @@ bool Store::Execute(const Call& call, Sink& sink, Failure& failure,
                               .budget = &attempts.budget},
                              _options, capture);
     if (result.interrupted) {
-      throw duckdb::InterruptException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                      ERR_MSG("canceling statement due to user request"));
     }
     if (result.status == 0) {
       failure.status = 0;

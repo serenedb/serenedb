@@ -1,4 +1,9 @@
 # description: check error message consistency between curl and httplib
 
-statement error
+skipif postgres
+statement error (58P01)
+FROM 's3://coiled-datasets/timeseries/20-years/parquet/1*.parquet'
+
+onlyif postgres
+statement error (42601)
 FROM 's3://coiled-datasets/timeseries/20-years/parquet/1*.parquet'

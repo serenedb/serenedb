@@ -108,9 +108,10 @@ struct DecimalSubtractOverflowCheck {
 	static inline TR Operation(TA left, TB right) {
 		TR result;
 		if (!TryDecimalSubtract::Operation<TA, TB, TR>(left, right, result)) {
-			throw OutOfRangeException("Overflow in subtract of DECIMAL(18) (%d - %d). You might want to add an "
-			                          "explicit cast to a bigger decimal.",
-			                          left, right);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in subtract of DECIMAL(18) (", NumericHelper::ToString(left), " - ",
+			                        NumericHelper::ToString(right),
+			                        "). You might want to add an explicit cast to a bigger decimal."));
 		}
 		return result;
 	}

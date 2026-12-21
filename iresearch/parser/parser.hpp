@@ -61,7 +61,7 @@ public:
 	//! Parse a single TopLevelStatement from an already-tokenized stream. On success advances
 	//! `token_iterator` past the consumed tokens and returns
 	//! the SQLStatement. Returns nullptr at end-of-input or when the matched TLS was a
-	//! separator-only run (no statement). Throws ParserException on syntax error.
+	//! separator-only run (no statement).
 	//!
 	//! Does NOT populate `stmt->query` — the caller owns the source string and can slice it
 	//! using `stmt->stmt_location` if needed.
@@ -77,7 +77,7 @@ public:
 	static std::vector<ParserKeyword> KeywordList();
 	//! Parses a list of expressions (i.e. the list found in a SELECT clause)
 	DUCKDB_API std::vector<std::unique_ptr<ParsedExpression>> ParseExpressionList(std::string_view select_list);
-	//! Parses exactly one expression, throwing an InternalException otherwise
+	//! Parses exactly one expression, throwing an internal error otherwise
 	DUCKDB_API std::unique_ptr<ParsedExpression> ParseSingleExpression(std::string_view expression);
 	//! Parses a single SELECT statement into its node
 	DUCKDB_API std::unique_ptr<QueryNode> ParseSelectNode(std::string_view query);

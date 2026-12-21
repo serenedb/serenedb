@@ -28,8 +28,11 @@ FunctionUnbindInput::~FunctionUnbindInput() {
 }
 
 void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex) {
+	if (DBConfigOptions::global_verification_mode != DebugVerificationMode::VERIFY_FUNCTIONS) {
+		throw;
+	}
 	ErrorData error(ex);
-	if (!Exception::IsExecutionError(error.Type())) {
+	if (!Exception::IsExecutionError(error.Code())) {
 		throw;
 	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),

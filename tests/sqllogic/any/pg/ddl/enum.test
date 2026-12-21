@@ -6,7 +6,13 @@ statement error (42710) (?i)type (with name )?"diagnosis" already exists
 CREATE TYPE diagnosis AS ENUM ('something');
 
 
-query error
+skipif postgres
+query error (42710)
+CREATE TYPE bad_enum AS ENUM ('kek', 'lol', 'kek');
+
+
+onlyif postgres
+query error (23505)
 CREATE TYPE bad_enum AS ENUM ('kek', 'lol', 'kek');
 
 

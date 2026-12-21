@@ -300,10 +300,12 @@ std::vector<std::reference_wrapper<Binding>> BindContext::GetBindings(const Bind
 	return matching_bindings;
 }
 
-std::string BindContext::AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings) {
+irs::pg::SqlErrorData BindContext::AmbiguityError(const BindingAlias &alias,
+                                                  const std::vector<std::reference_wrapper<Binding>> &bindings) {
 	D_ASSERT(bindings.size() > 1);
 	// found multiple matching aliases
 	std::string result = "(use: ";
+	bool any_duplicate_alias = false;
 	for (idx_t i = 0; i < bindings.size(); i++) {
 		// find the minimum alias that uniquely describes this table reference
 		auto &current_alias = bindings[i].get().GetBindingAlias();
@@ -323,6 +325,7 @@ std::string BindContext::AmbiguityException(const BindingAlias &alias, const std
 			}
 		}
 		if (duplicate_alias) {
+			any_duplicate_alias = true;
 			result = absl::StrCat("(duplicate alias \"", alias.ToString(),
 			                      "\", explicitly alias one of the tables using \"AS my_alias\"");
 		} else {
@@ -334,7 +337,8 @@ std::string BindContext::AmbiguityException(const BindingAlias &alias, const std
 		}
 	}
 	result += ")";
-	return result;
+	return SQL_ERROR_DATA(ERR_CODE(any_duplicate_alias ? ERRCODE_DUPLICATE_ALIAS : ERRCODE_AMBIGUOUS_ALIAS),
+	                      ERR_MSG("Ambiguous reference to table \"", alias.ToString(), "\" ", result));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, const Identifier &column_name,
@@ -354,8 +358,7 @@ optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, const I
 		}
 		if (result) {
 			// we found multiple bindings that this column name belongs to - ambiguity
-			std::string helper_message = AmbiguityException(alias, matching_bindings);
-			throw BinderException("Ambiguous reference to table \"%s\" %s", alias.ToString(), helper_message);
+			THROW_SQL_ERROR_FROM_DATA(AmbiguityError(alias, matching_bindings));
 		} else {
 			result = &binding;
 		}
@@ -373,8 +376,7 @@ optional_ptr<Binding> BindContext::GetBinding(const BindingAlias &alias, ErrorDa
 		return nullptr;
 	}
 	if (matching_bindings.size() > 1) {
-		std::string helper_message = AmbiguityException(alias, matching_bindings);
-		throw BinderException("Ambiguous reference to table \"%s\" %s", alias.ToString(), helper_message);
+		THROW_SQL_ERROR_FROM_DATA(AmbiguityError(alias, matching_bindings));
 	}
 	// found a single matching alias
 	return &matching_bindings[0].get();
@@ -532,7 +534,8 @@ std::string CandidateColumnMessage(const std::vector<Identifier> &candidate_colu
 void BindContext::GenerateAllColumnExpressions(StarExpression &expr,
                                                std::vector<std::unique_ptr<ParsedExpression>> &new_select_list) {
 	if (bindings_list.empty()) {
-		throw BinderException("* expression without FROM clause!");
+		THROW_SQL_ERROR(ERR_CODE(expr.RelationName().empty() ? ERRCODE_SYNTAX_ERROR : ERRCODE_UNDEFINED_TABLE),
+		                ERR_MSG("* expression without FROM clause!"));
 	}
 	StarBindState star_state(new_select_list);
 	if (expr.RelationName().empty()) {

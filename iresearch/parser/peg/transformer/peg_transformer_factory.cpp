@@ -67,8 +67,6 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
 	auto match_result = grammar.TopLevelStatementMatcher().MatchParseResult(state);
 	match_context.processes.FreeAll();
 	if (!match_result.IsSuccess()) {
-		// syntax error — surface as a parser exception in the same shape as Transform()
-		auto token_stream = token_iterator.ToString();
 		idx_t error_token_idx = state.GetMaxTokenIndex();
 		if (error_token_idx >= token_iterator.Size()) {
 			error_token_idx = token_iterator.Size() - 1;
@@ -80,9 +78,9 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformTopLevelStatement(
 			error_token_idx--;
 		}
 		auto &error_token = token_iterator.GetToken(error_token_idx);
-		auto error_message = absl::StrCat("syntax error at or near \"", error_token.text, "\"");
-		throw ParserException::SyntaxError(token_stream, error_message,
-		                                   QueryLocation(error_token.offset, error_token.text.size()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("syntax error at or near \"", error_token.text, "\""),
+		                CURSOR_POS(QueryLocation(error_token.offset, error_token.text.size())));
 	}
 	D_ASSERT(match_result.HasParseResult());
 

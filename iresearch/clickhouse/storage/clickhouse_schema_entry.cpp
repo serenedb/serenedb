@@ -436,8 +436,11 @@ void ClickHouseSchemaEntry::Scan(
   for (const auto& name : names) {
     try {
       callback(Table(context, name));
-    } catch (const CatalogException&) {
-    } catch (const NotImplementedException&) {
+    } catch (const irs::SqlException& ex) {
+      if (ex.Error().errcode != ERRCODE_UNDEFINED_TABLE &&
+          ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+        throw;
+      }
     }
   }
 }
@@ -470,7 +473,10 @@ optional_ptr<CatalogEntry> ClickHouseSchemaEntry::LookupEntry(
   }
   try {
     return &Table(*transaction.context, lookup_info.GetEntryName());
-  } catch (const CatalogException&) {
+  } catch (const irs::SqlException& ex) {
+    if (ex.Error().errcode != ERRCODE_UNDEFINED_TABLE) {
+      throw;
+    }
     return nullptr;
   }
 }

@@ -21,10 +21,10 @@ static void ValidateFunctionName(const ExternalResourceType &type, const std::st
 	QualifiedName qname;
 	try {
 		qname = QualifiedName::Parse(value);
-	} catch (const std::exception &ex) {
-		ErrorData error(ex);
-		throw InvalidInputException("external resource type \"%s\": '%s' is not a valid function name: %s", type.name,
-		                            key, error.RawMessage());
+	} catch (const irs::SqlException &ex) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+		                ERR_MSG("external resource type \"", type.name, "\": '", key,
+		                        "' is not a valid function name: ", ex.Message()));
 	}
 	if (qname.Name().empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),

@@ -51,8 +51,7 @@ uintptr_t StackDepth::Limit() {
 }
 
 void StackDepth::Throw() {
-	throw Exception(Exception::InitializeExtraInfo("STATEMENT_TOO_COMPLEX", QueryLocation()),
-	                ExceptionType::OBJECT_SIZE, "stack depth limit exceeded");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_STATEMENT_TOO_COMPLEX), ERR_MSG("stack depth limit exceeded"));
 }
 
 #ifdef SDB_FAULT_INJECTION

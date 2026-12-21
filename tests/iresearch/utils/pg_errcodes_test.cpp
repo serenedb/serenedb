@@ -53,20 +53,27 @@ TEST(pg_errcodes_test, file_access_errors_map_as_postgres_maps_them) {
   }
 }
 
-TEST(pg_errcodes_test, duckdb_file_and_corruption_errors_keep_their_sqlstate) {
-  const auto code = [](const duckdb::Exception& error) {
+TEST(pg_errcodes_test, file_and_corruption_errors_keep_their_sqlstate) {
+  const auto code = [](const std::exception& error) {
     return irs::pg::ToSqlError(duckdb::ErrorData{error}).errcode;
   };
-  EXPECT_EQ(
-    ERRCODE_UNDEFINED_FILE,
-    code(duckdb::IOException{{{"errno", std::to_string(ENOENT)}}, "missing"}));
-  EXPECT_EQ(ERRCODE_DISK_FULL, code(duckdb::IOException{
-                                 {{"errno", std::to_string(ENOSPC)}}, "full"}));
-  EXPECT_EQ(ERRCODE_IO_ERROR,
-            code(duckdb::IOException{{{"errno", "not a number"}}, "garbled"}));
-  EXPECT_EQ(ERRCODE_IO_ERROR, code(duckdb::IOException{"no errno"}));
-  const auto corrupted = irs::pg::ToSqlError(
-    duckdb::ErrorData{duckdb::DataCorruptionException{"truncated"}});
+  const irs::SqlException missing{
+    SQL_ERROR_DATA(ERR_CODE(irs::pg::ErrcodeForFileAccess(ENOENT)),
+                   ERR_MSG("missing")),
+    std::source_location::current()};
+  EXPECT_EQ(ERRCODE_UNDEFINED_FILE, code(missing));
+  const irs::SqlException full{
+    SQL_ERROR_DATA(ERR_CODE(irs::pg::ErrcodeForFileAccess(ENOSPC)),
+                   ERR_MSG("full")),
+    std::source_location::current()};
+  EXPECT_EQ(ERRCODE_DISK_FULL, code(full));
+  EXPECT_EQ(ERRCODE_INTERNAL_ERROR,
+            code(std::runtime_error{"not an SQL error"}));
+  EXPECT_EQ(ERRCODE_OUT_OF_MEMORY, code(std::bad_alloc{}));
+  const irs::SqlException truncated{
+    SQL_ERROR_DATA(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("truncated")),
+    std::source_location::current()};
+  const auto corrupted = irs::pg::ToSqlError(duckdb::ErrorData{truncated});
   EXPECT_EQ(ERRCODE_DATA_CORRUPTED, corrupted.errcode);
   EXPECT_EQ("truncated", corrupted.errmsg);
 }

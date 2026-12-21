@@ -91,13 +91,15 @@ Where only the server knows the answer, such as a row count, a generator prints
 `test.py --override` records them there, as values or, for a query that fails,
 as its exact error, which the test then expects in the block form. A line holds
 the hash of a query's SQL, with `.2`, `.3` for repeats of the same SQL, then its
-values separated by tabs, or `error` and the message; a recorded answer of
+values separated by tabs, or `error`, the error's SQLSTATE in parentheses and
+the message; a recorded answer of
 whole rows follows its hash line, a row per line indented by a tab;
 `generated.py show <generator> [<hash>...]` prints those queries with their
 answers, so a review sees which query changed. Adding,
 removing or reordering queries adds or removes only their lines; a query with no
 recorded value keeps `<recorded>` and fails until `test.py --override` records
-it. A query that fails where the `.recorded` file has values or another error is
+it. A query that fails where the `.recorded` file has values or another error,
+another message or another SQLSTATE, is
 recorded only with `SDB_RECORD_NEW_ERRORS=1` set; without it `--override` lists
 those queries and leaves the file unchanged. Query plans go into a committed
 test next to the generated one, like `sdb/pg/index/phrase_deferred_plans.test`.

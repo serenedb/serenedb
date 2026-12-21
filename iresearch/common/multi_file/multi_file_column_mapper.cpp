@@ -127,7 +127,7 @@ struct FieldIdMapper : public ColumnMapper {
 			                        ") is missing from the file schema and has no default expression"));
 		}
 		auto binder = Binder::CreateBinder(context);
-		ConstantBinder constant_binder(*binder, context, "default value");
+		ConstantBinder constant_binder(*binder, context, "default value", ERRCODE_FEATURE_NOT_SUPPORTED);
 		auto expr = default_val->Copy();
 		LogicalType target_type = column.type;
 		auto bound = constant_binder.Bind(expr, &target_type);

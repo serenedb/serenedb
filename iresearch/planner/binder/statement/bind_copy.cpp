@@ -466,9 +466,13 @@ protected:
 		auto &expr = *expr_ptr;
 		switch (expr.GetExpressionClass()) {
 		case ExpressionClass::WINDOW:
-			return BindResult(BinderException::Unsupported(expr, "window functions are not allowed in PARTITION_PATH"));
+			return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+			                             ERR_MSG("window functions are not allowed in PARTITION_PATH"),
+			                             CURSOR_POS(expr.GetQueryLocation())));
 		case ExpressionClass::SUBQUERY:
-			return BindResult(BinderException::Unsupported(expr, "cannot use subquery in PARTITION_PATH"));
+			return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                             ERR_MSG("cannot use subquery in PARTITION_PATH"),
+			                             CURSOR_POS(expr.GetQueryLocation())));
 		case ExpressionClass::COLUMN_REF:
 			if (IsArgumentReference(expr.Cast<ColumnRefExpression>())) {
 				return ExpressionBinder::BindExpression(expr_ptr, depth, root_expression);
@@ -481,7 +485,9 @@ protected:
 
 	BindResult BindLambdaFunction(FunctionExpression &expr, ScalarFunctionCatalogEntry &function,
 	                              idx_t depth) override {
-		return BindResult(BinderException::Unsupported(expr, "lambda functions are not allowed in PARTITION_PATH"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                             ERR_MSG("lambda functions are not allowed in PARTITION_PATH"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	}
 
 	std::string UnsupportedAggregateMessage() override {
@@ -693,7 +699,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 		                                          resolved_options.partition_cols);
 		partition_path_expression = partition_path_binder.Bind(resolved_options.partition_path);
 		if (partition_path_expression->HasParameter()) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	}
 
@@ -870,7 +876,7 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 	}
 	auto bound_expr = option_binder.Bind(expr);
 	if (bound_expr->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (is_partition_by) {
 		option_binder.EnableSQLValueFunctions();

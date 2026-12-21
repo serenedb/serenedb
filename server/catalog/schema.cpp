@@ -1258,8 +1258,7 @@ void Schema::Own(duckdb::CatalogTransaction transaction,
   auto& sequence = owned.Cast<duckdb::SequenceCatalogEntry>();
   if (owner.size() < 2) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
-      ERR_MSG("invalid OWNED BY option"),
+      ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid OWNED BY option"),
       ERR_HINT("Specify OWNED BY table.column or OWNED BY NONE."));
   }
   const auto& column = owner.back();

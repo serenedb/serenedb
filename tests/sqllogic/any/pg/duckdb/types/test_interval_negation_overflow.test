@@ -6,18 +6,34 @@
 
 # TIME - INTERVAL with INT64_MIN microseconds should throw an error, not overflow
 # serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (22007)
 SELECT TIME '12:00:00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds';
 ----
-<REGEX>:.*(invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds"|Interval micros value out of range).*
+<REGEX>:.*invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds".*
+
+
+skipif postgres
+statement error (22008)
+SELECT TIME '12:00:00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds';
+----
+<REGEX>:.*Interval micros value out of range.*
 
 
 # TIMETZ - INTERVAL with INT64_MIN microseconds should throw an error, not overflow
 # as above
-statement error
+onlyif postgres
+statement error (22007)
 SELECT TIMETZ '12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds';
 ----
-<REGEX>:.*(invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds"|Interval micros value out of range).*
+<REGEX>:.*invalid input syntax for type interval: "-4611686018427387904 microseconds -4611686018427387904 microseconds".*
+
+
+skipif postgres
+statement error (22008)
+SELECT TIMETZ '12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds';
+----
+<REGEX>:.*Interval micros value out of range.*
 
 
 # Interval::Invert with INT64_MIN micros should also throw

@@ -43,7 +43,11 @@ static std::unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &in
 		break;
 	}
 	default:
-		throw BinderException("Cardinality can only operate on MAPs, LISTs and ARRAYs");
+		THROW_SQL_ERROR(ERR_CODE(ExpressionBinder::GetExpressionReturnType(*arguments[0]).id() ==
+		                                 LogicalTypeId::STRING_LITERAL
+		                             ? ERRCODE_DATATYPE_MISMATCH
+		                             : ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("Cardinality can only operate on MAPs, LISTs and ARRAYs"));
 	}
 
 	bound_function.SetReturnType(LogicalType::BIGINT);

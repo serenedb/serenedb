@@ -147,8 +147,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) 
 		if (group >= total_groups) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG(StringUtil::Format("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
 			                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
-			                            "disable_optimizer to disable optimizations that rely on correct statistics",
-			                            group, total_groups);
+			                            "disable_optimizer to disable optimizations that rely on correct statistics", group, total_groups)));
 		}
 		address_data[i] = uintptr_t(SetGroup(group, new_count));
 	}

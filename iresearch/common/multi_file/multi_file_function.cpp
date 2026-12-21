@@ -156,24 +156,24 @@ public:
 					    absl::StrJoin(first_named, files.end(), ",",
 						              [](std::string *out, const OpenFileInfo &file) { out->append(file.path); });
 				}
-				throw ConversionException(
-				    "Failed to read file(s) \"%s\" - column count mismatch: expected %d columns but found %d\n%s",
-				    file_string, return_types.size(), result->types.size(),
-				    absl::StrCat("Table schema: ",
-					             absl::StrJoin(std::views::iota(idx_t {0}, return_types.size()), ", ",
-					                           [&](std::string *out, idx_t col_idx) {
-					                               absl::StrAppend(out, names[col_idx].GetIdentifierName(), " ",
-												                   return_types[col_idx].ToString());
-				                               }),
-					             "\nFile schema: ",
-					             absl::StrJoin(std::views::iota(idx_t {0}, result->types.size()), ", ",
-					                           [&](std::string *out, idx_t col_idx) {
-					                               absl::StrAppend(out, result->names[col_idx].GetIdentifierName(), " ",
-												                   result->types[col_idx].ToString());
-				                               }),
-					             "\n\nPossible solutions:\n* Manually specify which columns to insert using \"INSERT "
-					             "INTO tbl SELECT ... FROM ",
-					             function_name.GetIdentifierName(), "(...)\""));
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				    ERR_MSG("Failed to read file(s) \"", file_string, "\" - column count mismatch: expected ",
+				            return_types.size(), " columns but found ", result->types.size(), "\nTable schema: ",
+				            absl::StrJoin(std::views::iota(idx_t {0}, return_types.size()), ", ",
+				                          [&](std::string *out, idx_t col_idx) {
+					                          absl::StrAppend(out, names[col_idx].GetIdentifierName(), " ",
+					                                          return_types[col_idx].ToString());
+				                          }),
+				            "\nFile schema: ",
+				            absl::StrJoin(std::views::iota(idx_t {0}, result->types.size()), ", ",
+				                          [&](std::string *out, idx_t col_idx) {
+					                          absl::StrAppend(out, result->names[col_idx].GetIdentifierName(), " ",
+					                                          result->types[col_idx].ToString());
+				                          }),
+				            "\n\nPossible solutions:\n* Manually specify which columns to insert using \"INSERT INTO "
+				            "tbl SELECT ... FROM ",
+				            function_name.GetIdentifierName(), "(...)\""));
 			}
 			// expected types - overwrite the types we want to read instead
 			result->types = return_types;

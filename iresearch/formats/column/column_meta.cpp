@@ -57,12 +57,10 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
   const auto* codec =
     codecs::GetCodec(duckdb::CompressionType{compression_type}, physical);
   if (!codec) [[unlikely]] {
-    THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-      ERR_MSG("Column block uses compression ",
-              static_cast<uint32_t>(compression_type),
-              ", which this release of SereneDB does not have; it was written "
-              "by a newer release"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Column block uses compression ",
+                            static_cast<uint32_t>(compression_type),
+                            ", which this release of SereneDB does not have"));
   }
   if (codec->type == duckdb::CompressionType::COMPRESSION_EMPTY &&
       tuple_count != 0) {

@@ -36,8 +36,8 @@ std::unique_ptr<QueryNode> Binder::BindTableMacro(FunctionExpression &function, 
 
 	auto bind_result =
 	    MacroFunction::BindMacroFunction(*this, macro_func, function, positional_arguments, named_arguments, depth);
-	if (!bind_result.error.empty()) {
-		throw BinderException(function, bind_result.error);
+	if (bind_result.error.HasError()) {
+		bind_result.error.Throw();
 	}
 	auto &macro_def = *macro_func.macros[bind_result.function_idx.GetIndex()];
 	definition = macro_def;

@@ -107,7 +107,7 @@ QueryResultState BufferedData::Participate(ClientContextLock &context_lock, Quer
 	// the flag, so only a flag without an executor error is a cancel; both loads are seq_cst
 	const bool interrupted = cc->interrupt_state.load() == ClientInterruptState::INTERRUPTED;
 	if (interrupted && !Executor::Get(*cc).HasError()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	if (!interrupted && ReplenishSatisfied()) {
 		return QueryResultState::READY;

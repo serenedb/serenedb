@@ -595,8 +595,10 @@ a
 4
 5
 
-statement error
+statement ok
 PREPARE tqp_bare_list AS SELECT a FROM tqp_idx WHERE b @@ $1 ORDER BY a;
+
+statement error (42883)
 EXECUTE tqp_bare_list(['fox', 'lazy']);
 
 statement ok

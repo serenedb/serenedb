@@ -612,6 +612,7 @@ void PgReloadConfFunction(duckdb::DataChunk& args,
   for (const auto& error : errors) {
     SDB_WARN(GENERAL, error);
     conn_ctx.AddNotice(
+      irs::pg::NoticeLevel::Warning,
       SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(error)));
   }
   result.Reference(duckdb::Value::BOOLEAN(true), duckdb::count_t(args.size()));
@@ -647,6 +648,7 @@ void SignalBackendFunction(duckdb::DataChunk& args,
                : nullptr;
     if (!token) {
       conn_ctx.AddNotice(
+        irs::pg::NoticeLevel::Warning,
         SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
                        ERR_MSG("PID ", pid.GetValue(),
                                " is not a PostgreSQL backend process")));
@@ -1121,11 +1123,13 @@ void LoadTablespaceDatabases(duckdb::ClientContext& context,
       }
       continue;
     }
-    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_WARNING),
-      ERR_MSG(oid.GetValue() == static_cast<int64_t>(kPgGlobalTablespace)
-                ? std::string{"global tablespace never has databases"}
-                : absl::StrCat(oid.GetValue(), " is not a tablespace OID"))));
+    ConnectionContext::Get(context).AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG(oid.GetValue() == static_cast<int64_t>(kPgGlobalTablespace)
+                  ? std::string{"global tablespace never has databases"}
+                  : absl::StrCat(oid.GetValue(), " is not a tablespace OID"))));
   }
   absl::c_sort(rows);
 }
@@ -1583,7 +1587,7 @@ duckdb::OperatorResultType ExtensionUpdatePathsInOut(
         name,
         "Extension names must not contain directory separator characters.");
     }
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("extension \"", name, "\" is not available"),
                     ERR_HINT("The extension must first be installed on the "
                              "system where PostgreSQL is running."));

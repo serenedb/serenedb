@@ -69,10 +69,23 @@ template <class TA, class TB, class TR>
 constexpr bool SAME_INTEGER_TYPE =
     std::is_same_v<TA, TB> && std::is_same_v<TA, TR> && std::is_integral_v<TA> && !std::is_same_v<TA, bool>;
 
+template <class T>
+auto NumericCastErrorValue(T value) {
+	if constexpr (std::is_same_v<T, hugeint_t> || std::is_same_v<T, uhugeint_t>) {
+		return value.ToString();
+	} else if constexpr (std::is_same_v<T, char>) {
+		return static_cast<int>(value);
+	} else {
+		return value;
+	}
+}
+
 template <class TO, class FROM>
 static void ThrowNumericCastError(FROM in, TO minval, TO maxval) {
-	throw InternalException("Information loss on integer cast: value %d outside of target range [%d, %d]", in, minval,
-	                        maxval);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Information loss on integer cast: value ", NumericCastErrorValue(in),
+	                        " outside of target range [", NumericCastErrorValue(minval), ", ",
+	                        NumericCastErrorValue(maxval), "]"));
 }
 
 template <class TO, class FROM, bool are_same_type>

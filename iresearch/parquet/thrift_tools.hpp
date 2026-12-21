@@ -390,7 +390,7 @@ bool TryReadThrift(const_data_ptr_t data, idx_t size, bool more, ArenaAllocator 
 	ThriftCompactReader reader(data, size);
 	try {
 		ThriftRead(reader, arena, object);
-	} catch (IOException &) {
+	} catch (const irs::SqlException &) {
 		if (!more || !reader.RanOut()) {
 			throw;
 		}

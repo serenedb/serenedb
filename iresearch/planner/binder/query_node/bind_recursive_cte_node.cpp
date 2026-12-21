@@ -75,20 +75,21 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 
 			auto bound_expr = expression_binder.Bind(expr);
 			if (bound_expr->GetExpressionClass() != ExpressionClass::BOUND_COLUMN_REF) {
-				throw BinderException(
-				    expr->GetQueryLocation(),
-				    "'%s' can't be used in the USING KEY clause.\n"
-				    "It has to be either a column name as a key or a direct call to an aggregate function.",
-				    expr->ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("'", expr->ToString(),
+				                        "' can't be used in the USING KEY clause.\nIt has to be either a column name as a "
+				                        "key or a direct call to an aggregate function."),
+				                CURSOR_POS(expr->GetQueryLocation()));
 			}
 			auto &bound_ref = bound_expr->Cast<BoundColumnRefExpression>();
 
 			auto column_index = bound_ref.Binding().column_index;
 			if (payload_references.contains(column_index)) {
-				throw BinderException(expr->GetQueryLocation(),
-				                      "Column '%s' cannot be used as both key and aggregate in USING KEY clause.\n"
-				                      "Try using an alias for the aggregation.",
-				                      result.names[column_index]);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				                ERR_MSG("Column '", SQLQuotedIdentifier::ToString(result.names[column_index]),
+				                        "' cannot be used as both key and aggregate in USING KEY clause.\nTry using an "
+				                        "alias for the aggregation."),
+				                CURSOR_POS(expr->GetQueryLocation()));
 			}
 			if (key_references.find(column_index) != key_references.end()) {
 				continue;
@@ -126,11 +127,11 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			auto entry = GetCatalogEntry(AclMode::NoRights, function_lookup, OnEntryNotFound::RETURN_NULL);
 
 			if (!entry || entry->type != CatalogType::AGGREGATE_FUNCTION_ENTRY) {
-				throw BinderException(
-				    expr->GetQueryLocation(),
-				    "'%s' can't be used in the USING KEY clause.\n"
-				    "It has to be either a column name as a key or a direct call to an aggregate function.",
-				    expr->ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("'", expr->ToString(),
+				                        "' can't be used in the USING KEY clause.\nIt has to be either a column name as a "
+				                        "key or a direct call to an aggregate function."),
+				                CURSOR_POS(expr->GetQueryLocation()));
 			}
 			auto &func = entry->Cast<AggregateFunctionCatalogEntry>();
 
@@ -183,7 +184,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			auto best_function_idx =
 			    function_binder.BindFunction(func.name, func.functions, aggregation_input_types, error);
 			if (!best_function_idx.IsValid()) {
-				throw BinderException("No matching aggregate function\n%s", error.Message());
+				error.Throw("No matching aggregate function\n");
 			}
 			// Found a matching function, bind it as an aggregate
 			const auto &best_function = func.functions.GetFunctionByOffset(best_function_idx.GetIndex());
@@ -191,27 +192,29 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			                                                       AggregateType::NON_DISTINCT);
 
 			if (payload_references.find(aggregate_idx) != payload_references.end()) {
-				throw BinderException(func_expr.GetQueryLocation(),
-				                      "Column '%s' referenced multiple times in USING KEY clause.\n"
-				                      "Try using an alias for one of the aggregates.",
-				                      result.names[aggregate_idx]);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				                ERR_MSG("Column '", SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
+				                        "' referenced multiple times in USING KEY clause.\nTry using an alias for one of "
+				                        "the aggregates."),
+				                CURSOR_POS(func_expr.GetQueryLocation()));
 			}
 
 			if (key_references.find(aggregate_idx) != key_references.end()) {
-				throw BinderException(func_expr.GetQueryLocation(),
-				                      "Column '%s' cannot be used as both key and aggregate in USING KEY clause.\n"
-				                      "Try using an alias for the aggregation.",
-				                      result.names[aggregate_idx]);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				                ERR_MSG("Column '", SQLQuotedIdentifier::ToString(result.names[aggregate_idx]),
+				                        "' cannot be used as both key and aggregate in USING KEY clause.\nTry using an "
+				                        "alias for the aggregation."),
+				                CURSOR_POS(func_expr.GetQueryLocation()));
 			}
 
 			return_types[aggregate_idx] = aggregate->GetReturnType();
 			payload_references[aggregate_idx] = std::move(aggregate);
 		} else {
-			throw BinderException(
-			    expr->GetQueryLocation(),
-			    "'%s' can't be used in the USING KEY clause.\n"
-			    "It has to be either a column name as a key or a direct call to an aggregate function.",
-			    expr->ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("'", expr->ToString(),
+			                        "' can't be used in the USING KEY clause.\nIt has to be either a column name as a key "
+			                        "or a direct call to an aggregate function."),
+			                CURSOR_POS(expr->GetQueryLocation()));
 		}
 	}
 	AdoptPrivilegeChecks(*aggregate_binder);

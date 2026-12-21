@@ -142,8 +142,8 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 		response = APIUtils::Request(irs::http::Method::Post, context, endpoint_builder, headers, post_data);
 	} catch (std::exception &ex) {
 		// Only catch actual transport/network errors (not HTTP errors)
-		ErrorData error(ex);
-		throw InvalidConfigurationException("Could not get token from %s: %s", uri, error.RawMessage());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+		                ERR_MSG("Could not get token from ", uri, ": ", ErrorData(ex).RawMessage()));
 	}
 
 	// Check HTTP status code
@@ -177,13 +177,17 @@ static rest_api_objects::OAuthTokenResponse FetchOAuth2TokenResponse(ClientConte
 				auto oauth_error = rest_api_objects::OAuthError::FromJSON(root);
 				const auto &description = oauth_error.error_description;
 				const auto &error_uri = oauth_error.error_uri;
-				throw InvalidConfigurationException(absl::StrCat(
-				    "OAuth2 token request failed (", magic_enum::enum_name(ToHTTPStatusCode(response.status)),
-				    "): ", oauth_error._error, description ? " - " : "",
-				    description ? std::string_view {*description} : std::string_view {}, error_uri ? " (see " : "",
-				    error_uri ? std::string_view {*error_uri} : std::string_view {}, error_uri ? ")" : ""));
-			} catch (InvalidInputException &) {
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+				    ERR_MSG("OAuth2 token request failed (", magic_enum::enum_name(ToHTTPStatusCode(response.status)),
+				            "): ", oauth_error._error, description ? " - " : "",
+				            description ? std::string_view {*description} : std::string_view {}, error_uri ? " (see " : "",
+				            error_uri ? std::string_view {*error_uri} : std::string_view {}, error_uri ? ")" : ""));
+			} catch (const irs::SqlException &ex) {
 				// Not a valid OAuth error response, fall through to generic error
+				if (ex.Error().errcode != ERRCODE_PROTOCOL_VIOLATION) {
+					throw;
+				}
 			}
 		}
 		// Generic client error

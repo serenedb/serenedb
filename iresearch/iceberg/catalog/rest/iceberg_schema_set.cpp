@@ -162,7 +162,7 @@ void IcebergSchemaSet::LoadEntriesInternal(ClientContext &context) {
 	auto result = executor.Schedule(IcebergListSchemasRequest({}));
 	auto schemas = executor.WaitAndTakeResult(*result);
 	if (context.IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	ApplyListResult(std::move(schemas));
 	iceberg_transaction.called_list_schemas = true;

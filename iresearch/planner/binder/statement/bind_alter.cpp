@@ -175,11 +175,7 @@ static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &
 }
 
 [[noreturn]] static void ThrowWrongKindForSetSchema(const std::string &message, std::string_view hint = {}) {
-	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-	if (!hint.empty()) {
-		extra_info["hint"] = hint;
-	}
-	throw CatalogException(extra_info, message);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG(message), ERR_HINT(hint));
 }
 
 static void VerifyDomain(const CatalogEntry &entry) {
@@ -251,7 +247,8 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 		}
 		if (!found.schema && found.hidden) {
 			if (info->if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(CatalogType::SCHEMA_ENTRY, schema_info.SchemaPath().back(), "");
+				THROW_SQL_ERROR_FROM_DATA(MissingEntryError(
+				    EntryLookupInfo(CatalogType::SCHEMA_ENTRY, QualifiedName(schema_info.SchemaPath().back())), ""));
 			}
 			info.reset();
 		}
@@ -265,7 +262,8 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 		if (!entry_retriever.GetEntry(AclMode::Own, EntryLookupInfo(type, name),
 		                              type == CatalogType::DATABASE_ENTRY ? OnEntryNotFound::RETURN_NULL
 		                                                                  : OnEntryNotFound::THROW_EXCEPTION)) {
-			context.WarnUser(absl::StrCat("database \"", name.Name().GetIdentifierName(), "\" does not exist"));
+			context.WarnUser(absl::StrCat("database \"", name.Name().GetIdentifierName(), "\" does not exist"),
+			                 ERRCODE_UNDEFINED_DATABASE);
 			info.reset();
 		}
 		return nullptr;
@@ -383,8 +381,17 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 	if (info->type != AlterType::SET_COLUMN_COMMENT && info->GetNewName()) {
 		use = AclMode::Rename;
 	}
-	auto lookup = [&](CatalogType type, OnEntryNotFound if_not_found) {
-		return entry_retriever.Find(use, EntryLookupInfo(type, info->GetQualifiedName()), if_not_found).entry;
+	auto lookup = [&](CatalogType type, OnEntryNotFound if_not_found) -> optional_ptr<CatalogEntry> {
+		try {
+			return entry_retriever.Find(use, EntryLookupInfo(type, info->GetQualifiedName()), if_not_found).entry;
+		} catch (const irs::SqlException &e) {
+			if (type != CatalogType::INDEX_ENTRY || e.Error().errcode != ERRCODE_UNDEFINED_OBJECT) {
+				throw;
+			}
+			auto data = e.Error();
+			data.errcode = ERRCODE_UNDEFINED_TABLE;
+			THROW_SQL_ERROR_FROM_DATA(std::move(data));
+		}
 	};
 	if (info->type == AlterType::SET_COLUMN_COMMENT) {
 		// Extra step for column comments: They can alter a table or a view, and we resolve that here.
@@ -463,7 +470,7 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 		                              QualifiedName(entry->ParentCatalog().GetName(), Identifier(), *new_schema));
 		target = entry_retriever.GetSchema(AclMode::Create, schema_lookup, OnEntryNotFound::RETURN_NULL);
 		if (!target) {
-			throw CatalogException::MissingObject(CatalogType::SCHEMA_ENTRY, *new_schema);
+			THROW_SQL_ERROR_FROM_DATA(MissingObjectError(CatalogType::SCHEMA_ENTRY, *new_schema));
 		}
 		RequireUserSchema(*target, entry->name);
 	}

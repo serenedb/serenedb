@@ -161,10 +161,12 @@ void BatchedBufferedData::MoveCompletedBatches(absl::MutexLock &lock) {
 		// Verification to make sure we're not breaking the order by moving batches before the previous ones have
 		// finished
 		if (lowest_moved_batch > batch_index) {
-			throw InternalException("Lowest moved batch is %d, attempted to move %d afterwards\nAttempted to move %d "
-			                        "units, of %d bytes in total\nmin_batch is %d",
-			                        lowest_moved_batch, batch_index, in_progress_batch.units.size(), batch_data_size,
-			                        min_batch);
+			const idx_t lowest_moved = lowest_moved_batch;
+			const idx_t min_batch_index = min_batch;
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Lowest moved batch is ", lowest_moved, ", attempted to move ", batch_index,
+			                        " afterwards\nAttempted to move ", in_progress_batch.units.size(), " units, of ",
+			                        batch_data_size, " bytes in total\nmin_batch is ", min_batch_index));
 		}
 		D_ASSERT(lowest_moved_batch <= batch_index);
 		lowest_moved_batch = batch_index;

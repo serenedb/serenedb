@@ -31,7 +31,7 @@ SELECT date_add('2000-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL (-2147483648) MO
 
 # the same additions in every calendar, none of which may wrap round to a plausible date
 
-foreach cal gregorian buddhist roc iso8601 coptic ethiopic ethiopic-amete-alem persian indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura hebrew japanese chinese dangi
+foreach cal gregorian buddhist roc iso8601 persian indian islamic islamic-civil islamic-rgsa islamic-tbla islamic-umalqura japanese chinese dangi
 
 statement ok
 SET Calendar='${cal}';
@@ -42,7 +42,26 @@ SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL 2147483647 MONTH
 <REGEX>:.*(out of range|overflow|13 month calendars).*
 
 
-statement error
+statement error (22008)
+SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL (-2147483648) MONTH);
+----
+<REGEX>:.*(out of range|overflow|13 month calendars).*
+
+
+endloop
+
+foreach cal coptic ethiopic ethiopic-amete-alem hebrew
+
+statement ok
+SET Calendar='${cal}';
+
+statement error (0A000)
+SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL 2147483647 MONTH);
+----
+<REGEX>:.*(out of range|overflow|13 month calendars).*
+
+
+statement error (0A000)
 SELECT date_add('1900-01-01 00:00:00+00'::TIMESTAMPTZ, INTERVAL (-2147483648) MONTH);
 ----
 <REGEX>:.*(out of range|overflow|13 month calendars).*

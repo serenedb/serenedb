@@ -71,7 +71,6 @@
 #include "iresearch/storage/storage_info.hpp"
 
 using duckdb::idx_t;
-using duckdb::InternalException;
 using duckdb::MinValue;
 
 static char *gen_text(char *dest, seed_t *seed, distribution *s) {

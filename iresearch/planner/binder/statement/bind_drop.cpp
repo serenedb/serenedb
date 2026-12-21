@@ -71,13 +71,12 @@ static void RequireRelationKind(CatalogEntryRetriever &retriever, CatalogType ty
 	if (!holder || holder->type == type) {
 		return;
 	}
-	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
 	const auto actual_kind = RelationKind(holder->type);
-	extra_info["hint"] = absl::StrCat("Use DROP ", absl::AsciiStrToUpper(actual_kind), " to remove ",
-	                                  Article(actual_kind), actual_kind, ".");
 	const auto kind = RelationKind(type);
-	throw CatalogException(extra_info,
-	                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not ", Article(kind), kind));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+	                ERR_MSG("\"", name.Name().GetIdentifierName(), "\" is not ", Article(kind), kind),
+	                ERR_HINT("Use DROP ", absl::AsciiStrToUpper(actual_kind), " to remove ", Article(actual_kind),
+	                         actual_kind, "."));
 }
 
 bool Binder::BindDropCatalogLevel(const DropInfo &info, const ObjectReference &object) {
@@ -91,7 +90,7 @@ bool Binder::BindDropCatalogLevel(const DropInfo &info, const ObjectReference &o
 		return true;
 	}
 	if (info.if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-		throw CatalogException::MissingObject(info.type, object.name.Name());
+		THROW_SQL_ERROR_FROM_DATA(MissingObjectError(info.type, object.name.Name()));
 	}
 	return false;
 }
@@ -116,7 +115,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return false;
 		}
-		throw CatalogException::MissingEntry(EntryLookupInfo(info.type, object.name), "");
+		THROW_SQL_ERROR_FROM_DATA(MissingEntryError(EntryLookupInfo(info.type, object.name), ""));
 	}
 	case CatalogType::VIEW_ENTRY:
 	case CatalogType::SEQUENCE_ENTRY:

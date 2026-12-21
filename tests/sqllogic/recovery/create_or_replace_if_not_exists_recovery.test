@@ -2663,7 +2663,7 @@ connection after_replay
 statement error (40001)
 CREATE OR REPLACE VIEW coinr_v_rb AS SELECT n * 7 AS n FROM coinr_base;
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: Forced commit failure (debug_force_commit_failure)
 
 
 connection after_replay

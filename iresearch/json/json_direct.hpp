@@ -393,7 +393,7 @@ public:
 	}
 	[[gnu::noinline]] bool OtherShape(simdjson::ondemand::value &value, simdjson::ondemand::json_type type,
 	                                  JsonShape &shape);
-	bool Fail(std::string message);
+	bool Fail(std::string message, int sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION);
 	bool FailExpected(const char *expected, simdjson::ondemand::value &value);
 	const JSONNode *ErrorNode(std::string_view text);
 	const JSONNode *ErrorNode(simdjson::ondemand::value &value);
@@ -408,6 +408,7 @@ public:
 		failed = false;
 		first_error.clear();
 		first_error_row = 0;
+		first_error_sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION;
 		current_row = 0;
 	}
 	bool Failed() const {
@@ -418,6 +419,9 @@ public:
 	}
 	idx_t FirstErrorRow() const {
 		return first_error_row;
+	}
+	int FirstErrorSqlstate() const {
+		return first_error_sqlstate;
 	}
 
 public:
@@ -492,6 +496,7 @@ private:
 	bool failed = false;
 	std::string first_error;
 	idx_t first_error_row = 0;
+	int first_error_sqlstate = ERRCODE_INVALID_TEXT_REPRESENTATION;
 };
 
 } // namespace duckdb

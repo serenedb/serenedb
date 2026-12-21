@@ -103,7 +103,9 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 				constant_val = val.GetValue<int64_t>();
 			}
 			if (constant_val < 0) {
-				throw BinderException(expr->GetQueryLocation(), "LIMIT/OFFSET cannot be negative");
+				THROW_SQL_ERROR(ERR_CODE(is_offset ? ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE
+				                                   : ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
+				                ERR_MSG("LIMIT/OFFSET cannot be negative"), CURSOR_POS(expr->GetQueryLocation()));
 			}
 			return BoundLimitNode::ConstantValue(constant_val);
 		}
@@ -849,19 +851,20 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			}
 			if (!bound_columns.empty()) {
 				if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-					throw BinderException(
-					    bound_columns[0].query_location,
-					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
-					    "GROUP BY ALL will only group entries in the SELECT list. Add it to the SELECT list or "
-					    "GROUP BY this entry explicitly.",
-					    bound_columns[0].name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+					                ERR_MSG("column ", SQLQuotedIdentifier::ToString(bound_columns[0].name),
+					                        " must appear in the GROUP BY clause or must be part of an aggregate "
+					                        "function.\nGROUP BY ALL will only group entries in the SELECT list. Add it "
+					                        "to the SELECT list or GROUP BY this entry explicitly."),
+					                CURSOR_POS(bound_columns[0].query_location));
 				} else {
-					throw BinderException(
-					    bound_columns[0].query_location,
-					    "column %s must appear in the GROUP BY clause or must be part of an aggregate function.\n"
-					    "Either add it to the GROUP BY list, or use ANY_VALUE(%s) if the exact value of %s is not "
-					    "important.",
-					    bound_columns[0].name, bound_columns[0].name, bound_columns[0].name);
+					const auto name = SQLQuotedIdentifier::ToString(bound_columns[0].name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+					                ERR_MSG("column ", name,
+					                        " must appear in the GROUP BY clause or must be part of an aggregate "
+					                        "function.\nEither add it to the GROUP BY list, or use ANY_VALUE(",
+					                        name, ") if the exact value of ", name, " is not important."),
+					                CURSOR_POS(bound_columns[0].query_location));
 				}
 			}
 		}

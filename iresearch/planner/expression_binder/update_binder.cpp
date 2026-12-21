@@ -9,7 +9,9 @@ BindResult UpdateBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::WINDOW:
-		return BindResult(BinderException::Unsupported(expr, "window functions are not allowed in UPDATE"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                             ERR_MSG("window functions are not allowed in UPDATE"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}

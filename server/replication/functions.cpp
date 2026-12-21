@@ -218,7 +218,7 @@ void ValidateNewName(std::string_view name) {
   }
   if (name.size() > kMaxOriginName) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
       ERR_MSG("replication origin name is too long"),
       ERR_DETAIL("Replication origin names must be no longer than ",
                  kMaxOriginName, " bytes."));
@@ -351,7 +351,7 @@ void SetupSession(duckdb::ClientContext& context, std::string_view name,
                   int32_t acquired_by) {
   if (Session(context)) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_OBJECT_IN_USE),
+      ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
       ERR_MSG("cannot setup replication origin when one is already setup"));
   }
   const auto origin = RequireOrigin(context, name);
@@ -474,7 +474,7 @@ void ResetSubscriptionStats(duckdb::DataChunk& args, duckdb::ExpressionState&,
     std::optional<idx_t> subscription;
     if (const auto id = ids[i]; id.IsValid()) {
       if (id.GetValue() == 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                         ERR_MSG("invalid subscription OID 0"));
       }
       subscription = static_cast<idx_t>(id.GetValue());

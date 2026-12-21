@@ -321,7 +321,7 @@ bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output &out, 
 	if (!state.zstd) {
 		state.zstd = duckdb_zstd::ZSTD_createDCtx();
 		if (!state.zstd) {
-			throw OutOfMemoryException("Failed to allocate the zstd decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the zstd decoder\n\n", OUT_OF_MEMORY_HINT));
 		}
 	}
 	if (out.Fixed()) {
@@ -457,7 +457,7 @@ std::unique_ptr<z_stream> CreateDeflater(BlockCodec codec, int level) {
 ZSTD_CCtx_s *CreateZstdEncoder(int level) {
 	auto context = duckdb_zstd::ZSTD_createCCtx();
 	if (!context) {
-		throw OutOfMemoryException("Failed to allocate the zstd encoder");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the zstd encoder\n\n", OUT_OF_MEMORY_HINT));
 	}
 	duckdb_zstd::ZSTD_CCtx_setParameter(context, duckdb_zstd::ZSTD_c_compressionLevel,
 	                                    level == BlockCompressor::DEFAULT_LEVEL ? ZSTD_CLEVEL_DEFAULT : level);
@@ -467,7 +467,7 @@ ZSTD_CCtx_s *CreateZstdEncoder(int level) {
 LZ4F_cctx_s *CreateLz4FrameEncoder() {
 	LZ4F_cctx_s *context = nullptr;
 	if (duckdb_lz4::LZ4F_isError(duckdb_lz4::LZ4F_createCompressionContext(&context, LZ4F_VERSION))) {
-		throw OutOfMemoryException("Failed to allocate the LZ4 frame encoder");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the LZ4 frame encoder\n\n", OUT_OF_MEMORY_HINT));
 	}
 	return context;
 }
@@ -798,19 +798,19 @@ BlockStreamDecoder::BlockStreamDecoder(BlockCodec codec_p) : codec(codec_p) {
 	case BlockCodec::ZSTD:
 		zstd = duckdb_zstd::ZSTD_createDCtx();
 		if (!zstd) {
-			throw OutOfMemoryException("Failed to allocate the zstd decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the zstd decoder\n\n", OUT_OF_MEMORY_HINT));
 		}
 		break;
 	case BlockCodec::LZ4_FRAME:
 		if (duckdb_lz4::LZ4F_isError(duckdb_lz4::LZ4F_createDecompressionContext(&lz4f, LZ4F_VERSION))) {
 			lz4f = nullptr;
-			throw OutOfMemoryException("Failed to allocate the LZ4 frame decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the LZ4 frame decoder\n\n", OUT_OF_MEMORY_HINT));
 		}
 		break;
 	case BlockCodec::BROTLI:
 		brotli = duckdb_brotli::BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
 		if (!brotli) {
-			throw OutOfMemoryException("Failed to allocate the Brotli decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the Brotli decoder\n\n", OUT_OF_MEMORY_HINT));
 		}
 		break;
 	default:
@@ -853,7 +853,7 @@ void BlockStreamDecoder::Reset() {
 		duckdb_brotli::BrotliDecoderDestroyInstance(brotli);
 		brotli = duckdb_brotli::BrotliDecoderCreateInstance(nullptr, nullptr, nullptr);
 		if (!brotli) {
-			throw OutOfMemoryException("Failed to allocate the Brotli decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the Brotli decoder\n\n", OUT_OF_MEMORY_HINT));
 		}
 	}
 }
@@ -1031,7 +1031,7 @@ BlockStreamEncoder::BlockStreamEncoder(BlockCodec codec_p, int level_p)
 	case BlockCodec::BROTLI:
 		brotli = duckdb_brotli::BrotliEncoderCreateInstance(nullptr, nullptr, nullptr);
 		if (!brotli) {
-			throw OutOfMemoryException("Failed to allocate the Brotli encoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Failed to allocate the Brotli encoder\n\n", OUT_OF_MEMORY_HINT));
 		}
 		if (level != BlockCompressor::DEFAULT_LEVEL) {
 			duckdb_brotli::BrotliEncoderSetParameter(brotli, BROTLI_PARAM_QUALITY, static_cast<uint32_t>(level));

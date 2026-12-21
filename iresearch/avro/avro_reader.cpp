@@ -1152,8 +1152,11 @@ bool AvroReader::NextBlock() {
 		if (global.walk) {
 			try {
 				OpenBlock(data_start, size);
-			} catch (const InvalidInputException &error) {
-				ThrowCorrupt(ErrorData(error).RawMessage());
+			} catch (const irs::SqlException &error) {
+				if (error.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+					throw;
+				}
+				ThrowCorrupt(error.Message());
 			}
 		}
 		return true;
@@ -1235,8 +1238,11 @@ idx_t AvroReader::Fill(DataChunk &output) {
 		if (global.walk) {
 			try {
 				Walk(rows, take, output);
-			} catch (const InvalidInputException &error) {
-				ThrowCorrupt(ErrorData(error).RawMessage());
+			} catch (const irs::SqlException &error) {
+				if (error.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+					throw;
+				}
+				ThrowCorrupt(error.Message());
 			}
 		}
 		if (numbered) {
@@ -1315,8 +1321,11 @@ idx_t AvroReader::Complete(DataChunk &output, idx_t rows) {
 					DecodeFast(field.node, pos, row_ends[row], target, i);
 				}
 			}
-		} catch (const InvalidInputException &error) {
-			ThrowCorrupt(ErrorData(error).RawMessage());
+		} catch (const irs::SqlException &error) {
+			if (error.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+				throw;
+			}
+			ThrowCorrupt(error.Message());
 		}
 	}
 	output.SetChildCardinality(count);
@@ -1430,9 +1439,12 @@ idx_t AvroReader::Lookup(std::span<const int64_t> rows, std::span<idx_t> survivo
 				if (!LookupBlock(lookup, block, records)) {
 					continue;
 				}
-			} catch (const InvalidInputException &error) {
+			} catch (const irs::SqlException &error) {
+				if (error.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+					throw;
+				}
 				block_offset = block;
-				ThrowCorrupt(ErrorData(error).RawMessage());
+				ThrowCorrupt(error.Message());
 			}
 			current = block;
 			next_record = 0;
@@ -1461,8 +1473,11 @@ idx_t AvroReader::Lookup(std::span<const int64_t> rows, std::span<idx_t> survivo
 					SetNull(output.data[field.output], found);
 				}
 			}
-		} catch (const InvalidInputException &error) {
-			ThrowCorrupt(ErrorData(error).RawMessage());
+		} catch (const irs::SqlException &error) {
+			if (error.Error().errcode != ERRCODE_BAD_COPY_FILE_FORMAT) {
+				throw;
+			}
+			ThrowCorrupt(error.Message());
 		}
 		next_record++;
 		survivors[found] = i;

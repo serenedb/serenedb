@@ -25,10 +25,12 @@ struct TryCastBlobToGeometry {
 	static bool Operation(SRC input, DST &result, Vector &result_vector, CastParameters &parameters) {
 		try {
 			return Geometry::FromBinary(input, result, StringVector::GetStringHeap(result_vector), true);
-		} catch (InvalidInputException &ex) {
-			ErrorData error(ex);
-			HandleCastError::AssignError(absl::StrCat("Could not convert BLOB to GEOMETRY: ", error.RawMessage()),
-			                             parameters);
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_INVALID_BINARY_REPRESENTATION) {
+				throw;
+			}
+			HandleCastError::AssignError(absl::StrCat("Could not convert BLOB to GEOMETRY: ", ex.Message()), parameters,
+			                             ERRCODE_INVALID_BINARY_REPRESENTATION);
 			return false;
 		}
 	}

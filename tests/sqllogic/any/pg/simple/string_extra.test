@@ -921,11 +921,17 @@ format
 100% done
 
 
-statement error (too few arguments for format\(\)|invalid input syntax for type integer)
+onlyif postgres
+statement error (22P02) invalid input syntax for type integer
 SELECT format('%*s', 'foo');
 
 
-statement error
+skipif postgres
+statement error (22023) too few arguments for format\(\)
+SELECT format('%*s', 'foo');
+
+
+statement error (22023)
 SELECT format('hello %q world', 'x');
 ----
 db error: ERROR: unrecognized format() type specifier "q"

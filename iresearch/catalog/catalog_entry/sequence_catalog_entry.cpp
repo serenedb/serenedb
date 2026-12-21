@@ -289,9 +289,13 @@ void SequenceCatalogEntry::FetchLocked(SequenceSessionValue &cached, idx_t neede
 		taken = reserved.usage_count - data.usage_count;
 		if (taken == 0) {
 			if (data.increment < 0) {
-				throw SequenceException::LimitReached(name, false, data.min_value);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED),
+				                ERR_MSG("nextval: reached minimum value of sequence ", SQLQuotedIdentifier::ToString(name),
+				                        " (", data.min_value, ")"));
 			}
-			throw SequenceException::LimitReached(name, true, data.max_value);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SEQUENCE_GENERATOR_LIMIT_EXCEEDED),
+			                ERR_MSG("nextval: reached maximum value of sequence ", SQLQuotedIdentifier::ToString(name),
+			                        " (", data.max_value, ")"));
 		}
 		data.counter = reserved.counter;
 		data.usage_count = reserved.usage_count;
@@ -320,14 +324,16 @@ int64_t SequenceCatalogEntry::CurrentValue(SequenceSession &session) {
 	if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
 		absl::MutexLock seqlock(state->lock);
 		if (!state->data.last_value) {
-			throw SequenceException::NotYetDefined();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("currval: sequence is not yet defined in this session"));
 		}
 		return state->data.last_value.value();
 	}
 	absl::MutexLock guard(session.lock);
 	auto entry = session.values.find(oid);
 	if (entry == session.values.end() || !entry->second.last) {
-		throw SequenceException::NotYetDefined();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("currval: sequence is not yet defined in this session"));
 	}
 	return entry->second.last.value();
 }
@@ -401,7 +407,9 @@ int64_t SequenceCatalogEntry::SetValue(int64_t value, bool is_called) {
 	ThrowIfSuperseded();
 	auto &data = state->data;
 	if (value < data.min_value || value > data.max_value) {
-		throw SequenceException::OutOfBounds(name, value, data.min_value, data.max_value);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("setval: value ", value, " is out of bounds for sequence ",
+		                        SQLQuotedIdentifier::ToString(name), " (", data.min_value, "..", data.max_value, ")"));
 	}
 	if (is_called) {
 		data.counter = data.Successor(value);

@@ -36,7 +36,7 @@ std::unique_ptr<FunctionData> ParseLogMessageBind(BindScalarFunctionInput &input
 	auto &arguments = input.GetArguments();
 
 	if (arguments.size() != 2) {
-		throw BinderException("structured_log_schema: expects 1 argument", arguments[0]->GetAlias());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("structured_log_schema: expects 1 argument"));
 	}
 
 	auto type_val = input.GetConstant(0);

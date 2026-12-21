@@ -161,10 +161,9 @@ std::unique_ptr<CatalogEntry> MacroCatalogEntry::AlterEntry(CatalogTransaction t
 		});
 		if (existing != macros.end()) {
 			if ((*existing)->is_procedure != function->is_procedure) {
-				auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-				extra_info["detail"] = absl::StrCat("\"", name.GetIdentifierName(), "\" is a ",
-				                                    (*existing)->is_procedure ? "procedure" : "function", ".");
-				throw CatalogException(extra_info, "cannot change routine kind");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("cannot change routine kind"),
+				                ERR_DETAIL("\"", name.GetIdentifierName(), "\" is a ",
+				                           (*existing)->is_procedure ? "procedure" : "function", "."));
 			}
 			function->permissions = (*existing)->permissions;
 			if ((*existing)->oid || existing == entry_overload) {

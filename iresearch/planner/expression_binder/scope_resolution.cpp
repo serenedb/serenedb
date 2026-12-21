@@ -27,31 +27,6 @@ ExpressionBinder &ExpressionBinder::ScopeAt(idx_t depth) {
 	return enclosing[enclosing.size() - depth];
 }
 
-static QueryLocation ExtractLocation(const irs::containers::NodeHashMap<std::string, std::string> &info) {
-	auto pos_entry = info.find("position");
-	if (pos_entry == info.end()) {
-		return QueryLocation();
-	}
-	uint64_t start;
-	if (!TryCast::Operation<string_t, uint64_t>(string_t(pos_entry->second), start)) {
-		return QueryLocation();
-	}
-	uint64_t length = 0;
-	auto location_entry = info.find("location");
-	if (location_entry != info.end()) {
-		// value is formatted as "[start,length]"
-		auto comma = location_entry->second.find(',');
-		if (comma != std::string::npos) {
-			auto len_str = location_entry->second.substr(comma + 1);
-			if (!len_str.empty() && len_str.back() == ']') {
-				len_str.pop_back();
-			}
-			TryCast::Operation<string_t, uint64_t>(string_t(len_str), length);
-		}
-	}
-	return QueryLocation(start, length);
-}
-
 static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 	auto &current_info = current.ExtraInfo();
 	auto &new_info = new_error.ExtraInfo();
@@ -116,13 +91,10 @@ static bool CombineMissingColumns(ErrorData &current, ErrorData new_error) {
 	// get a new top-n
 	auto top_candidates = StringUtil::TopNStrings(scores);
 	// get query location (prefer the current error's location, fall back to the new error's)
-	auto location = ExtractLocation(current_info);
-	if (!location.IsValid()) {
-		location = ExtractLocation(new_info);
-	}
-	QueryErrorContext context(location);
+	const auto &location = current.Error().location.IsValid() ? current.Error().location : new_error.Error().location;
 	// generate a new (combined) error
-	current = BinderException::ColumnNotFound(Identifier(column_name), StringsToIdentifiers(top_candidates), context);
+	current = ColumnQualifier::ColumnNotFound(Identifier(column_name), StringsToIdentifiers(top_candidates),
+	                                          QueryLocation(location.offset, location.length));
 	return true;
 }
 

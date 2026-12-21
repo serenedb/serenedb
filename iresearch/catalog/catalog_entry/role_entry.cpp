@@ -45,19 +45,18 @@ static void ApplyMembership(ClientContext &context, const Identifier &member, co
 		return edge.role == alter.grant_role_id &&
 		       (!alter.grantor_specific || !alter.grantor_id || edge.grantor == alter.grantor_id);
 	};
-	const auto notify = [&](std::string_view subtype, std::string_view verb) {
+	const auto describe = [&](std::string_view verb) {
 		auto roles = context.security.snapshot ? context.security.snapshot : context.db->GetSecurity();
-		context.WarnUser(absl::StrCat("role \"", member.GetIdentifierName(), "\" ", verb, " membership in role \"",
-		                              roles->NameOf(alter.grant_role_id), "\" by role \"",
-		                              roles->NameOf(alter.grantor_id), "\""),
-		                 subtype);
+		return absl::StrCat("role \"", member.GetIdentifierName(), "\" ", verb, " membership in role \"",
+		                    roles->NameOf(alter.grant_role_id), "\" by role \"", roles->NameOf(alter.grantor_id),
+		                    "\"");
 	};
 	auto it = absl::c_find_if(next.member_of, granted);
 	if (alter.revoke && (!alter.grantor_id || (!alter.grantor_specific && !alter.option_only))) {
 		std::erase_if(next.member_of, granted);
 	} else if (it == next.member_of.end()) {
 		if (alter.revoke) {
-			notify({}, "has not been granted");
+			context.WarnUser(describe("has not been granted"));
 		} else {
 			next.member_of.push_back(Membership {
 			    alter.grant_role_id, alter.grantor_id, alter.admin_option == 1,
@@ -78,7 +77,7 @@ static void ApplyMembership(ClientContext &context, const Identifier &member, co
 			edge.set_option = alter.set_option == 1;
 		}
 		if (!alter.revoke && edge == *it) {
-			notify("SUCCESSFUL_COMPLETION", "has already been granted");
+			context.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION, describe("has already been granted"));
 		}
 		*it = edge;
 	}

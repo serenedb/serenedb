@@ -40,10 +40,6 @@
 namespace irs {
 namespace {
 
-irs::containers::NodeHashMap<std::string, std::string> MissingInfo() {
-  return {{"errno", absl::StrCat(ENOENT)}};
-}
-
 std::string DirectoryPrefix(std::string_view directory) {
   std::string prefix{directory};
   while (prefix.size() > SimulatedObjectStore::kPrefix.size() &&
@@ -155,9 +151,8 @@ std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Fetch(
   Request(_get);
   auto object = Find(path);
   if (!object) {
-    throw duckdb::IOException(MissingInfo(),
-                              "GET \"%s\": the object no longer exists",
-                              std::string{path});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                    ERR_MSG("GET \"", path, "\": the object no longer exists"));
   }
   if (version != 0 && object->version != version) {
     THROW_SQL_ERROR(
@@ -229,10 +224,9 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
     if (flags.ReturnNullIfNotExists()) {
       return nullptr;
     }
-    throw duckdb::IOException(MissingInfo(),
-                              "Cannot open file \"%s\": No such file or "
-                              "directory",
-                              path);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_UNDEFINED_FILE),
+      ERR_MSG("Cannot open file \"", path, "\": No such file or directory"));
   }
   const auto size = object->bytes.size();
   const auto version = object->version;
@@ -452,20 +446,18 @@ void SimulatedObjectStore::MoveFile(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (source == target) {
     if (TryFileExists(source, opener) != duckdb::FileExistence::EXISTS) {
-      throw duckdb::IOException(MissingInfo(),
-                                "Could not move \"%s\" to itself: No such file "
-                                "or directory",
-                                source);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                      ERR_MSG("Could not move \"", source,
+                              "\" to itself: No such file or directory"));
     }
     return;
   }
   Request(_copy);
   auto object = Find(source);
   if (!object) {
-    throw duckdb::IOException(MissingInfo(),
-                              "Could not move \"%s\" to \"%s\": No such file "
-                              "or directory",
-                              source, target);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+                    ERR_MSG("Could not move \"", source, "\" to \"", target,
+                            "\": No such file or directory"));
   }
   auto copy = std::make_shared<Object>(*object);
   copy->written = duckdb::Timestamp::GetCurrentTimestamp();

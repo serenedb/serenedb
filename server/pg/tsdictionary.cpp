@@ -890,7 +890,10 @@ irs::analysis::BoundTokenizerOptions BindAnyInput(
     try {
       return connector::BindOptions(context, irs::analysis::Clone(cfg), input,
                                     &schema);
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
       if (!text_refusal) {
         text_refusal = std::current_exception();
       }

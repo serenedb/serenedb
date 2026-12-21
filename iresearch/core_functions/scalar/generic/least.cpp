@@ -530,7 +530,7 @@ std::unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) 
 	}
 	switch (child_type.id()) {
 	case LogicalTypeId::UNKNOWN:
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	case LogicalTypeId::INTEGER_LITERAL:
 		child_type = IntegerLiteral::GetType(child_type);
 		break;

@@ -791,16 +791,17 @@ void MultiFileReader::FinalizeChunk(ClientContext &context, const MultiFileBindD
 		} catch (std::exception &ex) {
 			// error while converting - try to create a nice error message
 			ErrorData error(ex);
-			if (error.Type() == ExceptionType::INTERNAL) {
+			if (error.Code() == ERRCODE_INTERNAL_ERROR) {
 				throw;
 			}
 			auto &original_error = error.RawMessage();
 			std::string first_message;
 			std::string extended_error =
 			    GetExtendedMultiFileError(bind_data, *executor.expressions[i], reader, i, first_message);
-			throw ConversionException(absl::StrCat("Error while reading file \"", reader.GetFileName(), "\": ",
-			                                       first_message, first_message.empty() ? "" : ": ", original_error,
-			                                       extended_error.empty() ? "" : "\n\n", extended_error));
+			THROW_SQL_ERROR(ERR_CODE(error.Code()),
+			                ERR_MSG("Error while reading file \"", reader.GetFileName(), "\": ", first_message,
+			                        first_message.empty() ? "" : ": ", original_error,
+			                        extended_error.empty() ? "" : "\n\n", extended_error));
 		}
 	}
 }

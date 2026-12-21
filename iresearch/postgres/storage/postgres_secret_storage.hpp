@@ -25,7 +25,7 @@ struct SecretStorageTable {
 
 	SecretStorageTable(std::string name_p, bool specified_explicitly_p);
 	bool Exists(PostgresConnection &connection);
-	std::string Create(PostgresConnection &connection);
+	std::string Create(PostgresConnection &connection, int &error_code);
 	bool DisabledByUser();
 };
 

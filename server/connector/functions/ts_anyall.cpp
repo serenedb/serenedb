@@ -214,7 +214,7 @@ void ExtractAnyAllOfArgs(
     const auto& list_fn = list_expr.Cast<duckdb::BoundFunctionExpression>();
     const auto& list_fn_name = list_fn.Function().GetName().GetIdentifierName();
     if (list_fn_name != "list_value" && list_fn_name != "array_value") {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                       ERR_MSG("list arg must be a literal list or array (got: ",
                               list_fn_name, ")"),
                       ERR_HINT(kSyntaxHint));
@@ -223,7 +223,7 @@ void ExtractAnyAllOfArgs(
       args.push_back(e.get());
     }
   } else {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("list arg must be a literal list or array"),
                     ERR_HINT(kSyntaxHint));
   }

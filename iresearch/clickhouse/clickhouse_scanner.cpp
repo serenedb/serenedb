@@ -165,7 +165,13 @@ std::pair<std::string, std::vector<std::string>> SplitScan(
           marks.emplace_back(values[row].AsView());
         }
       });
-  } catch (const IOException&) {
+  } catch (const irs::SqlException& ex) {
+    const auto code = ex.Error().errcode;
+    const auto category = ERRCODE_TO_CATEGORY(code);
+    if (category != ERRCODE_CONNECTION_EXCEPTION &&
+        category != ERRCODE_FDW_ERROR && code != ERRCODE_BAD_COPY_FILE_FORMAT) {
+      throw;
+    }
     return {};
   }
   std::vector<std::string> bounds;

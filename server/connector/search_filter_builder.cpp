@@ -3372,7 +3372,7 @@ void BuildTSQuery(BoolTarget parent, const FilterContext& ctx,
     if (child.GetReturnType().id() == duckdb::LogicalTypeId::BOOLEAN) {
       const auto* val = TryGetConstant(child);
       if (!val) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                         ERR_MSG("BOOLEAN inside TSQUERY must be a constant"),
                         ERR_HINT("Use a literal true / false / NULL."));
       }

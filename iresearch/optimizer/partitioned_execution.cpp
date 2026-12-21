@@ -442,7 +442,10 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 		std::unique_ptr<LogicalOperator> copy;
 		try {
 			copy = deep_copy.DeepCopy(op);
-		} catch (NotImplementedException &) {
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			return; // Cannot copy this operator
 		}
 

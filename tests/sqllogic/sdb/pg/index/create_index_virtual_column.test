@@ -15,6 +15,25 @@ CREATE INDEX civc_tableoid ON civc USING inverted(tableoid);
 db error: ERROR: cannot create an index on the virtual column "tableoid"
 
 
+statement error (42P17)
+CREATE INDEX civc_xmin ON civc ((xmin::text));
+----
+db error: ERROR: CREATE INDEX does not refer to any columns in the base table!
+
+
+statement ok
+CREATE INDEX civc_cmax ON civc ((b || cmax::text));
+
+
+statement ok
+CREATE TABLE civc_named (xmin INTEGER);
+
+statement ok
+CREATE INDEX civc_named_xmin ON civc_named (xmin);
+
+statement ok
+DROP TABLE civc_named;
+
 statement ok
 CREATE TEMP TABLE civc_temp (a INTEGER);
 

@@ -58,7 +58,8 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 
 	auto entry = client_data.prepared_statements.find(stmt.name);
 	if (entry == client_data.prepared_statements.end()) {
-		throw BinderException::MissingPreparedStatement(stmt.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PSTATEMENT),
+		                ERR_MSG("prepared statement \"", stmt.name.GetIdentifierName(), "\" does not exist"));
 	}
 
 	// check if we need to rebind the prepared statement
@@ -86,7 +87,7 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 	for (auto &pair : mapped_named_values) {
 		bool is_literal = pair.second->GetExpressionType() == ExpressionType::VALUE_CONSTANT;
 
-		ConstantBinder cbinder(*constant_binder, context, "EXECUTE statement");
+		ConstantBinder cbinder(*constant_binder, context, "EXECUTE statement", ERRCODE_UNDEFINED_COLUMN);
 		auto bound_expr = cbinder.Bind(pair.second);
 		BoundParameterData parameter_data;
 		if (is_literal) {

@@ -222,9 +222,8 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 			for (const std::string_view entry : set_config) {
 				const auto key = Settings::ConfigKey(entry);
 				if (!absl::EqualsIgnoreCase(key, "search_path")) {
-					throw NotImplementedException({{"detail", "A function can set only search_path."}},
-					                              "SET of parameter \"%s\" on a function is not supported",
-					                              absl::AsciiStrToLower(key));
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("SET of parameter \"", absl::AsciiStrToLower(key),
+					                        "\" on a function is not supported"), ERR_DETAIL("A function can set only search_path."));
 				}
 				macro_function.config = {absl::StrCat("search_path", entry.substr(key.size()))};
 				info.has_config = true;

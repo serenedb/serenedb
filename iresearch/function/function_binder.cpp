@@ -378,12 +378,16 @@ std::vector<idx_t> FunctionOverloads::Candidates(optional_ptr<ClientContext> con
 				candidates.push_back(f->ToString());
 			}
 		}
-		error = ErrorData(BinderException::NoMatchingFunction(catalog_name, schema_name, name, arguments,
-		                                                      named_arguments, candidates));
-		const auto hint = UnknownNamedArgumentHint(functions, named_arguments);
-		if (!hint.empty()) {
-			error = ErrorData(error.Type(), error.RawMessage() + hint);
-		}
+		error = ERROR_DATA(
+		    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		    ERR_MSG("No function matches the given name and argument types '",
+		            Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
+		            "'. You might need to add explicit type casts.\n\tCandidate functions:\n",
+		            absl::StrJoin(candidates, "",
+		                          [](std::string *out, const std::string &candidate) {
+			                          absl::StrAppend(out, "\t", candidate, "\n");
+		                          }),
+		            UnknownNamedArgumentHint(functions, named_arguments)));
 		return candidate_functions;
 	}
 	candidate_functions.push_back(best_function.GetIndex());
@@ -513,7 +517,7 @@ optional_idx FunctionOverloads::Select(optional_ptr<ClientContext> context, cons
 					}
 				}
 				// We cannot resolve the parameters to a function.
-				throw ParameterNotResolvedException();
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 			}
 		}
 		auto catalog_name = functions.functions.size() > 0 ? functions.functions[0]->GetCatalogName() : Identifier();
@@ -720,10 +724,13 @@ static LogicalTypeComparisonResult RequiresCast(const LogicalType &source_type, 
 }
 
 Value FunctionBinder::CastToParameterType(ClientContext &context, Value value, const LogicalType &parameter_type) {
-	if (RequiresCast(value.type(), parameter_type) == LogicalTypeComparisonResult::DIFFERENT_TYPES) {
-		return value.CastAs(context, parameter_type);
+	if (RequiresCast(value.type(), parameter_type) != LogicalTypeComparisonResult::DIFFERENT_TYPES) {
+		return value;
 	}
-	return value;
+	Vector input(value, count_t(1));
+	Vector result(parameter_type);
+	VectorOperations::Cast(context, input, result, 1);
+	return result.GetValue(0);
 }
 
 //! Fold an argument to the constant it was bound to. A constant expression carries its value directly - evaluating
@@ -1525,9 +1532,10 @@ void FunctionBinder::ResolveTemplateTypes(BoundSimpleFunction &bound_function,
 static void VerifyTemplateType(const LogicalType &type, const Identifier &function_name) {
 	TypeVisitor::Contains(type, [&](const LogicalType &type) {
 		if (type.id() == LogicalTypeId::TEMPLATE) {
-			const auto msg =
-			    "Function '%s' has a template parameter type '%s' that could not be resolved to a concrete type";
-			throw BinderException(msg, function_name, TemplateType::GetName(type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+			                ERR_MSG("Function '", SQLQuotedIdentifier::ToString(function_name),
+			                        "' has a template parameter type '", TemplateType::GetName(type),
+			                        "' that could not be resolved to a concrete type"));
 		}
 		return false; // continue visiting
 	});

@@ -141,8 +141,10 @@ class Certificate final : public cloud::TokenSource {
       _proxy{std::move(proxy)} {
     auto content = cloud::ReadFile(path);
     if (!content) {
-      throw duckdb::IOException("Could not read the client certificate '%s'",
-                                path);
+      const int error = errno;
+      THROW_SQL_ERROR(
+        ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+        ERR_MSG("Could not read the client certificate '", path, "'"));
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{
       BIO_new_mem_buf(content->data(), static_cast<int>(content->size())),
@@ -411,8 +413,11 @@ class Chained final : public cloud::TokenSource {
         }
         errors.push_back(absl::StrCat(name, ": no token"));
       } catch (const std::exception& ex) {
-        errors.push_back(
-          absl::StrCat(name, ": ", duckdb::ErrorData{ex}.RawMessage()));
+        const duckdb::ErrorData error{ex};
+        if (duckdb::Exception::IsSystemError(error.Code())) {
+          throw;
+        }
+        errors.push_back(absl::StrCat(name, ": ", error.RawMessage()));
       }
     }
     THROW_SQL_ERROR(

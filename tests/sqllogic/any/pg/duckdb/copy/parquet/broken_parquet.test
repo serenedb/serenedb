@@ -2,25 +2,60 @@ control substitution on
 
 # description: Read several broken parquet files
 
-statement error
+skipif postgres
+statement error (22P04)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatfront.parquet')
 
-statement error
+onlyif postgres
+statement error (42883)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatfront.parquet')
+
+skipif postgres
+statement error (22P04)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatend.parquet')
 
-statement error
+onlyif postgres
+statement error (42883)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/missingmagicatend.parquet')
+
+skipif postgres
+statement error (22P04)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/firstmarker.parquet')
 
-statement error
+onlyif postgres
+statement error (42883)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/firstmarker.parquet')
+
+skipif postgres
+statement error (22P04)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/twomarkers.parquet')
 
-statement error
+onlyif postgres
+statement error (42883)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/twomarkers.parquet')
+
+skipif postgres
+statement error (22P04)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/footerlengthzero.parquet')
 
-statement error
+onlyif postgres
+statement error (42883)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/footerlengthzero.parquet')
+
+skipif postgres
+statement error (22P04)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/hugefooter.parquet')
 
-statement error
+onlyif postgres
+statement error (42883)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/hugefooter.parquet')
+
+skipif postgres
+statement error (22P04)
+select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/garbledfooter.parquet')
+
+onlyif postgres
+statement error (42883)
 select count(*) from parquet_scan('${TEST_RESOURCES}/duckdb/test/sql/copy/parquet/broken/garbledfooter.parquet')
 
 mode skip instable

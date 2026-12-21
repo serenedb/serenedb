@@ -227,8 +227,13 @@ void GroupedAggregateHashTable::DestroyStates(RowOperationsState &row_state, Tup
 					RowOperations::DestroyStates(row_state, layout, alive_row_locations);
 				} while (iterator.Next());
 			}
-		} catch (const OutOfMemoryException &) {
-		} catch (const IOException &) {
+		} catch (const irs::SqlException &ex) {
+			const auto code = ex.Error().errcode;
+			const auto category = ERRCODE_TO_CATEGORY(code);
+			if (category != ERRCODE_INSUFFICIENT_RESOURCES && category != ERRCODE_SYSTEM_ERROR &&
+			    code != ERRCODE_DATA_CORRUPTED) {
+				throw;
+			}
 		}
 	}
 	data.Reset();
@@ -1503,8 +1508,13 @@ void GroupedAggregateHashTable::Combine(TupleDataCollection &other_data, optiona
 					RowOperations::DestroyStates(state.row_state, *layout_ptr,
 					                             fm_state.scan_state.chunk_state.row_locations);
 				}
-			} catch (const OutOfMemoryException &) {
-			} catch (const IOException &) {
+			} catch (const irs::SqlException &ex) {
+				const auto code = ex.Error().errcode;
+				const auto category = ERRCODE_TO_CATEGORY(code);
+				if (category != ERRCODE_INSUFFICIENT_RESOURCES && category != ERRCODE_SYSTEM_ERROR &&
+				    code != ERRCODE_DATA_CORRUPTED) {
+					throw;
+				}
 			}
 		}
 		other_data.Reset();

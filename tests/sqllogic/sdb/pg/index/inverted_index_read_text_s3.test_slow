@@ -241,8 +241,7 @@ SELECT count(*) FROM read_text('s3://${MINIO_BUCKET}/read_text/${__DATABASE__}/n
 count
 0
 
-# But projecting content on a path that doesn't exist surfaces an HTTP 404.
-statement error
+statement error (42501)
 SELECT content FROM read_text('s3://${MINIO_BUCKET}/no_such_bucket/no_such.md');
 
 

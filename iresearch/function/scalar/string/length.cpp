@@ -169,7 +169,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(BindScalarFunctionInput &inp
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->HasParameter() || arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	const auto &arg_type = arguments[0]->GetReturnType().id();
@@ -288,7 +288,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInpu
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->HasParameter() || arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	auto type = arguments[0]->GetReturnType();
 	if (type.id() == LogicalTypeId::ARRAY) {

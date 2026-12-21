@@ -342,6 +342,12 @@ SELECT error('access_mode');
 db error: ERROR: access_mode
 
 
+query error (P0002)
+SELECT error('no row to update', 'P0002');
+----
+db error: ERROR: no row to update
+
+
 # DOCS_TEST: gen_random_uuid
 
 # The value is random; the body confirms the call runs while the RAW block shows

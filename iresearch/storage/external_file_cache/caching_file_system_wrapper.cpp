@@ -11,7 +11,6 @@
 namespace duckdb {
 
 namespace {
-// Get database instance from file opener, throw InvalidInput exception.
 DatabaseInstance &GetDatabaseInstance(optional_ptr<FileOpener> file_opener) {
 	if (file_opener == nullptr) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot get database instance out of file opener, because file opener is nullptr."));

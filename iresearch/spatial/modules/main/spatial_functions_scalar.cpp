@@ -3908,8 +3908,9 @@ struct ST_GeomFromHEXWKB {
 				const auto byte_a = Blob::HEX_MAP[hex_ptr[hex_idx]];
 				const auto byte_b = Blob::HEX_MAP[hex_ptr[hex_idx + 1]];
 				if (byte_a == -1 || byte_b == -1) {
-					throw InvalidInputException("Invalid character in HEX WKB string: '%c%c'", hex_ptr[hex_idx],
-					                            hex_ptr[hex_idx + 1]);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+					                ERR_MSG("Invalid character in HEX WKB string: '",
+					                        std::string_view(const_char_ptr_cast(hex_ptr + hex_idx), 2), "'"));
 				}
 
 				blob_ptr[blob_idx++] = (byte_a << 4) + byte_b;

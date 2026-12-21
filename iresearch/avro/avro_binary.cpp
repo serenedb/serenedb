@@ -124,7 +124,7 @@ bool AvroParseHeader(const char *data, idx_t size, AvroHeader &header) {
 				header.metadata.push_back(std::move(entry));
 			}
 		}
-	} catch (InvalidInputException &) {
+	} catch (const irs::SqlException &) {
 		if (reader.RanOut()) {
 			return false;
 		}

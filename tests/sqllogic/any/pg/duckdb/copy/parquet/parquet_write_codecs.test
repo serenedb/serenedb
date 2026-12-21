@@ -19,16 +19,32 @@ COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', C
 
 
 # empty codec
-# as above
-statement error
+onlyif postgres
+statement error (22023)
 COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', CODEC);
 ----
-<REGEX>:.*(COPY format "parquet" not recognized|Copy option "codec" requires an argument of type VARCHAR).*
+<REGEX>:.*COPY format "parquet" not recognized.*
+
+
+# as above
+skipif postgres
+statement error (42601)
+COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', CODEC);
+----
+<REGEX>:.*Copy option "codec" requires an argument of type VARCHAR.*
 
 
 # integer codec
-# as above
-statement error
+onlyif postgres
+statement error (22023)
 COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', CODEC 3);
 ----
-<REGEX>:.*(COPY format "parquet" not recognized|Copy option "codec" expected an argument of type VARCHAR - the argument "3" of type INTEGER could not be cast as this type).*
+<REGEX>:.*COPY format "parquet" not recognized.*
+
+
+# as above
+skipif postgres
+statement error (42601)
+COPY (SELECT 42, 'hello') TO '${__TEST_DIR__}/gzip.parquet' (FORMAT 'parquet', CODEC 3);
+----
+<REGEX>:.*Copy option "codec" expected an argument of type VARCHAR - the argument "3" of type INTEGER could not be cast as this type.*

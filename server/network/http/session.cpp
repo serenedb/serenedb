@@ -161,7 +161,7 @@ auto HttpSession::DecodeRequestBody(HttpRequest& request) -> BodyDecoding {
     request.body = _decoded.Written();
     return {};
   } catch (const irs::SqlException& error) {
-    switch (error.error().errcode) {
+    switch (error.Error().errcode) {
       case ERRCODE_PROGRAM_LIMIT_EXCEEDED:
         return {http::HttpStatus::ContentTooLarge, "decoded_body_too_large"};
       case ERRCODE_DATA_EXCEPTION:
@@ -332,7 +332,7 @@ yaclib::Task<> HttpSession::Serve() {
           }
           if (_connection_ctx) {
             _connection_ctx->ConsumeNotices(
-              [](const irs::pg::SqlErrorData&) {});
+              [](const irs::pg::SqlErrorData&, irs::pg::NoticeLevel) {});
             _connection_ctx->ReportIdle();
           }
           if (writer.HeadWritten() && !writer.Finished()) {

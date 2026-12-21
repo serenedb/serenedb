@@ -344,7 +344,10 @@ idx_t CTEInlining::Inline(LogicalOperator &materialized_cte, const std::vector<i
 			std::unique_ptr<LogicalOperator> copy;
 			try {
 				copy = deep_copy.DeepCopy(definition);
-			} catch (NotImplementedException &ex) {
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+					throw;
+				}
 				// if we have to copy the lhs of a CTE, but we cannot copy the operator, we have to
 				// stop inlining and keep the materialized CTE instead
 				continue;

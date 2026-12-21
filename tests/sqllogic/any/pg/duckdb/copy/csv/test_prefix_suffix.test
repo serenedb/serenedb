@@ -2,18 +2,34 @@ control substitution on
 
 # description: Test prefix/suffix options
 
-# serened takes DuckDB's PREFIX and SUFFIX, which PostgreSQL does not know, and refuses one without the other: a regex matches both messages
-statement error
+onlyif postgres
+statement error (42601)
 copy (select 42) to '${__TEST_DIR__}/file.csv' (prefix 'a');
 ----
-<REGEX>:.*(option "prefix" not recognized|must have both PREFIX and SUFFIX, or none at all).*
+<REGEX>:.*option "prefix" not recognized.*
 
 
-# serened refuses HEADER with PREFIX and SUFFIX: a regex matches PostgreSQL's message and serened's
-statement error
+# serened takes DuckDB's PREFIX and SUFFIX, which PostgreSQL does not know, and refuses one without the other
+skipif postgres
+statement error (22023)
+copy (select 42) to '${__TEST_DIR__}/file.csv' (prefix 'a');
+----
+<REGEX>:.*must have both PREFIX and SUFFIX, or none at all.*
+
+
+onlyif postgres
+statement error (42601)
 copy (select 42) to '${__TEST_DIR__}/file.csv' (prefix 'a', suffix 'b', header);
 ----
-<REGEX>:.*(option "prefix" not recognized|HEADER cannot be combined with PREFIX/SUFFIX).*
+<REGEX>:.*option "prefix" not recognized.*
+
+
+# serened refuses HEADER with PREFIX and SUFFIX
+skipif postgres
+statement error (22023)
+copy (select 42) to '${__TEST_DIR__}/file.csv' (prefix 'a', suffix 'b', header);
+----
+<REGEX>:.*HEADER cannot be combined with PREFIX/SUFFIX.*
 
 
 # serened writes a .csv file in the csv format, whose escape takes one byte, and PostgreSQL in the text format, which takes no ESCAPE: a regex matches both messages

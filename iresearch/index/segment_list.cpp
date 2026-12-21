@@ -87,9 +87,13 @@ std::vector<std::shared_ptr<const Segment>> OpenSegmentList(
   const std::shared_ptr<const SegmentDirectory>& directory,
   std::string_view json) {
   duckdb::JSONTreeParser parser;
-  const auto& root =
-    duckdb::JSONCommon::ReadDocument(parser, json.data(), json.size());
-  duckdb::JsonDeserializer in{&root};
+  duckdb::JSONParseError error;
+  const auto* root = parser.Parse(json.data(), json.size(), error);
+  if (!root) {
+    Corrupted(kSegmentList, duckdb::JSONCommon::FormatParseError(
+                              json.data(), json.size(), error));
+  }
+  duckdb::JsonDeserializer in{root, duckdb::JsonDocumentSource::STORAGE};
   uint64_t version = 0;
   in.ReadProperty(kListVersion, "version", version);
   const auto list_version = duckdb::StorageVersionFromDisk(version);

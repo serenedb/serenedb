@@ -47,10 +47,8 @@ bool Throttled(const std::exception_ptr& error) {
   try {
     std::rethrow_exception(error);
   } catch (const std::exception& ex) {
-    duckdb::ErrorData data{ex};
-    auto status = data.ExtraInfo().find("status_code");
-    return status != data.ExtraInfo().end() &&
-           (status->second == "429" || status->second == "503");
+    const auto status = duckdb::ErrorData{ex}.Error().http_status;
+    return status == 429 || status == 503;
   } catch (...) {
     return false;
   }
@@ -58,7 +56,8 @@ bool Throttled(const std::exception_ptr& error) {
 
 void Interrupt(duckdb::optional_ptr<duckdb::ClientContext> context) {
   if (context && context->IsInterrupted()) {
-    throw duckdb::InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG("canceling statement due to user request"));
   }
 }
 

@@ -756,6 +756,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
                         "supported");
           if (!absl::SimpleAtoi(name, &key)) [[unlikely]] {
             THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
               ERR_MSG("Failed to parse integral map key '", name, "'"));
           }
         }
@@ -786,6 +787,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       }
       if (more) [[unlikely]] {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
           ERR_MSG("JSON: tuple has more elements than the fixed size ", kSize));
       }
     } else if constexpr (kIsArray<T>) {
@@ -794,6 +796,7 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       src.ForEachListElement([&] {
         if (it == last) [[unlikely]] {
           THROW_SQL_ERROR(
+            ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
             ERR_MSG("JSON: array has more elements than the fixed size ",
                     value.size()));
         }

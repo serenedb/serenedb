@@ -2,5 +2,10 @@ control substitution on
 
 # description: fuzzer generated csv files - should not raise internal exception (by failed assertion).
 
+skipif postgres
+statement maybe (58P01) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4172/case_4.csv', ignore_errors=true, buffer_size=1, store_rejects=false);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4172/case_4.csv', ignore_errors=true, buffer_size=1, store_rejects=false);

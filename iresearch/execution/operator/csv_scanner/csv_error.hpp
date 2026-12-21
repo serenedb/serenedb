@@ -113,7 +113,8 @@ public:
 	idx_t row_byte_position {};
 	//! Byte Position where error occurred.
 	optional_idx byte_position;
-	std::string sqlstate;
+	int errcode = 0;
+	int copy_errcode = 0;
 	std::string detail;
 	std::string hint;
 	std::string copy_table;

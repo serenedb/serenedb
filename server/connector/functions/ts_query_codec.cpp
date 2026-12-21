@@ -852,11 +852,17 @@ std::unique_ptr<duckdb::Expression> TryParseStructuredTSQueryText(
     if (bound) {
       FoldStructuredConstants(context, bound);
     }
-  } catch (const irs::SqlException&) {
-    if (begin_transaction) {
-      context.transaction.Rollback(nullptr);
+  } catch (const irs::SqlException& ex) {
+    const bool unresolved_call =
+      ex.Error().errcode == ERRCODE_UNDEFINED_FUNCTION ||
+      ex.Error().errcode == ERRCODE_AMBIGUOUS_FUNCTION;
+    if (!unresolved_call) {
+      if (begin_transaction) {
+        context.transaction.Rollback(nullptr);
+      }
+      throw;
     }
-    throw;
+    bound = nullptr;
   } catch (const std::exception&) {
     bound = nullptr;
   }

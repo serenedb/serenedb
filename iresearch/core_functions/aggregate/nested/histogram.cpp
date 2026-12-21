@@ -269,7 +269,7 @@ std::unique_ptr<FunctionData> HistogramBindFunction(BindAggregateFunctionInput &
 	D_ASSERT(arguments.size() == 1);
 
 	if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	function.ReplaceImplementation(GetHistogramFunction<IS_ORDERED>(arguments[0]->GetReturnType()));
 	function.SetRewriteCallback(RewriteHistogram, AggregateRewritePolicy::MANDATORY);

@@ -130,7 +130,7 @@ std::unique_ptr<FunctionData> StringAggBind(BindAggregateFunctionInput &input) {
 	// Check if any argument is of UNKNOWN type (parameter not yet bound)
 	for (auto &arg : arguments) {
 		if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	}
 	auto separator_val = input.GetConstant(1);

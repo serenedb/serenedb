@@ -159,8 +159,9 @@ void PhysicalSet::WarnOutsideTransaction(ClientContext &context, SetScope scope,
 		return;
 	}
 	const auto msg = absl::StrCat(statement, " can only be used in transaction blocks");
-	if (!context.EmitWarning(msg.c_str(), "NO_ACTIVE_SQL_TRANSACTION")) {
-		throw InvalidInputException(msg);
+	if (!context.EmitNotice(irs::pg::NoticeLevel::Warning,
+	                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION), ERR_MSG(msg)))) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION), ERR_MSG(msg));
 	}
 }
 

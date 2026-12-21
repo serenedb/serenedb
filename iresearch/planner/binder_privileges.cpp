@@ -346,10 +346,9 @@ void Binder::RequireParentCreate(SchemaCatalogEntry &schema) {
 
 void Binder::RefuseSystemTablespace(const CatalogEntry &entry) {
 	if (entry.type == CatalogType::TABLESPACE_ENTRY && entry.internal) {
-		throw NotImplementedException(
-		    irs::containers::NodeHashMap<std::string, std::string> {
-		        {"detail", "A system tablespace cannot be renamed, given to another owner or granted on."}},
-		    absl::StrCat("tablespace \"", entry.name.GetIdentifierName(), "\" is a system tablespace"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("tablespace \"", entry.name.GetIdentifierName(), "\" is a system tablespace"),
+		                ERR_DETAIL("A system tablespace cannot be renamed, given to another owner or granted on."));
 	}
 }
 

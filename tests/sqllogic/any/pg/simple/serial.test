@@ -726,7 +726,13 @@ statement error (42704) (?i)type (with name )?"?serial"? does not exist
 ALTER TABLE serial_retype ALTER COLUMN v TYPE serial;
 
 
-statement error (array of serial is not implemented|Type with name serial does not exist)
+onlyif postgres
+statement error (0A000) array of serial is not implemented
+CREATE TABLE serial_array (a serial[]);
+
+
+skipif postgres
+statement error (42704) Type with name serial does not exist
 CREATE TABLE serial_array (a serial[]);
 
 

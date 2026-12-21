@@ -1206,14 +1206,10 @@ void PreserveIdentifierCaseSetting::OnSet(SettingCallbackInfo &, Value &input) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("preserve_identifier_case setting cannot be NULL"));
 	}
 	auto parameter = StringValue::Get(input);
-	try {
-		EnumFromString<IdentifierCaseMode>(parameter);
-	} catch (NotImplementedException &) {
-		// the generated setter reports this as a NotImplementedException naming the C++ enum
-		throw InvalidInputException(
-		    "Unrecognized parameter for option preserve_identifier_case \"%s\", expected one of: "
-		    "preserve_case, lowercase, uppercase",
-		    parameter);
+	if (!TryEnumFromString<IdentifierCaseMode>(parameter)) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Unrecognized parameter for option preserve_identifier_case \"", parameter,
+		                        "\", expected one of: preserve_case, lowercase, uppercase"));
 	}
 }
 
@@ -1635,9 +1631,9 @@ void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
 	auto &log_manager = LogManager::Get(*info.context);
 	if (input == Value(true) && !log_manager.GetConfig().enabled) {
-		throw Exception(
-		    ExceptionType::SETTINGS,
-		    "Can not set 'warnings_as_errors=true'; no logger is available. To solve, run: 'SET enable_logging=true;'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Can not set 'warnings_as_errors=true'; no logger is available. To solve, run: 'SET "
+		                        "enable_logging=true;'"));
 	}
 }
 
@@ -1669,7 +1665,9 @@ void TransactionIsolationSetting::SetLocal(ClientContext &context, const Value &
 	if (context.transaction.IsAutoCommit()) {
 		// SET transaction_isolation outside a transaction has no effect;
 		// emit a PG-style warning if a handler is installed.
-		context.EmitWarning("SET TRANSACTION can only be used in transaction blocks", "NO_ACTIVE_SQL_TRANSACTION");
+		context.EmitNotice(irs::pg::NoticeLevel::Warning,
+		                   SQL_ERROR_DATA(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+		                                  ERR_MSG("SET TRANSACTION can only be used in transaction blocks")));
 		return;
 	}
 	auto level = EnumFromString<TransactionIsolationLevel>(StringValue::Get(input));

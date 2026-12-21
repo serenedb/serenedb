@@ -116,19 +116,43 @@ query error (22P02)
 SELECT 1::numeric(10, 'aboba');
 
 
-query error
+onlyif postgres
+query error (22P02)
 SELECT 1::numeric(1.1);
 
 
-query error
+skipif postgres
+query error (22023)
+SELECT 1::numeric(1.1);
+
+
+onlyif postgres
+query error (22P02)
 SELECT 1::numeric(10, 1.1);
 
 
-query error
+skipif postgres
+query error (22023)
+SELECT 1::numeric(10, 1.1);
+
+
+onlyif postgres
+query error (42601)
 SELECT 1::numeric(true);
 
 
-query error
+skipif postgres
+query error (22023)
+SELECT 1::numeric(true);
+
+
+onlyif postgres
+query error (42601)
+SELECT 1::numeric(10, true);
+
+
+skipif postgres
+query error (22023)
 SELECT 1::numeric(10, true);
 
 

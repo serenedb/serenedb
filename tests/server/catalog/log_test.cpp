@@ -591,7 +591,7 @@ TEST_F(LogTest, ANextChunkThatCannotBeWrittenIsNotUsed) {
     log->Append(Bytes(Payload('A')));
     _fs->fail_writes = true;
     _fs->fail_removal = true;
-    EXPECT_THROW(log->PrepareNext(), duckdb::IOException);
+    EXPECT_THROW(log->PrepareNext(), irs::SqlException);
     EXPECT_FALSE(log->HasNext());
     _fs->fail_writes = false;
     _fs->fail_removal = false;

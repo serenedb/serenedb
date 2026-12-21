@@ -103,6 +103,12 @@ public:
 	~ArrowArrayWrapper();
 };
 
+struct ArrowStreamError {
+	ErrorData error;
+
+	static const char *GetLastError(ArrowArrayStream *stream);
+};
+
 class ArrowArrayStreamWrapper {
 public:
 	ArrowArrayStream arrow_array_stream;

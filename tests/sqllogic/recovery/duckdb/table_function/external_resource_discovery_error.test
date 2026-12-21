@@ -64,4 +64,4 @@ CREATE MACRO no_such_list_fn(opts) AS TABLE SELECT MAP {'id': 'c'} AS handle;
 statement error (42883)
 SELECT count(*) FROM sdb_external_resources(discover := true);
 ----
-db error: ERROR: external resource discovery for type "nohandle@disc": the list callback "nohandle_list" failed: Catalog Error: Table Function with name nohandle_list does not exist!
+db error: ERROR: external resource discovery for type "nohandle@disc": the list callback "nohandle_list" failed: Table Function with name nohandle_list does not exist!

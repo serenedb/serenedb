@@ -602,8 +602,7 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), ERR_MSG(StringUtil::Format(R"(failed to adjust the 'max_temp_directory_size', currently used space (%s) exceeds the new limit (%s)
 Please increase the limit or destroy the buffers stored in the temp directory by e.g removing temporary tables.
 To get usage information of the temp_directory, use 'CALL sdb_temporary_files();'
-		)",
-		    used, max);
+		)", used, max), "\n\n", OUT_OF_MEMORY_HINT));
 	}
 	max_swap_space = new_limit;
 }
@@ -624,8 +623,7 @@ void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), ERR_MSG(StringUtil::Format(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
 By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
-You can adjust this setting, by using (for example) PRAGMA max_temp_directory_size='10GiB')",
-		                           data_size, used, max);
+You can adjust this setting, by using (for example) PRAGMA max_temp_directory_size='10GiB')", data_size, used, max), "\n\n", OUT_OF_MEMORY_HINT));
 	}
 	size_on_disk += bytes;
 }

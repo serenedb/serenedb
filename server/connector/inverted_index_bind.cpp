@@ -171,7 +171,7 @@ T GetIndexOption(std::string_view index_kind, std::string_view column_name,
     return value->GetValue<T>();
   }
   THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
     ERR_MSG("Column '", column_name, "': ", index_kind, " option '", key,
             "' must be ", type_name, ", got '", v.ToString(), "'"));
 }
@@ -253,10 +253,12 @@ irs::DistinctStats ParseDistinctOption(duckdb::ClientContext& context,
   if (*mode != irs::DistinctStats::None &&
       (value_type.id() == duckdb::LogicalTypeId::BOOLEAN ||
        value_type.id() == duckdb::LogicalTypeId::BIT)) {
-    ConnectionContext::Get(context).AddNotice(SQL_ERROR_DATA(
-      ERR_CODE(ERRCODE_WARNING),
-      ERR_MSG("Column '", owner_label, "': distinct statistics of a ",
-              value_type.ToString(), " column do not help query planning")));
+    ConnectionContext::Get(context).AddNotice(
+      irs::pg::NoticeLevel::Warning,
+      SQL_ERROR_DATA(
+        ERR_CODE(ERRCODE_WARNING),
+        ERR_MSG("Column '", owner_label, "': distinct statistics of a ",
+                value_type.ToString(), " column do not help query planning")));
   }
   return *mode;
 }

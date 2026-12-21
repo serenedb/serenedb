@@ -91,7 +91,6 @@ static bool MapToVarcharCast(Vector &source, Vector &result, idx_t count, CastPa
 				continue;
 			}
 			if (!key_validity.RowIsValid(idx)) {
-				// throw InternalException("Error in map: key validity invalid?!");
 				string_length += INVALID_LENGTH;
 				continue;
 			}
@@ -121,7 +120,6 @@ static bool MapToVarcharCast(Vector &source, Vector &result, idx_t count, CastPa
 				continue;
 			}
 			if (!key_validity.RowIsValid(idx)) {
-				// throw InternalException("Error in map: key validity invalid?!");
 				memcpy(dataptr + offset, "invalid", INVALID_LENGTH);
 				offset += INVALID_LENGTH;
 				continue;

@@ -78,7 +78,8 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 	const bool ok = GetConn().StartCopyIn(query);
 	LogQuery(context, query, start);
 	if (!ok) {
-		throw std::runtime_error(absl::StrCat("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
+		THROW_SQL_ERROR(ERR_CODE(GetConn().Error().errcode),
+		                ERR_MSG("Failed to prepare COPY \"", query, "\": ", GetConn().ErrorText()));
 	}
 }
 
@@ -217,7 +218,7 @@ void PostgresConnection::CopyChunk(ClientContext &context, PostgresCopyState &st
 	}
 	state.serializer->Write(conn.SendBuffer(), *state.context, *rows, 0, rows->size(), shape);
 	if (!conn.FlushBacklog()) {
-		throw InternalException("Error during COPY data: %s", conn.ErrorText());
+		THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode), ERR_MSG("Error during COPY data: ", conn.ErrorText()));
 	}
 }
 
@@ -232,13 +233,13 @@ void PostgresConnection::FinishCopyTo(PostgresCopyState &state) {
 		absl::big_endian::Store16(end, static_cast<uint16_t>(irs::pg::kPgCopyTrailer));
 		trailer.append(end, sizeof(end));
 		if (!conn.PutCopyData(trailer)) {
-			throw InternalException("Error during COPY data: %s", conn.ErrorText());
+			THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode), ERR_MSG("Error during COPY data: ", conn.ErrorText()));
 		}
 	}
 	state.serializer.reset();
 	state.context.reset();
 	if (!conn.EndCopyIn(nullptr)) {
-		throw std::runtime_error(absl::StrCat("Failed to copy data: ", conn.ErrorText()));
+		THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode), ERR_MSG("Failed to copy data: ", conn.ErrorText()));
 	}
 }
 

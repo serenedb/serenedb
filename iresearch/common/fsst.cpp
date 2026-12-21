@@ -4,7 +4,14 @@
 namespace duckdb {
 
 void FSSTPrimitives::ThrowInvalidCompressedString() {
-	throw DataCorruptionException("Failed to decompress FSST string - escape code has no following byte");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+	                ERR_MSG("Failed to decompress FSST string - escape code has no following byte"));
+}
+
+void FSSTPrimitives::ThrowInlinedStringTooLarge(idx_t decompressed_string_size) {
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+	                ERR_MSG("Corrupt database file: decoded FSST string of >=", decompressed_string_size,
+	                        " bytes (should be <=", string_t::INLINE_LENGTH, " bytes)"));
 }
 
 void FSSTPrimitives::ThrowDecodedStringTooLarge() {

@@ -268,7 +268,6 @@ public:
 
 //! Functions that can throw runtime errors must be marked as fallible using SetFallible(), since many parts of the
 //! system rely on this (e.g. dictionary expression caching, filter pushdown, TRY)
-//! Rethrows an execution error thrown by a function that is not marked as fallible as an internal error
 [[noreturn]] DUCKDB_API void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex);
 
 template <class IMPL>

@@ -51,6 +51,13 @@ db error: ERROR: replication origin name "none" is reserved
 DETAIL: Origin names "any", "none", and names starting with "pg_" are reserved.
 
 
+statement error (54000)
+SELECT pg_replication_origin_create(repeat('x', 600));
+----
+db error: ERROR: replication origin name is too long
+DETAIL: Replication origin names must be no longer than 512 bytes.
+
+
 statement ok
 SELECT pg_replication_origin_advance('rorg_a', '0/1A000');
 

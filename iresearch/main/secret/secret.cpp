@@ -216,7 +216,8 @@ CreateSecretFunction &CreateSecretFunctionSet::GetFunction(const std::string &pr
 	const auto &lookup = functions.find(provider);
 
 	if (lookup == functions.end()) {
-		throw InternalException("Could not find Create Secret Function with provider %s");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Could not find Create Secret Function with provider ", provider));
 	}
 
 	return lookup->second;

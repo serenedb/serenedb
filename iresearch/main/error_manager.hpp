@@ -16,7 +16,6 @@
 namespace duckdb {
 class ClientContext;
 class DatabaseInstance;
-class TransactionException;
 
 enum class ErrorType : uint16_t {
 	// error message types
@@ -52,11 +51,11 @@ public:
 		return Get(context).FormatException(error_type, std::forward<ARGS>(params)...);
 	}
 
-	DUCKDB_API static InvalidInputException InvalidUnicodeError(std::string_view input, std::string_view context);
+	DUCKDB_API static irs::pg::SqlErrorData InvalidUnicodeError(std::string_view input, std::string_view context);
 
-	DUCKDB_API static FatalException InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg);
+	DUCKDB_API static irs::pg::SqlErrorData InvalidatedDatabase(ClientContext &context, const std::string &invalidated_msg);
 
-	DUCKDB_API static TransactionException InvalidatedTransaction(ClientContext &context);
+	DUCKDB_API static irs::pg::SqlErrorData InvalidatedTransaction(ClientContext &context);
 
 	DUCKDB_API static ErrorManager &Get(ClientContext &context);
 };

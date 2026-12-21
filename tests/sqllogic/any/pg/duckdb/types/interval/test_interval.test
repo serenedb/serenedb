@@ -105,10 +105,18 @@ SELECT interval '-2147483648 months' AS without_ago,
 
 # Issue #25072: negating INT64_MIN with ago is out of range
 # serened reports the value out of range, where PostgreSQL reports invalid input syntax
-statement error
+onlyif postgres
+statement error (22007)
 SELECT '-9223372036854775800 microseconds -8 microseconds ago'::INTERVAL;
 ----
-<REGEX>:.*(invalid input syntax for type interval|interval field value out of range): "-9223372036854775800 microseconds -8 microseconds ago".*
+<REGEX>:.*invalid input syntax for type interval: "-9223372036854775800 microseconds -8 microseconds ago".*
+
+
+skipif postgres
+statement error (22015)
+SELECT '-9223372036854775800 microseconds -8 microseconds ago'::INTERVAL;
+----
+<REGEX>:.*interval field value out of range: "-9223372036854775800 microseconds -8 microseconds ago".*
 
 
 query
@@ -161,15 +169,22 @@ interval	interval
 999999999:54:32.101234	-999999999:54:32.101234
 
 # Ten digits (hour is signed 32 bits internally)
-# serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (22015)
 select '9999999999:54:32.101234'::INTERVAL;
 ----
-<REGEX>:.*(interval field value out of range: "9999999999:54:32.101234"|Could not convert string '9999999999:54:32.101234' to INTERVAL).*
+<REGEX>:.*interval field value out of range: "9999999999:54:32.101234".*
 
 
-# as above
-statement error
+skipif postgres
+statement error (22007)
+select '9999999999:54:32.101234'::INTERVAL;
+----
+<REGEX>:.*Could not convert string '9999999999:54:32.101234' to INTERVAL.*
+
+
+# serened words this error as DuckDB does
+statement error (22007)
 select '-9999999999:54:32.101234'::INTERVAL;
 ----
 <REGEX>:.*(invalid input syntax for type interval: "-9999999999:54:32.101234"|Could not convert string '-9999999999:54:32.101234' to INTERVAL).*

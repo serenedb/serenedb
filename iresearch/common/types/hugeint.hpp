@@ -40,7 +40,11 @@ public:
 	static hugeint_t Convert(T value) {
 		hugeint_t result;
 		if (!TryConvert(value, result)) { // LCOV_EXCL_START
-			throw OutOfRangeException(double(value), GetTypeId<T>(), GetTypeId<hugeint_t>());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Type ", magic_enum::enum_name(GetTypeId<T>()), " with value ",
+			                        std::to_string(double(value)),
+			                        " can't be cast because the value is out of range for the destination type ",
+			                        magic_enum::enum_name(GetTypeId<hugeint_t>())));
 		} // LCOV_EXCL_STOP
 		return result;
 	}
@@ -60,7 +64,8 @@ public:
 		}
 	}
 	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowNegateOutOfRange();
-	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange(const char *format, hugeint_t lhs,
+	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange(int sqlstate, std::string_view message,
+	                                                                   hugeint_t lhs, std::string_view op,
 	                                                                   hugeint_t rhs);
 
 	template <bool CHECK_OVERFLOW = true>
@@ -113,7 +118,7 @@ public:
 	inline static hugeint_t Multiply(hugeint_t lhs, hugeint_t rhs) {
 		hugeint_t result;
 		if (!TryMultiply(lhs, rhs, result)) {
-			ThrowOutOfRange("Overflow in HUGEINT multiplication: %s * %s", lhs, rhs);
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT multiplication: ", lhs, " * ", rhs);
 		}
 		return result;
 	}
@@ -133,12 +138,12 @@ public:
 	inline static hugeint_t Divide(hugeint_t lhs, hugeint_t rhs) {
 		// No division by zero
 		if (rhs == 0) {
-			ThrowOutOfRange("Division of HUGEINT by zero: %s / %s", lhs, rhs);
+			ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Division of HUGEINT by zero: ", lhs, " / ", rhs);
 		}
 
 		// division only has one reason to overflow: MINIMUM / -1
 		if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-			ThrowOutOfRange("Overflow in HUGEINT division: %s / %s", lhs, rhs);
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT division: ", lhs, " / ", rhs);
 		}
 		return Divide<false>(lhs, rhs);
 	}
@@ -147,12 +152,12 @@ public:
 	inline static hugeint_t Modulo(hugeint_t lhs, hugeint_t rhs) {
 		// No division by zero
 		if (rhs == 0) {
-			ThrowOutOfRange("Modulo of HUGEINT by zero: %s %% %s", lhs, rhs);
+			ThrowOutOfRange(ERRCODE_DIVISION_BY_ZERO, "Modulo of HUGEINT by zero: ", lhs, " % ", rhs);
 		}
 
 		// division only has one reason to overflow: MINIMUM / -1
 		if (lhs == NumericLimits<hugeint_t>::Minimum() && rhs == -1) {
-			ThrowOutOfRange("Overflow in HUGEINT modulo: %s %% %s", lhs, rhs);
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT modulo: ", lhs, " % ", rhs);
 		}
 		return Modulo<false>(lhs, rhs);
 	}
@@ -179,7 +184,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Add(hugeint_t lhs, hugeint_t rhs) {
 		if (!TryAddInPlace(lhs, rhs)) {
-			ThrowOutOfRange("Overflow in HUGEINT addition: %s + %s", lhs, rhs);
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Overflow in HUGEINT addition: ", lhs, " + ", rhs);
 		}
 		return lhs;
 	}
@@ -206,7 +211,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static hugeint_t Subtract(hugeint_t lhs, hugeint_t rhs) {
 		if (!TrySubtractInPlace(lhs, rhs)) {
-			ThrowOutOfRange("Underflow in HUGEINT subtraction: %s - %s", lhs, rhs);
+			ThrowOutOfRange(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE, "Underflow in HUGEINT subtraction: ", lhs, " - ", rhs);
 		}
 		return lhs;
 	}

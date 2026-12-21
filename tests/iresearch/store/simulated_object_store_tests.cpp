@@ -79,11 +79,6 @@ duckdb::ErrorData Error(const std::function<void()>& call) {
   return {};
 }
 
-std::string Errno(const duckdb::ErrorData& error) {
-  const auto it = error.ExtraInfo().find("errno");
-  return it == error.ExtraInfo().end() ? std::string{} : it->second;
-}
-
 TEST(SimulatedObjectStoreTest, objects_appear_when_their_writer_closes) {
   auto& store = tests::ObjectStore();
   const auto path = Root() + "/object";
@@ -121,26 +116,24 @@ TEST(SimulatedObjectStoreTest, writes_are_sequential_and_unclosed_ones_vanish) {
                              duckdb::FileFlags::FILE_FLAGS_FILE_CREATE);
     std::string bytes = "abc";
     writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 0);
-    EXPECT_THROW(
+    ASSERT_SQL_ERROR(
       writer->Write(duckdb::QueryContext{}, bytes.data(), bytes.size(), 10),
-      duckdb::NotImplementedException);
+      ERRCODE_FEATURE_NOT_SUPPORTED);
   }
   EXPECT_FALSE(Vfs().FileExists(path));
 }
 
-TEST(SimulatedObjectStoreTest, missing_objects_report_enoent) {
+TEST(SimulatedObjectStoreTest, missing_objects_report_undefined_file) {
   tests::ObjectStore();
   const auto path = Root() + "/missing";
-  const auto error =
-    Error([&] { Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ); });
-  ASSERT_TRUE(error.HasError());
-  EXPECT_EQ(std::to_string(ENOENT), Errno(error));
+  ASSERT_SQL_ERROR(Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ),
+                   ERRCODE_UNDEFINED_FILE);
   EXPECT_EQ(
     nullptr,
     Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ |
                            duckdb::FileFlags::FILE_FLAGS_NULL_IF_NOT_EXISTS));
-  EXPECT_EQ(std::to_string(ENOENT),
-            Errno(Error([&] { Vfs().MoveFile(path, path + ".moved"); })));
+  ASSERT_SQL_ERROR(Vfs().MoveFile(path, path + ".moved"),
+                   ERRCODE_UNDEFINED_FILE);
 }
 
 TEST(SimulatedObjectStoreTest, reads_fail_once_the_object_is_gone_or_replaced) {
@@ -153,13 +146,13 @@ TEST(SimulatedObjectStoreTest, reads_fail_once_the_object_is_gone_or_replaced) {
   EXPECT_EQ('f', byte);
 
   Put(path, "second");
-  EXPECT_THROW(reader->Read(duckdb::QueryContext{}, &byte, 1, 0),
-               duckdb::IOException);
+  ASSERT_SQL_ERROR(reader->Read(duckdb::QueryContext{}, &byte, 1, 0),
+                   ERRCODE_T_R_SERIALIZATION_FAILURE);
 
   auto replaced = Vfs().OpenFile(path, duckdb::FileFlags::FILE_FLAGS_READ);
   Vfs().RemoveFile(path);
-  EXPECT_THROW(replaced->Read(duckdb::QueryContext{}, &byte, 1, 0),
-               duckdb::IOException);
+  ASSERT_SQL_ERROR(replaced->Read(duckdb::QueryContext{}, &byte, 1, 0),
+                   ERRCODE_UNDEFINED_FILE);
 }
 
 TEST(SimulatedObjectStoreTest, prefixes_list_move_and_remove) {
@@ -230,7 +223,7 @@ TEST(SimulatedObjectStoreTest, index_files_on_the_store) {
   EXPECT_EQ(std::vector<std::string>{"renamed"}, files.Files());
   ASSERT_TRUE(files.Remove("renamed"));
   ASSERT_THROW(files.Open("renamed", duckdb::MappedFileAccess::NORMAL),
-               duckdb::IOException);
+               irs::SqlException);
 }
 
 TEST(SimulatedObjectStoreTest, files_this_process_wrote_open_without_requests) {
@@ -302,7 +295,7 @@ TEST(SimulatedObjectStoreTest, injected_failures) {
     GTEST_SKIP() << "built without fault injection";
   }
   absl::Cleanup clear = [] { TestEnv::ClearFaultPoints(); };
-  EXPECT_THROW(Vfs().RemoveFile(root + "/object"), duckdb::IOException);
+  ASSERT_SQL_ERROR(Vfs().RemoveFile(root + "/object"), ERRCODE_IO_ERROR);
   TestEnv::ClearFaultPoints();
 
   EXPECT_EQ("bytes", Get(root + "/object", 0, 5));

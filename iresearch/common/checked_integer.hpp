@@ -25,7 +25,7 @@ namespace duckdb {
 //! CheckedInteger is a templated wrapper around integer types.
 //!
 //! A few key features:
-//! - On underflow and overflow, it throws a templated exception type (by default InternalException).
+//! - On underflow and overflow, it throws an error with a templated SQLSTATE (by default numeric_value_out_of_range).
 //! - It's by default initialized to 0, which avoids accessing uninitialized memory.
 //! - It serves as drop-in replacement for the underlying type in most cases.
 //!
@@ -33,7 +33,7 @@ namespace duckdb {
 //! - For all the operations, only integral template arguments are accepted.
 //! - It doesn't support bit operations.
 //! - Modulo operation is not supported.
-template <typename T, typename ExceptionT = OutOfRangeException>
+template <typename T, int SQLSTATE = ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE>
 class CheckedInteger {
 	static_assert(std::is_integral_v<T>, "CheckedInteger only supports integral types");
 
@@ -63,8 +63,8 @@ public:
 	CheckedInteger &operator++() {
 		T result;
 		if (!TryAddOperator::Operation(value, T(1), result)) {
-			throw ExceptionT("Overflow in increment of CheckedInteger: %d + 1 exceeds maximum %d", FormatValue(value),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			THROW_SQL_ERROR(ERR_CODE(SQLSTATE), ERR_MSG("Overflow in increment of CheckedInteger: ", FormatValue(value),
+			                                            " + 1 exceeds maximum ", FormatValue(NumericLimits<T>::Maximum())));
 		}
 		value = result;
 		return *this;
@@ -79,8 +79,8 @@ public:
 	CheckedInteger &operator--() {
 		T result;
 		if (!TrySubtractOperator::Operation(value, T(1), result)) {
-			throw ExceptionT("Underflow in decrement of CheckedInteger: %d - 1 below minimum %d", FormatValue(value),
-			                 FormatValue(NumericLimits<T>::Minimum()));
+			THROW_SQL_ERROR(ERR_CODE(SQLSTATE), ERR_MSG("Underflow in decrement of CheckedInteger: ", FormatValue(value),
+			                                            " - 1 below minimum ", FormatValue(NumericLimits<T>::Minimum())));
 		}
 		value = result;
 		return *this;
@@ -98,9 +98,7 @@ public:
 	CheckedInteger &operator+=(T rhs) {
 		T result;
 		if (!TryAddOperator::Operation(value, rhs, result)) {
-			throw ExceptionT("Overflow in addition for CheckedInteger: %d + %d (valid range [%d, %d])",
-			                 FormatValue(value), FormatValue(rhs), FormatValue(NumericLimits<T>::Minimum()),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			ThrowRange("Overflow in addition", value, " + ", rhs);
 		}
 		value = result;
 		return *this;
@@ -108,8 +106,7 @@ public:
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger &operator+=(U rhs) {
 		const hugeint_t wide = ToHuge(value) + ToHuge(rhs);
-		value =
-		    NarrowFromHuge(wide, value, rhs, "Overflow in addition for CheckedInteger: %d + %d (valid range [%d, %d])");
+		value = NarrowFromHuge(wide, value, rhs, "Overflow in addition", " + ");
 		return *this;
 	}
 
@@ -119,9 +116,7 @@ public:
 	CheckedInteger &operator-=(T rhs) {
 		T result;
 		if (!TrySubtractOperator::Operation(value, rhs, result)) {
-			throw ExceptionT("Underflow in subtraction for CheckedInteger: %d - %d (valid range [%d, %d])",
-			                 FormatValue(value), FormatValue(rhs), FormatValue(NumericLimits<T>::Minimum()),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			ThrowRange("Underflow in subtraction", value, " - ", rhs);
 		}
 		value = result;
 		return *this;
@@ -129,8 +124,7 @@ public:
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger &operator-=(U rhs) {
 		const hugeint_t wide = ToHuge(value) - ToHuge(rhs);
-		value = NarrowFromHuge(wide, value, rhs,
-		                       "Underflow in subtraction for CheckedInteger: %d - %d (valid range [%d, %d])");
+		value = NarrowFromHuge(wide, value, rhs, "Underflow in subtraction", " - ");
 		return *this;
 	}
 
@@ -140,9 +134,7 @@ public:
 	CheckedInteger &operator*=(T rhs) {
 		T result;
 		if (!TryMultiplyOperator::Operation(value, rhs, result)) {
-			throw ExceptionT("Overflow in multiplication for CheckedInteger: %d * %d (valid range [%d, %d])",
-			                 FormatValue(value), FormatValue(rhs), FormatValue(NumericLimits<T>::Minimum()),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			ThrowRange("Overflow in multiplication", value, " * ", rhs);
 		}
 		value = result;
 		return *this;
@@ -150,8 +142,7 @@ public:
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger &operator*=(U rhs) {
 		const hugeint_t wide = ToHuge(value) * ToHuge(rhs);
-		value = NarrowFromHuge(wide, value, rhs,
-		                       "Overflow in multiplication for CheckedInteger: %d * %d (valid range [%d, %d])");
+		value = NarrowFromHuge(wide, value, rhs, "Overflow in multiplication", " * ");
 		return *this;
 	}
 
@@ -160,10 +151,10 @@ public:
 	}
 	CheckedInteger &operator/=(T rhs) {
 		if (rhs == 0) {
-			throw ExceptionT("Division by zero in CheckedInteger: %d / 0", FormatValue(value));
+			ThrowDivisionByZero(value);
 		}
 		if (NumericLimits<T>::IsSigned() && value == NumericLimits<T>::Minimum() && rhs == T(-1)) {
-			throw ExceptionT("Overflow in division for CheckedInteger: %d / %d", FormatValue(value), FormatValue(rhs));
+			ThrowDivisionOverflow(value, rhs);
 		}
 		value /= rhs;
 		return *this;
@@ -171,11 +162,10 @@ public:
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger &operator/=(U rhs) {
 		if (rhs == 0) {
-			throw ExceptionT("Division by zero in CheckedInteger: %d / 0", FormatValue(value));
+			ThrowDivisionByZero(value);
 		}
 		const hugeint_t wide = ToHuge(value) / ToHuge(rhs);
-		value =
-		    NarrowFromHuge(wide, value, rhs, "Overflow in division for CheckedInteger: %d / %d (valid range [%d, %d])");
+		value = NarrowFromHuge(wide, value, rhs, "Overflow in division", " / ");
 		return *this;
 	}
 
@@ -185,17 +175,14 @@ public:
 	CheckedInteger operator+(T rhs) const {
 		T result;
 		if (!TryAddOperator::Operation(value, rhs, result)) {
-			throw ExceptionT("Overflow in addition for CheckedInteger: %d + %d (valid range [%d, %d])",
-			                 FormatValue(value), FormatValue(rhs), FormatValue(NumericLimits<T>::Minimum()),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			ThrowRange("Overflow in addition", value, " + ", rhs);
 		}
 		return CheckedInteger(result);
 	}
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger operator+(U rhs) const {
 		const hugeint_t wide = ToHuge(value) + ToHuge(rhs);
-		return CheckedInteger(NarrowFromHuge(
-		    wide, value, rhs, "Overflow in addition for CheckedInteger: %d + %d (valid range [%d, %d])"));
+		return CheckedInteger(NarrowFromHuge(wide, value, rhs, "Overflow in addition", " + "));
 	}
 
 	CheckedInteger operator-(CheckedInteger rhs) const {
@@ -204,17 +191,14 @@ public:
 	CheckedInteger operator-(T rhs) const {
 		T result;
 		if (!TrySubtractOperator::Operation(value, rhs, result)) {
-			throw ExceptionT("Underflow in subtraction for CheckedInteger: %d - %d (valid range [%d, %d])",
-			                 FormatValue(value), FormatValue(rhs), FormatValue(NumericLimits<T>::Minimum()),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			ThrowRange("Underflow in subtraction", value, " - ", rhs);
 		}
 		return CheckedInteger(result);
 	}
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger operator-(U rhs) const {
 		const hugeint_t wide = ToHuge(value) - ToHuge(rhs);
-		return CheckedInteger(NarrowFromHuge(
-		    wide, value, rhs, "Underflow in subtraction for CheckedInteger: %d - %d (valid range [%d, %d])"));
+		return CheckedInteger(NarrowFromHuge(wide, value, rhs, "Underflow in subtraction", " - "));
 	}
 
 	CheckedInteger operator*(CheckedInteger rhs) const {
@@ -223,17 +207,14 @@ public:
 	CheckedInteger operator*(T rhs) const {
 		T result;
 		if (!TryMultiplyOperator::Operation(value, rhs, result)) {
-			throw ExceptionT("Overflow in multiplication for CheckedInteger: %d * %d (valid range [%d, %d])",
-			                 FormatValue(value), FormatValue(rhs), FormatValue(NumericLimits<T>::Minimum()),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			ThrowRange("Overflow in multiplication", value, " * ", rhs);
 		}
 		return CheckedInteger(result);
 	}
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger operator*(U rhs) const {
 		const hugeint_t wide = ToHuge(value) * ToHuge(rhs);
-		return CheckedInteger(NarrowFromHuge(
-		    wide, value, rhs, "Overflow in multiplication for CheckedInteger: %d * %d (valid range [%d, %d])"));
+		return CheckedInteger(NarrowFromHuge(wide, value, rhs, "Overflow in multiplication", " * "));
 	}
 
 	CheckedInteger operator/(CheckedInteger rhs) const {
@@ -241,21 +222,20 @@ public:
 	}
 	CheckedInteger operator/(T rhs) const {
 		if (rhs == 0) {
-			throw ExceptionT("Division by zero in CheckedInteger: %d / 0", FormatValue(value));
+			ThrowDivisionByZero(value);
 		}
 		if (NumericLimits<T>::IsSigned() && value == NumericLimits<T>::Minimum() && rhs == T(-1)) {
-			throw ExceptionT("Overflow in division for CheckedInteger: %d / %d", FormatValue(value), FormatValue(rhs));
+			ThrowDivisionOverflow(value, rhs);
 		}
 		return CheckedInteger(value / rhs);
 	}
 	template <typename U, std::enable_if_t<std::is_integral_v<U> && !std::is_same_v<U, T>, int> = 0>
 	CheckedInteger operator/(U rhs) const {
 		if (rhs == 0) {
-			throw ExceptionT("Division by zero in CheckedInteger: %d / 0", FormatValue(value));
+			ThrowDivisionByZero(value);
 		}
 		const hugeint_t wide = ToHuge(value) / ToHuge(rhs);
-		return CheckedInteger(NarrowFromHuge(
-		    wide, value, rhs, "Overflow in division for CheckedInteger: %d / %d (valid range [%d, %d])"));
+		return CheckedInteger(NarrowFromHuge(wide, value, rhs, "Overflow in division", " / "));
 	}
 
 	bool operator==(const CheckedInteger &other) const {
@@ -358,22 +338,44 @@ private:
 		static_assert(std::is_integral_v<U>, "CheckedInteger only supports integral types");
 		if constexpr (std::is_signed_v<U> && std::is_unsigned_v<T>) {
 			if (v < U(0)) {
-				throw ExceptionT("Value %d out of range for CheckedInteger (valid range [%d, %d])", FormatValue(v),
-				                 FormatValue(NumericLimits<T>::Minimum()), FormatValue(NumericLimits<T>::Maximum()));
+				ThrowValueRange(v);
 			}
 		}
 		T result = static_cast<T>(v);
 		if constexpr (std::is_unsigned_v<U> && std::is_signed_v<T>) {
 			if (result < T(0)) {
-				throw ExceptionT("Value %d out of range for CheckedInteger (valid range [%d, %d])", FormatValue(v),
-				                 FormatValue(NumericLimits<T>::Minimum()), FormatValue(NumericLimits<T>::Maximum()));
+				ThrowValueRange(v);
 			}
 		}
 		if (static_cast<U>(result) != v) {
-			throw ExceptionT("Value %d out of range for CheckedInteger (valid range [%d, %d])", FormatValue(v),
-			                 FormatValue(NumericLimits<T>::Minimum()), FormatValue(NumericLimits<T>::Maximum()));
+			ThrowValueRange(v);
 		}
 		return result;
+	}
+
+	template <typename V>
+	[[noreturn]] static void ThrowValueRange(V v) {
+		THROW_SQL_ERROR(ERR_CODE(SQLSTATE),
+		                ERR_MSG("Value ", FormatValue(v), " out of range for CheckedInteger (valid range [",
+		                        FormatValue(NumericLimits<T>::Minimum()), ", ", FormatValue(NumericLimits<T>::Maximum()),
+		                        "])"));
+	}
+
+	template <typename V>
+	[[noreturn]] static void ThrowRange(std::string_view what, T lhs, std::string_view op, V rhs) {
+		THROW_SQL_ERROR(ERR_CODE(SQLSTATE),
+		                ERR_MSG(what, " for CheckedInteger: ", FormatValue(lhs), op, FormatValue(rhs), " (valid range [",
+		                        FormatValue(NumericLimits<T>::Minimum()), ", ", FormatValue(NumericLimits<T>::Maximum()),
+		                        "])"));
+	}
+
+	[[noreturn]] static void ThrowDivisionByZero(T lhs) {
+		THROW_SQL_ERROR(ERR_CODE(SQLSTATE), ERR_MSG("Division by zero in CheckedInteger: ", FormatValue(lhs), " / 0"));
+	}
+
+	[[noreturn]] static void ThrowDivisionOverflow(T lhs, T rhs) {
+		THROW_SQL_ERROR(ERR_CODE(SQLSTATE), ERR_MSG("Overflow in division for CheckedInteger: ", FormatValue(lhs),
+		                                            " / ", FormatValue(rhs)));
 	}
 
 	template <typename V>
@@ -396,33 +398,32 @@ private:
 		}
 	}
 
-	//! Narrow a 128-bit wide arithmetic result back to T, throwing ExceptionT if underflow/overflow.
+	//! Narrow a 128-bit wide arithmetic result back to T, throwing SQLSTATE if underflow/overflow.
 	template <typename V>
-	static T NarrowFromHuge(const hugeint_t wide, T lhs, V rhs, const char *op_msg) {
+	static T NarrowFromHuge(const hugeint_t wide, T lhs, V rhs, std::string_view what, std::string_view op) {
 		if (wide < ToHuge(NumericLimits<T>::Minimum()) || wide > ToHuge(NumericLimits<T>::Maximum())) {
-			throw ExceptionT(op_msg, FormatValue(lhs), FormatValue(rhs), FormatValue(NumericLimits<T>::Minimum()),
-			                 FormatValue(NumericLimits<T>::Maximum()));
+			ThrowRange(what, lhs, op, rhs);
 		}
 		return static_cast<T>(wide);
 	}
 };
 
-template <typename TL, typename TR, typename E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
+template <typename TL, typename TR, int E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
 CheckedInteger<TR, E> operator+(TL lhs, const CheckedInteger<TR, E> &rhs) {
 	return CheckedInteger<TR, E>(lhs) + rhs.GetValue();
 }
 
-template <typename TL, typename TR, typename E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
+template <typename TL, typename TR, int E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
 CheckedInteger<TR, E> operator-(TL lhs, const CheckedInteger<TR, E> &rhs) {
 	return CheckedInteger<TR, E>(lhs) - rhs.GetValue();
 }
 
-template <typename TL, typename TR, typename E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
+template <typename TL, typename TR, int E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
 CheckedInteger<TR, E> operator*(TL lhs, const CheckedInteger<TR, E> &rhs) {
 	return CheckedInteger<TR, E>(lhs) * rhs.GetValue();
 }
 
-template <typename TL, typename TR, typename E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
+template <typename TL, typename TR, int E, std::enable_if_t<std::is_integral_v<TL>, int> = 0>
 CheckedInteger<TR, E> operator/(TL lhs, const CheckedInteger<TR, E> &rhs) {
 	return CheckedInteger<TR, E>(lhs) / rhs.GetValue();
 }
@@ -440,15 +441,15 @@ using ubigint_t = CheckedInteger<uint64_t>;
 
 namespace std { // NOLINT
 
-template <typename T, typename ExceptionT>
-struct std::atomic<duckdb::CheckedInteger<T, ExceptionT>> {
+template <typename T, int SQLSTATE>
+struct std::atomic<duckdb::CheckedInteger<T, SQLSTATE>> {
 	static_assert(std::is_integral_v<T>, "CheckedInteger only supports integral types");
 
 private:
 	std::atomic<T> val;
 
 public:
-	using value_type = duckdb::CheckedInteger<T, ExceptionT>;
+	using value_type = duckdb::CheckedInteger<T, SQLSTATE>;
 
 	atomic() noexcept : val(T(0)) {
 	}
@@ -633,9 +634,9 @@ public:
 	}
 };
 
-template <typename T, typename ExceptionT>
-struct numeric_limits<duckdb::CheckedInteger<T, ExceptionT>> : public numeric_limits<T> {
-	using value_type = duckdb::CheckedInteger<T, ExceptionT>;
+template <typename T, int SQLSTATE>
+struct numeric_limits<duckdb::CheckedInteger<T, SQLSTATE>> : public numeric_limits<T> {
+	using value_type = duckdb::CheckedInteger<T, SQLSTATE>;
 
 	static constexpr value_type min() noexcept { // NOLINT
 		return value_type(numeric_limits<T>::min());
@@ -666,9 +667,9 @@ struct numeric_limits<duckdb::CheckedInteger<T, ExceptionT>> : public numeric_li
 	}
 };
 
-template <typename T, typename ExceptionT>
-struct hash<duckdb::CheckedInteger<T, ExceptionT>> {
-	size_t operator()(const duckdb::CheckedInteger<T, ExceptionT> &v) const noexcept {
+template <typename T, int SQLSTATE>
+struct hash<duckdb::CheckedInteger<T, SQLSTATE>> {
+	size_t operator()(const duckdb::CheckedInteger<T, SQLSTATE> &v) const noexcept {
 		return hash<T> {}(v.GetValue());
 	}
 };

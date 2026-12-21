@@ -43,9 +43,12 @@ BindResult LateralBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::DEFAULT:
-		return BindUnsupportedExpression(expr, depth, "LATERAL join cannot contain DEFAULT clause!");
+		return BindUnsupportedExpression(expr, depth, ERRCODE_SYNTAX_ERROR,
+		                                 "LATERAL join cannot contain DEFAULT clause!");
 	case ExpressionClass::WINDOW:
-		return BindResult("LATERAL join cannot contain window functions!");
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                             ERR_MSG("LATERAL join cannot contain window functions!"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::COLUMN_REF:
 		return BindColumnRef(expr_ptr, depth, root_expression);
 	default:

@@ -79,10 +79,10 @@ t.query("SELECT time_bucket(INTERVAL '1 day', TIMESTAMPTZ '2025-04-06 10:00:00+0
         "'2025-03-01 00:00:00+00')::VARCHAR AS lord_howe, time_bucket(INTERVAL '2 months', TIMESTAMPTZ "
         "'2025-07-15 10:00:00+00', 'Pacific/Kiritimati', TIMESTAMPTZ '2024-05-01 00:00:00+00')::VARCHAR AS kiritimati;",
         ["lord_howe", "kiritimati"])
-for width, message in (("1 month 3 days", "Month intervals cannot have day or time component"),
-                       ("0 seconds", "Period must be greater than 0")):
+for width, sqlstate, message in (("1 month 3 days", "0A000", "Month intervals cannot have day or time component"),
+                                 ("0 seconds", "22023", "Period must be greater than 0")):
     t.error(f"SELECT time_bucket(INTERVAL '{width}', tstz, 'America/Havana', TIMESTAMPTZ '2025-01-01 05:00:00+00') "
-            "AS b, count(*) AS c FROM tod GROUP BY 1;", f"db error: ERROR: {message}")
+            "AS b, count(*) AS c FROM tod GROUP BY 1;", f"({sqlstate}) db error: ERROR: {message}")
 t.query("SELECT count(*) AS buckets FROM (SELECT time_bucket(INTERVAL '1 day', tstz, 'America/Havana', TIMESTAMPTZ "
         "'2025-01-01 05:00:00+00') AS b FROM tod GROUP BY 1);", ["buckets"])
 t.query("SELECT strftime(TIMESTAMP '2025-03-25 13:07:42', '%H:%M') AS naive, strftime(TIMESTAMPTZ "

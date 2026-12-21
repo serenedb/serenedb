@@ -47,7 +47,9 @@ void TemplatedGenerateSequence(Vector &result, idx_t count, const SelectionVecto
 void VectorOperations::GenerateSequence(Vector &result, idx_t count, const SelectionVector &sel, int64_t start,
                                         int64_t increment) {
 	if (!result.GetType().IsNumeric()) {
-		throw InvalidTypeException(result.GetType(), "Can only generate sequences for numeric values!");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Invalid Type [", result.GetType().ToString(), "]: Can only generate sequences for numeric values!"));
 	}
 	switch (result.GetType().InternalType()) {
 	case PhysicalType::INT8:

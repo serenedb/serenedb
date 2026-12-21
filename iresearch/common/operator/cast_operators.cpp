@@ -40,8 +40,8 @@
 
 namespace duckdb {
 
-ConversionException TryCast::UnimplementedErrorMessage(PhysicalType source, PhysicalType target,
-                                                       optional_ptr<CastParameters> parameters) {
+irs::pg::SqlErrorData TryCast::UnimplementedErrorMessage(PhysicalType source, PhysicalType target,
+                                                         optional_ptr<CastParameters> parameters) {
 	QueryLocation query_location;
 	if (parameters) {
 		query_location = parameters->query_location;
@@ -1736,7 +1736,8 @@ template <>
 bool CastFromBitToNumeric::Operation(string_t input, hugeint_t &result, CastParameters &parameters) {
 	if (input.GetSize() - 1 > sizeof(hugeint_t)) {
 		HandleCastError::AssignError(
-		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<hugeint_t>())), parameters);
+		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<hugeint_t>())), parameters,
+		    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	Bit::BitToNumeric(input, result);
@@ -1747,7 +1748,8 @@ template <>
 bool CastFromBitToNumeric::Operation(string_t input, uhugeint_t &result, CastParameters &parameters) {
 	if (input.GetSize() - 1 > sizeof(uhugeint_t)) {
 		HandleCastError::AssignError(
-		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<uhugeint_t>())), parameters);
+		    absl::StrCat("Bitstring doesn't fit inside of ", magic_enum::enum_name(GetTypeId<uhugeint_t>())), parameters,
+		    ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	Bit::BitToNumeric(input, result);
@@ -1876,10 +1878,10 @@ bool TryCastErrorMessage::Operation(string_t input, date_t &result, CastParamete
 		return true;
 	case TextFailure::RANGE:
 	case TextFailure::MONTH:
-		HandleCastError::AssignError(Date::RangeError(input), parameters);
+		HandleCastError::AssignError(Date::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 		return false;
 	default:
-		HandleCastError::AssignError(Date::FormatError(input), parameters);
+		HandleCastError::AssignError(Date::FormatError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
 		return false;
 	}
 }
@@ -1908,8 +1910,13 @@ date_t Cast::Operation(string_t input) {
 //===--------------------------------------------------------------------===//
 template <>
 bool TryCastErrorMessage::Operation(string_t input, dtime_t &result, CastParameters &parameters) {
-	if (!TryCast::Operation<string_t, dtime_t>(input, result, parameters.strict)) {
-		HandleCastError::AssignError(Time::ConversionError(input), parameters);
+	const auto parsed = TextParse::WithDuckDBForm(parameters.strict, [&](auto form) {
+		return TextParse::Time<decltype(form)>(input.GetData(), input.GetSize(), result);
+	});
+	if (!parsed.Ok()) {
+		HandleCastError::AssignError(
+		    Time::ConversionError(input), parameters,
+		    parsed.OutOfRange() ? ERRCODE_DATETIME_FIELD_OVERFLOW : ERRCODE_INVALID_DATETIME_FORMAT);
 		return false;
 	}
 	return true;
@@ -1932,8 +1939,13 @@ dtime_t Cast::Operation(string_t input) {
 //===--------------------------------------------------------------------===//
 template <>
 bool TryCastErrorMessage::Operation(string_t input, dtime_ns_t &result, CastParameters &parameters) {
-	if (!TryCast::Operation<string_t, dtime_ns_t>(input, result, parameters.strict)) {
-		HandleCastError::AssignError(Time::ConversionError(input), parameters);
+	const auto parsed = TextParse::WithDuckDBForm(parameters.strict, [&](auto form) {
+		return TextParse::Time<decltype(form)>(input.GetData(), input.GetSize(), result);
+	});
+	if (!parsed.Ok()) {
+		HandleCastError::AssignError(
+		    Time::ConversionError(input), parameters,
+		    parsed.OutOfRange() ? ERRCODE_DATETIME_FIELD_OVERFLOW : ERRCODE_INVALID_DATETIME_FORMAT);
 		return false;
 	}
 	return true;
@@ -1949,8 +1961,11 @@ bool TryCast::Operation(string_t input, dtime_ns_t &result, bool strict) {
 template <>
 dtime_ns_t Cast::Operation(string_t input) {
 	dtime_ns_t result;
-	if (!TryCast::Operation(input, result, false)) {
-		throw ConversionException(Time::ConversionError(input));
+	const auto parsed = TextParse::Time<TextForm::DuckDB>(input.GetData(), input.GetSize(), result);
+	if (!parsed.Ok()) {
+		THROW_SQL_ERROR(
+		    ERR_CODE(parsed.OutOfRange() ? ERRCODE_DATETIME_FIELD_OVERFLOW : ERRCODE_INVALID_DATETIME_FORMAT),
+		    ERR_MSG(Time::ConversionError(input)));
 	}
 	return result;
 }
@@ -1961,7 +1976,7 @@ dtime_ns_t Cast::Operation(string_t input) {
 template <>
 bool TryCastErrorMessage::Operation(string_t input, dtime_tz_t &result, CastParameters &parameters) {
 	if (!TryCast::Operation<string_t, dtime_tz_t>(input, result, parameters.strict)) {
-		HandleCastError::AssignError(Time::ConversionError(input), parameters);
+		HandleCastError::AssignError(Time::ConversionError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
 		return false;
 	}
 	return true;
@@ -2000,10 +2015,10 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_t &result, CastPar
 		return true;
 	case TextFailure::RANGE:
 	case TextFailure::MONTH:
-		HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 		return false;
 	default:
-		HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
 		return false;
 	}
 }
@@ -2017,13 +2032,13 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_t &result, Cast
 		return TryCastTimestampBase<timestamp_t, timestamp_tz_t>(us, result, true);
 		;
 	case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-		HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
 		break;
 	case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
-		HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input), parameters);
+		HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input), parameters, ERRCODE_FEATURE_NOT_SUPPORTED);
 		break;
 	case TimestampCastResult::ERROR_RANGE:
-		HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 		break;
 	}
 	return false;
@@ -2037,13 +2052,13 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_ns_t &result, C
 	case TimestampCastResult::STRICT_UTC:
 		return TryCastTimestampBase<timestamp_ns_t, timestamp_tz_ns_t>(ns, result, true);
 	case TimestampCastResult::ERROR_INCORRECT_FORMAT:
-		HandleCastError::AssignError(Timestamp::FormatError(input), parameters);
+		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
 		break;
 	case TimestampCastResult::ERROR_NON_UTC_TIMEZONE:
-		HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input), parameters);
+		HandleCastError::AssignError(Timestamp::UnsupportedTimezoneError(input), parameters, ERRCODE_FEATURE_NOT_SUPPORTED);
 		break;
 	case TimestampCastResult::ERROR_RANGE:
-		HandleCastError::AssignError(Timestamp::RangeError(input), parameters);
+		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 		break;
 	}
 	return false;
@@ -2117,7 +2132,7 @@ timestamp_ns_t Cast::Operation(string_t input) {
 //===--------------------------------------------------------------------===//
 template <>
 bool TryCastErrorMessage::Operation(string_t input, interval_t &result, CastParameters &parameters) {
-	return Interval::FromCString(input.GetData(), input.GetSize(), result, parameters.error_message, parameters.strict);
+	return Interval::FromCString(input.GetData(), input.GetSize(), result, parameters);
 }
 
 //===--------------------------------------------------------------------===//
@@ -2302,7 +2317,7 @@ bool StandardNumericToDecimalCast(SRC input, DST &result, CastParameters &parame
 	DST max_width = UnsafeNumericCast<DST>(NumericHelper::POWERS_OF_TEN[width - scale]);
 	if (OP::template Operation<SRC, DST>(input, max_width)) {
 		std::string error = absl::StrCat("Could not cast value ", input, " to DECIMAL(", width, ",", scale, ")");
-		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+		HandleCastError::AssignError(error, parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	result = UnsafeNumericCast<DST>(DST(input) * NumericHelper::POWERS_OF_TEN[scale]);
@@ -2316,7 +2331,7 @@ bool NumericToHugeDecimalCast(SRC input, hugeint_t &result, CastParameters &para
 	hugeint_t hinput = Hugeint::Convert(input);
 	if (hinput >= max_width || hinput <= -max_width) {
 		std::string error = absl::StrCat("Could not cast value ", hinput.ToString(), " to DECIMAL(", width, ",", scale, ")");
-		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+		HandleCastError::AssignError(error, parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	result = hinput * Hugeint::POWERS_OF_TEN[scale];
@@ -2536,7 +2551,7 @@ bool HugeintToDecimalCast(hugeint_t input, DST &result, CastParameters &paramete
 	hugeint_t max_width = Hugeint::POWERS_OF_TEN[width - scale];
 	if (input >= max_width || input <= -max_width) {
 		std::string error = absl::StrCat("Could not cast value ", input.ToString(), " to DECIMAL(", width, ",", scale, ")");
-		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+		HandleCastError::AssignError(error, parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	result = Hugeint::Cast<DST>(input * Hugeint::POWERS_OF_TEN[scale]);
@@ -2576,7 +2591,7 @@ bool UhugeintToDecimalCast(uhugeint_t input, DST &result, CastParameters &parame
 	uhugeint_t max_width = Uhugeint::POWERS_OF_TEN[width - scale];
 	if (input >= max_width) {
 		std::string error = absl::StrCat("Could not cast value ", input.ToString(), " to DECIMAL(", width, ",", scale, ")");
-		HandleCastError::AssignError(error, parameters, HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+		HandleCastError::AssignError(error, parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	result = Uhugeint::Cast<DST>(input * Uhugeint::POWERS_OF_TEN[scale]);
@@ -2618,8 +2633,8 @@ bool DoubleToDecimalCast(SRC input, DST &result, CastParameters &parameters, uin
 	    roundedValue >= NumericHelper::DOUBLE_POWERS_OF_TEN[width] || !Value::IsFinite(roundedValue)) {
 		std::string error = StringUtil::Format("Could not cast value %f to DECIMAL(%d,%d)", input, width, scale);
 		HandleCastError::AssignError(error, parameters,
-		                             Value::IsNan(input) ? HandleCastError::FEATURE_NOT_SUPPORTED
-		                                                 : HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE);
+		                             Value::IsNan(input) ? ERRCODE_FEATURE_NOT_SUPPORTED
+		                                                 : ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	// For some reason PG does not use statistical rounding here (even though it _does_ for integers...)
@@ -2689,7 +2704,7 @@ bool TryCastDecimalToNumeric(SRC input, DST &result, CastParameters &parameters,
 	if (!TryCast::Operation<SRC, DST>(UnsafeNumericCast<SRC>(scaled_value), result)) {
 		std::string error = absl::StrCat("Failed to cast decimal value ", scaled_value, " to type ",
 		                            magic_enum::enum_name(GetTypeId<DST>()));
-		HandleCastError::AssignError(error, parameters);
+		HandleCastError::AssignError(error, parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	return true;
@@ -2703,7 +2718,7 @@ bool TryCastHugeDecimalToNumeric(hugeint_t input, DST &result, CastParameters &p
 	if (!TryCast::Operation<hugeint_t, DST>(scaled_value, result)) {
 		std::string error = absl::StrCat("Failed to cast decimal value ", ConvertToString::Operation(scaled_value),
 		                            " to type ", magic_enum::enum_name(GetTypeId<DST>()));
-		HandleCastError::AssignError(error, parameters);
+		HandleCastError::AssignError(error, parameters, ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE);
 		return false;
 	}
 	return true;

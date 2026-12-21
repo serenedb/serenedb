@@ -611,7 +611,7 @@ std::optional<duckdb::Value> FoldArgument(
   const auto& expr = *input.GetArguments()[index];
   if (expr.HasParameter() || !expr.IsFoldable()) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
       ERR_MSG(fn, ": \"", arg, "\" parameter must be a constant value"));
   }
   auto value = input.GetConstant(index);
@@ -895,7 +895,7 @@ void Replies::ForEach(absl::FunctionRef<void(size_t)> fn) const {
       fn(k);
     } catch (const irs::SqlException& e) {
       if (ThrowOnError() ||
-          e.error().errcode != ERRCODE_EXTERNAL_ROUTINE_EXCEPTION) {
+          e.Error().errcode != ERRCODE_EXTERNAL_ROUTINE_EXCEPTION) {
         throw;
       }
     }

@@ -32,63 +32,141 @@ joined	minutes	hmm
 10:11:12+05	10:11:12-03:30	10:11:12+05:30
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+onlyif postgres
+statement error (22009) time zone displacement out of range
 SELECT '2024-01-02 10:11:12 +05301'::timestamptz;
 
 
-statement error (invalid input syntax for type time with time zone|time field value out of range)
+skipif postgres
+statement error (22007) invalid timestamp field format
+SELECT '2024-01-02 10:11:12 +05301'::timestamptz;
+
+
+statement error (22007) (invalid input syntax for type time with time zone|time field value out of range)
 SELECT '10:11:12+05 xx'::timetz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00+999'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+999'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00+160'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+160'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00+16'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+16'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00+0575'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+0575'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00+999'::timestamp;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00+999'::timestamp;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00 +16'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +16'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00 -16'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 -16'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00 +2359'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +2359'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00 +16:30'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +16:30'::timestamptz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00 +16'::timestamp;
 
 
-statement error (invalid input syntax for type timestamp with time zone|invalid timestamp field format)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid timestamp field format)
+SELECT '2024-01-02 10:00:00 +16'::timestamp;
+
+
+statement error (22007) (invalid input syntax for type timestamp with time zone|invalid timestamp field format)
 SELECT '2024-01-02 10:00:00+ab'::timestamptz;
 
 
-statement error (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
 SELECT '10:00:00+5:75'::timetz;
 
 
-statement error (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:00:00+5:75'::timetz;
+
+
+onlyif postgres
+statement error (22009) (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
+SELECT '10:00:00+5:30:99'::timetz;
+
+
+skipif postgres
+statement error (22007) (time zone displacement out of range|invalid input syntax for type time with time zone|time field value out of range)
 SELECT '10:00:00+5:30:99'::timetz;
 
 

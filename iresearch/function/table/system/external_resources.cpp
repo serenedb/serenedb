@@ -95,9 +95,9 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	if (!type.search_path.empty()) {
 		auto set_res = con.Query(absl::StrCat("SET search_path = ", Value(type.search_path).ToSQLString()));
 		if (set_res->HasError()) {
-			throw InvalidInputException("external resource discovery for type \"%s\": failed to set the type's "
-			                            "registration search path: %s",
-			                            type.name, set_res->GetError());
+			irs::pg::ThrowWithContext(absl::StrCat("external resource discovery for type \"", type.name,
+			                                       "\": failed to set the type's registration search path"),
+			                          set_res->GetErrorObject());
 		}
 	}
 	auto sql = absl::StrCat("SELECT * FROM ", QualifiedName::Parse(type.list_function).ToString(),
@@ -109,12 +109,14 @@ static void DiscoverExternalResources(ClientContext &context, const ExternalReso
 	try {
 		res = con.Query(sql);
 	} catch (const std::exception &ex) {
-		throw InvalidInputException("external resource discovery for type \"%s\": the list callback \"%s\" failed: %s",
-		                            type.name, type.list_function, ErrorData(ex).RawMessage());
+		irs::pg::ThrowWithContext(absl::StrCat("external resource discovery for type \"", type.name,
+		                                       "\": the list callback \"", type.list_function, "\" failed"),
+		                          ex);
 	}
 	if (res->HasError()) {
-		throw InvalidInputException("external resource discovery for type \"%s\": the list callback \"%s\" failed: %s",
-		                            type.name, type.list_function, res->GetError());
+		irs::pg::ThrowWithContext(absl::StrCat("external resource discovery for type \"", type.name,
+		                                       "\": the list callback \"", type.list_function, "\" failed"),
+		                          res->GetErrorObject());
 	}
 	// Resolve the columns we consume by name; only `handle` is required.
 	idx_t handle_idx = DConstants::INVALID_INDEX, reference_idx = DConstants::INVALID_INDEX,

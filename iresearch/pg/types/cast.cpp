@@ -186,12 +186,12 @@ std::optional<irs::pg::SqlErrorData> TextInput::Error(duckdb::string_t text) {
   if (!_reports) {
     try {
       Cast(text, nullptr);
-    } catch (const duckdb::Exception& exception) {
-      if (duckdb::ErrorData{exception}.Type() !=
-          duckdb::ExceptionType::CONVERSION) {
+    } catch (const std::exception& exception) {
+      auto error = irs::pg::ToSqlError(exception);
+      if (ERRCODE_TO_CATEGORY(error.errcode) != ERRCODE_DATA_EXCEPTION) {
         throw;
       }
-      return irs::pg::ToSqlError(exception);
+      return error;
     }
     return std::nullopt;
   }

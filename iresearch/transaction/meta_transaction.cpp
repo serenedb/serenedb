@@ -259,9 +259,9 @@ std::vector<std::shared_ptr<AttachedDatabase>> &MetaTransaction::GetStatementDat
 
 void MetaTransaction::ModifyDatabase(AttachedDatabase &db, DatabaseModificationType modification) {
 	if (IsReadOnly()) {
-		throw TransactionException(Exception::InitializeExtraInfo("READ_ONLY", optional_idx()),
-		                           "Cannot write to database %s - transaction is launched in read-only mode",
-		                           db.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_READ_ONLY_SQL_TRANSACTION),
+		                ERR_MSG("Cannot write to database ", SQLQuotedIdentifier::ToString(db.GetName()),
+		                        " - transaction is launched in read-only mode"));
 	}
 	auto &transaction = GetTransaction(db);
 	if (transaction.IsReadOnly()) {
@@ -278,11 +278,11 @@ void MetaTransaction::ModifyDatabase(AttachedDatabase &db, DatabaseModificationT
 	}
 	if (&db != modified_database.get() && !(db.GetTransactionManager().CommitsAcrossDatabases() &&
 	                                        modified_database->GetTransactionManager().CommitsAcrossDatabases())) {
-		throw TransactionException(
-		    Exception::InitializeExtraInfo("CROSS_DATABASE_WRITE", optional_idx()),
-		    "Attempting to write to database %s in a transaction that has already modified database %s - a "
-		    "single transaction can only write to a single attached database.",
-		    db.GetName(), modified_database->GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Attempting to write to database ", SQLQuotedIdentifier::ToString(db.GetName()),
+		                        " in a transaction that has already modified database ",
+		                        SQLQuotedIdentifier::ToString(modified_database->GetName()),
+		                        " - a single transaction can only write to a single attached database."));
 	}
 }
 

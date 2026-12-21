@@ -655,11 +655,11 @@ std::unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(std::unique_p
 	auto result = std::make_unique<MultiStatement>();
 	for (auto &pivot : pivot_entries) {
 		if (pivot->has_parameters) {
-			throw ParserException(
-			    "PIVOT statements with pivot elements extracted from the data cannot have parameters in their source.\n"
-			    "In order to use parameters the PIVOT values must be manually specified, e.g.:\n"
-			    "PIVOT ... ON %s IN (val1, val2, ...)",
-			    pivot->column->ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("PIVOT statements with pivot elements extracted from the data cannot have "
+			                        "parameters in their source.\nIn order to use parameters the PIVOT values must be "
+			                        "manually specified, e.g.:\nPIVOT ... ON ",
+			                        pivot->column->ToString(), " IN (val1, val2, ...)"));
 		}
 		auto enum_stmt = GenerateCreateEnumStmt(std::move(pivot));
 		enum_stmt->query = enum_stmt->ToString();

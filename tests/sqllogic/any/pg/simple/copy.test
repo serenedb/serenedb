@@ -197,7 +197,13 @@ id	name	iq	iamdegenereted
 3	babsky	993	1224
 
 
-statement error
+onlyif postgres
+statement error (42P10)
+COPY varus(iamdegenereted) FROM '${__TEST_DIR__}/lmao';
+
+
+skipif postgres
+statement error (428C9)
 COPY varus(iamdegenereted) FROM '${__TEST_DIR__}/lmao';
 
 

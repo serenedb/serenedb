@@ -90,7 +90,7 @@ DESERIALIZE_BASE_FORMAT = """
 
 SWITCH_CODE_FORMAT = """\tswitch ({switch_variable}) {{
 {case_statements}\tdefault:
-\t\tthrow SerializationException("Unsupported type for deserialization of {base_class}!");
+\t\tTHROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Unsupported type for deserialization of {base_class}!"));
 \t}}
 """
 

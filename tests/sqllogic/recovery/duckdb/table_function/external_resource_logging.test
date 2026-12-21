@@ -30,7 +30,7 @@ CALL enable_logging('ExternalResource', storage := 'memory');
 statement error (42883)
 SELECT * FROM create_external_resource('mock@local');
 ----
-db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
+db error: ERROR: create_external_resource: create function "mock_create" failed: Table Function with name mock_create does not exist!
 
 
 query
@@ -57,7 +57,7 @@ CALL register_external_resource_type('scalarcreate@local', kind := 'catalog', cr
 statement error (42883)
 SELECT * FROM create_external_resource('scalarcreate@local');
 ----
-db error: ERROR: create_external_resource: create function "scalar_create" failed: Catalog Error: Table Function with name scalar_create does not exist!
+db error: ERROR: create_external_resource: create function "scalar_create" failed: Table Function with name scalar_create does not exist!
 
 
 query
@@ -77,7 +77,7 @@ CALL register_external_resource_type('emptycreate@local', kind := 'catalog', cre
 statement error (42883)
 SELECT * FROM create_external_resource('emptycreate@local');
 ----
-db error: ERROR: create_external_resource: create function "empty_create" failed: Catalog Error: Table Function with name empty_create does not exist!
+db error: ERROR: create_external_resource: create function "empty_create" failed: Table Function with name empty_create does not exist!
 
 
 query
@@ -98,7 +98,7 @@ CALL register_external_resource_type('failed@local', kind := 'catalog', create_f
 statement error (42883)
 SELECT * FROM create_external_resource('failed@local');
 ----
-db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
+db error: ERROR: create_external_resource: create function "mock_create" failed: Table Function with name mock_create does not exist!
 
 
 # The log is also the only evidence that the failed create tore its resource back down: create and status
@@ -113,7 +113,7 @@ create	error
 statement error (42883)
 SELECT * FROM create_external_resource('failed@local', teardown_on_failure := false);
 ----
-db error: ERROR: create_external_resource: create function "mock_create" failed: Catalog Error: Table Function with name mock_create does not exist!
+db error: ERROR: create_external_resource: create function "mock_create" failed: Table Function with name mock_create does not exist!
 
 
 query
@@ -132,7 +132,7 @@ ExternalResource	DEBUG	CONNECTION
 statement error (42883)
 CALL destroy_external_resource('mock_destroy', MAP {'id': 'r1'});
 ----
-db error: ERROR: destroy_external_resource: deleter function "mock_destroy" failed: Catalog Error: Table Function with name mock_destroy does not exist!
+db error: ERROR: destroy_external_resource: deleter function "mock_destroy" failed: Table Function with name mock_destroy does not exist!
 
 
 query

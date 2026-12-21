@@ -49,7 +49,7 @@ def test_command_unterminated_block_comment(shell):
     result = test.run()
     assert result.status_code == 1
     assert result.stdout == ""
-    result.check_stderr('Parser Error: unterminated /* comment at or near "/*;"')
+    result.check_stderr('ERROR 42601: unterminated /* comment at or near "/*;"')
 
 @pytest.mark.skip(reason="the version text is SereneDB's own")
 def test_version(shell):

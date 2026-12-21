@@ -490,7 +490,7 @@ Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
 	const auto &expr = *arguments[arg_idx];
 	// an unresolved parameter or an as-yet-unknown type (e.g. a macro/prepared argument) - defer binding
 	if (expr.HasParameter() || expr.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	// Use the argument name if available, otherwise use the argument index
 	std::string argument_name;

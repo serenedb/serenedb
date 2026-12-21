@@ -44,7 +44,8 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 	                        adopt_handle.IsNull() ? "" : ", handle := ", handle_sql, ")");
 	auto res = con.Query(sql);
 	if (res->HasError()) {
-		throw IOException("EXTERNAL RESOURCE: provisioning '%s' failed: %s", provider, res->GetError());
+		irs::pg::ThrowWithContext(absl::StrCat("EXTERNAL RESOURCE: provisioning '", provider, "' failed"),
+		                          res->GetErrorObject());
 	}
 	if (res->RowCount() == 0) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),

@@ -46,9 +46,9 @@ void ResourceDeleter::Delete() {
 	           Value::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR, std::vector<Value>(), std::vector<Value>()));
 	if (result->HasError()) {
 		// A failed teardown is a leak, so fail loudly and say how to retry it manually.
-		throw IOException("external resource teardown failed: %s. The resource was NOT torn down; run `%s;` "
-		                  "to retry the teardown",
-		                  result->GetError(), sql);
+		THROW_SQL_ERROR(ERR_CODE(result->GetErrorObject().Code()),
+		                ERR_MSG("external resource teardown failed: ", result->GetError(),
+		                        ". The resource was NOT torn down; run `", sql, ";` to retry the teardown"));
 	}
 }
 

@@ -212,7 +212,10 @@ bool TryClaimIResearchConjunctImpl(
         deferred->declined_parameter = true;
         return false;
       }
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
       deferred->declined_parameter = true;
       return false;
     }
@@ -671,7 +674,7 @@ std::unique_ptr<duckdb::Expression> PushdownScorerCall(
   }
   const auto& name = func.Function().GetName().GetIdentifierName();
   if (!TrySetScorer(ss.score.text, func, name)) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG(name, "() arguments must be constants"));
   }
   auto ref = MakeScoreRef(index, *scan, anchor->Binding().table_index);
@@ -1701,7 +1704,10 @@ bool Claimed(const std::unique_ptr<duckdb::Expression>& conjunct,
     return TryClaimIResearchConjunctImpl(root, conjunct, getters.getter,
                                          getters.expr_getter, context, &scorers,
                                          &deferred);
-  } catch (const irs::SqlException&) {
+  } catch (const irs::SqlException& ex) {
+    if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+      throw;
+    }
     return false;
   }
 }

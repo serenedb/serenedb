@@ -30,7 +30,13 @@ tz_pm	tz_with_date	tz_date_pm
 14:30:00+04	02:30:00+04	14:30:00-05:30
 
 
-statement error (date/time field value out of range|time field value out of range)
+onlyif postgres
+statement error (22008) date/time field value out of range
+SELECT '13:00:00 PM'::time
+
+
+skipif postgres
+statement error (22007) time field value out of range
 SELECT '13:00:00 PM'::time
 
 
@@ -159,11 +165,17 @@ half_day	tz_half_day	from_timestamp
 12:00:00	16:00:00	1
 
 
-statement error (inconsistent use of year|invalid date field format|date/time field value out of range)
+onlyif postgres
+statement error (22008) (inconsistent use of year|invalid date field format|date/time field value out of range)
 SELECT '0000-01-01 BC'::date
 
 
-statement error (invalid input syntax for type timestamp|timestamp field value out of range|invalid timestamp field format)
+skipif postgres
+statement error (22007) (inconsistent use of year|invalid date field format|date/time field value out of range)
+SELECT '0000-01-01 BC'::date
+
+
+statement error (22007) (invalid input syntax for type timestamp|timestamp field value out of range|invalid timestamp field format)
 SELECT '2024-01-02 AD 10:00:00 BC'::timestamp
 
 
@@ -171,7 +183,13 @@ statement error (22007) (invalid input syntax for type date|date field value out
 SELECT '2024-01-02 AD BC'::date
 
 
-statement error (date/time field value out of range|invalid timestamp field format)
+onlyif postgres
+statement error (22008) (date/time field value out of range|invalid timestamp field format)
+SELECT '0000-01-01 10:00:00 BC'::timestamp
+
+
+skipif postgres
+statement error (22007) (date/time field value out of range|invalid timestamp field format)
 SELECT '0000-01-01 10:00:00 BC'::timestamp
 
 

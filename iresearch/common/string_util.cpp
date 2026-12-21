@@ -110,50 +110,6 @@ std::string StringUtil::Repeat(std::string_view str, idx_t n) {
 	return absl::StrJoin(std::views::repeat(str, n), "");
 }
 
-namespace string_util_internal {
-
-inline void SkipSpaces(std::string_view str, idx_t &index) {
-	while (index < str.size() && absl::ascii_isspace(str[index])) {
-		index++;
-	}
-}
-
-inline void ConsumeLetter(std::string_view str, idx_t &index, char expected) {
-	if (index >= str.size() || str[index] != expected) {
-		throw ParserException("Invalid quoted list: %s", str);
-	}
-
-	index++;
-}
-
-template <typename F>
-inline void TakeWhile(std::string_view str, idx_t &index, const F &cond, std::string &taker) {
-	while (index < str.size() && cond(str[index])) {
-		taker.push_back(str[index]);
-		index++;
-	}
-}
-
-inline std::string TakePossiblyQuotedItem(std::string_view str, idx_t &index, char delimiter, char quote) {
-	std::string entry;
-
-	if (str[index] == quote) {
-		index++;
-		TakeWhile(
-		    str, index, [quote](char c) { return c != quote; }, entry);
-		ConsumeLetter(str, index, quote);
-	} else {
-		TakeWhile(
-		    str, index,
-		    [delimiter, quote](char c) { return c != delimiter && c != quote && !absl::ascii_isspace(c); },
-		    entry);
-	}
-
-	return entry;
-}
-
-} // namespace string_util_internal
-
 bool StringUtil::TryParseQuotedString(std::string_view str, idx_t &pos, std::string &result, char quote) {
 	if (pos >= str.size() || str[pos] != quote) {
 		return false;
@@ -638,25 +594,6 @@ std::string StringUtil::ValidateJSON(const char *data, const idx_t &len) {
 		                    std::string_view(data, len), "\"");
 	}
 	return std::string();
-}
-
-std::string StringUtil::ExceptionToJSONMap(ExceptionType type, std::string_view message,
-                                      const irs::containers::NodeHashMap<std::string, std::string> &map) {
-	D_ASSERT(map.find("exception_type") == map.end());
-	D_ASSERT(map.find("exception_message") == map.end());
-
-	JSONStringWriter writer(JSONWriteFlags::ALLOW_INVALID_UNICODE);
-	writer.StartObject();
-	writer.Key("exception_type");
-	writer.String(Exception::ExceptionTypeToString(type));
-	writer.Key("exception_message");
-	writer.String(message);
-	for (auto &entry : map) {
-		writer.Key(entry.first);
-		writer.String(entry.second);
-	}
-	writer.EndObject();
-	return writer.ToString();
 }
 
 std::string_view StringUtil::GetFileName(std::string_view file_path) {

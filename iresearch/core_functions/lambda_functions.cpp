@@ -312,7 +312,8 @@ std::unique_ptr<FunctionData> ListLambdaBindData::Deserialize(Deserializer &dese
 	auto index_offset = deserializer.ReadPropertyWithExplicitDefault<idx_t>(16488, "index_offset", 1);
 	auto &children = deserializer.Get<const const_expression_list_t &>();
 	if (children.size() < 2 || children[1].get().GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-		throw SerializationException("a list lambda function was serialized without its lambda");
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+		                ERR_MSG("a list lambda function was serialized without its lambda"));
 	}
 	auto &bound_lambda_expr = children[1].get().Cast<BoundLambdaExpression>();
 	return std::make_unique<ListLambdaBindData>(return_type, bound_lambda_expr.SharedLambdaExpr(), has_index, has_initial,
@@ -608,7 +609,7 @@ std::unique_ptr<FunctionData> LambdaFunctions::ListLambdaPrepareBind(std::vector
 	}
 	// prepared statements
 	if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	arguments[0] = BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));

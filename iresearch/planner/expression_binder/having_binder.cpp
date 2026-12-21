@@ -60,10 +60,10 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 
 	if (aggregate_handling != AggregateHandling::FORCE_AGGREGATES) {
 		// the name is not a group of this query, but it may belong to an enclosing one
-		ErrorData local_error(
-		    ExceptionType::BINDER,
-		    absl::StrCat("column ", SQLQuotedIdentifier::ToString(column_name),
-		                 " must appear in the GROUP BY clause or be used in an aggregate function"));
+		ErrorData local_error(SQL_ERROR_DATA(
+		    ERR_CODE(ERRCODE_GROUPING_ERROR),
+		    ERR_MSG("column ", SQLQuotedIdentifier::ToString(column_name),
+		            " must appear in the GROUP BY clause or be used in an aggregate function")));
 		return BindInEnclosingScope(expr_ptr->Cast<ColumnRefExpression>(), depth, expr_ptr, std::move(local_error));
 	}
 
@@ -87,7 +87,8 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 }
 
 BindResult HavingBinder::BindWindowExpression(WindowExpression &expr, idx_t depth) {
-	throw BinderException::Unsupported(expr, "HAVING clause cannot contain window functions!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("HAVING clause cannot contain window functions!"),
+	                CURSOR_POS(expr.GetQueryLocation()));
 }
 
 std::unique_ptr<ColumnQualifier> HavingBinder::CreateColumnQualifier() {

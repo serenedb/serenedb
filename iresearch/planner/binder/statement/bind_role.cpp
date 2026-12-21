@@ -62,8 +62,10 @@ static void RequireAdminOf(ClientContext &context, const RoleAccess &caller, con
 	auto &name = role.name.GetIdentifierName();
 	const bool grant = change == RoleChange::GRANT || change == RoleChange::REVOKE;
 	const bool membership = grant || change == RoleChange::MEMBERS;
-	const auto message = grant ? absl::StrCat("permission denied to ", verb, " role \"", name, "\"")
-	                           : absl::StrCat("permission denied to ", verb, " role");
+	const auto message = [&] {
+		return grant ? absl::StrCat("permission denied to ", verb, " role \"", name, "\"")
+		             : absl::StrCat("permission denied to ", verb, " role");
+	};
 	if (role.IsSuperuser()) {
 		THROW_SQL_ERROR(
 		    ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG(message()),
@@ -72,16 +74,17 @@ static void RequireAdminOf(ClientContext &context, const RoleAccess &caller, con
 	if (membership ? Check<AclMode::Admin>(context, caller, role) : Check<AclMode::Own>(context, caller, role)) {
 		return;
 	}
-	std::string detail;
 	if (change == RoleChange::MEMBERS) {
-		detail = absl::StrCat("Only roles with the ADMIN option on role \"", name, "\" may add or drop members.");
-	} else if (membership) {
-		detail = absl::StrCat("Only roles with the ADMIN option on role \"", name, "\" may ", verb, " this role.");
-	} else {
-		detail = absl::StrCat("Only roles with the CREATEROLE attribute and the ADMIN option on role \"", name,
-		                      "\" may ", verb, " this role.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG(message()),
+		                ERR_DETAIL("Only roles with the ADMIN option on role \"", name, "\" may add or drop members."));
 	}
-	throw PermissionException::WithDetail(detail, message);
+	if (membership) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG(message()),
+		                ERR_DETAIL("Only roles with the ADMIN option on role \"", name, "\" may ", verb, " this role."));
+	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG(message()),
+	                ERR_DETAIL("Only roles with the CREATEROLE attribute and the ADMIN option on role \"", name,
+	                           "\" may ", verb, " this role."));
 }
 
 static void CheckMembershipAuthorization(ClientContext &context, const RoleAccess &caller, const RoleEntry &granted,
@@ -106,7 +109,7 @@ optional_ptr<RoleEntry> Binder::BindRole(const RoleSpec &role, OnEntryNotFound i
 	if (entry && entry->type == CatalogType::ROLE_ENTRY) {
 		return &entry->Cast<RoleEntry>();
 	}
-	throw CatalogException::MissingObject(CatalogType::ROLE_ENTRY, Identifier(role.ToString()));
+	THROW_SQL_ERROR_FROM_DATA(MissingObjectError(CatalogType::ROLE_ENTRY, Identifier(role.ToString())));
 }
 
 std::string Binder::RoleName(idx_t role) {
@@ -181,9 +184,9 @@ static void BindMemberships(Binder &binder, const RoleAccess &caller, AlterRoleI
 		}
 		if (info.alter_group) {
 			if (granted->IsPredefined()) {
-				throw Exception({{"error_subtype", "RESERVED_NAME"}, {"detail", "Cannot alter reserved roles."}},
-				                ExceptionType::INVALID_INPUT,
-				                absl::StrCat("role name \"", granted->name.GetIdentifierName(), "\" is reserved"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+				                ERR_MSG("role name \"", granted->name.GetIdentifierName(), "\" is reserved"),
+				                ERR_DETAIL("Cannot alter reserved roles."));
 			}
 			RequireAdminOf(context, caller, *granted, RoleChange::MEMBERS);
 		} else {
@@ -211,10 +214,9 @@ static void CheckAlterRole(ClientContext &context, const RoleAccess &caller, con
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("current user cannot be renamed"));
 	}
 	if (role.IsPredefined()) {
-		throw Exception(
-		    {{"error_subtype", "RESERVED_NAME"},
-		     {"detail", rename ? "Role names starting with \"pg_\" are reserved." : "Cannot alter reserved roles."}},
-		    ExceptionType::INVALID_INPUT, absl::StrCat("role name \"", name, "\" is reserved"));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_RESERVED_NAME), ERR_MSG("role name \"", name, "\" is reserved"),
+		    ERR_DETAIL(rename ? "Role names starting with \"pg_\" are reserved." : "Cannot alter reserved roles."));
 	}
 	if (rename) {
 		RequireAdminOf(context, caller, role, RoleChange::RENAME);
@@ -235,10 +237,10 @@ static void CheckAlterRole(ClientContext &context, const RoleAccess &caller, con
 		                ERR_DETAIL("Only roles with the SUPERUSER attribute may change the SUPERUSER attribute."));
 	}
 	const bool other = role.oid != caller.role;
-	const auto not_admin = absl::StrCat("Only roles with the CREATEROLE attribute and the ADMIN option on role \"",
-	                                    name, "\" may alter this role.");
 	if (!admin && (changed != RoleOption::None || info.set_conn_limit || info.set_valid_until)) {
-		throw PermissionException::WithDetail(not_admin, "permission denied to alter role");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied to alter role"),
+		                ERR_DETAIL("Only roles with the CREATEROLE attribute and the ADMIN option on role \"", name,
+		                           "\" may alter this role."));
 	}
 	if (!admin && other && (info.set_password || info.null_password)) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied to alter role"),
@@ -246,14 +248,16 @@ static void CheckAlterRole(ClientContext &context, const RoleAccess &caller, con
 		                           "attribute and the ADMIN option on the role."));
 	}
 	if (!admin && other) {
-		throw PermissionException::WithDetail(not_admin, "permission denied to alter role");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied to alter role"),
+		                ERR_DETAIL("Only roles with the CREATEROLE attribute and the ADMIN option on role \"", name,
+		                           "\" may alter this role."));
 	}
 	const auto attributes = changed & (RoleOption::CreateDb | RoleOption::Replication | RoleOption::BypassRls);
 	for (auto &named : ROLE_OPTIONS) {
 		if (HasOption(attributes, named.option) && !caller.Has(named.option)) {
-			throw PermissionException::WithDetail(
-			    absl::Substitute("Only roles with the $0 attribute may change the $0 attribute.", named.keyword),
-			    "permission denied to alter role");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("permission denied to alter role"),
+			                ERR_DETAIL("Only roles with the ", named.keyword, " attribute may change the ",
+			                           named.keyword, " attribute."));
 		}
 	}
 }
@@ -328,9 +332,9 @@ void Binder::BindAlterRole(AlterRoleInfo &info) {
 static void CheckDatabaseSettings(ClientContext &context, const RoleAccess &caller, optional_ptr<RoleEntry> role,
                                   DatabaseEntry &database, AlterDatabaseSettingsInfo &info) {
 	if (role && role->IsPredefined()) {
-		throw Exception({{"error_subtype", "RESERVED_NAME"}, {"detail", "Cannot alter reserved roles."}},
-		                ExceptionType::INVALID_INPUT,
-		                absl::StrCat("role name \"", role->name.GetIdentifierName(), "\" is reserved"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+		                ERR_MSG("role name \"", role->name.GetIdentifierName(), "\" is reserved"),
+		                ERR_DETAIL("Cannot alter reserved roles."));
 	}
 	if (role && role->oid != caller.role) {
 		RequireAdminOf(context, caller, *role, RoleChange::ALTER);
@@ -367,12 +371,10 @@ void Binder::BindDropRole(const Identifier &name) {
 	}
 	if (role) {
 		if (role->oid == caller.role || role->oid == context.security.current_role_id) {
-			throw Exception({{"error_subtype", "OBJECT_IN_USE"}}, ExceptionType::INVALID_INPUT,
-			                "current user cannot be dropped");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE), ERR_MSG("current user cannot be dropped"));
 		}
 		if (role->oid == context.security.session_role) {
-			throw Exception({{"error_subtype", "OBJECT_IN_USE"}}, ExceptionType::INVALID_INPUT,
-			                "session user cannot be dropped");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE), ERR_MSG("session user cannot be dropped"));
 		}
 		RequireAdminOf(context, caller, *role, RoleChange::DROP);
 	}

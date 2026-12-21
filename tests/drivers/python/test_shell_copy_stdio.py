@@ -106,7 +106,7 @@ def test_copy_from_stdin_failure_skips_its_data(shell):
         "SELECT count(*) AS n FROM t;",
     )
     assert "not data" not in result.stdout
-    assert "Parser Error" not in result.stderr
+    assert "ERROR 42601" not in result.stderr
     assert "0" in result.stdout
 
 

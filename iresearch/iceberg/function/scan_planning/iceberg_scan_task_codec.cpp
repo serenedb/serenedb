@@ -252,8 +252,9 @@ IcebergTableMetadata IcebergScanTaskCodec::ReadMetadata(const std::string &text,
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("iceberg_scan_tasks schema column does not match the selected metadata schema"));
 	}
-	if (!snapshot.IsNull() && !result.GetSnapshotById(BigIntValue::Get(snapshot))) {
-		throw InvalidInputException("iceberg_scan_tasks snapshot_id is absent from the metadata");
+	if (!snapshot.IsNull() && !result.FindSnapshotByIdInternal(BigIntValue::Get(snapshot))) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_scan_tasks snapshot_id is absent from the metadata"));
 	}
 	return result;
 }

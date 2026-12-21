@@ -64,7 +64,7 @@ bool Binder::TryFindBinding(const Identifier &using_column, const std::string &j
 				    auto &other_binding = binding_ref.get();
 				    absl::StrAppend(out, "\n\t", other_binding.GetAlias().GetIdentifierName(), ".",
 				                    bind_context.GetActualColumnName(other_binding, using_column));
-			    })));
+			    }))));
 		} else {
 			result = binding.get().GetBindingAlias();
 		}

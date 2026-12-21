@@ -75,4 +75,8 @@ struct CatalogEntryLookup {
 	}
 };
 
+irs::pg::SqlErrorData MissingEntryError(const EntryLookupInfo &lookup_info, std::string_view suggestion);
+irs::pg::SqlErrorData MissingObjectError(CatalogType type, const Identifier &name);
+irs::pg::SqlErrorData EntryAlreadyExistsError(CatalogType type, const Identifier &name);
+
 } // namespace duckdb

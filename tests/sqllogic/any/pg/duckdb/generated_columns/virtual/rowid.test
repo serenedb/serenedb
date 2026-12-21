@@ -10,7 +10,12 @@ statement ok
 INSERT INTO unit VALUES (4,5)
 
 # Rowid as a system column is not supported
-statement error
+skipif postgres
+statement error (0A000)
+ALTER TABLE unit ADD COLUMN total_profit BIGINT GENERATED ALWAYS AS (price * rowid) VIRTUAL;
+
+onlyif postgres
+statement error (42703)
 ALTER TABLE unit ADD COLUMN total_profit BIGINT GENERATED ALWAYS AS (price * rowid) VIRTUAL;
 
 statement ok

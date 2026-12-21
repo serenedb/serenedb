@@ -324,10 +324,12 @@ ExpressionExecutor::FoldResult ExpressionExecutor::EvaluateFoldable(ClientContex
 		}
 		result = vector.GetValue(0).WithType(expr.GetReturnType());
 		return FoldResult::FOLDED;
-	} catch (InternalException &ex) {
-		throw;
-	} catch (InterruptException &ex) {
-		throw;
+	} catch (const irs::SqlException &ex) {
+		const auto code = ex.Error().errcode;
+		if (code == ERRCODE_INTERNAL_ERROR || code == ERRCODE_QUERY_CANCELED) {
+			throw;
+		}
+		return FoldResult::THROWS;
 	} catch (...) {
 		return FoldResult::THROWS;
 	}

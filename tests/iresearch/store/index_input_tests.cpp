@@ -263,7 +263,7 @@ TEST_F(IndexInputTest, peek_refills_an_empty_window_and_reads_cross_blocks) {
   EXPECT_EQ(2 * kBlock - 5 + kRead, in.Position());
 
   in.Seek(3 * kBlock - 2);
-  EXPECT_THROW(in.Read<int32_t>(), duckdb::DataCorruptionException);
+  ASSERT_SQL_ERROR(in.Read<int32_t>(), ERRCODE_DATA_CORRUPTED);
 }
 
 TEST_F(IndexInputTest, checked_cursor_over_bytes_stops_at_their_end) {
@@ -273,10 +273,10 @@ TEST_F(IndexInputTest, checked_cursor_over_bytes_stops_at_their_end) {
   EXPECT_EQ(1, in.Read<irs::byte_type>());
   EXPECT_EQ(1, in.Position());
   EXPECT_EQ(3, in.Pin(2, 1).Ptr()[0]);
-  EXPECT_THROW(in.Pin(2, 2), duckdb::DataCorruptionException);
-  EXPECT_THROW(in.Read<int32_t>(), duckdb::DataCorruptionException);
+  ASSERT_SQL_ERROR(in.Pin(2, 2), ERRCODE_DATA_CORRUPTED);
+  ASSERT_SQL_ERROR(in.Read<int32_t>(), ERRCODE_DATA_CORRUPTED);
   in.Seek(5);
-  EXPECT_THROW(in.Read<irs::byte_type>(), duckdb::DataCorruptionException);
+  ASSERT_SQL_ERROR(in.Read<irs::byte_type>(), ERRCODE_DATA_CORRUPTED);
 }
 
 }  // namespace

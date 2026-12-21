@@ -30,7 +30,7 @@ std::unique_ptr<FunctionData> GetVariableBind(BindScalarFunctionInput &input) {
 	auto &function = input.GetBoundFunction();
 
 	if (arguments[0]->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	auto variable_name = input.GetConstant(0);
 	Value value;

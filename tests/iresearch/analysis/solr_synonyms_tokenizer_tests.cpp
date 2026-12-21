@@ -245,7 +245,7 @@ TEST(solr_synonyms_tests, parsing) {
       SolrSynonymsTokenizer::ParseSynonymsLines(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_solr_synonyms: failed to parse synonyms: More than one "
                 "explicit mapping specified on the line 1");
     }
@@ -257,7 +257,7 @@ TEST(solr_synonyms_tests, parsing) {
       SolrSynonymsTokenizer::ParseSynonymsLines(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_solr_synonyms: failed to parse synonyms: Failed "
                 "parse line 1");
     }
@@ -269,7 +269,7 @@ TEST(solr_synonyms_tests, parsing) {
       SolrSynonymsTokenizer::ParseSynonymsLines(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_solr_synonyms: failed to parse synonyms: Failed "
                 "parse line 1");
     }
@@ -281,7 +281,7 @@ TEST(solr_synonyms_tests, parsing) {
       SolrSynonymsTokenizer::ParseSynonymsLines(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_solr_synonyms: failed to parse synonyms: Failed "
                 "parse line 1");
     }
@@ -293,7 +293,7 @@ TEST(solr_synonyms_tests, parsing) {
       SolrSynonymsTokenizer::ParseSynonymsLines(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_solr_synonyms: failed to parse synonyms: Failed "
                 "parse line 1");
     }
@@ -304,7 +304,7 @@ TEST(solr_synonyms_tests, parsing) {
       SolrSynonymsTokenizer::ParseSynonymsLines(data0);
       FAIL() << "expected irs::SqlException";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.message(),
+      EXPECT_EQ(e.Message(),
                 "expand_solr_synonyms: failed to parse synonyms: Failed "
                 "parse line 3");
     }

@@ -194,9 +194,9 @@ std::unique_ptr<Expression> OrderBinder::Bind(std::unique_ptr<ParsedExpression> 
 	}
 	if (!extra_list) {
 		// no extra list specified: we cannot push an extra ORDER BY clause
-		throw BinderException("Could not ORDER BY column \"%s\": add the expression/function to every SELECT, or move "
-		                      "the UNION into a FROM clause.",
-		                      expr->ToString());
+		THROW_SQL_ERROR(ERR_CODE(expr->GetExpressionClass() == ExpressionClass::COLUMN_REF ? ERRCODE_UNDEFINED_COLUMN
+		                                                                                   : ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Could not ORDER BY column \"", expr->ToString(),
+		                        "\": add the expression/function to every SELECT, or move the UNION into a FROM clause."));
 	}
 	// otherwise we need to push the ORDER BY entry into the select list
 	return CreateExtraReference(std::move(expr));

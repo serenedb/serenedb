@@ -74,7 +74,7 @@ LogicalType ExpressionBinder::ResolveOperatorType(OperatorExpression &op, std::v
 	case ExpressionType::OPERATOR_IS_NOT_NULL:
 		// IS (NOT) NULL always returns a boolean, and does not cast its children
 		if (!children[0]->GetReturnType().IsValid()) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 		return LogicalType::BOOLEAN;
 	case ExpressionType::COMPARE_IN:
@@ -96,7 +96,8 @@ LogicalType ExpressionBinder::ResolveOperatorType(OperatorExpression &op, std::v
 }
 
 BindResult ExpressionBinder::BindGroupingFunction(OperatorExpression &op, idx_t depth) {
-	return BindResult("GROUPING function is not supported here");
+	return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("GROUPING function is not supported here"),
+	                             CURSOR_POS(op.GetQueryLocation())));
 }
 
 //! Bind an operator that is really a call to a scalar function, over children this binder has
@@ -213,7 +214,9 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	std::string function_name;
 	switch (op.GetExpressionType()) {
 	case ExpressionType::OPERATOR_UNPACK:
-		return BindResult("UNPACK not allowed here, should have been resolved earlier");
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                             ERR_MSG("UNPACK not allowed here, should have been resolved earlier"),
+		                             CURSOR_POS(op.GetQueryLocation())));
 	case ExpressionType::ARRAY_EXTRACT: {
 		auto &b_exp = *children[0];
 		const auto &b_exp_type = b_exp.GetReturnType();
@@ -252,7 +255,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		D_ASSERT(children.size() == 2);
 		auto &extract_exp = *children[0];
 		if (extract_exp.HasParameter() || extract_exp.GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 		auto &name_exp = *children[1];
 		const auto &extract_expr_type = extract_exp.GetReturnType();
@@ -260,9 +263,11 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 		    extract_expr_type.id() != LogicalTypeId::MAP && extract_expr_type.id() != LogicalTypeId::SQLNULL &&
 		    !extract_expr_type.IsJSONType() && extract_expr_type.id() != LogicalTypeId::VARIANT &&
 		    extract_expr_type.id() != LogicalTypeId::GEOMETRY) {
-			return BindResult(absl::StrCat("Cannot extract field ", name_exp.ToString(), " from expression \"",
-			                               extract_exp.ToString(),
-			                               "\" because it is not a struct, union, map, json or geometry"));
+			return BindResult(ERROR_DATA(
+			    ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			    ERR_MSG("Cannot extract field ", name_exp.ToString(), " from expression \"", extract_exp.ToString(),
+			            "\" because it is not a struct, union, map, json or geometry"),
+			    CURSOR_POS(op.GetQueryLocation())));
 		}
 		if (extract_expr_type.id() == LogicalTypeId::UNION) {
 			function_name = "union_extract";

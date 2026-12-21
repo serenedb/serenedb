@@ -18,7 +18,7 @@ BindResult ExpressionBinder::BindExpression(CollateExpression &expr, idx_t depth
 	}
 	auto child = std::move(result.expression);
 	if (child->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (child->GetReturnType().id() != LogicalTypeId::VARCHAR) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("collations are only supported for type varchar"),

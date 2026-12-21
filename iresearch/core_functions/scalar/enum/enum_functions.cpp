@@ -69,7 +69,7 @@ static void EnumCodeFunction(DataChunk &input, ExpressionState &state, Vector &r
 
 static void CheckEnumParameter(const Expression &expr) {
 	if (expr.HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 }
 

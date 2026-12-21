@@ -161,7 +161,7 @@ void IcebergTableSet::ScanEagerEntries(ClientContext &context, const std::functi
 				ApplyLoadResult(context, load->table, executor.WaitAndTakeResult(*load->result), *load->publication);
 			} catch (std::exception &ex) {
 				ErrorData error(ex);
-				if (error.Type() == ExceptionType::INTERRUPT || executor.HasError()) {
+				if (error.Code() == ERRCODE_QUERY_CANCELED || executor.HasError()) {
 					throw;
 				}
 				context.InterruptCheck();
@@ -289,7 +289,7 @@ void IcebergTableSet::LoadEntriesInternal(ClientContext &context) {
 	auto result = executor.Schedule(IcebergListTablesRequest(schema.namespace_items));
 	auto tables = executor.WaitAndTakeResult(*result);
 	if (context.IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	ApplyListResult(std::move(tables));
 	{
@@ -324,7 +324,7 @@ static Value ParseTableProperty(TableFunctionBinder &binder, ClientContext &cont
 	auto expr = expr_ref.Copy();
 	auto bound_expr = binder.Bind(expr);
 	if (bound_expr->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
@@ -670,8 +670,13 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 		auto parser = Parser::GetBuiltinParser();
 		try {
 			parser.ParseQuery(view_sql);
-		} catch (const ParserException &ex) {
-			const auto parser_error = ErrorData(ex).RawMessage();
+		} catch (const irs::SqlException &ex) {
+			const auto category = ERRCODE_TO_CATEGORY(ex.Error().errcode);
+			if (category != ERRCODE_SYNTAX_ERROR_OR_ACCESS_RULE_VIOLATION && category != ERRCODE_DATA_EXCEPTION &&
+			    category != ERRCODE_FEATURE_NOT_SUPPORTED && category != ERRCODE_PROGRAM_LIMIT_EXCEEDED) {
+				throw;
+			}
+			const auto &parser_error = ex.Message();
 			unsupported_reason = absl::StrCat("its SQL cannot be parsed: ", parser_error);
 			DUCKDB_LOG_DEBUG(context, "View '%s' SQL could not be parsed: %s", view_name, parser_error);
 		}

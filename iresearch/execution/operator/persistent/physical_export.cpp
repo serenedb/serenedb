@@ -279,7 +279,10 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 			// the catalog is implied by the database the export is imported into - keep only the schema path
 			create_info->StripCatalogQualification();
 			out += create_info->ToString();
-		} catch (const NotImplementedException &) {
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			out += entry.get().ToSQL();
 		}
 		absl::StrAppend(&out, "\n", setval);

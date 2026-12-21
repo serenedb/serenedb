@@ -391,7 +391,7 @@ std::unique_ptr<FunctionData> HistogramBinBindFunction(BindAggregateFunctionInpu
 	auto &arguments = input.GetArguments();
 	for (auto &arg : arguments) {
 		if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	}
 

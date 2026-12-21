@@ -65,13 +65,17 @@ bool PostgresConnection::Run(optional_ptr<ClientContext> context, const std::str
 
 std::unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<ClientContext> context, const std::string &query,
                                                         optional_ptr<std::string> error_message,
-                                                        const PostgresParameters &params, int result_format) {
+                                                        const PostgresParameters &params, int result_format,
+                                                        optional_ptr<int> error_code) {
 	TaskScheduler::BlockingScope blocking;
 	absl::MutexLock guard(connection->connection_lock);
 	auto result = std::make_unique<PostgresResult>();
 	if (!Run(context, query, params, result_format, result->result)) {
 		if (error_message) {
 			*error_message = absl::StrCat("Failed to execute query \"", query, "\": ", GetConn().ErrorText());
+		}
+		if (error_code) {
+			*error_code = GetConn().Error().errcode;
 		}
 		return nullptr;
 	}
@@ -81,9 +85,10 @@ std::unique_ptr<PostgresResult> PostgresConnection::TryQuery(optional_ptr<Client
 std::unique_ptr<PostgresResult> PostgresConnection::Query(optional_ptr<ClientContext> context, const std::string &query,
                                                      const PostgresParameters &params, int result_format) {
 	std::string error_msg;
-	auto result = TryQuery(context, query, &error_msg, params, result_format);
+	int error_code = 0;
+	auto result = TryQuery(context, query, &error_msg, params, result_format, &error_code);
 	if (!result) {
-		throw std::runtime_error(error_msg);
+		THROW_SQL_ERROR(ERR_CODE(error_code), ERR_MSG(error_msg));
 	}
 	return result;
 }
@@ -99,7 +104,8 @@ std::vector<std::unique_ptr<PostgresResult>> PostgresConnection::ExecuteQueries(
 	const bool ok = GetConn().Execute(queries, collected);
 	LogQuery(context, queries, start);
 	if (!ok) {
-		throw std::runtime_error(absl::StrCat("Failed to execute query \"", queries, "\": ", GetConn().ErrorText()));
+		THROW_SQL_ERROR(ERR_CODE(GetConn().Error().errcode),
+		                ERR_MSG("Failed to execute query \"", queries, "\": ", GetConn().ErrorText()));
 	}
 	std::vector<std::unique_ptr<PostgresResult>> results;
 	results.reserve(collected.size());

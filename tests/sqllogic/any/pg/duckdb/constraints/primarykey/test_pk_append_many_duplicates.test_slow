@@ -47,10 +47,8 @@ endloop
 # now insert the same values: this should fail this time
 loop it 0 10
 
-control substitution off
-
-statement error
-INSERT INTO integers VALUES ($val)
+statement error (23505)
+INSERT INTO integers VALUES (${it})
 
 endloop
 

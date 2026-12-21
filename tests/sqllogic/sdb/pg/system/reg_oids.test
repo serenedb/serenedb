@@ -52,3 +52,8 @@ DROP VIEW reg_oids_v
 
 statement ok
 DROP TABLE reg_oids_t
+
+statement error (54023)
+SELECT ('abs(' || repeat('int,', 100) || 'int)')::regprocedure
+----
+db error: ERROR: too many arguments

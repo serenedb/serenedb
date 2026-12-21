@@ -581,16 +581,40 @@ TEST_P(FormatTestCase, format_utils_meta_rejects_an_unknown_field) {
           EXPECT_EQ(42, in.ReadProperty<uint32_t>(0, "value"));
         });
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+      EXPECT_EQ(e.Error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
       message = e.what();
     }
     return message;
   };
 
   EXPECT_EQ("", read(false));
-  const auto message = read(true);
-  EXPECT_NE(std::string::npos, message.find("written by a newer release"))
-    << message;
+  EXPECT_EQ(
+    "meta cannot be read: Failed to deserialize: expected end of object, but "
+    "found field id: 1; it was written by a newer release of SereneDB",
+    read(true));
+}
+
+TEST_P(FormatTestCase, format_utils_meta_rejects_a_missing_field) {
+  duckdb::MemoryStream meta;
+  irs::format_utils::PackMeta(
+    meta, irs::format_utils::Serialized([](duckdb::BinarySerializer& out) {
+      out.WriteProperty<uint32_t>(1, "layout", 1);
+    }));
+  std::string message;
+  try {
+    irs::format_utils::UnpackMeta(
+      MetaTag, irs::format_utils::View(meta),
+      [](duckdb::BinaryDeserializer& in, duckdb::InputFileReader&) {
+        in.ReadProperty<uint32_t>(0, "value");
+      });
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.Error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+    message = e.what();
+  }
+  EXPECT_EQ(
+    "meta cannot be read: Failed to deserialize: field id mismatch, expected: "
+    "0, got: 1; it was written by a newer release of SereneDB",
+    message);
 }
 
 TEST_P(FormatTestCase, format_utils_meta_packs) {
@@ -768,7 +792,7 @@ std::string Refusal(const IndexDir& dir, std::string_view bytes,
   try {
     ReadSeg(dir, SegFiles(kId, bytes.size()));
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, errcode);
+    EXPECT_EQ(e.Error().errcode, errcode);
     return e.what();
   }
   ADD_FAILURE() << "read a damaged segment file";
@@ -804,7 +828,7 @@ TEST_P(FormatTestCase, segment_file_round_trip) {
       ReadSeg(dir(), SegFiles(kId, size));
       ADD_FAILURE() << "read a segment file of another size";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED);
+      EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED);
       EXPECT_NE(
         std::string::npos,
         std::string_view{e.what()}.find(absl::StrCat(

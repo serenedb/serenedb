@@ -490,10 +490,8 @@ class ImplicitTxnState {
       // transaction down (ClearTransaction runs before the engine commit), so
       // roll back here too and report the error.
       _txn.Rollback(nullptr);
-      return irs::pg::SqlErrorData{
-        .errcode = ERRCODE_T_R_SERIALIZATION_FAILURE,
-        .errmsg = "injected implicit-block commit failure",
-      };
+      return SQL_ERROR_DATA(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+                            ERR_MSG("injected implicit-block commit failure"));
     }
     try {
       _txn.Commit();

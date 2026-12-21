@@ -9,17 +9,17 @@ namespace duckdb {
 namespace {
 
 template <class T>
-T CheckSignedRange(int64_t value, const char *type_name) {
+T CheckSignedRange(int64_t value, const char *type_name, int errcode) {
 	if (value < int64_t(NumericLimits<T>::Minimum()) || value > int64_t(NumericLimits<T>::Maximum())) {
-		throw SerializationException("Value %lld is out of range for type '%s'", value, type_name);
+		THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG("Value ", value, " is out of range for type '", type_name, "'"));
 	}
 	return static_cast<T>(value);
 }
 
 template <class T>
-T CheckUnsignedRange(uint64_t value, const char *type_name) {
+T CheckUnsignedRange(uint64_t value, const char *type_name, int errcode) {
 	if (value > uint64_t(NumericLimits<T>::Maximum())) {
-		throw SerializationException("Value %llu is out of range for type '%s'", value, type_name);
+		THROW_SQL_ERROR(ERR_CODE(errcode), ERR_MSG("Value ", value, " is out of range for type '", type_name, "'"));
 	}
 	return static_cast<T>(value);
 }
@@ -67,8 +67,7 @@ const JSONNode *JsonDeserializer::GetNextValue() {
 		parent_val.next_element = val->Next();
 		parent_val.remaining_elements--;
 	} else {
-		// unreachable?
-		throw InternalException("Cannot get value from non-array/object");
+		THROW_SQL_ERROR(ERR_CODE(CorruptInputCode()), ERR_MSG("Cannot get value from non-array/object"));
 	}
 	return val;
 }
@@ -159,7 +158,7 @@ int8_t JsonDeserializer::ReadSignedInt8() {
 	if (!val->IsInteger()) {
 		ThrowTypeError(val, "int8_t");
 	}
-	return CheckSignedRange<int8_t>(val->signed_integer, "int8_t");
+	return CheckSignedRange<int8_t>(val->signed_integer, "int8_t", Code(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE));
 }
 
 uint8_t JsonDeserializer::ReadUnsignedInt8() {
@@ -167,7 +166,7 @@ uint8_t JsonDeserializer::ReadUnsignedInt8() {
 	if (!val->IsUnsignedInteger()) {
 		ThrowTypeError(val, "uint8_t");
 	}
-	return CheckUnsignedRange<uint8_t>(val->unsigned_integer, "uint8_t");
+	return CheckUnsignedRange<uint8_t>(val->unsigned_integer, "uint8_t", Code(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE));
 }
 
 int16_t JsonDeserializer::ReadSignedInt16() {
@@ -175,7 +174,7 @@ int16_t JsonDeserializer::ReadSignedInt16() {
 	if (!val->IsInteger()) {
 		ThrowTypeError(val, "int16_t");
 	}
-	return CheckSignedRange<int16_t>(val->signed_integer, "int16_t");
+	return CheckSignedRange<int16_t>(val->signed_integer, "int16_t", Code(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE));
 }
 
 uint16_t JsonDeserializer::ReadUnsignedInt16() {
@@ -183,7 +182,7 @@ uint16_t JsonDeserializer::ReadUnsignedInt16() {
 	if (!val->IsUnsignedInteger()) {
 		ThrowTypeError(val, "uint16_t");
 	}
-	return CheckUnsignedRange<uint16_t>(val->unsigned_integer, "uint16_t");
+	return CheckUnsignedRange<uint16_t>(val->unsigned_integer, "uint16_t", Code(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE));
 }
 
 int32_t JsonDeserializer::ReadSignedInt32() {
@@ -191,7 +190,7 @@ int32_t JsonDeserializer::ReadSignedInt32() {
 	if (!val->IsInteger()) {
 		ThrowTypeError(val, "int32_t");
 	}
-	return CheckSignedRange<int32_t>(val->signed_integer, "int32_t");
+	return CheckSignedRange<int32_t>(val->signed_integer, "int32_t", Code(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE));
 }
 
 uint32_t JsonDeserializer::ReadUnsignedInt32() {
@@ -199,7 +198,7 @@ uint32_t JsonDeserializer::ReadUnsignedInt32() {
 	if (!val->IsUnsignedInteger()) {
 		ThrowTypeError(val, "uint32_t");
 	}
-	return CheckUnsignedRange<uint32_t>(val->unsigned_integer, "uint32_t");
+	return CheckUnsignedRange<uint32_t>(val->unsigned_integer, "uint32_t", Code(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE));
 }
 
 int64_t JsonDeserializer::ReadSignedInt64() {

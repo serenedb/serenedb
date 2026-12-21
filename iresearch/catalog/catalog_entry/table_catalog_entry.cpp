@@ -277,13 +277,15 @@ static void VerifyGeneratedExpressionSuccess(ClientContext &context, const Table
 	Vector result(col.Type());
 	try {
 		executor.ExecuteExpression(chunk, result);
-	} catch (InternalException &ex) {
-		throw;
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		throw ConstraintException("Incorrect value for generated column '%s %s AS (%s)' : %s",
-		                          SQLIdentifier::ToString(col.Name()), col.Type().ToString(),
-		                          col.GeneratedExpression().ToString(), error.RawMessage());
+		if (error.IsInternal()) {
+			throw;
+		}
+		THROW_SQL_ERROR(ERR_CODE(error.Code()),
+		                ERR_MSG("Incorrect value for generated column '", SQLIdentifier::ToString(col.Name()), " ",
+		                        col.Type().ToString(), " AS (", col.GeneratedExpression().ToString(),
+		                        ")' : ", error.RawMessage()));
 	}
 }
 
@@ -295,8 +297,9 @@ static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntr
 		executor.ExecuteExpression(chunk, result);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		throw ConstraintException("CHECK constraint failed on table %s with expression %s (Error: %s)", table.name,
-		                          check_text, error.RawMessage());
+		THROW_SQL_ERROR(ERR_CODE(error.Code()),
+		                ERR_MSG("CHECK constraint failed on table ", SQLQuotedIdentifier::ToString(table.name),
+		                        " with expression ", check_text, " (Error: ", error.RawMessage(), ")"));
 	} catch (...) {
 		// LCOV_EXCL_START
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),

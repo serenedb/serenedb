@@ -123,7 +123,12 @@ optional_ptr<const IcebergSnapshot> IcebergTableMetadata::GetLatestSnapshot() co
 	if (!current_snapshot_id) {
 		return nullptr;
 	}
-	return GetSnapshotById(*current_snapshot_id);
+	auto snapshot = FindSnapshotByIdInternal(*current_snapshot_id);
+	if (!snapshot) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Could not find snapshot with id ", *current_snapshot_id));
+	}
+	return snapshot;
 }
 
 const IcebergTableSchema &IcebergTableMetadata::GetLatestSchema() const {

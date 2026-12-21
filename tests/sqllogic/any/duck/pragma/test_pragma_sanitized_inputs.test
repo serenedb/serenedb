@@ -14,13 +14,16 @@ INSERT INTO test_table VALUES (1, 'hello'), (2, 'world')
 # Test multiple pragma functions with injection attempts
 # These should all fail gracefully without executing injected SQL
 
-foreach pragma_func table_info storage_info "show"
+foreach pragma_func table_info "show"
 
 # Ensure we correctly sanitize the input
 statement error (42883)
 PRAGMA ${pragma_func}('test_table''); DROP TABLE test_table; --')
 
 endloop
+
+statement error (42P01)
+PRAGMA storage_info('test_table''); DROP TABLE test_table; --')
 
 # Test import_database with injection attempt
 statement error (42883)

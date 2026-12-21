@@ -69,18 +69,4 @@ std::unique_ptr<QueryNode> SetOperationNode::Copy() const {
 	return std::move(result);
 }
 
-SetOperationNode::SetOperationNode(SetOperationType setop_type, std::vector<std::unique_ptr<QueryNode>> children_p,
-                                   bool setop_all)
-    : QueryNode(QueryNodeType::SET_OPERATION_NODE), setop_type(setop_type), setop_all(setop_all),
-      children(std::move(children_p)) {
-	if (children.size() < 2) {
-		throw SerializationException("SetOperationNode must have at least two children");
-	}
-	for (auto &child : children) {
-		if (!child) {
-			throw SerializationException("SetOperationNode children cannot be NULL");
-		}
-	}
-}
-
 } // namespace duckdb

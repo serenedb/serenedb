@@ -86,8 +86,8 @@ static FileExistence StatFailure(const std::string &path, int error_code, option
 		return FileExistence::MISSING;
 	}
 	if (error) {
-		*error = ErrorData(IOException({{"errno", absl::StrCat(error_code)}},
-		                               "Cannot check whether \"%s\" exists: %s", path, strerror(error_code)));
+		*error = ERROR_DATA(ERR_CODE(irs::pg::ErrcodeForFileAccess(error_code)),
+		                    ERR_MSG("Cannot check whether \"", path, "\" exists: ", strerror(error_code)));
 	}
 	return error_code == EACCES || error_code == EPERM ? FileExistence::FORBIDDEN : FileExistence::UNKNOWN;
 }
@@ -341,8 +341,9 @@ static FileMetadata StatsFromStruct(struct stat s) {
 static FileMetadata StatsInternal(int fd, const std::string &path) {
 	struct stat s;
 	if (fstat(fd, &s) == -1) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Failed to get stats for file \"%s\": %s", path,
-		                  strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Failed to get stats for file \"", path, "\": ", strerror(error)));
 	}
 	return StatsFromStruct(s);
 }
@@ -416,8 +417,10 @@ static void TryAcquireFileLock(FileSystem &fs, int fd, const std::string &path, 
 		}
 	}
 	CloseFileAndAppendError(fd, extended_error);
-	throw IOException({{"errno", absl::StrCat(retained_errno)}}, "Could not set lock on file \"%s\": %s", path,
-	                  extended_error);
+	THROW_SQL_ERROR(ERR_CODE(retained_errno == ENOTSUP                               ? ERRCODE_FEATURE_NOT_SUPPORTED
+	                         : retained_errno == EAGAIN || retained_errno == EACCES ? ERRCODE_LOCK_NOT_AVAILABLE
+	                                                                                 : irs::pg::ErrcodeForFileAccess(retained_errno)),
+	                ERR_MSG("Could not set lock on file \"", path, "\": ", extended_error));
 }
 
 bool LocalFileSystem::IsPrivateFile(const std::string &path_p, FileOpener *opener) {
@@ -426,9 +429,9 @@ bool LocalFileSystem::IsPrivateFile(const std::string &path_p, FileOpener *opene
 	struct stat st;
 
 	if (lstat(path.c_str(), &st) != 0) {
-		throw IOException(
-		    "Failed to stat '%s' when checking file permissions, file may be missing or have incorrect permissions",
-		    path_p.c_str());
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(errno)),
+		                ERR_MSG("Failed to stat '", path_p,
+		                        "' when checking file permissions, file may be missing or have incorrect permissions"));
 	}
 
 	// If group or other have any permission, the file is not private
@@ -508,7 +511,9 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 		if (flags.ReturnNullIfExists() && errno == EEXIST) {
 			return nullptr;
 		}
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Cannot open file \"%s\": %s", path, strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Cannot open file \"", path, "\": ", strerror(error)));
 	}
 
 #if defined(__DARWIN__) || defined(__APPLE__)
@@ -519,8 +524,8 @@ std::unique_ptr<FileHandle> LocalFileSystem::OpenFile(const std::string &path_p,
 			int retained_errno = errno;
 			std::string extended_error = strerror(retained_errno);
 			CloseFileAndAppendError(fd, extended_error);
-			throw IOException({{"errno", absl::StrCat(retained_errno)}},
-			                  "Could not enable direct IO for file \"%s\": %s", path, extended_error);
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(retained_errno)),
+			                ERR_MSG("Could not enable direct IO for file \"", path, "\": ", extended_error));
 		}
 	}
 #endif
@@ -542,8 +547,10 @@ void LocalFileSystem::SetFilePointer(FileHandle &handle, idx_t location) {
 	int fd = handle.Cast<UnixFileHandle>().fd;
 	off_t offset = lseek(fd, UnsafeNumericCast<off_t>(location), SEEK_SET);
 	if (offset == (off_t)-1) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not seek to location %lld for file \"%s\": %s",
-		                  location, handle.path, strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not seek to location ", location, " for file \"", handle.path, "\": ",
+		                        strerror(error)));
 	}
 }
 
@@ -551,8 +558,9 @@ idx_t LocalFileSystem::GetFilePointer(FileHandle &handle) {
 	int fd = handle.Cast<UnixFileHandle>().fd;
 	off_t position = lseek(fd, 0, SEEK_CUR);
 	if (position == (off_t)-1) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not get file position file \"%s\": %s",
-		                  handle.path, strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not get file position file \"", handle.path, "\": ", strerror(error)));
 	}
 	return UnsafeNumericCast<idx_t>(position);
 }
@@ -593,8 +601,9 @@ void LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes, i
 		int64_t bytes_read =
 		    pread(fd, read_buffer, UnsafeNumericCast<size_t>(nr_bytes), UnsafeNumericCast<off_t>(location));
 		if (bytes_read == -1) {
-			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not read from file \"%s\": %s", handle.path,
-			                  strerror(errno));
+			const int error = errno;
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Could not read from file \"", handle.path, "\": ", strerror(error)));
 		}
 		if (bytes_read == 0) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
@@ -629,8 +638,9 @@ void LocalFileSystem::ReadScattered(FileHandle &handle, std::span<const FileRead
 		for (auto *vector = vectors; location < run_start + run_bytes;) {
 			auto bytes_read = preadv(unix_handle.fd, vector, count, UnsafeNumericCast<off_t>(location));
 			if (bytes_read == -1) {
-				throw IOException({{"errno", absl::StrCat(errno)}}, "Could not read from file \"%s\": %s",
-				                  handle.path, strerror(errno));
+				const int error = errno;
+				THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+				                ERR_MSG("Could not read from file \"", handle.path, "\": ", strerror(error)));
 			}
 			if (bytes_read == 0) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
@@ -657,8 +667,9 @@ int64_t LocalFileSystem::Read(FileHandle &handle, void *buffer, int64_t nr_bytes
 	int fd = unix_handle.fd;
 	int64_t bytes_read = read(fd, buffer, UnsafeNumericCast<size_t>(nr_bytes));
 	if (bytes_read == -1) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not read from file \"%s\": %s", handle.path,
-		                  strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not read from file \"", handle.path, "\": ", strerror(error)));
 	}
 
 	DUCKDB_LOG_FILE_SYSTEM_READ(handle, bytes_read, unix_handle.current_pos);
@@ -680,13 +691,15 @@ void LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, 
 		int64_t bytes_written = pwrite(fd, write_buffer, UnsafeNumericCast<size_t>(bytes_to_write),
 		                               UnsafeNumericCast<off_t>(current_location));
 		if (bytes_written < 0 || bytes_written > bytes_to_write) {
-			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
-			                  strerror(errno));
+			const int error = errno;
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Could not write file \"", handle.path, "\": ", strerror(error)));
 		}
 		if (bytes_written == 0) {
-			throw IOException({{"errno", absl::StrCat(errno)}},
-			                  "Could not write to file \"%s\" - attempted to write 0 bytes: %s", handle.path,
-			                  strerror(errno));
+			const int error = errno;
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Could not write to file \"", handle.path, "\" - attempted to write 0 bytes: ",
+			                        strerror(error)));
 		}
 		write_buffer += bytes_written;
 		bytes_to_write -= bytes_written;
@@ -707,8 +720,9 @@ int64_t LocalFileSystem::Write(FileHandle &handle, void *buffer, int64_t nr_byte
 		    MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(bytes_to_write));
 		int64_t current_bytes_written = write(fd, buffer, bytes_to_write_this_call);
 		if (current_bytes_written <= 0 || idx_t(current_bytes_written) > bytes_to_write_this_call) {
-			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
-			                  strerror(errno));
+			const int error = errno;
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Could not write file \"", handle.path, "\": ", strerror(error)));
 		}
 		buffer = (void *)(data_ptr_cast(buffer) + current_bytes_written);
 		bytes_to_write -= current_bytes_written;
@@ -782,8 +796,8 @@ std::optional<FileMetadata> LocalFileSystem::GetStatsIfExists(const OpenFileInfo
 		if (retained_errno == ENOENT || retained_errno == ENOTDIR) {
 			return std::nullopt;
 		}
-		throw IOException({{"errno", absl::StrCat(retained_errno)}}, "Failed to get stats for path \"%s\": %s",
-		                  path_p, strerror(retained_errno));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(retained_errno)),
+		                ERR_MSG("Failed to get stats for path \"", path_p, "\": ", strerror(retained_errno)));
 	}
 	auto file_metadata = StatsFromStruct(status);
 	file_metadata.version_tag = VersionTagFromMetadata(file_metadata);
@@ -793,8 +807,9 @@ std::optional<FileMetadata> LocalFileSystem::GetStatsIfExists(const OpenFileInfo
 void LocalFileSystem::Truncate(FileHandle &handle, int64_t new_size) {
 	int fd = handle.Cast<UnixFileHandle>().fd;
 	if (ftruncate(fd, new_size) != 0) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not truncate file \"%s\": %s", handle.path,
-		                  strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not truncate file \"", handle.path, "\": ", strerror(error)));
 	}
 }
 
@@ -844,8 +859,8 @@ bool LocalFileSystem::CreateDirectoryExtended(const std::string &directory, cons
 			return false;
 		}
 	}
-	throw IOException({{"errno", absl::StrCat(error)}}, "Failed to create directory \"%s\": %s", directory,
-	                  strerror(error));
+	THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+	                ERR_MSG("Failed to create directory \"", directory, "\": ", strerror(error)));
 }
 
 int RemoveDirectoryRecursive(const char *path) {
@@ -895,8 +910,8 @@ bool LocalFileSystem::RemoveDirectoryExtended(const std::string &directory, cons
 		}
 		const int error = errno;
 		if (options.strict && error != ENOENT) {
-			throw IOException({{"errno", absl::StrCat(error)}}, "Could not remove directory \"%s\": %s", directory,
-			                  strerror(error));
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Could not remove directory \"", directory, "\": ", strerror(error)));
 		}
 		return false;
 	}
@@ -907,18 +922,20 @@ bool LocalFileSystem::RemoveDirectoryExtended(const std::string &directory, cons
 	if (rmdir(normalized_dir.c_str()) == 0) {
 		return true;
 	}
-	if (errno == ENOENT || errno == ENOTEMPTY || errno == EEXIST) {
+	const int error = errno;
+	if (error == ENOENT || error == ENOTEMPTY || error == EEXIST) {
 		return false;
 	}
-	throw IOException({{"errno", absl::StrCat(errno)}}, "Failed to remove empty directory \"%s\": %s", directory,
-	                  strerror(errno));
+	THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+	                ERR_MSG("Failed to remove empty directory \"", directory, "\": ", strerror(error)));
 }
 
 void LocalFileSystem::RemoveFile(const std::string &filename, optional_ptr<FileOpener> opener) {
 	auto normalized_file = ExpandPath(filename, opener);
 	if (std::remove(normalized_file.c_str()) != 0) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not remove file \"%s\": %s", filename,
-		                  strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not remove file \"", filename, "\": ", strerror(error)));
 	}
 }
 
@@ -931,8 +948,8 @@ bool LocalFileSystem::TryRemoveFile(const std::string &filename, optional_ptr<Fi
 	if (error == ENOENT || error == ENOTDIR || error == EISDIR) {
 		return false;
 	}
-	throw IOException({{"errno", absl::StrCat(error)}}, "Could not remove file \"%s\": %s", filename,
-	                  strerror(error));
+	THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+	                ERR_MSG("Could not remove file \"", filename, "\": ", strerror(error)));
 }
 
 bool LocalFileSystem::ListFilesExtended(const std::string &directory,
@@ -946,8 +963,8 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 	if (!dir) {
 		const int error = errno;
 		if (options.strict && error != ENOENT && error != ENOTDIR) {
-			throw IOException({{"errno", absl::StrCat(error)}}, "Could not list directory \"%s\": %s", directory,
-			                  strerror(error));
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Could not list directory \"", directory, "\": ", strerror(error)));
 		}
 		return false;
 	}
@@ -963,8 +980,8 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 		if (!ent) {
 			const int error = errno;
 			if (options.strict && error != 0) {
-				throw IOException({{"errno", absl::StrCat(error)}}, "Could not list directory \"%s\": %s", directory,
-				                  strerror(error));
+				THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+				                ERR_MSG("Could not list directory \"", directory, "\": ", strerror(error)));
 			}
 			break;
 		}
@@ -980,8 +997,8 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 		if (res != 0) {
 			const int error = errno;
 			if (options.strict && error != ENOENT) {
-				throw IOException({{"errno", absl::StrCat(error)}}, "Could not stat \"%s\": %s",
-				                  JoinPath(normalized_dir, name), strerror(error));
+				THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+				                ERR_MSG("Could not stat \"", JoinPath(normalized_dir, name), "\": ", strerror(error)));
 			}
 			continue;
 		}
@@ -1000,13 +1017,11 @@ bool LocalFileSystem::ListFilesExtended(const std::string &directory,
 }
 
 [[noreturn]] static void ThrowSyncFailure(const char *kind, const std::string &path, int error) {
-	// Use fatal exception to handle fsyncgate issue: `fsync` only reports EIO for once, which makes it unretriable and
-	// data loss unrecoverable.
 	if (error == EIO) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("fsync of ", kind, " \"", path, "\" failed"));
 	}
-	// For other types of errors, throw normal IO exception.
-	throw IOException({{"errno", absl::StrCat(error)}}, "Could not fsync %s \"%s\": %s", kind, path, strerror(error));
+	THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+	                ERR_MSG("Could not fsync ", kind, " \"", path, "\": ", strerror(error)));
 }
 
 void LocalFileSystem::FileSync(FileHandle &handle) {
@@ -1057,8 +1072,9 @@ void LocalFileSystem::SyncDirectory(const std::string &directory, optional_ptr<F
 	TaskScheduler::BlockingScope blocking;
 	int fd = ::open(path.c_str(), O_RDONLY | O_DIRECTORY | O_CLOEXEC);
 	if (fd == -1) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not open directory \"%s\" to sync it: %s", path,
-		                  strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not open directory \"", path, "\" to sync it: ", strerror(error)));
 	}
 	const bool synced = ::fsync(fd) == 0;
 	const int sync_errno = errno;
@@ -1129,8 +1145,9 @@ void LocalFileSystem::MoveFile(const std::string &source, const std::string &tar
 	auto normalized_target = ExpandPath(target, opener);
 	//! FIXME: rename does not guarantee atomicity or overwriting target file if it exists
 	if (rename(normalized_source.c_str(), normalized_target.c_str()) != 0) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not rename file \"%s\" to \"%s\": %s", source,
-		                  target, strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not rename file \"", source, "\" to \"", target, "\": ", strerror(error)));
 	}
 }
 
@@ -1209,7 +1226,9 @@ void UnixMemoryMappedFile::Sync() {
 		return;
 	}
 	if (msync(data, size, MS_SYNC) != 0) {
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Could not msync file \"%s\": %s", path, strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Could not msync file \"", path, "\": ", strerror(error)));
 	}
 }
 
@@ -1358,8 +1377,9 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 		if (flags.ReturnNullIfNotExists() && errno == ENOENT) {
 			return nullptr;
 		}
-		throw IOException({{"errno", absl::StrCat(errno)}}, "Cannot open file \"%s\" for memory mapping: %s", path,
-		                  strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Cannot open file \"", path, "\" for memory mapping: ", strerror(error)));
 	}
 
 	TryAcquireFileLock(*this, fd, path, flags);
@@ -1368,8 +1388,8 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	if (fstat(fd, &st) != 0) {
 		int saved_errno = errno;
 		close(fd);
-		throw IOException({{"errno", absl::StrCat(saved_errno)}}, "Could not stat file \"%s\": %s", path,
-		                  strerror(saved_errno));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(saved_errno)),
+		                ERR_MSG("Could not stat file \"", path, "\": ", strerror(saved_errno)));
 	}
 	auto initial_file_size = NumericCast<idx_t>(st.st_size);
 
@@ -1382,9 +1402,9 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 			if (ftruncate(fd, NumericCast<off_t>(mapping_size)) != 0) {
 				int saved_errno = errno;
 				close(fd);
-				throw IOException({{"errno", absl::StrCat(saved_errno)}},
-				                  "Could not ftruncate file \"%s\" to reserve size %llu: %s", path, mapping_size,
-				                  strerror(saved_errno));
+				THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(saved_errno)),
+				                ERR_MSG("Could not ftruncate file \"", path, "\" to reserve size ", mapping_size, ": ",
+				                        strerror(saved_errno)));
 			}
 		}
 	} else {
@@ -1415,8 +1435,8 @@ std::unique_ptr<MemoryMappedFile> LocalFileSystem::MemoryMapFile(const OpenFileI
 	if (mapped == MAP_FAILED) {
 		int saved_errno = errno;
 		close(fd);
-		throw IOException({{"errno", absl::StrCat(saved_errno)}}, "Could not mmap file \"%s\" (size=%llu): %s", path,
-		                  mapping_size, strerror(saved_errno));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(saved_errno)),
+		                ERR_MSG("Could not mmap file \"", path, "\" (size=", mapping_size, "): ", strerror(saved_errno)));
 	}
 	data = data_ptr_cast(mapped);
 
@@ -1796,8 +1816,9 @@ static int64_t FSWrite(FileHandle &handle, HANDLE hFile, void *buffer, int64_t n
 		auto bytes_to_write = MinValue<idx_t>(idx_t(NumericLimits<int32_t>::Maximum()), idx_t(nr_bytes));
 		DWORD current_bytes_written = FSInternalWrite(handle, hFile, buffer, bytes_to_write, location);
 		if (current_bytes_written <= 0 || current_bytes_written > bytes_to_write) {
-			throw IOException({{"errno", absl::StrCat(errno)}}, "Could not write file \"%s\": %s", handle.path,
-			                  strerror(errno));
+			const int error = errno;
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Could not write file \"", handle.path, "\": ", strerror(error)));
 		}
 		bytes_written += current_bytes_written;
 		buffer = (void *)(data_ptr_cast(buffer) + current_bytes_written);

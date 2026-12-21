@@ -117,7 +117,7 @@ TEST_F(SharedObjectCacheTest, throwing_build_caches_nothing) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("build failed"));
   };
   EXPECT_THROW(cache.GetOrBuild<SharedTestObject>("boom", failing),
-               duckdb::InternalException);
+               irs::SqlException);
   EXPECT_EQ(0u, cache.GetEntryCount());
   EXPECT_NE(nullptr, cache.GetOrBuild<SharedTestObject>("boom", Build).get());
 }
@@ -126,8 +126,12 @@ TEST_F(SharedObjectCacheTest, null_build_is_an_internal_error) {
   const auto null_build = []() -> std::unique_ptr<SharedTestObject> {
     return nullptr;
   };
-  EXPECT_THROW(cache.GetOrBuild<SharedTestObject>("null", null_build),
-               duckdb::InternalException);
+  try {
+    cache.GetOrBuild<SharedTestObject>("null", null_build);
+    ADD_FAILURE() << "a null build must throw";
+  } catch (const irs::SqlException& e) {
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INTERNAL_ERROR) << e.what();
+  }
   EXPECT_EQ(0u, cache.GetEntryCount());
   EXPECT_NE(nullptr, cache.GetOrBuild<SharedTestObject>("null", Build).get());
 }
@@ -175,7 +179,7 @@ TEST_F(SharedObjectCacheTest, failed_build_hands_key_to_next_waiter) {
           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                           ERR_MSG("build failed"));
         });
-    } catch (const duckdb::InternalException&) {
+    } catch (const irs::SqlException&) {
       threw = true;
     }
   });

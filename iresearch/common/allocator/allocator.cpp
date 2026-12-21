@@ -189,7 +189,8 @@ data_ptr_t Allocator::AllocateData(idx_t size) {
 	}
 	auto result = allocate_function(private_data.get(), size);
 	if (!result) {
-		throw OutOfMemoryException("Failed to allocate block of %llu bytes (bad allocation)", size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Failed to allocate block of ", size, " bytes (bad allocation)\n\n", OUT_OF_MEMORY_HINT));
 	}
 #ifdef DEBUG
 	if (ShouldUseDebugInfo()) {
@@ -224,7 +225,8 @@ data_ptr_t Allocator::ReallocateData(data_ptr_t pointer, idx_t old_size, idx_t s
 	}
 	auto new_pointer = reallocate_function(private_data.get(), pointer, old_size, size);
 	if (!new_pointer) {
-		throw OutOfMemoryException("Failed to re-allocate block of %llu bytes (bad allocation)", size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Failed to re-allocate block of ", size, " bytes (bad allocation)\n\n", OUT_OF_MEMORY_HINT));
 	}
 #ifdef DEBUG
 	if (ShouldUseDebugInfo()) {

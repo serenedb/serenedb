@@ -1,0 +1,143 @@
+statement ok
+CREATE TYPE fat_e AS ENUM ('a', 'b');
+
+query
+SELECT enum_first(NULL::fat_e) AS first;
+----
+first
+a
+
+onlyif postgres
+statement error (42883)
+SELECT enum_first(1);
+----
+db error: ERROR: function enum_first(integer) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+skipif postgres
+statement error (42883)
+SELECT enum_first(1);
+----
+db error: ERROR: This function needs an ENUM as an argument
+
+
+onlyif postgres
+statement error (42883)
+SELECT cardinality(42);
+----
+db error: ERROR: function cardinality(integer) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+skipif postgres
+statement error (42883)
+SELECT cardinality(42);
+----
+db error: ERROR: Cardinality can only operate on MAPs, LISTs and ARRAYs
+
+
+onlyif postgres
+statement error (42804)
+SELECT cardinality('x');
+----
+db error: ERROR: could not determine polymorphic type because input has type unknown
+
+
+skipif postgres
+statement error (42804)
+SELECT cardinality('x');
+----
+db error: ERROR: Cardinality can only operate on MAPs, LISTs and ARRAYs
+
+
+onlyif postgres
+statement error (42883)
+SELECT array_to_json(ROW(7));
+----
+db error: ERROR: function array_to_json(record) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+skipif postgres
+statement error (42883)
+SELECT array_to_json(ROW(7));
+----
+db error: ERROR: array_to_json() argument type must be LIST or ARRAY
+
+
+onlyif postgres
+statement error (42804)
+SELECT array_to_json('x');
+----
+db error: ERROR: could not determine polymorphic type because input has type unknown
+
+
+skipif postgres
+statement error (42804)
+SELECT array_to_json('x');
+----
+db error: ERROR: array_to_json() argument type must be LIST or ARRAY
+
+
+onlyif postgres
+statement error (42883)
+SELECT row_to_json(ARRAY[7]);
+----
+db error: ERROR: function row_to_json(integer[]) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+skipif postgres
+statement error (42883)
+SELECT row_to_json(ARRAY[7]);
+----
+db error: ERROR: row_to_json() argument type must be STRUCT
+
+
+onlyif postgres
+statement error (42883)
+SELECT array_remove(true, true);
+----
+db error: ERROR: function array_remove(boolean, boolean) does not exist
+HINT: No function matches the given name and argument types. You might need to add explicit type casts.
+
+
+skipif postgres
+statement error (42883)
+SELECT array_remove(true, true);
+----
+db error: ERROR: Invalid LIST argument during lambda function binding!
+
+
+onlyif postgres
+query
+SELECT current_schemas('true') = current_schemas(true) AS same;
+----
+same
+t
+
+
+skipif postgres
+statement error (42804)
+SELECT current_schemas('true') = current_schemas(true) AS same;
+----
+db error: ERROR: current_schemas requires a boolean input
+
+
+onlyif postgres
+statement error (22P02)
+SELECT current_schemas('maybe');
+----
+db error: ERROR: invalid input syntax for type boolean: "maybe"
+
+
+skipif postgres
+statement error (42804)
+SELECT current_schemas('maybe');
+----
+db error: ERROR: current_schemas requires a boolean input
+
+
+statement ok
+DROP TYPE fat_e;

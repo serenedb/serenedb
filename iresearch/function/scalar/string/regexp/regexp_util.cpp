@@ -117,8 +117,9 @@ void ParseGroupNameList(const std::string &function_name, const Value &list_val,
 			ThrowPatternError(constant_re);
 		}
 		if ((idx_t)group_cnt < out_names.size()) {
-			throw BinderException("Not enough capturing groups (%d) for provided names (%llu)", group_cnt,
-			                      NumericCast<uint64_t>(out_names.size()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Not enough capturing groups (", group_cnt, ") for provided names (",
+			                        out_names.size(), ")"));
 		}
 	}
 }
@@ -144,8 +145,8 @@ void VerifyUTF8Result(const char *data, idx_t size) {
 }
 
 void ThrowPatternError(const duckdb_re2::RE2 &pattern) {
-	throw InvalidInputException(Exception::InitializeExtraInfo("INVALID_REGULAR_EXPRESSION", optional_idx()),
-	                            absl::StrCat("invalid regular expression: ", pattern.error()));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
+	                ERR_MSG("invalid regular expression: ", pattern.error()));
 }
 
 } // namespace regexp_util

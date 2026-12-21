@@ -48,7 +48,7 @@ struct LambdaInvokeData final : public LambdaFunctionData {
 	static std::unique_ptr<FunctionData> Deserialize(Deserializer &deserializer, BoundScalarFunction &function) {
 		auto &children = deserializer.Get<const const_expression_list_t &>();
 		if (children.empty() || children[0].get().GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-			throw SerializationException("invoke was serialized without its lambda");
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("invoke was serialized without its lambda"));
 		}
 		auto &bound_lambda_expr = children[0].get().Cast<BoundLambdaExpression>();
 		PropagateLambdaProperties(function, *bound_lambda_expr.LambdaExpr());

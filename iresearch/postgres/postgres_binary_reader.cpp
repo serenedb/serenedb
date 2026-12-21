@@ -235,7 +235,8 @@ bool PostgresBinaryReader::NextBatch(idx_t rows_left) {
 			continue;
 		}
 		if (status != irs::pg::CopyStatus::Done) {
-			throw IOException("Failed to read binary COPY data from Postgres: %s", conn.ErrorText());
+			THROW_SQL_ERROR(ERR_CODE(conn.Error().errcode),
+			                ERR_MSG("Failed to read binary COPY data from Postgres: ", conn.ErrorText()));
 		}
 		if (header.size() < irs::pg::kPgCopyHeader.size() || extension != 0) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),

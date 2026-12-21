@@ -50,9 +50,9 @@ def check(sql, *causes):
     t.query(differing, onlyif="serenedb")
 
 
-def pgonly(sql, error):
+def pgonly(sql, sqlstate, error):
     t.statement(sql, skipif="serenedb")
-    t.error(sql, f"db error: ERROR: {error}", onlyif="serenedb")
+    t.error(sql, f"({sqlstate}) db error: ERROR: {error}", onlyif="serenedb")
 
 
 def oids(scope):
@@ -1855,25 +1855,26 @@ t.statement("CREATE TABLE pgonly.json_tab (id int4 PRIMARY KEY, doc jsonb)")
 t.statement("CREATE TABLE pgonly.domain_tab (id int4 PRIMARY KEY, qty pgonly.positive_int)")
 t.statement("CREATE TABLE pgonly.parent (id int4 PRIMARY KEY)")
 pgonly("CREATE TABLE pgonly.cascade_child (id int4 PRIMARY KEY, parent_id int4 REFERENCES pgonly.parent (id) ON DELETE CASCADE)",
-       "FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT")
+       "0A000", "FOREIGN KEY constraints cannot use CASCADE, SET NULL or SET DEFAULT")
 pgonly("""CREATE TABLE pgonly.identity_tab (
   id int8 GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   code varchar(10) UNIQUE,
   qty int4 CHECK (qty BETWEEN 1 AND 100)
-)""", 'syntax error at or near "IDENTITY"')
+)""", "42601", 'syntax error at or near "IDENTITY"')
 pgonly("CREATE FUNCTION pgonly.touch() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RETURN NEW; END $$",
-       'language "plpgsql" is not supported')
+       "0A000", 'language "plpgsql" is not supported')
 pgonly("CREATE TRIGGER parent_touch BEFORE UPDATE ON pgonly.parent FOR EACH ROW EXECUTE FUNCTION pgonly.touch()",
-       'syntax error at or near "EXECUTE"')
-pgonly("ALTER TABLE pgonly.parent ENABLE ROW LEVEL SECURITY", "row-level security is not supported")
+       "42601", 'syntax error at or near "EXECUTE"')
+pgonly("ALTER TABLE pgonly.parent ENABLE ROW LEVEL SECURITY", "0A000", "row-level security is not supported")
 pgonly("CREATE POLICY parent_reader ON pgonly.parent FOR SELECT TO conf_reader USING (id > 0)",
-       "row-level security is not supported")
-pgonly("COMMENT ON SCHEMA pgonly IS 'Objects SereneDB cannot create yet'", "Adding comments to schemas is not implemented")
+       "0A000", "row-level security is not supported")
+pgonly("COMMENT ON SCHEMA pgonly IS 'Objects SereneDB cannot create yet'", "0A000",
+       "Adding comments to schemas is not implemented")
 pgonly("COMMENT ON CONSTRAINT identity_tab_qty_check ON pgonly.identity_tab IS 'Allowed quantities'",
-       'syntax error at or near "CONSTRAINT"')
-pgonly("COMMENT ON FUNCTION pgonly.touch() IS 'Trigger function'", r"function touch\(\) does not exist")
-pgonly("CREATE FOREIGN DATA WRAPPER conf_fdw", 'syntax error at or near "FOREIGN"')
-pgonly("CREATE SERVER conf_srv FOREIGN DATA WRAPPER conf_fdw", 'foreign-data wrapper "conf_fdw" does not exist')
+       "42601", 'syntax error at or near "CONSTRAINT"')
+pgonly("COMMENT ON FUNCTION pgonly.touch() IS 'Trigger function'", "42883", r"function touch\(\) does not exist")
+pgonly("CREATE FOREIGN DATA WRAPPER conf_fdw", "42601", 'syntax error at or near "FOREIGN"')
+pgonly("CREATE SERVER conf_srv FOREIGN DATA WRAPPER conf_fdw", "42704", 'foreign-data wrapper "conf_fdw" does not exist')
 
 for dump in (pg_class, pg_attribute, pg_attribute_types, pg_type, pg_constraint, pg_sequence, pg_description, pg_depend,
              pg_shdepend, pg_trigger, pg_proc, columns, column_types):
@@ -1964,8 +1965,8 @@ ORDER BY q."name"::text COLLATE "C"''', "pgonly")
 asyncpg_check("'app.mood'::regtype::oid, 'app.address'::regtype::oid, 'pgonly.positive_int'::regtype::oid, 1007", "",
               "pgonly")
 
-pgonly("DROP SERVER conf_srv", 'server "conf_srv" does not exist')
-pgonly("DROP FOREIGN DATA WRAPPER conf_fdw", 'syntax error at or near "FOREIGN"')
+pgonly("DROP SERVER conf_srv", "42704", 'server "conf_srv" does not exist')
+pgonly("DROP FOREIGN DATA WRAPPER conf_fdw", "42601", 'syntax error at or near "FOREIGN"')
 for sql in ("DROP SCHEMA pgonly CASCADE", "DROP VIEW app.order_totals", "DROP VIEW active_customers",
             "DROP TABLE app.child_tab", "DROP TABLE app.unique_tab", "DROP TABLE app.json_tab", "DROP TABLE app.all_types",
             "DROP TABLE order_items", "DROP TABLE orders", "DROP TABLE customers", "DROP SEQUENCE plain_seq",

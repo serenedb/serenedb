@@ -354,7 +354,7 @@ std::shared_ptr<const AggregateFunction> GetCollatedMinMaxFunction(ClientContext
 	ErrorData error;
 	auto best_function = function_binder.BindFunction(func->name, func->functions, types, error);
 	if (!best_function.IsValid()) {
-		throw BinderException("Fail to find corresponding function for collation min/max: %s", error.Message());
+		error.Throw("Fail to find corresponding function for collation min/max: ");
 	}
 	return func->functions.GetFunctionByOffset(best_function.GetIndex());
 }
@@ -392,7 +392,7 @@ std::unique_ptr<FunctionData> BindMinMax(BindAggregateFunctionInput &input) {
 	}
 
 	if (input_type.id() == LogicalTypeId::UNKNOWN) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	auto name = function.GetName();
 
@@ -596,7 +596,7 @@ std::unique_ptr<FunctionData> MinMaxNBind(BindAggregateFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	for (const auto &arg : arguments) {
 		if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	}
 	const auto arg_type = arguments[0]->GetReturnType();

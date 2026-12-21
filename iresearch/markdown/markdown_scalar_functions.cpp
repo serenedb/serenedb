@@ -16,7 +16,8 @@ namespace duckdb {
 namespace {
 
 [[noreturn]] void ThrowMarkdownError(const char *action, const std::exception &e) {
-	throw InvalidInputException("Error %s: %s", action, ErrorData(e).RawMessage());
+	const ErrorData error(e);
+	THROW_SQL_ERROR(ERR_CODE(error.Code()), ERR_MSG("Error ", action, ": ", error.RawMessage()));
 }
 
 } // namespace
@@ -108,9 +109,9 @@ void MarkdownFunctions::RegisterConversionFunctions(BuiltinFunctions &loader) {
 		        });
 	    });
 
-	// Both convert through a third-party renderer and rethrow its failures as
-	// InvalidInputException. v2.0 requires a scalar function that can throw at
-	// execution time to declare it, or the throw becomes an InternalException
+	// Both convert through a third-party renderer and rethrow its failures.
+	// v2.0 requires a scalar function that can throw at
+	// execution time to declare it, or the throw becomes an internal error
 	// complaining the function is not marked fallible.
 	//
 	// Called directly, NOT through a compat shim: SetFallible() is identical on

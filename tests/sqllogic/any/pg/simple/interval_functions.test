@@ -62,11 +62,17 @@ SELECT interval 'P1W2147483647D';
 db error: ERROR: interval field value out of range: "P1W2147483647D"
 
 
-statement error interval (field value )?out of range
+onlyif postgres
+statement error (22008) interval out of range
 SELECT interval 'P2147483647Y';
 
 
-statement error
+skipif postgres
+statement error (22015) interval field value out of range
+SELECT interval 'P2147483647Y';
+
+
+statement error (22015)
 SELECT interval 'PT99999999999999999999S';
 ----
 db error: ERROR: interval field value out of range: "PT99999999999999999999S"

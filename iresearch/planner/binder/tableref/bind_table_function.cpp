@@ -157,7 +157,7 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 		TableFunctionBinder binder(*this, context, table_function.name.GetIdentifierName());
 		auto expr = binder.Bind(child);
 		if (expr->HasParameter()) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 		if (!expr->IsScalar()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),

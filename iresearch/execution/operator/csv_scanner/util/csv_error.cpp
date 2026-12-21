@@ -33,16 +33,17 @@ CSVErrorHandler::CSVErrorHandler(bool ignore_errors_p, idx_t reject_tolerance_p)
 void CSVErrorHandler::ThrowCopyError(const CSVError &csv_error) {
 	const auto context = CopyContext(absl::StrCat("COPY ", csv_error.copy_table), GetLineInternal(csv_error.error_info),
 	                                 csv_error.copy_column, csv_error.copy_has_value, csv_error.copy_value);
-	duckdb::ThrowCopyError(csv_error.sqlstate, csv_error.error_message, context, csv_error.detail, csv_error.hint);
+	duckdb::ThrowCopyError(csv_error.copy_errcode, csv_error.error_message, context, csv_error.detail, csv_error.hint);
 }
 
 void CSVErrorHandler::ThrowOverRejectLimit() {
 	if (reject_tolerance == 0 || errors.size() <= reject_tolerance) {
 		return;
 	}
-	if (!errors.back().sqlstate.empty()) {
-		duckdb::ThrowCopyError("22P02", absl::StrCat("skipped more than REJECT_LIMIT (", reject_tolerance,
-		                                             ") rows due to data type incompatibility"));
+	if (errors.back().copy_errcode != 0) {
+		duckdb::ThrowCopyError(ERRCODE_INVALID_TEXT_REPRESENTATION,
+		                       absl::StrCat("skipped more than REJECT_LIMIT (", reject_tolerance,
+		                                    ") rows due to data type incompatibility"));
 	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
 	                ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
@@ -74,7 +75,7 @@ std::vector<std::string> CSVErrorHandler::CopySkippedRows() {
 	absl::MutexLock parallel_lock(main_mutex);
 	std::vector<std::pair<idx_t, std::string>> rows;
 	for (auto &error : errors) {
-		if (error.sqlstate.empty()) {
+		if (error.copy_errcode == 0) {
 			continue;
 		}
 		const auto line = GetLineInternal(error.error_info);
@@ -106,7 +107,7 @@ void CSVErrorHandler::ThrowError(const CSVError &csv_error) {
 			}
 		}
 	}
-	if (!error_to_throw.sqlstate.empty()) {
+	if (error_to_throw.copy_errcode != 0) {
 		ThrowCopyError(error_to_throw);
 	}
 	const bool print_line = PrintLineNumber(error_to_throw);
@@ -117,16 +118,29 @@ void CSVErrorHandler::ThrowError(const CSVError &csv_error) {
 	    has_row ? "Original Line: " : "", has_row ? error_to_throw.csv_row : std::string_view {},
 	    has_row ? "\n" : "",
 	    error_to_throw.full_error_message.empty() ? error_to_throw.error_message : error_to_throw.full_error_message);
-	switch (csv_error.type) {
+	if (error_to_throw.errcode) {
+		THROW_SQL_ERROR(ERR_CODE(error_to_throw.errcode), ERR_MSG(error));
+	}
+	switch (error_to_throw.type) {
 	case CAST_ERROR:
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(error));
 	case COLUMN_NAME_TYPE_MISMATCH:
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(error));
 	case NULLPADDED_QUOTED_NEW_VALUE:
-		throw ParameterNotAllowedException(error);
-	default:
-		throw InvalidInputException(error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(error));
+	case INVALID_ENCODING:
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG(error));
+	case MAXIMUM_LINE_SIZE:
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG(error));
+	case TOO_FEW_COLUMNS:
+	case TOO_MANY_COLUMNS:
+	case UNTERMINATED_QUOTES:
+	case SNIFFING:
+	case INVALID_STATE:
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
 	}
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Unknown CSV error type ", static_cast<int>(error_to_throw.type)));
 }
 
 idx_t CSVErrorHandler::EarliestError() const {
@@ -146,7 +160,7 @@ void CSVErrorHandler::Absorb(CSVErrorHandler &other) {
 
 void CSVErrorHandler::Error(const CSVError &csv_error, bool force_error) {
 	absl::MutexLock parallel_lock(main_mutex);
-	if (ignore_errors && !csv_error.sqlstate.empty() && csv_error.type != CSVErrorType::CAST_ERROR) {
+	if (ignore_errors && csv_error.copy_errcode != 0 && csv_error.type != CSVErrorType::CAST_ERROR) {
 		failures.push_back(csv_error);
 		ThrowEarliestFailure(false);
 		return;
@@ -572,7 +586,7 @@ bool CSVErrorHandler::PrintLineNumber(const CSVError &error) const {
 	if (!print_line) {
 		return false;
 	}
-	if (!error.sqlstate.empty()) {
+	if (error.copy_errcode != 0) {
 		return true;
 	}
 	switch (error.type) {

@@ -7,7 +7,12 @@ SELECT COVAR_POP()
 statement error (42883)
 SELECT COVAR_POP(1, 2, 3)
 
-statement error
+skipif postgres
+statement error (42803)
+SELECT COVAR_POP(COVAR_POP(1))
+
+onlyif postgres
+statement error (42883)
 SELECT COVAR_POP(COVAR_POP(1))
 
 # test incorrect usage of COVAR_SAMP function
@@ -17,7 +22,12 @@ SELECT COVAR_SAMP()
 statement error (42883)
 SELECT COVAR_SAMP(1, 2, 3)
 
-statement error
+skipif postgres
+statement error (42803)
+SELECT COVAR_SAMP(COVAR_SAMP(1))
+
+onlyif postgres
+statement error (42883)
 SELECT COVAR_SAMP(COVAR_SAMP(1))
 
 # test population covariance on scalar values

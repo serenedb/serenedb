@@ -92,7 +92,7 @@ struct CsvRowError {
 	idx_t column;
 	idx_t position;
 	std::string message;
-	std::string sqlstate;
+	int errcode = 0;
 	std::string detail;
 	std::string hint;
 	std::string value;

@@ -70,7 +70,7 @@ static void ExtractPivotExpressions(ParsedExpression &root_expr, identifier_set_
 		    if (child_colref.IsQualified()) {
 			    if (child_colref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME) && macro_binding &&
 			        macro_binding->HasMatchingBinding(Identifier(child_colref.GetName()))) {
-				    throw ParameterNotResolvedException();
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 			    }
 			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("PIVOT expression cannot contain qualified columns"),
 			                    CURSOR_POS(child_colref.GetQueryLocation()));

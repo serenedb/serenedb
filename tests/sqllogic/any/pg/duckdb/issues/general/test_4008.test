@@ -1,10 +1,18 @@
 # description: Issue 4008: ANY/ALL without comparison operators
 
-# serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (42804)
 select 1 - any(select 1);
 ----
-<REGEX>:.*(row comparison operator must yield type boolean, not type integer|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
+<REGEX>:.*row comparison operator must yield type boolean, not type integer.*
+
+
+# serened words this error as DuckDB does
+skipif postgres
+statement error (0A000)
+select 1 - any(select 1);
+----
+<REGEX>:.*ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!.*
 
 
 query
@@ -13,11 +21,19 @@ select 1 = all(select 1);
 ?column?
 t
 
-# as above
-statement error
+onlyif postgres
+statement error (42804)
 select 1 where 2 + all(select 2);
 ----
-<REGEX>:.*(row comparison operator must yield type boolean, not type integer|ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!).*
+<REGEX>:.*row comparison operator must yield type boolean, not type integer.*
+
+
+# as above
+skipif postgres
+statement error (0A000)
+select 1 where 2 + all(select 2);
+----
+<REGEX>:.*ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!.*
 
 
 query

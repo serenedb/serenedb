@@ -114,7 +114,12 @@ statement error (42P09) (?i)ambiguous
 INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
 
 
-statement error (?i)ambiguous|inference specification
+onlyif postgres
+statement error (42601) inference specification
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT DO UPDATE SET v = 3;
+
+skipif postgres
+statement error (42P09) (?i)ambiguous
 INSERT INTO excluded VALUES (1, 2) ON CONFLICT DO UPDATE SET v = 3;
 
 

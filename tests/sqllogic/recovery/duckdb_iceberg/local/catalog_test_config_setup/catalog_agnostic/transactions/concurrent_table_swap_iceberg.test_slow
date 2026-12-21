@@ -106,7 +106,7 @@ WHERE account_id = 2;
 
 # con2 must be rejected, the table it resolved no longer exists under that identity
 connection con2
-statement error Failed to commit: Failed to commit Iceberg transaction
+statement error (40001) Failed to commit Iceberg transaction
 COMMIT;
 
 # --- Verify final state ---

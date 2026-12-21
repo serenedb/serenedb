@@ -143,10 +143,11 @@ TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext
                                                                     const char *error_message) {
 	auto r = buffer_pool.EvictBlocks(context, tag, memory_delta, buffer_pool.maximum_memory, buffer);
 	if (!r.success) {
-		throw OutOfMemoryException(error_message, StringUtil::BytesToHumanReadableString(memory_delta),
-		                           absl::StrCat(" (", StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
-		                                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)",
-		                                        InMemoryWarning()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG(error_message, StringUtil::BytesToHumanReadableString(memory_delta), " (",
+		                        StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
+		                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)", InMemoryWarning(),
+		                        "\n\n", OUT_OF_MEMORY_HINT));
 	}
 	return std::move(r.reservation);
 }
@@ -167,7 +168,7 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterTransientMemory(cons
 
 std::shared_ptr<BlockHandle> StandardBufferManager::RegisterSmallMemory(MemoryTag tag, const idx_t size) {
 	D_ASSERT(size < GetBlockSize());
-	auto reservation = EvictBlocksOrThrow(QueryContext(), tag, size, nullptr, "could not allocate block of size %s%s");
+	auto reservation = EvictBlocksOrThrow(QueryContext(), tag, size, nullptr, "could not allocate block of size ");
 
 	auto buffer = ConstructManagedBuffer(size, DEFAULT_BLOCK_HEADER_STORAGE_SIZE, nullptr, FileBufferType::TINY_BUFFER);
 
@@ -188,7 +189,7 @@ std::shared_ptr<BlockHandle> StandardBufferManager::RegisterMemory(MemoryTag tag
 
 	// Evict blocks until there is enough memory to store the buffer.
 	std::unique_ptr<FileBuffer> reusable_buffer;
-	auto res = EvictBlocksOrThrow(context, tag, alloc_size, &reusable_buffer, "could not allocate block of size %s%s");
+	auto res = EvictBlocksOrThrow(context, tag, alloc_size, &reusable_buffer, "could not allocate block of size ");
 
 	// Create a new buffer and a block to hold the buffer.
 	auto buffer =
@@ -467,7 +468,7 @@ BufferHandle StandardBufferManager::LoadClaimed(const QueryContext &context, std
 	// evict blocks until we have space for the current block
 	std::unique_ptr<FileBuffer> reusable_buffer;
 	auto reservation = EvictBlocksOrThrow(context, block_memory.GetMemoryTag(), block_memory.GetMemoryUsage(),
-	                                      &reusable_buffer, "failed to pin block of size %s%s");
+	                                      &reusable_buffer, "failed to pin block of size ");
 
 	// lock the handle again and repeat the check (in case anybody loaded in the meantime)
 	auto lock = block_memory.GetLock();
@@ -551,7 +552,7 @@ void StandardBufferManager::Unpin(BlockMemory &memory) {
 BlockLoad StandardBufferManager::PrepareLoad(BlockMemory &memory, idx_t block_size) {
 	std::unique_ptr<FileBuffer> reusable_buffer;
 	auto reservation = EvictBlocksOrThrow(QueryContext(), memory.GetMemoryTag(), memory.GetMemoryUsage(),
-	                                      &reusable_buffer, "failed to pin block of size %s%s");
+	                                      &reusable_buffer, "failed to pin block of size ");
 	auto buffer = ConstructManagedBuffer(block_size, 0, std::move(reusable_buffer), memory.GetBufferType());
 	D_ASSERT(buffer->AllocSize() == memory.GetMemoryUsage());
 	return {std::move(buffer), std::move(reservation)};
@@ -915,7 +916,7 @@ void StandardBufferManager::ReserveMemory(idx_t size) {
 		return;
 	}
 	auto reservation = EvictBlocksOrThrow(QueryContext(), MemoryTag::EXTENSION, size, nullptr,
-	                                      "failed to reserve memory data of size %s%s");
+	                                      "failed to reserve memory data of size ");
 	reservation.size = 0;
 }
 
@@ -932,7 +933,7 @@ void StandardBufferManager::FreeReservedMemory(idx_t size) {
 data_ptr_t StandardBufferManager::BufferAllocatorAllocate(PrivateAllocatorData *private_data, idx_t size) {
 	auto &data = private_data->Cast<BufferAllocatorData>();
 	auto reservation = data.manager.EvictBlocksOrThrow(QueryContext(), MemoryTag::ALLOCATOR, size, nullptr,
-	                                                   "failed to allocate data of size %s%s");
+	                                                   "failed to allocate data of size ");
 	// We rely on manual tracking of this one. :(
 	reservation.size = 0;
 	return BlockAllocator::Get(data.manager.db).AllocateData(size);
@@ -954,7 +955,7 @@ data_ptr_t StandardBufferManager::BufferAllocatorRealloc(PrivateAllocatorData *p
 	auto &data = private_data->Cast<BufferAllocatorData>();
 	if (size > old_size) {
 		auto reservation = data.manager.EvictBlocksOrThrow(QueryContext(), MemoryTag::ALLOCATOR, size - old_size,
-		                                                   nullptr, "failed to allocate data of size %s%s");
+		                                                   nullptr, "failed to allocate data of size ");
 		auto result = BlockAllocator::Get(data.manager.db).ReallocateData(pointer, old_size, size);
 		reservation.size = 0;
 		return result;

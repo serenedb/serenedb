@@ -19,14 +19,14 @@
 namespace duckdb {
 struct bignum_t;
 
-template <typename T, typename ExceptionT>
+template <typename T, int SQLSTATE>
 class CheckedInteger;
 
 namespace internal {
 template <typename T>
 struct is_checked_integer : std::false_type {};
-template <typename T, typename ExceptionT>
-struct is_checked_integer<CheckedInteger<T, ExceptionT>> : std::true_type {};
+template <typename T, int SQLSTATE>
+struct is_checked_integer<CheckedInteger<T, SQLSTATE>> : std::true_type {};
 } // namespace internal
 
 //! Returns the PhysicalType for the given type
@@ -123,6 +123,24 @@ bool TypeIsNumber() {
 
 	return std::is_integral<TYPE>() || std::is_floating_point<TYPE>() || std::is_same<TYPE, hugeint_t>() ||
 	       std::is_same<TYPE, uhugeint_t>();
+}
+
+template <class T>
+struct IsDateTimeValue : std::false_type {};
+template <int64_t P, bool Z>
+struct IsDateTimeValue<timestamp_base_t<P, Z>> : std::true_type {};
+template <int64_t P>
+struct IsDateTimeValue<dtime_base_t<P>> : std::true_type {};
+template <>
+struct IsDateTimeValue<date_t> : std::true_type {};
+template <>
+struct IsDateTimeValue<dtime_tz_t> : std::true_type {};
+template <>
+struct IsDateTimeValue<interval_t> : std::true_type {};
+
+template <class T>
+bool TypeIsDateTime() {
+	return IsDateTimeValue<typename std::remove_cv<T>::type>::value;
 }
 
 template <class T>

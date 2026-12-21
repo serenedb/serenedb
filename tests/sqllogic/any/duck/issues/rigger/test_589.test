@@ -6,7 +6,29 @@ show-column-names false
 statement ok
 CREATE TABLE t0(c0 INT);
 
+onlyif duckdb
 statement error
 CREATE INDEX i0 ON t0(rowid, c0);
 ----
 <REGEX>:.*cannot create an index on.*
+
+
+skipif duckdb
+statement error (0A000)
+CREATE INDEX i0 ON t0(rowid, c0);
+----
+db error: ERROR: cannot create an index on the virtual column "rowid"
+
+
+skipif duckdb
+statement error (0A000)
+CREATE INDEX i1 ON t0(ctid);
+----
+<REGEX>:.*cannot create an index on the virtual column.*
+
+
+skipif duckdb
+statement error (0A000)
+CREATE INDEX i3 ON t0(c0) WHERE tableoid > 0;
+----
+<REGEX>:.*cannot create an index on the virtual column.*

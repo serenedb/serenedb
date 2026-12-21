@@ -23,7 +23,10 @@ std::unique_ptr<BoundCastData> StructBoundCastData::BindStructToStructCast(BindC
 
 	auto is_unnamed = target_is_unnamed || source_is_unnamed;
 	if (is_unnamed && source_children.size() != target_children.size()) {
-		throw TypeMismatchException(input.query_location, source, target, "Cannot cast STRUCTs of different size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Type ", source.ToString(), " does not match with ", target.ToString(),
+		                        ". Cannot cast STRUCTs of different size"),
+		                CURSOR_POS(input.query_location));
 	}
 
 	InsertionOrderPreservingMap<idx_t, Identifier, identifier_map_t<idx_t>> target_children_map;
@@ -226,7 +229,10 @@ static bool StructToVarcharCast(Vector &source, Vector &result, idx_t count, Cas
 std::unique_ptr<BoundCastData> StructToMapBoundCastData::BindStructToMapCast(BindCastInput &input, const LogicalType &source,
                                                                         const LogicalType &target) {
 	if (StructType::IsUnnamed(source)) {
-		throw TypeMismatchException(input.query_location, source, target, "Cannot cast unnamed STRUCTs to MAP");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Type ", source.ToString(), " does not match with ", target.ToString(),
+		                        ". Cannot cast unnamed STRUCTs to MAP"),
+		                CURSOR_POS(input.query_location));
 	}
 	// Get a cast function for the keys (struct has varchar keys, map has single-type keys)
 	auto key_cast = input.GetCastFunction(LogicalType::VARCHAR, MapType::KeyType(target));

@@ -118,6 +118,44 @@ id	val	lv
 5	e	e
 
 
+onlyif postgres
+statement error (42P20)
+SELECT sum(x) OVER (GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1), (2)) t(x);
+----
+db error: ERROR: GROUPS mode requires an ORDER BY clause
+
+
+skipif postgres
+query
+SELECT sum(x) OVER (GROUPS BETWEEN 1 PRECEDING AND CURRENT ROW) FROM (VALUES (1), (2)) t(x);
+----
+sum
+3
+3
+
+
+onlyif postgres
+statement error (0A000)
+SELECT first_value(id) OVER (ORDER BY val RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM win_data
+----
+db error: ERROR: RANGE with offset PRECEDING/FOLLOWING is not supported for column type text
+
+
+skipif postgres
+statement error (0A000)
+SELECT first_value(id) OVER (ORDER BY val RANGE BETWEEN 1 PRECEDING AND CURRENT ROW) FROM win_data
+----
+<REGEX>:.*No function matches the given name and argument types '-\(VARCHAR, INTEGER_LITERAL\)'.*
+
+
+query
+SELECT x, sum(x) OVER (PARTITION BY x ORDER BY x RANGE BETWEEN 1 FOLLOWING AND 2 FOLLOWING) FROM (VALUES (1), (2)) t(x) ORDER BY x;
+----
+x	sum
+1	NULL
+2	NULL
+
+
 # Cleanup
 
 statement ok

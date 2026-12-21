@@ -184,7 +184,8 @@ BindResult ExpressionBinder::BindExpression(LambdaExpression &expr, idx_t depth,
                                             optional_ptr<bind_lambda_function_t> bind_lambda_function,
                                             optional_ptr<BindLambdaContext> bind_lambda_context) {
 	if (expr.GetLambdaSyntaxType() == LambdaSyntaxType::LAMBDA_KEYWORD && !bind_lambda_function) {
-		return BindResult("invalid lambda expression");
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid lambda expression"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	}
 
 	if (!bind_lambda_function) {

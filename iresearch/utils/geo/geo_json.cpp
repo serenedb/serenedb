@@ -286,6 +286,7 @@ void ParsePointsImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
   ParseImpl<Validation, true>(array, vertices);
   if (Validation && vertices.empty()) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Invalid MultiPoint, it must contains at least one point."));
   }
 }
@@ -296,6 +297,7 @@ void ParseLineImpl(ondemand::array array, std::vector<S2LatLng>& vertices) {
   RemoveAdjacentDuplicates(vertices);
   if (Validation && vertices.size() < 2) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Invalid LineString,"
               " adjacent vertices must not be identical or antipodal."));
   }
@@ -355,6 +357,7 @@ template<bool Validation>
 void MakeLoopValid(std::vector<S2LatLng>& vertices) noexcept(!Validation) {
   if (Validation && vertices.size() < 4) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("Invalid GeoJson Loop, must have at least 4 vertices"));
   }
   // S2Loop doesn't like duplicates
@@ -538,6 +541,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
   if (json.get_array().get(array) != simdjson::SUCCESS) {
     if constexpr (Validation) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("MultiPolygon should contains at least one Polygon."));
     }
   }
@@ -545,11 +549,13 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
   if (array.count_elements().get(n) != simdjson::SUCCESS) {
     if constexpr (Validation) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("MultiPolygon should contains at least one Polygon."));
     }
   }
   if (Validation && n == 0) [[unlikely]] {
     THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("MultiPolygon should contains at least one Polygon."));
   }
   size_t loop_count = n;
@@ -559,6 +565,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
       ondemand::array polygon;
       if (polygon_element.get_array().get(polygon) != simdjson::SUCCESS) {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Polygon should contains at least one coordinates array."));
       }
       size_t m = 0;
@@ -570,6 +577,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
     }
     if (array.reset().error() != simdjson::SUCCESS) {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("MultiPolygon should contains at least one Polygon."));
     }
   }
@@ -583,6 +591,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
     if (polygon_element.get_array().get(polygon) != simdjson::SUCCESS) {
       if constexpr (Validation) {
         THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
           ERR_MSG("Polygon should contains at least one coordinates array."));
       }
     }
@@ -619,6 +628,7 @@ void ParseMultiPolygonImpl(ondemand::value json, S2Polygon& region,
     S2Error error;
     if (region.FindValidationError(&error)) [[unlikely]] {
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("Invalid Loop in MultiPolygon: ", error.message()));
     }
   }
@@ -721,6 +731,7 @@ void ParseRegionImpl(ondemand::value json, ShapeContainer& region,
     } break;
     default:
       THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
         ERR_MSG("GeoJSON type GeometryCollection is not supported"));
   }
   if constexpr (Validation) {
@@ -797,7 +808,7 @@ void ParseRegion(ondemand::value json, ShapeContainer& region,
     try {
       ParseRegionImpl<true>(json, region, cache, options, encoder);
     } catch (const irs::SqlException& e) {
-      SDB_ASSERT(false, e.message());
+      SDB_ASSERT(false, e.Message());
     }
   } else {
     ParseRegionImpl<false>(json, region, cache, options, encoder);
@@ -830,7 +841,7 @@ void ParseCoordinates(ondemand::value json, ShapeContainer& region,
     try {
       parse();
     } catch (const irs::SqlException& e) {
-      SDB_ASSERT(false, e.message());
+      SDB_ASSERT(false, e.Message());
     }
   } else {
     parse();

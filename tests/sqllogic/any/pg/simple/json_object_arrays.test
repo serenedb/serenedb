@@ -41,8 +41,13 @@ db error: ERROR: mismatched array dimensions
 statement error (2202E) (multidimensional arrays must have array expressions with matching dimensions|array must have two columns)
 SELECT json_object(ARRAY[ARRAY['a', '1'], NULL::text[]]);
 
-statement error (malformed array literal: "\{\{a,1\},\{b\}\}"|array must have two columns)
+skipif postgres
+statement error (2202E) array must have two columns
 SELECT json_object('{{a,1},{b}}');
 
-statement error (malformed array literal: "a"|Type VARCHAR with value 'a' can't be cast to the destination type VARCHAR\[\])
+onlyif postgres
+statement error (22P02) malformed array literal: "\{\{a,1\},\{b\}\}"
+SELECT json_object('{{a,1},{b}}');
+
+statement error (22P02) (malformed array literal: "a"|Type VARCHAR with value 'a' can't be cast to the destination type VARCHAR\[\])
 SELECT json_object('a');

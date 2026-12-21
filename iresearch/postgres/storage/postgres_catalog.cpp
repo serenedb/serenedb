@@ -300,10 +300,12 @@ void PostgresCatalog::RegisterSecretStorage() {
 		}
 
 		// Table does not exist and was requested by user - creating it in this PG catalog
-		std::string create_table_error = secret_storage_table.Create(connection.GetConnection());
+		int create_table_code = 0;
+		std::string create_table_error = secret_storage_table.Create(connection.GetConnection(), create_table_code);
 		if (!create_table_error.empty()) {
-			throw IOException("Error initializing secrets storage table, name: \"%s\" in attached database: \"%s\": %s",
-			                  secret_storage_table.name, attached_database_name, create_table_error);
+			THROW_SQL_ERROR(ERR_CODE(create_table_code),
+			                ERR_MSG("Error initializing secrets storage table, name: \"", secret_storage_table.name,
+			                        "\" in attached database: \"", attached_database_name, "\": ", create_table_error));
 		}
 	}
 
@@ -319,13 +321,12 @@ void PostgresCatalog::RegisterSecretStorage() {
 			auto secret_storage = std::make_unique<PostgresSecretStorage>(secret_storage_name, attached_database_name,
 			                                                       secret_storage_table.name);
 			secret_manager.LoadSecretStorage(std::move(secret_storage));
-		} catch (const InvalidConfigurationException &e) {
-			std::string error = e.what();
-			if (error.find("already registered") != std::string::npos) {
+		} catch (const irs::SqlException &e) {
+			if (e.Error().errcode == ERRCODE_DUPLICATE_OBJECT) {
 				// Storage already exists - this is fine, reuse the existing one
 				return;
 			}
-			if (error.find("tie break score collides") != std::string::npos) {
+			if (e.Message().find("tie break score collides") != std::string::npos) {
 				// Got a tie break offset clash, lets try again, static offset source is incremented
 				// in the constructor of the PostgresSecretStorage.
 				continue;

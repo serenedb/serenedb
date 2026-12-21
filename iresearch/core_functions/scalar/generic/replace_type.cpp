@@ -13,7 +13,7 @@ static std::unique_ptr<Expression> BindReplaceTypeFunction(FunctionBindExpressio
 	const auto &to = input.children[2]->GetReturnType();
 	if (from.id() == LogicalTypeId::UNKNOWN || to.id() == LogicalTypeId::UNKNOWN) {
 		// parameters - unknown return type
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (to.id() == LogicalTypeId::SQLNULL) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),

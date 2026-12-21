@@ -1336,7 +1336,8 @@ Response Fetch(const Request& request, const Options& options) {
   Sink sink{response};
   auto result = Send(request, options, sink);
   if (result.interrupted) {
-    throw duckdb::InterruptException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                    ERR_MSG("canceling statement due to user request"));
   }
   response.status = result.status;
   response.error = std::move(result.error);

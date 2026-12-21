@@ -177,13 +177,17 @@ static void JsonSerializePlanFunction(DataChunk &args, ExpressionState &state, V
 				writer.Boolean(true);
 				// error type and message
 				writer.Key("error_type");
-				writer.String(absl::AsciiStrToLower(Exception::ExceptionTypeToString(error.Type())));
+				writer.String(SqlState(error.Code()).c_str());
 				writer.Key("error_message");
 				writer.String(error.RawMessage().c_str());
 				// add extra info
 				for (auto &entry : error.ExtraInfo()) {
 					writer.Key(entry.first.c_str());
 					writer.String(entry.second.c_str());
+				}
+				if (error.Error().location.IsValid() && !error.ExtraInfo().contains("position")) {
+					writer.Key("position");
+					writer.String(absl::StrCat(error.Error().location.offset).c_str());
 				}
 				writer.EndObject();
 			}

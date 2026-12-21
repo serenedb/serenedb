@@ -479,7 +479,7 @@ constexpr SystemMacro kMacros[] = {
            ']' AS JSON))"},
   {"pg_catalog", "sdb_json_member",
    R"((key, value) AS
-      CASE WHEN key IS NULL THEN error('null value not allowed for object key')
+      CASE WHEN key IS NULL THEN error('null value not allowed for object key', '22004')
            ELSE CAST(to_json(CAST(key AS VARCHAR)) AS VARCHAR) END ||
       ' : ' || sdb_json_value(value))"},
   {"pg_catalog", "json_agg", "(x) AS sdb_json_array(list(x))"},
@@ -500,7 +500,7 @@ constexpr SystemMacro kMacros[] = {
    R"((key, value) AS
       CASE WHEN count(key) <> count(DISTINCT key)
              THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
+                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR), '22030')
            ELSE CAST('{ ' || string_agg(sdb_json_member(key, value), ', ') ||
                      ' }' AS JSON) END)"},
   {"pg_catalog", "json_object_agg_unique_strict",
@@ -508,7 +508,7 @@ constexpr SystemMacro kMacros[] = {
       CASE WHEN count(*) = 0 THEN NULL
            WHEN count(key) <> count(DISTINCT key)
              THEN error('duplicate JSON object key value: ' ||
-                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR))
+                        CAST(to_json(CAST(mode(key) AS VARCHAR)) AS VARCHAR), '22030')
            ELSE CAST('{ ' || coalesce(string_agg(
                   CASE WHEN key IS NULL OR value IS NOT NULL
                        THEN sdb_json_member(key, value) END, ', '), '') ||

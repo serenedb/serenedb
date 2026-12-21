@@ -236,7 +236,7 @@ public:
 	DUCKDB_API std::vector<Identifier> GetNames() const;
 
 	//! Adding does not check the names - this does, once the schema is complete
-	//! @throws InvalidInputException if a name or an alias is declared twice
+	//! Throws if a name or an alias is declared twice
 	DUCKDB_API void Verify() const;
 
 private:
@@ -351,7 +351,7 @@ public:
 	DUCKDB_API auto WithTypedKwargs(Identifier name, const std::function<void(TypedKwargs &)> &configure)
 	    -> FunctionSignature &;
 	//! Adds options to the schema of the "**kwargs" parameter
-	//! @throws InternalException if the signature has no typed "**kwargs" parameter
+	//! @throws an internal error if the signature has no typed "**kwargs" parameter
 	DUCKDB_API auto ExtendTypedKwargs(const std::function<void(TypedKwargs &)> &configure) -> FunctionSignature &;
 
 	//! Returns the index of the parameter a caller can pass by the given name. Skips the variadic parameters and the
@@ -697,7 +697,6 @@ public:
 	}
 
 	//! Get the constant value of an argument.
-	//! Throws ParameterNotResolvedException if unresolved, and BinderException for non-constant arguments.
 	//! When 'accept_null' is false, also throws if the (constant) value is NULL.
 	DUCKDB_API Value GetConstant(idx_t arg_idx, bool accept_null = true) const;
 

@@ -989,6 +989,7 @@ TEST(InverterRejectTest, OffsetWraparoundLeavesLogUntouched) {
   fill(doc0, {"bravo"}, {}, {{0, 400000000u}});
   ASSERT_FALSE(a->InvertBlock(*batch, {{runs}}));
   ASSERT_EQ("the tokenizer produced invalid token offsets", a->Error());
+  ASSERT_EQ(ERRCODE_PROGRAM_LIMIT_EXCEEDED, a->ErrorCode());
   ASSERT_EQ(log_size, a->Log().Size());
   ASSERT_EQ(doc_slots, a->Log().DocTokens().Size());
 

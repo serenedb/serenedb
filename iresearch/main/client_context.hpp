@@ -129,7 +129,7 @@ public:
 public:
 	virtual void ValidateIsolationLevel(TransactionIsolationLevel level) {
 	}
-	virtual bool EmitWarning(const char *message, std::string_view subtype) {
+	virtual bool EmitNotice(irs::pg::NoticeLevel level, irs::pg::SqlErrorData notice) {
 		return false;
 	}
 	virtual void OnSettingChange(const std::string &name, SetScope scope, const Value &previous) {
@@ -224,7 +224,8 @@ public:
 	}
 
 	DUCKDB_API optional_ptr<const StatementProperties> ActiveStatementProperties() const;
-	DUCKDB_API void WarnUser(const std::string &message, std::string_view subtype = {});
+	DUCKDB_API void WarnUser(const std::string &message, int sqlstate = ERRCODE_WARNING);
+	DUCKDB_API void NoticeUser(int sqlstate, const std::string &message);
 
 	DUCKDB_API void CheckFileAccess(const std::string &path, RoleCapability sufficient);
 
@@ -236,7 +237,6 @@ public:
 	//! Suppress all further interrupts for the current query (called after irreversible operations like COMMIT)
 	DUCKDB_API void SuppressInterrupts();
 
-	//! Check for interrupt or timeout, throws InterruptException if triggered
 	DUCKDB_API void InterruptCheck() const;
 	//! Whether InterruptCheck would throw
 	DUCKDB_API bool InterruptPending() const;
@@ -460,7 +460,7 @@ private:
 	                                                                  std::unique_ptr<SQLStatement> statement,
 	                                                                  const QueryParameters &parameters);
 
-	bool ErrorInvalidatesTransaction(ExceptionType type);
+	bool ErrorInvalidatesTransaction(int sqlstate);
 
 private:
 	//! Lock on using the ClientContext in parallel

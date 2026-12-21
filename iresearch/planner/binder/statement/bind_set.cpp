@@ -36,7 +36,7 @@ BoundStatement Binder::Bind(SetVariableStatement &stmt) {
 	std::unique_ptr<LogicalOperator> op;
 	if (stmt.scope != SetScope::VARIABLE) {
 		CheckSetAccess(context, CheckAs(), stmt.name, stmt.scope, "SET LOCAL");
-		ConstantBinder default_binder(*this, context, "SET value");
+		ConstantBinder default_binder(*this, context, "SET value", ERRCODE_SYNTAX_ERROR, ERRCODE_SYNTAX_ERROR);
 		auto bound_value = default_binder.Bind(stmt.value);
 		if (bound_value->HasParameter()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("SET statements cannot have parameters"));

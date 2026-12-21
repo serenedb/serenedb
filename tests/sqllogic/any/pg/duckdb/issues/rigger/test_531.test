@@ -4,11 +4,19 @@
 statement ok
 CREATE TABLE t0(c0 DATE);
 
-# serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (42804)
 INSERT INTO t0 VALUES (-10000000);
 ----
-<REGEX>:.*(column "c0" is of type date but expression is of type integer|Unimplemented type for cast \(INTEGER -> DATE\)).*
+<REGEX>:.*column "c0" is of type date but expression is of type integer.*
+
+
+# serened words this error as DuckDB does
+skipif postgres
+statement error (42846)
+INSERT INTO t0 VALUES (-10000000);
+----
+<REGEX>:.*Unimplemented type for cast \(INTEGER -> DATE\).*
 
 
 # serened words this error as DuckDB does

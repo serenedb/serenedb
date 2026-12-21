@@ -95,8 +95,10 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 		    function.FunctionName() == MATCH_RECOGNIZE_FINAL_MARKER) {
 			// RUNNING and FINAL say how much of a match the call below them reads, and only the
 			// MEASURES binder knows what a match is
-			return BindResult(BinderException::Unsupported(
-			    function, "RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE"));
+			return BindResult(
+			    ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			               ERR_MSG("RUNNING and FINAL are only meaningful in the MEASURES of a MATCH_RECOGNIZE"),
+			               CURSOR_POS(function.GetQueryLocation())));
 		}
 		// binding a function expression requires an extra parameter for macros
 		return BindExpression(function, depth, expr);
@@ -108,8 +110,9 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 	case ExpressionClass::PATTERN:
 		// a row pattern is matched by MATCH_RECOGNIZE rather than evaluated, so it is not an expression
 		// anywhere an expression is expected
-		return BindResult(BinderException::Unsupported(expr_ref, "A row pattern is only meaningful in the PATTERN "
-		                                                         "clause of MATCH_RECOGNIZE"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                             ERR_MSG("A row pattern is only meaningful in the PATTERN clause of MATCH_RECOGNIZE"),
+		                             CURSOR_POS(expr_ref.GetQueryLocation())));
 	case ExpressionClass::OPERATOR:
 		return BindExpression(expr_ref.Cast<OperatorExpression>(), depth);
 	case ExpressionClass::SUBQUERY:
@@ -122,7 +125,7 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 		return BindStar(expr_ref.Cast<StarExpression>(), depth, root_expression);
 	case ExpressionClass::WINDOW:
 		// a binder that does not handle windows itself reports that they are unsupported here
-		return BindUnsupportedExpression(expr_ref, depth, UnsupportedWindowMessage());
+		return BindUnsupportedExpression(expr_ref, depth, ERRCODE_WINDOWING_ERROR, UnsupportedWindowMessage());
 	default:
 		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
 		                             ERR_MSG("Unimplemented expression class in ExpressionBinder::BindExpression: ",
@@ -222,7 +225,7 @@ std::unique_ptr<Expression> ExpressionBinder::Bind(std::unique_ptr<ParsedExpress
 		result = BoundCastExpression::AddCastToType(binder, std::move(result), target_type);
 	} else {
 		if (result->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	}
 	if (result_type) {
@@ -283,7 +286,8 @@ BindResult ExpressionBinder::BindExpressionOrNull(std::unique_ptr<ParsedExpressi
 	return BindResult(std::make_unique<BoundConstantExpression>(Value(LogicalType::SQLNULL)));
 }
 
-BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, const std::string &message) {
+BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, idx_t depth, int sqlstate,
+                                                       const std::string &message) {
 	// we always prefer to throw an error if it occurs in a child expression
 	// since that error might be more descriptive
 	// bind all children
@@ -295,7 +299,8 @@ BindResult ExpressionBinder::BindUnsupportedExpression(ParsedExpression &expr, i
 	if (result.HasError()) {
 		return BindResult(std::move(result));
 	}
-	return BindResult(BinderException::Unsupported(expr, message));
+	return BindResult(
+	    ERROR_DATA(ERR_CODE(sqlstate), ERR_MSG(message), CURSOR_POS(expr.GetQueryLocation())));
 }
 
 bool ExpressionBinder::IsUnnestFunction(const Identifier &function_name) {

@@ -32,7 +32,8 @@ void PostgresUtils::PGConnect(irs::pg::Connection &connection, const std::string
 	try {
 		conninfo = irs::pg::ParseConnInfo(dsn, true);
 	} catch (const irs::SqlException &ex) {
-		throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, ex.message());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+		                ERR_MSG("Unable to connect to Postgres at \"", attach_path, "\": ", ex.Message()));
 	}
 	irs::pg::StartupOptions options;
 	options.oauth_token = PostgresOAuthToken();

@@ -17,10 +17,18 @@ CREATE TABLE t0 ( c1 INT DEFAULT ? );
 
 # error messages for `enable_verification`=(false|true)
 # over the extended protocol the client must bind the ? parameter, and the runner binds none
+skipif pg-wire-extended
+statement error (42P02)
+CREATE TABLE t0 ( c1 INT CHECK (?) );
+----
+<REGEX>:.* were not provided.*
+
+
+onlyif pg-wire-extended
 statement error
 CREATE TABLE t0 ( c1 INT CHECK (?) );
 ----
-<REGEX>:.*( were not provided|expected 1 parameters but got 0).*
+<REGEX>:.*expected 1 parameters but got 0.*
 
 
 statement ok

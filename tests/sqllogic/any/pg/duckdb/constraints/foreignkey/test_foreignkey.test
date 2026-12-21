@@ -119,10 +119,20 @@ statement ok
 ALTER TABLE song RENAME COLUMN songname TO songname_new;
 
 # Cannot change type of the columns that are involved in the foreign key constraint
-statement error
+skipif postgres
+statement error (0A000)
 ALTER TABLE song ALTER COLUMN songartist SET DATA TYPE TEXT;
 
-statement error
+onlyif postgres
+statement error (42804)
+ALTER TABLE song ALTER COLUMN songartist SET DATA TYPE TEXT;
+
+skipif postgres
+statement error (0A000)
+ALTER TABLE album ALTER COLUMN artistid SET DATA TYPE TEXT;
+
+onlyif postgres
+statement error (42804)
 ALTER TABLE album ALTER COLUMN artistid SET DATA TYPE TEXT;
 
 statement ok

@@ -342,7 +342,7 @@ void Binder::BindOwnedBy(const std::vector<Identifier> &path, const Catalog &cat
 	                              EntryLookupInfo(CatalogType::TABLE_ENTRY, QualifiedName::FromCatalogSchema(
 	                                                                            catalog.GetName(), schema_path, table)),
 	                              OnEntryNotFound::RETURN_NULL)) {
-		throw CatalogException::MissingObject(CatalogType::TABLE_ENTRY, table);
+		THROW_SQL_ERROR_FROM_DATA(MissingObjectError(CatalogType::TABLE_ENTRY, table));
 	}
 }
 
@@ -736,13 +736,14 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 
 			ConstantBinder binder(*this, context,
 			                      absl::StrCat("Default value for parameter ",
-			                                   SQLQuotedIdentifier::ToString(param_name)));
+			                                   SQLQuotedIdentifier::ToString(param_name)),
+			                      ERRCODE_UNDEFINED_COLUMN);
 			auto default_expr = param_expr->Copy();
 			auto bound_default = binder.Bind(default_expr);
 			if (!bound_default->IsFoldable()) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG(absl::StrCat("Default value '", param_expr->ToString(), "' for parameter ",
 				                                   SQLQuotedIdentifier::ToString(param_name),
-				                                   " is not a constant expression."));
+				                                   " is not a constant expression.")));
 			}
 
 			auto default_val = ExpressionExecutor::EvaluateScalar(context, *bound_default);
@@ -1013,7 +1014,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		}
 
 		// if we cannot resolve parameters we postpone binding until the macro function is used
-		if (error.HasError() && error.Type() != ExceptionType::PARAMETER_NOT_RESOLVED) {
+		if (error.HasError() && error.Code() != ERRCODE_INDETERMINATE_DATATYPE) {
 			error.Throw();
 		}
 		if (error.HasError() && should_create_dependencies) {

@@ -46,7 +46,9 @@ BindResult BaseSelectBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 		}
 		return BindColumnRef(expr_ptr, depth, root_expression);
 	case ExpressionClass::DEFAULT:
-		return BindResult(BinderException::Unsupported(expr, "SELECT clause cannot contain DEFAULT clause"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                             ERR_MSG("SELECT clause cannot contain DEFAULT clause"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::WINDOW:
 		return BindWindowExpression(expr.Cast<WindowExpression>(), depth);
 	default:

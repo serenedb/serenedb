@@ -1610,7 +1610,13 @@ statement ok
 COPY (SELECT '\x3ff0000000000000'::bytea) TO '${__TEST_DIR__}/geo_bin_short_point.bin' (FORMAT binary);
 
 
-statement error (insufficient data left in message|incorrect binary data format)
+onlyif postgres
+statement error (08P01) insufficient data left in message
+COPY geo_bin_one (p) FROM '${__TEST_DIR__}/geo_bin_short_point.bin' (FORMAT binary);
+
+
+skipif postgres
+statement error (22P03) incorrect binary data format
 COPY geo_bin_one (p) FROM '${__TEST_DIR__}/geo_bin_short_point.bin' (FORMAT binary);
 
 
@@ -1634,7 +1640,13 @@ statement ok
 COPY (SELECT '\x'::bytea) TO '${__TEST_DIR__}/geo_bin_empty_path.bin' (FORMAT binary);
 
 
-statement error (no data left in message|incorrect binary data format)
+onlyif postgres
+statement error (08P01) (no data left in message|incorrect binary data format)
+COPY geo_bin_one (a) FROM '${__TEST_DIR__}/geo_bin_empty_path.bin' (FORMAT binary);
+
+
+skipif postgres
+statement error (22P03) (no data left in message|incorrect binary data format)
 COPY geo_bin_one (a) FROM '${__TEST_DIR__}/geo_bin_empty_path.bin' (FORMAT binary);
 
 
@@ -1642,7 +1654,13 @@ statement ok
 COPY (SELECT '\x010000'::bytea) TO '${__TEST_DIR__}/geo_bin_short_path.bin' (FORMAT binary);
 
 
-statement error (insufficient data left in message|incorrect binary data format)
+onlyif postgres
+statement error (08P01) (insufficient data left in message|incorrect binary data format)
+COPY geo_bin_one (a) FROM '${__TEST_DIR__}/geo_bin_short_path.bin' (FORMAT binary);
+
+
+skipif postgres
+statement error (22P03) (insufficient data left in message|incorrect binary data format)
 COPY geo_bin_one (a) FROM '${__TEST_DIR__}/geo_bin_short_path.bin' (FORMAT binary);
 
 
@@ -1666,5 +1684,11 @@ statement ok
 COPY (SELECT '\x0000000200000000000000000000000000000000'::bytea) TO '${__TEST_DIR__}/geo_bin_missing_point.bin' (FORMAT binary);
 
 
-statement error (insufficient data left in message|incorrect binary data format)
+onlyif postgres
+statement error (08P01) (insufficient data left in message|incorrect binary data format)
+COPY geo_bin_one (g) FROM '${__TEST_DIR__}/geo_bin_missing_point.bin' (FORMAT binary);
+
+
+skipif postgres
+statement error (22P03) (insufficient data left in message|incorrect binary data format)
 COPY geo_bin_one (g) FROM '${__TEST_DIR__}/geo_bin_missing_point.bin' (FORMAT binary);

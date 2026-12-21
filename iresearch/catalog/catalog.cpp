@@ -576,7 +576,7 @@ Catalog::LookupSchemaPath(CatalogTransaction transaction, const EntryLookupInfo 
 		}
 		if (!entry) {
 			if (if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(lookup, "");
+				THROW_SQL_ERROR_FROM_DATA(MissingEntryError(lookup, ""));
 			}
 			return nullptr;
 		}
@@ -652,7 +652,8 @@ static idx_t ListingRank(Catalog &catalog) {
 
 static void LogSkippedListing(ClientContext &context, std::string_view what, const std::exception &ex) {
 	auto message = absl::StrCat("catalog listing skipped ", what, ": ", ErrorData(ex).Message());
-	if (!context.EmitWarning(message.c_str(), {})) {
+	if (!context.EmitNotice(irs::pg::NoticeLevel::Warning,
+	                        SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(message)))) {
 		DUCKDB_LOG_DEBUG(context, message);
 	}
 }
@@ -672,9 +673,10 @@ std::vector<SimilarCatalogEntry> Catalog::SimilarEntriesInSchemas(ClientContext 
 		try {
 			auto transaction = schema.catalog.GetCatalogTransaction(context);
 			entry = schema.GetSimilarEntry(transaction, lookup_info);
-		} catch (const InterruptException &) {
-			throw;
-		} catch (const std::exception &) {
+		} catch (const std::exception &ex) {
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
 			// Suggestions are best effort. Enumerating an attached remote catalog can
 			// fail on its own terms (loading table metadata, starting a transaction),
 			// and that must not replace the caller's "does not exist" with an
@@ -805,9 +807,10 @@ bool IsScalarFunction(CatalogType type) {
 	}
 }
 
-CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context, const Identifier &name) {
+irs::pg::SqlErrorData Catalog::UnrecognizedConfigurationError(ClientContext &context, const Identifier &name) {
 	if (Settings::IsValidCustomName(name.GetIdentifierName())) {
-		return CatalogException::MissingEntry("configuration parameter", name, std::vector<Identifier>());
+		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                      ERR_MSG("unrecognized configuration parameter ", SQLQuotedIdentifier::ToString(name)));
 	}
 	// get a list of all options
 	const auto visible = [&](const Identifier &setting) {
@@ -819,12 +822,18 @@ CatalogException Catalog::UnrecognizedConfigurationError(ClientContext &context,
 			potential_names.push_back(option);
 		}
 	}
-	throw CatalogException::MissingEntry("configuration parameter", name, potential_names);
+	const bool has_suggestions = !potential_names.empty();
+	return SQL_ERROR_DATA(
+	    ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+	    ERR_MSG("unrecognized configuration parameter ", SQLQuotedIdentifier::ToString(name), has_suggestions ? "\n" : "",
+	            has_suggestions ? StringUtil::CandidatesErrorMessage(IdentifiersToStrings(potential_names),
+	                                                                 name.GetIdentifierName(), "Did you mean")
+	                            : std::string()));
 }
 
-CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &retriever,
-                                                      const EntryLookupInfo &lookup_info,
-                                                      const reference_set_t<SchemaCatalogEntry> &schemas) {
+irs::pg::SqlErrorData Catalog::CreateMissingEntryError(CatalogEntryRetriever &retriever,
+                                                       const EntryLookupInfo &lookup_info,
+                                                       const reference_set_t<SchemaCatalogEntry> &schemas) {
 	auto &context = retriever.GetContext();
 	auto entries = SimilarEntriesInSchemas(context, lookup_info, schemas);
 	auto max_schema_count = Settings::Get<CatalogErrorMaxSchemasSetting>(context);
@@ -853,9 +862,10 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		std::vector<std::reference_wrapper<SchemaCatalogEntry>> current_schemas;
 		try {
 			current_schemas = database->GetCatalog().GetSchemas(context);
-		} catch (const InterruptException &) {
-			throw;
-		} catch (const std::exception &) {
+		} catch (const std::exception &ex) {
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
 			continue;
 		}
 		for (auto &current_schema : current_schemas) {
@@ -883,9 +893,10 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 			bool qualify_schema = true;
 			try {
 				FindMinimalQualification(retriever, catalog_name, schema_name, qualify_database, qualify_schema);
-			} catch (const InterruptException &) {
-				throw;
-			} catch (const std::exception &) {
+			} catch (const std::exception &ex) {
+				if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
+					throw;
+				}
 				qualify_database = true;
 				qualify_schema = true;
 			}
@@ -906,7 +917,7 @@ CatalogException Catalog::CreateMissingEntryException(CatalogEntryRetriever &ret
 		did_you_mean = absl::StrJoin(suggestions, " or ");
 	}
 
-	return CatalogException::MissingEntry(lookup_info, did_you_mean);
+	return MissingEntryError(lookup_info, did_you_mean);
 }
 
 enum class SchemaAccess : uint8_t { USABLE, HIDDEN, NO_USAGE };
@@ -1004,16 +1015,10 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 	if (if_not_found == OnEntryNotFound::RETURN_NULL) {
 		return {nullptr, nullptr, ErrorData(), hidden};
 	}
-	// Check if the default database is actually attached. CreateMissingEntryException will throw binder exception
-	// otherwise.
 	if (!GetCatalogEntry(context, retriever.DefaultCatalog())) {
-		auto except = CatalogException("%s with name %s does not exist!",
-		                               CatalogTypeToString(lookup_info.GetCatalogType()), lookup_info.GetEntryName());
-		return {nullptr, nullptr, ErrorData(except)};
-	} else {
-		auto except = CreateMissingEntryException(retriever, lookup_info, schemas);
-		return {nullptr, nullptr, ErrorData(except)};
+		return {nullptr, nullptr, ErrorData(MissingEntryError(lookup_info, ""))};
 	}
+	return {nullptr, nullptr, ErrorData(CreateMissingEntryError(retriever, lookup_info, schemas))};
 }
 
 CatalogEntryLookup Catalog::TryLookupEntryAcrossCatalogs(CatalogEntryRetriever &retriever,
@@ -1286,25 +1291,19 @@ CatalogEntryLookup Catalog::TryLookupEntry(CatalogEntryRetriever &retriever, con
 			}
 		}
 		if (!schema_name.empty()) {
-			auto relation_name = absl::StrCat(schema_name, ".", lookup_info.GetEntryName());
-			auto except =
-			    CatalogException(lookup_info.GetErrorContext(),
-			                     "%s with name \"%s\" does not exist because schema \"%s\" does not exist.",
-			                     CatalogTypeToString(lookup_info.GetCatalogType()), relation_name, schema_name);
-			return {nullptr, nullptr, ErrorData(except)};
+			return {nullptr, nullptr,
+			        ERROR_DATA(ERR_CODE(CatalogTypeUndefinedCode(lookup_info.GetCatalogType())),
+			                   ERR_MSG(CatalogTypeToString(lookup_info.GetCatalogType()), " with name \"", schema_name,
+			                           ".", lookup_info.GetEntryName(), "\" does not exist because schema \"",
+			                           schema_name, "\" does not exist."),
+			                   CURSOR_POS(lookup_info.GetErrorContext().query_location))};
 		}
 	}
 
-	// Check if the default database is actually attached. CreateMissingEntryException will throw binder exception
-	// otherwise.
 	if (!GetCatalogEntry(context, retriever.DefaultCatalog())) {
-		auto except = CatalogException("%s with name %s does not exist!",
-		                               CatalogTypeToString(lookup_info.GetCatalogType()), lookup_info.GetEntryName());
-		return {nullptr, nullptr, ErrorData(except)};
-	} else {
-		auto except = CreateMissingEntryException(retriever, lookup_info, schemas);
-		return {nullptr, nullptr, ErrorData(except)};
+		return {nullptr, nullptr, ErrorData(MissingEntryError(lookup_info, ""))};
 	}
+	return {nullptr, nullptr, ErrorData(CreateMissingEntryError(retriever, lookup_info, schemas))};
 }
 
 CatalogEntryLookup Catalog::TryLookupDefaultTable(CatalogEntryRetriever &retriever, const EntryLookupInfo &lookup_info,
@@ -1384,7 +1383,7 @@ CatalogEntryLookup Catalog::Find(CatalogEntryRetriever &retriever, const EntryLo
 			entry = nullptr;
 		}
 		if (!entry && if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			throw CatalogException::MissingObject(type, lookup_info.GetEntryIdentifier());
+			THROW_SQL_ERROR_FROM_DATA(MissingObjectError(type, lookup_info.GetEntryIdentifier()));
 		}
 		return {nullptr, entry, ErrorData(), hidden};
 	}
@@ -1468,7 +1467,7 @@ CatalogEntryLookup Catalog::FindSchema(CatalogEntryRetriever &retriever, const E
 		auto result = catalog->GetSchema(retriever.GetContext(), schema_lookup, on_not_found);
 		if (result && !retriever.Shows(*result)) {
 			if (on_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException::MissingEntry(schema_lookup, "");
+				THROW_SQL_ERROR_FROM_DATA(MissingEntryError(schema_lookup, ""));
 			}
 			hidden = true;
 			continue;
@@ -1566,11 +1565,12 @@ Catalog::GetAllSchemas(const CatalogEntryRetriever &retriever, bool include_hidd
 				continue;
 			}
 			new_schemas = db.GetCatalog().GetSchemas(context);
-		} catch (const InterruptException &) {
-			throw;
 		} catch (const std::exception &ex) {
-			LogSkippedListing(context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""),
-			                  ex);
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
+			LogSkippedListing(
+			    context, absl::StrCat("database \"", SQLQuotedIdentifier::ToString(database->GetName()), "\""), ex);
 			continue;
 		}
 		for (auto &schema : new_schemas) {
@@ -1606,9 +1606,10 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 	std::vector<std::reference_wrapper<CatalogEntry>> entries;
 	try {
 		schema.Scan(context, type, [&](CatalogEntry &entry) { entries.push_back(entry); });
-	} catch (const InterruptException &) {
-		throw;
 	} catch (const std::exception &ex) {
+		if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
+			throw;
+		}
 		LogSkippedListing(context,
 		                  absl::StrCat("schema \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
 		                               SQLQuotedIdentifier::ToString(schema.name), "\""),
@@ -1622,9 +1623,10 @@ void Catalog::ScanListedEntries(const CatalogEntryRetriever &retriever, SchemaCa
 		}
 		try {
 			callback(entry.get());
-		} catch (const InterruptException &) {
-			throw;
 		} catch (const std::exception &ex) {
+			if (ErrorData(ex).Code() == ERRCODE_QUERY_CANCELED) {
+				throw;
+			}
 			LogSkippedListing(context,
 			                  absl::StrCat("entry \"", SQLQuotedIdentifier::ToString(schema.catalog.GetName()), "\".\"",
 			                               SQLQuotedIdentifier::ToString(schema.name), "\".\"",

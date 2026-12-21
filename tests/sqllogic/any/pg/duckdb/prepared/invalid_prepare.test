@@ -1,11 +1,28 @@
 # description: Test invalid prepare statements
 
 # cannot execute a statement with prepared statement parameters
-statement error
+onlyif postgres
+statement error (42601)
+select ?;
+
+skipif postgres
+skipif pg-wire-extended
+statement error (42P02)
+select ?;
+
+# over the extended protocol the client refuses to send a statement whose parameter has no value
+skipif postgres
+onlyif pg-wire-extended
+statement error expected 1 parameters but got 0
 select ?;
 
 # cannot create a view with prepared statement parameters
-statement error
+onlyif postgres
+statement error (42601)
+create view v1 as select ?;
+
+skipif postgres
+statement error (42P02)
 create view v1 as select ?;
 
 # start with a higher index than 1
@@ -15,11 +32,19 @@ prepare v1 as select $2::int;
 <slt:ignore>could not determine data type of parameter $1<slt:ignore>
 
 
-# serened takes any parameter number and reports $1 without a type: https://github.com/serenedb/serenedb/issues/3629
-statement error
+onlyif postgres
+statement error (42601)
 prepare v1 as select $99999999999999::int;
 ----
-<REGEX>:.*(parameter number too large at or near "\$99999999999999"|could not determine data type of parameter \$1).*
+<REGEX>:.*parameter number too large at or near "\$99999999999999".*
+
+
+# serened takes any parameter number and reports $1 without a type: https://github.com/serenedb/serenedb/issues/3629
+skipif postgres
+statement error (42P18)
+prepare v1 as select $99999999999999::int;
+----
+<REGEX>:.*could not determine data type of parameter \$1.*
 
 
 # cannot cast from varchar to int

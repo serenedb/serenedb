@@ -261,8 +261,10 @@ void LogicalOperator::Verify(ClientContext &context) {
 			options.storage_compatibility = StorageCompatibility::SereneDBLatest();
 
 			BinarySerializer::Serialize(*expressions[expr_idx], stream, options);
-		} catch (NotImplementedException &ex) {
-			// ignore for now (FIXME)
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			continue;
 		}
 		// Rewind the stream
@@ -315,11 +317,12 @@ std::unique_ptr<LogicalOperator> LogicalOperator::Copy(ClientContext &context) c
 		serializer.Begin();
 		this->Serialize(serializer);
 		serializer.End();
-	} catch (NotImplementedException &ex) {
-		ErrorData error(ex);
-		throw NotImplementedException("Logical Operator Copy requires the logical operator and all of its children to "
-		                              "be serializable: " +
-		                              error.RawMessage());
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+			throw;
+		}
+		ErrorData(ex).Throw(
+		    "Logical Operator Copy requires the logical operator and all of its children to be serializable: ");
 	}
 	stream.Rewind();
 	bound_parameter_map_t parameters;

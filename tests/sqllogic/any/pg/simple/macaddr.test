@@ -174,7 +174,13 @@ statement ok
 COPY (SELECT '\x08002b0102'::bytea) TO '${__TEST_DIR__}/mac_five.bin' (FORMAT binary);
 
 
-statement error (no data left in message|incorrect binary data format)
+onlyif postgres
+statement error (08P01) no data left in message
+COPY mac_bin (m) FROM '${__TEST_DIR__}/mac_five.bin' (FORMAT binary);
+
+
+skipif postgres
+statement error (22P03) incorrect binary data format
 COPY mac_bin (m) FROM '${__TEST_DIR__}/mac_five.bin' (FORMAT binary);
 
 
@@ -182,7 +188,13 @@ statement ok
 COPY (SELECT '\x08002b01020304'::bytea) TO '${__TEST_DIR__}/mac_seven.bin' (FORMAT binary);
 
 
-statement error (no data left in message|incorrect binary data format)
+onlyif postgres
+statement error (08P01) (no data left in message|incorrect binary data format)
+COPY mac_one FROM '${__TEST_DIR__}/mac_seven.bin' (FORMAT binary);
+
+
+skipif postgres
+statement error (22P03) (no data left in message|incorrect binary data format)
 COPY mac_one FROM '${__TEST_DIR__}/mac_seven.bin' (FORMAT binary);
 
 

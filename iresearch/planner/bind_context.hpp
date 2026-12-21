@@ -167,7 +167,8 @@ public:
 
 private:
 	void AddBinding(std::unique_ptr<Binding> binding);
-	static std::string AmbiguityException(const BindingAlias &alias, const std::vector<std::reference_wrapper<Binding>> &bindings);
+	static irs::pg::SqlErrorData AmbiguityError(const BindingAlias &alias,
+	                                            const std::vector<std::reference_wrapper<Binding>> &bindings);
 
 public:
 	//! Starts a new top-level FROM item (the operands of an implicit, i.e. comma, cross join). `SELECT *`

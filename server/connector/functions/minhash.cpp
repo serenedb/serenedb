@@ -63,7 +63,7 @@ std::unique_ptr<duckdb::FunctionData> MinHashBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& args = input.GetArguments();
   if (!args[1]->IsFoldable()) {
-    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
                     ERR_MSG("minhash: num_hashes must be a constant"));
   }
   const auto value = input.GetConstant(1);

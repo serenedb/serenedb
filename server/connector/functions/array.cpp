@@ -848,7 +848,8 @@ std::unique_ptr<duckdb::FunctionData> ArrayToStringBind(
   auto& array = input.GetArguments()[0];
   const auto* type = &array->GetReturnType();
   if (type->id() == duckdb::LogicalTypeId::UNKNOWN) {
-    throw duckdb::ParameterNotResolvedException();
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+                    ERR_MSG("Parameter types could not be resolved"));
   }
   size_t depth = 0;
   while (const auto* element = ElementOf(*type)) {

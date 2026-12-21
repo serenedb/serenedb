@@ -13,9 +13,10 @@ BindResult WhereBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_p
 	auto &expr = *expr_ptr;
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::DEFAULT:
-		return BindUnsupportedExpression(expr, depth, "WHERE clause cannot contain DEFAULT clause");
+		return BindUnsupportedExpression(expr, depth, ERRCODE_SYNTAX_ERROR, "WHERE clause cannot contain DEFAULT clause");
 	case ExpressionClass::WINDOW:
-		return BindUnsupportedExpression(expr, depth, "WHERE clause cannot contain window functions!");
+		return BindUnsupportedExpression(expr, depth, ERRCODE_WINDOWING_ERROR,
+		                                 "WHERE clause cannot contain window functions!");
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}

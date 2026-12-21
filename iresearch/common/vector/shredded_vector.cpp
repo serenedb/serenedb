@@ -59,11 +59,13 @@ bool ShreddedVectorBuffer::TrySerialize(Serializer &serializer, const LogicalTyp
 buffer_ptr<VectorBuffer> ShreddedVectorBuffer::Deserialize(Deserializer &deserializer, const LogicalType &type,
                                                            idx_t count) {
 	if (type.id() != LogicalTypeId::VARIANT) {
-		throw SerializationException("Shredded vectors can only be deserialized as VARIANT vectors");
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+		                ERR_MSG("Shredded vectors can only be deserialized as VARIANT vectors"));
 	}
 	auto shredded_type = deserializer.ReadProperty<LogicalType>(91, "shredded_type");
 	if (shredded_type.id() != LogicalTypeId::STRUCT || StructType::GetChildCount(shredded_type) != 2) {
-		throw SerializationException("Shredded vector data must be a struct with two children");
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+		                ERR_MSG("Shredded vector data must be a struct with two children"));
 	}
 	Vector shredded_data(shredded_type, MaxValue<idx_t>(count, STANDARD_VECTOR_SIZE));
 	deserializer.ReadObject(92, "shredded_data", [&](Deserializer &obj) { shredded_data.Deserialize(obj, count); });

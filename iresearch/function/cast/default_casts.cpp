@@ -79,15 +79,14 @@ bool DefaultCasts::NopCast(Vector &source, Vector &result, idx_t count, CastPara
 	return true;
 }
 
-void HandleCastError::AssignError(std::string_view error_message, CastParameters &parameters,
-                                  std::string_view error_subtype) {
+void HandleCastError::AssignError(std::string_view error_message, CastParameters &parameters, int sqlstate) {
 	AssignError(error_message, parameters.error_message, parameters.cast_source, parameters.query_location,
-	            error_subtype);
+	            sqlstate);
 }
 
 void HandleCastError::AssignError(std::string_view error_message, std::string *error_message_ptr,
                                   optional_ptr<const Expression> cast_source, QueryLocation error_location,
-                                  std::string_view error_subtype) {
+                                  int sqlstate) {
 	std::string_view column_prefix;
 	std::string_view column;
 	if (cast_source && cast_source->HasAlias()) {
@@ -95,11 +94,7 @@ void HandleCastError::AssignError(std::string_view error_message, std::string *e
 		column = cast_source->GetAlias().GetIdentifierName();
 	}
 	if (!error_message_ptr) {
-		if (error_subtype.empty()) {
-			throw ConversionException(error_location, absl::StrCat(error_message, column_prefix, column));
-		}
-		throw ConversionException(Exception::InitializeExtraInfo(error_subtype, error_location),
-		                          absl::StrCat(error_message, column_prefix, column));
+		THROW_SQL_ERROR(ERR_CODE(sqlstate), ERR_MSG(error_message, column_prefix, column), CURSOR_POS(error_location));
 	}
 	if (error_message_ptr->empty()) {
 		*error_message_ptr = absl::StrCat(error_message, column_prefix, column);
@@ -108,7 +103,7 @@ void HandleCastError::AssignError(std::string_view error_message, std::string *e
 
 namespace {
 
-std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separator) {
+int StringToDecimalSqlstate(string_t input, char decimal_separator) {
 	std::string_view text(input.GetData(), input.GetSize());
 	while (!text.empty() && absl::ascii_isspace(text.front())) {
 		text.remove_prefix(1);
@@ -117,18 +112,18 @@ std::string_view StringToDecimalErrorSubtype(string_t input, char decimal_separa
 		text.remove_suffix(1);
 	}
 	if (absl::EqualsIgnoreCase(text, "nan")) {
-		return HandleCastError::FEATURE_NOT_SUPPORTED;
+		return ERRCODE_FEATURE_NOT_SUPPORTED;
 	}
 	if (!text.empty() && (text.front() == '+' || text.front() == '-')) {
 		text.remove_prefix(1);
 	}
 	if (absl::EqualsIgnoreCase(text, "infinity") || absl::EqualsIgnoreCase(text, "inf")) {
-		return HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE;
+		return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
 	}
 	if (TextParse::DecimalSyntax(input.GetData(), input.GetSize(), decimal_separator)) {
-		return HandleCastError::NUMERIC_VALUE_OUT_OF_RANGE;
+		return ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE;
 	}
-	return std::string_view();
+	return ERRCODE_INVALID_TEXT_REPRESENTATION;
 }
 
 } // namespace
@@ -138,14 +133,16 @@ void HandleCastError::AssignStringToDecimalError(string_t input, uint8_t width, 
 	const auto error = absl::StrCat("Could not convert string \"", input.AsView(), "\" to DECIMAL(", width, ",",
 	                                scale, ")");
 	AssignError(error, parameters,
-	            parameters.error_message ? std::string_view() : StringToDecimalErrorSubtype(input, decimal_separator));
+	            parameters.error_message ? ERRCODE_INVALID_TEXT_REPRESENTATION
+	                                     : StringToDecimalSqlstate(input, decimal_separator));
 }
 
 // NULL cast only works if all values in source are NULL, otherwise an unimplemented cast exception is thrown
 bool DefaultCasts::TryVectorNullCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
 	bool success = true;
 	if (VectorOperations::HasNotNull(source)) {
-		HandleCastError::AssignError(TryCast::UnimplementedCastMessage(source.GetType(), result.GetType()), parameters);
+		HandleCastError::AssignError(TryCast::UnimplementedCastMessage(source.GetType(), result.GetType()), parameters,
+		                             ERRCODE_CANNOT_COERCE);
 		success = false;
 	}
 	ConstantVector::SetNull(result, count_t(count));

@@ -78,8 +78,10 @@ public:
 
 	void ExecuteTask() override {
 		if (context.IsInterrupted()) {
-			result->SetError(ErrorData(InterruptException()));
-			throw InterruptException();
+			ErrorData error(SQL_ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+			                               ERR_MSG("canceling statement due to user request")));
+			result->SetError(error);
+			error.Throw();
 		}
 		try {
 			result->SetResult(request.Execute(context, catalog));
@@ -93,7 +95,7 @@ public:
 	}
 
 	void Cancel() override {
-		result->SetError(ErrorData(ExceptionType::INTERRUPT, "Iceberg catalog request was cancelled"));
+		result->SetError(ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request")));
 	}
 
 	std::string TaskType() const override {

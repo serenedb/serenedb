@@ -88,21 +88,45 @@ SELECT '02:30:00+04xx'::TIMETZ;
 
 
 # as above
-statement error
+onlyif postgres
+statement error (22009)
 SELECT '02:30:00+2000'::TIMETZ;
 ----
-<REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+2000".*
+<REGEX>:.*time zone displacement out of range: "02:30:00\+2000".*
+
+
+skipif postgres
+statement error (22007)
+SELECT '02:30:00+2000'::TIMETZ;
+----
+<REGEX>:.*time field value out of range: "02:30:00\+2000".*
 
 
 # as above
-statement error
+onlyif postgres
+statement error (22009)
+SELECT '02:30:00+20:xx'::TIMETZ;
+----
+<REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+20:xx".*
+
+
+skipif postgres
+statement error (22007)
 SELECT '02:30:00+20:xx'::TIMETZ;
 ----
 <REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+20:xx".*
 
 
 # as above
-statement error
+onlyif postgres
+statement error (22009)
+SELECT '02:30:00+20:45:xx'::TIMETZ;
+----
+<REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+20:45:xx".*
+
+
+skipif postgres
+statement error (22007)
 SELECT '02:30:00+20:45:xx'::TIMETZ;
 ----
 <REGEX>:.*(time zone displacement out of range|time field value out of range): "02:30:00\+20:45:xx".*

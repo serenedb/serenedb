@@ -231,7 +231,10 @@ Credentials Container() {
       !file.empty()) {
     auto token = cloud::ReadFile(file);
     if (!token) {
-      Fail(absl::StrCat("Could not read the AWS token file \"", file, "\""));
+      const int error = errno;
+      THROW_SQL_ERROR(
+        ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+        ERR_MSG("Could not read the AWS token file \"", file, "\""));
     }
     authorization = Trim(*token);
   }
@@ -303,8 +306,10 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
                         std::string_view profile, const http::Proxy& proxy) {
   auto token = cloud::ReadFile(std::string{token_file});
   if (!token) {
-    Fail(absl::StrCat("Could not read the AWS web identity token file \"",
-                      token_file, "\""));
+    const int error = errno;
+    THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+                    ERR_MSG("Could not read the AWS web identity token file \"",
+                            token_file, "\""));
   }
   const auto endpoint = StsEndpoint(region, profile);
   const auto url = absl::StrCat(
@@ -926,10 +931,13 @@ std::optional<Credentials> Provider::Fetch() {
       if (credentials) {
         return credentials;
       }
-    } catch (const duckdb::InvalidInputException&) {
-      throw;
-    } catch (const duckdb::InvalidConfigurationException&) {
-      throw;
+    } catch (const irs::SqlException& ex) {
+      if (ex.Error().errcode == ERRCODE_INVALID_PARAMETER_VALUE) {
+        throw;
+      }
+      if (!failure) {
+        failure = std::current_exception();
+      }
     } catch (...) {
       if (!failure) {
         failure = std::current_exception();

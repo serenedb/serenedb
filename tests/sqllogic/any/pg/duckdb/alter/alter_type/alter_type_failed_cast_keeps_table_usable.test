@@ -7,7 +7,12 @@ statement ok
 INSERT INTO t VALUES ('not a number')
 
 # the rewrite fails on the cast
-statement error
+skipif postgres
+statement error (22P02)
+ALTER TABLE t ALTER COLUMN v SET DATA TYPE INTEGER
+
+onlyif postgres
+statement error (42804)
 ALTER TABLE t ALTER COLUMN v SET DATA TYPE INTEGER
 
 # the table must still be usable: the failed alter must not leave it marked altered

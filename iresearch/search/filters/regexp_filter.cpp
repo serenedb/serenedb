@@ -30,6 +30,7 @@ namespace irs {
 QueryBuilder::ptr ByRegexp::PrepareSegment(const SegmentView&,
                                            const PrepareContext&) const {
   THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("ByRegexp must be lowered by the optimizer before prepare"));
 }
 

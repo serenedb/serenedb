@@ -36,7 +36,7 @@ SELECT count(*) FROM sdb_external_resources();
 statement error (42883)
 SELECT name, type, managed, state, reference FROM sdb_external_resources(discover := true) ORDER BY reference;
 ----
-db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Catalog Error: Table Function with name mock_list does not exist!
+db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Table Function with name mock_list does not exist!
 
 
 # Register one of the discovered resources locally (same handle).
@@ -54,7 +54,7 @@ local_d1	mock@disc	t
 statement error (42883)
 SELECT name, type, managed, state, reference FROM sdb_external_resources(discover := true) ORDER BY managed DESC;
 ----
-db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Catalog Error: Table Function with name mock_list does not exist!
+db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Table Function with name mock_list does not exist!
 
 
 # A type without a list callback contributes nothing to discovery (no error).
@@ -64,7 +64,7 @@ CALL register_external_resource_type('nolist@disc', kind := 'catalog', create_fu
 statement error (42883)
 SELECT count(*) FROM sdb_external_resources(discover := true);
 ----
-db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Catalog Error: Table Function with name mock_list does not exist!
+db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Table Function with name mock_list does not exist!
 
 
 # Dedup is scoped per type: a second type reporting the same handle 'd1' is a different resource, so it is
@@ -79,7 +79,7 @@ CALL register_external_resource_type('other@disc', kind := 'catalog', create_fun
 statement error (42883)
 SELECT name, type, managed, state, reference FROM sdb_external_resources(discover := true) ORDER BY type, reference;
 ----
-db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Catalog Error: Table Function with name mock_list does not exist!
+db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Table Function with name mock_list does not exist!
 
 
 # Registering that handle under the second type too makes both managed, independently of each other.
@@ -89,4 +89,4 @@ CALL register_external_resource('other@disc', 'other_d1', MAP {'id': 'd1'});
 statement error (42883)
 SELECT name, type, managed FROM sdb_external_resources(discover := true) ORDER BY type, name;
 ----
-db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Catalog Error: Table Function with name mock_list does not exist!
+db error: ERROR: external resource discovery for type "mock@disc": the list callback "mock_list" failed: Table Function with name mock_list does not exist!

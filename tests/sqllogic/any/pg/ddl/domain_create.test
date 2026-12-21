@@ -120,7 +120,12 @@ SELECT f_dom_bad();
 
 # A type cannot be defined as a domain: it would drop the constraints of the domain.
 
-statement error
+onlyif postgres
+statement error (42601)
+CREATE TYPE t_dom_alias AS d_fn;
+
+skipif postgres
+statement error (42809)
 CREATE TYPE t_dom_alias AS d_fn;
 
 onlyif serenedb

@@ -258,7 +258,7 @@ static std::unique_ptr<FunctionData> JSONCreateBindParams(BindScalarFunctionInpu
 	for (idx_t i = 0; i < arguments.size(); i++) {
 		auto &type = arguments[i]->GetReturnType();
 		if (arguments[i]->HasParameter()) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		} else if (object && i % 2 == 0) {
 			if (type != LogicalType::VARCHAR) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
@@ -302,10 +302,14 @@ static std::unique_ptr<FunctionData> ArrayToJSONBind(BindScalarFunctionInput &in
 	}
 	auto arg_id = arguments[0]->GetReturnType().id();
 	if (arguments[0]->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (arg_id != LogicalTypeId::LIST && arg_id != LogicalTypeId::ARRAY && arg_id != LogicalTypeId::SQLNULL) {
-		throw BinderException("array_to_json() argument type must be LIST or ARRAY");
+		THROW_SQL_ERROR(ERR_CODE(ExpressionBinder::GetExpressionReturnType(*arguments[0]).id() ==
+		                                 LogicalTypeId::STRING_LITERAL
+		                             ? ERRCODE_DATATYPE_MISMATCH
+		                             : ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("array_to_json() argument type must be LIST or ARRAY"));
 	}
 	return JSONCreateBindParams(input, false);
 }
@@ -317,7 +321,7 @@ static std::unique_ptr<FunctionData> RowToJSONBind(BindScalarFunctionInput &inpu
 	}
 	auto arg_id = arguments[0]->GetReturnType().id();
 	if (arguments[0]->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (arg_id == LogicalTypeId::TUPLE) {
 		auto &children = StructType::GetChildTypes(arguments[0]->GetReturnType());
@@ -337,7 +341,7 @@ static std::unique_ptr<FunctionData> RowToJSONBind(BindScalarFunctionInput &inpu
 static bool BindJSONCopyFormat(ClientContext &context, Expression &argument, const std::string &name, std::string &format_string,
                                StrfTimeFormat &format) {
 	if (argument.HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	if (!argument.IsFoldable()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),

@@ -288,7 +288,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 			LogicalType return_type;
 			switch (child_type.id()) {
 			case LogicalTypeId::UNKNOWN:
-				throw ParameterNotResolvedException();
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 			case LogicalTypeId::LIST:
 				return_type = ListType::GetChildType(child_type);
 				break;
@@ -334,7 +334,7 @@ BindResult UnnestBinder::Bind(FunctionExpression &function, idx_t depth, bool ro
 
 	switch (child_type.id()) {
 	case LogicalTypeId::UNKNOWN:
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	case LogicalTypeId::LIST:
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE:

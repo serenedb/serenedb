@@ -77,11 +77,23 @@ rolconnlimit
 -1
 
 
-statement error (syntax error|invalid connection limit)
+skipif postgres
+statement error (22023) invalid connection limit
 ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 0x8000_0000;
 
 
-statement error (syntax error|invalid connection limit)
+onlyif postgres
+statement error (42601) syntax error
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 0x8000_0000;
+
+
+skipif postgres
+statement error (22023) invalid connection limit
+ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 1.5;
+
+
+onlyif postgres
+statement error (42601) syntax error
 ALTER ROLE rarcl_vedernikoff CONNECTION LIMIT 1.5;
 
 

@@ -161,10 +161,30 @@ std::unique_ptr<ParsedExpression> ColumnQualifier::QualifyColumnName(const Parse
 
 	// it's not, find candidates and error
 	if (report_errors) {
-		auto similar_bindings = binder.bind_context.GetSimilarBindings(column_name);
-		error = ErrorData(BinderException::ColumnNotFound(column_name, similar_bindings));
+		error = ColumnNotFound(column_name, binder.bind_context.GetSimilarBindings(column_name));
 	}
 	return nullptr;
+}
+
+ErrorData ColumnQualifier::ColumnNotFound(const Identifier &name, const std::vector<Identifier> &candidates,
+                                          QueryLocation location) {
+	ErrorData result =
+	    candidates.empty()
+	        ? ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                     ERR_MSG("Referenced column \"", name.GetIdentifierName(),
+	                             "\" was not found because the FROM clause is missing"),
+	                     CURSOR_POS(location))
+	        : ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                     ERR_MSG("Referenced column \"", name.GetIdentifierName(), "\" not found in FROM clause!",
+	                             StringUtil::CandidatesMessage(IdentifiersToStrings(candidates), "Candidate bindings")),
+	                     CURSOR_POS(location));
+	auto &extra_info = result.ExtraInfo();
+	extra_info["error_subtype"] = "COLUMN_NOT_FOUND";
+	extra_info["name"] = name.GetIdentifierName();
+	if (!candidates.empty()) {
+		extra_info["candidates"] = absl::StrJoin(candidates, ",", IdentifierNameFormatter());
+	}
+	return result;
 }
 
 void ColumnQualifier::QualifyColumnNames(std::unique_ptr<ParsedExpression> &expr, std::vector<identifier_set_t> &lambda_params,

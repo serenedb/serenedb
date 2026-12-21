@@ -1,0 +1,36 @@
+hash-threshold 100
+
+control substitution on
+
+statement ok
+SET VARIABLE copy_target = '${__TEST_DIR__}/copy_to_target_expression.csv';
+
+statement count 3
+COPY (SELECT * FROM range(3) t(i)) TO (getvariable('copy_target'));
+
+query
+SELECT count(*) AS rows FROM read_csv('${__TEST_DIR__}/copy_to_target_expression.csv');
+----
+rows
+3
+
+statement error (42804)
+COPY (SELECT 1 AS a) TO (1 + 1);
+----
+db error: ERROR: Unsupported parameter type for filename: expected e.g. TARGET 'file.parquet'
+
+
+statement error (42601)
+COPY (SELECT 1 AS a) TO (NULL::VARCHAR);
+----
+db error: ERROR: NULL is not supported as a valid option for COPY option "filename"
+
+
+statement ok
+CREATE TABLE copy_where (x INT);
+
+
+statement error (42601)
+COPY copy_where TO '${__TEST_DIR__}/copy_where.csv' WHERE x > 1;
+----
+db error: ERROR: WHERE clause not allowed with COPY TO

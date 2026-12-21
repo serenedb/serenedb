@@ -161,11 +161,11 @@ class Upload::PartTask final : public duckdb::BaseExecutorTask {
 
   void Cancel() final {
     try {
-      _upload.Latch(duckdb::ErrorData{duckdb::IOException(
-                      "Upload of part %llu of \"%s\" was dropped before it ran",
-                      static_cast<unsigned long long>(_part.number),
-                      _upload._store->Display(_upload._key))},
-                    false);
+      _upload.Latch(
+        ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED),
+                   ERR_MSG("Upload of part ", _part.number, " of \"",
+                           _upload._store->Display(_upload._key),
+                           "\" was dropped before it ran")));
     } catch (...) {
     }
     _upload.FinishBackground();
@@ -214,9 +214,10 @@ void Upload::Throw(const Failure& failure) {
   if (!failure.abort) {
     failure.primary->Throw();
   }
-  throw duckdb::Exception(failure.primary->ExtraInfo(), failure.primary->Type(),
-                          failure.primary->RawMessage() + "\n\nAdditionally, " +
-                            failure.abort->RawMessage());
+  auto data = failure.primary->Error();
+  absl::StrAppend(&data.errmsg, "\n\nAdditionally, ",
+                  failure.abort->RawMessage());
+  THROW_SQL_ERROR_FROM_DATA(std::move(data));
 }
 
 void Upload::AwaitFailed() noexcept {
@@ -304,8 +305,9 @@ std::unique_ptr<Upload::Buffered> Upload::BeginFinalize(bool& done) {
   return result;
 }
 
-void Upload::LatchLocked(std::shared_ptr<const duckdb::ErrorData> error,
-                         bool ambiguous) {
+void Upload::LatchLocked(std::shared_ptr<const duckdb::ErrorData> error) {
+  const bool ambiguous =
+    error->Code() == ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN;
   if (!_failure.primary) {
     _failure.primary = std::move(error);
     _ambiguous = ambiguous;
@@ -318,10 +320,10 @@ void Upload::LatchLocked(std::shared_ptr<const duckdb::ErrorData> error,
   }
 }
 
-void Upload::Latch(duckdb::ErrorData error, bool ambiguous) {
+void Upload::Latch(duckdb::ErrorData error) {
   auto stored = std::make_shared<const duckdb::ErrorData>(std::move(error));
   absl::MutexLock lock{&_mutex};
-  LatchLocked(std::move(stored), ambiguous);
+  LatchLocked(std::move(stored));
 }
 
 std::string Upload::ClaimCleanup() {
@@ -344,9 +346,11 @@ void Upload::RunCleanup(const std::string& upload) noexcept {
     _store->UploadAbort(_key, upload);
   } catch (std::exception& ex) {
     duckdb::ErrorData data{ex};
-    error = std::make_shared<const duckdb::ErrorData>(
-      data.Type(), "Failed to abort the multipart upload of \"" +
-                     _store->Display(_key) + "\": " + data.RawMessage());
+    auto abort = data.Error();
+    abort.errmsg =
+      absl::StrCat("Failed to abort the multipart upload of \"",
+                   _store->Display(_key), "\": ", data.RawMessage());
+    error = std::make_shared<const duckdb::ErrorData>(std::move(abort));
   } catch (...) {
   }
   absl::MutexLock lock{&_mutex};
@@ -388,8 +392,8 @@ void Upload::Release() {
   Throw(failure);
 }
 
-void Upload::Fail(duckdb::ErrorData error, bool ambiguous) {
-  Latch(std::move(error), ambiguous);
+void Upload::Fail(duckdb::ErrorData error) {
+  Latch(std::move(error));
   Release();
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
                   ERR_MSG("A failed upload did not rethrow its error"));
@@ -499,10 +503,10 @@ std::vector<Upload::Part> Upload::Prepare(
     if (_failure.primary) {
       failure = _failure;
     } else if (location != _next_offset) {
-      throw duckdb::IOException(
-        "Writes must be sequential: expected offset %llu, got %llu",
-        static_cast<unsigned long long>(_next_offset),
-        static_cast<unsigned long long>(location));
+      const auto expected = _next_offset;
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Writes must be sequential: expected offset ",
+                              expected, ", got ", location));
     } else if (size > _config.max_file_size - _next_offset) {
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                       ERR_MSG("Upload exceeds the configured maximum file "
@@ -596,15 +600,11 @@ std::string Upload::EnsureStarted() {
   std::string upload;
   try {
     upload = _store->UploadBegin(_key, _config.checksum, _config.exclusive);
-  } catch (AmbiguousUpload& ex) {
-    absl::MutexLock lock{&_mutex};
-    _start = Start::Failed;
-    LatchLocked(std::make_shared<const duckdb::ErrorData>(ex), true);
-    throw;
   } catch (std::exception& ex) {
+    auto error = std::make_shared<const duckdb::ErrorData>(ex);
     absl::MutexLock lock{&_mutex};
     _start = Start::Failed;
-    LatchLocked(std::make_shared<const duckdb::ErrorData>(ex), false);
+    LatchLocked(std::move(error));
     throw;
   }
   absl::MutexLock lock{&_mutex};
@@ -711,10 +711,8 @@ void Upload::SendInBackground(Part& part) noexcept {
   try {
     try {
       Send(part);
-    } catch (AmbiguousUpload& ex) {
-      Latch(duckdb::ErrorData{ex}, true);
     } catch (std::exception& ex) {
-      Latch(duckdb::ErrorData{ex}, false);
+      Latch(duckdb::ErrorData{ex});
     }
   } catch (...) {
   }
@@ -773,12 +771,9 @@ Upload::Claim Upload::Write(duckdb::const_data_ptr_t data, uint64_t size,
       }
     }
     return claim;
-  } catch (AmbiguousUpload& ex) {
-    claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, true);
   } catch (std::exception& ex) {
     claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, false);
+    Fail(duckdb::ErrorData{ex});
   }
 }
 
@@ -813,12 +808,9 @@ std::string Upload::Commit() {
     }
     claim.Finish();
     return etag;
-  } catch (AmbiguousUpload& ex) {
-    claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, true);
   } catch (std::exception& ex) {
     claim._upload = nullptr;
-    Fail(duckdb::ErrorData{ex}, false);
+    Fail(duckdb::ErrorData{ex});
   }
 }
 
@@ -858,10 +850,8 @@ std::string Upload::Finalize() {
     --_operations;
     _lifecycle = Lifecycle::Finalized;
     return etag;
-  } catch (AmbiguousUpload& ex) {
-    Fail(duckdb::ErrorData{ex}, true);
   } catch (std::exception& ex) {
-    Fail(duckdb::ErrorData{ex}, false);
+    Fail(duckdb::ErrorData{ex});
   }
 }
 

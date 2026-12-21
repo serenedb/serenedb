@@ -51,7 +51,7 @@ static std::unique_ptr<FunctionData> BindGetTypeFunction(BindScalarFunctionInput
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->HasParameter()) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 	bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
 	return nullptr;

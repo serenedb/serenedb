@@ -213,7 +213,9 @@ TEST_F(AwsCredentialsTest, RunsTheCredentialProcess) {
   try {
     Fetch({.chain = "process", .profile = "broken"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode,
+              ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "nope")) << error.what();
   }
 }
@@ -297,7 +299,8 @@ TEST_F(AwsCredentialsTest, AsksTheContainerEndpoint) {
   try {
     Fetch({.chain = "container"});
     FAIL();
-  } catch (const duckdb::InvalidConfigurationException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode, ERRCODE_INVALID_PARAMETER_VALUE);
     EXPECT_TRUE(absl::StrContains(error.what(), "AWS_CONTAINER_CREDENTIALS"));
   }
   env.Set("AWS_CONTAINER_CREDENTIALS_FULL_URI", server.Url("/v2/creds"));
@@ -309,6 +312,8 @@ TEST_F(AwsCredentialsTest, AsksTheContainerEndpoint) {
   EXPECT_EQ(credentials->session_token, "ecs-token");
   EXPECT_EQ(Fetch({.chain = "container"})->access_key_id, "ecs-key");
   EXPECT_EQ(calls.load(), 2);
+  env.Set("AWS_CONTAINER_AUTHORIZATION_TOKEN_FILE", home.Path("missing"));
+  ASSERT_SQL_ERROR(Fetch({.chain = "container"}), ERRCODE_UNDEFINED_FILE);
 }
 
 TEST_F(AwsCredentialsTest, AsksTheInstanceMetadataServiceWithASessionToken) {
@@ -389,7 +394,9 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   try {
     Fetch({.chain = "config", .profile = "loop"});
     FAIL();
-  } catch (const duckdb::IOException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode,
+              ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION);
     EXPECT_TRUE(absl::StrContains(error.what(), "too many roles"));
   }
   try {
@@ -397,7 +404,8 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
            .profile = "mid",
            .assume_role_arn = "arn:aws:iam::1:role/other"});
     FAIL();
-  } catch (const duckdb::InvalidInputException& error) {
+  } catch (const irs::SqlException& error) {
+    EXPECT_EQ(error.Error().errcode, ERRCODE_INVALID_PARAMETER_VALUE);
     EXPECT_TRUE(absl::StrContains(error.what(), "Ambiguous role arn"));
   }
   env.Set("AWS_ACCESS_KEY_ID", "key-env");
@@ -412,8 +420,9 @@ TEST_F(AwsCredentialsTest, ChainsAssumedRoles) {
   EXPECT_EQ(credentials->access_key_id, "key-direct");
   ASSERT_EQ(requests.size(), 1);
   EXPECT_TRUE(requests[0].starts_with("direct by key-env/")) << requests[0];
-  EXPECT_THROW(Fetch({.chain = "sts"}), duckdb::InvalidConfigurationException);
-  EXPECT_THROW(Fetch({.chain = "env;nonsense"}), duckdb::InvalidInputException);
+  ASSERT_SQL_ERROR(Fetch({.chain = "sts"}), ERRCODE_INVALID_PARAMETER_VALUE);
+  ASSERT_SQL_ERROR(Fetch({.chain = "env;nonsense"}),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
   EXPECT_EQ(Fetch({.chain = " env ; config "})->access_key_id, "key-env");
 }
 
@@ -442,6 +451,9 @@ TEST_F(AwsCredentialsTest, ExchangesAWebIdentityToken) {
   env.Unset("AWS_WEB_IDENTITY_TOKEN_FILE");
   EXPECT_EQ(Fetch({.chain = "config", .profile = "federated"})->access_key_id,
             "web-key");
+  env.Set("AWS_ROLE_ARN", "arn:aws:iam::1:role/pod");
+  env.Set("AWS_WEB_IDENTITY_TOKEN_FILE", home.Path("missing"));
+  ASSERT_SQL_ERROR(Fetch({.chain = "web_identity"}), ERRCODE_UNDEFINED_FILE);
 }
 
 TEST_F(AwsCredentialsTest, RefreshesTheSsoTokenAndGetsRoleCredentials) {
@@ -627,8 +639,8 @@ TEST(RefreshingTest, CachesRefreshesEarlyAndBacksOff) {
 
   Counter failing;
   failing.fail = true;
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
-  EXPECT_THROW(failing.Current(), duckdb::IOException);
+  EXPECT_THROW(failing.Current(), irs::SqlException);
+  EXPECT_THROW(failing.Current(), irs::SqlException);
   EXPECT_EQ(failing.fetches.load(), 1);
 
   Counter absent;

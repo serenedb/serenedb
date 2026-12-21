@@ -1,0 +1,10 @@
+control substitution on
+
+statement ok
+COPY (SELECT (1900 + i % 201)::INTEGER AS y FROM range(3000) t(i)) TO '${__TEST_DIR__}/dictionary_function_fallback.parquet' (FORMAT parquet);
+
+query
+SELECT y, count(*) AS n FROM parquet_scan('${__TEST_DIR__}/dictionary_function_fallback.parquet') WHERE y = 2000 GROUP BY y;
+----
+y	n
+2000	15

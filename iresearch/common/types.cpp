@@ -972,7 +972,7 @@ LogicalType LogicalType::NormalizeType(const LogicalType &type) {
 	case LogicalTypeId::INTEGER_LITERAL:
 		return IntegerLiteral::GetType(type);
 	case LogicalTypeId::UNKNOWN:
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	default:
 		return type;
 	}
@@ -1328,15 +1328,15 @@ LogicalType LogicalType::Deserialize(Deserializer &deserializer) {
 	if (info_type == LogicalTypeInfoType::DECIMAL_TYPE_INFO) {
 		auto &decimal_info = type_info->Cast<DecimalTypeInfo>();
 		if (!Decimal::IsValidWidthScale(decimal_info.width, decimal_info.scale)) {
-			throw SerializationException("Failed to deserialize type: invalid DECIMAL(%d, %d)", decimal_info.width,
-			                             decimal_info.scale);
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Failed to deserialize type: invalid DECIMAL(", decimal_info.width, ", ",
+			                        decimal_info.scale, ")"));
 		}
 	}
 	LogicalType result(id, std::move(type_info));
 	if (info_type != LogicalTypeInfoType::INVALID_TYPE_INFO && info_type != LogicalTypeInfoType::GENERIC_TYPE_INFO &&
 	    !result.HasParameters()) {
-		throw SerializationException("Failed to deserialize type %s: type info %s does not match the type",
-		                             magic_enum::enum_name(id), magic_enum::enum_name(info_type));
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Failed to deserialize type ", magic_enum::enum_name(id), ": type info ",
+		                        magic_enum::enum_name(info_type), " does not match the type"));
 	}
 	return result;
 }
@@ -1979,8 +1979,11 @@ LogicalType UnboundType::TryParseAndDefaultBind(const std::string &type_str) {
 		ColumnList list = Parser::GetBuiltinParser().ParseColumnList(absl::StrCat("dummy ", type_str));
 		auto unbound = list.GetColumn(LogicalIndex(0)).Type();
 		return TryDefaultBind(unbound);
-	} catch (const std::runtime_error &e) {
-		throw InvalidInputException("Could not parse type string '%s'", type_str);
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_SYNTAX_ERROR) {
+			throw;
+		}
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Could not parse type string '", type_str, "'"));
 	}
 }
 
@@ -2006,8 +2009,8 @@ static LogicalType TryDefaultBindTypeExpression(const ParsedExpression &expr) {
 			bound_args.emplace_back(arg->GetAlias().GetIdentifierName(), const_expr.GetLiteral().ToValue());
 		} break;
 		default:
-			throw InvalidInputException("Cannot default bind unbound type with non-type, non-expression parameter");
-			break;
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Cannot default bind unbound type with non-type, non-expression parameter"));
 		}
 	}
 

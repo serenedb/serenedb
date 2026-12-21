@@ -1,4 +1,9 @@
 # description: Coverage for wrong vector size
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT DISTINCT OPERATOR ( / ) + ARRAY [ ] :: INTERVAL SECONDS [9] [ ] :: NCHAR ARRAY :: FLOAT ;
+
+onlyif postgres
+statement error (42601)
 SELECT DISTINCT OPERATOR ( / ) + ARRAY [ ] :: INTERVAL SECONDS [9] [ ] :: NCHAR ARRAY :: FLOAT ;

@@ -381,9 +381,12 @@ bool JSONGeometry::FromGeoJSON(const JSONNode *val, string_t &result, Vector &re
 		const string_t wkb(buffer.data(), NumericCast<uint32_t>(buffer.size()));
 		// Let the core geometry code validate and normalize what we produced
 		return Geometry::FromBinary(wkb, result, StringVector::GetStringHeap(result_vector), true);
-	} catch (InvalidInputException &ex) {
-		ErrorData error_data(ex);
-		error = error_data.RawMessage();
+	} catch (const irs::SqlException &ex) {
+		const auto code = ex.Error().errcode;
+		if (code != ERRCODE_INVALID_TEXT_REPRESENTATION && code != ERRCODE_INVALID_BINARY_REPRESENTATION) {
+			throw;
+		}
+		error = ex.Message();
 		return false;
 	}
 }

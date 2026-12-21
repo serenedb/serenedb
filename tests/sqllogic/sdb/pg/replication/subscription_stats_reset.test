@@ -1,0 +1,8 @@
+statement error (22023)
+SELECT pg_stat_reset_subscription_stats(0);
+----
+db error: ERROR: invalid subscription OID 0
+
+
+statement ok
+SELECT pg_stat_reset_subscription_stats(NULL);

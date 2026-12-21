@@ -142,26 +142,27 @@ def test_json_error(shell):
     test = agent_shell(shell).statement("SELECT foo FROM (SELECT 1 AS bar)")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Binder"')
-    result.check_stderr('"exception_message":"Referenced column \\"foo\\" not found in FROM clause!')
+    result.check_stderr('"sqlstate":"42703"')
+    result.check_stderr('"message":"Referenced column \\"foo\\" not found in FROM clause!')
     result.check_stderr('"position":"7"')
     # the LINE/caret block is gone, and so is the candidates field (the message already lists them)
     assert "LINE 1" not in result.stderr
     assert "^^^" not in result.stderr
     assert '"candidates"' not in result.stderr
+    assert "exception_type" not in result.stderr
 
 def test_json_parser_error(shell):
     test = agent_shell(shell).statement("SELEC 1")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Parser"')
+    result.check_stderr('"sqlstate":"42601"')
 
 def test_json_shell_error(shell):
     # errors raised by the shell itself (not the engine) are JSON too
     test = agent_shell(shell).statement(".nonsense")
     result = test.run()
-    result.check_stderr('"exception_type":"Invalid Input"')
-    result.check_stderr('"exception_message":"Unknown Command Error: Unrecognized command \'nonsense\'')
+    result.check_stderr('"message":"Unknown Command Error: Unrecognized command \'nonsense\'')
+    assert "exception_type" not in result.stderr
 
 def test_error_without_agent(shell):
     test = ShellTest(shell).statement("SELECT foo FROM (SELECT 1 AS bar)")
@@ -455,15 +456,15 @@ def test_timeout_is_a_json_error(shell):
     )
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"INTERRUPT"')
-    result.check_stderr("Query exceeded maximum execution time")
+    result.check_stderr('"sqlstate":"57014"')
+    result.check_stderr("canceling statement due to statement timeout")
 
 def test_streamed_error_is_reported(shell):
     # an error raised while the result streams (after the header went out) is reported, not swallowed
     test = agent_shell(shell).statement("SELECT (1 / (r - 5))::INTEGER AS x FROM range(10) t(r)")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Divide by Zero"')
+    result.check_stderr('"sqlstate":"22012"')
     assert "rows" not in result.stdout
 
 def test_exit_hint_after_failure(shell):
@@ -492,14 +493,14 @@ def test_no_exit_hint_in_agent_mode(shell):
     test = agent_shell(shell).statement("SELEC 1")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr('"exception_type":"Parser"')
+    result.check_stderr('"sqlstate":"42601"')
     assert "hint:" not in result.stderr
 
 def test_streamed_error_without_agent(shell):
     test = ShellTest(shell).add_argument("-csv").statement("SELECT (1 / (r - 5))::INTEGER AS x FROM range(10) t(r)")
     result = test.run()
     assert result.status_code == 1
-    result.check_stderr("Divide by Zero Error")
+    result.check_stderr("ERROR 22012: Division by zero")
 
 def test_agent_mode_environment_on(shell):
     # SDB_AGENT_MODE=1 forces agent mode without any agent marker

@@ -86,8 +86,6 @@ static bool IsValidDollarQuotedStringTagSubsequentChar(const unsigned char &c) {
 	return IsValidDollarQuotedStringTagFirstChar(c) || (c >= '0' && c <= '9');
 }
 
-//! Throw a ParserException if `query` contains invalid UTF-8, so the tokenizer never reads past
-//! bad bytes (a bad-byte query can otherwise recurse the tokenizer — see ossfuzz clusterfuzz-test-24).
 static UnicodeType ValidateUTF8Query(std::string_view query) {
 	UnicodeInvalidReason reason = UnicodeInvalidReason::INVALID_UNICODE;
 	size_t invalid_pos = 0;
@@ -97,8 +95,8 @@ static UnicodeType ValidateUTF8Query(std::string_view query) {
 	}
 	const char *reason_str =
 	    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte sequence mismatch" : "invalid unicode";
-	throw ParserException::SyntaxError(query, absl::StrCat("Invalid UTF-8 in query (", reason_str, ")"),
-	                                   optional_idx(NumericCast<idx_t>(invalid_pos)));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+	                ERR_MSG("Invalid UTF-8 in query (", reason_str, ")"), CURSOR_POS(QueryLocation(invalid_pos, 0)));
 }
 
 // This function strips unicode space characters from the query and replaces them with regular spaces

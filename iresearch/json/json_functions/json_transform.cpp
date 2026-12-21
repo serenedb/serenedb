@@ -499,7 +499,7 @@ static bool JSONToAnyCast(Vector &source, Vector &result, idx_t count, CastParam
 
 	auto success = TransformFunctionInternal(source, count, result, lstate, options);
 	if (!success) {
-		HandleCastError::AssignError(options.error_message, parameters);
+		HandleCastError::AssignError(options.error_message, parameters, lstate.decoder->FirstErrorSqlstate());
 	}
 	return success;
 }

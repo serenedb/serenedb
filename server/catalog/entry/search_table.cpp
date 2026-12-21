@@ -326,7 +326,7 @@ void CheckCompressionLevel(std::string_view column_name,
                                      std::string_view codec,
                                      const duckdb::LogicalType& column_type,
                                      duckdb::PhysicalType physical) {
-  THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                   ERR_MSG("Can't compress column \"", column_name,
                           "\" with type '", column_type.ToString(),
                           "' (physical: ", magic_enum::enum_name(physical),

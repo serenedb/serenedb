@@ -2073,7 +2073,8 @@ static int64_t TransformParameterNumber(ParseResult &parse_result, const char *s
 		            __builtin_add_overflow(param_number, c - '0', &param_number);
 	}
 	if (overflow || param_number <= 0) {
-		throw ParserException("Parameter numbers must be greater than 0");
+		THROW_SQL_ERROR(ERR_CODE(overflow ? ERRCODE_SYNTAX_ERROR : ERRCODE_UNDEFINED_PARAMETER),
+		                ERR_MSG("Parameter numbers must be greater than 0"));
 	}
 	return param_number;
 }

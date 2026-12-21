@@ -263,11 +263,9 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 			continue;
 		}
 		const auto &input = entry.GetValue();
-		INET_IPAddress inet;
-		try {
-			inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
-			            : ipaddress_from_string(input.GetData(), input.GetSize());
-		} catch (const std::exception &) {
+		const auto inet = CIDR ? cidr_from_string(input.GetData(), input.GetSize())
+		                       : ipaddress_from_string(input.GetData(), input.GetSize());
+		if (inet.type == INET_IP_ADDRESS_INVALID) {
 			HandleCastError::AssignError(
 			    absl::StrCat("invalid input syntax for type ", CIDR ? "cidr" : "inet", ": \"", input.AsView(), "\""),
 			    parameters);
@@ -278,8 +276,8 @@ static bool TextToInet(Vector &text, idx_t count, optional_ptr<const SelectionVe
 		if (CIDR && ipaddress_has_host_bits(&inet)) {
 			const auto message = absl::StrCat("invalid cidr value: \"", input.AsView(), "\"");
 			if (!parameters.error_message) {
-				throw Exception({{"detail", "Value has bits set to right of mask."}}, ExceptionType::CONVERSION,
-				                message);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(message),
+				                ERR_DETAIL("Value has bits set to right of mask."));
 			}
 			HandleCastError::AssignError(message, parameters);
 			out.SetNull(row);

@@ -6,9 +6,12 @@ control substitution on
 
 # Unsupported types
 
-foreach datatype ANY HASH POINTER
+statement error (42601)
+SELECT HASH(NULL::ANY);
 
-statement error
+foreach datatype HASH POINTER
+
+statement error (42704)
 SELECT HASH(NULL::${datatype});
 
 endloop

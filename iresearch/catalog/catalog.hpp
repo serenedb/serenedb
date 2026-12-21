@@ -626,7 +626,7 @@ public:
 
 	virtual void Verify();
 
-	static CatalogException UnrecognizedConfigurationError(ClientContext &context, const Identifier &name);
+	static irs::pg::SqlErrorData UnrecognizedConfigurationError(ClientContext &context, const Identifier &name);
 
 	//! Called when the catalog is detached
 	DUCKDB_API virtual void OnDetach(ClientContext &context);
@@ -679,10 +679,10 @@ private:
 	static CatalogEntryLookup TryLookupDefaultSchema(CatalogEntryRetriever &retriever,
 	                                                 const EntryLookupInfo &lookup_info);
 
-	//! Return an exception with did-you-mean suggestion.
-	static CatalogException CreateMissingEntryException(CatalogEntryRetriever &retriever,
-	                                                    const EntryLookupInfo &lookup_info,
-	                                                    const reference_set_t<SchemaCatalogEntry> &schemas);
+	//! Return an error with did-you-mean suggestion.
+	static irs::pg::SqlErrorData CreateMissingEntryError(CatalogEntryRetriever &retriever,
+	                                                     const EntryLookupInfo &lookup_info,
+	                                                     const reference_set_t<SchemaCatalogEntry> &schemas);
 
 	//! Return the close entry name, the distance and the belonging schema.
 	static std::vector<SimilarCatalogEntry> SimilarEntriesInSchemas(ClientContext &context,

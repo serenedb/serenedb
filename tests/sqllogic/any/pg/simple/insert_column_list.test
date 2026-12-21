@@ -102,7 +102,12 @@ statement error (42601) (INSERT has more target columns than expressions|expecte
 INSERT INTO icl_v (i, j) VALUES (7) ON CONFLICT (i) DO UPDATE SET j = 0;
 
 
-statement error (cannot insert a non-DEFAULT value into column "g"|table "icl_v" has 2 columns but 3 values were supplied)
+onlyif postgres
+statement error (428C9) cannot insert a non-DEFAULT value into column "g"
+INSERT INTO icl_v SELECT 7, 8, 9 ON CONFLICT (i) DO UPDATE SET j = 0;
+
+skipif postgres
+statement error (42601) table "icl_v" has 2 columns but 3 values were supplied
 INSERT INTO icl_v SELECT 7, 8, 9 ON CONFLICT (i) DO UPDATE SET j = 0;
 
 

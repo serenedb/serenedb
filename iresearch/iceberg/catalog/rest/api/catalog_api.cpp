@@ -30,16 +30,18 @@ void CommitResult::Throw(const std::string &url) const {
 	if (success) {
 		return;
 	}
-	// Throw HTTPException so the status lands in ExtraInfo()["status_code"] for commit-state classification.
 	if (error_) {
 		auto error_copy = error_->Copy();
 		error_copy._error.stack = std::vector<std::string>();
-		throw HTTPException(
-		    *this, "Request to '%s' returned a non-200 status code (%s). \n message: %s\n type: %s\n reason: %s\n", url,
-		    magic_enum::enum_name(ToHTTPStatusCode(status)), error_copy._error.message, error_copy._error.type, reason);
+		THROW_SQL_ERROR(ERR_HTTP_STATUS(status),
+		                ERR_MSG("Request to '", url, "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(status)), "). \n message: ",
+		                        error_copy._error.message, "\n type: ", error_copy._error.type, "\n reason: ", reason,
+		                        "\n"));
 	}
-	throw HTTPException(*this, "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s", url,
-	                    magic_enum::enum_name(ToHTTPStatusCode(status)), reason, body);
+	THROW_SQL_ERROR(ERR_HTTP_STATUS(status),
+	                ERR_MSG("Request to '", url, "' returned a non-200 status code (",
+	                        magic_enum::enum_name(ToHTTPStatusCode(status)), "), with reason: ", reason, ", body: ", body));
 }
 
 std::vector<std::string> IRCAPI::ParseSchemaName(const std::string &namespace_name) {
@@ -61,9 +63,9 @@ std::vector<std::string> IRCAPI::ParseSchemaName(const std::string &namespace_na
 	D_ASSERT(!response.Success());
 
 	const auto reason = HTTPStatusMessage(ToHTTPStatusCode(response.status));
-	throw HTTPException(int(response.status), response.body, response.headers, reason,
-	                    "%s request to endpoint '%s' returned an error response (HTTP %n). Reason: %s", method, url,
-	                    int(response.status), reason);
+	THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+	                ERR_MSG(method, " request to endpoint '", url, "' returned an error response (HTTP ",
+	                        response.status, "). Reason: ", reason));
 }
 
 static IRCEntryLookupStatus CheckVerificationResponse(ClientContext &context, uint16_t status) {
@@ -480,9 +482,10 @@ void IRCAPI::CommitTableDelete(ClientContext &context, IcebergCatalog &catalog, 
 	auto response = catalog.auth_handler->Request(irs::http::Method::Delete, context, url_builder, headers);
 	// Glue/S3Tables follow spec and return 204, apache/iceberg-rest-fixture docker image returns 200
 	if (response.status != 204 && response.status != 200) {
-		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
-		                    response.body);
+		THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 	}
 }
 
@@ -498,9 +501,10 @@ void IRCAPI::CommitTableRename(ClientContext &context, IcebergCatalog &catalog, 
 	auto response = catalog.auth_handler->Request(irs::http::Method::Post, context, url_builder, headers, body);
 	// Glue/S3Tables follow spec and return 204, apache/iceberg-rest-fixture docker image returns 200
 	if (response.status != 204 && response.status != 200) {
-		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
-		                    response.body);
+		THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 	}
 }
 
@@ -513,9 +517,10 @@ void IRCAPI::CommitNamespaceCreate(ClientContext &context, IcebergCatalog &catal
 	ICUtils::LogPostBody(context, url_builder, body);
 	auto response = catalog.auth_handler->Request(irs::http::Method::Post, context, url_builder, headers, body);
 	if (response.status != 200) {
-		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
-		                    response.body);
+		THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 	}
 }
 
@@ -531,9 +536,10 @@ void IRCAPI::CommitNamespaceDrop(ClientContext &context, IcebergCatalog &catalog
 	auto response = catalog.auth_handler->Request(irs::http::Method::Delete, context, url_builder, headers, body);
 	// Glue/S3Tables follow spec and return 204, apache/iceberg-rest-fixture docker image returns 200
 	if (response.status != 204 && response.status != 200) {
-		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
-		                    response.body);
+		THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 	}
 }
 
@@ -554,9 +560,10 @@ void IRCAPI::CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCata
 	headers.Insert("Content-Type", "application/json");
 	auto response = catalog.auth_handler->Request(irs::http::Method::Post, context, url_builder, headers, body);
 	if (response.status != 200) {
-		throw HTTPException(int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)),
-		                    response.body);
+		THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 	}
 }
 
@@ -583,19 +590,21 @@ rest_api_objects::LoadTableResult IRCAPI::CommitNewTable(ClientContext &context,
 		auto response =
 		    catalog.auth_handler->Request(irs::http::Method::Post, context, url_builder, headers, create_table_json);
 		if (response.status != 200) {
-			throw HTTPException(
-			    int(response.status), response.body, response.headers, HTTPStatusMessage(ToHTTPStatusCode(response.status)), "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-			    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+			THROW_SQL_ERROR(ERR_HTTP_STATUS(response.status),
+			                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+			                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+			                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 		}
 		auto doc = ICUtils::APIResultToDoc(response.body);
 		auto root = doc->GetRoot();
 		auto load_table_result = rest_api_objects::LoadTableResult::FromJSON(root);
 		return load_table_result;
-	} catch (const HTTPException &) {
-		// Non-200 already classified by HTTP status; rethrow so the status survives.
-		throw;
 	} catch (const std::exception &e) {
-		throw InvalidConfigurationException("Request to '%s' failed: %s", url_builder.GetURLEncoded(), e.what());
+		const ErrorData error(e);
+		if (error.Error().http_status != 0) {
+			throw;
+		}
+		error.Throw(absl::StrCat("Request to '", url_builder.GetURLEncoded(), "' failed: "));
 	}
 }
 
@@ -748,10 +757,10 @@ rest_api_objects::CatalogConfig IRCAPI::GetCatalogConfig(ClientContext &context,
 	irs::http::HeaderMap headers;
 	auto response = catalog.auth_handler->Request(irs::http::Method::Get, context, url_builder, headers, body);
 	if (response.status != 200) {
-		// Attach-time config read (not a commit path), so this keeps InvalidConfigurationException.
-		throw InvalidConfigurationException("Request to '%s' returned a non-200 status code (%s), with reason: %s",
-		                                    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)),
-		                                    HTTPStatusMessage(ToHTTPStatusCode(response.status)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status))));
 	}
 	auto doc = ICUtils::APIResultToDoc(response.body);
 	auto root = doc->GetRoot();

@@ -484,7 +484,7 @@ void DateBinFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                         ERR_MSG("interval out of range"));
       }
       if (stride_us <= 0) {
-        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
                         ERR_MSG("stride must be greater than zero"));
       }
       int64_t diff = 0;
@@ -1071,7 +1071,8 @@ std::unique_ptr<duckdb::FunctionData> ClampBind(
   }
   switch (type.id()) {
     case duckdb::LogicalTypeId::UNKNOWN:
-      throw duckdb::ParameterNotResolvedException();
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+                      ERR_MSG("Parameter types could not be resolved"));
     case duckdb::LogicalTypeId::INTEGER_LITERAL:
       type = duckdb::IntegerLiteral::GetType(type);
       break;

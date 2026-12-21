@@ -361,9 +361,10 @@ void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
 	absl::MutexLock l_lock(limit_lock);
 	// try to evict until the limit is reached
 	if (!EvictBlocks(QueryContext(), MemoryTag::EXTENSION, 0, limit).success) {
-		throw OutOfMemoryException(
-		    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
-		    exception_postscript);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Failed to change memory limit to ", limit,
+		                        ": could not free up enough memory for the new limit", exception_postscript, "\n\n",
+		                        OUT_OF_MEMORY_HINT));
 	}
 	idx_t old_limit = maximum_memory;
 	// set the global maximum memory to the new limit if successful
@@ -372,9 +373,10 @@ void BufferPool::SetLimit(idx_t limit, const char *exception_postscript) {
 	if (!EvictBlocks(QueryContext(), MemoryTag::EXTENSION, 0, limit).success) {
 		// failed: go back to old limit
 		maximum_memory = old_limit;
-		throw OutOfMemoryException(
-		    "Failed to change memory limit to %lld: could not free up enough memory for the new limit%s", limit,
-		    exception_postscript);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Failed to change memory limit to ", limit,
+		                        ": could not free up enough memory for the new limit", exception_postscript, "\n\n",
+		                        OUT_OF_MEMORY_HINT));
 	}
 	block_allocator.FlushAll();
 }

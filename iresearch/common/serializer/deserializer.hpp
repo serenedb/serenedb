@@ -82,6 +82,7 @@ public:
 
 public:
 	virtual bool CanDeserializeProperty(const field_id_t field_id, const char *tag) = 0;
+	virtual int CorruptInputCode() const = 0;
 
 	// Read into an existing value
 	template <typename T>

@@ -4,9 +4,19 @@ control substitution on
 
 loop i 0 2
 
+skipif postgres
+statement maybe (22P04) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4496/crashes/case_0.csv', auto_detect=false, buffer_size=42, columns={'json': 'JSON'}, delim=NULL, rejects_limit=658694493994253607, store_rejects=true);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4496/crashes/case_0.csv', auto_detect=false, buffer_size=42, columns={'json': 'JSON'}, delim=NULL, rejects_limit=658694493994253607, store_rejects=true);
 
+skipif postgres
+statement maybe (22P04) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4496/crashes/case_1.csv', auto_detect=false, buffer_size=42, columns={'json': 'JSON'}, delim=NULL, rejects_limit=658694493994253607, store_rejects=true);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4496/crashes/case_1.csv', auto_detect=false, buffer_size=42, columns={'json': 'JSON'}, delim=NULL, rejects_limit=658694493994253607, store_rejects=true);
 

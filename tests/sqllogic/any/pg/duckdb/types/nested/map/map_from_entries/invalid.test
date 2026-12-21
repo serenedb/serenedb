@@ -17,11 +17,21 @@ statement error (42883)
 select MAP_FROM_ENTRIES(ARRAY[(1, 'x', 'extra'), (2, 'y', 'extra')]);
 
 # Structs inside the ARRAY have different amounts of fields
-statement error
+skipif postgres
+statement error (42804)
+SELECT MAP_FROM_ENTRIES(ARRAY[(1, 'x'), (2, 'y', 'extra')]);
+
+onlyif postgres
+statement error (42883)
 SELECT MAP_FROM_ENTRIES(ARRAY[(1, 'x'), (2, 'y', 'extra')]);
 
 #Keys cant be NULL
-statement error
+skipif postgres
+statement error (22004)
+SELECT MAP_FROM_ENTRIES(ARRAY[(NULL, 2), ([3,4], 4)]);
+
+onlyif postgres
+statement error (42601)
 SELECT MAP_FROM_ENTRIES(ARRAY[(NULL, 2), ([3,4], 4)]);
 
 ##Keys have to be unique

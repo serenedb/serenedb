@@ -401,14 +401,14 @@ LogicalType BindGeometryType(BindLogicalTypeInput &input) {
 			return LogicalType::GEOMETRY();
 		}
 
-		throw BinderException(
-		    input.GetLocation(0),
-		    "Encountered unrecognized coordinate system '%s' when trying to create GEOMETRY type\n"
-		    "The coordinate system definition may be incomplete or invalid. Your options are as follows:\n"
-		    "* Provide a full coordinate system definition in e.g. \"PROJJSON\" or \"WKT2\" format\n"
-		    "* Set the 'ignore_unknown_crs' configuration option to drop the coordinate system from the resulting "
-		    "geometry type and make this error go away",
-		    crs);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		    ERR_MSG("Encountered unrecognized coordinate system '", crs,
+		            "' when trying to create GEOMETRY type\nThe coordinate system definition may be incomplete or "
+		            "invalid. Your options are as follows:\n* Provide a full coordinate system definition in e.g. "
+		            "\"PROJJSON\" or \"WKT2\" format\n* Set the 'ignore_unknown_crs' configuration option to drop the "
+		            "coordinate system from the resulting geometry type and make this error go away"),
+		    CURSOR_POS(input.GetLocation(0)));
 	}
 
 	return LogicalType::GEOMETRY(crs_result->GetDefinition());

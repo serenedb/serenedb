@@ -37,10 +37,20 @@ CREATE TABLE enums (e mood[])
 
 # Non-list type
 
-statement error
+skipif postgres
+statement error (42804)
 SELECT list_zip('')
 
-statement error
+onlyif postgres
+statement error (42883)
+SELECT list_zip('')
+
+skipif postgres
+statement error (42804)
+SELECT list_zip(3, 4)
+
+onlyif postgres
+statement error (42883)
 SELECT list_zip(3, 4)
 
 statement error (42883)

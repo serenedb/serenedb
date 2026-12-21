@@ -36,8 +36,6 @@ using duckdb::optional_ptr;
 using duckdb::SQLIdentifier;
 using duckdb::SQLString;
 struct ShellState;
-using duckdb::InternalException;
-using duckdb::InvalidInputException;
 struct Prompt;
 struct ShellProgressBar;
 struct PagerState;

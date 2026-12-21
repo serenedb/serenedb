@@ -90,7 +90,8 @@ SourceResultType PhysicalDrop::GetDataInternal(ExecutionContext &context, DataCh
 			DeallocateAll(context.client);
 		} else if (!ClientData::Get(context.client).prepared_statements.erase(name) &&
 		           info->if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			throw CatalogException::MissingPreparedStatement(name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PSTATEMENT),
+			                ERR_MSG("prepared statement \"", name.GetIdentifierName(), "\" does not exist"));
 		}
 		break;
 	}

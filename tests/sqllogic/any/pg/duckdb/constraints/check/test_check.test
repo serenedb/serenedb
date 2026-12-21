@@ -58,7 +58,12 @@ CREATE TABLE integers3(i INTEGER CHECK(k < 10), j INTEGER)
 statement error (42703)
 CREATE TABLE integers3(i INTEGER CHECK(integers3.k < 10), j INTEGER)
 
-statement error
+skipif postgres
+statement error (42809)
+CREATE TABLE integers3(i INTEGER CHECK(integers2.i < 10), j INTEGER)
+
+onlyif postgres
+statement error (42P01)
 CREATE TABLE integers3(i INTEGER CHECK(integers2.i < 10), j INTEGER)
 
 statement ok

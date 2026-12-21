@@ -367,6 +367,7 @@ Filter::ptr MakeLevenshteinFilter(const FieldTarget& target,
 QueryBuilder::ptr ByEditDistance::PrepareSegment(const SegmentView&,
                                                  const PrepareContext&) const {
   THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INTERNAL_ERROR),
     ERR_MSG("ByEditDistance must be lowered by the optimizer before prepare"));
 }
 

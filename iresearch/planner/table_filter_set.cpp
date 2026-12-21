@@ -57,7 +57,8 @@ bool TableFilterSet::HasFilter(ProjectionIndex col_idx) const {
 const TableFilter &TableFilterSet::GetFilterByColumnIndex(ProjectionIndex col_idx) const {
 	auto filter = TryGetFilterByColumnIndex(col_idx);
 	if (!filter) {
-		throw InternalException("Table filter set does not have a filter for column idx %d", col_idx);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Table filter set does not have a filter for column idx ", col_idx.GetIndex()));
 	}
 	return *filter;
 }
@@ -77,7 +78,8 @@ optional_ptr<const TableFilter> TableFilterSet::TryGetFilterByColumnIndex(Projec
 TableFilter &TableFilterSet::GetFilterByColumnIndexMutable(ProjectionIndex col_idx) {
 	auto filter = TryGetFilterByColumnIndexMutable(col_idx);
 	if (!filter) {
-		throw InternalException("Table filter set does not have a filter for column idx %d", col_idx);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Table filter set does not have a filter for column idx ", col_idx.GetIndex()));
 	}
 	return *filter;
 }

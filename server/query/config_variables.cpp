@@ -284,11 +284,13 @@ void NoOverwrite(duckdb::ClientContext& ctx, duckdb::SetScope,
   if (equal) {
     return;
   }
-  ConnectionContext::Get(ctx).AddNotice(SQL_ERROR_DATA(
-    ERR_CODE(ERRCODE_WARNING),
-    ERR_MSG(
-      "parameter \"", kName,
-      "\" is accepted for compatibility but is not enforced by serened")));
+  ConnectionContext::Get(ctx).AddNotice(
+    irs::pg::NoticeLevel::Warning,
+    SQL_ERROR_DATA(
+      ERR_CODE(ERRCODE_WARNING),
+      ERR_MSG(
+        "parameter \"", kName,
+        "\" is accepted for compatibility but is not enforced by serened")));
 }
 
 int64_t ParseStatementTimeout(std::string_view text) {
@@ -299,7 +301,10 @@ uint64_t ParseMaxWalSize(const std::string& text) {
   uint64_t bytes = 0;
   try {
     bytes = duckdb::DBConfig::ParseMemoryLimit(text);
-  } catch (const duckdb::Exception&) {
+  } catch (const irs::SqlException& ex) {
+    if (ex.Error().errcode != ERRCODE_INVALID_PARAMETER_VALUE) {
+      throw;
+    }
   }
   if (bytes == 0) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
@@ -365,12 +370,16 @@ void SetCreateroleSelfGrant(duckdb::ClientContext&, duckdb::SetScope,
 
 const duckdb::RoleEntry& RoleNamed(duckdb::ClientContext& ctx,
                                    std::string_view name) {
-  return duckdb::CatalogEntryRetriever{ctx}
-    .GetEntry(
-      duckdb::AclMode::NoRights,
-      duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
-                              duckdb::QualifiedName{duckdb::Identifier{name}}})
-    ->Cast<duckdb::RoleEntry>();
+  const auto entry = duckdb::CatalogEntryRetriever{ctx}.GetEntry(
+    duckdb::AclMode::NoRights,
+    duckdb::EntryLookupInfo{duckdb::CatalogType::ROLE_ENTRY,
+                            duckdb::QualifiedName{duckdb::Identifier{name}}},
+    duckdb::OnEntryNotFound::RETURN_NULL);
+  if (!entry) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("role \"", name, "\" does not exist"));
+  }
+  return entry->Cast<duckdb::RoleEntry>();
 }
 
 void SetDefaultTablespace(duckdb::ClientContext& ctx, duckdb::SetScope,

@@ -220,7 +220,8 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 			using NAIVE = timestamp_base_t<DST::PRECISION, false>;
 			NAIVE naive;
 			if (!TryCast::Operation(input, naive)) {
-				HandleCastError::AssignError(CastExceptionText<SRC, NAIVE>(input), parameters);
+				HandleCastError::AssignError(CastExceptionText<SRC, NAIVE>(input), parameters,
+				                             ERRCODE_DATETIME_FIELD_OVERFLOW);
 				all_converted = false;
 				return std::nullopt;
 			}
@@ -234,7 +235,7 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 			// the zone shift can overflow, and a TRY_CAST must see that as NULL rather than an exception
 			std::string error;
 			if (!TryOperation(calendar.get(), naive, shifted, error)) {
-				HandleCastError::AssignError(error, parameters);
+				HandleCastError::AssignError(error, parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 				all_converted = false;
 				return std::nullopt;
 			}
@@ -400,14 +401,15 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 				// the zone shift itself can fail, and a TRY_CAST must see that as NULL rather than an exception
 				std::string error;
 				if (!TryOperation(calendar.get(), input, naive, error)) {
-					HandleCastError::AssignError(error, parameters);
+					HandleCastError::AssignError(error, parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 					all_converted = false;
 					return std::nullopt;
 				}
 			}
 			DST output;
 			if (!TryCast::Operation(naive, output)) {
-				HandleCastError::AssignError("Could not convert Timestamp to higher precision.", parameters);
+				HandleCastError::AssignError("Could not convert Timestamp to higher precision.", parameters,
+				                             ERRCODE_DATETIME_FIELD_OVERFLOW);
 				all_converted = false;
 				return std::nullopt;
 			}
@@ -650,7 +652,7 @@ bool ICUToTimeTZ::CastToTimeTZ(Vector &source, Vector &result, idx_t count, Cast
 			    return output;
 		    }
 		    if (!error_message.empty()) {
-			    HandleCastError::AssignError(error_message, parameters);
+			    HandleCastError::AssignError(error_message, parameters, ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
 			    all_converted = false;
 		    }
 		    return std::nullopt;
@@ -679,7 +681,7 @@ bool ICUToTimeTZ::CastToTimeTZNs(Vector &source, Vector &result, idx_t count, Ca
 			    return output;
 		    }
 		    if (!error_message.empty()) {
-			    HandleCastError::AssignError(error_message, parameters);
+			    HandleCastError::AssignError(error_message, parameters, ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
 			    all_converted = false;
 		    }
 		    return std::nullopt;
@@ -714,7 +716,7 @@ bool ICUToTimeTZ::CastFromTime(Vector &source, Vector &result, idx_t count, Cast
 	if (!TryGetTimeTZOffset(calendar, offset)) {
 		auto error_message = TimeTZOffsetError(offset);
 		UnaryExecutor::Execute<dtime_t, dtime_tz_t>(source, result, count, [&](dtime_t input) -> std::optional<dtime_tz_t> {
-			HandleCastError::AssignError(error_message, parameters);
+			HandleCastError::AssignError(error_message, parameters, ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
 			return std::nullopt;
 		});
 		return false;

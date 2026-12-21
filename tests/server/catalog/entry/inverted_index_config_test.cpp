@@ -116,7 +116,7 @@ TEST(InvertedIndexEntry, ACompressionThatIsNotACodecIsRefused) {
   try {
     UnpackInvertedIndex("idx", persistence::Pack(data));
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
+    EXPECT_EQ(e.Error().errcode, ERRCODE_FEATURE_NOT_SUPPORTED);
     message = e.what();
   }
   EXPECT_NE(message.find("\"idx\" uses compression 4,"), std::string::npos)

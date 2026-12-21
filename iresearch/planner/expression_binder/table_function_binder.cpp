@@ -33,18 +33,20 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 		}
 
 		if (binder.macro_binding && binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	} else if (col_ref.ColumnNames()[0].StartsWith(DummyBinding::DUMMY_NAME) && binder.macro_binding &&
 	           binder.macro_binding->HasMatchingBinding(Identifier(col_ref.GetName()))) {
-		throw ParameterNotResolvedException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 	}
 
 	auto query_location = col_ref.GetQueryLocation();
 	auto column_names = col_ref.ColumnNames();
 	auto result_name = absl::StrJoin(column_names, ".", IdentifierNameFormatter());
-	ErrorData not_a_parameter(ExceptionType::BINDER,
-	                          absl::StrCat("Referenced column \"", result_name, "\" not found in FROM clause!"));
+	ErrorData not_a_parameter(
+	    SQL_ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                   ERR_MSG("Referenced column \"", result_name, "\" not found in FROM clause!"),
+	                   CURSOR_POS(query_location)));
 	if (!table_function_name.empty()) {
 		if (!BindInEnclosingScope(col_ref, depth, expr_ptr, not_a_parameter).HasError()) {
 			// it is a lateral join parameter - this is not supported in this type of table function
@@ -95,9 +97,12 @@ BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression>
 	case ExpressionClass::SUBQUERY:
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(clause, " cannot contain subqueries"));
 	case ExpressionClass::DEFAULT:
-		return BindResult(absl::StrCat(clause, " cannot contain DEFAULT clause"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(clause, " cannot contain DEFAULT clause"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::WINDOW:
-		return BindResult(absl::StrCat(clause, " cannot contain window functions!"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                             ERR_MSG(clause, " cannot contain window functions!"),
+		                             CURSOR_POS(expr.GetQueryLocation())));
 	case ExpressionClass::FUNCTION: {
 		auto &function = expr.Cast<FunctionExpression>();
 		if (function.FunctionName() == "struct_pack") {

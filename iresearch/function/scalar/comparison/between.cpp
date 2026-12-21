@@ -143,7 +143,8 @@ static idx_t BetweenLoopTypeSwitch(const Vector &input, const Vector &lower, con
 		return TernaryExecutor::Select<interval_t, interval_t, interval_t, OP>(input, lower, upper, sel, count,
 		                                                                       true_sel, false_sel);
 	default:
-		throw InvalidTypeException(input.GetType(), "Invalid type for BETWEEN");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid Type [", input.GetType().ToString(), "]: Invalid type for BETWEEN"));
 	}
 }
 

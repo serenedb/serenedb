@@ -37,10 +37,18 @@ numeric
 # various error conditions
 # scale must be bigger than or equal to width
 # serened words this error as DuckDB does
-statement error
+onlyif postgres
+statement error (22003)
 SELECT '0.1'::DECIMAL(3, 4);
 ----
-<REGEX>:.*(numeric field overflow|DECIMAL type scale cannot be greater than width).*
+<REGEX>:.*numeric field overflow.*
+
+
+skipif postgres
+statement error (22023)
+SELECT '0.1'::DECIMAL(3, 4);
+----
+<REGEX>:.*DECIMAL type scale cannot be greater than width.*
 
 
 # cannot have string variable as scale
@@ -61,14 +69,30 @@ SELECT '0.1'::DECIMAL((-17));
 
 # non-integral type parameters
 # as above
-statement error
+onlyif postgres
+statement error (22P02)
+SELECT 1::DECIMAL(3.2);
+----
+<REGEX>:.*(invalid input syntax for type integer: "3\.2"|Type "decimal" does not accept type parameters \(DECIMAL\(2,1\)\)).*
+
+
+skipif postgres
+statement error (22023)
 SELECT 1::DECIMAL(3.2);
 ----
 <REGEX>:.*(invalid input syntax for type integer: "3\.2"|Type "decimal" does not accept type parameters \(DECIMAL\(2,1\)\)).*
 
 
 # as above
-statement error
+onlyif postgres
+statement error (22P02)
+SELECT 1::DECIMAL(3.0);
+----
+<REGEX>:.*(invalid input syntax for type integer: "3\.0"|Type "decimal" does not accept type parameters \(DECIMAL\(2,1\)\)).*
+
+
+skipif postgres
+statement error (22023)
 SELECT 1::DECIMAL(3.0);
 ----
 <REGEX>:.*(invalid input syntax for type integer: "3\.0"|Type "decimal" does not accept type parameters \(DECIMAL\(2,1\)\)).*
@@ -81,7 +105,15 @@ numeric
 1
 
 # as above
-statement error
+onlyif postgres
+statement error (22P02)
+SELECT 1::DECIMAL(18, 2.5);
+----
+<REGEX>:.*(invalid input syntax for type integer: "2\.5"|Type "decimal" does not accept type parameters \(INTEGER, DECIMAL\(2,1\)\)).*
+
+
+skipif postgres
+statement error (22023)
 SELECT 1::DECIMAL(18, 2.5);
 ----
 <REGEX>:.*(invalid input syntax for type integer: "2\.5"|Type "decimal" does not accept type parameters \(INTEGER, DECIMAL\(2,1\)\)).*
@@ -94,7 +126,15 @@ numeric
 1.00
 
 # as above
-statement error
+onlyif postgres
+statement error (42601)
+SELECT 1::DECIMAL(TRUE);
+----
+<REGEX>:.*(type modifiers must be simple constants or identifiers|Type "decimal" does not accept type parameters \(BOOLEAN\)).*
+
+
+skipif postgres
+statement error (22023)
 SELECT 1::DECIMAL(TRUE);
 ----
 <REGEX>:.*(type modifiers must be simple constants or identifiers|Type "decimal" does not accept type parameters \(BOOLEAN\)).*

@@ -282,7 +282,9 @@ std::unique_ptr<ArrowType> ArrowType::GetTypeFromFormat(ClientContext &context, 
 		return struct_type;
 	} else if (format[0] == '+' && format[1] == 'u') {
 		if (format[2] != 's') {
-			throw NotImplementedException("Unsupported Internal Arrow Type: \"%c\" Union", format[2]);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported Internal Arrow Type: \"", std::string_view(format).substr(2, 1),
+			                        "\" Union"));
 		}
 		if (format[3] != ':') {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

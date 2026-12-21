@@ -613,7 +613,10 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 					all_valid = false;
 				}
 				result.SetValue(i + offset, *cast_value);
-			} catch (const BinderException &) {
+			} catch (const irs::SqlException &ex) {
+				if (ex.Error().errcode != ERRCODE_CANNOT_COERCE) {
+					throw;
+				}
 				// Bind-time exceptions (e.g., incompatible struct layouts) should be treated as conversion failures
 				// Set the value to NULL and mark as failed
 				FlatVector::SetNull(result, offset + i, true);

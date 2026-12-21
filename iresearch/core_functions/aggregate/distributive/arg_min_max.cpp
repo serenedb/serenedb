@@ -919,7 +919,7 @@ std::unique_ptr<FunctionData> ArgMinMaxNBind(BindAggregateFunctionInput &input) 
 	auto &arguments = input.GetArguments();
 	for (auto &arg : arguments) {
 		if (arg->GetReturnType().id() == LogicalTypeId::UNKNOWN) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 	}
 	ExpressionBinder::PushCollation(context, arguments[1], arguments[1]->GetReturnType());

@@ -153,7 +153,7 @@ BoundStatement Binder::BindVacuumMaintenance(VacuumStatement &stmt) {
 			                                              : DatabaseManager::GetDefaultDatabase(context);
 			catalog = VacuumDatabase(context, entry_retriever, database);
 			if (!entry || (table && entry->type != CatalogType::TABLE_ENTRY)) {
-				THROW_SQL_ERROR(ERR_CODE(table ? ERRCODE_UNDEFINED_TABLE : ERRCODE_UNDEFINED_OBJECT),
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
 				                ERR_MSG("relation \"", name.Name().GetIdentifierName(), "\" does not exist"));
 			}
 			target = entry;

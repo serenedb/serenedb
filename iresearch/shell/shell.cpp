@@ -1776,31 +1776,14 @@ static std::string ErrorToJSON(const std::string &message) {
 	if (!message.empty() && message[0] == '{') {
 		// already JSON - drop the candidates field, the message already lists them
 		auto fields = StringUtil::ParseJSONMap(message, true);
-		if (fields.find("candidates") == fields.end()) {
+		if (fields.erase("candidates") == 0) {
 			return message;
 		}
-		fields.erase("candidates");
-		auto type = duckdb::Exception::StringToExceptionType(fields["exception_type"]);
-		auto text = fields["exception_message"];
-		fields.erase("exception_type");
-		fields.erase("exception_message");
-		return StringUtil::ExceptionToJSONMap(type, text, fields);
+		return StringUtil::ToJSONMap(fields);
 	}
-	// preserve the exception type when the message starts with e.g. "Binder Error: "
-	auto type = duckdb::ExceptionType::INVALID_INPUT;
 	auto text = message;
-	auto prefix_pos = message.find(" Error: ");
-	if (prefix_pos != std::string::npos) {
-		auto prefix_type = duckdb::Exception::StringToExceptionType(message.substr(0, prefix_pos));
-		if (prefix_type != duckdb::ExceptionType::INVALID) {
-			type = prefix_type;
-			text = message.substr(prefix_pos + 8);
-		}
-	}
 	absl::StripTrailingAsciiWhitespace(&text);
-	ErrorData error(type, text);
-	error.ConvertErrorToJSON();
-	return error.Message();
+	return StringUtil::ToJSONMap({{"message", std::move(text)}});
 }
 
 void ShellState::PrintDatabaseError(ErrorData error, const std::string &query) {
@@ -2343,7 +2326,10 @@ MetadataResult ShellState::DisplayTables(const std::vector<std::string> &args) {
 			schema_filter = absl::StrCat("%", components[0].GetIdentifierName(), "%");
 			table_filter = absl::StrCat("%", components[1].GetIdentifierName(), "%");
 		}
-	} catch (const duckdb::ParserException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_INVALID_NAME) {
+			throw;
+		}
 		// If parsing fails, treat as a simple table pattern
 	}
 	std::string schema_filter_str;
@@ -2584,7 +2570,10 @@ MetadataResult ShellState::DisplayEntries(const std::vector<std::string> &args, 
 				table_filter = "%";
 			}
 		}
-	} catch (const duckdb::ParserException &) {
+	} catch (const irs::SqlException &ex) {
+		if (ex.Error().errcode != ERRCODE_INVALID_NAME) {
+			throw;
+		}
 		// If parsing fails, treat as a simple table pattern
 		schema_filter = "";
 		table_filter = filter_pattern;
@@ -3414,7 +3403,9 @@ idx_t ShellState::ReadCopyData(char *buffer, idx_t size) {
 		auto stream = copy_in_source == CopyInSource::FILE ? copy_in_file : stdin;
 		auto read = fread(buffer, 1, size, stream);
 		if (read < size && ferror(stream)) {
-			throw duckdb::IOException("Failed to read the COPY data: %s", strerror(errno));
+			const int error = errno;
+			THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+			                ERR_MSG("Failed to read the COPY data: ", strerror(error)));
 		}
 		return read;
 	}
@@ -3438,7 +3429,9 @@ void ShellState::WriteCopyData(const char *data, idx_t size) {
 		return;
 	}
 	if (fwrite(data, 1, size, copy_out_file) != size) {
-		throw duckdb::IOException("Failed to write the COPY data: %s", strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("Failed to write the COPY data: ", strerror(error)));
 	}
 }
 
@@ -3568,7 +3561,9 @@ std::string ShellState::ReadFileContents(FILE *f) {
 std::string ShellState::ReadFileContents(const std::string &filename) {
 	FILE *f = fopen(filename.c_str(), "rb");
 	if (!f) {
-		throw duckdb::IOException("cannot open '%s' for reading: %s\n", filename.c_str(), strerror(errno));
+		const int error = errno;
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+		                ERR_MSG("cannot open '", filename, "' for reading: ", strerror(error), "\n"));
 	}
 	std::string result = ReadFileContents(f);
 	fclose(f);

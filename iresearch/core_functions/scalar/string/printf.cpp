@@ -166,9 +166,9 @@ static void PrintfFunction(DataChunk &args, ExpressionState &state, Vector &resu
 		const auto format_view = format_string.AsView();
 		FORMAT_FUN::OP(formatted, format_view, row_args);
 		if (!Utf8Proc::IsValid(formatted.c_str(), formatted.size())) {
-			throw InvalidInputException("Invalid UTF8 produced by format string \"%s\" - note that %%c writes a "
-			                            "single byte, use chr(...) to write a Unicode code point",
-			                            format_view);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+			                ERR_MSG("Invalid UTF8 produced by format string \"", format_view,
+			                        "\" - note that %c writes a single byte, use chr(...) to write a Unicode code point"));
 		}
 		result_data.WriteValue(string_t::Safe(formatted));
 	}

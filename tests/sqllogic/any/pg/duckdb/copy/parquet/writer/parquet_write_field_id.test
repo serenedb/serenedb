@@ -11,19 +11,39 @@ statement error (42601)
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS)
 
 # j is not present so we can't have a field id
-statement error
+skipif postgres
+statement error (42703)
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {j:42})
+
+onlyif postgres
+statement error (42601)
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {j:42})
 
 # but this doesn't
-statement error
+skipif postgres
+statement error (22023)
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:'abc'})
+
+onlyif postgres
+statement error (42601)
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:'abc'})
 
 # wrong casts should lead to ConversionException
-statement error
+skipif postgres
+statement error (22003)
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:1024::utinyint})
+
+onlyif postgres
+statement error (42601)
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:1024::utinyint})
 
 # this shouldn't work
-statement error
+skipif postgres
+statement error (22023)
+copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'oops')
+
+onlyif postgres
+statement error (42601)
 copy (select range as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS 'oops')
 
 # can't have duplicate field id keys
@@ -31,24 +51,54 @@ statement error (42601)
 copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42,i:43})
 
 # can't have duplicate field id values either
-statement error
+skipif postgres
+statement error (22023)
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42,j:41+1})
+
+onlyif postgres
+statement error (42601)
 copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:42,j:41+1})
 
 # i is not a nested type, so we can't specify nested field ids
-statement error
+skipif postgres
+statement error (22023)
+copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,j:43}})
+
+onlyif postgres
+statement error (42601)
 copy (select range as i, range as j from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42,j:43}})
 
 # we can't specify "f" in the first level struct
-statement error
+skipif postgres
+statement error (42703)
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42}, f:43})
+
+onlyif postgres
+statement error (42601)
 copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{__duckdb_field_id:42}, f:43})
 
 # needs to be called exactly "__duckdb_field_id"
-statement error
+skipif postgres
+statement error (42703)
+copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{field_id:42, f:43}})
+
+onlyif postgres
+statement error (42601)
 copy (select {f : range} as i from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {i:{field_id:42, f:43}})
 
 # cannot have a column named "__duckdb_field_id"
-statement error
+skipif postgres
+statement error (42939)
 copy (select range as __duckdb_field_id from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {__duckdb_field_id : 42})
 
-statement error
+onlyif postgres
+statement error (42601)
+copy (select range as __duckdb_field_id from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {__duckdb_field_id : 42})
+
+skipif postgres
+statement error (42939)
+copy (select {__duckdb_field_id : range} as __duckdb_field_id from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {__duckdb_field_id : {__duckdb_field_id : 42}})
+
+onlyif postgres
+statement error (42601)
 copy (select {__duckdb_field_id : range} as __duckdb_field_id from range(10)) to '${__TEST_DIR__}/my.parquet' (FIELD_IDS {__duckdb_field_id : {__duckdb_field_id : 42}})

@@ -142,6 +142,7 @@ private:
 	//! Whether the end of the file was looked at, and whether it lacks the closing magic
 	bool file_end_read = false;
 	bool missing_footer = false;
+	bool ran_out = false;
 	//! The claimed blocks still to read, both null outside a block scan
 	const ArrowIpcBlock *next_block = nullptr;
 	const ArrowIpcBlock *end_block = nullptr;
@@ -193,6 +194,9 @@ private:
 	data_ptr_t ReadData(data_ptr_t ptr, idx_t size) override;
 	//! Reads the stream in order, through the read ahead for remote files
 	void SequentialRead(data_ptr_t target, idx_t size);
+	bool RanOut() const {
+		return ran_out || file_reader.RanOut();
+	}
 	bool ViewHostBody(idx_t body_size);
 	idx_t SequentialOffset();
 	void SequentialSeek(idx_t location);

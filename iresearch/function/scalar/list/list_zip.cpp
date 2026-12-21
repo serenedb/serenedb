@@ -169,7 +169,7 @@ static std::unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input)
 			struct_children.emplace_back(std::make_pair(std::string(), LogicalTypeId::SQLNULL));
 			break;
 		case LogicalTypeId::UNKNOWN:
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		default:
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Parameter type needs to be List"));
 		}

@@ -85,7 +85,7 @@ connection after_create
 statement error (40001)
 CREATE TABLE cw_forced (a INTEGER);
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: Forced commit failure (debug_force_commit_failure)
 
 
 connection after_create

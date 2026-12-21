@@ -178,8 +178,7 @@ bool DeclaredNumericValueRetyped(const duckdb::PreparedStatement& prepared,
 
 // Rethrow a DuckDB result's error iff it carries one. ErrorData::Throw()
 // re-raises the original exception_ptr, so a serenedb irs::SqlException
-// (sqlstate/detail/hint) survives execution typed -- instead of being flattened
-// through DuckErrorToSqlData, which only sees the bare message.
+// (sqlstate/detail/hint) survives execution typed.
 template<typename Result>
 void ThrowIfError(Result& result) {
   if (result.HasError()) {
@@ -539,6 +538,7 @@ bool PgWireSession::SetupConnection() {
     } catch (const std::exception& exception) {
       if (name == "client_encoding") {
         _connection_ctx->AddNotice(
+          irs::pg::NoticeLevel::Warning,
           SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING),
                          ERR_MSG("client_encoding \"", value,
                                  "\" is not supported; using \"UTF8\"")));
@@ -782,9 +782,10 @@ void PgWireSession::DrainNotices() {
   if (!_connection_ctx->HasNotices()) {
     return;
   }
-  _connection_ctx->ConsumeNotices([this](const irs::pg::SqlErrorData& notice) {
-    WriteNoticeResponse(this->_send, notice);
-  });
+  _connection_ctx->ConsumeNotices(
+    [this](const irs::pg::SqlErrorData& notice, irs::pg::NoticeLevel level) {
+      WriteNoticeResponse(this->_send, notice, level);
+    });
 }
 
 // A command may change a reportable GUC (e.g. SET TimeZone, SET search_path,
@@ -2831,7 +2832,8 @@ yaclib::Task<> PgWireSession::Serve() {
     _txn_state->Rollback();
   }
   if (_connection_ctx) {
-    _connection_ctx->ConsumeNotices([](const irs::pg::SqlErrorData&) {});
+    _connection_ctx->ConsumeNotices(
+      [](const irs::pg::SqlErrorData&, irs::pg::NoticeLevel) {});
   }
   co_await this->DrainSendOnTask();
   co_return {};

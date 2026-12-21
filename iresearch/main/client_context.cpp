@@ -237,12 +237,9 @@ void ClientContext::ProcessError(ErrorData &error, std::string_view query) const
 template <class T>
 std::unique_ptr<T> ClientContext::ErrorResult(ErrorData error, std::string_view query) {
 	bool invalidates_transaction = true;
-	if (!ErrorInvalidatesTransaction(error.Type())) {
+	if (!ErrorInvalidatesTransaction(error.Code())) {
 		// standard exceptions don't invalidate the transaction
 		invalidates_transaction = false;
-	} else if (Exception::InvalidatesDatabase(error.Type())) {
-		auto &db_instance = DatabaseInstance::GetDatabase(*this);
-		ValidChecker::Invalidate(db_instance, error.RawMessage());
 	}
 	if (invalidates_transaction && HasActiveTransaction()) {
 		ValidChecker::Invalidate(ActiveTransaction(), error.RawMessage());
@@ -381,13 +378,13 @@ void ClientContext::CheckIfPreparedStatementIsExecutable(PreparedStatementData &
 	}
 }
 
-bool ClientContext::ErrorInvalidatesTransaction(ExceptionType type) {
+bool ClientContext::ErrorInvalidatesTransaction(int sqlstate) {
 	switch (transaction.GetInvalidationPolicy()) {
 	case TransactionInvalidationPolicy::STANDARD_POLICY:
 	case TransactionInvalidationPolicy::ALL_ERRORS_INVALIDATE_TRANSACTION:
 		return true;
 	default:
-		return Exception::InvalidatesTransaction(type);
+		return Exception::InvalidatesTransaction(sqlstate);
 	}
 }
 
@@ -519,7 +516,8 @@ ClientContext::PrepareInternal(ClientContextLock &lock, std::unique_ptr<SQLState
 	auto prepared = entry->second;
 	if (name && !statements.try_emplace(*name, prepared).second) {
 		statements.erase(handle);
-		throw CatalogException::DuplicatePreparedStatement(*name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
+		                ERR_MSG("prepared statement \"", name->GetIdentifierName(), "\" already exists"));
 	}
 	return std::make_unique<PreparedStatement>(shared_from_this(), handle.GetIdentifierName(), std::move(statement_query),
 	                                    GetPreparedStatementInfo(*prepared->plan));
@@ -572,7 +570,8 @@ std::shared_ptr<PreparedStatementEntry> ClientContext::RegisterPreparedStatement
 	prepared->properties.always_require_rebind = true;
 	auto entry = std::make_shared<PreparedStatementEntry>(std::move(prepared));
 	if (!client_data->prepared_statements.try_emplace(name, entry).second) {
-		throw CatalogException::DuplicatePreparedStatement(name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_PSTATEMENT),
+		                ERR_MSG("prepared statement \"", name.GetIdentifierName(), "\" already exists"));
 	}
 	return entry;
 }
@@ -697,11 +696,6 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 		BeginQueryInternal(lock, *statement);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		if (Exception::InvalidatesDatabase(error.Type())) {
-			// fatal exceptions invalidate the entire database
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
-		}
 		return ErrorResult<QueryResult>(std::move(error), query);
 	}
 
@@ -710,13 +704,9 @@ std::unique_ptr<QueryResult> ClientContext::SubmitStatement(ClientContextLock &l
 		result = SubmitStatementInternal(lock, std::move(statement), parameters);
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
-		if (!ErrorInvalidatesTransaction(error.Type())) {
+		if (!ErrorInvalidatesTransaction(error.Code())) {
 			// standard exceptions do not invalidate the current transaction
 			invalidate_query = false;
-		} else if (Exception::InvalidatesDatabase(error.Type())) {
-			// fatal exceptions invalidate the entire database
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
 		}
 		// other types of exceptions do invalidate the current transaction
 		result = ErrorResult<QueryResult>(std::move(error), query);
@@ -929,9 +919,15 @@ std::unique_ptr<QueryResult> ClientContext::SubmitInternal(ClientContextLock &lo
 	return SubmitStatement(lock, std::move(statement), parameters);
 }
 
-void ClientContext::WarnUser(const std::string &message, std::string_view subtype) {
-	if (!EmitWarning(message.c_str(), subtype)) {
+void ClientContext::WarnUser(const std::string &message, int sqlstate) {
+	if (!EmitNotice(irs::pg::NoticeLevel::Warning, SQL_ERROR_DATA(ERR_CODE(sqlstate), ERR_MSG(message)))) {
 		DUCKDB_LOG_WARNING(*this, message);
+	}
+}
+
+void ClientContext::NoticeUser(int sqlstate, const std::string &message) {
+	if (!EmitNotice(irs::pg::NoticeLevel::Notice, SQL_ERROR_DATA(ERR_CODE(sqlstate), ERR_MSG(message)))) {
+		DUCKDB_LOG_INFO(*this, message);
 	}
 }
 
@@ -1067,10 +1063,10 @@ static bool DeadlinePassed(const optional_idx &deadline) {
 
 void ClientContext::InterruptCheck() const {
 	if (IsInterrupted()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	if (DeadlinePassed(query_deadline)) {
-		throw InterruptException("Query exceeded maximum execution time");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to statement timeout"));
 	}
 }
 
@@ -1088,7 +1084,9 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 	switch (type) {
 	case TransactionType::BEGIN_TRANSACTION: {
 		if (!transaction.IsAutoCommit()) {
-			if (EmitWarning("there is already a transaction in progress", "ACTIVE_SQL_TRANSACTION")) {
+			if (EmitNotice(irs::pg::NoticeLevel::Warning,
+			               SQL_ERROR_DATA(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+			                              ERR_MSG("there is already a transaction in progress")))) {
 				break;
 			}
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
@@ -1126,7 +1124,9 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 	}
 	case TransactionType::COMMIT:
 		if (transaction.IsAutoCommit()) {
-			if (EmitWarning("there is no transaction in progress", "NO_ACTIVE_SQL_TRANSACTION")) {
+			if (EmitNotice(irs::pg::NoticeLevel::Warning,
+			               SQL_ERROR_DATA(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+			                              ERR_MSG("there is no transaction in progress")))) {
 				break;
 			}
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
@@ -1138,7 +1138,9 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 		break;
 	case TransactionType::ROLLBACK: {
 		if (transaction.IsAutoCommit()) {
-			if (EmitWarning("there is no transaction in progress", "NO_ACTIVE_SQL_TRANSACTION")) {
+			if (EmitNotice(irs::pg::NoticeLevel::Warning,
+			               SQL_ERROR_DATA(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+			                              ERR_MSG("there is no transaction in progress")))) {
 				break;
 			}
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
@@ -1146,7 +1148,8 @@ void ClientContext::RunTransactionStatementInternal(const TransactionInfo &info)
 		}
 		auto &valid_checker = ValidChecker::Get(transaction.ActiveTransaction());
 		if (valid_checker.IsInvalidated()) {
-			ErrorData error(ExceptionType::TRANSACTION, valid_checker.InvalidatedMessage());
+			ErrorData error(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IN_FAILED_SQL_TRANSACTION),
+			                               ERR_MSG(valid_checker.InvalidatedMessage())));
 			transaction.Rollback(error);
 		} else {
 			transaction.Rollback(nullptr);
@@ -1187,7 +1190,7 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
                                                      bool requires_valid_transaction) {
 	if (requires_valid_transaction && transaction.HasActiveTransaction() &&
 	    ValidChecker::IsInvalidated(ActiveTransaction())) {
-		throw TransactionException(ErrorManager::FormatException(*this, ErrorType::INVALIDATED_TRANSACTION));
+		THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidatedTransaction(*this));
 	}
 
 	// check if we are on AutoCommit. In this case we should start a transaction
@@ -1202,12 +1205,9 @@ void ClientContext::RunFunctionInTransactionInternal(ClientContextLock &lock, co
 	} catch (std::exception &ex) {
 		ErrorData error(ex);
 		bool invalidates_transaction = true;
-		if (!ErrorInvalidatesTransaction(error.Type())) {
+		if (!ErrorInvalidatesTransaction(error.Code())) {
 			// standard exceptions don't invalidate the transaction
 			invalidates_transaction = false;
-		} else if (Exception::InvalidatesDatabase(error.Type())) {
-			auto &db_instance = DatabaseInstance::GetDatabase(*this);
-			ValidChecker::Invalidate(db_instance, error.RawMessage());
 		}
 		if (require_new_transaction) {
 			transaction.Rollback(error);

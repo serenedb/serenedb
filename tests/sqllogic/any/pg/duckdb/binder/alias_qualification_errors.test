@@ -1,7 +1,12 @@
 # description: Negative tests for alias.name resolution
 
 # forward reference should error
-statement error (missing FROM-clause entry for table "alias"|Column "x" referenced that exists in the SELECT clause - but this column cannot be referenced before it is defined)
+onlyif postgres
+statement error (42P01) missing FROM-clause entry for table "alias"
+SELECT alias.x + 1 AS y, 1 AS x
+
+skipif postgres
+statement error (42703) Column "x" referenced that exists in the SELECT clause - but this column cannot be referenced before it is defined
 SELECT alias.x + 1 AS y, 1 AS x
 
 # unknown alias should error
@@ -9,7 +14,15 @@ statement error (42P01)
 SELECT alias.nope;
 
 # alias to a subquery inside an aggregate should error
-statement error
+onlyif postgres
+statement error (42P01)
+SELECT (SELECT 1) AS x, sum(alias.x)
+----
+db error: ERROR: missing FROM-clause entry for table "alias"
+
+
+skipif postgres
+statement error (0A000)
 SELECT (SELECT 1) AS x, sum(alias.x)
 ----
 <slt:ignore>d<slt:ignore>

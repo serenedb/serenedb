@@ -1151,7 +1151,7 @@ json_serialize_sql
 #| SELECT json_serialize_sql('TOTALLY NOT VALID SQL');
 #| ----
 #| json_serialize_sql
-#| {"error":true,"error_type":"parser","error_message":"syntax error at or near \"VALID\"","error_subtype":"SYNTAX_ERROR","position":"12"}
+#| {"error":true,"error_type":"42601","error_message":"syntax error at or near \"VALID\"","position":"12"}
 
 # DOCS_TEST_BODY
 
@@ -1198,4 +1198,4 @@ SELECT * FROM json_execute_serialized_sql(json_serialize_sql('SELECT 1 + 2'));
 query error (22P02)
 SELECT * FROM json_execute_serialized_sql(json_serialize_sql('TOTALLY NOT VALID SQL'));
 ----
-db error: ERROR: Error parsing json: parser: syntax error at or near "VALID"
+db error: ERROR: Error parsing json: 42601: syntax error at or near "VALID"

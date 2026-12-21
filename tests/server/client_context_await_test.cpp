@@ -49,8 +49,8 @@ TEST(ClientContextAwaitTest, AnInterruptEndsEveryWaitOfTheQuery) {
   context.Interrupt();
   ASSERT_EQ(first.wait_for(kJoin), std::future_status::ready);
   ASSERT_EQ(second.wait_for(kJoin), std::future_status::ready);
-  EXPECT_THROW(first.get(), duckdb::InterruptException);
-  EXPECT_THROW(second.get(), duckdb::InterruptException);
+  EXPECT_THROW(first.get(), irs::SqlException);
+  EXPECT_THROW(second.get(), irs::SqlException);
 }
 
 TEST(ClientContextAwaitTest, AnInterruptAfterSuppressInterruptsLeavesTheWait) {

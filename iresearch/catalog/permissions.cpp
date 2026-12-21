@@ -603,16 +603,12 @@ PrivilegeCheck PrivilegeCheck::Runs(const RoleAccess &role, StatementRule rule) 
 void PrivilegeCheck::Throw(optional_ptr<const StatementNaming> naming) const {
 	if (denial == Denial::Statement) {
 		auto &statement = STATEMENT_RULES[static_cast<idx_t>(rule)];
-		const auto message = statement.named
-		                         ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
-		                         : std::string(statement.message);
-		if (statement.detail) {
-			throw PermissionException::WithDetail(statement.detail, message);
-		}
-		if (statement.hint) {
-			throw PermissionException::WithHint(statement.hint, message);
-		}
-		throw PermissionException(message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG(statement.named
+		                            ? absl::Substitute(statement.message, naming->name.back().GetIdentifierName())
+		                            : std::string(statement.message)),
+		                ERR_DETAIL(statement.detail ? statement.detail : ""),
+		                ERR_HINT(statement.hint ? statement.hint : ""));
 	}
 	const auto named = [&]() {
 		if (!naming) {

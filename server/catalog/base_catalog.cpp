@@ -62,32 +62,6 @@ namespace {
                           "\" has no tables"));
 }
 
-int EntryErrcode(duckdb::CatalogType type, bool exists) {
-  using enum duckdb::CatalogType;
-  switch (type) {
-    case TABLE_ENTRY:
-    case VIEW_ENTRY:
-    case INDEX_ENTRY:
-    case SEQUENCE_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_TABLE : ERRCODE_UNDEFINED_TABLE;
-    case SCHEMA_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_SCHEMA : ERRCODE_UNDEFINED_SCHEMA;
-    case DATABASE_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_DATABASE : ERRCODE_UNDEFINED_DATABASE;
-    case TABLE_FUNCTION_ENTRY:
-    case SCALAR_FUNCTION_ENTRY:
-    case AGGREGATE_FUNCTION_ENTRY:
-    case WINDOW_FUNCTION_ENTRY:
-    case COPY_FUNCTION_ENTRY:
-    case PRAGMA_FUNCTION_ENTRY:
-    case MACRO_ENTRY:
-    case TABLE_MACRO_ENTRY:
-      return exists ? ERRCODE_DUPLICATE_FUNCTION : ERRCODE_UNDEFINED_FUNCTION;
-    default:
-      return exists ? ERRCODE_DUPLICATE_OBJECT : ERRCODE_UNDEFINED_OBJECT;
-  }
-}
-
 }  // namespace
 
 std::shared_ptr<DependentIndex> SharedDependents(duckdb::AttachedDatabase& db) {
@@ -102,16 +76,14 @@ std::shared_ptr<DependentIndex> SharedDependents(duckdb::AttachedDatabase& db) {
 
 void ThrowEntryExists(duckdb::CatalogType type,
                       const duckdb::Identifier& name) {
-  THROW_SQL_ERROR(ERR_CODE(EntryErrcode(type, true)),
+  THROW_SQL_ERROR(ERR_CODE(duckdb::CatalogTypeDuplicateCode(type)),
                   ERR_MSG(duckdb::CatalogTypeToNoun(type), " \"",
                           name.GetIdentifierName(), "\" already exists"));
 }
 
 void ThrowMissingEntry(duckdb::CatalogType type,
                        const duckdb::Identifier& name) {
-  THROW_SQL_ERROR(ERR_CODE(EntryErrcode(type, false)),
-                  ERR_MSG(duckdb::CatalogTypeToNoun(type), " \"",
-                          name.GetIdentifierName(), "\" does not exist"));
+  THROW_SQL_ERROR_FROM_DATA(duckdb::MissingObjectError(type, name));
 }
 
 void DeclareModified(duckdb::CatalogTransaction transaction,

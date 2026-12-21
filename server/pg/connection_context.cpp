@@ -195,7 +195,8 @@ class CopyNotices final : public duckdb::CopyNotices {
   explicit CopyNotices(ConnectionContext& context) : _context{context} {}
 
   void Notice(const std::string& message) final {
-    _context.AddNotice(SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
+    _context.AddNotice(irs::pg::NoticeLevel::Notice,
+                       SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
                                       ERR_MSG(message)));
   }
 
@@ -272,7 +273,7 @@ ConnectionContext::~ConnectionContext() {
       client_data->temporary_objects->OnDetach(*this);
     }
   }
-  ConsumeNotices([](auto&) {});
+  ConsumeNotices([](auto&, irs::pg::NoticeLevel) {});
   pg::ProgressRegistry::Instance().CollectTransactions(*_progress);
   ReleaseSnapshot();
   catalog::Transactions::Get().Leave(_slot);
@@ -310,9 +311,8 @@ void ConnectionContext::ApplyRoleSettings() {
                           std::string{duckdb::Settings::ConfigValue(entry)});
         KeepSettingAsDefault(key);
       } catch (const std::exception& exception) {
-        auto notice = irs::pg::ToSqlError(exception);
-        notice.errcode = ERRCODE_WARNING;
-        AddNotice(std::move(notice));
+        AddNotice(irs::pg::NoticeLevel::Warning,
+                  irs::pg::ToSqlError(exception));
       }
     }
   }
@@ -540,24 +540,6 @@ void ConnectionContext::ValidateIsolationLevel(
   }
 }
 
-bool ConnectionContext::EmitWarning(const char* message,
-                                    std::string_view subtype) {
-  auto code = ERRCODE_WARNING;
-  if (subtype == "SUCCESSFUL_COMPLETION") {
-    code = ERRCODE_SUCCESSFUL_COMPLETION;
-  } else if (subtype == "NO_ACTIVE_SQL_TRANSACTION") {
-    code = ERRCODE_NO_ACTIVE_SQL_TRANSACTION;
-  } else if (subtype == "ACTIVE_SQL_TRANSACTION") {
-    code = ERRCODE_ACTIVE_SQL_TRANSACTION;
-  } else if (subtype == "PRIVILEGE_NOT_GRANTED") {
-    code = ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED;
-  } else if (subtype == "PRIVILEGE_NOT_REVOKED") {
-    code = ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED;
-  }
-  AddNotice(SQL_ERROR_DATA(ERR_CODE(code), ERR_MSG(message)));
-  return true;
-}
-
 uint64_t ConnectionContext::GlobalSettingsEpoch() noexcept {
   return gGlobalSettingsEpoch.load(std::memory_order_acquire);
 }
@@ -776,17 +758,20 @@ std::unique_ptr<duckdb::Connection> MakeConnection(
 
 void HandNotices(ConnectionContext& ctx, const NoticeTarget& target) {
   if (target.forward_to) {
-    ctx.ConsumeNotices([&](irs::pg::SqlErrorData& notice) {
-      target.forward_to->AddNotice(std::move(notice));
-    });
+    ctx.ConsumeNotices(
+      [&](irs::pg::SqlErrorData& notice, irs::pg::NoticeLevel level) {
+        target.forward_to->AddNotice(level, std::move(notice));
+      });
     return;
   }
-  ctx.ConsumeNotices([&](const irs::pg::SqlErrorData& notice) {
-    SDB_IF_FAILURE("log_notice_fails") {
-      THROW_SQL_ERROR(ERR_MSG("injected notice log failure"));
-    }
-    SDB_WARN(GENERAL, target.what, " \"", target.name, "\": ", notice.errmsg);
-  });
+  ctx.ConsumeNotices(
+    [&](const irs::pg::SqlErrorData& notice, irs::pg::NoticeLevel) {
+      SDB_IF_FAILURE("log_notice_fails") {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("injected notice log failure"));
+      }
+      SDB_WARN(GENERAL, target.what, " \"", target.name, "\": ", notice.errmsg);
+    });
 }
 
 SystemConnection::SystemConnection(const SystemSession& session,

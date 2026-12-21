@@ -280,7 +280,7 @@ std::unique_ptr<FunctionData> SumNoOverflowDeserialize(Deserializer &deserialize
 	FunctionBinder binder(context);
 	auto logical = binder.ResolveFunction(entry.functions.GetFunctionByArguments(context, argument_types), arguments);
 	if (logical.second || (!return_type.IsAggregateState() && logical.first.GetReturnType() != return_type)) {
-		throw SerializationException("Cannot reconstruct the logical sum signature");
+		THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Cannot reconstruct the logical sum signature"));
 	}
 	logical.first.ReplaceImplementation(function);
 	function = std::move(logical.first);

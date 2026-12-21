@@ -30,10 +30,15 @@ int4
 
 # Bounds exceeded for casting from hex strings to integers
 
-statement error
+skipif postgres
+statement error (22003)
 SELECT '0x80'::TINYINT
 
-statement error
+onlyif postgres
+statement error (42704)
+SELECT '0x80'::TINYINT
+
+statement error (22003)
 SELECT '0x8000'::SMALLINT
 
 statement error (22003)
@@ -42,16 +47,36 @@ SELECT '0x80000000'::INT
 statement error (22003)
 SELECT '0x8000000000000000'::BIGINT
 
-statement error
+skipif postgres
+statement error (22003)
 SELECT '0x100'::UINT8
 
-statement error
+onlyif postgres
+statement error (42704)
+SELECT '0x100'::UINT8
+
+skipif postgres
+statement error (22003)
 SELECT '0x10000'::UINT16
 
-statement error
+onlyif postgres
+statement error (42704)
+SELECT '0x10000'::UINT16
+
+skipif postgres
+statement error (22003)
 SELECT '0x100000000'::UINT32
 
-statement error
+onlyif postgres
+statement error (42704)
+SELECT '0x100000000'::UINT32
+
+skipif postgres
+statement error (22003)
+SELECT '0x10000000000000000'::UINT64
+
+onlyif postgres
+statement error (42704)
 SELECT '0x10000000000000000'::UINT64
 
 # Casting decimal strings to integral types should round to be consistent.

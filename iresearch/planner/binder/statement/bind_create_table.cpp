@@ -455,11 +455,9 @@ static void NameConstraints(CreateTableInfo &base) {
 	for (auto &constraint : base.constraints) {
 		const auto &name = constraint->constraint_name;
 		if (!name.empty() && !names.insert(name).second) {
-			auto extra_info = Exception::InitializeExtraInfo("ENTRY_ALREADY_EXISTS", optional_idx());
-			extra_info["type"] = "Constraint";
-			throw CatalogException(extra_info,
-			                       absl::StrCat("constraint \"", name, "\" for relation \"",
-			                                    base.GetTableName().GetIdentifierName(), "\" already exists"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("constraint \"", name, "\" for relation \"", base.GetTableName().GetIdentifierName(),
+			                        "\" already exists"));
 		}
 	}
 	for (auto &constraint : base.constraints) {
@@ -718,10 +716,9 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION), ERR_MSG("generation expression is not immutable"));
 		}
 		if (computed_by_readers && user_defined) {
-			auto extra_info = Exception::InitializeExtraInfo("FEATURE_NOT_SUPPORTED", optional_idx());
-			extra_info["detail"] =
-			    "Virtual generated columns that make use of user-defined functions are not yet supported.";
-			throw BinderException(extra_info, "generation expression uses user-defined function");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("generation expression uses user-defined function"),
+			    ERR_DETAIL("Virtual generated columns that make use of user-defined functions are not yet supported."));
 		}
 		if (col.Type().id() == LogicalTypeId::ANY) {
 			// Do this before changing the type, so we know it's the first time the type is set
@@ -782,7 +779,7 @@ void Binder::BindDefaultValues(const ColumnList &columns, std::vector<std::uniqu
 				}
 				binder = unused_binder;
 			}
-			ConstantBinder default_value_binder(*binder, context, "DEFAULT value");
+			ConstantBinder default_value_binder(*binder, context, "DEFAULT value", ERRCODE_FEATURE_NOT_SUPPORTED);
 			default_value_binder.target_type = column.Type();
 			bound_default = default_value_binder.Bind(default_copy);
 		} else if (auto domain_default = DomainDefaultValue(context, column.Type())) {
@@ -970,8 +967,9 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::
 	if (!found_constraint) {
 		// no unique constraint or primary key
 		const auto search_term = find_primary_key ? "primary key" : "primary key or unique constraint";
-		throw BinderException("Failed to create foreign key: there is no %s for referenced table %s", search_term,
-		                      fk.info.table);
+		THROW_SQL_ERROR(ERR_CODE(find_primary_key ? ERRCODE_UNDEFINED_OBJECT : ERRCODE_INVALID_FOREIGN_KEY),
+		                ERR_MSG("Failed to create foreign key: there is no ", search_term, " for referenced table ",
+		                        SQLQuotedIdentifier::ToString(fk.info.table)));
 	}
 	// check if all the columns exist
 	for (auto &name : fk.pk_columns) {

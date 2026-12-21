@@ -727,7 +727,7 @@ std::unique_ptr<FunctionData> ToAggregateStateBind(BindScalarFunctionInput &inpu
 	auto &context = input.GetClientContext();
 	for (idx_t i = 1; i < arguments.size(); i++) {
 		if (arguments[i]->HasParameter()) {
-			throw ParameterNotResolvedException();
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE), ERR_MSG("Parameter types could not be resolved"));
 		}
 		if (!arguments[i]->IsFoldable()) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
@@ -846,7 +846,10 @@ std::unique_ptr<ParsedExpression> ExportAggregateFunction::StateToSQL(const Logi
 		std::unique_ptr<ParsedExpression> constant;
 		try {
 			constant = ConstantExpression::FromValue(entry == constants.end() ? Value() : entry->second);
-		} catch (const NotImplementedException &) {
+		} catch (const irs::SqlException &ex) {
+			if (ex.Error().errcode != ERRCODE_FEATURE_NOT_SUPPORTED) {
+				throw;
+			}
 			return nullptr;
 		}
 		constant_arguments.push_back(std::make_unique<CastExpression>(LogicalType::VARIANT(), std::move(constant)));

@@ -527,6 +527,7 @@ CREATE TRIGGER trg_casc3_b AFTER INSERT ON casc3_b FOR EACH ROW
 ----
 <slt:ignore>set on a table which a FOR EACH ROW trigger writes into (cascading row triggers are not yet supported)<slt:ignore>
 
+
 mode unskip
 
 # INSERT trigger body with SELECT

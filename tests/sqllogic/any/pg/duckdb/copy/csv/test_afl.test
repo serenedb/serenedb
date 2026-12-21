@@ -2,36 +2,91 @@ control substitution on
 
 # description: Test the sniffer properly detects quotes values
 
+skipif postgres
+statement maybe (22012) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/1.csv', force_not_null=012%0);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/1.csv', force_not_null=012%0);
 
+skipif postgres
+statement maybe (22023) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/2.csv', max_line_size=-9151315542319464311);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/2.csv', max_line_size=-9151315542319464311);
 
+skipif postgres
+statement maybe (22023) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/3.csv', max_line_size=-1003718790012071149, ignore_errors=true);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/3.csv', max_line_size=-1003718790012071149, ignore_errors=true);
 
+skipif postgres
+statement maybe (22023) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4.csv', max_line_size=-432344490485710328, all_varchar=false);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/4.csv', max_line_size=-432344490485710328, all_varchar=false);
 
+skipif postgres
+statement maybe (22023) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/5.csv', max_line_size=-68088296696312078);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/5.csv', max_line_size=-68088296696312078);
 
+skipif postgres
+statement maybe (54000) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/6.csv', buffer_size=42);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/6.csv', buffer_size=42);
 
+skipif postgres
+statement maybe (54000) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/7.csv', buffer_size=42);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/7.csv', buffer_size=42);
 
+skipif postgres
+statement maybe (54000) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/8.csv', buffer_size=42);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/8.csv', buffer_size=42);
 
+skipif postgres
+statement maybe (54000) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/9.csv', buffer_size=42);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/9.csv', buffer_size=42);
 
+skipif postgres
+statement maybe (54000) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/10.csv', buffer_size=42);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/10.csv', buffer_size=42);
 
+skipif postgres
+statement maybe (22023) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/11.csv', max_line_size=-7987305294711008699, rejects_limit=42);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/11.csv', max_line_size=-7987305294711008699, rejects_limit=42);
 
@@ -56,9 +111,19 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/17.csv', rejects_table='d')
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/18.csv', rejects_table='d');
 
+skipif postgres
+statement maybe (22P04) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/19.csv', rejects_table='d');
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/19.csv', rejects_table='d');
 
+skipif postgres
+statement maybe (22P04) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/20.csv', rejects_table='d');
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/20.csv', rejects_table='d');
 
@@ -74,5 +139,10 @@ FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/23.csv', buffer_size=42);
 statement maybe (42601) .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/24.csv', buffer_size=26, delim=';', header=true, allow_quoted_nulls=true, allow_quoted_nulls=true);
 
+skipif postgres
+statement maybe (22023) .*
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/25.csv', buffer_size=734771105608237082, max_line_size=-8825501086615982989, allow_quoted_nulls=true);
+
+onlyif postgres
 statement maybe .*
 FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/afl/25.csv', buffer_size=734771105608237082, max_line_size=-8825501086615982989, allow_quoted_nulls=true);

@@ -941,7 +941,7 @@ void ExternalFileCache::WaitForLoad(BlockMemory &memory) {
 	}
 	const auto account = TaskScheduler::CurrentAccount();
 	if (!memory.WaitForLoad(account ? &account->interrupts : nullptr)) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 }
 
@@ -1393,7 +1393,10 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> 
 			     out = std::span(fetch->pins).subspan(piece_first - first, count)]() {
 				    try {
 					    Fetch(*state->file, piece_first, part, out);
-				    } catch (InterruptException &) { // NOLINT
+				    } catch (const irs::SqlException &ex) {
+					    if (ex.Error().errcode != ERRCODE_QUERY_CANCELED) {
+						    throw;
+					    }
 				    }
 			    },
 			    "ExternalFileCacheFetchTask");
@@ -1415,7 +1418,7 @@ void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> 
 			TaskScheduler::InterruptScope held;
 			fetch->executor.Join();
 		}
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	for (idx_t i = 0; i < pins.size(); i++) {
 		if (fetch->pins[i].IsValid()) {

@@ -1,4 +1,9 @@
 # description: Issue #4581: NULL pointer on complex OFFSET clause
 
-statement error
+skipif postgres
+statement error (42703)
+SELECT 6 OFFSET count(*) FILTER ((SELECT 2 UNION (SELECT 2) OFFSET (SELECT LAST))) OVER ();
+
+onlyif postgres
+statement error (42601)
 SELECT 6 OFFSET count(*) FILTER ((SELECT 2 UNION (SELECT 2) OFFSET (SELECT LAST))) OVER ();

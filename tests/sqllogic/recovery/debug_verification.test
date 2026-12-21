@@ -56,3 +56,28 @@ n
 
 statement ok
 RESET debug_verification;
+
+statement error (22P05)
+SELECT '{"a": "x\u0000"}'::json ->> 'a';
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.
+
+
+statement ok
+SET debug_verification_mode = 'verify_functions';
+
+statement error (XX000)
+SELECT '{"a": "x\u0000"}'::json ->> 'a';
+----
+<REGEX>:.*threw an execution error, but the function is not marked as fallible.*unsupported Unicode escape sequence.*
+
+
+statement ok
+RESET debug_verification_mode;
+
+statement error (22P05)
+SELECT '{"a": "x\u0000"}'::json ->> 'a';
+----
+db error: ERROR: unsupported Unicode escape sequence
+DETAIL: \u0000 cannot be converted to text.

@@ -480,13 +480,10 @@ static bool CommitIsRetryable(bool retryable, idx_t max_retries, const CommitRes
 }
 
 // 4xx = definitive rejection (commit did not land) -> delete the orphan. 5xx / no HTTP status
-// (connection error/timeout) = outcome unknown (may have landed) -> keep files. Status is in
-// extra_info (HTTPException) or the message "status code (<status>)" (fallback).
+// (connection error/timeout) = outcome unknown (may have landed) -> keep files.
 static bool CommitStateUnknown(const ErrorData &error) {
-	auto &extra = error.ExtraInfo();
-	auto it = extra.find("status_code");
-	if (it != extra.end()) {
-		return it->second.empty() || it->second[0] != '4';
+	if (const auto status = error.Error().http_status; status != 0) {
+		return status / 100 != 4;
 	}
 	auto &msg = error.RawMessage();
 	auto pos = msg.find("status code (");
@@ -552,6 +549,16 @@ void IcebergTransaction::Commit() {
 		CleanupFiles();
 		temp_con.Rollback();
 		EvictCachedTables();
+		if (const auto status = error.Error().http_status; status != 0) {
+			if (status == 409) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+				                ERR_MSG("Failed to commit Iceberg transaction: ", error.RawMessage()));
+			}
+			if (commit_state_unknown) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_TRANSACTION_RESOLUTION_UNKNOWN),
+				                ERR_MSG("Failed to commit Iceberg transaction: ", error.RawMessage()));
+			}
+		}
 		error.Throw("Failed to commit Iceberg transaction: ");
 	}
 

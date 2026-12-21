@@ -31,13 +31,13 @@ struct MacroBoundArguments {
 };
 
 struct MacroBindResult {
-	explicit MacroBindResult(std::string error_p) : error(std::move(error_p)) {
+	explicit MacroBindResult(ErrorData error_p) : error(std::move(error_p)) {
 	}
 	explicit MacroBindResult(idx_t function_idx) : function_idx(function_idx) {
 	}
 
 	optional_idx function_idx;
-	std::string error;
+	ErrorData error;
 };
 
 class MacroFunction {

@@ -38,7 +38,12 @@ SELECT * FROM RANG();
 statement error (42703)
 SELECT * FROM RANGE(1, hello=3);
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT * FROM READ_CSV('x', hello=3);
+
+onlyif postgres
+statement error (42703)
 SELECT * FROM READ_CSV('x', hello=3);
 
 # multiple where clauses

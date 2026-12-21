@@ -43,16 +43,17 @@ void Binder::VerifyTruncateGroup(DeleteQueryNode &node, TableCatalogEntry &table
 		if (absl::c_linear_search(group, referencing.oid)) {
 			continue;
 		}
-		auto extra_info = Exception::InitializeExtraInfo("UNSUPPORTED", optional_idx());
 		if (entry_retriever.Shows(referencing)) {
-			extra_info["detail"] = absl::StrCat("Table \"", referencing.name.GetIdentifierName(), "\" references \"",
-			                                    table.name.GetIdentifierName(), "\".");
-			extra_info["hint"] = absl::StrCat("Truncate table \"", referencing.name.GetIdentifierName(),
-			                                  "\" at the same time, or use TRUNCATE ... CASCADE.");
-		} else {
-			extra_info["detail"] = absl::StrCat("Another table references \"", table.name.GetIdentifierName(), "\".");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
+			                ERR_DETAIL("Table \"", referencing.name.GetIdentifierName(), "\" references \"",
+			                           table.name.GetIdentifierName(), "\"."),
+			                ERR_HINT("Truncate table \"", referencing.name.GetIdentifierName(),
+			                         "\" at the same time, or use TRUNCATE ... CASCADE."));
 		}
-		throw CatalogException(extra_info, "cannot truncate a table referenced in a foreign key constraint");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("cannot truncate a table referenced in a foreign key constraint"),
+		                ERR_DETAIL("Another table references \"", table.name.GetIdentifierName(), "\"."));
 	}
 }
 
@@ -62,7 +63,9 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 	    BindTarget(*node.table, TableRefUse::DML_TARGET, node.is_truncate ? AclMode::Truncate : AclMode::Delete);
 	auto root = std::move(bound_table.plan);
 	if (root->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("Can only delete from base table");
+		THROW_SQL_ERROR(
+		    ERR_CODE(node.is_truncate ? ERRCODE_WRONG_OBJECT_TYPE : ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		    ERR_MSG("Can only delete from base table"));
 	}
 	auto &get = root->Cast<LogicalGet>();
 	auto table_ptr = get.GetTable();

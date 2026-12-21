@@ -565,8 +565,9 @@ bool IcebergMultiFileReader::ParseOption(const Identifier &key, const Value &val
 		auto value = StringValue::Get(val);
 		auto string_substitutions = IcebergUtils::CountOccurrences(value, "%s");
 		if (string_substitutions != 2) {
-			throw InvalidInputException("'version_name_format' has to contain two occurrences of '%%s' in it, found %d",
-			                            string_substitutions);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("'version_name_format' has to contain two occurrences of '%s' in it, found ",
+			                        string_substitutions));
 		}
 		this->options.version_name_format = value;
 		return true;

@@ -681,7 +681,7 @@ void ClusterCatalog::PrepareDatabaseAlter(
       ConnectionContext::Get(transaction.GetContext()).GetDatabaseId() ==
         database->oid) {
     THROW_SQL_ERROR(
-      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("cannot disallow connections for current database"));
   }
 }
@@ -707,6 +707,7 @@ void ClusterCatalog::PrepareRoleAlter(duckdb::CatalogTransaction transaction,
       alter.null_password = true;
       alter.password.clear();
       ConnectionContext::Get(context).AddNotice(
+        irs::pg::NoticeLevel::Notice,
         SQL_ERROR_DATA(ERR_CODE(ERRCODE_SUCCESSFUL_COMPLETION),
                        ERR_MSG("MD5 password cleared because of role rename")));
     }

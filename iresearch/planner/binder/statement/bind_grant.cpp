@@ -40,9 +40,11 @@ static void WarnUngranted(ClientContext &context, const AlterPermissionsInfo &in
 	}
 	const auto amount = applied == AclMode::NoRights ? "no" : "not all";
 	if (info.revoke) {
-		context.WarnUser(absl::StrCat(amount, " privileges could be revoked for ", object), "PRIVILEGE_NOT_REVOKED");
+		context.WarnUser(absl::StrCat(amount, " privileges could be revoked for ", object),
+		                 ERRCODE_WARNING_PRIVILEGE_NOT_REVOKED);
 	} else {
-		context.WarnUser(absl::StrCat(amount, " privileges were granted for ", object), "PRIVILEGE_NOT_GRANTED");
+		context.WarnUser(absl::StrCat(amount, " privileges were granted for ", object),
+		                 ERRCODE_WARNING_PRIVILEGE_NOT_GRANTED);
 	}
 }
 
@@ -145,9 +147,9 @@ static optional_ptr<CatalogEntry> OwnedRelationOfOtherKind(Binder &binder, Catal
 	for (const auto kind : RELATION_KINDS) {
 		if (kind != declared &&
 		    binder.GetCatalogEntry(AclMode::NoRights, EntryLookupInfo(kind, name), OnEntryNotFound::RETURN_NULL)) {
-			throw CatalogException(
-			    Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-			    absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not a ", ObjectKindOf(declared).noun));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			    ERR_MSG("\"", name.Name().GetIdentifierName(), "\" is not a ", ObjectKindOf(declared).noun));
 		}
 	}
 	return nullptr;
@@ -195,11 +197,11 @@ static optional_ptr<CatalogEntry> ResolvePermissionsTarget(Binder &binder, const
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return nullptr;
 		}
-		throw CatalogException::MissingEntry(EntryLookupInfo(object.type, name), "");
+		THROW_SQL_ERROR_FROM_DATA(MissingEntryError(EntryLookupInfo(object.type, name), ""));
 	}
 	if (object.type == CatalogType::VIEW_ENTRY && entry->type != CatalogType::VIEW_ENTRY) {
-		throw CatalogException(Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx()),
-		                       absl::StrCat("\"", name.Name().GetIdentifierName(), "\" is not a view"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("\"", name.Name().GetIdentifierName(), "\" is not a view"));
 	}
 	if (info.is_domain && !entry->Cast<TypeCatalogEntry>().IsDomain()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
@@ -219,10 +221,9 @@ static void RefuseOwnedSequence(ClientContext &context, CatalogEntry &sequence) 
 		return;
 	}
 	auto &name = sequence.name.GetIdentifierName();
-	throw NotImplementedException(
-	    irs::containers::NodeHashMap<std::string, std::string> {{"detail", absl::StrCat("Sequence \"", name, "\" is linked to table \"",
-	                                                           table->name.GetIdentifierName(), "\".")}},
-	    absl::StrCat("cannot change owner of sequence \"", name, "\""));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("cannot change owner of sequence \"", name, "\""),
+	                ERR_DETAIL("Sequence \"", name, "\" is linked to table \"", table->name.GetIdentifierName(),
+	                           "\"."));
 }
 
 static std::vector<idx_t> GrantorRoles(ClientContext &context, const RoleAccess &acting, std::string_view database) {
@@ -248,8 +249,7 @@ static const RoleAccess &GrantingRole(Binder &binder, const AlterPermissionsInfo
 	}
 	auto &grantor = duckdb::Role(binder.context, granted_by.oid);
 	if (grantor.is_superuser && !role.is_superuser) {
-		throw BinderException(Exception::InitializeExtraInfo("FEATURE_NOT_SUPPORTED", optional_idx()),
-		                      "grantor must be current user");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("grantor must be current user"));
 	}
 	return grantor;
 }
@@ -303,8 +303,7 @@ static void ResolveGrant(Binder &binder, AlterPermissionsInfo &info, const RoleA
 	RecordInheritance(binder.context, info, TargetPermissions(object.overload_oid, target), target,
 	                  database.GetIdentifierName());
 	if (GrantsPublicAnOption(info)) {
-		throw Exception({{"error_subtype", "INVALID_GRANT_OPERATION"}}, ExceptionType::INVALID_INPUT,
-		                "grant options can only be granted to roles");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION), ERR_MSG("grant options can only be granted to roles"));
 	}
 }
 
@@ -381,8 +380,7 @@ static void ResolveDefaultPrivileges(Binder &binder, AlterPermissionsInfo &info)
 		info.grantee_ids.push_back(GranteeId(binder, grantee));
 	}
 	if (GrantsPublicAnOption(info)) {
-		throw Exception({{"error_subtype", "INVALID_GRANT_OPERATION"}}, ExceptionType::INVALID_INPUT,
-		                "grant options can only be granted to roles");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION), ERR_MSG("grant options can only be granted to roles"));
 	}
 	const auto database = DatabaseManager::GetDefaultDatabase(context);
 	auto &acting = context.security.AccessIn(binder.CheckAs(), database.GetIdentifierName());

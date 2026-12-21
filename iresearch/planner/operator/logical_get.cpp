@@ -428,17 +428,20 @@ std::unique_ptr<LogicalOperator> LogicalGet::Deserialize(Deserializer &deseriali
 				auto idx = col_id.GetPrimaryIndex();
 				auto ventry = virtual_columns.find(idx);
 				if (ventry == virtual_columns.end()) {
-					throw SerializationException(
-					    "Table function deserialization failure - could not find virtual column with id %d", idx);
+					THROW_SQL_ERROR(
+					    ERR_CODE(deserializer.CorruptInputCode()),
+					    ERR_MSG("Table function deserialization failure - could not find virtual column with id ", idx));
 				}
 			} else {
 				auto idx = col_id.GetPrimaryIndex();
 				auto &ret_type = result->returned_types[idx];
 				auto &col_name = result->names[idx];
 				if (bind_return_types[idx] != ret_type) {
-					throw SerializationException("Table function deserialization failure in function %s - column with "
-					                             "name %s was serialized with type %s, but now has type %s",
-					                             function.GetName(), col_name, ret_type, bind_return_types[idx]);
+					THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()), ERR_MSG("Table function deserialization failure in function ",
+					                        SQLQuotedIdentifier::ToString(function.GetName()), " - column with name ",
+					                        SQLQuotedIdentifier::ToString(col_name), " was serialized with type ",
+					                        ret_type.ToString(), ", but now has type ",
+					                        bind_return_types[idx].ToString()));
 				}
 			}
 		}

@@ -176,7 +176,10 @@ bool ParseShape(simdjson::ondemand::value json, ShapeContainer& region,
   if constexpr (P != Parsing::FromIndex) {
     try {
       parse();
-    } catch (const irs::SqlException&) {
+    } catch (const irs::SqlException& ex) {
+      if (duckdb::Exception::IsSystemError(ex.Error().errcode)) {
+        throw;
+      }
       return false;
     }
   } else {

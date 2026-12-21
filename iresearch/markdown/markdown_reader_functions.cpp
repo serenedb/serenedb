@@ -96,11 +96,12 @@ static void WriteTags(Vector &result, idx_t row, std::string_view content) {
 
 static void HandleUnreadableFile(ClientContext &context, const MarkdownReader::MarkdownReadOptions &options,
                                  const std::string &file_path, const std::exception &e) {
-	const auto reason = ErrorData(e).RawMessage();
+	const ErrorData error(e);
 	if (!options.ignore_errors) {
-		throw InvalidInputException("Error reading Markdown file %s: %s", file_path, reason);
+		THROW_SQL_ERROR(ERR_CODE(error.Code()),
+		                ERR_MSG("Error reading Markdown file ", file_path, ": ", error.RawMessage()));
 	}
-	context.WarnUser(absl::StrCat("Skipped ", file_path, ", it could not be read: ", reason));
+	context.WarnUser(absl::StrCat("Skipped ", file_path, ", it could not be read: ", error.RawMessage()));
 }
 
 static void ParseMarkdownOptions(const named_argument_map_t &named_parameters,

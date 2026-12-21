@@ -751,7 +751,7 @@ static void ProcessRecursiveExecutorTasks(Executor &executor, absl::FunctionRef<
 		executor.ThrowException();
 	}
 	if (executor.IsCancelled()) {
-		throw InterruptException();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"));
 	}
 	executor.context.InterruptCheck();
 }

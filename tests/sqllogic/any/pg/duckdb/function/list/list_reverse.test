@@ -27,5 +27,10 @@ SELECT list_reverse()
 statement error (42883)
 SELECT list_reverse(*)
 
-statement error
+skipif postgres
+statement error (42883)
+SELECT list_reverse([1, 2], 2)
+
+onlyif postgres
+statement error (42601)
 SELECT list_reverse([1, 2], 2)

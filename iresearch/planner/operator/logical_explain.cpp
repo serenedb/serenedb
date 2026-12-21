@@ -48,7 +48,7 @@ std::unique_ptr<LogicalOperator> LogicalExplain::CreateSQLResult(ClientContext &
 			}
 		}
 		if (!allow_unsupported_sql) {
-			throw NotImplementedException({{"sql_export_unsupported", "true"}}, message);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(message));
 		}
 	}
 	const bool keyed = output_shape != ExplainFormatShape::SERVER;

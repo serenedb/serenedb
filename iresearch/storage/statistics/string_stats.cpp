@@ -269,11 +269,7 @@ public:
 		    (data & ~MIN_LENGTH_MASK) | ((static_cast<uint32_t>(min_length) << MIN_LENGTH_POSITION) & MIN_LENGTH_MASK);
 	}
 	uint32_t GetMinLength() const {
-		auto result = (data >> MIN_LENGTH_POSITION) & LENGTH_MASK;
-		if (result > 12) {
-			throw SerializationException("Invalid string stats - min length cannot be more than 12");
-		}
-		return result;
+		return (data >> MIN_LENGTH_POSITION) & LENGTH_MASK;
 	}
 	void SetMaxLength(idx_t max_length) {
 		if (max_length > 12) {
@@ -283,11 +279,7 @@ public:
 		    (data & ~MAX_LENGTH_MASK) | ((static_cast<uint32_t>(max_length) << MAX_LENGTH_POSITION) & MAX_LENGTH_MASK);
 	}
 	uint32_t GetMaxLength() const {
-		auto result = (data >> MAX_LENGTH_POSITION) & LENGTH_MASK;
-		if (result > 12) {
-			throw SerializationException("Invalid string stats - min length cannot be more than 12");
-		}
-		return result;
+		return (data >> MAX_LENGTH_POSITION) & LENGTH_MASK;
 	}
 
 	uint32_t GetData() const {
@@ -394,9 +386,19 @@ void StringStats::Deserialize(Deserializer &deserializer, BaseStatistics &base) 
 	string_data.min_type = field.GetMinType(has_min_max);
 	string_data.max_type = field.GetMaxType(has_min_max);
 	if (has_min_max) {
-		auto min = string_t(const_char_ptr_cast(min_max_data), field.GetMinLength());
-		auto max = string_t(const_char_ptr_cast(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE),
-		                    field.GetMaxLength());
+		const auto min_length = field.GetMinLength();
+		if (min_length > 12) {
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+			                ERR_MSG("Invalid string stats - min length cannot be more than 12"));
+		}
+		const auto max_length = field.GetMaxLength();
+		if (max_length > 12) {
+			THROW_SQL_ERROR(ERR_CODE(deserializer.CorruptInputCode()),
+			                ERR_MSG("Invalid string stats - max length cannot be more than 12"));
+		}
+		auto min = string_t(const_char_ptr_cast(min_max_data), min_length);
+		auto max =
+		    string_t(const_char_ptr_cast(min_max_data + StringStatsData::CURRENT_MAX_STRING_MINMAX_SIZE), max_length);
 		string_data.min = AssignString(base, min, true);
 		string_data.max = AssignString(base, max, false);
 	}

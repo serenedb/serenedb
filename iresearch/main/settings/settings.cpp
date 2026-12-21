@@ -146,10 +146,9 @@ bool Settings::IsValidCustomName(std::string_view name) {
 void Settings::CheckCustomName(const Identifier &name) {
 	const auto &text = name.GetIdentifierName();
 	if (text.find('.') != std::string::npos && !IsValidCustomName(text)) {
-		throw Exception(
-		    {{"error_subtype", "INVALID_NAME"},
-		     {"detail", "Custom parameter names must be two or more simple identifiers separated by dots."}},
-		    ExceptionType::INVALID_INPUT, absl::StrCat("invalid configuration parameter name \"", text, "\""));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INVALID_NAME), ERR_MSG("invalid configuration parameter name \"", text, "\""),
+		    ERR_DETAIL("Custom parameter names must be two or more simple identifiers separated by dots."));
 	}
 }
 
@@ -196,9 +195,8 @@ void Settings::CheckChange(const RoleAccess &role, const Identifier &name, const
 		return;
 	}
 	if (access.context == SettingContext::INTERNAL) {
-		throw Exception(irs::containers::NodeHashMap<std::string, std::string> {{"error_subtype", "CANT_CHANGE_RUNTIME_PARAM"}},
-		                ExceptionType::SETTINGS,
-		                absl::StrCat("parameter \"", name.GetIdentifierName(), "\" cannot be changed"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("parameter \"", name.GetIdentifierName(), "\" cannot be changed"));
 	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
 	                ERR_MSG("permission denied to set parameter \"", name.GetIdentifierName(), "\""),

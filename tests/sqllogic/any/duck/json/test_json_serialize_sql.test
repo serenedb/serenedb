@@ -189,8 +189,26 @@ WHERE json_exists(j, '$.statements[0]')
 1
 
 # Invalid set operation nodes should throw a regular error instead of crashing
-statement error SetOperationNode children cannot be NULL
+onlyif duckdb
+statement error
 SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SET_OPERATION_NODE","cte_map":{},"setop_type":"UNION","children":[null,null],"setop_all":false}}]}');
+----
+<REGEX>:.*SetOperationNode children cannot be NULL.*
+
+
+skipif duckdb
+statement error (22P02)
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SET_OPERATION_NODE","cte_map":{},"setop_type":"UNION","children":[null,null],"setop_all":false}}]}');
+----
+db error: ERROR: SetOperationNode children cannot be NULL
+
+
+skipif duckdb
+statement error (22P02)
+SELECT json_deserialize_sql('{"statements":[{"node":{"type":"SET_OPERATION_NODE","cte_map":{},"setop_type":"UNION","children":[],"setop_all":false}}]}');
+----
+db error: ERROR: SetOperationNode must have at least two children
+
 
 # Test execute json serialized sql with multiple select nodes
 query

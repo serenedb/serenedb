@@ -122,8 +122,8 @@ void ExpectCorrupted(Read&& read, std::string_view message) {
     read();
     ADD_FAILURE() << "a damaged segment was read";
   } catch (const irs::SqlException& e) {
-    EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-    EXPECT_EQ(e.message(), message);
+    EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+    EXPECT_EQ(e.Message(), message);
   }
 }
 
@@ -5248,7 +5248,7 @@ TEST_F(ColCodecsTest, CorruptedSegmentHeadersAreIndexCorruption) {
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
       ADD_FAILURE() << "the scan accepted a corrupted segment";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+      EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
     }
   }
 }
@@ -5360,8 +5360,8 @@ TEST_F(ColCodecsTest, CorruptedSegmentBodiesAreIndexCorruption) {
       }
       ADD_FAILURE() << "the scan accepted a corrupted segment";
     } catch (const irs::SqlException& e) {
-      EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
-      EXPECT_EQ(e.message(), c.error);
+      EXPECT_EQ(e.Error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
+      EXPECT_EQ(e.Message(), c.error);
     }
   }
 }

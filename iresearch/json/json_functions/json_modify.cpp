@@ -17,7 +17,9 @@ static std::vector<JSONPathElement> ParseModifyPath(const char *ptr, idx_t len, 
 		elements = JSONCommon::ParsePathElements(ptr, len, binder);
 		for (const auto &element : elements) {
 			if (IsWildcardElement(element)) {
-				throw InvalidInputException("JSON path wildcards are not supported in JSON modification functions");
+				THROW_SQL_ERROR(
+				    ERR_CODE(binder ? ERRCODE_FEATURE_NOT_SUPPORTED : ERRCODE_INVALID_PARAMETER_VALUE),
+				    ERR_MSG("JSON path wildcards are not supported in JSON modification functions"));
 			}
 		}
 	} else {

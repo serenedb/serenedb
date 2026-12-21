@@ -340,19 +340,24 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
   }
   size_t position = 0;
   for (auto field : object) {
-    std::string_view key;
-    if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
-      THROW_SQL_ERROR(
-        ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
-        ERR_MSG("malformed document for index [", bind.index, "]"));
-    }
-    auto& column = fields[position++ % fields.size()];
-    if (!column || column->first != key) {
+    auto& cached = fields[position++ % fields.size()];
+    const auto* column = cached;
+    simdjson::ondemand::raw_json_string raw;
+    if (!column || field.key().get(raw) != simdjson::SUCCESS ||
+        !raw.unsafe_is_equal(column->first)) {
+      std::string_view key;
+      if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+          ERR_MSG("malformed document for index [", bind.index, "]"));
+      }
       const auto it = bind.field_columns.find(key);
       if (it == bind.field_columns.end()) {
         continue;  // unmapped field: lives only in _source
       }
       column = &*it;
+      cached =
+        key.find_first_of("\\\"") == std::string_view::npos ? column : nullptr;
     }
     simdjson::ondemand::value value;
     if (field.value().get(value) != simdjson::SUCCESS) {
@@ -365,7 +370,7 @@ void WriteEsDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
       continue;
     }
     auto& vec = output.data[column->second];
-    if (WriteDocField(vec, row, value, bind.index, key)) {
+    if (WriteDocField(vec, row, value, bind.index, column->first)) {
       duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
     }
   }

@@ -169,6 +169,38 @@ d	NULL	4	NULL
 e	wide	5	NULL
 f	NULL	6	NULL
 
+statement ok
+CALL es_create_index('slt_es_keys', '{"mappings":{"properties":{"n":{"type":"long"},"\\u006e":{"type":"long"},"x\"y":{"type":"long"}}}}');
+
+query
+SELECT _id, n, "\u006e" AS literal_name, "x""y" AS quoted_name FROM es_bulk('slt_es_keys', '{"index":{"_id":"a"}}
+{"\\u006e":1}
+{"index":{"_id":"b"}}
+{"\u006e":2}
+{"index":{"_id":"c"}}
+{"n"  :3}
+{"index":{"_id":"d"}}
+{"n":4}
+{"index":{"_id":"e"}}
+{"\\u006e":5}
+{"index":{"_id":"f"}}
+{"x\"y":6}
+{"index":{"_id":"g"}}
+{"x\u0022y":7}
+') ORDER BY _id;
+----
+_id	n	literal_name	quoted_name
+a	NULL	1	NULL
+b	2	NULL	NULL
+c	3	NULL	NULL
+d	4	NULL	NULL
+e	NULL	5	NULL
+f	NULL	NULL	6
+g	NULL	NULL	7
+
+statement ok
+CALL es_drop_index('slt_es_keys');
+
 statement error (?i)must be no longer than 512
 SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"' || repeat('x', 513) || '"}}' || chr(10) || '{}');
 

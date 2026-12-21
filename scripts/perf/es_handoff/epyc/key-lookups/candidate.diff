@@ -1,0 +1,38 @@
+diff --git a/server/search/table_keys.cpp b/server/search/table_keys.cpp
+index b8c9051f..353c201b 100644
+--- a/server/search/table_keys.cpp
++++ b/server/search/table_keys.cpp
+@@ -29,5 +29,6 @@
+ #include <iresearch/parser/constraints/foreign_key_constraint.hpp>
+ #include <iresearch/parser/constraints/unique_constraint.hpp>
+ #include <iresearch/utils/containers/reserve.hpp>
++#include <iresearch/utils/lower_bound.hpp>
+ #include <iresearch/utils/type_limits.hpp>
+ #include <numeric>
+@@ -491,14 +492,21 @@ size_t KeyProbe::FirstMatchSorted(
+         if (result == irs::SeekResult::NotFound) {
+           const auto term = terms->value();
+           rest = rest.subspan(1);
+-          if (rest.empty() || term < rest.front().AsBytesView()) {
+-            continue;
++          if (rest.empty()) {
++            break;
+           }
+-          const auto next = absl::c_lower_bound(rest, term, below);
+-          rest = rest.subspan(next - rest.begin());
+-          if (rest.empty() || rest.front().AsBytesView() != term) {
++          const auto order = rest.front().AsBytesView() <=> term;
++          if (order > 0) {
+             continue;
+           }
++          if (order < 0) {
++            const auto next = irs::GallopIndex(
++              1, rest.size(), [&](size_t i) { return below(rest[i], term); });
++            rest = rest.subspan(next);
++            if (rest.empty() || rest.front().AsBytesView() != term) {
++              continue;
++            }
++          }
+         }
+         field.ReadDocs(terms->cookie(), visit);
+       } else {

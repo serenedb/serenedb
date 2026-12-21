@@ -72,7 +72,7 @@ def export_fixed(directory, tag):
     save("fixed", rows)
 
 
-def export_profiles(directory, tag):
+def export_profiles(directory, tag, extra_symbols=()):
     entries = []
     profiles = []
     symbols = ("EsBatch::Parse", "ParseAction", "EsWriteGroups::Next", "Planner::Optimize",
@@ -88,7 +88,7 @@ def export_profiles(directory, tag):
             if len(parts) != 8 or parts[4] != "sdb_worker" or parts[6] != "[.]":
                 continue
             name = parts[7].replace("(anonymous namespace)::", "").split("(")[0]
-            if name.endswith(symbols):
+            if name.endswith(symbols + extra_symbols):
                 entries.append(dict(size=r["size"], build=r["build"], block=r["block"],
                                     symbol=name, inclusive_pct=parts[0].rstrip("%"),
                                     self_pct=parts[2].rstrip("%")))
@@ -164,7 +164,7 @@ def verify_fixed():
             print(name, field, f"{median(changes):+.2f}%", sum(x < 0 for x in changes), "of 4 lower")
 
 
-def pooled(records):
+def pooled(records, baselines=("worker", "fields")):
     def p99(rows):
         requests = sorted(x for r in rows for x in r["requests_ns"])
         return round(requests[int(0.99 * len(requests))] / 1e6, 3)
@@ -176,13 +176,15 @@ def pooled(records):
     for size, requests in sorted({(r["size"], int(r["requests"])) for r in records}):
         rows = [r for r in records if r["size"] == size and int(r["requests"]) == requests]
         sample = {(r["series"], r["block"], r["build"]): r for r in rows}
-        assert len(rows) == len(sample) and len(rows) in (18, 54)
+        assert len(rows) == len(sample)
         assert len({r["documents"] for r in rows}) == 1
         keys = sorted({(r["series"], r["block"]) for r in rows})
-        tag, = {r["build"] for r in rows} - {"worker", "fields"}
+        tag, = {r["build"] for r in rows} - set(baselines)
+        assert len(keys) in (6, 18)
+        assert len(rows) == len(keys) * (1 + len(baselines))
         new = [sample[s, b, tag] for s, b in keys]
         rate = median(1e9 * int(r["documents"]) / r["wall"] for r in new)
-        for base in ("worker", "fields"):
+        for base in baselines:
             old = [sample[s, b, base] for s, b in keys]
             changes = [100 * (x["wall"] / y["wall"] - 1) for x, y in zip(old, new)]
             summary.append(dict(
@@ -195,7 +197,7 @@ def pooled(records):
                 trial_instructions=per_action(new, "instructions")))
     print(len(records), "HTTP runs, minimum host idle",
           min(float(r[k]) for r in records for k in ("idle_before", "idle_after")))
-    for base in ("worker", "fields"):
+    for base in baselines:
         cases = [r for r in summary if r["base"] == base]
         print(base, sum(r["median_pct"] > 0 for r in cases), "of", len(cases), "faster")
         for r in cases:

@@ -1,0 +1,50 @@
+statement ok
+DROP ROLE IF EXISTS rsnc_r;
+
+
+statement ok
+CREATE ROLE rsnc_r;
+
+
+statement ok
+ALTER ROLE rsnc_r SET "TimeZone" = 'Asia/Tokyo';
+
+
+statement ok
+ALTER ROLE rsnc_r SET timezone = 'Europe/Berlin';
+
+
+query
+SELECT array_length(setconfig, 1) AS n, split_part(setconfig[1], '=', 2) AS v
+FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n	v
+1	Europe/Berlin
+
+statement ok
+ALTER ROLE rsnc_r SET WORK_MEM = '8MB';
+
+
+statement ok
+ALTER ROLE rsnc_r RESET TIMEZONE;
+
+
+query
+SELECT array_length(setconfig, 1) AS n, lower(split_part(setconfig[1], '=', 1)) AS name
+FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n	name
+1	work_mem
+
+statement ok
+ALTER ROLE rsnc_r RESET work_mem;
+
+
+query
+SELECT count(*) AS n FROM pg_db_role_setting WHERE setrole = 'rsnc_r'::regrole;
+----
+n
+0
+
+statement ok
+DROP ROLE rsnc_r;

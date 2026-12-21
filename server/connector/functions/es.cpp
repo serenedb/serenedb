@@ -1593,7 +1593,6 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
       continue;
     }
     local.items = state.items ? &(*state.items)[chunk] : nullptr;
-    local.generated.count = 0;
     local.active = true;
     return true;
   }

@@ -576,6 +576,20 @@ def test_es9_parallel_bulk_generated_ids(client, index):
     assert [doc["_source"]["year"] for doc in docs] == list(range(count))
 
 
+def test_bulk_generated_ids_across_chunks(conn, client, index):
+    pad = " " * (24 * 1024)
+    payload = "".join('{"create":{}}\n' + pad + '{"year":%d}\n' % i for i in range(33))
+    keys = []
+    for _ in range(2):
+        status, body = _bulk(conn, index, payload, refresh=True)
+        assert status == 200 and not body["errors"]
+        keys.extend(row["create"]["_id"] for row in body["items"])
+    assert len(set(keys)) == len(keys) == 66
+    assert all(len(key) == 20 for key in keys)
+    docs = client.mget(index=index, ids=keys)["docs"]
+    assert [doc["_source"]["year"] for doc in docs] == list(range(33)) * 2
+
+
 def test_es9_bulk_id_storage(client, index):
     operations = []
     for i in range(4097):

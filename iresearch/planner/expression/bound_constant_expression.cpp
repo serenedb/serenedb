@@ -19,6 +19,9 @@ Value BoundConstantExpression::TakeValue() {
 }
 
 void BoundConstantExpression::SetReturnType(LogicalType type) {
+	if (RefersToSameObject(type.GetTypeInfo(), return_type.GetTypeInfo())) {
+		return;
+	}
 	D_ASSERT(value.type() == type);
 	value = value.WithType(type);
 	return_type = std::move(type);

@@ -26,16 +26,7 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(LogicalOperator &op, s
 	auto &probe_arg = expr.GetChildren()[1];
 
 	Value list_val;
-	if (list_arg->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
-	    list_arg->GetReturnType().id() == LogicalTypeId::LIST &&
-	    !ListType::GetChildType(list_arg->GetReturnType()).IsNested() &&
-	    list_arg->Cast<BoundConstantExpression>().GetValue().type() == list_arg->GetReturnType()) {
-		list_val = list_arg->Cast<BoundConstantExpression>().GetValue();
-		if (!list_val.IsNull() && ListValue::GetChildren(list_val).size() + 1 >
-		                              ExpressionExecutor::MAX_FOLDED_VALUE_SIZE / sizeof(Value)) {
-			return nullptr;
-		}
-	} else if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), *list_arg, list_val)) {
+	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), *list_arg, list_val)) {
 		return nullptr;
 	}
 

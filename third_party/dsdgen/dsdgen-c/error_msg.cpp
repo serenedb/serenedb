@@ -177,6 +177,14 @@ int ReportErrorNoLine(int nError, const char *msg, int bExit) {
 	return (nError);
 }
 
+void dsdgen_internal_error(const char *message, const char *file, int line) {
+	throw duckdb::InternalException("dsdgen: %s (%s:%d)", message, file, line);
+}
+
+void dsdgen_out_of_memory(const char *file, int line) {
+	throw duckdb::OutOfMemoryException("dsdgen: malloc failed at %s:%d", file, line);
+}
+
 /*
  * Routine:
  * Purpose:

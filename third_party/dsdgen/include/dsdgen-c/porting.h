@@ -121,12 +121,13 @@ char *strdup(const char *);
 #define MAXINT INT_MAX
 #endif /* MACOS */
 
-#include "iresearch/common/exception.hpp"
+[[noreturn, gnu::cold, gnu::noinline]] void dsdgen_internal_error(const char *message, const char *file, int line);
+[[noreturn, gnu::cold, gnu::noinline]] void dsdgen_out_of_memory(const char *file, int line);
 
-#define INTERNAL(m) throw duckdb::InternalException("dsdgen: %s (%s:%d)", m, __FILE__, __LINE__)
+#define INTERNAL(m) dsdgen_internal_error(m, __FILE__, __LINE__)
 
 #define MALLOC_CHECK(v)                                                                                                \
 	if (v == NULL) {                                                                                                   \
-		throw duckdb::OutOfMemoryException("dsdgen: malloc failed at %s:%d", __FILE__, __LINE__);                      \
+		dsdgen_out_of_memory(__FILE__, __LINE__);                                                                      \
 	}
 #endif

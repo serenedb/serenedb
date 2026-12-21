@@ -98,6 +98,7 @@ class Segment {
     return Reader().Fields(field);
   }
   const TermReader* Field(field_id field, DictRef dict = {}) const;
+  field_id PathField(field_id root, bytes_view path) const;
   const HnswIndex* Hnsw(field_id field) const { return Reader().Hnsw(field); }
   const CentroidsTree* Centroids(field_id field) const {
     return Reader().Centroids(field);

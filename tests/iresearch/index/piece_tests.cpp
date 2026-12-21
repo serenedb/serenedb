@@ -49,6 +49,7 @@
 #include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
+#include "index/doc_generator.hpp"
 #include "index/merge/support/parallel_merge.hpp"
 #include "index/merge/support/segment_dump.hpp"
 #include "index/merge/support/segment_gen.hpp"
@@ -114,6 +115,7 @@ constexpr field_id kText = 1;
 constexpr field_id kKeyword = 2;
 constexpr field_id kFreqOnly = 3;
 constexpr field_id kKey = 10;
+constexpr std::string_view kTextPath = "body";
 constexpr auto kTextFeatures = IndexFeatures::Freq | IndexFeatures::Pos |
                                IndexFeatures::Offs | IndexFeatures::Norm;
 constexpr auto kKeywordFeatures = IndexFeatures::Freq | IndexFeatures::Pos;
@@ -137,7 +139,7 @@ std::vector<ReplayToken> MakeDocTokens(uint32_t seed, size_t count) {
 }
 
 void InsertDocs(SegmentSession& trx, uint32_t docs, uint32_t first = 0,
-                std::span<const int64_t> keys = {}) {
+                std::span<const int64_t> keys = {}, bool paths = false) {
   ReplayStream text;
   ReplayStream keyword;
   ReplayStream freq;
@@ -149,20 +151,23 @@ void InsertDocs(SegmentSession& trx, uint32_t docs, uint32_t first = 0,
     }
     const auto text_tokens = MakeDocTokens(d, 3 + d % 40);
     text.Reset(&text_tokens);
-    ASSERT_TRUE(
-      ::tests::InsertField(doc, ReplayField{kText, kTextFeatures, &text}));
+    ASSERT_TRUE(::tests::InsertField(
+      doc, ReplayField{::tests::FieldOrPath(doc, paths, kText, kTextPath),
+                       kTextFeatures, &text}));
     const std::vector<ReplayToken> kw = {
       {"cat" + std::to_string(d % 17), 1, 0, 0}};
     keyword.Reset(&kw);
     ASSERT_TRUE(::tests::InsertField(
-      doc, ReplayField{kKeyword, kKeywordFeatures, &keyword}));
+      doc, ReplayField{::tests::FieldOrPath(doc, paths, kKeyword, "kind"),
+                       kKeywordFeatures, &keyword}));
     if (d % 4 != 0) {
       const std::vector<ReplayToken> fo = {
         {"bucket" + std::to_string(d % 5), 1, 0, 0},
         {"bucket" + std::to_string((d + 1) % 5), 1, 0, 0}};
       freq.Reset(&fo);
       ASSERT_TRUE(::tests::InsertField(
-        doc, ReplayField{kFreqOnly, kFreqOnlyFeatures, &freq}));
+        doc, ReplayField{::tests::FieldOrPath(doc, paths, kFreqOnly, "tags"),
+                         kFreqOnlyFeatures, &freq}));
     }
   }
 }
@@ -255,7 +260,8 @@ void ExpectSameField(const TermReader& expected, const TermReader& actual) {
     actual.Lookup(ViewCast<byte_type>(std::string_view{"absent"})).docs_count);
 }
 
-void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
+void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual,
+                       bool paths) {
   EXPECT_EQ(expected.Docs(), actual.Docs());
   EXPECT_EQ(expected.LiveDocs(), actual.LiveDocs());
   const auto expected_ids = expected.FieldIds();
@@ -270,7 +276,10 @@ void ExpectSameSegment(const SegmentView& expected, const SegmentView& actual) {
       ExpectSameField(*expected_fields[i], *actual_fields[i]);
     }
   }
-  const auto norm = expected.Fields(kText).front()->meta().norm;
+  const auto text =
+    ::tests::FieldOrPath(expected.Base(), paths, kText, kTextPath);
+  ASSERT_EQ(paths, field_limits::IsPath(text));
+  const auto norm = expected.Fields(text).front()->meta().norm;
   ASSERT_TRUE(field_limits::valid(norm));
   auto expected_norms = expected.Norms(norm);
   auto actual_norms = actual.Norms(norm);
@@ -286,44 +295,48 @@ TEST(PieceTest, WrittenPiecesReadLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
   constexpr uint32_t kPieceDocs = 100;
 
-  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
-                                TestEnv::MemoryRoot()};
-  {
-    auto flushed_writer = flushed_dir.Session();
-    InsertDocs(flushed_writer, kDocs);
-    flushed_dir.Commit(flushed_writer);
-  }
-  const auto flushed = flushed_dir.Read();
-  ASSERT_EQ(1, flushed.size());
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+                                  TestEnv::MemoryRoot()};
+    {
+      auto flushed_writer = flushed_dir.Session();
+      InsertDocs(flushed_writer, kDocs, 0, {}, paths);
+      flushed_dir.Commit(flushed_writer);
+    }
+    const auto flushed = flushed_dir.Read();
+    ASSERT_EQ(1, flushed.size());
 
-  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  std::vector<WrittenSegment> pieces;
-  for (uint32_t first = 0; first != kDocs; first += kPieceDocs) {
-    auto trx = piece_dir.Session();
-    trx.SetHot(first + 1);
-    InsertDocs(trx, kPieceDocs, first);
-    auto piece = trx.Seal();
-    trx.Abort();
-    ASSERT_NE(nullptr, piece.segment);
-    pieces.push_back(std::move(piece));
-  }
-  const auto files = piece_dir.Files().size();
-  EXPECT_EQ(0, files);
-
-  ::tests::Reader source;
-  source.Add(pieces);
-  ::tests::IndexDir written_dir{irs::Runtime::Get().Db(),
+    ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(),
                                 TestEnv::MemoryRoot()};
-  const ::tests::IndexOptions options;
-  MergeWriter writer{written_dir.Directory(), options.Writer()};
-  writer.Reset(source);
-  const ::tests::merge::MergeSession session{1};
-  const auto written =
-    writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
-                 [] { return true; });
-  ASSERT_TRUE(written);
-  ASSERT_NE(nullptr, written->segment);
-  ExpectSameSegment(flushed[0], written->View());
+    std::vector<WrittenSegment> pieces;
+    for (uint32_t first = 0; first != kDocs; first += kPieceDocs) {
+      auto trx = piece_dir.Session();
+      trx.SetHot(first + 1);
+      InsertDocs(trx, kPieceDocs, first, {}, paths);
+      auto piece = trx.Seal();
+      trx.Abort();
+      ASSERT_NE(nullptr, piece.segment);
+      pieces.push_back(std::move(piece));
+    }
+    const auto files = piece_dir.Files().size();
+    EXPECT_EQ(0, files);
+
+    ::tests::Reader source;
+    source.Add(pieces);
+    ::tests::IndexDir written_dir{irs::Runtime::Get().Db(),
+                                  TestEnv::MemoryRoot()};
+    const ::tests::IndexOptions options;
+    MergeWriter writer{written_dir.Directory(), options.Writer()};
+    writer.Reset(source);
+    const ::tests::merge::MergeSession session{1};
+    const auto written =
+      writer.Flush(session.Context(), NextSegmentId(written_dir.SegmentIds()),
+                   [] { return true; });
+    ASSERT_TRUE(written);
+    ASSERT_NE(nullptr, written->segment);
+    ExpectSameSegment(flushed[0], written->View(), paths);
+  }
 }
 
 TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
@@ -344,102 +357,112 @@ TEST(PieceTest, SortedWriteOutPutsPiecesInKeyOrder) {
 
   const auto sorted_options = make_options(true);
   const auto plain_options = make_options(false);
-  ::tests::IndexDir flushed_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  {
-    auto trx = flushed_dir.Session(sorted_options);
-    InsertDocs(trx, kDocs, 0, keys);
-    flushed_dir.Commit(trx);
-  }
-  const auto flushed = flushed_dir.Read();
-  ASSERT_EQ(1, flushed.size());
-
-  ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  std::vector<WrittenSegment> pieces;
-  uint32_t first = 0;
-  for (const auto docs : kPieceDocs) {
-    auto trx = piece_dir.Session(plain_options);
-    trx.SetHot(first + 1);
-    InsertDocs(trx, docs, first, keys);
-    auto piece = trx.Seal();
-    trx.Abort();
-    ASSERT_NE(nullptr, piece.segment);
-    pieces.push_back(std::move(piece));
-    first += docs;
-  }
-  ASSERT_EQ(kDocs, first);
-
-  ::tests::Reader source;
-  source.Add(pieces);
-  ::tests::IndexDir written_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  const auto merge_options = make_options(true);
-  MergeWriter writer{written_dir.Directory(), merge_options.Writer()};
-  writer.Reset(source);
-  const ::tests::merge::MergeSession session{1};
-  const auto written = writer.Flush(
-    session.Context(), NextSegmentId(written_dir.SegmentIds()),
-    [] { return true; }, nullptr, /*presorted=*/false);
-  ASSERT_TRUE(written);
-  ASSERT_NE(nullptr, written->segment);
-  ExpectSameSegment(flushed[0], written->View());
-  const auto values = ::tests::merge::LiveValues(written->View(), kKey);
-  ASSERT_EQ(kDocs, values.size());
-  for (uint32_t row = 0; row != kDocs; ++row) {
-    ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>()) << row;
-  }
-  uint64_t mapped = 0;
-  first = 0;
-  for (size_t i = 0; i != kPieceDocs.size(); ++i) {
-    for (uint32_t row = 0; row != kPieceDocs[i]; ++row) {
-      ASSERT_EQ(kDocs - 1 - keys[first + row],
-                int64_t{writer[i].remap.Remap(row)})
-        << i << " " << row;
-      ++mapped;
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    ::tests::IndexDir flushed_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    {
+      auto trx = flushed_dir.Session(sorted_options);
+      InsertDocs(trx, kDocs, 0, keys, paths);
+      flushed_dir.Commit(trx);
     }
-    first += kPieceDocs[i];
+    const auto flushed = flushed_dir.Read();
+    ASSERT_EQ(1, flushed.size());
+
+    ::tests::IndexDir piece_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    std::vector<WrittenSegment> pieces;
+    uint32_t first = 0;
+    for (const auto docs : kPieceDocs) {
+      auto trx = piece_dir.Session(plain_options);
+      trx.SetHot(first + 1);
+      InsertDocs(trx, docs, first, keys, paths);
+      auto piece = trx.Seal();
+      trx.Abort();
+      ASSERT_NE(nullptr, piece.segment);
+      pieces.push_back(std::move(piece));
+      first += docs;
+    }
+    ASSERT_EQ(kDocs, first);
+
+    ::tests::Reader source;
+    source.Add(pieces);
+    ::tests::IndexDir written_dir{Runtime::Get().Db(), TestEnv::MemoryRoot()};
+    const auto merge_options = make_options(true);
+    MergeWriter writer{written_dir.Directory(), merge_options.Writer()};
+    writer.Reset(source);
+    const ::tests::merge::MergeSession session{1};
+    const auto written = writer.Flush(
+      session.Context(), NextSegmentId(written_dir.SegmentIds()),
+      [] { return true; }, nullptr, /*presorted=*/false);
+    ASSERT_TRUE(written);
+    ASSERT_NE(nullptr, written->segment);
+    ExpectSameSegment(flushed[0], written->View(), paths);
+    const auto values = ::tests::merge::LiveValues(written->View(), kKey);
+    ASSERT_EQ(kDocs, values.size());
+    for (uint32_t row = 0; row != kDocs; ++row) {
+      ASSERT_EQ(int64_t{kDocs - 1 - row}, values[row].GetValue<int64_t>())
+        << row;
+    }
+    uint64_t mapped = 0;
+    first = 0;
+    for (size_t i = 0; i != kPieceDocs.size(); ++i) {
+      for (uint32_t row = 0; row != kPieceDocs[i]; ++row) {
+        ASSERT_EQ(kDocs - 1 - keys[first + row],
+                  int64_t{writer[i].remap.Remap(row)})
+          << i << " " << row;
+        ++mapped;
+      }
+      first += kPieceDocs[i];
+    }
+    EXPECT_EQ(kDocs, mapped);
   }
-  EXPECT_EQ(kDocs, mapped);
 }
 
 TEST(PieceTest, MergedPiecesReadLikeFlushedSegment) {
   constexpr std::array<uint32_t, 5> kPieceDocs{1, 1, 37, 100, 161};
   constexpr uint32_t kDocs = 300;
 
-  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+                                  TestEnv::MemoryRoot()};
+    {
+      auto flushed_writer = flushed_dir.Session();
+      InsertDocs(flushed_writer, kDocs, 0, {}, paths);
+      flushed_dir.Commit(flushed_writer);
+    }
+    const auto flushed = flushed_dir.Read();
+    ASSERT_EQ(1, flushed.size());
+
+    ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(),
                                 TestEnv::MemoryRoot()};
-  {
-    auto flushed_writer = flushed_dir.Session();
-    InsertDocs(flushed_writer, kDocs);
-    flushed_dir.Commit(flushed_writer);
-  }
-  const auto flushed = flushed_dir.Read();
-  ASSERT_EQ(1, flushed.size());
+    std::vector<WrittenSegment> pieces;
+    uint32_t first = 0;
+    for (const auto docs : kPieceDocs) {
+      auto trx = piece_dir.Session();
+      trx.SetHot(first + 1);
+      InsertDocs(trx, docs, first, {}, paths);
+      auto piece = trx.Seal();
+      trx.Abort();
+      ASSERT_NE(nullptr, piece.segment);
+      pieces.push_back(std::move(piece));
+      first += docs;
+    }
+    ASSERT_EQ(kDocs, first);
 
-  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  std::vector<WrittenSegment> pieces;
-  uint32_t first = 0;
-  for (const auto docs : kPieceDocs) {
-    auto trx = piece_dir.Session();
-    trx.SetHot(first + 1);
-    InsertDocs(trx, docs, first);
-    auto piece = trx.Seal();
-    trx.Abort();
-    ASSERT_NE(nullptr, piece.segment);
-    pieces.push_back(std::move(piece));
-    first += docs;
+    ::tests::Reader source;
+    source.Add(pieces);
+    ::tests::IndexDir merged_dir{irs::Runtime::Get().Db(),
+                                 TestEnv::MemoryRoot()};
+    const ::tests::IndexOptions options;
+    MergeWriter writer{merged_dir.Directory(), options.Writer()};
+    writer.Reset(source);
+    const auto merged =
+      writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
+    ASSERT_NE(nullptr, merged.segment);
+    ExpectSameSegment(flushed[0], merged.View(), paths);
+    const auto files = merged_dir.Files().size();
+    EXPECT_EQ(0, files);
   }
-  ASSERT_EQ(kDocs, first);
-
-  ::tests::Reader source;
-  source.Add(pieces);
-  ::tests::IndexDir merged_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  const ::tests::IndexOptions options;
-  MergeWriter writer{merged_dir.Directory(), options.Writer()};
-  writer.Reset(source);
-  const auto merged = writer.FlushPiece(NextSegmentId(merged_dir.SegmentIds()));
-  ASSERT_NE(nullptr, merged.segment);
-  ExpectSameSegment(flushed[0], merged.View());
-  const auto files = merged_dir.Files().size();
-  EXPECT_EQ(0, files);
 }
 
 TEST(PieceTest, PieceStringsAreSharedWhenScannedAndOwnedWhenMerged) {
@@ -551,54 +574,61 @@ TEST(PieceTest, MergedChunksWithoutStringsAddNoHeapToScans) {
 TEST(PieceTest, SealedPieceReadsLikeFlushedSegment) {
   constexpr uint32_t kDocs = 300;
 
-  ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
-                                TestEnv::MemoryRoot()};
-  {
-    auto flushed_writer = flushed_dir.Session();
-    InsertDocs(flushed_writer, kDocs);
-    flushed_dir.Commit(flushed_writer);
-  }
-  const auto flushed = flushed_dir.Read();
-  ASSERT_EQ(1, flushed.size());
-  const auto& expected = flushed[0];
-
-  ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
-  WrittenSegment sealed;
-  {
-    auto trx = piece_dir.Session();
-    trx.SetHot(42);
-    InsertDocs(trx, kDocs);
-    sealed = trx.Seal();
-    trx.Abort();
-  }
-  ASSERT_NE(nullptr, sealed.segment);
-  const auto piece_view = sealed.View();
-  const auto* piece = &piece_view;
-  EXPECT_EQ(42, piece->Id());
-  EXPECT_EQ(expected.Docs(), piece->Docs());
-  EXPECT_EQ(expected.LiveDocs(), piece->LiveDocs());
-
-  const auto expected_ids = expected.FieldIds();
-  const auto actual_ids = piece->FieldIds();
-  ASSERT_EQ(std::vector<field_id>(expected_ids.begin(), expected_ids.end()),
-            std::vector<field_id>(actual_ids.begin(), actual_ids.end()));
-  for (const auto id : expected_ids) {
-    const auto expected_fields = expected.Fields(id);
-    const auto actual_fields = piece->Fields(id);
-    ASSERT_EQ(expected_fields.size(), actual_fields.size());
-    for (size_t i = 0; i != expected_fields.size(); ++i) {
-      ExpectSameField(*expected_fields[i], *actual_fields[i]);
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    ::tests::IndexDir flushed_dir{irs::Runtime::Get().Db(),
+                                  TestEnv::MemoryRoot()};
+    {
+      auto flushed_writer = flushed_dir.Session();
+      InsertDocs(flushed_writer, kDocs, 0, {}, paths);
+      flushed_dir.Commit(flushed_writer);
     }
-  }
+    const auto flushed = flushed_dir.Read();
+    ASSERT_EQ(1, flushed.size());
+    const auto& expected = flushed[0];
 
-  const auto norm = expected.Fields(kText).front()->meta().norm;
-  ASSERT_TRUE(field_limits::valid(norm));
-  auto expected_norms = expected.Norms(norm);
-  auto actual_norms = piece->Norms(norm);
-  ASSERT_NE(nullptr, expected_norms);
-  ASSERT_NE(nullptr, actual_norms);
-  for (doc_id_t doc = doc_limits::kMin; doc != kDocs; ++doc) {
-    EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
+    ::tests::IndexDir piece_dir{irs::Runtime::Get().Db(),
+                                TestEnv::MemoryRoot()};
+    WrittenSegment sealed;
+    {
+      auto trx = piece_dir.Session();
+      trx.SetHot(42);
+      InsertDocs(trx, kDocs, 0, {}, paths);
+      sealed = trx.Seal();
+      trx.Abort();
+    }
+    ASSERT_NE(nullptr, sealed.segment);
+    const auto piece_view = sealed.View();
+    const auto* piece = &piece_view;
+    EXPECT_EQ(42, piece->Id());
+    EXPECT_EQ(expected.Docs(), piece->Docs());
+    EXPECT_EQ(expected.LiveDocs(), piece->LiveDocs());
+
+    const auto expected_ids = expected.FieldIds();
+    const auto actual_ids = piece->FieldIds();
+    ASSERT_EQ(std::vector<field_id>(expected_ids.begin(), expected_ids.end()),
+              std::vector<field_id>(actual_ids.begin(), actual_ids.end()));
+    for (const auto id : expected_ids) {
+      const auto expected_fields = expected.Fields(id);
+      const auto actual_fields = piece->Fields(id);
+      ASSERT_EQ(expected_fields.size(), actual_fields.size());
+      for (size_t i = 0; i != expected_fields.size(); ++i) {
+        ExpectSameField(*expected_fields[i], *actual_fields[i]);
+      }
+    }
+
+    const auto text =
+      ::tests::FieldOrPath(expected.Base(), paths, kText, kTextPath);
+    ASSERT_EQ(paths, field_limits::IsPath(text));
+    const auto norm = expected.Fields(text).front()->meta().norm;
+    ASSERT_TRUE(field_limits::valid(norm));
+    auto expected_norms = expected.Norms(norm);
+    auto actual_norms = piece->Norms(norm);
+    ASSERT_NE(nullptr, expected_norms);
+    ASSERT_NE(nullptr, actual_norms);
+    for (doc_id_t doc = doc_limits::kMin; doc != kDocs; ++doc) {
+      EXPECT_EQ(expected_norms->Get(doc), actual_norms->Get(doc));
+    }
   }
 }
 

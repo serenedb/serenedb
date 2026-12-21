@@ -182,16 +182,13 @@ class CompoundFieldIterator final : public BasicTermReader {
   static constexpr size_t kProgressStepFields = size_t{1};
 
   CompoundFieldIterator(const MergeDocMap& inputs,
-                        const MergeProgress& progress,
-                        const IndexFieldOptions* field_options)
-    : _term_itr(progress),
-      _progress(progress, kProgressStepFields),
-      _field_options{field_options} {
+                        const MergeProgress& progress)
+    : _term_itr(progress), _progress(progress, kProgressStepFields) {
     _field_iterators.reserve(inputs.size());
     _field_iterator_mask.reserve(inputs.size());
     for (const auto& input : inputs) {
-      _field_iterators.emplace_back(input.reader->FieldIds(), size_t{0},
-                                    size_t{0}, input.reader, &input.remap);
+      _field_iterators.emplace_back(input.fields, size_t{0}, size_t{0},
+                                    input.reader, &input.remap);
     }
   }
 
@@ -222,7 +219,7 @@ class CompoundFieldIterator final : public BasicTermReader {
 
  private:
   struct FieldIteratorImpl {
-    std::span<const field_id> ids;
+    std::span<const SourceField> fields;
     size_t pos;
     size_t at;
     const SegmentView* reader;
@@ -242,7 +239,6 @@ class CompoundFieldIterator final : public BasicTermReader {
   std::vector<FieldIteratorImpl> _field_iterators;
   mutable CompoundTermIterator<Postings> _term_itr;
   ProgressTracker _progress;
-  const IndexFieldOptions* _field_options;
 };
 
 }  // namespace irs

@@ -21,6 +21,7 @@
 #include "iresearch/index/segment.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/inlined_vector.h>
 
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -32,6 +33,7 @@
 #include <vector>
 
 #include "iresearch/formats/format_utils.hpp"
+#include "iresearch/index/path_fields.hpp"
 #include "iresearch/index/segment_writer.hpp"
 #include "iresearch/index/storage_versions.hpp"
 #include "iresearch/utils/bit_utils.hpp"
@@ -264,6 +266,20 @@ const TermReader* Segment::Field(field_id field, DictRef dict) const {
     }
   }
   return nullptr;
+}
+
+field_id Segment::PathField(field_id root, bytes_view path) const {
+  const auto* paths = Field(field_limits::kPaths);
+  if (!paths) {
+    return field_limits::invalid();
+  }
+  absl::InlinedVector<byte_type, 128> key;
+  AppendPathKey(key, root, path);
+  const auto meta = paths->Lookup({key.data(), key.size()});
+  if (meta.docs_count == 0) {
+    return field_limits::invalid();
+  }
+  return ReadPathField(root, meta);
 }
 
 }  // namespace irs

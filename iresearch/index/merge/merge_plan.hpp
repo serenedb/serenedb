@@ -56,6 +56,7 @@
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/parallel_for.hpp"
+#include "iresearch/utils/string.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -137,11 +138,15 @@ struct MergedField {
 
 using MergedFieldMap = containers::NodeHashMap<field_id, MergedField>;
 
-void ComputeFieldMeta(MergedFieldMap& field_meta_map,
-                      IndexFeatures& index_features, const SegmentView& reader,
-                      const IndexFieldOptions* field_options);
+std::unique_ptr<MergeItem> MergeFieldIds(MergeDocMap& inputs,
+                                         const IndexFieldOptions* field_options,
+                                         std::vector<bstring>& paths);
 
-uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept;
+void ComputeFieldMeta(MergedFieldMap& field_meta_map,
+                      IndexFeatures& index_features, const MergeInput& input);
+
+uint64_t KeyedDicts(const MergedFieldMap& field_meta_map,
+                    size_t paths) noexcept;
 
 std::unique_ptr<MergeItem> RemapDocs(MergeInput& input);
 
@@ -292,6 +297,7 @@ class MergePlan {
   uint32_t _docs = 0;
   IndexFeatures _index_features{IndexFeatures::None};
   MergedFieldMap _field_meta_map;
+  std::vector<bstring> _paths;
   std::unique_ptr<KeyOrder> _key_order;
   std::vector<MergeSource> _sources;
   std::vector<uint64_t> _begins;

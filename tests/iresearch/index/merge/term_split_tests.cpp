@@ -546,12 +546,12 @@ TEST_P(TermSplitStepTest, PostingsStepsOfOneUnitMergeLikeFullSteps) {
     size_t calls[2]{};
     for (const bool stepped : {false, true}) {
       SCOPED_TRACE(stepped ? "one unit per step" : "full steps");
-      if (stepped && !duckdb::FaultPoints::Arm("irs::PostingsStepBudget")) {
+      if (stepped && !duckdb::FaultPoints::Arm("irs::MergeStepBudget")) {
         GTEST_SKIP() << "built without fault injection";
       }
       const absl::Cleanup disarm = [stepped] {
         if (stepped) {
-          duckdb::FaultPoints::Disarm("irs::PostingsStepBudget");
+          duckdb::FaultPoints::Disarm("irs::MergeStepBudget");
         }
       };
       std::atomic_size_t progress{0};

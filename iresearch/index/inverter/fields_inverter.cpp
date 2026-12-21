@@ -66,6 +66,8 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
 
   std::vector<const FieldsMap::value_type*> sorted;
   sorted.reserve(_fields_map.size());
+  std::vector<PathEntry> paths;
+  paths.reserve(_path_keys.size());
   for (const auto& item : _fields_map) {
     const auto& entry = item.second;
     bool used = false;
@@ -75,22 +77,32 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
       } else if (const auto* field =
                    _terms[entry.terms + TermIndex(member)].field;
                  HasTerms(field)) {
-        if (field->Dictionary().Size() != 1) {
-          keyed_dicts += term_dict::KeyedDictsOf(field->Meta().index_features);
-        }
+        keyed_dicts += term_dict::KeyedDictsOf(field->Meta().index_features,
+                                               field->Dictionary().Size());
         index_features |= field->Meta().index_features;
         used = true;
       }
     }
-    if (used) {
-      sorted.push_back(&item);
+    if (!used) {
+      continue;
+    }
+    sorted.push_back(&item);
+    if (field_limits::IsPath(item.first)) {
+      const auto number = PathNumberOf(item.first);
+      SDB_ASSERT(number < _path_keys.size());
+      paths.emplace_back(_path_keys[number], number);
+      state.paths = std::max(state.paths, number + 1);
     }
   }
   state.index_features = index_features;
+  keyed_dicts += term_dict::KeyedDictsOf(IndexFeatures::None, paths.size());
 
   absl::c_sort(sorted, [](const FieldsMap::value_type* lhs,
                           const FieldsMap::value_type* rhs) noexcept {
     return lhs->first < rhs->first;
+  });
+  absl::c_sort(paths, [](const PathEntry& lhs, const PathEntry& rhs) noexcept {
+    return lhs.key < rhs.key;
   });
 
   ScatterScratch scratch;
@@ -119,6 +131,10 @@ void FieldsInverter::Flush(FieldSink& fw, FlushState& state,
         fw.write(dict, terms);
       }
     }
+  }
+  if (!paths.empty()) {
+    const PathsReader reader{paths};
+    fw.write(StringLayout::kStrings, reader);
   }
   fw.end();
 }

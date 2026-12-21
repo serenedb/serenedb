@@ -95,6 +95,13 @@ constexpr field_id invalid() noexcept {
 }
 constexpr bool valid(field_id id) noexcept { return invalid() != id; }
 
+inline constexpr field_id kPaths = invalid() - 1;
+inline constexpr field_id kFirstPath = field_id{1} << 63;
+
+constexpr bool IsPath(field_id id) noexcept {
+  return kFirstPath <= id && id < kPaths;
+}
+
 }  // namespace field_limits
 namespace pos_limits {
 

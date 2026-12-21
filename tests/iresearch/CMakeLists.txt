@@ -156,6 +156,7 @@ add_library(
     index/norm_column_test.cpp
     index/norm_test.cpp
     index/object_store_index_tests.cpp
+    index/path_field_tests.cpp
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp

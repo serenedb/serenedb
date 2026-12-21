@@ -133,6 +133,11 @@ constexpr uint64_t KeyedDictsOf(IndexFeatures features) noexcept {
   return IsSubsetOf(IndexFeatures::Ranges, features) ? 1 + kMaxRangeLevels : 1;
 }
 
+constexpr uint64_t KeyedDictsOf(IndexFeatures features,
+                                uint64_t terms) noexcept {
+  return terms > 1 ? KeyedDictsOf(features) : 0;
+}
+
 [[noreturn]] inline void Corrupted(std::string_view what) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
                   ERR_MSG("term dictionary: bad ", what));

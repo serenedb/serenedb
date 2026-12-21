@@ -77,6 +77,7 @@ class FieldWriter final : public FieldSink {
 
   uint32_t OrdinalWidth() const noexcept { return _ordinal_bytes; }
   PostingsInputs TakePostings() noexcept { return _pw.TakeInputs(); }
+  std::span<const FieldHead> Heads() const noexcept { return _heads; }
 
  private:
   enum class Phase : uint8_t {

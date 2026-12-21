@@ -80,8 +80,13 @@ class Tokenizer
 class NormField final : public tests::Ifield {
  public:
   NormField(std::string name, std::string value, size_t count, size_t stack = 1)
+    : NormField{FieldIdFor(name), std::move(name), std::move(value), count,
+                stack} {}
+
+  NormField(irs::field_id id, std::string name, std::string value, size_t count,
+            size_t stack = 1)
     : _name{std::move(name)},
-      _id{FieldIdFor(_name)},
+      _id{id},
       _value{std::move(value)},
       _analyzer{count, stack} {}
 
@@ -259,30 +264,33 @@ TEST_P(NormTestCase, CheckNorms) {
 
 TEST_P(NormTestCase, StackedTokensCountOnce) {
   constexpr std::string_view kName = "stacked";
-  const auto add = [&](tests::Document& doc, size_t count, size_t stack) {
-    doc.insert(
-      std::make_shared<NormField>(std::string{kName}, "x", count, stack));
-  };
-  tests::Document doc0;
-  add(doc0, 6, 3);
-  tests::Document doc1;
-  add(doc1, 5, 2);
-  tests::Document doc2;
-  add(doc2, 6, 3);
-  add(doc2, 4, 2);
-  tests::Document doc3;
-  add(doc3, 2048, 3);
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+    const auto add = [&](const irs::SegmentWriter::Batch& doc, size_t count,
+                         size_t stack) {
+      ASSERT_TRUE(tests::InsertField(
+        doc, NormField{tests::FieldOrPath(doc, paths, FieldIdFor(kName), kName),
+                       std::string{kName}, "x", count, stack}));
+    };
+    add(writer.Insert(), 6, 3);
+    add(writer.Insert(), 5, 2);
+    {
+      auto doc2 = writer.Insert();
+      add(doc2, 6, 3);
+      add(doc2, 4, 2);
+    }
+    add(writer.Insert(), 2048, 3);
+    dir().Commit(writer);
 
-  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
-  for (const auto* doc : {&doc0, &doc1, &doc2, &doc3}) {
-    ASSERT_TRUE(Insert(writer, doc->indexed.begin(), doc->indexed.end()));
+    auto reader = open_reader();
+    ASSERT_EQ(1, reader.size());
+    const auto id =
+      tests::FieldOrPath(reader[0].Base(), paths, FieldIdFor(kName), kName);
+    ASSERT_EQ(paths, irs::field_limits::IsPath(id));
+    AssertNormColumn<uint32_t>(reader[0], id,
+                               {{0, 2}, {1, 3}, {2, 4}, {3, 683}});
   }
-  dir().Commit(writer);
-
-  auto reader = open_reader();
-  ASSERT_EQ(1, reader.size());
-  AssertNormColumn<uint32_t>(reader[0], FieldIdFor(kName),
-                             {{0, 2}, {1, 3}, {2, 4}, {3, 683}});
 }
 
 TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
@@ -311,52 +319,6 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
         return static_cast<uint32_t>(2 + i % 5);
     }
   };
-  const auto assert_escaped = [&](const irs::SegmentView& segment) {
-    const auto* field = segment.Field(FieldIdFor(kName));
-    ASSERT_NE(nullptr, field);
-    const auto* column =
-      segment.Base().Reader().Norms().Column(field->meta().norm);
-    ASSERT_NE(nullptr, column);
-    bool exceptions = false;
-    for (size_t r = 0; r < column->RegionCount(); ++r) {
-      EXPECT_EQ(8u, column->Region(r).bits) << "r=" << r;
-      exceptions |= column->Region(r).exceptions;
-    }
-    EXPECT_TRUE(exceptions);
-  };
-
-  auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
-  std::vector<std::vector<std::pair<irs::doc_id_t, uint32_t>>> expected(2);
-  for (size_t segment = 0; segment < 2; ++segment) {
-    for (size_t i = 0; i < kDocs; ++i) {
-      tests::Document doc;
-      doc.insert(std::make_shared<NormField>(std::string{kName}, "x",
-                                             count_of(segment, i)));
-      doc.insert(std::make_shared<NormField>(
-        std::string{kKey}, absl::StrCat("k", segment, "_", i), 1));
-      ASSERT_TRUE(Insert(writer, doc.indexed.begin(), doc.indexed.end()));
-      expected[segment].emplace_back(i, count_of(segment, i));
-    }
-    dir().Commit(writer);
-  }
-
-  auto reader = open_reader();
-  ASSERT_EQ(2, reader.size());
-  for (size_t segment = 0; segment < 2; ++segment) {
-    AssertNormColumn<uint32_t>(reader[segment], FieldIdFor(kName),
-                               expected[segment]);
-    assert_escaped(reader[segment]);
-  }
-
-  const auto remove_long = MakeByTerm(FieldIdFor(kKey), "k0_100");
-  const auto remove_short = MakeByTerm(FieldIdFor(kKey), "k1_7");
-  tests::Remove(dir(), remove_long);
-  tests::Remove(dir(), remove_short);
-  dir().Commit(writer);
-  const irs::index_utils::CompactionCount compact_all;
-  dir().Merge(irs::index_utils::MakePolicy(compact_all));
-  dir().Commit(writer);
-
   std::vector<std::pair<irs::doc_id_t, uint32_t>> merged;
   for (size_t segment = 0; segment < 2; ++segment) {
     for (size_t i = 0; i < kDocs; ++i) {
@@ -366,11 +328,70 @@ TEST_P(NormTestCase, RareLongNormsAcrossCompaction) {
       merged.emplace_back(merged.size(), count_of(segment, i));
     }
   }
-  reader = open_reader();
-  ASSERT_EQ(1, reader.size());
-  ASSERT_EQ(2 * kDocs - 2, reader[0].Docs());
-  AssertNormColumn<uint32_t>(reader[0], FieldIdFor(kName), merged);
-  assert_escaped(reader[0]);
+
+  for (const bool paths : {false, true}) {
+    SCOPED_TRACE(paths);
+    const auto long_of = [&](const irs::SegmentView& segment) {
+      return tests::FieldOrPath(segment.Base(), paths, FieldIdFor(kName),
+                                kName);
+    };
+    const auto assert_escaped = [&](const irs::SegmentView& segment) {
+      const auto id = long_of(segment);
+      ASSERT_EQ(paths, irs::field_limits::IsPath(id));
+      const auto* field = segment.Field(id);
+      ASSERT_NE(nullptr, field);
+      const auto* column =
+        segment.Base().Reader().Norms().Column(field->meta().norm);
+      ASSERT_NE(nullptr, column);
+      bool exceptions = false;
+      for (size_t r = 0; r < column->RegionCount(); ++r) {
+        EXPECT_EQ(8u, column->Region(r).bits) << "r=" << r;
+        exceptions |= column->Region(r).exceptions;
+      }
+      EXPECT_TRUE(exceptions);
+    };
+
+    auto writer = open_writer(tests::kOmCreate, tests::IndexOptions{});
+    std::vector<std::vector<std::pair<irs::doc_id_t, uint32_t>>> expected(2);
+    for (size_t segment = 0; segment < 2; ++segment) {
+      for (size_t i = 0; i < kDocs; ++i) {
+        auto batch = writer.Insert();
+        tests::Document doc;
+        doc.insert(std::make_shared<NormField>(
+          tests::FieldOrPath(batch, paths, FieldIdFor(kName), kName),
+          std::string{kName}, "x", count_of(segment, i)));
+        doc.insert(std::make_shared<NormField>(
+          std::string{kKey}, absl::StrCat("k", segment, "_", i), 1));
+        ASSERT_TRUE(
+          tests::InsertFields(batch, doc.indexed.begin(), doc.indexed.end()));
+        expected[segment].emplace_back(i, count_of(segment, i));
+      }
+      dir().Commit(writer);
+    }
+
+    auto reader = open_reader();
+    ASSERT_EQ(2, reader.size());
+    for (size_t segment = 0; segment < 2; ++segment) {
+      AssertNormColumn<uint32_t>(reader[segment], long_of(reader[segment]),
+                                 expected[segment]);
+      assert_escaped(reader[segment]);
+    }
+
+    const auto remove_long = MakeByTerm(FieldIdFor(kKey), "k0_100");
+    const auto remove_short = MakeByTerm(FieldIdFor(kKey), "k1_7");
+    tests::Remove(dir(), remove_long);
+    tests::Remove(dir(), remove_short);
+    dir().Commit(writer);
+    const irs::index_utils::CompactionCount compact_all;
+    dir().Merge(irs::index_utils::MakePolicy(compact_all));
+    dir().Commit(writer);
+
+    reader = open_reader();
+    ASSERT_EQ(1, reader.size());
+    ASSERT_EQ(2 * kDocs - 2, reader[0].Docs());
+    AssertNormColumn<uint32_t>(reader[0], long_of(reader[0]), merged);
+    assert_escaped(reader[0]);
+  }
 }
 
 TEST_P(NormTestCase, CheckNormsBatched) {

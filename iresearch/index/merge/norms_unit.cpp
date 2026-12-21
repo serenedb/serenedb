@@ -393,7 +393,8 @@ const TermReader* MemberTerms(const SegmentView& reader, field_id id,
 
 const NormColumnReader* SourceNormColumn(const MergeSource& source,
                                          field_id id) {
-  const auto* terms = MemberTerms(*source.reader, id, DictMember::Strings);
+  const auto* terms = MemberTerms(
+    *source.reader, SourceFieldOf(source.fields, id), DictMember::Strings);
   if (!terms || !field_limits::valid(terms->meta().norm)) {
     return nullptr;
   }

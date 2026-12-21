@@ -413,7 +413,7 @@ inline void PostingsWriter::Prepare(const FlushState& state) {
   _writer = PrepareScoreBoundWriter(state.scorer);
   _norms = state.norms;
 
-  _docs_size = state.doc_count;
+  _docs_size = std::max(state.doc_count, state.paths);
   ReleaseDocs();
 }
 

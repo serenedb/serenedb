@@ -26,8 +26,10 @@
 #include <algorithm>
 #include <atomic>
 #include <chrono>
+#include <functional>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
+#include <iresearch/common/sorting/loser_tree.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
@@ -53,6 +55,7 @@
 #include "iresearch/index/merge/norms_unit.hpp"
 #include "iresearch/index/merge/sort_spec.hpp"
 #include "iresearch/index/merge/term_split.hpp"
+#include "iresearch/index/path_fields.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -127,6 +130,105 @@ class RemapItem final : public MergeItem {
   doc_id_t _next;
 };
 
+class FieldIdsItem final : public MergeItem {
+ public:
+  FieldIdsItem(MergeDocMap& inputs, const IndexFieldOptions* field_options,
+               std::vector<bstring>& paths) noexcept
+    : _inputs{inputs}, _field_options{field_options}, _paths{paths} {}
+
+  bool Step() final {
+    const auto before = [this](size_t lhs, size_t rhs) {
+      return Before(lhs, rhs);
+    };
+    if (!_opened) {
+      Open();
+      _tree.Build(_cursors.size(), std::identity{}, before);
+      return Pending();
+    }
+    for (auto budget = MergeStepBudget(); budget != 0 && Pending(); --budget) {
+      const auto input = _tree.winner;
+      auto& cursor = _cursors[input];
+      Add(_inputs[input], cursor);
+      Advance(cursor);
+      _tree.Replay(input, before);
+    }
+    return Pending();
+  }
+
+ private:
+  struct Cursor {
+    SeekTermIterator::ptr it;
+    bytes_view key;
+  };
+
+  static void Advance(Cursor& cursor) {
+    if (cursor.it->next()) {
+      cursor.key = cursor.it->value();
+    } else {
+      cursor.it.reset();
+    }
+  }
+
+  void Open() {
+    _opened = true;
+    _cursors.reserve(_inputs.size());
+    for (auto& input : _inputs) {
+      const auto ids = input.reader->FieldIds();
+      input.fields.clear();
+      input.fields.reserve(ids.size());
+      for (const auto id : ids) {
+        if (id < field_limits::kFirstPath && IsIndexField(_field_options, id)) {
+          input.fields.emplace_back(id, id);
+        }
+      }
+      auto& cursor = _cursors.emplace_back();
+      if (const auto* dict = input.reader->Field(field_limits::kPaths)) {
+        cursor.it = dict->iterator();
+        Advance(cursor);
+      }
+    }
+  }
+
+  void Add(MergeInput& input, const Cursor& cursor) {
+    const auto root = PathKeyRoot(cursor.key);
+    if (root != _root) {
+      _root = root;
+      _indexed = IsIndexField(_field_options, root);
+    }
+    if (!_indexed) {
+      return;
+    }
+    if (_paths.empty() || _paths.back() != cursor.key) {
+      _paths.emplace_back(cursor.key);
+    }
+    input.fields.emplace_back(
+      PathFieldOf(static_cast<uint32_t>(_paths.size() - 1)),
+      ReadPathField(root, cursor.it->cookie()));
+  }
+
+  bool Before(size_t lhs, size_t rhs) const noexcept {
+    const auto& l = _cursors[lhs];
+    const auto& r = _cursors[rhs];
+    if (!l.it || !r.it) {
+      return static_cast<bool>(l.it);
+    }
+    return l.key < r.key;
+  }
+
+  bool Pending() const noexcept {
+    return !_cursors.empty() && _cursors[_tree.winner].it;
+  }
+
+  MergeDocMap& _inputs;
+  const IndexFieldOptions* _field_options;
+  std::vector<bstring>& _paths;
+  std::vector<Cursor> _cursors;
+  duckdb::LoserTree<> _tree;
+  field_id _root = field_limits::invalid();
+  bool _indexed = false;
+  bool _opened = false;
+};
+
 std::vector<uint64_t> PlanRowGroups(
   std::span<const MergeSource> sources, std::span<const uint64_t> begins,
   uint64_t rows, uint64_t row_group_size,
@@ -191,13 +293,9 @@ std::vector<uint64_t> PlanRowGroups(
 }  // namespace
 
 void ComputeFieldMeta(MergedFieldMap& field_meta_map,
-                      IndexFeatures& index_features, const SegmentView& reader,
-                      const IndexFieldOptions* field_options) {
-  for (auto id : reader.FieldIds()) {
-    if (!IsIndexField(field_options, id)) {
-      continue;
-    }
-    const auto fields = reader.Fields(id);
+                      IndexFeatures& index_features, const MergeInput& input) {
+  for (const auto& [id, source] : input.fields) {
+    const auto fields = input.reader->Fields(source);
     if (fields.empty()) {
       continue;
     }
@@ -230,8 +328,9 @@ void ComputeFieldMeta(MergedFieldMap& field_meta_map,
   }
 }
 
-uint64_t KeyedDicts(const MergedFieldMap& field_meta_map) noexcept {
-  uint64_t count = 0;
+uint64_t KeyedDicts(const MergedFieldMap& field_meta_map,
+                    size_t paths) noexcept {
+  uint64_t count = term_dict::KeyedDictsOf(IndexFeatures::None, paths);
   for (const auto& [id, field] : field_meta_map) {
     for (const auto& member : field.members) {
       count += member.keyed ? term_dict::KeyedDictsOf(member.features) : 0;
@@ -244,6 +343,12 @@ std::unique_ptr<MergeItem> RemapDocs(MergeInput& input) {
   return std::make_unique<RemapItem>(input);
 }
 
+std::unique_ptr<MergeItem> MergeFieldIds(MergeDocMap& inputs,
+                                         const IndexFieldOptions* field_options,
+                                         std::vector<bstring>& paths) {
+  return std::make_unique<FieldIdsItem>(inputs, field_options, paths);
+}
+
 std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
   std::vector<MergeSource> sources;
   sources.reserve(inputs.size());
@@ -253,6 +358,7 @@ std::vector<MergeSource> MergeSources(const MergeDocMap& inputs) {
       .col_reader = &input.reader->Base().Reader(),
       .alive_count = input.reader->LiveDocs(),
       .remap = &input.remap,
+      .fields = input.fields,
     });
   }
   return sources;
@@ -502,7 +608,8 @@ void MergePlan::PlanTermSplits() {
         .features = merged.features,
       };
       for (const auto& input : _doc_map) {
-        if (const auto* terms = MemberTerms(*input.reader, id, member)) {
+        if (const auto* terms = MemberTerms(
+              *input.reader, SourceFieldOf(input.fields, id), member)) {
           candidate.terms += terms->size();
           candidate.volume += TermVolume(*terms);
           candidate.inputs.push_back({
@@ -671,7 +778,7 @@ uint64_t MergePlan::UnitMemory(size_t unit) const noexcept {
 }
 
 uint32_t MergePlan::OrdinalWidth() const {
-  return term_dict::OrdinalBytes(KeyedDicts(_field_meta_map) +
+  return term_dict::OrdinalBytes(KeyedDicts(_field_meta_map, _paths.size()) +
                                  (_ivf ? _idx->Clusters().size() : 0));
 }
 
@@ -688,13 +795,14 @@ std::unique_ptr<MergeItem> MergePlan::MergePostings(size_t link) {
       .norms = &_norms.norms,
       .scorer = _scorer,
       .doc_count = _docs,
+      .paths = static_cast<uint32_t>(_paths.size()),
       .index_features = _index_features,
       .index = &*_idx,
       .clusters = _idx->Clusters(),
     };
     _write_postings = WritePostings(
-      state, _doc_map, DocsOrder(), _field_options, _progress, _merged_norm_ids,
-      KeyedDicts(_field_meta_map), _splits, _postings);
+      state, _doc_map, DocsOrder(), _progress, _merged_norm_ids,
+      KeyedDicts(_field_meta_map, _paths.size()), _paths, _splits, _postings);
   }
   return MakeFunctionItem(
     [this, parts = std::min(link + 1, _term_parts.size())] {
@@ -746,11 +854,16 @@ std::unique_ptr<MergeUnitItem> MergePlan::StartSetupUnit(size_t threads) {
   }
   std::unique_ptr<MergeItem> inputs;
   if (!_doc_map.empty()) {
-    inputs = MakeFunctionItem([this, input = size_t{0}] mutable {
-      ComputeFieldMeta(_field_meta_map, _index_features,
-                       *_doc_map[input].reader, _field_options);
-      return ++input != _doc_map.size();
-    });
+    inputs = MakeFunctionItem(
+      [this, ids = MergeFieldIds(_doc_map, _field_options, _paths),
+       input = size_t{0}] mutable {
+        if (ids && ids->Step()) {
+          return true;
+        }
+        ids.reset();
+        ComputeFieldMeta(_field_meta_map, _index_features, _doc_map[input]);
+        return ++input != _doc_map.size();
+      });
   }
   return make(std::move(inputs), [this, live_docs] {
     FinishSetup(live_docs);
@@ -919,7 +1032,7 @@ bool MergePlan::Plan() {
     if (!HasNormColumn(_sources, id)) {
       continue;
     }
-    const auto out = _field_options->GetNormColumnId(id);
+    const auto out = NormColumnOf(*_field_options, id);
     SDB_ENSURE(field_limits::valid(out),
                "MergePlan: GetNormColumnId did not mint a valid id for field ",
                id);

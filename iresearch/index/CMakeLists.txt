@@ -24,6 +24,7 @@ target_sources(
         merge/term_split.cpp
         merge_writer.cpp
         norm.cpp
+        path_fields.cpp
         segment.cpp
         segment_list.cpp
         segment_meta.cpp

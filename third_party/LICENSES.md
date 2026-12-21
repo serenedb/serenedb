@@ -38,7 +38,7 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 * [cmark-gfm](https://github.com/github/cmark-gfm): `third_party/cmark-gfm/COPYING`
 * [jemalloc](https://jemalloc.net): `third_party/jemalloc/COPYING`
-* [linenoise](https://github.com/antirez/linenoise): `iresearch/shell/linenoise/LICENSE`
+* [linenoise](https://github.com/antirez/linenoise): `third_party/linenoise/LICENSE`
 * [LZ4](https://lz4.org): `third_party/lz4/lib/LICENSE`
 
 ### BSD-2-Clause OR BSL-1.0
@@ -69,8 +69,8 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 
 ### LicenseRef-TPC-EULA
 
-* [TPC-DS dsdgen](https://www.tpc.org/tpcds): `resources/licenses/tpcds/LICENSE`
-* [TPC-H dbgen](https://www.tpc.org/tpch): `iresearch/tpch/dbgen/LICENSE`
+* [TPC-DS dsdgen](https://www.tpc.org/tpcds): `third_party/dbgen/LICENSE`
+* [TPC-H dbgen](https://www.tpc.org/tpch): `third_party/dbgen/LICENSE`
 
 ### MIT
 

@@ -1,18 +1,20 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-statement ok
-CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ spark_rewrite_entry_snapshot_ids
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
 
 statement ok
-ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
 
 statement ok
-Create schema if not exists my_datalake.default_${__DATABASE__};
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
 
 # description: rewriting a Spark-written table, whose manifest entries carry explicit snapshot ids, records the rewrite as the deleting snapshot
 
@@ -20,14 +22,15 @@ statement ok
 begin
 
 statement ok
-SET VARIABLE first_insert = (SELECT snapshot_id::BIGINT FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number LIMIT 1);
+SET VARIABLE first_insert = (SELECT snapshot_id::BIGINT FROM iceberg_snapshots('my_datalake.${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number LIMIT 1);
 
 statement ok
-SET VARIABLE manifest_list = (SELECT manifest_list FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number DESC LIMIT 1);
+SET VARIABLE manifest_list = (SELECT manifest_list FROM iceberg_snapshots('my_datalake.${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number DESC LIMIT 1);
 
 statement ok
 SET VARIABLE manifest_paths = (SELECT list(manifest_path) FROM read_avro(getvariable('manifest_list')) WHERE content = 0);
 
+# The recovery runner compares DuckDB booleans as true and false.
 # Spark writes the adding snapshot id explicitly on each entry
 query
 WITH cte as (
@@ -40,13 +43,13 @@ SELECT CASE
     }::VARIANT END
 FROM cte
 ----
-t
+true
 
 statement ok
 commit
 
 query
-CALL iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.spark_rewrite_entry_snapshot_ids', min_input_files => 2);
+CALL iceberg_rewrite_data_files('my_datalake.${__DATABASE__}.spark_rewrite_entry_snapshot_ids', min_input_files => 2);
 ----
 2	1	<REGEX>:[1-9][0-9]*
 
@@ -54,10 +57,10 @@ statement ok
 begin
 
 statement ok
-SET VARIABLE rewrite = (SELECT snapshot_id::BIGINT FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number DESC LIMIT 1);
+SET VARIABLE rewrite = (SELECT snapshot_id::BIGINT FROM iceberg_snapshots('my_datalake.${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number DESC LIMIT 1);
 
 statement ok
-SET VARIABLE manifest_list = (SELECT manifest_list FROM iceberg_snapshots('my_datalake.default_${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number DESC LIMIT 1);
+SET VARIABLE manifest_list = (SELECT manifest_list FROM iceberg_snapshots('my_datalake.${__DATABASE__}.spark_rewrite_entry_snapshot_ids') ORDER BY sequence_number DESC LIMIT 1);
 
 statement ok
 CREATE OR REPLACE TEMP TABLE manifests AS SELECT manifest_path, added_snapshot_id FROM read_avro(getvariable('manifest_list')) WHERE content = 0;
@@ -84,7 +87,7 @@ SELECT CASE
     }::VARIANT END
     FROM cte
 ----
-t
+true
 
 query
 SELECT status, snapshot_id = getvariable('first_insert') FROM entries WHERE file_path LIKE '%/category=b/%';
@@ -92,7 +95,7 @@ SELECT status, snapshot_id = getvariable('first_insert') FROM entries WHERE file
 0	t
 
 query
-SELECT id, category FROM my_datalake.default_${__DATABASE__}.spark_rewrite_entry_snapshot_ids ORDER BY id;
+SELECT id, category FROM my_datalake.${__DATABASE__}.spark_rewrite_entry_snapshot_ids ORDER BY id;
 ----
 1	a
 2	b

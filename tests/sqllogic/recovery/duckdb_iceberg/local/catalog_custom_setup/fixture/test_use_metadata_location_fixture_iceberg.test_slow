@@ -1,9 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ table_unpartitioned
 
 # description: USE_METADATA_LOCATION loads the authoritative metadata file at 'metadata-location'
 
@@ -28,10 +30,10 @@ ATTACH '' AS default_datalake (
 );
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 statement ok
-FROM default_datalake.default.table_unpartitioned;
+FROM default_datalake.${__DATABASE__}.table_unpartitioned;
 
 query
 select count(*) from sdb_logs_parsed('HTTP') where request.type = 'GET' and request.url like '%.metadata.json%';
@@ -55,7 +57,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-FROM my_datalake.default_${__DATABASE__}.table_unpartitioned;
+FROM my_datalake.${__DATABASE__}.table_unpartitioned;
 
 # resolving the table read the metadata file
 query
@@ -67,7 +69,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-FROM my_datalake.default_${__DATABASE__}.table_unpartitioned;
+FROM my_datalake.${__DATABASE__}.table_unpartitioned;
 
 # The external file cache avoids another metadata GET on re-scan
 query
@@ -92,7 +94,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-FROM my_datalake.default_${__DATABASE__}.table_unpartitioned;
+FROM my_datalake.${__DATABASE__}.table_unpartitioned;
 
 # The external file cache also avoids a metadata GET for the new catalog.
 query

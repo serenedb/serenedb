@@ -1,0 +1,49 @@
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ simple_v3_table
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+
+statement ok
+CALL enable_logging('Iceberg', storage='memory');
+
+query
+select count(*) from my_datalake.${__DATABASE__}.simple_v3_table;
+----
+75000
+
+query
+select count(*) from my_datalake.${__DATABASE__}.simple_v3_table where c_custkey > 75_000;
+----
+37500
+
+# Numeric separators are legal in SQL literals. The result is a decimal digit string.
+query
+select count(*) from my_datalake.${__DATABASE__}.simple_v3_table where c_custkey > 50_000;
+----
+50000
+
+query
+select count(*) from my_datalake.${__DATABASE__}.simple_v3_table where c_custkey < 75_000;
+----
+37500
+
+query
+select count(*) from my_datalake.${__DATABASE__}.simple_v3_table where c_custkey > 25_000 and c_custkey < 75_000;
+----
+25000
+
+statement ok
+insert into my_datalake.${__DATABASE__}.simple_v3_table values (100000000, 'Customer#1000000000', 'jsdjsdffi', 4, 06-122-922-9374, 9281.24, 'FURNITURE', 'ducks are human beings');

@@ -1,0 +1,28 @@
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ pyspark_iceberg_table_v1 simple_v3_table
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+
+statement ok
+CALL enable_logging('Iceberg', storage='memory');
+
+statement ok
+update my_datalake.${__DATABASE__}.simple_v3_table set c_name = 'new_customer_key' where c_custkey %2 = 0;
+
+statement error
+update my_datalake.${__DATABASE__}.pyspark_iceberg_table_v1 set l_suppkey_long = 100000 where l_suppkey_long%2 = 0;
+----
+<REGEX>:.*V1.*

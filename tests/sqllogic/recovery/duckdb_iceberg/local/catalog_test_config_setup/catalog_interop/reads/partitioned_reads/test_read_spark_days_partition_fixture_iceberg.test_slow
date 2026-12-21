@@ -1,0 +1,63 @@
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ table_partitioned
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+query
+select dt from my_datalake.${__DATABASE__}.table_partitioned where dt = DATE '2023-03-01' limit 1;
+----
+2023-03-01
+
+statement ok
+drop table if exists my_datalake.${__DATABASE__}.duckdb_partitioned_table;
+
+statement ok
+create table my_datalake.${__DATABASE__}.duckdb_partitioned_table (dt DATE, id int, cat VARCHAR) PARTITIONED BY (day(dt));
+
+statement ok
+insert into my_datalake.${__DATABASE__}.duckdb_partitioned_table Values
+('2023-03-01'::DATE, 1, 'a'),
+('2023-03-02'::DATE, 2, 'b'),
+('2023-03-03'::DATE, 3, 'c'),
+('2023-03-04'::DATE, 4, 'd'),
+('2023-03-05'::DATE, 5, 'e'),
+('2023-03-06'::DATE, 6, 'f'),
+('2023-03-07'::DATE, 7, 'g'),
+('2023-03-08'::DATE, 8, 'h'),
+('2023-03-09'::DATE, 9, 'i'),
+('2023-03-10'::DATE, 10, 'j'),
+('2023-03-11'::DATE, 11, 'k'),
+('2023-03-12'::DATE, 12, 'l');
+
+query
+select dt from my_datalake.${__DATABASE__}.duckdb_partitioned_table where dt = DATE '2023-03-01' limit 1;
+----
+2023-03-01
+
+# The wire protocol reports an unsupported cast with both type names.
+statement error
+select '2020-01-01'::DATE::INT a;
+----
+db error: ERROR: Unimplemented type for cast (DATE -> INTEGER)

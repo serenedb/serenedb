@@ -1,0 +1,52 @@
+# The Spark setup needs the local Iceberg REST catalog and MinIO.
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+system ok
+python3 fixtures/iceberg/spark.py $__DATABASE__ spark_written_upper_lower_bounds
+
+statement ok retry 20 backoff 250ms
+${ICEBERG_BOOTSTRAP}
+
+statement ok
+CREATE SERVER my_datalake FOREIGN DATA WRAPPER iceberg_fdw OPTIONS (${ICEBERG_SERVER_OPTIONS});
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+pragma threads=1;
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable manifest_path_spark = (select manifest_path from iceberg_metadata('my_datalake.${__DATABASE__}.spark_written_upper_lower_bounds') order by manifest_sequence_number desc limit 1);
+
+# Expect one data file. PostgreSQL bytea displays each complete bound in hex, including the empty string.
+query
+from (select unnest(map_keys(lower_bounds)) lower_keys, unnest(map_values(lower_bounds)) lower_vals, unnest(map_keys(upper_bounds)) upper_keys, unnest(map_values(upper_bounds)) upper_vals from (select unnest(data_file) from read_avro(getvariable('manifest_path_spark')))) where lower_keys in (1, 2, 3, 5, 6, 7, 8, 9) order by all;
+----
+1	\\x00000080	1	\\xffffff7f
+2	\\x0000000000000080	2	\\xffffffffffffff7f
+3	\\x	3	\\x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5b
+5	\\xffff7fff	5	\\xffff7f7f
+6	\\xffffffffffffefff	6	\\xffffffffffffef7f
+7	\\xdc790d903f0001	7	\\x2386f26fc0ffff
+8	\\xc606f5ff	8	\\xa0c02c00
+9	\\x0040d400014023ff	9	\\xff5f73cc0c448403
+
+statement ok
+commit

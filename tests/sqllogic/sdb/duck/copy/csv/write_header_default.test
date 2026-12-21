@@ -19,7 +19,6 @@ insert into t values (1),(2),(NULL)
 statement ok
 COPY t TO '${__TEST_DIR__}/t_default.tsv' WITH (FORMAT csv, DELIMITER E'\t');
 
-# serened's COPY TO writes a CSV file without a header unless asked, as PostgreSQL does and as copy_csv_header_default in its docs says
 query rowsort
 select * from read_csv_auto('${__TEST_DIR__}/t_default.tsv', header = 0)
 ----

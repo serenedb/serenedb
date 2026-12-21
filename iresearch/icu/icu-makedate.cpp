@@ -5,7 +5,6 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
 #include "iresearch/function/built_in_functions.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/icu/icu-bucket.hpp"
 #include "iresearch/icu/icu-casts.hpp"
@@ -81,10 +80,6 @@ bool ICUMakeDate::CastNsToDate(Vector &source, Vector &result, idx_t count, Cast
 static std::unique_ptr<ICUDateFunc::CastData> BindCastToDateData(BindCastInput &input) {
 	if (!input.context) {
 		throw InternalException("Missing context for TIMESTAMPTZ to DATE cast.");
-	}
-	if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-		throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to DATE without an explicit time zone "
-		                      "has been disabled  - use \"AT TIME ZONE ...\"");
 	}
 	return std::make_unique<ICUDateFunc::CastData>(std::make_unique<ICUDateFunc::BindData>(*input.context));
 }

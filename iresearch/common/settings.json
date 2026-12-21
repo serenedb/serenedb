@@ -161,14 +161,6 @@
         "context": "user"
     },
     {
-        "name": "copy_csv_header_default",
-        "description": "Whether COPY ... TO a CSV file writes a header line when HEADER is not specified",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "csv_sniff_rows_per_file",
         "description": "How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.",
         "type": "UBIGINT",
@@ -492,14 +484,6 @@
         ]
     },
     {
-        "name": "disable_timestamptz_casts",
-        "description": "Disable casting from timestamp to timestamptz.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
         "name": "disabled_compression_methods",
         "description": "Disable a specific, comma-separated set of compression methods.",
         "type": "VARCHAR",
@@ -574,13 +558,6 @@
         "custom_implementation": true
     },
     {
-        "name": "enable_macro_dependencies",
-        "description": "Enables created MACROs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
-    },
-    {
         "name": "enable_optimizer",
         "description": "Whether the query optimizer is enabled.",
         "type": "BOOLEAN",
@@ -613,13 +590,6 @@
         "type": "BOOLEAN",
         "scope": "local",
         "custom_implementation": true
-    },
-    {
-        "name": "enable_view_dependencies",
-        "description": "Enable created VIEWs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
     },
     {
         "name": "enabled_log_types",

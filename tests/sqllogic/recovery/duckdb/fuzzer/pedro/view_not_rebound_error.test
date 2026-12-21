@@ -1,10 +1,6 @@
 show-column-names false
 control comparemode duckdb
 
-# FIXME: for this to work we need to serialize/deserialize dependencies
-statement ok
-set enable_view_dependencies=true
-
 statement ok
 CREATE TABLE t1 (c1 INT);
 

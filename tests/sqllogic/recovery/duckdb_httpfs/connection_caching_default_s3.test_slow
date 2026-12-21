@@ -1,0 +1,60 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Connection caching is enabled by default (no SET required)
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+SET http_keep_alive=false;
+
+statement ok
+COPY (SELECT 1 AS role) TO 's3://test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+statement ok
+RESET http_keep_alive;
+
+# The registered default for the setting must report as enabled
+query
+SELECT count(*) FROM sdb_settings() WHERE name = 'httpfs_connection_caching' AND value = 'on';
+----
+1
+
+statement ok
+CALL enable_logging('HTTPFSInfo', storage='memory');
+
+# First request, without ever calling SET httpfs_connection_caching=true — should be a cache miss
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+query
+SELECT count(*) FILTER (WHERE message LIKE '%connection_cache_miss%'), count(*) FILTER (WHERE message LIKE '%connection_cache_hit%') FROM sdb_logs;
+----
+1	1
+
+# Second request to the same file — should be a cache hit purely because caching is on by default
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+query
+SELECT count(*) FROM sdb_logs WHERE message LIKE '%connection_cache_hit%';
+----
+2

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
@@ -21,25 +20,34 @@ statement ok
 SET s3_endpoint='s3.amazonaws.com';
 
 statement ok
-set enable_logging=true;
+SET logging_storage='memory';
+
+statement ok
+SET enable_logging=true;
 
 foreach s3_region us-east-1 us-west-2 us-west-2
 
+statement ok
+SET s3_region='${s3_region}';
+
+statement ok
+CREATE OR REPLACE TEMP TABLE matches AS FROM glob('s3://overturemaps-us-west-2/**/*.parquet') LIMIT 10;
+
 query
-SELECT COUNT(*) FROM (FROM glob('s3://overturemaps-us-west-2/**/*.parquet') LIMIT 10);
+SELECT COUNT(*) FROM matches;
 ----
 10
 
 statement ok
-FROM parquet_scan('s3://overturemaps-us-west-2/bridgefiles/2025-03-19.0-beta.0/dataset=Esri Community Maps/theme=buildings/type=building/part-00000-947c2149-23db-4abc-a7ee-3a892aac90ff.c000.snappy.parquet') LIMIT 1;
+SET VARIABLE sample_file = (SELECT min(file) FROM matches);
 
 statement ok
-SET s3_region='${s3_region}'
+FROM parquet_scan(getvariable('sample_file')) LIMIT 1;
 
 endloop
 
 # we should have a message signaling we're using the incorrect region
 query
-SELECT COUNT(*) > 0 FROM sdb_logs WHERE 'incorrect region' IN message;
+SELECT COUNT(*) > 0 FROM sdb_logs WHERE contains(message, 'incorrect region');
 ----
 t

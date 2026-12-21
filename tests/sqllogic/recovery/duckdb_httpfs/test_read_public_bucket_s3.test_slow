@@ -1,0 +1,62 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test aws extension with different chain configs
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT i FROM range(10) t(i)) TO 's3://test-bucket-public/${__DATABASE__}/public.parquet';
+
+statement ok
+RESET s3_access_key_id;
+
+statement ok
+RESET s3_secret_access_key;
+
+statement ok
+SET GLOBAL s3_access_key_id='invalid';
+
+statement ok
+SET GLOBAL s3_secret_access_key='invalid';
+
+statement error
+SELECT * FROM read_parquet('s3://test-bucket-public/${__DATABASE__}/public.parquet') LIMIT 5;
+----
+<REGEX>:.*403.*Authentication Failure.*
+
+
+# default to not using globally scoped settings for secrets
+statement ok
+set enable_global_s3_configuration=false;
+
+query
+SELECT * FROM read_parquet('s3://test-bucket-public/${__DATABASE__}/public.parquet') ORDER BY i LIMIT 5;
+----
+0
+1
+2
+3
+4

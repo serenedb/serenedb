@@ -1,0 +1,106 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test connection caching behavior
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+SET http_keep_alive=false;
+
+statement ok
+COPY (SELECT 1 AS role) TO 's3://test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/csv/customer.csv'))
+TO 's3://test-bucket-public/${__DATABASE__}/customer.csv' (FORMAT BLOB);
+
+statement ok
+RESET http_keep_alive;
+
+# connection caching is on by default
+query
+SELECT current_setting('httpfs_connection_caching');
+----
+on
+
+statement ok
+CALL enable_logging('HTTPFSInfo', storage='memory');
+
+# First request — a single cold connection is dialed to the host (cache miss)
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+query
+SELECT count(*) FILTER (WHERE message LIKE '%connection_cache_miss%'), count(*) FILTER (WHERE message LIKE '%connection_cache_hit%') FROM sdb_logs;
+----
+1	1
+
+# Second request to the same file — served from the database-owned manager. Every request checks a
+# connection out and back in, so reuse is logged as a hit and no new cold connection is dialed.
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+query
+SELECT count(*) FROM sdb_logs WHERE message LIKE '%connection_cache_hit%';
+----
+2
+
+query
+SELECT count(*) FROM sdb_logs WHERE message LIKE '%connection_cache_miss%';
+----
+1
+
+# Different file on the same host — still served by the pooled connection (keyed on base_url), no new cold connect
+statement ok
+SELECT * FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/customer.csv';
+
+query
+SELECT count(*) FROM sdb_logs WHERE message LIKE '%connection_cache_miss%';
+----
+1
+
+statement ok
+SET httpfs_connection_caching=false;
+
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+statement ok
+RESET httpfs_connection_caching;
+
+# Request after clearing — should be a cache miss again
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+query
+SELECT count(*) FILTER (WHERE message LIKE '%connection_cache_miss%'), count(*) FILTER (WHERE message LIKE '%connection_cache_hit%') FROM sdb_logs;
+----
+2	5
+
+# Request again — should be a cache hit
+statement ok
+FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
+
+query
+SELECT count(*) FROM sdb_logs WHERE message LIKE '%connection_cache_hit%';
+----
+6

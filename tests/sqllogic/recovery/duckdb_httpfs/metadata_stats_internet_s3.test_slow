@@ -1,0 +1,52 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test getting metadata stats
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement ok
+COPY (SELECT content FROM read_blob('${TEST_RESOURCES}/duckdb/data/parquet-testing/userdata1.parquet'))
+TO 's3://test-bucket-public/${__DATABASE__}/userdata1.parquet' (FORMAT BLOB);
+
+# Test Force download with server that doesn't want to give us the head
+statement ok
+FROM read_json('https://api.spring.io/projects/spring-boot/generations')
+
+statement ok
+SET force_download=false;
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+explain analyze SELECT id, first_name, last_name, email FROM PARQUET_SCAN('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/userdata1.parquet')
+----
+analyzed_plan	<REGEX>:.*#HEAD: 1.*#GET: 1.*
+
+query
+SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') GROUP BY 1 ORDER BY 1;
+----
+GET	1
+HEAD	1

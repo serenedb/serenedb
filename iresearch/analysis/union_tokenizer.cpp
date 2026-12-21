@@ -20,7 +20,7 @@
 
 #include "union_tokenizer.hpp"
 
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 
 #include "iresearch/analysis/token_sinks.hpp"
 #include "iresearch/analysis/tokenizer_config.hpp"

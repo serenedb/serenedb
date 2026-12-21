@@ -1,0 +1,8 @@
+show-column-names false
+
+# description: Internal Issue 2747 - list_extract bug in test/sql/parallelism/intraquery/test_aggregations_parallelism.test_slow
+
+query
+select string_split(string_agg(NULL, ','), ',')[100] from range(10);
+----
+NULL

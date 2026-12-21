@@ -23,11 +23,7 @@ endfunction()
 
 function(sdb_dir_coverage dir)
     file(RELATIVE_PATH project_path ${CMAKE_SOURCE_DIR}/third_party ${dir})
-    get_filename_component(name ${dir} NAME)
-    if(
-        project_path MATCHES "/third_party(/|$)"
-        OR name MATCHES "^(dbgen|dsdgen|linenoise|libpq)$"
-    )
+    if(project_path MATCHES "/third_party(/|$)")
         return()
     endif()
     get_property(targets DIRECTORY ${dir} PROPERTY BUILDSYSTEM_TARGETS)
@@ -64,11 +60,7 @@ function(sdb_dir_coverage dir)
                     set_property(
                         SOURCE ${path} TARGET_DIRECTORY ${target}
                         APPEND
-                        PROPERTY
-                            COMPILE_OPTIONS
-                                -fno-profile-instr-generate
-                                -fno-coverage-mapping
-                                -fno-coverage-mcdc
+                        PROPERTY COMPILE_OPTIONS ${SDB_NO_COVERAGE_FLAGS}
                     )
                 endif()
             endforeach()
@@ -159,11 +151,6 @@ macro(sdb_add_module module)
         sdb_dir_coverage(${_sdb_add_module_DIR})
     endif()
 endmacro()
-
-function(sdb_link_duckdb_extensions target)
-    set(DUCKDB_MODULE_BASE_DIR ${CMAKE_SOURCE_DIR}/third_party/duckdb)
-    duckdb_link_extensions(${target} PRIVATE ${STATICALLY_LINK_EXTENSIONS})
-endfunction()
 
 function(sdb_instantiation_axis axis)
     if(NOT ARGN)

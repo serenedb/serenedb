@@ -20,8 +20,8 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <iresearch/utils/json_leaf.hpp>
 #include <iterator>
 #include <random>

@@ -20,12 +20,14 @@
 
 #include "tokenizer_fuzz_oracles.hpp"
 
+#include <gtest/gtest.h>
+
 #include <algorithm>
 #include <cctype>
-#include <duckdb.hpp>
 #include <format>
 #include <iresearch/analysis/text/case/case.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <unordered_map>
 
 #include "pipeline_reference.hpp"
@@ -33,7 +35,7 @@
 namespace tests::fuzz {
 
 struct SqlOracle::Impl {
-  Impl() : con{irs::DuckDBEngine::Instance().instance()} {
+  Impl() : con{irs::Runtime::Get().Db()} {
     auto result = con.Query(
       "SET disabled_optimizers = "
       "'expression_rewriter,statistics_propagation,in_clause,regex_range'");
@@ -59,18 +61,33 @@ struct SqlOracle::Impl {
   }
 
   duckdb::Connection con;
-  std::unordered_map<std::string, duckdb::unique_ptr<duckdb::PreparedStatement>>
+  std::unordered_map<std::string, std::unique_ptr<duckdb::PreparedStatement>>
     prepared;
 };
-
-SqlOracle& SqlOracle::Shared() {
-  static thread_local SqlOracle oracle;
-  return oracle;
-}
 
 SqlOracle::SqlOracle() : _impl{std::make_unique<Impl>()} {}
 
 SqlOracle::~SqlOracle() = default;
+
+namespace {
+
+thread_local std::unique_ptr<SqlOracle> gSharedOracle;
+
+struct SharedOracleRelease final : ::testing::Environment {
+  void TearDown() final { gSharedOracle.reset(); }
+};
+
+[[maybe_unused]] auto* const kSharedOracleRelease =
+  ::testing::AddGlobalTestEnvironment(new SharedOracleRelease);
+
+}  // namespace
+
+SqlOracle& SqlOracle::Shared() {
+  if (!gSharedOracle) {
+    gSharedOracle = std::make_unique<SqlOracle>();
+  }
+  return *gSharedOracle;
+}
 
 std::optional<std::string> SqlOracle::Prepare(const std::string& expression) {
   std::string error;
@@ -88,7 +105,7 @@ SqlVerdict SqlOracle::Evaluate(const std::string& expression,
     return out;
   }
   try {
-    duckdb::vector<duckdb::Value> params;
+    std::vector<duckdb::Value> params;
     params.emplace_back(std::string{value});
     auto result = stmt->Execute(params);
     if (result->HasError()) {

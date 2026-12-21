@@ -1,0 +1,253 @@
+show-column-names false
+
+# description: String slicing test
+
+query
+SELECT 'hello'[0:2]
+----
+he
+
+query
+SELECT ('hello')[0:2]
+----
+he
+
+statement ok
+CREATE TABLE strings(s VARCHAR, off INTEGER, length INTEGER);
+
+statement ok
+INSERT INTO strings VALUES ('hello', 0, 2), ('world', 1, 3), ('b', 0, 1), (NULL, 1, 2)
+
+# test zero length
+query
+SELECT array_slice('🦆ab', 0, 0), array_slice('abc', 0, 0)
+----
+(empty)	(empty)
+
+# constant offset/length
+# normal slice
+query rowsort
+SELECT array_slice(s, 0, 2) FROM strings
+----
+NULL
+b
+he
+wo
+
+# list_slice alias
+query rowsort
+SELECT list_slice(s, 0, 2) FROM strings
+----
+NULL
+b
+he
+wo
+
+query rowsort
+SELECT array_slice(s, 1, 3) FROM strings
+----
+NULL
+b
+hel
+wor
+
+# index out of range
+query rowsort
+SELECT array_slice(s, 2, 3) FROM strings
+----
+(empty)
+NULL
+el
+or
+
+# variable length offset/length
+query rowsort
+SELECT array_slice(s, off, length+off) FROM strings
+----
+NULL
+b
+he
+worl
+
+query rowsort
+SELECT array_slice(s, off, 2+off) FROM strings
+----
+NULL
+b
+he
+wor
+
+query rowsort
+SELECT array_slice(s, 0, length) FROM strings
+----
+NULL
+b
+he
+wor
+
+query rowsort
+SELECT array_slice('hello', off, length+off) FROM strings
+----
+h
+he
+hel
+hell
+
+# test substrings with constant nulls in different places
+query rowsort
+SELECT array_slice(NULL::varchar, off, length+off) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT array_slice('hello', NULL, length+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT array_slice('hello', off+1, NULL+off) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT array_slice(NULL::varchar, NULL, length+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT array_slice('hello', NULL, NULL+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT array_slice(NULL::varchar, off, NULL+off) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+query rowsort
+SELECT array_slice(NULL::varchar, NULL, NULL+NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+# fixed slice
+query rowsort
+SELECT array_slice(s, -2, NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+# length 1
+query rowsort
+SELECT array_slice(s, 0, 1) FROM strings
+----
+NULL
+b
+h
+w
+
+# negative offset and negative length
+query rowsort
+SELECT array_slice(s, -4, -2) FROM strings
+----
+(empty)
+NULL
+ell
+orl
+
+# length 0
+query rowsort
+SELECT array_slice(s, 1, 0) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# no end
+query rowsort
+SELECT array_slice(s, 2, NULL) FROM strings
+----
+NULL
+NULL
+NULL
+NULL
+
+# very large offset and length
+query rowsort
+SELECT array_slice(s, (2147483647-1), 1) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+query rowsort
+SELECT array_slice(s, (2147483647-1), -1) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+query rowsort
+SELECT array_slice(s, (-2147483646-1), -1) FROM strings
+----
+NULL
+b
+hello
+world
+
+query rowsort
+SELECT array_slice(s, (-2147483646-1), -2147483647) FROM strings
+----
+(empty)
+(empty)
+(empty)
+NULL
+
+# out of bounds array slice
+query
+select array_slice([], -1, -9223372036854775808)
+----
+{}
+
+# With constant null
+query
+select * from (SELECT list_slice(NULL, 1, 3, 2));
+----
+NULL
+
+# With constant null
+query
+select s[1:2] from (SELECT NULL) as t(s);
+----
+NULL
+
+# Also for arrays
+query
+select * from (SELECT list_slice(NULL::INT[3], 1, 3, 2));
+----
+NULL

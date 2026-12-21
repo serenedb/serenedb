@@ -1,0 +1,18 @@
+show-column-names false
+
+# description: Test insert from constant query
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers SELECT 42
+
+statement ok
+INSERT INTO integers SELECT CAST(NULL AS VARCHAR)
+
+query rowsort
+SELECT * FROM integers
+----
+42
+NULL

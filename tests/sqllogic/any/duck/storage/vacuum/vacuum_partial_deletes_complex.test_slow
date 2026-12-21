@@ -1,0 +1,28 @@
+show-column-names false
+
+# description: Verify that deletes get vacuumed correctly through merging of adjacent row groups
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers SELECT * FROM range(1000000);
+
+query
+SELECT SUM(i) FROM integers WHERE i%3<>0
+----
+333332666667
+
+statement ok
+CHECKPOINT
+
+statement ok
+DELETE FROM integers WHERE i%3=0
+
+statement ok
+CHECKPOINT
+
+query
+SELECT SUM(i) FROM integers
+----
+333332666667

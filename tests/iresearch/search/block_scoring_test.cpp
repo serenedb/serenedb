@@ -36,7 +36,7 @@ std::ostream& operator<<(std::ostream& os, const std::pair<T1, T2>& p) {
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/index/iterators.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
@@ -198,8 +198,7 @@ class BlockScoringTestCase : public IndexTestBase {
  protected:
   // Helper to check if doc ID is valid
   static bool IsValidDoc(auto& doc) {
-    return !irs::doc_limits::eof(doc.doc) &&
-           doc.doc != irs::doc_limits::invalid();
+    return irs::doc_limits::valid(doc.doc) && !irs::doc_limits::eof(doc.doc);
   }
 
   // Helper to read string column value for a document
@@ -509,7 +508,7 @@ TEST(LoserScoreCollectorWindow, MatchesBruteForceTopK) {
     std::vector<uint64_t> mask(kWords);
     std::vector<uint64_t> keep(kWords);
     for (irs::doc_id_t window = 0; window != 64; ++window) {
-      const irs::doc_id_t min = irs::doc_limits::min() + window * kWindowDocs;
+      const irs::doc_id_t min = window * kWindowDocs;
       for (size_t w = 0; w != kWords; ++w) {
         const auto shape = rng() % 4;
         mask[w] = shape == 0   ? 0

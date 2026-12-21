@@ -1,0 +1,17 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+query rowsort
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bool');
+----
+0	67890	purchase
+1	12345	click
+
+query
+select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bool') WHERE partition_col = True;
+----
+12345

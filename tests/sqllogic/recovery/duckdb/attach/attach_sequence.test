@@ -1,0 +1,49 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test attach mixed with sequences and default values
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE SEQUENCE seq;
+
+# serened's own databases count as one for writes, and a table may take its default from a sequence of another database, as the docs of ATTACH and DROP say
+statement ok
+CREATE TABLE db1.integers(i INTEGER DEFAULT nextval('seq'))
+
+statement ok
+CREATE SEQUENCE db1.seq
+
+# the first CREATE TABLE above made db1.integers
+statement error
+CREATE TABLE db1.integers(i INTEGER DEFAULT nextval('db1.seq'))
+----
+db error: ERROR: relation "integers" already exists
+
+
+query
+SELECT nextval('db1.seq')
+----
+1
+
+query
+SELECT nextval('seq')
+----
+1
+
+# as above, from this database to a sequence of db1
+statement ok
+CREATE TABLE integers(i INTEGER DEFAULT nextval('db1.seq'))
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

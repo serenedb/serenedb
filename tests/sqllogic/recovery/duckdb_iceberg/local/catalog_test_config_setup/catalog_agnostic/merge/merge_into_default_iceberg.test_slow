@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.Stock;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.Stock(
+	item_id int,
+	balance int DEFAULT 0
+) WITH (
+	'format-version'='3'
+);
+
+# explicit default
+statement count 1
+MERGE INTO my_datalake.default_${__DATABASE__}.Stock USING (VALUES (10)) new_accounts(item_id) USING (item_id)
+WHEN NOT MATCHED THEN INSERT VALUES (new_accounts.item_id, DEFAULT)
+
+# column list
+statement count 1
+MERGE INTO my_datalake.default_${__DATABASE__}.Stock USING (VALUES (20)) new_accounts(item_id) USING (item_id)
+WHEN NOT MATCHED THEN INSERT (item_id) VALUES (new_accounts.item_id)
+
+# default values
+statement count 1
+MERGE INTO my_datalake.default_${__DATABASE__}.Stock USING (VALUES (30)) new_accounts(item_id) USING (item_id)
+WHEN NOT MATCHED THEN INSERT DEFAULT VALUES
+
+query
+FROM my_datalake.default_${__DATABASE__}.Stock order by all
+----
+10	0
+20	0
+NULL	0
+
+statement ok
+UPDATE my_datalake.default_${__DATABASE__}.Stock SET balance=100
+
+# update default
+statement count 1
+MERGE INTO my_datalake.default_${__DATABASE__}.Stock USING (VALUES (10)) reset_accounts(item_id) USING (item_id)
+WHEN MATCHED THEN UPDATE SET balance=DEFAULT
+WHEN NOT MATCHED THEN ERROR
+
+query
+FROM my_datalake.default_${__DATABASE__}.Stock order by all
+----
+10	0
+20	100
+NULL	100

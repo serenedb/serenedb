@@ -23,9 +23,9 @@
 #include <absl/time/civil_time.h>
 #include <gtest/gtest.h>
 
-#include <duckdb/common/text_parse.hpp>
-#include <duckdb/common/types/civil_date.hpp>
-#include <duckdb/common/types/date.hpp>
+#include <iresearch/common/text_parse.hpp>
+#include <iresearch/common/types/civil_date.hpp>
+#include <iresearch/common/types/date.hpp>
 #include <random>
 #include <string>
 #include <string_view>

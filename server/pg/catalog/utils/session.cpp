@@ -22,11 +22,11 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/client_data.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/client_data.hpp>
 #include <iresearch/utils/static_strings.hpp>
 
 #include "catalog/catalog.h"
@@ -37,7 +37,7 @@ namespace sdb::pg {
 
 Session MakeSession(
   duckdb::ClientContext* context, duckdb::optional_idx caller,
-  duckdb::optional_ptr<const duckdb::vector<duckdb::CatalogSearchEntry>>
+  duckdb::optional_ptr<const std::vector<duckdb::CatalogSearchEntry>>
     body_search_path) {
   Session session{
     .context = context,
@@ -73,9 +73,9 @@ Session MakeSession(
                                      duckdb::SchemaCatalogEntry& schema) {
       const auto& name = identifier.GetIdentifierName();
       if (!added(name)) {
-        session.search_path.emplace_back(
-          name, &schema,
-          static_cast<bool>(FindSystemObject(kSystemNamespaces, name)));
+        session.search_path.emplace_back(name, &schema,
+                                         static_cast<bool>(FindSystemObject(
+                                           irs::pg::kSystemNamespaces, name)));
       }
     });
   }

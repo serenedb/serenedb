@@ -1,0 +1,94 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/main/user_settings.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/identifier.hpp"
+#include <absl/synchronization/mutex.h>
+#include "iresearch/common/types/value.hpp"
+#include "iresearch/main/setting_info.hpp"
+#include "iresearch/common/atomic.hpp"
+
+namespace duckdb {
+
+struct GenericSetting {
+	GenericSetting() : is_set(false) {
+	}
+
+	bool is_set;
+	Value value;
+};
+
+struct UserSettingsMap {
+public:
+	void SetUserSetting(idx_t setting_index, Value target_value);
+	void ClearSetting(idx_t setting_index);
+	bool IsSet(idx_t setting_index) const;
+	bool TryGetSetting(idx_t setting_index, Value &result_value) const;
+
+private:
+	std::vector<GenericSetting> settings;
+};
+
+#ifndef __MINGW32__
+struct GlobalUserSettings;
+
+struct CachedGlobalSettings {
+	CachedGlobalSettings();
+	CachedGlobalSettings(const GlobalUserSettings &global_user_settings, idx_t version, UserSettingsMap settings);
+
+	optional_ptr<const GlobalUserSettings> global_user_settings;
+	idx_t version;
+	UserSettingsMap settings;
+	hugeint_t uuid;
+};
+#endif
+
+struct GlobalUserSettings {
+public:
+	GlobalUserSettings();
+	// enable copy constructors
+	GlobalUserSettings(const GlobalUserSettings &other);
+	GlobalUserSettings &operator=(const GlobalUserSettings &);
+
+	void SetUserSetting(idx_t setting_index, Value target_value);
+	void ClearSetting(idx_t setting_index);
+	bool IsSet(idx_t setting_index) const;
+	SettingLookupResult TryGetSetting(idx_t setting_index, Value &result_value) const;
+	hugeint_t GetUUID() const;
+
+#ifndef __MINGW32__
+	CachedGlobalSettings &GetSettings() const;
+#endif
+
+private:
+	mutable absl::Mutex lock;
+	//! Database-global settings
+	UserSettingsMap settings_map;
+	//! Current version of the settings - incremented when settings are modified
+	std::atomic<idx_t> settings_version;
+	//! Settings uuid
+	hugeint_t uuid;
+};
+
+struct LocalUserSettings {
+public:
+	~LocalUserSettings();
+
+	void SetUserSetting(idx_t setting_index, Value target_value);
+	void ClearSetting(idx_t setting_index);
+	bool IsSet(idx_t setting_index) const;
+	SettingLookupResult TryGetSetting(const GlobalUserSettings &global_settings, idx_t setting_index,
+	                                  Value &result_value) const;
+
+private:
+	//! Client-local settings
+	UserSettingsMap settings_map;
+};
+} // namespace duckdb

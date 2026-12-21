@@ -28,6 +28,7 @@
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -133,14 +134,14 @@ WordnetSynonymsTokenizer::SynonymsMap WordnetSynonymsTokenizer::Parse(
 }
 
 WordnetSynonymsTokenizer::WordnetSynonymsTokenizer(
-  duckdb::shared_ptr<const State> state) noexcept
+  std::shared_ptr<const State> state) noexcept
   : TypedTokenizer{kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
-duckdb::unique_ptr<WordnetSynonymsTokenizer::State>
+std::unique_ptr<WordnetSynonymsTokenizer::State>
 WordnetSynonymsTokenizer::MakeState(std::string text) {
-  auto state = duckdb::make_uniq<State>();
+  auto state = std::make_unique<State>();
 
   state->text = std::move(text);
   state->mapping = Parse(state->text);

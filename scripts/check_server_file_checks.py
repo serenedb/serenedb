@@ -7,18 +7,12 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from fix_enum_trailing_comma import blanked  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-TREES = (
-    "server",
-    "third_party/duckdb/src",
-    "third_party/duckdb/extension",
-    "third_party/duckdb_iceberg/src",
-    "third_party/duckdb_spatial/src",
-)
+TREES = ("server", "iresearch")
 CAPABILITY_TEST = re.compile(
     r"\bPrivilegeTarget::Role\(\s*(?:duckdb::)?RoleCapability::(?:Read|Write)ServerFiles\b"
 )
 ALLOWED = {
-    "third_party/duckdb/src/planner/binder/tableref/bind_basetableref.cpp",
+    "iresearch/planner/binder/tableref/bind_basetableref.cpp",
     "server/catalog/catalog_subscription.cpp",
     "server/connector/functions/tokenizer_functions.cpp",
 }

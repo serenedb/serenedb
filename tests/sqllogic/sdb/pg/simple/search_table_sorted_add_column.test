@@ -1,0 +1,105 @@
+# ADD COLUMN rewrites a sorted table's segments in their own order, so it
+# copies the blocks of the columns it keeps as it does on an unsorted table,
+# instead of decoding the whole segment.
+
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE TABLE sac (id BIGINT, body TEXT, s VARCHAR) SORTED BY (id)
+  WITH (compaction_interval = 0, row_group_size = 10240);
+
+statement ok
+CREATE TABLE sac_unsorted (id BIGINT, body TEXT, s VARCHAR)
+  WITH (compaction_interval = 0, row_group_size = 10240);
+
+statement ok
+INSERT INTO sac
+SELECT i, 'word' || (i % 100), 'layout_' || (i % 41) FROM range(0, 25000) r(i);
+
+statement ok
+INSERT INTO sac_unsorted SELECT * FROM sac;
+
+statement ok
+VACUUM (FLUSH_TABLE) sac;
+
+statement ok
+VACUUM (FLUSH_TABLE) sac_unsorted;
+
+statement ok
+INSERT INTO sac
+SELECT i, 'word' || (i % 100), 'layout_' || (i % 41) FROM range(25000, 50000) r(i);
+
+statement ok
+INSERT INTO sac_unsorted SELECT * FROM sac WHERE id >= 25000;
+
+statement ok
+VACUUM (FLUSH_TABLE) sac;
+
+statement ok
+VACUUM (FLUSH_TABLE) sac_unsorted;
+
+statement ok
+VACUUM (COMPACT_TABLE) sac;
+
+statement ok
+VACUUM (COMPACT_TABLE) sac_unsorted;
+
+statement ok
+CREATE INDEX sac_idx ON sac USING inverted (body);
+
+statement ok
+CREATE INDEX sac_unsorted_idx ON sac_unsorted USING inverted (body);
+
+query
+SELECT
+  count(DISTINCT segment_id) AS segments,
+  count(*) FILTER (WHERE start = 20480 AND count = 4520) AS short_groups
+FROM pragma_storage_info('sac')
+WHERE column_name IN ('id', 'body', 's');
+----
+segments	short_groups
+1	3
+
+statement ok
+ALTER TABLE sac ADD COLUMN flag INTEGER DEFAULT 1;
+
+statement ok
+ALTER TABLE sac_unsorted ADD COLUMN flag INTEGER DEFAULT 1;
+
+query
+SELECT
+  (SELECT count(*) FROM pragma_storage_info('sac')
+   WHERE column_name IN ('id', 'body', 's')
+     AND start = 20480 AND count = 4520) AS copied_short_groups,
+  NOT EXISTS (
+    SELECT column_name, compression, start, count FROM pragma_storage_info('sac')
+    WHERE column_name IN ('id', 'body', 's')
+    EXCEPT ALL
+    SELECT column_name, compression, start, count FROM pragma_storage_info('sac_unsorted')
+    WHERE column_name IN ('id', 'body', 's'))
+  AND NOT EXISTS (
+    SELECT column_name, compression, start, count FROM pragma_storage_info('sac_unsorted')
+    WHERE column_name IN ('id', 'body', 's')
+    EXCEPT ALL
+    SELECT column_name, compression, start, count FROM pragma_storage_info('sac')
+    WHERE column_name IN ('id', 'body', 's')) AS same_blocks;
+----
+copied_short_groups	same_blocks
+3	t
+
+query
+SELECT
+  count(*) AS rows,
+  count(*) FILTER (WHERE flag = 1 AND s = 'layout_' || (id % 41)) AS right_rows,
+  count(*) FILTER (WHERE prev > id) AS misordered
+FROM (SELECT id, s, flag, lag(id) OVER (ORDER BY rowid) AS prev FROM sac);
+----
+rows	right_rows	misordered
+50000	50000	0
+
+query
+SELECT count(*) AS hits FROM sac WHERE body @@ 'word42';
+----
+hits
+500

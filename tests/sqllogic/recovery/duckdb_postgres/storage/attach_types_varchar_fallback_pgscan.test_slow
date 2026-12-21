@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test for using types from different schema that must fall back to VARCHAR
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+# prepare schemas
+
+statement ok
+CALL postgres_execute('s', 'DROP SCHEMA IF EXISTS data_s CASCADE')
+
+statement ok
+CALL postgres_execute('s', 'DROP SCHEMA IF EXISTS types_s CASCADE')
+
+statement ok
+CALL postgres_execute('s', 'CREATE SCHEMA types_s')
+
+statement ok
+CALL postgres_execute('s', 'CREATE SCHEMA data_s')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TYPE types_s.mood AS ENUM (''happy'',''sad'')')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE data_s.users (id int, name text)')
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE data_s.moods (id int, m types_s.mood)')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO data_s.users VALUES (1, ''a'')')
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO data_s.moods VALUES (1, ''happy'')')
+
+statement ok
+DETACH s
+
+# attach only the data schema
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, SCHEMA data_s, READ_ONLY)
+
+statement ok
+USE s
+
+query
+SELECT count(*) FROM s.data_s.users
+----
+1
+
+# cleanup
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+CALL postgres_execute('s', 'DROP SCHEMA data_s CASCADE')
+
+statement ok
+CALL postgres_execute('s', 'DROP SCHEMA types_s CASCADE')
+
+statement ok
+USE ${__DATABASE__}
+
+statement ok
+DETACH s

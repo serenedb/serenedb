@@ -20,15 +20,17 @@
 
 #include <gtest/gtest.h>
 
-#include <duckdb.hpp>
-#include <duckdb/storage/buffer/buffer_pool.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/object_cache.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/stopword_set.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <vector>
+
+#include "test_resources.hpp"
 
 namespace {
 
@@ -36,16 +38,15 @@ using irs::analysis::StopwordSet;
 using irs::analysis::TokenizerPool;
 
 struct SharedResourcesTest : ::testing::Test {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
   duckdb::ObjectCache& object_cache{db.instance->GetObjectCache()};
   duckdb::BufferPool& pool{
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};
 
-  duckdb::shared_ptr<const StopwordSet> Stopwords(
-    std::vector<std::string> words) {
+  std::shared_ptr<const StopwordSet> Stopwords(std::vector<std::string> words) {
     return StopwordSet::GetOrBuild(
-      cache, duckdb::make_uniq<StopwordSet>(std::move(words)));
+      cache, std::make_unique<StopwordSet>(std::move(words)));
   }
 };
 
@@ -92,12 +93,12 @@ irs::analysis::BoundTokenizerOptions KeywordConfig() {
   }};
 }
 
-duckdb::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                          std::string_view key) {
+std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
+                                       std::string_view key) {
   return TokenizerPool::Get(db, key, KeywordConfig);
 }
 
-void Recycle(const duckdb::shared_ptr<TokenizerPool>& pool) {
+void Recycle(const std::shared_ptr<TokenizerPool>& pool) {
   TokenizerPool::Acquire(pool, nullptr).reset();
 }
 
@@ -140,7 +141,7 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
 
 TEST_F(SharedResourcesTest, pool_caps_idle_instances) {
   const auto small =
-    duckdb::make_shared_ptr<TokenizerPool>(*db.instance, KeywordConfig(), 2);
+    std::make_shared<TokenizerPool>(*db.instance, KeywordConfig(), 2);
   std::vector<TokenizerPool::Lease> leases;
   for (size_t i = 0; i < 3; ++i) {
     leases.push_back(TokenizerPool::Acquire(small, nullptr));
@@ -187,10 +188,10 @@ TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {
 }
 
 TEST(tokenizer_pool_test, pool_outlives_database) {
-  duckdb::shared_ptr<TokenizerPool> survivor;
+  std::shared_ptr<TokenizerPool> survivor;
   TokenizerPool::Lease late;
   {
-    duckdb::DuckDB db{nullptr};
+    duckdb::DuckDB db = tests::NewInstance();
     survivor = GetPool(*db.instance, "42");
     late = TokenizerPool::Acquire(survivor, nullptr);
     Recycle(survivor);

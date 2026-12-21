@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test content_mode parameter for section extraction (Issue #8)
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Test smart mode truncation at max length keeps multi-byte characters whole
+query
+SELECT strlen(section.content), section.content = 'a' || repeat('€', 666)
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\na' || repeat('€', 1000), 1, 6, 'smart')) as section);
+----
+1999	t
+
+query
+SELECT section.section_id, section.content = E'Intro text\n\n... (see #sub)\n'
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\nIntro text\n## Sub\n' || repeat('x', 2100), 1, 6, 'smart')) as section)
+WHERE section.section_id = 'main';
+----
+main	t
+
+query rowsort
+SELECT section.section_id, section.content = CASE section.section_id WHEN 'main' THEN E'Main content\r## Sub\rSub content\r' ELSE E'Sub content\r' END, section.start_line, section.end_line
+FROM (SELECT UNNEST(md_extract_sections(E'# Main\rMain content\r## Sub\rSub content\r', 1, 6, 'full')) as section);
+----
+main	t	1	4
+sub	t	3	4
+
+# Test fragment includes descendant sections
+# serened writes punctuation in a heading as a hyphen in the section id, as DuckDB's own test expects; DuckDB 2.0.1 drops brackets
+query
+SELECT section_id
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md#api-reference')
+ORDER BY start_line
+LIMIT 3;
+----
+api-reference
+functions
+read_data-path
+
+# Test include_content=false end_line matches include_content=true (table function)
+# Bug: end_line was always equal to start_line when include_content=false
+# as above
+query
+SELECT section_id, start_line, end_line
+FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/sections_test.md', include_content := false)
+ORDER BY start_line;
+----
+api-reference	1	4
+functions	5	8
+read_data-path	9	12
+write_data-path-data	13	16
+classes	17	18
+datamanager	19	22
+initialize-config	23	26
+shutdown	27	30
+bold-and-code-heading	31	34
+italic-heading	35	37
+
+# Test invalid content_mode is an error
+statement error content_mode must be
+SELECT count(*)
+FROM (SELECT UNNEST(md_extract_sections(E'# H1\n## H2', 1, 6, 'invalid_mode')) as section);
+
+# serened counts section lines from the file's first line, frontmatter included, and include_content := false leaves the frontmatter's content out too, as DuckDB's own test expects; DuckDB 2.0.1 counts from the line after the frontmatter and keeps it
+query
+SELECT section_id, content, start_line FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/data/sections_frontmatter.md', include_content := false) WHERE level < 2 ORDER BY start_line;
+----
+frontmatter	(empty)	1
+head	(empty)	6
+empty	(empty)	15

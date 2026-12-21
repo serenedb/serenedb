@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test existing constraints
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES, READ_ONLY)
+
+statement ok
+USE s
+
+query rowsort
+SELECT column_name, column_type, "null", key FROM (DESCRIBE tbl_with_constraints)
+----
+c1	INTEGER	NO	NULL
+c2	INTEGER	YES	NULL
+c3	INTEGER	NO	NULL
+pk	INTEGER	NO	PRI
+
+query rowsort
+SELECT column_name, column_type, "null", key FROM (DESCRIBE tbl_with_more_constraints)
+----
+fk1	INTEGER	YES	NULL
+pk1	INTEGER	NO	PRI
+pk2	INTEGER	NO	PRI
+
+query rowsort
+SELECT column_name, column_type, "null", key FROM (DESCRIBE tbl_with_unique_constraints)
+----
+c1	INTEGER	NO	NULL
+c2	INTEGER	YES	UNI
+c3	INTEGER	NO	UNI
+pk	INTEGER	YES	UNI

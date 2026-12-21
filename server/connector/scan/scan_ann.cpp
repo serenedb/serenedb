@@ -47,7 +47,7 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
       return nullptr;
     }
     reader = std::make_unique<irs::detail::RawVectorReader>(
-      *column, sub.Base().Columns(),
+      *column, sub.Base().Reader(),
       static_cast<uint32_t>(vs.query_vector.size()));
     reader->SetQuery(vs.query_vector, vs.metric);
   }

@@ -1,0 +1,229 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test ALTER TABLE SET SORTED BY metadata and sort-order reuse
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings (
+	a INTEGER,
+	b INTEGER,
+	c INTEGER,
+	d INTEGER
+);
+
+# Add a new sort spec
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings SET SORTED BY (
+	a ASC NULLS FIRST
+);
+
+# New sort spec uses sort_order_id 1
+query
+SELECT
+	metadata."default-sort-order-id",
+	sort_order.fields[1].direction,
+	sort_order.fields[1]."null-order"
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings'),
+unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
+WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
+----
+1	asc	nulls-first
+
+# Add another new sort spec
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings SET SORTED BY (
+	b ASC NULLS LAST
+);
+
+# New sort spec uses sort_order_id 2
+query
+SELECT
+	metadata."default-sort-order-id",
+	sort_order.fields[1].direction,
+	sort_order.fields[1]."null-order"
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings'),
+unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
+WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
+----
+2	asc	nulls-last
+
+# And another
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings SET SORTED BY (
+	c DESC NULLS FIRST
+);
+
+query
+SELECT
+	metadata."default-sort-order-id",
+	sort_order.fields[1].direction,
+	sort_order.fields[1]."null-order"
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings'),
+unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
+WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
+----
+3	desc	nulls-first
+
+# Yet another
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings SET SORTED BY (
+	d DESC NULLS LAST
+);
+
+query
+SELECT
+	metadata."default-sort-order-id",
+	sort_order.fields[1].direction,
+	sort_order.fields[1]."null-order"
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_orderings'),
+unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
+WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
+----
+4	desc	nulls-last
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse (
+	a INTEGER,
+	b INTEGER
+);
+
+# No sort orders except for the default one
+query
+SELECT
+	metadata."default-sort-order-id",
+	len(metadata."sort-orders"::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse');
+----
+0	1
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse SET SORTED BY (
+	a DESC NULLS FIRST
+);
+
+query
+SELECT
+	metadata."default-sort-order-id",
+	len(metadata."sort-orders"::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse');
+----
+1	2
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse SET SORTED BY (
+	b ASC NULLS LAST
+);
+
+query
+SELECT
+	metadata."default-sort-order-id",
+	len(metadata."sort-orders"::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse');
+----
+2	3
+
+# Reuse the same sort order
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse SET SORTED BY (
+	a DESC NULLS FIRST
+);
+
+# Results in no new sort spec, and reusing the existing spec instead
+query
+SELECT
+	metadata."default-sort-order-id",
+	len(metadata."sort-orders"::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse');
+----
+1	3
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse RESET SORTED BY;
+
+query
+SELECT
+	metadata."default-sort-order-id",
+	len(metadata."sort-orders"::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse');
+----
+0	3
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse SET SORTED BY (
+	b ASC NULLS LAST
+);
+
+# Again, reusing an existing sort spec
+query
+SELECT
+	metadata."default-sort-order-id",
+	len(metadata."sort-orders"::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_reuse');
+----
+2	3
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_set_sorted_by_struct_fields;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_struct_fields (
+	id INTEGER,
+	payload STRUCT(
+		category VARCHAR,
+		nested STRUCT(ts TIMESTAMP)
+	)
+);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_struct_fields SET SORTED BY (
+	payload.category ASC NULLS LAST
+);
+
+query
+SELECT
+	sort_order.fields[1].transform,
+	sort_order.fields[1].direction,
+	sort_order.fields[1]."null-order"
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_struct_fields'),
+unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
+WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
+----
+identity	asc	nulls-last
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.test_set_sorted_by_struct_fields SET SORTED BY (
+	year(payload.nested.ts) DESC NULLS FIRST
+);
+
+query
+SELECT
+	sort_order.fields[1].transform,
+	sort_order.fields[1].direction,
+	sort_order.fields[1]."null-order"
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.test_set_sorted_by_struct_fields'),
+unnest(metadata."sort-orders"::VARIANT[]) AS t(sort_order)
+WHERE try_cast(sort_order."order-id" AS INTEGER) = metadata."default-sort-order-id";
+----
+year	desc	nulls-first

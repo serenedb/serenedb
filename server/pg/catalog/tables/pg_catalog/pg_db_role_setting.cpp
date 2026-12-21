@@ -21,9 +21,9 @@
 #include <absl/algorithm/container.h>
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/main/settings.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iterator>
 #include <string_view>
 
@@ -33,7 +33,7 @@
 namespace sdb::pg {
 namespace {
 
-using Config = duckdb::vector<std::string>;
+using Config = std::vector<std::string>;
 
 struct RoleSettingRow {
   const duckdb::RoleEntry& role;

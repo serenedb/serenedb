@@ -20,10 +20,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -249,9 +249,9 @@ class IndexFields final : public irs::ParserContext::FieldProvider {
     auto* shingle = ShingleOf(*info);
     out = {
       .id = info->field_id,
+      .bytes = TermsAreBytes(*info),
       .dict = TextOf(*info),
-      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get(),
-      .bytes = TermsAreBytes(*info)};
+      .tokenizer = shingle ? &shingle->Base() : info->tokenizer.analyzer.get()};
     _held.push_back(std::move(*info));
     return true;
   }

@@ -28,10 +28,10 @@
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/icu/text/text_casing.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/icu/text/text_utf8.hpp>
 #include <random>
-#include <text_casing.hpp>
-#include <text_normalizer.hpp>
-#include <text_utf8.hpp>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -65,7 +65,7 @@ void AssertBlockTerm(irs::analysis::NormalizingTokenizer::Options options,
     ASSERT_EQ(data.size(), batch.offs_end[0]);
   };
   tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-  ASSERT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::min(),
+  ASSERT_TRUE(stream.Fill(tests::ToStringT(data), irs::doc_limits::kMin,
                           sink.writer, {sink.layout}));
   sink.writer.Finish();
   ASSERT_EQ(1, flushes);
@@ -247,7 +247,7 @@ TEST_F(NormalizingTokenizerTests, native_fills_match_pull) {
       ASSERT_EQ(values[i].size(), batch.offs_end[0]);
     };
     tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-    ASSERT_TRUE(stream.Fill(values[i], irs::doc_limits::min(), sink.writer,
+    ASSERT_TRUE(stream.Fill(values[i], irs::doc_limits::kMin, sink.writer,
                             {sink.layout}));
     sink.writer.Finish();
     ASSERT_EQ(1, flushes);

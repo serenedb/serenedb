@@ -1,0 +1,25 @@
+show-column-names false
+
+# description: Maintain PREPARE parameter types
+
+statement ok
+prepare v1 as select cast(111 as short) * $1;
+
+# literals adapt to the type
+statement error Overflow
+execute v1(1665);
+
+statement error Overflow
+execute v1('1665');
+
+# explicit casts force the type to be used
+statement error No function matches the given name and argument types
+execute v1('1665'::VARCHAR);
+
+query
+execute v1(1665::BIGINT);
+----
+184815
+
+statement error Overflow
+execute v1(1665::SHORT);

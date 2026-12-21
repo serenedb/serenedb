@@ -44,9 +44,10 @@
 #include <atomic>
 #include <cerrno>
 #include <chrono>
-#include <duckdb.hpp>
-#include <duckdb/common/exception.hpp>
 #include <functional>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <span>
 #include <string>
@@ -55,14 +56,43 @@
 #include <tuple>
 #include <vector>
 
+#include "engine_context.h"
 #include "server/utils/stack_trace.h"
 
 extern "C" void SdbBadCfiSpin(const std::atomic<bool>* stop);
 extern "C" void SdbHeldCfiSpin(const std::atomic<uint64_t>* hold,
                                const std::atomic<bool>* stop);
 extern "C" void SdbReadAtRowStart(int fd, char* byte);
+extern "C" void SdbPltEntry();
+extern "C" void SdbPltReturn();
+extern "C" void* SdbPltSlot;
 
 #if defined(__x86_64__)
+asm(R"(
+  .pushsection .data
+  .p2align 3
+SdbPltSlot:
+  .quad SdbPltEntry
+  .popsection
+  .pushsection .text
+  .p2align 4
+  .type SdbPltEntry,@function
+SdbPltEntry:
+  jmp *SdbPltSlot(%rip)
+  .byte 0x68
+  .long 0
+  .byte 0xe9
+  .long 0
+  .size SdbPltEntry, .-SdbPltEntry
+  .p2align 4
+  .type SdbPltReturn,@function
+SdbPltReturn:
+  .cfi_startproc
+  ret
+  .cfi_endproc
+  .size SdbPltReturn, .-SdbPltReturn
+  .popsection
+)");
 asm(R"(
   .pushsection .text
   .p2align 4
@@ -117,6 +147,32 @@ SdbHeldCfiSpin:
 )");
 #elif defined(__aarch64__)
 asm(R"(
+  .pushsection .data
+  .p2align 3
+SdbPltSlot:
+  .quad SdbPltEntry
+  .popsection
+  .pushsection .text
+  .p2align 4
+  .type SdbPltEntry,%function
+SdbPltEntry:
+  hint #34
+  adrp x16, SdbPltSlot
+  ldr x17, [x16, :lo12:SdbPltSlot]
+  add x16, x16, :lo12:SdbPltSlot
+  br x17
+  .size SdbPltEntry, .-SdbPltEntry
+  .p2align 4
+  .type SdbPltReturn,%function
+SdbPltReturn:
+  .cfi_startproc
+  hint #34
+  ret
+  .cfi_endproc
+  .size SdbPltReturn, .-SdbPltReturn
+  .popsection
+)");
+asm(R"(
   .pushsection .text
   .p2align 4
   .type SdbBadCfiSpin,%function
@@ -159,19 +215,7 @@ namespace {
 constexpr std::chrono::milliseconds kTimeout{100};
 constexpr char kPollThreadName[] = "sdb_test_poll";
 
-duckdb::DuckDB& Database() {
-  static const auto kDatabase = [] {
-    duckdb::DBConfig config;
-    config.SetOptionByName("threads", duckdb::Value::UBIGINT(1));
-    return std::make_unique<duckdb::DuckDB>(nullptr, &config);
-  }();
-  return *kDatabase;
-}
-
-duckdb::ClientContext& Context() {
-  static duckdb::Connection gConnection{Database()};
-  return *gConnection.context;
-}
+duckdb::ClientContext& Context() { return test::EngineContext(); }
 
 [[clang::noinline, clang::disable_tail_calls]] void WaitInNotification(
   const absl::Notification& stop) {
@@ -508,6 +552,32 @@ TEST(StackTrace, UnwindsWithTheRuleStartingAtTheInterruptedInstruction) {
 }
 #endif
 
+#if (defined(__x86_64__) || defined(__aarch64__)) && \
+  !defined(ABSL_HAVE_THREAD_SANITIZER)
+[[clang::noinline, clang::disable_tail_calls]] void SpinInPltEntry() {
+  SdbPltEntry();
+}
+
+TEST(StackTrace, UnwindsOutOfAPltEntry) {
+  std::atomic_ref{SdbPltSlot}.store(reinterpret_cast<void*>(&SdbPltEntry),
+                                    std::memory_order_release);
+  Thread plt{[] { SpinInPltEntry(); }};
+  absl::Cleanup release = [] {
+    std::atomic_ref{SdbPltSlot}.store(reinterpret_cast<void*>(&SdbPltReturn),
+                                      std::memory_order_release);
+  };
+  // The thread notifies its creator before it calls SpinInPltEntry, so a
+  // sample taken at once can find it still in its start
+  const std::vector<Expectation> expected{{plt, "SpinInPltEntry"}};
+  EXPECT_TRUE(Capture(expected));
+  for (int sample = 0; sample < 20; ++sample) {
+    const auto stacks = CollectAnswered(plt.Tid());
+    EXPECT_TRUE(HasFrameIn(stacks, plt.Tid(), "SpinInPltEntry"))
+      << "sample " << sample << ":" << Describe(stacks, plt.Tid());
+  }
+}
+#endif
+
 #if defined(__x86_64__) || defined(__aarch64__)
 TEST(StackTrace, SurvivesCorruptUnwindInfo) {
   std::atomic<bool> stop = false;
@@ -563,7 +633,7 @@ TEST(StackTrace, AHandlerStuckUnwindingStopsUnwindingUntilItReturns) {
 bool InStackHandler(pid_t tid) { return SignalInMask(tid, "SigBlk", SIGRTMIN); }
 
 TEST(StackTrace, AQueryWaitingForAnotherCollectionStopsWhenInterrupted) {
-  duckdb::Connection waiter{Database()};
+  duckdb::Connection waiter{irs::Runtime::Get().Db()};
   std::atomic<uint64_t> hold = 1;
   std::atomic<bool> stop = false;
   Thread held{[&] { SdbHeldCfiSpin(&hold, &stop); }};

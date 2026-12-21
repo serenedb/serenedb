@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb.hpp>
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/planner/bound_constraint.hpp>
-#include <duckdb/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/planner/bound_constraint.hpp>
+#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
 #include <memory>
 #include <vector>
 
@@ -40,13 +40,13 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
   // `types` is the whole row.
   SereneDBSearchInsert(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-    duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> constraints,
-    duckdb::vector<duckdb::LogicalType> types,
-    duckdb::idx_t estimated_cardinality, bool return_chunk);
+    std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
+    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+    bool return_chunk);
 
   // CTAS mode: create the target table from `info` in GetGlobalSinkState.
   SereneDBSearchInsert(duckdb::PhysicalPlan& plan,
-                       duckdb::unique_ptr<duckdb::BoundCreateTableInfo> info,
+                       std::unique_ptr<duckdb::BoundCreateTableInfo> info,
                        duckdb::idx_t estimated_cardinality);
 
   std::string GetName() const final {
@@ -55,9 +55,9 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
 
   bool IsSink() const final { return true; }
   bool ParallelSink() const final { return true; }
-  duckdb::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override;
-  duckdb::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const override;
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
@@ -70,7 +70,7 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
     duckdb::ClientContext& context,
     duckdb::OperatorSinkFinalizeInput& input) const override;
 
-  duckdb::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
+  std::unique_ptr<duckdb::GlobalSourceState> GetGlobalSourceState(
     duckdb::ClientContext& context) const final;
   duckdb::SourceResultType GetDataInternal(
     duckdb::ExecutionContext& context, duckdb::DataChunk& chunk,
@@ -88,14 +88,14 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
   // Insert mode: the pre-existing target. Unset in CTAS mode, where the table
   // does not exist until the sink runs.
   duckdb::optional_ptr<const catalog::SearchTableEntry> _table;
-  duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> _constraints;
+  std::vector<std::unique_ptr<duckdb::BoundConstraint>> _constraints;
   bool _return_chunk = false;
   search::KeyConflict _conflict = search::KeyConflict::Unique;
 
  private:
   // CTAS mode only -- mutually exclusive with _table; null in insert mode.
   // It carries the target schema, so nothing has to resolve one.
-  duckdb::unique_ptr<duckdb::BoundCreateTableInfo> _ctas_info;
+  std::unique_ptr<duckdb::BoundCreateTableInfo> _ctas_info;
 };
 
 struct ReplacedColumn {
@@ -108,17 +108,17 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
  public:
   SereneDBSearchUpsert(
     duckdb::PhysicalPlan& plan, const catalog::SearchTableEntry& table,
-    duckdb::vector<duckdb::unique_ptr<duckdb::BoundConstraint>> constraints,
-    duckdb::vector<duckdb::LogicalType> types,
-    duckdb::idx_t estimated_cardinality, bool return_chunk, bool replace,
-    bool in_place, std::vector<ColumnId> target,
-    std::vector<ReplacedColumn> patched);
+    std::vector<std::unique_ptr<duckdb::BoundConstraint>> constraints,
+    std::vector<duckdb::LogicalType> types, duckdb::idx_t estimated_cardinality,
+    bool return_chunk, bool replace, bool in_place,
+    std::vector<ColumnId> target, std::vector<ReplacedColumn> patched,
+    std::vector<duckdb::PhysicalIndex> assigned);
 
   duckdb::InsertionOrderPreservingMap<std::string> ParamsToString() const final;
 
-  duckdb::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
+  std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
+  std::unique_ptr<duckdb::LocalSinkState> GetLocalSinkState(
     duckdb::ExecutionContext& context) const final;
   duckdb::SinkResultType Sink(duckdb::ExecutionContext& context,
                               duckdb::DataChunk& chunk,
@@ -136,6 +136,7 @@ class SereneDBSearchUpsert final : public SereneDBSearchInsert {
   bool _in_place;
   std::vector<ColumnId> _target;
   std::vector<ReplacedColumn> _patched;
+  std::vector<duckdb::PhysicalIndex> _assigned;
 };
 
 }  // namespace sdb::connector

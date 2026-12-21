@@ -1,0 +1,13 @@
+# name: test/sql/types/reconnect.test
+# description: A temporary table is gone in a new session
+# group: [types]
+
+statement ok
+CREATE TEMPORARY TABLE t(i INTEGER)
+
+reconnect
+
+statement error
+SELECT * FROM t
+----
+does not exist

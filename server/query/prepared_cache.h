@@ -24,7 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <utility>
@@ -49,7 +49,7 @@ class PreparedCache {
   }
 
   duckdb::PreparedStatement& Insert(
-    Key key, duckdb::unique_ptr<duckdb::PreparedStatement> statement,
+    Key key, std::unique_ptr<duckdb::PreparedStatement> statement,
     size_t capacity) {
     SDB_ASSERT(capacity != 0);
     SDB_ASSERT(statement);
@@ -76,7 +76,7 @@ class PreparedCache {
 
  private:
   struct Entry {
-    duckdb::unique_ptr<duckdb::PreparedStatement> statement;
+    std::unique_ptr<duckdb::PreparedStatement> statement;
     uint64_t last_use = 0;
   };
 

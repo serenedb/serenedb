@@ -24,13 +24,12 @@
 #include <roaring/roaring64.h>
 
 #include <algorithm>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/unordered_map.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -42,6 +41,7 @@
 #include <vector>
 
 #include "connector/term_dict.h"
+#include "iresearch/utils/containers/node_hash_map.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -49,7 +49,7 @@ namespace {
 using DeleteMask = IcebergObserve::DeleteMask;
 using EqRow = std::pair<uint64_t, int64_t>;
 using DeadRows = roaring::api::roaring64_bitmap_t;
-using DeletionVector = duckdb::unordered_map<int32_t, roaring::Roaring>;
+using DeletionVector = irs::containers::NodeHashMap<int32_t, roaring::Roaring>;
 
 constexpr int64_t kMinRow = std::numeric_limits<int64_t>::min();
 constexpr int64_t kMaxRow = std::numeric_limits<int64_t>::max();
@@ -173,10 +173,6 @@ std::pair<T, T> Bounds(const duckdb::BaseStatistics& stats) {
           duckdb::NumericStats::GetMax<T>(stats)};
 }
 
-irs::doc_id_t DocAt(uint64_t row) {
-  return static_cast<irs::doc_id_t>(irs::doc_limits::min() + row);
-}
-
 template<typename T>
 class KeyHalf {
  public:
@@ -225,7 +221,7 @@ class SegmentRemoves {
         !_deletes.AnyFile(min, max)) {
       return;
     }
-    irs::ReadContext ctx{segment.Base().Columns()};
+    irs::ReadContext ctx{segment.Base().Reader()};
     KeyHalf<uint64_t> file_half{files, ctx};
     KeyHalf<int64_t> row_half{key->StructField(1), ctx};
     _rows = &key->StructField(1);
@@ -269,7 +265,7 @@ class SegmentRemoves {
       if (!_docs) {
         _docs = &_removal.Group(_index);
       }
-      _docs->AddRange(DocAt(_range_begin), DocAt(_range_end));
+      _docs->AddRange(_range_begin, _range_end);
     }
     _range_begin = _range_end = 0;
   }
@@ -351,7 +347,7 @@ irs::DocRemovalBuilder ResolveRemoves(
   if (deletes.Empty()) {
     return removal;
   }
-  snapshot.OpenColumns();
+  snapshot.Open();
   const auto segments = snapshot.Segments();
   for (uint32_t index = 0; index != segments.size(); ++index) {
     SegmentRemoves{deletes, index, removal}.Resolve(segments[index]);

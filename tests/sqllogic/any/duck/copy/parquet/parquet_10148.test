@@ -1,0 +1,19 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #10148: Wide decimal values in stats
+
+query rowsort
+SELECT CDCONO FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/bug10148-wide-decimal-stats.parquet'
+----
+0
+0
+0
+0
+0
+0
+0
+0
+0
+0

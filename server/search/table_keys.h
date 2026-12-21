@@ -23,9 +23,9 @@
 #include <absl/functional/function_ref.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/formats/term_reader.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>

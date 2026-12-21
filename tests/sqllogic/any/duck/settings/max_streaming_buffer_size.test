@@ -1,0 +1,17 @@
+show-column-names false
+
+statement ok
+SET max_streaming_buffer_size='2MiB'
+
+query
+SELECT current_setting('max_streaming_buffer_size')
+----
+2.0 MiB
+
+statement ok
+RESET max_streaming_buffer_size
+
+query
+SELECT current_setting('max_streaming_buffer_size')
+----
+10.0 MiB

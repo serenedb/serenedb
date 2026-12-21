@@ -1,0 +1,122 @@
+# description: Test multiple versions of the same data
+
+# initialize the database
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3);
+
+# we can query the database using both connections
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+6
+
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+6
+
+# now update the database in connection 1
+connection con1
+statement ok
+BEGIN TRANSACTION;
+
+connection con1
+statement ok
+UPDATE integers SET i=5 WHERE i=1;
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+10
+
+# con 2 still has the same result
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+6
+
+# we can update the same data point again in con 1
+connection con1
+statement ok
+UPDATE integers SET i=10 WHERE i=5;
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+15
+
+# con 2 still has the same result
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+6
+
+# now delete it
+connection con1
+statement ok
+DELETE FROM integers WHERE i>5;
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+5
+
+# con 2 still has the same result
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+6
+
+# insert some new data again
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2)
+
+connection con1
+query
+SELECT SUM(i) FROM integers
+----
+sum
+8
+
+# con 2 still has the same result
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+6
+
+# now commit
+connection con1
+statement ok
+COMMIT
+
+# con 2 now has the updated results
+connection con2
+query
+SELECT SUM(i) FROM integers
+----
+sum
+8

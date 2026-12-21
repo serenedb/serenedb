@@ -1,0 +1,14 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #5744: Fail to import .parquet file created with parquet-go
+
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/parquet_go.parquet'
+----
+John	\\x48656c6c6f20576f726c64
+John	\\x48656c6c6f20576f726c64
+John	\\x48656c6c6f20576f726c64
+John	\\x48656c6c6f20576f726c64
+John	\\x48656c6c6f20576f726c64

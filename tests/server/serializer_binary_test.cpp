@@ -24,9 +24,9 @@
 #include <array>
 #include <cstdint>
 #include <deque>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/utils/serializer.hpp>
 #include <limits>
 #include <list>

@@ -64,14 +64,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/main/database.hpp>
 #include <filesystem>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/window.hpp>
 #include <iresearch/search/docs/make.hpp>
@@ -80,7 +81,6 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/lead/node.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <map>
 #include <memory>
@@ -248,7 +248,7 @@ const Index& IndexOf(size_t docs, bool zipf = false) {
                 std::to_string(docs));
   std::filesystem::remove_all(index.path);
   std::filesystem::create_directories(index.path);
-  auto* db = &irs::DuckDBEngine::Instance().instance();
+  auto* db = &irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = index.path.string();
   tests::IndexDir dir{*db, fs, root};
@@ -329,8 +329,8 @@ size_t Next(const irs::lead::Node::ptr& docs) {
 size_t Emit(const irs::docs::Root::ptr& docs, irs::doc_id_t docs_count) {
   irs::SlackBuf<irs::doc_id_t, kCapacity, irs::doc_limits::kDocsSlack> out;
   size_t n = 0;
-  const auto end = irs::doc_limits::min() + docs_count;
-  for (auto min = irs::doc_limits::min(); min < end; min += kCapacity) {
+  const auto end = docs_count;
+  for (auto min = irs::doc_limits::kMin; min < end; min += kCapacity) {
     const auto max = std::min<irs::doc_id_t>(min + kCapacity, end);
     n += docs->Run(min, max, out);
     benchmark::DoNotOptimize(out);
@@ -428,7 +428,7 @@ void BmSeek(benchmark::State& state, std::string_view term, double density) {
   size_t hits = 0;
   for (auto _ : state) {
     auto docs = prepared.Lead();
-    for (irs::doc_id_t target = irs::doc_limits::min(); target < n;
+    for (irs::doc_id_t target = irs::doc_limits::kMin; target < n;
          target += kStride) {
       if (irs::doc_limits::eof(docs->Seek(target))) {
         break;
@@ -507,8 +507,7 @@ void BmText(benchmark::State& state, uint32_t lhs, uint32_t rhs) {
   for (auto _ : state) {
     auto query = filter->PrepareSegment(segment, {});
     auto plan = query ? irs::count::MakeRoot(*query) : irs::count::Root::ptr{};
-    docs +=
-      plan ? plan->Run(irs::doc_limits::min(), irs::doc_limits::eof()) : 0;
+    docs += plan ? plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF) : 0;
   }
   Report(state, docs);
 }
@@ -578,10 +577,10 @@ BENCHMARK(BmConjGenDense)->Apply(Sizes);
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     Indexes().clear();
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
 
   benchmark::Initialize(&argc, argv);

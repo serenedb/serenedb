@@ -189,6 +189,12 @@ SELECT count(*), max(body) FROM sfd_torn.public.notes;
 db error: ERROR: <slt:ignore>No such file or directory
 
 
+statement error
+SELECT id FROM sfd_torn.public.notes WHERE body @@ 'note1';
+----
+db error: ERROR: <slt:ignore>No such file or directory
+
+
 query
 SELECT count(*) AS n, sum(id) AS s FROM sfd_torn.public.docs;
 ----

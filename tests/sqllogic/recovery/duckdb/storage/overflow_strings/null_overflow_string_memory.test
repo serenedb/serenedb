@@ -1,0 +1,49 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Scanning an uncompressed VARCHAR column with NULLs interleaved with an overflow string must not allocate O(vector_size * string_size) memory
+
+# the memory limit below is calibrated for the default 256KB block size
+statement ok
+SET threads=1
+
+# one 2MB overflow string at row 0, every other row NULL
+statement ok
+CREATE TABLE t AS
+SELECT CASE WHEN i = 0 THEN repeat('x', 2*1024*1024) ELSE NULL END AS v
+FROM range(50000) tbl(i);
+
+statement ok
+CHECKPOINT
+
+# reopen fresh so the scan reads the overflow block cold from disk
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+SET threads=1
+
+# disable spilling so the memory limit actually bites (OVERFLOW_STRINGS is non-spillable regardless)
+statement ok
+PRAGMA temp_directory=''
+
+statement ok
+PRAGMA max_temp_directory_size='0B'
+
+# a single 2MB value needs a few MB to scan; the bug re-reads the 2MB overflow string once per
+# trailing NULL, needing ~STANDARD_VECTOR_SIZE (2048) * 2MB ~= 4GB, so it OOMs under this limit
+statement ok
+SET memory_limit='512MB'
+
+query
+SELECT sum(length(v)) FROM t;
+----
+2097152

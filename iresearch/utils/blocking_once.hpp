@@ -24,7 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <utility>
 
 namespace irs {

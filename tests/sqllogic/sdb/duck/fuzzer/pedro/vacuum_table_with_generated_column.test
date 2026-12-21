@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the ANALYZE statement with generated columns.
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# The distinct statistics sampling relies on the vector size.
+# distinct stats sampling is different for different vector sizes
+statement ok
+CREATE TABLE test (x INT, y AS (x + 100));
+
+statement ok
+INSERT INTO test SELECT range % 5000 FROM range(10000);
+
+# The approximate unique count is inaccurate due to sampling.
+# serened's tables give stats() no distinct count, so approx_unique is NULL (https://github.com/serenedb/serenedb/issues/1015); stats() is a VARIANT, printed as JSON
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(x) s FROM test LIMIT 1);
+----
+0	4999	false	true	NULL
+
+# serened's stats() is a VARIANT, printed as JSON
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(y) s FROM test LIMIT 1);
+----
+100	5099	false	true
+
+statement ok
+ANALYZE test
+
+statement ok
+ANALYZE test(x);
+
+# The approximate unique count is more accurate now.
+# ANALYZE does no work in serened, so approx_unique stays NULL (https://github.com/serenedb/serenedb/issues/1015); stats() is a VARIANT, printed as JSON
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null, s.approx_unique FROM (SELECT stats(x) s FROM test LIMIT 1);
+----
+0	4999	false	true	NULL
+
+# serened's stats() is a VARIANT, printed as JSON
+query
+SELECT s.min, s.max, s.has_null, s.has_no_null FROM (SELECT stats(y) s FROM test LIMIT 1);
+----
+100	5099	false	true

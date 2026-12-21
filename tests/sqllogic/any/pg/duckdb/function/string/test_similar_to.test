@@ -1,0 +1,148 @@
+# description: Test SIMILAR TO statement
+
+query
+SELECT 'aaa' SIMILAR TO 'bbb'
+----
+?column?
+f
+
+query
+SELECT 'aaa' SIMILAR TO 'aaa'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO '%'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO 'a%'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO '%a'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO '%b'
+----
+?column?
+f
+
+query
+SELECT 'aaa' SIMILAR TO 'b%'
+----
+?column?
+f
+
+query
+SELECT 'aaa' SIMILAR TO 'a[a-z]a'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO 'a[a-z]{2}'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO 'a[a-z]%'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO '[a-z][a-z]%'
+----
+?column?
+t
+
+query
+SELECT 'aaa' SIMILAR TO '[a-z]{3}'
+----
+?column?
+t
+
+query
+SELECT 'aaa' NOT SIMILAR TO '[b-z]{3}'
+----
+?column?
+t
+
+query
+SELECT 'aaa' ~ 'aaa'
+----
+?column?
+t
+
+query
+SELECT 'aaa' !~ 'bbb'
+----
+?column?
+t
+
+# SIMILAR TO must match the entire expression
+query
+SELECT 'aaa' SIMILAR TO '^a'
+----
+?column?
+f
+
+# regex match operators use partial matching by default
+query
+SELECT 'aaa' ~ '^a'
+----
+?column?
+t
+
+query
+SELECT 'aaa' ~ '^a+'
+----
+?column?
+t
+
+query
+SELECT 'aaa' ~ '(a|b)*'
+----
+?column?
+t
+
+query
+SELECT 'abc' ~ '^(b|c)'
+----
+?column?
+f
+
+# invalid SIMILAR TO expression
+statement error
+SELECT s FROM strings WHERE s SIMILAR TO 'ab.*%' {escape ''}
+----
+<REGEX>:.*syntax error.*
+
+
+# an empty escape string means no escape character
+query
+SELECT 'a\b' SIMILAR TO 'a\b' ESCAPE '', 'ab' SIMILAR TO 'a\b' ESCAPE ''
+----
+?column?	?column?
+t	f
+
+statement error
+SELECT 'abc' SIMILAR TO 'abc' ESCAPE '##'
+----
+<REGEX>:.*invalid escape string.*
+
+
+statement error
+SELECT 'abc' SIMILAR TO 'a\"b\"c\"d'
+----
+<REGEX>:.*SQL regular expression may not contain more than two escape-double-quote separators.*

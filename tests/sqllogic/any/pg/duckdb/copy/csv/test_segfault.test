@@ -1,0 +1,12 @@
+control substitution on
+
+# description: Test CSV that is segfaulting
+
+loop i 0 39
+
+# We don't really care if these pass or fail, as long as they don't segfault
+
+statement maybe .*
+from '${TEST_RESOURCES}/duckdb/data/csv/fuzzing/${i}.csv'
+
+endloop

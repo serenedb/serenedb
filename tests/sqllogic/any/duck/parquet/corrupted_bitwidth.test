@@ -1,0 +1,8 @@
+show-column-names false
+
+control substitution on
+
+statement error
+SELECT * FROM read_parquet('${TEST_RESOURCES}/duckdb/data/parquet-testing/rle_malicious_bitwidth.parquet');
+----
+<slt:ignore>The width (63) of the bitpacked data exceeds the maximum width (32) for the target type, the file might be corrupted.<slt:ignore>

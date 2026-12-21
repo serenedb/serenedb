@@ -1,0 +1,27 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test attach with explicit READ ONLY transactions
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE TABLE db1.integers(i INTEGER);
+
+statement ok
+INSERT INTO db1.integers VALUES (42);
+
+statement ok
+BEGIN TRANSACTION READ ONLY
+
+query
+FROM db1.integers
+----
+42
+
+statement error transaction is launched in read-only mode
+INSERT INTO db1.integers VALUES (48)
+
+statement ok
+COMMIT

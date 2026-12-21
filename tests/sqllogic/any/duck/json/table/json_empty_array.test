@@ -1,0 +1,40 @@
+show-column-names false
+
+control substitution on
+
+# description: Read json files with empty arrays
+
+# empty file
+query
+select * from '${TEST_RESOURCES}/duckdb/data/json/empty.ndjson'
+----
+
+query
+select * from '${TEST_RESOURCES}/duckdb/data/json/whitespace_only.json'
+----
+
+# empty array
+query
+SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/empty_array.json')
+----
+
+query
+SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/empty_no_newline.json')
+----
+
+# malformed files
+statement error Missing closing brace
+SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/malformed/empty_array_malformed.json')
+
+statement error Empty array with trailing data when parsing JSON array
+SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/malformed/empty_array_trailing.json', format='array')
+
+statement error Malformed JSON
+SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/malformed/array_comma_malformed.json', format='array')
+
+query rowsort
+SELECT * FROM read_json_auto('${TEST_RESOURCES}/duckdb/data/json/array_of_empty_arrays.json', format='array')
+----
+{}
+{}
+{}

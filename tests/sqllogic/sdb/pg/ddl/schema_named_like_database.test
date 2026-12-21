@@ -58,4 +58,82 @@ database_rows
 
 
 statement ok
+USE snd_${__DATABASE__};
+
+
+statement ok
+CREATE VIEW public.before_schema AS SELECT snd_${__DATABASE__}.t.a FROM snd_${__DATABASE__}.t;
+
+
+statement ok
+CREATE SCHEMA snd_${__DATABASE__};
+
+
+statement ok
+CREATE TABLE snd_${__DATABASE__}.t (a INTEGER);
+
+
+statement ok
+INSERT INTO snd_${__DATABASE__}.t VALUES (7);
+
+
+statement ok
+CREATE FUNCTION public.f(x INTEGER) AS x + 100;
+
+
+statement ok
+CREATE FUNCTION snd_${__DATABASE__}.f(x INTEGER) AS x + 200;
+
+
+statement ok
+CREATE TYPE snd_${__DATABASE__}.mood AS ENUM ('low', 'high');
+
+
+statement ok
+CREATE VIEW public.in_schema AS SELECT snd_${__DATABASE__}.t.a, snd_${__DATABASE__}.f(snd_${__DATABASE__}.t.a) AS f, 'low'::snd_${__DATABASE__}.mood AS m FROM snd_${__DATABASE__}.t;
+
+
+statement ok
+CREATE VIEW public.in_database AS SELECT snd_${__DATABASE__}.public.t.a, snd_${__DATABASE__}.public.f(a) AS f FROM snd_${__DATABASE__}.public.t;
+
+
+query
+SELECT * FROM public.in_schema;
+----
+a	f	m
+7	207	low
+
+
+query
+SELECT * FROM public.in_database ORDER BY a;
+----
+a	f
+1	101
+2	102
+
+
+query
+SELECT * FROM public.before_schema ORDER BY a;
+----
+a
+1
+2
+
+
+statement error depend
+DROP TABLE snd_${__DATABASE__}.t;
+
+
+statement ok
+USE ${__DATABASE__};
+
+
+query
+SELECT a, f FROM snd_${__DATABASE__}.public.in_schema;
+----
+a	f
+7	207
+
+
+statement ok
 DROP DATABASE snd_${__DATABASE__};

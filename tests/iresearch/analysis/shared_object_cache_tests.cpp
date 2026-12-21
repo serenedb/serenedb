@@ -24,16 +24,18 @@
 #include <atomic>
 #include <chrono>
 #include <condition_variable>
-#include <duckdb.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/storage/buffer/buffer_pool.hpp>
-#include <duckdb/storage/buffer_manager.hpp>
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <mutex>
 #include <string>
 #include <string_view>
 #include <thread>
 #include <vector>
+
+#include "test_resources.hpp"
 
 namespace {
 
@@ -58,7 +60,7 @@ struct SharedTestObject final : duckdb::ObjectCacheEntry {
 struct SharedObjectCacheTest : ::testing::Test {
   static constexpr duckdb::idx_t kObjectSize = 1024 * 1024;
 
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = tests::NewInstance();
   duckdb::SharedObjectCache& cache{db.instance->GetSharedObjectCache()};
   duckdb::BufferPool& pool{
     duckdb::BufferManager::GetBufferManager(*db.instance).GetBufferPool()};
@@ -69,8 +71,8 @@ struct SharedObjectCacheTest : ::testing::Test {
     SharedTestObject::builds = 0;
   }
 
-  static duckdb::unique_ptr<SharedTestObject> Build() {
-    return duckdb::make_uniq<SharedTestObject>(42, kObjectSize);
+  static std::unique_ptr<SharedTestObject> Build() {
+    return std::make_unique<SharedTestObject>(42, kObjectSize);
   }
 };
 
@@ -111,7 +113,7 @@ TEST_F(SharedObjectCacheTest, get_sees_live_entries_only) {
 }
 
 TEST_F(SharedObjectCacheTest, throwing_build_caches_nothing) {
-  const auto failing = []() -> duckdb::unique_ptr<SharedTestObject> {
+  const auto failing = []() -> std::unique_ptr<SharedTestObject> {
     throw duckdb::InternalException("build failed");
   };
   EXPECT_THROW(cache.GetOrBuild<SharedTestObject>("boom", failing),
@@ -121,7 +123,7 @@ TEST_F(SharedObjectCacheTest, throwing_build_caches_nothing) {
 }
 
 TEST_F(SharedObjectCacheTest, null_build_is_an_internal_error) {
-  const auto null_build = []() -> duckdb::unique_ptr<SharedTestObject> {
+  const auto null_build = []() -> std::unique_ptr<SharedTestObject> {
     return nullptr;
   };
   EXPECT_THROW(cache.GetOrBuild<SharedTestObject>("null", null_build),
@@ -138,7 +140,7 @@ TEST_F(SharedObjectCacheTest, builds_are_single_flight) {
     std::this_thread::sleep_for(std::chrono::milliseconds{50});
     return Build();
   };
-  std::array<duckdb::shared_ptr<SharedTestObject>, kThreads> results;
+  std::array<std::shared_ptr<SharedTestObject>, kThreads> results;
   {
     std::vector<std::jthread> threads;
     for (size_t idx = 0; idx < kThreads; ++idx) {
@@ -166,7 +168,7 @@ TEST_F(SharedObjectCacheTest, failed_build_hands_key_to_next_waiter) {
   std::thread failing([&] {
     try {
       cache.GetOrBuild<SharedTestObject>(
-        "handoff", [&]() -> duckdb::unique_ptr<SharedTestObject> {
+        "handoff", [&]() -> std::unique_ptr<SharedTestObject> {
           ++failing_started;
           std::unique_lock<std::mutex> lock{m};
           cv.wait(lock, [&] { return release_failure; });
@@ -180,7 +182,7 @@ TEST_F(SharedObjectCacheTest, failed_build_hands_key_to_next_waiter) {
     std::this_thread::yield();
   }
 
-  duckdb::shared_ptr<SharedTestObject> result;
+  std::shared_ptr<SharedTestObject> result;
   std::thread waiting(
     [&] { result = cache.GetOrBuild<SharedTestObject>("handoff", Build); });
   std::this_thread::sleep_for(std::chrono::milliseconds{10});

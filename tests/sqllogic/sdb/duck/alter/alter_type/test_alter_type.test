@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ALTER TABLE ALTER TYPE.
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test ALTER i SET DATA TYPE VARCHAR
+
+# Filter on an altered column.
+query
+SELECT * FROM test WHERE i = '1'
+----
+1	1
+
+statement ok
+ALTER TABLE test ALTER i SET DATA TYPE INTEGER
+
+query
+SELECT * FROM test WHERE i = 1
+----
+1	1
+
+query
+SELECT s.min, s.max FROM (SELECT stats(i) s FROM test LIMIT 1)
+----
+1	2

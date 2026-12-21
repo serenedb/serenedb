@@ -21,13 +21,13 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/utils/registry.hpp>
 #include <memory>
 #include <span>
 #include <string_view>
 
 #include "network/http/handler.h"
 #include "network/listen_spec.h"
-#include "server/utils/registry.h"
 
 namespace sdb::network::http {
 
@@ -46,8 +46,9 @@ struct Api {
   void (*start)(const ListenSpec& spec) = nullptr;
   bool own_listener = false;
   bool login = true;
+  bool run_as = false;
 };
 
 }  // namespace sdb::network::http
 
-#define SDB_HTTP_API const ::sdb::Registry<::sdb::network::http::Api>::Register
+#define SDB_HTTP_API const ::irs::Registry<::sdb::network::http::Api>::Register

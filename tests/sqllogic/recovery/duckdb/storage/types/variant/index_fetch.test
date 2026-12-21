@@ -1,0 +1,62 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+CREATE TABLE tbl(i INT PRIMARY KEY, v VARIANT);
+
+statement ok
+INSERT INTO tbl select i, {'a': i, 'b': i % 5} from range(100) t(i)
+
+# serened sends a VARIANT to the client as JSON
+query
+SELECT v FROM tbl WHERE i=42;
+----
+{"a":42,"b":2}
+
+query
+SELECT v['a']::INTEGER FROM tbl WHERE i=42;
+----
+42
+
+# Now test the same with a persistent DB. This row group stays unshredded because it is below the default threshold.
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+USE db2;
+
+statement ok
+CREATE TABLE tbl(i INT PRIMARY KEY, v VARIANT);
+
+statement ok
+INSERT INTO tbl select i, {'a': i, 'b': i % 5} from range(100) t(i)
+
+statement ok
+checkpoint;
+
+# serened sends a VARIANT to the client as JSON
+query
+SELECT v FROM tbl WHERE i=42;
+----
+{"a":42,"b":2}
+
+query
+SELECT v['a']::INTEGER FROM tbl WHERE i=42;
+----
+42
+
+# as above
+query rowsort
+select v from tbl WHERE i < 10
+----
+{"a":0,"b":0}
+{"a":1,"b":1}
+{"a":2,"b":2}
+{"a":3,"b":3}
+{"a":4,"b":4}
+{"a":5,"b":0}
+{"a":6,"b":1}
+{"a":7,"b":2}
+{"a":8,"b":3}
+{"a":9,"b":4}

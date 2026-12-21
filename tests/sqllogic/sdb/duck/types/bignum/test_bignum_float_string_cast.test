@@ -1,0 +1,47 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test consistent rounding when casting float strings to integer types
+
+# issue #23680: BIGNUM should round float strings like INTEGER and HUGEINT
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
+query
+SELECT CAST('1.5' AS INTEGER) AS i1, CAST('1.5' AS HUGEINT) AS i2, CAST('1.5' AS BIGNUM)::TEXT AS i3;
+----
+2	2	2
+
+# as above
+query
+SELECT CAST('1.4' AS BIGNUM)::TEXT;
+----
+1
+
+# as above
+query
+SELECT CAST('2.5' AS BIGNUM)::TEXT;
+----
+3
+
+# as above
+query
+SELECT CAST('0.4' AS BIGNUM)::TEXT, CAST('-0.4' AS BIGNUM)::TEXT, CAST('.4' AS BIGNUM)::TEXT, CAST('-.4' AS BIGNUM)::TEXT;
+----
+0	0	0	0
+
+# as above
+query
+SELECT CAST('0.5' AS BIGNUM)::TEXT, CAST('-0.5' AS BIGNUM)::TEXT, CAST('.5' AS BIGNUM)::TEXT, CAST('-.5' AS BIGNUM)::TEXT;
+----
+1	-1	1	-1
+
+# as above
+query
+SELECT CAST('-1.5' AS BIGNUM)::TEXT;
+----
+-2
+
+# as above
+query
+SELECT CAST('-1.4' AS BIGNUM)::TEXT;
+----
+-1

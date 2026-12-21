@@ -1,0 +1,24 @@
+# description: Issue 3127: Transactional INSERT + ALTER TABLE ADD COLUMN + INSERT erases data values written to new column
+
+statement ok
+CREATE TABLE test(i INTEGER, j INTEGER)
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO test VALUES (1, 1), (2, 2)
+
+statement ok
+ALTER TABLE test ADD COLUMN k INTEGER
+
+statement ok
+INSERT INTO test VALUES (3, 3, 3)
+
+query rowsort
+SELECT * FROM test
+----
+i	j	k
+1	1	NULL
+2	2	NULL
+3	3	3

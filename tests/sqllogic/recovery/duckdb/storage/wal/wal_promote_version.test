@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: WAL promote version
+
+statement ok
+CREATE DATABASE wal_promote;
+
+statement ok
+CREATE TABLE wal_promote.T AS (FROM range(10));
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO wal_promote.T VALUES (42);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO wal_promote.T VALUES (42);
+
+statement ok
+DROP DATABASE wal_promote;

@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test sql_auto_complete
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE SEQ') LIMIT 1;
+----
+SEQUENCE 	7
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE SEQUENCE seq CYC') LIMIT 1;
+----
+CYCLE 	20
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CREATE SEQUENCE seq INC') LIMIT 1;
+----
+INCREMENT 	20

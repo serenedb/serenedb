@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Test a conflict with create/drop across transactions
+
+statement ok
+CREATE SCHEMA foo;
+
+connection con2
+statement ok
+START TRANSACTION;
+
+# Drop the schema in con2
+connection con2
+statement ok
+DROP SCHEMA IF EXISTS foo CASCADE;
+
+# Create a table on the schema we're dropping
+# This should succeed because the schema drop isn't committed yet
+connection con1
+statement ok
+create table foo.bar as select 42;
+
+# This now fails because the 'create table' was committed
+connection con2
+statement error Could not commit DROP
+COMMIT;
+
+statement ok
+DROP SCHEMA foo CASCADE;

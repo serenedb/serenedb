@@ -1,0 +1,35 @@
+show-column-names false
+
+# description: Test parallel UNION
+
+statement ok
+PRAGMA threads=4
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(1000000) tbl(i)
+
+query
+SELECT COUNT(*) FROM (SELECT * FROM integers UNION ALL SELECT * FROM integers) tbl(i)
+----
+2000000
+
+query
+SELECT COUNT(*) FROM (SELECT 1 UNION ALL SELECT * FROM integers) tbl(i)
+----
+1000001
+
+query
+SELECT COUNT(*) FROM (SELECT * FROM integers UNION ALL SELECT 1) tbl(i)
+----
+1000001
+
+query
+SELECT COUNT(*) FROM (SELECT * FROM integers UNION ALL SELECT * FROM integers) tbl(i) WHERE i < 500000
+----
+1000000
+
+# multiple unions
+query
+SELECT COUNT(*) FROM (SELECT * FROM integers UNION ALL SELECT * FROM integers UNION ALL SELECT * FROM integers UNION ALL SELECT * FROM integers) tbl(i)
+----
+4000000

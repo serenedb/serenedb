@@ -1,0 +1,79 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Show table should respect current scope
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+CREATE TABLE db1.table_in_db1(i int);
+
+statement ok
+CREATE TABLE db2.table_in_db2(i int);
+
+statement ok
+CREATE SCHEMA db2.test_schema;
+
+statement ok
+CREATE TABLE db2.test_schema.table_in_db2_test_schema(i int);
+
+query
+SHOW TABLES
+----
+
+statement ok
+USE DB1
+
+query
+SHOW TABLES
+----
+table_in_db1
+
+statement ok
+USE db1
+
+query
+SHOW TABLES
+----
+table_in_db1
+
+statement ok
+USE db2
+
+query
+SHOW TABLES
+----
+table_in_db2
+
+statement ok
+USE db2.test_schema;
+
+# serened's USE db2.test_schema sets the search path to that one schema, and SHOW TABLES lists the current schema, as their docs say
+query rowsort
+SHOW TABLES
+----
+table_in_db2_test_schema
+
+statement ok
+USE DB2.TEST_sChEmA;
+
+# as above
+query rowsort
+SHOW TABLES
+----
+table_in_db2_test_schema
+
+# as above: the schema public of db2 is off the search path
+statement error
+FROM table_in_db2
+----
+db error: ERROR: Table with name table_in_db2 does not exist!
+Did you mean "public.table_in_db2"?
+
+
+statement ok
+FROM table_in_db2_test_schema

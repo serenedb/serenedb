@@ -21,15 +21,15 @@
 #pragma once
 
 #include <absl/base/internal/endian.h>
+#include <absl/base/optimization.h>
 
 #include <algorithm>
-#include <array>
-#include <bit>
 #include <cstdint>
 #include <cstring>
 #include <utility>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/bitpack.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 
@@ -39,6 +39,7 @@ inline constexpr uint32_t kRows = 32;
 inline constexpr uint32_t kLanes = 8;
 inline constexpr uint32_t kBlock = kRows * kLanes;
 inline constexpr uint32_t kMaxWidth = 31;
+inline constexpr uint32_t kMaxWholeWindowWidth = 16;
 
 using simd::I32x8;
 using simd::U32x16;
@@ -47,83 +48,23 @@ using simd::U64x4;
 using simd::U8x16;
 using simd::U8x32;
 
-static_assert(std::endian::native == std::endian::little,
-              "vector loads and stores read the on-disk words natively");
-
-template<uint32_t B>
-consteval uint32_t LowMask() {
-  static_assert(B <= kMaxWidth);
-  return (uint32_t{1} << B) - 1;
-}
-
 IRS_FORCE_INLINE constexpr uint32_t PackedSize(uint32_t len,
                                                uint32_t bits) noexcept {
   return (len * bits + 7) / 8;
-}
-
-template<uint32_t B, bool Mask, uint32_t S>
-IRS_FORCE_INLINE void PackLanes(const uint32_t* IRS_RESTRICT in,
-                                byte_type* IRS_RESTRICT out, U32x8& word,
-                                U32x8 mask) noexcept {
-  constexpr uint32_t kBit = S * B;
-  constexpr uint32_t kShift = kBit % 32;
-  U32x8 v;
-  std::memcpy(&v, in + S * kLanes, sizeof(v));
-  if constexpr (Mask) {
-    v &= mask;
-  }
-  if constexpr (kShift == 0) {
-    word = v;
-  } else {
-    word |= v << kShift;
-  }
-  if constexpr (kShift + B >= 32) {
-    std::memcpy(out + kBit / 32 * sizeof(word), &word, sizeof(word));
-    if constexpr (kShift + B > 32) {
-      word = v >> (32 - kShift);
-    }
-  }
 }
 
 template<uint32_t B, bool Mask = true>
 IRS_FORCE_INLINE void PackVertical(const uint32_t* IRS_RESTRICT in,
                                    byte_type* IRS_RESTRICT out) noexcept {
   static_assert(B <= kMaxWidth);
-  if constexpr (B != 0) {
-    U32x8 word{};
-    const auto mask = Opaque(U32x8{} + LowMask<B>());
-    [&]<uint32_t... S>(std::integer_sequence<uint32_t, S...>) IRS_FORCE_INLINE {
-      (PackLanes<B, Mask, S>(in, out, word, mask), ...);
-    }(std::make_integer_sequence<uint32_t, kRows>{});
-  }
-}
-
-inline constexpr uint32_t kGroup = 8;
-inline constexpr uint32_t kMaxPackGroupBits = 16;
-
-template<uint32_t B>
-IRS_FORCE_INLINE void PackGroup(const uint32_t* IRS_RESTRICT in,
-                                byte_type* IRS_RESTRICT out) noexcept {
-  static_assert(0 < B && B <= kMaxPackGroupBits);
-  U32x8 v;
-  std::memcpy(&v, in, sizeof(v));
-  const auto x = std::bit_cast<U64x4>(v & LowMask<B>());
-  const U64x4 pairs = ((x >> 32) << B) | (x & 0xFFFFFFFF);
-  const U64x4 shifted = pairs << U64x4{0, 2 * B, 0, 2 * B};
-  const uint64_t low = shifted[0] | shifted[1];
-  const uint64_t high = shifted[2] | shifted[3];
-  if constexpr (B == kMaxPackGroupBits) {
-    std::memcpy(out, &low, sizeof(low));
-    std::memcpy(out + sizeof(low), &high, sizeof(high));
-  } else if constexpr (B > 8) {
-    const uint64_t first = low | (high << (4 * B));
-    const uint64_t rest = high >> (64 - 4 * B);
-    std::memcpy(out, &first, sizeof(first));
-    std::memcpy(out + sizeof(first), &rest, B - sizeof(first));
-  } else {
-    const uint64_t all = low | (high << (4 * B));
-    std::memcpy(out, &all, B);
-  }
+  const auto mask = Opaque(U32x8{} + bitpack::LowMask<uint32_t, B>());
+  bitpack::PackRows<uint32_t, kLanes, B>(
+    out, [&]<uint32_t S>(U32x8& v) IRS_FORCE_INLINE {
+      v = simd::Load<U32x8>(in + S * kLanes);
+      if constexpr (Mask) {
+        v &= mask;
+      }
+    });
 }
 
 template<uint32_t B>
@@ -132,15 +73,19 @@ void PackHorizontal(const uint32_t* IRS_RESTRICT in, uint32_t len,
   static_assert(B <= kMaxWidth);
   if constexpr (B != 0) {
     uint32_t i = 0;
-    if constexpr (B <= kMaxPackGroupBits) {
-      for (; i + kGroup <= len; i += kGroup, out += B) {
-        PackGroup<B>(in + i, out);
+    constexpr uint32_t kStep = bitpack::kPackValues<B>;
+    if constexpr (kStep > bitpack::kWindow) {
+      for (; i + kStep <= len; i += kStep, out += bitpack::kPackBytes<B>) {
+        bitpack::PackStep<B, uint32_t, true>(in + i, out);
       }
+    }
+    for (; i + bitpack::kWindow <= len; i += bitpack::kWindow, out += B) {
+      bitpack::PackWindow<B>(in + i, out);
     }
     uint64_t acc = 0;
     uint32_t bits = 0;
     for (; i != len; ++i) {
-      acc |= uint64_t{in[i] & LowMask<B>()} << bits;
+      acc |= uint64_t{in[i] & bitpack::LowMask<uint32_t, B>()} << bits;
       bits += B;
       if (bits >= 32) {
         absl::little_endian::Store32(out, static_cast<uint32_t>(acc));
@@ -156,56 +101,11 @@ void PackHorizontal(const uint32_t* IRS_RESTRICT in, uint32_t len,
   }
 }
 
-template<uint32_t B, uint32_t K>
-IRS_FORCE_INLINE uint32_t ExtractGroup(const byte_type* in) noexcept {
-  constexpr uint32_t kBit = K * B;
-  return static_cast<uint32_t>(absl::little_endian::Load64(in + kBit / 8) >>
-                               (kBit % 8)) &
-         LowMask<B>();
-}
-
-inline constexpr uint32_t kMaxGroupBits = 25;
-
-template<uint32_t B>
-consteval uint32_t GroupHighByte() {
-  return B <= 16 ? 0 : B / 2;
-}
-
-template<uint32_t B>
-consteval uint32_t GroupByte(uint32_t j) {
-  const uint32_t k = j / 4;
-  const uint32_t first = k * B / 8;
-  const uint32_t last = (k * B + B - 1) / 8;
-  if (first + j % 4 > last) {
-    return sizeof(U8x32);
-  }
-  return k < 4 ? first + j % 4 : 16 + first + j % 4 - GroupHighByte<B>();
-}
-
-template<uint32_t B>
-IRS_FORCE_INLINE U32x8 UnpackGroup(const byte_type* IRS_RESTRICT in) noexcept {
-  static_assert(0 < B && B <= kMaxGroupBits);
-  U8x16 lo;
-  U8x16 hi;
-  std::memcpy(&lo, in, sizeof(lo));
-  std::memcpy(&hi, in + GroupHighByte<B>(), sizeof(hi));
-  const U8x32 bytes = __builtin_shufflevector(
-    lo, hi, 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18,
-    19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31);
-  const U8x32 gathered =
-    [&]<uint32_t... J>(std::integer_sequence<uint32_t, J...>) IRS_FORCE_INLINE {
-      return __builtin_shufflevector(bytes, U8x32{}, GroupByte<B>(J)...);
-    }(std::make_integer_sequence<uint32_t, 32>{});
-  U32x8 v;
-  std::memcpy(&v, &gathered, sizeof(v));
-  constexpr U32x8 kShifts = {0,         B % 8,     2 * B % 8, 3 * B % 8,
-                             4 * B % 8, 5 * B % 8, 6 * B % 8, 7 * B % 8};
-  return (v >> kShifts) & LowMask<B>();
-}
-
 template<uint32_t B>
 IRS_FORCE_INLINE uint32_t VectorGroups(uint32_t len) noexcept {
-  return B <= kMaxPackGroupBits ? (len + kGroup - 1) / kGroup : len / kGroup;
+  return B <= kMaxWholeWindowWidth
+           ? (len + bitpack::kWindow - 1) / bitpack::kWindow
+           : len / bitpack::kWindow;
 }
 
 template<uint32_t B, uint32_t Add>
@@ -215,9 +115,19 @@ IRS_FORCE_INLINE void UnpackRest(const byte_type* IRS_RESTRICT in,
   for (uint32_t i = from, bit = from * B; i != len; ++i, bit += B) {
     out[i] = (static_cast<uint32_t>(absl::little_endian::Load64(in + bit / 8) >>
                                     (bit % 8)) &
-              LowMask<B>()) +
+              bitpack::LowMask<uint32_t, B>()) +
              Add;
   }
+}
+
+template<uint32_t B, uint32_t Add, uint32_t kCount>
+IRS_FORCE_INLINE void UnpackWindows(const byte_type* IRS_RESTRICT in,
+                                    uint32_t* IRS_RESTRICT out) noexcept {
+  [&]<uint32_t... G>(std::integer_sequence<uint32_t, G...>) IRS_FORCE_INLINE {
+    (simd::Store(out + G * bitpack::kWindow,
+                 bitpack::UnpackLanes<B, uint32_t>(in + G * B) + Add),
+     ...);
+  }(std::make_integer_sequence<uint32_t, kCount>{});
 }
 
 template<uint32_t B, uint32_t Add>
@@ -226,47 +136,73 @@ void UnpackHorizontal(const byte_type* IRS_RESTRICT in, uint32_t len,
   static_assert(B <= kMaxWidth);
   if constexpr (B == 0) {
     std::fill_n(out, len, Add);
-  } else if constexpr (B <= kMaxGroupBits) {
-    const uint32_t groups = VectorGroups<B>(len);
-    for (uint32_t g = 0; g != groups; ++g) {
-      const U32x8 v = UnpackGroup<B>(in + g * B) + Add;
-      std::memcpy(out + g * kGroup, &v, sizeof(v));
-    }
-    if constexpr (B > kMaxPackGroupBits) {
-      UnpackRest<B, Add>(in, groups * kGroup, len, out);
-    }
   } else {
-    const uint32_t groups = len / kGroup;
-    for (uint32_t g = 0; g != groups; ++g) {
-      [&]<uint32_t... K>(std::integer_sequence<uint32_t, K...>)
-        IRS_FORCE_INLINE {
-          ((out[g * kGroup + K] = ExtractGroup<B, K>(in + g * B) + Add), ...);
-        }(std::make_integer_sequence<uint32_t, kGroup>{});
+    const byte_type* from = in;
+    auto* to = out;
+    const auto unpack = [&]<uint32_t kCount>() IRS_FORCE_INLINE {
+      UnpackWindows<B, Add, kCount>(from, to);
+      from += kCount * B;
+      to += kCount * bitpack::kWindow;
+    };
+    uint32_t left = VectorGroups<B>(len);
+    if constexpr (B <= kMaxWholeWindowWidth) {
+      constexpr uint32_t kShort = 4;
+      const bool done =
+        [&]<uint32_t... G>(std::integer_sequence<uint32_t, G...>)
+          IRS_FORCE_INLINE {
+            return ((unpack.template operator()<1>(),
+                     ABSL_PREDICT_TRUE(len <= (G + 1) * bitpack::kWindow)) ||
+                    ...);
+          }(std::make_integer_sequence<uint32_t, kShort>{});
+      if (done) {
+        return;
+      }
+      left -= kShort;
     }
-    UnpackRest<B, Add>(in, groups * kGroup, len, out);
+#pragma clang loop unroll(disable)
+    while (left >= 4) [[unlikely]] {
+      unpack.template operator()<4>();
+      left -= 4;
+    }
+    if (left & 2) {
+      unpack.template operator()<2>();
+    }
+    if (left & 1) {
+      unpack.template operator()<1>();
+    }
+    if constexpr (B > kMaxWholeWindowWidth) {
+      UnpackRest<B, Add>(from, 0, len % bitpack::kWindow, to);
+    }
   }
 }
 
-inline constexpr U32x8 kSteps = {1, 2, 3, 4, 5, 6, 7, 8};
+template<typename V>
+inline constexpr V kSteps =
+  []<uint32_t... I>(std::integer_sequence<uint32_t, I...>) {
+    return V{(I + 1)...};
+  }(std::make_integer_sequence<uint32_t, simd::kLanes<V>>{});
 
-inline IRS_FORCE_INLINE U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
-#ifdef __AVX2__
-  return simd::Permute(v, Opaque(U32x8{} + lane));
-#else
-  return U32x8{} + v[lane];
-#endif
+template<typename V>
+IRS_FORCE_INLINE void ScanGaps(V& gaps, V& carry) noexcept {
+  simd::InclusiveScan(gaps);
+  gaps += kSteps<V>;
+  simd::AddCarry(gaps, carry);
 }
 
-inline IRS_FORCE_INLINE U32x8 InclusiveScan(U32x8 v) noexcept {
-  const U32x8 zero = {0, 0, 0, 0, 0, 0, 0, 0};
-  v += __builtin_shufflevector(zero, v, 0, 8, 9, 10, 0, 12, 13, 14);
-  v += __builtin_shufflevector(zero, v, 0, 0, 8, 9, 0, 0, 12, 13);
-  v += SpreadLane(v, 3) & U32x8{0, 0, 0, 0, ~0U, ~0U, ~0U, ~0U};
-  return v;
+inline IRS_FORCE_INLINE void ScanBlockGaps(U32x16& gaps,
+                                           U32x16& carry) noexcept {
+  simd::InclusiveScanByQuarters(gaps);
+  gaps += kSteps<U32x16>;
+  simd::AddCarry(gaps, carry);
 }
 
-inline IRS_FORCE_INLINE U32x8 BroadcastLast(U32x8 v) noexcept {
-  return SpreadLane(v, 7);
+inline IRS_FORCE_INLINE void ScanTail(doc_id_t* IRS_RESTRICT docs,
+                                      uint32_t from, uint32_t len,
+                                      uint32_t prev) noexcept {
+  for (uint32_t i = from; i != len; ++i) {
+    prev += static_cast<uint32_t>(docs[i]) + 1;
+    docs[i] = static_cast<doc_id_t>(prev);
+  }
 }
 
 inline IRS_FORCE_INLINE void ScanDocs(doc_id_t* IRS_RESTRICT docs, uint32_t len,
@@ -274,82 +210,47 @@ inline IRS_FORCE_INLINE void ScanDocs(doc_id_t* IRS_RESTRICT docs, uint32_t len,
   U32x8 carry = U32x8{} + prev;
   uint32_t i = 0;
   for (; i + kLanes <= len; i += kLanes) {
-    U32x8 v;
-    std::memcpy(&v, docs + i, sizeof(v));
-    v = InclusiveScan(v) + kSteps;
-    const U32x8 out = v + carry;
-    std::memcpy(docs + i, &out, sizeof(out));
-    carry += BroadcastLast(v);
+    auto v = simd::Load<U32x8>(docs + i);
+    ScanGaps(v, carry);
+    simd::Store(docs + i, v);
   }
-  prev = carry[0];
-  for (; i != len; ++i) {
-    prev += docs[i] + 1;
-    docs[i] = prev;
-  }
+  ScanTail(docs, i, len, carry[0]);
 }
 
 template<uint32_t B>
 void UnpackHorizontalDelta(const byte_type* IRS_RESTRICT in, uint32_t len,
                            doc_id_t prev, doc_id_t* IRS_RESTRICT out) noexcept {
-  if constexpr (0 < B && B <= kMaxGroupBits) {
+  if constexpr (B != 0) {
     U32x8 carry = U32x8{} + prev;
+    const auto unpack = [&](uint32_t g) IRS_FORCE_INLINE {
+      auto gaps = bitpack::UnpackLanes<B, uint32_t>(in + g * B);
+      ScanGaps(gaps, carry);
+      simd::Store(out + g * bitpack::kWindow, gaps);
+    };
     const uint32_t groups = VectorGroups<B>(len);
-    for (uint32_t g = 0; g != groups; ++g) {
-      const U32x8 v = InclusiveScan(UnpackGroup<B>(in + g * B)) + kSteps;
-      const U32x8 docs = v + carry;
-      std::memcpy(out + g * kGroup, &docs, sizeof(docs));
-      carry += BroadcastLast(v);
-    }
-    if constexpr (B > kMaxPackGroupBits) {
-      const uint32_t from = groups * kGroup;
-      UnpackRest<B, 0>(in, from, len, out);
-      prev = carry[0];
-      for (uint32_t i = from; i != len; ++i) {
-        prev += out[i] + 1;
-        out[i] = prev;
+    uint32_t g = 0;
+    if constexpr (B <= kMaxWholeWindowWidth) {
+      unpack(g++);
+      if (len <= bitpack::kWindow) [[likely]] {
+        return;
+      }
+      unpack(g++);
+      if (len <= 2 * bitpack::kWindow) [[likely]] {
+        return;
       }
     }
+#pragma clang loop unroll(disable)
+    for (; g != groups; ++g) {
+      unpack(g);
+    }
+    if constexpr (B > kMaxWholeWindowWidth) {
+      const uint32_t from = groups * bitpack::kWindow;
+      UnpackRest<B, 0>(in, from, len, reinterpret_cast<uint32_t*>(out));
+      ScanTail(out, from, len, carry[0]);
+    }
   } else {
-    UnpackHorizontal<B, 0>(in, len, out);
+    UnpackHorizontal<B, 0>(in, len, reinterpret_cast<uint32_t*>(out));
     ScanDocs(out, len, prev);
-  }
-}
-
-inline IRS_FORCE_INLINE U32x8 LoadRow(const byte_type* in,
-                                      uint32_t word) noexcept {
-  U32x8 v;
-  std::memcpy(&v, in + word * sizeof(U32x8), sizeof(v));
-  return v;
-}
-
-template<uint32_t B, typename Row>
-IRS_FORCE_INLINE void VerticalRows(const byte_type* IRS_RESTRICT in,
-                                   Row&& row) noexcept {
-  static_assert(B <= kMaxWidth);
-  if constexpr (B == 0) {
-    [&]<uint32_t... S>(std::integer_sequence<uint32_t, S...>) IRS_FORCE_INLINE {
-      (row.template operator()<S>(U32x8{}), ...);
-    }(std::make_integer_sequence<uint32_t, kRows>{});
-  } else {
-    U32x8 word = LoadRow(in, 0);
-    [&]<uint32_t... S>(std::integer_sequence<uint32_t, S...>) IRS_FORCE_INLINE {
-      (([&] IRS_FORCE_INLINE {
-         constexpr uint32_t kBit = S * B;
-         constexpr uint32_t kShift = kBit % 32;
-         U32x8 v = word >> kShift;
-         if constexpr (kShift + B >= 32 && S + 1 != kRows) {
-           word = LoadRow(in, kBit / 32 + 1);
-         }
-         if constexpr (kShift + B > 32) {
-           v |= word << (32 - kShift);
-         }
-         if constexpr (kShift + B != 32) {
-           v &= LowMask<B>();
-         }
-         row.template operator()<S>(v);
-       }()),
-       ...);
-    }(std::make_integer_sequence<uint32_t, kRows>{});
   }
 }
 
@@ -357,10 +258,9 @@ template<uint32_t B, uint32_t Add>
 IRS_FORCE_INLINE void UnpackVertical(const byte_type* IRS_RESTRICT in,
                                      uint32_t* IRS_RESTRICT out) noexcept {
   const U32x8 add = B == 0 ? Opaque(U32x8{} + Add) : U32x8{} + Add;
-  VerticalRows<B>(in, [&]<uint32_t S>(U32x8 v) IRS_FORCE_INLINE {
-    v += add;
-    std::memcpy(out + S * kLanes, &v, sizeof(v));
-  });
+  bitpack::UnpackRows<uint32_t, kLanes, B>(
+    in, [&]<uint32_t S>(U32x8 v)
+          IRS_FORCE_INLINE { simd::Store(out + S * kLanes, v + add); });
 }
 
 template<uint32_t B>
@@ -368,30 +268,11 @@ IRS_FORCE_INLINE void UnpackVerticalDelta(const byte_type* IRS_RESTRICT in,
                                           doc_id_t prev,
                                           doc_id_t* IRS_RESTRICT out) noexcept {
   U32x8 carry = U32x8{} + prev;
-  VerticalRows<B>(in, [&]<uint32_t S>(U32x8 gaps) IRS_FORCE_INLINE {
-    const U32x8 v = InclusiveScan(gaps) + kSteps;
-    const U32x8 docs = v + carry;
-    std::memcpy(out + S * kLanes, &docs, sizeof(docs));
-    carry += BroadcastLast(v);
-  });
-}
-
-inline IRS_FORCE_INLINE void ScanRow16(U32x16& v, U32x16& carry,
-                                       doc_id_t* out) noexcept {
-  const U32x16 zero{};
-  v += __builtin_shufflevector(zero, v, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24,
-                               25, 26, 27, 28, 29, 30);
-  v += __builtin_shufflevector(zero, v, 0, 1, 16, 17, 18, 19, 20, 21, 22, 23,
-                               24, 25, 26, 27, 28, 29);
-  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 16, 17, 18, 19, 20, 21, 22,
-                               23, 24, 25, 26, 27);
-  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19,
-                               20, 21, 22, 23);
-  v += U32x16{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
-  const U32x16 docs = v + carry;
-  std::memcpy(out, &docs, sizeof(docs));
-  carry += __builtin_shufflevector(v, v, 15, 15, 15, 15, 15, 15, 15, 15, 15, 15,
-                                   15, 15, 15, 15, 15, 15);
+  bitpack::UnpackRows<uint32_t, kLanes, B>(
+    in, [&]<uint32_t S>(U32x8 gaps) IRS_FORCE_INLINE {
+      ScanGaps(gaps, carry);
+      simd::Store(out + S * kLanes, gaps);
+    });
 }
 
 template<uint32_t B>
@@ -400,35 +281,76 @@ IRS_FORCE_INLINE void UnpackVerticalDelta16(
   doc_id_t* IRS_RESTRICT out) noexcept {
   U32x16 carry = U32x16{} + prev;
   U32x8 low{};
-  VerticalRows<B>(in, [&]<uint32_t S>(U32x8 v) IRS_FORCE_INLINE {
-    if constexpr (S % 2 == 0) {
-      low = v;
-    } else {
-      U32x16 gaps = __builtin_shufflevector(low, v, 0, 1, 2, 3, 4, 5, 6, 7, 8,
-                                            9, 10, 11, 12, 13, 14, 15);
-      ScanRow16(gaps, carry, out + (S - 1) * kLanes);
-    }
-  });
+  bitpack::UnpackRows<uint32_t, kLanes, B>(
+    in, [&]<uint32_t S>(U32x8 v) IRS_FORCE_INLINE {
+      if constexpr (S % 2 == 0) {
+        low = v;
+      } else {
+        U32x16 gaps = __builtin_shufflevector(low, v, 0, 1, 2, 3, 4, 5, 6, 7, 8,
+                                              9, 10, 11, 12, 13, 14, 15);
+        ScanBlockGaps(gaps, carry);
+        simd::Store(out + (S - 1) * kLanes, gaps);
+      }
+    });
+}
+
+template<uint32_t B>
+IRS_FORCE_INLINE void UnpackTwoWindows(const byte_type* IRS_RESTRICT in,
+                                       U32x16& out) noexcept {
+  constexpr uint32_t kValues = 2 * bitpack::kWindow;
+  constexpr uint32_t kMask = bitpack::LowMask<uint32_t, B>();
+  if constexpr (bitpack::kWholeLanes<B, uint32_t>) {
+    out = __builtin_convertvector(
+      simd::Load<simd::Vec<bitpack::WholeLane<B>, kValues>>(in), U32x16);
+  } else if constexpr (kValues * B <= 8 * sizeof(uint32_t)) {
+    using Word = bitpack::StepWord<kValues * B / 8, uint32_t>;
+    constexpr auto kStarts = bitpack::LaneValues<uint32_t, sizeof(U32x16)>(
+      [](uint32_t k) { return k * B; });
+    Word word;
+    std::memcpy(&word, in, sizeof(word));
+    out = __builtin_bit_cast(
+      U32x16, simd::Vec<Word, sizeof(U32x16) / sizeof(Word)>{} + word);
+    out = (out >> kStarts) & kMask;
+  } else {
+    out =
+      __builtin_shufflevector(bitpack::UnpackLanes<B, uint32_t>(in),
+                              bitpack::UnpackLanes<B, uint32_t>(in + B), 0, 1,
+                              2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
+  }
 }
 
 template<uint32_t B>
 IRS_FORCE_INLINE void UnpackHorizontalDelta16(
   const byte_type* IRS_RESTRICT in, uint32_t len, doc_id_t prev,
   doc_id_t* IRS_RESTRICT out) noexcept {
-  static_assert(0 < B && B <= kMaxPackGroupBits);
+  static_assert(0 < B && B <= kMaxWholeWindowWidth);
+  const auto one = [&](uint32_t i, U32x8 carry) IRS_FORCE_INLINE {
+    auto gaps = bitpack::UnpackLanes<B, uint32_t>(in + i * B / 8);
+    ScanGaps(gaps, carry);
+    simd::Store(out + i, gaps);
+  };
+  if (len <= bitpack::kWindow) [[likely]] {
+    one(0, U32x8{} + prev);
+    return;
+  }
   U32x16 carry = U32x16{} + prev;
-  uint32_t i = 0;
-  for (; i + kGroup < len; i += 2 * kGroup) {
-    U32x16 gaps = __builtin_shufflevector(
-      UnpackGroup<B>(in + i * B / 8), UnpackGroup<B>(in + i * B / 8 + B), 0, 1,
-      2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15);
-    ScanRow16(gaps, carry, out + i);
+  const auto two = [&](uint32_t i) IRS_FORCE_INLINE {
+    U32x16 gaps;
+    UnpackTwoWindows<B>(in + i * B / 8, gaps);
+    ScanGaps(gaps, carry);
+    simd::Store(out + i, gaps);
+  };
+  two(0);
+  if (len <= 2 * bitpack::kWindow) [[likely]] {
+    return;
+  }
+  uint32_t i = 2 * bitpack::kWindow;
+#pragma clang loop unroll(disable)
+  for (; i + bitpack::kWindow < len; i += 2 * bitpack::kWindow) {
+    two(i);
   }
   if (i < len) {
-    const U32x8 v = InclusiveScan(UnpackGroup<B>(in + i * B / 8)) + kSteps;
-    const U32x8 docs = v + U32x8{carry[0], carry[0], carry[0], carry[0],
-                                 carry[0], carry[0], carry[0], carry[0]};
-    std::memcpy(out + i, &docs, sizeof(docs));
+    one(i, U32x8{} + carry[0]);
   }
 }
 
@@ -438,7 +360,8 @@ inline IRS_FORCE_INLINE void ScanDocs16(doc_id_t* docs,
   for (uint32_t i = 0; i != kBlock; i += 16) {
     U32x16 v;
     std::memcpy(&v, docs + i, sizeof(v));
-    ScanRow16(v, carry, docs + i);
+    ScanBlockGaps(v, carry);
+    simd::Store(docs + i, v);
   }
 }
 

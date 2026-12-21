@@ -23,11 +23,11 @@
 #include <absl/synchronization/mutex.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/index/segment_session.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -50,7 +50,7 @@ struct SearchSinkTable {
   duckdb::Catalog* catalog = nullptr;
   duckdb::idx_t table_id = 0;
   std::vector<ColumnId> column_ids;
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   uint64_t buffer_bytes = 0;
   absl::Mutex pool_mutex;
   std::unique_ptr<duckdb::ColumnDataCollection> pool
@@ -62,6 +62,7 @@ class SearchSinkRows {
  public:
   void Append(duckdb::ClientContext& context, SearchSinkTable& table,
               duckdb::DataChunk& rows);
+  void Seal();
   void Combine(duckdb::ClientContext& context, SearchSinkTable& table,
                search::Writes& writes);
 
@@ -69,6 +70,7 @@ class SearchSinkRows {
   uint64_t _bytes = 0;
   std::unique_ptr<duckdb::ColumnDataCollection> _rows;
   SearchSinkWriter _writer;
+  std::span<const irs::WrittenSegment> _flushed;
 };
 
 void FinishSearchSink(duckdb::ClientContext& context, SearchSinkTable& table,

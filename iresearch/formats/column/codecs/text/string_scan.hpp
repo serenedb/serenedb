@@ -24,16 +24,16 @@
 #include <compare>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <limits>
 #include <span>
 #include <string>
@@ -258,7 +258,7 @@ struct EntryScan {
   std::string probe;
 };
 
-duckdb::shared_ptr<DecodedDictionary> CachedDictionary(
+std::shared_ptr<DecodedDictionary> CachedDictionary(
   const ReadContext::CacheSlot& slot);
 
 bool HasRoom(const ReadContext::CacheSlot& slot, uint64_t bytes);
@@ -331,13 +331,42 @@ uint64_t TouchedBytes(const Header& h, duckdb::const_data_ptr_t base,
 uint64_t DistinctEntries(std::span<const EntryAt> order) noexcept;
 
 struct HeapReference {
-  duckdb::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
+  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
   const duckdb::AuxiliaryDataSet* target = nullptr;
   const duckdb::AuxiliaryDataSet* source = nullptr;
 };
 
 void ReferenceOnce(HeapReference& reference, const duckdb::Vector& source,
                    duckdb::Vector& result);
+
+struct FrameBytes {
+  explicit FrameBytes(uint32_t size)
+    : data{std::make_unique_for_overwrite<char[]>(std::max<uint32_t>(size, 1))},
+      size{size} {}
+
+  std::unique_ptr<char[]> data;
+  uint32_t size;
+};
+
+struct FrameReference final : duckdb::AuxiliaryDataHolder {
+  explicit FrameReference(std::shared_ptr<const FrameBytes> frame) noexcept
+    : frame{std::move(frame)} {}
+
+  duckdb::idx_t GetAllocationSize() const final { return frame->size; }
+  bool CertifiesImmutablePayloads() const final { return true; }
+
+  std::shared_ptr<const FrameBytes> frame;
+};
+
+struct FrameLink {
+  std::weak_ptr<duckdb::AuxiliaryDataSet> target_weak;
+  const duckdb::AuxiliaryDataSet* target = nullptr;
+  const FrameBytes* frame = nullptr;
+};
+
+void ReferenceFrame(FrameLink& link,
+                    const std::shared_ptr<const FrameBytes>& frame,
+                    duckdb::Vector& result);
 
 void EmitDecoded(const DecodedDictionary& decoded,
                  std::span<const EntryAt> order, duckdb::Vector& result,

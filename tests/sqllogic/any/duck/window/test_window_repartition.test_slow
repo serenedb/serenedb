@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Window reparitioning at scale
+
+statement ok
+PRAGMA threads=10
+
+statement ok
+create table df as 
+	select d, i v1 
+	from 
+		range(date '2017-01-01', date '2020-12-31', interval '1' day) t(d), 
+		range(3000) i
+	;
+
+query
+select count(*) 
+from (
+	select percent_rank() over (partition by d order by v1) as rank_v1 
+	from df
+);
+----
+4380000

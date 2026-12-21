@@ -20,9 +20,8 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/vector.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/planner/expression.hpp>
 #include <memory>
 #include <vector>
 
@@ -55,9 +54,9 @@ struct SearchBackfillTarget {
   duckdb::idx_t table_id = 0;
   // The table's stored columns in entry order: catalog id and chunk type.
   std::vector<ColumnId> column_ids;
-  duckdb::vector<duckdb::LogicalType> column_types;
+  std::vector<duckdb::LogicalType> column_types;
   std::vector<ColumnId> added_ids;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> added;
+  std::vector<std::unique_ptr<duckdb::Expression>> added;
   // Bytes of existing segments rewritten per swap (§6.3 of the design doc).
   // 0 = no limit: every stale segment goes into one group and one swap.
   uint64_t group_bytes = 0;

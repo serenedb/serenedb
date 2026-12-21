@@ -1,0 +1,382 @@
+[
+  {
+    "class": "QueryNode",
+    "class_type": "type",
+    "includes": [
+      "iresearch/parser/query_node/list.hpp"
+    ],
+    "members": [
+      {
+        "id": 100,
+        "name": "type",
+        "type": "QueryNodeType"
+      },
+      {
+        "id": 101,
+        "name": "modifiers",
+        "type": "std::vector<ResultModifier*>"
+      },
+      {
+        "id": 102,
+        "name": "cte_map",
+        "type": "CommonTableExpressionMap"
+      }
+    ]
+  },
+  {
+    "class": "SelectNode",
+    "base": "QueryNode",
+    "enum": "SELECT_NODE",
+    "members": [
+      {
+        "id": 200,
+        "name": "select_list",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 201,
+        "name": "from_table",
+        "type": "TableRef*"
+      },
+      {
+        "id": 202,
+        "name": "where_clause",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 203,
+        "name": "group_expressions",
+        "type": "std::vector<ParsedExpression*>",
+        "property": "groups.group_expressions"
+      },
+      {
+        "id": 204,
+        "name": "group_sets",
+        "type": "std::vector<GroupingSet>",
+        "property": "groups.grouping_sets"
+      },
+      {
+        "id": 205,
+        "name": "aggregate_handling",
+        "type": "AggregateHandling"
+      },
+      {
+        "id": 206,
+        "name": "having",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 207,
+        "name": "sample",
+        "type": "SampleOptions*"
+      },
+      {
+        "id": 208,
+        "name": "qualify",
+        "type": "ParsedExpression*"
+      }
+    ]
+  },
+  {
+    "class": "SetOperationNode",
+    "base": "QueryNode",
+    "enum": "SET_OPERATION_NODE",
+    "members": [
+      {
+        "id": 200,
+        "name": "setop_type",
+        "type": "SetOperationType"
+      },
+      {
+        "id": 203,
+        "name": "setop_all",
+        "type": "bool",
+        "default": "true"
+      },
+      {
+        "id": 204,
+        "name": "children",
+        "type": "std::vector<QueryNode*>"
+      }
+    ],
+    "constructor": [
+      "setop_type",
+      "children",
+      "setop_all"
+    ]
+  },
+  {
+    "class": "RecursiveCTENode",
+    "base": "QueryNode",
+    "enum": "RECURSIVE_CTE_NODE",
+    "members": [
+      {
+        "id": 200,
+        "name": "cte_name",
+        "type": "Identifier",
+        "property": "ctename"
+      },
+      {
+        "id": 201,
+        "name": "union_all",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 202,
+        "name": "left",
+        "type": "QueryNode*"
+      },
+      {
+        "id": 203,
+        "name": "right",
+        "type": "QueryNode*"
+      },
+      {
+        "id": 204,
+        "name": "aliases",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 205,
+        "name": "key_targets",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "UpdateQueryNode",
+    "base": "QueryNode",
+    "enum": "UPDATE_QUERY_NODE",
+    "includes": [
+      "iresearch/parser/query_node/update_query_node.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "table",
+        "type": "TableRef*"
+      },
+      {
+        "id": 201,
+        "name": "from_table",
+        "type": "TableRef*"
+      },
+      {
+        "id": 202,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 203,
+        "name": "set_info",
+        "type": "UpdateSetInfo*"
+      },
+      {
+        "id": 204,
+        "name": "prioritize_table_when_binding",
+        "type": "bool",
+        "default": "false"
+      }
+    ]
+  },
+  {
+    "class": "DeleteQueryNode",
+    "base": "QueryNode",
+    "enum": "DELETE_QUERY_NODE",
+    "includes": [
+      "iresearch/parser/query_node/delete_query_node.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "condition",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 201,
+        "name": "table",
+        "type": "TableRef*"
+      },
+      {
+        "id": 202,
+        "name": "using_clauses",
+        "type": "std::vector<TableRef*>"
+      },
+      {
+        "id": 203,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 16584,
+        "name": "is_truncate",
+        "type": "bool"
+      },
+      {
+        "id": 16585,
+        "name": "truncate_cascade",
+        "type": "bool"
+      },
+      {
+        "id": 16586,
+        "name": "truncate_restart_identity",
+        "type": "bool"
+      },
+      {
+        "id": 16587,
+        "name": "truncate_group",
+        "type": "std::vector<TableRef*>"
+      }
+    ]
+  },
+  {
+    "class": "InsertQueryNode",
+    "base": "QueryNode",
+    "enum": "INSERT_QUERY_NODE",
+    "includes": [
+      "iresearch/parser/query_node/insert_query_node.hpp",
+      "iresearch/parser/statement/insert_statement.hpp",
+      "iresearch/parser/statement/select_statement.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "select_statement",
+        "type": "SelectStatement*"
+      },
+      {
+        "id": 201,
+        "name": "columns",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 202,
+        "name": "table",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.Name()"
+      },
+      {
+        "id": 203,
+        "name": "schema",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.Schema()"
+      },
+      {
+        "id": 204,
+        "name": "catalog",
+        "type": "Identifier",
+        "serialize_property": "qualified_name.Catalog()"
+      },
+      {
+        "id": 205,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>"
+      },
+      {
+        "id": 206,
+        "name": "on_conflict_info",
+        "type": "OnConflictInfo*"
+      },
+      {
+        "id": 207,
+        "name": "table_ref",
+        "type": "TableRef*"
+      },
+      {
+        "id": 208,
+        "name": "default_values",
+        "type": "bool",
+        "default": "false"
+      },
+      {
+        "id": 209,
+        "name": "column_order",
+        "type": "InsertColumnOrder",
+        "default": "InsertColumnOrder::INSERT_BY_POSITION"
+      },
+      {
+        "id": 210,
+        "name": "qualified_name",
+        "serialize_property": "qualified_name",
+        "deserialize_property": "qualified_name",
+        "type": "QualifiedName",
+        "deserialize_default": "QualifiedName()",
+        "deserialize_skip_assign": true
+      }
+    ],
+    "finalize_deserialization": [
+      "if (!qualified_name.Path().empty()) {",
+      "\tresult->qualified_name = std::move(qualified_name);",
+      "}"
+    ],
+    "methods": {
+      "SetQualifiedName": [
+        "catalog",
+        "schema",
+        "table"
+      ]
+    }
+  },
+  {
+    "class": "MergeQueryNode",
+    "base": "QueryNode",
+    "enum": "MERGE_QUERY_NODE",
+    "includes": [
+      "iresearch/parser/query_node/merge_query_node.hpp",
+      "iresearch/parser/statement/merge_into_statement.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "target",
+        "type": "TableRef*"
+      },
+      {
+        "id": 201,
+        "name": "source",
+        "type": "TableRef*"
+      },
+      {
+        "id": 202,
+        "name": "join_condition",
+        "type": "ParsedExpression*"
+      },
+      {
+        "id": 203,
+        "name": "using_columns",
+        "type": "std::vector<Identifier>"
+      },
+      {
+        "id": 204,
+        "name": "actions",
+        "type": "std::map<MergeActionCondition, std::vector<std::unique_ptr<MergeIntoAction>>>"
+      },
+      {
+        "id": 205,
+        "name": "returning_list",
+        "type": "std::vector<ParsedExpression*>"
+      }
+    ]
+  },
+  {
+    "class": "CopyQueryNode",
+    "base": "QueryNode",
+    "enum": "COPY_QUERY_NODE",
+    "includes": [
+      "iresearch/parser/query_node/copy_query_node.hpp",
+      "iresearch/parser/parsed_data/copy_info.hpp"
+    ],
+    "members": [
+      {
+        "id": 200,
+        "name": "info",
+        "type": "CopyInfo*",
+        "base": "ParseInfo"
+      }
+    ],
+    "constructor": [
+      "info"
+    ]
+  }
+]

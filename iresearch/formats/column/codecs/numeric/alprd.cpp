@@ -27,15 +27,15 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
 #include <functional>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -49,6 +49,7 @@
 #include "iresearch/formats/column/codecs/numeric_axis.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -181,6 +182,7 @@ double EstimateLeftParts(std::span<const AlpRdLeftPartInfo> left_parts,
   uint32_t exceptions_count = 0;
   if (left_parts.size() > kMaxDictionarySize) {
     counts.clear();
+    irs::containers::ReserveMore(counts, left_parts.size());
     for (const auto& part : left_parts) {
       counts.push_back(part.count);
     }

@@ -1,0 +1,91 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# This test case comes from a bug report, where the indexed point-in-polygon check would not consider that
+# the second vertex of the last segment in each index node neccessarily have to be the first vertex of the next segment.
+# Therefore when performing a raycast from a point to a polygon where the ray would intersect
+# the segment formed by the last vertex in a index leaf node, and the first vertex in the next segment, the result
+# would be incorrect.
+# To test this, we create a polygon with 40 vertices, causing two index leaf nodes (0-31, 33-40) to be created when
+# preparing the polygon, and we then query a point that is to the left of the polygon, but right between the segment
+# spanning the two nodes (31-32).
+
+query
+SELECT ST_Distance(
+     ST_Point(-5, 31),
+     -- 32 points
+     ST_GeomFromText('POLYGON((
+         0  0, 0  1, 0  2, 0  3, 0  4, 0  5, 0  6, 0  7,
+         0  8, 0  9, 0 10, 0 11, 0 12, 0 13, 0 14, 0 15,
+         0 16, 0 17, 0 18, 0 19, 0 20, 0 21, 0 22, 0 23,
+         0 24, 0 25, 0 26, 0 27, 0 28, 0 29, 0 30, 0 31,
+         0 32, 0 33, 0 34, 0 35, 0 36, 0 37, 0 38, 0 39,
+         0 0))'));
+----
+5
+
+# This test also comes from a bug report, where ST_Distance would incorrectly handle line segments with zero length.
+# The issue is that we were not properly considering segments where both endpoints are the same point, and conclude
+# that a zero length segment always intersects with any other segment, which is not correct. We now skip zero-length
+# segments when performing intersection tests between indexed polygon rings, and also handle zero-length segments as
+# points when performing regular segment-segment intersection tests.
+
+query
+select st_distance('POLYGON((0 0, 1 1, 1 1, 10 10, 0 0))'::GEOMETRY, 'POLYGON((4 0, 4 1, 5 1, 5 0, 4 0))'::GEOMETRY) != 0;
+----
+t
+
+# This test comes from a bug report (#879), where ST_Distance would return 0 for disjoint polygons whose segments
+# are collinear but do not overlap (e.g. one polygon is due east of the other, so their bottom edges lie on the same
+# line). The collinear case of the segment intersection test only checked that the collinear vertex was within the
+# extent of the wrong pair of vertices.
+
+statement ok
+CREATE TABLE polys AS SELECT * FROM (VALUES
+	(1, 'POLYGON((40 0, 50 0, 50 10, 40 10, 40 0))'::GEOMETRY),
+	(2, 'POLYGON((0 40, 10 40, 10 50, 0 50, 0 40))'::GEOMETRY),
+	(3, 'POLYGON((11 0, 21 0, 21 10, 11 10, 11 0))'::GEOMETRY),
+	(4, 'POLYGON((40 0, 50 5, 40 10, 40 0))'::GEOMETRY),
+	(5, 'MULTIPOLYGON(((40 0, 50 0, 50 10, 40 10, 40 0)))'::GEOMETRY),
+	(6, 'POLYGON((40 40, 50 40, 50 50, 40 50, 40 40))'::GEOMETRY),
+	(7, 'POLYGON((5 5, 15 5, 15 15, 5 15, 5 5))'::GEOMETRY),
+	(8, 'POLYGON((10 0, 20 0, 20 10, 10 10, 10 0))'::GEOMETRY),
+	(9, 'POLYGON((5 0, 20 0, 20 -10, 5 -10, 5 0))'::GEOMETRY)
+) t(id, geom);
+
+query
+SELECT
+	id,
+	ST_Distance('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::GEOMETRY, geom) AS d,
+	ST_Distance(geom, 'POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::GEOMETRY) = d AS symmetric,
+	ST_DWithin('POLYGON((0 0, 10 0, 10 10, 0 10, 0 0))'::GEOMETRY, geom, 5.0) AS within_5
+FROM polys ORDER BY id;
+----
+1	30	t	f
+2	30	t	f
+3	1	t	t
+4	30	t	f
+5	30	t	f
+6	42.42640687119285	t	f
+7	0	t	t
+8	0	t	t
+9	0	t	t
+
+# Same, but with non-constant arguments on both sides
+query
+SELECT a.id, ST_Distance(a.geom, b.geom) FROM polys a, polys b WHERE a.id = 1 AND b.id IN (2, 3) ORDER BY b.id;
+----
+1	42.42640687119285
+1	19
+
+# A degenerate ring whose every segment has zero length (all vertices identical). The indexed distance search skips
+# zero-length segments, so it found no distance at all and ST_Distance silently returned 0. The indexed search is now
+# only a fast path: when it yields nothing we fall back to the unindexed loops, which handle degenerate segments.
+query
+SELECT ST_Distance('POLYGON((5 5, 5 5, 5 5, 5 5))'::GEOMETRY, 'POLYGON((100 100, 110 100, 110 110, 100 110, 100 100))'::GEOMETRY),
+       ST_Distance('POLYGON((5 5, 5 5, 5 5, 5 5))'::GEOMETRY, ST_Point(100, 100));
+----
+134.35028842544403	134.35028842544403

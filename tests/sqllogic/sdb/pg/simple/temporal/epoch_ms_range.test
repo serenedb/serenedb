@@ -1,0 +1,58 @@
+query
+SELECT make_timestamp_ms(0) AS zero, make_timestamp_ms(1574802684123) AS recent, make_timestamp_ms(-291044928000) AS before_epoch,
+       make_timestamp_ms(9223372036854775) AS last;
+----
+zero	recent	before_epoch	last
+1970-01-01 00:00:00	2019-11-26 21:11:24.123	1960-10-11 10:11:12	294247-01-10 04:00:54.775
+
+query
+SELECT make_timestamp_ms(9223372036854775807) AS hi, make_timestamp_ms(-9223372036854775807) AS lo;
+----
+hi	lo
+infinity	-infinity
+
+statement error
+SELECT make_timestamp_ms(9223372036854776);
+----
+db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)
+
+
+statement error
+SELECT make_timestamp_ms(-9223372036854776);
+----
+db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)
+
+
+statement error
+SELECT make_timestamp_ms(9223372036854776);
+----
+db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)
+
+
+statement ok
+CREATE TABLE epoch_ms_range AS
+SELECT * FROM (VALUES (1, 0::BIGINT), (2, 1574802684123), (3, NULL), (4, 9223372036854775), (5, 9223372036854776)) t(id, ms);
+
+query
+SELECT id, make_timestamp_ms(ms) AS ts FROM epoch_ms_range WHERE id < 5 ORDER BY id;
+----
+id	ts
+1	1970-01-01 00:00:00
+2	2019-11-26 21:11:24.123
+3	NULL
+4	294247-01-10 04:00:54.775
+
+query
+SELECT id, TRY(make_timestamp_ms(ms)) AS ts FROM epoch_ms_range ORDER BY id;
+----
+id	ts
+1	1970-01-01 00:00:00
+2	2019-11-26 21:11:24.123
+3	NULL
+4	294247-01-10 04:00:54.775
+5	NULL
+
+statement error
+SELECT max(make_timestamp_ms(ms)) FROM epoch_ms_range;
+----
+db error: ERROR: Could not convert Timestamp(MS) to Timestamp(US)

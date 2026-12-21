@@ -1,0 +1,158 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Regression for default struct values during MERGE INTO
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+set disable_parquet_prefetching = true;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl;
+
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl(
+	id INTEGER,
+	col STRUCT(
+		a VARCHAR,
+		b INTEGER,
+		c BLOB
+	) DEFAULT {'a': 'hello', 'b': 42},
+	col2 BLOB
+) WITH (
+	'format-version'='3'
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl values
+	(1, {'a': 'seed', 'b': 0, 'c': '\x01'}, NULL),
+	(2, {'a': 'seed', 'b': 0, 'c': '\x02'}, NULL),
+	(3, {'a': 'seed', 'b': 0, 'c': '\x03'}, NULL);
+
+# explicit default
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.tbl AS t USING (
+	VALUES
+		(1, {'a': 'test'}, '\xaa\xff\xaa'),
+		(4, {'a': 'test'}, '\xAA\xFF\xAA\xAA\xFF\xAA')
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl where id = 1;
+----
+1	(test,42,)	\\xAA\\xFF\\xAA
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl where id = 4;
+----
+4	(test,42,)	\\xAA\\xFF\\xAA\\xAA\\xFF\\xAA
+
+# column list
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.tbl AS t USING (
+	VALUES
+		(2, {'b': 21}, NULL),
+		(5, {'b': 21}, NULL)
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT (id, col, col2) VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl where id = 2;
+----
+2	(hello,21,)	NULL
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl where id = 5;
+----
+5	(hello,21,)	NULL
+
+# default values
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.tbl AS t USING (
+	VALUES
+		(3, {'c': '\xaa\xff\xaa'}, NULL),
+		(6, {'c': '\xaa\xff\xaa'}, NULL)
+) AS s(id, col, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT (id, col, col2) VALUES (s.id, s.col, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl where id = 3;
+----
+3	(hello,42,"\\\\xAA\\\\xFF\\\\xAA")	NULL
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl where id = 6;
+----
+6	(hello,42,"\\\\xAA\\\\xFF\\\\xAA")	NULL
+
+statement ok
+RESET __iceberg_unsafe_struct_null_default_interp;
+
+# In the default safe mode, DEFAULT NULL on a STRUCT remains NULL.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.tbl_default_null_struct;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.tbl_default_null_struct(
+	id INTEGER,
+	col STRUCT(
+		a VARCHAR,
+		b INTEGER,
+		c STRUCT(
+			x BIGINT
+		)
+	) DEFAULT NULL,
+	col2 INTEGER
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.tbl_default_null_struct values
+	(1, {'a': 'seed', 'b': 1, 'c': {'x': 11}}, 10),
+	(2, {'a': 'seed', 'b': 2, 'c': {'x': 22}}, 20);
+
+statement count 2
+MERGE INTO my_datalake.default_${__DATABASE__}.tbl_default_null_struct AS t USING (
+	VALUES
+		(1, 100),
+		(3, 300)
+) AS s(id, col2) ON t.id = s.id
+WHEN MATCHED THEN UPDATE SET col = DEFAULT, col2 = s.col2
+WHEN NOT MATCHED THEN INSERT VALUES (s.id, DEFAULT, s.col2)
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl_default_null_struct where id = 1;
+----
+1	NULL	100
+
+query
+select * from my_datalake.default_${__DATABASE__}.tbl_default_null_struct where id = 3;
+----
+3	NULL	300

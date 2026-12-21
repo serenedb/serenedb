@@ -1,0 +1,48 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test duckdb_databases function
+
+statement ok
+SELECT * FROM sdb_databases();
+
+# serened lists the databases of the server: postgres, this file's and temp, all of type serenedb. A PostgreSQL
+# database has the server's segments directory as its path.
+query
+SELECT database_name, internal, readonly, path, type FROM sdb_databases() ORDER BY database_name;
+----
+<slt:ignore>	f	f	<slt:ignore>/segments	serenedb
+postgres	f	f	<slt:ignore>/segments	serenedb
+temp	t	f	NULL	serenedb
+
+statement ok
+CREATE DATABASE new_duckdb_database;
+
+# Every PostgreSQL database of the server has a path. The listing comes in no fixed order, hence rowsort.
+query rowsort
+SELECT database_name, internal, split(replace(path, '\', '/'), '/')[-1], type FROM sdb_databases() WHERE path IS NOT NULL;
+----
+<slt:ignore>	f	segments	serenedb
+new_duckdb_database	f	segments	serenedb
+postgres	f	segments	serenedb
+
+query
+SELECT readonly FROM sdb_databases WHERE database_name='new_duckdb_database';
+----
+f
+
+query nosort show_db
+SELECT database_name FROM sdb_databases ORDER BY database_name
+----
+
+query rowsort show_db
+SHOW databases
+----
+
+# pg_database lists the PostgreSQL databases of the server: this file's, the one created above and postgres.
+query
+SELECT datname FROM pg_catalog.pg_database ORDER BY 1
+----
+<slt:ignore>
+new_duckdb_database
+postgres

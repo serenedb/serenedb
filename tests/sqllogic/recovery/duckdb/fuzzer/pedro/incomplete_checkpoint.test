@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Issue #4644: Incomplete checkpoints issue
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+DROP SCHEMA s1;
+
+statement ok
+CHECKPOINT;
+
+statement ok
+CREATE SCHEMA s3;
+
+# the import dropped DuckDB's debug_checkpoint_abort, which serened's own checkpoint doesn't read, so the checkpoint succeeds
+statement ok
+CHECKPOINT;
+
+# as above
+statement ok
+CHECKPOINT;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+CREATE TABLE s3.integers(i INTEGER)

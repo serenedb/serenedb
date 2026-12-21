@@ -47,6 +47,7 @@
 #include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
 #include "iresearch/utils/down_cast.hpp"
+#include "iresearch/utils/type_limits.hpp"
 
 namespace irs::explain {
 namespace {
@@ -85,11 +86,16 @@ std::vector<PhrasePosition> WordsOf(const PhraseQuery& query,
   for (size_t i = 0; i != words.size(); ++i) {
     auto& position = words[i];
     if (i != 0) {
-      position.gap_min = query.positions[i].offs_min - 1;
-      position.gap_max = query.positions[i].offs_max - 1;
+      const auto& gap = query.positions[i];
+      position.gap_min = int64_t{gap.offs_min} - 1;
+      position.gap_max = int64_t{gap.offs_max} - 1;
+      if (pos_limits::IsOpenGap(gap.offs_max)) {
+        position.gap_max.reset();
+      }
     }
     for (auto j = state.offsets[i]; j != state.offsets[i + 1]; ++j) {
-      const auto* name = names.Find(*state.reader, state.metas[j]);
+      const auto* name =
+        names.Find(*state.reader, state.metas[j], state.positions[j]);
       if (!name) {
         return {};
       }
@@ -147,7 +153,7 @@ struct Cursor {
 
   Planner plan;
   probe::Node::ptr node;
-  doc_id_t last = doc_limits::invalid();
+  doc_id_t last = doc_limits::kInvalid;
 };
 
 class LeafPart {
@@ -358,7 +364,8 @@ class Builder {
     const auto* stats = StatsOf(_stats, args.stats);
     auto subject = SubjectOf(stats, &field);
     if (subject.terms.empty()) {
-      if (const auto* name = Names().Find(field, clause.state.cookie)) {
+      if (const auto* name =
+            Names().Find(field, clause.state.cookie, clause.state.positions)) {
         subject.terms.push_back(*name);
       }
     }
@@ -446,9 +453,14 @@ class Builder {
     GroupPart group{Planner{}, query.MergeType() == ScoreMergeType::Max,
                     std::nullopt};
     const auto* const scorer = query.Stats(Scoring()).scorer;
-    for (const auto& entry : state.Terms()) {
-      group.Add(MakeClause(
-        detail::ClauseOf(entry, state.Reader(), scorer, query.Boost())));
+    const auto& terms = state.Terms();
+    for (size_t i = 0; i != terms.size(); ++i) {
+      auto clause =
+        detail::ClauseOf(terms[i], state.Reader(), scorer, query.Boost());
+      if (const auto* positions = state.PositionsAt(i)) {
+        clause.state.positions = *positions;
+      }
+      group.Add(MakeClause(clause));
     }
     return group;
   }

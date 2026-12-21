@@ -1,0 +1,24 @@
+add_library_unity(
+  duckdb_operator_schema
+  OBJECT
+  physical_alter.cpp
+  physical_attach.cpp
+  physical_create_schema.cpp
+  physical_create_type.cpp
+  physical_create_sequence.cpp
+  physical_create_table.cpp
+  physical_create_trigger.cpp
+  physical_create_view.cpp
+  physical_create_function.cpp
+  physical_create_job.cpp
+  physical_create_role.cpp
+  physical_create_foreign_server.cpp
+  physical_create_tablespace.cpp
+  physical_create_subscription.cpp
+  physical_create_tokenizer.cpp
+  physical_create_database.cpp
+  physical_detach.cpp
+  physical_drop.cpp)
+set(ALL_OBJECT_FILES
+    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_operator_schema>
+    PARENT_SCOPE)

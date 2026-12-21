@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test concurrent running attach or replace
+
+# create the databases
+loop db_index 0 20
+
+# DuckDB attaches a new file as db_name in each iteration and detaches it; our database db_name stays, so the later iterations find it and its table
+statement ok
+CREATE DATABASE IF NOT EXISTS db_name;
+
+# as above
+statement ok
+create table IF NOT EXISTS db_name.integers(i integer);
+
+endloop
+
+concurrentloop i 0 10
+
+loop db_index 1 20
+
+onlyif i<1
+statement ok
+begin
+
+onlyif i<1
+statement ok
+select count(*) from db_name.integers
+
+onlyif i<1
+statement ok
+commit
+
+endloop
+
+loop insert_idx 0 100
+
+onlyif i>=1
+statement ok
+insert into db_name.integers values (42);
+
+endloop
+
+endloop

@@ -18,9 +18,9 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/common/types.hpp>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -63,6 +63,10 @@ ColumnBlockMeta DeserializeColumnBlockMeta(duckdb::BinaryDeserializer& d,
               static_cast<uint32_t>(compression_type),
               ", which this release of SereneDB does not have; it was written "
               "by a newer release"));
+  }
+  if (codec->type == duckdb::CompressionType::COMPRESSION_EMPTY &&
+      tuple_count != 0) {
+    stats.SetHasNoNullFast();
   }
   return ColumnBlockMeta{std::move(stats), tuple_count, file_offset,
                          byte_size,        codec,       shared_offset,
@@ -123,6 +127,12 @@ void SerializeColumnMeta(duckdb::BinarySerializer& s, const ColumnMeta& meta) {
   s.WritePropertyWithDefault(7, "distinct", meta.distinct);
   s.WritePropertyWithDefault<uint8_t>(8, "compression_level",
                                       meta.compression_level, 0);
+  WriteObjects(s, 9, "list_parts", meta.list_parts,
+               [](duckdb::BinarySerializer& obj, const ListPart& part) {
+                 obj.WriteProperty(0, "row", part.row);
+                 obj.WriteProperty(1, "code", part.code);
+                 obj.WriteProperty(2, "elem", part.elem);
+               });
 }
 
 ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
@@ -148,6 +158,12 @@ ColumnMeta DeserializeColumnMeta(duckdb::BinaryDeserializer& d) {
   d.ReadPropertyWithDefault(7, "distinct", meta.distinct);
   meta.compression_level =
     d.ReadPropertyWithExplicitDefault<uint8_t>(8, "compression_level", 0);
+  ReadObjects(d, 9, "list_parts", [&](duckdb::BinaryDeserializer& obj) {
+    auto& part = meta.list_parts.emplace_back();
+    obj.ReadProperty(0, "row", part.row);
+    obj.ReadProperty(1, "code", part.code);
+    obj.ReadProperty(2, "elem", part.elem);
+  });
   return meta;
 }
 

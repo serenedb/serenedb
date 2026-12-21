@@ -1,0 +1,47 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Ensure static tokens without expiry info continue to work
+
+# Create S3 storage secret
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+# First, get a valid token from the OAuth endpoint
+statement ok
+CREATE SECRET iceberg_with_token (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens'
+);
+
+# This should work exactly as before -- no refresh attempted on a static token
+statement ok
+ATTACH '' AS static_lake (
+    TYPE ICEBERG,
+    SECRET iceberg_with_token,
+    URI '${ICEBERG_REST_URL}'
+);
+
+query
+SELECT count(*) FROM static_lake.default.supplier;
+----
+10000
+
+statement ok
+DETACH static_lake;
+
+statement ok
+DROP SECRET iceberg_with_token;

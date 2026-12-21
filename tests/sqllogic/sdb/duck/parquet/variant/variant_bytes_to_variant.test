@@ -1,0 +1,128 @@
+show-column-names false
+control comparemode duckdb
+
+# 'variant_bytes_to_variant' decodes a binary Variant value (the canonical encoding:
+# the metadata blob immediately followed by the value blob) back into a DuckDB VARIANT.
+# It is the inverse of 'variant_to_parquet_variant', which produces a struct of
+# {metadata BLOB, value BLOB}. So concatenating those two blobs and feeding the result
+# to 'variant_bytes_to_variant' should round-trip back to the original VARIANT.
+
+# ---------- scalar values ----------
+
+query
+with t as (
+	select variant_to_parquet_variant('1'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+1
+
+# serened sends a VARIANT to the client as JSON
+query
+with t as (
+	select variant_to_parquet_variant('"hello world"'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+"hello world"
+
+# as above
+query
+with t as (
+	select variant_to_parquet_variant('true'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+true
+
+query
+with t as (
+	select variant_to_parquet_variant('3.14'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+3.14
+
+# ---------- nested values ----------
+
+# as above
+query
+with t as (
+	select variant_to_parquet_variant('[1,2,3]'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+[1,2,3]
+
+# as above
+query
+with t as (
+	select variant_to_parquet_variant('{"a": 1, "b": [1,2,3]}'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+{"a":1,"b":[1,2,3]}
+
+# as above
+query
+with t as (
+	select variant_to_parquet_variant('{"hello": [1,2,true, false, null], "test": [1, {"test": false}, ["blob", "this is a long string", 123]]}'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
+
+# ---------- round-trip many rows at once (vectorized) ----------
+
+# as above
+query rowsort
+with t as (
+	select variant_to_parquet_variant(('{"id": ' || range::VARCHAR || '}')::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+	from range(5)
+)
+select variant_bytes_to_variant(pv.metadata || pv.value) from t;
+----
+{"id":0}
+{"id":1}
+{"id":2}
+{"id":3}
+{"id":4}
+
+# ---------- DECIMAL min signed values (INT32_MIN / INT64_MIN) ----------
+# Metadata: version=1, empty dictionary. Value: DECIMAL4/8, scale=0, little-endian min int.
+
+# as above, and serened writes a DECIMAL in it as to_json does, as DuckDB's variant_json_scalars test expects
+query
+SELECT variant_typeof(v), v
+FROM (SELECT variant_bytes_to_variant(from_hex('010000200000000080')::BLOB) AS v);
+----
+DECIMAL(10, 0)	-2147483648.0
+
+query
+SELECT variant_typeof(v), v
+FROM (SELECT variant_bytes_to_variant(from_hex('01000024000000000000000080')::BLOB) AS v);
+----
+DECIMAL(19, 0)	-9223372036854775808
+
+# ---------- DECIMAL with a scale exceeding the digits of the unscaled value ----------
+
+# serened writes the zero before the decimal point, as DuckDB's test expects; DuckDB 2.0.1 leaves it out
+query
+SELECT variant_typeof(v), v::VARCHAR
+FROM (SELECT variant_bytes_to_variant(from_hex('010000200305000000')::BLOB) AS v);
+----
+DECIMAL(3, 3)	0.005
+
+# as above
+query
+SELECT variant_typeof(v), v::VARCHAR
+FROM (SELECT variant_bytes_to_variant(from_hex('010000240CFBFFFFFFFFFFFFFF')::BLOB) AS v);
+----
+DECIMAL(12, 12)	-0.000000000005
+
+# as above
+query
+SELECT variant_typeof(v), v::VARCHAR
+FROM (SELECT variant_bytes_to_variant(from_hex('0100002826FFFFFFFF3F228A097AC4865AA84C3B4B')::BLOB) AS v);
+----
+DECIMAL(38, 38)	0.99999999999999999999999999999999999999

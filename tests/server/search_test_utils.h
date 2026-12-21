@@ -27,15 +27,15 @@
 #include <array>
 #include <atomic>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <string>
@@ -54,9 +54,7 @@ namespace sdb::test {
 
 inline constexpr connector::ColumnId kValueColumn{1};
 
-inline duckdb::DatabaseInstance& EngineDb() {
-  return irs::DuckDBEngine::Instance().instance();
-}
+inline duckdb::DatabaseInstance& EngineDb() { return irs::Runtime::Get().Db(); }
 
 inline catalog::ColumnTokenizer KeywordTokenizer(irs::field_id) {
   static auto gTokenizer = std::make_shared<catalog::Tokenizer>(
@@ -89,9 +87,10 @@ inline std::shared_ptr<const search::StoreVersion> VersionOf(
   std::span<const irs::WrittenSegment> segments,
   const search::StoreVersion* prev = nullptr) {
   auto version = std::make_shared<search::StoreVersion>();
-  for (const auto& [segment, deleted] : segments) {
-    version->entries.push_back(std::make_shared<const search::StoreEntry>(
-      search::StoreEntry{.segment = segment, .deleted = deleted}));
+  for (const auto& written : segments) {
+    version->entries.push_back(
+      std::make_shared<const search::StoreEntry>(search::StoreEntry{
+        .segment = written.segment, .deleted = written.deleted}));
   }
   version->Seal(prev);
   return version;

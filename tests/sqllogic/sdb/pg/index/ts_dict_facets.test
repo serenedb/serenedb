@@ -121,10 +121,11 @@ EXPLAIN (FORMAT compact) SELECT cat, count(*) AS n FROM ft_idx GROUP BY cat
 HAVING count(*) > 1 
 ----
 QUERY PLAN
-PROJECTION (est=0) Projections: cat, CAST(#1 AS BIGINT)
-  FILTER (est=0) Expression: (CAST(#1 AS BIGINT) > 1)
-    HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
-      IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
+PROJECTION (est=1) Projections: cat, n
+  FILTER (est=1) Expression: (count_star() > 1)
+    PROJECTION (est=1) Projections: CAST(#1 AS BIGINT), sdb_inverted_index_term$cat
+      HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+        IRESEARCH_SCAN (est=3) Index: ft_idx; Lookup: search; TsDict: cat; Projections: sdb_inverted_index_term$cat, sdb_inverted_index_term_count$cat
 
 # Same-field WHERE composes: acceptor or post-filter over the terms.
 query TI
@@ -1290,3 +1291,119 @@ SELECT cat, region, count(*) AS n FROM fgs_idx WHERE false
   GROUP BY GROUPING SETS ((cat),(region)) ORDER BY cat NULLS LAST, region NULLS LAST
 ----
 cat	region	n
+
+# A HAVING or an outer filter on a key filters the group rows: never the NULL
+# group of a nullable key, nor the rows of the other grouping sets.
+statement ok
+CREATE TABLE fhv(id INTEGER PRIMARY KEY, brand VARCHAR NOT NULL, color VARCHAR NOT NULL, opt VARCHAR) WITH (compaction_interval = 0)
+
+statement ok
+CREATE INDEX fhv_idx ON fhv USING inverted(brand fct_kw, color fct_kw, opt fct_kw)
+
+statement ok
+INSERT INTO fhv VALUES (1, 'acme', 'red', 'x'), (2, 'acme', 'blue', NULL), (3, 'zeta', 'red', 'y')
+
+statement ok
+CREATE TABLE fhv_plain AS SELECT * FROM fhv
+
+query
+EXPLAIN (FORMAT compact) SELECT opt, count(*) FROM fhv GROUP BY opt HAVING opt = 'x'
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: opt, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    FILTER (est=1) Expression: (sdb_inverted_index_term$opt = 'x')
+      IRESEARCH_SCAN (est=1) Table: fhv; TsDict: opt; Projections: sdb_inverted_index_term$opt, sdb_inverted_index_term_count$opt
+        Index Filter:
+          Term {Field: opt(string); Value: x}
+
+query
+SELECT opt, count(*) AS n FROM fhv GROUP BY opt HAVING opt = 'x' ORDER BY opt
+----
+opt	n
+x	1
+
+query
+SELECT opt, count(*) AS n FROM fhv GROUP BY opt HAVING opt <> 'x' ORDER BY opt
+----
+opt	n
+y	1
+
+query
+SELECT opt, count(*) AS n FROM fhv GROUP BY opt HAVING opt IS NULL ORDER BY opt
+----
+opt	n
+NULL	1
+
+query
+SELECT * FROM (SELECT opt, count(*) AS n FROM fhv GROUP BY opt) s WHERE opt = 'x' ORDER BY opt
+----
+opt	n
+x	1
+
+query
+EXPLAIN (FORMAT compact) SELECT brand, color, count(*) FROM fhv GROUP BY GROUPING SETS ((brand), (color)) HAVING brand = 'acme'
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: brand, color, CAST(#2 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0, #1; Aggregates: sum(#2)
+    PROJECTION (est=1) Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term$color, COALESCE(sdb_inverted_index_term_count$brand, sdb_inverted_index_term_count$color)
+      FILTER (est=1) Expression: (sdb_inverted_index_term$brand = 'acme')
+        IRESEARCH_SCAN (est=1) Table: fhv; TsDict: brand, color; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand, sdb_inverted_index_term$color, sdb_inverted_index_term_count$color
+          Index Filter(brand):
+            Term {Field: brand(string); Value: acme}
+
+query
+SELECT brand, color, count(*) AS n FROM fhv GROUP BY GROUPING SETS ((brand), (color)) HAVING brand = 'acme' ORDER BY brand, color
+----
+brand	color	n
+acme	NULL	2
+
+query
+SELECT brand, color, count(*) AS n FROM fhv GROUP BY GROUPING SETS ((brand), (color)) HAVING length(brand) = 4 ORDER BY brand, color
+----
+brand	color	n
+acme	NULL	2
+zeta	NULL	1
+
+query
+SELECT * FROM (SELECT brand, color, count(*) AS n FROM fhv GROUP BY GROUPING SETS ((brand), (color))) s WHERE color = 'red' ORDER BY brand, color
+----
+brand	color	n
+NULL	red	2
+
+query
+SELECT brand, color, count(*) AS n FROM fhv WHERE brand = 'acme' GROUP BY GROUPING SETS ((brand), (color)) HAVING color = 'red' ORDER BY brand, color
+----
+brand	color	n
+NULL	red	1
+
+query
+EXPLAIN (FORMAT compact) SELECT brand, count(*) FROM fhv GROUP BY brand HAVING brand = 'acme'
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: brand, CAST(#1 AS BIGINT)
+  HASH_GROUP_BY (est=1) Groups: #0; Aggregates: sum(#1)
+    IRESEARCH_SCAN (est=1) Table: fhv; TsDict: brand; Projections: sdb_inverted_index_term$brand, sdb_inverted_index_term_count$brand
+      Index Filter:
+        Term {Field: brand(string); Value: acme}
+
+query
+SELECT count(*) AS diff FROM (
+  (SELECT brand, color, opt, count(*) FROM fhv GROUP BY GROUPING SETS ((brand), (color), (opt)) HAVING brand = 'acme' OR color = 'red' OR opt = 'x'
+   EXCEPT ALL
+   SELECT brand, color, opt, count(*) FROM fhv_plain GROUP BY GROUPING SETS ((brand), (color), (opt)) HAVING brand = 'acme' OR color = 'red' OR opt = 'x')
+  UNION ALL
+  (SELECT brand, color, opt, count(*) FROM fhv_plain GROUP BY GROUPING SETS ((brand), (color), (opt)) HAVING brand = 'acme' OR color = 'red' OR opt = 'x'
+   EXCEPT ALL
+   SELECT brand, color, opt, count(*) FROM fhv GROUP BY GROUPING SETS ((brand), (color), (opt)) HAVING brand = 'acme' OR color = 'red' OR opt = 'x')
+) d
+----
+diff
+0
+
+statement ok
+DROP TABLE fhv_plain
+
+statement ok
+DROP TABLE fhv

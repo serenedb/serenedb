@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: Test collate statement over a subquery
+
+statement ok
+create table t0(c1 varchar);
+
+statement ok
+insert into t0 values ('XXX');
+
+query
+select (select c1 from t0) collate nocase;
+----
+XXX
+
+query
+select (select c1 from t0) collate nocase='xxx';
+----
+t

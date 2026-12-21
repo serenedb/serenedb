@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# Create 'tbl'
+statement ok
+create table tbl (i integer);
+
+statement ok
+insert into tbl VALUES (5);
+
+statement ok
+begin transaction;
+
+# Rename 'tbl' -> 'tbl2'
+statement ok
+alter table tbl rename to tbl2;
+
+# Create a new table with the old name: 'tbl'
+statement ok
+create table tbl (b varchar);
+
+statement ok
+insert into tbl VALUES ('test')
+
+statement ok
+commit;
+
+statement ok
+checkpoint;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select * from tbl2;
+----
+5
+
+query
+select * from tbl;
+----
+test

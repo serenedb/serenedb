@@ -26,31 +26,31 @@
 #include <absl/time/clock.h>
 #include <absl/time/time.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/operator/date_trunc_operators.hpp>
-#include <duckdb/common/types/date.hpp>
-#include <duckdb/common/types/hash.hpp>
-#include <duckdb/common/types/interval.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_context_state.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/main/connection.hpp>
-#include <duckdb/main/database_manager.hpp>
-#include <duckdb/parser/parsed_data/create_job_info.hpp>
-#include <duckdb/parser/parser.hpp>
 #include <functional>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/operator/date_trunc_operators.hpp>
+#include <iresearch/common/types/date.hpp>
+#include <iresearch/common/types/hash.hpp>
+#include <iresearch/common/types/interval.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_context_state.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/parser/parsed_data/create_job_info.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <iresearch/utils/settings.hpp>
 #include <utility>
 
 #include "catalog/catalog.h"
@@ -58,7 +58,6 @@
 #include "catalog/entry/job.h"
 #include "pg/connection_context.h"
 #include "query/config.h"
-#include "runtime/runtime.h"
 
 namespace sdb {
 namespace {
@@ -137,20 +136,19 @@ JobDefinition DefinitionOf(catalog::JobCatalogEntry& job) {
           .oid = job.oid,
           .owner = job.permissions.owner,
           .body = std::make_shared<
-            const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>>(
+            const std::vector<std::unique_ptr<duckdb::SQLStatement>>>(
             duckdb::CreateJobInfo::CopyBody(job.Body()))};
 }
 
 size_t HistorySize() {
-  return GetGlobalSetting(duckdb::DBConfig::GetConfig(
-                            irs::DuckDBEngine::Instance().instance()),
+  return GetGlobalSetting(duckdb::DBConfig::GetConfig(irs::Runtime::Get().Db()),
                           "sdb_job_history_size")
     .GetValue<uint64_t>();
 }
 
 void ForAllJobs(
   const std::function<void(catalog::JobCatalogEntry&)>& callback) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   for (const auto& database :
        catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
     catalog::ForEachJob(database->GetCatalog().Cast<catalog::BaseCatalog>(),
@@ -163,8 +161,8 @@ bool Dropped(JobState& state) {
   return state.dropped;
 }
 
-duckdb::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+std::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
+  auto& db = irs::Runtime::Get().Db();
   for (auto& database :
        catalog::SereneDBDatabases(duckdb::DatabaseManager::Get(db))) {
     if (database->oid == oid) {
@@ -176,11 +174,11 @@ duckdb::shared_ptr<duckdb::AttachedDatabase> DatabaseOf(duckdb::idx_t oid) {
 
 duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
                            duckdb::optional_ptr<duckdb::ClientContext> caller,
-                           duckdb::shared_ptr<duckdb::ClientContext>& context) {
+                           std::shared_ptr<duckdb::ClientContext>& context) {
   const uint32_t depth =
     (caller ? ConnectionContext::Get(*caller).job_depth : 0) + 1;
   const uint32_t max_depth =
-    caller ? GetIntSetting(*caller, "sdb_job_max_depth") : depth;
+    caller ? irs::GetIntSetting(*caller, "sdb_job_max_depth") : depth;
   if (depth > max_depth) {
     return duckdb::ErrorData{
       duckdb::ExceptionType::INVALID_INPUT,
@@ -195,7 +193,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
       duckdb::ExceptionType::CATALOG,
       absl::StrCat("role with OID ", job.owner, " does not exist")};
   }
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
   {
     absl::MutexLock lock{&state.mutex};
     if (state.dropped) {
@@ -269,7 +267,7 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     body = std::move(parser.statements);
   }
   for (auto& peel : body) {
-    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> statements;
+    std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
     statements.push_back(std::move(peel));
     try {
       context->PreprocessStatements(statements);
@@ -336,7 +334,7 @@ void VerifySchedule(const duckdb::JobSchedule& schedule) {
   NextRun(schedule, 0, duckdb::Timestamp::GetCurrentTimestamp());
 }
 
-JobScheduler::JobScheduler(Runtime& runtime) : _runtime{runtime} {
+JobScheduler::JobScheduler(irs::Runtime& runtime) : _runtime{runtime} {
   gInstance = this;
   try {
     Start();
@@ -457,7 +455,7 @@ duckdb::ErrorData JobScheduler::RunBody(
     .success = false,
     .error = {},
   };
-  duckdb::shared_ptr<duckdb::ClientContext> context;
+  std::shared_ptr<duckdb::ClientContext> context;
   absl::Cleanup finish = [&] {
     absl::MutexLock lock{&state->mutex};
     std::erase(state->contexts, context);
@@ -480,24 +478,12 @@ duckdb::ErrorData JobScheduler::RunBody(
   if (!run.success) {
     run.error = error.RawMessage();
   }
-  const auto size = HistorySize();
-  absl::MutexLock lock{&_mutex};
-  _history.emplace_back(run);
-  TrimHistory(size);
+  _history.Add(run, HistorySize());
   return error;
 }
 
 std::vector<JobRunRecord> JobScheduler::GetHistory() {
-  const auto size = HistorySize();
-  absl::MutexLock lock{&_mutex};
-  TrimHistory(size);
-  return {_history.begin(), _history.end()};
-}
-
-void JobScheduler::TrimHistory(size_t size) {
-  while (_history.size() > size) {
-    _history.pop_front();
-  }
+  return _history.Get(HistorySize());
 }
 
 void JobScheduler::Stop() noexcept {

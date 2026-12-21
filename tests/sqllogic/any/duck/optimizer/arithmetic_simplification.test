@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Arithmetic simplification test
+
+statement ok
+CREATE TABLE test(X INTEGER);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# division by zero is an error by default and is not simplified away
+statement error
+SELECT X//0 FROM (VALUES (1)) t(X)
+----
+<REGEX>:.*Division by zero.*

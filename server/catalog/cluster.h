@@ -22,12 +22,12 @@
 
 #include <absl/synchronization/mutex.h>
 
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
-#include <duckdb/parser/parsed_data/create_replication_origin_info.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/create_replication_origin_info.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <memory>
@@ -59,7 +59,7 @@ class ClusterCatalog final : public BaseCatalog {
 
   void Initialize(bool load_builtin) final;
 
-  duckdb::optional<duckdb::Identifier> GetDefaultSchema() const final {
+  std::optional<duckdb::Identifier> GetDefaultSchema() const final {
     return duckdb::Identifier{irs::StaticStrings::kPgCatalogSchema};
   }
 
@@ -119,7 +119,7 @@ class ClusterCatalog final : public BaseCatalog {
     duckdb::CatalogTransaction transaction);
 
   void ReplayCreate(duckdb::ClientContext& context,
-                    duckdb::unique_ptr<duckdb::CreateInfo> info) final;
+                    std::unique_ptr<duckdb::CreateInfo> info) final;
   void ReplayDrop(duckdb::ClientContext& context,
                   duckdb::CatalogEntry& entry) final;
 
@@ -165,7 +165,7 @@ ClusterCatalog& ClusterOf(duckdb::ClientContext& context);
 ClusterCatalog& ClusterOf(duckdb::DatabaseInstance& db);
 ClusterCatalog& ClusterOf();
 
-duckdb::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
+std::shared_ptr<const duckdb::SecuritySnapshot> RolesOf(
   duckdb::ClientContext* context);
 
 template<typename Entry>

@@ -1,0 +1,167 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test DROP TRIGGER removes from catalog
+
+# Setup
+statement ok
+CREATE TABLE t1 (id INTEGER, data VARCHAR);
+
+statement ok
+CREATE TABLE log_table (id INTEGER);
+
+# Create a trigger to drop
+statement ok
+CREATE TRIGGER my_trigger AFTER INSERT ON t1 INSERT INTO log_table VALUES (1);
+
+# Verify trigger exists
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'my_trigger' AND table_name = 't1';
+----
+1
+
+# Drop the trigger
+statement ok
+DROP TRIGGER my_trigger ON t1;
+
+# Verify trigger is gone
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'my_trigger' AND table_name = 't1';
+----
+0
+
+# DROP IF EXISTS on non-existent trigger should not error
+statement ok
+DROP TRIGGER IF EXISTS my_trigger ON t1;
+
+# DROP without IF EXISTS on non-existent trigger should error
+statement error does not exist
+DROP TRIGGER my_trigger ON t1;
+
+# --- Drop one trigger, keep the other ---
+statement ok
+CREATE TRIGGER keep_trigger BEFORE DELETE ON t1 INSERT INTO log_table VALUES (2);
+
+statement ok
+CREATE TRIGGER drop_me AFTER UPDATE ON t1 INSERT INTO log_table VALUES (3);
+
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE table_name = 't1';
+----
+2
+
+statement ok
+DROP TRIGGER drop_me ON t1;
+
+query
+SELECT trigger_name, table_name FROM sdb_triggers() WHERE table_name = 't1';
+----
+keep_trigger	t1
+
+# --- Drop trigger on schema-qualified table ---
+statement ok
+CREATE SCHEMA my_schema;
+
+statement ok
+CREATE TABLE my_schema.t2 (id INTEGER);
+
+statement ok
+CREATE TRIGGER schema_trigger AFTER INSERT ON my_schema.t2 INSERT INTO log_table VALUES (10);
+
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'schema_trigger';
+----
+1
+
+statement ok
+DROP TRIGGER schema_trigger ON my_schema.t2;
+
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'schema_trigger';
+----
+0
+
+# --- Same trigger name on different tables: drop only one ---
+statement ok
+CREATE TABLE a (x INTEGER);
+
+statement ok
+CREATE TABLE b (x INTEGER);
+
+statement ok
+CREATE TRIGGER same_name AFTER INSERT ON a INSERT INTO log_table VALUES (1);
+
+statement ok
+CREATE TRIGGER same_name AFTER INSERT ON b INSERT INTO log_table VALUES (2);
+
+statement ok
+DROP TRIGGER same_name ON a;
+
+# Trigger on b should still exist
+query
+SELECT trigger_name, table_name FROM sdb_triggers() WHERE trigger_name = 'same_name';
+----
+same_name	b
+
+# Drop the remaining one
+statement ok
+DROP TRIGGER same_name ON b;
+
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'same_name';
+----
+0
+
+# --- Drop trigger on catalog-qualified table (3-part name) ---
+statement ok
+CREATE DATABASE mydb;
+
+statement ok
+CREATE TABLE mydb.public.cat_table (id INTEGER);
+
+statement ok
+CREATE TABLE mydb.public.cat_log (id INTEGER);
+
+statement ok
+CREATE TRIGGER cat_trigger AFTER INSERT ON mydb.public.cat_table INSERT INTO mydb.public.cat_log VALUES (1);
+
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'cat_trigger' AND database_name = 'mydb';
+----
+1
+
+statement ok
+DROP TRIGGER cat_trigger ON mydb.public.cat_table;
+
+query
+SELECT COUNT(*) FROM sdb_triggers() WHERE trigger_name = 'cat_trigger' AND database_name = 'mydb';
+----
+0
+
+statement ok
+DROP TABLE mydb.public.cat_table;
+
+statement ok
+DROP TABLE mydb.public.cat_log;
+
+statement ok
+DROP DATABASE mydb;
+
+# Cleanup
+statement ok
+DROP TABLE t1 CASCADE;
+
+statement ok
+DROP TABLE log_table;
+
+statement ok
+DROP TABLE my_schema.t2 CASCADE;
+
+statement ok
+DROP SCHEMA my_schema CASCADE;
+
+statement ok
+DROP TABLE a;
+
+statement ok
+DROP TABLE b;

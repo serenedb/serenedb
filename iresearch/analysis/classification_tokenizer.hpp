@@ -38,7 +38,7 @@ class ClassificationTokenizer final
   : public TypedTokenizer<ClassificationTokenizer>,
     private util::Noncopyable {
  public:
-  using model_ptr = duckdb::shared_ptr<const fasttext::FastText>;
+  using model_ptr = std::shared_ptr<const fasttext::FastText>;
 
   struct Options {
     using Owner = ClassificationTokenizer;
@@ -70,5 +70,7 @@ class ClassificationTokenizer final
   double _threshold;
   int32_t _top_k;
 };
+
+extern template class TypedTokenizer<ClassificationTokenizer>;
 
 }  // namespace irs::analysis

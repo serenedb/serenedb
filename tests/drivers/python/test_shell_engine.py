@@ -57,6 +57,7 @@ def _interactive(
     rows: int = 50,
     env: dict[str, str] | None = None,
     timeout: float = 30.0,
+    returncode: int = 0,
 ) -> str:
     master, slave = pty.openpty()
     fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", rows, 200, 0, 0))
@@ -86,7 +87,7 @@ def _interactive(
         elif process.poll() is not None:
             break
     os.close(master)
-    assert process.wait(timeout=timeout) == 0, output.decode(errors="replace")
+    assert process.wait(timeout=timeout) == returncode, output.decode(errors="replace")
     return output.decode(errors="replace")
 
 
@@ -109,6 +110,15 @@ def test_copy_to_csv_writes_no_header_unless_asked(tmp_path: Path) -> None:
     assert header.read_text().splitlines() == ["a", "1"]
 
 
+def test_one_thread_reads_parquet(tmp_path: Path) -> None:
+    path = tmp_path / "rows.parquet"
+    assert _rows(
+        f"COPY (SELECT i FROM range(10000) t(i)) TO '{path}' (FORMAT parquet, ROW_GROUP_SIZE 2048);\n"
+        "SET GLOBAL threads = 1;\n"
+        f"SELECT count(*) AS n, sum(i) AS s FROM read_parquet('{path}');\n"
+    ) == [["n", "s"], ["10000", "49995000"]]
+
+
 def test_show_prints_a_setting() -> None:
     assert _rows("SHOW integer_division;")[1:] == [["on"]]
 
@@ -124,6 +134,13 @@ def test_explain_in_a_terminal_prints_the_plan_and_one_analyze_hint() -> None:
     assert output.count("DUMMY_SCAN") >= 2, output
     assert output.count("open the query profile in a browser") + output.count(
         ".web to open it in a browser") == 1, output
+
+
+def test_the_prompt_names_the_schema_the_search_path_resolves_to() -> None:
+    output = _interactive(["CREATE SCHEMA s;", "SET search_path = s;", "SELECT 1;"])
+    assert "postgres.public" in output, output
+    assert "postgres.s" in output, output
+    assert "$user" not in output, output
 
 
 @pytest.mark.parametrize("shape", ["server", "cli"])
@@ -149,6 +166,27 @@ def test_explain_analyze_into_a_file_writes_no_hint(tmp_path: Path) -> None:
     output = _interactive([f".output {plan}", "EXPLAIN ANALYZE SELECT 1;", ".output"])
     assert "DUMMY_SCAN" in plan.read_text(), output
     assert "in a browser" not in plan.read_text() + output, output
+
+
+def test_safe_mode_disables_a_configured_pager() -> None:
+    output = _interactive(
+        [".pager on", ".safe_mode", "SELECT 724 * 3;"],
+        env={"SDB_PAGER": "awk '{print \"paged:\", $0}'"},
+    )
+    assert "paged:" not in output, output
+    assert "2172" in output, output
+
+
+def test_safe_mode_starts_no_editor(tmp_path: Path) -> None:
+    marker = tmp_path / "editor-ran"
+    output = _interactive(
+        [".safe_mode", "SELECT 1;", ".edit", "\\e"],
+        env={"SDB_EDITOR": f"touch {marker}"},
+        returncode=1,
+    )
+    assert not marker.exists(), output
+    assert ".edit cannot be used in -safe mode" in output, output
+    assert "\\e cannot be used in -safe mode" in output, output
 
 
 @pytest.mark.parametrize("highlight", ["on", "off"])
@@ -177,12 +215,10 @@ def test_a_view_keeps_its_table() -> None:
     assert list(csv.reader(io.StringIO(result.stdout))) == [["views"], ["1"]]
 
 
-def test_extensions_are_never_loaded_on_demand() -> None:
+def test_iceberg_reads_current_metadata() -> None:
     assert _rows(
-        "SELECT current_setting('autoinstall_known_extensions') AS install,"
-        " current_setting('autoload_known_extensions') AS load,"
-        " current_setting('iceberg_use_metadata_log') AS metadata_log;"
-    ) == [["install", "load", "metadata_log"], ["off", "off", "off"]]
+        "SELECT current_setting('iceberg_use_metadata_log') AS metadata_log;"
+    ) == [["metadata_log"], ["off"]]
 
 
 def test_serenedb_functions_and_types() -> None:
@@ -245,20 +281,6 @@ def test_ai_functions_call_the_provider() -> None:
     assert rows[-2:] == [["answer"], ["done"]]
 
 
-@pytest.mark.parametrize(
-    ("file", "database"), [("main", "main"), ("system", "system"), ("temp", "temp_db")])
-def test_a_file_named_main_or_system_keeps_its_name(tmp_path: Path, file: str, database: str) -> None:
-    path = tmp_path / f"{file}.db"
-    opened = _shell(
-        f".open {path}\n"
-        "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n"
-        f"USE postgres; USE {database};\n"
-        "SELECT current_database() AS db, count(*) AS n FROM t;\n")
-    assert opened.returncode == 0, opened.stderr
-    assert list(csv.reader(io.StringIO(opened.stdout))) == [["db", "n"], [database, "1"]]
-    assert _rows(f"ATTACH '{path}';\nSELECT count(*) AS n FROM {database}.main.t;\n") == [["n"], ["1"]]
-
-
 def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
     assert _rows(
         "CREATE DATABASE pg_catalog; CREATE DATABASE information_schema; CREATE DATABASE public;\n"
@@ -266,62 +288,3 @@ def test_a_database_named_like_a_schema_leaves_the_schema_reachable() -> None:
         "SELECT (SELECT count(*) FROM pg_catalog.pg_class WHERE relname = 't') AS cat,"
         " (SELECT count(*) FROM information_schema.tables WHERE table_name = 't') AS inf,"
         " (SELECT count(*) FROM public.t) AS own;\n") == [["cat", "inf", "own"], ["1", "1", "0"]]
-
-
-def test_a_database_opened_after_a_failed_open_is_serenedb_too(tmp_path: Path) -> None:
-    result = _shell(f".open {tmp_path / 'missing' / 'x.db'}\nSELECT 7 / 2 AS q;\n")
-    assert "Cannot open file" in result.stderr, result.stderr
-    assert list(csv.reader(io.StringIO(result.stdout)))[-2:] == [["q"], ["3"]]
-
-
-def _file_shell(args: list[str], script: str) -> subprocess.CompletedProcess:
-    return subprocess.run(
-        [SERENEDB_BIN, "shell", "-no-agent", "--csv", *args],
-        input=script,
-        capture_output=True,
-        text=True,
-        timeout=30.0,
-        env={**os.environ, "NO_COLOR": "1", "TERM": "dumb"},
-    )
-
-
-def _count(path: Path) -> list[list[str]]:
-    result = _file_shell([str(path)], "SELECT count(*) AS n FROM t;\n")
-    assert result.returncode == 0, result.stderr
-    return list(csv.reader(io.StringIO(result.stdout)))
-
-
-def test_a_read_only_open_refuses_writes(tmp_path: Path) -> None:
-    path = tmp_path / "ro.db"
-    created = _file_shell([str(path)], "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n")
-    assert created.returncode == 0, created.stderr
-    flag = _file_shell(["--readonly", str(path)], "INSERT INTO t VALUES (2);\n")
-    assert "read-only" in flag.stderr, flag.stderr
-    dot = _file_shell([], f".open --readonly {path}\nINSERT INTO t VALUES (3);\n")
-    assert "read-only" in dot.stderr, dot.stderr
-    assert _count(path) == [["n"], ["1"]]
-
-
-def test_open_closes_the_open_file(tmp_path: Path) -> None:
-    a = tmp_path / "a.db"
-    created = _file_shell([str(a)], "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n")
-    assert created.returncode == 0, created.stderr
-    reopened = _file_shell([], f".open {a}\n.open {a}\nSELECT count(*) AS n FROM t;\n")
-    assert reopened.returncode == 0, reopened.stderr
-    assert list(csv.reader(io.StringIO(reopened.stdout))) == [["n"], ["1"]]
-    switched = _file_shell(
-        [], f".open {a}\n.open {tmp_path / 'b.db'}\n"
-        "SELECT count(*) AS n FROM sdb_databases() WHERE database_name = 'a';\n")
-    assert switched.returncode == 0, switched.stderr
-    assert list(csv.reader(io.StringIO(switched.stdout))) == [["n"], ["0"]]
-
-
-def test_a_file_named_like_the_default_database_opens(tmp_path: Path) -> None:
-    path = tmp_path / "postgres.db"
-    result = _file_shell(
-        [str(path)],
-        "CREATE TABLE t (a INT); INSERT INTO t VALUES (1);\n"
-        "SELECT current_database() AS db, count(*) AS n FROM t;\n")
-    assert result.returncode == 0, result.stderr
-    assert list(csv.reader(io.StringIO(result.stdout))) == [["db", "n"], ["postgres_db", "1"]]
-    assert _count(path) == [["n"], ["1"]]

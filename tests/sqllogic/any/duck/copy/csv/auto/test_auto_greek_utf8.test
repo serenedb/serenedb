@@ -1,0 +1,38 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read_csv_auto from greek-utf8 csv
+
+statement ok
+CREATE TABLE greek_utf8 AS SELECT i, nfc_normalize(j) j, k FROM read_csv_auto ('${TEST_RESOURCES}/duckdb/data/csv/real/greek_utf8.csv') t(i, j, k)
+
+query
+SELECT COUNT(*) FROM greek_utf8;
+----
+8
+
+query
+SELECT * FROM greek_utf8 ORDER BY 1;
+----
+1689	00i\\047m	2
+1690	00i\\047v	2
+41561	2015‎	1
+45804	21π	1
+51981	24hours‬	1
+171067	ardèch	2
+182773	aﬁ	1
+607808	poverty‪	1
+
+# can also do this
+query rowsort
+SELECT i, nfc_normalize(j) j, k FROM '${TEST_RESOURCES}/duckdb/data/csv/real/greek_utf8.csv' t(i, j, k)
+----
+1689	00i\\047m	2
+1690	00i\\047v	2
+171067	ardèch	2
+182773	aﬁ	1
+41561	2015‎	1
+45804	21π	1
+51981	24hours‬	1
+607808	poverty‪	1

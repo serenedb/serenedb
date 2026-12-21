@@ -23,9 +23,9 @@
 #include <unistd.h>
 
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <fstream>
+#include <iresearch/common/file_system.hpp>
 #include <span>
 #include <string>
 #include <vector>

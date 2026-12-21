@@ -1,0 +1,53 @@
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement error
+COPY (select 'foo') TO '${__TEST_DIR__}/test.blob' (FORMAT BLOB);
+----
+<slt:ignore>"COPY (FORMAT BLOB)" only supports a single BLOB column<slt:ignore>
+
+
+statement error
+COPY (select 'foo'::BLOB, 10) TO '${__TEST_DIR__}/test.blob' (FORMAT BLOB);
+----
+<slt:ignore>"COPY (FORMAT BLOB)" only supports a single BLOB column<slt:ignore>
+
+
+statement ok
+COPY (select 'foo'::BLOB) TO '${__TEST_DIR__}/test.blob' (FORMAT BLOB);
+
+query
+select filename LIKE '%test.blob', content, size from read_blob('${__TEST_DIR__}/test.blob');
+----
+t	\\x666f6f	3
+
+statement error
+COPY (select 'foo'::BLOB) TO '${__TEST_DIR__}/test.blob.gz' (FORMAT BLOB, ASDFGH);
+----
+<REGEX>:.*Unrecognized option for COPY.*: (ASDFGH|asdfgh).*
+
+
+# With compression
+statement ok
+COPY (select 'foo'::BLOB) TO '${__TEST_DIR__}/test.blob.gz' (FORMAT BLOB);
+
+# serened compresses the bytes and ends the gzip piece in a sync flush, which makes 29 bytes, as DuckDB's own test expects; DuckDB 2.0.1 stores them in 26
+query
+select filename LIKE '%test.blob.gz', size from read_blob('${__TEST_DIR__}/test.blob.gz');
+----
+t	29
+
+# With explicit compression
+statement ok
+COPY (select 'foo'::BLOB) TO '${__TEST_DIR__}/test2.blob' (FORMAT BLOB, COMPRESSION 'GZIP');
+
+# serened compresses the bytes and ends the gzip piece in a sync flush, which makes 29 bytes, as DuckDB's own test expects; DuckDB 2.0.1 stores them in 26
+query
+select filename LIKE '%test2.blob', size from read_blob('${__TEST_DIR__}/test2.blob');
+----
+t	29

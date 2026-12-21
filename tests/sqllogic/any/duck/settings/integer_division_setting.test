@@ -1,0 +1,51 @@
+show-column-names false
+
+# description: Test integer division setting
+
+# integer_division = true is serened's default (`/` between two integers truncates, as in PostgreSQL) and false is DuckDB's: the file starts from false on both
+statement ok
+SET integer_division=false
+
+query
+SELECT 1/2
+----
+0.5
+
+query
+SELECT 1//2
+----
+0
+
+statement ok
+SET integer_division=true
+
+query
+SELECT 1/2
+----
+0
+
+query
+SELECT 1//2
+----
+0
+
+statement ok
+SET integer_division=false
+
+query
+SELECT 1/2
+----
+0.5
+
+query
+SELECT 1//2
+----
+0
+
+statement ok
+SET integer_division=true
+
+query
+SELECT weighted_avg(v, w) FROM (VALUES (1, 1), (2, 2)) t(v, w)
+----
+1.6666666666666667

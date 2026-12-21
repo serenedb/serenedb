@@ -20,7 +20,7 @@
 
 #include <benchmark/benchmark.h>
 
-#include <duckdb/common/virtual_file_system.hpp>
+#include <iresearch/common/virtual_file_system.hpp>
 #include <string>
 
 namespace {

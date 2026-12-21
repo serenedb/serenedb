@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: Partially deleted vectors compress per-row delete ids into a bitmask at checkpoint
+
+# the BASE_TABLE byte thresholds below are calibrated for the default 256KB block size
+# 10 full row groups == 600 vectors of 2048 rows
+statement ok
+CREATE TABLE a AS SELECT i FROM range(1228800) t(i)
+
+statement ok
+CHECKPOINT
+
+# delete every other row: each vector is partially deleted, materializing per-row delete id arrays
+statement count 614400
+DELETE FROM a WHERE i % 2 = 0
+
+# the checkpoint compresses the fully-visible partial deletes into ~256 byte bitmasks
+statement ok
+CHECKPOINT
+
+query
+SELECT COUNT(*), MIN(i), MAX(i) FROM a
+----
+614400	1	1228799
+
+query
+SELECT COUNT(*) FILTER (WHERE i % 2 = 0) FROM a
+----
+0

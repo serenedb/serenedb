@@ -38,33 +38,33 @@ class SegmentView {
       _deleted{deleted},
       _patches{patches},
       _first{first},
-      _live{static_cast<doc_id_t>(segment.Docs() -
+      _live{static_cast<uint32_t>(segment.Docs() -
                                   (deleted ? deleted->Count() : 0))} {}
 
   static const SegmentView& Empty();
 
   const Segment& Base() const noexcept { return *_segment; }
   uint64_t Id() const noexcept { return _segment->Id(); }
-  doc_id_t Docs() const noexcept { return _segment->Docs(); }
-  doc_id_t LiveDocs() const noexcept { return _live; }
+  uint32_t Docs() const noexcept { return _segment->Docs(); }
+  uint32_t LiveDocs() const noexcept { return _live; }
   bool HasDeletes() const noexcept { return _live != _segment->Docs(); }
   uint64_t FirstRow() const noexcept { return _first; }
   const DocumentMask* Deleted() const noexcept { return _deleted; }
   const SegmentPatches* Patches() const noexcept { return _patches; }
-  doc_id_t PatchedDocs() const noexcept {
+  uint32_t PatchedDocs() const noexcept {
     return _patches ? _patches->Docs() : 0;
   }
 
   std::span<const ColumnReader* const> Columns() const {
     return _patches ? _patches->Columns(*_segment)
-                    : _segment->Columns().Columns();
+                    : _segment->Reader().Columns();
   }
   const ColumnReader* Column(field_id field) const {
     return _patches ? _patches->Column(*_segment, field)
                     : _segment->Column(field);
   }
   NormReader::ptr Norms(field_id field) const {
-    return _segment->Index().Norms().Reader(field);
+    return _segment->Reader().Norms().Reader(field);
   }
   std::span<const field_id> FieldIds() const { return _segment->FieldIds(); }
   std::span<const TermReader* const> Fields(field_id field) const {
@@ -84,7 +84,7 @@ class SegmentView {
   const DocumentMask* _deleted;
   const SegmentPatches* _patches;
   uint64_t _first;
-  doc_id_t _live;
+  uint32_t _live;
 };
 
 }  // namespace irs

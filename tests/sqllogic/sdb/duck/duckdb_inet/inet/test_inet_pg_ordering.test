@@ -1,0 +1,187 @@
+mode skip https://github.com/serenedb/serenedb/issues/3057
+
+show-column-names false
+control comparemode duckdb
+
+# description: INET orders like PostgreSQL in every ordering path
+
+statement ok
+CREATE TABLE ips(id INTEGER, ip INET);
+
+statement ok
+INSERT INTO ips VALUES (1, '10.0.0.1'), (2, '10.0.0.5/8'), (3, '10.0.0.0/16'), (4, '::1'), (5, NULL);
+
+query
+SELECT ip FROM ips ORDER BY ip NULLS LAST
+----
+10.0.0.5/8
+10.0.0.0/16
+10.0.0.1
+::1
+NULL
+
+query
+SELECT id FROM ips WHERE ip BETWEEN '10.0.0.5/8' AND '10.0.0.1' ORDER BY id
+----
+1
+2
+3
+
+query
+SELECT max(ip, 2) FROM ips
+----
+{::1,10.0.0.1}
+
+query
+SELECT min(ip, 2) FROM ips
+----
+{10.0.0.5/8,10.0.0.0/16}
+
+query
+SELECT arg_min(id, ip), arg_max(id, ip) FROM ips
+----
+2	4
+
+query
+SELECT arg_min(id, ip, 2) FROM ips
+----
+{2,3}
+
+query
+SELECT greatest('10.0.0.5/8'::INET, '10.0.0.1'::INET, NULL)
+----
+10.0.0.1
+
+query
+SELECT least(ip, '10.0.0.0/16'::INET) FROM ips ORDER BY id
+----
+10.0.0.0/16
+10.0.0.5/8
+10.0.0.0/16
+10.0.0.0/16
+10.0.0.0/16
+
+query
+SELECT '10.0.0.0/16'::INET > ANY (SELECT ip FROM ips WHERE family(ip) = 4)
+----
+t
+
+query
+SELECT '10.0.0.0/16'::INET > ALL (SELECT ip FROM ips WHERE family(ip) = 4 AND id <> 3)
+----
+f
+
+query
+SELECT '10.0.0.1'::INET > ANY (SELECT v FROM (VALUES ('9.0.0.0'), ('11.0.0.0')) t(v)), '10.0.0.5/8'::INET < ALL (SELECT v FROM (VALUES ('10.0.0.1'), ('10.0.0.0/16')) t(v))
+----
+t	t
+
+query
+SELECT {'ip_type': 1, 'address': 5, 'mask': 0}::INET < {'ip_type': 1, 'address': 5, 'mask': 32}::INET
+----
+t
+
+statement error Invalid INET value: the IPv4 mask exceeds 32
+SELECT {'ip_type': 1, 'address': 5, 'mask': 256}::INET
+
+statement error Invalid INET value: the IPv6 mask exceeds 128
+SELECT {'ip_type': 2, 'address': 5, 'mask': 129}::INET
+
+statement error Invalid INET value: the IPv4 address is out of range
+SELECT {'ip_type': 1, 'address': 4294967296, 'mask': 32}::INET
+
+statement error
+SELECT {'ip_type': 3, 'address': 5, 'mask': 32}::INET
+----
+<slt:ignore>Invalid INET value: ip_type must be 1 (IPv4) or 2 (IPv6)<slt:ignore>
+
+
+query
+SELECT {'ip_type': 1, 'address': NULL, 'mask': 32}::INET, {'ip_type': NULL, 'address': 5, 'mask': 32}::INET IS NULL
+----
+NULL	t
+
+statement error Invalid INET value
+INSERT INTO ips VALUES (6, {'ip_type': 3, 'address': 5, 'mask': 32})
+
+query
+SELECT TRY_CAST({'ip_type': 3, 'address': 5, 'mask': 32} AS INET), TRY_CAST({'ip_type': 1, 'address': 5, 'mask': 32} AS INET)
+----
+NULL	0.0.0.5
+
+query
+SELECT CAST(NULL::STRUCT(ip_type UTINYINT, address HUGEINT, mask USMALLINT) AS INET)
+----
+NULL
+
+query rowsort
+SELECT TRY_CAST(s AS INET) FROM (VALUES ({'ip_type': 1, 'address': 5, 'mask': 32}), ({'ip_type': 9, 'address': 5, 'mask': 32}), (NULL)) t(s)
+----
+0.0.0.5
+NULL
+NULL
+
+query
+SELECT list_min([ip for ip in ['10.0.0.1', '10.0.0.5/8', NULL, '10.0.0.0/16']::INET[]]), list_max(['10.0.0.5/8'::INET, '10.0.0.1'::INET])
+----
+10.0.0.5/8	10.0.0.1
+
+query
+SELECT list_aggregate(['10.0.0.1'::INET, '10.0.0.5/8'::INET, '10.0.0.0/16'::INET], 'max', 2)
+----
+{10.0.0.1,10.0.0.0/16}
+
+query
+SELECT list_min(l), list_max(l) FROM (SELECT list(ip) l FROM ips)
+----
+10.0.0.5/8	::1
+
+query
+SELECT greatest(ARRAY['10.0.0.5/8'::INET], ARRAY['10.0.0.1'::INET])
+----
+{10.0.0.1}
+
+query
+SELECT least({'a': '10.0.0.1'::INET}, {'a': '10.0.0.5/8'::INET}, NULL)
+----
+(10.0.0.5/8)
+
+query
+SELECT arg_max(id, [ip]) FROM ips WHERE family(ip) = 4
+----
+1
+
+query
+SELECT max([ip], 2) FROM ips WHERE family(ip) = 4
+----
+{"{10.0.0.1}","{10.0.0.0/16}"}
+
+query
+SELECT {'a': '10.0.0.0/16'::INET} > ANY (SELECT {'a': ip} FROM ips WHERE family(ip) = 4)
+----
+t
+
+query
+SELECT ['10.0.0.0/16'::INET] > ALL (SELECT [ip] FROM ips WHERE family(ip) = 4 AND id <> 3)
+----
+f
+
+query
+SELECT ['10.0.0.5/8'::INET, '10.0.0.1'::INET] < ['10.0.0.1'::INET]
+----
+t
+
+query
+SELECT {'a': '10.0.0.5/8'::INET} < {'a': '10.0.0.1'::INET}
+----
+t
+
+query
+SELECT '1.2.3.4'::INET <<= '::/0'::INET
+----
+f
+
+query
+SELECT '::/0'::INET >>= '1.2.3.4'::INET
+----
+f

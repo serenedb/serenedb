@@ -1,0 +1,76 @@
+# description: starts_with function test with UTF8
+
+statement ok
+CREATE TABLE strings(s VARCHAR);
+
+statement ok
+INSERT INTO strings VALUES ('átomo')
+
+statement ok
+INSERT INTO strings VALUES ('olá mundo')
+
+statement ok
+INSERT INTO strings VALUES ('你好世界')
+
+statement ok
+INSERT INTO strings VALUES ('two ñ three ₡ four 🦆 end')
+
+# Test one matching UTF8 letter
+query rowsort
+SELECT starts_with(s,'á') FROM strings
+----
+starts_with
+f
+f
+f
+t
+
+# Test a sentence with an UTF-8
+query rowsort
+SELECT starts_with(s,'olá mundo') FROM strings
+----
+starts_with
+f
+f
+f
+t
+
+# Test an entire UTF-8 word
+query rowsort
+SELECT starts_with(s,'你好世界') FROM strings
+----
+starts_with
+f
+f
+f
+t
+
+# Test a substring of the haystack from the beginning
+query rowsort
+SELECT starts_with(s,'two ñ thr') FROM strings
+----
+starts_with
+f
+f
+f
+t
+
+# Test a single UTF8 substring of the haystack in the middle
+query rowsort
+SELECT starts_with(s,'ñ') FROM strings
+----
+starts_with
+f
+f
+f
+f
+
+# Test a multiple UTF8 substring of the haystack in the middle
+query rowsort
+SELECT starts_with(s,'₡ four 🦆 e') FROM strings
+----
+starts_with
+f
+f
+f
+f

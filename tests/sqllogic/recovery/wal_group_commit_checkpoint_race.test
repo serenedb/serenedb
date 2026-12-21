@@ -1,32 +1,16 @@
 control max-async-connections 16
 
-# Concurrency guard for the WAL group-commit use-after-free.
+# Concurrency guard for group commit: many concurrent committers stream sizable
+# INSERTs while a tiny max_wal_size makes nearly every commit cross it, so the
+# log rolls over while other commits are in flight. If that races, serened
+# crashes mid-round and the async statements / the COUNT below fail.
 #
-# GroupSync issues the grouped fsync with the WAL lock RELEASED (so committers
-# coalesce onto one physical fsync). An auto-checkpoint on another committer
-# resets and recreates the WriteAheadLog object (storage_manager wal.reset() +
-# make_shared_ptr) while holding the WAL lock. Before the shared_ptr lifetime
-# pin -- where CommitTransaction captures the WAL object under the WAL lock and
-# holds it across the unlocked GroupSync -- the leader thread inside
-# RunSyncLeader dereferenced a freed writer->handle and SIGSEGV'd within seconds.
-#
-# This drives the exact precondition: many concurrent committers stream sizable
-# INSERTs while a tiny checkpoint_threshold makes nearly every commit trigger an
-# auto-checkpoint teardown, so a WAL reset overlaps in-flight GroupSync fsyncs.
-# If the pin regresses, serened crashes mid-round and the async statements / the
-# COUNT below fail.
-#
-# This is a timing-race stress guard:
-# the reset-vs-GroupSync window is an in-memory ordering window with no fault hook
-# to widen it, so it does not deterministically reproduce on every run -- it is
-# looped over several rounds of 16 writers to hit the window opportunistically.
+# This is a timing-race stress guard: the window has no fault hook to widen it,
+# so it does not deterministically reproduce on every run -- it is looped over
+# several rounds of 16 writers to hit the window opportunistically.
 
 # Tiny threshold -> the WAL crosses it on essentially every commit (each writer's
-# round is ~510KB), so committers auto-checkpoint (reset the WAL) constantly while
-# their peers are mid-fsync.
-statement ok
-SET GLOBAL checkpoint_threshold = '256KB';
-
+# round is ~510KB).
 statement ok
 SET GLOBAL max_wal_size = '256KB';
 
@@ -379,9 +363,6 @@ SELECT COUNT(*) FROM wgc_t;
 ----
 count
 200000
-
-statement ok
-SET GLOBAL checkpoint_threshold = '16MB';
 
 statement ok
 RESET GLOBAL max_wal_size;

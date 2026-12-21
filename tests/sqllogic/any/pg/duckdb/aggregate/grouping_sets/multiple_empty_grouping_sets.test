@@ -1,0 +1,9 @@
+# description: Issue #7219 - Wrong GROUPING SETS implementation when using 2 empty grouping sets
+
+query rowsort
+select count(*)
+group by grouping sets ((), ())
+----
+count
+1
+1

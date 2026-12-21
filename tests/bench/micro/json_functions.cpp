@@ -23,8 +23,8 @@
 #include <absl/strings/str_cat.h>
 #include <benchmark/benchmark.h>
 
-#include <duckdb/common/json_document.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/json_document.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <string>
 #include <string_view>
 #include <vector>

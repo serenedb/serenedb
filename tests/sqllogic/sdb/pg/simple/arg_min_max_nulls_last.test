@@ -1,0 +1,187 @@
+query
+WITH states AS (
+  SELECT
+    arg_min_nulls_last(999, NULL::INTEGER) EXPORT_STATE AS min_null,
+    arg_max_nulls_last(999, NULL::INTEGER) EXPORT_STATE AS max_null,
+    arg_min_nulls_last(42, 100) EXPORT_STATE AS min_value,
+    arg_max_nulls_last(42, -100) EXPORT_STATE AS max_value
+)
+SELECT
+  finalize(combine(min_null, min_value)) AS min_null_first,
+  finalize(combine(min_value, min_null)) AS min_null_second,
+  finalize(combine(max_null, max_value)) AS max_null_first,
+  finalize(combine(max_value, max_null)) AS max_null_second,
+  finalize(combine(min_null, min_null)) AS min_only_null,
+  combine(min_null, min_null)::STRUCT(arg INTEGER, "by" INTEGER) AS min_state,
+  combine(max_null, max_null)::STRUCT(arg INTEGER, "by" INTEGER) AS max_state
+FROM states;
+----
+min_null_first	min_null_second	max_null_first	max_null_second	min_only_null	min_state	max_state
+42	42	42	42	999	(999,)	(999,)
+
+
+statement ok
+SET threads = 8;
+
+
+statement ok
+CREATE TABLE mostly_null AS
+SELECT
+  i % 20000 AS p,
+  i,
+  CASE WHEN i >= 2900000 THEN i END AS k,
+  CASE WHEN i >= 2900000 THEN -i END AS n
+FROM range(3000000) r(i);
+
+
+query
+SELECT arg_min_nulls_last(i, k) AS min_row, arg_max_nulls_last(i, n) AS max_row FROM mostly_null;
+----
+min_row	max_row
+2900000	2900000
+
+
+query
+SELECT
+  count(*) AS groups,
+  count(*) FILTER (WHERE min_row IS DISTINCT FROM first) AS min_row,
+  count(*) FILTER (WHERE max_row IS DISTINCT FROM first) AS max_row,
+  count(*) FILTER (WHERE by_string IS DISTINCT FROM first) AS by_string,
+  count(*) FILTER (WHERE by_double IS DISTINCT FROM first) AS by_double,
+  count(*) FILTER (WHERE by_decimal IS DISTINCT FROM first) AS by_decimal,
+  count(*) FILTER (WHERE by_struct IS DISTINCT FROM first) AS by_struct,
+  count(*) FILTER (WHERE string_row IS DISTINCT FROM 'the row with number ' || first) AS string_row,
+  count(*) FILTER (WHERE list_row IS DISTINCT FROM [first]) AS list_row,
+  count(*) FILTER (WHERE min_rows IS DISTINCT FROM [first, first + 20000]) AS min_rows,
+  count(*) FILTER (WHERE max_rows IS DISTINCT FROM [first, first + 20000]) AS max_rows,
+  count(*) FILTER (WHERE only_null IS NULL) AS only_null
+FROM (
+  SELECT
+    min(k) AS first,
+    arg_min_nulls_last(i, k) AS min_row,
+    arg_max_nulls_last(i, n) AS max_row,
+    arg_min_nulls_last(i, 'the key with number ' || k) AS by_string,
+    arg_min_nulls_last(i, k::DOUBLE) AS by_double,
+    arg_min_nulls_last(i, k::DECIMAL(18, 2)) AS by_decimal,
+    arg_min_nulls_last(i, CASE WHEN k IS NOT NULL THEN {'key': k} END) AS by_struct,
+    arg_min_nulls_last('the row with number ' || i, k) AS string_row,
+    arg_min_nulls_last([i], k) AS list_row,
+    arg_min_nulls_last(i, k, 2) AS min_rows,
+    arg_max_nulls_last(i, n, 2) AS max_rows,
+    arg_min_nulls_last(i, CASE WHEN i < 0 THEN i END) AS only_null
+  FROM mostly_null
+  GROUP BY p
+);
+----
+groups	min_row	max_row	by_string	by_double	by_decimal	by_struct	string_row	list_row	min_rows	max_rows	only_null
+20000	0	0	0	0	0	0	0	0	0	0	0
+
+
+query
+SELECT
+  count(*) AS rows,
+  count(*) FILTER (WHERE min_row IS DISTINCT FROM first) AS min_row,
+  count(*) FILTER (WHERE max_row IS DISTINCT FROM first) AS max_row,
+  count(*) FILTER (WHERE by_string IS DISTINCT FROM first) AS by_string,
+  count(*) FILTER (WHERE min_rows IS DISTINCT FROM [first, first + 1]) AS min_rows
+FROM (
+  SELECT
+    i,
+    greatest(i - 100, 64) AS first,
+    arg_min_nulls_last(i, k) OVER w AS min_row,
+    arg_max_nulls_last(i, -k) OVER w AS max_row,
+    arg_min_nulls_last(i, 'the key with number ' || (k + 1000)) OVER w AS by_string,
+    arg_min_nulls_last(i, k, 2) OVER w AS min_rows
+  FROM (SELECT i, CASE WHEN i >= 64 THEN i END AS k FROM range(500) r(i))
+  WINDOW w AS (ORDER BY i ROWS BETWEEN 100 PRECEDING AND CURRENT ROW)
+)
+WHERE i >= 65;
+----
+rows	min_row	max_row	by_string	min_rows
+435	0	0	0	0
+
+
+query
+EXPLAIN SELECT p, i FROM mostly_null QUALIFY row_number() OVER (PARTITION BY p ORDER BY k) = 1;
+----
+QUERY PLAN
+╭─ PERFECT_HASH_GROUP_BY ────────────────╮
+│ Groups: #0                             │
+│ Aggregates: arg_min_nulls_last(#1, #2) │
+│ ~3,000,000 rows                        │
+╰────────────────────┬───────────────────╯
+╭─ PROJECTION ───────┴───────────────────╮
+│ Projections: p, #[0.2], k              │
+│ ~3,000,000 rows                        │
+╰────────────────────┬───────────────────╯
+╭─ IRESEARCH_SCAN ───┴───────────────────╮
+│ Table: mostly_null                     │
+│ Projections: p, k, i                   │
+│ ~3,000,000 rows                        │
+╰────────────────────────────────────────╯
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE i = p + 2900000) AS right_rows
+FROM (SELECT p, i FROM mostly_null QUALIFY row_number() OVER (PARTITION BY p ORDER BY k) = 1);
+----
+groups	right_rows
+20000	20000
+
+
+query
+EXPLAIN SELECT p, i FROM (
+  SELECT p, i, row_number() OVER (PARTITION BY p ORDER BY n DESC NULLS LAST) AS rn FROM mostly_null
+) WHERE rn = 1;
+----
+QUERY PLAN
+╭─ PERFECT_HASH_GROUP_BY ────────────────╮
+│ Groups: #0                             │
+│ Aggregates: arg_max_nulls_last(#1, #2) │
+│ ~3,000,000 rows                        │
+╰────────────────────┬───────────────────╯
+╭─ IRESEARCH_SCAN ───┴───────────────────╮
+│ Table: mostly_null                     │
+│ Projections: p, i, n                   │
+│ ~3,000,000 rows                        │
+╰────────────────────────────────────────╯
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE i = p + 2900000) AS right_rows
+FROM (
+  SELECT p, i FROM (
+    SELECT p, i, row_number() OVER (PARTITION BY p ORDER BY k) AS rn FROM mostly_null
+  ) WHERE rn = 1
+);
+----
+groups	right_rows
+20000	20000
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE i = p + 2900000) AS right_rows
+FROM (
+  SELECT p, i FROM (
+    SELECT p, i, row_number() OVER (PARTITION BY p ORDER BY n DESC NULLS LAST) AS rn FROM mostly_null
+  ) WHERE rn = 1
+);
+----
+groups	right_rows
+20000	20000
+
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE i = p + 2900000 AND k = i) AS right_rows
+FROM (SELECT p, i, k FROM mostly_null QUALIFY row_number() OVER (PARTITION BY p ORDER BY k) = 1);
+----
+groups	right_rows
+20000	20000
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE i IN (p + 2900000, p + 2920000)) AS right_rows
+FROM (SELECT p, i FROM mostly_null QUALIFY row_number() OVER (PARTITION BY p ORDER BY k) <= 2);
+----
+rows	right_rows
+40000	40000

@@ -23,16 +23,17 @@
 #include <absl/algorithm/container.h>
 
 #include <cstdint>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/main/prepared_statement.hpp>
-#include <duckdb/main/prepared_statement_data.hpp>
-#include <duckdb/main/query_result.hpp>
-#include <duckdb/main/valid_checker.hpp>
-#include <duckdb/parser/sql_statement.hpp>
-#include <duckdb/parser/statement/transaction_statement.hpp>
-#include <duckdb/transaction/transaction_context.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/main/prepared_statement.hpp>
+#include <iresearch/main/prepared_statement_data.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/main/valid_checker.hpp>
+#include <iresearch/parser/sql_statement.hpp>
+#include <iresearch/parser/statement/transaction_statement.hpp>
+#include <iresearch/pg/serialize.hpp>
+#include <iresearch/transaction/transaction_context.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -46,7 +47,6 @@
 #include "network/pg/wire_frames.h"
 #include "pg/command_tag.h"
 #include "pg/progress_registry.h"
-#include "pg/serialize.h"
 
 namespace sdb::network::pg {
 
@@ -107,13 +107,23 @@ class Statement {
   void SetTag(sdb::pg::CommandTag tag) { _tag = tag; }
   const sdb::pg::CommandTag& Tag() const { return _tag; }
 
+  std::string_view Text() const {
+    if (_prepared) {
+      return _prepared->GetQuery();
+    }
+    if (!_statements.empty()) {
+      return _statements.front()->query;
+    }
+    return _source ? std::string_view{_source->query} : std::string_view{};
+  }
+
   void MakeEmpty() { _kind = Kind::Empty; }
-  void SetCopy(duckdb::unique_ptr<duckdb::SQLStatement> copy) {
+  void SetCopy(std::unique_ptr<duckdb::SQLStatement> copy) {
     _statements.clear();
     _statements.push_back(std::move(copy));
     _kind = Kind::Copy;
   }
-  void SetPrepared(duckdb::unique_ptr<duckdb::PreparedStatement> prepared,
+  void SetPrepared(std::unique_ptr<duckdb::PreparedStatement> prepared,
                    CatalogEpoch epoch) {
     DropResolution();
     _prepared = std::move(prepared);
@@ -147,7 +157,7 @@ class Statement {
   // the plan is released before its replacement is bound, so the plan cannot
   // stay the only place the statement text lives. Null when there is nothing
   // to re-bind from.
-  const duckdb::unique_ptr<duckdb::SQLStatement>& Source() {
+  const std::unique_ptr<duckdb::SQLStatement>& Source() {
     if (!_source) {
       if (const auto* unbound = Unbound()) {
         _source = unbound->Copy();
@@ -157,10 +167,8 @@ class Statement {
   }
 
   // Drop the plan a re-plan is about to replace, unless a portal is still
-  // driving it. A plan can pin process-wide resources that its replacement
-  // re-acquires -- a view over read_duckdb keeps its source file attached for
-  // the life of the plan -- and duckdb's attach path waits on the first
-  // attachment rather than sharing it.
+  // driving it: a plan can pin process-wide resources that its replacement
+  // re-acquires.
   void ReleaseUnusedPlan() {
     DropResolution();
     if (_prepared.use_count() == 1) {
@@ -194,10 +202,10 @@ class Statement {
   }
   const std::vector<uint64_t>& ParamOids() const { return _param_oids; }
 
-  void SetEntry(duckdb::shared_ptr<duckdb::PreparedStatementEntry> entry) {
+  void SetEntry(std::shared_ptr<duckdb::PreparedStatementEntry> entry) {
     _entry = std::move(entry);
   }
-  const duckdb::shared_ptr<duckdb::PreparedStatementEntry>& Entry() const {
+  const std::shared_ptr<duckdb::PreparedStatementEntry>& Entry() const {
     return _entry;
   }
   void CountExecution(bool planned) {
@@ -233,15 +241,14 @@ class Statement {
   // result set); Execute reports one CommandComplete, with the command's own
   // tag, not the last sub-statement's. (A PIVOT's leading temp DDL is run +
   // stripped at Parse, so a PIVOT reduces to a plain Prepared.)
-  void SetCompound(
-    duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> body) {
+  void SetCompound(std::vector<std::unique_ptr<duckdb::SQLStatement>> body) {
     _statements = std::move(body);
     _kind = Kind::Compound;
   }
 
   // The unprepared expanded body, prepared statement-by-statement at each
   // Execute.
-  const duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>>& GetCompound()
+  const std::vector<std::unique_ptr<duckdb::SQLStatement>>& GetCompound()
     const {
     return _statements;
   }
@@ -264,13 +271,13 @@ class Statement {
   PlanPtr _resolved;
   duckdb::case_insensitive_map_t<duckdb::LogicalType> _resolved_hints;
   CatalogEpoch _epoch = 0;
-  duckdb::unique_ptr<duckdb::SQLStatement> _source;
+  std::unique_ptr<duckdb::SQLStatement> _source;
   duckdb::case_insensitive_map_t<duckdb::LogicalType> _type_hints;
   std::vector<uint64_t> _param_oids;
-  duckdb::shared_ptr<duckdb::PreparedStatementEntry> _entry;
-  duckdb::vector<duckdb::LogicalType> _described_types;
-  duckdb::vector<duckdb::Identifier> _described_names;
-  duckdb::vector<duckdb::unique_ptr<duckdb::SQLStatement>> _statements;
+  std::shared_ptr<duckdb::PreparedStatementEntry> _entry;
+  std::vector<duckdb::LogicalType> _described_types;
+  std::vector<duckdb::Identifier> _described_names;
+  std::vector<std::unique_ptr<duckdb::SQLStatement>> _statements;
   sdb::pg::CommandTag _tag;
 };
 
@@ -278,8 +285,8 @@ using StatementPtr = std::shared_ptr<Statement>;
 
 // Parameter values bound at Bind + the result column formats chosen there.
 struct BindInfo {
-  std::vector<sdb::pg::VarFormat> output_formats;
-  duckdb::vector<duckdb::Value> param_values;
+  std::vector<irs::pg::VarFormat> output_formats;
+  std::vector<duckdb::Value> param_values;
 };
 
 // Owning handle for a pending query the session opened: destruction and
@@ -291,7 +298,7 @@ struct BindInfo {
 class ClosingPending {
  public:
   ClosingPending() = default;
-  ClosingPending(duckdb::unique_ptr<duckdb::QueryResult> pending)
+  ClosingPending(std::unique_ptr<duckdb::QueryResult> pending)
     : _pending{std::move(pending)} {}
   ClosingPending(ClosingPending&& other) noexcept = default;
   ClosingPending& operator=(ClosingPending&& other) noexcept {
@@ -317,12 +324,12 @@ class ClosingPending {
   duckdb::QueryResult& operator*() const { return *_pending; }
   explicit operator bool() const { return _pending != nullptr; }
 
-  duckdb::unique_ptr<duckdb::QueryResult> Release() noexcept {
+  std::unique_ptr<duckdb::QueryResult> Release() noexcept {
     return std::move(_pending);
   }
 
  private:
-  duckdb::unique_ptr<duckdb::QueryResult> _pending;
+  std::unique_ptr<duckdb::QueryResult> _pending;
 };
 
 // A portal's execution lifecycle. The old started/exhausted bool pair only had

@@ -54,7 +54,7 @@ class PostingLeadScored : public PostingLeaf<InputType, kCursorScoredShape> {
     this->SetRecipe(segment, field, args);
     if (!this->OpenList(meta, doc_in, field.meta().index_features,
                         field.HasScoreBounds())) {
-      this->SetSingle(meta);
+      this->SetInline(meta);
     }
   }
 

@@ -1,0 +1,6 @@
+# scale is bigger than width, and both these numbers are ginormous
+# serened words this error as DuckDB does
+statement error
+CREATE TABLE x(x DECIMAL(38763269, 77914819));
+----
+<REGEX>:.*(NUMERIC precision 38763269 must be between 1 and 1000|Type "decimal" does not accept type parameters \(INTEGER, INTEGER\)).*

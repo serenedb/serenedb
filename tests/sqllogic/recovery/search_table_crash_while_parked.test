@@ -4,12 +4,6 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 RESET sdb_faults;
 
 statement ok
-SET GLOBAL checkpoint_threshold = '1MB';
-
-statement ok
-SET GLOBAL debug_skip_checkpoint_on_commit = true;
-
-statement ok
 CREATE TABLE cpb (id BIGINT, body TEXT)
   WITH (compaction_interval = 0);
 

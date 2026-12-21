@@ -1,0 +1,118 @@
+# description: Test update of big string
+
+# create a table
+connection con1
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+connection con1
+statement ok
+INSERT INTO test VALUES ('abcdefghijklmnopqrstuvwxyz')
+
+# increase the size of the string until it is bigger than a block
+# 26 -> 260
+# concat the string 10x and insert it
+connection con1
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test
+
+# delete the old value
+connection con1
+statement ok
+DELETE FROM test WHERE length(a) = (SELECT MIN(length(a)) FROM test)
+
+# 260 -> 2600
+# concat the string 10x and insert it
+connection con1
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test
+
+# delete the old value
+connection con1
+statement ok
+DELETE FROM test WHERE length(a) = (SELECT MIN(length(a)) FROM test)
+
+# 2600 -> 26000
+# concat the string 10x and insert it
+connection con1
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test
+
+# delete the old value
+connection con1
+statement ok
+DELETE FROM test WHERE length(a) = (SELECT MIN(length(a)) FROM test)
+
+# 26000 -> 260000
+# concat the string 10x and insert it
+connection con1
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test
+
+# delete the old value
+connection con1
+statement ok
+DELETE FROM test WHERE length(a) = (SELECT MIN(length(a)) FROM test)
+
+# 260000 -> 2600000
+# concat the string 10x and insert it
+connection con1
+statement ok
+INSERT INTO test SELECT a||a||a||a||a||a||a||a||a||a FROM test
+
+# delete the old value
+connection con1
+statement ok
+DELETE FROM test WHERE length(a) = (SELECT MIN(length(a)) FROM test)
+
+# verify that the string length is correct
+connection con1
+query
+SELECT LENGTH(a) FROM test
+----
+length
+2600000
+
+# now update the big string in a separate transaction
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+UPDATE test SET a='a'
+
+# verify the lengths
+connection con1
+query
+SELECT LENGTH(a) FROM test
+----
+length
+1
+
+connection con2
+query
+SELECT LENGTH(a) FROM test
+----
+length
+2600000
+
+# now commit
+connection con1
+statement ok
+COMMIT
+
+# the big string is gone now
+connection con1
+query
+SELECT LENGTH(a) FROM test
+----
+length
+1
+
+connection con2
+query
+SELECT LENGTH(a) FROM test
+----
+length
+1

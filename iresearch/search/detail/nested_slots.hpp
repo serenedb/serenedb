@@ -57,7 +57,7 @@ class PlainChild {
 
  private:
   lead::Node::ptr _child;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 class ScoredChild {
@@ -122,7 +122,7 @@ class ScoredChild {
   lead::Node::ptr _child;
   std::unique_ptr<ColumnArgsFetcher> _fetcher;
   ScoreFunction _score;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
   score_t _sum = 0;
   scores_size_t _held = 0;
   ScoreMergeType _merge;
@@ -133,7 +133,7 @@ struct NoneRule {
     return child.Seek(first) >= parent;
   }
 
-  static doc_id_t Skip(auto&) noexcept { return doc_limits::invalid(); }
+  static doc_id_t Skip(auto&) noexcept { return doc_limits::kInvalid; }
 
   static void Settle(auto& child, doc_id_t, uint32_t slot) {
     child.Settle(slot);
@@ -172,7 +172,7 @@ class MinRule {
   }
 
   doc_id_t Skip(auto& child) const noexcept {
-    return _min != 0 ? child.Value() : doc_limits::invalid();
+    return _min != 0 ? child.Value() : doc_limits::kInvalid;
   }
 
   static void Settle(auto& child, doc_id_t parent, uint32_t slot) {
@@ -204,7 +204,7 @@ class RangeRule {
   }
 
   doc_id_t Skip(auto& child) const noexcept {
-    return _range.min != 0 ? child.Value() : doc_limits::invalid();
+    return _range.min != 0 ? child.Value() : doc_limits::kInvalid;
   }
 
   static void Settle(auto& child, doc_id_t, uint32_t slot) {
@@ -240,7 +240,7 @@ class PredRule {
     }
   }
 
-  static doc_id_t Skip(auto&) noexcept { return doc_limits::invalid(); }
+  static doc_id_t Skip(auto&) noexcept { return doc_limits::kInvalid; }
 
   static void Settle(auto& child, doc_id_t, uint32_t slot) {
     child.Settle(slot);
@@ -269,7 +269,7 @@ class NestedSlots {
   doc_id_t Next(doc_id_t) {
     const auto skip = _rule.Skip(_child);
     if (doc_limits::eof(skip)) {
-      return doc_limits::eof();
+      return doc_limits::kEOF;
     }
     if (skip > _doc) {
       return _doc = _parent->Seek(skip + 1);
@@ -290,7 +290,7 @@ class NestedSlots {
   Child _child;
   [[no_unique_address]] Rule _rule;
   ParentDocs::ptr _parent;
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Slots>
@@ -345,8 +345,8 @@ class NestedScored {
   }
 
   Slots _slots;
-  doc_id_t _doc = doc_limits::invalid();
-  doc_id_t _bound = doc_limits::min();
+  doc_id_t _doc = doc_limits::kInvalid;
+  doc_id_t _bound = doc_limits::kMin;
 };
 
 }  // namespace irs::detail

@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Prepare dependencies and transactions
+
+# case one: prepared statement is created outside of transaction and committed
+connection con1
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+connection con1
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (4), (5)
+
+connection con2
+statement ok
+PREPARE v AS SELECT SUM(i) FROM integers
+
+# begin a transaction in con2
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+# now drop the table in con, with a cascading drop
+connection con1
+statement ok
+DROP TABLE integers CASCADE
+
+# we can still execute v in con2
+# serened's transaction takes its snapshot at its first statement that reads a table, as in PostgreSQL, so con1's drop is visible
+connection con2
+statement error
+EXECUTE v
+----
+db error: ERROR: Table with name integers does not exist!
+Did you mean "<slt:ignore>"?
+
+
+# if we try to drop integers we get a conflict though
+# the failed EXECUTE aborted the transaction, as in PostgreSQL
+connection con2
+statement error
+DROP TABLE integers CASCADE
+----
+db error: ERROR: current transaction is aborted, commands ignored until end of transaction block

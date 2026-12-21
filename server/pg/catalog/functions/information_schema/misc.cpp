@@ -20,8 +20,9 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/pg/types/logical.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <optional>
 #include <string_view>
@@ -30,7 +31,6 @@
 #include "pg/catalog/functions/pg_catalog/format_type.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
 
 namespace sdb::pg {
 namespace {
@@ -49,29 +49,29 @@ void IntervalTypeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                           duckdb::Vector& result) {
   duckdb::VariadicExecutor::Execute<duckdb::string_t, int64_t, int32_t>(
     args, result,
-    [&](int64_t typid, int32_t typmod) -> duckdb::optional<duckdb::string_t> {
+    [&](int64_t typid, int32_t typmod) -> std::optional<duckdb::string_t> {
       const auto type = IntervalType(typid, typmod);
       if (!type) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return duckdb::StringVector::AddString(result, *type);
     });
 }
 
 template<typename R>
-duckdb::optional<int32_t> Position(const R& attnums, int16_t column) {
+std::optional<int32_t> Position(const R& attnums, int16_t column) {
   const auto it = absl::c_find(attnums, column);
   if (it == attnums.end()) {
-    return duckdb::nullopt;
+    return std::nullopt;
   }
   return static_cast<int32_t>(it - attnums.begin()) + 1;
 }
 
-duckdb::optional<int32_t> IndexPosition(const Session& session, int64_t oid,
-                                        int16_t column) {
+std::optional<int32_t> IndexPosition(const Session& session, int64_t oid,
+                                     int16_t column) {
   if (auto entry = EntryByOid(session, static_cast<uint64_t>(oid))) {
     if (entry->type != duckdb::CatalogType::INDEX_ENTRY) {
-      return duckdb::nullopt;
+      return std::nullopt;
     }
     const auto& index = entry->Cast<duckdb::IndexCatalogEntry>();
     auto relation = index.GetRelation(*session.transaction);
@@ -83,7 +83,7 @@ duckdb::optional<int32_t> IndexPosition(const Session& session, int64_t oid,
     return Position(KeyAttnums(key.table->GetColumns(), *key.constraint),
                     column);
   }
-  return duckdb::nullopt;
+  return std::nullopt;
 }
 
 void IndexPositionFunction(duckdb::DataChunk& args,
@@ -98,9 +98,9 @@ void IndexPositionFunction(duckdb::DataChunk& args,
 
 }  // namespace
 
-void RegisterInformationSchemaFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterInformationSchemaFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
-  const auto oid = OID();
+  const auto oid = irs::pg::OID();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto int2 = duckdb::LogicalType::SMALLINT;
   const auto int4 = duckdb::LogicalType::INTEGER;

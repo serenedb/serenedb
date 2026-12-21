@@ -22,9 +22,9 @@
 
 #include <absl/status/status.h>
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter.hpp>
@@ -36,6 +36,7 @@
 #include "catalog/catalog.h"
 #include "catalog/entry/inverted_index.h"
 #include "connector/term_dict.h"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::connector {
 
@@ -262,12 +263,12 @@ void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
 
 absl::Status MakeSearchFilter(
   irs::BooleanFilter& root,
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts,
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
 
 std::unique_ptr<irs::BooleanFilter> MakeConjunctFilter(
-  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  const std::unique_ptr<duckdb::Expression>& conjunct,
   const ColumnGetter& column_getter, duckdb::ClientContext& context,
   const ExpressionGetter& expr_getter, FilterScorers* scorers);
 

@@ -1,0 +1,27 @@
+# DOCS_TEST: example_001
+
+# DOCS_TEST_BODY
+
+statement ok
+CALL sdb_functions();
+
+# DOCS_TEST: example_002
+
+# DOCS_TEST_BODY
+
+query
+CALL range(3);
+----
+range
+0
+1
+2
+
+# DOCS_TEST: example_003
+
+# DOCS_TEST_BODY
+
+statement ok
+SELECT function_name, parameters, parameter_types, return_type
+FROM sdb_functions()
+WHERE function_name LIKE 'ST_%';

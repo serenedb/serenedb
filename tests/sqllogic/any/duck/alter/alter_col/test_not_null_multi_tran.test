@@ -1,0 +1,305 @@
+show-column-names false
+
+# description: Test Set/Drop NOT NULL in multiple transactions
+
+# Scenario #1, tran1 set not null, tran2 not able to insert
+connection con1
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement error
+INSERT INTO t VALUES(7777, NULL)
+
+connection con1
+statement ok
+INSERT INTO t VALUES(7, 7)
+
+connection con2
+statement ok
+ROLLBACK
+
+connection con1
+statement ok
+COMMIT
+
+connection con1
+query
+SELECT i FROM t
+----
+7
+
+# Scenario #2, tran1 set not null, tran2 failed to commit
+connection con1
+statement ok
+DROP TABLE IF EXISTS t
+
+connection con1
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+INSERT INTO t VALUES(7777, NULL)
+
+connection con1
+statement ok
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement error
+COMMIT
+
+connection con1
+statement error
+INSERT INTO t VALUES(7777, NULL)
+
+connection con1
+query
+SELECT COUNT(*) FROM  t
+----
+0
+
+# Scenario #3, cannot insert if one connection alter column
+connection con1
+statement ok
+DROP TABLE IF EXISTS t
+
+connection con1
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement error
+INSERT INTO t VALUES(1, 1)
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT count(*) from t
+----
+0
+
+# For following tests:
+# begin t1 and begin t2
+# a1 = alter in t1;
+# c1 = commint t1;
+# i2 = insert in t1;
+# c2 = commit t2
+#
+# Scenario #4, a1+c1+i2+c2
+# i2 failed with following error:
+# Transaction conflict: adding entries to a table that has been altered!
+connection con1
+statement ok
+DROP TABLE IF EXISTS t
+
+connection con1
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con1
+statement ok
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+connection con1
+statement ok
+COMMIT
+
+connection con2
+statement error
+INSERT INTO t VALUES(1, NULL)
+
+connection con2
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT count(*) from t
+----
+0
+
+# Scenario #5, i2+a1+c1+c2
+# c2 failed with following error
+# Transaction conflict: adding entries to a table that has been altered!
+connection con1
+statement ok
+DROP TABLE IF EXISTS t
+
+connection con1
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+INSERT INTO t VALUES(1, NULL)
+
+connection con1
+statement ok
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+connection con1
+statement ok
+COMMIT
+
+#Failed to commit
+connection con2
+statement error
+COMMIT
+
+connection con2
+statement error
+INSERT INTO t VALUES(2, NULL)
+
+connection con1
+query
+SELECT count(*) from t
+----
+0
+
+# Scenario #6, i2+a1+c2+c1
+# c2 failed with following error
+# Transaction conflict: adding entries to a table that has been altered!
+connection con1
+statement ok
+DROP TABLE IF EXISTS t
+
+connection con1
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+INSERT INTO t VALUES(1, NULL)
+
+connection con1
+statement ok
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+# Failed to commit
+connection con2
+statement error
+COMMIT
+
+connection con1
+statement ok
+COMMIT
+
+# Failed to insert null
+connection con2
+statement error
+INSERT INTO t VALUES(2, NULL)
+
+connection con1
+query
+SELECT count(*) from t
+----
+0
+
+# Scenario #7, i2+c2+a1+c1
+# a1 should failed!
+connection con1
+statement ok
+DROP TABLE IF EXISTS t
+
+connection con1
+statement ok
+CREATE TABLE t(i INTEGER, j INTEGER)
+
+connection con1
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+BEGIN TRANSACTION
+
+connection con2
+statement ok
+INSERT INTO t VALUES(1, NULL)
+
+connection con2
+statement ok
+COMMIT
+
+connection con1
+statement error
+ALTER TABLE t ALTER COLUMN j SET NOT NULL
+
+connection con1
+statement ok
+ROLLBACK
+
+connection con1
+query
+SELECT count(*) from t
+----
+1

@@ -1,0 +1,198 @@
+# description: Test LIMIT keyword
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (13, 22)
+
+# constant limit
+query
+SELECT a FROM test LIMIT 1
+----
+a
+11
+
+# decimal limit
+query
+SELECT a FROM test LIMIT 1.25
+----
+a
+11
+
+# LIMIT with operation
+query
+SELECT a FROM test LIMIT 2-1
+----
+a
+11
+
+# LIMIT with non-scalar should fail
+# serened words this error as DuckDB does
+statement error
+SELECT a FROM test LIMIT a
+----
+<REGEX>:.*(argument of LIMIT must not contain variables|Referenced column "a" was not found because the FROM clause is missing).*
+
+
+# LIMIT with non-scalar operation should also fail
+# as above
+statement error
+SELECT a FROM test LIMIT a+1
+----
+<REGEX>:.*(argument of LIMIT must not contain variables|Referenced column "a" was not found because the FROM clause is missing).*
+
+
+# aggregate in limit
+# as above
+statement error
+SELECT a FROM test LIMIT SUM(42)
+----
+<REGEX>:.*(aggregate functions are not allowed in LIMIT|Aggregate functions are not supported here).*
+
+
+# window function in limit
+# as above
+statement error
+SELECT a FROM test LIMIT row_number() OVER ()
+----
+<REGEX>:.*(window functions are not allowed in LIMIT|Window functions are not supported here).*
+
+
+# can only limit by integers
+# as above
+statement error
+select 1 limit date '1992-01-01';
+----
+<REGEX>:.*(argument of LIMIT must be type bigint, not type date|Unimplemented type for cast \(DATE -> BIGINT\)).*
+
+
+# Test limits with no constants
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+INSERT INTO integers VALUES (1), (2), (3), (4), (5);
+
+statement ok
+CREATE SEQUENCE seq START 3;
+
+query rowsort
+SELECT * FROM integers LIMIT nextval('seq');
+----
+i
+1
+2
+3
+
+query rowsort
+SELECT * FROM integers LIMIT nextval('seq');
+----
+i
+1
+2
+3
+4
+
+# non-foldable expression in limit
+statement ok
+SELECT * FROM integers LIMIT RANDOM();
+
+# subquery in limit
+query
+SELECT * FROM integers as int LIMIT (SELECT MIN(integers.i) FROM integers);
+----
+i
+1
+
+statement ok
+CREATE SEQUENCE of_seq START 1;
+
+query rowsort
+SELECT * FROM integers OFFSET nextval('of_seq');
+----
+i
+2
+3
+4
+5
+
+query rowsort
+SELECT * FROM integers OFFSET nextval('of_seq');
+----
+i
+3
+4
+5
+
+# non-foldable expression in limit
+statement ok
+SELECT * FROM integers OFFSET RANDOM();
+
+# subquery in limit
+query rowsort
+SELECT * FROM integers as int OFFSET (SELECT MIN(integers.i) FROM integers);
+----
+i
+2
+3
+4
+5
+
+#Both LIMIT and OFFSET together with subqueries
+query rowsort
+SELECT * FROM integers as int LIMIT (SELECT MAX(integers.i) FROM integers) OFFSET (SELECT MIN(integers.i) FROM integers);
+----
+i
+2
+3
+4
+5
+
+#Subqueries that return zero rows = Same as ommiting limit clause
+query rowsort
+SELECT * FROM integers as int LIMIT (SELECT max(integers.i) FROM integers where i > 5)
+----
+i
+1
+2
+3
+4
+5
+
+#Limit of NULL, offset of NULL
+query rowsort
+SELECT * FROM integers as int LIMIT (SELECT max(integers.i) FROM integers where i > 5)
+----
+i
+1
+2
+3
+4
+5
+
+#Subqueries that return negative values
+# serened words this error as DuckDB does
+statement error
+SELECT * FROM integers as int LIMIT (SELECT -1);
+----
+<REGEX>:.*(LIMIT must not be negative|Type INT32 with value -1 can't be cast because the value is out of range for the destination type UINT64).*
+
+
+#Subqueries that return strings that can't be converted to integers
+# as above
+statement error
+SELECT * FROM integers as int LIMIT (SELECT 'ab');
+----
+<REGEX>:.*(argument of LIMIT must be type bigint, not type text|Could not convert string 'ab' to UINT64).*
+
+
+statement ok
+create table t0(c0 int);
+
+statement ok
+insert into t0 values (1), (2), (3), (4), (5), (6), (7);

@@ -570,21 +570,6 @@ COPY (SELECT * FROM read_parquet('${__TEST_DIR__}/lj_src.parquet') WHERE id > 15
 TO '${__TEST_DIR__}/lj_glob_2.parquet' (FORMAT parquet);
 
 statement ok
-ATTACH '${__TEST_DIR__}/lj_file.duckdb' AS lj_file_${__DATABASE__};
-
-statement ok
-CREATE TABLE lj_file_${__DATABASE__}.main.src AS SELECT * FROM read_parquet('${__TEST_DIR__}/lj_src.parquet');
-
-statement ok
-DETACH lj_file_${__DATABASE__};
-
-statement ok
-ATTACH '${__TEST_DIR__}/lj_att.duckdb' AS lj_att_${__DATABASE__};
-
-statement ok
-CREATE TABLE lj_att_${__DATABASE__}.main.src AS SELECT * FROM read_parquet('${__TEST_DIR__}/lj_src.parquet');
-
-statement ok
 CREATE VIEW lj_v_parquet AS SELECT * FROM read_parquet('${__TEST_DIR__}/lj_src.parquet');
 
 statement ok
@@ -597,12 +582,6 @@ statement ok
 CREATE VIEW lj_v_glob AS SELECT * FROM read_parquet('${__TEST_DIR__}/lj_glob_*.parquet');
 
 statement ok
-CREATE VIEW lj_v_duckdb AS SELECT * FROM read_duckdb('${__TEST_DIR__}/lj_file.duckdb', table_name='src');
-
-statement ok
-CREATE VIEW lj_v_att AS SELECT * FROM lj_att_${__DATABASE__}.main.src;
-
-statement ok
 CREATE INDEX lj_v_parquet_idx ON lj_v_parquet USING inverted (body lj_words, n) INCLUDE (n);
 
 statement ok
@@ -613,12 +592,6 @@ CREATE INDEX lj_v_json_idx ON lj_v_json USING inverted (body lj_words, n) INCLUD
 
 statement ok
 CREATE INDEX lj_v_glob_idx ON lj_v_glob USING inverted (body lj_words, n) INCLUDE (n);
-
-statement ok
-CREATE INDEX lj_v_duckdb_idx ON lj_v_duckdb USING inverted (body lj_words, n) INCLUDE (n);
-
-statement ok
-CREATE INDEX lj_v_att_idx ON lj_v_att USING inverted (body lj_words, n) INCLUDE (n);
 
 query
 EXPLAIN (FORMAT compact) SELECT title, n FROM lj_v_parquet_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_parquet_idx.tableoid) ASC LIMIT 5;
@@ -643,19 +616,6 @@ LOOKUP_JOIN (est=2500) Key: file_index, file_row_number
       IRESEARCH_SCAN (est=3000) Index: lj_v_glob_idx; Projections: iresearch_pk
     IRESEARCH_SCAN (est=2500) Index: lj_v_glob_idx; Projections: n, pk
   INDEX_SOURCE (est=2500) Lookup: glob parquet; Projections: title
-
-query
-EXPLAIN (FORMAT compact) SELECT title, n FROM lj_v_att_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_att_idx.tableoid) ASC LIMIT 5;
-----
-QUERY PLAN
-LOOKUP_JOIN (est=5) Key: rowid
-  LOOKUP_JOIN (est=5) Key: iresearch_pk
-    TOP_N (est=5) Top: 5; Order By: #0 ASC
-      IRESEARCH_SCAN (est=600) Index: lj_v_att_idx; Column Filter: optional: Dynamic Filter (sdb_inverted_index_score < ?); Score: bm25(k1=1.2, b=0.75); Projections: sdb_inverted_index_score, iresearch_pk
-        Index Filter:
-          Term {Field: body(string); Value: fox}
-    IRESEARCH_SCAN (est=5) Index: lj_v_att_idx; Projections: n, pk
-  INDEX_SOURCE (est=5) Lookup: duckdb; Projections: title
 
 query
 SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline' AND body = 'red fox pad' || n // 10)
@@ -713,62 +673,8 @@ FROM (SELECT title, n FROM lj_v_glob_idx LIMIT 2500 OFFSET 7);
 count	count
 2500	2500
 
-query
-SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline' AND body = 'red fox pad' || n // 10)
-FROM (SELECT title, body, n FROM lj_v_duckdb_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_duckdb_idx.tableoid) ASC LIMIT 5);
-----
-count	count
-5	5
-
-query
-SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline')
-FROM (SELECT title, n FROM lj_v_duckdb_idx LIMIT 2500 OFFSET 7);
-----
-count	count
-2500	2500
-
-query
-SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline' AND body = 'red fox pad' || n // 10)
-FROM (SELECT title, body, n FROM lj_v_att_idx WHERE body @@ ts_phrase('fox') ORDER BY BM25(lj_v_att_idx.tableoid) ASC LIMIT 5);
-----
-count	count
-5	5
-
-query
-SELECT count(*), count(*) FILTER (WHERE title = 'title-' || n // 10 || '-long-enough-to-not-inline')
-FROM (SELECT title, n FROM lj_v_att_idx LIMIT 2500 OFFSET 7);
-----
-count	count
-2500	2500
-
 statement ok
 RESET late_materialization_lookup_max_rows;
-
-statement ok
-DELETE FROM lj_att_${__DATABASE__}.main.src WHERE id IN (2997, 3000);
-
-query
-SELECT title, n FROM lj_v_att_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
-----
-title	n
-title-2994-long-enough-to-not-inline	29940
-
-statement ok
-SET disabled_optimizers = 'late_materialization';
-
-query
-SELECT title, n FROM lj_v_att_idx WHERE body @@ ts_phrase('fox') ORDER BY n DESC LIMIT 3;
-----
-title	n
-title-2994-long-enough-to-not-inline	29940
-title-2991-long-enough-to-not-inline	29910
-title-2988-long-enough-to-not-inline	29880
-
-statement ok
-RESET disabled_optimizers;
-
-statement ok
-DETACH lj_att_${__DATABASE__};
 
 statement ok
 COPY (VALUES ('red fox jumps over the lazy dog'), ('and keeps running'))

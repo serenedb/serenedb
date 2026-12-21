@@ -1,0 +1,33 @@
+#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+
+#include "iresearch/main/config.hpp"
+
+#include <absl/strings/str_cat.h>
+
+namespace duckdb {
+
+LogicalDummyScan::LogicalDummyScan(TableIndex table_index)
+    : LogicalOperator(LogicalOperatorType::LOGICAL_DUMMY_SCAN), table_index(table_index) {
+}
+
+std::vector<ColumnBinding> LogicalDummyScan::GetColumnBindings() {
+	return {ColumnBinding(table_index, ProjectionIndex(0))};
+}
+
+idx_t LogicalDummyScan::EstimateCardinality(ClientContext &context) {
+	return 1;
+}
+std::vector<TableIndex> LogicalDummyScan::GetTableIndex() const {
+	return std::vector<TableIndex> {table_index};
+}
+
+std::string LogicalDummyScan::GetName() const {
+#ifdef DEBUG
+	if (DBConfigOptions::debug_print_bindings) {
+		return absl::StrCat(LogicalOperator::GetName(), " #", table_index.index);
+	}
+#endif
+	return LogicalOperator::GetName();
+}
+
+} // namespace duckdb

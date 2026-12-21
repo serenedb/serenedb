@@ -1,0 +1,52 @@
+show-column-names false
+
+# description: Test ANY_VALUE with non-inlined strings
+
+statement ok
+CREATE TABLE tbl(a INTEGER, b VARCHAR)
+
+statement ok
+INSERT INTO tbl VALUES (1, NULL), (2, 'thisisalongstring'), (3, 'thisisalsoalongstring')
+
+# non-grouped aggregate
+query
+SELECT ANY_VALUE(b) FROM tbl
+----
+thisisalongstring
+
+query
+SELECT ANY_VALUE(b) FROM tbl WHERE a=2
+----
+thisisalongstring
+
+query
+SELECT ANY_VALUE(b) FROM tbl WHERE a=1
+----
+NULL
+
+query
+SELECT ANY_VALUE(b) FROM tbl WHERE a=1 GROUP BY a
+----
+NULL
+
+query
+SELECT ANY_VALUE(b) FROM tbl WHERE a=0
+----
+NULL
+
+query
+SELECT ANY_VALUE(b) FROM tbl WHERE a=0 GROUP BY b
+----
+
+# grouped aggregate
+query
+SELECT a, ANY_VALUE(b) FROM tbl GROUP BY a ORDER BY a
+----
+1	NULL
+2	thisisalongstring
+3	thisisalsoalongstring
+
+query
+SELECT ANY_VALUE(i) FROM (VALUES (NULL::INT32)) tbl(i)
+----
+NULL

@@ -21,15 +21,14 @@
 #pragma once
 
 #include <array>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/identifier.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/parser/qualified_name.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/identifier.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/index/column_info.hpp>
+#include <iresearch/parser/qualified_name.hpp>
 #include <iresearch/search/scorers/scorer_options.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
@@ -210,7 +209,7 @@ class InvertedIndexConfig final : public irs::IndexFieldOptions {
   }
 
   struct FieldTokenizer {
-    duckdb::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
+    std::shared_ptr<irs::analysis::TokenizerPool> tokenizer;
     irs::IndexFeatures features = irs::IndexFeatures::None;
     irs::field_id tokenizer_column = irs::field_limits::invalid();
   };
@@ -287,8 +286,8 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
     _config = std::move(config);
   }
 
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo(
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo(
     duckdb::CatalogTransaction transaction) const final;
   std::string ToSQL() const final {
     auto info = duckdb::IndexCatalogEntry::GetInfo();
@@ -296,11 +295,11 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
     return info->ToString();
   }
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
 
   using duckdb::IndexCatalogEntry::AlterEntry;
-  duckdb::unique_ptr<duckdb::CatalogEntry> AlterEntry(
+  std::unique_ptr<duckdb::CatalogEntry> AlterEntry(
     duckdb::CatalogTransaction transaction, duckdb::AlterInfo& info) final;
 
   duckdb::Identifier GetTableName() const final;
@@ -321,11 +320,13 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
 
   void CreateReindexJob(duckdb::CatalogTransaction transaction,
                         uint32_t interval_ms);
+  void RetargetReindexJob(duckdb::CatalogTransaction transaction,
+                          const duckdb::Identifier& index);
 
   bool ScanColumnSegmentInfo(
     const duckdb::QueryContext& context,
     duckdb::ColumnSegmentInfoScanState& state,
-    duckdb::vector<duckdb::ColumnSegmentInfo>& result) const final;
+    std::vector<duckdb::ColumnSegmentInfo>& result) const final;
 
   // Handed over once the storage is opened, which happens after the entry is
   // created. Every later version of the entry inherits it through Copy.
@@ -366,7 +367,7 @@ class InvertedIndexEntry final : public duckdb::IndexCatalogEntry {
   bool _retired = false;
 };
 
-std::vector<duckdb::reference<InvertedIndexEntry>> InvertedIndexEntries(
+std::vector<std::reference_wrapper<InvertedIndexEntry>> InvertedIndexEntries(
   BaseCatalog& catalog);
 
 }  // namespace sdb::catalog

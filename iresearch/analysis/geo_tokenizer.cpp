@@ -23,13 +23,13 @@
 #include <absl/base/internal/endian.h>
 #include <s2/s2latlng.h>
 
-#include <bit>
 #include <cmath>
 #include <cstring>
 #include <memory>
 #include <string>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/search/filters/geo_filter.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/geo/geo_json.hpp"
@@ -93,7 +93,7 @@ void GeoTokenizer::EmitTerms(TokenSink& sink) {
   const auto& opts = _options;
   const auto marker = static_cast<byte_type>(opts.marker_character());
   const auto emit = [&](S2CellId id, bool covering) IRS_FORCE_INLINE {
-    const uint64_t be = std::byteswap(id.id());
+    const uint64_t be = absl::big_endian::FromHost64(id.id());
     const uint32_t prefix = covering ? 1 : 0;
     sink.Emit<Layout>(sizeof be + prefix, [&](byte_type* mem) IRS_FORCE_INLINE {
       mem[0] = marker;

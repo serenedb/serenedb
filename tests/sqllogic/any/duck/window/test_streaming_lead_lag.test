@@ -1,0 +1,42 @@
+show-column-names false
+
+# description: Streaming window functions
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+# Test multiple, unequal LEADs
+query rowsort
+SELECT i, LEAD(i, 1) OVER(), LEAD(i, 2) OVER()
+FROM range(10) tbl(i)
+----
+0	1	2
+1	2	3
+2	3	4
+3	4	5
+4	5	6
+5	6	7
+6	7	8
+7	8	9
+8	9	NULL
+9	NULL	NULL
+
+# UNIONs mess up the pipelining
+query rowsort
+WITH t AS (
+	SELECT range AS i FROM range(3) 
+	UNION ALL 
+	SELECT range AS i FROM range(3)
+)
+SELECT i, lead(i, 1) OVER () AS next_i
+FROM t;
+----
+0	1
+0	1
+1	2
+1	2
+2	0
+2	NULL

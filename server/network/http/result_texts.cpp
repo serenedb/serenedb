@@ -20,13 +20,14 @@
 
 #include "network/http/result_texts.h"
 
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/common/types/string_copy.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/unified_vector_format.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/formats/value_text.hpp>
-#include <duckdb/main/query_result.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/common/types/string_copy.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/formats/value_text.hpp>
+#include <iresearch/main/query_result.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <optional>
 #include <type_traits>
 
@@ -67,7 +68,7 @@ ColumnTexts::ColumnTexts(duckdb::QueryResult& result, duckdb::idx_t column,
   auto& rows = result.Collection();
   _offsets.reserve(rows.Count() + 1);
   _nulls.reserve(rows.Count());
-  for (auto& chunk : rows.Chunks(duckdb::vector<duckdb::column_t>{column})) {
+  for (auto& chunk : rows.Chunks(std::vector<duckdb::column_t>{column})) {
     const auto count = chunk.size();
     if (count == 0) {
       continue;
@@ -178,6 +179,8 @@ void ColumnTexts::AppendValueTexts(const duckdb::Vector& vector,
     column.write(column, 0, count, _cursors.data());
     return out;
   });
+  irs::containers::ReserveMore(_nulls, count);
+  irs::containers::ReserveMore(_offsets, count);
   for (duckdb::idx_t row = 0; row < count; ++row) {
     at += _sizes[row];
     _offsets.push_back(at);
@@ -209,7 +212,7 @@ std::vector<T> ColumnValues(duckdb::QueryResult& result, duckdb::idx_t column) {
   std::vector<T> values;
   values.reserve(rows.Count());
   const auto type = TypeOf<T>();
-  for (auto& chunk : rows.Chunks(duckdb::vector<duckdb::column_t>{column})) {
+  for (auto& chunk : rows.Chunks(std::vector<duckdb::column_t>{column})) {
     const auto count = chunk.size();
     if (count == 0) {
       continue;

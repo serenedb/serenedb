@@ -1,0 +1,60 @@
+show-column-names false
+
+# description: Test adding a PRIMARY KEY to an invalid table and column.
+
+statement ok
+CREATE TABLE test (i INTEGER, j INTEGER)
+
+statement error
+ALTER TABLE test ADD PRIMARY KEY (i_do_not_exist)
+----
+<REGEX>:.*table "test" does not have a column named "i_do_not_exist".*
+
+
+statement error
+ALTER TABLE i_do_not_exist ADD PRIMARY KEY (i, j)
+----
+<REGEX>:.*Table with name i_do_not_exist does not exist!.*
+
+
+# Try to add it to a column that already has a UNIQUE index.
+
+statement ok
+CREATE TABLE uniq (i INTEGER UNIQUE, j INTEGER)
+
+statement ok
+INSERT INTO uniq VALUES (1, 10), (2, 20), (3, 30)
+
+onlyif duckdb
+statement error
+INSERT INTO uniq VALUES (1, 100)
+----
+<REGEX>:.*Duplicate key "i: 1" violates unique constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key "i: 1" violates unique constraint.*
+skipif duckdb
+statement error
+INSERT INTO uniq VALUES (1, 100)
+
+
+statement ok
+ALTER TABLE uniq ADD PRIMARY KEY (i)
+
+onlyif duckdb
+statement error
+INSERT INTO uniq VALUES (1, 101)
+----
+<REGEX>:.*Duplicate key "i: 1" violates.*constraint.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Duplicate key "i: 1" violates.*constraint.*
+skipif duckdb
+statement error
+INSERT INTO uniq VALUES (1, 101)
+
+
+statement error
+INSERT INTO uniq VALUES (NULL, 100)
+----
+<REGEX>:.*NOT NULL constraint failed: uniq.i.*

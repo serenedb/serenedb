@@ -21,19 +21,19 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <core_functions/array_kernels.hpp>
 #include <cstring>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
 #include <functional>
 #include <iostream>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/formats/ivf/clustering.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
 #include <iresearch/formats/ivf/quantizers/common.hpp>
 #include <iresearch/index/vector_distance.hpp>
 #include <iresearch/search/scorers/score_function.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <memory>
 #include <numeric>
@@ -3517,6 +3517,36 @@ TEST(quantizer_kernel_test, bit_kernels_match_a_bit_by_bit_sum) {
       << bytes;
     EXPECT_EQ(quantizers::BitPlaneSum(a.data(), bytes, q.data()), plane)
       << bytes;
+  }
+}
+
+TEST(quantizer_kernel_test, byte_dots_add_every_product) {
+  std::mt19937 rng{107};
+  std::uniform_int_distribution<int> byte{0, 255};
+  for (uint32_t d = 0; d <= 200; ++d) {
+    std::vector<uint8_t> a(d);
+    std::vector<uint8_t> b(d);
+    std::vector<int8_t> q(d);
+    for (uint32_t i = 0; i < d; ++i) {
+      a[i] = static_cast<uint8_t>(byte(rng));
+      b[i] = static_cast<uint8_t>(byte(rng));
+      q[i] = static_cast<int8_t>(byte(rng) - 128);
+    }
+    if (d != 0) {
+      a[0] = 255;
+      b[0] = 255;
+      q[0] = -128;
+    }
+    int32_t mixed = 0;
+    int32_t pair = 0;
+    for (uint32_t i = 0; i < d; ++i) {
+      mixed += int32_t{a[i]} * q[i];
+      pair += int32_t{a[i]} * b[i];
+    }
+    EXPECT_EQ(quantizers::ByteDot(a.data(), q.data(), d), mixed) << d;
+    EXPECT_EQ(quantizers::ByteDotPortable(a.data(), q.data(), d), mixed) << d;
+    EXPECT_EQ(quantizers::ByteDot(a.data(), b.data(), d), pair) << d;
+    EXPECT_EQ(quantizers::ByteDotPortable(a.data(), b.data(), d), pair) << d;
   }
 }
 

@@ -24,19 +24,22 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/serializer/buffered_file_writer.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/serializer/buffered_file_writer.hpp>
+#include <iresearch/formats/column/internal/write_context.hpp>
 #include <iresearch/formats/flush_state.hpp>
+#include <iresearch/formats/format_utils.hpp>
 #include <iresearch/index/column_info.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/merge_writer.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/segment_writer.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/index_utils.hpp>
@@ -67,6 +70,7 @@ struct IndexOptions {
       .scorer = scorer,
       .field_options = fields.get(),
       .workers = workers,
+      .sort = sort.get(),
     };
   }
 
@@ -74,16 +78,17 @@ struct IndexOptions {
   const irs::Workers* workers = nullptr;
   std::shared_ptr<const irs::IndexFieldOptions> fields = FieldOptions();
   irs::SegmentLimits limits;
+  std::shared_ptr<const std::vector<irs::SortKey>> sort;
 };
 
 irs::WrittenSegment MakeSegment(
-  uint64_t id, irs::doc_id_t docs, irs::doc_id_t live, uint64_t bytes,
-  std::unique_ptr<const irs::SegmentColumns> columns = nullptr);
+  uint64_t id, uint32_t docs, uint32_t live, uint64_t bytes,
+  std::unique_ptr<const irs::SegmentReader> columns = nullptr);
 
 class EmptySegment final : private irs::WrittenSegment,
                            public irs::SegmentView {
  public:
-  explicit EmptySegment(irs::doc_id_t docs);
+  explicit EmptySegment(uint32_t docs);
 };
 
 std::set<std::string> FilesOf(const irs::SegmentView& segment, uint8_t kinds);
@@ -130,7 +135,7 @@ class IndexDir {
 
   std::unique_ptr<duckdb::BufferedFileWriter> Create(
     std::string_view name) const;
-  duckdb::shared_ptr<duckdb::InputFile> Open(
+  std::shared_ptr<duckdb::InputFile> Open(
     std::string_view name, duckdb::MappedFileAccess access) const;
   irs::bstring ReadWhole(std::string_view name) const;
   bool Has(std::string_view name) const;
@@ -148,12 +153,16 @@ class IndexDir {
     return _state->segments->released;
   }
   irs::FileTracker& Tracker(std::string_view segment) const;
-  irs::FileSizes Sizes(std::string_view segment, uint8_t kind) const;
-  void Adopt(std::string_view segment, uint8_t kind,
-             irs::FileSizes sizes) const;
-  std::unique_ptr<irs::SegmentIndex> OpenIndex(std::string_view segment) const;
-  std::unique_ptr<irs::SegmentIndex> CommitNorms(std::string_view segment,
-                                                 irs::WrittenNorms norms) const;
+  irs::SegmentFiles Written(std::string_view segment) const;
+  void Seal(std::string_view segment,
+            irs::format_utils::MetaWriter parts) const;
+  void Seal(std::string_view segment, const irs::SegmentReader& columns,
+            const irs::SegmentMeta& index = {}) const;
+  void Seal(std::string_view segment, const irs::SegmentMeta& meta) const;
+  irs::SegmentMeta ReadMeta(std::string_view segment) const;
+  std::unique_ptr<irs::SegmentReader> OpenIndex(std::string_view segment) const;
+  std::unique_ptr<irs::SegmentReader> CommitNorms(
+    std::string_view segment, irs::WrittenNorms norms) const;
   size_t RemoveReleased() const;
 
   const std::shared_ptr<const irs::SegmentDirectory>& Directory()
@@ -208,6 +217,20 @@ class IndexDir {
   };
 
   std::shared_ptr<State> _state;
+};
+
+class WriteScratch {
+ public:
+  WriteScratch(duckdb::DatabaseInstance& db, std::string_view root);
+  WriteScratch(const WriteScratch&) = delete;
+  WriteScratch& operator=(const WriteScratch&) = delete;
+
+  irs::WriteContext& Ctx() noexcept { return _ctx; }
+
+ private:
+  IndexDir _dir;
+  irs::ColFileWriter _file;
+  irs::WriteContext _ctx;
 };
 
 }  // namespace tests

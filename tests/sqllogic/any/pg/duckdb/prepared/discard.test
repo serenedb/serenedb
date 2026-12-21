@@ -1,0 +1,22 @@
+# description: DISCARD PLANS, SEQUENCES, TEMP and ALL
+
+statement ok
+PREPARE s AS SELECT 1
+
+statement ok
+DISCARD PLANS
+
+statement ok
+DISCARD SEQUENCES
+
+statement ok
+DISCARD TEMP
+
+statement ok
+DISCARD TEMPORARY
+
+query
+EXECUTE s
+----
+?column?
+1

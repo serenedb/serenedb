@@ -46,6 +46,7 @@ extern SystemTable gSdbMetrics;
 extern SystemTable gSdbProgress;
 extern SystemTable gPgConfig;
 extern SystemTable gPgHbaFileRules;
+extern SystemTable gPgIdentFileMappings;
 extern SystemTable gPgPreparedStatement;
 extern SystemTable gPgShowAllSettings;
 // clang-format on

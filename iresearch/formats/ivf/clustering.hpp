@@ -23,7 +23,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
 #include <span>
 #include <vector>
 

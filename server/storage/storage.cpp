@@ -23,14 +23,16 @@
 
 #include <absl/flags/flag.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/main/database.hpp>
 #include <exception>
 #include <filesystem>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/main/database_manager.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/log.hpp>
 #include <string>
 #include <system_error>
@@ -41,7 +43,7 @@
 #include "catalog/database_directory.h"
 #include "catalog/transaction.h"
 #include "network/pg/hba.h"
-#include "runtime/runtime.h"
+#include "network/pg/ident_map.h"
 #include "server/utils/lifecycle.h"
 
 ABSL_FLAG(std::string, server_directory, "serenedb-data",
@@ -51,6 +53,11 @@ ABSL_FLAG(std::string, server_directory, "serenedb-data",
 ABSL_FLAG(std::string, hba_config, "",
           "Path to the host-based authentication config file. Empty (the "
           "default) uses <server directory>/pg_hba.conf; a relative path is "
+          "resolved against the server directory.");
+
+ABSL_FLAG(std::string, ident_config, "",
+          "Path to the user name map file (pg_ident.conf syntax). Empty (the "
+          "default) uses <server directory>/pg_ident.conf; a relative path is "
           "resolved against the server directory.");
 
 ABSL_FLAG(std::string, wal_directory, "",
@@ -131,24 +138,32 @@ StorageConfig ReadStorageConfig() {
                  directory);
     RequireLocal("temp_directory", absl::GetFlag(FLAGS_temp_directory),
                  directory);
-  } else if (duckdb::Path::IsRemote(config.layout.wal)) {
-    RequireLocal("wal_directory", config.layout.wal, directory);
-  }
-  if (const std::string hba = absl::GetFlag(FLAGS_hba_config); hba.empty()) {
-    config.hba_config = fs.JoinPath(directory, "pg_hba.conf");
-  } else if (fs.IsPathAbsolute(hba)) {
-    config.hba_config = hba;
   } else {
-    config.hba_config = fs.JoinPath(directory, hba);
+    if (duckdb::Path::IsRemote(config.layout.wal)) {
+      RequireLocal("wal_directory", config.layout.wal, directory);
+    }
+    if (duckdb::Path::IsRemote(config.layout.temp)) {
+      RequireLocal("temp_directory", config.layout.temp, directory);
+    }
   }
+  const auto resolve = [&](std::string path, std::string_view name) {
+    if (path.empty()) {
+      return fs.JoinPath(directory, std::string{name});
+    }
+    return fs.IsPathAbsolute(path) ? path : fs.JoinPath(directory, path);
+  };
+  config.hba_config = resolve(absl::GetFlag(FLAGS_hba_config), "pg_hba.conf");
+  config.ident_config =
+    resolve(absl::GetFlag(FLAGS_ident_config), "pg_ident.conf");
   return config;
 }
 
-Storage::Storage(Runtime& runtime, const StorageConfig& config)
+Storage::Storage(irs::Runtime& runtime, const StorageConfig& config)
   : _runtime{runtime}, _search{runtime}, _layout{config.layout} {
   if (!config.layout.InMemory()) {
     Lock(config.layout);
     network::pg::hba::SetHbaConfig(config.hba_config);
+    network::pg::hba::SetIdentConfig(config.ident_config);
   }
   try {
     catalog::InitCatalog({.default_database = config.default_database,
@@ -173,7 +188,8 @@ void Storage::Lock(const catalog::ServerDirectory& layout) {
     bool created = false;
     try {
       created = fs.CreateDirectoryExtended(
-        path, {.mode = duckdb::CreateDirectoryMode::RECURSIVE});
+        path,
+        {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .owner_only = true});
     } catch (const std::exception& e) {
       SDB_FATAL(GENERAL, "Unable to create directory '", path,
                 "': ", duckdb::ErrorData{e}.RawMessage());
@@ -244,10 +260,14 @@ bool Storage::Close() noexcept {
       closed = false;
     }
   }
-  auto& engine = irs::DuckDBEngine::Instance();
+  auto& databases = duckdb::DatabaseManager::Get(_runtime.Db());
   if (final) {
     try {
-      engine.CloseUserDatabases();
+      for (const auto& db : databases.GetDatabases()) {
+        if (!db->IsSystem()) {
+          db->Close();
+        }
+      }
       if (transactions.WriteFinalCheckpoint(std::move(*final),
                                             catalog::StorageTidy())) {
         catalog::ReleaseServerOwner(_layout);
@@ -267,7 +287,7 @@ bool Storage::Close() noexcept {
     }
   }
   try {
-    engine.CloseDatabases();
+    databases.ResetDatabases();
     if (final) {
       transactions.Close();
     } else {

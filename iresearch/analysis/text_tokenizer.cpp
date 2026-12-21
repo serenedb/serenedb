@@ -24,6 +24,7 @@
 
 #include "iresearch/analysis/text/segment/fill.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
 namespace irs::analysis {
@@ -33,10 +34,10 @@ using Options = TextTokenizer::Options;
 
 template<Options::Separate S>
 class UnicodeAnalyzerImpl final : public TypedTokenizer<UnicodeAnalyzerImpl<S>>,
-                                  public TextTokenizer {
+                                  private util::Noncopyable {
  public:
   explicit UnicodeAnalyzerImpl(const Options& opts) noexcept
-    : TypedTokenizer<UnicodeAnalyzerImpl>{ResolveTraits(opts)},
+    : TypedTokenizer<UnicodeAnalyzerImpl>{TextTokenizer::ResolveTraits(opts)},
       _convert{opts.convert},
       _accept{opts.accept} {}
 

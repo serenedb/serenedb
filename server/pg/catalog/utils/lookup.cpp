@@ -23,16 +23,16 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/attached_database.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/database_manager.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/attached_database.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/database_manager.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <vector>
@@ -44,6 +44,8 @@
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/utils/columns.h"
+
+using irs::pg::kInvalidOid;
 
 namespace sdb::pg {
 
@@ -127,11 +129,16 @@ duckdb::optional_ptr<duckdb::CatalogEntry> OwnerByOid(const Session& session,
 
 }  // namespace
 
+duckdb::optional_ptr<duckdb::CatalogEntry> ShownOwner(const Session& session,
+                                                      uint64_t oid) {
+  auto owner = OwnerByOid(session, oid);
+  return owner && Shown(session, *owner) ? owner : nullptr;
+}
+
 duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
   const Session& session, uint64_t oid) {
-  auto owner = OwnerByOid(session, oid);
-  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY ||
-      !Shown(session, *owner)) {
+  auto owner = ShownOwner(session, oid);
+  if (!owner || owner->type != duckdb::CatalogType::TABLE_ENTRY) {
     return nullptr;
   }
   return owner->Cast<duckdb::TableCatalogEntry>();
@@ -178,10 +185,10 @@ duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabaseById(
   return entry;
 }
 
-std::vector<duckdb::reference<duckdb::CatalogEntry>> Databases(
+std::vector<std::reference_wrapper<duckdb::CatalogEntry>> Databases(
   duckdb::ClientContext& context) {
   auto& cluster = catalog::ClusterOf(context);
-  std::vector<duckdb::reference<duckdb::CatalogEntry>> databases;
+  std::vector<std::reference_wrapper<duckdb::CatalogEntry>> databases;
   cluster.Set(duckdb::CatalogType::DATABASE_ENTRY)
     .Scan(cluster.GetCatalogTransaction(context),
           [&](duckdb::CatalogEntry& entry) { databases.emplace_back(entry); });
@@ -372,10 +379,11 @@ SystemText ArrayTypeNames::Of(const duckdb::CatalogEntry& element) {
 }
 
 std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid) {
-  if (oid < kMaxSystem) {
+  if (oid < irs::pg::kMaxSystem) {
     if (const auto* builtin = FindBuiltinType(oid)) {
-      return ObjectName{FindSystemObject(kSystemNamespaces, builtin->nsp)->name,
-                        builtin->name};
+      return ObjectName{
+        FindSystemObject(irs::pg::kSystemNamespaces, builtin->nsp)->name,
+        builtin->name};
     }
   }
   if (auto entry = EntryByOid(session, oid);
@@ -390,7 +398,7 @@ std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid) {
 
 duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
   const Session& session, uint64_t oid) {
-  const auto element = TypeElementOid(oid);
+  const auto element = irs::pg::TypeElementOid(oid);
   if (const auto entry = EntryByOid(session, element);
       entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
     return entry;
@@ -400,7 +408,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ArrayElementEntry(
 }
 
 uint64_t ArrayElementOid(const Session& session, uint64_t oid) {
-  const auto element = TypeElementOid(oid);
+  const auto element = irs::pg::TypeElementOid(oid);
   if (const auto entry = InternalEntryByOid(session, element);
       entry && entry->type == duckdb::CatalogType::TYPE_ENTRY) {
     return element;

@@ -1,0 +1,167 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test PostGIS integration
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgis', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+# This is just to disable the test until we figure out how to get PostGIS in the CI
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+# Cleanup
+statement ok
+DROP TABLE IF EXISTS s.my_points;
+
+statement ok
+DROP TABLE if EXISTS s.t1_copy;
+
+# make sure PostGIS is installed
+statement ok
+SELECT * FROM postgres_query('s', 'SELECT PostGIS_Version()')
+
+# create a table
+statement ok
+CREATE OR REPLACE TABLE s.my_points(geom GEOMETRY);
+
+# insert data
+statement ok
+INSERT INTO s.my_points VALUES ('POINT (1 1)'::GEOMETRY);
+
+# try binary copy
+query
+SELECT geom FROM s.my_points;
+----
+0101000000000000000000F03F000000000000F03F
+
+# text copy
+statement ok
+SET pg_use_binary_copy=false;
+
+statement ok
+INSERT INTO s.my_points VALUES ('POINT (2 2)'::GEOMETRY);
+
+query rowsort
+SELECT geom::VARCHAR FROM s.my_points;
+----
+POINT (1 1)
+POINT (2 2)
+
+query rowsort
+SELECT geom from s.my_points;
+----
+010100000000000000000000400000000000000040
+0101000000000000000000F03F000000000000F03F
+
+statement ok
+set pg_use_text_protocol=true;
+
+query rowsort
+SELECT geom from s.my_points;
+----
+010100000000000000000000400000000000000040
+0101000000000000000000F03F000000000000F03F
+
+statement ok
+set pg_use_text_protocol=false
+
+# make sure Postgres itself can read the values
+query rowsort
+SELECT * FROM postgres_query('s', 'SELECT ST_AsText(geom) FROM my_points')
+----
+POINT(1 1)
+POINT(2 2)
+
+# re-attach
+statement ok
+DETACH s
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+query rowsort
+SELECT geom::VARCHAR FROM s.my_points;
+----
+POINT (1 1)
+POINT (2 2)
+
+# update
+statement ok
+UPDATE s.my_points SET geom='LINESTRING (0 0, 1 1)'::GEOMETRY
+
+query rowsort
+SELECT geom::VARCHAR FROM s.my_points;
+----
+LINESTRING (0 0, 1 1)
+LINESTRING (0 0, 1 1)
+
+# Also test COPY to
+statement ok
+CREATE table t1 (g GEOMETRY);
+
+statement ok
+CREATE table s.t1_copy (g GEOMETRY);
+
+statement ok
+insert into t1 select geom from s.my_points;
+
+query rowsort
+select * from t1;
+----
+01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
+01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
+
+statement ok
+insert into s.t1_copy select g from t1;
+
+query rowsort
+SELECT * FROM postgres_query('s', 'SELECT ST_AsText(g) FROM t1_copy')
+----
+LINESTRING(0 0,1 1)
+LINESTRING(0 0,1 1)
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE srid_src (g geometry(Point, 4326))');
+
+statement ok
+CALL postgres_execute('s', 'INSERT INTO srid_src VALUES (ST_GeomFromText(''POINT(1 2)'', 4326))');
+
+statement ok
+CALL postgres_execute('s', 'CREATE TABLE srid_points (g geometry(Point, 4326))');
+
+statement ok
+INSERT INTO s.srid_points SELECT g FROM s.srid_src;
+
+statement ok
+CREATE TABLE s.srid_made AS SELECT g FROM s.srid_src;
+
+query rowsort
+SELECT * FROM postgres_query('s', 'SELECT ST_SRID(g), ST_AsText(g), format_type(atttypid, atttypmod) FROM srid_points, pg_attribute WHERE attrelid = ''srid_points''::regclass AND attname = ''g'' UNION ALL SELECT ST_SRID(g), ST_AsText(g), format_type(atttypid, atttypmod) FROM srid_made, pg_attribute WHERE attrelid = ''srid_made''::regclass AND attname = ''g''')
+----
+4326	POINT(1 2)	geometry(Geometry,4326)
+4326	POINT(1 2)	geometry(Point,4326)
+
+statement ok
+DROP TABLE s.srid_src;
+
+statement ok
+DROP TABLE s.srid_points;
+
+statement ok
+DROP TABLE s.srid_made;
+
+# Cleanup
+statement ok
+DROP TABLE IF EXISTS s.my_points;
+
+statement ok
+DROP TABLE if EXISTS s.t1_copy;

@@ -1,0 +1,35 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test SHOW ALL TABLES aliases on an attached database
+
+statement ok
+CREATE DATABASE new_database;
+
+statement ok
+CREATE SCHEMA new_database.s1;
+
+statement ok
+CREATE TABLE tbl(a INTEGER);
+
+statement ok
+CREATE TABLE new_database.tbl(b INTEGER);
+
+statement ok
+CREATE TABLE new_database.s1.tbl(c INTEGER);
+
+# serened's default schema is public, and the file's own database has a name that changes from run to run
+query rowsort
+SHOW ALL TABLES
+----
+<slt:ignore>	public	tbl	{a}	{INTEGER}	f
+new_database	public	tbl	{b}	{INTEGER}	f
+new_database	s1	tbl	{c}	{INTEGER}	f
+
+# as above
+query rowsort
+DESCRIBE ALL TABLES
+----
+<slt:ignore>	public	tbl	{a}	{INTEGER}	f
+new_database	public	tbl	{b}	{INTEGER}	f
+new_database	s1	tbl	{c}	{INTEGER}	f

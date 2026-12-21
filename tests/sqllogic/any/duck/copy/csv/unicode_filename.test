@@ -1,0 +1,37 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #2628: CSV with Chinese name cannot copy into DuckDB in Windows
+
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/issue2628_中文.csv'
+----
+1	1
+2	2
+3	3
+
+# unicode glob
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/*中文.csv'
+----
+1	1
+2	2
+3	3
+
+# unicode directory
+query
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/中文/*.csv' ORDER BY 1
+----
+1	1
+2	2
+3	3
+4	4
+
+query
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/中*/*.csv' ORDER BY 1
+----
+1	1
+2	2
+3	3
+4	4

@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/utils/json_leaf.hpp"

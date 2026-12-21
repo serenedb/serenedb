@@ -20,16 +20,16 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
-#include <duckdb/planner/expression/bound_comparison_expression.hpp>
-#include <duckdb/planner/expression/bound_conjunction_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/expression/bound_operator_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/planner/expression/bound_comparison_expression.hpp>
+#include <iresearch/planner/expression/bound_conjunction_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression/bound_operator_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iterator>
 #include <ranges>
@@ -250,7 +250,7 @@ bool Capture(const duckdb::Expression& expr, SystemCondition<T>& condition) {
       expr.Cast<duckdb::BoundConjunctionExpression>().GetChildren();
     if (type == duckdb::ExpressionType::CONJUNCTION_AND) {
       return absl::c_all_of(
-        children, [&](const duckdb::unique_ptr<duckdb::Expression>& child) {
+        children, [&](const std::unique_ptr<duckdb::Expression>& child) {
           return Capture(*child, condition);
         });
     }
@@ -372,7 +372,7 @@ void Finish(const SystemSqlColumn& meta, SystemFilter& compiled) {
   compiled.numbers.not_null = compiled.numbers.not_null && !meta.not_null;
   Seal(compiled.texts);
   Seal(compiled.numbers);
-  if (meta.type == kChar) {
+  if (meta.type == irs::pg::kChar) {
     for (uint32_t c = 0; c < 256; ++c) {
       const auto ch = static_cast<char>(c);
       compiled.chars[c] = compiled.texts.Passes(std::string_view{&ch, c != 0});
@@ -457,7 +457,7 @@ void SystemScan::Compile(duckdb::column_t column,
   }
   const bool passes =
     !compiled.texts.Empty()
-      ? (meta.zero_default ? compiled.texts.Passes(std::string_view{})
+      ? (meta.zero_default ? compiled.texts.Passes("")
                            : compiled.texts.PassesNull())
       : (meta.zero_default ? compiled.numbers.Passes(int64_t{0})
                            : compiled.numbers.PassesNull());

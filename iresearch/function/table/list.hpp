@@ -1,0 +1,5 @@
+#include "iresearch/function/table/read_csv.hpp"
+#include "iresearch/function/table/system_functions.hpp"
+#include "iresearch/function/table/range.hpp"
+#include "iresearch/function/table/summary.hpp"
+#include "duckdb/function/table/files.hpp"

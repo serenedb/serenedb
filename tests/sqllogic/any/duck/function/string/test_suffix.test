@@ -1,0 +1,228 @@
+show-column-names false
+
+# description: Suffix test
+
+# Short string (4bytes)
+query
+SELECT suffix('abcd', 'd')
+----
+t
+
+query
+SELECT suffix('abcd', 'cd')
+----
+t
+
+query
+SELECT suffix('abcd', 'bcd')
+----
+t
+
+query
+SELECT suffix('abcd', 'abcd')
+----
+t
+
+query
+SELECT suffix('abcd', 'X')
+----
+f
+
+# Medium string (8bytes)
+query
+SELECT suffix('abcdefgh', 'h')
+----
+t
+
+query
+SELECT suffix('abcdefgh', 'gh')
+----
+t
+
+query
+SELECT suffix('abcdefgh', 'fgh')
+----
+t
+
+query
+SELECT suffix('abcdefgh', 'efgh')
+----
+t
+
+query
+SELECT suffix('abcdefgh', 'defgh')
+----
+t
+
+query
+SELECT suffix('abcdefgh', 'X')
+----
+f
+
+query
+SELECT suffix('abcdefgh', 'abcdefgh')
+----
+t
+
+# Long string (> 15bytes)
+query
+SELECT suffix('abcdefghijklmnopqrstuvwxyz', 'z')
+----
+t
+
+query
+SELECT suffix('abcdefghijklmnopqrstuvwxyz', 'yz')
+----
+t
+
+query
+SELECT suffix('abcdefghijklmnopqrstuvwxyz', 'xyz')
+----
+t
+
+query
+SELECT suffix('abcdefghijklmnopqrstuvwxyz', 'wxyz')
+----
+t
+
+query
+SELECT suffix('abcdefghijklmnopqrstuvwxyz', 'vwxyz')
+----
+t
+
+query
+SELECT suffix('abcdefghijklmnopqrstuvwxyz', 'X')
+----
+f
+
+query
+SELECT suffix('abcdefghijklmnopqrstuvwxyz', 'defghijklmnopqrstuvwxyz')
+----
+t
+
+# Empty string and suffix
+query
+SELECT suffix('', 'aaa')
+----
+f
+
+query
+SELECT suffix('aaa', '')
+----
+t
+
+# NULL string and suffix
+query
+SELECT suffix(NULL, 'aaa')
+----
+NULL
+
+query
+SELECT suffix('aaa', NULL)
+----
+NULL
+
+query
+SELECT suffix(NULL, NULL)
+----
+NULL
+
+# Suffix test with UTF8
+# inverse "átomo" (atom)
+query
+SELECT suffix('omotá', 'á')
+----
+t
+
+query
+SELECT suffix('omotá', 'á')
+----
+t
+
+query
+SELECT suffix('omotá', 'a')
+----
+f
+
+# inverse "olá mundo" (hello world)
+query
+SELECT suffix('mundo olá', 'olá')
+----
+t
+
+query
+SELECT suffix('mundo olá', 'olá')
+----
+t
+
+query
+SELECT suffix('mundo olá', 'mundo olá')
+----
+t
+
+query
+SELECT suffix('mundo olá', 'ola')
+----
+f
+
+# eftñ
+query
+SELECT suffix('eftñ', 'ñ')
+----
+t
+
+query
+SELECT suffix('ñeft', 'ñeft')
+----
+t
+
+query
+SELECT suffix('ñeft', 'neft')
+----
+f
+
+# two ñ three ₡ four 🦆 end
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', '🦆 end')
+----
+t
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', '🦆 end')
+----
+t
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', 'three ₡ four 🦆 end')
+----
+t
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', 'three ₡ four 🦆 end')
+----
+t
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', 'two ñ three ₡ four 🦆 end')
+----
+t
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', 'two ñ three ₡ four 🦆 end')
+----
+t
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', 'two ñ three ₡ four 🦆 end')
+----
+t
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', 'two n three ₡ four 🦆 end')
+----
+f
+
+query
+SELECT suffix('two ñ three ₡ four 🦆 end', 'XXXtwo ñ three ₡ four 🦆 end')
+----
+f

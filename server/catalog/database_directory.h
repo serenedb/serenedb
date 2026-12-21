@@ -23,10 +23,12 @@
 #include <absl/functional/any_invocable.h>
 
 #include <atomic>
-#include <duckdb/common/file_system.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "server/utils/lockfile.h"
 
@@ -52,7 +54,11 @@ bool HoldsFiles(duckdb::FileSystem& fs, const std::string& directory);
 void RemoveStorage(std::string store, absl::AnyInvocable<bool()> remove_files);
 
 void ClaimLocation(const std::string& location);
-void ReleaseLocation(std::string location);
+void ReleaseLocation(std::string location, duckdb::idx_t tablespace);
+bool Releasing(duckdb::idx_t tablespace);
+bool AddDroppedStores(const irs::containers::FlatHashSet<std::string>& live,
+                      std::vector<std::string>& stores);
+void ReleaseDroppedLocations();
 
 struct LockedOwner {
   std::string path;

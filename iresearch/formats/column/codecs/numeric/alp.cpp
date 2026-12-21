@@ -28,19 +28,18 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/exception.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/planner/filter/zonemap_checker.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/numeric_stats.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/exception.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/planner/filter/zonemap_checker.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/numeric_stats.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -570,15 +569,10 @@ void Decompress(duckdb::const_data_ptr_t for_encoded, T* output, idx_t count,
                   factor * fraction;
     }
   } else {
-    ABSL_CACHELINE_ALIGNED uint64_t for_decoded[kVectorSize] = {};
-    if (bit_width) {
-      duckdb::BitpackingPrimitives::UnPackBuffer<uint64_t>(
-        reinterpret_cast<duckdb::data_ptr_t>(for_decoded), for_encoded, count,
-        bit_width);
-    }
-    for (idx_t i = 0; i < count; ++i) {
-      for_decoded[i] += frame_of_reference;
-    }
+    ABSL_CACHELINE_ALIGNED uint64_t for_decoded[kVectorSize];
+    duckdb::BitpackingPrimitives::UnPackBufferWithFrame<uint64_t>(
+      reinterpret_cast<duckdb::data_ptr_t>(for_decoded), for_encoded, count,
+      bit_width, frame_of_reference);
     for (idx_t i = 0; i < count; ++i) {
       const auto encoded_integer = static_cast<int64_t>(for_decoded[i]);
       output[i] = DecodeValue<T>(encoded_integer, encoding_indices);
@@ -1009,7 +1003,7 @@ struct AlpScanState final : SegmentScanState {
   alp::SegmentLayout layout;
   idx_t total_value_count = 0;
   std::unique_ptr<VectorState> vector_state;
-  duckdb::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
+  std::unique_ptr<duckdb::BaseStatistics> filter_group_stats;
 };
 
 template<typename T>

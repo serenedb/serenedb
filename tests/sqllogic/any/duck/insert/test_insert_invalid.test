@@ -1,0 +1,50 @@
+show-column-names false
+
+# description: Test invalid INSERT INTO statements
+
+statement ok
+CREATE TABLE strings(i STRING)
+
+statement ok
+INSERT INTO strings VALUES ('�(')
+
+statement ok
+SELECT * FROM strings WHERE i = '�('
+
+# Test insert with too few or too many cols
+statement ok
+CREATE TABLE a(i integer, j integer)
+
+statement ok
+INSERT INTO a VALUES (1, 2)
+
+# scalar inserts
+statement error
+INSERT INTO a VALUES (1)
+----
+<REGEX>:.*table "a" has 2 columns.*
+
+
+statement error
+INSERT INTO a VALUES (1,2,3)
+----
+<REGEX>:.*table "a" has 2 columns.*
+
+
+statement error
+INSERT INTO a VALUES (1,2),(3)
+----
+<REGEX>:.*must all be the same length.*
+
+
+statement error
+INSERT INTO a VALUES (1,2),(3,4,5)
+----
+<REGEX>:.*must all be the same length.*
+
+
+# also with queries
+statement error
+INSERT INTO a SELECT 42
+----
+<REGEX>:.*table "a" has 2 columns.*

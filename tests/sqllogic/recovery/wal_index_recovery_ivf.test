@@ -3,7 +3,7 @@ control substitution on
 # WAL recovery for IVF vector columns.
 #
 # IVF vectors live in the cs (ARRAY<FLOAT,N> typed column) for exact
-# rerank, with per-segment centroids in the .idx footer and cluster
+# rerank, with per-segment centroids in .idx and .seg and cluster
 # postings in the term dictionary. On a crash before the iresearch
 # commit, the vectors only exist in the RocksDB WAL slice; WAL recovery
 # must re-feed the cs writer so the next commit produces a segment whose

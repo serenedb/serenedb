@@ -599,6 +599,8 @@ public:
 	static void InitializePrefixExpressionTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static arena_ptr<TransformResultValue> FinalizePrefixExpressionTrampoline(PEGTransformer &transformer,
 	                                                                          GeneratedTransformProcess &process);
+	static arena_ptr<TransformResultValue> FinalizePrefixedCustomExpressionTrampoline(PEGTransformer &transformer,
+	                                                                                  GeneratedTransformProcess &process);
 	static void InitializeOverClauseTrampoline(PEGTransformer &transformer, GeneratedTransformProcess &process);
 	static arena_ptr<TransformResultValue> FinalizeOverClauseTrampoline(PEGTransformer &transformer,
 	                                                                    GeneratedTransformProcess &process);

@@ -2124,6 +2124,7 @@ PEGTransformerFactory::FinalizePrefixedCustomExpressionTrampoline(PEGTransformer
 	return transformer.MakeResult<std::unique_ptr<ParsedExpression>>(
 	    FinalizePrefixOperators(transformer, process, true));
 }
+
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformAnonymousParameter(PEGTransformer &transformer) {
 	// AnonymousParameter <- '?'
 	auto expr = std::make_unique<ParameterExpression>();

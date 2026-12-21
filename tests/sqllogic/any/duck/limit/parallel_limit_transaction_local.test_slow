@@ -1,9 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 
 # description: Test correct behavior of parallel limit in the presence of transaction-local data
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -22,41 +20,27 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO integers SELECT * FROM range(5000000, 10000000) tbl(i);
 
-query rowsort
-SELECT * FROM integers LIMIT 5
+# Count both ranges before and after rollback to check visibility independently of storage order.
+query
+SELECT count(*) FILTER (WHERE i < 5000000), count(*) FILTER (WHERE i >= 5000000) FROM integers
 ----
-0
-1
-2
-3
-4
+5000000	5000000
 
+# Exactly five rows match across committed and local data, independent of which segment is read first.
 query rowsort
-SELECT * FROM integers WHERE i>5978321 OR i=334 LIMIT 5
+SELECT * FROM integers WHERE i>9999995 OR i=334 LIMIT 5
 ----
 334
-5978322
-5978323
-5978324
-5978325
+9999996
+9999997
+9999998
+9999999
 
-query rowsort
-SELECT * FROM integers WHERE i>5978321 LIMIT 5
-----
-5978322
-5978323
-5978324
-5978325
-5978326
-
-query rowsort
-SELECT * FROM integers WHERE i>8978321 LIMIT 5
-----
-8978322
-8978323
-8978324
-8978325
-8978326
+# The original order-sensitive LIMIT checks still run in duck/limit/parallel_limit_tables.test_slow.
+# Search-table scans can return a later segment first even with preserve_insertion_order enabled.
+mode skip https://github.com/serenedb/serenedb/issues/2105
+include parallel_limit_transaction_local.inc
+mode unskip
 
 # IN-clause (semi join)
 query rowsort
@@ -67,22 +51,13 @@ SELECT * FROM integers WHERE i IN (SELECT * FROM other_table)
 8779793
 948247
 
-query rowsort
-(SELECT * FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT * FROM integers WHERE i>8978321 LIMIT 5)
-----
-1978322
-1978323
-1978324
-1978325
-1978326
-8978322
-8978323
-8978324
-8978325
-8978326
-
 statement ok
 DROP TABLE integers
 
 statement ok
 ROLLBACK
+
+query
+SELECT count(*) FILTER (WHERE i < 5000000), count(*) FILTER (WHERE i >= 5000000) FROM integers
+----
+5000000	0

@@ -1,0 +1,70 @@
+show-column-names false
+
+# DuckDB can check the original storage order while SereneDB search tables are blocked on #2105.
+# Each include shares its exact LIMIT expectations with the matching range view or transaction test.
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+PRAGMA threads=8
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(10000000) tbl(i);
+
+include ../any/limit/test_parallel_limit.inc
+
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE integers AS SELECT i, [i, i + 1, i + 2] AS k, {'i': i} AS l FROM range(1000000) tbl(i);
+
+include ../any/limit/test_parallel_limit_nested.inc
+
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE integers AS SELECT i, case when i%2=0 then [i, NULL, i + 2] else [NULL, i + 1, NULL] end AS k, {'i': case when i%2=0 then null else i end} AS l FROM range(1000000) tbl(i);
+
+include ../any/limit/test_parallel_limit_nested_null.inc
+
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE integers AS SELECT i, CASE WHEN i%2=0 THEN NULL ELSE i END AS k FROM range(10000000) tbl(i);
+
+include ../any/limit/test_parallel_limit_nulls.inc
+
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE integers AS SELECT i, CONCAT('quackquack', i) AS k FROM range(10000000) tbl(i);
+
+include ../any/limit/test_parallel_limit_strings.inc
+
+statement ok
+DROP TABLE integers
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM range(5000000) tbl(i);
+
+statement ok
+BEGIN TRANSACTION
+
+statement ok
+INSERT INTO integers SELECT * FROM range(5000000, 10000000) tbl(i);
+
+include ../any/limit/parallel_limit_transaction_local.inc
+
+statement ok
+DROP TABLE integers
+
+statement ok
+ROLLBACK
+
+# Rolling back the transactional DROP restores the original table.
+statement ok
+DROP TABLE integers

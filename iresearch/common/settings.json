@@ -205,14 +205,6 @@
         "is_debug": true
     },
     {
-        "name": "debug_checkpoint_abort",
-        "description": "Trigger an abort while checkpointing.",
-        "type": "ENUM<CheckpointAbort>",
-        "default_scope": "global",
-        "default_value": "NONE",
-        "is_debug": true
-    },
-    {
         "name": "debug_delta_only_variant_encoding_enabled",
         "description": "Enables the Parquet reader to identify a Variant structurally.",
         "type": "BOOLEAN",
@@ -236,14 +228,6 @@
         "default_value": "true",
         "is_debug": true,
         "struct": "EnableCachingOperatorsSetting"
-    },
-    {
-        "name": "debug_force_commit_failure",
-        "description": "Force transaction commit to fail after the undo buffer has been committed. Can be used for testing commit error recovery.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "is_debug": true
     },
     {
         "name": "debug_force_external",
@@ -278,14 +262,6 @@
         "custom_implementation": true,
         "is_debug": true,
         "struct": "ForceVariantShredding"
-    },
-    {
-        "name": "debug_local_file_system_delay_ms",
-        "description": "Time to sleep before local file system open/read/write operations.",
-        "type": "UBIGINT",
-        "scope": "global",
-        "default_value": "0",
-        "is_debug": true
     },
     {
         "name": "debug_order_verification",

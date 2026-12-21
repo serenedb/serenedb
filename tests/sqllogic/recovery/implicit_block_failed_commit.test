@@ -4,26 +4,23 @@
 # used to throw "no transaction active" from inside the error handler, which
 # ended the session task silently and left the client waiting forever. The
 # client gets the commit error instead, and the connection stays usable.
-#
-# debug_force_commit_failure is process-global, so this lives in the recovery
-# tree.
 
 statement ok
 CREATE TABLE ifc (a INTEGER);
 
 statement ok
-SET debug_force_commit_failure = true;
+SET sdb_faults = 'force_commit_failure';
 
 connection victim
 statement error
 INSERT INTO ifc VALUES (1); COMMIT
 ----
-db error: ERROR: Failed to commit: Forced commit failure (debug_force_commit_failure)
+db error: ERROR: Failed to commit: Forced commit failure
 
 
 connection default
 statement ok
-SET debug_force_commit_failure = false;
+SET sdb_faults = '-force_commit_failure';
 
 
 connection victim

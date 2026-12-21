@@ -14,7 +14,6 @@
 #include "iresearch/common/enums/access_mode.hpp"
 #include "iresearch/common/enums/arrow_format_version.hpp"
 #include "iresearch/common/enums/cache_validation_mode.hpp"
-#include "iresearch/common/enums/checkpoint_abort.hpp"
 #include "iresearch/common/enums/compression_type.hpp"
 #include "iresearch/common/enums/debug_order_verification.hpp"
 #include "iresearch/common/enums/debug_progress_verification.hpp"

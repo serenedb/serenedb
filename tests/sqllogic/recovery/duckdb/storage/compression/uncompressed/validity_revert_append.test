@@ -16,7 +16,7 @@ statement ok
 INSERT INTO word_aligned SELECT CASE WHEN x % 3 = 0 THEN NULL ELSE x END FROM range(128) r(x);
 
 statement ok
-SET debug_force_commit_failure=true;
+SET sdb_faults = 'force_commit_failure';
 
 statement ok
 BEGIN
@@ -31,7 +31,7 @@ statement error Forced commit failure
 COMMIT
 
 statement ok
-SET debug_force_commit_failure=false;
+SET sdb_faults = '-force_commit_failure';
 
 statement ok
 INSERT INTO inside_word SELECT x FROM range(1000) r(x);

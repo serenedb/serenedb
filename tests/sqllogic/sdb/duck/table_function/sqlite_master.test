@@ -1,3 +1,7 @@
+# SereneDB removed the SQLite catalog aliases in serenedb/serenedb#3427.
+# Its catalogs expose schema-qualified SQL, and pg_class supplies the relation kind,
+# name and file identifier that sqlite_master reported alongside each definition.
+
 show-column-names false
 
 statement ok

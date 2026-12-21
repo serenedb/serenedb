@@ -1,3 +1,6 @@
+# SereneDB removed sqlite_master in serenedb/serenedb#3427. The replacement catalog
+# includes the public schema in generated SQL. Quoting must still round-trip each name.
+
 show-column-names false
 
 # simple quotes

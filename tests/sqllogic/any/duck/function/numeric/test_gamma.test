@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Test gamma function
 
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = false;
 
@@ -118,17 +119,28 @@ SELECT lgamma('asdf')
 <REGEX>:.*Could not convert string.*
 
 
+onlyif duckdb
 statement ok
 RESET ieee_floating_point_ops;
 
 # IEEE behavior returns NAN/INF instead of errors when enabled
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = true;
 
+onlyif duckdb
 query
 SELECT gamma(0::DOUBLE), gamma(-1::DOUBLE), lgamma(0::DOUBLE), lgamma(-1::DOUBLE);
 ----
 Infinity	NaN	Infinity	Infinity
 
+skipif duckdb
+statement error
+SELECT gamma(0::DOUBLE), gamma(-1::DOUBLE), lgamma(0::DOUBLE), lgamma(-1::DOUBLE);
+----
+db error: ERROR: cannot take gamma of zero
+
+
+onlyif duckdb
 statement ok
 RESET ieee_floating_point_ops;

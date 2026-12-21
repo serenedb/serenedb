@@ -186,6 +186,7 @@ AREAS = [
      "DuckDB's deprecated lambda arrow (`->`): serened's lambdas take the `lambda` keyword only"),
     ("settings/deprecated_settings.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
     ("settings/setting_profiling_mode.test", "drop", "DuckDB's deprecated settings, which serened doesn't have"),
+    ("settings/setting_order.test", "drop", "DuckDB's default_order setting, which serened doesn't have"),
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),
@@ -255,6 +256,8 @@ AREAS = [
      "serened's `user` is the session's role, as PostgreSQL's is"),
     ("parser/unreserved_keyword_casing.test", "sdb",
      "serened folds an unquoted name to lower case, as PostgreSQL does"),
+    ("transactions/statement-preprocessor/invalidation_policy_is_respected_by_preprocessor.test", "drop",
+     "DuckDB's transaction invalidation policies: serened aborts a transaction on any error, as PostgreSQL does"),
     ("transactions/conflict_drop_then_delete.test", "sdb",
      "serened fails a write to a table that another transaction dropped when the write runs, where DuckDB fails "
      "the COMMIT"),
@@ -731,6 +734,8 @@ AREAS = [
     ("pivot/test_unpivot.test", "sdb", "serened folds an unquoted name to lower case, as PostgreSQL does"),
     ("sample/system_sample_rows_across_files.test", "sdb",
      "serened's `SYSTEM` sample of skewed files returns all the rows asked for, where DuckDB's returns one"),
+    ("timezone/disable_timestamptz_casts.test", "drop",
+     "DuckDB's disable_timestamptz_casts setting, which serened doesn't have"),
     ("timezone/test_icu_calendar_systems.test", "sdb",
      "serened's text drops the seconds of a local mean time offset (serenedb/serenedb#1965)"),
     ("timezone/timestamptz_text_zones.test", "sdb",
@@ -888,6 +893,8 @@ TEST_CONFIGS = re.compile(
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
     r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode|"
+    r"enable_view_dependencies|enable_macro_dependencies|"
+    r"default_transaction_invalidation_policy|current_transaction_invalidation_policy|"
     r"(?:debug_)?force_mbedtls_unsafe)\b[^;]*;?\s*$",
     re.I | re.S)
 SERENED_DUCKDB = ROOT / "iresearch"

@@ -123,19 +123,15 @@ SELECT *,variant_typeof(v3),variant_typeof(v5."slash\key"."🦆") FROM literals;
 ----
 "hello"	NULL	7	12.34	"a\\\\x27b"	{"slash\\\\key":{"🦆":12.34}}	{"quoted'key":[1,"x",null]}	{7,"\\"x\\""}	(7)	{7}	DECIMAL(9, 2)	DECIMAL(9, 2)
 
-# serened's division by zero fails unless ieee_floating_point_ops is on, as its docs say
-statement ok
-SET ieee_floating_point_ops = true;
-
 foreach floating_type FLOAT DOUBLE
 
 query
 WITH zeros AS MATERIALIZED (
     SELECT '-0.0'::${floating_type}::VARIANT v
 )
-SELECT 1.0/v::DOUBLE FROM zeros;
+SELECT signbit(v::DOUBLE) FROM zeros;
 ----
--Infinity
+t
 
 endloop
 

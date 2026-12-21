@@ -294,9 +294,6 @@ statement ok
 DROP TABLE srt_default;
 
 statement ok
-SET SESSION default_order = 'DESC';
-
-statement ok
 SET SESSION default_null_order = 'NULLS_FIRST_ON_ASC_LAST_ON_DESC';
 
 statement ok
@@ -305,16 +302,13 @@ CREATE TABLE srt_session (a INTEGER, b INTEGER, c INTEGER)
   WITH (compaction_interval = 0);
 
 statement ok
-RESET SESSION default_order;
-
-statement ok
 RESET SESSION default_null_order;
 
 query
 SELECT split_part(sql, ' WITH', 1) AS definition FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'srt_session';
 ----
 definition
-CREATE TABLE public.srt_session(a INTEGER, b INTEGER, c INTEGER) SORTED BY (a DESC NULLS LAST, b ASC NULLS FIRST, c DESC NULLS FIRST)
+CREATE TABLE public.srt_session(a INTEGER, b INTEGER, c INTEGER) SORTED BY (a ASC NULLS FIRST, b ASC NULLS FIRST, c ASC NULLS FIRST)
 
 statement ok
 INSERT INTO srt_session VALUES (1, 1, 1), (NULL, 2, 1), (2, NULL, 1), (2, 1, NULL), (2, 1, 2), (NULL, NULL, 1);
@@ -326,12 +320,12 @@ query
 SELECT a, b, c FROM srt_session ORDER BY rowid;
 ----
 a	b	c
+NULL	NULL	1
+NULL	2	1
+1	1	1
 2	NULL	1
 2	1	NULL
 2	1	2
-1	1	1
-NULL	NULL	1
-NULL	2	1
 
 statement ok
 DROP TABLE srt_session;

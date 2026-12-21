@@ -875,7 +875,7 @@ Even where a feature is supported, SereneDB intentionally diverges from PostgreS
 
 ### Floating-Point Arithmetic
 
-A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range, such as `exp(1000)`, or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. [`SET ieee_floating_point_ops = true`](../settings.md#ieee-floating-point-operation-semantics) makes a division by zero return `Infinity`, `NaN` or `-Infinity` instead. In SereneDB:
+A division by zero raises a `Division by zero` error with SQLSTATE `22012`, as in PostgreSQL, `'NaN'::float8 / 0` is `NaN`, and operations involving infinity values follow the [IEEE Standard for Floating-Point Arithmetic (IEEE 754)](https://en.wikipedia.org/wiki/IEEE_754) on both engines. `exp` and `power` raise `value out of range: overflow` or `underflow` when a finite argument gives a result beyond the double range, such as `exp(1000)`, or one that rounds to zero, as PostgreSQL does. One case differs: `+`, `-`, `*` and `/` on floats return `Infinity` when the result overflows, where PostgreSQL raises the overflow error. In SereneDB:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_001" />
 
@@ -886,8 +886,6 @@ On an attached PostgreSQL:
 Mathematical functions raise PostgreSQL's errors for an argument outside their domain, such as `ln(0)` or `sqrt(-1)`:
 
 <SqlLogicTest id="sql/dialect/postgresql_compatibility/example_017" />
-
-With `ieee_floating_point_ops` on, an argument outside the domain gives `NaN` or `±Infinity` instead, and `exp(1000)` gives `Infinity`.
 
 ### Integer Division Operator (`//`)
 

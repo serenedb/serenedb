@@ -15,10 +15,18 @@ CREATE VIEW v0(c0) AS SELECT 1 FROM t0;
 statement error ORDER BY non-integer literal has no effect
 SELECT * FROM v0 ORDER BY 'a';
 
+onlyif duckdb
 statement ok
 SET order_by_non_integer_literal=true
 
+onlyif duckdb
 query
 SELECT * FROM v0 ORDER BY 'a';
 ----
 1
+
+skipif duckdb
+statement error
+SELECT * FROM v0 ORDER BY 'a';
+----
+db error: ERROR: ORDER BY non-integer literal has no effect.

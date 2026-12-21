@@ -9,7 +9,6 @@
 #include "iresearch/common/vector_operations/unary_executor.hpp"
 #include "iresearch/core_functions/scalar/math_functions.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 
@@ -18,28 +17,6 @@
 #include <type_traits>
 
 namespace duckdb {
-
-template <class ERROR_OP, class IEEE_OP>
-static std::unique_ptr<FunctionData> BindIEEEFloatingUnary(BindScalarFunctionInput &input) {
-	auto &bound_function = input.GetBoundFunction();
-	if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
-		bound_function.SetFunctionCallback(ScalarFunction::UnaryFunction<double, double, IEEE_OP>);
-	} else {
-		bound_function.SetFunctionCallback(ScalarFunction::UnaryFunction<double, double, ERROR_OP>);
-	}
-	return nullptr;
-}
-
-template <class ERROR_OP, class IEEE_OP>
-static std::unique_ptr<FunctionData> BindIEEEFloatingBinary(BindScalarFunctionInput &input) {
-	auto &bound_function = input.GetBoundFunction();
-	if (Settings::Get<IeeeFloatingPointOpsSetting>(input.GetClientContext())) {
-		bound_function.SetFunctionCallback(ScalarFunction::BinaryFunction<double, double, double, IEEE_OP>);
-	} else {
-		bound_function.SetFunctionCallback(ScalarFunction::BinaryFunction<double, double, double, ERROR_OP>);
-	}
-	return nullptr;
-}
 
 // Names the unary argument "x", shared by most math functions/operators in this file.
 static ScalarFunction NameXArgument(ScalarFunction fun, const LogicalType &type) {
@@ -1249,18 +1226,11 @@ struct ExpOperator {
 	}
 };
 
-struct IEEEExpOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA left) {
-		return std::exp(left);
-	}
-};
-
 } // namespace
 
 ScalarFunction ExpFun::GetFunction() {
 	auto func = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<ExpOperator, IEEEExpOperator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, ExpOperator>),
 	    LogicalType::DOUBLE);
 	func.SetFallible();
 	func.SetUnaryArgProperties(ArgProperties().NonDecreasing());
@@ -1292,13 +1262,6 @@ struct PowOperator {
 			}
 		}
 		return result;
-	}
-};
-
-struct IEEEPowOperator {
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA base, TB exponent) {
-		return std::pow(base, exponent);
 	}
 };
 
@@ -1361,7 +1324,7 @@ std::unique_ptr<BaseStatistics> PropagatePowStats(ClientContext &context, Functi
 
 } // namespace
 ScalarFunction PowOperatorFun::GetFunction() {
-	ScalarFunction function({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingBinary<PowOperator, IEEEPowOperator>);
+	ScalarFunction function({}, LogicalType::DOUBLE, ScalarFunction::BinaryFunction<double, double, double, PowOperator>);
 	function.GetSignature().AddParameter("x", LogicalType::DOUBLE).AddParameter("y", LogicalType::DOUBLE);
 	function.SetStatisticsCallback(PropagatePowStats);
 	function.SetFallible();
@@ -1382,17 +1345,11 @@ struct SqrtOperator {
 	}
 };
 
-struct IEEESqrtOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return std::sqrt(input);
-	}
-};
 } // namespace
 
 ScalarFunction SqrtFun::GetFunction() {
 	auto function = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<SqrtOperator, IEEESqrtOperator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, SqrtOperator>),
 	    LogicalType::DOUBLE);
 	function.SetFallible();
 	function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
@@ -1439,17 +1396,10 @@ struct LnOperator {
 	}
 };
 
-struct IEEELnOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return std::log(input);
-	}
-};
-
 } // namespace
 ScalarFunction LnFun::GetFunction() {
 	auto function = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<LnOperator, IEEELnOperator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, LnOperator>),
 	    LogicalType::DOUBLE);
 	function.SetFallible();
 	function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
@@ -1474,18 +1424,11 @@ struct Log10Operator {
 	}
 };
 
-struct IEEELog10Operator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return std::log10(input);
-	}
-};
-
 } // namespace
 
 ScalarFunction Log10Fun::GetFunction() {
 	auto function = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<Log10Operator, IEEELog10Operator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, Log10Operator>),
 	    LogicalType::DOUBLE);
 	function.SetFallible();
 	function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
@@ -1508,26 +1451,18 @@ struct LogBaseOperator {
 	}
 };
 
-struct IEEELogBaseOperator {
-	template <class TA, class TB, class TR>
-	static inline TR Operation(TA b, TB x) {
-		return IEEELog10Operator::Operation<TB, TR>(x) / IEEELog10Operator::Operation<TA, TR>(b);
-	}
-};
-
 } // namespace
 
 ScalarFunctionSet LogFun::GetFunctions() {
 	ScalarFunctionSet funcs;
 	auto log10 = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<Log10Operator, IEEELog10Operator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, Log10Operator>),
 	    LogicalType::DOUBLE);
 	// single-argument log is base-10: non-decreasing. the two-arg log(base, x) is only
 	// monotone in x for a fixed base, and decreasing for base < 1, so it is left unannotated.
 	log10.SetUnaryArgProperties(ArgProperties().NonDecreasing());
 	funcs.AddFunction(std::move(log10));
-	ScalarFunction log_base({}, LogicalType::DOUBLE, nullptr,
-	                        BindIEEEFloatingBinary<LogBaseOperator, IEEELogBaseOperator>);
+	ScalarFunction log_base({}, LogicalType::DOUBLE, ScalarFunction::BinaryFunction<double, double, double, LogBaseOperator>);
 	log_base.GetSignature().AddParameter("b", LogicalType::DOUBLE).AddParameter("x", LogicalType::DOUBLE);
 	funcs.AddFunction(log_base);
 	funcs.SetFallible();
@@ -1551,17 +1486,11 @@ struct Log2Operator {
 	}
 };
 
-struct IEEELog2Operator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return std::log2(input);
-	}
-};
 } // namespace
 
 ScalarFunction Log2Fun::GetFunction() {
 	auto function = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<Log2Operator, IEEELog2Operator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, Log2Operator>),
 	    LogicalType::DOUBLE);
 	function.SetFallible();
 	function.SetUnaryArgProperties(ArgProperties().NonDecreasing());
@@ -1809,8 +1738,7 @@ struct SinOperator {
 
 ScalarFunction SinFun::GetFunction() {
 	auto function =
-	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-	                                 BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<SinOperator>, SinOperator>),
+	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, NoInfiniteDoubleWrapper<SinOperator>>),
 	                  LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;
@@ -1830,8 +1758,7 @@ struct CosOperator {
 
 ScalarFunction CosFun::GetFunction() {
 	auto function =
-	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-	                                 BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<CosOperator>, CosOperator>),
+	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, NoInfiniteDoubleWrapper<CosOperator>>),
 	                  LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;
@@ -1851,8 +1778,7 @@ struct TanOperator {
 
 ScalarFunction TanFun::GetFunction() {
 	auto function =
-	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-	                                 BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<TanOperator>, TanOperator>),
+	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, NoInfiniteDoubleWrapper<TanOperator>>),
 	                  LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;
@@ -1872,18 +1798,11 @@ struct ASinOperator {
 	}
 };
 
-struct IEEEASinOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return (double)std::asin(input);
-	}
-};
 } // namespace
 
 ScalarFunction AsinFun::GetFunction() {
 	auto function =
-	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-	                                 BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<ASinOperator>, IEEEASinOperator>),
+	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, NoInfiniteDoubleWrapper<ASinOperator>>),
 	                  LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;
@@ -1941,17 +1860,10 @@ struct ACos {
 	}
 };
 
-struct IEEEACos {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return (double)std::acos(input);
-	}
-};
 } // namespace
 
 ScalarFunction AcosFun::GetFunction() {
-	auto function = NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-	                                             BindIEEEFloatingUnary<NoInfiniteDoubleWrapper<ACos>, IEEEACos>),
+	auto function = NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, NoInfiniteDoubleWrapper<ACos>>),
 	                              LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;
@@ -2073,17 +1985,11 @@ struct AtanhOperator {
 	}
 };
 
-struct IEEEAtanhOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return (double)std::atanh(input);
-	}
-};
 } // namespace
 
 ScalarFunction AtanhFun::GetFunction() {
 	auto function = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<AtanhOperator, IEEEAtanhOperator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, AtanhOperator>),
 	    LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;
@@ -2119,8 +2025,7 @@ struct CotOperator {
 } // namespace
 ScalarFunction CotFun::GetFunction() {
 	auto function =
-	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, nullptr,
-	                                 BindIEEEFloatingUnary<NoInfiniteNoZeroDoubleWrapper<CotOperator>, CotOperator>),
+	    NameXArgument(ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, NoInfiniteNoZeroDoubleWrapper<CotOperator>>),
 	                  LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;
@@ -2140,17 +2045,11 @@ struct GammaOperator {
 	}
 };
 
-struct IEEEGammaOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return std::tgamma(input);
-	}
-};
 } // namespace
 
 ScalarFunction GammaFun::GetFunction() {
 	auto func = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<GammaOperator, IEEEGammaOperator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, GammaOperator>),
 	    LogicalType::DOUBLE);
 	func.SetFallible();
 	return func;
@@ -2170,17 +2069,11 @@ struct LogGammaOperator {
 	}
 };
 
-struct IEEELogGammaOperator {
-	template <class TA, class TR>
-	static inline TR Operation(TA input) {
-		return std::lgamma(input);
-	}
-};
 } // namespace
 
 ScalarFunction LogGammaFun::GetFunction() {
 	auto function = NameXArgument(
-	    ScalarFunction({}, LogicalType::DOUBLE, nullptr, BindIEEEFloatingUnary<LogGammaOperator, IEEELogGammaOperator>),
+	    ScalarFunction({}, LogicalType::DOUBLE, ScalarFunction::UnaryFunction<double, double, LogGammaOperator>),
 	    LogicalType::DOUBLE);
 	function.SetFallible();
 	return function;

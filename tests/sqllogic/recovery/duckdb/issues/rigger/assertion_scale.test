@@ -7,9 +7,6 @@ statement ok
 BEGIN TRANSACTION;
 
 statement ok
-SET current_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
-
-statement ok
 CREATE TABLE t0(c0 DOUBLE, c1 DOUBLE);;
 
 statement ok
@@ -19,13 +16,6 @@ statement error ORDER BY non-integer literal has no effect
 CREATE VIEW v0(c0, c1) AS SELECT 888938716, '' FROM t0 GROUP BY t0.rowid, t0.rowid, t0.c1 ORDER BY 0.9507538105182436 OFFSET 686929302;
 
 # the binder error aborts the transaction all the same (https://github.com/serenedb/serenedb/issues/3574)
-statement error
-SET order_by_non_integer_literal=true
-----
-db error: ERROR: current transaction is aborted, commands ignored until end of transaction block
-
-
-# as above
 statement error
 CREATE VIEW v0(c0, c1) AS SELECT 888938716, '' FROM t0 GROUP BY t0.rowid, t0.rowid, t0.c1 ORDER BY 0.9507538105182436 OFFSET 686929302;
 ----

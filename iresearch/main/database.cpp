@@ -59,7 +59,7 @@ DBConfig::DBConfig() {
 DBConfig::~DBConfig() {
 }
 
-DatabaseInstance::DatabaseInstance() : db_validity(*this, ValidChecker::Scope::DATABASE) {
+DatabaseInstance::DatabaseInstance() {
 	config.is_user_config = false;
 }
 
@@ -722,20 +722,12 @@ SettingLookupResult DatabaseInstance::TryGetCurrentSetting(const Identifier &key
 	return db_config.TryGetCurrentSetting(key, result);
 }
 
-ValidChecker &DatabaseInstance::GetValidChecker() {
-	return db_validity;
-}
-
 LogManager &DatabaseInstance::GetLogManager() const {
 	return *log_manager;
 }
 
 MetricsManager &DatabaseInstance::GetMetricsManager() {
 	return *metrics_manager;
-}
-
-ValidChecker &ValidChecker::Get(DatabaseInstance &db) {
-	return db.GetValidChecker();
 }
 
 } // namespace duckdb

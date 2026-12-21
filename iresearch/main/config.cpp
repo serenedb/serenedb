@@ -565,11 +565,8 @@ optional_idx DBConfig::ParseMemoryLimitSlurm(const std::string &arg) {
 	return actual_limit;
 }
 
-OrderType DBConfig::ResolveOrder(ClientContext &context, OrderType order_type) const {
-	if (order_type != OrderType::ORDER_DEFAULT) {
-		return order_type;
-	}
-	return Settings::Get<DefaultOrderSetting>(context);
+OrderType DBConfig::ResolveOrder(OrderType order_type) {
+	return order_type == OrderType::ORDER_DEFAULT ? OrderType::ASCENDING : order_type;
 }
 
 SettingLookupResult DBConfig::TryGetCurrentUserSetting(idx_t setting_index, Value &result) const {

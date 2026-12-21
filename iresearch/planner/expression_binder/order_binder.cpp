@@ -60,16 +60,7 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 		if (!constant.GetLiteral().TryGetInt64(order_value)) {
 			// non-integral expression
 			// ORDER BY <constant> has no effect
-			// this is disabled by default (matching Postgres) - but we can control this with a setting
-			auto order_by_non_integer_literal =
-			    Settings::Get<OrderByNonIntegerLiteralSetting>(binders[0].get().context);
-			if (!order_by_non_integer_literal) {
-				throw BinderException(expr,
-				                      "%s non-integer literal has no effect.\n* SET "
-				                      "order_by_non_integer_literal=true to allow this behavior.",
-				                      query_component);
-			}
-			break;
+			throw BinderException(expr, "%s non-integer literal has no effect.", query_component);
 		}
 		// INTEGER constant: we use the integer as an index into the select list (e.g. ORDER BY 1)
 		return static_cast<idx_t>(order_value <= 0 ? NumericLimits<int64_t>::Maximum() : order_value - 1);

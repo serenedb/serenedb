@@ -182,7 +182,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 				if (star.ExcludeList().empty() && star.ReplaceList().empty() && !star.Expression()) {
 					// ORDER BY ALL
 					// replace the order list with the all elements in the SELECT list
-					auto order_type = config.ResolveOrder(context, order.orders[0].type);
+					auto order_type = config.ResolveOrder(order.orders[0].type);
 					auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
 					auto constant_expr = std::make_unique<BoundConstantExpression>(Value("ALL"));
 					bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
@@ -200,7 +200,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 				    absl::EqualsIgnoreCase(colref.ColumnNames()[0].GetIdentifierName(), "all")) {
 					auto matching = bind_context.GetMatchingBindings("all");
 					if (matching.empty()) {
-						auto order_type = config.ResolveOrder(context, order.orders[0].type);
+						auto order_type = config.ResolveOrder(order.orders[0].type);
 						auto null_order = config.ResolveNullOrder(context, order_type, order.orders[0].null_order);
 						auto constant_expr = std::make_unique<BoundConstantExpression>(Value("ALL"));
 						bound_order->orders.emplace_back(order_type, null_order, std::move(constant_expr));
@@ -229,7 +229,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 					std::vector<std::unique_ptr<ParsedExpression>> sort_key_parameters;
 					for (auto &order_node : order.orders) {
 						sort_key_parameters.push_back(std::move(order_node.expression));
-						auto type = config.ResolveOrder(context, order_node.type);
+						auto type = config.ResolveOrder(order_node.type);
 						auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
 						sort_key_parameters.push_back(ConstantExpression::String(
 						    absl::StrCat(magic_enum::enum_name(type), " ", magic_enum::enum_name(null_order))));
@@ -245,7 +245,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 				std::vector<std::unique_ptr<ParsedExpression>> order_list;
 				order_binders[0].get().ExpandStarExpression(std::move(order_node.expression), order_list);
 
-				auto type = config.ResolveOrder(context, order_node.type);
+				auto type = config.ResolveOrder(order_node.type);
 				auto null_order = config.ResolveNullOrder(context, type, order_node.null_order);
 				for (auto &order_expr : order_list) {
 					auto bound_expr = BindOrderExpression(order_binder, std::move(order_expr));

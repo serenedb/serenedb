@@ -199,7 +199,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 
 			auto &config = DBConfig::GetConfig(context);
 			const auto &order = aggr.OrderBy()->orders[0];
-			const auto sense = config.ResolveOrder(context, order.type);
+			const auto sense = config.ResolveOrder(order.type);
 			negate_fractions = (sense == OrderType::DESCENDING);
 		}
 	}
@@ -221,14 +221,9 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 			if (order.expression->GetExpressionType() == ExpressionType::VALUE_CONSTANT) {
 				auto &const_expr = order.expression->Cast<ConstantExpression>();
 				if (const_expr.GetLiteral().kind != LiteralKind::INTEGER) {
-					auto order_by_non_integer_literal = Settings::Get<OrderByNonIntegerLiteralSetting>(context);
-					if (!order_by_non_integer_literal) {
-						throw BinderException(
-						    *order.expression,
-						    "ORDER BY non-integer literal has no effect.\n* SET order_by_non_integer_literal=true to "
-						    "allow this behavior.\n\nPerhaps you misplaced ORDER BY; ORDER BY must appear "
-						    "after all regular arguments of the aggregate.");
-					}
+					throw BinderException(*order.expression,
+					                      "ORDER BY non-integer literal has no effect.\n\nPerhaps you misplaced ORDER BY; "
+					                      "ORDER BY must appear after all regular arguments of the aggregate.");
 				}
 			}
 			bound_orders.push_back(BindChild(order.expression, 0, error));
@@ -285,7 +280,7 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 			auto &order = aggr.OrderByMutable()->orders[order_idx];
 			auto order_expr = std::move(bound_orders[order_idx]);
 			PushCollation(context, order_expr, order_expr->GetReturnType());
-			const auto sense = config.ResolveOrder(context, order.type);
+			const auto sense = config.ResolveOrder(order.type);
 			const auto null_order = config.ResolveNullOrder(context, sense, order.null_order);
 			order_bys->orders.emplace_back(sense, null_order, std::move(order_expr));
 		}

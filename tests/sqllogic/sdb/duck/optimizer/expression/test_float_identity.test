@@ -33,11 +33,6 @@ EXPLAIN SELECT x / 1 FROM floats;
 ----
 logical_opt	<REGEX>:.*Expressions: x // 1.*
 
-foreach ieee true false
-
-statement ok
-SET ieee_floating_point_ops=${ieee};
-
 query
 SELECT bool_and((x / 1) IS NOT DISTINCT FROM x), bool_and(signbit(x / 1) = signbit(x)) FILTER (WHERE x = 0) FROM floats;
 ----
@@ -55,11 +50,6 @@ SELECT 1 / x FROM floats WHERE x = 2;
 0.5
 
 endloop
-
-endloop
-
-statement ok
-RESET ieee_floating_point_ops;
 
 foreach type TINYINT UTINYINT SMALLINT USMALLINT INTEGER UINTEGER
 

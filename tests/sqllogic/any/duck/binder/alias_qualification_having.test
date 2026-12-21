@@ -23,7 +23,7 @@ ORDER BY y;
 4	0	3
 5	1	4
 
-# integer_division = true is serened's default: `/` between two integers truncates, as in PostgreSQL
+onlyif duckdb
 statement ok
 SET integer_division = true;
 

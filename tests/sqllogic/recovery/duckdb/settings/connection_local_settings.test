@@ -6,26 +6,12 @@ control comparemode duckdb
 statement ok
 CREATE TABLE tbl AS FROM (VALUES (1), (2), (3), (NULL)) t(i)
 
-# global settings: ASC NULLS FIRST
-statement ok
-SET default_order = 'ASCENDING';
-
 statement ok
 SET default_null_order = 'NULLS FIRST';
-
-# con1: DESC NULLS FIRST
-connection con1
-statement ok
-SET SESSION default_order = 'DESCENDING';
 
 connection con1
 statement ok
 SET SESSION default_null_order = 'NULLS FIRST';
-
-# con2: ASC NULLS LAST
-connection con2
-statement ok
-SET SESSION default_order = 'ASCENDING'
 
 connection con2
 statement ok
@@ -44,9 +30,9 @@ query
 SELECT * FROM tbl ORDER BY i
 ----
 NULL
-3
-2
 1
+2
+3
 
 connection con2
 query

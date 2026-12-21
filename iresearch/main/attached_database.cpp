@@ -75,14 +75,10 @@ AttachOptions::AttachOptions(const irs::containers::NodeHashMap<std::string, Val
 //===--------------------------------------------------------------------===//
 // Attached Database
 //===--------------------------------------------------------------------===//
-ValidChecker &ValidChecker::Get(AttachedDatabase &db) {
-	return db.GetValidChecker();
-}
-
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type)
     : CatalogEntry(CatalogType::DATABASE_ENTRY,
                    Identifier(type == AttachedDatabaseType::SYSTEM_DATABASE ? SYSTEM_CATALOG : TEMP_CATALOG), 0),
-      db(db), validity(db, ValidChecker::Scope::DATABASE), type(type), opened_read_only(false) {
+      db(db), type(type), opened_read_only(false) {
 	D_ASSERT(type == AttachedDatabaseType::TEMP_DATABASE || type == AttachedDatabaseType::SYSTEM_DATABASE);
 	internal = true;
 	auto &create_internal_catalog = DBConfig::GetConfig(db).create_internal_catalog;
@@ -99,8 +95,7 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType ty
 
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Identifier name_p, AttachOptions &options)
     : CatalogEntry(CatalogType::DATABASE_ENTRY, std::move(name_p), DatabaseManager::Get(db).NextOid()), db(db),
-      validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
-      parent_catalog(&catalog_p) {
+      opened_read_only(options.access_mode == AccessMode::READ_ONLY), parent_catalog(&catalog_p) {
 	SetAccessMode(options.access_mode);
 	visibility = options.visibility;
 	owner = options.owner;
@@ -115,8 +110,8 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Ide
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, StorageExtension &storage_extension_p,
                                    ClientContext &context, Identifier name_p, AttachInfo &info, AttachOptions &options)
     : CatalogEntry(CatalogType::DATABASE_ENTRY, std::move(name_p), DatabaseManager::Get(db).NextOid()), db(db),
-      validity(db, ValidChecker::Scope::DATABASE), opened_read_only(options.access_mode == AccessMode::READ_ONLY),
-      parent_catalog(&catalog_p), storage_extension(&storage_extension_p) {
+      opened_read_only(options.access_mode == AccessMode::READ_ONLY), parent_catalog(&catalog_p),
+      storage_extension(&storage_extension_p) {
 	SetAccessMode(options.access_mode);
 	visibility = options.visibility;
 	owner = options.owner;

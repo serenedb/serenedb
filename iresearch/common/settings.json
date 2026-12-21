@@ -161,30 +161,11 @@
         "context": "user"
     },
     {
-        "name": "copy_csv_header_default",
-        "description": "Whether COPY ... TO a CSV file writes a header line when HEADER is not specified",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "csv_sniff_rows_per_file",
         "description": "How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.",
         "type": "UBIGINT",
         "default_scope": "local",
         "default_value": "2048"
-    },
-    {
-        "name": "current_transaction_invalidation_policy",
-        "description": "Which types of exceptions invalidate the database for the current transaction.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "custom_implementation": true,
-        "default_value": "STANDARD_POLICY",
-        "on_callbacks": [
-            "set"
-        ]
     },
     {
         "name": "custom_user_agent",
@@ -428,31 +409,11 @@
         "context": "user"
     },
     {
-        "name": "default_order",
-        "description": "The order type used when none is specified (ASC or DESC).",
-        "type": "ENUM<OrderType>",
-        "default_value": "ASCENDING",
-        "default_scope": "global",
-        "custom_implementation": [
-            "set"
-        ],
-        "rebind": true,
-        "context": "user"
-    },
-    {
         "name": "default_secret_storage",
         "description": "Allows switching the default storage for secrets.",
         "type": "VARCHAR",
         "scope": "global",
         "custom_implementation": true
-    },
-    {
-        "name": "default_transaction_invalidation_policy",
-        "description": "When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.",
-        "type": "ENUM<TransactionInvalidationPolicy>",
-        "default_scope": "global",
-        "default_value": "ALL_ERRORS_INVALIDATE_TRANSACTION",
-        "context": "user"
     },
     {
         "name": "default_transaction_isolation",
@@ -479,24 +440,6 @@
         "type": "ENUM<DialectCompatibilityMode>",
         "default_scope": "local",
         "default_value": "NONE",
-        "context": "user"
-    },
-    {
-        "name": "disable_database_invalidation",
-        "description": "Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "default_value": "false",
-        "on_callbacks": [
-            "set"
-        ]
-    },
-    {
-        "name": "disable_timestamptz_casts",
-        "description": "Disable casting from timestamp to timestamptz.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
         "context": "user"
     },
     {
@@ -574,13 +517,6 @@
         "custom_implementation": true
     },
     {
-        "name": "enable_macro_dependencies",
-        "description": "Enables created MACROs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
-    },
-    {
         "name": "enable_optimizer",
         "description": "Whether the query optimizer is enabled.",
         "type": "BOOLEAN",
@@ -613,13 +549,6 @@
         "type": "BOOLEAN",
         "scope": "local",
         "custom_implementation": true
-    },
-    {
-        "name": "enable_view_dependencies",
-        "description": "Enable created VIEWs to create dependencies on the referenced objects, such as tables.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false"
     },
     {
         "name": "enabled_log_types",
@@ -807,32 +736,8 @@
         "superuser_read": true
     },
     {
-        "name": "ieee_floating_point_ops",
-        "description": "Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "true",
-        "context": "user"
-    },
-    {
         "name": "ignore_unknown_crs",
         "description": "Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
-        "name": "immediate_transaction_mode",
-        "description": "Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.",
-        "type": "BOOLEAN",
-        "default_scope": "global",
-        "default_value": "false",
-        "context": "user"
-    },
-    {
-        "name": "integer_division",
-        "description": "Whether or not the / operator defaults to integer division, or to floating point division.",
         "type": "BOOLEAN",
         "default_scope": "local",
         "default_value": "false",
@@ -960,14 +865,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "context": "user"
-    },
-    {
-        "name": "order_by_non_integer_literal",
-        "description": "Allow ordering by non-integer literals. Ordering by such literals has no effect. Enabling this relaxes the check to a silent no-op instead of a binder error.",
-        "type": "BOOLEAN",
-        "default_scope": "local",
-        "default_value": "false",
         "context": "user"
     },
     {

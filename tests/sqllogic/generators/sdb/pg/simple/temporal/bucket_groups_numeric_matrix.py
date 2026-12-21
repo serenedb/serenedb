@@ -75,8 +75,6 @@ diff(t, "num", [named(table, expr, table) for table, exprs in NUMERIC.items() fo
 diff(t, "dt", [named("dt", expr, "num") for expr in DATES], "compressed_materialization", ["shape", "k", "c", "s"])
 t.query("SELECT count(*) AS c, count(b) AS nn FROM (SELECT TRY(x // 0) AS b, count(*) AS c FROM num GROUP BY 1);",
         ["c", "nn"])
-t.statement("SET ieee_floating_point_ops = true;")
-t.query("SELECT count(*) AS c FROM (SELECT floor(d / 0) AS b, count(*) AS c FROM num GROUP BY 1);", ["c"])
-t.statement("RESET ieee_floating_point_ops;")
+t.query("SELECT count(*) AS c FROM (SELECT floor(TRY(d / 0)) AS b, count(*) AS c FROM num GROUP BY 1);", ["c"])
 
 t.write()

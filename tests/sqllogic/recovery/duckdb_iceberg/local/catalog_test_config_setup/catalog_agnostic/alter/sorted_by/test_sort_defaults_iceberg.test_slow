@@ -23,13 +23,10 @@ statement ok
 DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.sort_defaults;
 
 statement ok
-SET default_order = 'DESC';
-
-statement ok
 SET default_null_order = 'NULLS_FIRST_ON_ASC_LAST_ON_DESC';
 
 statement ok
-CREATE TABLE my_datalake.default_${__DATABASE__}.sort_defaults SORTED BY (a) AS FROM (VALUES (1), (NULL), (3), (2)) v(a);
+CREATE TABLE my_datalake.default_${__DATABASE__}.sort_defaults SORTED BY (a DESC) AS FROM (VALUES (1), (NULL), (3), (2)) v(a);
 
 query
 SELECT f.direction, f."null-order"
@@ -132,9 +129,6 @@ desc	nulls-last
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.sort_defaults;
-
-statement ok
-RESET default_order;
 
 statement ok
 RESET default_null_order;

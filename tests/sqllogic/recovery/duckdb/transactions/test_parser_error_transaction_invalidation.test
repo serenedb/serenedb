@@ -1,10 +1,6 @@
 show-column-names false
 control comparemode duckdb
 
-# Explicitly set the policy, in case defaults change
-statement ok
-SET current_transaction_invalidation_policy='ALL_ERRORS_INVALIDATE_TRANSACTION';
-
 statement ok
 create table audit(i int);
 

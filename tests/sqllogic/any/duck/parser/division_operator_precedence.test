@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test division operator precedence
 
-# integer_division = true is serened's default: `/` between two integers truncates, as in PostgreSQL
+onlyif duckdb
 statement ok
 SET integer_division = true;
 

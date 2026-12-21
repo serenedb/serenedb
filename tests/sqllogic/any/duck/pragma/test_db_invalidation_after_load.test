@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Test trying to disable database invalidation after opening the database.
 
+onlyif duckdb
 statement error
 SET disable_database_invalidation=true;
 ----

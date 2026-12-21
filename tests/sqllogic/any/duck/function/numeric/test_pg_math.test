@@ -4,6 +4,7 @@ show-column-names false
 
 # see https://www.postgresql.org/docs/10/functions-math.html
 
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = false;
 
@@ -189,5 +190,6 @@ select log(2, -1)
 <REGEX>:.*cannot take logarithm.*
 
 
+onlyif duckdb
 statement ok
 RESET ieee_floating_point_ops;

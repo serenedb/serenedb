@@ -26,6 +26,7 @@
 namespace duckdb {
 class ClientContext;
 class PEGTransformerFactory;
+class ListMatcher;
 class ParseResultAllocator;
 class Matcher;
 class MatcherAllocator;
@@ -379,6 +380,7 @@ struct ChainEdgeSet {
 struct ChainEdges {
 	ChainEdgeSet prefixes;
 	ChainEdgeSet suffixes;
+	std::vector<std::reference_wrapper<const ListMatcher>> levels;
 };
 
 enum class MatcherType {
@@ -542,7 +544,8 @@ public:
 
 private:
 	void ComputeAfterWordSets(const std::vector<idx_t> &parent_begin, const std::vector<idx_t> &parents);
-	optional_ptr<const ChainEdges> ComputeChainEdges(Matcher &matcher, const GrammarLiteralTable &table);
+	static optional_ptr<ListMatcher> NestedChainLevel(Matcher &core, ChainEdgeSet &other_alternatives);
+	optional_ptr<const ChainEdges> ComputeChainEdges(ListMatcher &list, const GrammarLiteralTable &table);
 
 private:
 	std::vector<std::unique_ptr<Matcher>> matchers;

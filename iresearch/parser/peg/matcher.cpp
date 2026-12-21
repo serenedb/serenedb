@@ -228,39 +228,78 @@ void MatcherAllocator::ComputeFirstSets(const GrammarLiteralTable &table) {
 		if (matcher.Type() != MatcherType::LIST || !matcher.Cast<ListMatcher>().chain_core.IsValid()) {
 			continue;
 		}
-		auto &list = matcher.Cast<ListMatcher>();
-		auto &core = list.matchers[list.chain_core.GetIndex()].get();
-		if (core.Type() == MatcherType::LIST && core.HasBuiltInMatch() && !core.IsPackratMemoized()) {
-			auto &nested = core.Cast<ListMatcher>();
-			if (nested.chain_core.IsValid() && !nested.suppress_suggestions) {
-				list.nested_chain_level = nested;
-			}
-		}
-		ComputeChainEdges(matcher, table);
+		ComputeChainEdges(matcher.Cast<ListMatcher>(), table);
 	}
 }
 
-optional_ptr<const ChainEdges> MatcherAllocator::ComputeChainEdges(Matcher &matcher, const GrammarLiteralTable &table) {
+static optional_ptr<ListMatcher> AsChainLevel(Matcher &matcher) {
+	if (matcher.Type() != MatcherType::LIST || !matcher.HasBuiltInMatch() || matcher.IsPackratMemoized()) {
+		return nullptr;
+	}
 	auto &list = matcher.Cast<ListMatcher>();
+	if (!list.chain_core.IsValid() || list.suppress_suggestions) {
+		return nullptr;
+	}
+	return list;
+}
+
+optional_ptr<ListMatcher> MatcherAllocator::NestedChainLevel(Matcher &core, ChainEdgeSet &other_alternatives) {
+	if (core.Type() != MatcherType::CHOICE) {
+		return AsChainLevel(core);
+	}
+	if (!core.HasBuiltInMatch() || !core.IsCollapsible() || core.IsPackratMemoized()) {
+		return nullptr;
+	}
+	auto starts_with_symbol = [](const Matcher &alternative) {
+		return alternative.first_set_table && !(alternative.first_set.token_classes & ~MatcherTokenClass::OPERATOR);
+	};
+	auto &alternatives = core.Cast<ChoiceMatcher>().matchers;
+	optional_ptr<ListMatcher> nested;
+	auto nested_starts_with_symbol = true;
+	for (auto &entry : alternatives) {
+		auto &alternative = entry.get();
+		auto symbol = starts_with_symbol(alternative);
+		if (symbol && nested) {
+			continue;
+		}
+		if (!symbol && !nested_starts_with_symbol) {
+			return nullptr;
+		}
+		nested = AsChainLevel(alternative);
+		nested_starts_with_symbol = symbol;
+		if (!symbol && !nested) {
+			return nullptr;
+		}
+	}
+	if (!nested) {
+		return nullptr;
+	}
+	for (auto &entry : alternatives) {
+		if (&entry.get() != nested.get()) {
+			other_alternatives.empty = false;
+			other_alternatives.first.MergeChanged(entry.get().first_set);
+		}
+	}
+	return nested;
+}
+
+optional_ptr<const ChainEdges> MatcherAllocator::ComputeChainEdges(ListMatcher &list, const GrammarLiteralTable &table) {
 	if (list.chain_edges) {
 		return list.chain_edges;
 	}
-	auto &core = list.matchers[list.chain_core.GetIndex()].get();
-	if (core.Type() != MatcherType::LIST || !core.HasBuiltInMatch()) {
+	auto edges = std::make_unique<ChainEdges>();
+	auto nested = NestedChainLevel(list.matchers[list.chain_core.GetIndex()].get(), edges->prefixes);
+	if (!nested) {
 		return nullptr;
 	}
-	auto &nested = core.Cast<ListMatcher>();
-	if (!nested.chain_core.IsValid() || nested.suppress_suggestions) {
-		return nullptr;
-	}
-	auto add_edges = [](ChainEdges &edges, const ListMatcher &level) {
+	auto add_level = [&](const ListMatcher &level) {
 		auto core_index = level.chain_core.GetIndex();
 		for (idx_t i = 0; i < level.matchers.size(); i++) {
 			if (i == core_index) {
 				continue;
 			}
 			auto &edge = level.matchers[i].get().Cast<OptionalMatcher>().GetChildMatcher();
-			auto &edge_set = i < core_index ? edges.prefixes : edges.suffixes;
+			auto &edge_set = i < core_index ? edges->prefixes : edges->suffixes;
 			edge_set.empty = false;
 			if (!edge.first_set_table) {
 				edge_set.first.any_token = true;
@@ -271,20 +310,22 @@ optional_ptr<const ChainEdges> MatcherAllocator::ComputeChainEdges(Matcher &matc
 				edge_set.words_check_follow = edge_set.words_check_follow && edge.checks_after_word;
 			}
 		}
+		edges->levels.push_back(level);
 	};
 	auto merge_edges = [](ChainEdgeSet &edge_set, const ChainEdgeSet &nested_set) {
 		edge_set.empty = edge_set.empty && nested_set.empty;
 		edge_set.first.MergeChanged(nested_set.first);
 		edge_set.words_check_follow = edge_set.words_check_follow && nested_set.words_check_follow;
 	};
-	auto edges = std::make_unique<ChainEdges>();
-	add_edges(*edges, list);
-	auto nested_edges = ComputeChainEdges(nested, table);
+	auto nested_edges = ComputeChainEdges(*nested, table);
+	edges->levels.reserve(1 + (nested_edges ? nested_edges->levels.size() : 1));
+	add_level(list);
 	if (nested_edges) {
 		merge_edges(edges->prefixes, nested_edges->prefixes);
 		merge_edges(edges->suffixes, nested_edges->suffixes);
+		edges->levels.insert(edges->levels.end(), nested_edges->levels.begin(), nested_edges->levels.end());
 	} else {
-		add_edges(*edges, nested);
+		add_level(*nested);
 	}
 	edges->prefixes.table = table;
 	edges->suffixes.table = table;

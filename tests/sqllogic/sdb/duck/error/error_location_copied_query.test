@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: A statement that binds a copy of its query raises the error of the query; test_pgwire_raw checks where it points

@@ -8,7 +8,7 @@ statement ok
 COMMENT ON TABLE esc_t IS E'first line\nsecond line';
 
 query
-SELECT comment = 'first line' || chr(10) || 'second line' AS decoded FROM sdb_tables() WHERE table_name = 'esc_t';
+SELECT comment = 'first line' || chr(10) || 'second line' AS decoded FROM sdb_tables() WHERE database_name = current_database() AND table_name = 'esc_t';
 ----
 decoded
 t
@@ -17,7 +17,7 @@ statement ok
 COMMENT ON COLUMN esc_t.a IS E'tab\there';
 
 query
-SELECT comment = 'tab' || chr(9) || 'here' AS decoded FROM sdb_columns() WHERE table_name = 'esc_t' AND column_name = 'a';
+SELECT comment = 'tab' || chr(9) || 'here' AS decoded FROM sdb_columns() WHERE database_name = current_database() AND table_name = 'esc_t' AND column_name = 'a';
 ----
 decoded
 t

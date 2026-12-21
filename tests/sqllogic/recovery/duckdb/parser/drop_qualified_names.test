@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: DROP TABLE and DROP MACRO TABLE accept schema- and catalog-qualified names
 
 statement ok
@@ -25,6 +22,7 @@ DROP MACRO TABLE s.tm;
 query
 SELECT * FROM tm();
 ----
+x
 2
 
 statement ok
@@ -39,6 +37,7 @@ DROP MACRO TABLE "public"."tm";
 query
 SELECT count(*) FROM sdb_functions() WHERE function_name = 'tm';
 ----
+count
 0
 
 statement ok

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: ANY and ALL of an ARRAY(SELECT ...) compare against the elements of the list
 
 statement ok
@@ -12,60 +9,71 @@ CREATE TABLE allowed AS SELECT * FROM (VALUES ('a'), ('b')) t(y);
 query
 SELECT 'a' = ANY(ARRAY(SELECT y FROM allowed));
 ----
-true
+?column?
+t
 
 query
 SELECT x, x = ANY(ARRAY(SELECT y FROM allowed)) FROM s ORDER BY x NULLS LAST;
 ----
-a	true
-c	false
+x	?column?
+a	t
+c	f
 NULL	NULL
 
 query
 SELECT x FROM s WHERE x = ANY(ARRAY(SELECT y FROM allowed ORDER BY y));
 ----
+x
 a
 
 query
 SELECT 'a' <> ALL(ARRAY(SELECT y FROM allowed));
 ----
-false
+?column?
+f
 
 query
 SELECT 3 > ALL(ARRAY(SELECT * FROM range(3)));
 ----
-true
+?column?
+t
 
 # an empty ARRAY(...) contains no matching element
 query
 SELECT 1 = ANY(ARRAY(SELECT * FROM range(0)));
 ----
-false
+?column?
+f
 
 # ANY of a subquery still compares against its rows
 query
 SELECT 'a' = ANY(SELECT y FROM allowed);
 ----
-true
+?column?
+t
 
 # a parenthesized subquery is still a subquery
 query
 SELECT 'a' = ANY((SELECT y FROM allowed));
 ----
-true
+?column?
+t
 
 query
 SELECT 'b' <> ALL(SELECT y FROM allowed);
 ----
-false
+?column?
+f
 
 query
 SELECT 'c' = ANY(SELECT y FROM allowed UNION ALL SELECT 'c');
 ----
-true
+?column?
+t
 
 # ANY of a list compares against its elements
 query
 SELECT 'b' = ANY(['a', 'b']);
 ----
-true
+?column?
+t

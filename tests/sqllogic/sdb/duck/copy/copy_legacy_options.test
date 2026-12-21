@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: COPY ... [USING] DELIMITERS, the form from before PostgreSQL 7.3, is a syntax error: the DELIMITER option sets the delimiter
@@ -24,6 +21,7 @@ COPY t FROM '${__TEST_DIR__}/plus.csv' (DELIMITER '+', HEADER true);
 query rowsort
 SELECT * FROM t
 ----
+a	b	c
 1	2	3
 1	2	3
 
@@ -37,6 +35,7 @@ COPY t TO '${__TEST_DIR__}/out.csv' (DELIMITER '^', HEADER true);
 query rowsort
 SELECT * FROM read_csv('${__TEST_DIR__}/out.csv', delim = '|', header = true, columns = {'line': 'VARCHAR'})
 ----
+line
 1^2^3
 1^2^3
 
@@ -52,6 +51,7 @@ COPY t FROM '${__TEST_DIR__}/out.csv' (DELIMITER '^', HEADER true);
 query rowsort
 SELECT * FROM t
 ----
+a	b	c
 1	2	3
 1	2	3
 

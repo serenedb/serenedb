@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Statement syntax the PEG grammar accepted by accident is rejected
@@ -27,7 +24,8 @@ CREATE PERSISTENT SECRET p (TYPE http);
 query
 SELECT name, persistent FROM sdb_secrets() WHERE name = 'p';
 ----
-p	true
+name	persistent
+p	t
 
 statement ok
 DROP PERSISTENT SECRET p;
@@ -51,6 +49,7 @@ CREATE RECURSIVE VIEW v(n) AS SELECT 1 UNION ALL SELECT n + 1 FROM v WHERE n < 3
 query
 SELECT count(*) FROM v;
 ----
+count
 3
 
 # PIVOT needs ON, USING or GROUP BY
@@ -66,11 +65,13 @@ PIVOT t;
 query
 PIVOT t USING count(*);
 ----
+count
 3
 
 query
 PIVOT t GROUP BY a ORDER BY a;
 ----
+a
 1
 2
 3
@@ -98,31 +99,37 @@ SELECT a FROM t USING SAMPLE 1 USING SAMPLE 1;
 query
 SELECT count(*) FROM t TABLESAMPLE 2 ROWS;
 ----
+count
 2
 
 query
 SELECT count(*) FROM t WHERE a > 0 USING SAMPLE 1 ROWS;
 ----
+count
 1
 
 query
 SELECT count(*) FROM range(100) TABLESAMPLE 10 ROWS;
 ----
+count
 10
 
 query
 SELECT count(*) FROM (SELECT * FROM range(100)) TABLESAMPLE 10 ROWS;
 ----
+count
 10
 
 query
 SELECT count(*) FROM VALUES (1), (2), (3) v(x) TABLESAMPLE 1 ROWS;
 ----
+count
 1
 
 query
 SELECT count(*) FROM VALUES (1), (2), (3) TABLESAMPLE 2 ROWS;
 ----
+count
 2
 
 # a LATERAL reference cannot be sampled
@@ -135,4 +142,5 @@ SELECT count(*) FROM range(3) t, LATERAL range(t.range) s TABLESAMPLE 1 ROWS;
 query
 SELECT count(*) FROM range(3) t, LATERAL (SELECT t.range) s;
 ----
+count
 3

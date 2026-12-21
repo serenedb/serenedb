@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Deeply nested type expressions bind; only the stack limit bounds their depth
@@ -10,22 +7,26 @@ foreach depth 1 10 100
 query
 FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
 ----
-true
+?column?
+t
 
 query
 FROM query('SELECT (NULL::' || repeat('STRUCT(a ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
 ----
-true
+?column?
+t
 
 query
 FROM query('SELECT (NULL::' || repeat('UNION(u ', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
 ----
-true
+?column?
+t
 
 query
 FROM query('SELECT (NULL::' || repeat('TUPLE(', ${depth}) || 'INTEGER' || repeat(')', ${depth}) || ') IS NULL');
 ----
-true
+?column?
+t
 
 endloop
 
@@ -33,12 +34,14 @@ endloop
 query
 FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, STRUCT(a ', 100) || 'INTEGER[]' || repeat('))', 100) || ') IS NULL');
 ----
-true
+?column?
+t
 
 query
 FROM query('SELECT (NULL::' || repeat('MAP(INTEGER, ', 200) || 'INTEGER' || repeat(')', 200) || ') IS NULL');
 ----
-true
+?column?
+t
 
 # deeper types bind where the stack has room, and fail with the stack error where it has not, as under the sanitizers
 foreach depth 1000 2000
@@ -66,4 +69,5 @@ endloop
 query
 SELECT typeof(NULL::MAP(INTEGER, STRUCT(a UNION(u TUPLE(INTEGER[], VARCHAR))))[]);
 ----
+typeof
 MAP(INTEGER, STRUCT(a UNION(u TUPLE(INTEGER[], VARCHAR))))[]

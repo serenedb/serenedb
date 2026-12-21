@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Only bare-label keywords can be used as a column alias without AS
 
 skipif postgres
@@ -17,30 +14,35 @@ INSERT INTO t VALUES (1, 2), (3, 4);
 query
 SELECT a foo, b type, a name, b value FROM t ORDER BY a;
 ----
+foo	type	name	value
 1	2	1	2
 3	4	3	4
 
 query
 SELECT a first, b last FROM t ORDER BY a;
 ----
+first	last
 1	2
 3	4
 
 query
 SELECT a nulls, b rows, a range FROM t ORDER BY a;
 ----
+nulls	rows	range
 1	2	1
 3	4	3
 
 query
 SELECT typeof(a + b) type FROM t LIMIT 1;
 ----
+type
 INTEGER
 
 # keyword matching is case-insensitive
 query
 SELECT a NAME, b Type FROM t ORDER BY a;
 ----
+name	type
 1	2
 3	4
 
@@ -48,6 +50,7 @@ SELECT a NAME, b Type FROM t ORDER BY a;
 query
 INSERT INTO t VALUES (5, 6) RETURNING a name, b value;
 ----
+name	value
 5	6
 
 statement error
@@ -62,6 +65,7 @@ DELETE FROM t WHERE a = 5;
 query rowsort
 UNPIVOT (SELECT 1 AS x, 2 AS y) ON x key, y INTO NAME col VALUE val;
 ----
+col	val
 key	1
 y	2
 
@@ -80,6 +84,7 @@ INSERT INTO p VALUES ('x', 1), ('y', 2);
 query
 PIVOT p ON k USING sum(a) total;
 ----
+x_total	y_total
 1	2
 
 statement error
@@ -92,11 +97,13 @@ PIVOT p ON k USING sum(a) filter;
 query
 WITH c AS (SELECT a name FROM t) SELECT name FROM c ORDER BY name LIMIT 1;
 ----
+name
 1
 
 query
 SELECT (SELECT 1 name) sub;
 ----
+sub
 1
 
 statement ok
@@ -105,18 +112,21 @@ CREATE MACRO m() AS TABLE SELECT 1 name, 2 type;
 query
 SELECT name, type FROM m();
 ----
+name	type
 1	2
 
 # nested type expressions take bare aliases too
 query
 SELECT [1, 2] list, {'a': 1} struct_val, MAP {1: 2} map_val;
 ----
+list	struct_val	map_val
 {1,2}	(1)	{"(1,2)"}
 
 # a named window after OVER is still a window reference, not an alias
 query
 SELECT sum(a) OVER w total FROM t WINDOW w AS () LIMIT 1;
 ----
+total
 4
 
 # interval units can follow an expression, so they are not bare labels
@@ -235,6 +245,7 @@ SELECT a at FROM t;
 query
 SELECT a AS month, b AS filter, a "over", b "without" FROM t ORDER BY a;
 ----
+month	filter	over	without
 1	2	1	2
 3	4	3	4
 
@@ -246,35 +257,42 @@ SELECT b `without` FROM t;
 query
 SELECT (DATE '2020-01-01' + INTERVAL 1 month)::DATE;
 ----
+date
 2020-02-01
 
 query
 SELECT INTERVAL '1' day;
 ----
+to_days
 1 day
 
 query
 SELECT 'a%' LIKE 'a\%' ESCAPE '\';
 ----
-true
+?column?
+t
 
 query
 SELECT count(*) FILTER (WHERE a > 1) FROM t;
 ----
+count
 1
 
 query
 SELECT sum(a) OVER () FROM t LIMIT 1;
 ----
+sum
 4
 
 query
 SELECT '2020-01-01'::TIMESTAMP WITHOUT TIME ZONE;
 ----
+timestamp
 2020-01-01 00:00:00
 
 query
 SELECT * EXCLUDE (b) FROM t ORDER BY a;
 ----
+a
 1
 3

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Operator chains and nested types 150 levels deep parse and bind: only the stack limit bounds the depth
 
 # chains build expression trees as deep as they are long, without nesting
@@ -36,21 +33,25 @@ FROM query('SELECT ' || repeat('- ', 150) || '1')
 query
 FROM query('SELECT 1' || repeat('::INTEGER', 50))
 ----
+int4
 1
 
 query
 FROM query('SELECT ''a''' || repeat('.lower()', 50))
 ----
+lower
 a
 
 query
 FROM query('SELECT 1 IN (1)' || repeat('::BOOLEAN', 50))
 ----
-true
+bool
+t
 
 query
 FROM query('SELECT length(''a''' || repeat(' || ''a''', 50) || ')')
 ----
+length
 51
 
 # nested types
@@ -69,7 +70,8 @@ db error: ERROR: Expected a single SELECT statement
 query
 FROM query('SELECT x IS NULL FROM (SELECT NULL::' || repeat('STRUCT(a ', 50) || 'INTEGER' || repeat(')', 50) || ' AS x)')
 ----
-true
+?column?
+t
 
 # nesting and chains together
 statement ok
@@ -78,4 +80,5 @@ FROM query('SELECT ' || repeat('abs(', 60) || 'length(''a''' || repeat(' || ''a'
 query
 FROM query('SELECT ' || repeat('abs(', 30) || 'length(''a''' || repeat(' || ''a''', 30) || ')' || repeat(')', 30))
 ----
+abs
 31

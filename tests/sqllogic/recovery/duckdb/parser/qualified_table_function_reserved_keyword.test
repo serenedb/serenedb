@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: A reserved keyword can name a table function after a qualification
 
 statement ok
@@ -25,6 +22,7 @@ query
 FROM g.describe('a') UNION ALL FROM g.summarize('b') UNION ALL FROM g.show('c') UNION ALL FROM g.pivot('d')
 UNION ALL FROM g.unpivot('e') ORDER BY ALL
 ----
+v
 a
 b
 c
@@ -43,4 +41,5 @@ CREATE MACRO db.g.describe(x) AS TABLE SELECT x AS v
 query
 SELECT * FROM db.g.describe('f')
 ----
+v
 f

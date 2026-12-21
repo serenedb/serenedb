@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: SET and RESET of TIME ZONE and SCHEMA accept a scope keyword
 
 statement ok
@@ -9,6 +6,7 @@ SET GLOBAL TIME ZONE 'UTC'
 query
 SELECT current_setting('TimeZone')
 ----
+current_setting
 UTC
 
 statement ok
@@ -17,6 +15,7 @@ SET SESSION TIME ZONE 'Europe/Amsterdam'
 query
 SELECT current_setting('TimeZone')
 ----
+current_setting
 Europe/Amsterdam
 
 # the reset value depends on the machine, so capture what the plain RESET produces
@@ -39,6 +38,7 @@ db error: ERROR: syntax error at or near "ZONE"
 query
 SELECT current_setting('TimeZone') = (SELECT tz FROM default_tz)
 ----
+?column?
 f
 
 statement ok
@@ -50,7 +50,8 @@ RESET TIME ZONE
 query
 SELECT current_setting('TimeZone') = (SELECT tz FROM default_tz)
 ----
-true
+?column?
+t
 
 statement ok
 SET SESSION TIME ZONE DEFAULT
@@ -83,6 +84,7 @@ SET SESSION SCHEMA 's1'
 query
 SELECT current_schema()
 ----
+current_schema
 s1
 
 statement ok
@@ -91,6 +93,7 @@ RESET SESSION SCHEMA
 query
 SELECT current_schema()
 ----
+current_schema
 public
 
 # after a reset the default catalog may differ per test configuration, so use a schema that exists everywhere
@@ -103,6 +106,7 @@ RESET SCHEMA
 query
 SELECT current_schema()
 ----
+current_schema
 public
 
 statement ok

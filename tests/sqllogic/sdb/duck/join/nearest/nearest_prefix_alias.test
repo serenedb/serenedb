@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: NEAREST joins preserve prefix aliases on their right-hand tables
 
 statement ok
@@ -18,12 +15,14 @@ FROM a JOIN p : b APPROX NEAREST 1 BY DISTANCE abs(a.i - p.i);
 query
 SELECT left_i, nearest_i FROM nearest_prefix;
 ----
+left_i	nearest_i
 3	4
 
 query
 SELECT sql LIKE '%APPROX NEAREST 1 BY DISTANCE%' FROM sdb_views() WHERE view_name = 'nearest_prefix';
 ----
-true
+?column?
+t
 
 statement error cannot have two aliases
 SELECT a.i FROM a JOIN p : b AS q APPROX NEAREST 1 BY DISTANCE abs(a.i - q.i);
@@ -31,17 +30,20 @@ SELECT a.i FROM a JOIN p : b AS q APPROX NEAREST 1 BY DISTANCE abs(a.i - q.i);
 query
 SELECT a.i, p.i FROM a JOIN p : (SELECT i FROM b) EXACT NEAREST 1 BY DISTANCE abs(a.i - p.i);
 ----
+i	i
 3	4
 
 query
 SELECT a.i, p.column1 FROM a JOIN p : VALUES (1), (4) NEAREST 1 BY DISTANCE abs(a.i - p.column1);
 ----
+i	column1
 3	4
 
 # The parenthesized join exposes the group alias and hides its inner table names.
 query
 SELECT a.i, p.i FROM a JOIN p : (b CROSS JOIN (SELECT 9 AS j) c) APPROX NEAREST 1 BY DISTANCE abs(a.i - p.i);
 ----
+i	i
 3	4
 
 statement error Referenced table "b" not found
@@ -50,6 +52,7 @@ SELECT b.i FROM a JOIN p : (b CROSS JOIN (SELECT 9 AS j) c) APPROX NEAREST 1 BY 
 query
 SELECT a.i, p FROM a JOIN p : range(1, 5) APPROX NEAREST 1 BY DISTANCE abs(a.i - p);
 ----
+i	p
 3	3
 
 # A zero-percent sample leaves the left row with no right-hand match.
@@ -57,4 +60,5 @@ query
 SELECT count(*), count(p.i) FROM a LEFT JOIN p : (SELECT i FROM b) TABLESAMPLE reservoir(0 PERCENT)
     APPROX NEAREST 1 BY DISTANCE abs(a.i - p.i);
 ----
+count	count
 1	0

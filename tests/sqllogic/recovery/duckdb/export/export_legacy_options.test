@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: EXPORT DATABASE accepts COPY options without parentheses
@@ -17,6 +14,7 @@ EXPORT DATABASE '${__TEST_DIR__}/export_delim' DELIMITER '|'
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim/public_t.csv')
 ----
+replace
 a|b 1|2 |3
 
 statement ok
@@ -25,6 +23,7 @@ EXPORT DATABASE '${__TEST_DIR__}/export_delim_as' DELIMITER AS '|' HEADER
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_delim_as/public_t.csv')
 ----
+replace
 a|b 1|2 |3
 
 statement ok
@@ -33,6 +32,7 @@ EXPORT DATABASE '${__TEST_DIR__}/export_quote' CSV QUOTE '*' FORCE QUOTE *
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_quote/public_t.csv')
 ----
+replace
 a,b *1*,*2* ,*3*
 
 statement ok
@@ -41,6 +41,7 @@ EXPORT DATABASE '${__TEST_DIR__}/export_null' NULL 'nil'
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_null/public_t.csv')
 ----
+replace
 a,b 1,2 nil,3
 
 # the parenthesized form keeps working
@@ -50,6 +51,7 @@ EXPORT DATABASE '${__TEST_DIR__}/export_parens' (FORMAT CSV, DELIMITER ';')
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_parens/public_t.csv')
 ----
+replace
 a;b 1;2 ;3
 
 # options can follow an explicit source database
@@ -68,13 +70,15 @@ EXPORT DATABASE db2 TO '${__TEST_DIR__}/export_source' DELIMITER '|'
 query
 SELECT replace(rtrim(content, chr(10)), chr(10), ' ') FROM read_text('${__TEST_DIR__}/export_source/public_t.csv')
 ----
+replace
 a|b 1|2
 
 # the exported load script carries the option so IMPORT DATABASE can read the files back
 query
 SELECT contains(content, 'delimiter ''|''') FROM read_text('${__TEST_DIR__}/export_delim/load.sql')
 ----
-true
+contains
+t
 
 statement ok
 DROP TABLE t;
@@ -85,6 +89,7 @@ IMPORT DATABASE '${__TEST_DIR__}/export_delim'
 query
 SELECT * FROM t ORDER BY a NULLS LAST
 ----
+a	b
 1	2
 NULL	3
 

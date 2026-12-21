@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: An error raised on a prefix operator in front of another prefix operator names it; test_pgwire_raw checks where it points
 
 statement error

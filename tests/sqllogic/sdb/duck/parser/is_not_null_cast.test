@@ -1,64 +1,73 @@
-show-column-names false
-control comparemode duckdb
-
 # description: A cast after an IS test or IN predicate applies to the whole predicate
 
 query
 SELECT 10 IS NOT NULL::VARCHAR;
 ----
+text
 true
 
 query
 SELECT 10 IS NULL::VARCHAR, typeof(10 IS NULL::VARCHAR);
 ----
+text	typeof
 false	VARCHAR
 
 query
 SELECT 10 NOTNULL::VARCHAR, 10 ISNULL::VARCHAR;
 ----
+text	text
 true	false
 
 query
 SELECT true IS TRUE::VARCHAR, true IS NOT FALSE::VARCHAR, NULL IS UNKNOWN::VARCHAR;
 ----
+text	text	text
 true	true	true
 
 query
 SELECT NULL IS NULL::INT::VARCHAR;
 ----
+text
 1
 
 query
 SELECT 10 IS NOT NULL::INT + 1;
 ----
+?column?
 2
 
 query
 SELECT NOT 10 IS NOT NULL::VARCHAR;
 ----
-false
+?column?
+f
 
 query
 SELECT 1 IN (1, 2)::VARCHAR, typeof(1 IN (1, 2)::VARCHAR);
 ----
+text	typeof
 true	VARCHAR
 
 query
 SELECT 1 NOT IN (1, 2)::INT, 1 IN (1)::INT::VARCHAR::INT;
 ----
+int4	int4
 0	1
 
 query
 SELECT 1 IN (1)::INT IN (1), 1 IN (1) BETWEEN 0 AND 1;
 ----
-true	true
+?column?	?column?
+t	t
 
 query
 SELECT 1 IN (SELECT 1)::INT;
 ----
+int4
 1
 
 query
 SELECT 1 IN (1) IS NULL::INT;
 ----
+int4
 0

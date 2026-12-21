@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Macro parameters are substituted in the expressions of NEAREST joins, PIVOT and MATCH_RECOGNIZE inputs
 
 # temporary macros, since NEAREST BY cannot be written to storage versions before v2.0.0
@@ -12,6 +9,7 @@ CREATE TEMP MACRO m_nearest(x) AS (SELECT t.v FROM (VALUES (0)) q(z) JOIN (VALUE
 query
 SELECT pg_temp.m_nearest(9), pg_temp.m_nearest(2);
 ----
+m_nearest	m_nearest
 10	1
 
 statement ok
@@ -20,6 +18,7 @@ CREATE TEMP MACRO tm_nearest(x) AS TABLE SELECT t.v FROM (VALUES (0)) q(z) JOIN 
 query
 FROM pg_temp.tm_nearest(9);
 ----
+v
 10
 
 # a PIVOT ON expression
@@ -29,11 +28,13 @@ CREATE TEMP MACRO m_pivot(x) AS (SELECT * FROM (PIVOT (SELECT 1 AS k, 2 AS v) ON
 query
 SELECT pg_temp.m_pivot(2);
 ----
+m_pivot
 2
 
 query
 SELECT pg_temp.m_pivot(5);
 ----
+m_pivot
 NULL
 
 # the input of a MATCH_RECOGNIZE
@@ -43,6 +44,7 @@ CREATE TEMP MACRO m_mr(x) AS (SELECT max(c) FROM (SELECT unnest(range(x)) AS v) 
 query
 SELECT pg_temp.m_mr(3), pg_temp.m_mr(5);
 ----
+m_mr	m_mr
 3	5
 
 statement ok
@@ -51,4 +53,5 @@ CREATE TEMP MACRO tm_mr(x) AS TABLE SELECT c FROM (SELECT unnest(range(x)) AS v)
 query
 FROM pg_temp.tm_mr(4);
 ----
+c
 4

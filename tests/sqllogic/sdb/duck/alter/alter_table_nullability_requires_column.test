@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: SET / DROP NOT NULL in ALTER TABLE require a column
 
 statement ok

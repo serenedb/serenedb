@@ -79,7 +79,11 @@ def export_http():
             repeat += ['spaced','random500']
         for suffix, shapes in [('random', ['random500']), ('repeat1', repeat), ('repeat2', repeat)]:
             if (results.out / (tag+suffix+'-pairs.csv')).exists():
-                series.append((tag+suffix, ['worker', tag], shapes))
+                if tag == 'fields':
+                    names = ['feeder','rotated','cycle','missing'] + (['single'] if suffix == 'repeat1' else [])
+                    series.append((tag+suffix, ['worker','cursor',tag], names))
+                else:
+                    series.append((tag+suffix, ['worker', tag], shapes))
     for folder, versions, names in series:
         results.http(folder, versions, names)
         affinity = '0-31' if folder in ('largeclients', 'pendinghttp') else '8-23'
@@ -222,6 +226,11 @@ def export_scan_samples(tag):
             hits = [line.split()[1] for line in report if '::' + symbol + '(' in line]
             assert hits
             samples[symbol + '_self_pct'] = round(sum(float(t.rstrip('%')) for t in hits), 2)
+        lookups = [line.split()[1] for line in report
+                   if 'FlatHashMapPolicy<std::__2::basic_string<char' in line and
+                   'unsigned long>>::iterator' in line and '::find_large<' in line]
+        samples['field_lookup_shown'] = len(lookups)
+        samples['field_lookup_self_pct'] = round(sum(float(t.rstrip('%')) for t in lookups), 2)
         rows.append(samples)
     if rows:
         assert len(rows) == 4

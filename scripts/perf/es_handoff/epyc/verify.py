@@ -63,9 +63,12 @@ def verify(series, comparisons):
     return len(records)
 
 
-def repeat_summary(tag):
+def repeat_summary(tag, base='worker'):
     series_by_case = [("g500", "controls"), ("feeder", "controls"), ("missing", "groups")]
-    if tag == "cursor":
+    if tag == "fields":
+        series_by_case = [("feeder", "http"), ("rotated", "http"),
+                          ("cycle", "short"), ("missing", "short")]
+    elif tag == "cursor":
         series_by_case += [("spaced", "controls"), ("random500", "random")]
     else:
         series_by_case.append(("random500", "interleaved"))
@@ -74,14 +77,14 @@ def repeat_summary(tag):
         series = (first, "random") if first == "interleaved" else (first, "repeat1", "repeat2")
         for suffix in series:
             data = {(int(r["block"]), r["build"]): r for r in load(tag + suffix) if r["size"] == size}
-            pairs.extend((data[i, "worker"], data[i, tag]) for i in range(6))
+            pairs.extend((data[i, base], data[i, tag]) for i in range(6))
         assert len({(r["documents"], r["requests"]) for pair in pairs for r in pair}) == 1
 
         def wall(row):
             return int(row["end_ns"]) - int(row["start_ns"])
 
         rates = [100 * (wall(a) / wall(b) - 1) for a, b in pairs]
-        print(tag, size, f"{median(rates):+.2f}% throughput, {sum(x > 0 for x in rates)}/{len(rates)} faster")
+        print(tag, size, "vs", base, f"{median(rates):+.2f}% throughput, {sum(x > 0 for x in rates)}/{len(rates)} faster")
         for metric in ("cycles", "instructions"):
             change = [100 * (int(b[metric]) / int(a[metric]) - 1) for a, b in pairs]
             print(metric, f"{median(change):+.2f}%")
@@ -157,8 +160,10 @@ if __name__ == "__main__":
     assert tables
     total = sum(verify(name, rows) for name, rows in tables.items())
     print(total, "HTTP runs verified")
-    for tag in ("seek", "gallop", "cursor"):
+    for tag in ("seek", "gallop", "cursor", "fields"):
         if tag + "repeat2" in tables:
             repeat_summary(tag)
+            if tag == "fields":
+                repeat_summary(tag, "cursor")
     verify_scans()
     verify_profiles()

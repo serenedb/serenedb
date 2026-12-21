@@ -21,7 +21,7 @@ The [C++ helper experiment](plans.diff) won one out of six pairs against worker 
 ## Reading the results
 
 * `http.csv` has the median paired throughput change in percent, number of wins, smallest and largest paired changes, and median paired changes in cycles and instructions per document. The two sides also show request count, pooled p99, median documents per second and wall time, end segment count, aggregate server scheduler wait and CPU milliseconds, minimum and maximum idle readings and median user cycles and instructions per document. Pairing uses each block's wall times. The ratio of separate medians can differ.
-* The CSV named after each series contains every accepted run. The larger galloptuned and reservation series use three files apiece. Each file covers two blocks starting at the number in its suffix. Latencies are in nanoseconds. The wall interval runs from the first request start to the last complete response. Pooled p99 uses the zero-based index floor(0.99 n) in the sorted request times. For 96 requests that is the maximum.
+* The CSV named after each series contains every accepted run. The larger galloptuned and reservation series use three files apiece. Each file covers two blocks starting at the number in its suffix. The fieldshttp series uses one file per block. Latencies are in nanoseconds. The wall interval runs from the first request start to the last complete response. Pooled p99 uses the zero-based index floor(0.99 n) in the sorted request times. For 96 requests that is the maximum.
 * `profiles.csv` partitions samples inside that interval, one capture per build and shape. Each phase has a percentage and an estimate of user cycles per document from sample periods. `fallback` counts samples with the grouped path in the stack. The phase estimates and the HTTP counters come from different runs. `micro.csv` reports elapsed time, so a negative percentage is faster. A single sample gives no variance estimate. Returned-ID stride 0 means no matches, 1 means all, 2 means half.
 * `ranges.csv` and `vectors.csv` come from separate instrumented binaries on CPUs 8-15. Range counts cover the `KeyProbe` checks in `FindDuplicateIn`. A document can be checked more than once. A key inside a segment's min/max range can still be absent. At 32 MiB, in-range key and segment pairs per input document fell from 44.07 to 1.05. At 96 MiB they fell from 82.16 to 6.18. Even though the worker run considered more segments, far fewer needed a dictionary search. Both variants allocated the same reply capacity, 1.13 and 1.14 slots per document respectively.
 * For 5,003 deletes the grouped parser ended with 10,004 72-byte action slots, 8,192 delete pointers and a set capacity of 8,191. For one delete followed by 5,002 automatic IDs it stored just one key. The pending prototype would also hash the generated IDs. A 5,003-item replacement retained 204,800 bytes of fast-path reply capacity during retry. The ordinary successful insert skips these grouped structures.
@@ -157,6 +157,37 @@ PYTHONPATH="$PWD/scripts/perf" ES_LOCAL_BASIC=$(printf 'postgres:' | base64) tim
 PYTHONPATH="$PWD/scripts/perf" ES_LOCAL_BASIC=$(printf 'postgres:' | base64) timeout 42 env/bin/python3 "$extra/check-sorted.py" worker cursor
 ```
 
+### Repeated document fields
+
+`fields` extends cursor with 16 pointers per worker into the immutable field map. Each pointer remembers the last mapped field at that position, wrapping after 16 fields. The scan always decodes the JSON key with simdjson and checks the whole name. A different name, a cold slot or an unmapped field goes through the usual lookup. Only entries in the bound schema can be remembered. This avoids keeping a pointer into the parser's reusable string buffer.
+
+`fieldshttp` uses six blocks of four builds, mark, worker, cursor and fields. Each pair gets three runs in either order. The 15 workloads include the two-field HTTP tests, the longer 500-document runs, the 512-request grouped and random workloads, the original generated inputs at 2.7, 19 and 96 MiB and the 256k explicit input. In the rotated workload the five source fields of every 500-document feeder request change order on every row. Each key misses the previous row's slot. The keys, values and action lines stay the same. `fieldsshort` repeats the 64-request replacement, repeated-ID and missing-delete cases with all six permutations of worker, cursor and fields.
+
+`fields-review.csv` and `fields-samples.csv` use the same methodology as the fixed and sampled cursor scans above. The HTTP profiles in `fieldslongprofile` compare worker and fields in both orders. The `micro.csv` comparisons use worker as the baseline.
+
+The fixed 8 MiB spaced scan used 8.50% less time, 8.36% fewer cycles and 7.82% fewer instructions. In two separate profiles the field map's `find_large` used 10.31% and 11.54% of baseline user cycles directly. Neither field-cache profile showed the symbol at the 0.3% display threshold. A zero in `field_lookup_shown` means no matching rows were displayed. The fixed 64 KiB scan took 4.00% less time with compact explicit IDs and 7.73% less with spaced IDs.
+
+`fieldsrepeat1` and `fieldsrepeat2` add two sets of six blocks with all permutations of worker, cursor and fields on the explicit feeder and its rotated version, plus the 64-request repeated ID and missing delete tests. The first repeat also includes 512 single inserts. The verifier combines all 18 pairs for each repeated case.
+
+All 72 adaptive `BulkSource` pairs improved, with 4.17% to 9.73% less elapsed time across the 18 medians. At 8 MiB spaced with eight threads the median was -9.38%. The three generated metadata medians fell between 22.30% and 24.92%. Four metadata medians for explicit or mixed IDs rose by up to 0.59%.
+
+Against worker all 15 longer HTTP medians improved, with 81 wins in 90 pairs. Repeated IDs gained 13.52% and a delete plus 499 generated IDs gained 90.74%, with six wins each. The corresponding pooled p99 changes were 2.986 to 2.978 ms and 3.584 to 2.935 ms. At 96 MiB throughput rose 32.12%, and p99 fell from 1.71 to 1.07 seconds. The 96 MiB gain against mark was 760.12%. Pooled p99 against worker was higher for the explicit feeder, 500 random IDs, 2.7 MiB and the two-field 64 KiB case.
+
+Isolating the cache against cursor, ten longer medians improved and 48 of 90 pairs won. The slower medians were the delete with generated IDs (-2.65%), random IDs (-2.60%), half replacement (-0.87%), 500 generated IDs (-0.78%) and 64 KiB with two fields (-0.45%). Random IDs used 2.51% more cycles and 2.74% more instructions per document. The case with a delete plus generated IDs used 0.41% fewer cycles and 1.57% fewer instructions.
+
+The two concurrent HTTP profiles of repeated IDs measured 14.98% and 14.12% of samples in `PieceTermReader::LookupBatch` with callees on worker and 2.65% and 2.18% on fields. The shared group iterator used 0.73% and 0.69%. With one delete and 499 generated IDs the estimated duplicate-check costs fell from 11,250 and 10,977 cycles per action to 676 and 605.
+
+Across all 18 pairs against worker, the explicit feeder gained 3.16% (14 wins) and the rotating feeder gained 2.00% (12 wins). The short repeated-ID sequence gained 3.18% (12 wins) with p99 down from 4.007 to 3.848 ms. Against cursor the corresponding changes were +2.07%, +1.39% and -2.59%. Short repeated IDs won five times against cursor with p99 up from 3.503 to 3.848 ms. The short replacement test gained 9.35% against worker and 1.77% against cursor in six pairs.
+
+The two negative medians against worker were single writes at -0.29% (three wins in six pairs) and 64-request missing deletes at -0.26% (eight wins in 18 pairs). Their pooled p99 fell from 1.248 to 1.196 ms and 1.868 to 1.834 ms, respectively. Neither executes the repeated document field lookup. The live Elasticsearch 9.6.0 comparison still failed the older baseline with 33 changed differences and eight fixes. All 108 outcomes matched the earlier PR snapshot.
+
+The separate SQL check compared worker, cursor and fields on 16 large inserts. It loads 200,000 keys and deletes 40,000. It checks success, conflicts with the last key, multiple conflicts and duplicates inside a batch, before and after flushing. All results, including the first duplicate reported, agreed on integer and text keys. Each rollback restored a count of 160,000. Run both SQL checks outside the timing window.
+
+```bash
+PYTHONPATH="$PWD/scripts/perf" ES_LOCAL_BASIC=$(printf 'postgres:' | base64) timeout 90 env/bin/python3 "$extra/check-sorted.py" worker fields
+PYTHONPATH="$PWD/scripts/perf" ES_LOCAL_BASIC=$(printf 'postgres:' | base64) timeout 120 env/bin/python3 "$extra/check-partitions.py" cursor fields
+```
+
 ### Repeating the SQL experiments
 
 Use the prepared directory from the previous section. Starting at `fe855fe1`, apply the first four patches in order with `git apply`. Build the server after each step with the worker settings and save it under each name, for example `actions-bin/serened`. The two independent experiments that follow both start from `slots`. Apply `near` followed by `chunk` on one copy and `seek`, `step` and `gallop` on the other. Start lean and cursor from separate copies of gallop. The intermediate builds omit the final tests. The near and seek patches also fix the example marker for embedded docs.
@@ -174,13 +205,14 @@ Use the prepared directory from the previous section. Starting at `fe855fe1`, ap
 | [gallop](gallop.diff) | Narrow forward seeks from the previous dictionary entry |
 | [lean](lean.diff) | Remove reply preallocation from gallop |
 | [cursor](cursor.diff) | Starting from gallop, reuse term positions in sorted segment checks |
+| [fields](fields.diff) | Starting from cursor, remember the last mapped field at each position |
 
 The scripts use CPUs 8-15 for the scan benchmarks. Run them on a quiet host with CPUs 8-23 available and at least 24 GiB free in shared memory. The timer checks host load before and after each HTTP run. For our reserved CPU range the check also reads the active cpuset partition. Omitting `ES_PARTITION` uses the full-host check.
 
 ```bash
 cp "$extra"/{compare-actions,control-actions,fixed-actions,check-idle,export.py,results.py,target-groups,long-profile,random-keys,compare-tuned,generated,compare-reserve} .
-cp "$extra"/scan-review .
-cp "$extra"/{actions,control,groupcontrol,target-groups,long-profile,verify-keys,interleaved,tuned,generated,reservation,direct,scan-http}.py harness/
+cp "$extra"/{scan-review,field-series} .
+cp "$extra"/{actions,control,groupcontrol,target-groups,long-profile,verify-keys,interleaved,tuned,generated,reservation,direct,scan-http,fields,repeat-fields}.py harness/
 git apply "$extra/sql-series.diff"
 taskset -c 8-23 bash compare-actions actions
 taskset -c 8-23 bash control-actions actions
@@ -210,6 +242,8 @@ taskset -c 8-23 bash long-profile cursor
 taskset -c 8-23 bash compare-actions cursor
 taskset -c 8-23 bash compare-tuned cursor
 taskset -c 8-23 bash compare-reserve scan-http
+taskset -c 8-23 bash field-series
+taskset -c 8-23 bash compare-reserve repeat-fields
 env/bin/python3 export.py
 cp "$extra/verify.py" report/
 env/bin/python3 report/verify.py

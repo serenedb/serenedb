@@ -14,6 +14,7 @@ date -Is
 mode=reservation
 if [[ $# -gt 0 ]]; then mode=direct; fi
 if [[ ${1:-} == scan-http ]]; then mode=scan-http; fi
+if [[ ${1:-} == repeat-fields ]]; then mode=repeat-fields; fi
 until bash check-idle "$mode.check"; do sleep 5; done
 while true; do
 	status=0

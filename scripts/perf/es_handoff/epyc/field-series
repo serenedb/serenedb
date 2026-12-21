@@ -1,0 +1,33 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export BASE=worker
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/perf-tools:$P/env/bin:$PATH" PYTHONPATH="$P:$P/harness:$ES_SCRIPTS" LC_ALL=C ES_CPUS=8-15
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+exec 8>.matrix-lock
+flock -n 8
+TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+export TMPDIR
+trap 'rmdir "$TMPDIR" || true' EXIT
+date -Is
+timeout 620 bash run-idle microactions fields >>quiet-microactions-fields.log 2>&1
+function run_field_case() {
+	local name=$1 status=0
+	shift
+	until bash check-idle "$name.check"; do sleep 5; done
+	while true; do
+		status=0
+		"$@" >>"quiet-$name.log" 2>&1 || status=$?
+		if [[ $status == 0 ]]; then break; fi
+		if [[ $status != 75 ]]; then exit "$status"; fi
+		sleep 6
+	done
+	date -Is
+}
+run_field_case fieldshttp timeout 1800 python3 harness/fields.py
+run_field_case fields-review timeout 420 bash fixed-actions fields review
+run_field_case fields-scan timeout 270 bash scan-review fields
+flock -u 8
+bash long-profile fields

@@ -22,7 +22,6 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/hash/hash.h>
-#include <faiss/utils/distances.h>
 
 #include <algorithm>
 #include <atomic>
@@ -405,31 +404,26 @@ void HnswComputeDistances(const float* q, const float* base, uint32_t d,
   size_t i = 0;
   if constexpr (M == VectorMetric::L2Sqr || M == VectorMetric::InnerProduct) {
     for (; i + 4 <= ids.size(); i += 4) {
-      float d0 = 0.f;
-      float d1 = 0.f;
-      float d2 = 0.f;
-      float d3 = 0.f;
+      const float* rows[4] = {row(ids[i]), row(ids[i + 1]), row(ids[i + 2]),
+                              row(ids[i + 3])};
+      float dist[4];
       if constexpr (kKernel == VectorMetric::L2Sqr) {
-        faiss::fvec_L2sqr_batch_4(q, row(ids[i]), row(ids[i + 1]),
-                                  row(ids[i + 2]), row(ids[i + 3]), d, d0, d1,
-                                  d2, d3);
+        L2Sqr4(q, rows, d, dist);
       } else {
-        faiss::fvec_inner_product_batch_4(q, row(ids[i]), row(ids[i + 1]),
-                                          row(ids[i + 2]), row(ids[i + 3]), d,
-                                          d0, d1, d2, d3);
+        InnerProduct4(q, rows, d, dist);
       }
-      out[i] = kSign * d0;
-      out[i + 1] = kSign * d1;
-      out[i + 2] = kSign * d2;
-      out[i + 3] = kSign * d3;
+      out[i] = kSign * dist[0];
+      out[i + 1] = kSign * dist[1];
+      out[i + 2] = kSign * dist[2];
+      out[i + 3] = kSign * dist[3];
     }
   }
 
   for (; i < ids.size(); ++i) {
     if constexpr (kKernel == VectorMetric::L2Sqr) {
-      out[i] = kSign * faiss::fvec_L2sqr(q, row(ids[i]), d);
+      out[i] = kSign * L2Sqr(q, row(ids[i]), d);
     } else if constexpr (kKernel == VectorMetric::InnerProduct) {
-      out[i] = faiss::fvec_inner_product(q, row(ids[i]), d);
+      out[i] = InnerProduct(q, row(ids[i]), d);
     } else {
       out[i] = ComputeDistance<kKernel>(q, row(ids[i]), d);
     }
@@ -547,9 +541,9 @@ struct HnswPanoramaDist {
         const float* x = Row(ids[i]);
         float a = acc[i];
         if constexpr (kKernel == VectorMetric::L2Sqr) {
-          a += faiss::fvec_L2sqr(q + b, x + b, w);
+          a += L2Sqr(q + b, x + b, w);
         } else {
-          a += faiss::fvec_inner_product(q + b, x + b, w);
+          a += InnerProduct(q + b, x + b, w);
         }
         if (b + w == d) {
           if constexpr (kKernel == VectorMetric::L2Sqr) {
@@ -559,7 +553,7 @@ struct HnswPanoramaDist {
           }
           continue;
         }
-        const float h = head[i] + faiss::fvec_norm_L2sqr(x + b, w);
+        const float h = head[i] + NormL2Sqr(x + b, w);
         const float x_norm2 = norms[ids[i]];
         const float slack = kHnswPanoramaSlack * x_norm2;
         const float rest = x_norm2 - h;

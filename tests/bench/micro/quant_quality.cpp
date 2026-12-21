@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/strings/str_split.h>
-#include <faiss/impl/ProductQuantizer.h>
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
@@ -33,6 +32,7 @@
 #include <iresearch/common/serializer/memory_stream.hpp>
 #include <iresearch/formats/hnsw/hnsw_graph.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
+#include <iresearch/formats/ivf/quantizers/pq_codebook.hpp>
 #include <limits>
 #include <numbers>
 #include <random>
@@ -529,26 +529,32 @@ int Main(int argc, char** argv) {
   for (int ai = 7; ai < argc; ++ai) {
     const Config cfg = ParseConfig(argv[ai]);
     if (cfg.pq8_m != 0) {
-      faiss::ProductQuantizer pq{d, cfg.pq8_m, 8};
+      quantizers::PqCodebook pq{d, cfg.pq8_m, 8};
       const size_t tn = std::min<size_t>(n, 65536);
-      pq.train(tn, base.data());
+      quantizers::TrainPq(pq, base.data(), tn, 25);
       std::vector<uint8_t> codes(n * pq.code_size);
-      pq.compute_codes(base.data(), codes.data(), n);
+      quantizers::ComputePqCodes(pq, base.data(), codes.data(), n);
       std::vector<std::vector<size_t>> hits(nq,
                                             std::vector<size_t>(pools.size()));
       ParallelFor(nq, [&](size_t qi) {
         const float* q = queries.data() + qi * d;
-        std::vector<float> lut(pq.M * pq.ksub);
+        std::vector<float> lut(pq.m * pq.ksub);
         if (l2) {
-          pq.compute_distance_table(q, lut.data());
+          for (size_t m = 0; m < pq.m; ++m) {
+            for (size_t c = 0; c < pq.ksub; ++c) {
+              lut[m * pq.ksub + c] = L2Sqr(
+                q + m * pq.dsub,
+                pq.centroids.data() + (m * pq.ksub + c) * pq.dsub, pq.dsub);
+            }
+          }
         } else {
-          pq.compute_inner_prod_table(q, lut.data());
+          quantizers::PqInnerProducts(pq, q, lut.data());
         }
         std::vector<float> s(n);
         for (size_t i = 0; i < n; ++i) {
           const uint8_t* c = codes.data() + i * pq.code_size;
           float acc = 0.f;
-          for (size_t m = 0; m < pq.M; ++m) {
+          for (size_t m = 0; m < pq.m; ++m) {
             acc += lut[m * pq.ksub + c[m]];
           }
           s[i] = l2 ? -acc : acc;

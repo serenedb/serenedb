@@ -38,6 +38,9 @@
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
 
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wpsabi"
+
 namespace irs {
 
 template<typename T>
@@ -119,6 +122,13 @@ IRS_FORCE_INLINE Vec<Element<H>, 2 * kLanes<H>> Join(const H& lo,
 }
 
 template<typename V>
+IRS_FORCE_INLINE constexpr V Iota() noexcept {
+  return []<size_t... I>(std::index_sequence<I...>) {
+    return V{static_cast<Element<V>>(I)...};
+  }(std::make_index_sequence<kLanes<V>>{});
+}
+
+template<typename V>
 IRS_FORCE_INLINE V Load(const void* from) noexcept {
   V v;
   std::memcpy(&v, from, sizeof v);
@@ -191,6 +201,18 @@ IRS_FORCE_INLINE inline U8x32 Lookup16(U8x16 table, U8x32 index) noexcept {
 #else
   const auto halves = Halves(index);
   return Join(Lookup16(table, halves[0]), Lookup16(table, halves[1]));
+#endif
+}
+
+IRS_FORCE_INLINE inline U8x32 Lookup16PerHalf(U8x32 tables,
+                                              U8x32 index) noexcept {
+#if defined(__AVX2__)
+  return std::bit_cast<U8x32>(_mm256_shuffle_epi8(
+    std::bit_cast<__m256i>(tables), std::bit_cast<__m256i>(index)));
+#else
+  const auto t = Halves(tables);
+  const auto i = Halves(index);
+  return Join(Lookup16(t[0], i[0]), Lookup16(t[1], i[1]));
 #endif
 }
 
@@ -471,6 +493,19 @@ IRS_FORCE_INLINE Element<V> ReduceAdd(const V& v) noexcept {
   }
 }
 
+template<typename V>
+IRS_FORCE_INLINE Element<V> ReduceAddPairs(const V& v) noexcept {
+  if constexpr (kLanes<V> > 4) {
+    const auto h = Halves(v);
+    return ReduceAddPairs(h[0] + h[1]);
+  } else {
+    static_assert(kLanes<V> == 4);
+    const auto o = Opaque(v);
+    const auto s = o + __builtin_shufflevector(o, o, 1, 0, 3, 2);
+    return (s + __builtin_shufflevector(s, s, 2, 3, 0, 1))[0];
+  }
+}
+
 struct PairDots {
   template<size_t N>
   using Sums = Vec<int16_t, N / 2>;
@@ -539,6 +574,28 @@ struct QuadDots {
 using Dots = QuadDots;
 #else
 using Dots = PairDots;
+#endif
+
+#if defined(__x86_64__)
+struct ByteDot {
+  int64_t dot;
+  int64_t sum;
+  size_t end;
+};
+
+IRS_TARGET_AVX512_VNNI IRS_FORCE_INLINE inline ByteDot DotBytes(
+  const uint8_t* a, const int8_t* b, size_t n) noexcept {
+  const __m512i zero = _mm512_setzero_si512();
+  __m512i dot = _mm512_setzero_si512();
+  __m512i sum = _mm512_setzero_si512();
+  size_t i = 0;
+  for (; i + 64 <= n; i += 64) {
+    const __m512i av = _mm512_loadu_si512(a + i);
+    dot = _mm512_dpbusd_epi32(dot, av, _mm512_loadu_si512(b + i));
+    sum = _mm512_add_epi64(sum, _mm512_sad_epu8(av, zero));
+  }
+  return {_mm512_reduce_add_epi32(dot), _mm512_reduce_add_epi64(sum), i};
+}
 #endif
 
 IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
@@ -641,3 +698,5 @@ IRS_FORCE_INLINE void ScanCarry(V& v, V& carry) noexcept {
 }
 
 }  // namespace irs::simd
+
+#pragma clang diagnostic pop

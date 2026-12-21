@@ -23,7 +23,7 @@ fork introduces, on our version branch.
 
 # Layout
 
-31 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
+30 submodules, all serenedb forks except `cmocka`, `postgres` and `yaclib`.
 
 5 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
 `openssl-cmake`, `postgres-cmake`. Three of them carry generated per-arch

@@ -68,7 +68,7 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	ThreadContext thread(client);
 	ExecutionContext context(client, thread, nullptr);
 	auto &allocator = Allocator::Get(client);
-	ArenaAllocator arena_allocator(allocator);
+	auto arena_allocator = std::make_unique<ArenaAllocator>(allocator);
 	const auto count = args.size();
 
 	//	Aggregate each row separately
@@ -92,7 +92,7 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	auto initialize = callbacks.GetStateInitCallback();
 	initialize(agg_input, states, count);
 
-	AggregateFinalizeInputData aggr_bind_info(aggr.function, bind_info, arena_allocator);
+	AggregateFinalizeInputData aggr_bind_info(aggr.function, bind_info, *arena_allocator);
 	absl::Cleanup destroy_states = [&] {
 		if (callbacks.HasStateDestructorCallback()) {
 			callbacks.GetStateDestructorCallback()(statev, aggr_bind_info, count);
@@ -134,6 +134,10 @@ void AggregateScalarFunc(DataChunk &args, ExpressionState &state, Vector &result
 	//	Finalize the states
 	auto finalize = aggr.function.GetCallbacks().GetStateFinalizeCallback();
 	finalize(statev, aggr_bind_info, result, count, 0);
+	if (!arena_allocator->IsEmpty()) {
+		result.AddAuxiliaryData(
+		    std::make_unique<OwnedDataHolder<std::unique_ptr<ArenaAllocator>>>(std::move(arena_allocator)));
+	}
 }
 
 void WindowScalarFunc(DataChunk &args, ExpressionState &state, Vector &result) {

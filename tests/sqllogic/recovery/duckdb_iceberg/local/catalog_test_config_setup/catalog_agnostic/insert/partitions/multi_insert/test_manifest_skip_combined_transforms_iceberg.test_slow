@@ -74,7 +74,7 @@ count
 statement ok
 CALL truncate_sdb_logs();
 
-# The 2021 boundary year still needs a data check. The manifest bounds exclude 2022 and 2023.
+# Query year 2020 only - should skip 3 manifest files (2021, 2022, 2023)
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_skip_combined
 where ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP;

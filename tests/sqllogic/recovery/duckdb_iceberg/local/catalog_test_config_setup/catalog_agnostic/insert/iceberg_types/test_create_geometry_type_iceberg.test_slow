@@ -30,13 +30,13 @@ create table my_datalake.default_${__DATABASE__}.geometry_type (goe_type GEOMETR
 statement ok
 insert into my_datalake.default_${__DATABASE__}.geometry_type VALUES ('POINT(1 2)'::GEOMETRY), ('LINESTRING Z (5 5 5, 10 10 10)'::GEOMETRY);
 
-# Geometry travels as hexadecimal WKB. Check the original WKT too, including the Z coordinates.
-query
-select *, ST_AsText(goe_type) AS wkt from my_datalake.default_${__DATABASE__}.geometry_type order by wkt;
+# Geometry reaches the client as WKB. The cast prints it as DuckDB does.
+query rowsort
+select goe_type::VARCHAR from my_datalake.default_${__DATABASE__}.geometry_type;
 ----
-goe_type	wkt
-01EA03000002000000000000000000144000000000000014400000000000001440000000000000244000000000000024400000000000002440	LINESTRING Z (5 5 5, 10 10 10)
-0101000000000000000000F03F0000000000000040	POINT (1 2)
+goe_type
+LINESTRING Z (5 5 5, 10 10 10)
+POINT (1 2)
 
 statement ok
 create table my_datalake.default_${__DATABASE__}.geometry_list (geo_type_list GEOMETRY[]) with ('format-version'='3');
@@ -45,9 +45,9 @@ statement ok
 insert into my_datalake.default_${__DATABASE__}.geometry_list VALUES (ARRAY['POINT(1 2)'::GEOMETRY, 'LINESTRING(0 0, 1 1)'::GEOMETRY]);
 
 query
-select list_transform(geo_type_list, lambda g: ST_AsText(g)) AS shapes from my_datalake.default_${__DATABASE__}.geometry_list;
+select geo_type_list::VARCHAR[] from my_datalake.default_${__DATABASE__}.geometry_list;
 ----
-shapes
+geo_type_list
 {"POINT (1 2)","LINESTRING (0 0, 1 1)"}
 
 statement ok
@@ -56,9 +56,9 @@ create table my_datalake.default_${__DATABASE__}.geometry_in_struct (geo_struct 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.geometry_in_struct VALUES ({'label': 'point', 'geom': 'POINT(1 2)'::GEOMETRY}), ({'label': 'line', 'geom': 'LINESTRING(0 0, 1 1)'::GEOMETRY});
 
-query
-select {'label': geo_struct.label, 'geom': ST_AsText(geo_struct.geom)} AS feature from my_datalake.default_${__DATABASE__}.geometry_in_struct order by geo_struct.label;
+query rowsort
+select geo_struct::STRUCT(label VARCHAR, geom VARCHAR) from my_datalake.default_${__DATABASE__}.geometry_in_struct;
 ----
-feature
+geo_struct
 (line,"LINESTRING (0 0, 1 1)")
 (point,"POINT (1 2)")

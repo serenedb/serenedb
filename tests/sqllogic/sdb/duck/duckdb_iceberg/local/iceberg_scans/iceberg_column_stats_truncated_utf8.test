@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
@@ -14,6 +11,7 @@ SELECT column_name, lower_bound, upper_bound
 FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/utf8_trunc_bounds', allow_moved_paths = true)
 ORDER BY column_name;
 ----
+column_name	lower_bound	upper_bound
 id	1	3
 value	{"name":"John O	{"name":"John P
 
@@ -24,3 +22,4 @@ FROM iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/utf8_trunc_b
 WHERE value = 'foo'
 ORDER BY id;
 ----
+id	value

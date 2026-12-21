@@ -35,11 +35,10 @@ insert into my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl val
 statement ok
 insert into my_datalake.default_${__DATABASE__}.merge_invalid_properties_tbl values (3, 'c'), (4, 'd');
 
-# Sort the distinct warnings by message so their order is independent of emission time.
-query
+query rowsort
 select distinct on (message) log_level, message
 from sdb_logs
-where message like 'Invalid value % for Iceberg table property ''commit.manifest%' order by message;
+where message like 'Invalid value % for Iceberg table property ''commit.manifest%' order by timestamp;
 ----
 log_level	message
 WARNING	Invalid value '-2' for Iceberg table property 'commit.manifest.min-count-to-merge'; expected a positive integer, using default value '100'.

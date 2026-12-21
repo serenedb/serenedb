@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -22,7 +19,11 @@ set enable_logging=true
 statement ok
 set logging_level='debug'
 
-# The second file lies outside the query box, so only the first file can contribute matches.
+# Verifies that DuckDB writes Iceberg v3 geometry lower_bounds / upper_bounds
+# as a packed little-endian sequence of f64 doubles (16/24/32 bytes for
+# XY/XYZ-or-XYM/XYZM), per Iceberg spec Appendix D.
+
+# --- XY ------------------------------------------------------------------
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.geom_bounds_xy;
@@ -36,6 +37,7 @@ insert into my_datalake.default_${__DATABASE__}.geom_bounds_xy VALUES
     ('POINT(5 7)'::GEOMETRY),
     ('LINESTRING(-3 -4, 10 10)'::GEOMETRY);
 
+# insert only geometry points outside of filter in the above query
 statement ok
 insert into my_datalake.default_${__DATABASE__}.geom_bounds_xy VALUES
     ('POINT(100 100)'::GEOMETRY),
@@ -44,12 +46,12 @@ insert into my_datalake.default_${__DATABASE__}.geom_bounds_xy VALUES
 statement ok
 CALL truncate_sdb_logs();
 
-# The wire protocol returns geometry as hex WKB. Cast to VARCHAR to compare the original WKT.
-query
-select g::VARCHAR from my_datalake.default_${__DATABASE__}.geom_bounds_xy
-where g && 'LINESTRING(5 5, 10 10)'
-order by g::VARCHAR;
+# result is the same
+# Geometry reaches the client as WKB. The cast prints it as DuckDB does.
+query rowsort
+select g::VARCHAR from my_datalake.default_${__DATABASE__}.geom_bounds_xy where g && 'LINESTRING(5 5, 10 10)';
 ----
+g
 LINESTRING (-3 -4, 10 10)
 POINT (5 7)
 
@@ -57,4 +59,5 @@ query
 select count(*) from sdb_logs()
 where type = 'Iceberg' and message.contains('Iceberg Filter Pushdown, skipped ''data_file'':');
 ----
+count
 1

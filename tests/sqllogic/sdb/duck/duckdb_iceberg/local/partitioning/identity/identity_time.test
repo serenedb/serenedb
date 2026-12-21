@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # Relocated paths need the table directory as their base. Pin the original metadata file by version.
@@ -8,12 +5,14 @@ control substitution on
 query
 SELECT snapshot_id FROM iceberg_snapshots('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_time/default.db/partition_time/metadata/00001-44546aa6-1ee5-48c5-9e3b-bc6c0bc0a60c.metadata.json');
 ----
+snapshot_id
 5142311260901683077
 
-query
+query rowsort
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_time/default.db/partition_time',
-    version = '00001-44546aa6-1ee5-48c5-9e3b-bc6c0bc0a60c', allow_moved_paths = true) order by all;
+    version = '00001-44546aa6-1ee5-48c5-9e3b-bc6c0bc0a60c', allow_moved_paths = true);
 ----
+partition_col	user_id	event_type
 08:21:09	67890	purchase
 12:34:56	12345	click
 
@@ -21,4 +20,5 @@ query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_time/default.db/partition_time',
     version = '00001-44546aa6-1ee5-48c5-9e3b-bc6c0bc0a60c', allow_moved_paths = true) WHERE partition_col = '12:34:56';
 ----
+user_id
 12345

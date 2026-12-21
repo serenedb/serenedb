@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -12,7 +9,7 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
-# Scan tasks carry the schema that defines the added column's initial default.
+# description: Scan tasks carry the schema that defines a added column's initial-default
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.scan_plan_defaults;
@@ -35,6 +32,7 @@ from iceberg_scan_plan('my_datalake.default_${__DATABASE__}.scan_plan_defaults')
      unnest(p.metadata.schemas::VARIANT[]) s(value)
 where s.value."schema-id"::integer = p.schema_id;
 ----
+initial-default
 initial
 
 # Keep credentials in scope while replaying the plan on files written before the schema change.
@@ -49,6 +47,7 @@ SET VARIABLE default_tasks = (
 query
 SELECT id, extra FROM iceberg_scan_tasks(getvariable('default_tasks')) ORDER BY id;
 ----
+id	extra
 1	initial
 2	initial
 3	initial

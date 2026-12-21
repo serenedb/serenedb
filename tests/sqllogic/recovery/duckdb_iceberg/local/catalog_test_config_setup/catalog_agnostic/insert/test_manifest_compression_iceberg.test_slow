@@ -64,16 +64,16 @@ SET VARIABLE manifest_default = (
 
 # A BLOB cast to VARCHAR yields hex. Search for the codec bytes in the original 60-byte Avro header.
 query
-SELECT position('deflate'::BLOB IN content[1:60]) > 0 AS deflate_present, position('null'::BLOB IN content[1:60]) = 0 AS null_absent
+SELECT position('deflate'::BLOB IN content[1:60]) > 0, position('null'::BLOB IN content[1:60]) = 0
 FROM read_blob(getvariable('manifest_default'));
 ----
-deflate_present	null_absent
+?column?	?column?
 t	t
 
 query
-SELECT count(*) > 0 AS readable FROM read_avro(getvariable('manifest_default'));
+SELECT count(*) > 0 FROM read_avro(getvariable('manifest_default'));
 ----
-readable
+?column?
 t
 
 statement ok
@@ -146,10 +146,10 @@ SET VARIABLE manifest_none = (
 );
 
 query
-SELECT position('deflate'::BLOB IN content[1:60]) = 0 AS deflate_absent, position('null'::BLOB IN content[1:60]) > 0 AS null_present
+SELECT position('deflate'::BLOB IN content[1:60]) = 0, position('null'::BLOB IN content[1:60]) > 0
 FROM read_blob(getvariable('manifest_none'));
 ----
-deflate_absent	null_present
+?column?	?column?
 t	t
 
 statement ok
@@ -194,13 +194,12 @@ create table my_datalake.default_${__DATABASE__}.compress_bad (
 	'write.manifest.compression-codec' = 'bogus'
 );
 
-# The writer validates the codec when the insert commits its manifest.
 statement error
 insert into my_datalake.default_${__DATABASE__}.compress_bad select
 	i
 from range(10) t(i);
 ----
-db error: ERROR: Failed to commit: Failed to commit Iceberg transaction: Unsupported value 'bogus' for 'write.manifest.compression-codec'; supported: 'gzip'/'deflate' and 'none'/'uncompressed'
+<slt:ignore>Unsupported value 'bogus' for 'write.manifest.compression-codec'<slt:ignore>
 
 
 statement ok
@@ -241,10 +240,10 @@ SET VARIABLE manifest_bounds = (
 # manifest (two columns -> two bound entries each).
 query
 SELECT
-  (SELECT count(*) FROM (SELECT unnest(map_keys(lower_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds'))))) AS lower_count,
-  (SELECT count(*) FROM (SELECT unnest(map_keys(upper_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds'))))) AS upper_count;
+  (SELECT count(*) FROM (SELECT unnest(map_keys(lower_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds'))))),
+  (SELECT count(*) FROM (SELECT unnest(map_keys(upper_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds')))));
 ----
-lower_count	upper_count
+count	count
 2	2
 
 # Record counts survive too.

@@ -1,10 +1,8 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Catalog-independent task execution, equality deletes and task-local positional filtering
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -34,6 +32,7 @@ set variable scan_task_list_1 = (select list(task) from (select * from tasks) ta
 query
 select id, value, nested.key, part, added from iceberg_scan_tasks(getvariable('scan_task_list_1')) order by id;
 ----
+id	value	key	part	added
 0	NULL	0	P	99
 1	10	NULL	P	99
 2	20	2	P	99
@@ -51,6 +50,7 @@ set variable scan_task_list_2 = (select list(task) from (select * replace('${__T
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_2'));
 ----
+count
 4
 
 statement ok
@@ -60,6 +60,7 @@ set variable scan_task_list_3 = (select list(task) from (select * from tasks) ta
 query
 select id from iceberg_scan_tasks(getvariable('scan_task_list_3')) limit 1;
 ----
+id
 0
 
 statement ok
@@ -68,6 +69,7 @@ set variable scan_task_list_4 = (select list(task) from (select * from tasks) ta
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_4'));
 ----
+count
 4
 
 # One task can yield several chunks before advancing through an empty task to the next file.
@@ -89,6 +91,7 @@ set variable scan_task_list_5 = (select list(task) from (
 query
 select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_5'));
 ----
+count	sum
 5004	12497506
 
 # Non-NULL partition constants are only fallbacks. A real column wins.
@@ -103,6 +106,7 @@ set variable scan_task_list_6 = (select list(task) from (select * replace('${__T
 query
 select id, part from iceberg_scan_tasks(getvariable('scan_task_list_6'));
 ----
+id	part
 8	physical
 
 statement ok
@@ -112,6 +116,7 @@ set variable scan_task_list_7 = (select list(task) from (select * replace({'6':N
 query
 select distinct part from iceberg_scan_tasks(getvariable('scan_task_list_7'));
 ----
+part
 fallback
 
 # Files without field IDs use historical names from the mapping tree.
@@ -125,6 +130,7 @@ set variable scan_task_list_8 = (select list(task) from (select * replace('${__T
 query
 select id from iceberg_scan_tasks(getvariable('scan_task_list_8'));
 ----
+id
 5
 
 statement ok
@@ -156,6 +162,7 @@ set variable scan_task_list_9 = (select list(task) from (select * from equality_
 query
 select id from iceberg_scan_tasks(getvariable('scan_task_list_9'));
 ----
+id
 3
 
 statement ok
@@ -164,6 +171,7 @@ set variable scan_task_list_10 = (select list(task) from (select * from equality
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_10'));
 ----
+count
 5
 
 # Missing equality fields are NULL, independent of their initial default.
@@ -177,6 +185,7 @@ set variable scan_task_list_11 = (select list(task) from (select * replace([
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_11'));
 ----
+count
 4
 
 statement ok
@@ -191,6 +200,7 @@ set variable scan_task_list_12 = (select list(task) from (select * replace([
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_12'));
 ----
+count
 4
 
 statement ok
@@ -212,6 +222,7 @@ set variable scan_task_list_13 = (select list(task) from (select * from position
 query
 select id from iceberg_scan_tasks(getvariable('scan_task_list_13')) order by id;
 ----
+id
 1
 3
 
@@ -224,6 +235,7 @@ set variable scan_task_list_14 = (select list(task) from (select * from position
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_14'));
 ----
+count
 9
 
 statement ok
@@ -233,6 +245,7 @@ set variable scan_task_list_15 = (select list(task) from (select * replace(list_
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_15'));
 ----
+count
 2
 
 # A large task list; multiple workers share delete loads.
@@ -250,6 +263,7 @@ set variable scan_task_list_16 = (select list(task) from (select * from many_tas
 query
 select count(*), sum(id) from iceberg_scan_tasks(getvariable('scan_task_list_16'));
 ----
+count	sum
 2050	6150
 
 endloop
@@ -308,6 +322,7 @@ set variable scan_task_list_23 = (select list(task) from (select * replace({'5':
 query
 select id from iceberg_scan_tasks(getvariable('scan_task_list_23')) order by id;
 ----
+id
 0
 1
 2
@@ -367,6 +382,7 @@ set threads=${threads};
 query
 select count(*), sum(id) from iceberg_scan_tasks(getvariable('parallel_task_list'));
 ----
+count	sum
 65503	2146422727
 
 # Partition constants must stay with their task while earlier workers finish scanning.
@@ -375,22 +391,26 @@ select count(*) from (
  select part, count(*) n, sum(id) s from iceberg_scan_tasks(getvariable('repeated_task_list')) group by part
 ) where n=65503 and s=2146422727;
 ----
+count
 17
 
 query
 select count(*) from iceberg_scan_tasks(getvariable('empty_task_list'));
 ----
+count
 0
 
 # Explicitly typed empty lists retain the output schema too.
 query
 select count(*) from iceberg_scan_tasks(list_slice(getvariable('parallel_task_list'), 1, 0));
 ----
+count
 0
 
 query
 select count(*) from (select * from iceberg_scan_tasks(getvariable('parallel_task_list')) limit 10);
 ----
+count
 10
 
 endloop
@@ -406,12 +426,14 @@ query
 select added, part, id, id from iceberg_scan_tasks(getvariable('scan_task_list_1'))
 where value >= 20 order by nested.key desc;
 ----
+added	part	id	id
 99	P	3	3
 99	P	2	2
 
 query
 select nested.key from iceberg_scan_tasks(getvariable('scan_task_list_1')) order by id;
 ----
+key
 0
 NULL
 2
@@ -423,11 +445,13 @@ prepare projected_tasks as select part, added from iceberg_scan_tasks(getvariabl
 query
 execute projected_tasks;
 ----
+part	added
 P	99
 
 query
 execute projected_tasks;
 ----
+part	added
 P	99
 
 # Equality keys remain private even when the output contains only constants/defaults.
@@ -439,16 +463,19 @@ set iceberg_equality_delete_fast_filter=${fast_filter};
 query
 select part, added from iceberg_scan_tasks(getvariable('scan_task_list_9'));
 ----
+part	added
 P	99
 
 query
 select count(*) from iceberg_scan_tasks(getvariable('scan_task_list_9'));
 ----
+count
 1
 
 query
 select nested.key from iceberg_scan_tasks(getvariable('scan_task_list_9'));
 ----
+key
 3
 
 endloop
@@ -456,9 +483,10 @@ endloop
 statement ok
 reset iceberg_equality_delete_fast_filter;
 
-query
-select part from iceberg_scan_tasks(getvariable('scan_task_list_13')) order by part;
+query rowsort
+select part from iceberg_scan_tasks(getvariable('scan_task_list_13'));
 ----
+part
 P
 P
 
@@ -476,11 +504,13 @@ set variable projection_tasks = (select list(task) from (select * replace(
 query
 select id from iceberg_scan_tasks(getvariable('projection_tasks'));
 ----
+id
 42
 
 query
 select count(*) from iceberg_scan_tasks(getvariable('projection_tasks'));
 ----
+count
 1
 
 statement error Could not convert
@@ -508,7 +538,6 @@ set variable projection_io_tasks = (select list(task) from (select * replace(
  (select size from read_blob('${__TEST_DIR__}/task_projection_io.parquet'))::bigint as file_size_in_bytes,
  100000::bigint as record_count) from tasks) task);
 
-# Function lookup requires an explicit pg_temp schema for a temporary table macro.
 statement ok
 create temp macro projection_chunk_reads() as table
 select r.column_name, count(l.pos) as reads
@@ -522,7 +551,7 @@ foreach projected_column id value
 
 # sdb_logs can read the in-memory log. SereneDB sends logs to stdout by default.
 statement ok
-call enable_logging('FileSystem', storage = 'memory');
+call enable_logging('FileSystem', storage='memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -530,6 +559,7 @@ call truncate_sdb_logs();
 query
 select sum(${projected_column}) from iceberg_scan_tasks(getvariable('projection_io_tasks'));
 ----
+sum
 4999950000
 
 query
@@ -537,6 +567,7 @@ select count(*) filter (where column_name = '${projected_column}' and reads > 0)
        count(*) filter (where column_name <> '${projected_column}' and reads = 0)
 from pg_temp.projection_chunk_reads();
 ----
+count	count
 1	1
 
 statement ok
@@ -546,7 +577,7 @@ endloop
 
 # Reading both columns must be visible in both ranges.
 statement ok
-call enable_logging('FileSystem', storage = 'memory');
+call enable_logging('FileSystem', storage='memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -554,11 +585,13 @@ call truncate_sdb_logs();
 query
 select sum(value), sum(id) from iceberg_scan_tasks(getvariable('projection_io_tasks'));
 ----
+sum	sum
 4999950000	4999950000
 
 query
 select count(*) from pg_temp.projection_chunk_reads() where reads > 0;
 ----
+count
 2
 
 statement ok
@@ -582,7 +615,7 @@ statement ok
 set iceberg_equality_delete_fast_filter=${fast_filter};
 
 statement ok
-call enable_logging('FileSystem', storage = 'memory');
+call enable_logging('FileSystem', storage='memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -590,11 +623,13 @@ call truncate_sdb_logs();
 query
 select count(part) from iceberg_scan_tasks(getvariable('projection_io_delete_tasks'));
 ----
+count
 99999
 
-query
-select column_name, reads > 0 from pg_temp.projection_chunk_reads() order by column_name;
+query rowsort
+select column_name, reads > 0 from pg_temp.projection_chunk_reads();
 ----
+column_name	?column?
 id	f
 value	t
 
@@ -614,12 +649,14 @@ set variable filtered_tasks = (select list(task) from (select *,
 query
 select id from iceberg_scan_tasks(getvariable('filtered_tasks')) order by id;
 ----
+id
 2
 3
 
 query
 select count(*) from iceberg_scan_tasks(getvariable('filtered_tasks')) where id = 3;
 ----
+count
 1
 
 statement ok
@@ -628,12 +665,14 @@ prepare filtered_replay as select part from iceberg_scan_tasks(getvariable('filt
 query rowsort
 execute filtered_replay;
 ----
+part
 P
 P
 
 query rowsort
 execute filtered_replay;
 ----
+part
 P
 P
 
@@ -644,6 +683,7 @@ set variable filtered_tasks = (select list(task) from (select *,
 query
 select id from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
+id
 3
 
 statement ok
@@ -653,6 +693,7 @@ set variable filtered_tasks = (select list(task) from (select *,
 query
 select id from iceberg_scan_tasks(getvariable('filtered_tasks')) order by id;
 ----
+id
 0
 3
 
@@ -665,6 +706,7 @@ set variable filtered_tasks = (select list(task) from (select t.*,
 query
 select count(*), min(id) from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
+count	min
 904	4096
 
 # Each descriptor's predicate remains attached when tasks with different predicates are combined.
@@ -676,6 +718,7 @@ set variable filtered_tasks = (select list(task) from (
 query
 select id from iceberg_scan_tasks(getvariable('filtered_tasks')) order by id;
 ----
+id
 1
 3
 
@@ -691,6 +734,7 @@ set variable filtered_tasks = (select list(task) from (select *,
 query
 select id from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
+id
 3
 
 endloop
@@ -705,6 +749,7 @@ set variable filtered_tasks = (select list(task) from (select *,
 query
 select id from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
+id
 3
 
 statement ok
@@ -713,6 +758,7 @@ set variable filtered_tasks = (select list(task) from (select *, NULL::varchar r
 query
 select count(*) from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
+count
 4
 
 foreach predicate false NULL
@@ -723,6 +769,7 @@ set variable filtered_tasks = (select list(task) from (select *, '${predicate}':
 query
 select count(*) from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
+count
 0
 
 endloop
@@ -751,7 +798,7 @@ set variable filtered_tasks = (select list(task) from (select t.*, 'value >= 999
  from (select unnest(getvariable('projection_io_tasks')) t)) task);
 
 statement ok
-call enable_logging('FileSystem', storage = 'memory');
+call enable_logging('FileSystem', storage='memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -759,11 +806,13 @@ call truncate_sdb_logs();
 query
 select distinct part from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
+part
 P
 
-query
-select column_name, reads > 0 from pg_temp.projection_chunk_reads() order by column_name;
+query rowsort
+select column_name, reads > 0 from pg_temp.projection_chunk_reads();
 ----
+column_name	?column?
 id	f
 value	t
 
@@ -836,6 +885,7 @@ with actual as (select id from iceberg_scan_tasks(getvariable('bitmap_task_list'
  )
 select count(*) from differences;
 ----
+count
 0
 
 query
@@ -851,6 +901,7 @@ with actual as (select id from iceberg_scan_tasks(getvariable('bitmap_shared_tas
  )
 select count(*) from differences;
 ----
+count
 0
 
 endloop

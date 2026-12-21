@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -35,18 +32,20 @@ insert into my_datalake.default_${__DATABASE__}.variant_nested_tbl values
 statement ok
 call enable_logging('Iceberg', storage='memory');
 
-# SereneDB returns the complete nested VARIANT as JSON with named fields.
 # zip > 1500 prunes data file 1 (max zip 1200)
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query rowsort
-select * from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip > 1500;
+select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip > 1500;
 ----
-{"person":{"address":{"city":"ATX","zip":2000},"name":"Dylan"}}
-{"person":{"address":{"city":"BOS","zip":2200},"name":"Frank"}}
-{"person":{"address":{"city":"SEA","zip":2100},"name":"Eric"}}
+variant_col
+{'person': {'address': {'city': ATX, 'zip': 2000}, 'name': Dylan}}
+{'person': {'address': {'city': BOS, 'zip': 2200}, 'name': Frank}}
+{'person': {'address': {'city': SEA, 'zip': 2100}, 'name': Eric}}
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -54,13 +53,15 @@ CALL truncate_sdb_logs();
 
 # zip < 1500 prunes data file 2 (min zip 2000)
 query rowsort
-select * from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip < 1500;
+select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip < 1500;
 ----
-{"person":{"address":{"city":"LA","zip":1100},"name":"Bob"}}
-{"person":{"address":{"city":"NYC","zip":1000},"name":"Alice"}}
-{"person":{"address":{"city":"SF","zip":1200},"name":"Chad"}}
+variant_col
+{'person': {'address': {'city': LA, 'zip': 1100}, 'name': Bob}}
+{'person': {'address': {'city': NYC, 'zip': 1000}, 'name': Alice}}
+{'person': {'address': {'city': SF, 'zip': 1200}, 'name': Chad}}
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1

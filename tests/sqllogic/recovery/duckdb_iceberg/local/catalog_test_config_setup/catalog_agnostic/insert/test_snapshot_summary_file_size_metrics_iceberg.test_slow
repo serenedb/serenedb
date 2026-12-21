@@ -1,6 +1,6 @@
 control substitution on
 
-# The recovery server runs SereneDB. Keep insertion order fixed for the data and positional delete files.
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -72,12 +72,12 @@ set variable latest_summary = (
 query
 select
 	json_extract_string(getvariable('latest_summary'), '$.summary."added-files-size"')::BIGINT =
-		getvariable('added_file_size') AS added_matches,
+		getvariable('added_file_size'),
 	json_extract_string(getvariable('latest_summary'), '$.summary."total-files-size"')::BIGINT =
-		getvariable('added_file_size') AS total_matches,
-	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null AS no_removals
+		getvariable('added_file_size'),
+	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
 ----
-added_matches	total_matches	no_removals
+?column?	?column?	?column?
 t	t	t
 
 # A second append carries the parent total forward and adds only the new data file size.
@@ -138,12 +138,12 @@ set variable latest_summary = (
 query
 select
 	json_extract_string(getvariable('latest_summary'), '$.summary."added-files-size"')::BIGINT =
-		getvariable('added_file_size') AS added_matches,
+		getvariable('added_file_size'),
 	json_extract_string(getvariable('latest_summary'), '$.summary."total-files-size"')::BIGINT =
-		getvariable('parent_total_file_size') + getvariable('added_file_size') AS total_matches,
-	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null AS no_removals
+		getvariable('parent_total_file_size') + getvariable('added_file_size'),
+	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
 ----
-added_matches	total_matches	no_removals
+?column?	?column?	?column?
 t	t	t
 
 # A V2 positional delete adds a delete file but does not remove its referenced data file.
@@ -204,12 +204,12 @@ set variable latest_summary = (
 query
 select
 	json_extract_string(getvariable('latest_summary'), '$.summary."added-files-size"')::BIGINT =
-		getvariable('added_file_size') AS added_matches,
+		getvariable('added_file_size'),
 	json_extract_string(getvariable('latest_summary'), '$.summary."total-files-size"')::BIGINT =
-		getvariable('parent_total_file_size') + getvariable('added_file_size') AS total_matches,
-	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null AS no_removals
+		getvariable('parent_total_file_size') + getvariable('added_file_size'),
+	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
 ----
-added_matches	total_matches	no_removals
+?column?	?column?	?column?
 t	t	t
 
 statement ok

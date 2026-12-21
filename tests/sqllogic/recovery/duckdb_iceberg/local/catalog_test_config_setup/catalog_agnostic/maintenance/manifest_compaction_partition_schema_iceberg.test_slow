@@ -1,8 +1,6 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -45,6 +43,7 @@ SELECT DISTINCT manifest_path FROM iceberg_metadata('my_datalake.default_${__DAT
 query
 SELECT count(*) FROM original_partition_manifests;
 ----
+count
 2
 
 statement ok
@@ -73,12 +72,14 @@ SET VARIABLE partition_manifest_list = (
 query
 SELECT count(*) FROM read_avro(getvariable('partition_manifest_list'));
 ----
+count
 2
 
 query
 SELECT count(*) FROM read_avro(getvariable('partition_manifest_list'))
 WHERE manifest_path IN (SELECT manifest_path FROM original_partition_manifests);
 ----
+count
 0
 
 statement ok
@@ -102,6 +103,7 @@ SELECT
 FROM read_avro(getvariable('partition_manifest_list'))
 WHERE manifest_path = getvariable('partition_manifest_path');
 ----
+decode	?column?	typeof	int4	min	max	hex	hex
 0	int	INTEGER	1000	1	2	01000000	02000000
 
 statement ok
@@ -111,11 +113,13 @@ COMMIT;
 query
 SELECT p, payload FROM my_datalake.default_${__DATABASE__}.manifest_compaction_partition_schema WHERE p = 2;
 ----
+p	payload
 2	20
 
 query
 SELECT p, payload FROM my_datalake.default_${__DATABASE__}.manifest_compaction_partition_schema WHERE p > 2147483647;
 ----
+p	payload
 2147483648	30
 
 # Removing a partition source from the current schema must not prevent reading historical manifests.
@@ -128,6 +132,7 @@ INSERT INTO my_datalake.default_${__DATABASE__}.manifest_compaction_partition_sc
 query
 SELECT payload FROM my_datalake.default_${__DATABASE__}.manifest_compaction_partition_schema ORDER BY payload;
 ----
+payload
 10
 20
 30

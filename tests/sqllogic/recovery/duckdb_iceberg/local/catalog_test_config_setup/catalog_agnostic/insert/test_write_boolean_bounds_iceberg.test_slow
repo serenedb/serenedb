@@ -32,7 +32,6 @@ insert into my_datalake.default_${__DATABASE__}.bounds_boolean values
 # before this they were skipped entirely (a leftover from before duckdb#20222,
 # when RETURN_STATS did not produce boolean min/max), so readers could not
 # prune on boolean columns at all.
-# Iceberg exposes min and max as text, so boolean bounds use the full words true and false.
 query
 select column_name, upper_bound, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.bounds_boolean') order by all;
 ----

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -45,16 +42,19 @@ insert into my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads select
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads;
 ----
+count
 1500
 
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category = 'A';
 ----
+count
 500
 
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category IN ('A', 'B');
 ----
+count
 1000
 
 # Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
@@ -72,16 +72,19 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category = 'C';
 ----
+count
 500
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
+count
 1
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
+count
 2
 
 # --- IN filter: read 2 partitions, skip 1 ---
@@ -92,23 +95,27 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads where category IN ('A', 'B');
 ----
+count
 1000
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
+count
 2
 
 query
 select regexp_extract(message, 'bounds \[([^]]*)\]', 1)
 from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
+regexp_extract
 C, C
 
 # The same filter is pushed down during planning and execution, but must prune only once.
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
+count
 1
 
 # --- IN filter inside a conjunction: read B, skip A and C once each ---
@@ -120,16 +127,19 @@ query
 select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads
 where category IN ('A', 'B') and category >= 'B';
 ----
+count
 500
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
+count
 1
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
+count
 2
 
 # --- No filter: read all partitions, skip none ---
@@ -140,15 +150,18 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_reads;
 ----
+count
 1500
 
 # no filters, we can use count(*) optimization
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
+count
 0
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
+count
 0

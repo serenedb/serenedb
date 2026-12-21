@@ -1,17 +1,16 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
 
-query
-select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bigint', allow_moved_paths = true) order by all;
+query rowsort
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bigint', allow_moved_paths = true);
 ----
+partition_col	user_id	event_type
 -9223372036854775808	67890	purchase
 9223372036854775807	12345	click
 
 query
 select user_id from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_bigint', allow_moved_paths = true) WHERE partition_col = 9223372036854775807;
 ----
+user_id
 12345

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -14,7 +11,9 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: Bounding-box pushdown must preserve exact spatial intersection results
 
-# SereneDB provides the spatial predicates without loading an extension.
+onlyif duckdb
+statement ok
+LOAD spatial
 
 # Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
 statement ok
@@ -43,22 +42,22 @@ select id, wkt::GEOMETRY('${crs}') as geometry from (values
 ) t(id, wkt);
 
 # Verify the dataset distinguishes bbox filtering from exact intersection.
-query
+query rowsort
 select id from spatial_intersects_source
-where geometry && ST_Point(3.1296, 41.8476)
-order by id;
+where geometry && ST_Point(3.1296, 41.8476);
 ----
+id
 1
 2
 3
 4
 8
 
-query
+query rowsort
 select id from spatial_intersects_source
-where ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
-order by id;
+where ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+id
 1
 3
 4
@@ -96,6 +95,7 @@ query
 select count(*) from my_datalake.default_${__DATABASE__}.spatial_intersects_pushdown
 where geometry && ST_Point(3.1296, 41.8476);
 ----
+count
 5
 
 query
@@ -103,7 +103,8 @@ select case when '${metrics}' = 'full' then count(*) > 0 else true end
 from sdb_logs()
 where type = 'Iceberg' and message.contains('Iceberg Filter Pushdown, skipped ''data_file'':');
 ----
-1
+case
+t
 
 # The reported query shape, including ST_Point constant folding and count(*).
 query
@@ -111,6 +112,7 @@ select count(*) from my_datalake.default_${__DATABASE__}.spatial_intersects_push
 where geometry && ST_Point(3.1296, 41.8476)
   and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+count
 4
 
 # Currently the implicit CRS-removing cast can be classified as throwing,
@@ -124,6 +126,7 @@ select count(*) from my_datalake.default_${__DATABASE__}.spatial_intersects_push
 where TRY_CAST(geometry AS GEOMETRY) && ST_Point(3.1296, 41.8476)
   and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+count
 4
 
 query
@@ -131,25 +134,26 @@ select case when '${metrics}' = 'full' then count(*) > 0 else true end
 from sdb_logs()
 where type = 'Iceberg' and message.contains('Iceberg Filter Pushdown, skipped ''data_file'':');
 ----
-1
+case
+t
 
-query
+query rowsort
 select id from my_datalake.default_${__DATABASE__}.spatial_intersects_pushdown
 where geometry && ST_Point(3.1296, 41.8476)
-  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
-order by id;
+  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+id
 1
 3
 4
 8
 
 # Compare with the exact predicate alone, without an explicit bbox predicate.
-query
+query rowsort
 select id from my_datalake.default_${__DATABASE__}.spatial_intersects_pushdown
-where ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
-order by id;
+where ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+id
 1
 3
 4
@@ -163,14 +167,15 @@ select count(*) from my_datalake.default_${__DATABASE__}.spatial_intersects_push
 where geometry && ST_Point(3.1296, 41.8476)
   and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+count
 4
 
-query
+query rowsort
 select id from my_datalake.default_${__DATABASE__}.spatial_intersects_pushdown
 where geometry && ST_Point(3.1296, 41.8476)
-  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
-order by id;
+  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+id
 1
 3
 4
@@ -215,6 +220,7 @@ query
 select count(*), count(lower_bound), count(upper_bound)
 from iceberg_column_stats('my_datalake.default_${__DATABASE__}.spatial_intersects_row_groups');
 ----
+count	count	count
 5	5	5
 
 # Retain credentials while inspecting the actual Parquet row-group statistics.
@@ -229,6 +235,7 @@ query
 select count(distinct file_name), count(*), count(geo_bbox)
 from parquet_metadata(getvariable('spatial_files'));
 ----
+count	count	count
 5	20	20
 
 statement ok
@@ -239,6 +246,7 @@ select count(*) from my_datalake.default_${__DATABASE__}.spatial_intersects_row_
 where geometry && ST_Point(3.1296, 41.8476)
   and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+count
 1
 
 query
@@ -246,6 +254,7 @@ select count(*) from my_datalake.default_${__DATABASE__}.spatial_intersects_row_
 where TRY_CAST(geometry AS GEOMETRY) && ST_Point(3.1296, 41.8476)
   and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+count
 1
 
 statement ok
@@ -256,6 +265,7 @@ select count(*) from my_datalake.default_${__DATABASE__}.spatial_intersects_row_
 where geometry && ST_Point(3.1296, 41.8476)
   and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
 ----
+count
 1
 
 statement ok

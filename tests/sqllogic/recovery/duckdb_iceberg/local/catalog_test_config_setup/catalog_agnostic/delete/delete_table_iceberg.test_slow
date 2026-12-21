@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -63,11 +60,13 @@ select * from my_datalake.default_${__DATABASE__}.test_delete_table;
 <REGEX>:.*does not exist.*
 
 
+# purgeRequested defaults to False
 # Verify the default purge flag on the table in this test's private namespace.
 query
 SELECT regexp_matches(request.url, '.*namespaces/default_${__DATABASE__}/tables/test_delete_table[?]purgeRequested=false') FROM sdb_logs_parsed('HTTP') where request.type = 'DELETE';
 ----
-1
+regexp_matches
+t
 
 statement ok
 drop table if exists my_datalake.default_${__DATABASE__}.test_delete_table;

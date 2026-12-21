@@ -1,0 +1,124 @@
+# SereneDB always masks credentials. DuckDB's azure_http_logging_redact_* settings are unavailable.
+# The recovery server isolates the in-memory log. Each credential change needs a fresh HTTP request.
+control substitution on
+
+statement ok
+SET GLOBAL enable_external_file_cache = false;
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+query
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
+----
+total
+1802759573
+
+query
+SELECT count(*) > 0 AS logged,
+       count(*) FILTER (WHERE contains(request.url, 'sig=') AND NOT contains(request.url, 'sig=REDACTED')) AS exposed,
+       bool_and(request.headers['Authorization'] = 'REDACTED') AS auth
+FROM sdb_logs_parsed('HTTP');
+----
+logged	exposed	auth
+t	0	t
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Account keys exercise Authorization. A signed Azurite URL is needed to check query parameter masking.
+statement ok
+SET VARIABLE azurite_endpoint = regexp_replace('${AZURITE_CONNECTION_STRING}', 'AccountKey=[^;]*;', '');
+
+statement ok
+SET VARIABLE azurite_sas = getvariable('azurite_endpoint') ||
+    'SharedAccessSignature=sv=2022-11-02&ss=b&srt=co&sp=rl&se=2099-12-31T00:00:00Z' ||
+    '&sig=BwBVK97VERucqcNV8hssJ1MeaYn2QlEINPd5%2BNQp7C4%3D';
+
+statement ok
+SET azure_storage_connection_string = getvariable('azurite_sas');
+
+query
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
+----
+total
+1802759573
+
+query
+SELECT DISTINCT ends_with(request.url, '&sig=REDACTED') AS masked,
+       contains(request.url, split_part(getvariable('azurite_sas'), '&sig=', 2)) AS leaked,
+       request.headers['Authorization'] IS NULL AND request.headers['x-ms-date'] IS NULL AS sas_only
+FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
+----
+masked	leaked	sas_only
+t	f	t
+
+statement ok
+CALL truncate_sdb_logs();
+
+# Repeated signatures must be masked regardless of case. Version headers should stay readable.
+statement ok
+SET azure_storage_connection_string = getvariable('azurite_sas') || '&SIG=test-signature';
+
+query
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
+----
+total
+1802759573
+
+query
+SELECT DISTINCT ends_with(request.url, '&sig=REDACTED&SIG=REDACTED') AS masked,
+       contains(request.url, 'test-signature') AS leaked,
+       try_cast(request.headers['x-ms-version'] AS DATE) IS NOT NULL AS request_version,
+       try_cast(response.headers['x-ms-version'] AS DATE) IS NOT NULL AS response_version
+FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
+----
+masked	leaked	request_version	response_version
+t	f	t	t
+
+statement ok
+CALL truncate_sdb_logs();
+
+# An anonymous public read has no credentials to redact. Returning to the account key must mask it again.
+statement ok
+SET azure_storage_connection_string = getvariable('azurite_endpoint');
+
+query
+SELECT sum(l_orderkey) AS total FROM 'az://testing-public/l.csv';
+----
+total
+1802759573
+
+query
+SELECT DISTINCT contains(request.url, 'REDACTED') AS masked,
+       request.headers['Authorization'] IS NULL AS anonymous
+FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
+----
+masked	anonymous
+f	t
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+query
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
+----
+total
+1802759573
+
+query
+SELECT DISTINCT request.headers['Authorization'] AS auth,
+       request.headers['x-ms-date'] <> 'REDACTED' AS dated,
+       try_cast(request.headers['x-ms-version'] AS DATE) IS NOT NULL AS request_version,
+       try_cast(response.headers['x-ms-version'] AS DATE) IS NOT NULL AS response_version
+FROM sdb_logs_parsed('HTTP')
+ORDER BY ALL;
+----
+auth	dated	request_version	response_version
+REDACTED	t	t	t

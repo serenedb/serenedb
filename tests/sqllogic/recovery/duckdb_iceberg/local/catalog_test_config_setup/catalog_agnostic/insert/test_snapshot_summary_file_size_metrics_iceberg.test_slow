@@ -1,10 +1,6 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-skipif postgres
+# The recovery server runs SereneDB. Keep insertion order fixed for the data and positional delete files.
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -62,11 +58,12 @@ set variable added_file_size = (
 	where status = 1
 );
 
+# JSON extraction takes a single key. Expand the snapshot array and pass text to the JSONPath checks.
 statement ok
 set variable latest_summary = (
 	select snap
 	from (
-		select unnest(json_extract(metadata::JSON, '$.snapshots[*]')) as snap
+		select unnest(json_extract(metadata::JSON, 'snapshots')::JSON[])::VARCHAR as snap
 		from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.snapshot_file_size_metrics')
 	)
 	where json_extract_string(snap, '$."snapshot-id"')::BIGINT = getvariable('latest_snapshot_id')
@@ -75,11 +72,12 @@ set variable latest_summary = (
 query
 select
 	json_extract_string(getvariable('latest_summary'), '$.summary."added-files-size"')::BIGINT =
-		getvariable('added_file_size'),
+		getvariable('added_file_size') AS added_matches,
 	json_extract_string(getvariable('latest_summary'), '$.summary."total-files-size"')::BIGINT =
-		getvariable('added_file_size'),
-	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
+		getvariable('added_file_size') AS total_matches,
+	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null AS no_removals
 ----
+added_matches	total_matches	no_removals
 t	t	t
 
 # A second append carries the parent total forward and adds only the new data file size.
@@ -131,7 +129,7 @@ statement ok
 set variable latest_summary = (
 	select snap
 	from (
-		select unnest(json_extract(metadata::JSON, '$.snapshots[*]')) as snap
+		select unnest(json_extract(metadata::JSON, 'snapshots')::JSON[])::VARCHAR as snap
 		from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.snapshot_file_size_metrics')
 	)
 	where json_extract_string(snap, '$."snapshot-id"')::BIGINT = getvariable('latest_snapshot_id')
@@ -140,11 +138,12 @@ set variable latest_summary = (
 query
 select
 	json_extract_string(getvariable('latest_summary'), '$.summary."added-files-size"')::BIGINT =
-		getvariable('added_file_size'),
+		getvariable('added_file_size') AS added_matches,
 	json_extract_string(getvariable('latest_summary'), '$.summary."total-files-size"')::BIGINT =
-		getvariable('parent_total_file_size') + getvariable('added_file_size'),
-	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
+		getvariable('parent_total_file_size') + getvariable('added_file_size') AS total_matches,
+	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null AS no_removals
 ----
+added_matches	total_matches	no_removals
 t	t	t
 
 # A V2 positional delete adds a delete file but does not remove its referenced data file.
@@ -196,7 +195,7 @@ statement ok
 set variable latest_summary = (
 	select snap
 	from (
-		select unnest(json_extract(metadata::JSON, '$.snapshots[*]')) as snap
+		select unnest(json_extract(metadata::JSON, 'snapshots')::JSON[])::VARCHAR as snap
 		from iceberg_load_table_response('my_datalake.default_${__DATABASE__}.snapshot_file_size_metrics')
 	)
 	where json_extract_string(snap, '$."snapshot-id"')::BIGINT = getvariable('latest_snapshot_id')
@@ -205,11 +204,12 @@ set variable latest_summary = (
 query
 select
 	json_extract_string(getvariable('latest_summary'), '$.summary."added-files-size"')::BIGINT =
-		getvariable('added_file_size'),
+		getvariable('added_file_size') AS added_matches,
 	json_extract_string(getvariable('latest_summary'), '$.summary."total-files-size"')::BIGINT =
-		getvariable('parent_total_file_size') + getvariable('added_file_size'),
-	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
+		getvariable('parent_total_file_size') + getvariable('added_file_size') AS total_matches,
+	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null AS no_removals
 ----
+added_matches	total_matches	no_removals
 t	t	t
 
 statement ok

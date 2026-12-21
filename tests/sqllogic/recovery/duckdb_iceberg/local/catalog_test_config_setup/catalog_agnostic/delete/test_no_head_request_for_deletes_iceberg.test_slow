@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -40,8 +38,9 @@ select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test'
 statement ok
 begin;
 
+# sdb_logs only sees stored events. Keep them in memory instead of sending them to stdout.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # populate the cache
 statement ok

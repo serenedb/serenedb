@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -33,16 +31,18 @@ insert into my_datalake.default_${__DATABASE__}.variant_nested_tbl values
 ({'person': {'name': 'Eric',  'address': {'city': 'SEA', 'zip': 2100}}}::VARIANT),
 ({'person': {'name': 'Frank', 'address': {'city': 'BOS', 'zip': 2200}}}::VARIANT);
 
+# The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
+# SereneDB returns the complete nested VARIANT as JSON with named fields.
 # zip > 1500 prunes data file 1 (max zip 1200)
 query rowsort
 select * from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip > 1500;
 ----
-("(""(ATX,2000)"",Dylan)")
-("(""(BOS,2200)"",Frank)")
-("(""(SEA,2100)"",Eric)")
+{"person":{"address":{"city":"ATX","zip":2000},"name":"Dylan"}}
+{"person":{"address":{"city":"BOS","zip":2200},"name":"Frank"}}
+{"person":{"address":{"city":"SEA","zip":2100},"name":"Eric"}}
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
@@ -56,9 +56,9 @@ CALL truncate_sdb_logs();
 query rowsort
 select * from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip < 1500;
 ----
-("(""(LA,1100)"",Bob)")
-("(""(NYC,1000)"",Alice)")
-("(""(SF,1200)"",Chad)")
+{"person":{"address":{"city":"LA","zip":1100},"name":"Bob"}}
+{"person":{"address":{"city":"NYC","zip":1000},"name":"Alice"}}
+{"person":{"address":{"city":"SF","zip":1200},"name":"Chad"}}
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';

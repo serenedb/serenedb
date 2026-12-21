@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Ensure static tokens without expiry info continue to work
@@ -27,6 +22,10 @@ CREATE SECRET iceberg_with_token (
     OAUTH2_SERVER_URI '${ICEBERG_REST_URL}/v1/oauth/tokens'
 );
 
+# The default server log is not queryable through sdb_logs_parsed().
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
 # This should work exactly as before -- no refresh attempted on a static token
 statement ok
 ATTACH '' AS static_lake (
@@ -35,10 +34,34 @@ ATTACH '' AS static_lake (
     URI '${ICEBERG_REST_URL}'
 );
 
+# The REST fixture starts empty. Seed the 10,000 SF1 supplier keys in a private namespace.
+statement ok
+CREATE SCHEMA static_lake.default_${__DATABASE__};
+
+statement ok
+CREATE TABLE static_lake.default_${__DATABASE__}.supplier AS
+SELECT range AS s_suppkey FROM range(1, 10001);
+
 query
-SELECT count(*) FROM static_lake.default.supplier;
+SELECT count(*) FROM static_lake.default_${__DATABASE__}.supplier;
 ----
+count
 10000
+
+# Verify the attachment was logged before checking for an absent refresh.
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'GET' AND request.url LIKE '%/v1/config%';
+----
+count
+1
+
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'POST' AND request.url LIKE '%oauth/tokens%';
+----
+count
+0
 
 statement ok
 DETACH static_lake;

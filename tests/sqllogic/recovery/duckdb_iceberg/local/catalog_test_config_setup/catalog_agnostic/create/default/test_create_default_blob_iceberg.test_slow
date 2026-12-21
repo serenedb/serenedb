@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -36,10 +31,12 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.tbl_types(
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.tbl_types VALUES(1, DEFAULT);
 
+# PostgreSQL bytea displays the whole value in lowercase hex with one prefix.
 query
 SELECT * FROM my_datalake.default_${__DATABASE__}.tbl_types;
 ----
-1	\\xAA\\xBB\\xCC
+id	blob_col
+1	\\xaabbcc
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.tbl_types;

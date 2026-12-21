@@ -1,7 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test create table as
@@ -29,8 +25,13 @@ ATTACH '' AS my_datalake (
     STAGE_CREATE_TABLES false
 );
 
+# Each recovery database needs its own namespace in the empty REST catalog.
 statement ok
-CALL enable_logging('HTTP');
+CREATE SCHEMA my_datalake.default_${__DATABASE__};
+
+# The default server log is not queryable through sdb_logs_parsed().
+statement ok
+CALL enable_logging('HTTP', storage='memory');
 
 # also disable local file system. 
 # See https://github.com/duckdb/duckdb-iceberg/issues/1294
@@ -54,6 +55,7 @@ EXPLAIN create table should_not_exist as select range a from range(100);
 query
 select count(*) from sdb_logs_parsed('HTTP') where request.type = 'POST';
 ----
+count
 0
 
 # table does not exist
@@ -70,9 +72,17 @@ drop table if exists should_exist;
 statement ok
 create table should_exist as select range a from range(100) limit 0;
 
+# Real creation must issue a POST so an empty log cannot satisfy the EXPLAIN check.
+query
+SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP') WHERE request.type = 'POST';
+----
+?column?
+t
+
 query
 select count(*) from should_exist;
 ----
+count
 0
 
 statement error
@@ -104,17 +114,23 @@ from range(40);
 query
 select count(*) from ctas_partitioned_with_options;
 ----
+count
 40
 
 query
 select * from iceberg_table_properties('my_datalake.default_${__DATABASE__}.ctas_partitioned_with_options')
 where key = 'foo';
 ----
+key	value
 foo	buzz
+
+statement ok
+SET debug_verification_mode='verify_vectors';
 
 query
 select count(*) from iceberg_metadata('my_datalake.default_${__DATABASE__}.ctas_partitioned_with_options')
 where file_path like '%identity_category_2=%'
   and file_path like '%year_ts_3=%';
 ----
+count
 4

@@ -828,18 +828,19 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 			return result;
 		}
 	}
-	const bool is_partition_by = name == "partition_by";
+	const bool names_columns =
+	    name == "partition_by" || name == "force_quote" || name == "force_not_null" || name == "force_null";
 
-	if (is_partition_by) {
-		//! When binding the 'partition_by' option, we don't want to resolve a column reference to a SQLValueFunction
-		//! (like 'user')
+	if (names_columns) {
+		//! When binding an option that names columns, we don't want to resolve a column reference to a
+		//! SQLValueFunction (like 'user')
 		option_binder.DisableSQLValueFunctions();
 	}
 	auto bound_expr = option_binder.Bind(expr);
 	if (bound_expr->HasParameter()) {
 		throw ParameterNotResolvedException();
 	}
-	if (is_partition_by) {
+	if (names_columns) {
 		option_binder.EnableSQLValueFunctions();
 	}
 

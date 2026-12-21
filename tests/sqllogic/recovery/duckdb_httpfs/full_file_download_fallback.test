@@ -28,7 +28,12 @@ from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from os import environ
 from pathlib import Path
 from time import monotonic
-with ThreadingHTTPServer(("127.0.0.1", 0), SimpleHTTPRequestHandler) as server:
+class Handler(SimpleHTTPRequestHandler):
+    def do_GET(self):
+        with Path("downloads.txt").open("a") as log:
+            print("range" if "Range" in self.headers else "full", file=log)
+        super().do_GET()
+with ThreadingHTTPServer(("127.0.0.1", 0), Handler) as server:
     url = Path("lineitem.url")
     url.write_text(f"http://127.0.0.1:{server.server_port}/lineitem.csv")
     server.timeout = 0.1
@@ -83,6 +88,13 @@ query
 PRAGMA tpch(6);
 ----
 123141078.2283
+
+# A discarded response body used to hide a probe from the client log. The server
+# must receive one range request followed by one full download, even with concurrent readers.
+query
+SELECT content = E'range\nfull\n' FROM read_text('${__TEST_DIR__}/downloads.txt');
+----
+t
 
 # Concurrent readers share one range-capability probe for the path.
 query

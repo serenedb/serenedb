@@ -885,7 +885,7 @@ Exchange::Exchange(const Request& request, const Options& options)
 }
 
 Exchange::~Exchange() {
-  Abort();
+  Drop(false);
   if (_account) {
     _account->interrupts.Unlisten(*this);
   }
@@ -941,11 +941,6 @@ void Exchange::Drop(bool keep) noexcept {
   if (keep && connection->reusable && _options.keep_alive) {
     Pool::Get().Put(std::move(connection));
   }
-}
-
-void Exchange::Abort() noexcept {
-  Drop(false);
-  _finished = true;
 }
 
 bool Exchange::Attempt() {
@@ -1120,9 +1115,9 @@ ptrdiff_t Exchange::ReadBody(std::span<char> into) {
   return _connection->ReadBody(into);
 }
 
-bool Exchange::Done() {
+bool Exchange::Done(bool keep) {
   Log();
-  Drop(true);
+  Drop(keep);
   _finished = true;
   return true;
 }

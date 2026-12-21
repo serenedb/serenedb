@@ -98,10 +98,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 			parser.statements[0]->Cast<UpdateStatement>().node->prioritize_table_when_binding =
 			    statement->Cast<UpdateStatement>().node->prioritize_table_when_binding;
 		} else if (statement->type == StatementType::TRANSACTION_STATEMENT) {
-			// re-apply invalidation policy
 			auto &reparsed_transaction_stmt = parser.statements[0]->Cast<TransactionStatement>();
-			auto &previous_transaction_stmt = statement->Cast<TransactionStatement>();
-			reparsed_transaction_stmt.info->invalidation_policy = previous_transaction_stmt.info->invalidation_policy;
 			// re-apply auto rollback
 			reparsed_transaction_stmt.info->auto_rollback = statement->Cast<TransactionStatement>().info->auto_rollback;
 		}

@@ -119,7 +119,7 @@
     {"cat":"command","q":".maxwidth","expect":["/docs/reference/cli/serenedb-shell"]},
     {"cat":"function","q":"make_date","expect":["/docs/reference/sql/functions/date-and-time","/docs/reference/postgresql-compatibility/sql"]},
     {"cat":"function","q":"ST_Covers","expect":["/docs/reference/sql/functions/geometry"]},
-    {"cat":"setting","q":"default_transaction_invalidation_policy","expect":["/docs/reference/settings"]},
+    {"cat":"setting","q":"transaction_timeout","expect":["/docs/reference/settings"]},
     {"cat":"function","q":"ltrim","expect":["/docs/reference/sql/functions/text","/docs/reference/postgresql-compatibility/sql"]},
     {"cat":"function","q":"ts_lt","expect":["/docs/reference/sql/functions/search/full-text"]},
     {"cat":"function","q":"ST_HasZ","expect":["/docs/reference/sql/functions/geometry"]},

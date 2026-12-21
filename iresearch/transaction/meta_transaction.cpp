@@ -16,7 +16,7 @@ namespace duckdb {
 MetaTransaction::MetaTransaction(ClientContext &context_p, timestamp_t start_timestamp_p,
                                  transaction_t transaction_id_p)
     : context(context_p), start_timestamp(start_timestamp_p), global_transaction_id(transaction_id_p),
-      transaction_validity(*context_p.db, ValidChecker::Scope::TRANSACTION), active_query(MAXIMUM_QUERY_ID),
+      active_query(MAXIMUM_QUERY_ID),
       modified_database(nullptr), is_read_only(false),
       used_databases(0, IdentifierHashFunction(DatabaseManager::Get(context_p).CaseSensitiveNames()),
                      IdentifierEquality(DatabaseManager::Get(context_p).CaseSensitiveNames())) {
@@ -75,9 +75,6 @@ optional_ptr<Transaction> MetaTransaction::TryGetTransaction(AttachedDatabase &d
 }
 
 Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
-	if (ValidChecker::IsInvalidated(db)) {
-		throw IOException("%s", ValidChecker::InvalidatedMessage(db));
-	}
 	{
 		absl::MutexLock guard(lock);
 		auto entry = transactions.find(db);
@@ -148,10 +145,6 @@ ErrorData MetaTransaction::Commit() {
 
 		auto &transaction_manager = db.GetTransactionManager();
 		auto &transaction_ref = entry->second;
-		if (ValidChecker::IsInvalidated(db)) {
-			error.Merge(ErrorData(IOException("%s", ValidChecker::InvalidatedMessage(db))));
-			continue;
-		}
 		if (transaction_ref.state != TransactionState::UNCOMMITTED) {
 			continue;
 		}
@@ -183,10 +176,6 @@ void MetaTransaction::Rollback() {
 		auto entry = transactions.find(db);
 		D_ASSERT(entry != transactions.end());
 		auto &transaction_ref = entry->second;
-		if (ValidChecker::IsInvalidated(db)) {
-			error.Merge(ErrorData(IOException("%s", ValidChecker::InvalidatedMessage(db))));
-			continue;
-		}
 		if (transaction_ref.state != TransactionState::UNCOMMITTED) {
 			continue;
 		}

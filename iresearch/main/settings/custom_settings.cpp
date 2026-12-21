@@ -212,15 +212,6 @@ void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo &info, Value &inpu
 }
 
 //===----------------------------------------------------------------------===//
-// Disable Database Invalidation
-//===----------------------------------------------------------------------===//
-void DisableDatabaseInvalidationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (info.db || info.context) {
-		throw InvalidInputException("Cannot change disable_database_invalidation setting while database is running");
-	}
-}
-
-//===----------------------------------------------------------------------===//
 // Allowed Configs
 //===----------------------------------------------------------------------===//
 void AllowedConfigsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
@@ -1618,15 +1609,6 @@ void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		    ExceptionType::SETTINGS,
 		    "Can not set 'warnings_as_errors=true'; no logger is available. To solve, run: 'SET enable_logging=true;'");
 	}
-}
-
-void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &info, Value &input) {
-	if (!info.context) {
-		throw InvalidInputException(
-		    "current_transaction_invalidation_policy can only be set when there is an active client context");
-	}
-	info.context->transaction.SetInvalidationPolicy(
-	    EnumFromString<TransactionInvalidationPolicy>(input.GetValue<std::string>()));
 }
 
 //===----------------------------------------------------------------------===//

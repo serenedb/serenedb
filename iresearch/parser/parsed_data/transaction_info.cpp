@@ -7,10 +7,9 @@ namespace duckdb {
 TransactionInfo::TransactionInfo() : ParseInfo(TYPE) {
 }
 
-TransactionInfo::TransactionInfo(TransactionType type, TransactionInvalidationPolicy invalidation_policy,
-                                 bool auto_rollback)
+TransactionInfo::TransactionInfo(TransactionType type, bool auto_rollback)
     : ParseInfo(TYPE), type(type), modifier(TransactionModifierType::TRANSACTION_DEFAULT_MODIFIER),
-      invalidation_policy(invalidation_policy), auto_rollback(auto_rollback) {
+      auto_rollback(auto_rollback) {
 }
 
 std::string TransactionInfo::ToString() const {
@@ -47,7 +46,6 @@ std::string TransactionInfo::ToString() const {
 std::unique_ptr<TransactionInfo> TransactionInfo::Copy() const {
 	auto result = std::make_unique<TransactionInfo>(type);
 	result->modifier = modifier;
-	result->invalidation_policy = invalidation_policy;
 	result->auto_rollback = auto_rollback;
 	result->isolation_level = isolation_level;
 	return result;

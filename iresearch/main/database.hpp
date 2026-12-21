@@ -13,7 +13,6 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/winapi.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/valid_checker.hpp"
 
 namespace duckdb {
 class LocalDatabaseFileSystem;
@@ -64,7 +63,6 @@ public:
 	DUCKDB_API ObjectCache &GetObjectCache();
 	DUCKDB_API SharedObjectCache &GetSharedObjectCache();
 	DUCKDB_API ConnectionManager &GetConnectionManager();
-	DUCKDB_API ValidChecker &GetValidChecker();
 	DUCKDB_API LogManager &GetLogManager() const;
 	DUCKDB_API MetricsManager &GetMetricsManager();
 
@@ -103,7 +101,6 @@ private:
 	std::unique_ptr<ObjectCache> object_cache;
 	std::unique_ptr<SharedObjectCache> shared_object_cache;
 	std::unique_ptr<ConnectionManager> connection_manager;
-	ValidChecker db_validity;
 	std::unique_ptr<DatabaseFileSystem> db_file_system;
 	std::unique_ptr<DatabaseFileSystem> internal_file_system;
 	std::unique_ptr<LocalDatabaseFileSystem> local_db_file_system;

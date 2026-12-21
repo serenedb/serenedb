@@ -62,7 +62,6 @@ compaction_threads	0	Caps the threads each background merge of a table or of an 
 copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
-current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
 custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
@@ -73,11 +72,9 @@ default_order	ASCENDING	The order type used when none is specified (ASC or DESC)
 default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
-default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	repeatable read	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
 dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
-disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
@@ -147,7 +144,6 @@ iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scan
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
 ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
-immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.
@@ -384,7 +380,6 @@ compaction_threads	0	Caps the threads each background merge of a table or of an 
 copy_csv_header_default	off	Whether COPY ... TO a CSV file writes a header line when HEADER is not specified
 createrole_self_grant	(empty)	Sets whether a CREATEROLE user automatically grants the role to themselves, and with which options.
 csv_sniff_rows_per_file	2048	How many rows of each CSV file after the first of a scan are read to check it against the scan's schema and detect its header, from 1 to 2048.
-current_transaction_invalidation_policy	STANDARD_POLICY	Which types of exceptions invalidate the database for the current transaction.
 custom_user_agent	(empty)	HTTP request metadata that can be set by callers/wrappers to tag their own traffic in the requests the database makes.
 data_directory	<slt:ignore>	Shows the server directory.
 DateStyle	ISO, MDY	Sets the display format for date and time values.
@@ -395,11 +390,9 @@ default_order	ASCENDING	The order type used when none is specified (ASC or DESC)
 default_secret_storage	local_file	Allows switching the default storage for secrets.
 default_table_access_method	heap	Not used. Added for PostgreSQL compatibility only.
 default_tablespace	(empty)	The tablespace tables and inverted indexes on views are created in when CREATE names none. Default: '' (the database's own tablespace).
-default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	read committed	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
 dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
-disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
 disabled_compression_methods	(empty)	Disable a specific, comma-separated set of compression methods.
@@ -469,7 +462,6 @@ iceberg_use_server_side_scan_planning	off	Whether or not to use server-side scan
 idle_in_transaction_session_timeout	0	Not used. Added for PostgreSQL compatibility only.
 ieee_floating_point_ops	off	Use IEEE 754 behavior for supported floating point operations, returning NAN/INF instead of errors/NULL.
 ignore_unknown_crs	off	Ignore unknown Coordinate Reference Systems (CRS) when creating geometry types or importing geospatial data.
-immediate_transaction_mode	off	Whether transactions should be started lazily when needed, or immediately when BEGIN TRANSACTION is called.
 in_hot_standby	off	Shows whether hot standby is currently active.
 integer_datetimes	on	Shows whether datetimes are integer based.
 integer_division	on	Whether or not the / operator defaults to integer division, or to floating point division.

@@ -56,10 +56,6 @@ public:
 	void ResetActiveQuery();
 	void SetActiveQuery(transaction_t query_number);
 
-	void SetInvalidationPolicy(TransactionInvalidationPolicy new_invalidation_policy);
-	TransactionInvalidationPolicy GetInvalidationPolicy() {
-		return invalidation_policy;
-	};
 	void SetAutoRollback(bool new_auto_rollback) {
 		auto_rollback = new_auto_rollback;
 	};
@@ -74,7 +70,6 @@ public:
 private:
 	ClientContext &context;
 	bool auto_commit;
-	TransactionInvalidationPolicy invalidation_policy = TransactionInvalidationPolicy::STANDARD_POLICY;
 	bool auto_rollback = false;
 	TransactionIsolationLevel isolation_level = TransactionIsolationLevel::REPEATABLE_READ;
 

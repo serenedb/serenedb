@@ -386,7 +386,6 @@ default_null_order
 default_order
 default_table_access_method
 default_tablespace
-default_transaction_invalidation_policy
 default_transaction_isolation
 default_transaction_read_only
 dialect_compatibility_mode
@@ -404,7 +403,6 @@ filter_reorder
 idle_in_transaction_session_timeout
 ieee_floating_point_ops
 ignore_unknown_crs
-immediate_transaction_mode
 integer_datetimes
 integer_division
 integer_overflow

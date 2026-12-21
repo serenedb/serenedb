@@ -74,7 +74,6 @@ void ConfigureDefaults(duckdb::DBConfig& config) {
   config.options.case_sensitive_database_names = true;
   config.SetOptionByName("preserve_identifier_case",
                          duckdb::Value{"lowercase"});
-  config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
   config.SetOptionByName("explain_output_format", duckdb::Value{"SERVER"});
   // Dependency edges are built from what the binder resolved
   // (CreateInfo::dependencies), so the collection must be on for every bind.

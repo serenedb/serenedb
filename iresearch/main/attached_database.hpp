@@ -13,7 +13,6 @@
 #include "iresearch/main/config.hpp"
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/main/valid_checker.hpp"
 
 namespace duckdb {
 class Catalog;
@@ -104,9 +103,6 @@ public:
 	DatabaseInstance &GetDatabase() {
 		return db;
 	}
-	ValidChecker &GetValidChecker() {
-		return validity;
-	}
 
 	optional_ptr<StorageExtension> GetStorageExtension() {
 		return storage_extension;
@@ -170,7 +166,6 @@ private:
 	friend class DatabasePin;
 
 	DatabaseInstance &db;
-	ValidChecker validity;
 	std::unique_ptr<Catalog> catalog;
 	std::unique_ptr<TransactionManager> transaction_manager;
 	std::atomic<AttachedDatabaseType> type;

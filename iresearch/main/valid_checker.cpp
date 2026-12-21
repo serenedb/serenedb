@@ -1,10 +1,6 @@
 #include "iresearch/main/valid_checker.hpp"
-#include "iresearch/main/settings.hpp"
 
 namespace duckdb {
-
-ValidChecker::ValidChecker(DatabaseInstance &db, Scope scope) : is_invalidated(false), db(db), scope(scope) {
-}
 
 void ValidChecker::Invalidate(std::string error) {
 	absl::MutexLock l(invalidate_lock);
@@ -13,13 +9,7 @@ void ValidChecker::Invalidate(std::string error) {
 }
 
 bool ValidChecker::IsInvalidated() {
-	if (!is_invalidated) {
-		return false;
-	}
-	// disable_database_invalidation only suppresses DB-level invalidation; the
-	// per-transaction aborted bit must still be honored so PG-style
-	// "aborted transaction" semantics can work independently.
-	return !(scope == Scope::DATABASE && Settings::Get<DisableDatabaseInvalidationSetting>(db));
+	return is_invalidated;
 }
 
 std::string ValidChecker::InvalidatedMessage() {

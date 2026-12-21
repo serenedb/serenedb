@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -16,8 +14,9 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: Test that IN filters on identity partition columns prune the correct partitions
 
+# Force a new HTTP read for each partition the filter keeps.
 statement ok
-pragma enable_external_file_cache=false;
+SET enable_external_file_cache=false;
 
 statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};
@@ -48,8 +47,9 @@ select count(*) from my_datalake.default_${__DATABASE__}.test_in_filter_partitio
 ----
 4000
 
+# Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
 statement ok
-CALL enable_logging(level='debug');
+CALL enable_logging(level='debug', storage='memory');
 
 statement ok
 CALL truncate_sdb_logs();

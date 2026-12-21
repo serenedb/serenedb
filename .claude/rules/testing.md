@@ -31,6 +31,7 @@ paths:
 - Anything checked by hand (a crash loop, a driver check) becomes a committed recovery or driver test.
 - Never edit a test or an expectation to make a failure go away.
 - After a port from upstream DuckDB, a changed error text is fine (update the test); an internal error, an assertion or ok -> error is a regression; for error -> ok, find out why before changing the expectation.
+- An imported DuckDB test ([tests/sqllogic/README.md](../../tests/sqllogic/README.md), "DuckDB's tests") is adapted, never removed, and keeps DuckDB's expected values and comparison mode. An expectation changes only when PostgreSQL's behaviour, which wins where the two differ, or its wire format forces it, and only after a cast in the query can't keep DuckDB's value. A test only SereneDB passes moves out of the `duck` and `duckdb*` folders.
 - Removed code takes its gtests with it; a sqllogic test changes only when the behaviour it pins changes. No tests that only assert something is gone.
 
 ## Running

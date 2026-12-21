@@ -1,9 +1,10 @@
 # The three-argument arg_max is a DuckDB aggregate. The winning value needs a 4 GiB buffer.
-# This is an object size exception, so match the error and keep both original lengths.
+# Keep both original lengths. The two engines prefix this error differently,
+# and a block error includes the final newline in the matched text.
 statement error
 SELECT arg_max(a, b, 1) FROM (VALUES
 	(repeat('a', 1500000000), 1),
 	(repeat('z', 2200000000), 2)
 ) t(a, b);
 ----
-<REGEX>:.*Resulting string/blob too large!
+<REGEX>:.*Resulting string/blob too large!\n

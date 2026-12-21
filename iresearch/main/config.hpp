@@ -103,8 +103,6 @@ struct DBConfigOptions {
 	//! Initialize the database with the standard set of DuckDB functions
 	//! You should probably not touch this unless you know what you are doing
 	bool initialize_default_database = true;
-	//! Attached database names compare case-sensitively
-	bool case_sensitive_database_names = false;
 	//! The set of disabled optimizers (default empty)
 	std::set<OptimizerType> disabled_optimizers;
 	//! Force a specific schema for VARIANT shredding

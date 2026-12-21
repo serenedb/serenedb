@@ -9,7 +9,6 @@
 #pragma once
 
 #include "iresearch/catalog/acl.hpp"
-#include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/function/function.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/query_node.hpp"

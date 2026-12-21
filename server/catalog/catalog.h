@@ -134,9 +134,7 @@ class SereneDBCatalog final : public BaseCatalog {
   std::string GetCatalogType() final { return kStorageType; }
   duckdb::DatabaseSize GetDatabaseSize(duckdb::ClientContext& context) final;
 
-  duckdb::SqlCompatibility Compatibility() const final {
-    return duckdb::SqlCompatibility::POSTGRES;
-  }
+  bool IsSereneDBCatalog() const final { return true; }
 
   bool SupportsMultipleDMLCTEs() const final { return true; }
   bool LogsSequences() const final { return _durable; }
@@ -250,9 +248,9 @@ class SereneDBCatalog final : public BaseCatalog {
 
   std::shared_ptr<DatabaseDirectory> _directory;
   CatalogSnapshots _snapshots{*this};
-  EntrySet _servers{true, _oids, 0, true};
-  EntrySet _subscriptions{true, _oids, 0, true};
-  EntrySet _wrappers{true, _oids};
+  EntrySet _servers{_oids, 0, true};
+  EntrySet _subscriptions{_oids, 0, true};
+  EntrySet _wrappers{_oids};
   bool _durable;
   std::unique_ptr<ForeignLog> _foreign;
   std::atomic_bool _detached{false};

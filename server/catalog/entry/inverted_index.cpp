@@ -608,7 +608,7 @@ InvertedIndexEntry::InvertedIndexEntry(
   : duckdb::IndexCatalogEntry{catalog, schema, info},
     _relation_name{info.table},
     _tablespace{info.tablespace_oid} {
-  const duckdb::IdentifierEquality same_name{catalog.IsCaseSensitive()};
+  const duckdb::IdentifierEquality same_name{true};
   const auto unqualify = [&](duckdb::ParsedExpression& expression) {
     duckdb::ParsedExpressionIterator::VisitExpressionMutable<
       duckdb::ColumnRefExpression>(

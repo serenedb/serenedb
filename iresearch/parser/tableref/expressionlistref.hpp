@@ -31,7 +31,6 @@ public:
 	std::vector<LogicalType> expected_types;
 	//! Expected table names.
 	std::vector<Identifier> expected_names;
-	bool case_sensitive_names = false;
 
 public:
 	std::string ToString() const override;

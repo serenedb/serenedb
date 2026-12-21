@@ -108,7 +108,7 @@ void Binder::SetSearchPath(const Catalog &catalog, const Identifier &schema) {
 
 void Binder::SetBodySearchPath(const Catalog &catalog, const Identifier &schema, bool as_owner) {
 	auto search_path = GetSearchPath(catalog, schema, true);
-	if (catalog.Compatibility() == SqlCompatibility::POSTGRES) {
+	if (catalog.IsSereneDBCatalog()) {
 		search_path.emplace(search_path.begin(), catalog.GetName(), "pg_catalog");
 		if (auto default_schema = catalog.GetDefaultSchema(); default_schema && *default_schema != schema) {
 			search_path.emplace(search_path.begin() + 2, catalog.GetName(), *default_schema);

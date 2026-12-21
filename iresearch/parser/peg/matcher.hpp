@@ -573,7 +573,6 @@ public:
 	}
 
 	std::string_view Lower(std::string_view text);
-	std::string_view Upper(std::string_view text);
 	std::string_view Unquote(std::string_view body, char quote);
 	char *AllocateText(idx_t capacity) {
 		return char_ptr_cast(arena.Allocate(capacity));
@@ -607,8 +606,6 @@ inline std::string_view MatchState::FoldIdentifier(std::string_view text) const 
 	switch (context.identifier_case_mode) {
 	case IdentifierCaseMode::LOWERCASE:
 		return context.allocator.Lower(text);
-	case IdentifierCaseMode::UPPERCASE:
-		return context.allocator.Upper(text);
 	default:
 		return text;
 	}

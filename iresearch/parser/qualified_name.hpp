@@ -143,9 +143,6 @@ struct QualifiedName {
 		result.main_is_default = main_is_default;
 		return result;
 	}
-	void HideMainSchema() {
-		main_is_default = true;
-	}
 
 	//! Parse the (optional) schema and a name from a string in the format of e.g. "schema"."table"; if there is no dot
 	//! the schema will be set to INVALID_SCHEMA

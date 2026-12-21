@@ -639,8 +639,8 @@ static void RenameExpression(ParsedExpression &root_expr, const RenameColumnInfo
 
 void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::unique_ptr<Constraint>> &constraints,
                                      const RenameColumnInfo &info) {
-	IdentifierEquality same(columns.IsCaseSensitive());
-	ColumnList renamed(false, columns.IsCaseSensitive());
+	IdentifierEquality same(true);
+	ColumnList renamed(false);
 	for (auto &col : columns.Logical()) {
 		auto copy = col.Copy();
 		if (same(col.Name(), info.old_name)) {

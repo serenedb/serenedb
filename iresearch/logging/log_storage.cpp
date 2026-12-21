@@ -404,11 +404,7 @@ void FileLogStorage::SetPaths(const std::string &base_path) {
 		tables[LoggingTargetTable::LOG_CONTEXTS].path = fs.JoinPath(base_path, "sdb_log_contexts.csv");
 		tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
 	} else {
-		if (absl::EndsWith(base_path, ".csv")) {
-			tables[LoggingTargetTable::ALL_LOGS].path = base_path;
-		} else {
-			tables[LoggingTargetTable::LOG_ENTRIES].path = entries_path;
-		}
+		tables[LoggingTargetTable::ALL_LOGS].path = absl::EndsWith(base_path, ".csv") ? base_path : entries_path;
 	}
 }
 

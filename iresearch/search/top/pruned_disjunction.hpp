@@ -71,7 +71,13 @@ class PrunedDisjunction : public Root {
       _postings += entry.cost;
     }
     if constexpr (kCoarse) {
-      std::vector<std::pair<score_t, size_t>> roots;
+      struct EntryRoot {
+        score_t score;
+        size_t entry;
+
+        auto operator<=>(const EntryRoot&) const = default;
+      };
+      std::vector<EntryRoot> roots;
       roots.reserve(size);
       for (size_t i = 0; i != size; ++i) {
         roots.emplace_back(_entries[i].leaf.RootScore(), i);
@@ -80,9 +86,9 @@ class PrunedDisjunction : public Root {
       _coarse_sums.reserve(size);
       double sum = 0;
       for (size_t rank = 0; rank != size; ++rank) {
-        sum += roots[rank].first;
+        sum += roots[rank].score;
         _coarse_sums.push_back(sum);
-        _entries[roots[rank].second].coarse_rank = static_cast<uint32_t>(rank);
+        _entries[roots[rank].entry].coarse_rank = static_cast<uint32_t>(rank);
       }
     }
   }
@@ -617,10 +623,7 @@ class PrunedDisjunction : public Root {
 
   size_t DrainCandidates(doc_id_t min) {
     constexpr auto kBits = irs::detail::kWindowBits;
-    uint64_t live = 0;
-    for (size_t i = 0; i != irs::detail::kWindowWords; ++i) {
-      live |= static_cast<uint64_t>(_mask[i] != 0) << i;
-    }
+    auto live = LiveWordMask(_mask, irs::detail::kWindowWords);
 #ifdef __AVX2__
     if (_dense_drain) {
       const auto count = DrainCompress(min, live);

@@ -130,7 +130,7 @@ duckdb::string_t ReadContext::ReadString(duckdb::Vector& result,
                             len};
   }
   _in.Seek(pos);
-  const auto len = checked(_in.Read<uint32_t>());
+  const auto len = checked(absl::little_endian::ToHost32(_in.Read<uint32_t>()));
   auto out = duckdb::StringVector::EmptyString(result, len);
   _in.ReadData(reinterpret_cast<byte_type*>(out.GetDataWriteable()), len);
   out.Finalize();

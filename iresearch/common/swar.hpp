@@ -8,12 +8,9 @@
 
 #pragma once
 
-#include "iresearch/common/bit_utils.hpp"
-#include "iresearch/common/bswap.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/common/helper.hpp"
 #include "iresearch/common/typedefs.hpp"
-#include <vector>
+#include <absl/base/internal/endian.h>
+#include <bit>
 
 namespace duckdb {
 
@@ -57,19 +54,16 @@ struct SwarWord {
 
 	//! The index (in memory order) of the first flagged byte in a mask
 	static inline idx_t FirstFlagged(uint64_t mask) {
-#if DUCKDB_IS_BIG_ENDIAN
-		return CountZeros<uint64_t>::Leading(mask) / 8;
-#else
-		return CountZeros<uint64_t>::Trailing(mask) / 8;
-#endif
+		if constexpr (std::endian::native == std::endian::big) {
+			return std::countl_zero(mask) / 8;
+		} else {
+			return std::countr_zero(mask) / 8;
+		}
 	}
 
 	//! Packs the flags of a mask into the low eight bits, byte i (in memory order) to bit i
 	static inline uint64_t PackFlags(uint64_t mask) {
-#if DUCKDB_IS_BIG_ENDIAN
-		mask = BSwap(mask);
-#endif
-		return ((mask >> 7) * PACK_MULTIPLIER) >> 56;
+		return ((absl::little_endian::ToHost64(mask) >> 7) * PACK_MULTIPLIER) >> 56;
 	}
 
 private:

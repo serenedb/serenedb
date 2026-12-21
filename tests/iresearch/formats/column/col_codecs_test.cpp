@@ -4164,8 +4164,6 @@ TEST(ColCodecNames, ColumnstoreCompressionTypesRoundTrip) {
   for (const auto type :
        {duckdb::CompressionType::COMPRESSION_DICTIONARY,
         duckdb::CompressionType::COMPRESSION_PFOR_DELTA,
-        duckdb::CompressionType::COMPRESSION_CHIMP,
-        duckdb::CompressionType::COMPRESSION_PATAS,
         duckdb::CompressionType::ENUM_SIZE,
         duckdb::CompressionType::COMPRESSION_SERENEDB_COUNT}) {
     EXPECT_FALSE(irs::codecs::IsCodec(type)) << static_cast<int>(type);

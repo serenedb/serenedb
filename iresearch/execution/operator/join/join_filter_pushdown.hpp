@@ -36,12 +36,6 @@ enum class JoinFilterPushdownMode : uint8_t {
 };
 
 struct JoinFilterPushdownColumn {
-	JoinFilterPushdownColumn() = default;
-	JoinFilterPushdownColumn(const JoinFilterPushdownColumn &other) = delete;
-	JoinFilterPushdownColumn &operator=(const JoinFilterPushdownColumn &other) = delete;
-	JoinFilterPushdownColumn(JoinFilterPushdownColumn &&other) = default;
-	JoinFilterPushdownColumn &operator=(JoinFilterPushdownColumn &&other) = default;
-
 	//! Clone the owned expression only when changing a column or retaining it in a target.
 	JoinFilterPushdownColumn Copy() const {
 		JoinFilterPushdownColumn result;
@@ -67,7 +61,7 @@ struct JoinFilterPushdownColumn {
 
 enum class DeferredRuntimeFilterType : uint8_t { BLOOM_FILTER, PREFIX_RANGE };
 
-enum class InFilterMode { PRUNING_ONLY, ADAPTIVE_ROW_FILTERING };
+enum class InFilterMode : uint8_t { PRUNING_ONLY, ADAPTIVE_ROW_FILTERING };
 
 struct DeferredRuntimeFilterPushdown {
 	DeferredRuntimeFilterType type = DeferredRuntimeFilterType::BLOOM_FILTER;
@@ -147,14 +141,12 @@ public:
 
 	void Sink(DataChunk &chunk, JoinFilterLocalState &lstate) const;
 	void Combine(JoinFilterGlobalState &gstate, JoinFilterLocalState &lstate) const;
-	std::unique_ptr<DataChunk> Finalize(ClientContext &context, JoinFilterGlobalState &gstate,
-	                               const PhysicalComparisonJoin &op, optional_ptr<JoinHashTable> ht = nullptr) const;
+	void Finalize(ClientContext &context, JoinFilterGlobalState &gstate, const PhysicalComparisonJoin &op) const;
 
 	std::unique_ptr<DataChunk> FinalizeMinMax(JoinFilterGlobalState &gstate) const;
-	std::unique_ptr<DataChunk> FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op,
-	                                      std::unique_ptr<DataChunk> final_min_max, optional_ptr<JoinHashTable> ht = nullptr,
-	                                      bool allow_bloom_filters = true, bool allow_prefix_range_filters = true,
-	                                      optional_ptr<JoinFilterGlobalState> gstate = nullptr) const;
+	void FinalizeFilters(ClientContext &context, const PhysicalComparisonJoin &op, DataChunk &final_min_max,
+	                     optional_ptr<JoinHashTable> ht, bool allow_bloom_filters, bool allow_prefix_range_filters,
+	                     JoinFilterGlobalState &gstate) const;
 
 private:
 	struct FilterFinalizer;
@@ -167,11 +159,6 @@ private:
 	void DeferRuntimeFilter(DeferredRuntimeFilterType type, const PhysicalOperator &op,
 	                        const JoinFilterPushdownFilter &info, const JoinFilterPushdownColumn &column,
 	                        ProjectionIndex filter_col_idx, idx_t key_idx, JoinFilterGlobalState &gstate) const;
-	bool TryRegisterPrefixRangeFilter(const JoinFilterPushdownFilter &info, JoinHashTable &ht,
-	                                  const PhysicalOperator &op, const JoinFilterPushdownColumn &column,
-	                                  ProjectionIndex filter_col_idx, idx_t key_idx, const Value &min_val,
-	                                  const Value &max_val, idx_t max_bits, JoinFilterGlobalState &gstate) const;
-
 	bool CanUseInFilter(const ClientContext &context, optional_ptr<JoinHashTable> ht, const ExpressionType &cmp) const;
 	bool CanUseBloomFilter(const JoinFilterPushdownFilter &info, const ClientContext &context,
 	                       const PhysicalComparisonJoin &op, const ExpressionType &cmp,

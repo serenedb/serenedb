@@ -1,6 +1,5 @@
 #include "iresearch/core_functions/scalar/generic_functions.hpp"
 #include "iresearch/common/operator/comparison_operators.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/create_sort_key.hpp"
@@ -551,7 +550,6 @@ std::unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) 
 	using OP = typename LEAST_GREATER_OP::OP;
 	auto physical_type = child_type.id() == LogicalTypeId::TIME_TZ ? PhysicalType::INVALID : child_type.InternalType();
 	switch (physical_type) {
-#if !DUCKDB_SMALLER_BINARY(least_greatest_types)
 	case PhysicalType::BOOL:
 	case PhysicalType::INT8:
 		bound_function.SetFunctionCallback(LeastGreatestFunction<int8_t, OP>);
@@ -592,7 +590,6 @@ std::unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) 
 	case PhysicalType::VARCHAR:
 		bound_function.SetFunctionCallback(LeastGreatestFunction<string_t, OP, StandardLeastGreatest<true>>);
 		break;
-#endif
 	default:
 		// fallback with sort keys
 		bound_function.SetFunctionCallback(LeastGreatestFunction<string_t, OP, SortKeyLeastGreatest>);

@@ -227,14 +227,9 @@ void GroupedAggregateHashTable::DestroyStates(RowOperationsState &row_state, Tup
 				Vector alive_row_locations(LogicalType::POINTER);
 				do {
 					const auto count = iterator.GetCurrentChunkCount();
-					const auto locations = FlatVector::GetData<data_ptr_t>(row_locations);
-					const auto alive_locations = FlatVector::GetDataMutable<data_ptr_t>(alive_row_locations);
-					idx_t alive_count = 0;
-					for (idx_t i = 0; i < count; i++) {
-						if (alive->RowIsValid(row_offset + i)) {
-							alive_locations[alive_count++] = locations[i];
-						}
-					}
+					const auto alive_count =
+					    SelectAlive(*alive, row_offset, FlatVector::GetData<data_ptr_t>(row_locations), count,
+					                FlatVector::GetDataMutable<data_ptr_t>(alive_row_locations));
 					row_offset += count;
 					FlatVector::SetSize(alive_row_locations, alive_count);
 					RowOperations::DestroyStates(row_state, layout, alive_row_locations);
@@ -509,17 +504,9 @@ void GroupedAggregateHashTable::CopyRows(GroupedAggregateHashTable &source, data
 
 void GroupedAggregateHashTable::ReinsertEntries(const ht_entry_t *old_entries, idx_t old_capacity) {
 	for (idx_t i = 0; i < old_capacity; i++) {
-		const auto &old_entry = old_entries[i];
-		if (!old_entry.IsOccupied()) {
-			continue;
+		if (old_entries[i].IsOccupied()) {
+			InsertRow(old_entries[i].GetPointer());
 		}
-		const auto hash = Load<hash_t>(old_entry.GetPointer() + hash_offset);
-		const auto salt = ht_entry_t::ExtractSalt(hash);
-		auto ht_offset = ApplyBitMask(hash);
-		while (entries[ht_offset].IsOccupied()) {
-			SaltIncrementAndWrap(ht_offset, salt, bitmask);
-		}
-		entries[ht_offset] = old_entry;
 	}
 }
 

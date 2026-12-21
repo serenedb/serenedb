@@ -98,14 +98,8 @@ inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
 inline bool HasRoaringAvx512() noexcept {
-#if CROARING_COMPILER_SUPPORTS_AVX512
-  static const bool kHas = HasAvx512Vbmi2() && HasAvx512Vpopcntdq() &&
-                           (roaring::internal::croaring_hardware_support() &
-                            roaring::internal::ROARING_SUPPORTS_AVX512) != 0;
-  return kHas;
-#else
-  return false;
-#endif
+  const auto& cpu = GetCpuFeatures();
+  return cpu.avx512_vbmi2 && cpu.avx512_vpopcntdq && cpu.avx512_bitalg;
 }
 #endif
 
@@ -115,14 +109,11 @@ inline uint64_t CountBits(const uint64_t* IRS_RESTRICT words,
   size_t w = 0;
 #ifdef __AVX2__
   if (count >= kHarleySealWords) {
-#if CROARING_COMPILER_SUPPORTS_AVX512
     if (HasRoaringAvx512()) {
       w = count / 8 * 8;
       total = roaring::internal::avx512_vpopcount(
         reinterpret_cast<const __m512i*>(words), count / 8);
-    } else
-#endif
-    {
+    } else {
       w = count / 4 * 4;
       total = roaring::internal::avx2_harley_seal_popcount256(
         reinterpret_cast<const __m256i*>(words), count / 4);

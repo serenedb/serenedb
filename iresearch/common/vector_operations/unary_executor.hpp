@@ -9,7 +9,6 @@
 
 #include "iresearch/common/enums/function_errors.hpp"
 #include <optional>
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/vector/dictionary_vector.hpp"
 #include "iresearch/common/vector/string_vector.hpp"
 #include "iresearch/common/vector_operations/scalar_executor.hpp"
@@ -91,27 +90,15 @@ struct UnarySelectAdapter {
 struct UnaryExecutor {
 private:
 	struct ExecutePolicy {
-#if !DUCKDB_SMALLER_BINARY(unary_executor_flat)
 		static constexpr bool SPECIALIZE_FLAT = true;
-#else
-		static constexpr bool SPECIALIZE_FLAT = false;
-#endif
 		static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
 		static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = false;
 		static constexpr bool PRESERVE_RESULT_VALIDITY = true;
 	};
 
 	struct SelectPolicy {
-#if !DUCKDB_SMALLER_BINARY(unary_executor_select_flat)
 		static constexpr uint64_t SPECIALIZED_MASKS = 1;
-#else
-		static constexpr uint64_t SPECIALIZED_MASKS = 0;
-#endif
-#if !DUCKDB_SMALLER_BINARY(unary_executor_select_flags)
 		static constexpr bool SPECIALIZE_OUTPUTS = true;
-#else
-		static constexpr bool SPECIALIZE_OUTPUTS = false;
-#endif
 		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0;
 	};
 
@@ -120,7 +107,6 @@ private:
 	                                   FunctionErrors errors) {
 		UnaryScalarAdapter<INPUT_TYPE, RESULT_TYPE, OPWRAPPER, OP, DATA_TYPE, ADDS_NULLS> adapter(data);
 
-#if !DUCKDB_SMALLER_BINARY(unary_executor_flat)
 		if (input.GetVectorType() == VectorType::DICTIONARY_VECTOR && errors == FunctionErrors::CANNOT_ERROR) {
 			static constexpr idx_t DICTIONARY_THRESHOLD = 2;
 			auto dictionary_size = DictionaryVector::DictionarySize(input);
@@ -137,7 +123,6 @@ private:
 				}
 			}
 		}
-#endif
 
 		std::array<ScalarExecutor::VectorRef, 1> inputs = {{input}};
 		ScalarExecutor::Execute<ExecutePolicy, RESULT_TYPE, decltype(adapter), INPUT_TYPE>(inputs, result, count,

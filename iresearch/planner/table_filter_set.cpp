@@ -181,6 +181,7 @@ std::vector<std::shared_ptr<DynamicTableFilterSet>> DynamicTableFilterSet::AddDi
                                                                                 idx_t alternative_count) {
 	D_ASSERT(alternative_count > 1);
 	FilterDisjunction disjunction {column, {}};
+	disjunction.alternatives.reserve(alternative_count);
 	for (idx_t i = 0; i < alternative_count; i++) {
 		disjunction.alternatives.push_back(std::make_shared<DynamicTableFilterSet>());
 	}

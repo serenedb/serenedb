@@ -51,9 +51,10 @@ bool RuntimeFilterCastUtil::IsBuiltinCast(const Expression &expr) {
 }
 
 static bool RuntimeFilterCastNeedsTryCast(const BoundFunctionExpression &cast) {
-	return BoundCastExpression::IsTryCast(cast) || !RuntimeFilterCastUtil::IsBuiltinCast(cast) ||
+	return BoundCastExpression::IsTryCast(cast) ||
 	       RuntimeFilterCastUtil::RuntimeFilterCastCanFail(BoundCastExpression::Child(cast).GetReturnType(),
-	                                                       cast.GetReturnType());
+	                                                       cast.GetReturnType()) ||
+	       !RuntimeFilterCastUtil::IsBuiltinCast(cast);
 }
 
 bool RuntimeFilterCastUtil::RuntimeFilterUsesTryCast(const JoinFilterPushdownColumn &column) {
@@ -94,8 +95,7 @@ LogicalType RuntimeFilterCastUtil::GetRuntimeFilterInputType(const JoinFilterPus
 	return runtime_type;
 }
 
-bool RuntimeFilterCastUtil::RequiresRuntimeFilterExpressionReconstruction(const JoinFilterPushdownColumn &column,
-                                                                          const LogicalType &runtime_type) {
+bool RuntimeFilterCastUtil::RequiresRuntimeFilterExpressionReconstruction(const JoinFilterPushdownColumn &column) {
 	return column.mode == JoinFilterPushdownMode::RECONSTRUCT_EXPRESSION && column.input_expression &&
 	       !PreservesStorageOrdering(column);
 }
@@ -123,8 +123,7 @@ static void PreserveRuntimeFilterCastErrors(std::unique_ptr<Expression> &expr, b
 	preserves_cast_errors = true;
 }
 
-std::unique_ptr<Expression> RuntimeFilterCastUtil::CreateRuntimeFilterInputExpression(ClientContext &context,
-                                                                                 const JoinFilterPushdownColumn &column,
+std::unique_ptr<Expression> RuntimeFilterCastUtil::CreateRuntimeFilterInputExpression(const JoinFilterPushdownColumn &column,
                                                                                  bool &preserves_cast_errors) {
 	D_ASSERT(column.storage_type.IsValid());
 	preserves_cast_errors = false;

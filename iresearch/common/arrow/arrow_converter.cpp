@@ -246,7 +246,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 				bit_width = 128;
 				break;
 			default:
-				throw NotImplementedException("Unsupported internal type For DUCKDB Decimal -> Arrow ");
+				throw NotImplementedException("Unsupported internal type for a DECIMAL converted to Arrow");
 			}
 		}
 

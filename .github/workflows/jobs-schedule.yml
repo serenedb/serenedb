@@ -101,7 +101,7 @@ jobs:
     if: ${{ !cancelled() && needs.dev.outputs.remote == 'true' }}
     runs-on:
       - linux-amd64
-      - lan
+      - test-s3
     timeout-minutes: 60
     env:
       SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}

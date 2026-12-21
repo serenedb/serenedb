@@ -361,7 +361,7 @@ std::string BuildSignature(const ManualItem &item, const ManualStyle &style) {
 	};
 
 	const auto parameters =
-	    absl::StrJoin(std::views::iota(idx_t {0}, item.parameter_types.size()), ", ", [&](std::string *out, idx_t i) {
+	    absl::StrJoin(std::views::iota(size_t {0}, item.parameter_types.size()), ", ", [&](std::string *out, size_t i) {
 		    const bool named = i < item.parameters.size() && !item.parameters[i].empty();
 		    // macros have no declared parameter types, so only append a type when one is present
 		    const bool typed = !item.parameter_types[i].empty();

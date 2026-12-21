@@ -11,7 +11,6 @@
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/parser/expression/collate_expression.hpp"
-#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include "iresearch/planner/logical_plan_verification_result.hpp"
@@ -31,26 +30,6 @@ struct SQLExportHelpers {
 			return FunctionExpression::Builtin(name.Name(), std::move(arguments));
 		}
 		return std::make_unique<FunctionExpression>(name, std::move(arguments));
-	}
-
-	static std::unique_ptr<ParsedExpression> Conjoin(std::unique_ptr<ParsedExpression> left, std::unique_ptr<ParsedExpression> right) {
-		if (!left) {
-			return right;
-		}
-		if (!right) {
-			return left;
-		}
-		return std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(left), std::move(right));
-	}
-
-	static std::unique_ptr<ParsedExpression> Conjoin(std::vector<std::unique_ptr<ParsedExpression>> predicates) {
-		if (predicates.empty()) {
-			return nullptr;
-		}
-		if (predicates.size() == 1) {
-			return std::move(predicates[0]);
-		}
-		return std::make_unique<ConjunctionExpression>(ExpressionType::CONJUNCTION_AND, std::move(predicates));
 	}
 
 	static LogicalPlanVerificationPath ChildPath(

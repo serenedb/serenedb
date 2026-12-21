@@ -393,8 +393,8 @@
       "name": "linenoise",
       "url": "https://github.com/antirez/linenoise",
       "license": "BSD-2-Clause",
-      "files": ["iresearch/shell/linenoise/LICENSE"],
-      "paths": ["iresearch/shell/linenoise"]
+      "files": ["third_party/linenoise/LICENSE"],
+      "paths": ["third_party/linenoise"]
     },
     {
       "name": "llhttp",
@@ -538,15 +538,15 @@
       "name": "TPC-DS dsdgen",
       "url": "https://www.tpc.org/tpcds",
       "license": "LicenseRef-TPC-EULA",
-      "files": ["resources/licenses/tpcds/LICENSE"],
-      "paths": ["iresearch/tpcds/dsdgen"]
+      "files": ["third_party/dbgen/LICENSE"],
+      "paths": ["third_party/dsdgen"]
     },
     {
       "name": "TPC-H dbgen",
       "url": "https://www.tpc.org/tpch",
       "license": "LicenseRef-TPC-EULA",
-      "files": ["iresearch/tpch/dbgen/LICENSE"],
-      "paths": ["iresearch/tpch/dbgen"]
+      "files": ["third_party/dbgen/LICENSE"],
+      "paths": ["third_party/dbgen"]
     },
     {
       "name": "vergesort",

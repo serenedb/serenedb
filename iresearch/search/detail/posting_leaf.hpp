@@ -56,6 +56,12 @@
 
 namespace irs::detail {
 
+constexpr block_io::FillLeaf::Kind InlineKindOf(
+  const PostingMeta& meta) noexcept {
+  using enum block_io::FillLeaf::Kind;
+  return ShapeOf(meta) == PostingShape::Range ? Run : DocsTail;
+}
+
 enum class LeafReads : uint8_t {
   Grows,
   Whole,
@@ -385,10 +391,13 @@ class PostingLeaf {
     return doc_limits::valid(prev) ? prev : _before;
   }
 
+  IRS_FORCE_INLINE doc_id_t LeafSpanFrom(doc_id_t base) const noexcept {
+    return _last - (base == _before ? doc_limits::kInvalid : base);
+  }
+
   IRS_FORCE_INLINE doc_id_t LeafSpan() const noexcept {
     static_assert(Shape.cursor);
-    return _last -
-           (_cursor.base == _before ? doc_limits::kInvalid : _cursor.base);
+    return LeafSpanFrom(_cursor.base);
   }
 
   void ArmWalk(const PostingMeta& meta, IndexFeatures layout, bool bounds) {

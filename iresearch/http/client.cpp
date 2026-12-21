@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
 #include <absl/base/no_destructor.h>
 #include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
@@ -532,6 +533,33 @@ bool Connection::Open(const Url& url, const Options& options) {
   return true;
 }
 
+template<bool ForLog>
+void VisitRequestHeaders(std::span<const Header> headers,
+                         const Options& options, bool foreign, auto&& add) {
+  bool has_agent = false;
+  for (const auto& header : headers) {
+    if (header.name.empty() || (foreign && Credential(header.name))) {
+      continue;
+    }
+    has_agent = has_agent || absl::EqualsIgnoreCase(header.name, "User-Agent");
+    add(header.name, header.value);
+  }
+  for (const auto& [name, value] : options.extra_headers) {
+    const bool agent = absl::EqualsIgnoreCase(name, "User-Agent");
+    if ((ForLog && !agent) || (foreign && Credential(name)) ||
+        absl::c_any_of(headers, [&](const Header& header) {
+          return absl::EqualsIgnoreCase(header.name, name);
+        })) {
+      continue;
+    }
+    has_agent = has_agent || agent;
+    add(name, value);
+  }
+  if (!has_agent && !options.user_agent.empty()) {
+    add("User-Agent", options.user_agent);
+  }
+}
+
 void Connection::WriteHead(const Url& url, Method method,
                            std::span<const Header> headers, uint64_t body_size,
                            const Options& options, bool foreign) {
@@ -546,32 +574,15 @@ void Connection::WriteHead(const Url& url, Method method,
   bool has_host = false;
   bool has_accept = false;
   bool has_authorization = false;
-  bool has_agent = false;
-  for (const auto& header : headers) {
-    if (header.name.empty() || (foreign && Credential(header.name))) {
-      continue;
-    }
-    absl::StrAppend(&head, header.name, header.value.empty() ? ":" : ": ",
-                    header.value, "\r\n");
-    has_host = has_host || absl::EqualsIgnoreCase(header.name, "Host");
-    has_accept = has_accept || absl::EqualsIgnoreCase(header.name, "Accept");
-    has_authorization =
-      has_authorization || absl::EqualsIgnoreCase(header.name, "Authorization");
-    has_agent = has_agent || absl::EqualsIgnoreCase(header.name, "User-Agent");
-  }
-  for (const auto& [name, value] : options.extra_headers) {
-    if ((!foreign || !Credential(name)) &&
-        std::none_of(headers.begin(), headers.end(), [&](const Header& header) {
-          return absl::EqualsIgnoreCase(header.name, name);
-        })) {
+  VisitRequestHeaders<false>(
+    headers, options, foreign,
+    [&](std::string_view name, std::string_view value) {
       absl::StrAppend(&head, name, value.empty() ? ":" : ": ", value, "\r\n");
       has_host = has_host || absl::EqualsIgnoreCase(name, "Host");
       has_accept = has_accept || absl::EqualsIgnoreCase(name, "Accept");
       has_authorization =
         has_authorization || absl::EqualsIgnoreCase(name, "Authorization");
-      has_agent = has_agent || absl::EqualsIgnoreCase(name, "User-Agent");
-    }
-  }
+    });
   if (!has_host) {
     absl::StrAppend(&head, "Host: ", url.authority, "\r\n");
   }
@@ -581,9 +592,6 @@ void Connection::WriteHead(const Url& url, Method method,
   if (!has_authorization && !foreign && !options.bearer_token.empty()) {
     absl::StrAppend(&head, "Authorization: Bearer ", options.bearer_token,
                     "\r\n");
-  }
-  if (!has_agent && !options.user_agent.empty()) {
-    absl::StrAppend(&head, "User-Agent: ", options.user_agent, "\r\n");
   }
   if (body_size != 0 || method == Method::Put || method == Method::Post ||
       method == Method::Patch) {
@@ -1200,10 +1208,11 @@ void Exchange::Log() {
     {"type", duckdb::Value(std::string{MethodName(_method)})},
     {"url", duckdb::Value(RedactUrl(_url))},
     {"headers", map([&](auto&& add) {
-       for (const auto& header : _request.headers) {
-         add(header.name,
-             Secret(header.name) ? std::string_view{"REDACTED"} : header.value);
-       }
+       VisitRequestHeaders<true>(
+         _request.headers, _options, _foreign,
+         [&](std::string_view name, std::string_view value) {
+           add(name, Secret(name) ? std::string_view{"REDACTED"} : value);
+         });
      })},
     {"start_time",
      duckdb::Value::TIMESTAMP(duckdb::timestamp_t{_attempt_started_us})},

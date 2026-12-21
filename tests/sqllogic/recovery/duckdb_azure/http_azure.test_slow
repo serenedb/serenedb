@@ -1,54 +1,55 @@
-mode skip https://github.com/serenedb/serenedb/issues/3054
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
-
-# description: Test HTTP logging: user-agent format, timing fields, and response status format
 
 statement ok
 SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
 
 statement ok
-CALL enable_logging('HTTP');
+SET GLOBAL enable_external_file_cache = false;
 
 statement ok
-SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+CALL enable_logging(['HTTP', 'FileSystem'], storage='memory', level='trace');
 
 query
-SELECT count(*) > 0
-FROM sdb_logs_parsed('HTTP')
-WHERE starts_with(request.headers['user-agent'], 'duckdb');
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
 ----
-t
+total
+1802759573
 
-# Verify start_time and duration_ms filled
 query
-SELECT count(*) > 0
+SELECT DISTINCT request.type AS method, response.status AS status, response.reason AS reason,
+       starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent())) AS agent,
+       request.start_time IS NOT NULL AND request.duration_ms >= 0 AS timed
 FROM sdb_logs_parsed('HTTP')
-WHERE request.start_time IS NOT NULL AND request.duration_ms >= 0;
+ORDER BY ALL;
 ----
-t
-
-# Confirm statuses use DuckDB HTTP log style (e.g. 'OK_200', not '200')
-query
-SELECT count(*) = count(*) FILTER (WHERE contains(response.status, '_'))
-FROM sdb_logs_parsed('HTTP')
-WHERE response IS NOT NULL;
-----
-t
+method	status	reason	agent	timed
+GET	PartialContent_206	Partial Content	t	t
+HEAD	OK_200	OK	t	t
 
 statement ok
 CALL truncate_sdb_logs();
 
 statement ok
-SET azure_http_logging = false;
+SET GLOBAL disabled_log_types = 'HTTP';
 
 statement ok
-SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+SET GLOBAL logging_mode = 'DISABLE_SELECTED';
 
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP');
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
 ----
+total
+1802759573
+
+query
+SELECT count(*) AS requests FROM sdb_logs_parsed('HTTP');
+----
+requests
 0
+
+query
+SELECT sum(bytes) AS bytes_read FROM sdb_logs_parsed('FileSystem')
+WHERE path = 'az://testing-private/l.csv' AND op = 'READ';
+----
+bytes_read
+7396070

@@ -1,11 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-# description: an S3 glob (LIST) request must carry a duckdb User-Agent
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -26,19 +23,10 @@ statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
 statement ok
-set s3_use_ssl='false'
-
-statement ok
-set s3_endpoint='${MINIO_HOST}:${MINIO_PORT}'
-
-statement ok
-set s3_region='eu-west-1'
-
-statement ok
 CREATE SECRET s1 (TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}')
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 # a glob issues an S3 LIST (GET) regardless of whether anything matches
 statement ok
@@ -49,10 +37,34 @@ SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP')
 ----
 t
 
-# every logged request must carry a User-Agent that identifies duckdb
 query
-SELECT count(*) FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['User-Agent'] IS NULL
-   OR NOT starts_with(request.headers['User-Agent'], 'duckdb')
+SELECT count(*) > 0, count(*) FILTER (
+    WHERE request.headers['User-Agent'] IS NULL
+       OR NOT starts_with(request.headers['User-Agent'], (SELECT user_agent FROM pragma_user_agent()))
+)
+FROM sdb_logs_parsed('HTTP')
 ----
-0
+t	0
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+SET extra_http_headers = MAP {'User-Agent': 'client-test', 'X-Private': 'hidden'};
+
+statement ok
+COPY (SELECT 42 AS i) TO 's3://test-bucket-public/${__DATABASE__}/agent.csv' (HEADER);
+
+statement ok
+CALL truncate_sdb_logs();
+
+query
+SELECT i FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/agent.csv';
+----
+42
+
+query
+SELECT DISTINCT request.headers['User-Agent'], request.headers['X-Private']
+FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
+----
+client-test	NULL

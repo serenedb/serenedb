@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -47,8 +45,9 @@ select count(*) from unfiltered_plan;
 ----
 3
 
+# Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
 statement ok
 call truncate_sdb_logs();

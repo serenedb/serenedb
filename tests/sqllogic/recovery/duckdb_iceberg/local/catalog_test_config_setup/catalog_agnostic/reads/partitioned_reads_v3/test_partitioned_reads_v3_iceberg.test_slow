@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -59,8 +57,9 @@ select count(*) from my_datalake.default_${__DATABASE__}.test_v3_partitioned_rea
 ----
 1000
 
+# Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
 statement ok
-CALL enable_logging();
+CALL enable_logging(storage='memory');
 
 statement ok
 set logging_level='debug';

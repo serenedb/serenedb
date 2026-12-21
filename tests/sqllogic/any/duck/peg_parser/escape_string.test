@@ -80,3 +80,15 @@ SELECT e'\400';
 
 statement error Null character not permitted in escape string literal
 SELECT e'\000';
+
+statement ok
+CREATE TABLE t(i INTEGER);
+
+statement ok
+COMMENT ON COLUMN t.i IS E'a\nb';
+
+skipif duckdb
+query
+SELECT comment = 'a' || chr(10) || 'b' FROM sdb_columns() WHERE database_name = current_database() AND table_name = 't';
+----
+t

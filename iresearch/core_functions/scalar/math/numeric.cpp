@@ -706,6 +706,9 @@ struct TruncOperatorPrecision {
 		double trunc_value;
 		if (precision < 0) {
 			double modifier = std::pow(10, -TA(precision));
+			if (std::isinf(modifier) && std::isfinite(input)) {
+				return 0;
+			}
 			trunc_value = (std::trunc(input / modifier)) * modifier;
 			if (std::isinf(trunc_value) || std::isnan(trunc_value)) {
 				return input;

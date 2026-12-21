@@ -84,7 +84,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
           column.point =
             std::make_unique<ColumnReader::PointReader>(*_cs, *column.reader);
           if (_cache) {
-            column.point->SetCache(_cache);
+            column.point->SetCache(*_cache);
           }
         }
         auto& value = column.value.Reset();
@@ -143,7 +143,7 @@ class SegmentKeyReader final : public duckdb::PresortedMergeReader {
     if (!column.probe.ctx) {
       auto ctx = std::make_shared<ReadContext>(*_cs);
       if (_cache) {
-        ctx->SetCache(_cache);
+        ctx->SetCache(*_cache);
       }
       column.probe = column.reader->InitScan(std::move(ctx));
       column.probe_scratch.emplace(column.type);

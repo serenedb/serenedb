@@ -334,9 +334,6 @@ BufferPoolReservation BufferPool::EvictBlocks(const DatabaseInstance &requester,
 	}
 	BufferPoolReservation reservation {buffer_allocator.Budget(), tag};
 	while (const auto failure = reservation.TryResize(extra_memory)) {
-		if (failure.full != &root) {
-			return {};
-		}
 		using Handle = GlobalObjectCache::Handle;
 		auto client = context.GetClientContext();
 		if (!EvictAny(context, failure.missing, client ? Handle(*client) : Handle(requester), extra_memory,

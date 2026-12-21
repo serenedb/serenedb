@@ -62,10 +62,6 @@ std::vector<TemporaryFileInformation> BufferManager::GetTemporaryFiles() {
 	throw InternalException("This type of BufferManager does not allow temporary files");
 }
 
-std::string BufferManager::GetTemporaryDirectory() const {
-	throw InternalException("This type of BufferManager does not allow a temporary directory");
-}
-
 void BufferManager::SetTemporaryDirectory(const std::string &new_dir) {
 	throw NotImplementedException("This type of BufferManager can not set a temporary directory");
 }

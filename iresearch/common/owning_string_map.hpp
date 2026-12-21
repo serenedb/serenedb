@@ -114,9 +114,8 @@ class OwningStringMap {
     const auto owned = CopyString(key);
     absl::Cleanup release = [&] { DestroyString(owned); };
     auto result = map.try_emplace(owned, std::forward<Args>(args)...);
-    if (result.second) {
-      std::move(release).Cancel();
-    }
+    D_ASSERT(result.second);
+    std::move(release).Cancel();
     return result;
   }
 

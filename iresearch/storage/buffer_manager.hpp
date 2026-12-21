@@ -126,7 +126,7 @@ public:
 	//! Get the temporary file information of each temporary file.
 	virtual std::vector<TemporaryFileInformation> GetTemporaryFiles();
 	//! Get the path to the temporary file directory.
-	virtual std::string GetTemporaryDirectory() const;
+	virtual std::string GetTemporaryDirectory() const = 0;
 	//! Set the path to the temporary file directory.
 	virtual void SetTemporaryDirectory(const std::string &new_dir);
 	//! Returns true, if the path to the temporary file directory is not empty.

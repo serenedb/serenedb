@@ -306,8 +306,8 @@ class ColumnReader {
     PointReader(const PointReader&) = delete;
     PointReader& operator=(const PointReader&) = delete;
 
-    void SetCache(const duckdb::GlobalObjectCache::Scope* cache) noexcept {
-      _ctx.SetCache(cache);
+    void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
+      _ctx.SetCache(std::move(cache));
     }
 
     bool FetchRow(uint64_t row, duckdb::Vector& out, duckdb::idx_t out_offset) {

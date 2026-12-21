@@ -67,10 +67,6 @@ class ReadContext final : public BlockManager {
   void SetCache(duckdb::GlobalObjectCache::Handle cache) noexcept {
     _cache = std::move(cache);
   }
-  void SetCache(const duckdb::GlobalObjectCache::Scope* cache) noexcept {
-    using Handle = duckdb::GlobalObjectCache::Handle;
-    _cache = cache ? Handle{*cache} : Handle{*_db};
-  }
   bool Streams() const noexcept { return _merge_read && _streams; }
   void SetStreams(bool streams) noexcept { _streams = streams; }
 

@@ -24,7 +24,7 @@ statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
 statement ok
-SET enable_external_file_cache=false;
+SET GLOBAL enable_external_file_cache = false;
 
 skipif postgres
 statement ok

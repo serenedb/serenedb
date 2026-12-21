@@ -28,10 +28,11 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/ann_entries.hpp"
+#include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/index/segment_view.hpp"
+#include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/detail/column_collector.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
@@ -56,7 +57,7 @@ struct IvfCluster {
 class IvfQueryScan {
  public:
   IvfQueryScan(std::unique_ptr<QuantizerReader> reader, score_t boost,
-               float width, const AnnEntries* entries);
+               float width, const TokenRows* tokens);
 
   void Score(const irs::detail::ScoreArgs& args, const SegmentView& segment,
              const FieldProperties& field, irs::detail::TableFilter* table);
@@ -81,15 +82,11 @@ class IvfQueryScan {
             const uint64_t* admitted, const score_t* scores,
             const score_t* errors, score_t floor);
 
-  void KeepRows(Collector& collector, std::span<const doc_id_t> docs,
-                const uint64_t* admitted, const score_t* scores,
-                const score_t* errors, score_t floor);
-
   uint32_t Narrow(uint32_t n);
 
   std::unique_ptr<QuantizerReader> _reader;
   irs::detail::ClusterScorer _scorer;
-  const AnnEntries* _entries;
+  const TokenRows* _tokens;
   irs::detail::ScaleProvider _provider;
   ScoreFunction _score;
   ColumnArgsFetcher* _fetcher = nullptr;
@@ -114,5 +111,10 @@ void ScanIvfClusters(const duckdb::InputFile* doc_in,
                      std::span<const IvfProbe> probes,
                      std::span<IvfQueryScan> scans,
                      std::span<Collector> collectors, const uint64_t* admitted);
+
+void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
+                    const PrepareContext& ctx, const VectorFilterOptions& opts,
+                    const QueryBatch& batch, uint32_t effort,
+                    std::span<Collector> collectors, const uint64_t* admitted);
 
 }  // namespace irs::ann

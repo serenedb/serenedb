@@ -22,16 +22,36 @@
 
 #include <algorithm>
 #include <iresearch/core_functions/array_kernels.hpp>
+#include <optional>
+#include <utility>
+#include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/ivf/ivf_reader.hpp"
-#include "iresearch/search/ann/family.hpp"
-#include "iresearch/search/detail/column_collector.hpp"
-#include "iresearch/search/scorers/vector_similarity_scorer.hpp"
+#include "iresearch/search/ann/ivf_scan.hpp"
+#include "iresearch/search/detail/lazy_bitset.hpp"
+#include "iresearch/search/queries/hnsw_query.hpp"
 
 namespace irs::ann {
 
-uint32_t BatchRows(AnnKind /*kind*/, uint32_t d) noexcept {
+std::span<Collector> BatchCollectors::Reset(uint32_t count, uint32_t k,
+                                            score_t seed) {
+  if (!floors.empty() && floors.front().K() != k) {
+    collectors.clear();
+    floors.clear();
+  }
+  collectors.reserve(count);
+  for (size_t i = 0; i < count; ++i) {
+    if (i == collectors.size()) {
+      collectors.emplace_back(floors.emplace_back(k, seed), k);
+    } else {
+      floors[i].Reset(seed);
+      collectors[i].Clear();
+    }
+  }
+  return std::span{collectors}.first(count);
+}
+
+uint32_t BatchRows(uint32_t d) noexcept {
   constexpr size_t kQueryBlockBytes = size_t{512} << 10;
   constexpr size_t kMaxRows = 2048;
   return static_cast<uint32_t>(std::clamp<size_t>(
@@ -44,16 +64,6 @@ void NormalizeQuery(std::span<const float> query,
   duckdb::L2NormalizeOp::Operation(query.data(), out.data(), query.size());
 }
 
-uint32_t Dim(const SegmentView& segment, field_id ann) {
-  if (const auto* hnsw = segment.Hnsw(ann)) {
-    return hnsw->Header().d;
-  }
-  if (const auto* tree = segment.Centroids(ann)) {
-    return static_cast<uint32_t>(tree->Dim());
-  }
-  return 0;
-}
-
 const AnnEntries* Entries(const SegmentView& segment, field_id ann,
                           field_id column) {
   const auto& base = segment.Base();
@@ -61,38 +71,63 @@ const AnnEntries* Entries(const SegmentView& segment, field_id ann,
   return list ? base.Reader().Entries(ann, *list) : nullptr;
 }
 
-void SearchEach(
-  const VectorFilterOptions& opts, const QueryBatch& batch,
-  std::span<Collector> collectors,
-  absl::FunctionRef<QueryBuilder::ptr(const VectorFilterOptions&)> prepare) {
-  SDB_ASSERT(collectors.size() == batch.Size());
-  const VectorSimilarityScorer scorer;
-  ColumnArgsFetcher fetcher;
-  auto query_opts = opts;
-  for (uint32_t i = 0; i != batch.Size(); ++i) {
-    const auto query = batch.Query(i);
-    query_opts.query.assign(query.begin(), query.end());
-    const auto prepared = prepare(query_opts);
-    if (!prepared) {
-      continue;
-    }
-    auto& collector = collectors[i];
-    fetcher.Clear();
-    auto root = MakeRoot(
-      *prepared, {.scorer = scorer, .fetcher = fetcher, .k = collector.K()});
-    if (root) {
-      root->Run(collector);
-    }
-  }
-}
-
 void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
                  const VectorFilterOptions& opts, const QueryBatch& batch,
                  uint32_t effort, std::span<Collector> collectors) {
-  if (const auto* hnsw = segment.Hnsw(opts.ann_id)) {
-    hnsw->SearchBatch(segment, ctx, opts, batch, effort, collectors);
-  } else if (const auto* tree = segment.Centroids(opts.ann_id)) {
-    IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors);
+  SDB_ASSERT(batch.d != 0 && collectors.size() == batch.Size());
+  if (collectors.empty() || !segment.LiveDocs()) {
+    return;
+  }
+  SDB_ASSERT(opts.maxsim == (batch.tokens != nullptr));
+  QueryBuilder::ptr inner;
+  if (!batch.tokens && !PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
+    return;
+  }
+  std::optional<detail::LazyBitset> admitted;
+  if (inner) {
+    admitted.emplace(detail::MakeDocSet(inner.get(), segment.Docs()));
+  }
+  const auto* hnsw = segment.Hnsw(opts.ann_id);
+  if (!hnsw) {
+    if (const auto* tree = segment.Centroids(opts.ann_id)) {
+      if (admitted) {
+        admitted->Reach(admitted->End());
+      }
+      IvfSearchBatch(*tree, segment, ctx, opts, batch, effort, collectors,
+                     admitted ? admitted->Words() : nullptr);
+    }
+    return;
+  }
+  const auto& header = hnsw->Header();
+  if (header.rows == 0 || header.d != batch.d) {
+    return;
+  }
+  const auto& data = hnsw->Load(ctx.parallel);
+  if (data.graph.Empty()) {
+    return;
+  }
+  const auto ef = std::max(opts.ef_search, opts.min_ef);
+  SDB_ASSERT(ef != 0);
+  const HnswQuery search{segment,          data,       opts,
+                         header,           {.ef = ef}, ctx.boost,
+                         std::move(inner), nullptr,    nullptr};
+  const auto limit =
+    batch.tokens ? batch.tokens->entries.Count() : segment.Docs();
+  HnswSearchScratch scratch;
+  std::vector<score_t> spreads;
+  for (uint32_t i = 0; i < batch.Size(); ++i) {
+    search.Search(batch.Query(i), scratch, &spreads,
+                  admitted ? &*admitted : nullptr);
+    collectors[i].Append([&](auto emit) {
+      for (size_t j = 0; j < scratch.nearest.size(); ++j) {
+        const auto& hit = scratch.nearest[j];
+        SDB_ENSURE(hit.node < limit, "an hnsw hit is outside its segment");
+        if (!batch.tokens || batch.tokens->Matches(hit.node)) {
+          emit(hit.node, hit.score * ctx.boost,
+               spreads.empty() ? 0.f : spreads[j] * ctx.boost);
+        }
+      }
+    });
   }
 }
 

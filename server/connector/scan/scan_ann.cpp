@@ -33,16 +33,15 @@
 #include "connector/scan/scan_state.h"
 
 namespace sdb::connector {
-namespace {
 
-irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
-                                              AnnLocalState& l, uint32_t seg) {
-  SDB_ASSERT(g.vector_scorer != nullptr);
+irs::detail::RawVectorReader* VectorScanLocalState::Rescorer(
+  const ScanGlobalState& g, uint32_t seg) {
+  SDB_ASSERT(g.vector_scorer);
   const auto& vs = *g.vector_scorer;
-  if (l.rescorers.size() <= seg) {
-    l.rescorers.resize(g.reader.size());
+  if (rescorers.empty()) {
+    rescorers.resize(g.reader.size());
   }
-  auto& reader = l.rescorers[seg];
+  auto& reader = rescorers[seg];
   if (!reader) {
     const auto& sub = g.reader[seg];
     const auto* column = sub.Column(vs.field_id);
@@ -51,9 +50,10 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
     }
     if (!vs.maxsim) {
       reader = std::make_unique<irs::detail::RawVectorReader>(
-        *column, sub.Base().Reader(),
-        static_cast<uint32_t>(vs.query_vector.size()));
-      reader->SetQuery(vs.query_vector, vs.metric);
+        *column, sub.Base().Reader(), vs.dims);
+      if (!vs.query_vector.empty()) {
+        reader->SetQuery(vs.query_vector, vs.metric);
+      }
       return reader.get();
     }
     const auto* entries = irs::ann::Entries(sub, vs.ann_id, vs.field_id);
@@ -67,9 +67,11 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
   return reader.get();
 }
 
+namespace {
+
 void RescoreUnit(const ScanGlobalState& g, AnnLocalState& l,
                  std::span<irs::ScoreDoc> hits) {
-  auto* reader = SegmentRescorer(g, l, hits.front().segment_idx);
+  auto* reader = l.Rescorer(g, hits.front().segment_idx);
   if (!reader) {
     return;
   }
@@ -142,7 +144,7 @@ void RescoreWhileReachable(ScanGlobalState& g, AnnLocalState& l,
       auto heap = pool.first(heap_size--);
       absl::c_pop_heap(heap, lower);
       const auto& next = pool[heap_size];
-      auto* reader = SegmentRescorer(g, l, next.segment_idx);
+      auto* reader = l.Rescorer(g, next.segment_idx);
       rows[(pool.size() - 1 - heap_size) % rows.size()] = {
         .reader = reader,
         .data = reader ? reader->PrefetchRow<2>(next.doc) : nullptr,
@@ -215,10 +217,7 @@ void CollectMaxSim(ScanGlobalState& g, AnnLocalState& l) {
   const auto& seg = g.reader[l.unit.seg];
   const auto& opts =
     irs::utils::downCast<irs::ByVectorSimilarity>(*g.filter).options();
-  const auto d = irs::ann::Dim(seg, opts.ann_id);
-  if (!irs::ann::Entries(seg, opts.ann_id, opts.column_id) || d == 0) {
-    return;
-  }
+  const auto d = g.vector_scorer->dims;
   const uint32_t ends[] = {static_cast<uint32_t>(opts.query.size() / d)};
   l.maxsim.Search(d, seg, {}, opts, opts.nprobe, opts.query, ends);
   const auto bounds = l.maxsim.Group(0);

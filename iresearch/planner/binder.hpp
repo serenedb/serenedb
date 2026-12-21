@@ -818,7 +818,7 @@ private:
 	std::unique_ptr<LogicalOperator> PlanLateralJoin(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
 	                                            CorrelatedColumns &correlated_columns,
 	                                            JoinType join_type = JoinType::INNER,
-	                                            std::unique_ptr<Expression> condition = nullptr, bool exact_nearest = false);
+	                                            std::unique_ptr<Expression> condition = nullptr);
 
 	std::unique_ptr<LogicalOperator> CastLogicalOperatorToTypes(const std::vector<LogicalType> &source_types,
 	                                                       const std::vector<LogicalType> &target_types,

@@ -245,8 +245,6 @@ public:
 	//! into `pk_lookups` it came from, then sets `output`'s cardinality to the
 	//! survivor count. A row missing from the source or dropped by a pushed
 	//! filter gets no slot -- `output` is always compact.
-	//! An in-out function with `batch_projected_input` writes `pk_survivors[w]`
-	//! = the input row that output row w belongs to.
 	std::span<const int64_t> pk_lookups;
 	std::span<idx_t> pk_survivors;
 };
@@ -629,8 +627,6 @@ public:
 	//! kept, and evaluates none on values of rows it does not produce - so filters behind a barrier (secure views)
 	//! can be pushed into it
 	bool ordered_filter_pushdown = false;
-	//! Whether the in-out function takes whole input chunks when its input is projected (LATERAL)
-	bool batch_projected_input = false;
 	TableFunctionReturnType return_type;
 	//! The return type used when this function is invoked through a CALL statement
 	//! By default a CALL returns a query result - functions that only have side effects can use NOTHING instead

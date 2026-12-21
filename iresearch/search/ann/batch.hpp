@@ -20,22 +20,40 @@
 
 #pragma once
 
-#include <absl/functional/function_ref.h>
-
 #include <cstdint>
+#include <deque>
 #include <span>
+#include <vector>
 
 #include "iresearch/formats/ann_entries.hpp"
-#include "iresearch/index/column_info.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/ann/collector.hpp"
+#include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 
 namespace irs::ann {
 
+struct TokenRows {
+  const AnnEntries& entries;
+  detail::LazyBitset* admitted;
+
+  bool Matches(uint32_t token) const {
+    if (!admitted) {
+      return true;
+    }
+    for (const auto doc : entries.RowsOf(token)) {
+      if (admitted->Contains(doc)) {
+        return true;
+      }
+    }
+    return false;
+  }
+};
+
 struct QueryBatch {
   std::span<const float> vectors;
   uint32_t d = 0;
+  const TokenRows* tokens = nullptr;
 
   uint32_t Size() const noexcept {
     return static_cast<uint32_t>(vectors.size() / d);
@@ -46,20 +64,20 @@ struct QueryBatch {
   }
 };
 
-uint32_t BatchRows(AnnKind kind, uint32_t d) noexcept;
+struct BatchCollectors {
+  std::deque<SharedFloor> floors;
+  std::vector<Collector> collectors;
+
+  std::span<Collector> Reset(uint32_t count, uint32_t k, score_t seed);
+};
+
+uint32_t BatchRows(uint32_t d) noexcept;
 
 void NormalizeQuery(std::span<const float> query,
                     std::span<float> out) noexcept;
 
-uint32_t Dim(const SegmentView& segment, field_id ann);
-
 const AnnEntries* Entries(const SegmentView& segment, field_id ann,
                           field_id column);
-
-void SearchEach(
-  const VectorFilterOptions& opts, const QueryBatch& batch,
-  std::span<Collector> collectors,
-  absl::FunctionRef<QueryBuilder::ptr(const VectorFilterOptions&)> prepare);
 
 void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
                  const VectorFilterOptions& opts, const QueryBatch& batch,

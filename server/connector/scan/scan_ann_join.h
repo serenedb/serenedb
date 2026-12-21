@@ -34,6 +34,7 @@ struct AnnJoinBindData final : duckdb::FunctionData {
   std::vector<duckdb::ColumnIndex> columns;
   std::vector<std::unique_ptr<duckdb::Expression>> outputs;
   bool left_join = false;
+  bool exact_nearest = false;
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final;
   bool Equals(const duckdb::FunctionData& other) const final;

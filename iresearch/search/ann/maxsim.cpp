@@ -24,6 +24,7 @@
 
 #include <algorithm>
 #include <limits>
+#include <optional>
 
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/utils/assert.hpp"
@@ -38,50 +39,61 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
                               std::span<const uint32_t> group_ends) {
   SDB_ASSERT(d != 0 && vectors.size() % d == 0);
   SDB_ASSERT(opts.maxsim_depth != 0);
-  const auto count = static_cast<uint32_t>(vectors.size() / d);
-  SDB_ASSERT(group_ends.empty() || group_ends.back() == count);
-  _floors.clear();
-  _collectors.clear();
-  _collectors.reserve(count);
-  for (uint32_t i = 0; i < count; ++i) {
-    _collectors.emplace_back(_floors.emplace_back(opts.maxsim_depth),
-                             opts.maxsim_depth);
-  }
-  if (count != 0) {
-    SearchBatch(segment, ctx, opts, QueryBatch{.vectors = vectors, .d = d},
-                effort, _collectors);
-  }
   _bounds.clear();
-  _group_first.assign(1, 0);
+  _group_first.assign(group_ends.size() + 1, 0);
+  const auto* entries = Entries(segment, opts.ann_id, opts.column_id);
+  QueryBuilder::ptr inner;
+  if (!entries || entries->Count() == 0 || vectors.empty() ||
+      !PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
+    return;
+  }
+  std::optional<detail::LazyBitset> admitted;
+  if (inner) {
+    admitted.emplace(detail::MakeDocSet(inner.get(), segment.Docs()));
+  }
+  const TokenRows tokens{*entries, admitted ? &*admitted : nullptr};
+  const QueryBatch batch{.vectors = vectors, .d = d, .tokens = &tokens};
+  const auto count = batch.Size();
+  SDB_ASSERT(!group_ends.empty() && group_ends.back() == count);
+  const auto collectors = _tokens.Reset(count, opts.maxsim_depth,
+                                        std::numeric_limits<score_t>::lowest());
+  SearchBatch(segment, ctx, opts, batch, effort, collectors);
+  size_t group = 0;
   uint32_t first = 0;
   for (const auto end : group_ends) {
     _excess.clear();
     score_t base = 0;
     for (auto v = first; v < end; ++v) {
-      auto& collector = _collectors[v];
-      const auto hits = collector.Flush();
+      auto& collector = collectors[v];
+      auto hits = collector.Flush();
       if (hits.empty()) {
         continue;
       }
+      if (hits.size() > collector.K()) {
+        absl::c_nth_element(hits, hits.begin() + collector.K(),
+                            [](const ScoreDoc& a, const ScoreDoc& b) {
+                              return a.score != b.score ? a.score > b.score
+                                                        : a.doc < b.doc;
+                            });
+        hits = hits.first(collector.K());
+      }
       score_t lowest = std::numeric_limits<score_t>::max();
-      _rows.clear();
-      _rows.reserve(hits.size());
+      _best.clear();
       for (const auto& hit : hits) {
         lowest = std::min(lowest, hit.score);
-        _rows.emplace_back(hit.doc, hit.score);
-      }
-      const score_t imputed = std::max(collector.Floor(), lowest);
-      base += imputed;
-      absl::c_sort(_rows, [](const RowScore& l, const RowScore& r) {
-        return l.row < r.row;
-      });
-      for (size_t i = 0; i < _rows.size();) {
-        const auto row = _rows[i].row;
-        auto best = _rows[i].score;
-        while (++i < _rows.size() && _rows[i].row == row) {
-          best = std::max(best, _rows[i].score);
+        for (const auto doc : entries->RowsOf(hit.doc)) {
+          if (admitted && !admitted->Contains(doc)) {
+            continue;
+          }
+          auto [it, inserted] = _best.try_emplace(doc, hit.score);
+          if (!inserted) {
+            it->second = std::max(it->second, hit.score);
+          }
         }
-        _excess[row] += std::max(score_t{0}, best - imputed);
+      }
+      base += lowest;
+      for (const auto& [doc, score] : _best) {
+        _excess[doc] += score - lowest;
       }
     }
     const auto from = _bounds.size();
@@ -91,7 +103,7 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
     absl::c_sort(
       std::span{_bounds}.subspan(from),
       [](const MaxSimBound& l, const MaxSimBound& r) { return l.doc < r.doc; });
-    _group_first.push_back(_bounds.size());
+    _group_first[++group] = _bounds.size();
     first = end;
   }
 }

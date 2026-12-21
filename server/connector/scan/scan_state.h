@@ -736,17 +736,23 @@ struct TopKLocalState final : public RankedLocalState {
   void ReleasePlans() final { root = nullptr; }
 };
 
-struct AnnLocalState final : public RankedLocalState {
+struct VectorScanLocalState : public RankedLocalState {
+  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
+  irs::ann::MaxSimCandidates maxsim;
+
+  irs::detail::RawVectorReader* Rescorer(const ScanGlobalState& g,
+                                         uint32_t seg);
+};
+
+struct AnnLocalState final : public VectorScanLocalState {
   std::optional<irs::ann::SharedFloor> segment_floor;
   std::optional<irs::ann::Collector> collector;
   irs::ann::Root::ptr root;
   uint32_t pool_seg = std::numeric_limits<uint32_t>::max();
   std::vector<irs::ScoreDoc> pending;
   std::vector<irs::ScoreDoc> rescored;
-  std::vector<std::unique_ptr<irs::detail::RawVectorReader>> rescorers;
   std::vector<irs::doc_id_t> rescore_docs;
   std::vector<irs::score_t> rescore_scores;
-  irs::ann::MaxSimCandidates maxsim;
   ColFilterVerify column_verify;
   irs::ColFilterClassification dual_cls;
   std::vector<irs::ColFilterSpec> column_specs;
@@ -888,6 +894,9 @@ void InitTopKLocal(ScanGlobalState& g, TopKLocalState& l);
 void RunAnnScan(duckdb::ClientContext& ctx, duckdb::TableFunctionInput& input,
                 ScanGlobalState& g, AnnLocalState& l,
                 duckdb::DataChunk& output);
+VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
+                                         duckdb::ClientContext& context,
+                                         const VectorScorerOptions& planned);
 void InitAnnGlobal(ScanGlobalState& g, duckdb::ClientContext& context);
 void InitAnnLocal(ScanGlobalState& g, AnnLocalState& l);
 

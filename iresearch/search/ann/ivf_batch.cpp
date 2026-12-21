@@ -25,7 +25,6 @@
 #include <bit>
 #include <limits>
 #include <memory>
-#include <optional>
 #include <span>
 #include <tuple>
 #include <vector>
@@ -45,8 +44,7 @@
 #include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 
-namespace irs {
-namespace ann {
+namespace irs::ann {
 namespace {
 
 bool Admitted(const uint64_t* admitted, doc_id_t doc) noexcept {
@@ -94,11 +92,10 @@ class ClusterReadahead {
 }  // namespace
 
 IvfQueryScan::IvfQueryScan(std::unique_ptr<QuantizerReader> reader,
-                           score_t boost, float width,
-                           const AnnEntries* entries)
+                           score_t boost, float width, const TokenRows* tokens)
   : _reader{std::move(reader)},
     _scorer{*_reader},
-    _entries{entries},
+    _tokens{tokens && tokens->admitted ? tokens : nullptr},
     _boost{boost},
     _width{width} {
   if (_width > 0.f) {
@@ -155,13 +152,9 @@ void IvfQueryScan::CollectScored(std::span<const byte_type> window,
 void IvfQueryScan::Keep(Collector& collector, std::span<const doc_id_t> docs,
                         const uint64_t* admitted, const score_t* scores,
                         const score_t* errors, score_t floor) {
-  if (_entries) {
-    KeepRows(collector, docs, admitted, scores, errors, floor);
-    return;
-  }
   const auto n = static_cast<uint32_t>(docs.size());
   uint32_t kept = 0;
-  if (!admitted) {
+  if (!admitted && !_tokens) {
     kept = Resolve(errors != nullptr, [&]<bool Errors>() IRS_FORCE_INLINE {
       return irs::detail::FilterSpread<Errors>(docs.data(), scores, errors,
                                                _width, floor, n, _docs.data(),
@@ -170,7 +163,9 @@ void IvfQueryScan::Keep(Collector& collector, std::span<const doc_id_t> docs,
   } else {
     for (uint32_t i = 0; i < n; ++i) {
       const auto spread = errors ? _width * errors[i] : 0.f;
-      if (scores[i] + spread < floor || !Admitted(admitted, docs[i])) {
+      if (scores[i] + spread < floor ||
+          !(_tokens ? _tokens->Matches(docs[i])
+                    : Admitted(admitted, docs[i]))) {
         continue;
       }
       _docs[kept] = docs[i];
@@ -193,37 +188,6 @@ void IvfQueryScan::Keep(Collector& collector, std::span<const doc_id_t> docs,
   FetchAndScore(*_fetcher, _score, _docs.data(), _scores.data(), kept);
   kept = Narrow(kept);
   collector.Append(_docs.data(), _scores.data(), _spreads.data(), kept);
-}
-
-void IvfQueryScan::KeepRows(Collector& collector,
-                            std::span<const doc_id_t> docs,
-                            const uint64_t* admitted, const score_t* scores,
-                            const score_t* errors, score_t floor) {
-  SDB_ASSERT(!_fetcher);
-  uint32_t kept = 0;
-  for (size_t i = 0; i < docs.size(); ++i) {
-    const auto spread = errors ? _width * errors[i] : 0.f;
-    if (scores[i] + spread < floor) {
-      continue;
-    }
-    for (const auto row : _entries->RowsOf(docs[i])) {
-      const auto doc = static_cast<doc_id_t>(row);
-      if (admitted && !Admitted(admitted, doc)) {
-        continue;
-      }
-      if (kept == kRun) {
-        collector.Append(_docs.data(), _kept.data(), _spreads.data(), kept);
-        kept = 0;
-      }
-      _docs[kept] = doc;
-      _kept[kept] = scores[i] * _boost;
-      _spreads[kept] = spread * _boost;
-      ++kept;
-    }
-  }
-  if (kept != 0) {
-    collector.Append(_docs.data(), _kept.data(), _spreads.data(), kept);
-  }
 }
 
 uint32_t IvfQueryScan::Narrow(uint32_t n) {
@@ -311,12 +275,10 @@ void ScanIvfClusters(
   });
 }
 
-}  // namespace ann
-
 void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
                     const PrepareContext& ctx, const VectorFilterOptions& opts,
-                    const ann::QueryBatch& batch, uint32_t effort,
-                    std::span<ann::Collector> collectors) {
+                    const QueryBatch& batch, uint32_t effort,
+                    std::span<Collector> collectors, const uint64_t* admitted) {
   const auto d = static_cast<uint32_t>(tree.Dim());
   if (tree.Empty() || batch.d != d || !field_limits::valid(opts.ann_id) ||
       batch.Size() == 0) {
@@ -337,10 +299,10 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
 
   const std::span<const float> queries = batch.vectors;
 
-  const auto* entries = ann::Entries(segment, opts.ann_id, opts.column_id);
   const auto nprobe =
     effort != 0 ? effort
-                : IvfAutoNprobe(entries ? entries->Count() : segment.Docs(),
+                : IvfAutoNprobe(batch.tokens ? batch.tokens->entries.Count()
+                                             : segment.Docs(),
                                 opts.posting_size, opts.top_k,
                                 tree.Levels() == 1 ? tree.Root().size : 0);
   const auto beam =
@@ -350,22 +312,11 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   if (!stats) {
     return;
   }
-  QueryBuilder::ptr inner;
-  if (!PrepareInnerFilter(opts.inner, segment, ctx, inner)) {
-    return;
-  }
-  std::optional<detail::LazyBitset> admitted_set;
-  if (inner) {
-    admitted_set.emplace(detail::MakeDocSet(inner.get(), segment.Docs()));
-    admitted_set->Reach(admitted_set->End());
-  }
-  const uint64_t* admitted = admitted_set ? admitted_set->Words() : nullptr;
-  std::vector<ann::IvfQueryScan> scans;
+  std::vector<IvfQueryScan> scans;
   scans.reserve(batch.Size());
   for (uint32_t q = 0; q < batch.Size(); ++q) {
-    scans.emplace_back(MakeQuantizerReader(stats->MakeCodebook(
-                         queries.subspan(size_t{q} * d, d))),
-                       ctx.boost, opts.rescore_width, entries);
+    scans.emplace_back(MakeQuantizerReader(stats->MakeCodebook(batch.Query(q))),
+                       ctx.boost, opts.rescore_width, batch.tokens);
   }
   const auto setting = scans.front().Reader().BlockSetting();
   SDB_ASSERT(setting.group_size != 0);
@@ -393,8 +344,8 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
   absl::c_stable_sort(
     groups, [](const Group& l, const Group& r) { return l.best > r.best; });
 
-  std::vector<ann::IvfCluster> clusters;
-  std::vector<ann::IvfProbe> refs;
+  std::vector<IvfCluster> clusters;
+  std::vector<IvfProbe> refs;
   clusters.reserve(groups.size());
   refs.reserve(probes.size());
   std::array<byte_type, kCentroidTermWidth> term_buf{};
@@ -414,8 +365,8 @@ void IvfSearchBatch(const CentroidsTree& tree, const SegmentView& segment,
                       .centroid = centroids ? probes[i].centroid : nullptr});
     }
   }
-  ann::ScanIvfClusters(doc_in, *payload, setting, clusters, refs, scans,
-                       collectors, admitted);
+  ScanIvfClusters(doc_in, *payload, setting, clusters, refs, scans, collectors,
+                  admitted);
 }
 
-}  // namespace irs
+}  // namespace irs::ann

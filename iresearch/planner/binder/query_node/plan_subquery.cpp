@@ -952,7 +952,7 @@ void Binder::PlanSubqueries(std::unique_ptr<Expression> &expr_ptr, std::unique_p
 
 std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<LogicalOperator> left, std::unique_ptr<LogicalOperator> right,
                                                     CorrelatedColumns &correlated, JoinType join_type,
-                                                    std::unique_ptr<Expression> condition, bool exact_nearest) {
+                                                    std::unique_ptr<Expression> condition) {
 	// scan the right operator for correlated columns
 	// correlated LATERAL JOIN
 	if (condition) {
@@ -972,7 +972,6 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<Logical
 	delim_join->perform_delim = perform_delim;
 	delim_join->any_join = false;
 	delim_join->propagate_null_values = join_type != JoinType::INNER;
-	delim_join->exact_nearest = exact_nearest;
 	delim_join->condition = std::move(condition);
 	delim_join->AddChild(std::move(right));
 	return std::move(delim_join);

@@ -62,23 +62,9 @@ bool AlwaysTrue(const duckdb::Expression* condition) {
 }
 
 bool IsCorrelated(const duckdb::Expression& expr) {
-  bool correlated = false;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-      correlated = correlated || ref.Depth() != 0;
-    });
-  return correlated;
-}
-
-bool OnlyCorrelated(const duckdb::Expression& expr) {
-  bool any = false;
-  bool only = true;
-  duckdb::ExpressionIterator::VisitExpression<duckdb::BoundColumnRefExpression>(
-    expr, [&](const duckdb::BoundColumnRefExpression& ref) {
-      any = true;
-      only = only && ref.Depth() != 0;
-    });
-  return any && only && !expr.IsVolatile() && !expr.HasSubquery();
+  return duckdb::ExpressionIterator::AnyExpression<
+    duckdb::BoundColumnRefExpression>(
+    expr, [](const auto& ref) { return ref.Depth() != 0; });
 }
 
 struct DistanceSides {
@@ -97,7 +83,7 @@ DistanceSides SplitDistance(const duckdb::BoundFunctionExpression& func,
     const auto& value = *children[1 - side];
     if (!IsCorrelated(column) &&
         SingleReferencedTableIndex(column) == get_index &&
-        OnlyCorrelated(value)) {
+        !value.IsVolatile() && !value.HasSubquery()) {
       return {.column = &column, .value = &value};
     }
   }
@@ -129,78 +115,55 @@ std::unique_ptr<duckdb::LogicalGet> CopyGet(const duckdb::LogicalGet& get) {
   return copy;
 }
 
-void ReplaceDistance(std::unique_ptr<duckdb::Expression>& expr,
-                     const duckdb::Expression& distance,
-                     const duckdb::BoundColumnRefExpression& score,
-                     duckdb::ClientContext& context) {
-  if (expr->Equals(distance)) {
-    auto ref = score.Copy();
-    if (expr->GetReturnType() != ref->GetReturnType()) {
-      ref = duckdb::BoundCastExpression::AddCastToType(context, std::move(ref),
-                                                       expr->GetReturnType());
-    }
-    ref->SetAlias(expr->GetAlias());
-    expr = std::move(ref);
-    return;
-  }
-  duckdb::ExpressionIterator::EnumerateChildren(
-    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
-      ReplaceDistance(child, distance, score, context);
-    });
-}
-
 bool ToOuter(std::unique_ptr<duckdb::Expression>& expr,
              const std::vector<duckdb::ColumnBinding>& outer) {
-  if (expr->GetExpressionType() == duckdb::ExpressionType::BOUND_COLUMN_REF) {
-    auto& ref = expr->Cast<duckdb::BoundColumnRefExpression>();
-    if (ref.Depth() != 1 || !absl::c_linear_search(outer, ref.Binding())) {
-      return false;
-    }
+  bool any = false;
+  bool valid = true;
+  duckdb::ExpressionIterator::VisitExpressionMutable<
+    duckdb::BoundColumnRefExpression>(expr, [&](auto& ref, auto&) {
+    any = true;
+    valid &= ref.Depth() == 1 && absl::c_linear_search(outer, ref.Binding());
     ref.DepthMutable() = 0;
-    return true;
-  }
-  bool ok = true;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
-      ok = ok && ToOuter(child, outer);
-    });
-  return ok;
+  });
+  return any && valid;
 }
 
-void Inline(std::unique_ptr<duckdb::Expression>& expr,
-            const duckdb::LogicalProjection& select) {
-  if (expr->GetExpressionType() == duckdb::ExpressionType::BOUND_COLUMN_REF) {
-    const auto& ref = expr->Cast<duckdb::BoundColumnRefExpression>();
-    if (ref.Depth() == 0 && ref.Binding().table_index == select.table_index) {
-      auto alias = expr->GetAlias();
-      expr = select.expressions[ref.Binding().column_index.GetIndex()]->Copy();
-      expr->SetAlias(std::move(alias));
-    }
-    return;
-  }
-  duckdb::ExpressionIterator::EnumerateChildren(
-    *expr,
-    [&](std::unique_ptr<duckdb::Expression>& child) { Inline(child, select); });
-}
-
-bool ToRows(std::unique_ptr<duckdb::Expression>& expr,
-            duckdb::TableIndex rows) {
-  if (expr->GetExpressionType() == duckdb::ExpressionType::BOUND_COLUMN_REF) {
-    const auto& ref = expr->Cast<duckdb::BoundColumnRefExpression>();
-    if (ref.Depth() != 0 || ref.Binding().table_index != rows) {
-      return false;
-    }
-    expr = std::make_unique<duckdb::BoundReferenceExpression>(
-      expr->GetAlias(), expr->GetReturnType(),
-      ref.Binding().column_index.GetIndex());
-    return true;
-  }
-  bool ok = true;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    *expr, [&](std::unique_ptr<duckdb::Expression>& child) {
-      ok = ok && ToRows(child, rows);
+bool BindOutput(std::unique_ptr<duckdb::Expression>& output,
+                const duckdb::LogicalProjection& select,
+                duckdb::TableIndex rows, const duckdb::Expression& distance,
+                duckdb::idx_t score_column, duckdb::ClientContext& context) {
+  using Ref = duckdb::BoundColumnRefExpression;
+  bool valid = true;
+  duckdb::ExpressionIterator::EnumerateExpression(
+    output, [&](std::unique_ptr<duckdb::Expression>& expr) {
+      if (expr->GetExpressionClass() == Ref::TYPE) {
+        const auto& ref = expr->Cast<Ref>();
+        if (ref.Depth() == 0 &&
+            ref.Binding().table_index == select.table_index) {
+          auto alias = expr->GetAlias();
+          expr = select.GetExpression(ref.Binding()).Copy();
+          expr->SetAlias(std::move(alias));
+        }
+      }
+      if (expr->Equals(distance)) {
+        auto score = std::make_unique<duckdb::BoundReferenceExpression>(
+          duckdb::LogicalType::FLOAT, score_column);
+        auto replacement = duckdb::BoundCastExpression::AddCastToType(
+          context, std::move(score), expr->GetReturnType());
+        replacement->SetAlias(expr->GetAlias());
+        expr = std::move(replacement);
+      } else if (expr->GetExpressionClass() == Ref::TYPE) {
+        const auto& ref = expr->Cast<Ref>();
+        if (ref.Depth() != 0 || ref.Binding().table_index != rows) {
+          valid = false;
+          return;
+        }
+        expr = std::make_unique<duckdb::BoundReferenceExpression>(
+          expr->GetAlias(), expr->GetReturnType(),
+          ref.Binding().column_index.GetIndex());
+      }
     });
-  return ok;
+  return valid;
 }
 
 std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
@@ -280,12 +243,14 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
     return nullptr;
   }
   auto& get = (*below)->Cast<duckdb::LogicalGet>();
-  if (!connector::IsSereneDBScan(get) || !get.children.empty()) {
+  if (!connector::IsSereneDBScan(get) || !get.children.empty() ||
+      get.extra_info.sample_options || get.table_filters.HasFilters() ||
+      get.table_filters.HasMultiColumnFilters()) {
     return nullptr;
   }
   const auto& scan = get.bind_data->Cast<connector::ScanBindData>();
-  if (scan.score.text || scan.score.vector || scan.ts_dict.Active() ||
-      scan.offsets.Active() || scan.search.filter) {
+  if (!scan.relation.inverted_config || scan.score.text || scan.score.vector ||
+      scan.ts_dict.Active() || scan.offsets.Active() || scan.search.filter) {
     return nullptr;
   }
   const auto sides = SplitDistance(func, get.table_index);
@@ -306,11 +271,7 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
     return nullptr;
   }
 
-  const auto dims = static_cast<duckdb::idx_t>(ann->d);
-  const auto vector_type =
-    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, dims);
-  const auto query_type =
-    info->maxsim ? duckdb::LogicalType::LIST(vector_type) : vector_type;
+  const auto query_type = connector::VectorQueryType(ann->d, info->maxsim);
   auto query = sides.value->Copy();
   const auto outer = left->GetColumnBindings();
   if (!ToOuter(query, outer)) {
@@ -323,8 +284,10 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
 
   std::vector<std::unique_ptr<duckdb::Expression>> filters;
   filters.reserve(conjuncts.size());
+  bool excludes_nulls = false;
   for (auto* conjunct : conjuncts) {
     if (IsNotNullOf(**conjunct, *distance)) {
+      excludes_nulls = true;
       continue;
     }
     if (IsCorrelated(**conjunct)) {
@@ -333,6 +296,10 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
     filters.push_back((*conjunct)->Copy());
   }
 
+  if (!excludes_nulls &&
+      order.orders[0].null_order == duckdb::OrderByNullType::NULLS_FIRST) {
+    return nullptr;
+  }
   auto scan_get = CopyGet(get);
   PlannedScan join_scan{*scan_get};
   auto& bind = join_scan.Bind();
@@ -351,10 +318,6 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
               connector::kScoreName)
       .get_column;
 
-  const duckdb::BoundColumnRefExpression score{
-    duckdb::Identifier{connector::kScoreName}, duckdb::LogicalType::FLOAT,
-    duckdb::ColumnBinding{get.table_index,
-                          duckdb::ProjectionIndex{score_column}}};
   right->ResolveOperatorTypes();
   const auto bindings = right->GetColumnBindings();
   if (bindings.empty()) {
@@ -370,11 +333,8 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
     }
     auto output =
       prune ? prune->expressions[i]->Copy() : select.expressions[i]->Copy();
-    if (prune) {
-      Inline(output, select);
-    }
-    ReplaceDistance(output, *distance, score, context);
-    if (!ToRows(output, get.table_index)) {
+    if (!BindOutput(output, select, get.table_index, *distance, score_column,
+                    context)) {
       return nullptr;
     }
     outputs.push_back(std::move(output));
@@ -383,8 +343,9 @@ std::unique_ptr<duckdb::LogicalOperator> PlanAnnJoin(
   auto ann_bind = std::make_unique<connector::AnnJoinBindData>();
   ann_bind->scan = irs::utils::downCast<connector::ScanBindData>(
     std::move(scan_get->bind_data));
-  ann_bind->columns = scan_get->GetColumnIds();
+  ann_bind->columns = std::move(scan_get->GetMutableColumnIds());
   ann_bind->left_join = join.join_type == duckdb::JoinType::LEFT;
+  ann_bind->exact_nearest = join.exact_nearest;
   std::vector<duckdb::Identifier> names;
   names.reserve(outputs.size());
   for (const auto& output : outputs) {

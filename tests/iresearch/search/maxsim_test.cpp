@@ -294,6 +294,31 @@ TEST_P(MaxSimTest, ExhaustiveBoundsAreTheExactScores) {
   ExpectExhaustive(4, [](irs::doc_id_t) { return true; });
 }
 
+TEST_P(MaxSimTest, DepthCountsEntriesBeforeExpandingSharedLists) {
+  const auto& segment = _reader[0];
+  const auto* entries = irs::ann::Entries(segment, kVec, kVec);
+  ASSERT_NE(nullptr, entries);
+  irs::ann::MaxSimCandidates candidates;
+  auto opts = Options();
+  const uint32_t ends[] = {1};
+  for (const uint32_t depth : {1U, 2U, 1U}) {
+    opts.maxsim_depth = depth;
+    const auto query = Tokens(depth).first(kDim);
+    candidates.Search(kDim, segment, {}, opts, 1 << 20, query, ends);
+    const auto group = candidates.Group(0);
+    const auto owners = entries->RowsOf(entries->First(depth));
+    ASSERT_GE(group.size(), owners.size());
+    for (const auto doc : owners) {
+      EXPECT_TRUE(absl::c_any_of(group, [doc](const auto& hit) {
+        return hit.doc == static_cast<irs::doc_id_t>(doc);
+      }));
+    }
+    if (depth == 1) {
+      EXPECT_EQ(group.size(), owners.size());
+    }
+  }
+}
+
 TEST_P(MaxSimTest, FilterAdmitsRows) {
   auto even = std::make_shared<irs::ByTerm>();
   *even->mutable_field_id() = kTag;

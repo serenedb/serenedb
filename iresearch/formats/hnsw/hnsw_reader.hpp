@@ -23,15 +23,12 @@
 #include <cstdint>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
-#include <span>
 #include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
 #include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/search/ann/batch.hpp"
-#include "iresearch/search/ann/collector.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/lazy.hpp"
@@ -75,11 +72,6 @@ class HnswIndex final {
                                  bool inclusive, uint32_t effort,
                                  AnnQueryCache* cache) const;
 
-  void SearchBatch(const SegmentView& segment, const PrepareContext& ctx,
-                   const VectorFilterOptions& opts,
-                   const ann::QueryBatch& batch, uint32_t effort,
-                   std::span<ann::Collector> collectors) const;
-
   AnnExactCodes PrepareExact(const PrepareContext& ctx,
                              std::span<const float> query,
                              VectorMetric metric) const;
@@ -92,7 +84,6 @@ class HnswIndex final {
   QueryBuilder::ptr PrepareSearch(const SegmentView& segment,
                                   const PrepareContext& ctx,
                                   const VectorFilterOptions& opts,
-                                  std::span<const float> query,
                                   HnswSearchLimits limits,
                                   AnnQueryCache* cache) const;
   HnswData Decode(duckdb::InputFileReader& in, Parallel parallel) const;

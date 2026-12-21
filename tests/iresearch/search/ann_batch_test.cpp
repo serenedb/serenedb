@@ -216,7 +216,6 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
 
   std::vector<Hits> Batch(std::span<const float> queries) const {
     const auto& segment = _reader[0];
-    EXPECT_NE(0U, irs::ann::Dim(segment, kVec));
     std::deque<irs::ann::SharedFloor> floors;
     std::vector<irs::ann::Collector> collectors;
     for (uint32_t q = 0; q < queries.size() / kDim; ++q) {

@@ -8,15 +8,13 @@
 
 #pragma once
 
-#include <memory>
-#include <vector>
-
 #include "iresearch/common/identifier.hpp"
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/enums/joinref_type.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/parser/parsed_expression.hpp"
 #include "iresearch/parser/tableref.hpp"
+#include <vector>
 
 namespace duckdb {
 
@@ -48,7 +46,6 @@ public:
 	OrderType nearest_order_type = OrderType::ASCENDING;
 	bool nearest_approx = false;
 	bool nearest_default = false;
-	bool exact_nearest = false;
 	//! The set of USING columns (if any)
 	std::vector<Identifier> using_columns;
 	//! Duplicate eliminated columns (if any)

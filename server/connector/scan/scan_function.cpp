@@ -29,9 +29,6 @@
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/time_point.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
-#include <iresearch/common/vector/flat_vector.hpp>
-#include <iresearch/common/vector/list_vector.hpp>
 #include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/execution/operator/helper/physical_limit.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -49,8 +46,10 @@
 #include <magic_enum/magic_enum.hpp>
 
 #include "connector/column_id.h"
+#include "connector/functions/vector.h"
 #include "connector/optimizer/iresearch_plan.h"
 #include "connector/scan/scan_state.h"
+#include "connector/scan/vector_query.h"
 #include "query/config.h"
 #include "search/scorer_options.h"
 
@@ -200,9 +199,7 @@ bool SameLimit(const duckdb::BoundLimitNode& node,
 
 std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                        const VectorScorerOptions& vs) {
-  const auto vector =
-    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, vs.dims);
-  const auto target = vs.maxsim ? duckdb::LogicalType::LIST(vector) : vector;
+  const auto target = VectorQueryType(vs.dims, vs.maxsim);
   const auto bad = [&](const char* what) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                     ERR_MSG("the query vector of a vector search ", what));
@@ -218,50 +215,30 @@ std::vector<float> EvaluateQueryVector(duckdb::ClientContext& context,
                                          &error)) {
     bad(absl::StrCat("is not a ", target.ToString(), ": ", error).c_str());
   }
-  casted.Flatten();
-  if (!duckdb::FlatVector::Validity(casted).RowIsValid(0)) {
+  const VectorQueryInput input{casted};
+  const auto row = input.Row(0);
+  if (!row) {
     bad("is NULL");
   }
-  if (vs.maxsim) {
-    const auto entry =
-      duckdb::FlatVector::GetData<duckdb::list_entry_t>(casted)[0];
-    if (entry.length == 0) {
-      bad("is empty");
-    }
-    auto& arrays = duckdb::ListVector::GetChildMutable(casted);
-    arrays.Flatten();
-    auto& values = duckdb::ArrayVector::GetChildMutable(arrays);
-    const auto first = entry.offset * vs.dims;
-    const auto count = entry.length * vs.dims;
-    if (!duckdb::FlatVector::Validity(arrays).CheckAllValid(
-          entry.offset + entry.length, entry.offset) ||
-        !duckdb::FlatVector::Validity(values).CheckAllValid(first + count,
-                                                            first)) {
-      bad("holds NULL");
-    }
-    const auto* data = duckdb::FlatVector::GetData<float>(values) + first;
-    return std::vector<float>{data, data + count};
+  if (row->length == 0) {
+    bad("is empty");
   }
-  auto& child = duckdb::ArrayVector::GetChild(casted);
-  child.Flatten();
-  if (!duckdb::FlatVector::Validity(child).CheckAllValid(vs.dims)) {
-    bad("holds NULL");
-  }
-  const auto* data = duckdb::FlatVector::GetData<float>(child);
-  return std::vector<float>{data, data + vs.dims};
+  std::vector<float> result;
+  input.Append(*row, result);
+  return result;
 }
 
-const VectorScorerOptions& PrepareVectorScorer(
-  ScanGlobalState& state, duckdb::ClientContext& context,
-  const VectorScorerOptions& planned) {
+}  // namespace
+
+VectorScorerOptions& PrepareVectorScorer(ScanGlobalState& state,
+                                         duckdb::ClientContext& context,
+                                         const VectorScorerOptions& planned) {
   auto& vs = state.owned_vector_scorer.emplace(planned);
   RefreshVectorKnobs(vs, context);
   vs.rescore_all = state.has_lookup_filter;
   if (vs.query_expr) {
     vs.query_vector = EvaluateQueryVector(context, vs);
   }
-  SDB_ENSURE(!vs.query_vector.empty(),
-             "a vector search has a query vector to search for");
   if (state.top_k) {
     if (vs.kind == irs::AnnKind::Hnsw) {
       const auto k = static_cast<double>(*state.top_k);
@@ -280,8 +257,6 @@ const VectorScorerOptions& PrepareVectorScorer(
   state.vector_scorer = &vs;
   return vs;
 }
-
-}  // namespace
 
 std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
@@ -387,6 +362,8 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   const auto where = state->ClaimedWhere();
   if (ss.score.vector) {
     const auto& vs = PrepareVectorScorer(*state, context, *ss.score.vector);
+    SDB_ENSURE(!vs.query_vector.empty(),
+               "a vector search has a query vector to search for");
     state->owned_filter =
       MakeVectorFilter(vs, where, vs.EffectiveRadius(),
                        state->ClaimedIndexOnly(), !state->dual_filters.empty());

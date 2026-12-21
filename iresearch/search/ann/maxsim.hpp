@@ -21,13 +21,11 @@
 #pragma once
 
 #include <cstdint>
-#include <deque>
 #include <span>
 #include <vector>
 
 #include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/ann/collector.hpp"
-#include "iresearch/search/ann/shared_floor.hpp"
+#include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/detail/vector_filter_options.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 
@@ -51,14 +49,8 @@ class MaxSimCandidates {
   }
 
  private:
-  std::deque<SharedFloor> _floors;
-  std::vector<Collector> _collectors;
-  struct RowScore {
-    doc_id_t row;
-    score_t score;
-  };
-
-  std::vector<RowScore> _rows;
+  BatchCollectors _tokens;
+  irs::containers::FlatHashMap<doc_id_t, score_t> _best;
   irs::containers::FlatHashMap<doc_id_t, score_t> _excess;
   std::vector<MaxSimBound> _bounds;
   std::vector<size_t> _group_first;

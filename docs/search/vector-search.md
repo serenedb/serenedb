@@ -98,7 +98,7 @@ To find the nearest rows for every row of another table -- recommendations for e
 
 <SqlLogicTest id="search/vector-search/nearest_join" />
 
-A left row whose vector is `NULL` has no neighbours: an inner join drops it, and a `LEFT JOIN` keeps it with `NULL`s. Like a single kNN query, the join returns only rows whose own vector is not `NULL`.
+A left row whose vector is `NULL` has no neighbours: an inner join drops it, and a `LEFT JOIN` keeps it with `NULL`s. Like a single kNN query, the join returns only rows whose own vector is not `NULL`. A `NULL` coordinate or a `NULL` vector inside a query list is an error.
 
 `APPROX NEAREST`, and `NEAREST` with neither keyword, search the vector index under the same settings as a single kNN query: [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings), [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) and [`sdb_ann_rescore_width`](./visibility-and-maintenance.md#session-settings). `EXACT NEAREST` ranks every row by its exact distance: slower, and it never misses a neighbour.
 
@@ -106,7 +106,7 @@ A `LATERAL` subquery that orders the index by a distance to the outer row and ta
 
 <SqlLogicTest id="search/vector-search/lateral_join" />
 
-A `WHERE` inside the subquery on indexed fields filters the rows before they are ranked, as it does for a single kNN query.
+A `WHERE` inside the subquery on indexed fields filters the rows before they are ranked, as it does for a single kNN query. `ORDER BY ... NULLS FIRST` uses the ordinary join plan unless the subquery excludes `NULL` scores.
 
 `EXPLAIN` shows the join as an `INOUT_FUNCTION` over the left side, with the `Score` and `Top: k` of a kNN scan. The index is used when the join selects from the index by name, the distance matches the index's metric, the limit is a constant, every predicate inside the subquery can be answered by the index, and the subquery's columns read only the index's rows; otherwise the join computes the distance for every pair of rows.
 
@@ -118,7 +118,7 @@ A `FLOAT[N][]` column holds a list of vectors per row, such as one embedding per
 
 The query list is a constant or a parameter of type `FLOAT[N][]`. The index finds the rows whose vectors are among the nearest to each query vector, then scores those rows exactly with `maxsim`, so the returned scores are the function's own. With `LIMIT`, a row with a `NULL` or empty list is never returned; without it, every row is returned and such a row scores `NULL`, as a `NULL` vector has a `NULL` distance. A parameter that is `NULL`, empty or holds a `NULL` vector is an error; a constant one is not pushed to the index, and ranks every row by the function's `NULL` result.
 
-Each query vector keeps [`sdb_maxsim_overfetch`](./visibility-and-maintenance.md#session-settings) times the `LIMIT` nearest index entries (`10` by default); a row none of them reaches is not a candidate, so a larger value finds more of the true top at a higher cost. [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) and [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) widen the search for every query vector as for a single kNN query.
+Each query vector keeps up to [`sdb_maxsim_overfetch`](./visibility-and-maintenance.md#session-settings) times the `LIMIT` nearest index entries (`10` by default). Several rows can share an entry. A row none of the kept entries reaches is not a candidate, so a larger value can improve recall at a higher cost. [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) and [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) widen the search for every query vector as for a single kNN query.
 
 `EXPLAIN` shows `Score: maxsim(column, FLOAT[N][])` with `Top: k`. `ORDER BY maxsim(...)` ascending, or `maxsim` with the column as its second argument, ranks the rows exactly instead. [`NEAREST k BY SIMILARITY maxsim(...)`](#nearest-joins) and a `LATERAL` subquery ordered by it run one MaxSim search per left row through the index:
 

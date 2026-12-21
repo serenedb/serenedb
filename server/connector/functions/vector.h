@@ -23,6 +23,7 @@
 #include <cstdint>
 #include <iresearch/common/types.hpp>
 #include <string_view>
+#include <utility>
 
 namespace sdb::connector {
 
@@ -45,6 +46,11 @@ inline bool IsMultiVector(const duckdb::LogicalType& type) noexcept {
   return type.id() == duckdb::LogicalTypeId::LIST &&
          duckdb::ListType::GetChildType(type).id() ==
            duckdb::LogicalTypeId::ARRAY;
+}
+
+inline duckdb::LogicalType VectorQueryType(uint32_t dims, bool maxsim) {
+  auto vector = duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, dims);
+  return maxsim ? duckdb::LogicalType::LIST(vector) : std::move(vector);
 }
 
 inline uint32_t VectorDimension(const duckdb::LogicalType& type) noexcept {

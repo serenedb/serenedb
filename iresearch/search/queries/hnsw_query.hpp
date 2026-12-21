@@ -21,12 +21,9 @@
 #pragma once
 
 #include <memory>
-#include <optional>
 #include <span>
-#include <utility>
 #include <vector>
 
-#include "iresearch/formats/ann_entries.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/index/column_info.hpp"
@@ -43,15 +40,20 @@ namespace irs {
 class HnswQuery : public QueryBuilderImpl<HnswQuery> {
  public:
   HnswQuery(const SegmentView& segment, const HnswData& data,
-            const VectorFilterOptions& opts, std::span<const float> query,
-            uint32_t record_size, HnswSearchLimits limits, score_t boost,
-            QueryBuilder::ptr&& inner, QueryBuilder::ptr&& index_part,
-            AnnQueryCache* cache);
+            const VectorFilterOptions& opts, const HnswHeader& header,
+            HnswSearchLimits limits, score_t boost, QueryBuilder::ptr&& inner,
+            QueryBuilder::ptr&& index_part, AnnQueryCache* cache,
+            std::span<const float> query = {});
 
-  std::vector<ScoreDoc> RunSearch(detail::TableFilter* table = nullptr,
-                                  detail::TableFilter* columns = nullptr,
-                                  std::vector<score_t>* spreads = nullptr,
-                                  detail::LazyBitset* admitted = nullptr) const;
+  void Search(std::span<const float> query, HnswSearchScratch& scratch,
+              std::vector<score_t>* spreads, detail::LazyBitset* admitted,
+              detail::TableFilter* table = nullptr,
+              detail::TableFilter* columns = nullptr) const;
+
+  std::vector<ScoreDoc> RunSearch(
+    detail::TableFilter* table = nullptr,
+    detail::TableFilter* columns = nullptr,
+    std::vector<score_t>* spreads = nullptr) const;
 
   ann::Root::ptr PlanAnn(const ann::Context& ctx) const final;
 
@@ -68,19 +70,23 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 
   template<typename Dist>
   void RunFiltered(Dist& dist, detail::TableFilter* table,
-                   detail::TableFilter* columns, detail::LazyBitset* admitted,
-                   HnswSearchScratch& scratch) const;
+                   detail::TableFilter* columns, HnswSearchScratch& scratch,
+                   detail::LazyBitset* admitted = nullptr) const;
 
   struct PreparedDistance {
     std::shared_ptr<const PanoramaQuery> panorama;
     std::shared_ptr<const QuantizerCodebook> codebook;
   };
 
-  const PreparedDistance& Distance() const;
+  PreparedDistance Distance(std::span<const float> query) const;
 
   bool ScansByColumn() const;
 
-  void ScanColumn(HnswSearchScratch& scratch) const;
+  void ScanColumn(HnswSearchScratch& scratch,
+                  std::span<const float> query) const;
+
+  void Widen(QuantizerReader& reader, HnswSearchScratch& scratch,
+             std::vector<score_t>& spreads) const;
 
   const HnswData* _data;
   Lazy<PreparedDistance> _distance;
@@ -106,11 +112,5 @@ class HnswQuery : public QueryBuilderImpl<HnswQuery> {
 };
 
 extern template class QueryBuilderImpl<HnswQuery>;
-
-void HnswSearchBatch(const SegmentView& segment, const HnswData& data,
-                     const VectorFilterOptions& opts, uint32_t record_size,
-                     uint32_t ef, const ann::QueryBatch& batch, score_t boost,
-                     std::span<ann::Collector> collectors,
-                     const AnnEntries* entries, const uint64_t* admitted);
 
 }  // namespace irs

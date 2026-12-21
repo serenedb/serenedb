@@ -1,5 +1,5 @@
 #include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/execution/operator/projection/physical_tableinout_function.hpp"
 
 namespace duckdb {
@@ -14,8 +14,6 @@ public:
 	bool new_row;
 	DataChunk input_chunk;
 	idx_t current_ordinality_idx = 1;
-	std::unique_ptr<idx_t[]> input_rows;
-	std::unique_ptr<ExpressionExecutor> arguments;
 };
 
 class TableInOutGlobalState : public GlobalOperatorState {
@@ -54,20 +52,10 @@ std::unique_ptr<OperatorState> PhysicalTableInOutFunction::GetOperatorState(Exec
 		input.bound_role = bound_role;
 		result->local_state = function.init_local(context, input, gstate.global_state.get());
 	}
-	if (function.batch_projected_input) {
-		std::vector<LogicalType> argument_types;
-		argument_types.reserve(arguments.size());
-		for (auto &argument : arguments) {
-			argument_types.push_back(argument->GetReturnType());
-		}
-		result->arguments = std::make_unique<ExpressionExecutor>(context.client, arguments);
-		result->input_chunk.Initialize(context.client, argument_types);
-		result->input_rows = std::make_unique_for_overwrite<idx_t[]>(STANDARD_VECTOR_SIZE);
-	} else if (!projected_input.empty()) {
+	if (!projected_input.empty()) {
 		std::vector<LogicalType> input_types;
 		auto &child_types = children[0].get().GetTypes();
 		idx_t input_length = child_types.size() - projected_input.size();
-		input_types.reserve(input_length);
 		for (idx_t k = 0; k < input_length; k++) {
 			input_types.push_back(child_types[k]);
 		}
@@ -103,9 +91,6 @@ OperatorResultType PhysicalTableInOutFunction::Execute(ExecutionContext &context
 	auto &gstate = gstate_p.Cast<TableInOutGlobalState>();
 	auto &state = state_p.Cast<TableInOutLocalState>();
 	TableFunctionInput data(bind_data.get(), state.local_state.get(), gstate.global_state.get());
-	if (function.batch_projected_input) {
-		return ExecuteBatched(context, data, input, chunk, state);
-	}
 	if (projected_input.empty()) {
 		// straightforward case - no need to project input
 		auto result = function.in_out_function(context, data, input, chunk);
@@ -160,35 +145,6 @@ OperatorResultType PhysicalTableInOutFunction::Execute(ExecutionContext &context
 		state.new_row = true;
 	}
 	return OperatorResultType::HAVE_MORE_OUTPUT;
-}
-
-OperatorResultType PhysicalTableInOutFunction::ExecuteBatched(ExecutionContext &context, TableFunctionInput &data,
-                                                              DataChunk &input, DataChunk &chunk,
-                                                              OperatorState &state_p) const {
-	if (ordinality_idx.IsValid()) {
-		throw InternalException("WITH ORDINALITY is not supported for a batched in-out function");
-	}
-	auto &state = state_p.Cast<TableInOutLocalState>();
-	if (state.new_row) {
-		state.input_chunk.Reset();
-		state.arguments->Execute(input, state.input_chunk);
-		state.new_row = false;
-	}
-	data.pk_survivors = std::span<idx_t>(state.input_rows.get(), STANDARD_VECTOR_SIZE);
-	auto result = function.in_out_function(context, data, state.input_chunk, chunk);
-	const auto count = chunk.size();
-	SelectionVector sel(count);
-	for (idx_t row = 0; row < count; row++) {
-		D_ASSERT(state.input_rows[row] < input.size());
-		sel.set_index(row, state.input_rows[row]);
-	}
-	const auto base_idx = chunk.ColumnCount() - projected_input.size();
-	for (idx_t project_idx = 0; project_idx < projected_input.size(); project_idx++) {
-		chunk.data[base_idx + project_idx].Slice(input.data[projected_input[project_idx]], sel, count);
-	}
-	chunk.SetChildCardinality(count);
-	state.new_row = result == OperatorResultType::NEED_MORE_INPUT;
-	return result;
 }
 
 InsertionOrderPreservingMap<std::string> PhysicalTableInOutFunction::ParamsToString() const {

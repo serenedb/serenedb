@@ -46,17 +46,25 @@ class Collector {
 
   void Append(const doc_id_t* docs, const score_t* scores,
               const score_t* spreads, size_t n) {
-    const auto floor = Floor();
-    for (size_t i = 0; i < n; ++i) {
-      const auto upper = scores[i] + spreads[i];
-      if (upper < floor) {
-        continue;
+    Append([&](auto emit) {
+      for (size_t i = 0; i < n; ++i) {
+        emit(docs[i], scores[i], spreads[i]);
       }
-      if (const auto lower = scores[i] - spreads[i]; lower > floor) {
+    });
+  }
+
+  void Append(auto visit) {
+    const auto floor = Floor();
+    visit([&](doc_id_t doc, score_t score, score_t spread) {
+      const auto upper = score + spread;
+      if (upper < floor) {
+        return;
+      }
+      if (const auto lower = score - spread; lower > floor) {
         _lower.push_back(lower);
       }
-      _hits.push_back({.score = upper, .doc = docs[i]});
-    }
+      _hits.push_back({.score = upper, .doc = doc});
+    });
     if (_lower.size() >= _k) {
       Merge();
     }

@@ -544,6 +544,10 @@ QUERY PLAN
 │ Top: 3                          │
 │ ~5 rows                         │
 ╰────────────────┬────────────────╯
+╭─ PROJECTION ───┴────────────────╮
+│ Projections: q, #0, #1          │
+│ ~5 rows                         │
+╰────────────────┬────────────────╯
 ╭─ IRESEARCH_SCAN ────────────────╮
 │ Table: users                    │
 │ ~5 rows                         │
@@ -705,3 +709,11 @@ SELECT count(*) FROM (
 ----
 count
 0
+
+statement ok
+INSERT INTO users VALUES (6, [[1, 0, 0, 0, 0, 0, 0, 0], NULL]::FLOAT[8][]);
+
+query error
+SELECT d.pk FROM users u JOIN docs_ivf d EXACT NEAREST 1 BY SIMILARITY maxsim(d.toks, u.q);
+----
+db error: ERROR: the query vector of a vector search holds NULL

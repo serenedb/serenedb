@@ -571,60 +571,42 @@ bool TryFoldExpression(duckdb::ClientContext& context, duckdb::Expression& expr,
 }
 
 bool TryFoldQueryVector(duckdb::ClientContext& context,
-                        duckdb::Expression& expr, size_t dim,
+                        duckdb::Expression& expr, uint32_t dim, bool maxsim,
                         std::vector<float>& out) {
   duckdb::Value folded;
   if (!TryFoldExpression(context, expr, folded)) {
     return false;
   }
-  const auto& type = folded.type();
-  SDB_ASSERT(irs::analysis::ElementType(type).id() ==
-             duckdb::LogicalTypeId::FLOAT);
-  const auto& children = type.id() == duckdb::LogicalTypeId::ARRAY
-                           ? duckdb::ArrayValue::GetChildren(folded)
-                           : duckdb::ListValue::GetChildren(folded);
-  if (children.size() != dim) {
-    return false;
-  }
-  out.reserve(dim);
-  for (const auto& child : children) {
-    if (child.IsNull()) {
+  const auto append = [&](const duckdb::Value& vector) {
+    if (vector.IsNull()) {
       return false;
     }
-    out.push_back(child.GetValue<float>());
+    const auto& children = vector.type().id() == duckdb::LogicalTypeId::ARRAY
+                             ? duckdb::ArrayValue::GetChildren(vector)
+                             : duckdb::ListValue::GetChildren(vector);
+    if (children.size() != dim) {
+      return false;
+    }
+    for (const auto& child : children) {
+      if (child.IsNull()) {
+        return false;
+      }
+      out.push_back(child.GetValue<float>());
+    }
+    return true;
+  };
+  if (!maxsim) {
+    out.reserve(dim);
+    return append(folded);
   }
-  return true;
-}
-
-bool TryFoldQueryVectors(duckdb::ClientContext& context,
-                         duckdb::Expression& expr, size_t dim,
-                         std::vector<float>& out) {
-  duckdb::Value folded;
-  if (!TryFoldExpression(context, expr, folded)) {
-    return false;
-  }
-  const auto casted = folded.DefaultTryCastAs(duckdb::LogicalType::LIST(
-    duckdb::LogicalType::ARRAY(duckdb::LogicalType::FLOAT, dim)));
+  const auto casted =
+    folded.DefaultTryCastAs(connector::VectorQueryType(dim, true));
   if (!casted || casted->IsNull()) {
     return false;
   }
   const auto& vectors = duckdb::ListValue::GetChildren(*casted);
-  if (vectors.empty()) {
-    return false;
-  }
   out.reserve(vectors.size() * dim);
-  for (const auto& vector : vectors) {
-    if (vector.IsNull()) {
-      return false;
-    }
-    for (const auto& value : duckdb::ArrayValue::GetChildren(vector)) {
-      if (value.IsNull()) {
-        return false;
-      }
-      out.push_back(value.GetValue<float>());
-    }
-  }
-  return true;
+  return !vectors.empty() && absl::c_all_of(vectors, append);
 }
 
 bool IsScorerFunctionName(std::string_view name) {
@@ -829,10 +811,8 @@ std::unique_ptr<duckdb::Expression> PushdownDistanceCall(
   std::shared_ptr<const duckdb::Expression> call_qexpr;
   if (info.is_norm) {
     call_qvec.assign(ann_info->d, 0.0f);
-  } else if (info.maxsim ? !TryFoldQueryVectors(context, *value_arg,
-                                                ann_info->d, call_qvec)
-                         : !TryFoldQueryVector(context, *value_arg, ann_info->d,
-                                               call_qvec)) {
+  } else if (!TryFoldQueryVector(context, *value_arg, ann_info->d, info.maxsim,
+                                 call_qvec)) {
     if (!value_arg->HasParameter()) {
       return nullptr;
     }

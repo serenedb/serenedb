@@ -304,6 +304,17 @@ id	pk
 4	NULL
 5	NULL
 
+query
+SELECT u.id, s.pk FROM users u
+  JOIN songs_ivf s NEAREST 1 BY DISTANCE
+    [u.id * 2.0, 0, 0, 0, 0, 0, 0, 0]::FLOAT[8] <-> s.emb
+  WHERE u.id IN (1, 3, 5) ORDER BY u.id;
+----
+id	pk
+1	2
+3	6
+5	10
+
 # A subquery output that reads the outer row keeps today's plan
 
 query
@@ -433,6 +444,10 @@ QUERY PLAN
 │ Top: 3                            │
 │ ~5 rows                           │
 ╰─────────────────┬─────────────────╯
+╭─ PROJECTION ────┴─────────────────╮
+│ Projections: emb, #0, #1          │
+│ ~5 rows                           │
+╰─────────────────┬─────────────────╯
 ╭─ IRESEARCH_SCAN ┴─────────────────╮
 │ Table: users                      │
 │ ~5 rows                           │
@@ -454,6 +469,10 @@ QUERY PLAN
 │ Exact:                              │
 │ brute force over the stored vectors │
 │ Top: 3                              │
+│ ~5 rows                             │
+╰──────────────────┬──────────────────╯
+╭─ PROJECTION ─────┴──────────────────╮
+│ Projections: emb, #0, #1            │
 │ ~5 rows                             │
 ╰──────────────────┬──────────────────╯
 ╭─ IRESEARCH_SCAN ─┴──────────────────╮
@@ -482,7 +501,36 @@ QUERY PLAN
 │ Top: 2                            │
 │ ~5 rows                           │
 ╰─────────────────┬─────────────────╯
+╭─ PROJECTION ────┴─────────────────╮
+│ Projections: emb, #0, #1          │
+│ ~5 rows                           │
+╰─────────────────┬─────────────────╯
 ╭─ IRESEARCH_SCAN ┴─────────────────╮
 │ Table: users                      │
 │ ~5 rows                           │
 ╰───────────────────────────────────╯
+
+statement ok
+INSERT INTO songs VALUES (300, 0, NULL);
+
+statement ok
+VACUUM (FLUSH_TABLE) songs;
+
+query
+SELECT u.id, n.pk FROM users u,
+  LATERAL (SELECT pk FROM songs_ivf ORDER BY emb <-> u.emb NULLS FIRST LIMIT 1) n
+  WHERE u.emb IS NOT NULL ORDER BY u.id;
+----
+id	pk
+1	300
+2	300
+4	300
+5	300
+
+statement ok
+INSERT INTO users VALUES (6, [1, NULL, 0, 0, 0, 0, 0, 0]);
+
+query error
+SELECT s.pk FROM users u JOIN songs_hnsw s NEAREST 1 BY DISTANCE u.emb <-> s.emb;
+----
+db error: ERROR: the query vector of a vector search holds NULL

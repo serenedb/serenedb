@@ -132,7 +132,8 @@ protected:
 	virtual void FlushChunk(LoggingTargetTable table, DataChunk &chunk) = 0;
 	//! This method is called in a chained way down the class hierarchy. This allows each class to interpret its own
 	//! part of the config. Unhandled config values that are left over will result in an error
-	virtual void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config);
+	virtual void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config)
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! ResetAllBuffers will clear all buffered data. To be overridden by child classes to ensure their buffers are
 	//! flushed too
 	virtual void ResetAllBuffers();
@@ -140,9 +141,9 @@ protected:
 	/// Helper methods
 
 	//! Flushes all tables
-	void FlushAllInternal();
+	void FlushAllInternal() ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Flushes one of the tables
-	void FlushInternal(LoggingTargetTable table);
+	void FlushInternal(LoggingTargetTable table) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Whether a specific table is available in the log storage
 	bool IsEnabledInternal(LoggingTargetTable table);
 
@@ -159,7 +160,7 @@ private:
 	//! Resets the log buffers
 	void ResetLogBuffers();
 	//! Write out a logging context
-	void WriteLoggingContext(const RegisteredLoggingContext &context);
+	void WriteLoggingContext(const RegisteredLoggingContext &context) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	//! The currently registered RegisteredLoggingContext's
 	irs::containers::NodeHashSet<idx_t> registered_contexts;
@@ -172,7 +173,7 @@ private:
 	//! This flag is set whenever a new context_is written to the entry buffer. It means that the next flush of
 	//! LoggingTargetTable::LOG_ENTRIES also requires a flush of LoggingTargetTable::LOG_CONTEXTS
 	bool flush_contexts_on_next_entry_flush = false;
-	bool write_failed = false;
+	bool write_failed ABSL_GUARDED_BY(lock) = false;
 };
 
 //! The CSVLogStorage implements an additional layer on the BufferingLogStorage which will handle converting the log
@@ -192,7 +193,8 @@ protected:
 	//! Resets all buffers and state
 	void ResetAllBuffers() override;
 	//! Implements CSVLogStorage specific config handling
-	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override;
+	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
 	/// Interface to child classes
 
@@ -275,7 +277,8 @@ protected:
 	/// Implement CSVLogStorage interface
 
 	//! Handles the config related to the FileLogStorage
-	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override;
+	void UpdateConfigInternal(DatabaseInstance &db, case_insensitive_map_t<Value> &config) override
+	    ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 	//! Lazily initializes the CSV files before first flush
 	void BeforeFlush(LoggingTargetTable table, DataChunk &chunk) override;
 	//! Calls `Sync` on the FileWriters to ensure a LogStorage Flush is flushed to disk immediately

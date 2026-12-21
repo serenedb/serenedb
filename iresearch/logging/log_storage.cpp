@@ -757,7 +757,7 @@ void BufferingLogStorage::FlushInternal(LoggingTargetTable table) {
 	try {
 		FlushChunk(table, *buffers[table]);
 		write_failed = false;
-	} catch (std::exception &ex) {
+	} catch (IOException &ex) {
 		if (table == LoggingTargetTable::LOG_CONTEXTS) {
 			registered_contexts.clear();
 		}

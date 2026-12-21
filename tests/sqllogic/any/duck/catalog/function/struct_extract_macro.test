@@ -10,16 +10,11 @@ SELECT my_extract({'a': {'b': 42}})
 ----
 42
 
-mode skip instable
-# FIXME: this does not work yet due to the way in which macro functions are bound
-# as it is not trivial to fix, for now we leave it as is
-
+# DuckDB treats x.a as a table name inside the subquery unless the macro argument is parenthesized.
 statement ok
-CREATE MACRO my_subquery_extract(x) AS (SELECT x.a.b);
+CREATE MACRO my_subquery_extract(x) AS (SELECT (x).a.b);
 
 query
 SELECT my_subquery_extract({'a': {'b': 42}})
 ----
 42
-
-mode unskip

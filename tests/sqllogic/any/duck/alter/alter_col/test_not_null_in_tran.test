@@ -221,7 +221,6 @@ COMMIT
 statement ok
 INSERT INTO t VALUES(NULL)
 
-mode skip instable
 # Scenario #5, Insert null, delete null locally, then alter
 statement ok
 DROP TABLE IF EXISTS t
@@ -249,7 +248,8 @@ ALTER TABLE t ALTER COLUMN j SET NOT NULL
 statement ok
 COMMIT
 
-statement error
+# Reject a fresh NULL for the newly constrained column after the local deletion commits.
+statement error (NOT NULL constraint failed: t.j|null value in column "j" of relation "t" violates not-null constraint)
 INSERT INTO t VALUES(3, NULL)
 
 # NO null values
@@ -257,5 +257,3 @@ query
 SELECT COUNT(*) FROM t WHERE j IS NULL
 ----
 0
-
-mode unskip

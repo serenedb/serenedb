@@ -1,7 +1,10 @@
-mode skip https://github.com/serenedb/serenedb/issues/3125
 show-column-names false
 
 # description: Test wide temporal range frames
+
+# A seeded stream needs one worker to give each row the same draw on every run.
+statement ok
+SET threads=1;
 
 statement ok
 SELECT setseed(0.618033);

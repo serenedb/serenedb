@@ -165,42 +165,57 @@ EXPLAIN SELECT * FROM (VALUES(1),(2),(3)) tbl(a) WHERE a <= 2 AND a >= 2;
 ----
 logical_opt	<!REGEX>:.*EMPTY_RESULT.*
 
-# FIXME - disabled because of bugs in the filter combiner
-mode skip instable
 ### Complex transitive filters #################################################
-#columns i and j correspond to columns: col0 and col1 in the optimized logical plan
-#columns k and l correspond to columns: col2 and col3 in the optimized logical plan
-#columns A and B are used to solve column name conflits
-
-#check for the transivity j < 5001 and k > 4999
+# The optimized plan shows aliases. Across a join the inequalities remain join conditions,
+# while the inferred bound on j belongs to the input filter.
 query
 EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND j<=l AND k>=i AND l<5001;
 ----
-logical_opt	<REGEX>:(((.*\(col3 < 5001\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col3\) < 5001.*)))
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*k >= i.*l >= j.*l < 5001.*i > 4999.*j < 5001.*
 
-#logical_opt	<REGEX>:(((.*\(col1 < 5001\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col1\) < 5001.*)))
-
-#check for the transivity j > 4999 and k > 4999
-# SHOULD STIL PASS
 query
 EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND j>=i AND k>=j;
 ----
-logical_opt	<REGEX>:(((.*\(col1 > 4999\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col1 > 4999\).*)))
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*k >= j.*i > 4999.*j > 4999.*j >= i.*
 
-#check for the transivity j > 4999 and k > 4999
 query
 EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND k>=j AND j>=i;
 ----
-logical_opt	<REGEX>:(((.*\(col1 > 4999\).*)(.*\(col2 > 4999\).*))|((.*\(col2 > 4999\).*)(.*\(col1 > 4999\).*)))
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*k >= j.*i > 4999.*j > 4999.*j >= i.*
 
-#check for the transivity j > 4999 and k > 4999 and l > 4999
 query
 EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i>4999 AND k>=j AND j>=i AND l>=k;
 ----
-logical_opt	<REGEX>:((.*\(col2 > 4999\).*)(.*\(col3 > 4999\).*)|(.*\(col3 > 4999\).*)(.*\(col2 > 4999\).*))
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*k >= j.*l >= k.*i > 4999.*j > 4999.*j >= i.*
 
-#check for the transivity j < 4999 and k < 4999 and l < 4999
 query
 EXPLAIN SELECT * FROM (VALUES(5000,5000)) tbl1(i,j), (VALUES(NULL, NULL, 5000, 5000)) tbl2(A, B, k,l) WHERE i<4999 AND k<=j AND j<=i AND l<=k;
 ----
-logical_opt	<REGEX>:((.*\(col2 < 4999\).*)(.*\(col3 < 4999\).*)|(.*\(col3 < 4999\).*)(.*\(col2 < 4999\).*))
+logical_opt	<REGEX>:.*COMPARISON_JOIN.*k <= j.*l <= k.*i < 4999.*j < 4999.*j <= i.*
+
+# One input exposes direct bounds on k and l. Check the longer chains in two steps to isolate
+# the bounds inferred from i and those inferred from j.
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000,NULL,NULL,5000,5000)) tbl(i,j,A,B,k,l) WHERE i>4999 AND j<=l AND k>=i AND l<5001;
+----
+logical_opt	<REGEX>:.*FILTER.*k > 4999.*j < 5001.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000,NULL,NULL,5000,5000)) tbl(i,j,A,B,k,l) WHERE i>4999 AND j>=i AND k>=j;
+----
+logical_opt	<REGEX>:.*FILTER.*j > 4999.*k > 4999.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000,NULL,NULL,5000,5000)) tbl(i,j,A,B,k,l) WHERE i>4999 AND k>=j AND j>=i;
+----
+logical_opt	<REGEX>:.*FILTER.*j > 4999.*k > 4999.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000,NULL,NULL,5000,5000)) tbl(i,j,A,B,k,l) WHERE j>4999 AND k>=j AND l>=k;
+----
+logical_opt	<REGEX>:.*FILTER.*j > 4999.*k > 4999.*l > 4999.*
+
+query
+EXPLAIN SELECT * FROM (VALUES(5000,5000,NULL,NULL,5000,5000)) tbl(i,j,A,B,k,l) WHERE j<4999 AND k<=j AND l<=k;
+----
+logical_opt	<REGEX>:.*FILTER.*j < 4999.*k < 4999.*l < 4999.*

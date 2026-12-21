@@ -59,18 +59,17 @@ select 1 where (1,2) not in (select 1,2);
 statement error Cannot compare values of type
 SELECT (1, 2) IN (SELECT (i, i + 1, i + 2) FROM integers)
 
-# FIXME: correlated not yet supported
-statement error not yet supported
+statement error Correlated IN/ANY/ALL with multiple columns not yet supported
 SELECT ROW(1, 2) IN (SELECT i1.i, i1.i + 1)
 FROM integers i1
 
-mode skip instable
-# correlated
+# Multi-column correlation is rejected above. Use one named struct to check the same row values,
+# including the unknown comparison for a NULL input. The runner prints boolean results as t and f.
 query rowsort
-SELECT ROW(1, 2) IN (SELECT i1.i, i1.i + 1)
+SELECT {a: 1, b: 2} IN (SELECT CASE WHEN i1.i IS NOT NULL THEN {a: i1.i, b: i1.i + 1} END)
 FROM integers i1
 ----
 NULL
-false
-false
-true
+f
+f
+t

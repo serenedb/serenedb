@@ -1,15 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/3124
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-# description: Test concurrent writes during unique and primary key index creation
+# description: Test concurrent writes during unique index creation
 
 statement ok
 CREATE TABLE unique_keys AS SELECT range AS i FROM range (1_000_000)
 
 concurrentloop threadid 0 11
+
+# The build must see the writers' commits. A fixed snapshot can fail the build on the extended protocol (#3124).
+onlyif threadid=0
+statement ok
+SET default_transaction_isolation = 'read committed';
 
 onlyif threadid=0
 statement ok
@@ -40,11 +44,16 @@ SELECT (SELECT COUNT(*) FROM unique_keys WHERE i = 1_002_000)
 ----
 6
 
-# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
+# A duplicate must name the index built during the writes and identify the conflicting key.
 statement error
 INSERT INTO unique_keys VALUES (1_002_000)
+----
+db error: ERROR: duplicate key value violates unique constraint "unique_index"
+DETAIL: Key (i)=(1002000) already exists.
 
 
-# DUCKDB_ERROR: <REGEX>:.*Duplicate key.*
 statement error
 INSERT INTO unique_keys VALUES (1_020_001)
+----
+db error: ERROR: duplicate key value violates unique constraint "unique_index"
+DETAIL: Key (i)=(1020001) already exists.

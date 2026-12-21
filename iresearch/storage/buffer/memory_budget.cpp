@@ -2,6 +2,7 @@
 
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
+#include "iresearch/storage/buffer/buffer_pool.hpp"
 
 #include <algorithm>
 
@@ -113,6 +114,47 @@ void SharedBudget::Free(idx_t bytes, idx_t slot) noexcept {
 void SharedBudget::Release(idx_t bytes, idx_t slot, const SharedBudget *stop) noexcept {
 	for (auto *budget = this; budget != stop; budget = budget->_parent) {
 		budget->_reserved.Add(-static_cast<int64_t>(bytes), slot);
+	}
+}
+
+LocalBudget::~LocalBudget() {
+	SDB_ASSERT(_used == 0);
+	Release();
+}
+
+LocalBudget &LocalBudget::operator=(LocalBudget &&other) noexcept {
+	if (this != &other) {
+		SDB_ASSERT(_used == 0);
+		Release();
+		_parent = other._parent;
+		_held = std::exchange(other._held, 0);
+		_used = std::exchange(other._used, 0);
+		_tag = other._tag;
+	}
+	return *this;
+}
+
+void LocalBudget::Grow(idx_t shortfall) {
+	auto &pool = BufferPool::Get();
+	const auto step = std::min(_held, kMaxStep);
+	if (step <= shortfall || pool.TryCharge(*_parent, _tag, step)) {
+		pool.Charge(*_parent, _tag, shortfall);
+		_held += shortfall;
+		return;
+	}
+	_held += step;
+}
+
+void LocalBudget::Trim() noexcept {
+	if (const auto spare = Available()) {
+		BufferPool::Get().Free(*_parent, _tag, spare);
+		_held = _used;
+	}
+}
+
+void LocalBudget::Release() noexcept {
+	if (_held) {
+		BufferPool::Get().Free(*_parent, _tag, std::exchange(_held, 0));
 	}
 }
 

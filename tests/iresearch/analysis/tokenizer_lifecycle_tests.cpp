@@ -22,6 +22,7 @@
 #include <iresearch/analysis/tokenizer_pool.hpp>
 #include <iresearch/duckdb.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/storage/buffer/buffer_pool.hpp>
 #include <span>
 #include <string>
 #include <thread>
@@ -95,13 +96,20 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
     const auto baseline = Drive(*first, values, layout);
 
     auto* raw = first.get();
+    const auto idle_memory = [] {
+      return duckdb::BufferPool::Get().GetTagMemory(
+        duckdb::MemoryTag::OBJECT_CACHE);
+    };
+    const auto before = idle_memory();
     first.reset();
     ASSERT_EQ(1u, pool->IdleCount());
+    EXPECT_EQ(before + raw->MemoryUsage(), idle_memory());
 
     for (size_t round = 0; round < 3; ++round) {
       const auto borrowed = TokenizerPool::Acquire(pool, *conn.context);
       ASSERT_EQ(raw, borrowed.get())
         << "the pool handed back a different instance";
+      EXPECT_EQ(before, idle_memory());
       const auto after = Drive(*borrowed, values, layout);
       ASSERT_NO_FATAL_FAILURE(
         ExpectSame(baseline, after, "recycled through the pool"));

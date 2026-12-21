@@ -20,34 +20,34 @@
 
 #include "iresearch/analysis/tokenizer_pool.hpp"
 
+#include <absl/strings/str_cat.h>
+
 #include <algorithm>
-#include <atomic>
+#include <iresearch/common/allocator.hpp>
 #include <thread>
+#include <utility>
 
 namespace irs::analysis {
 
-struct TokenizerPool::IdleTokenizer final : duckdb::ObjectCacheEntry {
-  IdleTokenizer(std::shared_ptr<TokenizerPool> owner,
-                const duckdb::GlobalObjectCache::Handle& cache,
-                Tokenizer::ptr value)
-    : pool{std::move(owner)}, target{cache}, tokenizer{std::move(value)} {
-    static std::atomic<uint64_t> next{0};
-    key = std::to_string(next.fetch_add(1, std::memory_order_relaxed));
-  }
+struct TokenizerPool::IdleEntry final : duckdb::ObjectCacheEntry {
+  explicit IdleEntry(std::shared_ptr<TokenizerPool> owner)
+    : pool{std::move(owner)} {}
+
+  ~IdleEntry() final { pool->Drain(); }
 
   duckdb::idx_t GetEstimatedCacheMemory() const final {
-    return sizeof(*this) + tokenizer->MemoryUsage();
+    absl::MutexLock lock{&pool->_mutex};
+    return sizeof(*this) + pool->_reservation.Size();
   }
 
+  duckdb::idx_t UnaccountedMemory() const final { return 0; }
+
   std::shared_ptr<TokenizerPool> pool;
-  duckdb::GlobalObjectCache::Handle target;
-  Tokenizer::ptr tokenizer;
-  std::string key;
 };
 
 void TokenizerPool::Deleter::operator()(Tokenizer* tokenizer) const noexcept {
   if (pool) {
-    Release(pool, target, Tokenizer::ptr{tokenizer});
+    Release(pool, Tokenizer::ptr{tokenizer});
   } else {
     delete tokenizer;
   }
@@ -63,7 +63,9 @@ TokenizerPool::TokenizerPool(duckdb::DatabaseInstance& db,
                              BoundTokenizerOptions config, size_t max_idle)
   : _db{db.shared_from_this()},
     _config{std::move(config)},
-    _max_idle{max_idle} {
+    _max_idle{max_idle},
+    _reservation{duckdb::BufferAllocator::Get().Budget(),
+                 duckdb::MemoryTag::OBJECT_CACHE} {
   _idle.reserve(max_idle);
 }
 
@@ -71,33 +73,22 @@ TokenizerPool::Lease TokenizerPool::Acquire(
   const std::shared_ptr<TokenizerPool>& pool,
   duckdb::optional_ptr<duckdb::ClientContext> context) {
   SDB_ASSERT(pool);
-  const auto db = pool->_db.lock();
-  SDB_ASSERT(db);
-  using Handle = duckdb::GlobalObjectCache::Handle;
-  const auto target = context ? Handle{*context} : Handle{*db};
-  std::shared_ptr<IdleTokenizer> idle;
+  Tokenizer::ptr tokenizer;
   {
     absl::MutexLock lock{&pool->_mutex};
-    for (auto it = pool->_idle.end(); it != pool->_idle.begin();) {
-      idle = (--it)->lock();
-      if (!idle || idle->target == target) {
-        it = pool->_idle.erase(it);
-        if (idle) {
-          break;
-        }
-      } else {
-        idle.reset();
-      }
+    if (!pool->_idle.empty()) {
+      auto& idle = pool->_idle.back();
+      tokenizer = std::move(idle.tokenizer);
+      pool->_reservation.Resize(pool->_reservation.Size() - idle.bytes);
+      pool->_idle.pop_back();
     }
   }
-  Tokenizer::ptr tokenizer;
-  if (idle) {
-    duckdb::GlobalObjectCache::Get().Delete<IdleTokenizer>(target, idle->key);
-    tokenizer = std::move(idle->tokenizer);
-  } else {
+  if (!tokenizer) {
+    const auto db = pool->_db.lock();
+    SDB_ASSERT(db);
     tokenizer = CreateTokenizer(pool->_config, db->GetSharedObjectCache());
   }
-  Lease lease{tokenizer.release(), Deleter{pool, target}};
+  Lease lease{tokenizer.release(), Deleter{pool}};
   if (context) {
     lease->Bind(*context);
   }
@@ -105,39 +96,40 @@ TokenizerPool::Lease TokenizerPool::Acquire(
 }
 
 void TokenizerPool::Release(const std::shared_ptr<TokenizerPool>& pool,
-                            const duckdb::GlobalObjectCache::Handle& target,
                             Tokenizer::ptr tokenizer) noexcept {
   SDB_ASSERT(tokenizer);
   tokenizer->Unbind();
-  auto db = pool->_db.lock();
+  const auto db = pool->_db.lock();
   if (!db) {
     return;
   }
-  try {
-    auto idle =
-      std::make_shared<IdleTokenizer>(pool, target, std::move(tokenizer));
-    auto& cache = duckdb::GlobalObjectCache::Get();
-    cache.Put(target, idle->key, idle);
-    {
-      absl::MutexLock lock{&pool->_mutex};
-      if (pool->_idle.size() == pool->_max_idle) {
-        std::erase_if(pool->_idle,
-                      [](const auto& entry) { return entry.expired(); });
-      }
-      if (pool->_idle.size() < pool->_max_idle) {
-        pool->_idle.emplace_back(idle);
-        return;
-      }
+  const auto bytes = tokenizer->MemoryUsage();
+  {
+    absl::MutexLock lock{&pool->_mutex};
+    if (pool->_idle.size() >= pool->_max_idle ||
+        pool->_reservation.TryResize(pool->_reservation.Size() + bytes)) {
+      return;
     }
-    cache.Delete<IdleTokenizer>(target, idle->key);
-  } catch (const std::bad_alloc&) {
-    return;
+    pool->_idle.emplace_back(std::move(tokenizer), bytes);
+    if (std::exchange(pool->_entry_added, true)) {
+      return;
+    }
   }
+  duckdb::GlobalObjectCache::Get().Put(duckdb::GlobalObjectCache::Handle{*db},
+                                       absl::StrCat(absl::Hex(pool.get())),
+                                       std::make_shared<IdleEntry>(pool));
+}
+
+void TokenizerPool::Drain() noexcept {
+  std::vector<Idle> victims;
+  absl::MutexLock lock{&_mutex};
+  victims.swap(_idle);
+  _reservation.Resize(0);
+  _entry_added = false;
 }
 
 size_t TokenizerPool::IdleCount() {
   absl::MutexLock lock{&_mutex};
-  std::erase_if(_idle, [](const auto& entry) { return entry.expired(); });
   return _idle.size();
 }
 

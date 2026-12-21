@@ -21,6 +21,7 @@
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer/memory_budget.hpp"
 #include "iresearch/storage/buffer/temporary_file_information.hpp"
+#include "iresearch/storage/object_cache.hpp"
 
 #include <absl/base/no_destructor.h>
 #include <absl/base/optimization.h>
@@ -76,7 +77,7 @@ public:
 	Allocator &GetBufferAllocator() {
 		return buffer_allocator;
 	}
-	bool ReclaimMemory(idx_t bytes, const DatabaseInstance *requester = nullptr);
+	bool ReclaimMemory(idx_t bytes, const GlobalObjectCache::Handle &requester = {});
 
 	idx_t GetUsedMemory(bool flush = true) const;
 
@@ -92,8 +93,8 @@ private:
 	[[nodiscard]] BufferPoolReservation EvictBlocks(const DatabaseInstance &requester, QueryContext context,
 	                                                MemoryTag tag, idx_t extra_memory,
 	                                                std::unique_ptr<FileBuffer> *buffer = nullptr);
-	bool EvictAny(QueryContext context, idx_t bytes, const DatabaseInstance *requester = nullptr,
-	              idx_t reuse_size = 0, std::unique_ptr<FileBuffer> *buffer = nullptr);
+	bool EvictAny(QueryContext context, idx_t bytes, const GlobalObjectCache::Handle &requester, idx_t reuse_size = 0,
+	              std::unique_ptr<FileBuffer> *buffer = nullptr);
 	struct EvictionRequest {
 		QueryContext context;
 		idx_t reuse_size;

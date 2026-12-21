@@ -54,7 +54,7 @@ public:
 	DUCKDB_API void Reallocate(idx_t size);
 
 private:
-	std::shared_ptr<SharedBudget> budget;
+	SharedBudget *budget = nullptr;
 	data_ptr_t pointer = nullptr;
 	idx_t allocated_size = 0;
 };
@@ -78,12 +78,12 @@ public:
 	}
 
 	Allocator() noexcept = default;
-	explicit Allocator(std::shared_ptr<SharedBudget> budget_p) noexcept : budget(std::move(budget_p)) {
+	explicit Allocator(SharedBudget *budget_p) noexcept : budget(budget_p) {
 	}
 	Allocator &operator=(const Allocator &) = delete;
 	Allocator(const Allocator &) noexcept = default;
 
-	const std::shared_ptr<SharedBudget> &Budget() const noexcept {
+	SharedBudget *Budget() const noexcept {
 		return budget;
 	}
 
@@ -106,7 +106,7 @@ private:
 	data_ptr_t Resize(data_ptr_t pointer, idx_t old_size, idx_t size);
 	[[noreturn]] static void ThrowAllocationSizeError(idx_t size);
 
-	std::shared_ptr<SharedBudget> budget;
+	SharedBudget *budget = nullptr;
 };
 
 inline Allocator AllocatedData::GetAllocator() const noexcept {

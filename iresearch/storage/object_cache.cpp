@@ -101,7 +101,7 @@ public:
 	}
 
 	std::shared_ptr<ObjectCacheEntry> Get(KeyView key);
-	void Put(Key key, std::shared_ptr<ObjectCacheEntry> value);
+	void Put(Key key, std::shared_ptr<ObjectCacheEntry> value, const GlobalObjectCache::Handle &self);
 	void Delete(KeyView key);
 	size_t GetEntryCount() const;
 	void Clear();
@@ -111,7 +111,7 @@ private:
 	using Lru = SharedLruCache<Key, ObjectCacheEntry, KeyView>;
 
 	void Resize(idx_t bytes);
-	idx_t EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep = 0);
+	idx_t EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep = 0, bool skip_used = false);
 
 	mutable absl::Mutex mutex;
 	std::once_flag init;
@@ -131,19 +131,26 @@ std::shared_ptr<ObjectCacheEntry> ObjectCache::Get(KeyView key) {
 	return value;
 }
 
-void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value) {
+void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value, const GlobalObjectCache::Handle &self) {
 	if (!value || closed.load(std::memory_order_relaxed)) {
 		return;
 	}
 	const auto bytes = value->GetEstimatedCacheMemory();
 	auto &cache = GlobalObjectCache::Get();
-	const auto limit = cache.GetMaxMemory();
-	if (!bytes || bytes > limit || value->UnaccountedMemory() > BufferPool::Get().GetMaxMemory()) {
+	auto &pool = BufferPool::Get();
+	if (!bytes || bytes > cache.GetMaxMemory() || value->UnaccountedMemory() > pool.GetMaxMemory()) {
 		Delete(key);
 		return;
 	}
-	while (auto missing = value->TryReserve()) {
-		if (!cache.Evict(this, missing)) {
+	while (const auto missing = value->TryReserve()) {
+		const auto reclaimed = [&] {
+			try {
+				return pool.ReclaimMemory(missing, self);
+			} catch (const OutOfMemoryException &) {
+				return false;
+			}
+		}();
+		if (!reclaimed) {
 			Delete(key);
 			return;
 		}
@@ -179,7 +186,7 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 	}
 	D_ASSERT(!target_bytes || *target_bytes > freed);
 	const auto bytes = target_bytes ? *target_bytes - freed : GlobalObjectCache::Get().Excess();
-	freed += EvictOldest(bytes, removed);
+	freed += EvictOldest(bytes, removed, 0, static_cast<bool>(target_bytes));
 	if (!removed.empty()) {
 		++evicting;
 		lock.unlock();
@@ -191,8 +198,8 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 	return true;
 }
 
-idx_t ObjectCache::EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep) {
-	const auto freed = lru.EvictOldest(bytes, removed, keep);
+idx_t ObjectCache::EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep, bool skip_used) {
+	const auto freed = lru.EvictOldest(bytes, removed, keep, skip_used);
 	if (freed) {
 		Resize(occupancy - freed);
 	}
@@ -309,7 +316,7 @@ std::shared_ptr<ObjectCacheEntry> GlobalObjectCache::GetObject(const Handle &tar
 }
 
 void GlobalObjectCache::PutObject(const Handle &target, object_cache::Key key, std::shared_ptr<ObjectCacheEntry> value) {
-	target.cache->Put(std::move(key), std::move(value));
+	target.cache->Put(std::move(key), std::move(value), target);
 }
 
 void GlobalObjectCache::DeleteObject(const Handle &target, object_cache::KeyView key) {

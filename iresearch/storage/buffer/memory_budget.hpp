@@ -8,12 +8,15 @@
 
 #pragma once
 
+#include "iresearch/common/enums/memory_tag.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/assert.hpp"
 
 #include <array>
 #include <atomic>
 #include <cstdint>
 #include <limits>
+#include <utility>
 
 namespace duckdb {
 
@@ -72,6 +75,48 @@ private:
 	SharedBudget *_parent = nullptr;
 	std::atomic<idx_t> _limit;
 	SharedCounter _reserved;
+};
+
+class LocalBudget {
+public:
+	LocalBudget(SharedBudget &parent, MemoryTag tag) noexcept : _parent(&parent), _tag(tag) {
+	}
+	~LocalBudget();
+	LocalBudget(LocalBudget &&other) noexcept
+	    : _parent(other._parent), _held(std::exchange(other._held, 0)), _used(std::exchange(other._used, 0)),
+	      _tag(other._tag) {
+	}
+	LocalBudget &operator=(LocalBudget &&other) noexcept;
+
+	void Charge(idx_t bytes) {
+		if (bytes > Available()) [[unlikely]] {
+			Grow(bytes - Available());
+		}
+		_used += bytes;
+	}
+	void Free(idx_t bytes) noexcept {
+		SDB_ASSERT(bytes <= _used);
+		_used -= bytes;
+		if (Available() > kMaxSpare) [[unlikely]] {
+			Trim();
+		}
+	}
+	void Trim() noexcept;
+
+private:
+	static constexpr idx_t kMaxStep = idx_t(1) << 20;
+	static constexpr idx_t kMaxSpare = 2 * kMaxStep;
+
+	idx_t Available() const noexcept {
+		return _held - _used;
+	}
+	void Grow(idx_t shortfall);
+	void Release() noexcept;
+
+	SharedBudget *_parent;
+	idx_t _held = 0;
+	idx_t _used = 0;
+	MemoryTag _tag;
 };
 
 } // namespace duckdb

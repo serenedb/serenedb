@@ -30,12 +30,12 @@ AllocatedData::~AllocatedData() {
 }
 
 AllocatedData::AllocatedData(AllocatedData &&other) noexcept
-    : budget(std::move(other.budget)), pointer(std::exchange(other.pointer, nullptr)),
+    : budget(std::exchange(other.budget, nullptr)), pointer(std::exchange(other.pointer, nullptr)),
       allocated_size(std::exchange(other.allocated_size, 0)) {
 }
 
 AllocatedData &AllocatedData::operator=(AllocatedData &&other) noexcept {
-	budget.swap(other.budget);
+	std::swap(budget, other.budget);
 	std::swap(pointer, other.pointer);
 	std::swap(allocated_size, other.allocated_size);
 	return *this;
@@ -45,7 +45,7 @@ void AllocatedData::Reset() {
 	if (!pointer) {
 		return;
 	}
-	Allocator {std::move(budget)}.FreeData(pointer, allocated_size);
+	Allocator {std::exchange(budget, nullptr)}.FreeData(pointer, allocated_size);
 	allocated_size = 0;
 	pointer = nullptr;
 }

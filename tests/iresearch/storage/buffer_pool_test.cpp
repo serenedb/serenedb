@@ -63,6 +63,7 @@
 namespace {
 
 using duckdb::BufferPool;
+using duckdb::LocalBudget;
 using duckdb::MemoryTag;
 using duckdb::SharedBudget;
 
@@ -294,6 +295,77 @@ TEST(SharedBudgetTest, ConcurrentChargesStayWithinTheLimit) {
   EXPECT_EQ(0, budget.Used());
 }
 
+TEST(LocalBudgetTest, GrowsItsReserveByWhatItHoldsUpToAStep) {
+  constexpr auto kTag = MemoryTag::EXTENSION;
+  auto& pool = BufferPool::Get();
+  const auto tagged = pool.GetTagMemory(kTag);
+  SharedBudget account;
+  {
+    LocalBudget budget{account, kTag};
+    budget.Charge(kMiB / 8);
+    EXPECT_EQ(kMiB / 8, account.Used());
+    budget.Charge(1);
+    EXPECT_EQ(kMiB / 4, account.Used());
+    budget.Charge(31 * kMiB / 8);
+    EXPECT_EQ(4 * kMiB + 1, account.Used());
+    budget.Charge(1);
+    EXPECT_EQ(5 * kMiB + 1, account.Used());
+    EXPECT_EQ(tagged + 5 * kMiB + 1, pool.GetTagMemory(kTag));
+    budget.Free(4 * kMiB + 2);
+  }
+  EXPECT_EQ(0, account.Used());
+  EXPECT_EQ(tagged, pool.GetTagMemory(kTag));
+}
+
+TEST(LocalBudgetTest, TakesOnlyItsShortfallAtTheLimit) {
+  SharedBudget account{2 * kMiB};
+  {
+    LocalBudget budget{account, MemoryTag::EXTENSION};
+    budget.Charge(3 * kMiB / 2);
+    budget.Charge(kMiB / 2);
+    EXPECT_EQ(2 * kMiB, account.Used());
+    EXPECT_THROW(budget.Charge(1), duckdb::OutOfMemoryException);
+    EXPECT_EQ(2 * kMiB, account.Used());
+    budget.Free(2 * kMiB);
+  }
+  EXPECT_EQ(0, account.Used());
+}
+
+TEST(LocalBudgetTest, GivesBackItsSpareOnTrimAndPastTwoSteps) {
+  SharedBudget account;
+  {
+    LocalBudget budget{account, MemoryTag::EXTENSION};
+    budget.Charge(2 * kMiB);
+    budget.Free(2 * kMiB);
+    EXPECT_EQ(2 * kMiB, account.Used());
+    budget.Trim();
+    EXPECT_EQ(0, account.Used());
+    budget.Charge(3 * kMiB);
+    budget.Free(3 * kMiB);
+    EXPECT_EQ(0, account.Used());
+  }
+  EXPECT_EQ(0, account.Used());
+}
+
+TEST(LocalBudgetTest, AMovedBudgetTakesOverWhatItHolds) {
+  SharedBudget account;
+  {
+    LocalBudget moved{account, MemoryTag::EXTENSION};
+    moved.Charge(kMiB);
+    moved.Free(kMiB);
+    {
+      LocalBudget budget{account, MemoryTag::EXTENSION};
+      budget.Charge(3 * kMiB);
+      moved = std::move(budget);
+    }
+    EXPECT_EQ(3 * kMiB, account.Used());
+    LocalBudget taken{std::move(moved)};
+    EXPECT_EQ(3 * kMiB, account.Used());
+    taken.Free(3 * kMiB);
+  }
+  EXPECT_EQ(0, account.Used());
+}
+
 #ifdef SERENEDB_HAVE_JEMALLOC
 TEST_F(BufferPoolTest, ThreadFlushResetsThePeakOnlyAboveTheThreshold) {
   const auto peak = [] {
@@ -315,8 +387,8 @@ TEST_F(BufferPoolTest, ThreadFlushResetsThePeakOnlyAboveTheThreshold) {
 
 TEST(OwningStringMapTest, InsertionPathsShareOneOwnedKey) {
   static_assert(!std::is_copy_constructible_v<duckdb::OwningStringMap<int>>);
-  duckdb::Allocator allocator{std::make_shared<SharedBudget>()};
-  const auto& budget = *allocator.Budget();
+  SharedBudget budget;
+  duckdb::Allocator allocator{&budget};
   const duckdb::string_t key{"a key longer than the inline capacity"};
   const auto check = [&](auto& map) {
     EXPECT_TRUE(map.emplace({key, 42}).second);
@@ -343,8 +415,8 @@ TEST(OwningStringMapTest, FailedInsertionReturnsTheCopiedKey) {
   struct Value {
     Value() { throw std::bad_alloc(); }
   };
-  duckdb::Allocator allocator{std::make_shared<SharedBudget>()};
-  const auto& budget = *allocator.Budget();
+  SharedBudget budget;
+  duckdb::Allocator allocator{&budget};
   duckdb::OrderedOwningStringMap<Value> map{allocator};
   const duckdb::string_t key{"a key longer than the inline capacity"};
   EXPECT_THROW((void)map[key], std::bad_alloc);
@@ -353,8 +425,8 @@ TEST(OwningStringMapTest, FailedInsertionReturnsTheCopiedKey) {
 }
 
 TEST(AllocatorTest, ZeroSizeReallocationKeepsTheOriginalBufferOnFailure) {
-  duckdb::Allocator counted{std::make_shared<SharedBudget>()};
-  const auto& budget = *counted.Budget();
+  SharedBudget budget;
+  duckdb::Allocator counted{&budget};
   for (auto* allocator : {&counted, &duckdb::Allocator::DefaultAllocator()}) {
     auto data = allocator->Allocate(kKiB);
     data.get()[0] = 42;
@@ -378,8 +450,7 @@ TEST_F(BufferPoolTest, OnlyTheBufferAllocatorIsCounted) {
   EXPECT_EQ(nullptr, uncounted.Budget());
 
   auto& counted = duckdb::BufferAllocator::Get();
-  EXPECT_EQ(&pool.Root(), counted.Budget().get());
-  EXPECT_EQ(0, counted.Budget().use_count());
+  EXPECT_EQ(&pool.Root(), counted.Budget());
   auto data = counted.Allocate(kMiB);
   EXPECT_EQ(tagged + kMiB, pool.GetTagMemory(kTag));
   EXPECT_EQ(pooled + kMiB, pool.GetUsedMemory());
@@ -416,8 +487,8 @@ TEST_F(BufferPoolTest, ARefusedAllocationChangesNothing) {
 TEST_F(BufferPoolTest, AFailedMallocGivesBackItsCharge) {
   auto& pool = BufferPool::Get();
   const auto tagged = pool.GetTagMemory(MemoryTag::ALLOCATOR);
-  duckdb::Allocator allocator{std::make_shared<SharedBudget>()};
-  const auto& account = *allocator.Budget();
+  SharedBudget account;
+  duckdb::Allocator allocator{&account};
   auto data = allocator.Allocate(kKiB);
   data.get()[0] = 42;
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
@@ -718,6 +789,36 @@ TEST_F(BufferPoolTest, CacheInsertEvictsTheLocalLruFirst) {
   EXPECT_EQ(0, cache.GetCurrentMemory());
 }
 
+TEST_F(BufferPoolTest, CacheAdmissionEvictsUnpinnedBlocks) {
+  auto db = Open("db");
+  const MemoryLimit limit{4 * kMiB};
+  std::vector<std::shared_ptr<duckdb::BlockHandle>> blocks;
+  for (int i = 0; i != 3; ++i) {
+    blocks.push_back(MakeBlock(db, kMiB, true));
+  }
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  cache.Put(*db.instance, "cached", std::make_shared<CachedObject>(2 * kMiB));
+  EXPECT_TRUE(cache.Get<CachedObject>(*db.instance, "cached"));
+  EXPECT_TRUE(absl::c_any_of(
+    blocks, [](const auto& block) { return block->GetMemory().IsUnloaded(); }));
+}
+
+TEST_F(BufferPoolTest, MemoryPressureKeepsCachedObjectsInUse) {
+  auto first = Open("first");
+  auto second = Open("second");
+  auto& cache = duckdb::GlobalObjectCache::Get();
+  const MemoryLimit limit{4 * kMiB};
+  auto& local = *first.instance;
+  auto& other = *second.instance;
+  cache.Put(local, "held", std::make_shared<CachedObject>(2 * kMiB));
+  const auto held = cache.Get<CachedObject>(local, "held");
+  cache.Put(other, "idle", std::make_shared<CachedObject>(kMiB));
+  cache.Put(local, "new", std::make_shared<CachedObject>(2 * kMiB));
+  EXPECT_EQ(held, cache.Get<CachedObject>(local, "held"));
+  EXPECT_FALSE(cache.Get<CachedObject>(other, "idle"));
+  EXPECT_TRUE(cache.Get<CachedObject>(local, "new"));
+}
+
 TEST_F(BufferPoolTest, RemovedObjectsCanAccessTheCacheDuringDestruction) {
   struct Observed final : duckdb::ObjectCacheEntry {
     Observed(duckdb::DatabaseInstance& db, std::vector<size_t>& counts)
@@ -783,22 +884,21 @@ TEST_F(BufferPoolTest, MemoryPressureStartsWithTheRequestingDatabase) {
 TEST_F(BufferPoolTest, AllocatedDataRetainsItsBudgetWithoutTheAllocator) {
   auto& root = BufferPool::Get().Root();
   const auto before = root.Used();
-  std::weak_ptr<SharedBudget> owner;
+  SharedBudget child{root, 2 * kMiB};
   duckdb::AllocatedData data;
   {
-    duckdb::Allocator allocator{std::make_shared<SharedBudget>(root, 2 * kMiB)};
-    owner = allocator.Budget();
+    duckdb::Allocator allocator{&child};
     data = allocator.Allocate(kMiB);
   }
-  ASSERT_FALSE(owner.expired());
   duckdb::AllocatedData moved{std::move(data)};
+  EXPECT_FALSE(data.IsAccounted());
   moved.Reallocate(2 * kMiB);
-  EXPECT_EQ(2 * kMiB, owner.lock()->Used());
+  EXPECT_EQ(2 * kMiB, child.Used());
   EXPECT_EQ(before + 2 * kMiB, root.Used());
   EXPECT_THROW(moved.Reallocate(3 * kMiB), duckdb::OutOfMemoryException);
   EXPECT_EQ(2 * kMiB, moved.GetSize());
   moved.Reset();
-  EXPECT_TRUE(owner.expired());
+  EXPECT_EQ(0, child.Used());
   EXPECT_EQ(before, root.Used());
 }
 
@@ -926,9 +1026,8 @@ TEST_F(BufferPoolTest, ReservationFollowsItsBudgetAcrossMovesAndThreads) {
   const auto before = pool.GetUsedMemory();
   const auto hashes = pool.GetTagMemory(MemoryTag::HASH_TABLE);
   const auto columns = pool.GetTagMemory(MemoryTag::COLUMN_DATA);
-  auto child = std::make_shared<SharedBudget>(pool.Root(), 2 * kMiB);
-  std::weak_ptr<SharedBudget> owner = child;
-  duckdb::BufferPoolReservation source{child, MemoryTag::HASH_TABLE};
+  SharedBudget child{pool.Root(), 2 * kMiB};
+  duckdb::BufferPoolReservation source{&child, MemoryTag::HASH_TABLE};
   source.Resize(kMiB);
   duckdb::BufferPoolReservation target{pool.GetBufferAllocator().Budget(),
                                        MemoryTag::COLUMN_DATA};
@@ -939,19 +1038,17 @@ TEST_F(BufferPoolTest, ReservationFollowsItsBudgetAcrossMovesAndThreads) {
   EXPECT_EQ(columns, pool.GetTagMemory(MemoryTag::COLUMN_DATA));
   EXPECT_EQ(hashes + kMiB, pool.GetTagMemory(MemoryTag::HASH_TABLE));
   EXPECT_EQ(before + kMiB, pool.GetUsedMemory());
-  child.reset();
-  ASSERT_FALSE(owner.expired());
   EXPECT_THROW(target.Resize(3 * kMiB), duckdb::OutOfMemoryException);
   EXPECT_EQ(kMiB, target.Size());
-  EXPECT_EQ(kMiB, owner.lock()->Used());
-  std::jthread worker{[reservation = std::move(target), owner]() mutable {
+  EXPECT_EQ(kMiB, child.Used());
+  std::jthread worker{[reservation = std::move(target), &child]() mutable {
     reservation.Resize(2 * kMiB);
-    EXPECT_EQ(2 * kMiB, owner.lock()->Used());
+    EXPECT_EQ(2 * kMiB, child.Used());
     reservation.Resize(kMiB / 2);
-    EXPECT_EQ(kMiB / 2, owner.lock()->Used());
+    EXPECT_EQ(kMiB / 2, child.Used());
   }};
   worker.join();
-  EXPECT_TRUE(owner.expired());
+  EXPECT_EQ(0, child.Used());
   EXPECT_EQ(before, pool.GetUsedMemory());
   EXPECT_EQ(hashes, pool.GetTagMemory(MemoryTag::HASH_TABLE));
 }
@@ -1048,7 +1145,7 @@ TEST_F(BufferPoolTest, SpillFailureFallsBackToAnotherDatabaseCache) {
   auto block = MakeBlock(full, kMiB, false);
   auto& cache = duckdb::GlobalObjectCache::Get();
   cache.Put(*other.instance, "other", std::make_shared<CachedObject>(kMiB));
-  EXPECT_TRUE(BufferPool::Get().ReclaimMemory(kMiB, other.instance.get()));
+  EXPECT_TRUE(BufferPool::Get().ReclaimMemory(kMiB, *other.instance));
   EXPECT_FALSE(cache.Get<CachedObject>(*other.instance, "other"));
   EXPECT_THROW(BufferPool::Get().ReclaimMemory(kMiB),
                duckdb::OutOfMemoryException);
@@ -1235,12 +1332,13 @@ TEST_F(BufferPoolTest, EvictionSkipsBusyCachesAndRetriesThemIfNeeded) {
   auto& other = *second.instance;
   auto& cache = duckdb::GlobalObjectCache::Get();
   cache.Put(busy, "busy", std::make_shared<CachedObject>(kMiB));
+  cache.Put(busy, "read", std::make_shared<CachedObject>(kMiB));
   cache.Put(other, "other", std::make_shared<CachedObject>(kMiB));
   constexpr std::string_view point = "object_cache_hit";
   absl::Cleanup clear = [] { duckdb::FaultPoints::Clear(); };
   ASSERT_TRUE(duckdb::FaultPoints::Arm(point));
   auto hit = std::async(std::launch::async,
-                        [&] { return cache.Get<CachedObject>(busy, "busy"); });
+                        [&] { return cache.Get<CachedObject>(busy, "read"); });
   AwaitParked(point);
   auto skip = std::async(std::launch::async,
                          [&] { return cache.EvictToReduceMemory(kMiB, busy); });
@@ -1320,8 +1418,8 @@ TEST_F(BufferPoolTest, DatabaseCloseWaitsForItsSpillingResultBlock) {
 
 class ArenaAllocatorTest : public ::testing::Test {
  protected:
-  duckdb::Allocator _allocator{std::make_shared<SharedBudget>()};
-  const SharedBudget& _account = *_allocator.Budget();
+  SharedBudget _account;
+  duckdb::Allocator _allocator{&_account};
 };
 
 TEST_F(ArenaAllocatorTest, ChargesOneAllocationPerChunk) {

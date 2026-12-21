@@ -8,7 +8,6 @@
 
 #pragma once
 
-#include <memory>
 #include <utility>
 
 #include "iresearch/common/enums/memory_tag.hpp"
@@ -22,11 +21,10 @@ enum class BlockState : uint8_t { BLOCK_UNLOADED = 0, BLOCK_LOADED = 1 };
 class BufferPoolReservation {
 public:
 	BufferPoolReservation() noexcept = default;
-	BufferPoolReservation(std::shared_ptr<SharedBudget> budget, MemoryTag tag) noexcept
-	    : _budget(std::move(budget)), _tag(tag) {
+	BufferPoolReservation(SharedBudget *budget, MemoryTag tag) noexcept : _budget(budget), _tag(tag) {
 	}
 	BufferPoolReservation(BufferPoolReservation &&other) noexcept
-	    : _budget(std::move(other._budget)), _size(std::exchange(other._size, 0)), _tag(other._tag) {
+	    : _budget(std::exchange(other._budget, nullptr)), _size(std::exchange(other._size, 0)), _tag(other._tag) {
 	}
 	BufferPoolReservation &operator=(BufferPoolReservation &&other) noexcept;
 	~BufferPoolReservation() {
@@ -45,7 +43,7 @@ public:
 	void Resize(idx_t size);
 
 private:
-	std::shared_ptr<SharedBudget> _budget;
+	SharedBudget *_budget = nullptr;
 	idx_t _size = 0;
 	MemoryTag _tag = MemoryTag::UNKNOWN;
 };

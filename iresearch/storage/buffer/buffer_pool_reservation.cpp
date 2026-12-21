@@ -8,7 +8,7 @@ namespace duckdb {
 BufferPoolReservation &BufferPoolReservation::operator=(BufferPoolReservation &&other) noexcept {
 	if (this != &other) {
 		Resize(0);
-		_budget = std::move(other._budget);
+		_budget = std::exchange(other._budget, nullptr);
 		_size = std::exchange(other._size, 0);
 		_tag = other._tag;
 	}

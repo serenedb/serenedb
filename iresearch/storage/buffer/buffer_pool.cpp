@@ -188,7 +188,7 @@ Allocator &BufferAllocator::Get() {
 
 BufferPool::BufferPool()
     : root(DBConfig::DefaultMaxMemory(*FileSystem::CreateLocal())),
-      buffer_allocator(std::shared_ptr<SharedBudget> {std::shared_ptr<SharedBudget> {}, &root}),
+      buffer_allocator(&root),
       allocator_bulk_deallocation_flush_threshold(DBConfigOptions().allocator_bulk_deallocation_flush_threshold),
       external_file_cache_min_memory(DBConfigOptions().external_file_cache_min_memory),
       temporary_memory_manager(std::make_unique<TemporaryMemoryManager>()), block_allocator(BlockAllocator::Get()) {
@@ -300,7 +300,7 @@ idx_t BufferPool::GetTagMemory(MemoryTag tag) const noexcept {
 	return static_cast<int64_t>(total) < 0 ? 0 : total;
 }
 
-bool BufferPool::ReclaimMemory(idx_t bytes, const DatabaseInstance *requester) {
+bool BufferPool::ReclaimMemory(idx_t bytes, const GlobalObjectCache::Handle &requester) {
 	FlushOnBulkDeallocation();
 	try {
 		return EvictAny(QueryContext(), bytes, requester);
@@ -334,8 +334,13 @@ BufferPoolReservation BufferPool::EvictBlocks(const DatabaseInstance &requester,
 	}
 	BufferPoolReservation reservation {buffer_allocator.Budget(), tag};
 	while (const auto failure = reservation.TryResize(extra_memory)) {
-		if (failure.full != &root ||
-		    !EvictAny(context, failure.missing, &requester, extra_memory, buffer && !*buffer ? buffer : nullptr)) {
+		if (failure.full != &root) {
+			return {};
+		}
+		using Handle = GlobalObjectCache::Handle;
+		auto client = context.GetClientContext();
+		if (!EvictAny(context, failure.missing, client ? Handle(*client) : Handle(requester), extra_memory,
+		              buffer && !*buffer ? buffer : nullptr)) {
 			return {};
 		}
 	}
@@ -375,17 +380,14 @@ bool BufferPool::EvictionProgress::Await(uint64_t generation) const {
 	}
 }
 
-bool BufferPool::EvictAny(QueryContext context, idx_t bytes, const DatabaseInstance *requester, idx_t reuse_size,
-                          std::unique_ptr<FileBuffer> *buffer) {
+bool BufferPool::EvictAny(QueryContext context, idx_t bytes, const GlobalObjectCache::Handle &requester,
+                          idx_t reuse_size, std::unique_ptr<FileBuffer> *buffer) {
 	EvictionRequest request {context, reuse_size, buffer, {}};
 	const auto generation = eviction_progress.Generation();
 	if (EvictQueues(request, bytes) || eviction_progress.Await(generation)) {
 		return true;
 	}
-	auto &cache = GlobalObjectCache::Get();
-	auto client = context.GetClientContext();
-	using Handle = GlobalObjectCache::Handle;
-	if (cache.EvictToReduceMemory(bytes, client ? Handle(*client) : requester ? Handle(*requester) : Handle())) {
+	if (GlobalObjectCache::Get().EvictToReduceMemory(bytes, requester)) {
 		return true;
 	}
 	if (request.spill_error) {

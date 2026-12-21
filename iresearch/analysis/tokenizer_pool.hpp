@@ -23,6 +23,7 @@
 #include <absl/synchronization/mutex.h>
 
 #include <iresearch/main/database.hpp>
+#include <iresearch/storage/buffer/buffer_pool_reservation.hpp>
 #include <iresearch/storage/object_cache.hpp>
 #include <iresearch/storage/shared_object_cache.hpp>
 #include <memory>
@@ -40,7 +41,6 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
  public:
   struct Deleter {
     std::shared_ptr<TokenizerPool> pool;
-    duckdb::GlobalObjectCache::Handle target;
 
     void operator()(Tokenizer* tokenizer) const noexcept;
   };
@@ -69,18 +69,26 @@ class TokenizerPool final : public duckdb::ObjectCacheEntry {
   size_t IdleCount();
 
  private:
-  struct IdleTokenizer;
+  struct IdleEntry;
+  struct Idle {
+    Tokenizer::ptr tokenizer;
+    size_t bytes;
+  };
+
   static size_t MaxIdle() noexcept;
 
   static void Release(const std::shared_ptr<TokenizerPool>& pool,
-                      const duckdb::GlobalObjectCache::Handle& target,
                       Tokenizer::ptr tokenizer) noexcept;
+
+  void Drain() noexcept;
 
   std::weak_ptr<duckdb::DatabaseInstance> _db;
   BoundTokenizerOptions _config;
   size_t _max_idle;
   absl::Mutex _mutex;
-  std::vector<std::weak_ptr<IdleTokenizer>> _idle ABSL_GUARDED_BY(_mutex);
+  bool _entry_added ABSL_GUARDED_BY(_mutex) = false;
+  std::vector<Idle> _idle ABSL_GUARDED_BY(_mutex);
+  duckdb::BufferPoolReservation _reservation ABSL_GUARDED_BY(_mutex);
 };
 
 }  // namespace irs::analysis

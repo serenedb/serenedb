@@ -74,10 +74,15 @@ public:
 		return removed.back().weight;
 	}
 
-	idx_t EvictOldest(idx_t weight, Entries &removed, size_t keep = 0) {
+	idx_t EvictOldest(idx_t weight, Entries &removed, size_t keep = 0, bool skip_used = false) {
 		idx_t freed = 0;
-		while (lru.size() > keep && freed < weight) {
-			const auto oldest = std::prev(lru.end());
+		auto next = lru.end();
+		while (next != lru.begin() && lru.size() > keep && freed < weight) {
+			const auto oldest = std::prev(next);
+			if (skip_used && oldest->value.use_count() > 1) {
+				next = oldest;
+				continue;
+			}
 			freed += oldest->weight;
 			entries.erase(oldest->key);
 			removed.splice(removed.end(), lru, oldest);

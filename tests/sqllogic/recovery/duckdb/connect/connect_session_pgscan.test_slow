@@ -1,0 +1,145 @@
+control substitution on
+
+# PostgreSQL is a remote catalog that supports CONNECT on the simple protocol (#4035).
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS remote_db (TYPE postgres);
+
+statement ok
+CONNECT remote_db;
+
+query
+SELECT 42 AS answer;
+----
+answer
+42
+
+# PostgreSQL's generate_series includes the upper endpoint.
+query
+SELECT i AS x, i * 2 AS y FROM generate_series(0, 2) t(i) ORDER BY i;
+----
+x	y
+0	0
+1	2
+2	4
+
+statement error
+CONNECT no_such_db;
+----
+db error: ERROR: Failed to prepare query "CONNECT no_such_db": ERROR:  syntax error at or near "CONNECT"
+LINE 1: CONNECT no_such_db
+        ^
+
+
+query
+SELECT 7 AS answer;
+----
+answer
+7
+
+statement ok
+DISCONNECT;
+
+query
+SELECT 1 + 1 AS answer, current_database() = '${__DATABASE__}' AS local_db;
+----
+answer	local_db
+2	t
+
+statement error
+DISCONNECT;
+----
+db error: ERROR: DISCONNECT: no active CONNECT (already on LOCAL)
+
+
+statement ok
+CONNECT remote_db;
+
+query
+SELECT 'hello'::VARCHAR AS greeting;
+----
+greeting
+hello
+
+statement ok
+DISCONNECT;
+
+# PostgreSQL resets pooled sessions between transactions. Keep one transaction open
+# to check that DISCONNECT alone leaves the remote session state intact.
+statement ok
+BEGIN;
+
+statement ok
+CONNECT remote_db;
+
+statement ok
+SET connect_test.my_var = '42';
+
+statement ok
+DISCONNECT;
+
+statement ok
+CONNECT remote_db;
+
+query
+SELECT current_setting('connect_test.my_var') AS my_var;
+----
+my_var
+42
+
+statement ok
+DISCONNECT;
+
+statement ok
+COMMIT;
+
+statement ok
+CONNECT remote_db;
+
+query
+SELECT NULLIF(current_setting('connect_test.my_var', true), '') AS cleared;
+----
+cleared
+NULL
+
+statement ok
+DISCONNECT;
+
+statement ok
+CONNECT 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' (TYPE postgres);
+
+query
+SELECT 42 AS answer, current_database() AS remote_db;
+----
+answer	remote_db
+42	postgres
+
+statement ok
+DISCONNECT;
+
+query
+SELECT count(*) FROM sdb_databases(include_hidden := true) WHERE starts_with(database_name, '__connect_');
+----
+count
+0
+
+# The local fixture trusts known roles. A nonexistent role must fail at login without leaking a binding.
+statement error
+CONNECT 'host=${PGHOST} port=${PGPORT} user=no_such_connect_role dbname=postgres' (TYPE postgres);
+----
+db error: ERROR: Unable to connect to Postgres at "<slt:ignore>user=no_such_connect_role dbname=postgres": connection to server at "<slt:ignore>", port <slt:ignore> failed: FATAL:  role "no_such_connect_role" does not exist
+
+
+statement error
+DISCONNECT;
+----
+db error: ERROR: DISCONNECT: no active CONNECT (already on LOCAL)
+
+
+query
+SELECT count(*) FROM sdb_databases(include_hidden := true) WHERE starts_with(database_name, '__connect_');
+----
+count
+0
+
+statement ok
+DETACH remote_db;

@@ -45,6 +45,8 @@ With `IF NOT EXISTS`, `ATTACH` does nothing when the alias is already taken. Wit
 
 In a transaction, `ATTACH` takes effect at once. When the transaction rolls back, the database is detached again, and after `OR REPLACE` the database it replaced is back. SereneDB closes the replaced database only when the transaction commits.
 
+An attachment created with `ATTACH TO NEW TEMPORARY EXTERNAL RESOURCE` owns its resource. Rolling back the attachment or committing a replacement calls the resource's destroy function. SereneDB logs a failure of that function without changing the transaction outcome. An attachment to an existing resource leaves the resource intact.
+
 ## `DETACH`
 
 `DETACH` closes an attached database and releases the locks held on it, such as the lock a read-only SereneDB database holds on its server directory. It refuses a database created with [`CREATE DATABASE`](./create-database.md), with `cannot detach database "...", use DROP DATABASE`: `DROP DATABASE` removes such a database.

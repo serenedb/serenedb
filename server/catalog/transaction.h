@@ -96,6 +96,7 @@ struct alignas(64) SessionSlot {
 class SessionTransaction final {
  public:
   SessionTransaction(duckdb::transaction_t id, SessionSlot& slot);
+  ~SessionTransaction() noexcept;
 
   duckdb::transaction_t Id() const noexcept { return _id; }
 
@@ -161,6 +162,7 @@ class SessionTransaction final {
   void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
+  void FinishAttachments(duckdb::optional_ptr<duckdb::ClientContext> context);
   void Release() noexcept;
 
   duckdb::transaction_t _id;
@@ -180,6 +182,7 @@ class SessionTransaction final {
   std::vector<std::shared_ptr<search::Store>> _layout_claims;
   bool _released_versions = false;
   SessionState _state = SessionState::Active;
+  std::vector<std::unique_ptr<duckdb::ResourceDeleter>> _teardowns;
 };
 
 class Transactions final {

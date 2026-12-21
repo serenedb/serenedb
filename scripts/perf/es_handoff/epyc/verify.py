@@ -17,8 +17,9 @@ def load(name):
         return list(csv.DictReader(stream))
 
 
-def verify(series, comparisons):
-    records = load(series)
+def verify(series, comparisons, records=None):
+    if records is None:
+        records = load(series)
     samples = defaultdict(dict)
     for r in records:
         key = (int(r["block"]), r["build"])

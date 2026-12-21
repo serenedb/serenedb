@@ -1,0 +1,3 @@
+size,base,trial,median,wins,low,high,cycles,instructions,base_n,base_p99_ms,base_docs_s,base_wall_ms,base_segments,base_wait_ms,base_cpu_ms,base_idle_min,base_idle_max,base_cycles,base_instructions,trial_n,trial_p99_ms,trial_docs_s,trial_wall_ms,trial_segments,trial_wait_ms,trial_cpu_ms,trial_idle_min,trial_idle_max,trial_cycles,trial_instructions
+2.7m,fields,apply7,-0.73,2,-1.47,4.29,-0.56,0.01,384,42.546,4971980.201,251.813,64.0,9.225,1961.418,98.57,100.0,6079.065,20097.088,384,41.269,4951511.253,252.845,64.0,6.826,1960.821,98.48,99.91,6054.315,20098.793
+g500,fields,apply7,0.57,3,-1.03,5.72,5.43,6.25,6144,3.832,2420090.983,211.562,200.5,154.272,1943.563,96.61,99.91,14894.678,36051.054,6144,3.844,2463513.04,207.842,193.0,152.836,2044.261,99.91,100.0,15516.522,37902.699

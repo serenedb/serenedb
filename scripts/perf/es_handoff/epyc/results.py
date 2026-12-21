@@ -33,7 +33,7 @@ def group(rows):
     return {k: round(v, 3) for k,v in result.items()}
 
 
-def http(folder, builds, names):
+def http(folder, builds, names, clients=8):
     rows = defaultdict(dict)
     for path in (root / 'harness' / folder).glob('*.json'):
         r = json.loads(path.read_text())
@@ -42,7 +42,7 @@ def http(folder, builds, names):
         assert min(r['idle1'], r['idle2']) >= 95 and not r['profile']
         assert r['requests'] == len(r['rows'])
         assert sorted(x['n'] for x in r['rows']) == list(range(r['requests']))
-        assert {x['client'] for x in r['rows']} == set(range(8))
+        assert {x['client'] for x in r['rows']} == set(range(clients))
         assert r['end']-r['start'] == max(x['end'] for x in r['rows'])-min(x['begin'] for x in r['rows'])
         assert r['counters']['instructions:u']>0 and r['counters']['cycles:u']>0
         rows[r['size']][key]=r

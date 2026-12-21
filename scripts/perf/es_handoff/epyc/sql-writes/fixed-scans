@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export P="$PWD" PATH="$PWD/perf-tools:$PWD/env/bin:$PATH" LC_ALL=C
+tag=$1
+exec 8>.matrix-lock
+flock -n 8
+mkdir -p "$tag-fixed"
+for spec in explicit_id-8192-8-64 spaced-19456-1-150 generated-19456-8-16 generated-64-1-4000; do
+	IFS=- read -r shape size threads count <<<"$spec"
+	filter="BulkSource/$shape/KiB:$size/real_time/threads:$threads$"
+	i=0
+	for build in fields "$tag" "$tag" fields fields "$tag" "$tag" fields; do
+		i=$((i + 1))
+		p="$tag-fixed/$spec-$i-$build"
+		if [[ -s "$p.ok" ]]; then continue; fi
+		until ! pgrep -x 'clang[+][+]|ninja|cc1plus|clang|ld.lld|ctest|pytest|serenedb' && bash check-idle "$p.before" && bash idle-server "$p" before; do sleep 5; done
+		printf "%s %s\n" "$(date -Is)" "$p"
+		timeout 55 perf stat -x ';' --no-big-num -e cycles:u,instructions:u -o "$p.stat" -- \
+			taskset -c 8-15 "$PWD/$build-bin/serenedb" bench-micro es_bulk \
+			--benchmark_filter="$filter" --benchmark_min_time="${count}x" \
+			--benchmark_out="$p.json" --benchmark_out_format=json >"$p.log" 2>&1
+		jq -e '(.benchmarks|length==1) and .benchmarks[0].error_occurred!=true' "$p.json" >"$p.result"
+		bash idle-server "$p" after || exit 75
+		bash check-idle "$p.after" >"$p.tmp" || exit 75
+		mv "$p.tmp" "$p.ok"
+	done
+done

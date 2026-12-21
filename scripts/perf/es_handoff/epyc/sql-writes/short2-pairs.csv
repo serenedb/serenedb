@@ -1,0 +1,4 @@
+size,base,trial,median,wins,low,high,cycles,instructions,base_n,base_p99_ms,base_docs_s,base_wall_ms,base_segments,base_wait_ms,base_cpu_ms,base_idle_min,base_idle_max,base_cycles,base_instructions,trial_n,trial_p99_ms,trial_docs_s,trial_wall_ms,trial_segments,trial_wait_ms,trial_cpu_ms,trial_idle_min,trial_idle_max,trial_cycles,trial_instructions
+replace,worker,fields,1.73,4,-3.03,10.43,-4.92,-14.45,384,3.838,1670104.526,19.161,0.0,1.688,162.483,99.82,99.91,17557.961,40641.64,384,4.255,1721213.316,18.594,0.0,1.0,152.552,99.64,99.91,16769.89,34626.448
+replace,worker,apply7,2.52,5,-11.32,9.24,-5.0,-16.55,384,3.838,1670104.526,19.161,0.0,1.688,162.483,99.82,99.91,17557.961,40641.64,384,4.647,1712179.764,18.69,0.0,0.495,155.743,99.82,99.91,16602.377,33983.804
+replace,fields,apply7,-2.74,3,-8.56,8.02,-1.15,-2.1,384,4.255,1721213.316,18.594,0.0,1.0,152.552,99.64,99.91,16769.89,34626.448,384,4.647,1712179.764,18.69,0.0,0.495,155.743,99.82,99.91,16602.377,33983.804

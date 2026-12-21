@@ -69,7 +69,7 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
   for (size_t i = 0; i < children.size(); ++i) {
     if (children[i]->type() == Type<ByPrefix>::id()) {
       auto& prefix = irs::utils::downCast<ByPrefix>(*children[i]);
-      if (ctx.HasAnalyzer(prefix.field().id)) {
+      if (!ctx.HasOneTermPerRow(prefix.field(), prefix.dict())) {
         continue;
       }
       prefixes.emplace_back(children[i].get(), &prefix.field(),
@@ -88,7 +88,7 @@ bool LevenshteinPrefixFusionRule::Apply(Filter::ptr& slot,
       continue;
     }
     auto& filter = irs::utils::downCast<ByEditDistance>(*child);
-    if (ctx.HasAnalyzer(filter.field().id)) {
+    if (!ctx.HasOneTermPerRow(filter.field(), filter.dict())) {
       continue;
     }
     auto& opts = *filter.mutable_options();

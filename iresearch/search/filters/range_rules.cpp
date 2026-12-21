@@ -176,7 +176,7 @@ bool MergeComplementaryRanges(BooleanFilter& node, const OptimizeContext& ctx) {
       if (scores && children[i]->GetScorer() != children[j]->GetScorer()) {
         continue;
       }
-      if (ctx.HasAnalyzer(lo.field().id)) {
+      if (!ctx.HasOneTermPerRow(lo.field(), lo.dict())) {
         continue;
       }
       const auto* scorer = children[i]->GetScorer();

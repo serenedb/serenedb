@@ -1788,6 +1788,11 @@ ArrowBody PEGTransformerFactory::TransformArrowChainBody(PEGTransformer &transfo
                                                          std::vector<OtherOperatorTail> arrow_chain_tail) {
 	ArrowBody result;
 	result.expression = std::move(bitwise_expression);
+	idx_t links = 0;
+	for (auto &tail : arrow_chain_tail) {
+		links += 1 + tail.arrow_chain.size();
+	}
+	result.arrow_chain.reserve(links);
 	// flatten the chain: a nested '->' carries the arrows that follow its own operand
 	for (auto &tail : arrow_chain_tail) {
 		result.arrow_chain.push_back({!tail.is_arrow, std::move(tail.expression)});
@@ -2416,6 +2421,7 @@ std::vector<std::unique_ptr<ParsedExpression>> PEGTransformerFactory::TransformS
 		}
 		return slice_bounds;
 	}
+	slice_bounds.reserve(1 + slice_upper_bound->size());
 	if (expression && *expression) {
 		slice_bounds.push_back(std::move(*expression));
 	} else {

@@ -19,6 +19,10 @@ searchbench | vectorbench)
 	repo="$benchmark"
 	key="$scale-$machine"
 	;;
+search-benchmark-game)
+	repo="$benchmark"
+	key="$machine"
+	;;
 *)
 	exec ./scripts/ci/bench.sh "$digest" "" "" --test "bench:$benchmark" --bench-scale "$benchmark=$scale" \
 		--no-bench-pin --no-bench-tune --bench-loads 1
@@ -28,7 +32,7 @@ esac
 bundle=$(python3 scripts/ci/ci.py fetch --config bench --arch "$(uname -m)" --digest "$digest") || exit 1
 sudo apt-get -o Acquire::Retries=5 -qq update &&
 	sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -qq install -y \
-		postgresql-client wget jq python3-venv >/dev/null ||
+		postgresql-client wget jq python3-venv make bzip2 >/dev/null ||
 	exit 1
 checkout="out/$benchmark"
 rm -rf "$checkout"
@@ -68,6 +72,16 @@ vectorbench)
 		./benchmark.sh --index) 2>&1 | tee "$log"
 	rc=${PIPESTATUS[0]}
 	measured="$checkout/serenedb-hnsw-quant/results/serenedb-hnsw-quant_$dataset.json"
+	;;
+search-benchmark-game)
+	git -C "$checkout" sparse-checkout set engines/iresearch src || exit 1
+	mkdir -p "$checkout/engines/iresearch/build/bin" &&
+		ln -s "$bundle/bin/search-benchmark-game-build" "$bundle/bin/search-benchmark-game-query" \
+			"$checkout/engines/iresearch/build/bin/" ||
+		exit 1
+	(cd "$checkout" && make corpus && make index ENGINES=iresearch && make bench ENGINES=iresearch) 2>&1 | tee "$log"
+	rc=${PIPESTATUS[0]}
+	measured="$checkout/results.json"
 	;;
 esac
 if [[ -n "${measured:-}" && -f "$measured" ]]; then

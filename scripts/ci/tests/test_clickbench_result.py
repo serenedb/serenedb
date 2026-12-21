@@ -65,3 +65,12 @@ def test_a_vectorbench_result_is_summarized_by_its_groups():
               "groups": [{"key": "none/10", "status": "ok"}, {"key": "eq-1/10", "status": "ok"},
                          {"key": "range-1/10", "status": "unsupported"}]}
     assert clickbench_result.summary(result) == "- SereneDB on c7i.24xlarge: load 812 s, 22.0 GB, 2 of 3 groups measured"
+
+
+def test_a_search_game_result_is_summarized_by_its_commands():
+    queries = [{"query": "the", "count": 9, "duration": [1500, 2000]}, {"query": "a b", "count": 0, "duration": []},
+               {"query": "c", "count": 3, "duration": [500]}]
+    result = {"details": {}, "machine": "c7i.2xlarge", "results": {"TOP_100": {"iresearch": queries},
+                                                                    "COUNT": {"iresearch": queries[:1]}}}
+    assert clickbench_result.summary(result) == ("- on c7i.2xlarge: iresearch COUNT 0.00 s over 1 of 1 queries, "
+                                                 "iresearch TOP_100 0.00 s over 2 of 3 queries")

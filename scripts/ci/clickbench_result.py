@@ -44,6 +44,13 @@ def parse(log, template, machine, date, queries):
 
 
 def summary(result):
+    if "details" in result:
+        parts = []
+        for command, engines in sorted(result["results"].items()):
+            for engine, queries in sorted(engines.items()):
+                best = [q["duration"][0] for q in queries if q.get("duration")]
+                parts.append(f"{engine} {command} {sum(best) / 1e6:.2f} s over {len(best)} of {len(queries)} queries")
+        return f"- on {result['machine']}: {', '.join(parts)}"
     size = result.get("data_size", result.get("disk_bytes"))
     head = f"- {result['system']} on {result['machine']}: load {result['load_time']:.0f} s, {size / 1e9:.1f} GB"
     if "groups" in result:

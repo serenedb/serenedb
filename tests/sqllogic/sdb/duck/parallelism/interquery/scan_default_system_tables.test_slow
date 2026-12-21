@@ -11,4 +11,7 @@ SELECT * FROM ${system_table}
 
 endloop
 
+statement ok
+SELECT * FROM sdb_logs WHERE connection_id = current_connection_id()
+
 endloop

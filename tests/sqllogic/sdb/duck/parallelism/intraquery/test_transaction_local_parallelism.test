@@ -3,6 +3,9 @@ control substitution on
 # description: Parallel scans of tables whose rows are (mostly) transaction-local
 
 statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
 PRAGMA threads=8
 
 foreach parallelism_pragma disable_verify_parallelism verify_parallelism
@@ -26,7 +29,7 @@ n	total	largest
 1000000	499999500000	999999
 
 statement ok
-CREATE TABLE t2 AS SELECT * FROM t
+CREATE TABLE t2 AS SELECT rowid AS source_rowid, i FROM t
 
 query
 SELECT i FROM t2 ORDER BY i LIMIT 3 OFFSET 777777
@@ -44,6 +47,13 @@ FROM (
 )
 ----
 n	misplaced
+1000000	0
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE t2.i IS DISTINCT FROM t.i) AS mismatched
+FROM t2 JOIN t ON t2.source_rowid = t.rowid
+----
+n	mismatched
 1000000	0
 
 # the scan of t runs while the insert appends to t

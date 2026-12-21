@@ -1240,19 +1240,10 @@ bool SQLFormatter::MatchKeywordAt(const std::string &s, idx_t pos, const char *k
 			return false;
 		}
 	}
-	if (pos + klen < s.size()) {
-		const char c = s[pos + klen];
-		if (isalnum((unsigned char)c) || c == '_') {
-			return false;
-		}
+	if (pos + klen < s.size() && Tokenizer::CharacterIsIdentifierPart(s[pos + klen])) {
+		return false;
 	}
-	if (pos > 0) {
-		const char c = s[pos - 1];
-		if (isalnum((unsigned char)c) || c == '_') {
-			return false;
-		}
-	}
-	return true;
+	return pos == 0 || !Tokenizer::CharacterIsIdentifierPart(s[pos - 1]);
 }
 
 //! Find the first occurrence of keyword in s starting at from_pos,

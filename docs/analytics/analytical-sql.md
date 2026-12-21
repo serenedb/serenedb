@@ -9,6 +9,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 This page shows the analytical SQL of SereneDB on one table of sales. Each section gives a short example of a feature and links to its reference page.
 
+If you are evaluating SereneDB as an [OLAP database](https://serenedb.com/use-cases/olap-database) for roll-ups, slices and pivots, start there.
+
 ## Example data
 
 The examples run on a table of 100,000 sales, built with `generate_series` and `random`. [`setseed`](../reference/sql/functions/numeric.md#setseedx) makes `random` return the same numbers on every run, as long as the statement runs on one thread: on several threads, each run gets other numbers. [`SET threads = 1`](../reference/settings.md#threads) keeps the statement that builds the table on one thread:

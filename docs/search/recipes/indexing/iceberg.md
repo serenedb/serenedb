@@ -13,6 +13,8 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 An Iceberg table in your own object storage is the source of truth; SereneDB keeps a derived search index over it. Any engine — Spark, BigQuery, Flink, SereneDB itself — writes rows to the table; one `REINDEX` makes everything committed before it searchable, atomically. Full-text (BM25), vector similarity and hybrid queries then run against the index in one SQL statement.
 
+[Data lake search engine](https://serenedb.com/use-cases/search-over-data-lake) covers search over Parquet and Iceberg files in place more broadly.
+
 ```mermaid
 flowchart LR
     w["writers<br/>Spark · BigQuery · SereneDB · any engine"] -->|"INSERT / UPDATE / DELETE<br/>atomic commits"| t[("Iceberg table<br/>object storage + REST catalog")]

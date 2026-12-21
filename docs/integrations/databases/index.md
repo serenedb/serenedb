@@ -6,6 +6,8 @@ split: page
 
 SereneDB reads and writes tables in PostgreSQL and ClickHouse databases, and joins them with its own tables in one query. The ways to connect differ in how long the connection lasts and in who can query the data.
 
+[Zero-ETL search](https://serenedb.com/use-cases/zero-etl-search) shows how to search the tables of these databases in place, with an index over a view.
+
 ## Ways to connect
 
 | Way | What it does | How long it lasts | Who can query the data |

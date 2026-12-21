@@ -21,6 +21,8 @@ SereneDB supports [window functions](https://en.wikipedia.org/wiki/Window_functi
 
 Window functions are available in SQL since [SQL:2003](https://en.wikipedia.org/wiki/SQL:2003) and are supported by major SQL database systems.
 
+Window functions are a large part of what an [OLAP database](https://serenedb.com/use-cases/olap-database) answers in SQL: rankings, running totals and period-over-period comparisons.
+
 ## Examples
 
 Generate a `row_number` column to enumerate rows:

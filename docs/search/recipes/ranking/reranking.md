@@ -16,6 +16,8 @@ Reranking sorts the first results of a search again with a slower and more accur
 
 This recipe reranks a keyword search and a hybrid search in SQL with [`ai_rerank`](../../../reference/sql/functions/ai.md#ai_rerank), which asks a chat model. It then does the same with a cross-encoder model in Python.
 
+Reranking is often the last retrieval step of a [vector database for RAG](https://serenedb.com/use-cases/rag-database), before the passages reach the chat model.
+
 The examples use a local [Ollama](https://ollama.com/) server with the `all-minilm` embedding model and the `qwen2.5:7b` chat model. Any provider with an OpenAI-compatible API works too, see [Providers](../../../reference/sql/functions/ai.md#providers):
 
 <SqlLogicTest id="search/recipes/ranking/reranking_ollama/secrets" />

@@ -6,7 +6,6 @@ reference/postgresql-compatibility/serenedb-extensions.md copied
 reference/sql/constraints.md copied
 reference/sql/expressions/subqueries.md copied
 reference/sql/functions/aggregates.md copied
-reference/sql/functions/search/index.md unlinked
 reference/sql/functions/struct.md copied
 reference/sql/functions/text.md copied
 reference/sql/functions/union.md copied
@@ -15,7 +14,6 @@ reference/sql/select/grouping-sets.md copied
 reference/sql/select/joins.md copied
 reference/sql/select/set-operations.md copied
 reference/sql/select/with.md copied
-reference/sql/statements/call.md unlinked
 reference/sql/statements/copy.md copied
 reference/sql/statements/insert.md copied
 reference/sql/statements/pivot.md copied
@@ -28,7 +26,6 @@ reference/sql/types/numeric.md copied
 reference/sql/types/text.md copied
 reference/sql/types/variant.md copied
 reference/system-catalogs/sdb-functions.md copied
-resources/releases/index.md unlinked
 https://learn.microsoft.com/en-us/azure/developer/cpp/sdk/authentication/credential-chains dropped
 https://www.postgresql.org/docs/current/libpq-connect.html#LIBPQ-CONNSTRING dropped
 clickhouse_configure_pool dropped

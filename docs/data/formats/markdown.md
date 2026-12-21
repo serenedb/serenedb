@@ -20,6 +20,8 @@ SereneDB reads Markdown files with three table functions:
 
 `files` is a path, a glob, a directory or a list of them, see [Reading Several Files](#reading-several-files). The [Markdown functions](../../reference/sql/functions/markdown.md) work on the text these functions return.
 
+[Documentation search](https://serenedb.com/use-cases/documentation-search) puts a search and an MCP server over a repository of Markdown docs.
+
 ## Reading Documents
 
 `read_markdown` returns a row per file:

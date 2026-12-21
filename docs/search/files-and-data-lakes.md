@@ -27,7 +27,9 @@ flowchart LR
     idx --> q["full-text · vector · geo search"]
 ```
 
-This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. [Search over Iceberg](./recipes/indexing/iceberg.md) keeps such an index fresh over an Iceberg table that other engines write to.
+This is **zero-ETL search**: no pipeline to move data into a search engine, no second copy to keep in sync, no separate cluster. The files remain the source of truth; the index is a searchable view over them. It is ideal for log and event lakes, document and embedding archives, and any large Parquet/Iceberg dataset you want to search without an ingest step. [Search over Iceberg](./recipes/indexing/iceberg.md) keeps such an index fresh over an Iceberg table that other engines write to, and [Vector Search over Parquet Files](./recipes/indexing/vectors-in-parquet.md) runs nearest-neighbor search over embeddings stored in Parquet.
+
+[Data lake search engine](https://serenedb.com/use-cases/search-over-data-lake) shows the same approach on Parquet files in S3, from the files to a ranked query.
 
 The same applies to data that lives in another **database** rather than in files: a table in an attached PostgreSQL or ClickHouse instance can be indexed the same way — see [External databases](#external-databases).
 

@@ -17,6 +17,8 @@ AI functions call an external model provider from SQL. They cover three kinds of
 - **Embeddings**: [`ai_embed`](#ai_embed) turns text into a vector for [vector search](../../../search/vector-search.md), and [`ai_similarity`](#ai_similarity) compares two texts by the cosine similarity of their embeddings.
 - **Typed decisions**: [`ai_system_one`](#ai_system_one) asks a Jev decision model a yes/no, multiple-choice or rating question and returns calibrated probabilities instead of prose.
 
+`ai_embed` and `ai_rerank` are the SQL steps of a [RAG pipeline in one database](https://serenedb.com/use-cases/rag-database).
+
 <DocCallout type="attention">
 
 Every AI function sends the text to the configured provider over the network. That costs money on hosted providers, the text leaves the server, and the text can steer the model's answer ([prompt injection](#prompt-injection)). `ai_redact` depends entirely on the model and is not a sufficient anonymization mechanism on its own.

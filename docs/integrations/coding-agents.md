@@ -9,9 +9,13 @@ split: headings
 
 Set up Claude Code, Cursor and other coding agents with the SereneDB docs over MCP, a server to check SQL on, and the SereneDB agent skills. Models know little about SereneDB, and these tools let an agent read the docs and check its SQL before handing it over.
 
+This page sets up agents that write SQL for SereneDB. For agents that query a SereneDB database themselves, see [database for AI agents](https://serenedb.com/use-cases/database-for-ai-agents).
+
 ## Docs MCP server
 
 The docs MCP server searches the published SereneDB docs. It runs at `https://api.serenedb.com/mcp` and needs no account or key.
+
+To run the same kind of search, with an MCP tab, over your own documentation, see [Serene Docs Search](./serene-docs-search.mdx).
 
 Add it to Claude Code:
 

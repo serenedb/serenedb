@@ -118,4 +118,5 @@ Enable only the flags your queries need — each one enlarges the index.
 - [`CREATE TEXT SEARCH DICTIONARY`](../reference/sql/statements/create-text-search-dictionary/index.md) — every template and option
 - [Inverted Index](./index.md) — operator classes and how dictionaries attach to columns
 - [Full-Text Search](./full-text-search.md) · [Ranking](./relevance.md)
+- [Stemming and Stopwords](./recipes/matching/stemming-and-stopwords.md) — set both in a dictionary and check the result with `ts_lexize`
 - [Full-Text Search Functions](../reference/sql/functions/search/full-text.md) — `ts_lexize` and the query functions

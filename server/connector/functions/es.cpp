@@ -656,11 +656,14 @@ void ValidateDocId(std::string_view id) {
   }
 }
 
+using EsFieldColumns = irs::containers::FlatHashMap<std::string, size_t>;
+using EsFieldOrder = std::array<const EsFieldColumns::value_type*, 16>;
+
 struct EsWriteBindData final : duckdb::TableFunctionData {
   std::string index;
   std::string id;
   std::optional<duckdb::Value> sql_body;
-  irs::containers::FlatHashMap<std::string, size_t> field_columns;
+  EsFieldColumns field_columns;
   size_t id_column = 0;
   size_t source_column = 0;
 };
@@ -896,9 +899,10 @@ bool WriteDocField(duckdb::Vector& vec, duckdb::idx_t row,
   }
 }
 
-void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
-                 std::string_view id, std::string_view source,
-                 duckdb::DataChunk& output, duckdb::idx_t row) {
+void WriteDocRow(const EsWriteBindData& bind, EsFieldOrder& fields,
+                 simdjson::ondemand::document& doc, std::string_view id,
+                 std::string_view source, duckdb::DataChunk& output,
+                 duckdb::idx_t row) {
   SetString(output.data[bind.id_column], row, id);
   SetString(output.data[bind.source_column], row, source);
 
@@ -916,6 +920,7 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
       ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
       ERR_MSG("document for index [", bind.index, "] must be a JSON object"));
   }
+  size_t position = 0;
   for (auto field : object) {
     std::string_view key;
     if (field.unescaped_key().get(key) != simdjson::SUCCESS) {
@@ -923,9 +928,13 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
         ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
         ERR_MSG("malformed document for index [", bind.index, "]"));
     }
-    const auto it = bind.field_columns.find(key);
-    if (it == bind.field_columns.end()) {
-      continue;  // unmapped field: lives only in _source
+    auto& column = fields[position++ % fields.size()];
+    if (!column || column->first != key) {
+      const auto it = bind.field_columns.find(key);
+      if (it == bind.field_columns.end()) {
+        continue;  // unmapped field: lives only in _source
+      }
+      column = &*it;
     }
     simdjson::ondemand::value value;
     if (field.value().get(value) != simdjson::SUCCESS) {
@@ -937,9 +946,9 @@ void WriteDocRow(const EsWriteBindData& bind, simdjson::ondemand::document& doc,
         value.is_null().get(is_null) == simdjson::SUCCESS && is_null) {
       continue;
     }
-    if (WriteDocField(output.data[it->second], row, value, bind.index, key)) {
-      duckdb::FlatVector::ValidityMutable(output.data[it->second])
-        .SetValid(row);
+    auto& vec = output.data[column->second];
+    if (WriteDocField(vec, row, value, bind.index, key)) {
+      duckdb::FlatVector::ValidityMutable(vec).SetValid(row);
     }
   }
   // Trailing content would make the stored _source invalid JSON (and corrupt
@@ -990,7 +999,8 @@ void EsDocExecute(duckdb::ClientContext& context,
                     ERR_MSG("failed to parse document for index [", data.index,
                             "]: ", simdjson::error_message(ec)));
   }
-  WriteDocRow(data, json.Document(), data.id, body, output, 0);
+  EsFieldOrder fields{};
+  WriteDocRow(data, fields, json.Document(), data.id, body, output, 0);
   output.SetChildCardinality(1);
 }
 
@@ -1262,6 +1272,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   utils::JsonParser doc_json;
   BulkIds generated;
   CachedBulkAction action;
+  EsFieldOrder fields{};
   bool active = false;
   bool joined = false;
 
@@ -1466,8 +1477,8 @@ void WriteGroupedRows(EsBulkState& state, EsBulkLocalState& local,
             ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
             ERR_MSG("failed to parse document for index [", data.index, "]"));
         }
-        WriteDocRow(data, local.doc_json.Document(), item.id, item.source,
-                    output, row);
+        WriteDocRow(data, local.fields, local.doc_json.Document(), item.id,
+                    item.source, output, row);
         ++row;
       } catch (const irs::SqlException& error) {
         if (error.error().errcode != ERRCODE_INVALID_TEXT_REPRESENTATION) {
@@ -1537,7 +1548,8 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   if (generated) {
     id = local.generated.Next();
   }
-  WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
+  WriteDocRow(data, local.fields, local.doc_json.Document(), id, doc_line,
+              output, row);
 
   if (auto* items = local.items) {
     if (items->empty()) {

@@ -146,6 +146,29 @@ SELECT count(title), count(n), count(flag) FROM es_bulk('slt_es_w',
 count	count	count
 1500	1500	1500
 
+query
+SELECT _id, title, n, flag FROM es_bulk('slt_es_w', '{"index":{"_id":"a"}}
+{"title":"first","n":1,"flag":true}
+{"index":{"_id":"b"}}
+{"t\u0069tle":"second","\u006e":2,"flag":false}
+{"index":{"_id":"c"}}
+{"other":{"n":3},"flag":true,"title":"third"}
+{"index":{"_id":"d"}}
+{"n":4,"title":null}
+{"index":{"_id":"e"}}
+{"n":5,"a":0,"b":0,"c":0,"d":0,"e":0,"f":0,"g":0,"h":0,"i":0,"j":0,"k":0,"l":0,"m":0,"o":0,"p":0,"title":"wide"}
+{"index":{"_id":"f"}}
+{"n":6,"unknown":7}
+') ORDER BY _id;
+----
+_id	title	n	flag
+a	first	1	t
+b	second	2	f
+c	third	NULL	t
+d	NULL	4	NULL
+e	wide	5	NULL
+f	NULL	6	NULL
+
 statement error (?i)must be no longer than 512
 SELECT * FROM es_bulk('slt_es_w', '{"index":{"_id":"' || repeat('x', 513) || '"}}' || chr(10) || '{}');
 

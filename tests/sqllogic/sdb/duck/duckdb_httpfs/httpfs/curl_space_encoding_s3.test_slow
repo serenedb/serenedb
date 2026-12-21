@@ -1,6 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
+# MinIO uses path-style access on its IP address. Each scheme needs a distinct object to avoid cache reuse.
 control substitution on
 
 statement ok
@@ -33,6 +34,7 @@ foreach prefix s3 r2 s3a s3n
 statement ok
 COPY test_1 TO '${prefix}://test-bucket-public/${__DATABASE__}/url_encode/${prefix}/just because you can doesnt mean you should.parquet' (FORMAT 'parquet');
 
+# SereneDB sends raw HTTP spaces unchanged (#4036). MinIO rejects them, while %20 reaches the same object.
 statement error
 SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/${prefix}/just because you can doesnt mean you should.parquet" LIMIT 1;
 ----

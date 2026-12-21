@@ -4,6 +4,7 @@ control comparemode duckdb
 control substitution on
 
 # description: a lookup over HTTP returns NULLs for null root records and skips them, reads a block that starts at the end of its window or of the file, reuses the buffer of an earlier block, and reports corrupt data that the scan before it did not decode
+# The _s3 fixture serves the original Avro bytes over HTTP so corrupt blocks stay at the same offsets.
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';

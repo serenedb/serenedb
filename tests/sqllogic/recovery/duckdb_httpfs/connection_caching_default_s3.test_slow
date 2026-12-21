@@ -4,6 +4,8 @@ control comparemode duckdb
 control substitution on
 
 # description: Connection caching is enabled by default (no SET required)
+# The _s3 fixture serves Parquet over HTTP without GitHub redirects to other hosts.
+# HTTPFS is built in. The private recovery server keeps unrelated connections out of the log.
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -23,6 +25,7 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
+# The upload must leave the connection pool cold for the first read.
 statement ok
 SET http_keep_alive=false;
 
@@ -38,10 +41,11 @@ SELECT count(*) FROM sdb_settings() WHERE name = 'httpfs_connection_caching' AND
 ----
 1
 
+# sdb_logs cannot read the server's default stdout log.
 statement ok
 CALL enable_logging('HTTPFSInfo', storage='memory');
 
-# First request, without ever calling SET httpfs_connection_caching=true — should be a cache miss
+# The first HEAD opens a connection. Its GET already counts as a hit, so the second scan must add another.
 statement ok
 FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/job_role_type.parquet';
 

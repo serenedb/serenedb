@@ -1,6 +1,8 @@
 show-column-names false
 control comparemode duckdb
 
+# The _s3 fixture serves the original 1,276-byte CSV without GitHub redirects.
+# A private recovery server keeps other requests out of the in-memory HTTP log.
 control substitution on
 
 statement ok
@@ -31,6 +33,7 @@ CALL enable_logging('HTTP', storage='memory');
 statement ok
 FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/customer.csv'
 
+# The MinIO port and database prefix vary per run. Check the filename, method and status in method order.
 query
 SELECT
 	request.type,

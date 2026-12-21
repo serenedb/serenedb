@@ -4,6 +4,7 @@ control comparemode duckdb
 control substitution on
 
 # description: Test globbing when the incorrect S3 region is specified
+# Regional redirects require live AWS in the internet suite. Recovery isolates the warning log.
 
 skipif postgres
 statement ok
@@ -19,12 +20,14 @@ SET s3_secret_access_key='';
 statement ok
 SET s3_endpoint='s3.amazonaws.com';
 
+# sdb_logs cannot read the server's default stdout log.
 statement ok
 SET logging_storage='memory';
 
 statement ok
 SET enable_logging=true;
 
+# Each listing must use the requested region. Overture releases rotate, so read a file from that listing.
 foreach s3_region us-east-1 us-west-2 us-west-2
 
 statement ok
@@ -46,7 +49,7 @@ FROM parquet_scan(getvariable('sample_file')) LIMIT 1;
 
 endloop
 
-# we should have a message signaling we're using the incorrect region
+# The warning includes the actual bucket and region. Only its diagnostic phrase is fixed.
 query
 SELECT COUNT(*) > 0 FROM sdb_logs WHERE contains(message, 'incorrect region');
 ----

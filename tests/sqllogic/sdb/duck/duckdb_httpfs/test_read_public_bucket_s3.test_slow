@@ -4,6 +4,7 @@ control comparemode duckdb
 control substitution on
 
 # description: test aws extension with different chain configs
+# The public MinIO object makes anonymous access reproducible without AWS credentials or internet access.
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -30,6 +31,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 COPY (SELECT i FROM range(10) t(i)) TO 's3://test-bucket-public/${__DATABASE__}/public.parquet';
 
+# Session keys would override global credentials. SET GLOBAL gives each wire protocol its own server.
 statement ok
 RESET s3_access_key_id;
 
@@ -48,7 +50,7 @@ SELECT * FROM read_parquet('s3://test-bucket-public/${__DATABASE__}/public.parqu
 <REGEX>:.*403.*Authentication Failure.*
 
 
-# default to not using globally scoped settings for secrets
+# Ignoring the invalid global keys should allow an anonymous read. Check the first five values as well as access.
 statement ok
 set enable_global_s3_configuration=false;
 

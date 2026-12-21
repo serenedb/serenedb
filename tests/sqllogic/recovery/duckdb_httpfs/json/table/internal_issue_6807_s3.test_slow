@@ -4,6 +4,7 @@ control comparemode duckdb
 control substitution on
 
 # description: Test logarithmic growth of read buffer for sequential reads
+# SereneDB includes JSON and HTTPFS. The GET count needs an in-memory trace because sdb_logs cannot read stdout.
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';

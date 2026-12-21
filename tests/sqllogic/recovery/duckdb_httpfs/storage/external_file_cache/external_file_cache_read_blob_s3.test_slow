@@ -4,6 +4,8 @@ control comparemode duckdb
 control substitution on
 
 # description: Test the external file cache for read_blob HTTPFS reads
+# The _s3 fixture serves a Parquet file small enough for one cache block without a public download.
+# The private in-memory log includes every request. MinIO throttling would be a test failure.
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';

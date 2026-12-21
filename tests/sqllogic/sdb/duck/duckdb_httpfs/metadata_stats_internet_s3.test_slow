@@ -4,6 +4,7 @@ control comparemode duckdb
 control substitution on
 
 # description: Test getting metadata stats
+# The Spring URL needs the internet suite. The _s3 fixture serves the same Parquet bytes locally.
 
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
@@ -34,6 +35,8 @@ FROM read_json('https://api.spring.io/projects/spring-boot/generations')
 statement ok
 SET force_download=false;
 
+# A global cache change isolates each wire protocol on its own server.
+# Warm only the Parquet metadata so the projected columns still require one GET.
 statement ok
 SET GLOBAL enable_external_file_cache = false;
 
@@ -45,6 +48,7 @@ SELECT COUNT(*) FROM parquet_scan('http://${MINIO_HOST}:${MINIO_PORT}/test-bucke
 ----
 1000
 
+# The in-memory log includes requests outside the execution statistics.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -56,6 +60,7 @@ explain analyze SELECT id, first_name, last_name, email FROM PARQUET_SCAN('http:
 ----
 analyzed_plan	<REGEX>:.*#HEAD: 1.*#GET: 1.*
 
+# The extended protocol also checks the file during statement preparation, adding a HEAD before execution.
 skipif pg-wire-extended
 query
 SELECT request.type, count(*) FROM sdb_logs_parsed('HTTP') GROUP BY 1 ORDER BY 1;

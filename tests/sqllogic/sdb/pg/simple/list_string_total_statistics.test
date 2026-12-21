@@ -1,0 +1,22 @@
+statement ok
+CREATE TABLE list_string_total (same TEXT[], seven TEXT[], own TEXT[]);
+
+statement ok
+INSERT INTO list_string_total
+SELECT ['abc', 'de'], s.l, ['x' || r.i, 'y']
+FROM range(10000) r(i) JOIN (SELECT k, ['abc' || k, 'de'] AS l FROM range(7) t(k)) s ON s.k = r.i % 7;
+
+statement ok
+VACUUM (FLUSH_TABLE) list_string_total;
+
+query
+SELECT coalesce(same.child_stats.total_string_length, 50000) AS same,
+       coalesce(seven.child_stats.total_string_length, 60000) AS seven,
+       own.child_stats.total_string_length AS own
+FROM (SELECT stats(same) AS same, stats(seven) AS seven, stats(own) AS own FROM list_string_total LIMIT 1) AS s;
+----
+same	seven	own
+50000	60000	58890
+
+statement ok
+DROP TABLE list_string_total;

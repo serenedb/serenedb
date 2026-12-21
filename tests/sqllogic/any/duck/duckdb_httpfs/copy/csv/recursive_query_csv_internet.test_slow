@@ -1,0 +1,211 @@
+# The remote CSV reader and list operations are shared with DuckDB.
+show-column-names false
+control comparemode duckdb
+
+# description: Test read CSV function in a recursive CTE
+
+# Both runners print a list of structs as a PostgreSQL array of records.
+# Keep every date, sale amount and property type in each chain.
+query
+with recursive
+     base as
+     ( select *
+       from 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/Real_Estate_Sales_2001-2021_GL.csv'
+       where '2003-01-01' < "date recorded" and  "date recorded" < '2010-01-01' and "sale amount" > 1000000
+     )
+   , chains as
+     (
+         select
+           town
+         , "date recorded" as begTS
+         , "date recorded" as endTS
+         , [struct_pack(date:= "date recorded", amt:="sale amount", type:="property type")] as chain
+         from base
+         where "property type" = 'Condo'
+       union all
+         select
+           chains.town
+         , chains.begTS
+         , base."date recorded" as endTS
+         , list_append(chains.chain, struct_pack(date:= "date recorded", amt:="sale amount", type:="property type")) as chain
+         from base, chains
+         where
+               base.town = chains.town
+           and
+           (
+                (len(chains.chain) = 1 and list_contains(['Residential', 'Single Family'], base."property type"))
+             or (len(chains.chain) = 2 and base."property type" = 'Condo')
+             or (len(chains.chain) = 3 and list_contains(['Residential', 'Single Family'], base."property type"))
+           )
+           and chains.endTS < base."date recorded"
+           and base."date recorded" < (chains.endTS + interval 6 days)
+     )
+   select * from chains
+   order by all;
+----
+Clinton	2007-08-22	2007-08-22	{"(2007-08-22,1175000,Condo)"}
+Danbury	2007-05-02	2007-05-02	{"(2007-05-02,3105000,Condo)"}
+Danbury	2007-05-09	2007-05-09	{"(2007-05-09,1014205,Condo)"}
+Darien	2007-09-12	2007-09-12	{"(2007-09-12,1150000,Condo)"}
+Fairfield	2007-06-15	2007-06-15	{"(2007-06-15,1100000,Condo)"}
+Greenwich	2006-11-20	2006-11-20	{"(2006-11-20,2050000,Condo)"}
+Greenwich	2006-11-20	2006-11-21	{"(2006-11-20,2050000,Condo)","(2006-11-21,6500000,\\"Single Family\\")"}
+Greenwich	2006-12-14	2006-12-14	{"(2006-12-14,1800000,Condo)"}
+Greenwich	2006-12-14	2006-12-15	{"(2006-12-14,1800000,Condo)","(2006-12-15,2195000,\\"Single Family\\")"}
+Greenwich	2006-12-14	2006-12-15	{"(2006-12-14,1800000,Condo)","(2006-12-15,5500000,\\"Single Family\\")"}
+Greenwich	2006-12-14	2006-12-18	{"(2006-12-14,1800000,Condo)","(2006-12-18,5010000,\\"Single Family\\")"}
+Greenwich	2007-01-19	2007-01-19	{"(2007-01-19,2227500,Condo)"}
+Greenwich	2007-01-19	2007-01-24	{"(2007-01-19,2227500,Condo)","(2007-01-24,1750000,\\"Single Family\\")"}
+Greenwich	2007-01-31	2007-01-31	{"(2007-01-31,4600000,Condo)"}
+Greenwich	2007-02-27	2007-02-27	{"(2007-02-27,1120000,Condo)"}
+Greenwich	2007-02-27	2007-02-28	{"(2007-02-27,1120000,Condo)","(2007-02-28,2260000,\\"Single Family\\")"}
+Greenwich	2007-02-27	2007-03-01	{"(2007-02-27,1120000,Condo)","(2007-03-01,1900000,\\"Single Family\\")"}
+Greenwich	2007-02-27	2007-03-02	{"(2007-02-27,1120000,Condo)","(2007-03-02,6500000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-12	{"(2007-03-12,1084687,Condo)"}
+Greenwich	2007-03-12	2007-03-13	{"(2007-03-12,1084687,Condo)","(2007-03-13,1600000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-16	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-16	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-20	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")","(2007-03-20,4100000,Condo)"}
+Greenwich	2007-03-12	2007-03-20	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")","(2007-03-20,4100000,Condo)"}
+Greenwich	2007-03-12	2007-03-22	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-22,1580000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-22	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-22,1580000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-23	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-23,2850000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-23	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-23,2850000,\\"Single Family\\")"}
+Greenwich	2007-03-20	2007-03-20	{"(2007-03-20,4100000,Condo)"}
+Greenwich	2007-03-20	2007-03-22	{"(2007-03-20,4100000,Condo)","(2007-03-22,1580000,\\"Single Family\\")"}
+Greenwich	2007-03-20	2007-03-23	{"(2007-03-20,4100000,Condo)","(2007-03-23,2850000,\\"Single Family\\")"}
+Greenwich	2007-03-30	2007-03-30	{"(2007-03-30,1200000,Condo)"}
+Greenwich	2007-05-15	2007-05-15	{"(2007-05-15,1215000,Condo)"}
+Greenwich	2007-05-15	2007-05-17	{"(2007-05-15,1215000,Condo)","(2007-05-17,2250000,\\"Single Family\\")"}
+Greenwich	2007-06-15	2007-06-15	{"(2007-06-15,2264564,Condo)"}
+Greenwich	2007-06-15	2007-06-19	{"(2007-06-15,2264564,Condo)","(2007-06-19,1470000,\\"Single Family\\")"}
+Greenwich	2007-06-15	2007-06-19	{"(2007-06-15,2264564,Condo)","(2007-06-19,1965000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-10	{"(2007-07-10,1240000,Condo)"}
+Greenwich	2007-07-10	2007-07-11	{"(2007-07-10,1240000,Condo)","(2007-07-11,3150000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-11	{"(2007-07-10,1240000,Condo)","(2007-07-11,3250000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-11	{"(2007-07-10,1240000,Condo)","(2007-07-11,7050000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-12	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-12	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-17	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)"}
+Greenwich	2007-07-10	2007-07-17	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)"}
+Greenwich	2007-07-10	2007-07-19	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-19,3600000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-19	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-19,3600000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,7225000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,18000000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,7225000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,18000000,\\"Single Family\\")"}
+Greenwich	2007-07-17	2007-07-17	{"(2007-07-17,3000000,Condo)"}
+Greenwich	2007-07-17	2007-07-19	{"(2007-07-17,3000000,Condo)","(2007-07-19,3600000,\\"Single Family\\")"}
+Greenwich	2007-07-17	2007-07-20	{"(2007-07-17,3000000,Condo)","(2007-07-20,7225000,\\"Single Family\\")"}
+Greenwich	2007-07-17	2007-07-20	{"(2007-07-17,3000000,Condo)","(2007-07-20,18000000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-16	{"(2007-08-16,2430000,Condo)"}
+Greenwich	2007-08-16	2007-08-17	{"(2007-08-16,2430000,Condo)","(2007-08-17,1925000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-17	{"(2007-08-16,2430000,Condo)","(2007-08-17,3400000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-20	{"(2007-08-16,2430000,Condo)","(2007-08-20,2590000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-21	{"(2007-08-16,2430000,Condo)","(2007-08-21,4100000,\\"Single Family\\")"}
+New Canaan	2007-01-22	2007-01-22	{"(2007-01-22,1735000,Condo)"}
+New Canaan	2007-02-15	2007-02-15	{"(2007-02-15,2230000,Condo)"}
+
+# JoinDependentFilter triggers on this test, make sure that the result is the same with and without
+statement ok
+set disabled_optimizers to 'expression_rewriter'
+
+query
+with recursive
+     base as
+     ( select *
+       from 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/Real_Estate_Sales_2001-2021_GL.csv'
+       where '2003-01-01' < "date recorded" and  "date recorded" < '2010-01-01' and "sale amount" > 1000000
+     )
+   , chains as
+     (
+         select
+           town
+         , "date recorded" as begTS
+         , "date recorded" as endTS
+         , [struct_pack(date:= "date recorded", amt:="sale amount", type:="property type")] as chain
+         from base
+         where "property type" = 'Condo'
+       union all
+         select
+           chains.town
+         , chains.begTS
+         , base."date recorded" as endTS
+         , list_append(chains.chain, struct_pack(date:= "date recorded", amt:="sale amount", type:="property type")) as chain
+         from base, chains
+         where
+               base.town = chains.town
+           and
+           (
+                (len(chains.chain) = 1 and list_contains(['Residential', 'Single Family'], base."property type"))
+             or (len(chains.chain) = 2 and base."property type" = 'Condo')
+             or (len(chains.chain) = 3 and list_contains(['Residential', 'Single Family'], base."property type"))
+           )
+           and chains.endTS < base."date recorded"
+           and base."date recorded" < (chains.endTS + interval 6 days)
+     )
+   select * from chains
+   order by all;
+----
+Clinton	2007-08-22	2007-08-22	{"(2007-08-22,1175000,Condo)"}
+Danbury	2007-05-02	2007-05-02	{"(2007-05-02,3105000,Condo)"}
+Danbury	2007-05-09	2007-05-09	{"(2007-05-09,1014205,Condo)"}
+Darien	2007-09-12	2007-09-12	{"(2007-09-12,1150000,Condo)"}
+Fairfield	2007-06-15	2007-06-15	{"(2007-06-15,1100000,Condo)"}
+Greenwich	2006-11-20	2006-11-20	{"(2006-11-20,2050000,Condo)"}
+Greenwich	2006-11-20	2006-11-21	{"(2006-11-20,2050000,Condo)","(2006-11-21,6500000,\\"Single Family\\")"}
+Greenwich	2006-12-14	2006-12-14	{"(2006-12-14,1800000,Condo)"}
+Greenwich	2006-12-14	2006-12-15	{"(2006-12-14,1800000,Condo)","(2006-12-15,2195000,\\"Single Family\\")"}
+Greenwich	2006-12-14	2006-12-15	{"(2006-12-14,1800000,Condo)","(2006-12-15,5500000,\\"Single Family\\")"}
+Greenwich	2006-12-14	2006-12-18	{"(2006-12-14,1800000,Condo)","(2006-12-18,5010000,\\"Single Family\\")"}
+Greenwich	2007-01-19	2007-01-19	{"(2007-01-19,2227500,Condo)"}
+Greenwich	2007-01-19	2007-01-24	{"(2007-01-19,2227500,Condo)","(2007-01-24,1750000,\\"Single Family\\")"}
+Greenwich	2007-01-31	2007-01-31	{"(2007-01-31,4600000,Condo)"}
+Greenwich	2007-02-27	2007-02-27	{"(2007-02-27,1120000,Condo)"}
+Greenwich	2007-02-27	2007-02-28	{"(2007-02-27,1120000,Condo)","(2007-02-28,2260000,\\"Single Family\\")"}
+Greenwich	2007-02-27	2007-03-01	{"(2007-02-27,1120000,Condo)","(2007-03-01,1900000,\\"Single Family\\")"}
+Greenwich	2007-02-27	2007-03-02	{"(2007-02-27,1120000,Condo)","(2007-03-02,6500000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-12	{"(2007-03-12,1084687,Condo)"}
+Greenwich	2007-03-12	2007-03-13	{"(2007-03-12,1084687,Condo)","(2007-03-13,1600000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-16	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-16	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-20	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")","(2007-03-20,4100000,Condo)"}
+Greenwich	2007-03-12	2007-03-20	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")","(2007-03-20,4100000,Condo)"}
+Greenwich	2007-03-12	2007-03-22	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-22,1580000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-22	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-22,1580000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-23	{"(2007-03-12,1084687,Condo)","(2007-03-16,6537500,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-23,2850000,\\"Single Family\\")"}
+Greenwich	2007-03-12	2007-03-23	{"(2007-03-12,1084687,Condo)","(2007-03-16,12500000,\\"Single Family\\")","(2007-03-20,4100000,Condo)","(2007-03-23,2850000,\\"Single Family\\")"}
+Greenwich	2007-03-20	2007-03-20	{"(2007-03-20,4100000,Condo)"}
+Greenwich	2007-03-20	2007-03-22	{"(2007-03-20,4100000,Condo)","(2007-03-22,1580000,\\"Single Family\\")"}
+Greenwich	2007-03-20	2007-03-23	{"(2007-03-20,4100000,Condo)","(2007-03-23,2850000,\\"Single Family\\")"}
+Greenwich	2007-03-30	2007-03-30	{"(2007-03-30,1200000,Condo)"}
+Greenwich	2007-05-15	2007-05-15	{"(2007-05-15,1215000,Condo)"}
+Greenwich	2007-05-15	2007-05-17	{"(2007-05-15,1215000,Condo)","(2007-05-17,2250000,\\"Single Family\\")"}
+Greenwich	2007-06-15	2007-06-15	{"(2007-06-15,2264564,Condo)"}
+Greenwich	2007-06-15	2007-06-19	{"(2007-06-15,2264564,Condo)","(2007-06-19,1470000,\\"Single Family\\")"}
+Greenwich	2007-06-15	2007-06-19	{"(2007-06-15,2264564,Condo)","(2007-06-19,1965000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-10	{"(2007-07-10,1240000,Condo)"}
+Greenwich	2007-07-10	2007-07-11	{"(2007-07-10,1240000,Condo)","(2007-07-11,3150000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-11	{"(2007-07-10,1240000,Condo)","(2007-07-11,3250000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-11	{"(2007-07-10,1240000,Condo)","(2007-07-11,7050000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-12	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-12	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-17	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)"}
+Greenwich	2007-07-10	2007-07-17	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)"}
+Greenwich	2007-07-10	2007-07-19	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-19,3600000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-19	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-19,3600000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,7225000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,1269000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,18000000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,7225000,\\"Single Family\\")"}
+Greenwich	2007-07-10	2007-07-20	{"(2007-07-10,1240000,Condo)","(2007-07-12,3565000,\\"Single Family\\")","(2007-07-17,3000000,Condo)","(2007-07-20,18000000,\\"Single Family\\")"}
+Greenwich	2007-07-17	2007-07-17	{"(2007-07-17,3000000,Condo)"}
+Greenwich	2007-07-17	2007-07-19	{"(2007-07-17,3000000,Condo)","(2007-07-19,3600000,\\"Single Family\\")"}
+Greenwich	2007-07-17	2007-07-20	{"(2007-07-17,3000000,Condo)","(2007-07-20,7225000,\\"Single Family\\")"}
+Greenwich	2007-07-17	2007-07-20	{"(2007-07-17,3000000,Condo)","(2007-07-20,18000000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-16	{"(2007-08-16,2430000,Condo)"}
+Greenwich	2007-08-16	2007-08-17	{"(2007-08-16,2430000,Condo)","(2007-08-17,1925000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-17	{"(2007-08-16,2430000,Condo)","(2007-08-17,3400000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-20	{"(2007-08-16,2430000,Condo)","(2007-08-20,2590000,\\"Single Family\\")"}
+Greenwich	2007-08-16	2007-08-21	{"(2007-08-16,2430000,Condo)","(2007-08-21,4100000,\\"Single Family\\")"}
+New Canaan	2007-01-22	2007-01-22	{"(2007-01-22,1735000,Condo)"}
+New Canaan	2007-02-15	2007-02-15	{"(2007-02-15,2230000,Condo)"}

@@ -1,0 +1,43 @@
+# Logging is server-wide. Recovery isolates the HTTP requests from other tests.
+show-column-names false
+control comparemode duckdb
+
+# description: This test triggers the http prefetch mechanism.
+
+# The memory log exposes request and response fields to SQL.
+statement ok
+CALL enable_logging('HTTP', storage='memory');
+
+query
+select * from 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/job_role_type.parquet' order by all;
+----
+1	actor
+2	actress
+3	producer
+4	writer
+5	cinematographer
+6	composer
+7	costume designer
+8	director
+9	editor
+10	miscellaneous crew
+11	production designer
+12	guest
+
+query
+select response.status from sdb_logs_parsed('HTTP') order by all;
+----
+OK_200
+PartialContent_206
+
+# SereneDB logs status and reason separately. The HTTP status line is not a
+# response header. Verify both status codes and the headers from the range read.
+query
+SELECT request.type, response.status, response.reason,
+       COALESCE(response.headers['Content-Length'], response.headers['content-length'])::BIGINT > 0,
+       COALESCE(response.headers['Content-Range'], response.headers['content-range']) LIKE 'bytes %/%'
+FROM sdb_logs_parsed('HTTP')
+ORDER BY request.type;
+----
+GET	PartialContent_206	Partial Content	t	t
+HEAD	OK_200	OK	t	NULL

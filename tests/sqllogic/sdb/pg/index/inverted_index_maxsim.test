@@ -80,6 +80,17 @@ statement ok
 SET sdb_hnsw_ef_search = 10000;
 
 statement ok
+SET sdb_maxsim_overfetch = 2147483648;
+
+query
+SELECT count(*) AS diff FROM (
+  (SELECT pk FROM docs_ivf ORDER BY maxsim(toks, toks(1234.5, 4)) DESC LIMIT 2)
+  EXCEPT (SELECT pk FROM docs ORDER BY maxsim(toks, toks(1234.5, 4)) DESC LIMIT 2)) t;
+----
+diff
+0
+
+statement ok
 SET sdb_maxsim_overfetch = 1000;
 
 # The float sums of maxsim() follow the order the compiler vectorizes them in,

@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/types.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs::ann {
 
@@ -38,9 +39,7 @@ class SharedFloor {
  public:
   explicit SharedFloor(uint32_t k,
                        score_t seed = std::numeric_limits<score_t>::lowest())
-    : _k{k}, _floor{seed} {
-    _lowers.reserve(2 * size_t{k});
-  }
+    : _k{k}, _floor{seed} {}
 
   uint32_t K() const noexcept { return _k; }
 
@@ -61,6 +60,7 @@ class SharedFloor {
     }
     absl::MutexLock lock{&_mutex};
     const auto floor = _floor.load(std::memory_order_relaxed);
+    containers::ReserveMore(_lowers, lowers.size());
     for (const auto lower : lowers) {
       if (lower > floor) {
         _lowers.push_back(lower);

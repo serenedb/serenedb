@@ -47,6 +47,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/settings.hpp>
+#include <limits>
 #include <magic_enum/magic_enum.hpp>
 #include <ranges>
 
@@ -930,7 +931,11 @@ irs::Filter::ptr MakeVectorFilter(const VectorScorerOptions& vs,
   o->hnsw_filter_mode = vs.hnsw_filter_mode;
   o->hnsw_column_filter = vs.hnsw_column_filter;
   o->maxsim = vs.maxsim;
-  o->maxsim_depth = vs.maxsim ? vs.top_k * vs.maxsim_overfetch : 0;
+  if (vs.maxsim) {
+    o->maxsim_depth = static_cast<uint32_t>(
+      std::min<uint64_t>(uint64_t{vs.top_k} * vs.maxsim_overfetch,
+                         std::numeric_limits<uint32_t>::max()));
+  }
   return f;
 }
 

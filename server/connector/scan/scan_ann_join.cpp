@@ -483,7 +483,7 @@ void Rescore(const AnnJoinGlobalState& g, AnnJoinLocalState& l) {
     absl::c_sort(l.pools[q], BetterScore{});
   }
   const auto dist = irs::ResolveScoringDistance(g.vs.metric);
-  const auto d = static_cast<uint16_t>(g.vs.dims);
+  const size_t d = g.vs.dims;
   for (uint32_t take = g.k;; take = kRescoreRound) {
     l.candidates.clear();
     for (uint32_t q = 0; q < count; ++q) {

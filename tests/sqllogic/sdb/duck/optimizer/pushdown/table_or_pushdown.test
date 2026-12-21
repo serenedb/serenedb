@@ -325,9 +325,27 @@ CREATE TABLE t0 as from values (1), (2), (2), (0), (NULL) t(c1);
 statement ok
 SELECT * FROM t0 WHERE ((t0.c1 = NULL) OR (NOT NULL) OR (t0.c1 = 1));
 
-# Testing the number of rows filtered (column "a" has five values: 1 .. 5)
+# Statistics make a != 10 true for every non-NULL input. SereneDB keeps only an optional scan filter.
+query
+EXPLAIN SELECT * FROM integers WHERE a!=10 OR a>3
+----
+physical_plan	<REGEX>:.*FILTER.*constant_or_null\(true, a, 10\).*IRESEARCH_SCAN.*Column Filter:.*optional:.*a != 10.*OR.*a > 3.*
+
+# The residual FILTER counts output rows. The optional scan filter still holds the full disjunction.
 statement ok
 PRAGMA enable_profiling
+
+# should return 2 rows: 1 and 5
+query
+EXPLAIN ANALYZE SELECT a FROM integers WHERE a<2 OR a>4
+----
+analyzed_plan	<REGEX>:.*FILTER.*2 rows.*TABLE_SCAN.*Column Filter.*a < 2.*OR.*a > 4.*
+
+# should return 1 row: 1
+query
+EXPLAIN ANALYZE SELECT a FROM integers WHERE a<2 OR a>5
+----
+analyzed_plan	<REGEX>:.*FILTER.*1 row.*TABLE_SCAN.*Column Filter.*a < 2.*OR.*a > 5.*
 
 statement ok
 PRAGMA disable_profiling

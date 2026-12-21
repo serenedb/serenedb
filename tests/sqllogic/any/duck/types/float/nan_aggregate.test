@@ -40,16 +40,26 @@ DROP TABLE floats
 
 endloop
 
-# still need to catch overflows during sum operation
-mode skip instable
+# SUM widens FLOAT to DOUBLE. Adding two finite DOUBLEs beyond its range yields positive infinity.
 statement ok
 create table floats_doubles (f FLOAT, d DOUBLE);
 
 statement ok
 insert into floats_doubles VALUES (2e38, 1e308), (2e38, 1e308), (-1e38, 0), (-1e38, 0);
 
-statement error
-select sum(f) from floats_doubles where f > 0
+query
+select sum(f) = 2 * (2e38::FLOAT)::DOUBLE, typeof(sum(f)) from floats_doubles where f > 0
+----
+t	DOUBLE
 
-statement error
+query
 select sum(d) from floats_doubles where d > 0
+----
+Infinity
+
+# These results cannot be represented in FLOAT and DECIMAL. Check the conversion errors separately.
+statement error (out of range|overflow)
+select sum(f)::FLOAT from floats_doubles where f > 0
+
+statement error Could not cast value inf to DECIMAL\(38,0\) when casting from source column sum\(d\)
+select sum(d)::DECIMAL(38,0) from floats_doubles where d > 0

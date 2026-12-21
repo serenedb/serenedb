@@ -36,11 +36,8 @@ SELECT * FROM a RIGHT JOIN b ON a.id>b.id
 ----
 NULL	NULL	1	hello
 
-# unsupported operations
-# TODO
-mode skip instable
-# subquery
+# A struct returned by a scalar subquery uses the same row text as the joined struct above.
 query
 SELECT (SELECT b FROM a)
 ----
-{'i': 1, 'j': 2}
+(1,2)

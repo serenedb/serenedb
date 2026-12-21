@@ -4,43 +4,62 @@ control substitution on
 
 # description: Test Parquet With Pushing Down of OR Filters
 
-# FIXME: re-enable when or pushdown is fixed
-mode skip instable
+# The plans differ. Compare rows here and check SereneDB's filters in sdb/duck/optimizer/pushdown/parquet_or_pushdown.test.
+
 # Multiple column in the root OR node, don't push down
 query
-EXPLAIN  SELECT tbl.a, tbl.b FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a, b) WHERE a=1 OR b=false
+SELECT tbl.a, tbl.b FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a, b) WHERE a=1 OR b=false ORDER BY ALL;
 ----
-physical_plan	<!REGEX>:.*PARQUET_SCAN.*Filters:.*
+1	f
+3	f
+5	f
+7	f
 
 # Single column in the root OR node
 query
-EXPLAIN SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a) WHERE a=1 OR a=2
+SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a=1 OR a=2 ORDER BY ALL;
 ----
-physical_plan	<REGEX>:.*PARQUET_SCAN.*Filters: a=1 OR a=2.*
+1
+2
 
 # Single column + root OR node with AND
 query
-EXPLAIN SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a) WHERE a=1 OR (a>3 AND a<5)
+SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a=1 OR (a>3 AND a<5) ORDER BY ALL;
 ----
-physical_plan	<REGEX>:.*PARQUET_SCAN.*Filters: a=1 OR a>3 AND a<5|.*
+1
+4
 
 # Single column multiple ORs
 query
-EXPLAIN SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a) WHERE a=1 OR a>3 OR a<5
+SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a=1 OR a>3 OR a<5 ORDER BY ALL;
 ----
-physical_plan	<REGEX>:.*PARQUET_SCAN.*Filters: a=1 OR a>3 OR a<5|.*
+0
+1
+2
+3
+4
+5
+6
+7
 
 # Testing not equal
 query
-EXPLAIN SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a) WHERE a!=1 OR a>3 OR a<2
+SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a!=1 OR a>3 OR a<2 ORDER BY ALL;
 ----
-physical_plan	<REGEX>:.*PARQUET_SCAN.*Filters: a!=1 OR a>3 OR a<2|.*
+0
+1
+2
+3
+4
+5
+6
+7
 
 # Multiple OR filters connected with ANDs
 query
-EXPLAIN SELECT tbl.a, tbl.b, tbl.c FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a,b,c) WHERE (a<2 OR a>3) AND (a=1 OR a=4) AND (b=false OR c=1);
+SELECT tbl.a, tbl.b, tbl.c FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a,b,c) WHERE (a<2 OR a>3) AND (a=1 OR a=4) AND (b=false OR c=1) ORDER BY ALL;
 ----
-physical_plan	<REGEX>:.*PARQUET_SCAN.*Filters: a<2 OR a>3 AND a=1.*OR a=4.*
+1	f	1
 
 # Testing the number of rows filtered (column "a" has eight values: 0 .. 7)
 statement ok
@@ -48,12 +67,13 @@ PRAGMA enable_profiling
 
 # should return 2 rows: 0 and 7
 query
-EXPLAIN ANALYZE SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a) WHERE a<1 OR a>6;
+SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a<1 OR a>6 ORDER BY ALL;
 ----
-analyzed_plan	<REGEX>:.*PARQUET_SCAN.*Filters: a<1 OR a>6.*2[ \t].*
+0
+7
 
 # should return 1 row: 0
 query
-EXPLAIN ANALYZE SELECT tbl.a FROM "${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet" tbl(a) WHERE a<1 OR a>8;
+SELECT tbl.a FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/alltypes_plain.parquet' tbl(a) WHERE a<1 OR a>8 ORDER BY ALL;
 ----
-analyzed_plan	<REGEX>:.*PARQUET_SCAN.*Filters: a<1 OR a>8.*1[ \t].*
+0

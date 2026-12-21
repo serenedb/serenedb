@@ -61,18 +61,7 @@ select * from t0 where (NULL OR cast(t0.c1 as bool)) order by all;
 2
 2
 
-mode skip instable
-#### numeric statistics
-# notequal and constant > max
-query
-EXPLAIN SELECT * FROM integers WHERE a!=10 OR a>3
-----
-physical_plan	<!REGEX>:.*SEQ_SCAN.*Column Filter.*
-
-## The predicate a!=10 is greater than the numeric_statistics::max implying that it is always true within an OR conjunction
-
-mode unskip
-
+# The scans differ. Compare rows here and check SereneDB's plans in sdb/duck/optimizer/pushdown/table_or_pushdown.test.
 query rowsort
 SELECT * FROM integers WHERE a!=10 OR a>3
 ----
@@ -86,20 +75,18 @@ SELECT * FROM integers WHERE a!=10 OR a>3
 statement ok
 PRAGMA enable_profiling
 
-mode skip instable
 # should return 2 rows: 1 and 5
 query
-EXPLAIN ANALYZE SELECT a FROM integers WHERE a<2 OR a>4
+SELECT a FROM integers WHERE a<2 OR a>4 ORDER BY a;
 ----
-analyzed_plan	<REGEX>:.*SEQ_SCAN.*Column Filter.*a < 2.*OR.*a >.*4.*2 Rows.*
+1
+5
 
 # should return 1 row: 1
 query
-EXPLAIN ANALYZE SELECT a FROM integers WHERE a<2 OR a>5
+SELECT a FROM integers WHERE a<2 OR a>5 ORDER BY a;
 ----
-analyzed_plan	<REGEX>:.*SEQ_SCAN.*Column Filter: a < 2.*OR.*a >.*5.*1 Rows.*
-
-mode unskip
+1
 
 statement ok
 PRAGMA disable_profiling

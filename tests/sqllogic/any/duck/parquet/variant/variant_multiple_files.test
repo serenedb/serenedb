@@ -4,7 +4,6 @@ control substitution on
 
 # description: Test that writing a VARIANT over multiple files creates correct Parquet files
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -46,19 +45,28 @@ copy (
     )
 ) to '${__TEST_DIR__}/variant_in_struct_multiple_files' (format parquet, row_group_size 2048, row_groups_per_file 1)
 
-# Enable these when the above statement no longer fails
-# These tests are added to help remind that the multiple-file-scanning logic likely needs adjusting when variants are allowed in non-root columns
-mode skip instable
+# A nested VARIANT writer is still rejected above. Write the same nested fields as a root VARIANT
+# to check the file count and both access paths across different schemas.
+statement ok
+copy (
+    (
+        select {'a': {duck: range}}::variant v
+        from range(2048)
+    ) union all (
+        select {'a': {duck: range, goose: range + 42}}::variant v
+        from range(2048)
+    )
+) to '${__TEST_DIR__}/variant_in_struct_multiple_files' (format parquet, row_group_size 2048, row_groups_per_file 1)
+
 query
 select count(*)
 from glob('${__TEST_DIR__}/variant_in_struct_multiple_files/*.parquet')
 ----
 2
 
+# As in the top-level check, the two equality results are booleans.
 query
 select sum(v.a.duck::int) = 2 * list_sum(range(2048)), sum(v.a.goose::int) = list_sum(range(2048)) + 42 * 2048
 from '${__TEST_DIR__}/variant_in_struct_multiple_files/*.parquet'
 ----
-1	1
-
-mode unskip
+t	t

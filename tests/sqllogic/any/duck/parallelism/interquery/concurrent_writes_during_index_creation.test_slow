@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2208
 show-column-names false
 
 # description: Test concurrent writes during index creation
@@ -6,6 +5,7 @@ show-column-names false
 statement ok
 CREATE TABLE integers AS SELECT range AS i FROM range (1_000_000)
 
+# Each autocommit insert fits in the inline buffer. Larger transactions are tracked in #2208.
 concurrentloop threadid 0 11
 
 onlyif threadid=0

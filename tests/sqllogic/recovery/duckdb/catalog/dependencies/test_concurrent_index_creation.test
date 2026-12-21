@@ -3,23 +3,33 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Test concurrent alter and rename of tables
+# description: Test concurrent creation and removal of tables and their indexes
 
-mode skip flaky
 statement ok
 CREATE DATABASE source;
 
+# Check the qualified table and index outside the race so concurrent failures cannot hide a bad name.
+statement ok
+CREATE TABLE source.tbl (i INT);
+
+statement ok
+CREATE INDEX initial_index ON source.tbl (i);
+
+statement ok
+DROP TABLE source.tbl;
+
+# The same name can disappear or be claimed by another transaction. Unrelated errors must still fail.
 concurrentloop i 0 10
 
-statement maybe .*
+statement maybe (is being created by another transaction|could not serialize access due to concurrent update|does not exist|already exists|is being changed by another transaction)
 CREATE TABLE IF NOT EXISTS source.tbl (i INT);
 
 # Create an index on the table.
-statement maybe .*
+statement maybe (is being created by another transaction|could not serialize access due to concurrent update|does not exist|already exists|is being changed by another transaction)
 CREATE INDEX index${i} ON source.tbl (i);
 
 # Drop the table and its indexes.
-statement maybe .*
+statement maybe (is being created by another transaction|could not serialize access due to concurrent update|does not exist|already exists|is being changed by another transaction)
 DROP TABLE source.tbl;
 
 endloop
@@ -32,3 +42,16 @@ SELECT 1;
 
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
+
+# After recovery the same names must be reusable with no stale dependencies.
+statement ok
+DROP TABLE IF EXISTS source.tbl;
+
+statement ok
+CREATE TABLE source.tbl (i INT);
+
+statement ok
+CREATE INDEX index0 ON source.tbl (i);
+
+statement ok
+DROP TABLE source.tbl;

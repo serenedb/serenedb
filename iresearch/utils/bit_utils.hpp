@@ -98,8 +98,8 @@ inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__
 inline bool HasRoaringAvx512() noexcept {
-  const auto& cpu = GetCpuFeatures();
-  return cpu.avx512_vbmi2 && cpu.avx512_vpopcntdq && cpu.avx512_bitalg;
+  return kCpuFeatures.avx512_vbmi2 && kCpuFeatures.avx512_vpopcntdq &&
+         kCpuFeatures.avx512_bitalg;
 }
 #endif
 

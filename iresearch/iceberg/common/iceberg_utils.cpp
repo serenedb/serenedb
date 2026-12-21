@@ -20,7 +20,11 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_join.h>
+#include <absl/strings/strip.h>
 #include <fast_float/fast_float.h>
+
+#include <algorithm>
+#include <string_view>
 
 namespace duckdb {
 
@@ -287,24 +291,22 @@ std::string IcebergUtils::GzFileToString(const std::string &path, FileSystem &fs
 	return GZipFileSystem::UncompressGZIPString(gzipped_string);
 }
 
-std::string IcebergUtils::GetFullPath(const std::string &iceberg_path, const std::string &relative_file_path, FileSystem &fs) {
-	auto lpath = absl::AsciiStrToLower(relative_file_path);
-	auto found = lpath.rfind("/metadata/");
-	if (found != std::string::npos) {
-		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
+std::string IcebergUtils::GetFullPath(const std::string &iceberg_path, const std::string &recorded_location,
+                                      const std::string &recorded_path, FileSystem &fs) {
+	const auto location = absl::StripSuffix(recorded_location, "/");
+	std::string_view relative = recorded_path;
+	if (absl::ConsumePrefix(&relative, location) && absl::ConsumePrefix(&relative, "/")) {
+		return fs.JoinPath(iceberg_path, std::string{relative});
 	}
 
-	found = lpath.rfind("/data/");
-	if (found != std::string::npos) {
-		return fs.JoinPath(iceberg_path, relative_file_path.substr(found + 1));
-	}
-
-	if (absl::StartsWith(lpath, "data/") || absl::StartsWith(lpath, "metadata/")) {
-		return fs.JoinPath(iceberg_path, relative_file_path);
+	const auto lower = absl::AsciiStrToLower(recorded_path);
+	const auto start = std::max(lower.rfind("/metadata/") + 1, lower.rfind("/data/") + 1);
+	if (start != 0 || absl::StartsWith(lower, "data/") || absl::StartsWith(lower, "metadata/")) {
+		return fs.JoinPath(iceberg_path, recorded_path.substr(start));
 	}
 
 	throw InvalidConfigurationException("Could not create full path from Iceberg Path (%s) and the relative path (%s)",
-	                                    iceberg_path, relative_file_path);
+	                                    iceberg_path, recorded_path);
 }
 
 } // namespace duckdb

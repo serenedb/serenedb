@@ -807,7 +807,7 @@ std::unique_ptr<IcebergManifestList> IcebergManifestList::Load(const std::string
 		LoadManifestFiles(snapshot_info, metadata, context, ret->manifest_entries);
 	} else {
 		auto manifest_list_full_path = options.allow_moved_paths
-		                                   ? IcebergUtils::GetFullPath(iceberg_path, snapshot.manifest_list, fs)
+		                                   ? IcebergUtils::GetFullPath(iceberg_path, metadata.location, snapshot.manifest_list, fs)
 		                                   : snapshot.manifest_list;
 		auto scan = AvroScan::ScanManifestList(snapshot_info, metadata, context, manifest_list_full_path,
 		                                       ret->manifest_entries);

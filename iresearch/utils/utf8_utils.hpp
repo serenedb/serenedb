@@ -83,7 +83,6 @@ constexpr Lead ClassifyLead(uint8_t lead) noexcept {
 }
 
 inline constexpr size_t kSimdAsciiBytes = 1024;
-inline constexpr size_t kSimdAsciiCheckBytes = 256;
 inline constexpr size_t kShortAsciiBytes = 64;
 
 inline size_t AsciiPrefix(const char* s, size_t len) noexcept {
@@ -157,9 +156,6 @@ bool IsAsciiLong(const char* s, size_t len) noexcept;
 IRS_FORCE_INLINE inline bool IsAscii(const char* s, size_t len) noexcept {
   if (len <= 16) {
     return IsAsciiShort(s, len);
-  }
-  if (len >= kSimdAsciiCheckBytes) {
-    return simdutf::validate_ascii(s, len);
   }
   return IsAsciiLong(s, len);
 }

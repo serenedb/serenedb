@@ -30,7 +30,7 @@ struct CaseConvertOperator {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
 	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
 		const auto view = input.AsView();
-		if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
+		if (irs::utf8_utils::AsciiPrefix(view.data(), view.size()) == view.size()) {
 			return ASCIICaseConvert<IS_UPPER>(heap, view.data(), view.size());
 		}
 		return WriteBoundedString(heap, view.size(), irs::analysis::casing::CaseConvertUtf8Bound(view.size()),

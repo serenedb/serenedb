@@ -115,7 +115,7 @@ UnicodeType AnalyzeScalar(const char* s, size_t len, size_t i,
 }  // namespace
 
 bool IsAsciiLong(const char* s, size_t len) noexcept {
-  SDB_ASSERT(len > 16 && len < kSimdAsciiCheckBytes);
+  SDB_ASSERT(len > 16);
   if (len < 32) {
     if constexpr (simd::kNativeMoveMask) {
       return !simd::AnyHighBit(simd::Load<simd::U8x16>(s) |
@@ -128,11 +128,21 @@ bool IsAsciiLong(const char* s, size_t len) noexcept {
               UINT64_C(0x8080808080808080)) == 0;
     }
   }
-  auto bytes = simd::Load<simd::U8x32>(s + len - sizeof(simd::U8x32));
-  for (size_t i = 0; i + sizeof(simd::U8x32) < len; i += sizeof(simd::U8x32)) {
-    bytes |= simd::Load<simd::U8x32>(s + i);
+  if (len >= kSimdAsciiBytes) {
+    return simdutf::validate_ascii(s, len);
   }
-  return !simd::AnyHighBit(bytes);
+  using Block = simd::U8x32;
+  auto lo = simd::Load<Block>(s + len - sizeof(Block));
+  Block hi{};
+  size_t i = 0;
+  for (; i + 2 * sizeof(Block) < len; i += 2 * sizeof(Block)) {
+    lo |= simd::Load<Block>(s + i);
+    hi |= simd::Load<Block>(s + i + sizeof(Block));
+  }
+  if (i + sizeof(Block) < len) {
+    lo |= simd::Load<Block>(s + i);
+  }
+  return !simd::AnyHighBit(lo | hi);
 }
 
 UnicodeType Analyze(const char* s, size_t len,

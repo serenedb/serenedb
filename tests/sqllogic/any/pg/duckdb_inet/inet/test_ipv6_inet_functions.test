@@ -130,9 +130,37 @@ SELECT INET '::ffff:127.0.0.31' + 32;
 statement error (22003)
 SELECT INET '::' - 32;
 
+onlyif postgres
+statement error
+SELECT INET '::' - 32;
+----
+db error: ERROR: result is out of range
+
+
+onlyif serenedb
+statement error
+SELECT INET '::' - 32;
+----
+db error: ERROR: Underflow in UHUGEINT subtraction: 0 - 32
+
+
 # overflow
 statement error (22003)
 SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
+
+onlyif postgres
+statement error
+SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
+----
+db error: ERROR: result is out of range
+
+
+onlyif serenedb
+statement error
+SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
+----
+db error: ERROR: Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 + 32
+
 
 query
 SELECT * FROM (VALUES (netmask('2001:db8:3c4d::/48')), (broadcast('2001:db8:3c4d::/48')), (network('2001:db8:3c4d::/32'))) t(ip) ORDER BY ip;

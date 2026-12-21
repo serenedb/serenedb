@@ -130,6 +130,20 @@ SELECT INET '127.0.0.31' - -32;
 statement error (22003)
 SELECT INET '0.0.0.0' - 32;
 
+onlyif postgres
+statement error
+SELECT INET '0.0.0.0' - 32;
+----
+db error: ERROR: result is out of range
+
+
+onlyif serenedb
+statement error
+SELECT INET '0.0.0.0' - 32;
+----
+db error: ERROR: Underflow in UHUGEINT subtraction: 0 - 32
+
+
 query
 SELECT INET '255.255.255.254' + 1;
 ----
@@ -144,6 +158,20 @@ SELECT INET '0.0.0.0' + 0;
 
 statement error (22003)
 SELECT INET '255.255.255.255' + 1;
+
+onlyif postgres
+statement error
+SELECT INET '255.255.255.255' + 1;
+----
+db error: ERROR: result is out of range
+
+
+onlyif serenedb
+statement error
+SELECT INET '255.255.255.255' + 1;
+----
+db error: ERROR: Cannot add to IPv4 Address: result out of range
+
 
 query
 SELECT * FROM (VALUES (netmask('10.10.10.1/12')), (broadcast('10.10.10.2/8')), (network('10.10.10.3'))) t(ip) ORDER BY ip;

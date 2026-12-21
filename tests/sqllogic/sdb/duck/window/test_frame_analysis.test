@@ -73,7 +73,7 @@ window ib as (rows between 0 preceding and 0 following exclude current row)
 # any other
 
 # 0 arguments
-foreach func rank dense_rank cume_dist percent_rank
+foreach func,value rank,1 dense_rank,1 cume_dist,1 percent_rank,0
 
 query
 explain
@@ -81,17 +81,17 @@ select ${func}() over ia
 from t
 window ia as (rows between current row and current row exclude current row)
 ----
-physical_plan	<!REGEX>:.*WINDOW.*
+physical_plan	<REGEX>:.*WINDOW.*
 
 query rowsort
-select ${func}() over ia
+select (${func}() over ia = ${value})::int
 from t
 window ia as (rows between current row and current row exclude current row)
 ----
-NULL
-NULL
-NULL
-NULL
+1
+1
+1
+1
 
 query
 explain
@@ -99,17 +99,17 @@ select ${func}() over ib
 from t
 window ib as (rows between 0 preceding and 0 following exclude current row)
 ----
-physical_plan	<!REGEX>:.*WINDOW.*
+physical_plan	<REGEX>:.*WINDOW.*
 
 query rowsort
-select ${func}() over ib
+select (${func}() over ib = ${value})::int
 from t
 window ib as (rows between 0 preceding and 0 following exclude current row)
 ----
-NULL
-NULL
-NULL
-NULL
+1
+1
+1
+1
 
 endloop
 

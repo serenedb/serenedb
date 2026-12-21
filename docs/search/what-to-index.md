@@ -65,7 +65,8 @@ The dedicated **[Indexing JSON](./json.md)** page covers the full treatment:
 
 - [converting JSON to `VARIANT`](./json.md#converting-json-to-variant) and [how each sub-field type is indexed](./json.md#how-each-sub-field-type-is-indexed),
 - [nested fields](./json.md#nested-fields) and [array fields](./json.md#array-fields),
-- [assigning a tokenizer per sub-field](./json.md#assigning-a-tokenizer-per-sub-field), and
+- [assigning a tokenizer per sub-field](./json.md#assigning-a-tokenizer-per-sub-field),
+- [indexing every path of a `JSON` column](./json.md#indexing-every-path-of-a-json-column) when the paths vary or are not known up front, and
 - [indexing a `JSON` column as `VARIANT`](./json.md#indexing-a-json-column-as-variant) without changing the column type.
 
 ## Indexing arrays
@@ -88,6 +89,7 @@ The index only stores what you ask it to -- keep it lean:
 - **`INCLUDE` codecs**: each `INCLUDE`d column can set a `compression` codec (`auto` by default); the codecs are listed in [Columnstore Storage & Compression](../data/compression.md#codecs).
 - **Vector columns**: the index kind (`ivf` or `hnsw`) decides how a search narrows -- an `ivf` index takes no sizing options (its number of clusters follows each segment's row count), `m` / `ef_construction` trade build time against query precision for an HNSW graph, and `quant` trades index size against recall (recoverable with `sdb_ann_rescore_width`) -- see [Vector Search](./vector-search.md).
 - **Partial indexes**: a `WHERE <predicate>` on `CREATE INDEX` keeps only matching rows in the index -- see [Partial indexes](../reference/sql/statements/create-index.md#partial-indexes).
+- **`JSON` columns**: a `JSON` column with a dictionary indexes every path of its documents, so the index holds paths no query reads. The paths themselves add little: the index takes about as much space as one over the same values in columns of their own. To keep the rest out, index the paths you search as expressions.
 - Prefer `INCLUDE` over post-hoc materialization for columns you routinely return.
 
 ## Limitations

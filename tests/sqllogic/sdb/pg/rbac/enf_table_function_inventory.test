@@ -163,6 +163,7 @@ sdb_external_file_cache
 sdb_external_resource_types
 sdb_external_resources
 sdb_functions
+sdb_index_paths
 sdb_indexes
 sdb_job_runs
 sdb_jobs

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 control comparemode duckdb
 
@@ -6,7 +5,6 @@ control substitution on
 
 # description: Ensure order is preserved when doing a multi-file UNION ALL BY NAME with preserve_insertion_order = false
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -23,14 +21,32 @@ statement ok
 COPY (SELECT range AS i FROM range(1500000, 2000000)) TO '${__TEST_DIR__}/uaf3.parquet' (FORMAT parquet)
 
 statement ok
-CREATE OR REPLACE TABLE t AS
+CREATE VIEW input_files AS
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf0.parquet') UNION ALL BY NAME
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf1.parquet') UNION ALL BY NAME
     SELECT * FROM read_parquet('${__TEST_DIR__}/uaf2.parquet') UNION ALL BY NAME
-    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet')
+    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet');
 
-query rowsort
-SELECT i FROM t LIMIT 4 OFFSET 499998
+statement ok
+CREATE OR REPLACE TABLE t AS FROM input_files;
+
+query
+SELECT count(*) FROM t;
+----
+2000000
+
+# Check the order at a batch-indexed sink before a table scan can reorder the segments.
+statement ok
+COPY input_files TO '${__TEST_DIR__}/combined.parquet' (FORMAT parquet);
+
+query
+SELECT count(*), count(*) FILTER (WHERE i != file_row_number)
+FROM read_parquet('${__TEST_DIR__}/combined.parquet', file_row_number = true);
+----
+2000000	0
+
+query
+SELECT i FROM read_parquet('${__TEST_DIR__}/combined.parquet') LIMIT 4 OFFSET 499998
 ----
 499998
 499999
@@ -41,11 +57,7 @@ statement ok
 SET preserve_insertion_order=false
 
 statement ok
-CREATE OR REPLACE TABLE t AS
-    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf0.parquet') UNION ALL BY NAME
-    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf1.parquet') UNION ALL BY NAME
-    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf2.parquet') UNION ALL BY NAME
-    SELECT * FROM read_parquet('${__TEST_DIR__}/uaf3.parquet')
+CREATE OR REPLACE TABLE t AS FROM input_files;
 
 query
 SELECT count(*) FROM t
@@ -55,14 +67,22 @@ SELECT count(*) FROM t
 # Ensure that the fixed order needed for ORDER BY is honored even when preserve_insertion_order is off
 statement ok
 CREATE OR REPLACE TABLE agg AS
+SELECT *, row_number() OVER () - 1 AS pos FROM (
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf0.parquet') GROUP BY k ORDER BY k) UNION ALL BY NAME
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf1.parquet') GROUP BY k ORDER BY k) UNION ALL BY NAME
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf2.parquet') GROUP BY k ORDER BY k) UNION ALL BY NAME
     (SELECT i // 250000 AS k, count(*) AS c FROM read_parquet('${__TEST_DIR__}/uaf3.parquet') GROUP BY k ORDER BY k)
+) ordered_inputs;
 
 # read the result back in order and check every row
 statement ok
 SET preserve_insertion_order=true
+
+# Verify branch order before the row comparison sorts the displayed values.
+query
+SELECT count(*) FROM agg WHERE k != pos;
+----
+0
 
 query rowsort
 SELECT k, c FROM agg

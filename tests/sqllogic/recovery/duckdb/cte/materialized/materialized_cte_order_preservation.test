@@ -1,18 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 control comparemode duckdb
 
+control substitution on
+
 # description: Test order preservation for materialized CTE scans
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
 PRAGMA threads=4;
 
+# Range scans supply ordered batches. A table scan can return segments in any order.
 statement ok
-CREATE TABLE cte_order_batch AS SELECT i FROM range(1000000) tbl(i);
+CREATE VIEW cte_order_batch AS SELECT i FROM range(1000000) tbl(i);
 
 statement ok
 SET explain_output_format = 'CLI'
@@ -26,15 +27,30 @@ SELECT i FROM t LIMIT 5 OFFSET 500000;
 ----
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Order Mode: BATCH_INDEX.*
 
+# COPY requests a batch size from its CTE. A SereneDB table sink accepts unordered input.
 query
 EXPLAIN ANALYZE
+COPY (
+	WITH t(i) AS MATERIALIZED (
+		SELECT i FROM cte_order_batch
+	)
+	SELECT i FROM t
+) TO '${__TEST_DIR__}/cte_order_direct.parquet' (FORMAT parquet);
+----
+analyzed_plan	<REGEX>:.*Fanout Mode: DIRECT.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
+
+statement ok
 CREATE TABLE cte_order_direct AS
 WITH t(i) AS MATERIALIZED (
 	SELECT i FROM cte_order_batch
 )
 SELECT i FROM t;
+
+query
+SELECT count(*), count(*) FILTER (WHERE i != file_row_number)
+FROM read_parquet('${__TEST_DIR__}/cte_order_direct.parquet', file_row_number = true);
 ----
-analyzed_plan	<REGEX>:.*Fanout Mode: DIRECT.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
+1000000	0
 
 query
 SELECT count(*), min(i), max(i) FROM cte_order_direct;
@@ -70,28 +86,25 @@ SELECT i FROM t WHERE i % 100000 = 0;
 800000
 900000
 
-query
+# The wire protocol gives CTAS a command tag. Check the inserted counts on the tables.
+statement ok
 CREATE TABLE cte_order_sparse AS
 WITH t(i) AS MATERIALIZED (
 	SELECT i FROM cte_order_batch WHERE i % 100000 = 0
 )
 SELECT i FROM t;
-----
-10
 
 query
 SELECT count(*), min(i), max(i) FROM cte_order_sparse;
 ----
 10	0	900000
 
-query
+statement ok
 CREATE TABLE cte_order_empty AS
 WITH t(i) AS MATERIALIZED (
 	SELECT i FROM cte_order_batch WHERE false
 )
 SELECT i FROM t;
-----
-0
 
 query
 SELECT count(*) FROM cte_order_empty;
@@ -129,13 +142,26 @@ SELECT i FROM t LIMIT 5 OFFSET 250000;
 250004
 
 statement ok
-CREATE TABLE cte_order_left AS SELECT i FROM range(4000) tbl(i);
+CREATE VIEW cte_order_left AS SELECT i FROM range(4000) tbl(i);
 
 statement ok
-CREATE TABLE cte_order_right AS SELECT i + 4000 AS i FROM range(4000) tbl(i);
+CREATE VIEW cte_order_right AS SELECT i + 4000 AS i FROM range(4000) tbl(i);
 
+# COPY requests a batch size from its CTE. A SereneDB table sink accepts unordered input.
 query
 EXPLAIN ANALYZE
+COPY (
+	WITH t AS MATERIALIZED (
+		SELECT * FROM cte_order_left
+		UNION ALL
+		SELECT * FROM cte_order_right
+	)
+	SELECT i FROM t
+) TO '${__TEST_DIR__}/cte_order_union_copy.parquet' (FORMAT parquet);
+----
+analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
+
+statement ok
 CREATE TABLE cte_order_union_copy AS
 WITH t AS MATERIALIZED (
 	SELECT * FROM cte_order_left
@@ -143,8 +169,17 @@ WITH t AS MATERIALIZED (
 	SELECT * FROM cte_order_right
 )
 SELECT i FROM t;
+
+query
+SELECT count(*), count(*) FILTER (WHERE i != file_row_number)
+FROM read_parquet('${__TEST_DIR__}/cte_order_union_copy.parquet', file_row_number = true);
 ----
-analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Order Mode: BATCH_INDEX.*Preferred Batch Size: 122880.*
+8000	0
+
+query
+SELECT count(*), min(i), max(i) FROM cte_order_union_copy;
+----
+8000	0	7999
 
 query rowsort
 WITH t AS MATERIALIZED (
@@ -190,7 +225,7 @@ SELECT i FROM t LIMIT 5;
 9996
 9995
 
-query
+statement ok
 CREATE TABLE cte_order_sorted_copy AS
 WITH t(i) AS MATERIALIZED (
 	SELECT i
@@ -198,6 +233,9 @@ WITH t(i) AS MATERIALIZED (
 	ORDER BY i DESC
 )
 SELECT i FROM t;
+
+query
+SELECT count(*) FROM cte_order_sorted_copy;
 ----
 10000
 

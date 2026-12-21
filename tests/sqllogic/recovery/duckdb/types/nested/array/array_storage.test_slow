@@ -1,10 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -41,7 +39,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -79,6 +76,10 @@ SELECT * FROM t1 WHERE a[1] = 4;
 ----
 2	{4,NULL,6}
 
+# A checkpoint can split the four inserts across segments. Read the offset in one compacted segment.
+statement ok
+VACUUM (COMPACT_TABLE) t1;
+
 query
 SELECT * FROM t1 LIMIT 1 OFFSET 1;
 ----
@@ -111,7 +112,6 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 

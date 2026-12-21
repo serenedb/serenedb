@@ -1,0 +1,5 @@
+# DuckDB requires LOAD for Arrow writes. SereneDB runs the same checks with built-in Arrow support.
+statement ok
+LOAD arrow;
+
+include ../../sdb/duck/arrow/parallel_stream_scan_zstd.test

@@ -89,17 +89,17 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `INSERT` and `UPDATE` write each value as the PostgreSQL type of its column. A `DECIMAL` keeps every digit of its scale, so a `numeric` value read as `DECIMAL(38, 10)` and written back shows ten digits after the point. `CREATE TABLE … AS` creates each column with the PostgreSQL type that maps to the column's type in the table above, so an `INET` column becomes `inet` and an `INET[]` column `inet[]`. Types PostgreSQL lacks become the nearest one: `TINYINT` becomes `smallint`; `UTINYINT`, `USMALLINT` and `UINTEGER` become `bigint`; `UBIGINT` becomes `numeric(20, 0)`; `HUGEINT` becomes `double precision`; `TIMESTAMP_S`, `TIMESTAMP_MS` and `TIMESTAMP_NS` become `timestamp`. An unnamed `STRUCT` or `ENUM` cannot be created this way, and any other type becomes `varchar`.
 
-`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions.
-
 ## Write to PostgreSQL tables {#write-to-the-attached-database}
 
 `INSERT`, `UPDATE` and `DELETE` change the tables of an attached database on the PostgreSQL server:
 
 <SqlLogicTest id="integrations/databases/postgresql_pgscan/write" />
 
-`CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
+`DESCRIBE` and `sdb_columns()` show the default expressions reported by PostgreSQL. Those expressions may include PostgreSQL casts and functions.
 
 When an `INSERT` omits a column with a default reported by PostgreSQL, PostgreSQL evaluates the default for each row. An explicit `NULL` stays `NULL` in a nullable column.
+
+`CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
 
 ## Read one table with `postgres_scan` {#scan-a-single-table}
 

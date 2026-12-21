@@ -3,6 +3,10 @@
 #include "iresearch/parser/statement/update_statement.hpp"
 #include "iresearch/parser/peg/transformer/peg_transformer.hpp"
 
+#include <absl/algorithm/container.h>
+
+#include <iterator>
+
 namespace duckdb {
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformUpdateStatement(
@@ -62,6 +66,7 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 		}
 	}
 
+	result->expressions.reserve(result->columns.size());
 	if (is_row_assignment) {
 		auto &func_expr = expression->Cast<FunctionExpression>();
 		if (func_expr.GetArguments().size() != result->columns.size()) {
@@ -72,7 +77,6 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 			result->expressions.push_back(std::move(arg.GetExpressionMutable()));
 		}
 	} else {
-		result->expressions.reserve(result->columns.size());
 		for (idx_t i = 0; i < result->columns.size(); i++) {
 			result->expressions.push_back(expression->Copy());
 		}
@@ -84,14 +88,19 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 std::unique_ptr<UpdateSetInfo>
 PEGTransformerFactory::TransformUpdateSetClauseList(PEGTransformer &transformer,
                                                     std::vector<std::unique_ptr<UpdateSetInfo>> update_set_clause) {
-	auto result = std::make_unique<UpdateSetInfo>();
+	auto &result = update_set_clause.front();
+	idx_t count = 0;
 	for (auto &info : update_set_clause) {
-		for (size_t i = 0; i < info->columns.size(); i++) {
-			result->columns.emplace_back(std::move(info->columns[i]));
-			result->expressions.push_back(std::move(info->expressions[i]));
-		}
+		count += info->columns.size();
 	}
-	return result;
+	result->columns.reserve(count);
+	result->expressions.reserve(count);
+	for (idx_t i = 1; i < update_set_clause.size(); i++) {
+		auto &info = *update_set_clause[i];
+		absl::c_move(info.columns, std::back_inserter(result->columns));
+		absl::c_move(info.expressions, std::back_inserter(result->expressions));
+	}
+	return std::move(result);
 }
 
 std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer,

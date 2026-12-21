@@ -364,8 +364,10 @@ IRS_FORCE_INLINE void ForEachNonSpaceRunBest(const byte_type* data, size_t size,
 
 template<bool KeepNonAscii = false, typename EmitFn>
 IRS_FORCE_INLINE void SplitByNonAlpha(duckdb::string_t data, EmitFn&& emit) {
+  classify::Block inlined;
   classify::ForEachRun(
-    reinterpret_cast<const byte_type*>(data.GetData()), data.GetSize(),
+    reinterpret_cast<const byte_type*>(classify::BlockData(data, inlined)),
+    data.GetSize(),
     [](const byte_type* block)
       IRS_FORCE_INLINE { return ClassifyAlnumBlock<KeepNonAscii>(block); },
     emit);
@@ -374,8 +376,10 @@ IRS_FORCE_INLINE void SplitByNonAlpha(duckdb::string_t data, EmitFn&& emit) {
 template<typename EmitFn, typename Progress = classify::NoProgress>
 IRS_FORCE_INLINE void SplitByNonLetter(duckdb::string_t data, EmitFn&& emit,
                                        Progress progress = {}) {
+  classify::Block inlined;
   classify::ForEachRun(
-    reinterpret_cast<const byte_type*>(data.GetData()), data.GetSize(),
+    reinterpret_cast<const byte_type*>(classify::BlockData(data, inlined)),
+    data.GetSize(),
     [](const byte_type* block)
       IRS_FORCE_INLINE { return ClassifyAlphaBlock(block); },
     emit, progress);
@@ -406,6 +410,14 @@ IRS_FORCE_INLINE SureWordLeads<V> SureWordLeadsOf(const V& v0,
 }
 
 template<bool Letters>
+IRS_NO_INLINE uint32_t AstralWordLength(const WordCodePoints& table,
+                                        const byte_type* it) noexcept {
+  const uint32_t cp = ((it[0] & 0x07) << 18) | ((it[1] & 0x3F) << 12) |
+                      ((it[2] & 0x3F) << 6) | (it[3] & 0x3F);
+  return IsWordCodePoint<Letters>(table, cp) ? 4 : 0;
+}
+
+template<bool Letters>
 IRS_FORCE_INLINE inline uint32_t WordLength(const WordCodePoints& table,
                                             const byte_type* it,
                                             const byte_type* end) noexcept {
@@ -429,15 +441,13 @@ IRS_FORCE_INLINE inline uint32_t WordLength(const WordCodePoints& table,
   if (b0 >= 0xF8 || left < 4) {
     return 0;
   }
-  const uint32_t cp = ((b0 & 0x07) << 18) | ((it[1] & 0x3F) << 12) |
-                      ((it[2] & 0x3F) << 6) | (it[3] & 0x3F);
-  return IsWordCodePoint<Letters>(table, cp) ? 4 : 0;
+  return AstralWordLength<Letters>(table, it);
 }
 
 template<bool Letters>
-IRS_NO_INLINE uint64_t LeadWordBits(const WordCodePoints& table,
-                                    const byte_type* p, const byte_type* end,
-                                    uint64_t leads) noexcept {
+IRS_FORCE_INLINE uint64_t LeadWordBits(const WordCodePoints& table,
+                                       const byte_type* p, const byte_type* end,
+                                       uint64_t leads) noexcept {
   uint64_t word = 0;
   while (leads != 0) {
     const auto at = static_cast<uint32_t>(std::countr_zero(leads));

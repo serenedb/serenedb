@@ -31,6 +31,7 @@
 #include <vector>
 
 #include "iresearch/common/read_within_page.hpp"
+#include "iresearch/common/types/string_type.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
@@ -263,6 +264,17 @@ IRS_FORCE_INLINE inline Block LoadPadded(const byte_type* data,
                (uint64_t{data[size - 1]} << (8 * (size - 1)));
   }
   return std::bit_cast<Block>(words);
+}
+
+IRS_FORCE_INLINE inline const char* BlockData(const duckdb::string_t& value,
+                                              Block& inlined) noexcept {
+  const auto halves = std::bit_cast<std::array<uint64_t, 2>>(value);
+  if (value.IsInlined()) {
+    inlined = std::bit_cast<Block>(simd::U64x4{
+      (halves[0] >> 32) | (halves[1] << 32), halves[1] >> 32, 0, 0});
+    return reinterpret_cast<const char*>(&inlined);
+  }
+  return std::bit_cast<const char*>(halves[1]);
 }
 
 IRS_FORCE_INLINE inline uint32_t LowBits(size_t count) noexcept {

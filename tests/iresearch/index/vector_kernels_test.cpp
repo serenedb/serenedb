@@ -77,14 +77,11 @@ TEST(vector_kernels_test, distances_match_a_double_reference) {
       EXPECT_NEAR(irs::L2Sqr(a, b, d), l2, eps * (1 + l2)) << d;
       EXPECT_NEAR(irs::NormL2Sqr(a, d), norm, eps * (1 + norm)) << d;
       EXPECT_NEAR(irs::L1Distance(a, b, d), l1, eps * (1 + l1)) << d;
-      float sums[3];
-      float baseline[3];
-      irs::CosineSums(a, b, d, sums);
-      irs::vector_kernels::CosineSums(a, b, d, baseline);
-      for (const float* s : {sums, baseline}) {
-        EXPECT_NEAR(s[0], ip, eps * (1 + ip_abs)) << d;
-        EXPECT_NEAR(s[1], norm, eps * (1 + norm)) << d;
-        EXPECT_NEAR(s[2], norm_b, eps * (1 + norm_b)) << d;
+      for (const auto& s : {irs::CosineSums(a, b, d),
+                            irs::vector_kernels::CosineSums(a, b, d)}) {
+        EXPECT_NEAR(s.dot, ip, eps * (1 + ip_abs)) << d;
+        EXPECT_NEAR(s.norm_x, norm, eps * (1 + norm)) << d;
+        EXPECT_NEAR(s.norm_y, norm_b, eps * (1 + norm_b)) << d;
       }
       EXPECT_EQ(irs::ComputeDistance<irs::VectorMetric::L2Sqr>(a, b, d),
                 -irs::L2Sqr(a, b, d));
@@ -103,10 +100,8 @@ TEST(vector_kernels_test, batches_of_four_match_the_single_kernels) {
     const float* q = x.data() + 1;
     const float* rows[4] = {y.data(), y.data() + d + 1, y.data() + 2 * d + 5,
                             y.data() + 3 * d + 2};
-    float ip[4];
-    float l2[4];
-    irs::InnerProduct4(q, rows, d, ip);
-    irs::L2Sqr4(q, rows, d, l2);
+    const auto ip = irs::InnerProduct4(q, rows, d);
+    const auto l2 = irs::L2Sqr4(q, rows, d);
     for (size_t k = 0; k < 4; ++k) {
       const float want_ip = irs::InnerProduct(q, rows[k], d);
       const float want_l2 = irs::L2Sqr(q, rows[k], d);

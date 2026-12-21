@@ -407,16 +407,10 @@ void HnswComputeDistances(const float* q, const float* base, uint32_t d,
     for (; i + 4 <= ids.size(); i += 4) {
       const float* rows[4] = {row(ids[i]), row(ids[i + 1]), row(ids[i + 2]),
                               row(ids[i + 3])};
-      float dist[4];
-      if constexpr (kKernel == VectorMetric::L2Sqr) {
-        L2Sqr4(q, rows, d, dist);
-      } else {
-        InnerProduct4(q, rows, d, dist);
-      }
-      out[i] = kSign * dist[0];
-      out[i + 1] = kSign * dist[1];
-      out[i + 2] = kSign * dist[2];
-      out[i + 3] = kSign * dist[3];
+      const auto dist = kKernel == VectorMetric::L2Sqr
+                          ? L2Sqr4(q, rows, d)
+                          : InnerProduct4(q, rows, d);
+      simd::Store(out + i, kSign * dist);
     }
   }
 

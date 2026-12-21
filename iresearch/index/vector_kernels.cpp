@@ -70,8 +70,8 @@ IRS_FORCE_INLINE float L1DistanceOf(const float* x, const float* y,
   return res;
 }
 
-IRS_FORCE_INLINE void CosineSumsOf(const float* x, const float* y, size_t d,
-                                   float* out) noexcept {
+IRS_FORCE_INLINE CosineTerms CosineSumsOf(const float* x, const float* y,
+                                          size_t d) noexcept {
   float dot = 0.f;
   float norm_x = 0.f;
   float norm_y = 0.f;
@@ -81,13 +81,12 @@ IRS_FORCE_INLINE void CosineSumsOf(const float* x, const float* y, size_t d,
     norm_x += x[i] * x[i];
     norm_y += y[i] * y[i];
   }
-  out[0] = dot;
-  out[1] = norm_x;
-  out[2] = norm_y;
+  return {.dot = dot, .norm_x = norm_x, .norm_y = norm_y};
 }
 
-IRS_FORCE_INLINE void InnerProduct4Of(const float* x, const float* const* y,
-                                      size_t d, float* out) noexcept {
+IRS_FORCE_INLINE simd::F32x4 InnerProduct4Of(const float* x,
+                                             const float* const* y,
+                                             size_t d) noexcept {
   const float* y0 = y[0];
   const float* y1 = y[1];
   const float* y2 = y[2];
@@ -103,14 +102,11 @@ IRS_FORCE_INLINE void InnerProduct4Of(const float* x, const float* const* y,
     d2 += x[i] * y2[i];
     d3 += x[i] * y3[i];
   }
-  out[0] = d0;
-  out[1] = d1;
-  out[2] = d2;
-  out[3] = d3;
+  return {d0, d1, d2, d3};
 }
 
-IRS_FORCE_INLINE void L2Sqr4Of(const float* x, const float* const* y, size_t d,
-                               float* out) noexcept {
+IRS_FORCE_INLINE simd::F32x4 L2Sqr4Of(const float* x, const float* const* y,
+                                      size_t d) noexcept {
   const float* y0 = y[0];
   const float* y1 = y[1];
   const float* y2 = y[2];
@@ -130,10 +126,7 @@ IRS_FORCE_INLINE void L2Sqr4Of(const float* x, const float* const* y, size_t d,
     d2 += q2 * q2;
     d3 += q3 * q3;
   }
-  out[0] = d0;
-  out[1] = d1;
-  out[2] = d2;
-  out[3] = d3;
+  return {d0, d1, d2, d3};
 }
 
 #pragma float_control(pop)
@@ -159,19 +152,19 @@ IRS_NO_INLINE float L1Distance(const float* x, const float* y,
   return L1DistanceOf(x, y, d);
 }
 
-IRS_NO_INLINE void CosineSums(const float* x, const float* y, size_t d,
-                              float* out) noexcept {
-  CosineSumsOf(x, y, d, out);
+IRS_NO_INLINE CosineTerms CosineSums(const float* x, const float* y,
+                                     size_t d) noexcept {
+  return CosineSumsOf(x, y, d);
 }
 
-IRS_NO_INLINE void InnerProduct4(const float* x, const float* const* y,
-                                 size_t d, float* out) noexcept {
-  InnerProduct4Of(x, y, d, out);
+IRS_NO_INLINE simd::F32x4 InnerProduct4(const float* x, const float* const* y,
+                                        size_t d) noexcept {
+  return InnerProduct4Of(x, y, d);
 }
 
-IRS_NO_INLINE void L2Sqr4(const float* x, const float* const* y, size_t d,
-                          float* out) noexcept {
-  L2Sqr4Of(x, y, d, out);
+IRS_NO_INLINE simd::F32x4 L2Sqr4(const float* x, const float* const* y,
+                                 size_t d) noexcept {
+  return L2Sqr4Of(x, y, d);
 }
 
 #if defined(__x86_64__)
@@ -197,23 +190,21 @@ IRS_NO_INLINE IRS_TARGET_AVX512 float L1Distance512(const float* x,
   return L1DistanceOf(x, y, d);
 }
 
-IRS_NO_INLINE IRS_TARGET_AVX512 void CosineSums512(const float* x,
-                                                   const float* y, size_t d,
-                                                   float* out) noexcept {
-  CosineSumsOf(x, y, d, out);
+IRS_NO_INLINE IRS_TARGET_AVX512 CosineTerms CosineSums512(const float* x,
+                                                          const float* y,
+                                                          size_t d) noexcept {
+  return CosineSumsOf(x, y, d);
 }
 
-IRS_NO_INLINE IRS_TARGET_AVX512 void InnerProduct4512(const float* x,
+IRS_NO_INLINE IRS_TARGET_AVX512 simd::F32x4 InnerProduct4512(
+  const float* x, const float* const* y, size_t d) noexcept {
+  return InnerProduct4Of(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_AVX512 simd::F32x4 L2Sqr4512(const float* x,
                                                       const float* const* y,
-                                                      size_t d,
-                                                      float* out) noexcept {
-  InnerProduct4Of(x, y, d, out);
-}
-
-IRS_NO_INLINE IRS_TARGET_AVX512 void L2Sqr4512(const float* x,
-                                               const float* const* y, size_t d,
-                                               float* out) noexcept {
-  L2Sqr4Of(x, y, d, out);
+                                                      size_t d) noexcept {
+  return L2Sqr4Of(x, y, d);
 }
 #elif defined(__aarch64__)
 IRS_NO_INLINE IRS_TARGET_SVE float InnerProductSve(const float* x,
@@ -237,22 +228,22 @@ IRS_NO_INLINE IRS_TARGET_SVE float L1DistanceSve(const float* x, const float* y,
   return L1DistanceOf(x, y, d);
 }
 
-IRS_NO_INLINE IRS_TARGET_SVE void CosineSumsSve(const float* x, const float* y,
-                                                size_t d, float* out) noexcept {
-  CosineSumsOf(x, y, d, out);
+IRS_NO_INLINE IRS_TARGET_SVE CosineTerms CosineSumsSve(const float* x,
+                                                       const float* y,
+                                                       size_t d) noexcept {
+  return CosineSumsOf(x, y, d);
 }
 
-IRS_NO_INLINE IRS_TARGET_SVE void InnerProduct4Sve(const float* x,
+IRS_NO_INLINE IRS_TARGET_SVE simd::F32x4 InnerProduct4Sve(const float* x,
+                                                          const float* const* y,
+                                                          size_t d) noexcept {
+  return InnerProduct4Of(x, y, d);
+}
+
+IRS_NO_INLINE IRS_TARGET_SVE simd::F32x4 L2Sqr4Sve(const float* x,
                                                    const float* const* y,
-                                                   size_t d,
-                                                   float* out) noexcept {
-  InnerProduct4Of(x, y, d, out);
-}
-
-IRS_NO_INLINE IRS_TARGET_SVE void L2Sqr4Sve(const float* x,
-                                            const float* const* y, size_t d,
-                                            float* out) noexcept {
-  L2Sqr4Of(x, y, d, out);
+                                                   size_t d) noexcept {
+  return L2Sqr4Of(x, y, d);
 }
 #endif
 
@@ -283,7 +274,7 @@ void InnerProducts(const float* x, const float* rows, size_t d, size_t n,
   for (; i + 4 <= n; i += 4) {
     const float* y[4] = {rows + i * d, rows + (i + 1) * d, rows + (i + 2) * d,
                          rows + (i + 3) * d};
-    InnerProduct4(x, y, d, out + i);
+    simd::Store(out + i, InnerProduct4(x, y, d));
   }
   for (; i < n; ++i) {
     out[i] = InnerProduct(x, rows + i * d, d);

@@ -53,7 +53,7 @@ void Row(const float* a, const float* q, float* out, uint32_t d) {
   for (; i + 4 <= d; i += 4) {
     const float* rows[4] = {a + size_t{i} * d, a + size_t{i + 1} * d,
                             a + size_t{i + 2} * d, a + size_t{i + 3} * d};
-    irs::InnerProduct4(q, rows, d, out + i);
+    irs::simd::Store(out + i, irs::InnerProduct4(q, rows, d));
   }
   for (; i < d; ++i) {
     out[i] = irs::InnerProduct(a + size_t{i} * d, q, d);

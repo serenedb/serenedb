@@ -59,11 +59,10 @@ struct CosineSimilarityOp {
 		TYPE norm_l = 0;
 		TYPE norm_r = 0;
 		if constexpr (std::is_same_v<TYPE, float>) {
-			float sums[3];
-			irs::CosineSums(lhs_data, rhs_data, count, sums);
-			distance = sums[0];
-			norm_l = sums[1];
-			norm_r = sums[2];
+			const auto sums = irs::CosineSums(lhs_data, rhs_data, count);
+			distance = sums.dot;
+			norm_l = sums.norm_x;
+			norm_r = sums.norm_y;
 		} else {
 			DUCKDB_REASSOCIATE_LOOP
 			for (idx_t i = 0; i < count; i++) {

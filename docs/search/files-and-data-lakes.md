@@ -39,7 +39,7 @@ The same applies to data that lives in another **database** rather than in files
 | CSV | `read_csv` / `read_csv_auto` | Byte-offset PK; full reader-option support |
 | JSON / NDJSON | `read_json` / `read_ndjson` (`*_auto`) | Byte-offset PK |
 | Arrow IPC | `read_arrow` | File or stream format; single file or glob; `file_row_number` PK |
-| Avro | `read_avro` | Single file or glob; block-position PK |
+| Avro | `read_avro` | Single file or glob; `file_row_number` PK |
 | Iceberg | Catalog table via [`CREATE SERVER`](../reference/sql/statements/create-server.md) (recommended) / `iceberg_scan(...)` | Snapshot at build time; name catalog tables in full — see [Referencing the source](./views.md#referencing-the-source) |
 | Attached PostgreSQL | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the remote `ctid`; see [External databases](#external-databases) |
 | Attached ClickHouse | `ATTACH` / [`CREATE SERVER`](../reference/sql/statements/create-server.md) | Keyed on the engine's primary key; see [External databases](#external-databases) |
@@ -154,9 +154,11 @@ An external-data index holds a snapshot of the postings; it does not follow chan
 
 <SqlLogicTest id="search/files-and-data-lakes/example_006" />
 
-Materialized column *values* are read live from the current files, so counts and scores reflect the build-time snapshot while a materialized column reflects the file as it is now (a row removed from the source materializes as `NULL`).
+Materialized column *values* are read live from the current files, so counts and scores reflect the build-time snapshot while a materialized column reflects the file as it is now. A row removed from the source is left out of the result, never returned as `NULL`, and a file rewritten with rows removed shifts the rows after them; see [Materializing real columns](./views.md#materializing-real-columns). Here the last row of the file is removed after the index was built:
 
-The same split applies to an [external database](#external-databases), with one difference: rows are re-fetched **by key**, so a row deleted on the remote since the index was built does not come back as `NULL` — it is simply absent from the result. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
+<SqlLogicTest id="search/views/deleted_source_row" />
+
+The same split applies to an [external database](#external-databases): rows are re-fetched **by key**, so a row deleted on the remote since the index was built is absent from the result, and the rows that remain keep their keys. A query that materializes columns can therefore return fewer rows than a `COUNT(*)` off the same index, or more if several remote rows share one key (see the note on ClickHouse keys above).
 
 ## Use cases
 

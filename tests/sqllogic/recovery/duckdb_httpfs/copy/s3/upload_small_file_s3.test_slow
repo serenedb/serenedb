@@ -29,7 +29,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
+# Keep the upload requests in memory so sdb_logs_parsed can inspect them.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -72,6 +72,7 @@ SELECT * FROM "s3://test-bucket/${__DATABASE__}/multipart/web_page.parquet" LIMI
 statement ok
 COPY web_page TO 's3://test-bucket/${__DATABASE__}/multipart/web_page.csv';
 
+# An empty log would also report zero requests missing SereneDB's advertised User-Agent.
 query
 SELECT count(*) > 0, count(*) FILTER (
     WHERE request.headers['User-Agent'] IS NULL

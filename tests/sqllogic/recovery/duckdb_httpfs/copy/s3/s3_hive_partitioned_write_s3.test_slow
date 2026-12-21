@@ -38,9 +38,11 @@ CREATE SECRET (
     USE_SSL 'false'
 )
 
+# An unusable loopback endpoint tests secret precedence without a public DNS lookup.
 statement ok
 set s3_endpoint='127.0.0.1:1'
 
+# The partition writes need an in-memory log because sdb_logs_parsed cannot read stdout.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -158,7 +160,7 @@ COPY test TO 's3://test-bucket/${__DATABASE__}/partitioned6' (FORMAT PARQUET, PA
 statement error Can't combine PER_THREAD_OUTPUT and PARTITIONED BY for COPY
 COPY test TO 's3://test-bucket/${__DATABASE__}/partitioned6' (FORMAT PARQUET, PARTITION_BY part_col, PER_THREAD_OUTPUT TRUE);
 
-# partitioning csv files is also a thing
+# SereneDB omits CSV headers by default. Each partition needs its value column names on readback.
 statement ok
 COPY test TO 's3://test-bucket/${__DATABASE__}/partitioned7' (FORMAT CSV, HEADER, PARTITION_BY part_col, OVERWRITE_OR_IGNORE TRUE);
 
@@ -171,6 +173,7 @@ SELECT part_col, value_col, value2_col FROM 's3://test-bucket/${__DATABASE__}/pa
 0	2	6
 0	4	8
 
+# An empty log would also report zero requests missing SereneDB's advertised User-Agent.
 query
 SELECT count(*) > 0, count(*) FILTER (
     WHERE request.headers['User-Agent'] IS NULL

@@ -4,6 +4,7 @@ control comparemode duckdb
 control substitution on
 
 
+# The MinIO settings below already cover the endpoint, region and TLS options for the glob.
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -25,6 +26,7 @@ SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 statement ok
 CREATE SECRET s1 (TYPE S3, KEY_ID '${MINIO_ACCESS_KEY}', SECRET '${MINIO_SECRET_KEY}')
 
+# Keep the LIST request in memory so the log can verify SereneDB's advertised User-Agent.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -49,6 +51,7 @@ t	0
 statement ok
 CALL truncate_sdb_logs();
 
+# A caller's User-Agent must take precedence over the default on S3 uploads.
 statement ok
 SET extra_http_headers = MAP {'User-Agent': 'client-test', 'X-Private': 'hidden'};
 
@@ -63,6 +66,7 @@ client-test
 statement ok
 CALL truncate_sdb_logs();
 
+# Header names are case-insensitive. The override must remain visible while X-Private stays hidden.
 statement ok
 SET extra_http_headers = MAP {'user-agent': 'client-test', 'X-Private': 'hidden'};
 

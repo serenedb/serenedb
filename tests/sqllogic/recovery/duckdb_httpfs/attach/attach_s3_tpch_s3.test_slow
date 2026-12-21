@@ -21,6 +21,7 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
+# MinIO's IP endpoint needs the bucket in the path.
 statement ok
 CREATE SECRET (
     TYPE S3,
@@ -33,9 +34,12 @@ CREATE SECRET (
     USE_SSL 'false'
 )
 
+# SereneDB cannot attach a DuckDB file. A read-only catalog snapshot preserves detach and
+# reattach while the eight SF1 tables stay on S3 as Parquet.
 statement ok
 CALL dbgen(sf=1);
 
+# Binding the views can cache small files before the attachment reads them.
 statement ok
 SET enable_external_file_cache = false;
 
@@ -66,6 +70,7 @@ mkdir -p "$__TEST_DIR__/tpch" && cp -r "${SDB_DATADIR}/PG_VERSION" "${SDB_DATADI
 statement ok
 COPY (SELECT encode(labelfile) FROM pg_backup_stop()) TO '${__TEST_DIR__}/tpch/backup_label' (FORMAT BLOB);
 
+# The HTTP log must be in memory for sdb_logs_parsed to see the requests.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -80,6 +85,7 @@ SELECT database_name, readonly FROM sdb_databases() WHERE database_name = curren
 ----
 db	t
 
+# The loop bound is exclusive, so 10 includes query 9.
 loop i 1 10
 
 query
@@ -110,6 +116,8 @@ ATTACH '${__TEST_DIR__}/tpch' AS db (TYPE serenedb, READ_ONLY, DATABASE '${__DAT
 statement ok
 USE db;
 
+# Require a GET for every table so an empty log cannot pass the User-Agent check.
+# SereneDB advertises its own agent, and a version suffix can vary for the same object.
 query
 SELECT count(DISTINCT split_part(request.url, '?', 1)) FILTER (WHERE request.type = 'GET'),
        count(*) FILTER (

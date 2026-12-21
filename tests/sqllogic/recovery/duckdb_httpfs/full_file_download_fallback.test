@@ -3,21 +3,25 @@ control comparemode duckdb
 
 control substitution on
 
+# This recovery test runs only on SereneDB, which supports the insertion order setting.
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The range probe is only visible to sdb_logs_parsed with in-memory logging.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
 statement ok
 CALL dbgen(sf=1);
 
+# The reader expects a header. Without one it would discard the first data row.
 statement ok
 COPY lineitem TO '${__TEST_DIR__}/lineitem.csv' (FORMAT CSV, HEADER true);
 
 statement ok
 DROP TABLE lineitem;
 
+# The runner supplies no Python HTTP server. This local server ignores Range, forcing a full download.
 system async ok
 cd '$__TEST_DIR__' && python3 - <<'PY'
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
@@ -74,6 +78,7 @@ WHERE request.type='GET' AND request.headers['Range'] IS NOT NULL;
 ----
 0
 
+# The two DECIMAL inputs give four fractional digits in the SF1 reference revenue.
 query
 PRAGMA tpch(6);
 ----
@@ -87,6 +92,7 @@ WHERE request.type='GET' AND request.headers['Range'] IS NOT NULL;
 ----
 1
 
+# Require actual requests with SereneDB's advertised User-Agent so an empty log cannot pass.
 query
 SELECT count(*) > 0, count(*) FILTER (
     WHERE request.headers['User-Agent'] IS NULL
@@ -103,6 +109,7 @@ SET auto_fallback_to_full_download=false;
 statement ok
 SET enable_external_file_cache=false;
 
+# With fallback off, the full response must trigger the range length error.
 statement error
 PRAGMA tpch(6);
 ----

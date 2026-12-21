@@ -234,9 +234,6 @@ template <class FORM, class ARCH, class T>
 
 template <class FORM, class ARCH, class T>
 [[gnu::always_inline]] inline char *WriteFloat(T value, char *out) {
-	if constexpr (std::is_same_v<FORM, NumberText::Json> && std::is_same_v<T, float>) {
-		return WriteFloat<FORM, ARCH, double>(static_cast<double>(value), out);
-	}
 	using TRAITS = Traits<T>;
 	using FMT_TRAITS = fmt::zmij::detail::float_traits<T>;
 	using LAYOUT = Layout<FORM, T>;

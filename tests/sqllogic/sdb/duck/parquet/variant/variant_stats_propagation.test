@@ -18,7 +18,7 @@ SELECT stats(var::TIMESTAMP_NS).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-
 query
 SELECT stats(var::FLOAT).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_float_negative.parquet';
 ----
--10.109999656677246
+-10.11
 
 query
 SELECT stats(var::BIGINT).min FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/variant_shredded_int64_negative.parquet';

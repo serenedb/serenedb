@@ -377,7 +377,7 @@ struct FloatText : Unprepared<T> {
 			if constexpr (IS_POSTGRES<FORM>) {
 				return NumberText::WriteFloat<NumberText::Postgres>(value, out);
 			} else if constexpr (IS_JSON<FORM>) {
-				return NumberText::WriteFloat<NumberText::Json>(static_cast<double>(value), out);
+				return NumberText::WriteFloat<NumberText::Json>(value, out);
 			} else {
 				return NumberText::WriteFloat<NumberText::DuckDB>(value, out);
 			}

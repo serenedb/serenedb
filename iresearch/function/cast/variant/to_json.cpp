@@ -119,7 +119,7 @@ struct JSONConverterBase {
 	}
 
 	static void VisitFloat(float val, VariantJSONWriter &json) {
-		json.Writer().Double(val);
+		WriteScalar(LogicalType::FLOAT, val, json);
 	}
 
 	static void VisitDouble(double val, VariantJSONWriter &json) {

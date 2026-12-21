@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
-
 show-column-names false
 
 onlyif duckdb
@@ -8,9 +6,9 @@ LOAD spatial
 
 # Test empty collection
 query
-SElECT ST_Collect([]);
+SELECT ST_AsText(ST_CollectionExtract(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY')));
 ----
-010700000000000000
+GEOMETRYCOLLECTION EMPTY
 
 query
 SELECT ST_AsText(ST_CollectionExtract(ST_GeomFromText('GEOMETRYCOLLECTION( POINT(0 0), LINESTRING(1 1, 2 2) )')));
@@ -84,8 +82,8 @@ INSERT INTO collections VALUES (ST_GeomFromText('MULTIPOINT(1 1)')),
 	(ST_GeomFromText('POLYGON((1 1, 2 2, 3 3, 1 1))')),
 	(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'))
 
-query rowsort
-SELECT ST_AsText(ST_CollectionExtract(geom, 1)) FROM collections;
+query
+SELECT ST_AsText(ST_CollectionExtract(geom, 1)) FROM collections ORDER BY 1;
 ----
 MULTIPOINT (0 0)
 MULTIPOINT (1 1)
@@ -96,8 +94,8 @@ POINT (1 1)
 POINT EMPTY
 POINT EMPTY
 
-query rowsort
-SELECT ST_AsText(ST_CollectionExtract(geom, 2)) FROM collections;
+query
+SELECT ST_AsText(ST_CollectionExtract(geom, 2)) FROM collections ORDER BY 1;
 ----
 LINESTRING (1 1, 2 2)
 LINESTRING EMPTY
@@ -108,8 +106,8 @@ MULTILINESTRING EMPTY
 MULTILINESTRING EMPTY
 MULTILINESTRING EMPTY
 
-query rowsort
-SELECT ST_AsText(ST_CollectionExtract(geom, 3)) FROM collections;
+query
+SELECT ST_AsText(ST_CollectionExtract(geom, 3)) FROM collections ORDER BY 1;
 ----
 MULTIPOLYGON (((1 1, 2 2, 3 3, 1 1)))
 MULTIPOLYGON (((1 1, 2 2, 3 3, 1 1)))
@@ -120,8 +118,8 @@ POLYGON ((1 1, 2 2, 3 3, 1 1))
 POLYGON EMPTY
 POLYGON EMPTY
 
-query rowsort
-SELECT ST_AsText(ST_CollectionExtract(geom)) FROM collections;
+query
+SELECT ST_AsText(ST_CollectionExtract(geom)) FROM collections ORDER BY 1;
 ----
 GEOMETRYCOLLECTION EMPTY
 LINESTRING (1 1, 2 2)

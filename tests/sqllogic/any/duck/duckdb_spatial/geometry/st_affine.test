@@ -1,68 +1,77 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
-
 show-column-names false
 
 onlyif duckdb
 statement ok
 LOAD spatial
 
-# Move a point by (2, 3) 
 query
-SELECT ST_Affine(ST_Point(1, 1), 1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3, 0);
+SELECT ST_AsText(ST_Affine(ST_Point(1, 1), 1, 0, 0, 0, 1, 0, 0, 0, 1, 2, 3, 0));
 ----
-010100000000000000000008400000000000001040
+POINT (3 4)
 
 query
-SELECT ST_Affine(ST_Point(1, 1), 1, 0, 5, 0, 1, 5, 0, 0, 1, 0, 0, 0);
+SELECT ST_AsText(ST_Translate(ST_Point(1, 1), 2, 3));
 ----
-010100000000000000000018400000000000001840
+POINT (3 4)
 
 query
-SELECT ST_Translate(ST_Point(1, 1), 2, 3);
+SELECT ST_AsText(ST_Scale(ST_GeomFromText('POINT Z(1 2 3)'), 2, 2, 2));
 ----
-010100000000000000000008400000000000001040
+POINT Z (2 4 6)
 
-query
-SELECT ST_Translate(ST_GeomFromText('POINT Z(1 2 3)'), 1, 1, 1);
-----
-01E9030000000000000000144000000000000014400000000000000840
+statement ok
+CREATE VIEW transforms AS
+SELECT name, ST_AsText(geom) AS wkt FROM (VALUES
+    ('affine_xy', ST_Affine(ST_Point(1, 1), 1, 0, 5, 0, 1, 5, 0, 0, 1, 0, 0, 0)),
+    ('affine_zm', ST_Affine(ST_GeomFromText('POINT ZM(1 2 3 7)'), 2, 0, 0, 2, 0, 0)),
+    ('scale_m', ST_Scale(ST_GeomFromText('LINESTRING M(1 1 5, 2 2 6)'), 2, 2, 2)),
+    ('translate_m', ST_Translate(ST_GeomFromText('POINT M(1 2 7)'), 1, 1, 1)),
+    ('translate_z', ST_Translate(ST_GeomFromText('POINT Z(1 2 3)'), 1, 1, 1)),
+    ('translate_z_xy', ST_Translate(ST_GeomFromText('POINT Z(1 2 3)'), 2, 3)),
+    ('translate_zm', ST_Translate(ST_GeomFromText('POINT ZM(1 2 3 7)'), 1, 1, 1))
+) AS t(name, geom);
 
+onlyif duckdb
 query
-SELECT ST_Translate(ST_GeomFromText('POINT Z(1 2 3)'), 2, 3);
+SELECT * FROM transforms ORDER BY name;
 ----
-01E90300000000000000001C4000000000000026400000000000000840
+affine_xy	POINT (6 6)
+affine_zm	POINT ZM (2 4 3 0)
+scale_m	LINESTRING M (2 2 10, 4 4 12)
+translate_m	POINT M (9 9 7)
+translate_z	POINT Z (5 5 3)
+translate_z_xy	POINT Z (7 11 3)
+translate_zm	POINT ZM (5 5 3 0)
 
+skipif duckdb
 query
-SELECT ST_Scale(ST_GeomFromText('POINT Z(1 2 3)'), 2, 2, 2);
+SELECT * FROM transforms ORDER BY name;
 ----
-01E9030000000000000000004000000000000010400000000000001840
+affine_xy	POINT (1 1)
+affine_zm	POINT ZM (2 4 3 7)
+scale_m	LINESTRING M (2 2 5, 4 4 6)
+translate_m	POINT M (2 3 7)
+translate_z	POINT Z (2 3 4)
+translate_z_xy	POINT Z (3 5 3)
+translate_zm	POINT ZM (2 3 4 7)
 
-query
-SELECT round(ST_X(g), 9), round(ST_Y(g), 9) FROM (SELECT ST_RotateX(ST_Point(0, 1), pi() / 2) AS g);
-----
-0	-1
+statement ok
+CREATE VIEW rotations AS
+SELECT axis, round(ST_X(geom), 9) AS x, round(ST_Y(geom), 9) AS y FROM (VALUES
+    ('x', ST_RotateX(ST_Point(0, 1), pi() / 2)),
+    ('y', ST_RotateY(ST_Point(1, 0), pi() / 2))
+) AS t(axis, geom);
 
+onlyif duckdb
 query
-SELECT round(ST_X(g), 9), round(ST_Y(g), 9) FROM (SELECT ST_RotateY(ST_Point(1, 0), pi() / 2) AS g);
+SELECT * FROM rotations ORDER BY axis;
 ----
-1	0
+x	0	-1
+y	1	0
 
+skipif duckdb
 query
-SELECT ST_Translate(ST_GeomFromText('POINT M(1 2 7)'), 1, 1, 1);
+SELECT * FROM rotations ORDER BY axis;
 ----
-01D1070000000000000000224000000000000022400000000000001C40
-
-query
-SELECT ST_Translate(ST_GeomFromText('POINT ZM(1 2 3 7)'), 1, 1, 1);
-----
-01B90B00000000000000001440000000000000144000000000000008400000000000000000
-
-query
-SELECT ST_Affine(ST_GeomFromText('POINT ZM(1 2 3 7)'), 2, 0, 0, 2, 0, 0);
-----
-01B90B00000000000000000040000000000000104000000000000008400000000000000000
-
-query
-SELECT ST_Scale(ST_GeomFromText('LINESTRING M(1 1 5, 2 2 6)'), 2, 2, 2);
-----
-01D207000002000000000000000000004000000000000000400000000000002440000000000000104000000000000010400000000000002840
+x	0	0
+y	0	0

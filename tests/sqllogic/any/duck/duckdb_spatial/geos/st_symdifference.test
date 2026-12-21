@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
-
 show-column-names false
 
 onlyif duckdb
@@ -9,12 +7,12 @@ LOAD spatial
 # Standard test
 
 query
-SELECT ST_AsText(ST_SymDifference(
+SELECT ST_Equals(ST_SymDifference(
     ST_GeomFromText('POLYGON((0 0, 2 0, 2 2, 0 2, 0 0))'),
     ST_GeomFromText('POLYGON((1 1, 3 1, 3 3, 1 3, 1 1))')
-));
+), ST_GeomFromText('MULTIPOLYGON (((0 0, 0 2, 1 2, 1 1, 2 1, 2 0, 0 0)), ((1 3, 3 3, 3 1, 2 1, 2 2, 1 2, 1 3)))'));
 ----
-MULTIPOLYGON (((0 0, 0 2, 1 2, 1 1, 2 1, 2 0, 0 0)), ((1 3, 3 3, 3 1, 2 1, 2 2, 1 2, 1 3)))
+t
 
 query
 SELECT ST_AsText(ST_Normalize(ST_SymDifference(

@@ -68,6 +68,9 @@ void BetweenFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 
 #if !DUCKDB_SMALLER_BINARY(between_select)
 struct BothInclusiveBetweenOperator {
+	static constexpr bool LOWER_INCLUSIVE = true;
+	static constexpr bool UPPER_INCLUSIVE = true;
+
 	template <class T>
 	static inline bool Operation(T input, T lower, T upper) {
 		return GreaterThanEquals::Operation<T>(input, lower) && LessThanEquals::Operation<T>(input, upper);
@@ -75,6 +78,9 @@ struct BothInclusiveBetweenOperator {
 };
 
 struct LowerInclusiveBetweenOperator {
+	static constexpr bool LOWER_INCLUSIVE = true;
+	static constexpr bool UPPER_INCLUSIVE = false;
+
 	template <class T>
 	static inline bool Operation(T input, T lower, T upper) {
 		return GreaterThanEquals::Operation<T>(input, lower) && LessThan::Operation<T>(input, upper);
@@ -82,6 +88,9 @@ struct LowerInclusiveBetweenOperator {
 };
 
 struct UpperInclusiveBetweenOperator {
+	static constexpr bool LOWER_INCLUSIVE = false;
+	static constexpr bool UPPER_INCLUSIVE = true;
+
 	template <class T>
 	static inline bool Operation(T input, T lower, T upper) {
 		return GreaterThan::Operation<T>(input, lower) && LessThanEquals::Operation<T>(input, upper);
@@ -89,11 +98,40 @@ struct UpperInclusiveBetweenOperator {
 };
 
 struct ExclusiveBetweenOperator {
+	static constexpr bool LOWER_INCLUSIVE = false;
+	static constexpr bool UPPER_INCLUSIVE = false;
+
 	template <class T>
 	static inline bool Operation(T input, T lower, T upper) {
 		return GreaterThan::Operation<T>(input, lower) && LessThan::Operation<T>(input, upper);
 	}
 };
+
+template <class OP>
+static idx_t BetweenSelectComparisons(const Vector &input, const Vector &lower, const Vector &upper,
+                                      optional_ptr<const SelectionVector> sel, idx_t count,
+                                      optional_ptr<SelectionVector> true_sel, optional_ptr<SelectionVector> false_sel) {
+	SelectionVector lower_true(STANDARD_VECTOR_SIZE);
+	SelectionVector lower_false(STANDARD_VECTOR_SIZE);
+	const auto lower_count = OP::LOWER_INCLUSIVE
+	                             ? VectorOperations::GreaterThanEquals(input, lower, sel, count, &lower_true, &lower_false)
+	                             : VectorOperations::GreaterThan(input, lower, sel, count, &lower_true, &lower_false);
+	SelectionVector upper_false(STANDARD_VECTOR_SIZE);
+	const auto true_count =
+	    OP::UPPER_INCLUSIVE
+	        ? VectorOperations::LessThanEquals(input, upper, &lower_true, lower_count, true_sel, &upper_false)
+	        : VectorOperations::LessThan(input, upper, &lower_true, lower_count, true_sel, &upper_false);
+	if (false_sel) {
+		idx_t false_count = 0;
+		for (idx_t i = 0; i < count - lower_count; i++) {
+			false_sel->set_index(false_count++, lower_false.get_index(i));
+		}
+		for (idx_t i = 0; i < lower_count - true_count; i++) {
+			false_sel->set_index(false_count++, upper_false.get_index(i));
+		}
+	}
+	return true_count;
+}
 
 template <class OP>
 static idx_t BetweenLoopTypeSwitch(const Vector &input, const Vector &lower, const Vector &upper,
@@ -143,8 +181,7 @@ static idx_t BetweenLoopTypeSwitch(const Vector &input, const Vector &lower, con
 		return TernaryExecutor::Select<interval_t, interval_t, interval_t, OP>(input, lower, upper, sel, count,
 		                                                                       true_sel, false_sel);
 	default:
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-		                ERR_MSG("Invalid Type [", input.GetType().ToString(), "]: Invalid type for BETWEEN"));
+		return BetweenSelectComparisons<OP>(input, lower, upper, sel, count, true_sel, false_sel);
 	}
 }
 

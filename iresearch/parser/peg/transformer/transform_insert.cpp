@@ -9,7 +9,7 @@ namespace duckdb {
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
     PEGTransformer &transformer, std::optional<CommonTableExpressionMap> with_clause,
     const std::optional<OnConflictAction> &or_action, std::unique_ptr<BaseTableRef> insert_target,
-    const std::optional<InsertColumnOrder> &by_name_or_position, const std::optional<std::vector<std::string>> &insert_column_list,
+    const std::optional<InsertColumnOrder> &by_name_or_position, const std::optional<std::vector<InsertTargetColumn>> &insert_target_columns,
     const std::optional<bool> &overriding_clause, InsertValues insert_values,
     std::optional<std::unique_ptr<OnConflictInfo>> on_conflict_clause,
     std::optional<std::vector<std::unique_ptr<ParsedExpression>>> returning_clause) {
@@ -19,9 +19,13 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
 		node.cte_map = std::move(*with_clause);
 	}
 	node.qualified_name = insert_target->GetQualifiedName();
+	node.table_location = insert_target->query_location;
 	node.column_order = by_name_or_position ? *by_name_or_position : InsertColumnOrder::INSERT_BY_POSITION;
-	if (insert_column_list) {
-		node.columns = StringsToIdentifiers(*insert_column_list);
+	if (insert_target_columns) {
+		for (auto &column : *insert_target_columns) {
+			node.columns.push_back(column.name);
+			node.column_locations.push_back(column.location);
+		}
 	}
 	if (!node.columns.empty() && insert_values.default_values) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
@@ -158,6 +162,18 @@ InsertColumnOrder PEGTransformerFactory::TransformInsertByPosition(PEGTransforme
 std::vector<std::string> PEGTransformerFactory::TransformInsertColumnList(PEGTransformer &transformer,
                                                                 const std::vector<std::string> &column_list) {
 	return column_list;
+}
+
+std::vector<InsertTargetColumn>
+PEGTransformerFactory::TransformInsertTargetColumns(PEGTransformer &transformer,
+                                                    const std::vector<InsertTargetColumn> &insert_target_column) {
+	return insert_target_column;
+}
+
+InsertTargetColumn PEGTransformerFactory::TransformInsertTargetColumn(PEGTransformer &transformer,
+                                                                      const Identifier &col_id,
+                                                                      optional_idx query_location) {
+	return {col_id, query_location};
 }
 
 std::vector<std::string> PEGTransformerFactory::TransformColumnList(PEGTransformer &transformer,

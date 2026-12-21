@@ -25,3 +25,13 @@ EXPLAIN (FORMAT compact) SELECT 1;
 QUERY PLAN
 PROJECTION (est=1) Projections: 1
   DUMMY_SCAN
+
+query
+EXPLAIN (ANALYZE false, FORMAT compact) SELECT 1;
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: 1
+  DUMMY_SCAN
+
+statement ok
+EXPLAIN (ANALYZE 'x') SELECT 1;

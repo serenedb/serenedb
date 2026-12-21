@@ -23,10 +23,6 @@ PEGTransformerFactory::TransformExecuteStatement(PEGTransformer &transformer, co
 	auto &arguments = *table_function_arguments;
 	for (idx_t i = 0; i < arguments.size(); i++) {
 		auto &arg = arguments[i];
-		if (!arguments[i].GetExpression().IsScalar()) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-			                ERR_MSG("Only scalar parameters, named parameters or NULL supported for EXECUTE"));
-		}
 		if (!arguments[i].GetName().empty() && param_idx != 0) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 			                ERR_MSG("Mixing named parameters and positional parameters is not supported yet"));

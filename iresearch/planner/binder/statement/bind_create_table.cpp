@@ -964,14 +964,6 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::
 		ThrowDeferredReferencedKey();
 	}
 	// no match found! examine why
-	if (!found_constraint) {
-		// no unique constraint or primary key
-		const auto search_term = find_primary_key ? "primary key" : "primary key or unique constraint";
-		THROW_SQL_ERROR(ERR_CODE(find_primary_key ? ERRCODE_UNDEFINED_OBJECT : ERRCODE_INVALID_FOREIGN_KEY),
-		                ERR_MSG("Failed to create foreign key: there is no ", search_term, " for referenced table ",
-		                        SQLQuotedIdentifier::ToString(fk.info.table)));
-	}
-	// check if all the columns exist
 	for (auto &name : fk.pk_columns) {
 		bool found = columns.ColumnExists(name);
 		if (!found) {
@@ -980,6 +972,12 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::
 			                        SQLQuotedIdentifier::ToString(fk.info.table), " does not have a column named ",
 			                        SQLQuotedIdentifier::ToString(name)));
 		}
+	}
+	if (!found_constraint) {
+		const auto search_term = find_primary_key ? "primary key" : "primary key or unique constraint";
+		THROW_SQL_ERROR(ERR_CODE(find_primary_key ? ERRCODE_UNDEFINED_OBJECT : ERRCODE_INVALID_FOREIGN_KEY),
+		                ERR_MSG("Failed to create foreign key: there is no ", search_term, " for referenced table ",
+		                        SQLQuotedIdentifier::ToString(fk.info.table)));
 	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
 	                ERR_MSG("Failed to create foreign key: referenced table ",

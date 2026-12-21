@@ -152,6 +152,16 @@ optional_ptr<CatalogEntry> Catalog::CreateSchema(ClientContext &context, CreateS
 	return CreateSchema(GetCatalogTransaction(context), info);
 }
 
+void Catalog::NoticeSkippedCreate(ClientContext &context, const CreateInfo &info, optional_ptr<CatalogEntry> created,
+                                  const Identifier &name) {
+	if (created || info.on_conflict != OnCreateConflict::IGNORE_ON_CONFLICT) {
+		return;
+	}
+	context.NoticeUser(CatalogTypeDuplicateCode(info.type), absl::StrCat(CatalogTypeToNoun(info.type), " \"",
+	                                                                     name.GetIdentifierName(),
+	                                                                     "\" already exists, skipping"));
+}
+
 CatalogTransaction Catalog::GetCatalogTransaction(ClientContext &context) {
 	return CatalogTransaction(*this, context);
 }

@@ -1,0 +1,87 @@
+statement ok
+CREATE ROLE gria_r1;
+
+
+statement ok
+CREATE ROLE gria_r2;
+
+
+statement ok
+CREATE ROLE gria_r3;
+
+
+statement ok
+CREATE ROLE gria_r5;
+
+
+statement ok
+GRANT gria_r1 TO gria_r2 WITH ADMIN OPTION;
+
+
+statement ok
+GRANT gria_r2 TO gria_r3;
+
+
+statement ok
+REVOKE INHERIT OPTION FOR gria_r2 FROM gria_r3;
+
+
+statement ok
+SET ROLE gria_r3;
+
+
+statement error (42501)
+GRANT gria_r1 TO gria_r5;
+----
+db error: ERROR: permission denied to grant role "gria_r1"
+DETAIL: Only roles with the ADMIN option on role "gria_r1" may grant this role.
+
+
+statement error (42501)
+REVOKE gria_r1 FROM gria_r5;
+----
+db error: ERROR: permission denied to revoke role "gria_r1"
+DETAIL: Only roles with the ADMIN option on role "gria_r1" may revoke this role.
+
+
+statement error (42501)
+ALTER GROUP gria_r1 ADD USER gria_r5;
+----
+db error: ERROR: permission denied to alter role
+DETAIL: Only roles with the ADMIN option on role "gria_r1" may add or drop members.
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+GRANT gria_r2 TO gria_r3 WITH INHERIT TRUE;
+
+
+statement ok
+SET ROLE gria_r3;
+
+
+statement ok
+GRANT gria_r1 TO gria_r5;
+
+
+statement ok
+RESET ROLE;
+
+
+statement ok
+DROP ROLE gria_r5;
+
+
+statement ok
+DROP ROLE gria_r3;
+
+
+statement ok
+DROP ROLE gria_r2;
+
+
+statement ok
+DROP ROLE gria_r1;

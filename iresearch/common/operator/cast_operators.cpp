@@ -1913,6 +1913,11 @@ bool TryCastErrorMessage::Operation(string_t input, dtime_t &result, CastParamet
 	const auto parsed = TextParse::WithDuckDBForm(parameters.strict, [&](auto form) {
 		return TextParse::Time<decltype(form)>(input.GetData(), input.GetSize(), result);
 	});
+	if (parsed.failure == TextFailure::DISPLACEMENT) {
+		HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+		                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+		return false;
+	}
 	if (!parsed.Ok()) {
 		HandleCastError::AssignError(
 		    Time::ConversionError(input), parameters,
@@ -1942,6 +1947,11 @@ bool TryCastErrorMessage::Operation(string_t input, dtime_ns_t &result, CastPara
 	const auto parsed = TextParse::WithDuckDBForm(parameters.strict, [&](auto form) {
 		return TextParse::Time<decltype(form)>(input.GetData(), input.GetSize(), result);
 	});
+	if (parsed.failure == TextFailure::DISPLACEMENT) {
+		HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+		                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+		return false;
+	}
 	if (!parsed.Ok()) {
 		HandleCastError::AssignError(
 		    Time::ConversionError(input), parameters,
@@ -1962,6 +1972,10 @@ template <>
 dtime_ns_t Cast::Operation(string_t input) {
 	dtime_ns_t result;
 	const auto parsed = TextParse::Time<TextForm::DuckDB>(input.GetData(), input.GetSize(), result);
+	if (parsed.failure == TextFailure::DISPLACEMENT) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+		                ERR_MSG(Timestamp::DisplacementError(input.AsView())));
+	}
 	if (!parsed.Ok()) {
 		THROW_SQL_ERROR(
 		    ERR_CODE(parsed.OutOfRange() ? ERRCODE_DATETIME_FIELD_OVERFLOW : ERRCODE_INVALID_DATETIME_FORMAT),
@@ -1975,8 +1989,19 @@ dtime_ns_t Cast::Operation(string_t input) {
 //===--------------------------------------------------------------------===//
 template <>
 bool TryCastErrorMessage::Operation(string_t input, dtime_tz_t &result, CastParameters &parameters) {
-	if (!TryCast::Operation<string_t, dtime_tz_t>(input, result, parameters.strict)) {
-		HandleCastError::AssignError(Time::ConversionError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
+	idx_t pos;
+	bool has_offset;
+	auto failure = TextFailure::SYNTAX;
+	if (!Time::TryConvertTimeTZ(input.GetData(), input.GetSize(), pos, result, has_offset, parameters.strict, nullptr,
+	                            &failure)) {
+		if (failure == TextFailure::DISPLACEMENT) {
+			HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+			                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+		} else {
+			HandleCastError::AssignError(Time::ConversionError(input), parameters,
+			                             failure == TextFailure::RANGE ? ERRCODE_DATETIME_FIELD_OVERFLOW
+			                                                           : ERRCODE_INVALID_DATETIME_FORMAT);
+		}
 		return false;
 	}
 	return true;
@@ -1992,8 +2017,18 @@ bool TryCast::Operation(string_t input, dtime_tz_t &result, bool strict) {
 template <>
 dtime_tz_t Cast::Operation(string_t input) {
 	dtime_tz_t result;
-	if (!TryCast::Operation(input, result, false)) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(Time::ConversionError(input)));
+	idx_t pos;
+	bool has_offset;
+	auto failure = TextFailure::SYNTAX;
+	if (!Time::TryConvertTimeTZ(input.GetData(), input.GetSize(), pos, result, has_offset, false, nullptr,
+	                            &failure)) {
+		if (failure == TextFailure::DISPLACEMENT) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE),
+			                ERR_MSG(Timestamp::DisplacementError(input.AsView())));
+		}
+		THROW_SQL_ERROR(
+		    ERR_CODE(failure == TextFailure::RANGE ? ERRCODE_DATETIME_FIELD_OVERFLOW : ERRCODE_INVALID_DATETIME_FORMAT),
+		    ERR_MSG(Time::ConversionError(input)));
 	}
 	return result;
 }
@@ -2016,6 +2051,10 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_t &result, CastPar
 	case TextFailure::RANGE:
 	case TextFailure::MONTH:
 		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
+		return false;
+	case TextFailure::DISPLACEMENT:
+		HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+		                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
 		return false;
 	default:
 		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
@@ -2040,6 +2079,10 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_t &result, Cast
 	case TimestampCastResult::ERROR_RANGE:
 		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 		break;
+	case TimestampCastResult::ERROR_TZ_DISPLACEMENT:
+		HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+		                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+		break;
 	}
 	return false;
 }
@@ -2060,8 +2103,49 @@ bool TryCastErrorMessage::Operation(string_t input, timestamp_tz_ns_t &result, C
 	case TimestampCastResult::ERROR_RANGE:
 		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
 		break;
+	case TimestampCastResult::ERROR_TZ_DISPLACEMENT:
+		HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+		                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+		break;
 	}
 	return false;
+}
+
+template <class T>
+static bool TryParseTimestampWithError(string_t input, T &result, CastParameters &parameters) {
+	switch (TextParse::WithDuckDBForm(parameters.strict, [&](auto form) {
+		        return TextParse::Timestamp<decltype(form)>(input.GetData(), input.GetSize(), result);
+	        }).failure) {
+	case TextFailure::NONE:
+	case TextFailure::OFFSET:
+		return true;
+	case TextFailure::RANGE:
+	case TextFailure::MONTH:
+		HandleCastError::AssignError(Timestamp::RangeError(input), parameters, ERRCODE_DATETIME_FIELD_OVERFLOW);
+		return false;
+	case TextFailure::DISPLACEMENT:
+		HandleCastError::AssignError(Timestamp::DisplacementError(input.AsView()), parameters,
+		                             ERRCODE_INVALID_TIME_ZONE_DISPLACEMENT_VALUE);
+		return false;
+	default:
+		HandleCastError::AssignError(Timestamp::FormatError(input), parameters, ERRCODE_INVALID_DATETIME_FORMAT);
+		return false;
+	}
+}
+
+template <>
+bool TryCastErrorMessage::Operation(string_t input, timestamp_ns_t &result, CastParameters &parameters) {
+	return TryParseTimestampWithError(input, result, parameters);
+}
+
+template <>
+bool TryCastErrorMessage::Operation(string_t input, timestamp_ms_t &result, CastParameters &parameters) {
+	return TryParseTimestampWithError(input, result, parameters);
+}
+
+template <>
+bool TryCastErrorMessage::Operation(string_t input, timestamp_sec_t &result, CastParameters &parameters) {
+	return TryParseTimestampWithError(input, result, parameters);
 }
 
 static bool TimestampParsed(TimestampCastResult result) {

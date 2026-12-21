@@ -104,6 +104,9 @@ void DecodeCell(irs::pg::DeserializeContext& dctx, duckdb::Vector& vec,
     case TupleColKind::Unchanged:
       break;
   }
+  if (auto error = std::exchange(dctx.failure.error, std::nullopt)) {
+    THROW_SQL_ERROR_FROM_DATA(std::move(*error));
+  }
   if (col.kind == TupleColKind::Binary) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),

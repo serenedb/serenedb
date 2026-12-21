@@ -130,6 +130,7 @@ statement error (23502)
 INSERT INTO chfnn_t (a, c, d) VALUES (1, NULL, 2);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_t.c
+DETAIL: Failing row contains (1, 7, null, 2).
 
 
 connection after_restart
@@ -137,6 +138,7 @@ statement error (23502)
 INSERT INTO chfnn_t (a, c, d) VALUES (1, 2, NULL);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_t.d
+DETAIL: Failing row contains (1, 7, 2, null).
 
 
 connection after_restart
@@ -175,6 +177,7 @@ statement error (23502)
 INSERT INTO chfnn_r VALUES (2, NULL, 21, 31);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_r.w
+DETAIL: Failing row contains (2, null, 21, 31).
 
 
 connection after_restart
@@ -182,6 +185,7 @@ statement error (23502)
 INSERT INTO chfnn_r VALUES (2, 11, NULL, 31);
 ----
 db error: ERROR: NOT NULL constraint failed: chfnn_r.y
+DETAIL: Failing row contains (2, 11, null, 31).
 
 
 connection after_restart

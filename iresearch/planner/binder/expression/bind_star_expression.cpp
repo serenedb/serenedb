@@ -400,7 +400,7 @@ static std::unique_ptr<ParsedExpression> GetCountStarArgument(StarExpression &st
 		return nullptr;
 	}
 	ErrorData error;
-	auto binding = bind_context.GetBinding(star.RelationName(), error);
+	auto binding = bind_context.GetBinding(star.RelationName(), error, star.GetQueryLocation());
 	if (binding) {
 		if (!binding->IsNullExtended()) {
 			return nullptr;

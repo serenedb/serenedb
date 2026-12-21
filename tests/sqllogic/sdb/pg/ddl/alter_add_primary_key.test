@@ -30,6 +30,7 @@ statement error (23502)
 INSERT INTO pk1 VALUES (NULL, 30);
 ----
 db error: ERROR: NOT NULL constraint failed: pk1.i
+DETAIL: Failing row contains (null, 30).
 
 
 # Non-conflicting rows still insert, and earlier data is intact.

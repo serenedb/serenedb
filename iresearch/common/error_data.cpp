@@ -135,6 +135,11 @@ void ErrorData::ConvertErrorToJSON() {
 	field("detail", data.errdetail);
 	field("hint", data.errhint);
 	field("context", data.context);
+	field("schema", data.schema_name);
+	field("table", data.table_name);
+	field("column", data.column_name);
+	field("datatype", data.datatype_name);
+	field("constraint", data.constraint_name);
 	if (data.location.IsValid()) {
 		field("position", absl::StrCat(data.location.offset));
 	}
@@ -153,6 +158,14 @@ void ErrorData::FinalizeError() {
 
 void ErrorData::AddErrorLocation(std::string_view query) {
 	final_message = ConstructFinalMessage(query);
+}
+
+void ErrorData::AddContext(std::string_view line) {
+	if (!error) {
+		return;
+	}
+	error->context = error->context.empty() ? std::string(line) : absl::StrCat(error->context, "\n", line);
+	exception_ptr = nullptr;
 }
 
 void ErrorData::AddQueryLocation(QueryLocation query_location) {

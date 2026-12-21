@@ -182,3 +182,31 @@ SELECT array_length(ARRAY[[1, 2, 3], [4, 5, 6]], 2) AS len2, array_length(ARRAY[
 ----
 len2	len_missing	len0	card_empty
 3	NULL	NULL	0
+
+
+statement ok
+CREATE TABLE array_range_filter (f1 int[]);
+
+
+statement ok
+INSERT INTO array_range_filter VALUES ('{1,2,3}'), ('{1,2,10}'), ('{1,5,3}'), (NULL);
+
+
+query
+SELECT f1 FROM array_range_filter WHERE f1 > '{1,2,3}' AND f1 <= '{1,5,3}' ORDER BY f1;
+----
+f1
+{1,2,10}
+{1,5,3}
+
+
+query
+SELECT f1 FROM array_range_filter WHERE f1 >= '{1,2,3}' AND f1 < '{1,5,3}' ORDER BY f1;
+----
+f1
+{1,2,3}
+{1,2,10}
+
+
+statement ok
+DROP TABLE array_range_filter;

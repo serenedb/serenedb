@@ -53,8 +53,17 @@ COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORC
 <slt:ignore>"force_not_null" expects a column list or * as parameter<slt:ignore>
 
 
-statement error (42703) "force_not_null" expected to find 42, but it was not found in the table
+onlyif duckdb
+statement error "force_not_null" expected to find 42, but it was not found in the table
 COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL 42, NULL 'test');
+
+# DUCKDB_ERROR: "force_not_null" expected to find 42, but it was not found in the table
+skipif duckdb
+statement error (22023)
+COPY test FROM '${TEST_RESOURCES}/duckdb/data/csv/test/force_not_null.csv' (FORCE_NOT_NULL 42, NULL 'test');
+----
+db error: ERROR: "force_not_null" expects a column list or * as parameter
+
 
 # test using a column in FORCE_NOT_NULL that is not set as output, but that is a column of the table
 statement error (42703) "force_not_null" expected to find col_c, but it was not found in the table

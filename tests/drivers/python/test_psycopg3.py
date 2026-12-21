@@ -1062,6 +1062,7 @@ def test_distinct_statistics_on_a_boolean_or_bit_column_warn():
     try:
         with c.cursor() as cur:
             cur.execute("DROP TABLE IF EXISTS distinct_warn")
+            diags.clear()
             cur.execute(
                 "CREATE TABLE distinct_warn "
                 "(id INT PRIMARY KEY, flag BOOLEAN, bits BIT, v BIGINT)"
@@ -1276,11 +1277,12 @@ def test_unenforced_setting_warns_when_its_value_changes():
             cur.execute("SET IntervalStyle = 'sql_standard'")
             cur.execute("SET IntervalStyle = 'postgres'")
             cur.execute("SET client_min_messages = warning")
+            cur.execute("SET lock_timeout = '5s'")
             cur.execute("RESET ALL")
         assert notices == [
             f'parameter "{name}" is accepted for compatibility but is not '
             "enforced by serened"
-            for name in ("client_min_messages", "client_min_messages")
+            for name in ("lock_timeout", "lock_timeout")
         ], notices
     finally:
         c.close()

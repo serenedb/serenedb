@@ -443,19 +443,20 @@ struct TextParse {
 		idx_t pos = 0;
 		int32_t nanos = 0;
 		dtime_t micros;
+		auto failure = TextFailure::SYNTAX;
 		if constexpr (POSTGRES_FORM<FORM>) {
 			dtime_tz_t time;
 			bool has_offset = false;
 			string_t zone;
 			std::optional<timestamp_t> local;
 			if (!duckdb::Time::TryConvertTimeTZ(value, size, pos, time, has_offset, zone, local, true,
-			                                    NANOS ? &nanos : nullptr)) {
-				return Failed(TextFailure::SYNTAX, pos);
+			                                    NANOS ? &nanos : nullptr, &failure)) {
+				return Failed(failure, pos);
 			}
 			micros = time.time();
 		} else if (!duckdb::Time::TryConvertTime(value, size, pos, micros, STRICT_FORM<FORM>,
-		                                         NANOS ? &nanos : nullptr)) {
-			return Failed(TextFailure::SYNTAX, pos);
+		                                         NANOS ? &nanos : nullptr, &failure)) {
+			return Failed(failure, pos);
 		}
 		if constexpr (NANOS) {
 			out = dtime_ns_t(micros.value * Interval::NANOS_PER_MICRO + nanos);
@@ -1286,6 +1287,8 @@ private:
 			return Failed(TextFailure::OFFSET, size);
 		case TimestampCastResult::ERROR_RANGE:
 			return Failed(month_range ? TextFailure::MONTH : TextFailure::RANGE, size);
+		case TimestampCastResult::ERROR_TZ_DISPLACEMENT:
+			return Failed(TextFailure::DISPLACEMENT, size);
 		default:
 			return Failed(TextFailure::SYNTAX, size);
 		}

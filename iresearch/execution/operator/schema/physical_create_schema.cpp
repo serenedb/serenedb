@@ -13,7 +13,7 @@ SourceResultType PhysicalCreateSchema::GetDataInternal(ExecutionContext &context
 	if (catalog.IsSystemCatalog()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("Cannot create schema in system catalog"));
 	}
-	catalog.CreateSchema(context.client, *info);
+	Catalog::NoticeSkippedCreate(context.client, *info, catalog.CreateSchema(context.client, *info), info->SchemaName());
 
 	return SourceResultType::FINISHED;
 }

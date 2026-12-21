@@ -115,6 +115,7 @@ statement error (23502)
 INSERT INTO mop_applications (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: mop_applications.id
+DETAIL: Failing row contains (null, after).
 
 
 statement count 1

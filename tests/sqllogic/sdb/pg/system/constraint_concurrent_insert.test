@@ -71,6 +71,7 @@ statement error (23514)
 INSERT INTO cci VALUES (-1, 4)
 ----
 db error: ERROR: CHECK constraint failed on table "cci" with expression CHECK((a > 0))
+DETAIL: Failing row contains (-1, 4).
 
 
 connection s2

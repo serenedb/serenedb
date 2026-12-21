@@ -26,8 +26,11 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 	auto alias_index = entry->second;
 	// Simple way to prevent circular aliasing (`SELECT alias.y as x, alias.x as y;`)
 	if (alias_index >= node.bound_column_count) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(StringUtil::Format("Column %s referenced that exists in the SELECT clause - but this column "
-		                      "cannot be referenced before it is defined", colref.ColumnNames().back())));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(alias_name),
+		                        " referenced that exists in the SELECT clause - but this column cannot be referenced "
+		                        "before it is defined"),
+		                CURSOR_POS(colref.GetQueryLocation()));
 	}
 
 	if (depth == 0 && node.lateral_aliases_by_value && !inside_window && !inside_aggregate &&

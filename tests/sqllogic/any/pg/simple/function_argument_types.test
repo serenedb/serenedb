@@ -110,20 +110,11 @@ SELECT array_remove(true, true);
 db error: ERROR: Invalid LIST argument during lambda function binding!
 
 
-onlyif postgres
 query
 SELECT current_schemas('true') = current_schemas(true) AS same;
 ----
 same
 t
-
-
-skipif postgres
-statement error (42804)
-SELECT current_schemas('true') = current_schemas(true) AS same;
-----
-db error: ERROR: current_schemas requires a boolean input
-
 
 onlyif postgres
 statement error (22P02)
@@ -133,10 +124,10 @@ db error: ERROR: invalid input syntax for type boolean: "maybe"
 
 
 skipif postgres
-statement error (42804)
+statement error (22P02)
 SELECT current_schemas('maybe');
 ----
-db error: ERROR: current_schemas requires a boolean input
+db error: ERROR: Could not convert string 'maybe' to BOOL
 
 
 statement ok

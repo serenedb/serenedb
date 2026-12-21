@@ -373,7 +373,17 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterIndexStmt(PEGTra
 		auto &set_info = alter_index_alter->Cast<SetTableOptionsInfo>();
 		case_insensitive_map_t<Value> options;
 		for (auto &option : set_info.table_options) {
-			options.emplace(option.first, option.second->Cast<ConstantExpression>().GetLiteral().ToValue());
+			auto &value = *option.second;
+			if (value.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+			    !value.Cast<ColumnRefExpression>().IsQualified()) {
+				options.emplace(option.first,
+				                Value(value.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName()));
+				continue;
+			}
+			if (value.GetExpressionClass() != ExpressionClass::CONSTANT) {
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Alter index option must be a constant value"));
+			}
+			options.emplace(option.first, value.Cast<ConstantExpression>().GetLiteral().ToValue());
 		}
 		return std::make_unique<SetIndexOptionsInfo>(data, std::move(options));
 	}

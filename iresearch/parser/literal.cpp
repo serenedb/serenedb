@@ -298,22 +298,28 @@ Literal Literal::String(std::string text) {
 	return Literal(LiteralKind::STRING, std::move(text));
 }
 
-Literal Literal::Hex(std::string text) {
+Literal Literal::Hex(std::string text, QueryLocation location) {
 	if (text.size() % 2 != 0) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Hex string literal must have an even number of hex digits"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Hex string literal must have an even number of hex digits"), CURSOR_POS(location));
 	}
-	for (auto c : text) {
+	for (auto &c : text) {
 		if (!absl::ascii_isxdigit(c)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(StringUtil::Format("Hex string literal contains a non-hexadecimal character '%c'", c)));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Hex string literal contains a non-hexadecimal character '", std::string_view(&c, 1),
+			                        "'"),
+			                CURSOR_POS(location));
 		}
 	}
 	return Literal(LiteralKind::HEX, std::move(text));
 }
 
-Literal Literal::Bit(std::string text) {
+Literal Literal::Bit(std::string text, QueryLocation location) {
 	for (auto c : text) {
 		if (c != '0' && c != '1') {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(StringUtil::Format("Bit string literal contains a non-binary character '%c'", c)));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Bit string literal contains a non-binary character '", std::string_view(&c, 1), "'"),
+			                CURSOR_POS(location));
 		}
 	}
 	return Literal(LiteralKind::BIT, std::move(text));

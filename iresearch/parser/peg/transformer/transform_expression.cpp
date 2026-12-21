@@ -2072,9 +2072,13 @@ static int64_t TransformParameterNumber(ParseResult &parse_result, const char *s
 		overflow |= __builtin_mul_overflow(param_number, 10, &param_number) ||
 		            __builtin_add_overflow(param_number, c - '0', &param_number);
 	}
-	if (overflow || param_number <= 0) {
-		THROW_SQL_ERROR(ERR_CODE(overflow ? ERRCODE_SYNTAX_ERROR : ERRCODE_UNDEFINED_PARAMETER),
-		                ERR_MSG("Parameter numbers must be greater than 0"));
+	if (overflow || param_number > NumericLimits<int32_t>::Maximum()) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("parameter number too large at or near \"", sigil, text, "\""),
+		                CURSOR_POS(parse_result.GetLocation()));
+	}
+	if (param_number <= 0) {
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("Parameter numbers must be greater than 0"));
 	}
 	return param_number;
 }
@@ -2484,7 +2488,9 @@ QualifiedColumnName PEGTransformerFactory::TransformExcludeColumnName(PEGTransfo
 void PEGTransformerFactory::InitializeOverClauseTrampoline(PEGTransformer &transformer,
                                                            GeneratedTransformProcess &process) {
 	if (transformer.in_window_definition) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("window functions are not allowed in window definitions"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("window functions are not allowed in window definitions"),
+		                CURSOR_POS(process.parse_result.location));
 	}
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();
 	transformer.in_window_definition = true;

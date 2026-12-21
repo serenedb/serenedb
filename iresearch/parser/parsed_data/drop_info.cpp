@@ -15,6 +15,7 @@ DropInfo::DropInfo(const DropInfo &info)
     : ParseInfo(info.info_type), RoutineReference(info), type(info.type), if_not_found(info.if_not_found),
       cascade(info.cascade), allow_drop_internal(info.allow_drop_internal), is_procedure(info.is_procedure),
       is_routine(info.is_routine), is_macro(info.is_macro), is_domain(info.is_domain), objects(info.objects),
+      skipped(info.skipped),
       extra_drop_info(info.extra_drop_info ? info.extra_drop_info->Copy() : nullptr),
       qualified_name(info.qualified_name) {
 }

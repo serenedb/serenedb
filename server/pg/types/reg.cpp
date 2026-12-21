@@ -66,8 +66,7 @@ bool TextToReg(duckdb::Vector& source, duckdb::Vector& result,
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int64_t>(
     source, result, count,
     [&](duckdb::string_t text) -> std::optional<int64_t> {
-      if (const auto oid = RegIn(session, Kind, text.AsView(),
-                                 params.error_message ? &error : nullptr)) {
+      if (const auto oid = RegIn(session, Kind, text.AsView(), &error)) {
         return static_cast<int64_t>(*oid);
       }
       InputError(std::move(error), params);

@@ -72,6 +72,7 @@ public:
 
 	DUCKDB_API void FinalizeError();
 	DUCKDB_API void AddErrorLocation(std::string_view query);
+	DUCKDB_API void AddContext(std::string_view line);
 	DUCKDB_API void ConvertErrorToJSON();
 
 	DUCKDB_API void AddQueryLocation(QueryLocation query_location);

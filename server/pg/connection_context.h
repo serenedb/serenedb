@@ -195,6 +195,8 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   bool HasNotices() const { return _notices.load(std::memory_order_relaxed); }
 
+  bool SendsNotice(irs::pg::NoticeLevel level);
+
   template<typename Fn>
   void ConsumeNotices(Fn&& fn) {
     auto* node = _notices.exchange(nullptr, std::memory_order_acquire);

@@ -366,8 +366,11 @@ DateCastResult Date::TryConvertDate(const char *buf, idx_t len, idx_t &pos, date
 		return DateCastResult::ERROR_INCORRECT_FORMAT;
 	}
 	if (era_bc || bc) {
-		if (yearneg || year == 0) {
+		if (yearneg) {
 			return DateCastResult::ERROR_INCORRECT_FORMAT;
+		}
+		if (year == 0) {
+			return DateCastResult::ERROR_RANGE;
 		}
 		year = -year + 1;
 	}

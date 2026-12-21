@@ -41,8 +41,7 @@ public:
 		hugeint_t result;
 		if (!TryConvert(value, result)) { // LCOV_EXCL_START
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-			                ERR_MSG("Type ", magic_enum::enum_name(GetTypeId<T>()), " with value ",
-			                        std::to_string(double(value)),
+			                ERR_MSG("Type ", magic_enum::enum_name(GetTypeId<T>()), " with value ", double(value),
 			                        " can't be cast because the value is out of range for the destination type ",
 			                        magic_enum::enum_name(GetTypeId<hugeint_t>())));
 		} // LCOV_EXCL_STOP

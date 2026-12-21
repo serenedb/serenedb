@@ -286,8 +286,7 @@ SELECT length(string_agg(repeat('x', 1000), '')) AS total_length
 FROM range(300000);
 ----
 db error: ERROR: failed to allocate data of size <slt:ignore>
-
-Possible solutions:
+HINT: Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
 * Increasing the memory limit (SET memory_limit='...GB')

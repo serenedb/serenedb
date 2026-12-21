@@ -477,7 +477,7 @@ endloop
 statement error (22003)
 select cot(0::DOUBLE);
 ----
-<slt:ignore>input value 0.000000 is out of range for numeric function cotangent<slt:ignore>
+<slt:ignore>input value 0 is out of range for numeric function cotangent<slt:ignore>
 
 
 # Hyperbolic trigo functions

@@ -1957,8 +1957,18 @@ overrides:
     default_initializer: "ORDER_DEFAULT"
   # update.gram
   UpdateSetElement:
-    type: "std::pair<std::string, std::unique_ptr<ParsedExpression>>"
+    type: "UpdateSetElement"
     by_value: true
+    pass_location: true
+  # insert.gram
+  InsertTargetColumn:
+    type: "InsertTargetColumn"
+    pass_location: true
+  InsertTargetColumns: "std::vector<InsertTargetColumn>"
+  # call.gram
+  CallTarget:
+    type: "CallTarget"
+    pass_location: true
 
 # ---------------------------------------------------------------------------
 # matcher.cpp rule overrides

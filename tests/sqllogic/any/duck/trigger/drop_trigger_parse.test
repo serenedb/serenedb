@@ -9,11 +9,16 @@ DROP TRIGGER my_trigger ON my_table;
 <REGEX>:.*my_table.*
 
 
-# DROP TRIGGER IF EXISTS - table does not exist, still errors (IF EXISTS only guards the trigger)
+onlyif duckdb
 statement error (42P01)
 DROP TRIGGER IF EXISTS my_trigger ON my_table;
 ----
 <REGEX>:.*my_table.*
+
+
+skipif duckdb
+statement ok
+DROP TRIGGER IF EXISTS my_trigger ON my_table;
 
 
 # Schema-qualified trigger name is not allowed (triggers inherit schema from the table)
@@ -58,18 +63,28 @@ DROP TRIGGER my_trigger ON my_table RESTRICT;
 <REGEX>:.*my_table.*
 
 
-# IF EXISTS with CASCADE - table does not exist, still errors (IF EXISTS only guards the trigger)
+onlyif duckdb
 statement error (42P01)
 DROP TRIGGER IF EXISTS my_trigger ON my_table CASCADE;
 ----
 <REGEX>:.*my_table.*
 
 
-# IF EXISTS with RESTRICT - table does not exist, still errors (IF EXISTS only guards the trigger)
+skipif duckdb
+statement ok
+DROP TRIGGER IF EXISTS my_trigger ON my_table CASCADE;
+
+
+onlyif duckdb
 statement error (42P01)
 DROP TRIGGER IF EXISTS my_trigger ON my_table RESTRICT;
 ----
 <REGEX>:.*my_table.*
+
+
+skipif duckdb
+statement ok
+DROP TRIGGER IF EXISTS my_trigger ON my_table RESTRICT;
 
 
 # Syntax errors - missing ON keyword

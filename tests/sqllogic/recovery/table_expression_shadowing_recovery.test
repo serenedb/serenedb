@@ -292,6 +292,7 @@ statement error (23514)
 INSERT INTO tesr_xdb.public.tesr_xt VALUES (-1, 1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_xt" with expression CHECK(<slt:ignore>.public.tesr_pos(a))
+DETAIL: Failing row contains (-1, 1).
 
 
 connection plain
@@ -304,6 +305,7 @@ statement error (23514)
 INSERT INTO public.tesr_mt VALUES (-1, 1);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_mt" with expression CHECK(tesr_app.tesr_ispos(c))
+DETAIL: Failing row contains (-1, 1).
 
 
 connection with_macro
@@ -362,6 +364,7 @@ statement error (23514)
 INSERT INTO public.tesr_nf VALUES (-10, 3);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_nf" with expression CHECK((<slt:ignore>.tesr_n1.tesr_n2.tesr_f(a) > 0))
+DETAIL: Failing row contains (-10, 3).
 
 
 connection plain
@@ -369,6 +372,7 @@ statement error (23514)
 INSERT INTO public.tesr_nf VALUES (3, -10);
 ----
 db error: ERROR: CHECK constraint failed on table "tesr_nf" with expression CHECK((<slt:ignore>.tesr_n1.tesr_n2.tesr_f(b) > 0))
+DETAIL: Failing row contains (3, -10).
 
 
 connection plain

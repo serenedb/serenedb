@@ -19,6 +19,19 @@
 
 namespace duckdb {
 
+QueryLocation Binder::SelectListLocation(const QueryNode &node, idx_t index) {
+	switch (node.type) {
+	case QueryNodeType::SELECT_NODE: {
+		auto &select_list = node.Cast<SelectNode>().select_list;
+		return index < select_list.size() ? select_list[index]->GetQueryLocation() : QueryLocation();
+	}
+	case QueryNodeType::SET_OPERATION_NODE:
+		return SelectListLocation(*node.Cast<SetOperationNode>().children[0], index);
+	default:
+		return QueryLocation();
+	}
+}
+
 struct SetOpAliasGatherer {
 public:
 	explicit SetOpAliasGatherer(SelectBindState &bind_state_p) : bind_state(bind_state_p) {
@@ -385,7 +398,10 @@ BoundStatement Binder::BindNode(SetOperationNode &statement) {
 		auto result_columns = result.bound_children[0].types.size();
 		for (idx_t i = 1; i < result.bound_children.size(); ++i) {
 			if (result.bound_children[i].types.size() != result_columns) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Set operations can only apply to expressions with the same number of result columns"));
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				    ERR_MSG("Set operations can only apply to expressions with the same number of result columns"),
+				    CURSOR_POS(SelectListLocation(*statement.children[i])));
 			}
 		}
 

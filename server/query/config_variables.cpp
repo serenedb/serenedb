@@ -28,6 +28,7 @@
 #include <absl/strings/str_split.h>
 #include <fast_float/fast_float.h>
 
+#include <array>
 #include <cmath>
 #include <deque>
 #include <iresearch/catalog/catalog_entry_retriever.hpp>
@@ -263,6 +264,28 @@ void RequireOneOf(std::string_view name,
 template<typename E, irs::utils::detail::FixedString Name>
 void OneOfEnum(duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
   RequireOneOf(std::string_view{Name}, magic_enum::enum_names<E>(), value);
+}
+
+void ClientMinMessages(duckdb::ClientContext&, duckdb::SetScope,
+                       duckdb::Value& value) {
+  static constexpr std::array<std::string_view, 9> kLevels{
+    "debug5", "debug4", "debug3",  "debug2", "debug1",
+    "log",    "notice", "warning", "error"};
+  const auto text = value.ToString();
+  if (absl::EqualsIgnoreCase(text, "debug")) {
+    value = duckdb::Value{"debug2"};
+    return;
+  }
+  if (absl::EqualsIgnoreCase(text, "info")) {
+    value = duckdb::Value{"info"};
+    return;
+  }
+  const auto level = absl::c_find_if(kLevels, [&](std::string_view candidate) {
+    return absl::EqualsIgnoreCase(text, candidate);
+  });
+  if (level != kLevels.end()) {
+    value = duckdb::Value{std::string{*level}};
+  }
 }
 
 template<irs::utils::detail::FixedString Name>
@@ -1640,7 +1663,7 @@ constexpr std::pair<std::string_view, VariableDescription>
         LogicalTypeId::VARCHAR,
         "Sets the message levels that are sent to the client.",
         [] { return duckdb::Value{"notice"}; },
-        NoOverwrite<"client_min_messages">,
+        ClientMinMessages,
       },
     },
     {

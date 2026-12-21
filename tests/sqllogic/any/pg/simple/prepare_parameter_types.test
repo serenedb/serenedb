@@ -135,3 +135,25 @@ second
 
 statement ok
 DEALLOCATE ppt_gap_declared;
+
+
+statement ok
+PREPARE ppt_colref (int) AS SELECT $1 AS v;
+
+
+skipif postgres
+statement error (42703)
+EXECUTE ppt_colref(no_such_column);
+----
+db error: ERROR: EXECUTE statement cannot contain column names
+
+
+onlyif postgres
+statement error (42703)
+EXECUTE ppt_colref(no_such_column);
+----
+db error: ERROR: column "no_such_column" does not exist
+
+
+statement ok
+DEALLOCATE ppt_colref;

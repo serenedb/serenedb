@@ -13,6 +13,17 @@ statement ok
 DROP TRIGGER IF EXISTS nope ON dtr;
 
 
+statement ok
+DROP TRIGGER IF EXISTS nope ON dtr_missing;
+
+
+statement error (42P01)
+DROP TRIGGER nope ON dtr_missing;
+----
+db error: ERROR: Table with name dtr_missing does not exist!
+Did you mean "dtr"?
+
+
 statement error (42704)
 DROP TRIGGER nope ON dtr;
 ----

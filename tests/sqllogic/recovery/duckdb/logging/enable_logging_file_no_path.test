@@ -69,6 +69,9 @@ CALL enable_logging(storage='file', storage_path=NULL);
 statement error (22023) Cannot enable 'file' log storage without a valid path
 CALL enable_logging(storage_config:={path:''});
 
+statement error (22023) Unrecognized log storage config option for storage: 'InMemoryLogStorage': 'normalize'
+CALL enable_logging(storage='memory', storage_config={'normalize': true});
+
 query
 SELECT value FROM sdb_settings() WHERE name = 'logging_storage';
 ----

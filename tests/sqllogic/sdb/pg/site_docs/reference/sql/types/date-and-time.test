@@ -526,10 +526,10 @@ SELECT TIMESTAMP '294248-01-01 00:00:00';
 db error: ERROR: timestamp field value out of range: "294248-01-01 00:00:00"
 
 
-statement error (22007)
+statement error (22008)
 SELECT TIMESTAMP_NS '2263-01-01 00:00:00';
 ----
-db error: ERROR: Could not convert string '2263-01-01 00:00:00' to INT64
+db error: ERROR: timestamp field value out of range: "2263-01-01 00:00:00"
 
 
 # DOCS_TEST: nanoseconds

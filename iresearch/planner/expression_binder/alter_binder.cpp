@@ -46,8 +46,10 @@ BindResult AlterBinder::BindColumnReference(ColumnRefExpression &col_ref) {
 	auto col_name = col_ref.ColumnNames()[0];
 	auto idx = table.GetColumnIndex(col_name, true);
 	if (!idx.IsValid()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("Table does not contain column ", SQLQuotedIdentifier::ToString(col_ref.ColumnNames()[0]),
-		                        " referenced in alter statement!"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Table does not contain column ", SQLQuotedIdentifier::ToString(col_ref.ColumnNames()[0]),
+		                        " referenced in alter statement!"),
+		                CURSOR_POS(col_ref.GetQueryLocation()));
 	}
 	if (table.GetColumn(idx).Generated()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),

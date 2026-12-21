@@ -173,6 +173,7 @@ statement error (23502)
 INSERT INTO clickclack_dashboard (payload) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_dashboard.id
+DETAIL: Failing row contains (null, after).
 
 
 statement count 1

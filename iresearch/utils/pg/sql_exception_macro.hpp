@@ -41,6 +41,18 @@
   absl::StrAppend(&sdb_sql_error_data.errdetail __VA_OPT__(, ) __VA_ARGS__)
 #define ERR_CONTEXT(...) \
   absl::StrAppend(&sdb_sql_error_data.context __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_SCHEMA(...) \
+  absl::StrAppend(&sdb_sql_error_data.schema_name __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_TABLE(...) \
+  absl::StrAppend(&sdb_sql_error_data.table_name __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_COLUMN(...) \
+  absl::StrAppend(&sdb_sql_error_data.column_name __VA_OPT__(, ) __VA_ARGS__)
+#define ERR_DATATYPE(...)                                  \
+  absl::StrAppend(&sdb_sql_error_data.datatype_name __VA_OPT__(, ) \
+                    __VA_ARGS__)
+#define ERR_CONSTRAINT(...)                                  \
+  absl::StrAppend(&sdb_sql_error_data.constraint_name __VA_OPT__(, ) \
+                    __VA_ARGS__)
 #define ERR_HTTP_STATUS(status)              \
   sdb_sql_error_data.http_status = (status), \
   sdb_sql_error_data.errcode =               \

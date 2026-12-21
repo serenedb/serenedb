@@ -478,6 +478,13 @@ db error: ERROR: unrecognized class ID: 1
 
 
 query
+SELECT pg_get_acl(0, 0, 0) IS NULL AS acl_null, pg_describe_object(0, 0, 0) IS NULL AS describe_null;
+----
+acl_null	describe_null
+t	t
+
+
+query
 SELECT * FROM pg_identify_object('pg_constraint'::regclass, 'pg_class'::regclass, 0)
 ----
 type	schema	name	identity

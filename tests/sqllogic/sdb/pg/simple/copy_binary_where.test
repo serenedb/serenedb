@@ -59,5 +59,5 @@ statement count 10000
 COPY narrow TO '${__TEST_DIR__}/copy_binary_where_real.bin' (FORMAT binary);
 
 
-statement error (22P03) incorrect binary data format
+statement error (08P01) insufficient data left in message
 COPY dst FROM '${__TEST_DIR__}/copy_binary_where_real.bin' (FORMAT binary) WHERE id > 100 AND grp = 2;

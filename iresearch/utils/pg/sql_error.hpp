@@ -50,6 +50,11 @@ struct SqlErrorData {
   std::string errdetail;
   std::string errhint;
   std::string context;
+  std::string schema_name;
+  std::string table_name;
+  std::string column_name;
+  std::string datatype_name;
+  std::string constraint_name;
   std::string stack_trace_pointers;
   std::source_location source{};
   int http_status{};
@@ -58,6 +63,7 @@ struct SqlErrorData {
 enum class NoticeLevel : uint8_t {
   Notice,
   Warning,
+  Info,
 };
 
 }  // namespace irs::pg

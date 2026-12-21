@@ -33,7 +33,15 @@ void Binder::BindDropTrigger(DropInfo &info, StatementProperties &properties) {
 	auto &base_table_ref = trigger_extra.base_table->Cast<BaseTableRef>();
 	// resolve the (possibly nested) catalog/schema qualification of the base table
 	base_table_ref.SetQualifiedName(BindTableName(base_table_ref.GetQualifiedName()));
-	// IF EXISTS only guards the trigger, not the table (PostgreSQL-compatible behavior).
+	if (info.if_not_found != OnEntryNotFound::THROW_EXCEPTION &&
+	    !entry_retriever
+	         .Find(AclMode::Own, EntryLookupInfo(CatalogType::TABLE_ENTRY, base_table_ref.GetQualifiedName()),
+	               OnEntryNotFound::RETURN_NULL)
+	         .entry) {
+		info.skipped = std::move(info.objects);
+		info.objects.clear();
+		return;
+	}
 	auto &table_entry = entry_retriever.GetEntry<TableCatalogEntry>(AclMode::Own, base_table_ref.GetQualifiedName());
 	base_table_ref.SetQualifiedName(table_entry.GetQualifiedName(table_entry.name));
 	// the trigger lives in the same (possibly nested) schema as its base table
@@ -224,6 +232,8 @@ BoundStatement Binder::Bind(DropStatement &stmt) {
 		for (auto &object : info.objects) {
 			if (BindDrop(info, object, properties)) {
 				visible.push_back(std::move(object));
+			} else {
+				info.skipped.push_back(std::move(object));
 			}
 		}
 		info.objects = std::move(visible);

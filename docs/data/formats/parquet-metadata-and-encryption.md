@@ -170,8 +170,7 @@ The key is part of the statement, and also of the definition of a view that cont
 | `Computed AES tag differs from read AES tag, are you using the right key?` | The key is a different one, or the file was changed after it was written. A query on a [file from PyArrow](#interoperability) can also fail this way with the right key. |
 | `No key with name "..." exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');` | The key was never added, the server restarted since then, or the name is spelled differently. |
 | `Invalid AES key. Not a plain AES key NOR a base64 encoded string` | The key doesn't have 16, 24 or 32 characters. |
-| `Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)` | The key is in base64 and decodes to a different length. |
-| `Invalid AES key length for GCM` | The value of `footer_key_value` doesn't have 16, 24 or 32 bytes. |
+| `Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)` | The key is in base64 and decodes to a different length, or the value of `footer_key_value` doesn't have 16, 24 or 32 bytes. |
 
 ### Limits of Parquet encryption {#limitations}
 

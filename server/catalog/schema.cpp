@@ -485,8 +485,14 @@ void Schema::CheckRelationName(duckdb::CatalogTransaction transaction,
                                duckdb::CatalogType type,
                                const duckdb::Identifier& entry_name) {
   if (auto taken = SiblingEntry(transaction, type, entry_name, true)) {
-    ThrowEntryExists(
-      type == duckdb::CatalogType::TYPE_ENTRY ? type : taken->type, entry_name);
+    const bool composite_type =
+      taken->type == duckdb::CatalogType::TYPE_ENTRY &&
+      taken->Cast<duckdb::TypeCatalogEntry>().user_type.id() ==
+        duckdb::LogicalTypeId::STRUCT;
+    ThrowEntryExists(type == duckdb::CatalogType::TYPE_ENTRY ? type
+                     : composite_type ? duckdb::CatalogType::TABLE_ENTRY
+                                      : taken->type,
+                     entry_name);
   }
   if (!catalog.IsCaseSensitive() || !IsRelation(type)) {
     return;

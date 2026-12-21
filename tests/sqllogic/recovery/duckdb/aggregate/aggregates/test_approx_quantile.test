@@ -315,8 +315,7 @@ statement error (53200)
 SELECT grp, APPROX_QUANTILE(r, 0.5) FROM tdigest_memory_test GROUP BY grp;
 ----
 db error: ERROR: <slt:ignore> of size <slt:ignore> used)
-
-Possible solutions:
+HINT: Possible solutions:
 * Reducing the number of threads (SET threads=X)
 * Disabling insertion-order preservation (SET preserve_insertion_order=false)
 * Increasing the memory limit (SET memory_limit='...GB')

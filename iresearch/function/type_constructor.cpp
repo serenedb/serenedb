@@ -6,6 +6,9 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
+#include <algorithm>
+#include <array>
+#include <string_view>
 
 namespace duckdb {
 
@@ -305,6 +308,49 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const 
 			                ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name), " requires type parameters",
 			                        CandidateList(name, functions, all)),
 			                CURSOR_POS(query_location));
+		}
+		const bool integer_modifiers = std::all_of(functions.begin(), functions.end(), [](const auto &function) {
+			const auto &sig = function->GetSignature();
+			for (idx_t i = 0; i < sig.GetParameterCount(); i++) {
+				if (!sig.GetParameter(i).GetType().IsIntegral()) {
+					return false;
+				}
+			}
+			return !sig.GetArgs() && !sig.GetKwargs();
+		});
+		static constexpr std::array<std::string_view, 6> kIntegerLiteralOnly {"float", "varchar", "bpchar",
+		                                                                       "char",  "timestamp", "interval"};
+		const bool integer_literal_only = std::any_of(kIntegerLiteralOnly.begin(), kIntegerLiteralOnly.end(),
+		                                              [&](std::string_view keyword) { return name == Identifier(keyword); });
+		if (integer_modifiers || integer_literal_only) {
+			for (auto &arg : arguments) {
+				if (arg.IsTypeArgument()) {
+					continue;
+				}
+				const auto &value = arg.GetValue();
+				if (!value.IsNull() && value.type().IsIntegral()) {
+					continue;
+				}
+				if (integer_literal_only) {
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG("syntax error at or near \"",
+					                        value.IsNull()                                  ? std::string("NULL")
+					                        : value.type().id() == LogicalTypeId::VARCHAR ? absl::StrCat("'", value.ToString(), "'")
+					                                                                       : value.ToString(),
+					                        "\""),
+					                CURSOR_POS(arg.GetQueryLocation()));
+				}
+				const bool simple_constant =
+				    !value.IsNull() && (value.type().IsNumeric() || value.type().id() == LogicalTypeId::VARCHAR);
+				if (!simple_constant) {
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG("type modifiers must be simple constants or identifiers"),
+					                CURSOR_POS(arg.GetQueryLocation()));
+				}
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("invalid input syntax for type integer: \"", value.ToString(), "\""),
+				                CURSOR_POS(arg.GetQueryLocation()));
+			}
 		}
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 		                ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name), " does not accept type parameters ",

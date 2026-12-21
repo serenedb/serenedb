@@ -98,7 +98,7 @@ private:
 		}
 		if (!new_ptr) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-			                ERR_MSG("ArrowBuffer: failed to allocate ", bytes, " bytes\n\n", OUT_OF_MEMORY_HINT));
+			                ERR_MSG("ArrowBuffer: failed to allocate ", bytes, " bytes"), ERR_HINT(OUT_OF_MEMORY_HINT));
 		}
 		dataptr = new_ptr;
 		capacity = bytes;

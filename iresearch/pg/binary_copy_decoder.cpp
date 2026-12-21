@@ -187,6 +187,7 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
   size_t first_row = rows;
   size_t first_column = 0;
   std::exception_ptr first_error;
+  pg::InputFailure first_failure;
   for (size_t column = 0; column < _decoders.size(); ++column) {
     const auto out = _outputs[column];
     if (out == kNoColumn) {
@@ -199,6 +200,7 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
       first_row = at;
       first_column = column;
       first_error = std::exchange(_dctx.column_error, nullptr);
+      first_failure = std::exchange(_dctx.column_failure, {});
     }
   }
   if (_row_number != kNoColumn) {
@@ -209,8 +211,8 @@ duckdb::idx_t BinaryCopyDecoder::Decode(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                     "incorrect binary data format"),
+                      : pg::BinaryInputError(first_failure,
+                                             "incorrect binary data format"),
           first_column);
   return 0;
 }
@@ -220,6 +222,7 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
   size_t first_row = rows;
   size_t first_column = 0;
   std::exception_ptr first_error;
+  pg::InputFailure first_failure;
   const auto write = [&](duckdb::idx_t out,
                          const duckdb::SelectionVector* sources, size_t n) {
     if (out == _row_number) {
@@ -249,6 +252,7 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
       first_row = source;
       first_column = column;
       first_error = std::exchange(_dctx.column_error, nullptr);
+      first_failure = std::exchange(_dctx.column_failure, {});
     }
   };
   const auto kept = _filters->Scan(
@@ -268,8 +272,8 @@ duckdb::idx_t BinaryCopyDecoder::DecodeFiltered(duckdb::DataChunk& output,
   }
   FailRow(_lines + first_row,
           first_error ? std::move(first_error)
-                      : pg::SqlError(ERRCODE_INVALID_BINARY_REPRESENTATION,
-                                     "incorrect binary data format"),
+                      : pg::BinaryInputError(first_failure,
+                                             "incorrect binary data format"),
           first_column);
   return 0;
 }

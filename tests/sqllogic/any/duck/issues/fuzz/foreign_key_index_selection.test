@@ -6,7 +6,7 @@ statement ok
 CREATE TABLE s1(t0 INTEGER, a TEXT, b TEXT);
 
 # key does not exist
-statement error (42830)
+statement error (42703)
 CREATE TABLE c2(c0 INTEGER, c1 INTEGER UNIQUE, FOREIGN KEY (c0) REFERENCES s1(tz));
 ----
 <REGEX>:.*Failed to create foreign key.*

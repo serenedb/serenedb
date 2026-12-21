@@ -36,9 +36,11 @@ public:
 	std::unique_ptr<SelectStatement> select_statement;
 	//! Column names to insert into
 	std::vector<Identifier> columns;
+	std::vector<QueryLocation> column_locations;
 
 	//! The qualified name of the table to insert to (catalog/schema/name)
 	QualifiedName qualified_name;
+	QueryLocation table_location;
 
 	void SetQualifiedName(Identifier catalog, Identifier schema, Identifier name) {
 		qualified_name = QualifiedName(std::move(catalog), std::move(schema), std::move(name));

@@ -225,12 +225,22 @@ statement error (42P02) (there is no parameter \$0|Parameter numbers must be gre
 SELECT $0;
 
 
-statement error (42601) (parameter number too large|Parameter numbers must be greater than 0)
+statement error (42601)
 SELECT $99999999999999999999;
+----
+db error: ERROR: parameter number too large at or near "$99999999999999999999"
 
 
-statement error (42601) (parameter number too large|Parameter numbers must be greater than 0)
+statement error (42601)
 SELECT $9223372036854775808;
+----
+db error: ERROR: parameter number too large at or near "$9223372036854775808"
+
+
+statement error (42601)
+SELECT $2147483648;
+----
+db error: ERROR: parameter number too large at or near "$2147483648"
 
 
 statement error (42601) non-integer

@@ -42,19 +42,19 @@ statement error (42809) Window function macro bodies must contain exactly one ag
 select my_case(range) OVER () 
 from range(2);
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function lag requires an OVER clause
 CREATE MACRO my_lag(x) AS LAG(x);
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function lead requires an OVER clause
 CREATE MACRO my_lead(x) AS LEAD(x);
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function row_number requires an OVER clause
 CREATE MACRO my_rn() AS ROW_NUMBER();
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function rank requires an OVER clause
 CREATE MACRO my_rank() AS RANK();
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function dense_rank requires an OVER clause
 CREATE MACRO my_dense_rank() AS DENSE_RANK();
 
 statement ok
@@ -109,17 +109,17 @@ SELECT my_list(i) OVER (PARTITION BY i % 2) FROM range(6) t(i) ORDER BY i;
 {4,2,0}
 {5,3,1}
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function lag requires an OVER clause
 CREATE MACRO my_lag(x) AS LAG(x);
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function lead requires an OVER clause
 CREATE MACRO my_lead(x) AS LEAD(x);
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function row_number requires an OVER clause
 CREATE MACRO my_rn() AS ROW_NUMBER();
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function rank requires an OVER clause
 CREATE MACRO my_rank() AS RANK();
 
-statement error (42809) Window functions are not supported here
+statement error (42809) window function dense_rank requires an OVER clause
 CREATE MACRO my_dense_rank() AS DENSE_RANK();

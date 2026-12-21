@@ -3,6 +3,9 @@
 #include "iresearch/planner/table_binding.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
+#include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+
+#include <absl/algorithm/container.h>
 
 namespace duckdb {
 
@@ -54,9 +57,19 @@ BindResult CheckBinder::BindCheckColumn(ColumnRefExpression &colref) {
 		return BindQualifiedColumnName(colref, table);
 	}
 	if (!columns.ColumnExists(colref.ColumnNames()[0])) {
+		virtual_column_map_t system_columns;
+		TableCatalogEntry::AddPostgresSystemColumns(system_columns);
+		if (absl::c_any_of(system_columns,
+		                   [&](const auto &entry) { return entry.second.name == colref.ColumnNames()[0]; })) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("system column ", SQLQuotedIdentifier::ToString(colref.ColumnNames()[0]),
+			                        " reference in check constraint is invalid"),
+			                CURSOR_POS(colref.GetQueryLocation()));
+		}
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
 		                ERR_MSG("Table does not contain column ", SQLQuotedIdentifier::ToString(colref.ColumnNames()[0]),
-		                        " referenced in check constraint!"));
+		                        " referenced in check constraint!"),
+		                CURSOR_POS(colref.GetQueryLocation()));
 	}
 	auto &col = columns.GetColumn(colref.ColumnNames()[0]);
 	if (col.Generated()) {

@@ -3,6 +3,7 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
+#include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -258,14 +259,63 @@ void TableCatalogEntry::InternalAppend(ClientContext &context, ColumnDataCollect
 	append->Finish();
 }
 
-static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector &vector, const Identifier &col_name) {
+static std::string FailingRowDetail(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk, idx_t row) {
+	static constexpr idx_t kMaxFieldLength = 64;
+	auto &role = Role(context);
+	const bool table_visible = static_cast<bool>(Check<AclMode::Select>(context, role, table));
+	std::string names;
+	std::string values;
+	bool any = false;
+	for (auto &column : table.GetColumns().Logical()) {
+		const auto index = column.Logical();
+		if (!table_visible && !Check<AclMode::Select>(context, role, PrivilegeTarget::Columns(table, {&index, 1}))) {
+			continue;
+		}
+		std::string text = "virtual";
+		if (column.Category() != TableColumnType::GENERATED_VIRTUAL) {
+			const auto value = chunk.GetValue(column.Physical().index, row);
+			text = value.IsNull() ? "null" : value.CastAs(context, LogicalType::VARCHAR).GetValue<std::string>();
+		}
+		if (text.size() > kMaxFieldLength) {
+			idx_t clip = kMaxFieldLength;
+			while (clip > 0 && (static_cast<uint8_t>(text[clip]) & 0xC0) == 0x80) {
+				clip--;
+			}
+			text.resize(clip);
+			text += "...";
+		}
+		const std::string_view separator = any ? ", " : "";
+		absl::StrAppend(&names, separator, column.Name().GetIdentifierName());
+		absl::StrAppend(&values, separator, text);
+		any = true;
+	}
+	if (!any) {
+		return std::string();
+	}
+	if (table_visible) {
+		return absl::StrCat("Failing row contains (", values, ").");
+	}
+	return absl::StrCat("Failing row contains (", names, ") = (", values, ").");
+}
+
+static void VerifyNotNullConstraint(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk,
+                                    idx_t column, const Identifier &col_name) {
+	auto &vector = chunk.data[column];
 	if (!VectorOperations::HasNull(vector)) {
 		return;
 	}
-
+	UnifiedVectorFormat format;
+	vector.ToUnifiedFormat(format);
+	idx_t row = 0;
+	while (row + 1 < chunk.size() && format.validity.RowIsValid(format.sel->get_index(row))) {
+		row++;
+	}
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
 	                ERR_MSG("NOT NULL constraint failed: ", SQLIdentifier::ToString(table.name), ".",
-	                        SQLIdentifier::ToString(col_name)));
+	                        SQLIdentifier::ToString(col_name)),
+	                ERR_DETAIL(FailingRowDetail(context, table, chunk, row)),
+	                ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+	                ERR_TABLE(table.name.GetIdentifierName()), ERR_COLUMN(col_name.GetIdentifierName()));
 }
 
 // To avoid throwing an error at SELECT, instead this moves the error detection to INSERT
@@ -290,9 +340,10 @@ static void VerifyGeneratedExpressionSuccess(ClientContext &context, const Table
 }
 
 static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntry &table, Expression &expr,
-                                  DataChunk &chunk, const std::string &check_text) {
+                                  DataChunk &chunk, const CheckConstraint &check) {
 	ExpressionExecutor executor(context, expr);
 	Vector result(LogicalType::INTEGER);
+	const auto check_text = check.ToString();
 	try {
 		executor.ExecuteExpression(chunk, result);
 	} catch (std::exception &ex) {
@@ -310,7 +361,10 @@ static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntr
 		if (entry.IsValid() && entry.GetValue() == 0) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
 			                ERR_MSG("CHECK constraint failed on table ", SQLQuotedIdentifier::ToString(table.name),
-			                        " with expression ", check_text));
+			                        " with expression ", check_text),
+			                ERR_DETAIL(FailingRowDetail(context, table, chunk, entry.GetIndex())),
+			                ERR_SCHEMA(table.ParentSchemaName().GetIdentifierName()),
+			                ERR_TABLE(table.name.GetIdentifierName()), ERR_CONSTRAINT(check.constraint_name));
 		}
 	}
 }
@@ -366,13 +420,13 @@ void TableCatalogEntry::VerifyRowConstraint(ClientContext &context, const TableC
 	switch (constraint.type) {
 	case ConstraintType::NOT_NULL: {
 		auto &not_null = constraint.Cast<BoundNotNullConstraint>();
-		VerifyNotNullConstraint(table, chunk.data[not_null.index.index],
+		VerifyNotNullConstraint(context, table, chunk, not_null.index.index,
 		                        table.GetColumns().GetColumn(not_null.index).Name());
 		break;
 	}
 	case ConstraintType::CHECK: {
 		auto &check = constraint.Cast<BoundCheckConstraint>();
-		VerifyCheckConstraint(context, table, *check.expression, chunk, check.source.ToString());
+		VerifyCheckConstraint(context, table, *check.expression, chunk, check.source);
 		break;
 	}
 	default:

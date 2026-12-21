@@ -64,11 +64,17 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateIndexStmt
 	}
 	if (with_list) {
 		for (auto &option_entry : *with_list) {
-			if (option_entry.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
+			auto &value = *option_entry.second;
+			if (value.GetExpressionClass() == ExpressionClass::COLUMN_REF &&
+			    !value.Cast<ColumnRefExpression>().IsQualified()) {
+				index_info->options[option_entry.first] =
+				    Value(value.Cast<ColumnRefExpression>().GetColumnName().GetIdentifierName());
+				continue;
+			}
+			if (value.GetExpressionClass() != ExpressionClass::CONSTANT) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Create index option must be a constant value"));
 			}
-			index_info->options[option_entry.first] =
-			    option_entry.second->Cast<ConstantExpression>().GetLiteral().ToValue();
+			index_info->options[option_entry.first] = value.Cast<ConstantExpression>().GetLiteral().ToValue();
 		}
 	}
 	result->info = std::move(index_info);

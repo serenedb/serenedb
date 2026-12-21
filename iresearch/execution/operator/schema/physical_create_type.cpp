@@ -80,7 +80,8 @@ SourceResultType PhysicalCreateType::GetDataInternal(ExecutionContext &context, 
 	}
 
 	auto &catalog = Catalog::GetCatalog(context.client, info->GetQualifiedName().Catalog());
-	catalog.CreateType(context.client, *info);
+	Catalog::NoticeSkippedCreate(context.client, *info, catalog.CreateType(context.client, *info),
+	                             info->GetQualifiedName().Name());
 	return SourceResultType::FINISHED;
 }
 

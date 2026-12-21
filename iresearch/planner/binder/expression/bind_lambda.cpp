@@ -45,7 +45,8 @@ static void ExtractParameter(const ParsedExpression &expr, std::vector<Identifie
                              std::vector<std::string> &column_aliases) {
 	auto &column_ref = expr.Cast<ColumnRefExpression>();
 	if (column_ref.IsQualified() || column_ref.MacroParameter().IsValid()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(LambdaExpression::InvalidParametersErrorMessage()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(LambdaExpression::InvalidParametersErrorMessage()),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 
 	column_names.emplace_back(column_ref.GetName());
@@ -59,7 +60,7 @@ static void ExtractParameters(LambdaExpression &expr, std::vector<Identifier> &c
 	std::string error_message;
 	auto column_refs = expr.ExtractColumnRefExpressions(error_message);
 	if (!error_message.empty()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(error_message));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(error_message), CURSOR_POS(expr.GetQueryLocation()));
 	}
 
 	for (const auto &column_ref : column_refs) {

@@ -99,6 +99,69 @@ a	b	c
 10 days 03:00:00	1 year 2 mons 25 days 05:06:07.5	00:00:00
 
 
+statement error (22008)
+SELECT make_interval(years => 2147483647);
+----
+db error: ERROR: interval out of range
+
+
+onlyif postgres
+statement error (22008)
+SELECT make_interval(years => 200000000, months => -1000000000);
+----
+db error: ERROR: interval out of range
+
+
+skipif postgres
+query
+SELECT make_interval(years => 200000000, months => -1000000000);
+----
+make_interval
+116666666 years 8 mons
+
+
+statement error (22008)
+SELECT make_interval(years => 178956970, months => 8);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(weeks => 2147483647);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(days => 2147483647, weeks => 1);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(secs => 'nan');
+----
+db error: ERROR: interval out of range
+
+
+statement error (22003)
+SELECT make_interval(secs => 1e305);
+----
+db error: ERROR: value out of range: overflow
+
+
+statement error (22008)
+SELECT make_interval(secs => 1e300);
+----
+db error: ERROR: interval out of range
+
+
+statement error (22008)
+SELECT make_interval(hours => 2147483647, mins => 2147483647, secs => 9.2e12);
+----
+db error: ERROR: interval out of range
+
+
 # justify_days, justify_hours, justify_interval
 
 query

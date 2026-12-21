@@ -21,6 +21,8 @@ A file that cannot be opened, read or written, whether by `COPY`, a file reader 
 
 Every error carries the SQLSTATE PostgreSQL reports for the same situation, and an error PostgreSQL has no counterpart for carries the closest class, so a client handles errors by code as it would with PostgreSQL. An error with SQLSTATE `XX000` (`internal_error`) is a bug in SereneDB: report it at https://github.com/serenedb/serenedb/issues with the statement that caused it. [Error codes](../error-codes.md) lists the SQLSTATE codes SereneDB returns and the errors that get another code than in PostgreSQL.
 
+Errors carry the fields PostgreSQL sends besides the code. Most errors about a part of the statement, such as an unknown column, table or function, a malformed literal or a misplaced clause, carry the position of that part, which `psql` shows as the `LINE` and `^` lines. A constraint violation names its schema, table, column and constraint, and an error raised by a statement of a job's body names the job and the statement in its `CONTEXT`. `IF EXISTS` and `IF NOT EXISTS` that skip an object send PostgreSQL's notice, and [`client_min_messages`](../settings.md#session-and-postgresql-compatibility) filters notices and warnings as in PostgreSQL.
+
 ## SQL Dialect
 
 Beyond core compatibility, SereneDB's dialect adds a few deliberate behaviors and extensions:

@@ -202,9 +202,11 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		    Check<AclMode::Usage>(ActsAs(), PrivilegeTarget::Role(RoleCapability::ReadServerFiles))) {
 			auto &fs = FileSystem::GetFileSystem(context);
 			if (!fs.IsDisabledForPath(full_path) && fs.FileExists(full_path)) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("No reader can read the file \"", full_path,
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("No reader can read the file \"", full_path,
 				                        "\"\n* If this file is a supported file format you can explicitly use the reader "
-				                        "functions, such as read_csv, read_json or read_parquet"));
+				                        "functions, such as read_csv, read_json or read_parquet"),
+				                CURSOR_POS(ref.query_location));
 			}
 		}
 

@@ -790,7 +790,7 @@ std::string LogicalTypeToClickHouseType(const LogicalType& type,
     }
     default:
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-                      ERR_MSG("Cannot map DuckDB type ", type.ToString(),
+                      ERR_MSG("Cannot map SereneDB type ", type.ToString(),
                               " to a ClickHouse type"));
   }
   return nullable ? absl::StrCat("Nullable(", base, ")") : base;

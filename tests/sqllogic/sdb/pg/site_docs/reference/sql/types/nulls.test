@@ -84,6 +84,7 @@ INSERT INTO customers
 VALUES (5, NULL, '555-0199', 5);
 ----
 db error: ERROR: NOT NULL constraint failed: customers."name"
+DETAIL: Failing row contains (5, null, 555-0199, 5).
 
 
 # DOCS_TEST_END
@@ -93,6 +94,7 @@ INSERT INTO customers
 VALUES (NULL, 'Barbara', NULL, NULL);
 ----
 db error: ERROR: NOT NULL constraint failed: customers.id
+DETAIL: Failing row contains (null, Barbara, null, null).
 
 
 # DOCS_TEST: compare_with_null
@@ -509,6 +511,7 @@ INSERT INTO customers (id, name)
 VALUES (5, 'Barbara');
 ----
 db error: ERROR: NOT NULL constraint failed: customers.phone
+DETAIL: Failing row contains (5, Barbara, null, null).
 
 
 # DOCS_TEST: typed_null

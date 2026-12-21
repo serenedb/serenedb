@@ -130,17 +130,35 @@ SELECT * FROM t ORDER BY x LIMIT (SELECT 3) OFFSET 3;
 5
 
 # negeive number in the limit
-statement error (22003)
+onlyif duckdb
+statement error
 SELECT * FROM t ORDER BY x LIMIT (SELECT -1);
 ----
 <REGEX>:.*INT32.*out of range for.*UINT64.*
 
 
+# DUCKDB_ERROR: <REGEX>:.*INT32.*out of range for.*UINT64.*
+skipif duckdb
+statement error (2201W)
+SELECT * FROM t ORDER BY x LIMIT (SELECT -1);
+----
+<REGEX>:.*LIMIT/OFFSET cannot be negative.*
+
+
 # negeive number in the offset
-statement error (22003)
+onlyif duckdb
+statement error
 SELECT * FROM t ORDER BY x OFFSET (SELECT -1);
 ----
 <REGEX>:.*INT32.*out of range for.*UINT64.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*INT32.*out of range for.*UINT64.*
+skipif duckdb
+statement error (2201X)
+SELECT * FROM t ORDER BY x OFFSET (SELECT -1);
+----
+<REGEX>:.*LIMIT/OFFSET cannot be negative.*
 
 
 statement ok

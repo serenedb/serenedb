@@ -115,6 +115,7 @@ statement error (23514)
 INSERT INTO dropcol_check_kept VALUES (-5);
 ----
 db error: ERROR: CHECK constraint failed on table "dropcol_check_kept" with expression CHECK((a > 0))
+DETAIL: Failing row contains (-5).
 
 
 query

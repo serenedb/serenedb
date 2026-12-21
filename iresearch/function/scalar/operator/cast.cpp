@@ -10,6 +10,7 @@
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
+#include "iresearch/utils/pg/error_position.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -91,12 +92,16 @@ void CastFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	std::string error_message;
 	auto error_ref = cast_data.try_cast ? &error_message : nullptr;
 	CastParameters parameters(cast_data.bound_cast.GetCastData(), false, error_ref, lstate);
-	parameters.query_location = cast_expr.GetQueryLocation();
+	auto &cast_source = BoundCastExpression::Child(cast_expr);
+	const bool literal_source =
+	    cast_source.GetExpressionClass() == ExpressionClass::BOUND_CONSTANT && cast_source.HasQueryLocation();
+	parameters.query_location = literal_source ? cast_source.GetQueryLocation() : cast_expr.GetQueryLocation();
 	if (state.HasContext()) {
 		parameters.context = &state.GetContext();
 	}
-	parameters.cast_source = &BoundCastExpression::Child(cast_expr);
+	parameters.cast_source = &cast_source;
 	parameters.cast_target = cast_expr;
+	const irs::ErrorPositionScope position {parameters.query_location.offset, parameters.query_location.length};
 	cast_data.bound_cast.Cast(source, result, count, parameters);
 }
 

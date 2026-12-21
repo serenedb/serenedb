@@ -52,7 +52,7 @@ NULL	()
 statement error (42P01)
 SELECT * FROM integers, LATERAL (SELECT integers.*) t2(k) ORDER BY i;
 ----
-<slt:ignore>* expression<slt:ignore>
+db error: ERROR: missing FROM-clause entry for table "integers"
 
 
 statement error (42601)

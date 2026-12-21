@@ -857,6 +857,9 @@ void ClusterCatalog::DropRole(duckdb::CatalogTransaction transaction,
     auto role = _roles.Get(transaction, name);
     if (!role) {
       if (info.if_not_found == duckdb::OnEntryNotFound::RETURN_NULL) {
+        context.NoticeUser(ERRCODE_SUCCESSFUL_COMPLETION,
+                           absl::StrCat("role \"", name.GetIdentifierName(),
+                                        "\" does not exist, skipping"));
         continue;
       }
       THROW_SQL_ERROR(
@@ -1080,6 +1083,10 @@ void ClusterCatalog::DropTablespace(duckdb::CatalogTransaction transaction,
   const auto& name = info.GetQualifiedName().Name();
   if (info.if_not_found != duckdb::OnEntryNotFound::THROW_EXCEPTION &&
       !_tablespaces.Get(transaction, name)) {
+    transaction.GetContext().NoticeUser(
+      ERRCODE_SUCCESSFUL_COMPLETION,
+      absl::StrCat("tablespace \"", name.GetIdentifierName(),
+                   "\" does not exist, skipping"));
     return;
   }
   auto& tablespace = Tablespace(transaction, name);

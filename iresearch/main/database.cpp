@@ -402,8 +402,8 @@ public:
 				SDB_IF_FAILURE("remote_write_cache_block") {
 					if (appender->Size() > 0) {
 						THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-						                ERR_MSG("Injected failure to get an external file cache block\n\n",
-						                        OUT_OF_MEMORY_HINT));
+						                ERR_MSG("Injected failure to get an external file cache block"),
+						                ERR_HINT(OUT_OF_MEMORY_HINT));
 					}
 				}
 				window = appender->Window();

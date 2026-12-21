@@ -109,6 +109,7 @@ statement error (23514)
 INSERT INTO esen_with_check VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "esen_with_check" with expression CHECK(esen_hidden.esen_positive(a))
+DETAIL: Failing row contains (-1).
 
 
 onlyif postgres

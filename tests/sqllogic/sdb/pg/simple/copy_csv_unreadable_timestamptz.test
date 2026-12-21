@@ -12,7 +12,7 @@ COPY (SELECT s FROM ccut_src ORDER BY s) TO '${__TEST_DIR__}/copy_csv_unreadable
 statement ok
 CREATE TABLE ccut_tstz (ts TIMESTAMPTZ);
 
-statement error (22007)
+statement error (22009)
 COPY ccut_tstz FROM '${__TEST_DIR__}/copy_csv_unreadable_timestamptz.csv' (FORMAT csv);
 ----
 db error: ERROR: <slt:ignore>"2024-01-02 10:00:00+999"<slt:ignore>

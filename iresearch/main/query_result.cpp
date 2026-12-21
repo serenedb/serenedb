@@ -183,7 +183,9 @@ void QueryResult::CheckExecutableInternal(ClientContextLock &lock) {
 
 QueryResultState QueryResult::Cancelled() {
 	if (!HasError()) {
-		SetError(ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request")));
+		SetError(ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"),
+		                    ERR_DETAIL("The execution of the query was cancelled before it could finish, likely "
+		                               "caused by executing a different query")));
 	}
 	return QueryResultState::EXECUTION_ERROR;
 }

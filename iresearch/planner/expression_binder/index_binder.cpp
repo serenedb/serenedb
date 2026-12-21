@@ -95,6 +95,25 @@ BindResult IndexBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_p
 		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
 		                             ERR_MSG("cannot use subquery in index expressions"),
 		                             CURSOR_POS(expr.GetQueryLocation())));
+	case ExpressionClass::COLUMN_REF: {
+		const auto &name = expr.Cast<ColumnRefExpression>().GetColumnName();
+		for (auto &binding : binder.bind_context.GetMatchingBindings(name)) {
+			column_t column_index;
+			if (!binding.get().TryGetBindingIndex(name, column_index) || !IsVirtualColumn(column_index)) {
+				continue;
+			}
+			const bool constant_on_every_row =
+			    column_index == COLUMN_IDENTIFIER_XMIN || column_index == COLUMN_IDENTIFIER_XMAX ||
+			    column_index == COLUMN_IDENTIFIER_CMIN || column_index == COLUMN_IDENTIFIER_CMAX;
+			if (!constant_on_every_row) {
+				return BindResult(ERROR_DATA(
+				    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				    ERR_MSG("cannot create an index on the virtual column \"", name.GetIdentifierName(), "\""),
+				    CURSOR_POS(expr.GetQueryLocation())));
+			}
+		}
+		return ExpressionBinder::BindExpression(expr_ptr, depth);
+	}
 	default:
 		return ExpressionBinder::BindExpression(expr_ptr, depth);
 	}

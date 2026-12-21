@@ -432,6 +432,7 @@ statement error (23514)
 INSERT INTO vedernikoff_iceberg_audit.runs VALUES (2, -5);
 ----
 db error: ERROR: CHECK constraint failed on table "runs" with expression CHECK(vedernikoff_ml_paper.is_positive(score))
+DETAIL: Failing row contains (2, -5).
 
 
 # Plain DROP fails: the CHECK constraint depends on the function.
@@ -1140,18 +1141,21 @@ statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_alpha VALUES (500);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_alpha" with expression CHECK(vedernikoff_iceberg_threshold(v))
+DETAIL: Failing row contains (500).
 
 
 statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_beta VALUES (-1);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_beta" with expression CHECK(vedernikoff_iceberg_threshold(v))
+DETAIL: Failing row contains (-1).
 
 
 statement error (23514)
 INSERT INTO vedernikoff_iceberg_t_gamma VALUES (10000);
 ----
 db error: ERROR: CHECK constraint failed on table "vedernikoff_iceberg_t_gamma" with expression CHECK(vedernikoff_iceberg_threshold(v))
+DETAIL: Failing row contains (10000).
 
 
 # RESTRICT refuses.

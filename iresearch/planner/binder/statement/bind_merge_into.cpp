@@ -141,7 +141,10 @@ Binder::BindMergeAction(LogicalMergeInto &merge_into, TableCatalogEntry &table, 
 			action.expressions = GenerateColumnReferences(*this, source_aliases, source_names);
 		}
 		CheckInsertColumnCountMismatch(expected_types.size(), action.expressions.size(), !action.insert_columns.empty(),
-		                               table.name);
+		                               table.name,
+		                               expected_types.size() < action.expressions.size()
+		                                   ? action.expressions[expected_types.size()]->GetQueryLocation()
+		                                   : QueryLocation());
 		if (!inserts_checked) {
 			RequireColumns(table, target, AclMode::Insert,
 			               std::span<const LogicalIndex>(named_column_map)

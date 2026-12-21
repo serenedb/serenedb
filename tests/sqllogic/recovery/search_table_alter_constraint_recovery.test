@@ -54,6 +54,7 @@ statement error (23502)
 INSERT INTO sacr VALUES (4, NULL, 4);
 ----
 db error: ERROR: NOT NULL constraint failed: sacr.b
+DETAIL: Failing row contains (4, null, 4).
 
 
 connection restarted
@@ -61,6 +62,7 @@ statement error (23514)
 INSERT INTO sacr VALUES (4, 'w', -4);
 ----
 db error: ERROR: CHECK constraint failed on table "sacr" with expression CHECK((n > 0))
+DETAIL: Failing row contains (4, w, -4).
 
 
 connection restarted

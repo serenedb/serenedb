@@ -1471,9 +1471,64 @@ db error: ERROR: "interval" units "dow" not recognized
 statement error (42883)
 SELECT make_interval(hours => 1.5);
 ----
-db error: ERROR: Macro make_interval() does not support the supplied arguments. You might need to add explicit type casts.
-Candidate macros:
-	make_interval(years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0, days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0, secs DOUBLE := 0.0)
+db error: ERROR: No function matches the given name and argument types 'make_interval("hours" := DECIMAL(2,1))'. You might need to add explicit type casts.
+	Candidate functions:
+	make_interval("years" INTEGER := 0, "months" INTEGER := 0, "weeks" INTEGER := 0, "days" INTEGER := 0, "hours" INTEGER := 0, mins INTEGER := 0, secs DOUBLE := 0) -> INTERVAL
+
+
+statement error (22008)
+SELECT to_months(3000000000::BIGINT);
+----
+db error: ERROR: Interval value 3000000000 months out of range
+
+
+statement error (22008)
+SELECT to_days(-3000000000::BIGINT);
+----
+db error: ERROR: Interval value -3000000000 days out of range
+
+
+statement error (22008)
+SELECT to_years(99999999999::BIGINT);
+----
+db error: ERROR: Interval value 99999999999 years out of range
+
+
+statement error (22008)
+SELECT to_quarters(9999999999::BIGINT);
+----
+db error: ERROR: Interval value 9999999999 quarters out of range
+
+
+statement error (22008)
+SELECT to_weeks(9999999999::BIGINT);
+----
+db error: ERROR: Interval value 9999999999 weeks out of range
+
+
+statement error (22008)
+SELECT to_decades(9999999999::BIGINT);
+----
+db error: ERROR: Interval value 9999999999 decades out of range
+
+
+statement error (22008)
+SELECT to_centuries(9999999999::BIGINT);
+----
+db error: ERROR: Interval value 9999999999 centuries out of range
+
+
+statement error (22008)
+SELECT to_millennia(9999999999::BIGINT);
+----
+db error: ERROR: Interval value 9999999999 millennia out of range
+
+
+query
+SELECT to_months(2147483647::BIGINT) AS months, to_days(-2147483648::BIGINT) AS days;
+----
+months	days
+178956970 years 7 mons	-2147483648 days
 
 
 query

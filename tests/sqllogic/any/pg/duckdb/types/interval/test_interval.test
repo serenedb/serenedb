@@ -169,18 +169,10 @@ interval	interval
 999999999:54:32.101234	-999999999:54:32.101234
 
 # Ten digits (hour is signed 32 bits internally)
-onlyif postgres
 statement error (22015)
 select '9999999999:54:32.101234'::INTERVAL;
 ----
 <REGEX>:.*interval field value out of range: "9999999999:54:32.101234".*
-
-
-skipif postgres
-statement error (22007)
-select '9999999999:54:32.101234'::INTERVAL;
-----
-<REGEX>:.*Could not convert string '9999999999:54:32.101234' to INTERVAL.*
 
 
 # serened words this error as DuckDB does

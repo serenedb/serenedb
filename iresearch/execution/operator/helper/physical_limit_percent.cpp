@@ -78,13 +78,13 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 		}
 		if (limit_percent < 0.0) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
-			                ERR_MSG("Percentage value(", std::to_string(limit_percent), ") can't be negative"));
+			                ERR_MSG("Percentage value(", limit_percent, ") can't be negative"));
 		}
 		state.is_limit_set = true;
 	}
 	if (!state.offset.IsValid()) {
 		Value val = PhysicalLimit::GetDelimiter(context, chunk, offset_val.GetValueExpression());
-		offset = PhysicalLimit::GetLimitValue(val, 0);
+		offset = PhysicalLimit::GetLimitValue(val, true);
 	}
 
 	if (!PhysicalLimit::HandleOffset(chunk, state.current_offset, offset.GetIndex(), NumericLimits<idx_t>::Maximum())) {

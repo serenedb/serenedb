@@ -86,7 +86,8 @@ public:
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
 				                ERR_MSG("Arrow Appender: The maximum combined list offset for regular list buffers is ",
 				                        NumericLimits<int32_t>::Maximum(), " but the offset of ", last_offset,
-				                        " exceeds this.\n* SET arrow_large_buffer_size=true to use large list buffers"));
+				                        " exceeds this."),
+				                ERR_HINT("SET arrow_large_buffer_size=true to use large list buffers"));
 			}
 			offset_data[offset_idx] = last_offset;
 			size_data[offset_idx] = UnsafeNumericCast<BUFTYPE>(list_length);

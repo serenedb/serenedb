@@ -88,7 +88,9 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 	// it will then instead refer to the group entry
 
 	if (select_list_idx >= node.select_list.size()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG("GROUP BY term out of range - should be between 1 and ", node.select_list.size()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("GROUP BY term out of range - should be between 1 and ", node.select_list.size()),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 	// check if we already have a reference to this group
 	if (!bind_state.used_group_aliases.insert(select_list_idx).second) {

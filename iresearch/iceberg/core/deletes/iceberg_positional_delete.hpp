@@ -19,7 +19,8 @@ public:
 	      invalid_rows(roaring::api::roaring64_bitmap_create()) {
 		if (!invalid_rows) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
-			                ERR_MSG("Failed to allocate Iceberg positional delete bitmap\n\n", OUT_OF_MEMORY_HINT));
+			                ERR_MSG("Failed to allocate Iceberg positional delete bitmap"),
+			                ERR_HINT(OUT_OF_MEMORY_HINT));
 		}
 	}
 	virtual ~IcebergPositionalDeleteData() override {

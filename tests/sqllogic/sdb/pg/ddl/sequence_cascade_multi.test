@@ -127,30 +127,35 @@ statement error (23502)
 INSERT INTO clickclack_dashboards (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_dashboards.id
+DETAIL: Failing row contains (null, after).
 
 
 statement error (23502)
 INSERT INTO clickclack_ingest_jobs (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_ingest_jobs.id
+DETAIL: Failing row contains (null, 42, after).
 
 
 statement error (23502)
 INSERT INTO clickclack_query_plans (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_query_plans.id
+DETAIL: Failing row contains (null, after).
 
 
 statement error (23502)
 INSERT INTO clickclack_error_log (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_error_log.id
+DETAIL: Failing row contains (null, after).
 
 
 statement error (23502)
 INSERT INTO clickclack_audit (v) VALUES ('after');
 ----
 db error: ERROR: NOT NULL constraint failed: clickclack_audit.id
+DETAIL: Failing row contains (null, after).
 
 
 statement count 1

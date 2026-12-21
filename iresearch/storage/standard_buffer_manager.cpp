@@ -146,8 +146,8 @@ TempBufferPoolReservation StandardBufferManager::EvictBlocksOrThrow(QueryContext
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
 		                ERR_MSG(error_message, StringUtil::BytesToHumanReadableString(memory_delta), " (",
 		                        StringUtil::BytesToHumanReadableString(GetUsedMemory()), "/",
-		                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)", InMemoryWarning(),
-		                        "\n\n", OUT_OF_MEMORY_HINT));
+		                        StringUtil::BytesToHumanReadableString(GetMaxMemory()), " used)", InMemoryWarning()),
+		                ERR_HINT(OUT_OF_MEMORY_HINT));
 	}
 	return std::move(r.reservation);
 }
@@ -642,8 +642,10 @@ std::string StandardBufferManager::GetTemporaryPath(block_id_t id) {
 
 void StandardBufferManager::RequireTemporaryDirectory() {
 	if (temporary_directory.path.empty()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Out-of-memory: cannot write buffer because no temporary directory is specified!\nTo enable "
-		    "temporary buffer eviction set a temporary directory using PRAGMA temp_directory='/path/to/tmp.tmp'"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY),
+		                ERR_MSG("Out-of-memory: cannot write buffer because no temporary directory is specified!"),
+		                ERR_HINT("To enable temporary buffer eviction set a temporary directory using PRAGMA "
+		                         "temp_directory='/path/to/tmp.tmp'"));
 	}
 	absl::MutexLock guard(temporary_directory.lock);
 	if (!temporary_directory.handle) {

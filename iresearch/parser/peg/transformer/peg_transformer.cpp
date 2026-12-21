@@ -42,15 +42,17 @@ void ParseResult::ThrowChildIndexError() {
 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Child index out of bounds"));
 }
 
-static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos) {
+static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos, QueryLocation location) {
 	const size_t digits = text[pos] == 'u' ? 4 : 8;
 	if (pos + digits >= text.size()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid Unicode escape"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid Unicode escape"),
+		                ERR_HINT("Unicode escapes must be \\uXXXX or \\UXXXXXXXX."), CURSOR_POS(location));
 	}
 	uint32_t code_point = 0;
 	for (size_t k = 1; k <= digits; k++) {
 		if (!absl::ascii_isxdigit(text[pos + k])) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid Unicode escape"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid Unicode escape"),
+			                ERR_HINT("Unicode escapes must be \\uXXXX or \\UXXXXXXXX."), CURSOR_POS(location));
 		}
 		code_point = (code_point << 4) | StringUtil::GetHexValue(text[pos + k]);
 	}
@@ -58,23 +60,26 @@ static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos) {
 	return code_point;
 }
 
-static void AppendUnicodeEscape(std::string_view text, size_t &pos, std::string &out) {
-	auto code_point = ReadUnicodeEscape(text, pos);
+static void AppendUnicodeEscape(std::string_view text, size_t &pos, std::string &out, QueryLocation location) {
+	auto code_point = ReadUnicodeEscape(text, pos, location);
 	if (code_point >= 0xD800 && code_point <= 0xDBFF) {
 		if (pos + 2 >= text.size() || text[pos + 1] != '\\' || (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"),
+			                CURSOR_POS(location));
 		}
 		pos += 2;
-		const auto low = ReadUnicodeEscape(text, pos);
+		const auto low = ReadUnicodeEscape(text, pos, location);
 		if (low < 0xDC00 || low > 0xDFFF) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"),
+			                CURSOR_POS(location));
 		}
 		code_point = 0x10000 + ((code_point - 0xD800) << 10) + (low - 0xDC00);
 	} else if (code_point >= 0xDC00 && code_point <= 0xDFFF) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"),
+		                CURSOR_POS(location));
 	}
 	if (code_point == 0 || code_point > 0x10FFFF) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode escape value"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode escape value"), CURSOR_POS(location));
 	}
 	char utf8[4];
 	int size = 0;
@@ -90,9 +95,9 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 		return std::make_unique<CastExpression>(LogicalType::VARCHAR, ConstantExpression::String(std::string(result)));
 	case SpecialStringCharacter::HEXADECIMAL_STRING:
 		// result contains raw hex digits (e.g. "FF" for X'FF')
-		return ConstantExpression::Hex(std::string(result));
+		return ConstantExpression::Hex(std::string(result), location);
 	case SpecialStringCharacter::BIT_STRING:
-		return ConstantExpression::Bit(std::string(result));
+		return ConstantExpression::Bit(std::string(result), location);
 	case SpecialStringCharacter::ESCAPE_STRING:
 		std::string escaped_result;
 		escaped_result.reserve(result.size());
@@ -150,7 +155,7 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 				}
 				case 'u':
 				case 'U':
-					AppendUnicodeEscape(result, i, escaped_result);
+					AppendUnicodeEscape(result, i, escaped_result, location);
 					break;
 				case 'n':
 					escaped_result += '\n';
@@ -176,7 +181,8 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 			}
 		}
 		if (escaped_result.find('\0') != std::string::npos) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG("Null character not permitted in escape string literal"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+			                ERR_MSG("Null character not permitted in escape string literal"), CURSOR_POS(location));
 		}
 		UnicodeInvalidReason reason;
 		size_t pos;
@@ -184,7 +190,9 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 		if (utf_validity == UnicodeType::INVALID) {
 			const char *reason_str =
 			    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte mismatch" : "invalid unicode codepoint";
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG("Invalid UTF-8 in escape string literal at byte offset ", pos, ": ", reason_str));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+			                ERR_MSG("Invalid UTF-8 in escape string literal at byte offset ", pos, ": ", reason_str),
+			                CURSOR_POS(location));
 		}
 		return ConstantExpression::String(std::move(escaped_result));
 	}
@@ -525,6 +533,8 @@ void PEGTransformer::VerifyResultHeight(const ParseResult &parse_result, Transfo
 		verify(named->second.get());
 	} else if (auto named_string = TryGetTransformResult<std::pair<std::string, std::unique_ptr<ParsedExpression>>>(result)) {
 		verify(named_string->second.get());
+	} else if (auto update_set = TryGetTransformResult<UpdateSetElement>(result)) {
+		verify(update_set->expression.get());
 	}
 	if (measure.deepest > height) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -702,13 +712,16 @@ bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start, WindowBoundary e
 	return start_is_default && end_is_default;
 }
 
-void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const WindowExpression &window) {
+void PEGTransformer::RegisterWindowClause(const Identifier &window_name, QueryLocation definition_location,
+                                          const WindowExpression &window) {
 	if (window_clauses.empty()) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("WINDOW clause registered outside of a SELECT"));
 	}
 	auto &current_windows = window_clauses.back();
 	if (current_windows.find(window_name) != current_windows.end()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name), " is already defined"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name), " is already defined"),
+		                CURSOR_POS(definition_location));
 	}
 	D_ASSERT(running_frame);
 	current_windows[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()),

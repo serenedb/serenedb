@@ -265,7 +265,9 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
     }
     body = std::move(parser.statements);
   }
+  size_t statement_number = 0;
   for (auto& peel : body) {
+    ++statement_number;
     std::vector<std::unique_ptr<duckdb::SQLStatement>> statements;
     statements.push_back(std::move(peel));
     try {
@@ -280,7 +282,10 @@ duckdb::ErrorData RunQuery(JobState& state, const JobDefinition& job,
       }
       auto result = context->Query(std::move(statement), parameters);
       if (result->HasError()) {
-        return result->GetErrorObject();
+        auto error = result->GetErrorObject();
+        error.AddContext(absl::StrCat("job \"", job.name.GetIdentifierName(),
+                                      "\" statement ", statement_number));
+        return error;
       }
       if (Dropped(state)) {
         return {};

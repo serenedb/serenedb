@@ -449,14 +449,6 @@ constexpr SystemMacro kMacros[] = {
   {"pg_catalog", "pg_my_temp_schema", "() AS 0::oid"},
   {"pg_catalog", "pg_is_other_temp_schema",
    "(a) AS CASE WHEN a IS NOT NULL THEN false END"},
-  {"pg_catalog", "make_interval",
-   R"((years INTEGER := 0, months INTEGER := 0, weeks INTEGER := 0,
-       days INTEGER := 0, hours INTEGER := 0, mins INTEGER := 0,
-       secs DOUBLE := 0.0) AS
-      to_months(years::BIGINT * 12 + months) +
-      to_days(weeks::BIGINT * 7 + days) +
-      to_microseconds(hours::BIGINT * 3600000000 + mins::BIGINT * 60000000 +
-                      round_even(secs * 1000000, 0)::BIGINT))"},
   {"pg_catalog", "sdb_json_value",
    R"((v) AS
       CASE WHEN v IS NULL THEN 'null'

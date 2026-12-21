@@ -213,10 +213,14 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
     duckdb::EntryLookupInfo{duckdb::CatalogType::INDEX_ENTRY,
                             QualifiedIn(target, duckdb::Identifier{name})},
     duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!index_entry || !catalog::IsInvertedIndex(
-                        index_entry->Cast<duckdb::IndexCatalogEntry>())) {
+  if (!index_entry) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
                     ERR_MSG("index \"", name, "\" does not exist"));
+  }
+  if (!catalog::IsInvertedIndex(
+        index_entry->Cast<duckdb::IndexCatalogEntry>())) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("REINDEX is only supported for inverted indexes"));
   }
   target.index = &index_entry->Cast<catalog::InvertedIndexEntry>();
   const auto transaction = target.index->catalog.GetCatalogTransaction(context);

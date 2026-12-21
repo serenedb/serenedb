@@ -97,7 +97,7 @@ COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP ',', HEADER 0.2);
 
 # empty delimiter
 # DUCKDB_ERROR: <REGEX>:.*(SEP|"sep") requires an argument of type VARCHAR.*
-statement error (0A000)
+statement error (42601)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (SEP);
 
 
@@ -122,10 +122,10 @@ COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ESCAPE 1);
 
 # no escape string
 # serened checks COPY's options as PostgreSQL does and words the error that way
-statement error (0A000)
+statement error (42601)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ESCAPE);
 ----
-db error: ERROR: COPY escape must be a single one-byte character
+db error: ERROR: escape requires a parameter
 
 
 # number as quote string
@@ -157,10 +157,10 @@ Possible fixes:
 
 # no quote string
 # serened checks COPY's options as PostgreSQL does and words the error that way
-statement error (0A000)
+statement error (42601)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (QUOTE);
 ----
-db error: ERROR: COPY quote must be a single one-byte character
+db error: ERROR: quote requires a parameter
 
 
 # no format string
@@ -172,10 +172,10 @@ COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (FORMAT);
 
 # encoding must not be empty and must have the correct parameter type and value
 # serened checks the encoding's name as PostgreSQL does and words the error that way
-statement error (22023)
+statement error (42601)
 COPY test4 (a,c) FROM '${__TEST_DIR__}/test4.csv' (ENCODING);
 ----
-db error: ERROR: argument to option "encoding" must be a valid encoding name
+db error: ERROR: encoding requires a parameter
 
 
 # as above

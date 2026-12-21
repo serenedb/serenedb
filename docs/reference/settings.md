@@ -286,7 +286,7 @@ At the `DEBUG` level, the logger keeps the text of each query as a message of th
 
 ## Error messages
 
-`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It always has the `sqlstate` and the `message`, and the fields of the PostgreSQL error the error has: `detail`, `hint` and `context`, and `position`, the byte offset in the query that the error points at:
+`errors_as_json` makes [`serenedb shell`](./cli/serenedb-shell.md) print each error as one JSON object, which a script can parse. It always has the `sqlstate` and the `message`, and the fields of the PostgreSQL error the error has: `detail`, `hint`, `context`, `schema`, `table`, `column`, `datatype` and `constraint`, and `position`, the byte offset in the query that the error points at:
 
 ```bash
 serenedb shell -c "SET errors_as_json = true; SELECT * FROM nonexistent_tbl;"
@@ -604,7 +604,7 @@ Session state, and the settings PostgreSQL clients read or set when they connect
 | `check_function_bodies` | Accepted for PostgreSQL compatibility. Setting it `off` gives a warning, and function bodies are still checked. | `BOOLEAN` | `SESSION` | `user` | `on` |
 | `checkpoint_timeout` | Kept for PostgreSQL clients that read it. It has no effect and cannot be changed; snapshots follow `max_wal_size`. | `INTEGER` | read-only | `internal` | `300` |
 | `client_encoding` | The character set encoding of the client. Only `UTF8` is supported. | `VARCHAR` | `SESSION` | `user` | `UTF8` |
-| `client_min_messages` | Accepted for PostgreSQL compatibility. Another value gives a warning, and the messages sent to the client stay the same. | `VARCHAR` | `SESSION` | `user` | `notice` |
+| `client_min_messages` | The lowest level of messages sent to the client: `debug5` to `debug1`, `log` and `notice` send notices and warnings, `warning` sends only warnings, `error` sends neither, and any other value is accepted and sends both. `INFO` messages are always sent. | `VARCHAR` | `SESSION` | `user` | `notice` |
 | `current_transaction_invalidation_policy` | Which errors make the current transaction unusable: `STANDARD_POLICY`, `ALL_ERRORS_INVALIDATE_TRANSACTION` or `SYNTACTIC_ERRORS_DO_NOT_INVALIDATE`. | `VARCHAR` | `GLOBAL` | `superuser` | `STANDARD_POLICY` |
 | `custom_user_agent` | Text added to the user agent of the server's HTTP requests. It cannot change while the server runs. | `VARCHAR` | `GLOBAL` | `superuser` |  |
 | `data_directory` | The server directory. | `VARCHAR` | read-only | `internal` | the directory the server was started with |

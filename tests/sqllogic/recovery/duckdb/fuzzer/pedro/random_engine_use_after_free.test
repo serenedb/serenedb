@@ -22,3 +22,4 @@ statement error (23514)
 INSERT INTO t1 VALUES(0);
 ----
 db error: ERROR: CHECK constraint failed on table "t1" with expression CHECK((current_schema() = 'main'))
+DETAIL: Failing row contains (0).

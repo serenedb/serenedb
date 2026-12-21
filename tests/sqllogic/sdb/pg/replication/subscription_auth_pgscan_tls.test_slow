@@ -63,6 +63,9 @@ SELECT * FROM postgres_query('rauth_${__DATABASE__}', 'SELECT current_setting(''
 ssl
 on
 
+# Run the scanner's sslmode=require case here because the shared PostgreSQL service starts with TLS disabled.
+include ../../duck/duckdb_postgres/scanner/ssl_pgscan.inc
+
 
 statement ok
 CREATE TABLE rauth_md5 (id INTEGER PRIMARY KEY, v TEXT);

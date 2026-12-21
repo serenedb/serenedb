@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3058
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Read existing postgres arrays
@@ -16,8 +11,9 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# Target the test database so the attached table and its local view must expose the same array columns.
 statement ok
-CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}');
+CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
@@ -25,30 +21,36 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 statement ok
 USE s;
 
+# Order the NULL row first on both paths. Unconstrained numerics use ten decimal places.
 loop i 0 2
 
-query rowsort
-select * exclude (float_col, double_col) from pg_numarraytypes;
+query
+SELECT * EXCLUDE (float_col, double_col) FROM pg_numarraytypes ORDER BY bool_col NULLS FIRST;
 ----
+bool_col	smallint_col	integer_col	bigint_col	numeric_col	unumeric_col
 NULL	NULL	NULL	NULL	NULL	NULL
-{t,f,NULL}	{-42,42,NULL}	{-4200,4200,NULL}	{-420000,420000,NULL}	{-4.2,4.2}	{-4.2,4.2}
+{t,f,NULL}	{-42,42,NULL}	{-4200,4200,NULL}	{-420000,420000,NULL}	{-4.2,4.2}	{-4.2000000000,4.2000000000}
 
 # because of numeric accuracy reasons we verify the floats separately
-query rowsort
-SELECT UNNEST(float_col), ROUND(UNNEST(double_col), 1) FROM pg_numarraytypes
+query
+SELECT UNNEST(float_col) AS f, ROUND(UNNEST(double_col), 1) AS d FROM pg_numarraytypes ORDER BY f;
 ----
+f	d
 -4.2	-4.2
 4.2	4.2
 
-query rowsort
-select * from pg_bytearraytypes;
+# The fixture stores the strings x00 and xff as bytes. The wire format escapes their hex values inside arrays.
+query
+SELECT * FROM pg_bytearraytypes ORDER BY char_col NULLS FIRST;
 ----
+char_col	bpchar_col	varchar_col	uvarchar_col	text_col	blob_col	json_col	uuid_col
 NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
-{a,Z,NULL}	{a,Z,NULL}	{aaaa,ZZZZ,NULL}	{aaaa,ZZZZ,NULL}	{aaaa,ZZZZ,NULL}	{x00,xff,NULL}	{"{\\"a\\":42}",NULL}	{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11,NULL}
+{a,Z,NULL}	{a,Z,NULL}	{aaaa,ZZZZ,NULL}	{aaaa,ZZZZ,NULL}	{aaaa,ZZZZ,NULL}	{"\\\\x783030","\\\\x786666",NULL}	{"{\\"a\\":42}",NULL}	{a0eebc99-9c0b-4ef8-bb6d-6bb9bd380a11,NULL}
 
-query rowsort
-select * from pg_datearraytypes;
+query
+SELECT * FROM pg_datearraytypes ORDER BY date_col NULLS FIRST;
 ----
+date_col	time_col	timetz_col	timestamp_col	timestamptz_col
 NULL	NULL	NULL	NULL	NULL
 {2019-11-26,2021-03-01,NULL}	{14:42:43,12:45:01,NULL}	{14:42:43+05:45,12:45:01+05:45,NULL}	{"2019-11-26 12:45:01","2021-03-01 12:45:01",NULL}	{"2019-11-26 07:00:01+00","2021-03-01 07:00:01+00",NULL}
 

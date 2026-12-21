@@ -800,6 +800,12 @@ class MemberDocs {
     });
   }
 
+  template<typename ForEach>
+  void PushEach(DictMember member, ForEach&& for_each) {
+    auto& docs = Docs(member);
+    for_each([&](doc_id_t doc) { docs.Push(doc); });
+  }
+
   void PushAll(DictMember member, uint32_t count, doc_id_t first_doc) {
     Docs(member).PushRange(first_doc, count);
   }

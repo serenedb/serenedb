@@ -244,7 +244,7 @@ class SearchSinkInsertBaseImpl {
   struct PathGroup {
     uint32_t node;
     uint32_t end = 0;
-    uint8_t kinds = 0;
+    uint16_t kinds = 0;
   };
 
   struct PathBatch {

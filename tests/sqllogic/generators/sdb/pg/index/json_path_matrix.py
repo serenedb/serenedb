@@ -212,6 +212,11 @@ def string_checks(forms, json_form, text_form, keys):
                        f"json_typeof({json_form}) = 'string' AND "
                        f"{text_form} = '{w}'",
                        lambda d, w=w: value(d) == w))
+        checks.append((f"NOT ({rng.choice(forms)} @@ ts_like('{w}'))",
+                       f"json_typeof({json_form}) <> 'string' OR "
+                       f"{text_form} <> '{w}'",
+                       lambda d, w=w: (v := at(d, keys)) is not MISSING
+                       and v != w))
     prefix = rng.choice(WORDS)[0]
     checks.append((f"{rng.choice(forms)} @@ ts_like('{prefix}%')",
                    f"json_typeof({json_form}) = 'string' AND "
@@ -221,16 +226,46 @@ def string_checks(forms, json_form, text_form, keys):
     return checks
 
 
-def element_checks(path, values, form=None):
+def element_checks(path, values, array=None):
+    form = f"json_extract(doc::VARCHAR, '{path}')"
+    known = "doc IS NOT NULL"
+    if array:
+        known = (f"json_typeof({array}) <> 'null' "
+                 f"AND NOT list_contains({form}, 'null'::JSON)")
+        form = f"{array}::JSON[]"
+
+    def is_known(doc):
+        if array is None:
+            return doc is not MISSING
+        found = at(doc, ["t"])
+        return found not in (MISSING, None) and not (
+            isinstance(found, list) and None in found)
+
     checks = []
     for w in rng.sample(WORDS, 3):
-        checks.append((
-            f"{form or f"json_extract(doc::VARCHAR, '{path}')"} "
-            f"@@ ts_like('{w}')",
-            f"list_contains(json_extract_string(doc::VARCHAR, '{path}'), "
-            f"'{w}')",
-            lambda d, w=w: w in values(d)))
+        contains = (f"list_contains(json_extract_string(doc::VARCHAR, "
+                    f"'{path}'), '{w}')")
+        checks.append((f"{form} @@ ts_like('{w}')", contains,
+                       lambda d, w=w: w in values(d)))
+        checks.append((f"NOT ({form} @@ ts_like('{w}'))",
+                       f"{known} AND NOT coalesce({contains}, false)",
+                       lambda d, w=w: is_known(d) and w not in values(d)))
     return checks
+
+
+def null_checks(forms, text_forms, json_form, keys):
+    kind = f"json_typeof({json_form})"
+    return [
+        (f"{rng.choice(forms)} IS NULL", f"{kind} IS NULL",
+         lambda d: at(d, keys) is MISSING),
+        (f"{rng.choice(forms)} IS NOT NULL", f"{kind} IS NOT NULL",
+         lambda d: at(d, keys) is not MISSING),
+        (f"{rng.choice(text_forms)} IS NULL",
+         f"coalesce({kind}, 'null') = 'null'",
+         lambda d: at(d, keys) in (MISSING, None)),
+        (f"{rng.choice(text_forms)} IS NOT NULL", f"{kind} <> 'null'",
+         lambda d: at(d, keys) not in (MISSING, None)),
+    ]
 
 
 CHECKS = [
@@ -252,12 +287,22 @@ CHECKS = [
     *string_checks(["(doc->'t')"], "(doc->'t')", "doc->>'t'", ["t"]),
     *element_checks("$.t[*]", lambda d: words_in(at(d, ["t"]))),
     *element_checks("$.t[*]", lambda d: words_in(at(d, ["t"])),
-                    "(doc->'t')::JSON[]"),
+                    "(doc->'t')"),
     *element_checks("$.items[*].name",
                     lambda d: names_in(at(d, ["items"]))),
     *element_checks("$[*].s",
                     lambda d: [e.get("s") for e in d if isinstance(e, Obj)]
                     if isinstance(d, list) else []),
+    *null_checks(["(doc->'s')", "(doc #> '{s}')"],
+                 ["(doc->>'s')", "(doc #>> '{s}')"], "doc->'s'", ["s"]),
+    *null_checks(["(doc->'o')", "json_extract(doc::VARCHAR, '$.o')"],
+                 ["(doc->>'o')", "json_extract_path_text(doc, 'o')"],
+                 "doc->'o'", ["o"]),
+    *null_checks(["(doc->'o'->'n')", "(doc #> '{o,n}')"],
+                 ["(doc->'o'->>'n')", "(doc #>> '{o,n}')"],
+                 "doc->'o'->'n'", ["o", "n"]),
+    *null_checks(["(doc->'items')"], ["(doc->>'items')"], "doc->'items'",
+                 ["items"]),
 ]
 
 

@@ -57,9 +57,10 @@ enum class DictMember : uint8_t {
   Nulls = 4,
   JsonNulls = 5,
   NullElements = 6,
+  Present = 7,
 };
 
-inline constexpr size_t kDictMembers = 7;
+inline constexpr size_t kDictMembers = 8;
 
 constexpr DictMember BoolMember(bool value) noexcept {
   return value ? DictMember::True : DictMember::False;
@@ -135,6 +136,7 @@ struct JsonLayout : LayoutRefs<DictLayout::Json> {
   static constexpr DictRef kTrue = Of(DictMember::True);
   static constexpr DictRef kNulls = Of(DictMember::Nulls);
   static constexpr DictRef kJsonNulls = Of(DictMember::JsonNulls);
+  static constexpr DictRef kPresent = Of(DictMember::Present);
 };
 
 struct JsonListLayout : LayoutRefs<DictLayout::JsonList> {
@@ -176,8 +178,8 @@ constexpr std::span<const DictMember> LayoutMembers(
       return kMembers;
     }
     case DictLayout::Json: {
-      static constexpr DictMember kMembers[]{Strings, Numbers, False,
-                                             True,    Nulls,   JsonNulls};
+      static constexpr DictMember kMembers[]{Strings, Numbers,   False,  True,
+                                             Nulls,   JsonNulls, Present};
       return kMembers;
     }
     case DictLayout::JsonList: {
@@ -208,6 +210,8 @@ static_assert(Contains(BoolLayout::kNulls) && Contains(NumericLayout::kNulls) &&
               Contains(NumericListLayout::kNullElements) &&
               Contains(StringListLayout::kNullElements) &&
               Contains(JsonLayout::kJsonNulls) &&
+              Contains(JsonLayout::kPresent) &&
+              !Contains(JsonListLayout::Of(DictMember::Present)) &&
               Contains(JsonListLayout::kNullElements) &&
               !Contains(NumericLayout::Of(DictMember::False)));
 

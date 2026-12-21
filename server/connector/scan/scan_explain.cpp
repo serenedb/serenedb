@@ -79,6 +79,8 @@ std::string_view DictSuffix(irs::DictRef dict) {
       return "(json null)";
     case irs::DictMember::NullElements:
       return "(null element)";
+    case irs::DictMember::Present:
+      return "(present)";
     case irs::DictMember::False:
     case irs::DictMember::True:
       return json_leaves ? "(bool)" : "";
@@ -185,6 +187,7 @@ auto MakeFieldTypeResolver(const ScanBindData& bind_data) {
       case irs::DictMember::Nulls:
       case irs::DictMember::JsonNulls:
       case irs::DictMember::NullElements:
+      case irs::DictMember::Present:
         return duckdb::LogicalType::SQLNULL;
       case irs::DictMember::False:
       case irs::DictMember::True:

@@ -2480,6 +2480,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
                 docs.Push(irs::DictMember::False, d + 2);
               }
               docs.Push(irs::DictMember::True, d + 3);
+              docs.PushAll(irs::DictMember::Present, kDocs - 1, d + 1);
             }));
           ASSERT_TRUE(doc.WithMemberDocs(
             list, irs::DictLayout::StringList, [&](irs::MemberDocs& docs) {
@@ -2570,6 +2571,7 @@ TEST_P(MergeWriterTestCase, merges_every_dictionary_of_a_layout) {
     EXPECT_EQ((Docs{1}), docs_of(field, irs::JsonLayout::kJsonNulls));
     EXPECT_EQ((Docs{5}), docs_of(field, irs::JsonLayout::kFalse));
     EXPECT_EQ((Docs{3, 6}), docs_of(field, irs::JsonLayout::kTrue));
+    EXPECT_EQ((Docs{1, 2, 3, 5, 6}), docs_of(field, irs::JsonLayout::kPresent));
     EXPECT_EQ((Docs{1, 2, 3, 5, 6}), docs_of(field, irs::JsonLayout::kNumbers));
     EXPECT_EQ((Docs{0, 1, 2, 3, 4, 5, 6}),
               docs_of(field, irs::JsonLayout::kStrings));
@@ -2653,7 +2655,8 @@ TEST_P(MergeWriterTestCase, merges_every_member_of_a_json_list) {
     ASSERT_EQ(paths, irs::field_limits::IsPath(field));
 
     const auto dicts = segment->Fields(field);
-    ASSERT_EQ(irs::kDictMembers, dicts.size());
+    ASSERT_EQ(irs::LayoutMembers(irs::DictLayout::JsonList).size(),
+              dicts.size());
     for (const auto* dict : dicts) {
       EXPECT_EQ(irs::DictLayout::JsonList, dict->meta().dict.layout);
     }

@@ -70,8 +70,11 @@ ORDER BY column_name, path;
 ----
 column_name	path
 doc	$.n
+doc	$.tags
 doc	$.tags[*]
+doc	$.user
 doc	$.user.name
+meta	$.user
 meta	$.user.name
 
 # The table answers like the index relation.
@@ -301,5 +304,74 @@ ORDER BY path;
 ----
 column_name	path
 doc	$.n
+doc	$.tags
 doc	$.tags[*]
+doc	$.user
 doc	$.user.name
+
+# A sorted table writes its segments in key order, and the rows of each path
+# move with them: a path in every row, in some of them and in none.
+statement ok
+CREATE TABLE jpt_sorted (id INTEGER, doc JSON)
+  SORTED BY (id DESC)
+  WITH (compaction_interval = 0);
+
+statement ok
+CREATE INDEX jpt_sorted_idx ON jpt_sorted USING inverted (id, doc jpt_kw);
+
+statement ok
+INSERT INTO jpt_sorted
+SELECT i, CASE WHEN i % 5 = 0 THEN json_object('all', 'x', 'some', 'v' || i)
+               WHEN i % 7 = 0 THEN json_object('all', 'x', 'some', NULL)
+               ELSE json_object('all', 'x') END
+FROM range(3000) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) jpt_sorted;
+
+query
+SELECT count(*) FILTER ((doc->'all') IS NOT NULL) AS all_rows,
+       (SELECT count(*) FROM jpt_sorted_idx WHERE (doc->'all') IS NOT NULL) AS found,
+       (SELECT count(*) FROM jpt_sorted_idx WHERE (doc->'some') IS NULL) AS missing
+FROM jpt_sorted;
+----
+all_rows	found	missing
+3000	3000	2057
+
+query
+SELECT id FROM jpt_sorted_idx
+WHERE (doc->'some') IS NOT NULL AND id < 25 ORDER BY id;
+----
+id
+0
+5
+7
+10
+14
+15
+20
+21
+
+query
+SELECT id FROM jpt_sorted_idx
+WHERE NOT ((doc->'some') @@ 'v10') AND id < 25 ORDER BY id;
+----
+id
+0
+5
+7
+14
+15
+20
+21
+
+query
+SELECT id FROM jpt_sorted_idx
+WHERE doc->>'some' IS NULL AND id BETWEEN 5 AND 11 ORDER BY id;
+----
+id
+6
+7
+8
+9
+11

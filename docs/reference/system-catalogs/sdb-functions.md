@@ -243,7 +243,7 @@ The `sdb_functions()` function provides metadata about the functions (including 
 
 ## `sdb_index_paths`
 
-The `sdb_index_paths()` function returns the paths that each segment of an inverted index holds for the `JSON` columns it [indexes with a dictionary](../../search/json.md#indexing-every-path-of-a-json-column), one row per path and segment. A segment lists only the paths its documents have, and a role sees only the paths of the columns it may `SELECT`.
+The `sdb_index_paths()` function returns the paths that each segment of an inverted index holds for the `JSON` columns it [indexes with a dictionary](../../search/json.md#indexing-every-path-of-a-json-column), one row per path and segment. A key that holds an object or an array is a path as well as the values inside it. A segment lists only the paths its documents have, and a role sees only the paths of the columns it may `SELECT`.
 
 | Column          | Description                                                                 | Type      |
 | :-------------- | :-------------------------------------------------------------------------- | :-------- |
@@ -252,7 +252,7 @@ The `sdb_index_paths()` function returns the paths that each segment of an inver
 | `index_name`    | The SQL name of the index.                                                  | `VARCHAR` |
 | `segment`       | The segment that holds the path.                                            | `BIGINT`  |
 | `column_name`   | The `JSON` column whose documents have the path.                            | `VARCHAR` |
-| `path`          | The path as a JSONPath, such as `$.user.name` or `$.items[*].name`.         | `VARCHAR` |
+| `path`          | The path as a JSONPath, such as `$.user`, `$.user.name` or `$.items[*].name`. | `VARCHAR` |
 
 ## `sdb_indexes`
 

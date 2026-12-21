@@ -334,6 +334,24 @@ id
 1
 
 query
+SELECT id
+FROM visits_idx
+WHERE NOT ((doc -> 'user' -> 'plan') @@ 'pro')
+ORDER BY id;
+----
+id
+2
+
+query
+SELECT id
+FROM visits_idx
+WHERE (doc -> 'tags') IS NULL
+ORDER BY id;
+----
+id
+3
+
+query
 SELECT DISTINCT path
 FROM sdb_index_paths()
 WHERE database_name = current_database() AND index_name = 'visits_idx'
@@ -341,6 +359,8 @@ ORDER BY path;
 ----
 path
 $.spent
+$.tags
 $.tags[*]
+$.user
 $.user.name
 $.user.plan

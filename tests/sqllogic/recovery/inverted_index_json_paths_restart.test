@@ -69,9 +69,25 @@ ORDER BY path;
 ----
 path
 $.a
+$.b
 $.b.c
 $.b.d
+$.only
 $.only.here
+
+connection jps_crashed
+query
+SELECT count(*) AS n FROM jps_idx WHERE (doc->'b'->'d') IS NULL;
+----
+n
+1001
+
+connection jps_crashed
+query
+SELECT count(*) AS n FROM jps_idx WHERE NOT ((doc->'a') @@ 'a7');
+----
+n
+1999
 
 connection jps_crashed
 statement ok
@@ -120,8 +136,23 @@ ORDER BY path;
 ----
 path
 $.a
+$.b
 $.b.c
 $.b.d
+
+connection jps_merged
+query
+SELECT count(*) AS n FROM jps_idx WHERE (doc->'b'->'d') IS NULL;
+----
+n
+500
+
+connection jps_merged
+query
+SELECT count(*) AS n FROM jps_idx WHERE NOT ((doc->'a') @@ 'a7');
+----
+n
+999
 
 connection jps_merged
 statement ok

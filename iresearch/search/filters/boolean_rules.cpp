@@ -21,6 +21,7 @@
 #include "iresearch/search/filters/boolean_rules.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/container/btree_set.h>
 #include <absl/container/inlined_vector.h>
 
 #include <algorithm>
@@ -504,22 +505,32 @@ LeafField RequiringLeafFieldOf(const Filter& node) {
     node);
 }
 
+using Anchors = absl::btree_set<FieldRef>;
+
 bool IsNullMarker(DictRef dict) noexcept {
   return dict.member == DictMember::Nulls;
 }
 
-void AddAnchor(const FieldRef& field, DictRef dict,
-               irs::containers::FlatHashSet<FieldRef>& out) {
-  if (field_limits::valid(field.id) && !IsNullMarker(dict)) {
+bool IsPresence(DictRef dict) noexcept {
+  return dict.member == DictMember::Present;
+}
+
+void AddAnchor(const FieldRef& field, DictRef dict, Anchors& out) {
+  if (field_limits::valid(field.id) && !IsNullMarker(dict) &&
+      !IsPresence(dict)) {
     out.insert(field);
   }
 }
 
-void CollectAnchors(const Filter& node,
-                    irs::containers::FlatHashSet<FieldRef>& out);
+bool AnchoredWithin(const Anchors& anchors, const FieldRef& field) {
+  const auto it = anchors.lower_bound(field);
+  return it != anchors.end() && it->id == field.id &&
+         it->path.starts_with(field.path);
+}
 
-void CollectBucketAnchors(const BooleanFilter& node,
-                          irs::containers::FlatHashSet<FieldRef>& out) {
+void CollectAnchors(const Filter& node, Anchors& out);
+
+void CollectBucketAnchors(const BooleanFilter& node, Anchors& out) {
   const auto& must = node.Bucket(Occur::Must);
   for (const auto& term : must.terms) {
     AddAnchor(term.field, term.dict, out);
@@ -532,8 +543,8 @@ void CollectBucketAnchors(const BooleanFilter& node,
   if (node.MinShouldMatch() < 1 || should.empty()) {
     return;
   }
-  irs::containers::FlatHashSet<FieldRef> common;
-  irs::containers::FlatHashSet<FieldRef> branch;
+  Anchors common;
+  Anchors branch;
   bool first = true;
   const auto fold = [&](auto&& collect) {
     if (!first && common.empty()) {
@@ -558,8 +569,7 @@ void CollectBucketAnchors(const BooleanFilter& node,
   out.insert(common.begin(), common.end());
 }
 
-void CollectAnchors(const Filter& node,
-                    irs::containers::FlatHashSet<FieldRef>& out) {
+void CollectAnchors(const Filter& node, Anchors& out) {
   if (node.type() == Type<BooleanFilter>::id()) {
     CollectBucketAnchors(irs::utils::downCast<BooleanFilter>(node), out);
     return;
@@ -572,32 +582,33 @@ void CollectAnchors(const Filter& node,
 
 bool BooleanNullMarkerRule::Apply(Filter::ptr& slot, const OptimizeContext&) {
   auto& node = irs::utils::downCast<BooleanFilter>(*slot);
-  auto& excluded = node.Bucket(Occur::MustNot);
-  if (excluded.empty()) {
-    return false;
-  }
-  irs::containers::FlatHashSet<FieldRef> anchors;
+  Anchors anchors;
   bool ready = false;
-  const auto vacuous = [&](const FieldRef& field, DictRef dict) {
-    if (!IsNullMarker(dict) || !field_limits::valid(field.id)) {
+  const auto implied = [&](const FieldRef& field) {
+    if (!field_limits::valid(field.id)) {
       return false;
     }
     if (!ready) {
       ready = true;
       CollectBucketAnchors(node, anchors);
     }
-    return anchors.contains(field);
+    return AnchoredWithin(anchors, field);
   };
-
-  const auto before = excluded.size();
-  std::erase_if(excluded.terms, [&](const TermClause& clause) {
-    return vacuous(clause.field, clause.dict);
-  });
-  std::erase_if(excluded.filters, [&](const Filter::ptr& child) {
-    const auto leaf = RequiringLeafFieldOf(*child);
-    return vacuous(leaf.field, leaf.dict);
-  });
-  return excluded.size() != before;
+  const auto drop = [&](Occur occur, auto&& marks) {
+    auto& bucket = node.Bucket(occur);
+    const auto before = bucket.size();
+    std::erase_if(bucket.terms, [&](const TermClause& clause) {
+      return marks(clause.dict) && implied(clause.field);
+    });
+    std::erase_if(bucket.filters, [&](const Filter::ptr& child) {
+      const auto leaf = RequiringLeafFieldOf(*child);
+      return marks(leaf.dict) && implied(leaf.field);
+    });
+    return bucket.size() != before;
+  };
+  const bool nulls = drop(Occur::MustNot, IsNullMarker);
+  const bool presence = drop(Occur::Must, IsPresence);
+  return nulls || presence;
 }
 
 bool BooleanFlattenRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {

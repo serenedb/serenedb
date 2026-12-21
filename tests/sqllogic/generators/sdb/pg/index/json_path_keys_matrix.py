@@ -49,8 +49,10 @@ def document():
             body["text"] = sentence(4, 14)
         doc["body"] = body
     if rng.random() < 0.7:
-        doc["tags"] = [rng.choice([sentence(1, 2), rng.randint(0, 5)])
-                       for _ in range(rng.randint(0, 4))]
+        doc["tags"] = None if rng.random() < 0.05 else [
+            rng.choice([sentence(1, 2), rng.randint(0, 5),
+                        None if rng.random() < 0.4 else sentence(1, 2)])
+            for _ in range(rng.randint(0, 4))]
     if rng.random() < 0.7:
         doc["score"] = rng.choice([1, 2.5, 7, -3, 1e3, None])
     keys = list(doc)
@@ -77,6 +79,48 @@ def check_all():
     for query in SCORED:
         for path in (TITLE, TEXT, TAGS):
             same_scores(f"{path} @@ {query}")
+    for path in (TITLE, TEXT, TAGS):
+        for query in WORDS:
+            same(f"NOT ({path} @@ {query})")
+        same(f"{path} @@ !!'fox'::TSQUERY")
+        same(f"{path} @@ ('the'::TSQUERY && !!'fox'::TSQUERY)")
+        same(f"{path} @@ ('the'::TSQUERY || !!'fox'::TSQUERY)")
+        same(f"{path} @@ 'the' AND NOT ({path} @@ 'fox')")
+        same_scores(f"{path} @@ 'the' AND NOT ({path} @@ 'fox')")
+        same_scores(f"NOT ({path} @@ 'fox')")
+        same_scores(f"{path} @@ 'fox' OR {path} IS NULL")
+    for path in (TITLE, TEXT, TAGS, SCORE):
+        same(f"{path} IS NULL")
+        same(f"{path} IS NOT NULL")
+        same_scores(f"{path} IS NULL")
+        same_scores(f"{path} IS NOT NULL")
+        same(f"{path} IS NULL AND {TITLE} @@ 'fox'")
+        same(f"{path} IS NOT NULL AND {TITLE} @@ 'fox'")
+        same(f"{path} IS NULL OR {TITLE} @@ 'fox'")
+        same(f"NOT ({path} IS NULL OR {TITLE} @@ 'fox')")
+        same(f"NOT ({path} IS NULL AND {TITLE} @@ 'fox')")
+    for query in ("ts_ge(4)", "ts_between(1, 3, true, true)"):
+        same(f"NOT (({TAGS})::DOUBLE[] @@ {query})")
+        same(f"({TAGS})::DOUBLE[] @@ {query} AND NOT ({TAGS} @@ 'fox')")
+        same(f"NOT (({TAGS})::DOUBLE[] @@ {query} OR {TITLE} @@ 'fox')")
+        same(f"NOT (({TAGS})::DOUBLE[] @@ {query} AND {TITLE} @@ 'fox')")
+    same(f"{SCORE} <> 7")
+    same(f"NOT ({SCORE} = 7)")
+    same(f"{SCORE} NOT IN (1, 7)")
+    same(f"NOT ({SCORE} > 2)")
+    same(f"{SCORE} NOT BETWEEN 2 AND 7")
+    same(f"{SCORE} <> 7 AND {TITLE} @@ 'fox'")
+    same_scores(f"{SCORE} <> 7 AND {TITLE} @@ 'fox'")
+    same(f"NOT ({TITLE} @@ 'fox' OR {TEXT} @@ 'dog')")
+    same(f"NOT ({TITLE} @@ 'fox' AND {TEXT} @@ 'dog')")
+    same(f"NOT ({TITLE} @@ 'fox' OR {SCORE} = 7 OR {TAGS} @@ 'red')")
+    same(f"NOT ({TITLE} @@ 'fox' AND {SCORE} > 1 AND {TAGS} @@ 'red')")
+    same(f"NOT ({TITLE} @@ 'fox' OR ({TEXT} @@ 'the' AND {SCORE} > 1))")
+    same(f"NOT ({TITLE} @@ 'fox' OR id < 40)")
+    same(f"NOT ({TITLE} @@ 'fox' AND id < 40)")
+    same(f"{TITLE} @@ 'fox' OR NOT ({TEXT} @@ 'the')")
+    same(f"NOT ({SCORE} = 7 OR ({TITLE} @@ 'fox' OR {TEXT} @@ 'the' "
+         f"OR {TAGS} @@ 'red')::min_match(2))")
     for low, high in ((2, 7), (-3, 1), (8, 9)):
         same(f"{SCORE} BETWEEN {low} AND {high}")
         same(f"{SCORE} > {low} AND {SCORE} < {high}")

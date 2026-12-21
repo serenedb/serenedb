@@ -111,7 +111,8 @@ bool Disjoint(std::span<const detail::PostingClause> clauses) {
       member.group = clause.group;
     }
   }
-  if (several && IsList(meta.dict.layout)) {
+  const auto& present = members[static_cast<size_t>(DictMember::Present)];
+  if (several && (IsList(meta.dict.layout) || present.exact)) {
     return false;
   }
   return DistinctTerms(clauses);

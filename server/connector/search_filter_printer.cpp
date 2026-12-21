@@ -66,8 +66,16 @@ using duckdb::LogicalType;
 using duckdb::LogicalTypeId;
 using irs::utils::downCast;
 
-const Scorer* Explicit(const Scorer* scorer) noexcept {
-  return IsConstScoreSingleton(scorer) ? nullptr : scorer;
+const Scorer* Explicit(const Scorer* scorer, DictRef dict = {}) noexcept {
+  return IsConstScoreSingleton(scorer) || dict.member == DictMember::Present
+           ? nullptr
+           : scorer;
+}
+
+const Scorer* ExplicitScorer(const Filter& filter) noexcept {
+  return filter.type() == Type<ByTerm>::id()
+           ? Explicit(filter.GetScorer(), downCast<const ByTerm>(filter).dict())
+           : Explicit(filter.GetScorer());
 }
 
 void AddMergeAttribute(ExplainNode& node, ScoreMergeType merge) {
@@ -373,7 +381,7 @@ struct FilterPrinter {
 
   ExplainNode Build(const Filter& filter) const {
     auto node = BuildImpl(filter);
-    if (const auto* scorer = Explicit(filter.GetScorer())) {
+    if (const auto* scorer = ExplicitScorer(filter)) {
       node.attributes["Score"] = scorer->ToString();
     }
     return node;
@@ -411,7 +419,7 @@ struct FilterPrinter {
       const bool null = type.id() == LogicalTypeId::SQLNULL;
       SDB_ASSERT(!null || run.size() == 1);
       if (!null || run.front().boost != kNoBoost ||
-          Explicit(run.front().scorer)) {
+          Explicit(run.front().scorer, dict)) {
         const std::string_view quote = IsString(type) ? "'" : "";
         leaves.attributes["Values"] = absl::StrJoin(
           run, ", ", [&](std::string* o, const TermClause& clause) {
@@ -423,7 +431,7 @@ struct FilterPrinter {
             if (clause.boost != kNoBoost) {
               absl::StrAppend(o, pad(), "(", clause.boost, ")");
             }
-            if (const auto* own = Explicit(clause.scorer)) {
+            if (const auto* own = Explicit(clause.scorer, dict)) {
               absl::StrAppend(o, pad(), "[", own->ToString(), "]");
             }
           });
@@ -444,7 +452,7 @@ struct FilterPrinter {
     }
     const auto& child = *filters.front();
     return child.type() == Type<All>::id() && child.GetBoost() == kNoBoost &&
-           !child.GetScorer();
+           !Explicit(child.GetScorer());
   }
 
   ExplainNode BuildBool(const BooleanFilter& filter) const {

@@ -2989,7 +2989,8 @@ TEST_P(TermDictTest, layouts_resolve_members) {
   ASSERT_EQ(irs::DictLayout::Json, LayoutOf(2));
   ASSERT_EQ(irs::DictLayout::String, LayoutOf(3));
   ASSERT_EQ(irs::DictLayout::JsonList, LayoutOf(4));
-  ASSERT_EQ(irs::kDictMembers, _reader->Fields(4).size());
+  ASSERT_EQ(irs::LayoutMembers(irs::DictLayout::JsonList).size(),
+            _reader->Fields(4).size());
   for (const auto& field : fields) {
     SCOPED_TRACE(testing::Message("field ")
                  << field.id << " member "

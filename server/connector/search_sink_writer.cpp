@@ -159,14 +159,14 @@ bool StartsComposite(std::string_view json) noexcept {
          (json[first] == '{' || json[first] == '[');
 }
 
-constexpr uint8_t KindBit(duckdb::JSONValueType kind) noexcept {
-  return uint8_t{1} << static_cast<uint8_t>(kind);
+constexpr uint16_t KindBit(duckdb::JSONValueType kind) noexcept {
+  return uint16_t{1} << static_cast<uint8_t>(kind);
 }
 
-constexpr uint8_t kStringLeaves = KindBit(duckdb::JSONValueType::STRING);
-constexpr uint8_t kNumberLeaves = KindBit(duckdb::JSONValueType::DOUBLE);
-constexpr uint8_t kMemberLeaves = KindBit(duckdb::JSONValueType::BOOLEAN) |
-                                  KindBit(duckdb::JSONValueType::JSON_NULL);
+constexpr uint16_t kStringLeaves = KindBit(duckdb::JSONValueType::STRING);
+constexpr uint16_t kNumberLeaves = KindBit(duckdb::JSONValueType::DOUBLE);
+constexpr uint16_t kMemberLeaves = KindBit(duckdb::JSONValueType::BOOLEAN) |
+                                   KindBit(duckdb::JSONValueType::JSON_NULL);
 
 constexpr uint32_t kNoGroup = std::numeric_limits<uint32_t>::max();
 constexpr size_t kPathLeavesPerFeed = 64 * 1024;
@@ -806,8 +806,25 @@ void SearchSinkInsertBaseImpl::WritePathField(const PathGroup& group,
       InvertPathStrings(strings, each);
     }
   }
-  if (group.kinds & kMemberLeaves) {
+  if (!elements || (group.kinds & kMemberLeaves)) {
     InvertDocs([&](irs::MemberDocs& members) {
+      if (!elements) {
+        const auto first = leaves[order.front()].doc;
+        const auto last = leaves[order.back()].doc;
+        const auto rows = static_cast<uint32_t>(order.size());
+        if (static_cast<uint32_t>(last - first) + 1 == rows) {
+          members.PushAll(irs::DictMember::Present, rows, first);
+        } else {
+          members.PushEach(irs::DictMember::Present, [&](auto&& push) {
+            for (const auto i : order) {
+              push(leaves[i].doc);
+            }
+          });
+        }
+      }
+      if (!(group.kinds & kMemberLeaves)) {
+        return;
+      }
       for (const auto i : order) {
         const auto& leaf = leaves[i];
         if (leaf.value.type == duckdb::JSONValueType::BOOLEAN) {

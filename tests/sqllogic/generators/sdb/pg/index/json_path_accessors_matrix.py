@@ -1,3 +1,5 @@
+from itertools import product
+
 from sqllogic_gen import RECORDED, Test
 
 t = Test("Conditions on what an accessor returns for a JSON column indexed "
@@ -67,6 +69,56 @@ CONDITIONS = [
     "upper({}) = 'ANT'",
     "coalesce({}, 'none') = 'none'",
 ]
+NULLABLE = [
+    "doc->'a'",
+    "doc #> '{a}'",
+    "json_extract_path(doc, 'a')",
+    "json_extract(doc::VARCHAR, '$.a')",
+    "doc->'a'->'c'",
+    "doc #> '{a,c}'",
+    "json_extract(doc::VARCHAR, '$.a.c')",
+    "json_extract(doc::VARCHAR, '$.a[*]')",
+    "json_extract(doc::VARCHAR, '$.a[*].c')",
+    "json_extract_string(doc::VARCHAR, '$.a[*]')",
+    "json_extract((doc->'a')::VARCHAR, '$.d[*]')",
+    "json_extract(doc::VARCHAR, '$[*]')",
+    "doc->'0'",
+    "doc->0",
+    "doc->'a'->0",
+    "doc->name",
+    "doc",
+    "other->'a'",
+    "TRY_CAST(doc->'a' AS DOUBLE)",
+    "TRY_CAST(doc->'a' AS BOOLEAN)",
+    "TRY_CAST(doc->'a' AS JSON[])",
+]
+NULL_CONDITIONS = [
+    "{} IS NULL",
+    "{} IS NOT NULL",
+    "NOT ({} IS NULL)",
+    "{} IS NULL OR id < 20",
+    "NOT ({} IS NULL OR id < 20)",
+    "NOT ({} IS NULL AND id < 60)",
+    "NOT ({} IS NOT NULL AND id < 60)",
+    "{} IS NOT NULL AND (doc->'b') IS NULL",
+    "NOT ({} IS NULL OR (doc->'b') IS NULL)",
+    "NOT ({} IS NULL AND (doc->'b') IS NOT NULL)",
+    "({} IS NULL) IS NOT TRUE",
+]
+TRY_CASTS = ["TRY_CAST(doc->'a' AS DOUBLE)", "TRY_CAST(doc->>'a' AS DOUBLE)",
+             "TRY_CAST(doc->'a'->'c' AS DOUBLE)",
+             "TRY_CAST(doc #> '{a}' AS BOOLEAN)"]
+TRY_CAST_NEGATIONS = [
+    "{} <> 1",
+    "NOT ({} = 1)",
+    "{} NOT IN (0, 1)",
+    "{} IS DISTINCT FROM 1",
+    "NOT ({} = 1 OR id < 20)",
+    "NOT ({} = 1 AND upper(name) = 'A')",
+    "NOT ({} IN (0, 1) OR name LIKE 'b%')",
+]
+CHECKS = [(ACCESSORS, CONDITIONS), (NULLABLE, NULL_CONDITIONS),
+          (TRY_CASTS, TRY_CAST_NEGATIONS)]
 
 
 def document():
@@ -82,8 +134,8 @@ def document():
 
 
 def check_all():
-    for accessor in ACCESSORS:
-        for condition in CONDITIONS:
+    for accessors, conditions in CHECKS:
+        for accessor, condition in product(accessors, conditions):
             where = condition.format(f"({accessor})")
             plain = f"SELECT id FROM jpc_plain WHERE {where}"
 

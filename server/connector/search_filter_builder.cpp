@@ -368,8 +368,8 @@ absl::Status FromExpression(BoolTarget filter, const FilterContext& ctx,
 void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
                       const duckdb::Expression& lhs,
                       const duckdb::Expression& rhs);
-bool ReachesJsonPath(const FilterContext& ctx, const duckdb::Expression& expr);
-bool IsJsonPathText(const FilterContext& ctx, const duckdb::Expression& side);
+bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
+                  SearchColumnInfo& info);
 void RejectSlopOnNonPhrase(const FilterContext& ctx);
 
 }  // namespace
@@ -390,6 +390,18 @@ const duckdb::Expression& PeelGroupModifiers(const duckdb::Expression& expr) {
 }
 
 NullMarker NullMarkerOf(const SearchColumnInfo& info) {
+  if (!info.path.empty()) {
+    const bool list = irs::IsList(info.layout);
+    const bool json_null = info.json_null || !info.logical_type.IsJSONType();
+    return {
+      .field = {.id = info.field_id,
+                .path = info.path.substr(0, info.null_path)},
+      .layout = irs::DictLayout::Json,
+      .json_null = list ? info.json_null : json_null,
+      .absent = info.null_path != 0,
+      .elements = list && json_null ? info.path : irs::bstring{},
+    };
+  }
   return {
     .field = FieldOf(info),
     .layout = info.layout,
@@ -416,12 +428,28 @@ void AddNullMarkers(BoolTarget parent, const NullMarker& marker) {
     AddTerm(parent, marker.field, {.layout = marker.layout, .member = member},
             irs::kSlotTerm, irs::kNoBoost, &irs::ForceConstScore());
   };
-  add(irs::DictMember::Nulls);
+  if (!marker.absent) {
+    add(irs::DictMember::Nulls);
+  } else if (parent.occur == irs::Occur::MustNot) {
+    AddTerm({parent.node, irs::Occur::Must}, marker.field,
+            irs::JsonLayout::kPresent, irs::kSlotTerm, irs::kNoBoost,
+            &irs::Unscored::Instance());
+  } else {
+    const auto absent = AddGroup(parent, irs::Occur::Must);
+    AddFilter<irs::All>(absent).SetScorer(&irs::ForceConstScore());
+    AddTerm(Negate(absent), marker.field, irs::JsonLayout::kPresent,
+            irs::kSlotTerm);
+  }
   if (irs::IsList(marker.layout)) {
     add(irs::DictMember::NullElements);
   }
   if (marker.json_null) {
     add(irs::DictMember::JsonNulls);
+  }
+  if (!marker.elements.empty()) {
+    AddTerm(parent, {.id = marker.field.id, .path = marker.elements},
+            irs::JsonListLayout::kJsonNulls, irs::kSlotTerm, irs::kNoBoost,
+            &irs::ForceConstScore());
   }
 }
 
@@ -466,15 +494,6 @@ irs::BooleanFilter& AddTermSet(BoolTarget parent, const irs::FieldRef& field,
     SetMinMatch(node, min_match);
   }
   return node;
-}
-
-void ThrowNegatedJsonPath() {
-  THROW_SQL_ERROR(
-    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-    ERR_MSG("negations are not supported in @@ conditions on a path of a JSON "
-            "column"),
-    ERR_HINT("Index the path as an expression, as in "
-             "USING inverted ((doc -> 'key') dict)."));
 }
 
 void ThrowNegatedTryCast() {
@@ -855,6 +874,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
     return AddGroup(into, is_union ? irs::Occur::Should : irs::Occur::Must);
   };
   BoolTarget group;
+  BoolTarget excluded;
   bool group_is_union = !is_and;
   bool null_aware_groups = false;
   bool true_or_unknown = false;
@@ -872,16 +892,6 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
     // consume negation by inversion so we can reduce NOT filters.
     split();
   } else if (ctx.negated) {
-    if (absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
-          return ReachesJsonPath(ctx, *child);
-        })) {
-      if (ContainsIndexOnlyPredicate(conj)) {
-        ThrowNegatedJsonPath();
-      }
-      return absl::UnimplementedError(
-        "a negated condition on a JSON path would admit the rows without the "
-        "path");
-    }
     if (absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
           return ReachesUnknownNulls(ctx, *child);
         })) {
@@ -925,7 +935,8 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
                         return CanBuildTrueOrUnknown(*child);
                       });
     if (whole || true_or_unknown) {
-      group = open(Negate(parent), group_is_union);
+      excluded = Negate(parent);
+      group = open(excluded, group_is_union);
       excludes = true;
       sub_ctx.negated = false;
       if (true_or_unknown) {
@@ -977,7 +988,7 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
     }
   }
   for (const auto& marker : markers) {
-    AddNullMarkers(group, marker);
+    AddNullMarkers(marker.absent ? excluded : group, marker);
   }
   if (group_is_union) {
     SetMinMatch(*group.node, 1);
@@ -988,8 +999,12 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
 absl::Status FromIsNull(BoolTarget filter, const FilterContext& ctx,
                         const duckdb::BoundOperatorExpression& op_expr) {
   SDB_ASSERT(op_expr.GetChildren().size() == 1);
-  const auto* column_info =
-    FindColumnInfoForExpr(ctx, *op_expr.GetChildren()[0]);
+  const auto& operand = *op_expr.GetChildren()[0];
+  const auto* column_info = FindColumnInfoForExpr(ctx, operand);
+  SearchColumnInfo text;
+  if (!column_info && FoldJsonPath(ctx, operand, text)) {
+    column_info = &text;
+  }
   if (!column_info) {
     return absl::InvalidArgumentError(
       "IS NULL input is not a reference to an indexed column");
@@ -1001,28 +1016,20 @@ absl::Status FromIsNull(BoolTarget filter, const FilterContext& ctx,
     return absl::InvalidArgumentError(
       "IS NULL over a column that has no NULL rows in the index");
   }
-  const auto field = FieldOf(*column_info);
-  const auto marker = NullMarkerOf(*column_info);
-  const auto sql_null = RefOf(*column_info, irs::DictMember::Nulls);
-  if (!marker.json_null || irs::IsList(marker.layout)) {
-    AddTerm(ctx.negated ? Negate(filter) : filter, field, sql_null,
+  auto marker = NullMarkerOf(*column_info);
+  marker.elements.clear();
+  if (!marker.absent && (!marker.json_null || irs::IsList(marker.layout))) {
+    AddTerm(ctx.negated ? Negate(filter) : filter, marker.field,
+            {.layout = marker.layout, .member = irs::DictMember::Nulls},
             irs::kSlotTerm, ctx.boost, &irs::ForceConstScore());
     return absl::OkStatus();
   }
-  const auto json_null = RefOf(*column_info, irs::DictMember::JsonNulls);
   if (ctx.negated) {
-    const auto target = Negate(filter);
-    AddTerm(target, field, sql_null, irs::kSlotTerm, irs::kNoBoost,
-            &irs::ForceConstScore());
-    AddTerm(target, field, json_null, irs::kSlotTerm, irs::kNoBoost,
-            &irs::ForceConstScore());
+    AddNullMarkers(Negate(filter), marker);
     return absl::OkStatus();
   }
   const auto either = AddGroup(filter, irs::Occur::Should);
-  AddTerm(either, field, sql_null, irs::kSlotTerm, irs::kNoBoost,
-          &irs::ForceConstScore());
-  AddTerm(either, field, json_null, irs::kSlotTerm, irs::kNoBoost,
-          &irs::ForceConstScore());
+  AddNullMarkers(either, marker);
   SetMinMatch(*either.node, 1);
   either.node->SetBoost(ctx.boost);
   return absl::OkStatus();
@@ -1120,11 +1127,6 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
   const bool negated = ctx.negated != not_equal;
   if (negated && column_info->try_cast) {
     return FailuresUnknown();
-  }
-  if (negated && !column_info->path.empty()) {
-    return absl::UnimplementedError(
-      "a negated condition on a JSON path would admit the rows without the "
-      "path");
   }
   const auto exact = ExactColumnValue(column_info->logical_type, *const_val);
   if (!exact) {
@@ -2487,11 +2489,9 @@ void FromTSQueryMatch(BoolTarget filter, const FilterContext& ctx,
   }
   const auto* column_info = left_info ? left_info : right_info;
   if (!column_info) {
-    if (ctx.negated &&
-        (ReachesJsonPath(ctx, lhs) || ReachesJsonPath(ctx, rhs))) {
-      ThrowNegatedJsonPath();
-    }
-    if (IsJsonPathText(ctx, lhs) || IsJsonPathText(ctx, rhs)) {
+    if (SearchColumnInfo text;
+        FoldJsonPath(ctx, UnwrapTSQueryCast(lhs), text) ||
+        FoldJsonPath(ctx, UnwrapTSQueryCast(rhs), text)) {
       THROW_SQL_ERROR(
         ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
         ERR_MSG("@@ searches the strings of an indexed JSON column, not the "
@@ -2965,8 +2965,7 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
   if (chain.empty()) {
     return false;
   }
-  if (duckdb::BoundCastExpression::IsCast(*cur) &&
-      cur->GetReturnType().id() == duckdb::LogicalTypeId::VARCHAR) {
+  if (duckdb::BoundCastExpression::IsCast(*cur)) {
     cur = &duckdb::BoundCastExpression::Child(
       cur->Cast<duckdb::BoundFunctionExpression>());
   }
@@ -2975,9 +2974,13 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
     return false;
   }
   irs::bstring path;
+  size_t null_path = 0;
   for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
     if (!AppendAccessorSteps(*it->func, it->accessor, path)) {
       return false;
+    }
+    if (!irs::HasArrayStep(path)) {
+      null_path = path.size();
     }
   }
   if (elements) {
@@ -2987,46 +2990,22 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
     return false;
   }
   auto column = ctx.column_getter(*col_ref);
-  if (!column || column->index_fields ||
-      column->layout != irs::DictLayout::Json ||
-      !column->logical_type.IsJSONType() ||
-      !irs::field_limits::valid(column->field_id)) {
+  if (!column || column->layout != irs::DictLayout::Json) {
     return false;
   }
   info = std::move(*column);
   info.layout =
     irs::HasArrayStep(path) ? irs::DictLayout::JsonList : irs::DictLayout::Json;
   info.path = std::move(path);
+  info.null_path = null_path;
+  info.json_null = elements;
   info.try_cast = elements && IsTryCast(expr);
   info.logical_type = expr.GetReturnType();
-  info.nullable = false;
+  info.nullable = info.nullable || null_path != 0 || irs::IsList(info.layout);
   info.text = irs::field_limits::invalid();
   info.key_field = irs::field_limits::invalid();
   info.column_stored = false;
   return true;
-}
-
-bool IsJsonPathText(const FilterContext& ctx, const duckdb::Expression& side) {
-  SearchColumnInfo info;
-  return FoldJsonPath(ctx, UnwrapTSQueryCast(side), info) &&
-         !irs::analysis::ElementType(info.logical_type).IsJSONType();
-}
-
-bool ReachesJsonPath(const FilterContext& ctx, const duckdb::Expression& expr) {
-  if (SearchColumnInfo info;
-      FoldJsonPath(ctx, expr, info) ||
-      FoldJsonPath(ctx, *UnwrapFieldCast(expr).expr, info)) {
-    return true;
-  }
-  if (JsonAccessorOf(expr) != JsonAccessor::None) {
-    return false;
-  }
-  bool reaches = false;
-  duckdb::ExpressionIterator::EnumerateChildren(
-    expr, [&](const duckdb::Expression& child) {
-      reaches = reaches || ReachesJsonPath(ctx, child);
-    });
-  return reaches;
 }
 
 }  // namespace
@@ -3056,7 +3035,7 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
       matched_unwrapped = static_cast<bool>(info);
     }
   }
-  if (!info && !ctx.negated) {
+  if (!info) {
     if (SearchColumnInfo folded; FoldJsonPath(ctx, expr, folded)) {
       info = std::move(folded);
     } else if (unwrapped.expr != &expr &&
@@ -3111,6 +3090,8 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
   }
   ExprCacheKey key{.field = info->field_id,
                    .path = info->path,
+                   .null_path = info->null_path,
+                   .json_null = info->json_null,
                    .try_cast = info->try_cast,
                    .type = info->logical_type.id()};
   return &ctx.expr_cache.try_emplace(std::move(key), std::move(*info))

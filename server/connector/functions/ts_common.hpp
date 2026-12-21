@@ -61,6 +61,8 @@ namespace sdb::connector {
 struct ExprCacheKey {
   irs::field_id field;
   irs::bstring path;
+  size_t null_path;
+  bool json_null;
   bool try_cast;
   duckdb::LogicalTypeId type;
 
@@ -70,8 +72,8 @@ struct ExprCacheKey {
 template<typename H>
 H AbslHashValue(H h, const ExprCacheKey& key) {
   return H::combine(std::move(h), key.field,
-                    irs::ViewCast<char>(irs::bytes_view{key.path}), key.try_cast,
-                    key.type);
+                    irs::ViewCast<char>(irs::bytes_view{key.path}),
+                    key.null_path, key.json_null, key.try_cast, key.type);
 }
 
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;

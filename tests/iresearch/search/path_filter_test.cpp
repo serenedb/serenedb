@@ -403,7 +403,7 @@ TEST(PathFilterRulesTest, FiltersDifferByPathAndDictionary) {
   EXPECT_FALSE(*Prefix(kName, "a") == *Prefix(kName, "a", kElements));
 }
 
-TEST(PathFilterRulesTest, ARequiredPathDropsTheExclusionOfItsOwnNulls) {
+TEST(PathFilterRulesTest, ARequiredPathDropsTheExclusionOfNullsAboveIt) {
   const auto excluding_nulls_of = [](const irs::FieldRef& field) {
     auto root = std::make_unique<irs::BooleanFilter>();
     root->Add(Prefix(kName, "a"), irs::Occur::Must);
@@ -412,9 +412,42 @@ TEST(PathFilterRulesTest, ARequiredPathDropsTheExclusionOfItsOwnNulls) {
     return Optimized(std::move(root));
   };
   EXPECT_EQ(0, Excluded(*excluding_nulls_of(kName)));
+  EXPECT_EQ(0, Excluded(*excluding_nulls_of({.id = kRoot})));
   EXPECT_EQ(1, Excluded(*excluding_nulls_of(kNick)));
-  EXPECT_EQ(1, Excluded(*excluding_nulls_of({.id = kRoot})));
+  EXPECT_EQ(1, Excluded(*excluding_nulls_of({.id = kRoot + 1})));
   EXPECT_EQ(1, Excluded(*excluding_nulls_of({})));
+}
+
+TEST(PathFilterRulesTest, ARequiredPathDropsThePresenceOfThePathsAboveIt) {
+  const auto required_with = [](irs::Filter::ptr value,
+                                const irs::FieldRef& field) {
+    auto root = std::make_unique<irs::BooleanFilter>();
+    root->Add(std::move(value), irs::Occur::Must);
+    root->Add(Term(kNick, "x"), irs::Occur::MustNot);
+    root->Add(
+      irs::TermClause{.field = field, .dict = irs::JsonLayout::kPresent},
+      irs::Occur::Must);
+    const auto filter = Optimized(std::move(root));
+    return Clauses(*filter, irs::Occur::Must);
+  };
+  EXPECT_EQ(1, required_with(Term(kName, "a"), kName));
+  EXPECT_EQ(1, required_with(Term(kName, "a"), Path({"user"})));
+  EXPECT_EQ(1, required_with(Prefix(kName, "a"), Path({"user"})));
+  EXPECT_EQ(1, required_with(Any(Term(kName, "a"), Term(kName, "b")), kName));
+  EXPECT_EQ(2, required_with(Term(kName, "a"), kNick));
+  EXPECT_EQ(2, required_with(Term(kName, "a"), Path({"use"})));
+  EXPECT_EQ(2, required_with(Term(Path({"user"}), "a"), kName));
+  EXPECT_EQ(2, required_with(Any(Term(kName, "a"), Term(kNick, "b")), kName));
+  auto other_root = kName;
+  other_root.id = kRoot + 1;
+  EXPECT_EQ(2, required_with(Term(kName, "a"), other_root));
+
+  auto two = std::make_unique<irs::BooleanFilter>();
+  for (const auto& field : {kName, Path({"user"})}) {
+    two->Add(irs::TermClause{.field = field, .dict = irs::JsonLayout::kPresent},
+             irs::Occur::Must);
+  }
+  EXPECT_EQ(2, Clauses(*Optimized(std::move(two)), irs::Occur::Must));
 }
 
 TEST(PathFilterRulesTest, PatternsJoinOnOnePathOnly) {

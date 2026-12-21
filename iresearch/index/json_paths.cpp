@@ -94,10 +94,15 @@ void JsonPaths::Walk(PathTree& tree, uint32_t root, doc_id_t doc,
     if (!value->IsContainer()) {
       auto& leaf = leaves.emplace_back(node, doc, *value);
       KeepLeaf(*value, json, strings, leaf.value);
-    } else if (value->size != 0) {
-      const bool object = value->type == duckdb::JSONValueType::OBJECT;
-      _frames.emplace_back(value->First(), object ? tree.NextObject() : 0,
-                           value->size, object ? node : tree.Elements(node));
+    } else {
+      if (node != root && !tree.ThroughArray(node)) {
+        leaves.emplace_back(node, doc, *value);
+      }
+      if (value->size != 0) {
+        const bool object = value->type == duckdb::JSONValueType::OBJECT;
+        _frames.emplace_back(value->First(), object ? tree.NextObject() : 0,
+                             value->size, object ? node : tree.Elements(node));
+      }
     }
     while (true) {
       if (_frames.empty()) {

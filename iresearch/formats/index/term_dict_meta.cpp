@@ -61,7 +61,8 @@ constexpr duckdb::field_id_t DictProperty(DictMember member) noexcept {
 }
 
 constexpr std::string_view kMemberTags[kDictMembers]{
-  "string", "numeric", "false", "true", "sql_null", "json_null", "null_element",
+  "string",   "numeric",   "false",        "true",
+  "sql_null", "json_null", "null_element", "present",
 };
 
 constexpr const char* MemberTag(DictMember member) noexcept {

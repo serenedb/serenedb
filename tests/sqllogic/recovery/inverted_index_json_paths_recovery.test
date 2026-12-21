@@ -71,8 +71,24 @@ ORDER BY path;
 ----
 path
 $.price
+$.tags
 $.tags[*]
+$.user
 $.user.name
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx WHERE (doc->'price') IS NULL ORDER BY id;
+----
+id
+1
+
+connection jpr_insert
+query
+SELECT id FROM jpr_idx WHERE NOT ((doc->'user'->'name') @@ 'ann') ORDER BY id;
+----
+id
+2
 
 connection jpr_insert
 statement ok

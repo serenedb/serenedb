@@ -828,6 +828,72 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonPathsBesideBlankText) {
   EXPECT_EQ((std::vector<irs::doc_id_t>{3}), docs_of(col_id));
 }
 
+TEST_F(DuckDBSearchSinkWriterTest, InsertJsonPathsKeepsTheRowsOfEachPath) {
+  auto trx = _dir.Session();
+  const connector::ColumnId col_id{1};
+  catalog::InvertedIndexField entry;
+  entry.text_dictionary = 1;
+  EntryInfoProvider entry_provider =
+    [&](irs::field_id id) -> const catalog::InvertedIndexField* {
+    return id == col_id ? &entry : nullptr;
+  };
+  DuckDBSearchSinkInsertWriter sink{trx, AnalyzerProvider,
+                                    std::vector<connector::ColumnId>{col_id},
+                                    std::move(entry_provider)};
+  const std::array<std::string_view, 8> documents{
+    R"({"sku": "a"})",
+    R"({"sku": null, "price": 5})",
+    R"({"sku": {}})",
+    R"({"sku": []})",
+    R"({"sku": {"code": "a"}})",
+    R"({"sku": ["a", {"code": "a"}]})",
+    R"([{"sku": "a"}])",
+    R"("a")",
+  };
+  auto pk_vec = MakeNumericVector<int64_t>(duckdb::LogicalType::BIGINT,
+                                           {1, 2, 3, 4, 5, 6, 7, 8});
+  sink.Init(documents.size(), &pk_vec);
+  const auto json = duckdb::LogicalType::JSON();
+  duckdb::Vector vec{json, documents.size()};
+  auto* const texts = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(vec);
+  for (size_t i = 0; i != documents.size(); ++i) {
+    texts[i] = duckdb::string_t{documents[i]};
+  }
+  sink.SwitchColumn(ColumnDescriptor{col_id, json}, vec, documents.size());
+  sink.Finish();
+  _dir.Commit(trx);
+
+  auto reader = _dir.Read();
+  ASSERT_EQ(1, reader.size());
+  auto& segment = reader[0];
+  using Rows = std::vector<irs::doc_id_t>;
+  const auto rows_of = [&](irs::bytes_view path) {
+    Rows rows;
+    const auto field = segment.Base().PathField(col_id, path);
+    EXPECT_TRUE(irs::field_limits::valid(field));
+    if (const auto* dict = segment.Field(field, irs::JsonLayout::kPresent)) {
+      dict->ReadDocs(irs::kSlotTerm, [&](irs::doc_id_t doc) {
+        rows.push_back(doc);
+        return true;
+      });
+    }
+    return rows;
+  };
+  irs::bstring sku;
+  irs::AppendKeyStep(sku, "sku");
+  auto code = sku;
+  irs::AppendKeyStep(code, "code");
+  auto elements = sku;
+  irs::AppendArrayStep(elements);
+  irs::bstring price;
+  irs::AppendKeyStep(price, "price");
+  EXPECT_EQ((Rows{0, 1, 2, 3, 4, 5}), rows_of(sku));
+  EXPECT_EQ((Rows{4}), rows_of(code));
+  EXPECT_EQ((Rows{1}), rows_of(price));
+  EXPECT_EQ(Rows{}, rows_of(elements));
+  EXPECT_EQ(nullptr, segment.Field(col_id, irs::JsonLayout::kPresent));
+}
+
 // Corner case: string with leading null byte is preserved verbatim in the
 // term dict (the old test used the legacy 2-slice prefix encoding to assert
 // the same thing; under the Vector-native API the bytes just go through).

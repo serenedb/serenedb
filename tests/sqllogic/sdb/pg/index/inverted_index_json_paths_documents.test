@@ -278,6 +278,223 @@ WHERE json_extract(doc::VARCHAR, '$[*]')::DOUBLE[] @@ ts_ge(7) ORDER BY id;
 id
 15
 
+# IS NULL and negations tell a missing key from a null, an empty object and an
+# empty array.
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v') IS NULL ORDER BY id;
+----
+id
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v') IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE doc->>'v' IS NULL ORDER BY id;
+----
+id
+4
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE doc->>'v' IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v'->'v') IS NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+6
+7
+8
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE NOT ((doc->'v') @@ '7') ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v') @@ !!'7'::TSQUERY ORDER BY id;
+----
+id
+2
+3
+4
+5
+6
+7
+8
+
+# A value of another kind differs from the number; a null compares as NULL.
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::DOUBLE <> 7 ORDER BY id;
+----
+id
+1
+3
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::DOUBLE NOT IN (7, 8) ORDER BY id;
+----
+id
+1
+3
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::DOUBLE IS NULL ORDER BY id;
+----
+id
+4
+9
+10
+11
+12
+13
+14
+15
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::BOOLEAN <> true ORDER BY id;
+----
+id
+1
+2
+5
+6
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE NOT ((doc->'v')::JSON[] @@ '7') ORDER BY id;
+----
+id
+1
+2
+3
+5
+7
+8
+
+query
+SELECT id FROM jpd_kinds_idx WHERE (doc->'v')::JSON[] IS NULL ORDER BY id;
+----
+id
+4
+9
+10
+11
+12
+13
+14
+15
+
+# A wildcard path is NULL only for a NULL document.
+query
+SELECT id FROM jpd_kinds_idx WHERE json_extract(doc::VARCHAR, '$.v[*]') IS NULL ORDER BY id;
+----
+id
+14
+
+query
+SELECT id FROM jpd_kinds_idx WHERE NOT (json_extract(doc::VARCHAR, '$.v[*]') @@ '7') ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+7
+8
+9
+10
+11
+12
+13
+15
+
+# The rows that have a path and the rows with a value there are counted once.
+query
+SELECT count(*) AS n FROM jpd_kinds_idx
+WHERE (doc->'v') IS NOT NULL OR (doc->'v') @@ '7';
+----
+n
+8
+
+query
+SELECT count(*) AS n FROM jpd_kinds_idx
+WHERE (doc->'v') IS NOT NULL OR (doc->'v')::DOUBLE = 7 OR (doc->'v') IS NULL;
+----
+n
+15
+
+# A value at a path already means that the paths above it are there.
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jpd_kinds_idx
+WHERE (doc->'v') IS NOT NULL AND (doc->'v'->'v')::DOUBLE = 7;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=3) Index: jpd_kinds_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.v.v(numeric); Value: 7}
+
 query
 SELECT path FROM sdb_index_paths()
 WHERE database_name = current_database() AND index_name = 'jpd_kinds_idx'
@@ -290,6 +507,89 @@ $.v[*]
 $.v[*][*]
 $.w
 $[*]
+
+# A null among the elements leaves a negation unknown where no other element
+# matches: for a comparison with numbers, and for a cast to JSON[], which reads
+# it as NULL.
+statement ok
+CREATE TABLE jpd_elements (id INTEGER PRIMARY KEY, doc JSON NOT NULL);
+
+statement ok
+CREATE INDEX jpd_elements_idx ON jpd_elements USING inverted (id, doc jpd_kw);
+
+statement ok
+INSERT INTO jpd_elements VALUES
+  (1, '{"v": [5, null]}'), (2, '{"v": [5]}'), (3, '{"v": [9, null]}'),
+  (4, '{"v": []}'), (5, '{}'), (6, '{"v": null}'), (7, '{"v": ["a", null]}'),
+  (8, '{"v": ["a"]}');
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT (json_extract(doc::VARCHAR, '$.v[*]')::DOUBLE[] @@ ts_ge(7)) ORDER BY id;
+----
+id
+2
+4
+5
+6
+8
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT (((doc->'v')::JSON[])::DOUBLE[] @@ ts_ge(7)) ORDER BY id;
+----
+id
+2
+4
+8
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT ((doc->'v')::JSON[] @@ 'a') ORDER BY id;
+----
+id
+2
+4
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT (json_extract(doc::VARCHAR, '$.v[*]') @@ 'a') ORDER BY id;
+----
+id
+1
+2
+3
+4
+5
+6
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT ((doc->'v')::JSON[] @@ 'a' OR id = 2) ORDER BY id;
+----
+id
+4
+
+query
+SELECT id FROM jpd_elements_idx WHERE NOT ((doc->'v')::JSON[] @@ 'a' AND id < 8) ORDER BY id;
+----
+id
+2
+4
+8
+
+query
+SELECT id FROM jpd_elements_idx WHERE (doc->'v')::JSON[] IS NULL ORDER BY id;
+----
+id
+5
+6
+
+query
+SELECT id FROM jpd_elements_idx WHERE (doc->'v')::JSON[] IS NOT NULL ORDER BY id;
+----
+id
+1
+2
+3
+4
+7
+8
 
 # Deep nesting, through objects and through arrays.
 statement ok
@@ -316,7 +616,7 @@ SELECT count(*) AS paths, max(length(path)) AS longest FROM (
   WHERE database_name = current_database() AND index_name = 'jpd_deep_idx');
 ----
 paths	longest
-3	3001
+1001	3001
 
 # A path longer than 4096 bytes is refused, and the table takes other rows.
 statement ok

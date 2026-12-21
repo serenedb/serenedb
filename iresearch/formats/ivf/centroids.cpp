@@ -40,6 +40,7 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shuffle.hpp"
 
@@ -49,12 +50,10 @@ namespace {
 constexpr size_t kTrainSeed = 42;
 constexpr uint64_t kSampleSegmentOversample = 4;
 constexpr size_t kMaxFanout = 1024;
-constexpr size_t kTrainPointsPerLeaf = 64;
-constexpr size_t kMaxTrainSample = 4ull * 1024 * 1024;
-constexpr size_t kClusterIters = 15;
-constexpr size_t kLeafClusterIters = 8;
+constexpr size_t kTrainPointsPerCentroid = 256;
 constexpr size_t kClusterRedos = 1;
 constexpr size_t kLayerRanges = 64;
+constexpr size_t kNoParent = std::numeric_limits<size_t>::max();
 
 struct LayerLayout {
   size_t n_total;
@@ -86,11 +85,10 @@ struct LayerLayout {
   }
 };
 
-std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
-                                        uint64_t rows, uint32_t d,
-                                        ReadContext& ctx, uint64_t n_train,
-                                        uint32_t seed) {
-  std::vector<float> sample(static_cast<size_t>(n_train) * d);
+size_t GatherTrainingSample(const ColumnReader& vector_column, uint64_t rows,
+                            uint32_t d, ReadContext& ctx,
+                            std::span<float> sample, uint32_t seed) {
+  const uint64_t n_train = sample.size() / d;
   pcg32 rng{seed};
   uint64_t seen = 0;
   const auto reservoir_sink = [&](uint64_t /*first*/, duckdb::idx_t n,
@@ -117,7 +115,7 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
   SDB_ASSERT(child);
   const size_t n_seg = child->DataBlocks().size();
   if (n_seg <= 1 || n_train * kSampleSegmentOversample >= rows) {
-    StreamRowBatches(vector_column, rows, ctx, reservoir_sink);
+    StreamRowBatches(vector_column, {{0, rows}}, ctx, reservoir_sink);
   } else {
     std::vector<size_t> order(n_seg);
     absl::c_iota(order, size_t{0});
@@ -153,16 +151,39 @@ std::vector<float> GatherTrainingSample(const ColumnReader& vector_column,
       }
     }
   }
-  sample.resize(std::min<uint64_t>(seen, n_train) * d);
-  KeepTrainableRows(sample, d);
-  return sample;
+  return static_cast<size_t>(std::min<uint64_t>(seen, n_train));
 }
+
+class CellBuffer {
+ public:
+  CellBuffer(duckdb::BufferManager* buffers, size_t floats) {
+    if (buffers && floats != 0) {
+      _pinned = buffers->Allocate(duckdb::MemoryTag::EXTENSION,
+                                  floats * sizeof(float), false);
+      _rows = {reinterpret_cast<float*>(_pinned.GetDataMutable()), floats};
+    } else {
+      _heap.resize(floats);
+      _rows = _heap;
+    }
+  }
+
+  std::span<float> Rows() const noexcept { return _rows; }
+
+ private:
+  duckdb::BufferHandle _pinned;
+  ScratchVector<float> _heap;
+  std::span<float> _rows;
+};
 
 struct BuildSettings {
   size_t posting_size;
   size_t max_fanout;
-  VectorMetric metric;
   size_t niter;
+  size_t cell_rows;
+  duckdb::BufferManager* buffers;
+  VectorMetric metric;
+  ClusteringAlgo algo;
+  EMeansTraining training;
 
   bool IsLeaf(size_t sample_size) const noexcept {
     return sample_size <= posting_size;
@@ -198,16 +219,86 @@ size_t RemoveEmptyCentroids(std::vector<float>& centroids,
   return kept;
 }
 
+std::vector<float> TrainNode(const BuildSettings& settings,
+                             std::span<const float> rows, size_t k, size_t d,
+                             std::vector<float>& rotation) {
+  const size_t n = rows.size() / d;
+  const float* basis = nullptr;
+  if (settings.algo == ClusteringAlgo::FlatSuperKMeans) {
+    if (rotation.empty()) {
+      rotation = MakeRotation(static_cast<uint32_t>(d), kTrainSeed);
+    }
+    basis = rotation.data();
+  }
+  return TrainCentroids(
+    settings.metric, rows.data(), n, static_cast<uint32_t>(k),
+    static_cast<uint32_t>(d), kTrainSeed, static_cast<uint32_t>(settings.niter),
+    static_cast<uint32_t>(kClusterRedos), settings.algo, basis);
+}
+
+std::vector<float> TrainStream(const BuildSettings& settings, size_t n,
+                               size_t sample_size, size_t k, size_t d,
+                               EMeansReader read) {
+  constexpr size_t kShuffleRows = 8192;
+  const size_t epoch_rows =
+    settings.training == EMeansTraining::Full ? n : std::min(sample_size, n);
+  const size_t window_rows = std::min(
+    epoch_rows, std::max(k, std::min(settings.cell_rows, kShuffleRows)));
+  CellBuffer window{settings.buffers, window_rows * d};
+  return TrainStreamingEMeans(
+    settings.metric, n, epoch_rows, static_cast<uint32_t>(k),
+    static_cast<uint32_t>(d), kTrainSeed, static_cast<uint32_t>(settings.niter),
+    window.Rows(), read);
+}
+
 auto BuildAndSplit(std::span<float> data, size_t d, std::span<size_t> ids,
-                   size_t n_clusters, VectorMetric metric, size_t niter,
-                   const float* rotation) {
-  auto centroids = TrainCentroids(
-    metric, data.data(), data.size() / d, static_cast<uint32_t>(n_clusters),
-    static_cast<uint32_t>(d), kTrainSeed, static_cast<uint32_t>(niter),
-    static_cast<uint32_t>(kClusterRedos), ClusteringAlgo::Auto, rotation);
-  AssignNearestGrouped(metric, centroids, d, data, ids);
+                   std::span<size_t> perm, size_t n_clusters,
+                   const BuildSettings& settings,
+                   std::vector<float>& rotation) {
+  const size_t n = data.size() / d;
+  const size_t cap = kTrainPointsPerCentroid * n_clusters;
+  auto centroids = [&] {
+    if (n <= cap || settings.training == EMeansTraining::Full) {
+      return TrainNode(settings, data, n_clusters, d, rotation);
+    }
+    if (settings.training == EMeansTraining::Fresh) {
+      return TrainStream(
+        settings, n, cap, n_clusters, d,
+        [&](std::span<const TrainingRange> ranges, EMeansSink sink) {
+          for (const auto [first, count] : ranges) {
+            sink(data.subspan(first * d, count * d));
+          }
+        });
+    }
+    ScratchVector<float> strided(cap * d);
+    for (size_t i = 0; i < cap; ++i) {
+      std::copy_n(data.begin() + (i * n / cap) * d, d, strided.begin() + i * d);
+    }
+    return TrainNode(settings, strided, n_clusters, d, rotation);
+  }();
+  AssignNearestGrouped(settings.metric, centroids, d, data, ids, perm);
   RemoveEmptyCentroids(centroids, ids, d);
   return centroids;
+}
+
+void Recenter(std::span<float> centroid, std::span<const float> rows, size_t d,
+              VectorMetric metric) {
+  std::vector<float> kept;
+  const auto trainable = TrainableRows(rows, d, kept);
+  const size_t n = trainable.size() / d;
+  std::vector<double> sum(d, 0.0);
+  for (size_t i = 0; i < n; ++i) {
+    const float* x = trainable.data() + i * d;
+    for (size_t t = 0; t < d; ++t) {
+      sum[t] += x[t];
+    }
+  }
+  for (size_t t = 0; t < d; ++t) {
+    centroid[t] = static_cast<float>(sum[t] / static_cast<double>(n));
+  }
+  if (VectorMetricIsAngular(metric)) {
+    NormalizeRows(centroid.data(), 1, static_cast<uint32_t>(d));
+  }
 }
 
 template<typename Fn>
@@ -222,28 +313,30 @@ void ForEachGroup(std::span<const size_t> ids, size_t n_groups, Fn&& fn) {
 }
 
 void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
-           size_t d, std::span<size_t> ids, const BuildSettings& settings) {
-  std::vector<float> rotation;
-  const auto rotation_for = [&](size_t n, size_t k) -> const float* {
-    if (!UsesSuperKMeans(settings.metric, n, static_cast<uint32_t>(k),
-                         static_cast<uint32_t>(d))) {
-      return nullptr;
-    }
-    if (rotation.empty()) {
-      rotation = MakeRotation(static_cast<uint32_t>(d), kTrainSeed);
-    }
-    return rotation.data();
-  };
+           size_t d, std::span<size_t> ids, std::span<size_t> perm,
+           const BuildSettings& settings, size_t parent,
+           std::vector<float>& rotation,
+           std::vector<CentroidsLeafRows>& leaves) {
   struct CentroidsEntry {
     size_t parent;
     std::span<float> sample;
     std::span<size_t> ids;
+    std::span<size_t> perm;
   };
   std::deque<CentroidsEntry> centroids_build = {CentroidsEntry{
-    .parent = std::numeric_limits<size_t>::max(),
+    .parent = parent,
     .sample = data,
     .ids = ids,
+    .perm = perm,
   }};
+  const auto leaf = [&](size_t node, size_t slot, std::span<float> rows) {
+    leaves.push_back({
+      .node = node,
+      .slot = slot,
+      .first = static_cast<size_t>(rows.data() - data.data()) / d,
+      .count = rows.size() / d,
+    });
+  };
 
   while (!centroids_build.empty()) {
     const auto entry = centroids_build.front();
@@ -251,15 +344,12 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
     centroids_build.pop_front();
     if (settings.IsLeaf(sample_size)) {
       if (entry.parent < nodes.size()) {
+        leaf(entry.parent, nodes[entry.parent].children.size(), entry.sample);
         nodes[entry.parent].leafs++;
         nodes[entry.parent].children.emplace_back(0);
       } else if (sample_size > 0) {
-        auto centroids =
-          TrainCentroids(settings.metric, entry.sample.data(), sample_size,
-                         /*k=*/1, static_cast<uint32_t>(d), kTrainSeed,
-                         static_cast<uint32_t>(kLeafClusterIters),
-                         static_cast<uint32_t>(kClusterRedos),
-                         ClusteringAlgo::Auto, rotation_for(sample_size, 1));
+        auto centroids = TrainNode(settings, entry.sample, 1, d, rotation);
+        leaf(nodes.size(), 0, entry.sample);
         nodes.emplace_back(CentroidsBuilder::Node{
           .centroids = std::move(centroids), .children = {0}, .leafs = 1});
       }
@@ -267,9 +357,8 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
       continue;
     }
     const size_t n_clusters = settings.Fanout(sample_size);
-    auto centroids =
-      BuildAndSplit(entry.sample, d, entry.ids, n_clusters, settings.metric,
-                    settings.niter, rotation_for(sample_size, n_clusters));
+    auto centroids = BuildAndSplit(entry.sample, d, entry.ids, entry.perm,
+                                   n_clusters, settings, rotation);
     size_t n_built = centroids.size() / d;
 
     if (n_built == 1) {
@@ -301,20 +390,58 @@ void Build(std::vector<CentroidsBuilder::Node>& nodes, std::span<float> data,
         .parent = nodes.size() - 1,
         .sample = entry.sample.subspan(start * d, count * d),
         .ids = entry.ids.subspan(start, count),
+        .perm =
+          entry.perm.empty() ? entry.perm : entry.perm.subspan(start, count),
       });
     });
   }
+}
+
+void CountLeafs(std::vector<CentroidsBuilder::Node>& nodes) {
   for (size_t i = nodes.size(); i--;) {
     for (auto&& child : nodes[i].children) {
       if (child == 0) {
         continue;
       }
+      SDB_ASSERT(child > i);
       nodes[i].leafs += nodes[child].leafs;
     }
   }
 }
 
+BuildSettings MakeSettings(const CentroidsBuildParams& params,
+                           VectorMetric metric, uint32_t d,
+                           duckdb::BufferManager* buffers) {
+  const bool streaming = params.training != EMeansTraining::Fixed;
+  if (streaming && params.algo != ClusteringAlgo::Auto &&
+      params.algo != ClusteringAlgo::EMeans) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Streaming training requires e-means"));
+  }
+  constexpr size_t kDefaultStreamBytes = 64 * 1024 * 1024;
+  const size_t budget =
+    params.cell_bytes || !streaming ? params.cell_bytes : kDefaultStreamBytes;
+  return {
+    .posting_size = std::max<size_t>(1, params.posting_size),
+    .max_fanout = params.max_fanout != 0 ? params.max_fanout : kMaxFanout,
+    .niter = params.niter,
+    .cell_rows = budget
+                   ? std::max<size_t>(1, budget / (size_t{d} * sizeof(float)))
+                   : std::numeric_limits<size_t>::max(),
+    .buffers = buffers,
+    .metric = metric,
+    .algo = streaming ? ClusteringAlgo::EMeans : params.algo,
+    .training = params.training,
+  };
+}
+
 }  // namespace
+
+struct CentroidsBuilder::BuildContext {
+  CentroidsSource& source;
+  BuildSettings settings;
+  CellSink sink;
+};
 
 std::vector<CentroidsNode> CentroidsNode::Deserialize(
   duckdb::InputFileReader& in, size_t level, size_t d,
@@ -503,70 +630,316 @@ void CentroidsTree::Search(std::span<const float> query,
   });
 }
 
-void CentroidsBuilder::BuildTree(std::vector<float> sample, size_t leaf_size,
-                                 size_t max_fanout) {
-  BuildSettings settings{
-    .posting_size = std::max<size_t>(1, leaf_size),
-    .max_fanout = max_fanout,
-    .metric = _metric,
-    .niter = kClusterIters,
-  };
-  const size_t n = sample.size() / _d;
-  std::vector<size_t> ids(n);
-  if (_metric == VectorMetric::Cosine) {
-    NormalizeRows(sample.data(), n, _d);
+ColumnCentroidsSource::ColumnCentroidsSource(const ColumnReader& column,
+                                             ReadContext& ctx, uint64_t rows,
+                                             bool normalize)
+  : _column{column},
+    _ctx{ctx},
+    _rows{rows},
+    _d{static_cast<uint32_t>(column.ArraySize())},
+    _normalize{normalize} {}
+
+void ColumnCentroidsSource::Scan(std::span<const TrainingRange> ranges,
+                                 ScanSink sink) {
+  ScratchVector<doc_id_t> docs;
+  docs.reserve(STANDARD_VECTOR_SIZE);
+  std::vector<float> rows;
+  StreamRowBatches(_column, ranges, _ctx,
+                   [&](uint64_t first, duckdb::idx_t n, const float* data,
+                       const duckdb::ValidityMask& mask) {
+                     if (!_normalize && mask.CheckAllValid(n)) {
+                       docs.resize(n);
+                       absl::c_iota(docs, static_cast<doc_id_t>(first));
+                       sink(docs, {data, n * _d});
+                       return;
+                     }
+                     docs.clear();
+                     rows.clear();
+                     rows.reserve(n * _d);
+                     for (duckdb::idx_t k = 0; k < n; ++k) {
+                       if (!mask.RowIsValid(k)) {
+                         continue;
+                       }
+                       docs.push_back(static_cast<doc_id_t>(first + k));
+                       const float* v = data + static_cast<size_t>(k) * _d;
+                       rows.insert(rows.end(), v, v + _d);
+                     }
+                     if (docs.empty()) {
+                       return;
+                     }
+                     if (_normalize) {
+                       NormalizeRows(rows.data(), docs.size(), _d);
+                     }
+                     sink(docs, rows);
+                   });
+}
+
+void ColumnCentroidsSource::Gather(std::span<const doc_id_t> docs,
+                                   std::span<float> rows) {
+  SDB_ASSERT(rows.size() == docs.size() * _d);
+  GatherRowBatches(
+    _column, docs, _ctx, [&](size_t first, size_t n, const float* data) {
+      std::memcpy(rows.data() + first * _d, data, n * _d * sizeof(float));
+    });
+  if (_normalize) {
+    NormalizeRows(rows.data(), docs.size(), _d);
   }
-  Build(_nodes, sample, _d, ids, settings);
+}
+
+size_t ColumnCentroidsSource::Sample(std::span<float> rows) {
+  const size_t n =
+    GatherTrainingSample(_column, _rows, _d, _ctx, rows, kTrainSeed);
+  if (_normalize) {
+    NormalizeRows(rows.data(), n, _d);
+  }
+  return n;
+}
+
+CentroidsBuilder CentroidsBuilder::Create(CentroidsSource& source, size_t rows,
+                                          VectorMetric metric, uint32_t d,
+                                          const CentroidsBuildParams& params,
+                                          duckdb::BufferManager* buffers,
+                                          CellSink sink) {
+  CentroidsBuilder builder;
+  builder._metric = metric;
+  builder._d = d;
+  BuildContext ctx{
+    .source = source,
+    .settings = MakeSettings(params, metric, d, buffers),
+    .sink = sink,
+  };
+  if (ctx.settings.IsLeaf(rows)) {
+    std::vector<doc_id_t> docs;
+    source.Scan({{0, rows}},
+                [&](std::span<const doc_id_t> batch, std::span<const float>) {
+                  docs.insert(docs.end(), batch.begin(), batch.end());
+                });
+    builder.BuildCell(ctx, kNoParent, std::move(docs));
+    builder.Finish();
+    return builder;
+  }
+
+  const size_t k = ctx.settings.Fanout(rows);
+  size_t n_train =
+    params.sample_factor > 0
+      ? static_cast<size_t>(params.sample_factor * static_cast<double>(rows))
+      : k * kTrainPointsPerCentroid;
+  n_train = std::clamp(n_train, k, rows);
+  auto centroids = [&] {
+    if (params.training != EMeansTraining::Fixed) {
+      return TrainStream(
+        ctx.settings, rows, n_train, k, d,
+        [&](std::span<const TrainingRange> ranges, EMeansSink sink) {
+          source.Scan(ranges,
+                      [&](std::span<const doc_id_t>,
+                          std::span<const float> batch) { sink(batch); });
+        });
+    }
+    CellBuffer sample{buffers, std::min(n_train, ctx.settings.cell_rows) * d};
+    const size_t sampled = source.Sample(sample.Rows());
+    return TrainNode(ctx.settings, sample.Rows().first(sampled * d), k, d,
+                     builder._rotation);
+  }();
+  std::vector<std::vector<doc_id_t>> cells(centroids.size() / d);
+  if (!cells.empty()) {
+    std::vector<float> batch;
+    std::vector<size_t> ids;
+    std::vector<size_t> perm;
+    source.Scan({{0, rows}}, [&](std::span<const doc_id_t> docs,
+                                 std::span<const float> batch_rows) {
+      batch.assign(batch_rows.begin(), batch_rows.end());
+      ids.resize(docs.size());
+      perm.resize(docs.size());
+      absl::c_iota(perm, size_t{0});
+      AssignNearestGrouped(metric, centroids, d, batch, ids, perm);
+      for (size_t j = 0; j < docs.size(); ++j) {
+        cells[ids[j]].push_back(docs[perm[j]]);
+      }
+    });
+  }
+  builder.Split(ctx, kNoParent, std::move(centroids), std::move(cells));
+  builder.Finish();
+  return builder;
+}
+
+void CentroidsBuilder::Split(BuildContext& ctx, size_t parent,
+                             std::vector<float> centroids,
+                             std::vector<std::vector<doc_id_t>> cells) {
+  size_t kept = 0;
+  for (size_t c = 0; c < cells.size(); ++c) {
+    if (cells[c].empty()) {
+      continue;
+    }
+    if (kept != c) {
+      std::copy_n(centroids.begin() + c * _d, _d,
+                  centroids.begin() + kept * _d);
+      cells[kept] = std::move(cells[c]);
+    }
+    ++kept;
+  }
+  centroids.resize(kept * _d);
+  cells.resize(kept);
+  if (kept == 0) {
+    return;
+  }
+  if (kept == 1) {
+    if (parent == kNoParent && cells.front().size() <= ctx.settings.cell_rows) {
+      BuildCell(ctx, kNoParent, std::move(cells.front()));
+      return;
+    }
+    auto docs = std::move(cells.front());
+    const size_t n = docs.size();
+    const size_t k = std::min(n, ctx.settings.Fanout(n));
+    const size_t chunk = (n + k - 1) / k;
+    cells.assign((n + chunk - 1) / chunk, {});
+    for (size_t i = 0; i < n; ++i) {
+      cells[i / chunk].push_back(docs[i]);
+    }
+    centroids.resize(cells.size() * _d);
+    for (size_t c = 1; c < cells.size(); ++c) {
+      std::copy_n(centroids.begin(), _d, centroids.begin() + c * _d);
+    }
+  }
+  const size_t node = _nodes.size();
+  if (parent != kNoParent) {
+    _nodes[parent].children.push_back(node);
+  }
+  _nodes.push_back(Node{.centroids = std::move(centroids)});
+  for (auto& cell : cells) {
+    Partition(ctx, node, std::move(cell));
+  }
+}
+
+void CentroidsBuilder::Partition(BuildContext& ctx, size_t parent,
+                                 std::vector<doc_id_t> docs) {
+  const size_t n = docs.size();
+  if (n <= ctx.settings.cell_rows || ctx.settings.IsLeaf(n)) {
+    BuildCell(ctx, parent, std::move(docs));
+    return;
+  }
+  const size_t k = ctx.settings.Fanout(n);
+  auto centroids = [&] {
+    const size_t cap = k * kTrainPointsPerCentroid;
+    if (ctx.settings.training != EMeansTraining::Fixed) {
+      const size_t batch =
+        std::min<size_t>(STANDARD_VECTOR_SIZE, ctx.settings.cell_rows);
+      CellBuffer scratch{ctx.settings.buffers, batch * _d};
+      return TrainStream(
+        ctx.settings, n, cap, k, _d,
+        [&](std::span<const TrainingRange> ranges, EMeansSink sink) {
+          for (const auto [first, count] : ranges) {
+            for (size_t i = 0; i < count; i += batch) {
+              const size_t take = std::min(batch, count - i);
+              auto values = scratch.Rows().first(take * _d);
+              ctx.source.Gather(std::span{docs}.subspan(first + i, take),
+                                values);
+              sink(values);
+            }
+          }
+        });
+    }
+    const size_t m = std::min(cap, ctx.settings.cell_rows);
+    ScratchVector<doc_id_t> picked(m);
+    for (size_t i = 0; i < m; ++i) {
+      picked[i] = docs[i * n / m];
+    }
+    CellBuffer sample{ctx.settings.buffers, m * _d};
+    ctx.source.Gather(picked, sample.Rows());
+    return TrainNode(ctx.settings, sample.Rows(), k, _d, _rotation);
+  }();
+  std::vector<std::vector<doc_id_t>> cells(centroids.size() / _d);
+  {
+    const size_t chunk_rows = ctx.settings.cell_rows;
+    CellBuffer chunk{ctx.settings.buffers, chunk_rows * _d};
+    std::vector<size_t> ids(chunk_rows);
+    std::vector<size_t> perm(chunk_rows);
+    for (size_t b = 0; b < n; b += chunk_rows) {
+      const size_t m = std::min(chunk_rows, n - b);
+      const auto rows = chunk.Rows().first(m * _d);
+      ctx.source.Gather(std::span{docs}.subspan(b, m), rows);
+      const auto order = std::span{perm}.first(m);
+      absl::c_iota(order, size_t{0});
+      AssignNearestGrouped(_metric, centroids, _d, rows,
+                           std::span{ids}.first(m), order);
+      for (size_t j = 0; j < m; ++j) {
+        cells[ids[j]].push_back(docs[b + order[j]]);
+      }
+    }
+  }
+  docs = {};
+  Split(ctx, parent, std::move(centroids), std::move(cells));
+}
+
+void CentroidsBuilder::BuildCell(BuildContext& ctx, size_t parent,
+                                 std::vector<doc_id_t> docs) {
+  const size_t n = docs.size();
+  CellBuffer buffer{ctx.settings.buffers, n * _d};
+  const auto rows = buffer.Rows();
+  ctx.source.Gather(docs, rows);
+  std::vector<size_t> ids(n);
+  std::vector<size_t> perm(n);
+  absl::c_iota(perm, size_t{0});
+  std::vector<CentroidsLeafRows> leaves;
+  Build(_nodes, rows, _d, ids, perm, ctx.settings, parent, _rotation, leaves);
+  for (const auto& leaf : leaves) {
+    if (leaf.count != 0) {
+      Recenter(
+        std::span{_nodes[leaf.node].centroids}.subspan(leaf.slot * _d, _d),
+        rows.subspan(leaf.first * _d, leaf.count * _d), _d, _metric);
+    }
+  }
+  std::vector<doc_id_t> ordered(n);
+  for (size_t p = 0; p < n; ++p) {
+    ordered[p] = docs[perm[p]];
+  }
+  ctx.sink(*this, rows, ordered, leaves);
+}
+
+std::span<const float> CentroidsBuilder::ClusterCentroid(
+  size_t id) const noexcept {
+  const auto node = static_cast<size_t>(absl::c_upper_bound(_row_bases, id) -
+                                        _row_bases.begin() - 1);
+  return std::span{_nodes[node].centroids}.subspan((id - _row_bases[node]) * _d,
+                                                   _d);
+}
+
+void CentroidsBuilder::Finish() {
+  std::vector<size_t> order;
+  order.reserve(_nodes.size());
+  if (!_nodes.empty()) {
+    order.push_back(0);
+  }
+  for (size_t i = 0; i < order.size(); ++i) {
+    for (const size_t child : _nodes[order[i]].children) {
+      if (child != 0) {
+        order.push_back(child);
+      }
+    }
+  }
+  SDB_ASSERT(order.size() == _nodes.size());
+  _remap.assign(_nodes.size(), 0);
+  std::vector<Node> sorted;
+  sorted.reserve(_nodes.size());
+  for (size_t i = 0; i < order.size(); ++i) {
+    _remap[order[i]] = i;
+    sorted.emplace_back(std::move(_nodes[order[i]]));
+  }
+  for (auto& node : sorted) {
+    for (auto& child : node.children) {
+      if (child != 0) {
+        child = _remap[child];
+      }
+    }
+  }
+  _nodes = std::move(sorted);
+  _rotation = {};
+  CountLeafs(_nodes);
+  _n_rows = 0;
   _row_bases.resize(_nodes.size());
   for (size_t j = 0; j < _nodes.size(); ++j) {
     _row_bases[j] = _n_rows;
     _n_rows += _nodes[j].Rows(_d);
   }
-}
-
-CentroidsBuilder CentroidsBuilder::BuildFromSample(std::vector<float> sample,
-                                                   uint32_t d,
-                                                   VectorMetric metric,
-                                                   size_t leaf_size,
-                                                   size_t max_fanout) {
-  CentroidsBuilder builder;
-  builder._metric = metric;
-  builder._d = d;
-  builder.BuildTree(std::move(sample), leaf_size,
-                    max_fanout != 0 ? max_fanout : kMaxFanout);
-  return builder;
-}
-
-CentroidsBuilder CentroidsBuilder::Create(const ColumnReader& vector_column,
-                                          ReadContext& ctx, size_t rows,
-                                          VectorMetric metric, uint32_t d,
-                                          const CentroidsBuildParams& params) {
-  const size_t t = params.posting_size;
-  SDB_ASSERT(t > 0);
-
-  size_t sample_size = params.sample_factor > 0
-                         ? static_cast<size_t>(params.sample_factor * rows)
-                         : (rows / t) * kTrainPointsPerLeaf;
-  sample_size = std::max<size_t>(sample_size, params.min_train_sample);
-  sample_size = std::min<size_t>(sample_size, kMaxTrainSample);
-  sample_size = std::min<size_t>(sample_size, rows);
-
-  const size_t tau =
-    rows == 0
-      ? t
-      : std::max<size_t>(
-          1, static_cast<size_t>(static_cast<double>(sample_size) / rows * t));
-  auto sample =
-    GatherTrainingSample(vector_column, rows, d, ctx, sample_size, kTrainSeed);
-  return BuildFromSample(std::move(sample), d, metric, tau, params.max_fanout);
-}
-
-CentroidsBuilder CentroidsBuilder::CreateFromSample(
-  std::vector<float> sample, uint32_t d, VectorMetric metric,
-  const CentroidsBuildParams& params) {
-  SDB_ASSERT(params.posting_size > 0);
-  return BuildFromSample(std::move(sample), d, metric, params.posting_size,
-                         params.max_fanout);
 }
 
 IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
@@ -638,42 +1011,6 @@ IvfMeta CentroidsBuilder::Serialize(duckdb::WriteStream& out) const {
     meta.size = out.Position() - meta.offset;
   }
   return meta;
-}
-
-void CentroidsBuilder::AssignCentroidsImpl(
-  size_t node_index, std::span<float> data, size_t d, std::span<size_t> ids,
-  std::span<size_t> perm,
-  std::span<std::span<const float>> centroids_out) const {
-  const auto& node = _nodes[node_index];
-  AssignNearestGrouped(_metric, node.centroids, d, data, ids, perm,
-                       centroids_out);
-  ForEachGroup(ids, node.Rows(d), [&](size_t i, size_t start, size_t count) {
-    if (node.children[i] == 0) {
-      absl::c_fill(ids.subspan(start, count), _row_bases[node_index] + i);
-      return;
-    }
-    AssignCentroidsImpl(node.children[i], data.subspan(start * d, count * d), d,
-                        ids.subspan(start, count),
-                        perm.empty() ? perm : perm.subspan(start, count),
-                        centroids_out.empty()
-                          ? centroids_out
-                          : centroids_out.subspan(start, count));
-  });
-}
-
-AssignedCentroids CentroidsBuilder::AssignCentroids(
-  std::span<float> data, size_t d,
-  std::span<std::span<const float>> centroids_out) const {
-  const size_t n = data.size() / d;
-  AssignedCentroids result;
-  result.ids.resize(n);
-  result.perm.resize(n);
-  absl::c_iota(result.perm, size_t{0});
-  if (_nodes.empty()) {
-    return result;
-  }
-  AssignCentroidsImpl(0, data, d, result.ids, result.perm, centroids_out);
-  return result;
 }
 
 }  // namespace irs

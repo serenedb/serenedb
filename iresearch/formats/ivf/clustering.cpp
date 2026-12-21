@@ -21,10 +21,12 @@
 #include "iresearch/formats/ivf/clustering.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/random/distributions.h>
 #include <faiss/Clustering.h>
 #include <faiss/IndexFlat.h>
 #include <faiss/SuperKMeans.h>
 #include <faiss/VectorTransform.h>
+#include <faiss/impl/AdSampling.h>
 #include <faiss/utils/distances.h>
 
 #include <algorithm>
@@ -32,10 +34,17 @@
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#include <numbers>
+#include <pcg_random.hpp>
 
+#include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
+#include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/types.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/shuffle.hpp"
 
 extern "C" {
 
@@ -52,8 +61,9 @@ namespace irs {
 namespace {
 
 constexpr uint32_t kSuperKMeansMinD = 32;
-constexpr uint32_t kSuperKMeansMinK = 512;
-constexpr uint32_t kSuperKMeansSphericalMinK = 4096;
+constexpr uint32_t kSuperEMeansMinK = 512;
+constexpr uint32_t kEMeansEpochs = 3;
+constexpr uint32_t kLloydIters = 15;
 
 void ConfigureClusteringParams(faiss::ClusteringParameters& cp, uint32_t niter,
                                uint32_t nredo, uint32_t seed, size_t n,
@@ -96,27 +106,371 @@ std::vector<float> RunLloyd(const float* data, size_t n, uint32_t k, uint32_t d,
   return std::move(clus.centroids);
 }
 
-bool SuperKMeansGate(uint32_t d, uint32_t k, uint32_t min_k) {
-  return d >= kSuperKMeansMinD && k >= min_k;
+constexpr uint32_t kEMeansQualityMaxD = 16;
+constexpr double kEMeansStepFloor = 0.1;
+constexpr size_t kEMeansReviveEvery = 5;
+constexpr float kEMeansInitUsage = 1.f / 65536.f;
+constexpr float kEMeansSplitEps = 1e-4f;
+constexpr float kEMeansUnusedThreshold = 0.1f;
+constexpr uint64_t kEMeansEpochSeed = 1000003;
+constexpr size_t kEMeansChunk = 8192;
+
+size_t RoundPowerOfTwo(double value) {
+  if (value <= 1) {
+    return 1;
+  }
+  const double low = std::exp2(std::floor(std::log2(value)));
+  const double high = 2 * low;
+  return static_cast<size_t>(value / low < high / value ? low : high);
+}
+
+struct EMeansSchedule {
+  size_t batch;
+  double alpha0;
+};
+
+EMeansSchedule MakeEMeansSchedule(size_t n, uint32_t k, uint32_t d,
+                                  uint32_t epochs) {
+  const bool quality = d <= kEMeansQualityMaxD;
+  const double t = epochs;
+  const double raw = (quality ? 0.00439175 : 0.035134) * std::pow(k, 0.134749) *
+                     std::pow(static_cast<double>(n), 0.876473) *
+                     std::pow(t, 0.813344);
+  size_t batch = RoundPowerOfTwo(raw);
+  batch = std::min(
+    batch, quality ? n / 2 : RoundPowerOfTwo(static_cast<double>(n) / 2));
+  batch = std::clamp<size_t>(batch, 1, n);
+  const double alpha0 = 0.8244 * std::pow(k, -0.4617) *
+                        std::pow(static_cast<double>(batch), 0.9003) *
+                        std::pow(static_cast<double>(n), -0.4498) *
+                        std::pow(t, -0.1057);
+  return {.batch = batch, .alpha0 = std::clamp(alpha0, 1e-4, 1.0)};
+}
+
+void SplitCentroid(float* donor, float* child, uint32_t d) {
+  bool same = true;
+  for (uint32_t t = 0; t < d; ++t) {
+    const float offset = (t % 2 == 0 ? 1.f : -1.f) * kEMeansSplitEps;
+    const float c = donor[t];
+    donor[t] = c * (1.f - offset);
+    child[t] = c * (1.f + offset);
+    same = same && donor[t] == child[t];
+  }
+  if (same) {
+    const float next =
+      std::nextafter(child[0], std::numeric_limits<float>::infinity());
+    child[0] =
+      std::isfinite(next)
+        ? next
+        : std::nextafter(child[0], -std::numeric_limits<float>::infinity());
+  }
+}
+
+void ReviveUnused(std::span<float> centroids, std::span<float> usage,
+                  uint32_t d, pcg32& rng) {
+  const auto k = usage.size();
+  float total = 0;
+  for (const float u : usage) {
+    total += u;
+  }
+  const float threshold =
+    total * kEMeansUnusedThreshold / static_cast<float>(k);
+  std::vector<size_t> targets;
+  size_t donors = 0;
+  for (size_t j = 0; j < k; ++j) {
+    if (usage[j] < threshold) {
+      targets.push_back(j);
+    } else if (usage[j] > 0) {
+      ++donors;
+    }
+  }
+  const size_t nsplit = std::min(targets.size(), donors);
+  if (nsplit == 0) {
+    return;
+  }
+  struct Donor {
+    double key;
+    size_t id;
+  };
+  std::vector<Donor> keyed;
+  keyed.reserve(donors);
+  for (size_t j = 0; j < k; ++j) {
+    const double u = std::max(absl::Uniform<double>(rng, 0.0, 1.0),
+                              std::numeric_limits<double>::min());
+    if (usage[j] >= threshold && usage[j] > 0) {
+      keyed.push_back(
+        {.key = std::log(usage[j]) - std::log(-std::log(u)), .id = j});
+    }
+  }
+  absl::c_partial_sort(
+    keyed, keyed.begin() + nsplit,
+    [](const Donor& l, const Donor& r) { return l.key > r.key; });
+  for (size_t i = 0; i < nsplit; ++i) {
+    const size_t source = keyed[i].id;
+    const size_t target = targets[i];
+    SplitCentroid(centroids.data() + source * d, centroids.data() + target * d,
+                  d);
+    usage[source] /= 2.f;
+    usage[target] = usage[source];
+  }
+}
+
+int AdaptPrunedDims(int d_prime, uint32_t d,
+                    const faiss::SuperKMeansParameters& cp, int64_t pairs,
+                    int64_t pruned) {
+  if (pairs == 0) {
+    return d_prime;
+  }
+  const float rate = static_cast<float>(pruned) / static_cast<float>(pairs);
+  if (rate > cp.pruning_target_high) {
+    d_prime =
+      static_cast<int>(std::lround(d_prime * (1.0f - cp.d_prime_adjust)));
+  } else if (rate < cp.pruning_target_low) {
+    d_prime =
+      static_cast<int>(std::lround(d_prime * (1.0f + cp.d_prime_adjust)));
+  }
+  return std::min(static_cast<int>(d / 2), std::max(cp.d_prime_min, d_prime));
+}
+
+std::vector<float> RunEMeans(
+  size_t n, uint32_t k, uint32_t d, uint32_t seed, uint32_t epochs,
+  bool spherical, bool pruned, size_t window_rows,
+  absl::FunctionRef<void(uint32_t, EMeansSink)> read_epoch) {
+  SDB_ASSERT(k != 0 && k <= n);
+  if (epochs == 0) {
+    epochs = kEMeansEpochs;
+  }
+  const auto [batch, alpha0] = MakeEMeansSchedule(n, k, d, epochs);
+  const size_t total_steps = (n + batch - 1) / batch * epochs;
+  const uint32_t w = pruned ? quantizers::RotatedDim(d) : d;
+  const size_t row_bytes = size_t{w} * sizeof(float);
+
+  std::vector<float> signs;
+  ScratchVector<float> rotated;
+  faiss::SuperKMeansParameters skm;
+  std::vector<float> ad_coeff;
+  int d_prime = 0;
+  ScratchVector<int32_t> previous;
+  if (pruned) {
+    GenerateSigns(w, seed, signs);
+    rotated.resize(n * w);
+    ad_coeff = faiss::detail::precompute_ad_thresholds(
+      static_cast<int>(w), double{skm.ad_epsilon_factor} / w);
+    d_prime = std::min(
+      static_cast<int>(w / 2),
+      std::max(skm.d_prime_min, static_cast<int>(w * skm.d_prime_fraction)));
+    previous.resize(n);
+  }
+
+  ScratchVector<size_t> order;
+  std::vector<float> centroids;
+
+  std::vector<float> usage(k, kEMeansInitUsage);
+  std::vector<float> sums(size_t{k} * w, 0.f);
+  std::vector<uint32_t> counts(k, 0);
+  std::vector<uint32_t> touched;
+  touched.reserve(k);
+  std::vector<double> pass_counts;
+  std::vector<float> pass_sums;
+  std::vector<float> unit;
+  const size_t chunk_rows = std::min({batch, kEMeansChunk, window_rows});
+  ScratchVector<float> chunk(chunk_rows * w);
+  ScratchVector<int64_t> labels(chunk_rows);
+  ScratchVector<float> scores(chunk_rows);
+  ScratchVector<float> tau(pruned ? chunk_rows : 0);
+  ScratchVector<int32_t> nearest(pruned ? chunk_rows : 0);
+  faiss::SuperKMeansAssignScratch scratch;
+  int64_t pairs = 0;
+  int64_t cut = 0;
+  pcg32 split_rng{seed};
+
+  size_t step = 0;
+  for (uint32_t epoch = 0; epoch < epochs; ++epoch) {
+    const bool last = epoch + 1 == epochs;
+    if (last) {
+      pass_counts.assign(k, 0);
+      pass_sums.assign(size_t{k} * w, 0.f);
+    }
+    const auto accumulate = [&](const float* data, size_t c, size_t m) {
+      const float* readout = spherical ? unit.data() : centroids.data();
+      for (size_t i = 0; i < m; ++i) {
+        std::memcpy(chunk.data() + i * w, data + order[c + i] * w, row_bytes);
+      }
+      if (pruned && epoch != 0) {
+        for (size_t i = 0; i < m; ++i) {
+          nearest[i] = previous[order[c + i]];
+          tau[i] = faiss::fvec_L2sqr(chunk.data() + i * w,
+                                     readout + size_t{w} * nearest[i], w);
+        }
+        int64_t call_pairs = 0;
+        int64_t call_cut = 0;
+        faiss::super_kmeans_assign_iteration(
+          chunk.data(), static_cast<int>(m), static_cast<int>(w), readout,
+          static_cast<int>(k), tau.data(), nearest.data(), d_prime,
+          ad_coeff.data(), skm, &call_pairs, &call_cut, &scratch);
+        pairs += call_pairs;
+        cut += call_cut;
+        for (size_t i = 0; i < m; ++i) {
+          labels[i] = nearest[i];
+        }
+      } else if (spherical) {
+        faiss::knn_inner_product(chunk.data(), readout, w, m, k, 1,
+                                 scores.data(), labels.data());
+      } else {
+        faiss::knn_L2sqr(chunk.data(), readout, w, m, k, 1, scores.data(),
+                         labels.data());
+      }
+      if (pruned) {
+        for (size_t i = 0; i < m; ++i) {
+          previous[order[c + i]] =
+            static_cast<int32_t>(std::max<int64_t>(labels[i], 0));
+        }
+      }
+      for (size_t i = 0; i < m; ++i) {
+        const auto j = static_cast<uint32_t>(std::max<int64_t>(labels[i], 0));
+        if (counts[j]++ == 0) {
+          touched.push_back(j);
+        }
+        float* s = sums.data() + size_t{j} * w;
+        const float* x = chunk.data() + i * w;
+        for (uint32_t t = 0; t < w; ++t) {
+          s[t] += x[t];
+        }
+      }
+    };
+    const auto update = [&] {
+      const double fraction =
+        static_cast<double>(step) / static_cast<double>(total_steps);
+      const double cosine = 0.5 * (1.0 + std::cos(std::numbers::pi * fraction));
+      const auto alpha = static_cast<float>(
+        alpha0 * (kEMeansStepFloor + (1.0 - kEMeansStepFloor) * cosine));
+      const bool replace = alpha == 1.f;
+      if (!replace) {
+        for (auto& u : usage) {
+          u *= 1.f - alpha;
+        }
+      }
+      for (const uint32_t j : touched) {
+        float* s = sums.data() + size_t{j} * w;
+        float* c = centroids.data() + size_t{j} * w;
+        const auto cnt = static_cast<float>(counts[j]);
+        if (last) {
+          pass_counts[j] += counts[j];
+          float* p = pass_sums.data() + size_t{j} * w;
+          for (uint32_t t = 0; t < w; ++t) {
+            p[t] += s[t];
+          }
+        }
+        const float mass = (replace ? 0.f : usage[j]) + alpha * cnt;
+        const float weight = alpha * cnt / mass;
+        for (uint32_t t = 0; t < w; ++t) {
+          const float mean = s[t] / cnt;
+          c[t] = weight == 1.f ? mean : c[t] + weight * (mean - c[t]);
+          s[t] = 0.f;
+        }
+        usage[j] = mass;
+        counts[j] = 0;
+      }
+      touched.clear();
+      if (pruned && epoch != 0) {
+        d_prime = AdaptPrunedDims(d_prime, w, skm, pairs, cut);
+        pairs = 0;
+        cut = 0;
+      }
+      if ((step + 1) % kEMeansReviveEvery == 0) {
+        ReviveUnused(centroids, usage, w, split_rng);
+      }
+      ++step;
+    };
+
+    pcg32 epoch_rng{uint64_t{seed} * kEMeansEpochSeed + epoch};
+    size_t pending = 0;
+    read_epoch(epoch, [&](std::span<const float> rows) {
+      const size_t count = rows.size() / d;
+      if (count == 0) {
+        return;
+      }
+      const float* data = rows.data();
+      if (pruned) {
+        SDB_ASSERT(count == n);
+        if (epoch == 0) {
+          for (size_t i = 0; i < count; ++i) {
+            quantizers::RotateInto(signs.data(), data + i * d,
+                                   rotated.data() + i * w, d, w);
+          }
+        }
+        data = rotated.data();
+      }
+      if (order.size() != count) {
+        order.resize(count);
+        absl::c_iota(order, size_t{0});
+      }
+      if (centroids.empty()) {
+        k = static_cast<uint32_t>(std::min<size_t>(k, count));
+        usage.resize(k);
+        centroids.reserve(size_t{k} * w);
+        pcg32 rng{seed};
+        Shuffle<size_t>(order, rng);
+        for (uint32_t j = 0; j < k; ++j) {
+          const float* row = data + order[j] * w;
+          centroids.insert(centroids.end(), row, row + w);
+        }
+        if (spherical) {
+          NormalizeRows(centroids.data(), k, w);
+        }
+      }
+      Shuffle<size_t>(order, epoch_rng);
+      for (size_t c = 0; c < count;) {
+        if (spherical && pending == 0) {
+          unit = centroids;
+          NormalizeRows(unit.data(), k, w);
+        }
+        const size_t m = std::min({batch - pending, chunk_rows, count - c});
+        accumulate(data, c, m);
+        c += m;
+        pending += m;
+        if (pending == batch) {
+          update();
+          pending = 0;
+        }
+      }
+    });
+    if (pending != 0) {
+      update();
+    }
+  }
+
+  if (centroids.empty()) {
+    return std::vector<float>(d, 0.f);
+  }
+  for (uint32_t j = 0; j < k; ++j) {
+    if (pass_counts[j] == 0) {
+      continue;
+    }
+    const float* p = pass_sums.data() + size_t{j} * w;
+    float* c = centroids.data() + size_t{j} * w;
+    const auto cnt = static_cast<float>(pass_counts[j]);
+    for (uint32_t t = 0; t < w; ++t) {
+      c[t] = p[t] / cnt;
+    }
+  }
+  if (pruned) {
+    std::vector<float> restored(size_t{k} * d);
+    std::vector<float> scratch_row;
+    for (uint32_t j = 0; j < k; ++j) {
+      quantizers::RotateBack(signs.data(), centroids.data() + size_t{j} * w,
+                             restored.data() + size_t{j} * d, d, w,
+                             scratch_row);
+    }
+    centroids = std::move(restored);
+  }
+  if (spherical) {
+    NormalizeRows(centroids.data(), k, d);
+  }
+  return centroids;
 }
 
 }  // namespace
-
-bool UsesSuperKMeans(VectorMetric metric, size_t n, uint32_t k, uint32_t d,
-                     ClusteringAlgo algo) {
-  if (n == 0 || k == 0) {
-    return false;
-  }
-  if (algo != ClusteringAlgo::Auto) {
-    return algo == ClusteringAlgo::FlatSuperKMeans;
-  }
-  k = static_cast<uint32_t>(std::min<size_t>(k, n));
-  if (VectorMetricIsAngular(metric)) {
-    return metric == VectorMetric::Cosine &&
-           SuperKMeansGate(d, k, kSuperKMeansSphericalMinK);
-  }
-  return SuperKMeansGate(d, k, kSuperKMeansMinK);
-}
 
 std::vector<float> MakeRotation(uint32_t d, uint32_t seed) {
   faiss::RandomRotationMatrix rotation(static_cast<int>(d),
@@ -221,24 +575,78 @@ std::span<const float> TrainableRows(std::span<const float> rows, size_t d,
   return kept;
 }
 
-void KeepTrainableRows(std::vector<float>& rows, size_t d) {
+std::vector<float> TrainStreamingEMeans(VectorMetric metric, size_t rows,
+                                        size_t rows_per_epoch, uint32_t k,
+                                        uint32_t d, uint32_t seed,
+                                        uint32_t epochs,
+                                        std::span<float> window,
+                                        EMeansReader read) {
+  rows_per_epoch = std::min(rows, rows_per_epoch);
+  if (rows_per_epoch == 0 || k == 0) {
+    return {};
+  }
+  k = static_cast<uint32_t>(std::min<size_t>(k, rows_per_epoch));
+  if (!d || window.size() < size_t{k} * d || window.size() % d != 0) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("The e-means window must hold whole vectors and at "
+                            "least one per centroid"));
+  }
   const auto trainable = TrainablePredicate(d);
-  const size_t n = rows.size() / d;
-  size_t kept = 0;
-  for (size_t i = 0; i != n; ++i) {
-    const float* row = rows.data() + i * d;
-    if (!trainable(row)) {
-      continue;
+  constexpr size_t kMaxRunRows = 64;
+  const size_t run_rows =
+    std::clamp<size_t>(rows_per_epoch / (size_t{k} * 4), 1, kMaxRunRows);
+  std::vector<TrainingRange> ranges;
+  ranges.reserve(rows_per_epoch == rows
+                   ? 1
+                   : 2 * ((rows_per_epoch + run_rows - 1) / run_rows));
+  const auto read_epoch = [&](uint32_t epoch, EMeansSink consume) {
+    ranges.clear();
+    if (rows_per_epoch == rows) {
+      ranges.emplace_back(0, rows);
+    } else {
+      pcg32 rng{seed};
+      for (size_t i = 0; i < rows_per_epoch; i += run_rows) {
+        const size_t len = std::min(run_rows, rows_per_epoch - i);
+        const size_t first = i * rows / rows_per_epoch;
+        const size_t width = (i + len) * rows / rows_per_epoch - first;
+        const size_t offset =
+          (absl::Uniform<size_t>(rng, 0, width) + epoch * len) % width;
+        const size_t take = std::min(len, width - offset);
+        if (take < len) {
+          ranges.emplace_back(first, len - take);
+        }
+        ranges.emplace_back(first + offset, take);
+      }
     }
-    if (kept != i) {
-      std::copy_n(row, d, rows.data() + kept * d);
+    size_t used = 0;
+    read(ranges, [&](std::span<const float> batch) {
+      SDB_ASSERT(batch.size() % d == 0);
+      while (!batch.empty()) {
+        const size_t limit = std::min(batch.size(), window.size() - used);
+        size_t keep = 0;
+        while (keep < limit && trainable(batch.data() + keep)) {
+          keep += d;
+        }
+        if (keep == window.size()) {
+          consume(batch.first(keep));
+        } else if (keep) {
+          std::copy_n(batch.data(), keep, window.data() + used);
+          used += keep;
+          if (used == window.size()) {
+            consume(window);
+            used = 0;
+          }
+        }
+        batch = batch.subspan(keep < limit ? keep + d : keep);
+      }
+    });
+    if (used) {
+      consume(window.first(used));
     }
-    ++kept;
-  }
-  rows.resize(kept * d);
-  if (kept == 0 && n != 0) {
-    rows.assign(d, 0.f);
-  }
+  };
+  return RunEMeans(rows_per_epoch, k, d, seed, epochs,
+                   VectorMetricIsAngular(metric), false, window.size() / d,
+                   read_epoch);
 }
 
 std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
@@ -248,10 +656,27 @@ std::vector<float> TrainCentroids(VectorMetric metric, const float* data,
   if (n == 0 || k == 0) {
     return {};
   }
-  const bool use_skm = UsesSuperKMeans(metric, n, k, d, algo);
+  std::vector<float> kept;
+  const auto trainable = TrainableRows({data, n * d}, d, kept);
+  data = trainable.data();
+  n = trainable.size() / d;
   k = static_cast<uint32_t>(std::min<size_t>(k, n));
   const bool angular = VectorMetricIsAngular(metric);
-  if (!use_skm) {
+  if (algo == ClusteringAlgo::Auto) {
+    algo = d >= kSuperKMeansMinD && k >= kSuperEMeansMinK
+             ? ClusteringAlgo::SuperEMeans
+             : ClusteringAlgo::EMeans;
+  }
+  if (algo == ClusteringAlgo::EMeans || algo == ClusteringAlgo::SuperEMeans) {
+    return RunEMeans(
+      n, k, d, seed, niter, angular,
+      algo == ClusteringAlgo::SuperEMeans && d >= kSuperKMeansMinD, n,
+      [&](uint32_t, EMeansSink consume) { consume(trainable); });
+  }
+  if (niter == 0) {
+    niter = kLloydIters;
+  }
+  if (algo != ClusteringAlgo::FlatSuperKMeans) {
     return RunLloyd(data, n, k, d, seed, niter, nredo, /*spherical=*/angular);
   }
   auto centroids = RunSuperKMeans(data, n, k, d, seed, niter, nredo, rotation);
@@ -320,13 +745,11 @@ void AssignNearest(VectorMetric metric, const float* data, size_t n,
 
 void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
                           size_t d, std::span<float> data,
-                          std::span<size_t> ids, std::span<size_t> perm,
-                          std::span<std::span<const float>> gathered) {
+                          std::span<size_t> ids, std::span<size_t> perm) {
   const size_t n = data.size() / d;
   const size_t k = centroids.size() / d;
   SDB_ASSERT(ids.size() * d == data.size());
   SDB_ASSERT(perm.empty() || perm.size() == n);
-  SDB_ASSERT(gathered.empty() || gathered.size() == n);
   if (n == 0 || k == 0) {
     absl::c_fill(ids, 0);
     return;
@@ -357,9 +780,6 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
     if (!perm.empty()) {
       perm[p] = old_perm[i];
     }
-    if (!gathered.empty()) {
-      gathered[p] = centroids.subspan(static_cast<size_t>(bucket) * d, d);
-    }
   }
 
   const size_t row_bytes = d * sizeof(float);
@@ -384,6 +804,27 @@ void AssignNearestGrouped(VectorMetric metric, std::span<const float> centroids,
       moved[t] = 1;
       j = t;
     } while (j != i);
+  }
+}
+
+void GatherRowBatches(const ColumnReader& vector_column,
+                      std::span<const doc_id_t> docs, ReadContext& ctx,
+                      absl::FunctionRef<void(size_t, size_t, float*)> sink) {
+  if (docs.empty()) {
+    return;
+  }
+  ColumnReader::VectorScratch scratch{vector_column.Type()};
+  auto scan = vector_column.InitScan(ctx);
+  for (size_t first = 0; first < docs.size();) {
+    const auto n = std::min<size_t>(STANDARD_VECTOR_SIZE, docs.size() - first);
+    auto& out = scratch.Reset();
+    column_internal::GatherRows(vector_column, scan, docs.subspan(first, n),
+                                out,
+                                /*out_offset=*/0, /*whole_output=*/true);
+    sink(first, n,
+         duckdb::FlatVector::GetDataMutable<float>(
+           duckdb::ArrayVector::GetChildMutable(out)));
+    first += n;
   }
 }
 

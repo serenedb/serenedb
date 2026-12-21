@@ -21,25 +21,26 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/functional/function_ref.h>
 
 #include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <span>
 #include <vector>
 
+#include "iresearch/formats/column/read_context.hpp"
+#include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/lazy.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
-
-class ColumnReader;
-class ReadContext;
 
 struct IvfMeta {
   uint64_t offset = 0;
@@ -171,16 +172,57 @@ class CentroidsTree {
   Lazy<CentroidsNode> _root;
 };
 
-struct AssignedCentroids {
-  std::vector<size_t> ids;
-  std::vector<size_t> perm;
+struct CentroidsLeafRows {
+  size_t node;
+  size_t slot;
+  size_t first;
+  size_t count;
+};
+
+enum class EMeansTraining : uint8_t {
+  Fixed,
+  Fresh,
+  Full,
 };
 
 struct CentroidsBuildParams {
   size_t posting_size = 0;
   size_t max_fanout = 0;
   double sample_factor = 0;
-  uint64_t min_train_sample = 0;
+  size_t cell_bytes = 0;
+  ClusteringAlgo algo = ClusteringAlgo::Auto;
+  EMeansTraining training = EMeansTraining::Fixed;
+  size_t niter = 0;
+};
+
+class CentroidsSource {
+ public:
+  using ScanSink = absl::FunctionRef<void(std::span<const doc_id_t> docs,
+                                          std::span<const float> rows)>;
+
+  virtual ~CentroidsSource() = default;
+
+  virtual void Scan(std::span<const TrainingRange> ranges, ScanSink sink) = 0;
+  virtual void Gather(std::span<const doc_id_t> docs,
+                      std::span<float> rows) = 0;
+  virtual size_t Sample(std::span<float> rows) = 0;
+};
+
+class ColumnCentroidsSource final : public CentroidsSource {
+ public:
+  ColumnCentroidsSource(const ColumnReader& column, ReadContext& ctx,
+                        uint64_t rows, bool normalize);
+
+  void Scan(std::span<const TrainingRange> ranges, ScanSink sink) final;
+  void Gather(std::span<const doc_id_t> docs, std::span<float> rows) final;
+  size_t Sample(std::span<float> rows) final;
+
+ private:
+  const ColumnReader& _column;
+  ReadContext& _ctx;
+  uint64_t _rows;
+  uint32_t _d;
+  bool _normalize;
 };
 
 class CentroidsBuilder {
@@ -193,40 +235,44 @@ class CentroidsBuilder {
     size_t Rows(size_t d) const noexcept { return centroids.size() / d; }
   };
 
+  using CellSink = absl::FunctionRef<void(
+    const CentroidsBuilder& builder, std::span<const float> rows,
+    std::span<const doc_id_t> docs, std::span<const CentroidsLeafRows> leaves)>;
+
   CentroidsBuilder() = default;
 
-  static CentroidsBuilder Create(const ColumnReader& vector_column,
-                                 ReadContext& ctx, size_t rows,
+  static CentroidsBuilder Create(CentroidsSource& source, size_t rows,
                                  VectorMetric metric, uint32_t d,
-                                 const CentroidsBuildParams& params = {});
+                                 const CentroidsBuildParams& params,
+                                 duckdb::BufferManager* buffers, CellSink sink);
 
-  static CentroidsBuilder CreateFromSample(
-    std::vector<float> sample, uint32_t d, VectorMetric metric,
-    const CentroidsBuildParams& params = {});
+  std::span<const float> NodeRow(size_t node, size_t slot) const noexcept {
+    return std::span{_nodes[node].centroids}.subspan(slot * _d, _d);
+  }
+
+  size_t ClusterId(size_t node, size_t slot) const noexcept {
+    return _row_bases[_remap[node]] + slot;
+  }
+
+  std::span<const float> ClusterCentroid(size_t id) const noexcept;
 
   IvfMeta Serialize(duckdb::WriteStream& out) const;
-
-  AssignedCentroids AssignCentroids(
-    std::span<float> data, size_t d,
-    std::span<std::span<const float>> centroids_out = {}) const;
 
   size_t NumClusters() const noexcept { return _nodes.empty() ? 1 : _n_rows; }
 
  private:
-  static CentroidsBuilder BuildFromSample(std::vector<float> sample, uint32_t d,
-                                          VectorMetric metric, size_t leaf_size,
-                                          size_t max_fanout);
+  struct BuildContext;
 
-  void BuildTree(std::vector<float> sample, size_t leaf_size,
-                 size_t max_fanout);
-
-  void AssignCentroidsImpl(
-    size_t node_index, std::span<float> data, size_t d, std::span<size_t> ids,
-    std::span<size_t> perm,
-    std::span<std::span<const float>> centroids_out) const;
+  void Split(BuildContext& ctx, size_t parent, std::vector<float> centroids,
+             std::vector<std::vector<doc_id_t>> cells);
+  void Partition(BuildContext& ctx, size_t parent, std::vector<doc_id_t> docs);
+  void BuildCell(BuildContext& ctx, size_t parent, std::vector<doc_id_t> docs);
+  void Finish();
 
   std::vector<Node> _nodes;
   std::vector<size_t> _row_bases;
+  std::vector<size_t> _remap;
+  std::vector<float> _rotation;
   VectorMetric _metric = VectorMetric::L2Sqr;
   uint32_t _d = 0;
   size_t _n_rows = 0;

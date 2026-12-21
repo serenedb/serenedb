@@ -42,6 +42,7 @@
 #include <utility>
 #include <vector>
 
+#include "formats/ivf/memory_centroids_source.hpp"
 #include "index_dir.hpp"
 #include "memory_output.hpp"
 #include "test_resources.hpp"
@@ -162,18 +163,10 @@ size_t BuiltRootSize(const CentroidsBuilder& builder) {
 }
 
 void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
+                                std::span<const size_t> row_cluster,
                                 std::span<const float> data, uint32_t d) {
   const size_t n = data.size() / d;
-
-  std::vector<float> reordered(data.begin(), data.end());
-  auto assigned =
-    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
-  ASSERT_EQ(assigned.ids.size(), n);
-  ASSERT_EQ(assigned.perm.size(), n);
-  std::vector<size_t> row_cluster(n);
-  for (size_t j = 0; j < n; ++j) {
-    row_cluster[assigned.perm[j]] = assigned.ids[j];
-  }
+  ASSERT_EQ(row_cluster.size(), n);
 
   duckdb::MemoryStream file;
   const auto meta = builder.Serialize(file);
@@ -208,9 +201,9 @@ void ExpectQueriesRouteToTrueNn(const CentroidsBuilder& builder,
   }
 }
 
-// Build a genuine multi-level tree from an in-memory sample, then assert that
-// the on-disk tree (Serialize -> Deserialize -> Search) routes every training
-// vector to the exact same leaf id that the build-side AssignCentroids does.
+// Build a genuine multi-level tree from in-memory rows, then assert that the
+// on-disk tree (Serialize -> Deserialize -> Search) routes every row to the
+// exact leaf id the build put it in.
 TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
   constexpr uint32_t d = 4;
   // per_cluster (3) <= posting_size (4): each well-separated blob lands in its
@@ -218,34 +211,13 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
   const auto data = MakeClusters(d, /*n_clusters=*/64, /*per_cluster=*/3);
   const size_t n = data.size() / d;
 
-  auto builder = CentroidsBuilder::CreateFromSample(
-    data, d, VectorMetric::L2Sqr, DeepParams());
+  const auto built =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, DeepParams());
+  const auto& builder = built.builder;
+  const auto& build_id = built.cluster;
   const size_t n_clusters = builder.NumClusters();
-
-  // Build-side assignment (reorders a copy; perm maps back to original rows).
-  auto reordered = data;
-  auto assigned =
-    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
-  ASSERT_EQ(assigned.ids.size(), n);
-  ASSERT_EQ(assigned.perm.size(), n);
-  for (const size_t id : assigned.ids) {
+  for (const size_t id : build_id) {
     EXPECT_LT(id, n_clusters);
-  }
-  // perm is a permutation, and reordered row j is the original row perm[j].
-  std::vector<char> seen(n, 0);
-  for (size_t j = 0; j < n; ++j) {
-    ASSERT_LT(assigned.perm[j], n);
-    EXPECT_EQ(seen[assigned.perm[j]], 0);
-    seen[assigned.perm[j]] = 1;
-    const float* orig = data.data() + assigned.perm[j] * d;
-    const float* row = reordered.data() + j * d;
-    EXPECT_EQ(0, std::memcmp(orig, row, d * sizeof(float)));
-  }
-
-  // Map original row -> build-side leaf id.
-  std::vector<size_t> build_id(n);
-  for (size_t j = 0; j < n; ++j) {
-    build_id[assigned.perm[j]] = assigned.ids[j];
   }
 
   duckdb::MemoryStream file;
@@ -266,14 +238,14 @@ TEST(centroids_builder_test, multilevel_build_search_id_consistency) {
 TEST(centroids_builder_test, root_is_read_from_the_index_file) {
   constexpr uint32_t d = 4;
   const auto data = MakeClusters(d, /*n_clusters=*/64, /*per_cluster=*/3);
-  const auto builder = CentroidsBuilder::CreateFromSample(
-    data, d, VectorMetric::L2Sqr, DeepParams());
+  const auto builder =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, DeepParams()).builder;
   duckdb::MemoryStream file;
   file.Write<uint8_t>(1);
   const auto meta = builder.Serialize(file);
-  const auto empty = CentroidsBuilder::CreateFromSample(
-                       {}, d, VectorMetric::L2Sqr, {.posting_size = 1024})
-                       .Serialize(file);
+  const auto empty =
+    tests::BuildCentroids({}, d, VectorMetric::L2Sqr, {.posting_size = 1024})
+      .builder.Serialize(file);
   EXPECT_EQ(1, meta.offset);
   ASSERT_LT(0, meta.level);
   ASSERT_LT(0, meta.size);
@@ -319,20 +291,14 @@ TEST(centroids_meta_test, an_unknown_metric_is_refused) {
   ASSERT_SQL_ERROR(dir.OpenIndex("seg"), ERRCODE_FEATURE_NOT_SUPPORTED);
 }
 
-// The optional gathered-centroid span returns, per vector, the same centroid
-// Search reports for that vector's leaf.
-TEST(centroids_builder_test, gathered_centroid_matches_search) {
+TEST(centroids_builder_test, cluster_centroid_matches_search) {
   constexpr uint32_t d = 4;
   const auto data = MakeClusters(d, /*n_clusters=*/32, /*per_cluster=*/3);
   const size_t n = data.size() / d;
 
-  auto builder = CentroidsBuilder::CreateFromSample(
-    data, d, VectorMetric::L2Sqr, DeepParams());
-
-  auto reordered = data;
-  std::vector<std::span<const float>> gathered(n);
-  auto assigned =
-    builder.AssignCentroids({reordered.data(), reordered.size()}, d, gathered);
+  const auto built =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, DeepParams());
+  const auto& builder = built.builder;
 
   duckdb::MemoryStream file;
   const auto meta = builder.Serialize(file);
@@ -341,15 +307,16 @@ TEST(centroids_builder_test, gathered_centroid_matches_search) {
   duckdb::InputFileReader in{*input};
 
   for (size_t j = 0; j < n; ++j) {
-    ASSERT_EQ(gathered[j].size(), d);
-    const std::span<const float> q{data.data() + assigned.perm[j] * d, d};
+    const auto centroid = builder.ClusterCentroid(built.cluster[j]);
+    ASSERT_EQ(centroid.size(), d);
+    const std::span<const float> q{data.data() + j * d, d};
     std::vector<uint32_t> ids;
     std::vector<float> cens;
     tree.Search(q, in, /*nprobe=*/1, ids, &cens);
     ASSERT_EQ(ids.size(), 1u);
+    ASSERT_EQ(ids[0], built.cluster[j]);
     ASSERT_EQ(cens.size(), d);
-    EXPECT_EQ(0,
-              std::memcmp(cens.data(), gathered[j].data(), d * sizeof(float)));
+    EXPECT_EQ(0, std::memcmp(cens.data(), centroid.data(), d * sizeof(float)));
   }
 }
 
@@ -413,8 +380,8 @@ TEST(centroids_node_test, zero_size_window_emits_early_leaf) {
 
 // A dataset too small to split builds a single real centroids node (the mean),
 // not an empty tree: NumClusters()==1, every vector routes to cluster 0 with
-// the mean as its gathered centroid, and the on-disk tree searches back to id
-// 0. This is the centroid residual quantizers (PQ/RaBitQ) rely on.
+// the mean as its centroid, and the on-disk tree searches back to id 0. This
+// is the centroid residual quantizers (PQ/RaBitQ) rely on.
 TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
   constexpr uint32_t d = 4;
   // 10 vectors << posting_size -> root is a leaf.
@@ -436,20 +403,17 @@ TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
     m /= static_cast<float>(n);
   }
 
-  auto builder = CentroidsBuilder::CreateFromSample(
-    data, d, VectorMetric::L2Sqr, {.posting_size = 1024});
+  const auto built =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, {.posting_size = 1024});
+  const auto& builder = built.builder;
   EXPECT_EQ(builder.NumClusters(), 1u);
-
-  auto reordered = data;
-  std::vector<std::span<const float>> cents(n);
-  auto assigned =
-    builder.AssignCentroids({reordered.data(), reordered.size()}, d, cents);
   for (size_t j = 0; j < n; ++j) {
-    EXPECT_EQ(assigned.ids[j], 0u);
-    ASSERT_EQ(cents[j].size(), d);
-    for (uint32_t k = 0; k < d; ++k) {
-      EXPECT_NEAR(cents[j][k], mean[k], 1e-3f) << "row " << j << " dim " << k;
-    }
+    EXPECT_EQ(built.cluster[j], 0u);
+  }
+  const auto centroid = builder.ClusterCentroid(0);
+  ASSERT_EQ(centroid.size(), d);
+  for (uint32_t k = 0; k < d; ++k) {
+    EXPECT_NEAR(centroid[k], mean[k], 1e-3f) << "dim " << k;
   }
 
   duckdb::MemoryStream file;
@@ -464,12 +428,10 @@ TEST(centroids_builder_test, single_cluster_has_mean_centroid) {
   EXPECT_EQ(ids[0], 0u);
 }
 
-TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
-  constexpr uint32_t d = 4;
-  constexpr uint64_t n = 8;
+tests::BuiltCentroids BuildFromColumn(std::span<const float> data, uint32_t d,
+                                      const CentroidsBuildParams& params) {
   constexpr field_id kVec = 1;
-  const auto data = MakeRowMajor(d, n);
-
+  const size_t n = data.size() / d;
   duckdb::DuckDB db = ::tests::NewInstance();
   ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
   WriteVectorColumn(dir, *db.instance, kVec, d, data);
@@ -482,65 +444,62 @@ TEST(centroids_builder_test, create_small_dataset_builds_no_centroids) {
                             duckdb::MappedFileAccess::SEQUENTIAL),
     std::move(meta)};
   const auto* col = r.Column(kVec);
-  ASSERT_NE(col, nullptr);
-
-  auto builder = CentroidsBuilder::Create(*col, r.Ctx(), n, VectorMetric::L2Sqr,
-                                          d, {.posting_size = 1024});
-  EXPECT_EQ(builder.NumClusters(), 1u);
-  EXPECT_EQ(BuiltRootSize(builder), 0u);
-  ExpectQueriesRouteToTrueNn(builder, data, d);
+  SDB_ASSERT(col);
+  ColumnCentroidsSource source{*col, r.Ctx(), n, false};
+  return tests::BuildCentroids(source, n, d, VectorMetric::L2Sqr, params,
+                               &r.Ctx().buffer_manager);
 }
 
-TEST(centroids_builder_test,
-     create_small_dataset_min_train_sample_one_centroid) {
+TEST(centroids_builder_test, create_small_dataset_builds_one_centroid) {
   constexpr uint32_t d = 4;
   constexpr uint64_t n = 8;
-  constexpr field_id kVec = 1;
   const auto data = MakeRowMajor(d, n);
-
-  duckdb::DuckDB db = ::tests::NewInstance();
-  ::tests::IndexDir dir{*db.instance, TestEnv::MemoryRoot()};
-  WriteVectorColumn(dir, *db.instance, kVec, d, data);
-
-  auto meta = dir.ReadMeta("seg");
-  SegmentReader r{
-    dir.Db(),
-    format_utils::OpenInput(dir.Fs(), dir.Root(), FileName("seg", kColFile),
-                            dir.Written("seg").Size(kColFile), {},
-                            duckdb::MappedFileAccess::SEQUENTIAL),
-    std::move(meta)};
-  const auto* col = r.Column(kVec);
-  ASSERT_NE(col, nullptr);
-
-  auto builder =
-    CentroidsBuilder::Create(*col, r.Ctx(), n, VectorMetric::L2Sqr, d,
-                             {.posting_size = 1024, .min_train_sample = 256});
-  EXPECT_EQ(builder.NumClusters(), 1u);
-  EXPECT_GE(BuiltRootSize(builder), 1u);
-  ExpectQueriesRouteToTrueNn(builder, data, d);
+  const auto built = BuildFromColumn(data, d, {.posting_size = 1024});
+  EXPECT_EQ(built.builder.NumClusters(), 1u);
+  EXPECT_EQ(BuiltRootSize(built.builder), 1u);
+  ExpectQueriesRouteToTrueNn(built.builder, built.cluster, data, d);
 }
 
-// Cosine build must route consistently after the "normalize the sample once in
-// the builder" change: the tree is trained/assigned on unit-normalized vectors
-// while AssignCentroids/Search operate on the raw vectors (direction-only
-// routing against unit centroids), and both must pick the same leaf.
+TEST(centroids_builder_test, column_build_splits_cells_over_budget) {
+  constexpr uint32_t d = 32;
+  const auto data = MakeClusters(d, /*n_clusters=*/1024, /*per_cluster=*/4);
+  const size_t n = data.size() / d;
+  const CentroidsBuildParams params{
+    .posting_size = 4,
+    .max_fanout = 8,
+    .cell_bytes = 512 * d * sizeof(float),
+  };
+  const auto built = BuildFromColumn(data, d, params);
+  EXPECT_LE(built.max_cell, 512u);
+  for (size_t row = 0; row < n; ++row) {
+    ASSERT_LT(built.cluster[row], built.builder.NumClusters()) << "row " << row;
+  }
+  {
+    SCOPED_TRACE("cell budget");
+    ExpectQueriesRouteToTrueNn(built.builder, built.cluster, data, d);
+  }
+
+  const auto whole =
+    BuildFromColumn(data, d, {.posting_size = 4, .max_fanout = 8});
+  EXPECT_GT(whole.max_cell, 512u);
+  SCOPED_TRACE("whole cells");
+  ExpectQueriesRouteToTrueNn(whole.builder, whole.cluster, data, d);
+}
+
+// A cosine build trains and assigns on unit-normalized vectors while Search
+// takes the raw vectors (direction-only routing against unit centroids); both
+// must pick the same leaf.
 TEST(centroids_builder_test, cosine_multilevel_build_search_id_consistency) {
   constexpr uint32_t d = 16;
   const auto data = MakeDirClusters(d, /*n_clusters=*/16, /*per_cluster=*/3);
   const size_t n = data.size() / d;
 
-  auto builder = CentroidsBuilder::CreateFromSample(
-    data, d, VectorMetric::Cosine, DeepParams());
-  const size_t n_clusters = builder.NumClusters();
-
-  auto reordered = data;
-  auto assigned =
-    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
-  ASSERT_EQ(assigned.ids.size(), n);
-  std::vector<size_t> build_id(n);
+  const auto built =
+    tests::BuildCentroids(data, d, VectorMetric::Cosine, DeepParams());
+  const auto& builder = built.builder;
+  const auto& build_id = built.cluster;
   for (size_t j = 0; j < n; ++j) {
-    ASSERT_LT(assigned.ids[j], n_clusters);
-    build_id[assigned.perm[j]] = assigned.ids[j];
+    ASSERT_LT(build_id[j], builder.NumClusters());
   }
 
   duckdb::MemoryStream file;
@@ -558,10 +517,6 @@ TEST(centroids_builder_test, cosine_multilevel_build_search_id_consistency) {
   }
 }
 
-// Cosine at k >= 4096 takes the SuperKMeans branch (on already-normalized
-// input) and re-normalizes the centroids; below that it uses spherical
-// Clustering. Both must yield unit-norm centroids (empty clusters may stay
-// zero).
 TEST(clustering_test, cosine_centroids_are_unit_norm) {
   constexpr uint32_t d = 64;
   std::mt19937 rng{7};
@@ -588,12 +543,12 @@ TEST(clustering_test, cosine_centroids_are_unit_norm) {
     }
   };
 
-  train(/*n=*/2000, /*k=*/64);     // spherical Clustering path
-  train(/*n=*/16384, /*k=*/4096);  // SuperKMeans path (k >= threshold)
+  train(/*n=*/2000, /*k=*/64);
+  train(/*n=*/16384, /*k=*/4096);
 }
 
 // Regression: a genuine >=3-layer tree must route every vector to the same leaf
-// id on the deserialized tree as the build-side AssignCentroids. A small
+// id on the deserialized tree as the build put it in. A small
 // max_fanout square-roots the leaf count down over several layers, exercising
 // the descent leaf-id numbering across >=3 layers (the 2-layer case is covered
 // by multilevel_build_search_id_consistency).
@@ -603,18 +558,12 @@ TEST(centroids_builder_test, three_level_build_search_id_consistency) {
   const size_t n = data.size() / d;
 
   const CentroidsBuildParams params{.posting_size = 1, .max_fanout = 4};
-  auto builder =
-    CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
-  const size_t n_clusters = builder.NumClusters();
-
-  auto reordered = data;
-  auto assigned =
-    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
-  ASSERT_EQ(assigned.ids.size(), n);
-  std::vector<size_t> build_id(n);
+  const auto built =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, params);
+  const auto& builder = built.builder;
+  const auto& build_id = built.cluster;
   for (size_t j = 0; j < n; ++j) {
-    ASSERT_LT(assigned.ids[j], n_clusters);
-    build_id[assigned.perm[j]] = assigned.ids[j];
+    ASSERT_LT(build_id[j], builder.NumClusters());
   }
 
   duckdb::MemoryStream file;
@@ -641,8 +590,8 @@ TEST(centroids_builder_test, open_reads_exactly_the_root_level) {
   size_t root_size = 0;
   const auto check = [&](const std::vector<float>& sample,
                          const CentroidsBuildParams& params) {
-    const auto builder = CentroidsBuilder::CreateFromSample(
-      sample, d, VectorMetric::L2Sqr, params);
+    const auto builder =
+      tests::BuildCentroids(sample, d, VectorMetric::L2Sqr, params).builder;
     duckdb::MemoryStream file;
     file.Write<uint64_t>(0);
     const auto meta = builder.Serialize(file);
@@ -673,8 +622,8 @@ TEST(centroids_builder_test, multilevel_search_recall_matches_bruteforce) {
   const size_t n = data.size() / d;
 
   const CentroidsBuildParams params{.posting_size = 1, .max_fanout = 4};
-  auto builder =
-    CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
+  const auto builder =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, params).builder;
 
   duckdb::MemoryStream file;
   const auto meta = builder.Serialize(file);
@@ -960,8 +909,8 @@ TEST(centroids_builder_test, beam_recall_on_boundary_queries) {
   const auto data = MakeClusters(d, 256, 1);
 
   const CentroidsBuildParams params{.posting_size = 1, .max_fanout = 4};
-  auto builder =
-    CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
+  const auto builder =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, params).builder;
 
   duckdb::MemoryStream file;
   const auto meta = builder.Serialize(file);
@@ -1151,33 +1100,27 @@ TEST(clustering_test, superkmeans_injected_rotation_matches_self_init) {
                            injected.size() * sizeof(float)));
 }
 
-// A d>=32 build (SuperKMeans path) with a max_fanout below the leaf count
-// yields a genuine multi-level tree whose deserialized Search routes every
-// training vector to the same leaf id as build-side AssignCentroids.
-// Well-separated blobs make greedy descent and beam search agree.
-TEST(centroids_builder_test,
-     superkmeans_multilevel_build_search_id_consistency) {
+// A d>=32 build with a max_fanout below the leaf count yields a genuine
+// multi-level tree whose deserialized Search routes every training vector to
+// the leaf id the build put it in. Well-separated blobs make greedy descent and
+// beam search agree.
+TEST(centroids_builder_test, wide_multilevel_build_search_id_consistency) {
   constexpr uint32_t d = 32;
   const auto data = MakeClusters(d, /*n_clusters=*/1024, /*per_cluster=*/4);
   const size_t n = data.size() / d;
   const size_t target_leaves = 1024;  // ceil(n / posting_size)
 
   const CentroidsBuildParams params{.posting_size = 4, .max_fanout = 32};
-  auto builder =
-    CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
+  const auto built =
+    tests::BuildCentroids(data, d, VectorMetric::L2Sqr, params);
+  const auto& builder = built.builder;
+  const auto& build_id = built.cluster;
   const size_t n_clusters = builder.NumClusters();
   // A flat build would have exactly `target_leaves` centroids; the extra rows
   // are the interior layers, so this confirms the tree really went multi-level.
   EXPECT_GT(n_clusters, target_leaves);
-
-  auto reordered = data;
-  auto assigned =
-    builder.AssignCentroids({reordered.data(), reordered.size()}, d);
-  ASSERT_EQ(assigned.ids.size(), n);
-  std::vector<size_t> build_id(n);
   for (size_t j = 0; j < n; ++j) {
-    ASSERT_LT(assigned.ids[j], n_clusters);
-    build_id[assigned.perm[j]] = assigned.ids[j];
+    ASSERT_LT(build_id[j], n_clusters);
   }
 
   duckdb::MemoryStream file;
@@ -1201,6 +1144,252 @@ TEST(centroids_builder_test,
   EXPECT_GE(matches, static_cast<size_t>(0.99 * static_cast<double>(n)));
 }
 
+TEST(centroids_builder_test, leaf_centroids_are_means_of_their_rows) {
+  constexpr uint32_t d = 32;
+  const auto data = MakeClusters(d, /*n_clusters=*/1024, /*per_cluster=*/4);
+  const size_t n = data.size() / d;
+  for (const size_t cell_bytes : {size_t{0}, size_t{64} * d * sizeof(float)}) {
+    const auto built = tests::BuildCentroids(
+      data, d, VectorMetric::L2Sqr,
+      {.posting_size = 4, .max_fanout = 32, .cell_bytes = cell_bytes});
+    const size_t clusters = built.builder.NumClusters();
+    std::vector<double> sums(clusters * d, 0.0);
+    std::vector<size_t> counts(clusters, 0);
+    for (size_t row = 0; row < n; ++row) {
+      const size_t id = built.cluster[row];
+      ASSERT_LT(id, clusters) << "row " << row << " budget " << cell_bytes;
+      ++counts[id];
+      for (uint32_t t = 0; t < d; ++t) {
+        sums[id * d + t] += data[row * d + t];
+      }
+    }
+    for (size_t id = 0; id < clusters; ++id) {
+      if (counts[id] == 0) {
+        continue;
+      }
+      const auto centroid = built.builder.ClusterCentroid(id);
+      for (uint32_t t = 0; t < d; ++t) {
+        EXPECT_NEAR(centroid[t],
+                    sums[id * d + t] / static_cast<double>(counts[id]), 1e-2)
+          << "cluster " << id << " dim " << t << " budget " << cell_bytes;
+      }
+    }
+  }
+}
+
+TEST(clustering_test, streaming_one_window_matches_fixed_training) {
+  constexpr uint32_t d = 32;
+  constexpr uint32_t k = 13;
+  const auto data = MakeDirClusters(d, 16, 29);
+  const size_t n = data.size() / d;
+  for (const auto metric : {VectorMetric::L2Sqr, VectorMetric::InnerProduct,
+                            VectorMetric::Cosine}) {
+    auto rows = data;
+    if (metric == VectorMetric::Cosine) {
+      NormalizeRows(rows.data(), n, d);
+    }
+    const auto fixed = TrainCentroids(metric, rows.data(), n, k, d, 7, 3, 1,
+                                      ClusteringAlgo::EMeans);
+    std::vector<float> window(rows.size());
+    size_t passes = 0;
+    const auto streamed = TrainStreamingEMeans(
+      metric, n, n, k, d, 7, 0, window,
+      [&](std::span<const TrainingRange> ranges, EMeansSink sink) {
+        ++passes;
+        ASSERT_EQ(ranges.size(), 1u);
+        EXPECT_EQ(ranges.front().first, 0u);
+        EXPECT_EQ(ranges.front().count, n);
+        for (size_t i = 0; i < n; i += 17) {
+          sink(std::span{rows}.subspan(i * d, std::min<size_t>(17, n - i) * d));
+        }
+      });
+    EXPECT_EQ(passes, 3u);
+    EXPECT_EQ(streamed, fixed);
+  }
+}
+
+TEST(clustering_test, fresh_samples_are_disjoint_until_exhausted) {
+  constexpr size_t per_epoch = 137;
+  constexpr size_t n = 3 * per_epoch;
+  const auto data = MakeRowMajor(1, n);
+  const auto run = [&](uint32_t seed) {
+    std::vector<float> window(11);
+    std::vector<size_t> seen(n);
+    std::vector<std::vector<size_t>> samples;
+    const auto centroids = TrainStreamingEMeans(
+      VectorMetric::L2Sqr, n, per_epoch, 1, 1, seed, 4, window,
+      [&](std::span<const TrainingRange> ranges, EMeansSink sink) {
+        auto& sample = samples.emplace_back();
+        size_t cursor = 0;
+        for (const auto [first, count] : ranges) {
+          EXPECT_GE(first, cursor);
+          ASSERT_LE(first + count, n);
+          cursor = first + count;
+          for (size_t i = first; i < cursor; ++i) {
+            EXPECT_EQ(seen[i]++, (samples.size() - 1) / 3);
+            sample.push_back(i);
+          }
+          sink(std::span{data}.subspan(first, count));
+        }
+        EXPECT_EQ(sample.size(), per_epoch);
+      });
+    EXPECT_EQ(samples.size(), 4u);
+    EXPECT_EQ(centroids.size(), 1u);
+    if (!centroids.empty() && !samples.empty()) {
+      double mean = 0;
+      for (const auto row : samples.back()) {
+        mean += data[row];
+      }
+      EXPECT_NEAR(centroids.front(), mean / per_epoch, 1e-4);
+    }
+    return samples;
+  };
+  const auto samples = run(19);
+  EXPECT_EQ(samples, run(19));
+  EXPECT_NE(samples, run(21));
+}
+
+TEST(clustering_test, streaming_keeps_centroids_across_passes) {
+  std::vector<float> window(2);
+  const std::vector<float> first{0, 100};
+  const std::vector<float> last{0, 0};
+  size_t passes = 0;
+  auto centroids =
+    TrainStreamingEMeans(VectorMetric::L2Sqr, 4, 2, 2, 1, 7, 2, window,
+                         [&](std::span<const TrainingRange>, EMeansSink sink) {
+                           sink(passes++ == 0 ? first : last);
+                         });
+  absl::c_sort(centroids);
+  EXPECT_EQ(centroids, first);
+}
+
+TEST(clustering_test, streaming_full_filters_invalid_rows_and_drains_tail) {
+  constexpr size_t n = 1031;
+  constexpr uint32_t d = 32;
+  auto data = MakeRowMajor(d, n);
+  data[0] = std::numeric_limits<float>::infinity();
+  data[2 * d + 1] = std::numeric_limits<float>::quiet_NaN();
+  data[4 * d] = std::numeric_limits<float>::max();
+  std::vector<float> window(7 * d);
+  const auto train = [&](size_t rows) {
+    return TrainStreamingEMeans(
+      VectorMetric::L2Sqr, rows, rows, 1, d, 42, 3, window,
+      [&](std::span<const TrainingRange> ranges, EMeansSink sink) {
+        ASSERT_EQ(ranges.size(), 1u);
+        EXPECT_EQ(ranges.front().first, 0u);
+        EXPECT_EQ(ranges.front().count, rows);
+        sink(std::span{data}.first(rows * d));
+      });
+  };
+  const auto centers = train(n);
+  ASSERT_EQ(centers.size(), d);
+  for (size_t j = 0; j < d; ++j) {
+    double sum = 0;
+    for (size_t i = 0; i < n; ++i) {
+      if (i != 0 && i != 2 && i != 4) {
+        sum += data[i * d + j];
+      }
+    }
+    EXPECT_NEAR(centers[j], sum / (n - 3), 0.02);
+  }
+  EXPECT_EQ(train(1), std::vector<float>(d, 0.f));
+  EXPECT_TRUE(train(0).empty());
+}
+
+TEST(centroids_builder_test,
+     training_passes_precede_one_complete_routing_scan) {
+  constexpr size_t n = 1024;
+  constexpr uint32_t d = 8;
+  const auto data = MakeClusters(d, 256, 4);
+  struct Source final : CentroidsSource {
+    explicit Source(std::span<const float> data) : memory{data, 8, false} {}
+    void Scan(std::span<const TrainingRange> ranges, ScanSink sink) final {
+      size_t rows = 0;
+      for (const auto range : ranges) {
+        rows += range.count;
+      }
+      scans.push_back(rows);
+      memory.Scan(ranges, sink);
+    }
+    void Gather(std::span<const doc_id_t> docs, std::span<float> rows) final {
+      memory.Gather(docs, rows);
+    }
+    size_t Sample(std::span<float> rows) final {
+      ++samples;
+      return memory.Sample(rows);
+    }
+    tests::MemoryCentroidsSource memory;
+    std::vector<size_t> scans;
+    size_t samples = 0;
+  };
+  const auto check = [&](EMeansTraining mode, size_t samples,
+                         const std::vector<size_t>& scans) {
+    Source source{data};
+    const CentroidsBuildParams params{
+      .posting_size = 8,
+      .max_fanout = 4,
+      .sample_factor = 0.125,
+      .cell_bytes = 37 * d * sizeof(float),
+      .training = mode,
+      .niter = 2,
+    };
+    const auto built =
+      tests::BuildCentroids(source, n, d, VectorMetric::L2Sqr, params, nullptr);
+    EXPECT_EQ(source.samples, samples);
+    EXPECT_EQ(source.scans, scans);
+    EXPECT_LE(built.max_cell, 37u);
+    for (const size_t id : built.cluster) {
+      ASSERT_LT(id, built.builder.NumClusters());
+    }
+  };
+  check(EMeansTraining::Fixed, 1, {n});
+  check(EMeansTraining::Fresh, 0, {128, 128, n});
+  check(EMeansTraining::Full, 0, {n, n, n});
+}
+
+TEST(clustering_test, streaming_rejects_incompatible_training_parameters) {
+  const auto rows = MakeRowMajor(4, 16);
+  const auto unused = [](std::span<const TrainingRange>, EMeansSink) {
+    FAIL() << "invalid input must not be read";
+  };
+  std::vector<float> small(4);
+  ASSERT_SQL_ERROR(TrainStreamingEMeans(VectorMetric::L2Sqr, 16, 16, 2, 4, 42,
+                                        3, small, unused),
+                   ERRCODE_INVALID_PARAMETER_VALUE);
+  for (const auto algo :
+       {ClusteringAlgo::Lloyd, ClusteringAlgo::FlatSuperKMeans,
+        ClusteringAlgo::SuperEMeans}) {
+    const CentroidsBuildParams params{
+      .posting_size = 4, .algo = algo, .training = EMeansTraining::Fresh};
+    ASSERT_SQL_ERROR(
+      tests::BuildCentroids(rows, 4, VectorMetric::L2Sqr, params),
+      ERRCODE_INVALID_PARAMETER_VALUE);
+  }
+}
+
+TEST(centroids_builder_test, streaming_column_and_memory_route_the_same_rows) {
+  constexpr uint32_t d = 8;
+  const auto data = MakeClusters(d, 256, 9);
+  for (const auto mode : {EMeansTraining::Fresh, EMeansTraining::Full}) {
+    const CentroidsBuildParams params{
+      .posting_size = 16,
+      .max_fanout = 8,
+      .sample_factor = 0.125,
+      .cell_bytes = 137 * d * sizeof(float),
+      .training = mode,
+    };
+    const auto column = BuildFromColumn(data, d, params);
+    const auto memory =
+      tests::BuildCentroids(data, d, VectorMetric::L2Sqr, params);
+    EXPECT_LE(column.max_cell, 137u);
+    EXPECT_EQ(column.cluster, memory.cluster);
+    for (const auto id : column.cluster) {
+      ASSERT_LT(id, column.builder.NumClusters());
+    }
+    ExpectQueriesRouteToTrueNn(column.builder, column.cluster, data, d);
+  }
+}
+
 TEST(clustering_test, superkmeans_angular_centroids_unit_norm) {
   const uint32_t d = 64;
   auto data = MakeClusters(d, 40, 20);
@@ -1221,6 +1410,175 @@ TEST(clustering_test, superkmeans_angular_centroids_unit_norm) {
   }
 }
 
+TEST(clustering_test, emeans_matches_lloyd_quality_and_is_deterministic) {
+  const uint32_t d = 64;
+  const size_t nclusters = 64, per = 20;
+  auto data = MakeClusters(d, nclusters, per);
+  const size_t n = nclusters * per;
+  const uint32_t k = 64;
+
+  auto emeans = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, k, d,
+                               /*seed=*/1234, /*niter=*/3, /*nredo=*/1,
+                               ClusteringAlgo::EMeans);
+  auto lloyd = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, k, d,
+                              /*seed=*/1234, /*niter=*/25, /*nredo=*/1,
+                              ClusteringAlgo::Lloyd);
+  ASSERT_EQ(emeans.size(), static_cast<size_t>(k) * d);
+  for (float x : emeans) {
+    ASSERT_TRUE(std::isfinite(x));
+  }
+  const double obj_emeans =
+    KMeansObjective(data.data(), n, emeans.data(), k, d);
+  const double obj_lloyd = KMeansObjective(data.data(), n, lloyd.data(), k, d);
+  EXPECT_LE(obj_emeans, 1.1 * obj_lloyd)
+    << "emeans=" << obj_emeans << " lloyd=" << obj_lloyd;
+
+  auto again = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, k, d, 1234,
+                              3, 1, ClusteringAlgo::EMeans);
+  ASSERT_EQ(emeans.size(), again.size());
+  EXPECT_EQ(
+    0, std::memcmp(emeans.data(), again.data(), emeans.size() * sizeof(float)));
+}
+
+TEST(clustering_test, emeans_single_centroid_is_the_mean) {
+  const uint32_t d = 16;
+  auto data = MakeClusters(d, 8, 50);
+  const size_t n = data.size() / d;
+  auto c = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, /*k=*/1, d,
+                          /*seed=*/5, /*niter=*/2, /*nredo=*/1,
+                          ClusteringAlgo::EMeans);
+  ASSERT_EQ(c.size(), d);
+  for (uint32_t t = 0; t < d; ++t) {
+    double mean = 0;
+    for (size_t i = 0; i < n; ++i) {
+      mean += data[i * d + t];
+    }
+    mean /= static_cast<double>(n);
+    EXPECT_NEAR(c[t], mean, 1e-3 * (1.0 + std::fabs(mean))) << "dim " << t;
+  }
+}
+
+TEST(clustering_test, emeans_angular_centroids_unit_norm) {
+  const uint32_t d = 64;
+  auto data = MakeClusters(d, 40, 20);
+  const size_t n = 40 * 20;
+  const uint32_t k = 32;
+  for (const auto metric : {VectorMetric::Cosine, VectorMetric::InnerProduct}) {
+    auto rows = data;
+    if (metric == VectorMetric::Cosine) {
+      NormalizeRows(rows.data(), n, d);
+    }
+    auto c = TrainCentroids(metric, rows.data(), n, k, d, /*seed=*/7,
+                            /*niter=*/2, /*nredo=*/1, ClusteringAlgo::EMeans);
+    ASSERT_EQ(c.size(), static_cast<size_t>(k) * d);
+    for (uint32_t j = 0; j < k; ++j) {
+      double s = 0.0;
+      for (uint32_t t = 0; t < d; ++t) {
+        const double v = c[static_cast<size_t>(j) * d + t];
+        s += v * v;
+      }
+      EXPECT_NEAR(std::sqrt(s), 1.0, 1e-3)
+        << "metric " << static_cast<int>(metric) << " centroid " << j;
+    }
+  }
+}
+
+TEST(clustering_test, superemeans_matches_lloyd_quality_and_is_deterministic) {
+  for (const uint32_t d : {48U, 64U}) {
+    const size_t nclusters = 64, per = 20;
+    auto data = MakeClusters(d, nclusters, per);
+    const size_t n = nclusters * per;
+    const uint32_t k = 64;
+    auto pruned = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, k, d,
+                                 /*seed=*/1234, /*niter=*/3, /*nredo=*/1,
+                                 ClusteringAlgo::SuperEMeans);
+    auto lloyd = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, k, d,
+                                /*seed=*/1234, /*niter=*/25, /*nredo=*/1,
+                                ClusteringAlgo::Lloyd);
+    ASSERT_EQ(pruned.size(), static_cast<size_t>(k) * d);
+    for (float x : pruned) {
+      ASSERT_TRUE(std::isfinite(x));
+    }
+    const double obj_pruned =
+      KMeansObjective(data.data(), n, pruned.data(), k, d);
+    const double obj_lloyd =
+      KMeansObjective(data.data(), n, lloyd.data(), k, d);
+    EXPECT_LE(obj_pruned, 1.1 * obj_lloyd)
+      << "d=" << d << " superemeans=" << obj_pruned << " lloyd=" << obj_lloyd;
+
+    auto again = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, k, d, 1234,
+                                3, 1, ClusteringAlgo::SuperEMeans);
+    ASSERT_EQ(pruned.size(), again.size());
+    EXPECT_EQ(0, std::memcmp(pruned.data(), again.data(),
+                             pruned.size() * sizeof(float)))
+      << "d=" << d;
+  }
+}
+
+TEST(clustering_test, superemeans_single_centroid_is_the_mean) {
+  const uint32_t d = 48;
+  auto data = MakeClusters(d, 8, 50);
+  const size_t n = data.size() / d;
+  auto c = TrainCentroids(VectorMetric::L2Sqr, data.data(), n, /*k=*/1, d,
+                          /*seed=*/5, /*niter=*/2, /*nredo=*/1,
+                          ClusteringAlgo::SuperEMeans);
+  ASSERT_EQ(c.size(), d);
+  for (uint32_t t = 0; t < d; ++t) {
+    double mean = 0;
+    for (size_t i = 0; i < n; ++i) {
+      mean += data[i * d + t];
+    }
+    mean /= static_cast<double>(n);
+    EXPECT_NEAR(c[t], mean, 1e-3 * (1.0 + std::fabs(mean))) << "dim " << t;
+  }
+}
+
+TEST(clustering_test, superemeans_angular_centroids_unit_norm) {
+  const uint32_t d = 64;
+  auto data = MakeClusters(d, 40, 20);
+  const size_t n = 40 * 20;
+  const uint32_t k = 32;
+  for (const auto metric : {VectorMetric::Cosine, VectorMetric::InnerProduct}) {
+    auto rows = data;
+    if (metric == VectorMetric::Cosine) {
+      NormalizeRows(rows.data(), n, d);
+    }
+    auto c =
+      TrainCentroids(metric, rows.data(), n, k, d, /*seed=*/7, /*niter=*/2,
+                     /*nredo=*/1, ClusteringAlgo::SuperEMeans);
+    ASSERT_EQ(c.size(), static_cast<size_t>(k) * d);
+    for (uint32_t j = 0; j < k; ++j) {
+      double s = 0.0;
+      for (uint32_t t = 0; t < d; ++t) {
+        const double v = c[static_cast<size_t>(j) * d + t];
+        s += v * v;
+      }
+      EXPECT_NEAR(std::sqrt(s), 1.0, 1e-3)
+        << "metric " << static_cast<int>(metric) << " centroid " << j;
+    }
+  }
+}
+
+TEST(clustering_test, auto_uses_superemeans_from_512_centroids) {
+  const auto train = [](const std::vector<float>& data, uint32_t d, uint32_t k,
+                        ClusteringAlgo algo) {
+    return TrainCentroids(VectorMetric::L2Sqr, data.data(), data.size() / d, k,
+                          d, /*seed=*/11, /*niter=*/0, /*nredo=*/1, algo);
+  };
+  const auto data = MakeClusters(32, 64, 16);
+  EXPECT_EQ(train(data, 32, 512, ClusteringAlgo::Auto),
+            train(data, 32, 512, ClusteringAlgo::SuperEMeans));
+  EXPECT_EQ(train(data, 32, 511, ClusteringAlgo::Auto),
+            train(data, 32, 511, ClusteringAlgo::EMeans));
+  EXPECT_NE(train(data, 32, 512, ClusteringAlgo::SuperEMeans),
+            train(data, 32, 512, ClusteringAlgo::EMeans));
+  const auto narrow = MakeClusters(16, 64, 16);
+  EXPECT_EQ(train(narrow, 16, 512, ClusteringAlgo::Auto),
+            train(narrow, 16, 512, ClusteringAlgo::EMeans));
+  EXPECT_EQ(train(narrow, 16, 512, ClusteringAlgo::SuperEMeans),
+            train(narrow, 16, 512, ClusteringAlgo::EMeans));
+}
+
 // No node ever fans out past max_fanout, so the root is bounded by it: a large
 // cap lets the root fan wide toward the leaf count (shallow), a small cap
 // square-roots the leaf count down over extra layers (deep).
@@ -1231,8 +1589,8 @@ TEST(centroids_builder_test, root_fanout_capped_at_max_fanout) {
   const auto build = [&](size_t max_fanout) {
     const CentroidsBuildParams params{.posting_size = 4,
                                       .max_fanout = max_fanout};
-    auto builder =
-      CentroidsBuilder::CreateFromSample(data, d, VectorMetric::L2Sqr, params);
+    const auto builder =
+      tests::BuildCentroids(data, d, VectorMetric::L2Sqr, params).builder;
     duckdb::MemoryStream file;
     const auto meta = builder.Serialize(file);
     const auto input = tests::OpenBytes({file.GetData(), file.GetPosition()});

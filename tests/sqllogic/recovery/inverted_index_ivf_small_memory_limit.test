@@ -1,0 +1,74 @@
+statement ok
+SET sdb_ivf_posting_size = 64;
+
+statement ok
+CREATE TABLE ivf_mem_t (pk INTEGER, emb FLOAT[256])
+  WITH (compaction_interval = 0, compaction_max_segments = 1000,
+        segment_memory_max = 16777216);
+
+statement ok
+CREATE INDEX ivf_mem_idx ON ivf_mem_t
+  USING inverted(pk, emb ivf (metric = 'l2', quant = 'none'));
+
+statement ok
+INSERT INTO ivf_mem_t
+SELECT i,
+       list_transform(range(256),
+                      lambda j: ((i * 31 + j * 17) % 101 + i / 100000.0)::FLOAT)::FLOAT[256]
+FROM range(100000) r(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) ivf_mem_t;
+
+statement ok
+SET GLOBAL memory_limit = '16MB';
+
+statement ok
+VACUUM (COMPACT_TABLE) ivf_mem_t;
+
+statement ok
+RESET GLOBAL memory_limit;
+
+query
+SELECT value
+FROM sdb_metrics
+WHERE metric = 'num_segments'
+  AND relation_id IN ('ivf_mem_t'::regclass::BIGINT,
+                      'ivf_mem_idx'::regclass::BIGINT);
+----
+value
+1
+
+query
+SELECT count(*) FROM ivf_mem_idx;
+----
+count
+100000
+
+statement ok
+SET sdb_ivf_search_nprobe = 100000;
+
+query
+SELECT pk
+FROM ivf_mem_idx
+ORDER BY emb <-> list_transform(range(256),
+                                 lambda j: ((5 * 31 + j * 17) % 101 + 5 / 100000.0)::FLOAT)::FLOAT[256]
+LIMIT 3;
+----
+pk
+5
+106
+207
+
+statement ok
+SET sdb_ivf_search_nprobe = 4;
+
+query
+SELECT pk
+FROM ivf_mem_idx
+ORDER BY emb <-> list_transform(range(256),
+                                 lambda j: ((5 * 31 + j * 17) % 101 + 5 / 100000.0)::FLOAT)::FLOAT[256]
+LIMIT 1;
+----
+pk
+5

@@ -32,6 +32,9 @@ INSERT INTO pn_axis
 SELECT i, list_transform(range(64), lambda x: CASE WHEN x = 0 THEN i::FLOAT ELSE 0.0::FLOAT END)::FLOAT[64]
 FROM range(1, 2001) t(i)
 
+statement ok
+VACUUM (FLUSH_TABLE) pn_axis
+
 query
 SELECT pk, round(emb <-> list_transform(range(64), lambda x: 0.0::FLOAT)::FLOAT[64], 3) AS d
 FROM pn_axis_idx ORDER BY d LIMIT 5;
@@ -75,6 +78,9 @@ SELECT i, list_transform(range(64), lambda j: (sin(i * 0.7 + j * 1.3) / (j + 1))
 FROM range(2000) t(i)
 
 statement ok
+VACUUM (FLUSH_TABLE) pn_l2
+
+statement ok
 CREATE TABLE pn_ip (pk INTEGER PRIMARY KEY, emb FLOAT[64])
 
 statement ok
@@ -86,6 +92,9 @@ SELECT i, list_transform(range(64), lambda j: (sin(i * 0.7 + j * 1.3) / (j + 1))
 FROM range(2000) t(i)
 
 statement ok
+VACUUM (FLUSH_TABLE) pn_ip
+
+statement ok
 CREATE TABLE pn_cos (pk INTEGER PRIMARY KEY, emb FLOAT[64])
 
 statement ok
@@ -95,6 +104,9 @@ statement count 2000
 INSERT INTO pn_cos
 SELECT i, list_transform(range(64), lambda j: (sin(i * 0.7 + j * 1.3) / (j + 1))::FLOAT)::FLOAT[64]
 FROM range(2000) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) pn_cos
 
 # The index top-k must be the sequential scan's top-k, exactly, for every
 # metric. Zero rows in either direction of the symmetric difference.
@@ -267,6 +279,9 @@ SELECT i, list_transform(range(64), lambda j: (sin(i * 0.7 + j * 1.3) + i * 0.00
 FROM range(4000) t(i)
 
 statement ok
+VACUUM (FLUSH_TABLE) pn_lanes
+
+statement ok
 RESET sdb_ivf_posting_size
 
 query
@@ -308,6 +323,9 @@ SELECT i, list_transform(range(64), lambda j: (sin(i * 1.1 + j * 0.9) / (j + 1))
 FROM range(3000) t(i)
 
 statement ok
+VACUUM (FLUSH_TABLE) pn_tree
+
+statement ok
 RESET sdb_ivf_posting_size
 
 query
@@ -332,6 +350,41 @@ SELECT count(*) AS diff FROM (
 diff
 0
 
+statement ok
+CREATE TABLE pn_dup (pk INTEGER PRIMARY KEY, emb FLOAT[64])
+
+statement ok
+CREATE INDEX pn_dup_idx ON pn_dup USING inverted(pk, emb ivf (metric = 'l2', quant = 'none'))
+
+statement count 2048
+INSERT INTO pn_dup
+SELECT i, list_transform(range(64), lambda j: ((i * 31 + j * 17) % 101 + i / 100000.0)::FLOAT)::FLOAT[64]
+FROM range(2048) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) pn_dup
+
+query
+SELECT pk, round(emb <-> list_transform(range(64), lambda j: (j * 17 % 101)::FLOAT)::FLOAT[64], 3) AS d
+FROM pn_dup_idx
+ORDER BY emb <-> list_transform(range(64), lambda j: (j * 17 % 101)::FLOAT)::FLOAT[64]
+LIMIT 4;
+----
+pk	d
+0	0
+101	0.008
+202	0.016
+303	0.024
+
+query
+SELECT count(*) AS nan FROM (
+  SELECT emb <-> list_transform(range(64), lambda j: (j * 17 % 101)::FLOAT)::FLOAT[64] AS d
+  FROM pn_dup_idx ORDER BY d LIMIT 20
+) q WHERE isnan(d);
+----
+nan
+0
+
 # --- store_pk = 'none': no lookup source, and none never needed one ----------
 
 statement ok
@@ -344,6 +397,9 @@ statement count 2000
 INSERT INTO pn_nopk
 SELECT i, list_transform(range(64), lambda x: CASE WHEN x = 0 THEN i::FLOAT ELSE 0.0::FLOAT END)::FLOAT[64]
 FROM range(1, 2001) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) pn_nopk
 
 query
 SELECT round(emb <-> list_transform(range(64), lambda x: 0.0::FLOAT)::FLOAT[64], 3) AS d
@@ -366,6 +422,9 @@ statement count 2000
 INSERT INTO pn_l1
 SELECT i, list_transform(range(64), lambda x: CASE WHEN x = 0 THEN i::FLOAT ELSE 0.0::FLOAT END)::FLOAT[64]
 FROM range(1, 2001) t(i)
+
+statement ok
+VACUUM (FLUSH_TABLE) pn_l1
 
 query
 SELECT pk, emb <+> list_transform(range(64), lambda x: 0.0::FLOAT)::FLOAT[64] AS d

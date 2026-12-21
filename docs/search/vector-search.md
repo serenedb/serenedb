@@ -16,6 +16,8 @@ IVF groups the vectors of each index segment into clusters, sized by the `sdb_iv
 
 If you are evaluating SereneDB as a [vector search database](https://serenedb.com/use-cases/vector-search-database), start there; this page is the reference for creating and querying the index. To choose between HNSW and IVF and their options, with measured recall, speed and size, see [Tune Vector Search](./vector-tuning.md).
 
+An IVF index can be built on a segment whose vectors do not all fit in memory. The build targets one eighth of `memory_limit` for each batch of vectors and needs additional space for row IDs and training. Set [`sdb_ivf_sample_factor`](../reference/settings.md#search-and-indexing) before `CREATE INDEX` to control how many rows train the top level of the cluster tree.
+
 ## Creating a vector index
 
 A vector column uses the `ivf (...)` or [`hnsw (...)`](#hnsw) operator class, once per index: listing the column a second time with either fails. The column must be a fixed-size `FLOAT` array (`FLOAT[N]`) -- every row shares the same dimension `N`:

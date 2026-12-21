@@ -134,3 +134,59 @@ SELECT pk, l1_norm(emb) AS d FROM zl1_idx WHERE l1_norm(emb) > 1 ORDER BY l1_nor
 pk	d
 1	10
 2	26
+
+statement ok
+CREATE TABLE zpq (pk INTEGER PRIMARY KEY, emb FLOAT[64]);
+
+statement ok
+CREATE INDEX zpq_idx ON zpq USING inverted(pk, emb ivf (metric = 'l2', quant = 'pq'));
+
+statement ok
+INSERT INTO zpq
+SELECT i, list_transform(range(64), lambda j: (1000 + (i * 31 + j * 17) % 101 + i / 100000.0)::FLOAT)::FLOAT[64]
+FROM range(4096) t(i);
+
+statement ok
+VACUUM (FLUSH_TABLE) zpq;
+
+statement ok
+CREATE TABLE ztq (pk INTEGER PRIMARY KEY, emb FLOAT[64]);
+
+statement ok
+CREATE INDEX ztq_idx ON ztq USING inverted(pk, emb ivf (metric = 'l2', quant = 'tq'));
+
+statement ok
+INSERT INTO ztq SELECT * FROM zpq;
+
+statement ok
+VACUUM (FLUSH_TABLE) ztq;
+
+statement ok
+SET sdb_ann_rescore_width = 0;
+
+statement ok
+SET sdb_ivf_search_nprobe = 100000;
+
+query
+SELECT count(*) FILTER (WHERE isnan(d)) AS nan, min(d) >= 0 AS non_negative FROM (
+  SELECT emb <-> list_transform(range(64), lambda j: (1000 + j * 17 % 101)::FLOAT)::FLOAT[64] AS d
+  FROM zpq_idx ORDER BY d LIMIT 20
+) q;
+----
+nan	non_negative
+0	t
+
+query
+SELECT count(*) FILTER (WHERE isnan(d)) AS nan, min(d) >= 0 AS non_negative FROM (
+  SELECT emb <-> list_transform(range(64), lambda j: (1000 + j * 17 % 101)::FLOAT)::FLOAT[64] AS d
+  FROM ztq_idx ORDER BY d LIMIT 20
+) q;
+----
+nan	non_negative
+0	t
+
+statement ok
+RESET sdb_ann_rescore_width;
+
+statement ok
+RESET sdb_ivf_search_nprobe;

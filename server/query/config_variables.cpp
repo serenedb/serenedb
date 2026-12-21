@@ -1042,13 +1042,13 @@ constexpr std::pair<std::string_view, VariableDescription>
       {
         kUserSetting,
         LogicalTypeId::DOUBLE,
-        "Fraction of rows used to train the IVF centroid tree "
-        "(sample_size = sample_factor * N), captured into the index config at "
-        "CREATE INDEX. Any value in (0, 1]. Default 0.2.",
-        [] { return duckdb::Value::DOUBLE(0.2); },
+        "Fraction of rows used to train the top level of the IVF centroid "
+        "tree, captured into the index config at CREATE INDEX. Any value in "
+        "[0, 1]; 0 (the default) samples 256 rows per top-level centroid.",
+        [] { return duckdb::Value::DOUBLE(0.0); },
         [](duckdb::ClientContext&, duckdb::SetScope, duckdb::Value& value) {
           auto f = value.GetValue<double>();
-          if (f <= 0.0 || f > 1.0) {
+          if (f < 0.0 || f > 1.0) {
             THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
                             ERR_MSG("invalid value for parameter "
                                     "\"sdb_ivf_sample_factor\": \"",

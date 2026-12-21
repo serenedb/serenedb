@@ -4,6 +4,12 @@
 - `search-benchmark-game/`: the two tools of the search benchmark game, `search-benchmark-game-build` and `search-benchmark-game-query`: links to `serenedb` in a build with `SDB_BENCH_MICRO`, or standalone executables in an `IRESEARCH_BENCH` build.
 - Every directory with a `bench.py`: an end-to-end benchmark the `bench` suite of `scripts/ci/test.py` runs. It names a dataset, how to load it and the cases to time: `clickbench`, `searchbench`, `search-benchmark-game` and `vectorbench`.
 
+## IVF training modes
+
+`serenedb bench-micro ivf_tree_quality` accepts `training=fixed` (default), `training=fresh` or `training=full` for both a tree and `mode=node`. Use `algo=emeans` to compare all three. `fixed` reuses one sample, `fresh` draws a different sample each epoch until the rows are exhausted, and `full` visits all rows per epoch. `fresh` and `full` use plain e-means even with `algo=auto`; they cannot use Lloyd or the pruned algorithms.
+
+For a tree, `sample=F` sets the root sample fraction for `fixed` and `fresh`, and `cell_bytes=B` sets the cell budget. For a single node, `k=K rpc=R` requests `K * R` rows per epoch for `fixed` and `fresh`; `full` ignores `rpc`. Set `rows=N` for all three node runs to evaluate the objective on the same prefix of the base file. Without `rows`, the fixed node reports the objective on its training sample. Node times exclude loading the fixed sample but include reading streaming batches; use tree builds to compare total build cost.
+
 ## Running
 
 ```bash

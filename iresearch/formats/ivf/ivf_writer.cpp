@@ -25,8 +25,6 @@
 #include <algorithm>
 #include <cstring>
 #include <iresearch/common/serializer/write_stream.hpp>
-#include <iresearch/common/types/vector.hpp>
-#include <iresearch/common/vector/array_vector.hpp>
 #include <pcg_random.hpp>
 #include <span>
 #include <utility>
@@ -34,14 +32,12 @@
 #include "iresearch/analysis/token_attributes.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/centroids.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
-#include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/index_features.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
@@ -52,8 +48,8 @@ namespace irs {
 namespace {
 
 constexpr uint32_t kDefaultClusterIters = 25;
-constexpr uint64_t kMinCentroidTrainSample = 256;
 constexpr uint32_t kTrainSeed = 0x51ED270Bu;
+constexpr size_t kCellMemoryShare = 8;
 
 }  // namespace
 
@@ -70,127 +66,99 @@ BuiltIvf IvfBuilder::Compute(const ColumnReader& vector_column,
   }
 
   const bool needs_centroid = QuantizerNeedsCentroid(_info.quant.kind);
-  const bool normalize = _info.metric == VectorMetric::Cosine;
   const size_t train_cap = qw->TrainSamples(rows);
   const bool stream_train = train_cap == QuantizerWriter::kTrainStreaming;
   const bool sample_train = train_cap != 0 && !stream_train;
   const bool train_residuals = sample_train && needs_centroid;
 
-  auto centroids = CentroidsBuilder::Create(
-    vector_column, ctx, rows, _info.metric, d,
-    CentroidsBuildParams{
-      .posting_size = _info.posting_size,
-      .sample_factor = _info.sample_factor,
-      .min_train_sample = needs_centroid ? kMinCentroidTrainSample : 0,
-    });
-  const size_t n_clusters = centroids.NumClusters();
-
   std::vector<float> train;
   size_t train_seen = 0;
   pcg32 train_rng{kTrainSeed};
+  const auto reservoir = [&] -> float* {
+    size_t slot = train_seen;
+    if (train_seen >= train_cap) {
+      slot = absl::Uniform<size_t>(train_rng, 0, train_seen + 1);
+    } else {
+      train.insert(train.end(), d, 0.f);
+    }
+    ++train_seen;
+    return slot < train_cap ? train.data() + slot * d : nullptr;
+  };
 
-  std::vector<uint32_t> doc_cluster;
-  doc_cluster.reserve(rows);
-  std::vector<doc_id_t> valid_rows;
-  valid_rows.reserve(rows);
+  struct Leaf {
+    CentroidsLeafRows rows;
+    size_t docs;
+  };
+  std::vector<Leaf> leaves;
+  std::vector<doc_id_t> leaf_docs;
+  leaf_docs.reserve(rows);
 
-  {
-    std::vector<float> gather;
-    gather.reserve(STANDARD_VECTOR_SIZE * d);
-    std::vector<std::span<const float>> cents(
-      needs_centroid ? STANDARD_VECTOR_SIZE : 0);
-    size_t gathered = 0;
-    const auto reservoir = [&] -> float* {
-      size_t slot = train_seen;
-      if (train_seen >= train_cap) {
-        slot = absl::Uniform<size_t>(train_rng, 0, train_seen + 1);
-      } else {
-        train.insert(train.end(), d, 0.f);
+  auto& buffers = ctx.buffer_manager;
+  ColumnCentroidsSource source{vector_column, ctx, rows,
+                               _info.metric == VectorMetric::Cosine};
+  auto centroids = CentroidsBuilder::Create(
+    source, rows, _info.metric, d,
+    CentroidsBuildParams{
+      .posting_size = _info.posting_size,
+      .sample_factor = _info.sample_factor,
+      .cell_bytes = buffers.GetMaxMemory() / kCellMemoryShare,
+    },
+    &buffers,
+    [&](const CentroidsBuilder& builder, std::span<const float> cell,
+        std::span<const doc_id_t> docs,
+        std::span<const CentroidsLeafRows> cell_leaves) {
+      if (stream_train) {
+        qw->Train(cell.data(), docs.size());
       }
-      ++train_seen;
-      return slot < train_cap ? train.data() + slot * d : nullptr;
-    };
-    const auto flush = [&] {
-      if (gathered == 0) {
-        return;
-      }
-      if (normalize) {
-        NormalizeRows(gather.data(), gathered, d);
-      }
-      auto assigned = centroids.AssignCentroids(
-        {gather.data(), gathered * d}, d,
-        needs_centroid ? std::span{cents.data(), gathered}
-                       : std::span<std::span<const float>>{});
-      SDB_ASSERT(assigned.ids.size() == gathered);
-      const size_t base = doc_cluster.size();
-      doc_cluster.resize(base + gathered);
-      for (size_t j = 0; j < gathered; ++j) {
-        const auto cluster = static_cast<uint32_t>(assigned.ids[j]);
-        doc_cluster[base + assigned.perm[j]] = cluster;
-        if (needs_centroid) {
-          SDB_ASSERT(!cents[j].empty());
-          result.cluster_centroids.try_emplace(cluster, cents[j]);
-        }
+      for (const auto& leaf : cell_leaves) {
         if (sample_train) {
-          if (float* dst = reservoir()) {
-            const float* v = gather.data() + j * d;
+          const auto centroid = builder.NodeRow(leaf.node, leaf.slot);
+          for (size_t r = leaf.first; r < leaf.first + leaf.count; ++r) {
+            float* dst = reservoir();
+            if (!dst) {
+              continue;
+            }
+            const float* v = cell.data() + r * d;
             if (train_residuals) {
-              const auto c = cents[j];
               for (uint32_t t = 0; t < d; ++t) {
-                dst[t] = v[t] - c[t];
+                dst[t] = v[t] - centroid[t];
               }
             } else {
               std::memcpy(dst, v, size_t{d} * sizeof(float));
             }
           }
         }
+        leaves.push_back({.rows = leaf, .docs = leaf_docs.size()});
+        leaf_docs.insert(leaf_docs.end(), docs.begin() + leaf.first,
+                         docs.begin() + leaf.first + leaf.count);
       }
-      if (stream_train) {
-        qw->Train(gather.data(), gathered);
-      }
-      gather.clear();
-      gathered = 0;
-    };
-    StreamRowBatches(vector_column, rows, ctx,
-                     [&](uint64_t first, duckdb::idx_t n, const float* p,
-                         const duckdb::ValidityMask& mask) {
-                       for (duckdb::idx_t k = 0; k < n; ++k) {
-                         if (!mask.RowIsValid(k)) {
-                           continue;
-                         }
-                         valid_rows.push_back(first + k);
-                         const float* v = p + static_cast<size_t>(k) * d;
-                         gather.insert(gather.end(), v, v + d);
-                         if (++gathered >= STANDARD_VECTOR_SIZE) {
-                           flush();
-                         }
-                       }
-                     });
-    flush();
-    SDB_ASSERT(doc_cluster.size() == valid_rows.size());
-  }
-  if (valid_rows.empty()) {
+    });
+  if (leaf_docs.empty()) {
     return result;
   }
-
   if (sample_train && train_seen != 0) {
     qw->Train(train.data(), train.size() / d);
   }
 
+  const size_t n_clusters = centroids.NumClusters();
   result.cluster_offsets.assign(n_clusters + 1, 0);
-  for (const uint32_t c : doc_cluster) {
-    ++result.cluster_offsets[c + 1];
+  for (const auto& leaf : leaves) {
+    const size_t id = centroids.ClusterId(leaf.rows.node, leaf.rows.slot);
+    result.cluster_offsets[id + 1] = leaf.rows.count;
   }
   for (size_t c = 0; c < n_clusters; ++c) {
     result.cluster_offsets[c + 1] += result.cluster_offsets[c];
   }
-  result.cluster_docs.resize(valid_rows.size());
-  {
-    std::vector<uint64_t> cursor(result.cluster_offsets.begin(),
-                                 result.cluster_offsets.begin() + n_clusters);
-    for (size_t i = 0; i < valid_rows.size(); ++i) {
-      const uint32_t c = doc_cluster[i];
-      result.cluster_docs[cursor[c]++] = valid_rows[i];
+  result.cluster_docs.resize(leaf_docs.size());
+  for (const auto& leaf : leaves) {
+    const size_t id = centroids.ClusterId(leaf.rows.node, leaf.rows.slot);
+    std::copy_n(leaf_docs.begin() + static_cast<ptrdiff_t>(leaf.docs),
+                leaf.rows.count,
+                result.cluster_docs.begin() +
+                  static_cast<ptrdiff_t>(result.cluster_offsets[id]));
+    if (needs_centroid && leaf.rows.count != 0) {
+      result.cluster_centroids.try_emplace(static_cast<uint32_t>(id),
+                                           centroids.ClusterCentroid(id));
     }
   }
 
@@ -320,26 +288,13 @@ void IvfTermReader::WriteTermPayload(duckdb::WriteStream& out,
       _qw->SetClusterCentroid(it->second.data());
     }
   }
-  const size_t n = docs.size();
-  if (n == 0) {
-    return;
-  }
-  ColumnReader::VectorScratch scratch{_vectors->Type()};
-  auto scan = _vectors->InitScan(*_ctx);
-  for (size_t b = 0; b < n;) {
-    const auto m = std::min<size_t>(STANDARD_VECTOR_SIZE, n - b);
-    auto& out_vec = scratch.Reset();
-    column_internal::GatherRows(*_vectors, scan, DocRows{{docs.data() + b, m}},
-                                out_vec, /*out_offset=*/0,
-                                /*whole_output=*/true);
-    float* vecs = duckdb::FlatVector::GetDataMutable<float>(
-      duckdb::ArrayVector::GetChildMutable(out_vec));
-    if (_normalize) {
-      NormalizeRows(vecs, m, _d);
-    }
-    _qw->Encode(out, vecs, m);
-    b += m;
-  }
+  GatherRowBatches(*_vectors, docs, *_ctx,
+                   [&](size_t /*first*/, size_t n, float* vecs) {
+                     if (_normalize) {
+                       NormalizeRows(vecs, n, _d);
+                     }
+                     _qw->Encode(out, vecs, n);
+                   });
 }
 
 void IvfTermReader::Finish(duckdb::WriteStream& out) {

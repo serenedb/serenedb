@@ -2,6 +2,12 @@
 
 # IPv4 notation: deprecated (but supported) IPv4 compatible IPv6 Address
 query
+SELECT '::192.0.2.128/96'::INET, '::c000:280/96'::INET;
+----
+inet	inet
+<REGEX>:^::(192[.]0[.]2[.]128|c000:280)/96$	<REGEX>:^::(192[.]0[.]2[.]128|c000:280)/96$
+
+query
 SELECT '::192.0.2.128/96'::INET::TEXT AS dotted, '::c000:280/96'::INET::TEXT AS hex;
 ----
 dotted	hex

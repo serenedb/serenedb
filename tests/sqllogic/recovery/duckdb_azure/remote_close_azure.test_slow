@@ -1,3 +1,4 @@
+# The _azure fixture serves both files from Azurite. Recovery isolates the server-wide trace.
 control substitution on
 
 statement ok
@@ -13,6 +14,7 @@ SELECT (SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv') AS csv,
 csv	parquet
 1802759573	1802759573
 
+# Parquet opens three handles for this scan. Each successful open needs exactly one close.
 query
 SELECT path, count(*) FILTER (WHERE op = 'OPEN') AS opened, count(*) FILTER (WHERE op = 'CLOSE') AS closed
 FROM sdb_logs_parsed('FileSystem')

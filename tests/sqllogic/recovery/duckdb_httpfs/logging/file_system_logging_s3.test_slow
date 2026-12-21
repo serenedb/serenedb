@@ -1,6 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
+# The _s3 suffix starts MinIO to serve the original customer.csv bytes without GitHub redirects.
 control substitution on
 
 statement ok
@@ -29,6 +30,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The recovery server logs to stdout by default, which sdb_logs cannot read.
 statement ok
 SET logging_storage='memory';
 
@@ -38,6 +40,7 @@ SET enable_logging=true;
 statement ok
 set logging_level='trace';
 
+# SereneDB omits CSV headers by default. Both one-row writes need the header to span four bytes.
 statement ok
 COPY (SELECT 1 as a) TO '${__TEST_DIR__}/test.csv' (HEADER);
 
@@ -73,6 +76,7 @@ CALL truncate_sdb_logs();
 statement ok
 FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/customer.csv'
 
+# Only the fixture address and database prefix vary between runs. Keep the filename and exact byte range.
 query
 SELECT scope, type, log_level, replace(message, 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/', '')
 FROM sdb_logs
@@ -86,6 +90,7 @@ CONNECTION	FileSystem	TRACE	{"fs":"HTTPFileSystem","path":"customer.csv","op":"C
 statement ok
 CALL truncate_sdb_logs();
 
+# Finishing an upload and releasing its handle must produce a single CLOSE.
 statement ok
 COPY (SELECT 1 AS a) TO 's3://test-bucket/${__DATABASE__}/write.csv' (HEADER);
 

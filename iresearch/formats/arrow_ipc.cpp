@@ -961,11 +961,15 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 		return result;
 	};
 
-	const auto read_buffer = [&](idx_t swap) {
+	const auto next_span = [&] {
 		if (state.buffer >= message.BufferCount()) {
 			ThrowIpc("a record batch has fewer buffers than its schema needs");
 		}
-		const auto span = CheckedSpan(message, state.buffer++, body.size);
+		return CheckedSpan(message, state.buffer++, body.size);
+	};
+
+	const auto read_buffer = [&](idx_t swap) {
+		const auto span = next_span();
 		const_data_ptr_t pointer = body.data + span.offset;
 		idx_t size = static_cast<idx_t>(span.length);
 		if (message.codec != ArrowIpcCodec::NONE && size > 0) {
@@ -1012,13 +1016,18 @@ void ArrowIpcDecoder::Decode(const ArrowIpcMessage &message, const ArrowIpcBody 
 
 	const auto length = node.length;
 	if (HasValidity(field.layout)) {
-		read_buffer(0);
 		if (node.null_count == 0) {
-			data->buffers.back() = nullptr;
-		} else if (data->sizes.back() == 0) {
-			ThrowIpc("a field with nulls has no validity bitmap");
-		} else if (data->sizes.back() < BitmapBytes(length)) {
-			ThrowIpc("a validity bitmap is smaller than its field");
+			next_span();
+			data->buffers.push_back(nullptr);
+			data->sizes.push_back(0);
+		} else {
+			read_buffer(0);
+			if (data->sizes.back() == 0) {
+				ThrowIpc("a field with nulls has no validity bitmap");
+			}
+			if (data->sizes.back() < BitmapBytes(length)) {
+				ThrowIpc("a validity bitmap is smaller than its field");
+			}
 		}
 	}
 	const auto offset_width = OffsetWidth(field.layout);

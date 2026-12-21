@@ -1,5 +1,4 @@
 control substitution on
-control max-async-connections 11
 
 statement ok
 CREATE TABLE unique_keys AS SELECT range AS i FROM range(1_000_000)
@@ -7,30 +6,43 @@ CREATE TABLE unique_keys AS SELECT range AS i FROM range(1_000_000)
 statement ok
 SET sdb_faults = 'pause_search_backfill_before_publish';
 
-connection builder
-statement async ok
+concurrentloop threadid 0 11
+
+onlyif threadid=0
+statement ok
 CREATE UNIQUE INDEX unique_index ON unique_keys(i)
 
+onlyif threadid=1
 statement ok retry 40 backoff 250ms
 SET sdb_faults = '-pause_search_backfill_before_publish:parked';
 
-loop threadid 1 11
+onlyif threadid>1
+query ok retry 40 backoff 250ms
+SELECT COUNT(*) AS started FROM unique_keys WHERE i = 1_002_000
+----
+started
+1
 
-statement async ok
-INSERT INTO unique_keys SELECT 1_000_000 + ${threadid} * 2000 + range FROM range(2000)
+loop x 0 2000
+
+onlyif threadid<>0
+statement ok
+INSERT INTO unique_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
 
 endloop
 
+onlyif threadid=1
 query ok retry 40 backoff 250ms
 SELECT COUNT(*) AS inserted FROM unique_keys WHERE i >= 1_000_000
 ----
 inserted
 20000
 
+onlyif threadid=1
 statement ok
 SET sdb_faults = 'pause_search_backfill_before_publish:release';
 
-wait
+endloop
 
 query
 SELECT COUNT(*) AS n FROM unique_keys

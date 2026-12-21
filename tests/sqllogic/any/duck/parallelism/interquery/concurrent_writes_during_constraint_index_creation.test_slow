@@ -13,11 +13,15 @@ ALTER TABLE primary_keys ADD PRIMARY KEY (i)
 
 concurrentloop threadid 1 11
 
+loop x 0 2000
+
 statement error
-INSERT INTO primary_keys SELECT 1_000_000 + ${threadid} * 2000 + range FROM range(2000)
+INSERT INTO primary_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
 ----
 <REGEX>:.*(Transaction conflict: attempting to insert into table "primary_keys" but it has been altered by a different transaction|table "primary_keys" was altered by a concurrent transaction).*
 
+
+endloop
 
 endloop
 
@@ -33,8 +37,12 @@ n
 
 concurrentloop threadid 1 11
 
+loop x 0 2000
+
 statement ok
-INSERT INTO primary_keys SELECT 1_000_000 + ${threadid} * 2000 + range FROM range(2000)
+INSERT INTO primary_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
+
+endloop
 
 endloop
 

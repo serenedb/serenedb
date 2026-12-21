@@ -9,6 +9,7 @@ import time
 from pathlib import Path
 
 from ..bench import api, box, render, runner
+from ..bench.scale import scale_factor
 from ..config import Build, _cmake_cache
 from ..scheduler import FAILED, PASSED, Outcome, Unit
 from . import plan, skipped
@@ -60,8 +61,11 @@ def scale_for(args, bench):
 def _checked(bench, scale):
     if scale == "large":
         scale = bench.large_scale or bench.default_scale
-    if scale not in bench.scales:
-        raise SystemExit(f"{bench.name} has no scale {scale!r}: {', '.join(bench.scales)}")
+    if bench.factor_scale and scale not in bench.scales:
+        scale = next((name for name, sf in bench.scales.items() if sf == scale_factor(scale)), scale)
+    if not bench.has_scale(scale):
+        accepted = ", ".join(bench.scales) + (" or a scale factor" if bench.factor_scale else "")
+        raise SystemExit(f"{bench.name} has no scale {scale!r}: {accepted}")
     return scale
 
 
@@ -144,16 +148,36 @@ def repro(ctx, args):
     return " ".join(argv)
 
 
-def selector(uid, patterns):
-    if not patterns or any(fnmatch.fnmatchcase(uid, p) for p in patterns):
+def selector(bench, patterns):
+    uid = f"bench:{bench.name}"
+    own = [p for p in patterns or () if bench.in_all or p == uid or p.startswith(f"{uid}:")]
+    if not patterns or any(fnmatch.fnmatchcase(uid, p) for p in own):
         return lambda case_id: True
-    return lambda case_id: any(fnmatch.fnmatchcase(f"{uid}:{case_id}", p) for p in patterns)
+    return lambda case_id: any(fnmatch.fnmatchcase(f"{uid}:{case_id}", p) for p in own)
+
+
+def wanted(bench, patterns):
+    uid = f"bench:{bench.name}"
+    listed = not patterns or any(not p.startswith("bench:") or fnmatch.fnmatchcase(bench.name, p.split(":")[1])
+                                 for p in patterns)
+    return listed and (bench.in_all or any(p == uid or p.startswith(f"{uid}:") for p in patterns or ()))
+
+
+def unmatched(found, patterns):
+    return sorted(p for p in patterns or () if p.startswith("bench:") and not any(wanted(b, [p]) for b in found))
 
 
 def bench_units(ctx, args, skips):
     setup = Setup(ctx, args)
+    found = discover(ctx.root)
+    missing = unmatched(found, args.test)
+    if missing:
+        raise SystemExit(f"{', '.join(missing)} selects no benchmark of tests/bench, where tpch and tpcds run only "
+                         "when named")
     units = []
-    for bench in discover(ctx.root):
+    for bench in found:
+        if not wanted(bench, args.test):
+            continue
         uid = f"bench:{bench.name}"
         skip = skipped(skips, uid)
         if skip:
@@ -164,7 +188,7 @@ def bench_units(ctx, args, skips):
             ids = [c.id for c in bench.cases(setup.head)]
         except (OSError, ValueError, KeyError) as e:
             raise SystemExit(f"{bench.dir}: {e}")
-        cost, timeout = plan(ctx, uid, bench.cost.get(scale, DEFAULT_COST))
+        cost, timeout = plan(ctx, uid, bench.scale_cost(scale) or DEFAULT_COST)
         units.append(Unit(uid, "bench", _run(ctx, setup, bench, scale, uid), cpus=ctx.jobs, mem_gb=ctx.mem_gb,
                           cost=cost, timeout=timeout, members=tuple(f"{uid}:{i}" for i in ids), label=False))
     ctx.bench = setup
@@ -176,7 +200,7 @@ def _log(msg):
 
 
 def _disk_check(setup, bench, scale, work):
-    need = bench.disk_gb.get(scale)
+    need = bench.scale_disk(scale)
     if not need:
         return ""
     data_gb, side_gb = need
@@ -202,11 +226,11 @@ def _run(ctx, setup, bench, scale, uid):
         problem = _disk_check(setup, bench, scale, work)
         if problem:
             return Outcome(FAILED, problem, signature="bench: disk")
-        prep = setup.sides[0].build
+        prep = setup.sides[0]
         env = api.Env(ctx=ctx, run=r, bench=bench, scale=scale, data_root=setup.data, work=work, prep=prep,
                       log=_log, reuse=args.bench_reuse)
         out = ctx.out_dir / "bench" / bench.name
-        report = runner.run_benchmark(env, bench, setup.sides, selector(uid, args.test), setup.opts, out,
+        report = runner.run_benchmark(env, bench, setup.sides, selector(bench, args.test), setup.opts, out,
                                       {"data": str(setup.data / bench.name)})
         return outcome(bench.name, report)
 

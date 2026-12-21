@@ -246,8 +246,10 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 		std::vector<Identifier> not_null_columns;
 		for (auto &constraint : table.GetConstraints()) {
 			if (constraint->type == ConstraintType::NOT_NULL) {
-				auto &not_null_constraint = constraint->Cast<NotNullConstraint>();
-				not_null_columns.emplace_back(table.GetColumn(not_null_constraint.index).GetName().GetIdentifierName());
+				auto &column = table.GetColumn(constraint->Cast<NotNullConstraint>().index);
+				if (!column.Generated()) {
+					not_null_columns.push_back(column.GetName());
+				}
 			}
 		}
 		for (auto &col : table.GetColumns().Physical()) {
@@ -318,6 +320,13 @@ BoundStatement Binder::Bind(ExportStatement &stmt) {
 		for (auto &erased : erased_options) {
 			options.erase(erased);
 		}
+	} else {
+		identifier_map_t<CopyOption> write_options;
+		AddGenericCopyOptions(write_options);
+		for (auto &entry : write_options) {
+			options.erase(entry.first);
+		}
+		options.erase("compression_level");
 	}
 
 	// create the export node

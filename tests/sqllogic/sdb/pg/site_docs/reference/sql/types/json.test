@@ -59,6 +59,32 @@ WHERE id = 1;
 with_parentheses	subscript
 t	"ana"
 
+# DOCS_TEST: jsonb_array
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    '["sql", "search", "json"]'::JSONB AS tags,
+    json_type('["sql", "search", "json"]'::JSONB) AS kind,
+    '["sql", "search", "json"]'::JSONB ->> 0 AS first_tag,
+    json_array_length('["sql", "search", "json"]'::JSONB) AS tag_count;
+----
+tags	kind	first_tag	tag_count
+["sql", "search", "json"]	ARRAY	sql	3
+
+# DOCS_TEST_END
+
+query
+SELECT
+    'true'::JSONB AS boolean_value,
+    'null'::JSONB AS null_value,
+    '"a"'::JSONB AS string_value,
+    '42'::JSONB AS number_value;
+----
+boolean_value	null_value	string_value	number_value
+true	null	"a"	42
+
 # DOCS_TEST: jsonb_functions
 
 # DOCS_TEST_BODY

@@ -1,0 +1,778 @@
+[
+  [
+    "10_basic.1.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'test_id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'test_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.1.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'test_id'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f1': 'v1', 'f2': 42} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'test_id2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f1': 'v2', 'f2': 47} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "10_basic.1.1",
+    "serenedb",
+    [
+      "items.0.index._id: 'test_id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [test_index]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'test_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [test_index]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.2.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: '' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'if _id is specified it must not be empty' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'y2CblaIBzWtF0OqfkRlI' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.2.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'test', '_id': ''}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f': 1} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test', '_id': 'id'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f': 2} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'test'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'f': 3} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "10_basic.2.1",
+    "serenedb",
+    [
+      "items.0.index._id: '' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'if _id is specified it must not be empty' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [test]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'PdQnipEK-ZRiTAymBxM_' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index.error.reason: 'no such index [test]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.3.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: '' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'if _id is specified it must not be empty' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'zGCblaIBzWtF0Oqfkhkl' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.3.create._id: 'zWCblaIBzWtF0Oqfkhkl' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.4.create._id: 'zmCblaIBzWtF0Oqfkhkl' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.3.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'test', '_id': ''}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f': 1} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test', '_id': 'id'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f': 2} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'test'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'f': 3} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "6: {'create': {'_index': 'test'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "7: {'f': 4} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "8: {'index': {'_index': 'test', 'op_type': 'create'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "9: {'f': 5} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "10_basic.4.2",
+    "elasticsearch",
+    [
+      "items.0.index._id: '1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'routing is required for [test]/[1]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: '2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: '3' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.4.2",
+    "request",
+    [
+      "0: {'index': {'_index': 'test', '_id': '1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f': 1} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test', '_id': '2', 'routing': 'r'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f': 2} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'test', '_id': '3', 'routing': 'r'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'f': 3} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "10_basic.6.2",
+    "elasticsearch",
+    [
+      "items.0.index.error.reason: 'no such index [new_index_not_created] and [require_alias] request flag is [true] and [new_index_not_created] is not an alias' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: '0WCblaIBzWtF0Oqfmhlx' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: '0mCblaIBzWtF0Oqfmhlx' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.3.create._id: '02CblaIBzWtF0Oqfmhlx' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.6.2",
+    "request",
+    [
+      "0: {'index': {'_index': 'new_index_not_created', 'require_alias': True}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationCont",
+      "1: {'f': 1} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'new_index_created'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f': 2} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'test_require_alias', 'require_alias': True}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContain",
+      "5: {'f': 3} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "6: {'create': {'_index': 'test_require_alias'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "7: {'f': 4} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "10_basic.7.2",
+    "elasticsearch",
+    [
+      "items.0.index.error.reason: 'no such index [new_index_not_created] and [require_alias] request flag is [true] and [new_index_not_created] is not an alias' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: '1GCblaIBzWtF0OqfnRkz' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: '1WCblaIBzWtF0OqfnRkz' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.7.2",
+    "request",
+    [
+      "0: {'index': {'_index': 'new_index_not_created'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f': 1} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'new_index_created', 'require_alias': False}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContain",
+      "3: {'f': 2} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'test_require_alias'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'f': 3} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "10_basic.8.5",
+    "elasticsearch",
+    [
+      "items.0.index.error.reason: 'no write index is defined for alias [test_index]. The write index may be explicitly disabled using is_write_index=false or the alias points to multiple indices without one being designated as a write index' is valid under each of"
+    ]
+  ],
+  [
+    "10_basic.8.5",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'field': 'test'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "10_basic.8.5",
+    "serenedb",
+    [
+      "items.0.index._id: 'TOO7Fjds2J1VQywqN075' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [test_index]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.9.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: '1mCblaIBzWtF0Oqfnxk8' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: '12CblaIBzWtF0Oqfnxk8' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: '2GCblaIBzWtF0Oqfnxk8' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "10_basic.9.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'took_test'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f': 1} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'took_test'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f': 2} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'took_test'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'f': 3} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "10_basic.9.1",
+    "serenedb",
+    [
+      "items.0.index._id: 'fTlvusJaQZkCRc_mtyX8' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [took_test]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'XQ4tuQmj87ADR0TeejFO' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [took_test]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'IJnei88DfoUGQ-bVBGCL' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index.error.reason: 'no such index [took_test]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.2",
+    "elasticsearch",
+    [
+      "items.0.create._id: 'id_1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id_2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.2",
+    "request",
+    [
+      "0: {'create': {'_index': 'test_index', '_id': 'id_1', 'dynamic_templates': {'location': 'location'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schem",
+      "1: {'location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'id_2', 'dynamic_templates': {'location': 'location'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schema",
+      "3: {'location': [-71.34, 41.12]} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.4",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'id_3' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: 'id_4' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.4",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'id_3'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'my_location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'create': {'_index': 'test_index', '_id': 'id_4', 'dynamic_templates': {'my_location': 'my_location'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components",
+      "3: {'my_location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.6",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'id_5' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id_6' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'id_7' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.6",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'id_5', 'dynamic_templates': {'location': 'foo_bar'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas",
+      "1: {'location': [-71.34, 41.12]} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'id_6', 'dynamic_templates': {'my_location': 'foo_bar'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/sche",
+      "3: {'my_location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'test_index', '_id': 'id_7', 'dynamic_templates': {'location': 'bar_foo'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas",
+      "5: {'location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.7",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'id_8' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: \"[1:17] Can't find dynamic template for dynamic template name [bar_foo] of field [foo_location]\" is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id_9' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: \"[1:17] Can't find dynamic template for dynamic template name [foo_bar] of field [foo_location]\" is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'id_10' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.7",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'id_8', 'dynamic_templates': {'foo_location': 'bar_foo'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/sch",
+      "1: {'foo_location': [-71.34, 41.12]} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'id_9', 'dynamic_templates': {'foo_location': 'foo_bar'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/sch",
+      "3: {'foo_location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_index': 'test_index', '_id': 'id_10', 'dynamic_templates': {'new_location': 'foo'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schema",
+      "5: {'location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.8",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'id_11' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: \"[1:12] failed to parse field [foo] of type [keyword] in document with id 'id_11'. Preview of field's value: '{bar=hello world}'\" is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.caused_by.reason: \"Can't get text on a START_OBJECT at 1:2\" is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id_12' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.1.8",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'id_11', 'dynamic_templates': {'foo': 'string'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_glo",
+      "1: {'foo.bar': 'hello world'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'id_12', 'dynamic_templates': {'foo.bar': 'string'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/",
+      "3: {'foo.bar': 'hello world'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.2.2",
+    "elasticsearch",
+    [
+      "items.0.create._id: 'id_1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'id_2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "11_dynamic_templates.2.2",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'id_1', 'op_type': 'create', 'dynamic_templates': {'location': 'location'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref':",
+      "1: {'location': '41.12,-71.34'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'id_2', 'op_type': 'index', 'dynamic_templates': {'location': 'location'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': ",
+      "3: {'location': [-71.34, 41.12]} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "12_noop.1.3",
+    "elasticsearch",
+    [
+      "items.0.create._id: '1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: '2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "12_noop.1.3",
+    "request",
+    [
+      "0: {'create': {'_index': 'test_1', '_id': '1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'foo': 'bar'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'create': {'_index': 'test_1', '_id': '2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'foo': 'bar'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "12_noop.1.3",
+    "serenedb",
+    [
+      "items.0.create._id: '1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: '2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "12_noop.1.5",
+    "elasticsearch",
+    [
+      "items.0.update._id: '1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.update._id: '2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "12_noop.1.5",
+    "request",
+    [
+      "0: {'update': {'_index': 'test_1', '_id': '1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'doc': {'foo': 'bar'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'update': {'_index': 'test_1', '_id': '2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'doc': {'foo': 'bar'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "20_list_of_strings.1.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'test_id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'test_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "20_list_of_strings.1.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'test_id'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f1': 'v1', 'f2': 42} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'test_id2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f1': 'v2', 'f2': 47} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "20_list_of_strings.1.1",
+    "serenedb",
+    [
+      "items.0.index._id: 'test_id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [test_index]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'test_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [test_index]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "30_big_string.1.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'test_id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'test_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "30_big_string.1.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'test_id'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f1': 'v1', 'f2': 42} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'test_id2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'f1': 'v2', 'f2': 47} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "30_big_string.1.1",
+    "serenedb",
+    [
+      "items.0.index._id: 'test_id' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [test_index]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'test_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [test_index]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "40_source.1.4",
+    "elasticsearch",
+    [
+      "items.0.update._id: 'test_id_1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.update.get._source.bar: 'foo' is not of type 'object'",
+      "items.0.update.get._source.foo: 'baz' is not of type 'object'",
+      "items.1.update._id: 'test_id_2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.update.get._source.bar: 'pux' is not of type 'object'",
+      "items.1.update.get._source.foo: 'quux' is not of type 'object'"
+    ]
+  ],
+  [
+    "40_source.1.4",
+    "request",
+    [
+      "0: {'update': {'_index': 'test_index', '_id': 'test_id_1', '_source': True}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.Operation",
+      "1: {'doc': {'foo': 'baz'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'update': {'_index': 'test_index', '_id': 'test_id_2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'_source': True, 'doc': {'foo': 'quux'}} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "40_source.1.5",
+    "elasticsearch",
+    [
+      "items.0.update._id: 'test_id_3' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.update.get._source.bar: 'forge' is not of type 'object'",
+      "items.0.update.get._source.foo: 'garply' is not of type 'object'"
+    ]
+  ],
+  [
+    "40_source.1.5",
+    "request",
+    [
+      "0: {'update': {'_id': 'test_id_3'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'doc': {'foo': 'garply'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "40_source.1.6",
+    "elasticsearch",
+    [
+      "items.0.update._id: 'test_id_1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.update.get._source.bar: 'foo' is not of type 'object'",
+      "items.1.update._id: 'test_id_2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.update.get._source.foo: 'quux' is not of type 'object'"
+    ]
+  ],
+  [
+    "40_source.1.6",
+    "request",
+    [
+      "0: {'update': {'_index': 'test_index', '_id': 'test_id_1', '_source': {'includes': 'bar'}}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global",
+      "1: {'doc': {'foo': 'baz'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'update': {'_index': 'test_index', '_id': 'test_id_2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'_source': {'includes': 'foo'}, 'doc': {'foo': 'quux'}} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "40_source.1.7",
+    "elasticsearch",
+    [
+      "items.0.update._id: 'test_id_3' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.update.get._source.foo: 'garply' is not of type 'object'"
+    ]
+  ],
+  [
+    "40_source.1.7",
+    "request",
+    [
+      "0: {'update': {'_id': 'test_id_3'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'doc': {'foo': 'garply'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "50_refresh.1.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'bulk_50_refresh_id1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'bulk_50_refresh_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "50_refresh.1.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'bulk_50_refresh_1', '_id': 'bulk_50_refresh_id1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationC",
+      "1: {'f1': 'v1', 'f2': 42} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "2: {'index': {'_index': 'bulk_50_refresh_1', '_id': 'bulk_50_refresh_id2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationC",
+      "3: {'f1': 'v2', 'f2': 47} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "50_refresh.1.1",
+    "serenedb",
+    [
+      "items.0.index._id: 'bulk_50_refresh_id1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [bulk_50_refresh_1]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'bulk_50_refresh_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [bulk_50_refresh_1]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "50_refresh.2.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'bulk_50_refresh_id3' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'bulk_50_refresh_id4' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "50_refresh.2.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'bulk_50_refresh_2', '_id': 'bulk_50_refresh_id3'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationC",
+      "1: {'f1': 'v1', 'f2': 42} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "2: {'index': {'_index': 'bulk_50_refresh_2', '_id': 'bulk_50_refresh_id4'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationC",
+      "3: {'f1': 'v2', 'f2': 47} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "50_refresh.2.1",
+    "serenedb",
+    [
+      "items.0.index._id: 'bulk_50_refresh_id3' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [bulk_50_refresh_2]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'bulk_50_refresh_id4' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [bulk_50_refresh_2]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "50_refresh.3.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'bulk_50_refresh_id5' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'bulk_50_refresh_id6' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "50_refresh.3.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'bulk_50_refresh_3', '_id': 'bulk_50_refresh_id5'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationC",
+      "1: {'f1': 'v1', 'f2': 42} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "2: {'index': {'_index': 'bulk_50_refresh_3', '_id': 'bulk_50_refresh_id6'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationC",
+      "3: {'f1': 'v2', 'f2': 47} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "50_refresh.3.1",
+    "serenedb",
+    [
+      "items.0.index._id: 'bulk_50_refresh_id5' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: 'no such index [bulk_50_refresh_3]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'bulk_50_refresh_id6' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'no such index [bulk_50_refresh_3]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "80_cas.1.2",
+    "elasticsearch",
+    [
+      "items.0.index._id: '1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.0.index.error.reason: '[1]: version conflict, required seqNo [10000], primary term [1]. current document has seqNo [0] and primary term [1]' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "80_cas.1.2",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_1', '_id': '1', 'if_seq_no': 10000, 'if_primary_term': '$primary_term'}} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "1: {'foo': 'bar2'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "80_cas.1.3",
+    "elasticsearch",
+    [
+      "items.0.index._id: '1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "80_cas.1.3",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_1', '_id': '1', 'if_seq_no': '$seqno', 'if_primary_term': '$primary_term'}} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "1: {'foo': 'bar2'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "90_pipeline.1.1",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'test_id1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'test_id2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index.error.reason: 'pipeline with id [mypipeline] does not exist' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "90_pipeline.1.1",
+    "request",
+    [
+      "0: {'index': {'_index': 'test_index', '_id': 'test_id1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'f1': 'v1', 'f2': 42} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}",
+      "2: {'index': {'_index': 'test_index', '_id': 'test_id2', 'pipeline': 'mypipeline'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.Op",
+      "3: {'f1': 'v2', 'f2': 47} is valid under each of {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}"
+    ]
+  ],
+  [
+    "feeder.1.2",
+    "elasticsearch",
+    [
+      "items.0.index._id: 's1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: '3GCblaIBzWtF0OqfrRl5' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: '3WCblaIBzWtF0OqfrRl5' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "feeder.1.2",
+    "request",
+    [
+      "0: {'index': {'_id': 's1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'title': 'one'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'create': {}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'title': 'two'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'title': 'three'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "feeder.1.2",
+    "serenedb",
+    [
+      "items.0.index._id: 's1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: 'xoK3crEdiDnJs3gXYPYM' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'xoK3ascmAVcj02G35LjU' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "feeder.2.2",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'keep' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: 'remove' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.delete._id: 'remove' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.3.index._id: 'keep' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.4.delete._id: 'absent' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "feeder.2.2",
+    "request",
+    [
+      "0: {'index': {'_index': 'virtual_groups', '_id': 'keep'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'name': 'first'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'create': {'_index': 'virtual_groups', '_id': 'remove'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'name': 'temp'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'delete': {'_index': 'virtual_groups', '_id': 'remove'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'index': {'_index': 'virtual_groups', '_id': 'keep'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "6: {'name': 'latest'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "7: {'delete': {'_index': 'virtual_groups', '_id': 'absent'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "feeder.2.2",
+    "serenedb",
+    [
+      "items.0.index._id: 'keep' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: 'remove' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.delete._id: 'remove' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.3.index._id: 'keep' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.4.delete._id: 'absent' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "feeder.3.2",
+    "elasticsearch",
+    [
+      "items.0.index._id: 'a' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'b' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'c' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.3.index._id: 'd' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.4.index._id: 'e' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "feeder.3.2",
+    "request",
+    [
+      "0: {'index': {'_id': 'a'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'name': 'first'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'index': {'_id': 'b'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'name': 'second'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_id': 'c'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'name': 'third'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "6: {'index': {'_id': 'd'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "7: {'name': 'fourth'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "8: {'index': {'_id': 'e'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "9: {'name': 'keep'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "feeder.3.2",
+    "serenedb",
+    [
+      "items.0.index._id: 'a' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.index._id: 'b' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 'c' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.3.index._id: 'd' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.4.index._id: 'e' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "feeder.4.2",
+    "elasticsearch",
+    [
+      "items.0.create._id: 't1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: 't1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create.error.reason: '[t1]: version conflict, document already exists (current version [1])' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 't2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ],
+  [
+    "feeder.4.2",
+    "request",
+    [
+      "0: {'create': {'_id': 't1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "1: {'title': 'original'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "2: {'create': {'_id': 't1'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "3: {'title': 'duplicate'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "4: {'index': {'_id': 't2'}} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}",
+      "5: {'title': 'next'} is valid under each of {'$ref': '#/components/schemas/_global.bulk.UpdateAction'}, {'type': 'object'}, {'$ref': '#/components/schemas/_global.bulk.OperationContainer'}"
+    ]
+  ],
+  [
+    "feeder.4.2",
+    "serenedb",
+    [
+      "items.0.create._id: 't1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create._id: 't1' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.1.create.error.reason: 'duplicate key value violates unique constraint \"tickets_pkey\"' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}",
+      "items.2.index._id: 't2' is valid under each of {'nullable': True, 'type': 'string'}, {'type': 'string'}"
+    ]
+  ]
+]

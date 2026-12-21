@@ -1,0 +1,35 @@
+set -euo pipefail
+ulimit -c 0
+cd "$P"
+function check_load() {
+  top -b -n 2 -d 1 -o %CPU > "$1"
+  awk '/^%Cpu/{idle=$8; active=0} $1 ~ /^[0-9]+$/ && $9+0>45 {active++} END{print idle; exit !(idle>=97 && !active)}' "$1" || return 1
+  if pgrep -x 'clang[+][+]|ninja|cc1plus|clang|ld.lld|ctest|pytest|serenedb|exe' >> "$1"; then return 1; fi
+  ps -C serened -o etimes= |awk '$1 < 60 {exit 1}'
+}
+function scan() {
+  local build="$1" p="mb-$2-$1" pattern="$3" span="$4"
+  if [[ -s "$p.ok" ]]; then return; fi
+  check_load "$p.before" || exit 75
+  bash "$P/idle-server" "$p" before
+  printf '%s %s\n' "$(date -Is)" "$p"
+  timeout 54 taskset -c "$ES_CPUS" "$P/$build-bin/serenedb" bench-micro es_bulk --benchmark_filter="$pattern" --benchmark_min_time="$span" --benchmark_out="$p.json" --benchmark_out_format=json > "$p.log" 2>&1 || { tail -n 9 "$p.log"; exit 1; }
+  jq -e '(.benchmarks|length>0) and all(.benchmarks[]; .error_occurred != true)' "$p.json" > "$p.result"
+  bash "$P/idle-server" "$p" after || { touch "$p.discard"; exit 75; }
+  check_load "$p.after" |tee "$p.ok" || { mv "$p.ok" "$p.discard"; exit 75; }
+}
+case "$1" in
+  returns)
+    scan returns statuses 'Returned.*' 0.18s;;
+  direct)
+    for b in ref "$2"; do scan "$b" direct 'BulkSource/.*/KiB:8192/real_time/threads:(1|8)$' 0.45s; done;;
+  trial)
+    for b in base simple cached; do scan "$b" trial 'BulkScan/.*/KiB:8192/real_time/threads:(1|8)$' 0.4s; done;;
+  all)
+    for i in 1 2 3 4; do
+      if (( i % 2 )); then order="ref $2"; else order="$2 ref"; fi
+      for b in $order; do scan "$b" "scan$i" 'Bulk(Scan|Source)/.*' 0.27s; done
+    done;;
+  meta)
+    for b in "$2" ref; do scan "$b" meta 'BulkMetadata/.*' 0.4s; done;;
+esac

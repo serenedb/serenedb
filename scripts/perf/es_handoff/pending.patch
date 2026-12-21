@@ -1,0 +1,176 @@
+diff --git a/server/connector/functions/es.cpp b/server/connector/functions/es.cpp
+index 186dbd56c7..68631493da 100644
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -1440,7 +1440,6 @@ std::string_view ParseAction(duckdb::ArenaAllocator* arena, EsWriteItem& item,
+                       ERR_MSG("id is missing"));
+     }
+     item.id = GenerateEsDocId(*arena->Make<std::array<char, kEsDocIdSize>>());
+-    item.generated = true;
+   }
+   if (!id_token.empty() && id_token.front() == '"') {
+     return id_token.substr(1, id_token.rfind('"') - 1);
+diff --git a/server/connector/functions/es.h b/server/connector/functions/es.h
+index f07b0044e4..3478eb891b 100644
+--- a/server/connector/functions/es.h
++++ b/server/connector/functions/es.h
+@@ -80,7 +80,6 @@ struct EsWriteItem {
+   uint32_t wire_bytes = 0;
+   EsAction action = EsAction::Index;
+   EsResult result = EsResult::Created;
+-  bool generated = false;
+ };
+
+ struct EsBatch {
+diff --git a/server/network/http/es/handlers.cpp b/server/network/http/es/handlers.cpp
+index 65be643454..de6c35f23c 100644
+--- a/server/network/http/es/handlers.cpp
++++ b/server/network/http/es/handlers.cpp
+@@ -29,6 +29,7 @@
+ #include <simdjson.h>
+
+ #include <chrono>
++#include <iresearch/common/types/column/column_data_collection.hpp>
+ #include <iresearch/main/connection.hpp>
+ #include <iresearch/main/query_result.hpp>
+ #include <iresearch/parser/expression/columnref_expression.hpp>
+@@ -106,6 +107,7 @@ using connector::EsBulkInput;
+ using connector::EsResult;
+ using connector::EsWriteItem;
+ using WriteGroup = std::span<EsWriteItem*>;
++using PendingIds = irs::containers::FlatHashSet<std::string_view>;
+
+ enum class InsertMode : uint8_t {
+   Insert,
+@@ -188,8 +190,17 @@ void FailGroup(WriteGroup items, const duckdb::ErrorData& error) {
+   }
+ }
+
++void RemoveReturnedIds(PendingIds& pending, duckdb::QueryResult& result) {
++  for (auto& chunk : result.Collection().Chunks()) {
++    for (const auto id : chunk.data[0].ValidValues<duckdb::string_t>()) {
++      pending.erase(id.GetValue().AsView());
++    }
++  }
++}
++
+ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
+-                            const char* limit, size_t bytes) {
++                            const char* limit, size_t bytes,
++                            PendingIds& pending) {
+   auto result = co_await RunInsert(
+     ctx, items.front()->index, {.limit = limit, .group = items, .bytes = bytes},
+     InsertMode::Insert);
+@@ -209,16 +220,11 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
+       FailGroup(items, inserted->GetErrorObject());
+       co_return {};
+     }
+-    const ColumnTexts ids{*inserted, 0, CellText::kSqlText};
+-    irs::containers::FlatHashSet<std::string_view> created;
+-    created.reserve(ids.size());
+-    for (size_t i = 0; i < ids.size(); ++i) {
+-      created.emplace(ids[i]);
+-    }
++    RemoveReturnedIds(pending, *inserted);
+     size_t conflicts = 0;
+     bytes = 0;
+     for (auto* item : items) {
+-      if (!item->error && !created.contains(item->id)) {
++      if (!item->error && pending.contains(item->id)) {
+         items[conflicts++] = item;
+         bytes += item->wire_bytes;
+       }
+@@ -245,7 +251,8 @@ yaclib::Task<> ApplyInserts(RequestContext& ctx, WriteGroup items,
+   co_return {};
+ }
+
+-yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
++yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items,
++                            PendingIds& pending) {
+   auto stmt = std::make_unique<duckdb::DeleteStatement>();
+   auto node = std::make_unique<duckdb::DeleteQueryNode>();
+   node->table = Target(items.front()->index);
+@@ -287,15 +294,18 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
+     FailGroup(items, result->GetErrorObject());
+     co_return {};
+   }
+-  const ColumnTexts ids{*result, 0, CellText::kSqlText};
+-  irs::containers::FlatHashSet<std::string_view> found;
+-  found.reserve(ids.size());
+-  for (size_t i = 0; i < ids.size(); ++i) {
+-    found.emplace(ids[i]);
+-  }
+-  for (auto* item : items) {
+-    item->result =
+-      found.contains(item->id) ? EsResult::Deleted : EsResult::NotFound;
++  const auto count = result->RowCount();
++  if (count == 0 || count == items.size()) {
++    const auto status = count ? EsResult::Deleted : EsResult::NotFound;
++    for (auto* item : items) {
++      item->result = status;
++    }
++  } else {
++    RemoveReturnedIds(pending, *result);
++    for (auto* item : items) {
++      item->result =
++        pending.contains(item->id) ? EsResult::NotFound : EsResult::Deleted;
++    }
+   }
+   co_return {};
+ }
+@@ -314,12 +324,12 @@ struct PendingWrites {
+   PendingInserts inserts;
+   PendingInserts creates;
+   std::vector<EsWriteItem*> deletes;
+-  irs::containers::FlatHashSet<std::string_view> ids;
++  PendingIds ids;
+
+   yaclib::Task<> Flush(RequestContext& ctx, const char* limit) {
+     for (auto* group : {&inserts, &creates}) {
+       if (!group->items.empty()) {
+-        co_await ApplyInserts(ctx, group->items, limit, group->bytes);
++        co_await ApplyInserts(ctx, group->items, limit, group->bytes, ids);
+         group->items.clear();
+         group->bytes = 0;
+       }
+@@ -328,7 +338,7 @@ struct PendingWrites {
+     while (!remaining.empty()) {
+       const auto count =
+         std::min<size_t>(remaining.size(), STANDARD_VECTOR_SIZE);
+-      co_await ApplyDeletes(ctx, remaining.first(count));
++      co_await ApplyDeletes(ctx, remaining.first(count), ids);
+       remaining = remaining.subspan(count);
+     }
+     deletes.clear();
+@@ -356,7 +366,7 @@ yaclib::Task<> ApplyBatch(RequestContext& ctx, std::span<EsWriteItem> items,
+       }
+       return *slot;
+     }();
+-    if (!item.generated && !group.ids.emplace(item.id).second) {
++    if (!group.ids.emplace(item.id).second) {
+       co_await group.Flush(ctx, limit);
+       group.ids.emplace(item.id);
+     }
+@@ -582,6 +592,7 @@ class BulkHandler final : public HttpHandler {
+         case ERRCODE_UNDEFINED_TABLE:
+         case ERRCODE_INVALID_NAME:
+         case ERRCODE_INSUFFICIENT_PRIVILEGE:
++          items.clear();
+           co_await ApplyGroupedBulk(ctx, writer, request.Param("index"), body,
+                                     padded.size(), start);
+           break;
+@@ -668,11 +679,12 @@ class DocHandler final : public HttpHandler {
+       .action = op == "create" && _action == EsAction::Index ? EsAction::Create
+                                                              : _action};
+     EsWriteItem* ptr = &item;
++    PendingIds pending;
+     if (item.action == EsAction::Delete) {
+-      co_await ApplyDeletes(ctx, {&ptr, 1});
++      co_await ApplyDeletes(ctx, {&ptr, 1}, pending);
+     } else {
+       co_await ApplyInserts(ctx, {&ptr, 1}, padded.data() + padded.size(),
+-                            body.size());
++                            body.size(), pending);
+     }
+     if (item.error) {
+       WriteSqlError(writer, *item.error, index);

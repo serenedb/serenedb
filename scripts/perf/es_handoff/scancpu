@@ -1,0 +1,23 @@
+set -euo pipefail
+cd "$P"
+for job in explicit:ref explicit:$1 gen:$1 gen:ref spaced:ref spaced:$1; do
+  build=${job#*:}
+  case ${job%:*} in
+    spaced) pattern='BulkSource/spaced/KiB:8192/real_time/threads:8$'; samples=42;;
+    gen) pattern='BulkSource/generated/KiB:8192/real_time/threads:8$'; samples=22;;
+    explicit) pattern='BulkSource/explicit_id/KiB:8192/real_time/threads:8$'; samples=30;;
+  esac
+  p="perf-${job%:*}-$build"
+  if [[ -f "$p.ok" ]]; then continue; fi
+  if pgrep -x 'clang[+][+]|ninja|cc1plus|clang|ld.lld|ctest|pytest|serenedb|exe' || ps -C serened -o etimes=|awk '$1 < 60 {f=1} END{exit !f}'; then exit 75; fi
+  bash "$P/idle-server" "$p" before
+  top -b -n 2 -d 1 -o %CPU > "$p.before"
+  awk '/^%Cpu/{idle=$8; active=0} $1 ~ /^[0-9]+$/ && $9+0>45 {active++} END{print idle; exit !(idle>=97 && !active)}' "$p.before" || exit 75
+  timeout 30 perf record -q --no-buildid -c 3000017 -e cycles:u --call-graph fp -o "$p.data" -- taskset -c "$ES_CPUS" "$P/$build-bin/serenedb" bench-micro es_bulk --benchmark_filter="$pattern" --benchmark_min_time="${samples}x" --benchmark_out="$p.json" --benchmark_out_format=json > "$p.log" 2>&1 || { tail -n 6 "$p.log"; exit 1; }
+  tail -n 1 "$p.log"
+  top -b -n 2 -d 1 -o %CPU > "$p.after"
+  awk '/^%Cpu/{idle=$8; active=0} $1 ~ /^[0-9]+$/ && $9+0>45 {active++} END{print idle; exit !(idle>=97 && !active)}' "$p.after" || { touch "$p.discard";exit 75; }
+  bash "$P/idle-server" "$p" after
+  if pgrep -x 'clang[+][+]|ninja|cc1plus|clang|ld.lld|ctest|pytest|serenedb|exe' || ps -C serened -o etimes=|awk '$1 < 60 {f=1} END{exit !f}'; then exit 75; fi
+  touch "$p.ok"
+done

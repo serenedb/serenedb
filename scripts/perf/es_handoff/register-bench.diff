@@ -1,0 +1,10 @@
+diff --git a/tests/bench/micro/es_bulk.cpp b/tests/bench/micro/es_bulk.cpp
+--- a/tests/bench/micro/es_bulk.cpp
++++ b/tests/bench/micro/es_bulk.cpp
+@@ -32,5 +32,6 @@
+
+ #include "connector/functions/es.h"
+ #include "pg/connection_context.h"
++#include "returned.h"
+
+ namespace {

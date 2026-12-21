@@ -1,0 +1,60 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/env/bin:$PATH" PYTHONPATH="$ES_SCRIPTS" LC_ALL=C
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+for tool in jq top ss perf timeout pgrep taskset python3 curl c++; do command -v "$tool" >/dev/null; done
+if ! test -f locally-built; then
+	for flag in avx512f avx512cd avx512bw avx512vl avx512dq; do
+		grep -qw "$flag" /proc/cpuinfo || {
+			echo "rebuild the servers for this host ($flag missing)"
+			exit 1
+		}
+	done
+fi
+for binary in preid before ref mark pending returns request worker; do
+	test -x "$P/$binary-bin/serenedb"
+	if ! test -e "$P/$binary-bin/serened"; then ln -s serenedb "$P/$binary-bin/serened"; fi
+done
+export ES_CPUS=${ES_CPUS:-8-15}
+taskset -c "$ES_CPUS" true
+timeout 15 perf stat -e cycles:u,instructions:u true >perf-check.log 2>&1 || {
+	tail perf-check.log
+	exit 1
+}
+python3 -c 'import psycopg2'
+if [[ ! -x harness/wire || harness/wire.cpp -nt harness/wire ]]; then c++ -std=c++20 -O3 -pthread harness/wire.cpp -o harness/wire; fi
+if [[ ${1:-} == check ]]; then
+	timeout 40 python3 smoke.py
+	exit
+fi
+if [[ ${1:-} == scan-profile ]]; then
+	timeout 7400 bash run-idle cpu mark >>quiet-cpu-mark.log 2>&1
+	exit
+fi
+export TMPDIR="$P/temporary"
+mkdir -p "$TMPDIR"
+if test -w /dev/shm && (($(df -Pk /dev/shm | awk 'END{print $4}') > 24576000)); then
+	TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+	trap 'rmdir "$TMPDIR" || true' EXIT
+fi
+timeout 300 python3 bulk-compare.py prepare >prepare.log 2>&1
+timeout 180 python3 harness/pending.py prepare >pending-preparation.log 2>&1
+timeout 900 python3 harness/larger.py prepare >larger-preparation.log 2>&1
+timeout 90 python3 harness/check.py mark prepare >small-preparation.log 2>&1
+if [[ ${1:-} == candidate ]]; then
+	tag=${2:?name a build}
+	[[ $tag == worker || $tag == request || $tag == pending || $tag == combined ]]
+	timeout 7400 bash run-idle candidate "$tag" >>"quiet-candidate-$tag.log" 2>&1
+	python3 summarize.py "${tag}pairs" mark "$tag"
+	exit
+fi
+for mode in large http all; do
+	timeout 7400 bash run-idle "$mode" mark >>"quiet-$mode-mark.log" 2>&1
+done
+timeout 190 bash post wideprofile >widephases.tsv 2>wide-post.err
+timeout 170 bash post markprofile >markphases.tsv 2>mark-post.err
+python3 reproduce.py >verified.log
+head -n 51 verified.log

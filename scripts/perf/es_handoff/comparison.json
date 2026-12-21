@@ -1,0 +1,797 @@
+[
+  {
+    "method": "POST",
+    "path": "/_bulk",
+    "request": [
+      {
+        "delete": {
+          "_id": "absent",
+          "_index": "bench"
+        }
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 1,
+              "result": "not_found",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 1,
+              "result": "not_found",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/_bulk",
+    "request": [
+      {
+        "delete": {
+          "_id": "absent",
+          "_index": "bench"
+        }
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 2,
+              "result": "not_found",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 1,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 0,
+        "errors": false,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 1,
+              "result": "not_found",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk",
+    "request": [
+      {
+        "delete": {
+          "_id": "absent"
+        }
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 3,
+              "result": "not_found",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 2,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 0,
+        "errors": false,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 1,
+              "result": "not_found",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "PUT",
+    "path": "/bench/_bulk",
+    "request": [
+      {
+        "delete": {
+          "_id": "absent"
+        }
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 4,
+              "result": "not_found",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 3,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 0,
+        "errors": false,
+        "items": [
+          {
+            "delete": {
+              "_index": "bench",
+              "_id": "absent",
+              "_version": 1,
+              "result": "not_found",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 404
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?pipeline=absent",
+    "request": [
+      {
+        "index": {
+          "_id": "pipeline"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": true,
+        "took": 0,
+        "ingest_took": 0,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "pipeline",
+              "status": 400,
+              "error": {
+                "type": "illegal_argument_exception",
+                "reason": "pipeline with id [absent] does not exist"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "pipeline",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?require_data_stream=true",
+    "request": [
+      {
+        "index": {
+          "_id": "require_data_stream"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": true,
+        "took": 0,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "require_data_stream",
+              "status": 404,
+              "error": {
+                "type": "resource_not_found_exception",
+                "reason": "[require_data_stream] request flag is [true] and [bench] is not a data stream"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "require_data_stream",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?timeout=invalid",
+    "request": [
+      {
+        "index": {
+          "_id": "timeout"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 400,
+      "body": {
+        "error": {
+          "root_cause": [
+            {
+              "type": "illegal_argument_exception",
+              "reason": "failed to parse [invalid]"
+            }
+          ],
+          "type": "illegal_argument_exception",
+          "reason": "failed to parse [invalid]",
+          "caused_by": {
+            "type": "number_format_exception",
+            "reason": "For input string: \"invali\""
+          }
+        },
+        "status": 400
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "timeout",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?wait_for_active_shards=invalid",
+    "request": [
+      {
+        "index": {
+          "_id": "wait_for_active_shards"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 400,
+      "body": {
+        "error": {
+          "root_cause": [
+            {
+              "type": "illegal_argument_exception",
+              "reason": "cannot parse ActiveShardCount[invalid]"
+            }
+          ],
+          "type": "illegal_argument_exception",
+          "reason": "cannot parse ActiveShardCount[invalid]",
+          "caused_by": {
+            "type": "number_format_exception",
+            "reason": "For input string: \"invalid\""
+          }
+        },
+        "status": 400
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "wait_for_active_shards",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?refresh=invalid",
+    "request": [
+      {
+        "index": {
+          "_id": "refresh"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 400,
+      "body": {
+        "error": {
+          "root_cause": [
+            {
+              "type": "illegal_argument_exception",
+              "reason": "Unknown value for refresh: [invalid]."
+            }
+          ],
+          "type": "illegal_argument_exception",
+          "reason": "Unknown value for refresh: [invalid]."
+        },
+        "status": 400
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "refresh",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?routing=book",
+    "request": [
+      {
+        "index": {
+          "_id": "routing"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "routing",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 4,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "routing",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?list_executed_pipelines=true",
+    "request": [
+      {
+        "index": {
+          "_id": "list_executed_pipelines"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "list_executed_pipelines",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 5,
+              "_primary_term": 1,
+              "executed_pipelines": [],
+              "status": 201
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "list_executed_pipelines",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?include_source_on_error=false",
+    "request": [
+      {
+        "index": {
+          "_id": "include_source_on_error"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "include_source_on_error",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 6,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "include_source_on_error",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  },
+  {
+    "method": "POST",
+    "path": "/bench/_bulk?_source_excludes=size",
+    "request": [
+      {
+        "index": {
+          "_id": "_source_excludes"
+        }
+      },
+      {
+        "size": 123
+      }
+    ],
+    "elasticsearch": {
+      "http": 200,
+      "body": {
+        "errors": false,
+        "took": 0,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "_source_excludes",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 2,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 7,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    },
+    "serenedb": {
+      "http": 200,
+      "body": {
+        "took": 1,
+        "errors": false,
+        "items": [
+          {
+            "index": {
+              "_index": "bench",
+              "_id": "_source_excludes",
+              "_version": 1,
+              "result": "created",
+              "_shards": {
+                "total": 1,
+                "successful": 1,
+                "failed": 0
+              },
+              "_seq_no": 0,
+              "_primary_term": 1,
+              "status": 201
+            }
+          }
+        ]
+      }
+    }
+  }
+]

@@ -1,0 +1,12 @@
+diff --git a/server/connector/functions/es.cpp b/server/connector/functions/es.cpp
+index 186dbd56c7..36b4f7e361 100644
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -1593,7 +1593,6 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
+       continue;
+     }
+     local.items = state.items ? &(*state.items)[chunk] : nullptr;
+-    local.generated.count = 0;
+     local.active = true;
+     return true;
+   }

@@ -1,0 +1,50 @@
+set -eu
+cd "$P"
+function wait_for_idle() {
+  while true; do
+    if ! test -f "$P/es-regress-running" && ! pgrep -x 'clang[+][+]|ninja|cc1plus|clang|ld.lld|ctest|pytest|serenedb|exe|speed3' >/dev/null &&
+        ! ps -C serened -o etimes=|awk '$1 < 60 {f=1} END{exit !f}'; then
+      top -b -n 2 -d 1 -o %CPU > "$1.check"
+      if awk '/^%Cpu/{idle=$8; active=0} $1 ~ /^[0-9]+$/ && $9+0>45 {active++} END{exit !(idle>=97 && !active)}' "$1.check"; then return; fi
+    fi
+    sleep 6
+  done
+}
+function run_quiet() {
+  local name=$1
+  shift
+  local code=0
+  while true; do
+    wait_for_idle "$name"
+    printf "%s %s\n" "$(date -Is)" "$name"
+    code=0
+    "$@" || code=$?
+    if [[ $code == 0 ]]; then return; fi
+    if [[ $code != 75 ]]; then exit "$code"; fi
+    local why
+    why=$(mktemp -d "$P/discarded.XXXXXXXX")
+    mv "$name.check" "$why/"
+    for file in *.discard; do
+      if test -f "$file"; then mv "${file%.discard}".* "$why/"; fi
+    done
+    sleep 6
+  done
+}
+ulimit -c 0
+export PYTHONPATH="$P/scripts/perf" PATH="$R/env/bin:$PATH"
+mode=$1
+tag=$2
+case "$mode" in
+  cpu)
+    run_quiet cpu-$tag timeout 230 bash "$P/scancpu" "$tag";;
+  candidate)
+    run_quiet candidate-$tag timeout 2360 python3 "$P/harness/candidate.py" "$tag";;
+  large)
+    run_quiet large-$tag timeout 1450 python3 "$P/harness/larger.py" run;;
+  all)
+    run_quiet all-$tag timeout 245 bash "$P/scans" all "$tag"
+    run_quiet meta-$tag timeout 65 bash "$P/scans" meta "$tag";;
+  http)
+    run_quiet http-$tag timeout 294 python3 "$P/harness/check.py" "$tag" concurrent
+    run_quiet profile-$tag timeout 56 python3 "$P/harness/check.py" "$tag" profile;;
+esac

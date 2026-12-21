@@ -1,0 +1,47 @@
+diff --git a/server/connector/functions/es.cpp b/server/connector/functions/es.cpp
+index 186dbd56c7..5740e00c2f 100644
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -1102,6 +1102,7 @@ struct EsBulkState final : duckdb::GlobalTableFunctionState {
+   const char* limit = nullptr;
+   std::vector<std::vector<EsBulkItem>>* items = nullptr;
+   const EsBulkInput* grouped = nullptr;
++  const uint64_t id_prefix = absl::InsecureBitGen{}();
+   size_t chunks = 0;
+   std::atomic<size_t> next{0};
+   std::vector<size_t> starts;
+@@ -1205,16 +1206,12 @@ struct BulkIds {
+   static constexpr size_t kCount = 16;
+   std::array<char, kCount * kEsDocIdSize> ids{};
+   size_t count = 0;
+-  uint64_t prefix = 0;
+   std::optional<absl::InsecureBitGen> generator;
+
+-  std::string_view Next() {
++  std::string_view Next(uint64_t prefix) {
+     const size_t slot = count % kCount;
+     if (slot == 0) {
+       auto& random = generator ? *generator : generator.emplace();
+-      if (count == 0) {
+-        prefix = random();
+-      }
+       std::array<char, 15 * kCount> bytes;
+       for (size_t i = 0; i < bytes.size(); i += 15) {
+         const std::array suffix{random(), random()};
+@@ -1542,7 +1539,7 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
+   }
+   const bool generated = id.empty();
+   if (generated) {
+-    id = local.generated.Next();
++    id = local.generated.Next(state.id_prefix);
+   }
+   WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
+
+@@ -1593,7 +1590,6 @@ bool Claim(EsBulkState& state, EsBulkLocalState& local,
+       continue;
+     }
+     local.items = state.items ? &(*state.items)[chunk] : nullptr;
+-    local.generated.count = 0;
+     local.active = true;
+     return true;
+   }

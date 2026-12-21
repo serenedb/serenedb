@@ -1,0 +1,9 @@
+set -euo pipefail
+cd "$P/harness"
+for f in "${1:-profiles}"/*.data; do
+  p=${f%.data}
+  timeout 25 perf script --no-inline --show-switch-events -F tid,cpu,time,period,ip,sym -i "$f" 2>"$p.err" |awk -f "$T/partition.awk" > "$p.tsv"
+  read -r start end < <(jq -r '[.start/1000,.end/1000]|@tsv' "$p.json")
+  awk -v file="$f" -v start="$start" -v end="$end" 'NR>1 && $4>=start && $4<=end && $1=="sample" {n++;s[$6]++;fallback+=$9;period=$5}END{print file,n,s["keys"]+0,s["scan"]+0,s["handler"]+0,s["in-memory"]+0,fallback}' "$p.tsv"
+  timeout 25 perf report --stdio --no-inline --children --call-graph none --sort comm,dso,symbol --percent-limit 0.2 --input "$f" > "$p.report" 2>>"$p.err"
+done

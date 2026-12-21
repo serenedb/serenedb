@@ -1,0 +1,37 @@
+diff --git a/tests/drivers/python/test_es_api.py b/tests/drivers/python/test_es_api.py
+index a307ad9fc1..7e5692a7ff 100644
+--- a/tests/drivers/python/test_es_api.py
++++ b/tests/drivers/python/test_es_api.py
+@@ -519,6 +519,32 @@ def test_es9_delete_batch_reuses_connection(client, index, count):
+     assert client.count(index=index)["count"] == 0
+
+
++def test_es9_bulk_returned_ids_across_groups(client, index):
++    existing = [f'{op}-"\\résumé-2026' for op in ("index", "create", "delete")]
++    assert helpers.bulk(client, ({"_index": index, "_id": key, "year": 2000}
++                                 for key in existing))[0] == 3
++    reply = client.bulk(index=index, refresh=True, operations=[
++        {"index": {"_id": existing[0]}}, {"year": 2024},
++        {"create": {"_id": existing[1]}}, {"year": 2025},
++        {"index": {}}, {"year": 2026},
++        {"delete": {"_id": existing[2]}},
++        {"create": {"_id": "new"}}, {"year": 2027},
++        {"delete": {"_id": "missing"}},
++        {"create": {"_id": existing[2]}}, {"year": 2028},
++        {"delete": {"_id": "new"}},
++        {"delete": {"_id": "missing"}}])
++    assert reply["errors"] is True
++    rows = [next(iter(row.values())) for row in reply["items"]]
++    assert [row["status"] for row in rows] == [200, 409, 201, 200, 201, 404, 201, 200, 404]
++    generated = rows[2]["_id"]
++    assert len(generated) == 20
++    assert [row["_id"] for row in rows] == [
++        *existing[:2], generated, existing[2], "new", "missing", existing[2], "new", "missing"]
++    docs = client.mget(index=index, ids=[*existing, generated])["docs"]
++    assert [doc["_source"]["year"] for doc in docs] == [2024, 2000, 2028, 2026]
++    assert client.count(index=index)["count"] == 4
++
++
+ def test_es9_bulk_delete_chunks(client, index):
+     ids = [str(n) for n in range(5003)]
+     assert helpers.bulk(client, ({"_index": index, "_id": key, "year": 2026}

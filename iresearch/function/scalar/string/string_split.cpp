@@ -10,6 +10,7 @@
 #include "iresearch/common/types/vector.hpp"
 #include "iresearch/function/scalar/regexp.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
+#include "iresearch/utils/shared.hpp"
 #include "utf8proc_wrapper.hpp"
 
 namespace duckdb {
@@ -235,11 +236,18 @@ void StringSplitFunction(DataChunk &args, ExpressionState &state, Vector &result
 	    args, state, result, [](const string_t &) -> void * { return nullptr; }, false);
 }
 
+[[noreturn]] IRS_NO_INLINE void ThrowZeroFieldPosition() {
+	throw InvalidInputException("field position must not be zero");
+}
+
 string_t SplitPart(const string_t &input, const string_t &delimiter, int64_t position, std::vector<idx_t> &delimiters) {
+	if (position == 0) {
+		ThrowZeroFieldPosition();
+	}
 	const auto input_data = input.GetData();
 	const auto input_size = input.GetSize();
 	const auto empty = string_t(input_data, 0);
-	if (input_size == 0 || position == 0) {
+	if (input_size == 0) {
 		return empty;
 	}
 	const auto delimiter_size = delimiter.GetSize();
@@ -332,6 +340,7 @@ ScalarFunction SplitPartFun::GetFunction() {
 	    .AddParameter("string", LogicalType::VARCHAR)
 	    .AddParameter("delimiter", LogicalType::VARCHAR)
 	    .AddParameter("position", LogicalType::BIGINT);
+	split_part.SetFallible();
 	return split_part;
 }
 

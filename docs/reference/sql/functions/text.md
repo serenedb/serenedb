@@ -574,7 +574,7 @@ Returns a `VARCHAR` with the SHA-256 hash of the `value`
 
 #### `split_part(string, separator, index)`
 
-Splits the `string` along the `separator` and returns the data at the (1-based) `index` of the list. A negative `index` counts from the end: `split_part('a;b;c', ';', -1)` is `c`. If the `index` is outside the bounds of the list, return an empty string (to match PostgreSQL's behavior).
+Splits the `string` along the `separator` and returns the data at the (1-based) `index` of the list. A negative `index` counts from the end: `split_part('a;b;c', ';', -1)` is `c`. If the `index` is outside the bounds of the list, return an empty string. An `index` of `0` fails. Both match PostgreSQL's behavior.
 
 <SqlLogicTest id="reference/sql/functions/text/split_part" />
 

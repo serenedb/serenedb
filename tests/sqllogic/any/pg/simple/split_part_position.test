@@ -1,0 +1,36 @@
+statement error (22023)
+SELECT split_part('a,b,c', ',', 0);
+
+
+statement error (22023)
+SELECT split_part('', ',', 0);
+
+
+statement error (22023)
+SELECT split_part('a,b,c', '', 0);
+
+
+statement ok
+CREATE TABLE split_positions (id INT, s TEXT, p INT);
+
+
+statement ok
+INSERT INTO split_positions VALUES (1, 'a,b,c', 1), (2, 'a,b,c', -1), (3, 'a,b,c', 4), (4, NULL, 0), (5, 'a,b,c', NULL);
+
+
+query
+SELECT id, split_part(s, ',', p) AS part FROM split_positions ORDER BY id;
+----
+id	part
+1	a
+2	c
+3	(empty)
+4	NULL
+5	NULL
+
+statement ok
+INSERT INTO split_positions VALUES (6, 'a,b,c', 0);
+
+
+statement error (22023)
+SELECT id, split_part(s, ',', p) FROM split_positions;

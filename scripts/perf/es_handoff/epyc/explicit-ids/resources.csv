@@ -1,0 +1,7 @@
+size,metric,pairs,before,after,paired_pct
+groupgen,cpu_ms,18,676.586,695.707,-0.23
+groupgen,wait_ms,18,34.66,58.57,37.36
+rotated,cpu_ms,18,1869.958,1893.319,-0.45
+rotated,wait_ms,18,301.327,284.057,0.81
+random500,cpu_ms,18,1692.984,1711.213,0.08
+random500,wait_ms,18,129.894,137.535,9.18

@@ -15,7 +15,19 @@ builds = ['fields',tag]
 names = ['single', 'cycle','present','missing','partial','replace','conflict','groupgen',
          'feeder','g500','mix500','spaced','rotated','random500','mix16k','2.7m','19m',
          '96m','e256','tiny64k','tiny8m']
-if phase == 'equalcheck':
+if phase == 'explicitprofile':
+    names = ['feeder', 'spaced', 'e256']
+elif phase == 'singleprofile':
+    names = ['random500', '2.7m']
+elif phase == 'groupedprofile':
+    names = ['groupgen', 'rotated']
+elif phase == 'boundscheck':
+    names = ['e256', 'mix16k', '19m', '96m']
+    builds = ['fields', 'sourceview', tag]
+elif phase == 'cost':
+    names = ['feeder', 'spaced', 'e256', 'mix500', 'random500', '2.7m', 'g500', 'cycle']
+    builds = ['fields', 'hitbound', tag]
+elif phase == 'equalcheck':
     names = ['random500', 'feeder', 'cycle', 'mix500', 'mix16k', 'tiny64k', 'g500']
     builds = ['jsonmagic', 'twin', tag]
 elif phase == 'enumnames':
@@ -68,7 +80,7 @@ rng = random.Random(3951 + (0 if phase == series else int(series[-1])))
 if phase in ('idsa', 'idsb'):
     rng = random.Random(3952 if phase == 'idsa' else 3953)
     rng.shuffle(orders)
-for block in range(2 if profile else 6):
+for block in range(4 if phase in ('explicitprofile', 'groupedprofile') else 2 if profile else 6):
     indices = list(range(len(names)))
     rng.shuffle(indices)
     for idx in indices:
@@ -97,8 +109,9 @@ for block in range(2 if profile else 6):
         if profile:
             opts['profile'] = 'short'
         for build in orders[(block+idx)%len(orders)]:
-            compaction = 'off' if phase == 'control' else 'default'
-            cases.run(tag+series,build,size,compaction,'keep',block,**opts)
+            compaction = 'off' if phase == 'control' or (phase == 'singleprofile' and size == '2.7m') else 'default'
+            mode = 'solo' if phase == 'singleprofile' and size == 'random500' else 'keep'
+            cases.run(tag+series,build,size,compaction,mode,block,**opts)
 if not profile:
     results.http(tag+series, builds, names)
 if phase == 'control':

@@ -1,0 +1,2 @@
+size,base,trial,median,wins,low,high,cycles,instructions,base_n,base_p99_ms,base_docs_s,base_wall_ms,base_segments,base_wait_ms,base_cpu_ms,base_idle_min,base_idle_max,base_cycles,base_instructions,trial_n,trial_p99_ms,trial_docs_s,trial_wall_ms,trial_segments,trial_wait_ms,trial_cpu_ms,trial_idle_min,trial_idle_max,trial_cycles,trial_instructions
+random500,fields,nearest,-0.21,2,-5.02,7.69,0.97,1.63,3072,3.615,329942.745,775.894,0.0,45.936,1395.843,99.38,99.91,22134.259,55940.853,3072,3.622,330282.872,775.093,0.0,25.984,1447.968,99.64,99.91,22301.74,56834.404

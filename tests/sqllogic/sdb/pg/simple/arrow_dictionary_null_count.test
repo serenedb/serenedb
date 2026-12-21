@@ -53,3 +53,84 @@ TO '${__TEST_DIR__}/no_bitmap.arrow' (FORMAT blob);
 
 statement error Arrow IPC: a field with nulls has no validity bitmap
 SELECT list(k) AS k FROM read_arrow('${__TEST_DIR__}/no_bitmap.arrow');
+
+
+# A stream of the plain column k, 16 rows: the null count 2 and a bitmap that clears the second and the sixth row
+statement count 1
+COPY (SELECT decode(
+  'ffffffff8800000014000000000000000c0018000600050008000c000c0000000001040018000000000000000000000000000000080008000000040008000000' ||
+  '0400000001000000140000001000140010000f000e00080000000400100000002c00000014000000000002011800000008000c00080007000800000000000001' ||
+  '20000000010000006b00000000000000ffffffff8800000014000000000000000c0016000600050008000c000c00000000030400180000004800000000000000' ||
+  '00000a0018000c00080004000a0000002c0000001000000010000000000000000000000001000000100000000000000002000000000000000000000002000000' ||
+  '0000000000000000020000000000000008000000000000004000000000000000ddff000000000000000000000000000002000000030000000400000000000000' ||
+  '060000000700000008000000090000000a0000000b0000000c0000000d0000000e0000000f000000ffffffff00000000', 'hex'))
+TO '${__TEST_DIR__}/plain.arrows' (FORMAT blob);
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/plain.arrows');
+----
+n
+16
+
+
+# Byte 265 is the length of the bitmap, which takes 2 bytes
+statement count 1
+COPY (SELECT overlay(content placing '\x01'::bytea from 265) FROM read_blob('${__TEST_DIR__}/plain.arrows'))
+TO '${__TEST_DIR__}/short_bitmap.arrows' (FORMAT blob);
+
+
+statement error Arrow IPC: a validity bitmap is smaller than its field
+SELECT sum(k) AS total FROM read_arrow('${__TEST_DIR__}/short_bitmap.arrows');
+
+
+statement error Arrow IPC: a record batch claims more rows than its buffers hold
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/short_bitmap.arrows');
+
+
+# Byte 241 is the null count: with 0 neither the values nor the count of the rows need the bitmap
+statement count 1
+COPY (SELECT overlay(content placing '\x00'::bytea from 241) FROM read_blob('${__TEST_DIR__}/short_bitmap.arrows'))
+TO '${__TEST_DIR__}/unused_short_bitmap.arrows' (FORMAT blob);
+
+
+query
+SELECT count(k) AS n, sum(k) AS total FROM read_arrow('${__TEST_DIR__}/unused_short_bitmap.arrows');
+----
+n	total
+16	114
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/unused_short_bitmap.arrows');
+----
+n
+16
+
+
+# A count needs only the lengths, so it also counts nulls that have no bitmap, whose values fail to read, and a union, which never has one
+statement count 1
+COPY (SELECT overlay(content placing '\x00'::bytea from 265) FROM read_blob('${__TEST_DIR__}/plain.arrows'))
+TO '${__TEST_DIR__}/nulls_without_bitmap.arrows' (FORMAT blob);
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/nulls_without_bitmap.arrows');
+----
+n
+16
+
+
+statement error Arrow IPC: a field with nulls has no validity bitmap
+SELECT sum(k) AS total FROM read_arrow('${__TEST_DIR__}/nulls_without_bitmap.arrows');
+
+
+statement count 3
+COPY (SELECT union_value(a := i) AS u FROM range(3) t(i)) TO '${__TEST_DIR__}/union.arrows' (FORMAT arrows);
+
+
+query
+SELECT count(*) AS n FROM read_arrow('${__TEST_DIR__}/union.arrows');
+----
+n
+3

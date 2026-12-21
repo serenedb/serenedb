@@ -1544,7 +1544,7 @@ int64_t ArrowIpcDecoder::CountedLength(const ArrowIpcMessage &message, const Arr
 		}
 	};
 	const idx_t first = HasValidity(field.layout) ? 1 : 0;
-	if (first && buffer_size(0) > 0 && buffer_size(0) < BitmapBytes(length)) {
+	if (first && node.null_count != 0 && buffer_size(0) > 0 && buffer_size(0) < BitmapBytes(length)) {
 		ThrowIpc("a record batch claims more rows than its buffers hold");
 	}
 	switch (field.layout) {

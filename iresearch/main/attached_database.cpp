@@ -146,6 +146,7 @@ AttachedDatabase::AttachedDatabase(DatabaseInstance &db, Catalog &catalog_p, Sto
 
 AttachedDatabase::~AttachedDatabase() {
 	Close();
+	delete csv_rejects.load(std::memory_order_relaxed);
 }
 
 bool AttachedDatabase::IsSystem() const {
@@ -154,7 +155,16 @@ bool AttachedDatabase::IsSystem() const {
 
 CSVRejectsTables &AttachedDatabase::GetCSVRejectsTables() {
 	D_ASSERT(IsTemporary());
-	return *csv_rejects.Get([] { return std::make_unique<CSVRejectsTables>(); });
+	auto *tables = csv_rejects.load(std::memory_order_acquire);
+	if (tables) {
+		return *tables;
+	}
+	auto created = std::make_unique<CSVRejectsTables>();
+	if (csv_rejects.compare_exchange_strong(tables, created.get(), std::memory_order_acq_rel,
+	                                        std::memory_order_acquire)) {
+		return *created.release();
+	}
+	return *tables;
 }
 
 bool AttachedDatabase::IsTemporary() const {

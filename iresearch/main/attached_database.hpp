@@ -14,7 +14,6 @@
 #include "iresearch/catalog/catalog_entry.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/main/valid_checker.hpp"
-#include "iresearch/utils/lazy.hpp"
 
 namespace duckdb {
 class Catalog;
@@ -185,9 +184,10 @@ private:
 	optional_idx foreign_server;
 	bool ephemeral = false;
 	bool is_initial_database = false;
+	bool closing ABSL_GUARDED_BY(pin_lock) = false;
 	absl::Mutex pin_lock;
 	idx_t pins ABSL_GUARDED_BY(pin_lock) = 0;
-	bool closing ABSL_GUARDED_BY(pin_lock) = false;
+	std::atomic<CSVRejectsTables *> csv_rejects = nullptr;
 	irs::containers::NodeHashMap<std::string, Value> attach_options;
 	std::optional<std::string> original_path;
 	//! Deleter binding (from ATTACH/CONNECT TO EXTERNAL RESOURCE): moved out via ExtractDeleter on detach.
@@ -198,7 +198,6 @@ private:
 	//! Registered resource this attachment borrows without owning; see AttachOptions.
 	std::string borrowed_resource_name;
 	std::shared_ptr<AttachedDatabase> replaced;
-	irs::Lazy<std::unique_ptr<CSVRejectsTables>> csv_rejects;
 
 private:
 	//! Clean any (shared) resources held by the database.

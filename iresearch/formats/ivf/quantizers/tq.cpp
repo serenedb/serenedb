@@ -19,13 +19,13 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/algorithm/container.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <cmath>
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <numbers>
 #include <optional>
-#include <pcg_random.hpp>
 
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/formats/ivf/random.hpp"
@@ -156,7 +156,7 @@ class TurboQuantRotation {
     if (std::has_single_bit(rd)) {
       return;
     }
-    pcg32 rng{static_cast<uint64_t>(seed)};
+    absl::random_internal::pcg32_oneseq_engine rng{static_cast<uint64_t>(seed)};
     for (auto& round : _rounds) {
       round.perm.resize(rd);
       absl::c_iota(round.perm, uint32_t{0});

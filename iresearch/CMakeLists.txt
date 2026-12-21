@@ -38,7 +38,6 @@ target_include_directories(
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
         ${CMAKE_SOURCE_DIR}/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
-        ${CMAKE_SOURCE_DIR}/third_party/pcg
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
         ${CMAKE_SOURCE_DIR}/third_party/ska_sort
         ${CMAKE_SOURCE_DIR}/third_party/tdigest
@@ -116,7 +115,6 @@ target_link_libraries(
         boost_boost
         simdjson
         simdutf
-        pcg
         re2
         roaring::roaring
         duckdb_static

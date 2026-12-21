@@ -20,10 +20,10 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/random/distributions.h>
+#include <absl/random/internal/pcg_engine.h>
 
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
-#include <pcg_random.hpp>
 
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/formats/ivf/quantizers/common.hpp"
@@ -583,8 +583,8 @@ float LaneSum(const float* v, size_t n) noexcept {
   return ((a[0] + a[1]) + (a[2] + a[3])) + ((a[4] + a[5]) + (a[6] + a[7]));
 }
 
-void InitSpread(const float* x, size_t n, uint32_t dsub, uint32_t k, pcg32& rng,
-                float* cent) {
+void InitSpread(const float* x, size_t n, uint32_t dsub, uint32_t k,
+                absl::random_internal::pcg32_oneseq_engine& rng, float* cent) {
   constexpr size_t kBlock = 256;
   const size_t blocks = (n + kBlock - 1) / kBlock;
   std::vector<float> xt(n * dsub);
@@ -650,7 +650,7 @@ void TrainSubspace(const float* x, size_t n, uint32_t dsub, uint32_t k,
     TrainLine(x, n, k, niter, cent);
     return;
   }
-  pcg32 rng{seed};
+  absl::random_internal::pcg32_oneseq_engine rng{seed};
   InitSpread(x, n, dsub, k, rng, cent);
   SDB_ASSERT(k == kPq8Ksub);
   std::vector<float> cent_t(size_t{k} * dsub);

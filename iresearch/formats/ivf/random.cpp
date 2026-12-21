@@ -68,7 +68,7 @@ void RandomNormal(std::span<float> out, int64_t seed) {
 }
 
 void RandomSigns(std::span<float> out, int64_t seed) {
-  pcg32 rng{static_cast<uint64_t>(seed)};
+  absl::random_internal::pcg32_oneseq_engine rng{static_cast<uint64_t>(seed)};
   for (size_t i = 0; i < out.size();) {
     const uint32_t bits = rng();
     for (uint32_t b = 0; b < 32 && i < out.size(); ++b, ++i) {

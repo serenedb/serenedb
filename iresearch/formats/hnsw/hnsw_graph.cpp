@@ -241,7 +241,8 @@ HnswGraph HnswGraph::DeserializePacked(duckdb::InputFileReader& in,
   return g;
 }
 
-uint32_t HnswRandomLevel(pcg32& rng, uint32_t m) noexcept {
+uint32_t HnswRandomLevel(absl::random_internal::pcg32_oneseq_engine& rng,
+                         uint32_t m) noexcept {
   const double u =
     absl::Uniform<double>(absl::IntervalOpenClosed, rng, 0.0, 1.0);
   const double factor = 1.0 / std::log(static_cast<double>(std::max(m, 2U)));

@@ -92,7 +92,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`
-* [PCG](https://www.pcg-random.org): `third_party/pcg/LICENSE`
 * [shapelib](https://github.com/OSGeo/shapelib): `third_party/shapelib/LICENSE-MIT`
 * [vergesort](https://github.com/Morwenn/vergesort): `third_party/vergesort/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`

@@ -432,13 +432,6 @@
       "paths": ["third_party/openssl", "third_party/openssl-cmake"]
     },
     {
-      "name": "PCG",
-      "url": "https://www.pcg-random.org",
-      "license": "MIT",
-      "files": ["third_party/pcg/LICENSE"],
-      "paths": ["third_party/pcg"]
-    },
-    {
       "name": "pdqsort",
       "url": "https://github.com/orlp/pdqsort",
       "license": "Zlib",

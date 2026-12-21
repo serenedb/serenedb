@@ -20,8 +20,9 @@
 
 #pragma once
 
+#include <absl/random/internal/pcg_engine.h>
+
 #include <cstdint>
-#include <pcg_random.hpp>
 #include <span>
 
 namespace irs {
@@ -37,15 +38,17 @@ class VectorRandom {
   }
 
   float Float() {
-    return static_cast<float>(_rng()) / static_cast<float>(pcg32::max());
+    return static_cast<float>(_rng()) /
+           static_cast<float>(decltype(_rng)::max());
   }
 
   double Double() {
-    return static_cast<double>(_rng()) / static_cast<double>(pcg32::max());
+    return static_cast<double>(_rng()) /
+           static_cast<double>(decltype(_rng)::max());
   }
 
  private:
-  pcg32 _rng;
+  absl::random_internal::pcg32_oneseq_engine _rng;
 };
 
 void RandomPermutation(std::span<int32_t> perm, int64_t seed);

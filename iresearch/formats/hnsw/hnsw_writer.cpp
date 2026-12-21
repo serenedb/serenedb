@@ -656,7 +656,7 @@ std::vector<uint32_t> SeedGraph(HnswGraphWriter& graph,
   const auto rows = valid.size();
   graph.Reset(rows, m);
 
-  pcg32 rng{seed};
+  absl::random_internal::pcg32_oneseq_engine rng{seed};
   for (size_t i = 0; i < rows; ++i) {
     if (valid[i] != 0) {
       graph.SetLevel(static_cast<uint32_t>(i), HnswRandomLevel(rng, m));
@@ -746,7 +746,7 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   }
 
   graph.Reset(rows, m);
-  pcg32 rng{seed};
+  absl::random_internal::pcg32_oneseq_engine rng{seed};
   for (size_t r = 0; r < src_rows; ++r) {
     if (remap[r] != kHnswInvalidNode &&
         src_graph.LevelOf(static_cast<uint32_t>(r)) != 0) {

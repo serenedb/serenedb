@@ -212,3 +212,16 @@ id
 3
 4
 5
+
+# The same negation in a prepared statement, whose condition is built when it
+# runs.
+statement ok
+PREPARE iac_full_not AS
+SELECT id FROM iac_full_idx WHERE NOT (tags @@ $1::TSQUERY) ORDER BY id;
+
+query
+EXECUTE iac_full_not('x');
+----
+id
+3
+4

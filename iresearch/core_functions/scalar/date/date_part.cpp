@@ -1547,7 +1547,7 @@ double DatePart::EpochOperator::Operation(dtime_ns_t input) {
 
 template <>
 double DatePart::EpochOperator::Operation(dtime_tz_t input) {
-	return DatePart::EpochOperator::Operation<dtime_t, double>(input.time());
+	return double(input.time().value - input.offset() * Interval::MICROS_PER_SEC) / double(Interval::MICROS_PER_SEC);
 }
 
 template <>
@@ -1557,6 +1557,16 @@ std::unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<dti
 	result.CopyValidity(input.child_stats[0]);
 	NumericStats::SetMin(result, Value::DOUBLE(0));
 	NumericStats::SetMax(result, Value::DOUBLE(Interval::SECS_PER_DAY));
+	return result.ToUnique();
+}
+
+template <>
+std::unique_ptr<BaseStatistics> DatePart::EpochOperator::PropagateStatistics<dtime_tz_t>(ClientContext &context,
+                                                                                    FunctionStatisticsInput &input) {
+	auto result = NumericStats::CreateEmpty(LogicalType::DOUBLE);
+	result.CopyValidity(input.child_stats[0]);
+	NumericStats::SetMin(result, Value::DOUBLE(-dtime_tz_t::MAX_OFFSET));
+	NumericStats::SetMax(result, Value::DOUBLE(Interval::SECS_PER_DAY - dtime_tz_t::MIN_OFFSET));
 	return result.ToUnique();
 }
 

@@ -242,6 +242,27 @@ ORDER BY 1;
 NULL	NULL
 
 # Miscellaneous parts
+# serened's epoch counts the seconds from midnight UTC, as PostgreSQL's does
+skipif duckdb
+query
+SELECT d, DATE_PART(['epoch', 'second', 'timezone', 'timezone_hour', 'timezone_minute'], d) AS parts
+FROM timetzs
+ORDER BY 1;
+----
+00:00:00+15:59	(-57540,0,57540,15,59)
+00:00:00+15:58	(-57480,0,57480,15,58)
+02:30:00+12	(-34200,0,43200,12,0)
+02:30:00+04:30:45	(-7245,0,16245,4,30)
+02:30:00+04:30	(-7200,0,16200,4,30)
+02:30:00+04	(-5400,0,14400,4,0)
+02:30:00+00	(9000,0,0,0,0)
+02:30:00-12	(52200,0,-43200,-12,0)
+16:15:03.123456+00	(58503.123456,3,0,0,0)
+24:00:00-15:58	(143880,0,-57480,-15,-58)
+24:00:00-15:59	(143940,0,-57540,-15,-59)
+NULL	NULL
+
+onlyif duckdb
 query
 SELECT d, DATE_PART(['epoch', 'second', 'timezone', 'timezone_hour', 'timezone_minute'], d) AS parts
 FROM timetzs

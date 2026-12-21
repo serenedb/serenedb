@@ -33,7 +33,7 @@ A store binds to a table that already exists. Create the table with [`init_vecto
 SereneDBVectorStore.create_sync(engine, embedding_service, table_name, **kwargs)
 ```
 
-The synchronous factory. `engine`, `embedding_service` and `table_name` are positional; every remaining keyword is forwarded to [`AsyncSereneDBVectorStore.create()`](./async.md#create), so the full option set is available here.
+The synchronous factory. `engine`, `embedding_service` and `table_name` are positional; every remaining keyword is forwarded to [`AsyncSereneDBVectorStore.create()`](./async.md#create), so it takes the same options as [`create()`](#create).
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -54,6 +54,8 @@ The synchronous factory. `engine`, `embedding_service` and `table_name` are posi
 | `index_query_options` | `Optional[QueryOptions]` | `None` | Per-query index tuning: [`IVFQueryOptions`](./indexes.md#ivfqueryoptions) or [`HNSWQueryOptions`](./indexes.md#hnswqueryoptions), [matching the type of the index](./indexes.md#options-mismatch). |
 | `hybrid_search_config` | `Optional[HybridSearchConfig]` | `None` | Query-time fusion settings. The combined index must already exist — see [Hybrid Search](./hybrid-search.md). |
 | `metadata_index` | `Optional[MetadataIndexConfig]` | `None` | Which indexed metadata this store filters on. May be a subset of what the index covers. Declare each field with the type the index was built with, or the index does not answer filters on it. |
+
+**Ignoring metadata columns.** `ignore_metadata_columns` suits a table with many columns, where listing the ones to skip is shorter than listing the rest. Every other column, except the id, content, embedding and JSON metadata columns, is read into `Document.metadata`, written from the metadata key of the same name, and filtered on directly. The store never reads or writes an ignored column: a metadata key with its name goes to the JSON metadata column, like any other key without a column of its own. An empty list counts as not given, so it leaves the metadata columns empty rather than selecting every column.
 
 **Validation.** The factory queries `information_schema.columns` and fails fast if the table does not match:
 

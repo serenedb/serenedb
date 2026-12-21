@@ -30,15 +30,15 @@ uint8_t MatcherToken::ComputeClasses() const {
 	if (initial_number && text != ".") {
 		result |= MatcherTokenClass::NUMBER;
 	}
-	if ((text.front() == '"' && text.back() == '"') ||
-	    (!initial_number && Tokenizer::CharacterIsKeyword(text.front()))) {
-		result |= MatcherTokenClass::WORD;
-	}
 	if (text.front() == '\'' && text.back() == '\'') {
 		result |= MatcherTokenClass::SINGLE_QUOTED;
 	}
 	if (StringLiteralMatcher::IsStringLiteral(*this, GetSpecialStringInfo(text))) {
-		result |= MatcherTokenClass::STRING;
+		return result | MatcherTokenClass::STRING;
+	}
+	if ((text.front() == '"' && text.back() == '"') ||
+	    (!initial_number && Tokenizer::CharacterIsKeyword(text.front()))) {
+		result |= MatcherTokenClass::WORD;
 	}
 	return result;
 }

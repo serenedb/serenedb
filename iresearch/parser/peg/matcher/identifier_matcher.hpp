@@ -35,20 +35,11 @@ public:
 		return text.substr(1, text.size() - 2);
 	}
 
-	bool IsIdentifier(std::string_view text) const {
-		if (text.empty()) {
-			return false;
-		}
-		if (IsSingleQuoted(text) && SupportsStringLiteral()) {
+	bool IsIdentifier(const MatcherToken &token) const {
+		if (token.token_classes & MatcherTokenClass::WORD) {
 			return true;
 		}
-		if (IsQuoted(text)) {
-			return true;
-		}
-		if (Tokenizer::CharacterIsInitialNumber(text[0])) {
-			return false;
-		}
-		return Tokenizer::CharacterIsKeyword(text[0]);
+		return (token.token_classes & MatcherTokenClass::SINGLE_QUOTED) && SupportsStringLiteral();
 	}
 
 	MatcherResult MatchAtomic(MatchState &state) const override {
@@ -169,8 +160,7 @@ private:
 		if (!token) {
 			return false;
 		}
-		auto &token_text = token->text;
-		if (!IsAllowedKeyword(state.token_iterator) || !IsIdentifier(token_text)) {
+		if (!IsAllowedKeyword(state.token_iterator) || !IsIdentifier(*token)) {
 			return false;
 		}
 		state.token_iterator.Advance();
@@ -228,8 +218,7 @@ private:
 		if (!token) {
 			return false;
 		}
-		auto &token_text = token->text;
-		if (!IsIdentifier(token_text)) {
+		if (!IsIdentifier(*token)) {
 			return false;
 		}
 		state.token_iterator.Advance();

@@ -514,6 +514,51 @@ size_t KeyProbe::FirstMatchSorted(
   return keys.size();
 }
 
+KeyProbe::Sorted::Sorted(const KeyProbe& probe) : _probe{probe} {
+  if (!_probe._hots.empty()) {
+    return;
+  }
+  _cursors.reserve(probe._segments.size());
+  for (const auto& source : probe._segments) {
+    if (source.field->size()) {
+      _cursors.push_back({.next = source.field->min(),
+                          .last = source.field->max(),
+                          .source = &source,
+                          .terms = nullptr});
+    }
+  }
+}
+
+bool KeyProbe::Sorted::Exists(std::string_view key) {
+  if (!_probe._hots.empty()) {
+    return _probe.Exists(key);
+  }
+  const auto term = Bytes(key);
+  for (auto& cursor : _cursors) {
+    if (term < cursor.next || cursor.last < term) {
+      continue;
+    }
+    const auto& source = *cursor.source;
+    if (!cursor.terms) {
+      cursor.terms = source.field->iterator();
+    }
+    const auto result = cursor.terms->seek_ge(term);
+    cursor.next = cursor.terms->value();
+    if (result != irs::SeekResult::Found) {
+      continue;
+    }
+    bool found = false;
+    source.field->ReadDocs(cursor.terms->cookie(), [&](irs::doc_id_t doc) {
+      found = !source.masks.Contains(doc);
+      return !found;
+    });
+    if (found) {
+      return true;
+    }
+  }
+  return false;
+}
+
 bool KeyProbe::Exists(std::string_view key) const {
   bool found = false;
   ForEach(key, [&](const KeyHolder&) {

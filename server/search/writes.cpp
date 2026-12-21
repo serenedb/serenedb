@@ -273,6 +273,8 @@ struct Duplicate {
 };
 
 struct ArbitratedProbe {
+  using Sorted = ArbitratedProbe;
+
   const KeyProbe& existing;
   const KeyProbe& unseen;
   const ProposedKeys& proposed;
@@ -292,9 +294,10 @@ std::optional<Duplicate> FindDuplicateIn(
   std::span<const duckdb::string_t> keys, const Probe& existing,
   KeyRange range) {
   std::optional<Duplicate> found;
+  typename Probe::Sorted sorted{existing};
   size_t next = 0;
   const auto settle = [&](std::string_view key, size_t rows) {
-    if (rows > 1 || existing.Exists(key)) {
+    if (rows > 1 || sorted.Exists(key)) {
       found.emplace(Duplicate{.key = std::string{key}, .repeated = rows > 1});
       return false;
     }

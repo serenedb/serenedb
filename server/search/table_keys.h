@@ -105,6 +105,8 @@ struct KeyHolder {
 
 class KeyProbe {
  public:
+  class Sorted;
+
   struct Segment {
     uint64_t id = 0;
     irs::SegmentView sub;
@@ -148,6 +150,22 @@ class KeyProbe {
   irs::field_id _field;
   std::vector<Source> _segments;
   std::vector<Hot> _hots;
+};
+
+class KeyProbe::Sorted {
+ public:
+  explicit Sorted(const KeyProbe& probe);
+  bool Exists(std::string_view key);
+
+ private:
+  struct Cursor {
+    irs::bytes_view next;
+    irs::bytes_view last;
+    const Source* source;
+    irs::SeekTermIterator::ptr terms;
+  };
+  const KeyProbe& _probe;
+  std::vector<Cursor> _cursors;
 };
 
 struct KeyRange {

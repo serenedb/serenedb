@@ -264,3 +264,38 @@ count	min	max
 
 statement ok
 DROP TABLE kpr_gap;
+
+statement ok
+CREATE TABLE kpr_ordered (id INTEGER PRIMARY KEY);
+
+statement ok
+INSERT INTO kpr_ordered VALUES (0), (40), (4095), (5000), (9000);
+
+statement ok
+VACUUM (FLUSH_TABLE) kpr_ordered;
+
+statement ok
+DELETE FROM kpr_ordered WHERE id = 40;
+
+statement ok
+INSERT INTO kpr_ordered VALUES (4096), (2100);
+
+statement error
+INSERT INTO kpr_ordered SELECT 5000 - i FROM range(0, 5000) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_ordered_pkey"
+DETAIL: Key (id)=(2100) already exists.
+
+
+statement count 4996
+INSERT INTO kpr_ordered SELECT i FROM range(1, 5001) t(i)
+WHERE i NOT IN (2100, 4095, 4096, 5000);
+
+query
+SELECT count(*), count(DISTINCT id) AS unique_ids, min(id), max(id) FROM kpr_ordered;
+----
+count	unique_ids	min	max
+5002	5002	0	9000
+
+statement ok
+DROP TABLE kpr_ordered;

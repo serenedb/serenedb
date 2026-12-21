@@ -62,7 +62,7 @@ With fewer names than columns, the remaining columns keep the names from the que
 
 <SqlLogicTest id="reference/sql/statements/create-view/replace" />
 
-The new query must return the existing columns first, with the same names and types. It can add columns at the end. Anything else is an error:
+The new query must return the existing columns first, with the same names, in the same letter case, and the same types. It can add columns at the end. Anything else is an error:
 
 <SqlLogicTest id="reference/sql/statements/create-view/replace_error" />
 

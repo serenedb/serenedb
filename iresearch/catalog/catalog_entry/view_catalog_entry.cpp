@@ -108,10 +108,11 @@ std::unique_ptr<CatalogEntry> ViewCatalogEntry::AlterEntry(ClientContext &contex
 		if (definition.types.size() < columns->types.size()) {
 			throw BinderException("cannot drop columns from view");
 		}
+		const IdentifierEquality same_name {ParentCatalog().IsCaseSensitive()};
 		for (idx_t i = 0; i < columns->types.size(); i++) {
 			auto old_name = column_name(columns->names, aliases, i);
 			auto new_name = column_name(definition.names, definition.aliases, i);
-			if (!(old_name == new_name)) {
+			if (!same_name(old_name, new_name)) {
 				throw BinderException("cannot change name of view column \"%s\" to \"%s\"",
 				                      old_name.GetIdentifierName(), new_name.GetIdentifierName());
 			}

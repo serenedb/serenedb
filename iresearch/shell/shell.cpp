@@ -1748,22 +1748,24 @@ void ShellState::ResetOutput() {
 		CloseOutputFile(out);
 #ifndef SQLITE_NOHAVE_SYSTEM
 		if (doXdgOpen) {
-			const char *zXdgOpenCmd =
+			if (!safe_mode) {
+				const char *zXdgOpenCmd =
 #if defined(_WIN32)
-			    "start";
+				    "start";
 #elif defined(__APPLE__)
-			    "open";
+				    "open";
 #else
-			    "xdg-open";
+				    "xdg-open";
 #endif
-			auto zCmd = absl::StrCat(zXdgOpenCmd, " ", zTempFile);
-			if (system(zCmd.c_str())) {
-				Print(PrintOutput::STDERR, absl::StrCat("Failed: [", zCmd, "]\n"));
-			} else {
-				/* Give the start/open/xdg-open command some time to get
-				** going before we continue, and potentially delete the
-				** zTempFile data file out from under it */
-				Sleep(2000);
+				auto zCmd = absl::StrCat(zXdgOpenCmd, " ", zTempFile);
+				if (system(zCmd.c_str())) {
+					Print(PrintOutput::STDERR, absl::StrCat("Failed: [", zCmd, "]\n"));
+				} else {
+					/* Give the start/open/xdg-open command some time to get
+					** going before we continue, and potentially delete the
+					** zTempFile data file out from under it */
+					Sleep(2000);
+				}
 			}
 			PopOutputMode();
 			doXdgOpen = 0;
@@ -1910,6 +1912,9 @@ void ShellState::NewTempFile(const char *zSuffix) {
 
 MetadataResult ShellState::EnableSafeMode(ShellState &state, const std::vector<std::string> &args) {
 	state.safe_mode = true;
+	if (state.doXdgOpen) {
+		state.ResetOutput();
+	}
 	if (state.db) {
 		// db has been opened - disable external access
 		state.ExecuteQuery("SET enable_external_access=false");

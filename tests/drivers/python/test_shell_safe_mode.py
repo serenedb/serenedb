@@ -1,5 +1,6 @@
 # fmt: off
 
+import os
 import pytest
 import subprocess
 import sys
@@ -25,6 +26,27 @@ def test_safe_mode_dot_command(shell):
     )
     result = test.run()
     result.check_stderr('cannot be used in -safe mode')
+
+
+@pytest.mark.parametrize("command", [".once -x", ".once -e", ".output -e", ".excel"])
+def test_safe_mode_cancels_an_opener_set_before_it(shell, tmp_path, command):
+    marker = tmp_path / "opened"
+    openers = tmp_path / "bin"
+    openers.mkdir()
+    for name in ("xdg-open", "open"):
+        opener = openers / name
+        opener.write_text(f'#!/bin/sh\ntouch "{marker}"\n')
+        opener.chmod(0o755)
+    test = (
+        ShellTest(shell)
+        .env_var("PATH", f"{openers}{os.pathsep}{os.environ['PATH']}")
+        .statement(command)
+        .statement('.safe_mode')
+        .statement('SELECT 42 AS answer')
+    )
+    result = test.run()
+    result.check_stdout('42')
+    assert not marker.exists()
 
 def test_safe_mode_database_basic(shell):
     test = (

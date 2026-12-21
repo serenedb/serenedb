@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
@@ -12,6 +9,7 @@ select *
 from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true)
 order by id
 ----
+id	category	amount
 1	alpha	10
 2	beta	20
 3	alpha	NULL
@@ -23,6 +21,7 @@ select id, amount
 from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true)
 where category = 'beta'
 ----
+id	amount
 2	20
 
 # Embedded V1 manifests have the V1 defaults normally supplied by a manifest list.
@@ -31,6 +30,7 @@ select distinct content, data_sequence_number, file_sequence_number
 from iceberg_metadata('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1', allow_moved_paths = true)
 order by all
 ----
+content	data_sequence_number	file_sequence_number
 DATA	0	0
 
 # V1 partition fields don't need a field-id: readers assign 1000, 1001, ... by position in each spec.
@@ -40,6 +40,7 @@ select *
 from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1/metadata/no-partition-field-ids.metadata.json', allow_moved_paths = true)
 order by id
 ----
+id	category	amount
 1	alpha	10
 2	beta	20
 3	alpha	NULL
@@ -50,6 +51,7 @@ from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_d
 where category = 'alpha'
 order by id
 ----
+id	amount
 1	10
 3	NULL
 
@@ -58,6 +60,7 @@ select id, amount
 from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1/metadata/no-partition-field-ids.metadata.json', allow_moved_paths = true)
 where category = 'beta'
 ----
+id	amount
 2	20
 
 # The same when the partition field is in the partition-specs list
@@ -67,5 +70,6 @@ from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_d
 where category = 'alpha'
 order by id
 ----
+id	amount
 1	10
 3	NULL

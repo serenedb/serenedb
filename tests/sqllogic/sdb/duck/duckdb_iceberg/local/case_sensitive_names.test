@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
@@ -8,6 +5,7 @@ control substitution on
 query
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json', allow_moved_paths = true) order by all;
 ----
+user_id	uSeR_Id:1
 1	user_1
 2	user_2
 3	user_3
@@ -15,6 +13,7 @@ select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/cas
 query
 select "uSeR_Id:1" from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json', allow_moved_paths = true) order by all;
 ----
+uSeR_Id:1
 user_1
 user_2
 user_3
@@ -22,6 +21,7 @@ user_3
 query
 select column_name from (describe from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/case_sensitive_names/default.db/case_sensitive_names/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json', allow_moved_paths = true)) order by all;
 ----
+column_name
 uSeR_Id:1
 user_id
 
@@ -34,6 +34,7 @@ cp "$root/metadata/00001-a7a3a44c-4aac-4619-bebd-11be37b27351.metadata.json" "$_
 query
 SELECT user_id, "uSeR_Id:1" FROM iceberg_scan('${__TEST_DIR__}/pinned.metadata.json', allow_moved_paths = true) ORDER BY user_id;
 ----
+user_id	uSeR_Id:1
 1	user_1
 2	user_2
 3	user_3

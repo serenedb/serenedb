@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
@@ -18,6 +15,7 @@ control substitution on
 query
 SELECT part, key, val FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_delete_cross_partition/warehouse/ns/t/metadata/vfinal.metadata.json', allow_moved_paths = true) ORDER BY part, key;
 ----
+part	key	val
 0	999	p0-k999
 1	100	p1-k100
 1	888	p1-k888

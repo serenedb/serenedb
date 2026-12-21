@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/container/inlined_vector.h>
+
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/types/vector.hpp>
@@ -79,9 +81,15 @@ class ConstraintKeyEncoder {
                                std::span<const ColumnId> column_ids);
 
  private:
+  struct Slot {
+    duckdb::idx_t index = 0;
+    ColumnId column = 0;
+  };
+
   struct Prepared {
     explicit Prepared(duckdb::ClientContext& context) : executor{context} {}
 
+    absl::InlinedVector<Slot, 4> slots;
     std::vector<std::unique_ptr<duckdb::Expression>> parts;
     duckdb::ExpressionExecutor executor;
     duckdb::DataChunk input;

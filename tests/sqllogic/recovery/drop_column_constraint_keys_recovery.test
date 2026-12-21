@@ -72,6 +72,26 @@ CHECKPOINT;
 
 connection recovered
 statement ok
+CREATE TABLE last_columns (x INT, email TEXT, k INT PRIMARY KEY);
+
+connection recovered
+statement ok
+CREATE UNIQUE INDEX last_columns_email ON last_columns (lower(email));
+
+connection recovered
+statement count 1
+INSERT INTO last_columns VALUES (0, 'Ann', 1);
+
+connection recovered
+statement ok
+ALTER TABLE last_columns DROP COLUMN x;
+
+connection recovered
+statement count 1
+INSERT INTO last_columns VALUES ('Bob', 2);
+
+connection recovered
+statement ok
 SET sdb_faults = 'crash_on_packet';
 
 connection recovered
@@ -97,3 +117,39 @@ DETAIL: Key (k)=(2) already exists.
 connection restarted
 statement count 1
 INSERT INTO last_key VALUES (3);
+
+connection restarted
+query
+SELECT email, k FROM last_columns ORDER BY k;
+----
+email	k
+Ann	1
+Bob	2
+
+connection restarted
+statement error
+INSERT INTO last_columns VALUES ('ANN', 3);
+----
+db error: ERROR: duplicate key value violates unique constraint "last_columns_email"
+DETAIL: Key (lower(email))=(ann) already exists.
+
+
+connection restarted
+statement error
+INSERT INTO last_columns VALUES ('BOB', 3);
+----
+db error: ERROR: duplicate key value violates unique constraint "last_columns_email"
+DETAIL: Key (lower(email))=(bob) already exists.
+
+
+connection restarted
+statement error
+INSERT INTO last_columns VALUES ('Cid', 2);
+----
+db error: ERROR: duplicate key value violates unique constraint "last_columns_pkey"
+DETAIL: Key (k)=(2) already exists.
+
+
+connection restarted
+statement count 1
+INSERT INTO last_columns VALUES ('Cid', 3);

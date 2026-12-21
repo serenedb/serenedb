@@ -110,16 +110,24 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
   std::vector<duckdb::LogicalType> types;
   irs::containers::ReserveMore(prepared.parts, parts);
   types.reserve(parts);
+  const auto bind = [&](ColumnId column) {
+    const auto index = static_cast<duckdb::idx_t>(
+      absl::c_find(column_ids, column) - column_ids.begin());
+    SDB_ASSERT(index < column_ids.size());
+    prepared.slots.push_back({.index = index, .column = column});
+    return index;
+  };
+  for (const auto& read : ExpressionReads()) {
+    bind(read.column);
+  }
   for (size_t i = 0; i != parts; ++i) {
     std::unique_ptr<duckdb::Expression> part;
     if (i < _expressions.size() && _expressions[i]) {
       part = ResolveOverChunk(*_expressions[i], chunk, _table_id, column_ids);
     } else {
-      const auto slot =
-        absl::c_find(column_ids, _key.columns[i]) - column_ids.begin();
-      SDB_ASSERT(static_cast<size_t>(slot) < column_ids.size());
+      const auto index = bind(_key.columns[i]);
       part = std::make_unique<duckdb::BoundReferenceExpression>(
-        chunk.data[slot].GetType(), static_cast<duckdb::idx_t>(slot));
+        chunk.data[index].GetType(), index);
     }
     if (!_key.types.empty() && part->GetReturnType() != _key.types[i]) {
       part = duckdb::BoundCastExpression::AddDefaultCastToType(std::move(part),
@@ -145,7 +153,11 @@ void ConstraintKeyEncoder::Prepare(const duckdb::DataChunk& chunk,
 
 const duckdb::Vector& ConstraintKeyEncoder::Encode(
   duckdb::DataChunk& chunk, std::span<const ColumnId> column_ids) {
-  if (!_prepared) {
+  const auto in_place = [&](const Slot& slot) {
+    return slot.index < column_ids.size() &&
+           column_ids[slot.index] == slot.column;
+  };
+  if (!_prepared || !absl::c_all_of(_prepared->slots, in_place)) {
     Prepare(chunk, column_ids);
   }
   auto& prepared = *_prepared;

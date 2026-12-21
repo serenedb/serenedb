@@ -55,8 +55,16 @@ SET extra_http_headers = MAP {'User-Agent': 'client-test', 'X-Private': 'hidden'
 statement ok
 COPY (SELECT 42 AS i) TO 's3://test-bucket-public/${__DATABASE__}/agent.csv' (HEADER);
 
+query
+SELECT DISTINCT request.headers['User-Agent'] FROM sdb_logs_parsed('HTTP');
+----
+client-test
+
 statement ok
 CALL truncate_sdb_logs();
+
+statement ok
+SET extra_http_headers = MAP {'user-agent': 'client-test', 'X-Private': 'hidden'};
 
 query
 SELECT i FROM 'http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/agent.csv';

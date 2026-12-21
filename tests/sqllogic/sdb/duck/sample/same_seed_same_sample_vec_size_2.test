@@ -1,0 +1,39 @@
+control substitution on
+
+# SYSTEM draws once per input chunk. Two-row Arrow batches preserve the
+# original chunk boundaries on a server built with larger vectors.
+statement ok
+SET threads = 1;
+
+statement ok
+CREATE OR REPLACE TABLE test AS SELECT UNNEST(RANGE(100000)) AS x;
+
+query
+WITH batches AS (
+    COPY (SELECT x FROM test ORDER BY x) TO '${__TEST_DIR__}/sample.arrow'
+        (FORMAT ARROW, CHUNK_SIZE 2, RETURN_STATS)
+)
+SELECT count AS rows_written, extra_info['record_batch_count']::BIGINT AS batches FROM batches;
+----
+rows_written	batches
+100000	50000
+
+loop i 0 20
+
+query
+SELECT count(*) AS sampled, min(x) AS first_x FROM read_arrow('${__TEST_DIR__}/sample.arrow') TABLESAMPLE SYSTEM (25 PERCENT) REPEATABLE (42);
+----
+sampled	first_x
+24952	12
+
+endloop
+
+loop i 0 20
+
+query
+SELECT count(*) AS sampled, min(x) AS first_x FROM read_arrow('${__TEST_DIR__}/sample.arrow') TABLESAMPLE BERNOULLI (25 PERCENT) REPEATABLE (42);
+----
+sampled	first_x
+24903	6
+
+endloop

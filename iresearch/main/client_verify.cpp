@@ -13,16 +13,34 @@
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/types/uuid.hpp"
+#include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/parameter_expression.hpp"
 #include "iresearch/parser/parsed_expression_iterator.hpp"
 #include "iresearch/parser/statement/execute_statement.hpp"
 #include "iresearch/parser/statement/prepare_statement.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
+namespace {
+
+//! The offset of a MATCH_RECOGNIZE navigation (FIRST, LAST, PREV or NEXT), which must stay a constant
+std::unique_ptr<ParsedExpression> *MatchRecognizeNavigationOffset(FunctionExpression &function) {
+	if (function.GetArguments().size() != 2 || function.GetQualifiedName().Path().size() > 1) {
+		return nullptr;
+	}
+	const auto &name = function.FunctionName().GetIdentifierName();
+	if (!absl::EqualsIgnoreCase(name, "first") && !absl::EqualsIgnoreCase(name, "last") &&
+	    !absl::EqualsIgnoreCase(name, "prev") && !absl::EqualsIgnoreCase(name, "next")) {
+		return nullptr;
+	}
+	return &function.GetArgumentsMutable()[1].GetExpressionMutable();
+}
+
+} // namespace
 
 struct PreparedStatementVerification {
 	PreparedStatementVerification() {
@@ -65,8 +83,15 @@ void PreparedStatementVerification::ConvertConstants(std::unique_ptr<ParsedExpre
 		expr = std::move(parameter);
 		return;
 	}
-	ParsedExpressionIterator::EnumerateChildren(*expr,
-	                                            [&](std::unique_ptr<ParsedExpression> &child) { ConvertConstants(child); });
+	std::unique_ptr<ParsedExpression> *constant_child = nullptr;
+	if (expr->GetExpressionClass() == ExpressionClass::FUNCTION) {
+		constant_child = MatchRecognizeNavigationOffset(expr->Cast<FunctionExpression>());
+	}
+	ParsedExpressionIterator::EnumerateChildren(*expr, [&](std::unique_ptr<ParsedExpression> &child) {
+		if (&child != constant_child) {
+			ConvertConstants(child);
+		}
+	});
 }
 
 //! Swap in a statement produced by verification, carrying over the source text of the statement the user

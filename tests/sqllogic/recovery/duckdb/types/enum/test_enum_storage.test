@@ -83,17 +83,18 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-# FIXME: dependencies between enums and tables are currently disabled
-mode skip unsupported
-# We cant drop mood and we verify the constraint is still there after reloading the database
-statement error Dependency
+# SereneDB names the column that prevents dropping the enum.
+statement error
 DROP TYPE mood;
+----
+db error: ERROR: cannot drop type mood because other objects depend on it
+DETAIL: column current_mood of table person depends on type mood
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
 
 query
 select * from person
 ----
 Moe	happy
-
-mode unskip
 
 endloop

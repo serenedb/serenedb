@@ -1,0 +1,20 @@
+# Run the Parquet reader on both engines that implement parquet_scan.
+control substitution on
+
+# description: Read afl-generated parquet files
+
+foreach i 1 2 6
+
+statement error Invalid dictionary page header \(num_values < 0\)
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/afl/${i}.parquet')
+
+endloop
+
+# Each malformed dictionary has its own file. Reading file 3 four times missed three cases.
+foreach i 3 4 5 7
+
+# These pages reference offsets beyond the dictionary.
+statement error Parquet file is likely corrupted, dictionary offset out of range
+select * from parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/afl/${i}.parquet')
+
+endloop

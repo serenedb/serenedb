@@ -248,38 +248,72 @@ ORDER BY 1;
 0
 123456
 
-# disabled due to the lack of CHAR() in DuckDB
-mode skip instable
+# The PostgreSQL regression suite supplies TEXT_TBL separately.
+statement ok
+CREATE TABLE TEXT_TBL(f1 text);
+
+statement ok
+INSERT INTO TEXT_TBL VALUES ('doh!'), ('hi de ho neighbor');
+
+# CHAR and VARCHAR keep trailing spaces here. Quote the results to make them visible.
 query
+SELECT quote_literal(three) FROM (
 SELECT CAST(f1 AS char(4)) AS three FROM VARCHAR_TBL
 UNION
 SELECT f1 FROM CHAR_TBL
-ORDER BY 1;
+ORDER BY 1
+) u;
 ----
+'a'
+'ab'
+'abcd'
+'abcd    '
 
 query
+SELECT quote_literal(three) FROM (
 SELECT f1 AS three FROM VARCHAR_TBL
 UNION
 SELECT CAST(f1 AS varchar) FROM CHAR_TBL
-ORDER BY 1;
+ORDER BY 1
+) u;
 ----
+'a'
+'ab'
+'abcd'
+'abcd    '
 
-query
+query rowsort
+SELECT quote_literal(eight) FROM (
 SELECT f1 AS eight FROM VARCHAR_TBL
 UNION ALL
-SELECT f1 FROM CHAR_TBL;
+SELECT f1 FROM CHAR_TBL
+) u;
 ----
+'a'
+'a'
+'ab'
+'ab'
+'abcd    '
+'abcd    '
+'abcd'
+'abcd'
 
 query
+SELECT quote_literal(five) FROM (
 SELECT f1 AS five FROM TEXT_TBL
 UNION
 SELECT f1 FROM VARCHAR_TBL
 UNION
 SELECT TRIM(TRAILING FROM f1) FROM CHAR_TBL
-ORDER BY 1;
+ORDER BY 1
+) u;
 ----
-
-mode unskip
+'a'
+'ab'
+'abcd'
+'abcd    '
+'doh!'
+'hi de ho neighbor'
 
 #--
 #-- INTERSECT and EXCEPT
@@ -439,8 +473,6 @@ query
 
 #-- In this syntax, ORDER BY/LIMIT apply to the result of the EXCEPT
 
-# Bug in DuckDB
-mode skip instable
 query
 SELECT q1,q2 FROM int8_tbl EXCEPT SELECT q2,q1 FROM int8_tbl
 ORDER BY q2,q1;
@@ -448,13 +480,22 @@ ORDER BY q2,q1;
 4567890123456789	-4567890123456789
 123	456
 
-# this should fail but currently does not
-statement error
+# ORDER BY can use aliases from either arm. Both q1 values occur in q2.
+query
 SELECT q1 FROM int8_tbl EXCEPT SELECT q2 FROM int8_tbl ORDER BY q2 LIMIT 1;
 ----
-<REGEX>:(.*SELECT locking clause is not supported.*|.*syntax error at or near "FOR".*)
 
-mode unskip
+query
+SELECT q1 FROM int8_tbl EXCEPT SELECT q2 FROM int8_tbl WHERE q2=456 ORDER BY q2 LIMIT 1;
+----
+123
+
+# An alias absent from both arms must still fail.
+statement error
+SELECT q1 FROM int8_tbl EXCEPT SELECT q2 FROM int8_tbl ORDER BY q3 LIMIT 1;
+----
+db error: ERROR: Could not ORDER BY column "q3": add the expression/function to every SELECT, or move the UNION into a FROM clause.
+
 
 query
 SELECT q1 FROM int8_tbl EXCEPT (((SELECT q2 FROM int8_tbl ORDER BY q2 LIMIT 1))) ORDER BY 1;

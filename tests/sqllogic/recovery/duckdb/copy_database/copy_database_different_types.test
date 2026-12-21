@@ -15,12 +15,8 @@ CREATE TABLE test(a INTEGER, b INTEGER, c VARCHAR(10));
 statement ok
 INSERT INTO test VALUES (42, 88, 'hello');
 
-# FIXME - (unique) indexes aren't copied currently
-mode skip instable
 statement ok
 CREATE UNIQUE INDEX i_unique ON test(a);
-
-mode unskip
 
 statement ok
 CREATE VIEW v1 AS FROM test;
@@ -74,12 +70,13 @@ SELECT * FROM v1;
 ----
 42	88	hello
 
-# FIXME - unique indexes aren't copied currently
-mode skip instable
-statement error xx
+# A duplicate must name the copied unique index, so a failed insert alone is insufficient.
+statement error
 INSERT INTO test VALUES (42, 88, 'hello');
+----
+db error: ERROR: duplicate key value violates unique constraint "i_unique"
+DETAIL: Key (a)=(42) already exists.
 
-mode unskip
 
 statement ok
 INSERT INTO test VALUES (43, 88, 'hello');

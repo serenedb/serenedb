@@ -224,7 +224,6 @@ PhysicalExport::CollectNotValidatedConstraints(const TypeCatalogEntry &type, con
 		    AlterEntryData(QualifiedName::FromCatalogSchema(target_catalog, type.ParentSchemaPath(), type.name),
 		                   OnEntryNotFound::THROW_EXCEPTION));
 		alter->constraint = constraint->Copy();
-		alter->constraint->oid = 0;
 		result.push_back(std::move(alter));
 	}
 	return result;

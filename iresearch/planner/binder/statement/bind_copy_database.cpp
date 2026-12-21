@@ -55,12 +55,7 @@ std::unique_ptr<LogicalOperator> Binder::BindCopyDatabaseSchema(Catalog &from_da
 			                       target_database_name);
 		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
 			auto &type_info = create_info->Cast<CreateTypeInfo>();
-			if (auto &domain_info = type_info.domain_info) {
-				PhysicalExport::RemoveNotValidatedConstraints(type_info);
-				for (auto &constraint : domain_info->constraints) {
-					constraint->oid = 0;
-				}
-			}
+			PhysicalExport::RemoveNotValidatedConstraints(type_info);
 			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
 		}
 		// re-root the entry (keeping its possibly nested schema path) in the target database

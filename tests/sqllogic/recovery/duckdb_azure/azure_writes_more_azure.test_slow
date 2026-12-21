@@ -1,6 +1,7 @@
 control substitution on
 
 # description: test azure extension writes
+# The recovery server isolates the Azure secret. SereneDB needs HEADER to preserve CSV column names.
 
 statement ok
 SET SESSION preserve_insertion_order = true;
@@ -11,7 +12,7 @@ CREATE SECRET s1 (
     CONNECTION_STRING '${AZURITE_CONNECTION_STRING}'
 );
 
-## Many small writes - 1k
+# One loop covers the same IDs from 0 to 999. Check distinct IDs because sums can hide duplicate writes.
 loop i 0 1000
 
 statement count 1
@@ -46,7 +47,7 @@ FROM 'az://writes/${__DATABASE__}/many/write-concurrent-*.csv';
 rows	ids	total
 10000	10000	49995000
 
-## Now go for some bigger files
+# The lineitem fixture lives in test resources outside the working directory.
 statement ok
 CREATE TABLE lineitem AS FROM '${TEST_RESOURCES}/duckdb_azure/data/l.parquet';
 

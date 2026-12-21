@@ -1,6 +1,8 @@
 control substitution on
 
 # description: test azure extension
+# The _azure fixture serves the private and public blobs through Azurite.
+# Both URI schemes must reject missing credentials before any private data can be read.
 
 foreach prefix azure:// az://
 
@@ -44,12 +46,14 @@ endloop
 statement ok
 SET azure_http_stats = true;
 
+# A global cache change gives each wire protocol a private server and keeps repeat scans comparable.
 statement ok
 SET GLOBAL enable_external_file_cache = false;
 
 statement ok
 SET explain_output_format = 'CLI';
 
+# Without cached file data, SUM needs one HEAD and two range GETs for the footer and order keys.
 loop i 0 2
 
 query
@@ -60,7 +64,7 @@ analyzed_plan	<REGEX>:.*Azure HTTP Stats.*in: 10\d[.]\d KiB.*#HEAD: 1 .*#GET: 2 
 
 endloop
 
-# Testing public blobs
+# COUNT needs only the public file's footer, so expect a single smaller GET after the HEAD.
 query
 SELECT count(*) AS rows FROM 'azure://testing-public/l.parquet';
 ----

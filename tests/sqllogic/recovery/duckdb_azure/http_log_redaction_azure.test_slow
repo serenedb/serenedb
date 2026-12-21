@@ -1,3 +1,5 @@
+# SereneDB always masks credentials. DuckDB's azure_http_logging_redact_* settings are unavailable.
+# The recovery server isolates the in-memory log. Each credential change needs a fresh HTTP request.
 control substitution on
 
 statement ok
@@ -27,6 +29,7 @@ t	0	t
 statement ok
 CALL truncate_sdb_logs();
 
+# Account keys exercise Authorization. A signed Azurite URL is needed to check query parameter masking.
 statement ok
 SET VARIABLE azurite_endpoint = regexp_replace('${AZURITE_CONNECTION_STRING}', 'AccountKey=[^;]*;', '');
 
@@ -56,6 +59,7 @@ t	f	t
 statement ok
 CALL truncate_sdb_logs();
 
+# Repeated signatures must be masked regardless of case. Version headers should stay readable.
 statement ok
 SET azure_storage_connection_string = getvariable('azurite_sas') || '&SIG=test-signature';
 
@@ -78,6 +82,7 @@ t	f	t	t
 statement ok
 CALL truncate_sdb_logs();
 
+# An anonymous public read has no credentials to redact. Returning to the account key must mask it again.
 statement ok
 SET azure_storage_connection_string = getvariable('azurite_endpoint');
 

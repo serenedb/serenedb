@@ -1,3 +1,4 @@
+# A private recovery server keeps other queries out of the trace. sdb_logs cannot read stdout.
 control substitution on
 
 statement ok
@@ -26,6 +27,8 @@ WHERE path LIKE 'az://testing-private/l.%';
 connections	transactions	queries
 1	2	2
 
+# DuckDB's range of two to four operations misses the seven CSV reads and the single full Parquet read.
+# Check the full byte span here. remote_close_azure pairs each CLOSE with an OPEN.
 query
 SELECT parse_path(path)[-1] AS file, op, count(*) AS requests,
        min(pos) AS start_pos, max(pos + bytes) AS end_pos, sum(bytes) AS total

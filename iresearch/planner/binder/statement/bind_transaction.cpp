@@ -9,6 +9,7 @@ BoundStatement Binder::Bind(TransactionStatement &stmt) {
 
 	// Transaction statements do not require a valid transaction.
 	properties.requires_valid_transaction = stmt.info->type == TransactionType::BEGIN_TRANSACTION;
+	properties.always_require_rebind = stmt.info->type == TransactionType::COMMIT;
 
 	BoundStatement result;
 	result.names = {"Success"};

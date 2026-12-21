@@ -10,4 +10,8 @@ SourceResultType PhysicalTransaction::GetDataInternal(ExecutionContext &context,
 	return SourceResultType::FINISHED;
 }
 
+SinkResultType PhysicalTransaction::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
+	return SinkResultType::NEED_MORE_INPUT;
+}
+
 } // namespace duckdb

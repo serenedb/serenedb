@@ -138,6 +138,9 @@ public:
 	}
 	virtual void OnTransactionPreCommit(MetaTransaction &transaction) {
 	}
+	virtual bool CommitNeedsPlan() {
+		return false;
+	}
 	virtual void OnTransactionPreRollback(MetaTransaction &transaction) {
 	}
 	virtual void OnTransactionCommit(MetaTransaction &transaction) {
@@ -220,6 +223,7 @@ public:
 	MetaTransaction &ActiveTransaction() {
 		return transaction.ActiveTransaction();
 	}
+	DUCKDB_API void CommitActiveTransaction();
 
 	DUCKDB_API optional_ptr<const StatementProperties> ActiveStatementProperties() const;
 	DUCKDB_API void WarnUser(const std::string &message, std::string_view subtype = {});
@@ -392,6 +396,7 @@ private:
 	void RunTransactionStatement(const TransactionInfo &info);
 	//! Same as RunTransactionStatement, but does not obtain a lock or route CONNECT statements.
 	void RunTransactionStatementInternal(const TransactionInfo &info);
+	ErrorData CommitThroughStatement(ClientContextLock &lock);
 
 	//! Submits a query to the database and returns its handle
 	std::unique_ptr<QueryResult> SubmitInternal(ClientContextLock &lock, std::unique_ptr<SQLStatement> statement,
@@ -479,6 +484,7 @@ private:
 	//! `Catalog::RemoteExecute(string)` and wraps the returned TableRef into a SelectStatement.
 	std::weak_ptr<AttachedDatabase> connected_to_database;
 	bool is_connected = false;
+	bool commit_after_query = false;
 	std::shared_ptr<SchedulerAccount> scheduler_account;
 };
 

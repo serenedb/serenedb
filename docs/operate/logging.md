@@ -133,6 +133,8 @@ or using the equivalent shorthand:
 
 <SqlLogicTest id="operate/logging/example_011" />
 
+When the log cannot be written, for example because the directory of its file cannot be created or the disk is full, statements are not affected: the entries that cannot be written are dropped, and SereneDB prints the error to its standard error once, and again only after a write succeeds or the log storage is configured anew.
+
 ## Advanced Usage
 
 ### Normalized vs. Denormalized Logging

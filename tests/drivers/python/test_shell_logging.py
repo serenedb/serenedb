@@ -101,4 +101,22 @@ def test_logging_buffering(shell):
     result = test.run()
     result.check_not_exist("QueryLog")
 
+
+def test_logging_to_unwritable_path(shell, tmp_path):
+    blocker = tmp_path / "blocker"
+    blocker.write_text("")
+    test = (
+        ShellTest(shell)
+        .statement(".mode csv")
+        .statement(f"CALL enable_logging('QueryLog', storage_path='{blocker / 'log.csv'}')")
+        .statement("SELECT 1 AS one")
+        .statement("SELECT 2 AS two")
+        .statement("SELECT 3 AS three")
+    )
+    result = test.run()
+    assert result.status_code == 0, result.stderr
+    assert result.stdout.splitlines()[-6:] == ["one", "1", "two", "2", "three", "3"], result.stdout
+    assert "INTERNAL Error" not in result.stderr
+    assert result.stderr.count("could not write the log") == 1, result.stderr
+
 # fmt: on

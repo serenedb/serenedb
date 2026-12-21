@@ -172,6 +172,7 @@ private:
 	//! This flag is set whenever a new context_is written to the entry buffer. It means that the next flush of
 	//! LoggingTargetTable::LOG_ENTRIES also requires a flush of LoggingTargetTable::LOG_CONTEXTS
 	bool flush_contexts_on_next_entry_flush = false;
+	bool write_failed = false;
 };
 
 //! The CSVLogStorage implements an additional layer on the BufferingLogStorage which will handle converting the log

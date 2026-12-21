@@ -119,7 +119,8 @@ CSVLogStorage::CSVLogStorage(DatabaseInstance &db, bool normalize, idx_t buffer_
 
 void BufferingLogStorage::UpdateConfig(DatabaseInstance &db, case_insensitive_map_t<Value> &config) {
 	absl::MutexLock lck(lock);
-	return UpdateConfigInternal(db, config);
+	UpdateConfigInternal(db, config);
+	write_failed = false;
 }
 
 bool BufferingLogStorage::IsEnabled(LoggingTargetTable table) {
@@ -654,8 +655,8 @@ void BufferingLogStorage::WriteLogEntry(timestamp_t timestamp, LogLevel level, s
 	    normalize_contexts ? buffers[LoggingTargetTable::LOG_ENTRIES] : buffers[LoggingTargetTable::ALL_LOGS];
 
 	// The buffer holds at most MaxValue(buffer_limit, 1) rows. It can still be full on entry when
-	// buffer_limit is 0 (capacity 1) or when a previous flush threw (e.g. a file I/O error left the
-	// row un-reset): flush before writing so we never index past the buffer's capacity.
+	// buffer_limit is 0 (capacity 1) or when a previous flush threw and left the row un-reset: flush
+	// before writing so we never index past the buffer's capacity.
 	if (log_entries_buffer->size() >= MaxValue<idx_t>(buffer_limit, 1)) {
 		FlushInternal(normalize_contexts ? LoggingTargetTable::LOG_ENTRIES : LoggingTargetTable::ALL_LOGS);
 	}
@@ -753,7 +754,20 @@ void BufferingLogStorage::FlushInternal(LoggingTargetTable table) {
 		// Nothing buffered -- skip the cast + CSV write of an empty chunk.
 		return;
 	}
-	FlushChunk(table, *buffers[table]);
+	try {
+		FlushChunk(table, *buffers[table]);
+		write_failed = false;
+	} catch (std::exception &ex) {
+		if (table == LoggingTargetTable::LOG_CONTEXTS) {
+			registered_contexts.clear();
+		}
+		if (!write_failed) {
+			write_failed = true;
+			Printer::Print(OutputStream::STREAM_STDERR,
+			               absl::StrCat("could not write the log, its entries are dropped until a write succeeds: ",
+			                            ErrorData(ex).RawMessage()));
+		}
+	}
 	buffers[table]->Reset();
 }
 

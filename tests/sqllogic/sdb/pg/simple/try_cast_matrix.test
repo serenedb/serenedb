@@ -328,17 +328,13 @@ id	t	t_ns	tz_fails	ns_t	ns_t_ns	ns_tz_fails	ms_t	s_t
 2	NULL	NULL	t	NULL	NULL	t	NULL	NULL
 3	12:34:56	12:34:56	f	12:34:56	12:34:56	f	12:34:56	12:34:56
 
-statement error
-SELECT ts::TIME FROM try_cast_infinite;
+query
+SELECT id, ts::TIME AS t, ts::TIMESTAMP_NS::TIME_NS AS ns_t_ns FROM try_cast_infinite ORDER BY id;
 ----
-db error: ERROR: Can't get TIME of infinite TIMESTAMP when casting from source column ts
-
-
-statement error
-SELECT ts::TIMESTAMP_NS::TIME_NS FROM try_cast_infinite;
-----
-db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
-
+id	t	ns_t_ns
+1	NULL	NULL
+2	NULL	NULL
+3	12:34:56	12:34:56
 
 query
 SELECT id, TRY_CAST(ts::TIMESTAMP_MS AS TIME_NS) AS ms_t_ns, TRY_CAST(ts::TIMESTAMP_MS AS TIMETZ) IS NULL AS ms_tz_fails,
@@ -350,29 +346,15 @@ id	ms_t_ns	ms_tz_fails	s_t_ns	s_tz_fails
 2	NULL	t	NULL	t
 3	12:34:56	f	12:34:56	f
 
-statement error
-SELECT ts::TIMESTAMP_MS::TIME_NS FROM try_cast_infinite;
+query
+SELECT id, ts::TIMESTAMP_MS::TIME_NS AS ms_t_ns, ts::TIMESTAMP_MS::TIMETZ IS NULL AS ms_tz_null,
+       ts::TIMESTAMP_S::TIME_NS AS s_t_ns, ts::TIMESTAMP_S::TIMETZ IS NULL AS s_tz_null
+FROM try_cast_infinite ORDER BY id;
 ----
-db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
-
-
-statement error
-SELECT ts::TIMESTAMP_MS::TIMETZ FROM try_cast_infinite;
-----
-db error: ERROR: Can't get TIME of infinite TIMESTAMP
-
-
-statement error
-SELECT ts::TIMESTAMP_S::TIME_NS FROM try_cast_infinite;
-----
-db error: ERROR: Can't get TIME_NS of infinite TIMESTAMP
-
-
-statement error
-SELECT ts::TIMESTAMP_S::TIMETZ FROM try_cast_infinite;
-----
-db error: ERROR: Can't get TIME of infinite TIMESTAMP
-
+id	ms_t_ns	ms_tz_null	s_t_ns	s_tz_null
+1	NULL	t	NULL	t
+2	NULL	t	NULL	t
+3	12:34:56	f	12:34:56	f
 
 query
 SELECT id, ts::TIMESTAMP_MS::DATE AS ms_d, ts::TIMESTAMP_S::DATE AS s_d, TRY_CAST(ts::TIMESTAMP_MS AS DATE) AS try_ms_d,

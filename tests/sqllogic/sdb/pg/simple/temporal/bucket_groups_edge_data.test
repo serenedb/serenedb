@@ -62,8 +62,12 @@ k	b	m	c
 infinity	infinity	null	1
 null	null	null	1
 
-statement error db error: ERROR: Can't get TIME of infinite TIMESTAMP
-SELECT date_trunc('hour', ts)::TIME AS k, count(*) AS c FROM edge_inf GROUP BY 1;
+query
+SELECT date_trunc('hour', ts)::TIME AS k, count(*) AS c FROM edge_inf GROUP BY 1 ORDER BY 1;
+----
+k	c
+12:00:00	1
+NULL	3
 
 query
 SELECT strftime(ts, '%H:%M') AS a, date_trunc('hour', ts)::TIME::VARCHAR AS b, time_bucket(INTERVAL '15 minutes', tm)::VARCHAR AS c, date_trunc('millisecond', ts)::VARCHAR AS d FROM (SELECT ts, ts::TIME AS tm FROM edge_one);

@@ -7,14 +7,8 @@ namespace duckdb {
 
 namespace {
 
-template <class SRC, class DST>
-std::string TimestampCastErrorMessage(SRC input) {
-	if ((std::is_same<DST, dtime_t>() || std::is_same<DST, dtime_tz_t>()) && !input.IsFinite()) {
-		return "Can't get TIME of infinite TIMESTAMP";
-	}
-	if (std::is_same<DST, dtime_ns_t>() && !input.IsFinite()) {
-		return "Can't get TIME_NS of infinite TIMESTAMP";
-	}
+template <class DST>
+constexpr std::string_view TimestampCastErrorMessage() {
 	if (std::is_same<DST, date_t>()) {
 		return "Could not convert Timestamp to DATE.";
 	}
@@ -27,14 +21,14 @@ struct TryCastTimestampErrorMessage {
 		if (TryCast::Operation(input, result, parameters.strict)) {
 			return true;
 		}
-		HandleCastError::AssignError(TimestampCastErrorMessage<SRC, DST>(input), parameters);
+		HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters);
 		return false;
 	}
 };
 
-template <class SRC, class DST>
-[[gnu::noinline]] bool TimestampPartFailure(SRC input, CastParameters &parameters) {
-	HandleCastError::AssignError(TimestampCastErrorMessage<SRC, DST>(input), parameters);
+template <class DST>
+[[gnu::noinline]] bool TimestampPartFailure(CastParameters &parameters) {
+	HandleCastError::AssignError(TimestampCastErrorMessage<DST>(), parameters);
 	return false;
 }
 
@@ -44,9 +38,25 @@ struct TryCastTimestampPart {
 		if (DUCKDB_LIKELY(TryCast::Operation(input, result, parameters.strict))) {
 			return true;
 		}
-		return TimestampPartFailure<SRC, DST>(input, parameters);
+		return TimestampPartFailure<DST>(parameters);
 	}
 };
+
+template <class SRC, class DST>
+bool TimeOfDayCast(Vector &source, Vector &result, idx_t count, CastParameters &parameters) {
+	bool all_converted = true;
+	UnaryExecutor::Execute<SRC, DST>(source, result, count, [&](SRC input) -> std::optional<DST> {
+		DST output;
+		if (DUCKDB_LIKELY(TryCast::Operation(input, output, parameters.strict))) {
+			return output;
+		}
+		if (input.IsFinite()) {
+			all_converted = TimestampPartFailure<DST>(parameters);
+		}
+		return std::nullopt;
+	});
+	return all_converted;
+}
 
 } // namespace
 
@@ -136,12 +146,12 @@ BoundCastInfo DefaultCasts::TimestampCastSwitch(BindCastInput &input, const Logi
 		return BoundCastInfo(&VectorCastHelpers::TryCastLoop<timestamp_t, date_t, duckdb::TryCast>);
 	case LogicalTypeId::TIME:
 		// timestamp to time
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_t, dtime_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_t, dtime_t>);
 	case LogicalTypeId::TIME_NS:
-		return BoundCastInfo(&VectorCastHelpers::TryCastLoop<timestamp_t, dtime_ns_t, duckdb::TryCast>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_t, dtime_ns_t>);
 	case LogicalTypeId::TIME_TZ:
 		// timestamp to time_tz
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_t, dtime_tz_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_t, dtime_tz_t>);
 	case LogicalTypeId::TIMESTAMP_TZ:
 		// timestamp (us) to timestamp with time zone
 		return ReinterpretCast;
@@ -170,8 +180,7 @@ BoundCastInfo DefaultCasts::TimestampTzCastSwitch(BindCastInput &input, const Lo
 		return BoundCastInfo(&VectorCastHelpers::StringCast<timestamp_tz_t, duckdb::StringCast>);
 	case LogicalTypeId::TIME_TZ:
 		// timestamp with time zone to time with time zone.
-		return BoundCastInfo(
-		    &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_t, dtime_tz_t, TryCastTimestampErrorMessage>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_tz_t, dtime_tz_t>);
 	case LogicalTypeId::TIMESTAMP:
 		// timestamp with time zone to timestamp (us)
 		return ReinterpretCast;
@@ -200,8 +209,7 @@ BoundCastInfo DefaultCasts::TimestampTzNsCastSwitch(BindCastInput &input, const 
 		return BoundCastInfo(&VectorCastHelpers::StringCast<timestamp_tz_ns_t, duckdb::StringCast>);
 	case LogicalTypeId::TIME_TZ:
 		// timestamp with time zone to time with time zone.
-		return BoundCastInfo(
-		    &VectorCastHelpers::TryCastErrorLoop<timestamp_tz_ns_t, dtime_tz_t, TryCastTimestampErrorMessage>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_tz_ns_t, dtime_tz_t>);
 	case LogicalTypeId::TIMESTAMP_NS:
 		// timestamp with time zone to timestamp (us)
 		return ReinterpretCast;
@@ -233,10 +241,10 @@ BoundCastInfo DefaultCasts::TimestampNsCastSwitch(BindCastInput &input, const Lo
 		return BoundCastInfo(&VectorCastHelpers::TryCastLoop<timestamp_ns_t, date_t, duckdb::TryCast>);
 	case LogicalTypeId::TIME:
 		// timestamp (ns) to time
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, dtime_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_ns_t, dtime_t>);
 	case LogicalTypeId::TIME_NS:
 		// timestamp (ns) to time (ns)
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_ns_t, dtime_ns_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_ns_t, dtime_ns_t>);
 	case LogicalTypeId::TIMESTAMP:
 	case LogicalTypeId::TIMESTAMP_TZ:
 		// timestamp (ns) to timestamp [with time zone] (us)
@@ -248,7 +256,7 @@ BoundCastInfo DefaultCasts::TimestampNsCastSwitch(BindCastInput &input, const Lo
 	case LogicalTypeId::TIMESTAMP_TZ_NS:
 		return ReinterpretCast;
 	case LogicalTypeId::TIME_TZ:
-		return BoundCastInfo(&VectorCastHelpers::TryCastLoop<timestamp_ns_t, dtime_tz_t, duckdb::TryCast>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_ns_t, dtime_tz_t>);
 	default:
 		return TryVectorNullCast;
 	}
@@ -266,7 +274,7 @@ BoundCastInfo DefaultCasts::TimestampMsCastSwitch(BindCastInput &input, const Lo
 		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, date_t, TryCastTimestampPart>);
 	case LogicalTypeId::TIME:
 		// timestamp (ms) to time
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, dtime_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_ms_t, dtime_t>);
 	case LogicalTypeId::TIMESTAMP:
 	case LogicalTypeId::TIMESTAMP_TZ:
 		// timestamp (ms) to timestamp [with time zone] (us)
@@ -281,9 +289,9 @@ BoundCastInfo DefaultCasts::TimestampMsCastSwitch(BindCastInput &input, const Lo
 		// timestamp (ms) to timestamp (s)
 		return BoundCastInfo(&VectorCastHelpers::TemplatedCastLoop<timestamp_ms_t, timestamp_sec_t, CoarsenTimestamp>);
 	case LogicalTypeId::TIME_NS:
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, dtime_ns_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_ms_t, dtime_ns_t>);
 	case LogicalTypeId::TIME_TZ:
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_ms_t, dtime_tz_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_ms_t, dtime_tz_t>);
 	default:
 		return TryVectorNullCast;
 	}
@@ -301,7 +309,7 @@ BoundCastInfo DefaultCasts::TimestampSecCastSwitch(BindCastInput &input, const L
 		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, date_t, TryCastTimestampPart>);
 	case LogicalTypeId::TIME:
 		// timestamp (s) to time
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, dtime_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_sec_t, dtime_t>);
 	case LogicalTypeId::TIMESTAMP_MS:
 		// timestamp (s) to timestamp (ms)
 		return BoundCastInfo(
@@ -317,9 +325,9 @@ BoundCastInfo DefaultCasts::TimestampSecCastSwitch(BindCastInput &input, const L
 		return BoundCastInfo(
 		    &VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, timestamp_ns_t, TryCastTimestampErrorMessage>);
 	case LogicalTypeId::TIME_NS:
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, dtime_ns_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_sec_t, dtime_ns_t>);
 	case LogicalTypeId::TIME_TZ:
-		return BoundCastInfo(&VectorCastHelpers::TryCastErrorLoop<timestamp_sec_t, dtime_tz_t, TryCastTimestampPart>);
+		return BoundCastInfo(&TimeOfDayCast<timestamp_sec_t, dtime_tz_t>);
 	default:
 		return TryVectorNullCast;
 	}

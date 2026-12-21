@@ -184,7 +184,7 @@ To read text in another format, use [`strptime`](../functions/date-formatting.md
 
 ### Dates, timestamps and times
 
-A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. A `DATE` casts to `TIMESTAMP` as midnight of that day:
+A `TIMESTAMP` casts to `DATE` by dropping the time of day, and to `TIME` by dropping the date. The time of day of `infinity` and `-infinity` is NULL. A `DATE` casts to `TIMESTAMP` as midnight of that day:
 
 <SqlLogicTest id="reference/sql/expressions/casting/between_dates" />
 

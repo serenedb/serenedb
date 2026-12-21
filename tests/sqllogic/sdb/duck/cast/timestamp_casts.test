@@ -105,13 +105,19 @@ statement error
 SELECT CAST(TIMESTAMP_S '2262-04-12 00:00:00' AS TIMESTAMPTZ_NS);
 
 
-statement error Can't get TIME of infinite TIMESTAMP
+# serened casts an infinite timestamp to a NULL time, as PostgreSQL does
+query
 SELECT CAST(TIMESTAMP 'infinity' AS TIME);
+----
+NULL
 
-statement error Can't get TIME of infinite TIMESTAMP
+# as above
+query
 SELECT CAST(TIMESTAMP 'infinity' AS TIMETZ);
+----
+NULL
 
-# serened casts an infinite TIMESTAMPTZ to a NULL TIMETZ, as PostgreSQL does
+# as above
 query
 SELECT CAST(TIMESTAMPTZ 'infinity' AS TIMETZ);
 ----
@@ -123,17 +129,29 @@ SELECT CAST('infinity'::TIMESTAMPTZ_NS AS TIMETZ);
 ----
 NULL
 
-statement error Can't get TIME of infinite TIMESTAMP
+# as above
+query
 SELECT CAST(TIMESTAMP_MS 'infinity' AS TIME);
+----
+NULL
 
-statement error Can't get TIME of infinite TIMESTAMP
+# as above
+query
 SELECT CAST('infinity'::TIMESTAMP_NS AS TIME);
+----
+NULL
 
-statement error Can't get TIME of infinite TIMESTAMP
+# as above
+query
 SELECT CAST(TIMESTAMP_S 'infinity' AS TIME);
+----
+NULL
 
-statement error Can't get TIME_NS of infinite TIMESTAMP
+# as above
+query
 SELECT CAST('infinity'::TIMESTAMP_NS AS TIME_NS);
+----
+NULL
 
 query
 SELECT

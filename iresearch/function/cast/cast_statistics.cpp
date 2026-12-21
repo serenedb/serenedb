@@ -97,17 +97,10 @@ bool CastStatistics::CanPropagate(const LogicalType &source, const LogicalType &
 	// for time/timestamps/dates - there are various limitations on what we can propagate
 	//	Downcasting timestamps to times is not a truncation operation
 	switch (target.id()) {
-	case LogicalTypeId::TIME: {
-		switch (source.id()) {
-		case LogicalTypeId::TIMESTAMP:
-		case LogicalTypeId::TIMESTAMP_SEC:
-		case LogicalTypeId::TIMESTAMP_MS:
-		case LogicalTypeId::TIMESTAMP_NS:
-		case LogicalTypeId::TIMESTAMP_TZ:
-		case LogicalTypeId::TIMESTAMP_TZ_NS:
+	case LogicalTypeId::TIME:
+	case LogicalTypeId::TIME_NS: {
+		if (IsPlainTimestamp(source.id()) || IsTzTimestamp(source.id())) {
 			return false;
-		default:
-			break;
 		}
 		break;
 	}
@@ -132,12 +125,8 @@ bool CastStatistics::CanPropagate(const LogicalType &source, const LogicalType &
 		// (the ICU extension overrides them at execution time) but Value::DefaultTryCastAs
 		// uses the static, UTC-only operator, so propagated min/max would diverge from
 		// runtime values. See issue #22235.
-		switch (source.id()) {
-		case LogicalTypeId::TIME:
-		case LogicalTypeId::TIMESTAMP_TZ:
+		if (source.id() == LogicalTypeId::TIME || IsPlainTimestamp(source.id()) || IsTzTimestamp(source.id())) {
 			return false;
-		default:
-			break;
 		}
 		break;
 	}

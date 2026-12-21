@@ -2,7 +2,6 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
-#include "iresearch/formats/copy_options.hpp"
 
 #include <absl/strings/ascii.h>
 
@@ -49,11 +48,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformExplainStatement(
 				}
 				sql_is_set = true;
 			} else if (option_name == "analyze") {
-				bool analyze = true;
-				if (!option.expression && option.children.size() == 1) {
-					ParsePostgresBool(option.children[0].ToString(), analyze);
-				}
-				explain_type = analyze ? ExplainType::EXPLAIN_ANALYZE : ExplainType::EXPLAIN_STANDARD;
+				explain_type = ExplainType::EXPLAIN_ANALYZE;
 			} else {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Unimplemented explain type: ", option_name));
 			}

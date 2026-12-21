@@ -241,10 +241,7 @@ void CreateOrigin(duckdb::DataChunk& args, duckdb::ExpressionState& state,
       THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNIQUE_VIOLATION),
                       ERR_MSG("duplicate key value violates unique constraint "
                               "\"pg_replication_origin_roname_index\""),
-                      ERR_DETAIL("Key (roname)=(", name, ") already exists."),
-                      ERR_SCHEMA("pg_catalog"),
-                      ERR_TABLE("pg_replication_origin"),
-                      ERR_CONSTRAINT("pg_replication_origin_roname_index"));
+                      ERR_DETAIL("Key (roname)=(", name, ") already exists."));
     }
     auto& cluster = catalog::ClusterOf(context);
     const auto transaction = cluster.GetCatalogTransaction(context);

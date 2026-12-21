@@ -4,7 +4,6 @@
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/types/batched_data_collection.hpp"
 #include "iresearch/common/vector/constant_vector.hpp"
-#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
 #include "iresearch/main/config.hpp"
@@ -114,25 +113,15 @@ void PhysicalLimit::SetInitialLimits(const BoundLimitNode &limit_val, const Boun
 	}
 }
 
-idx_t PhysicalLimit::GetLimitValue(const Value &val, bool is_offset) {
+idx_t PhysicalLimit::GetLimitValue(const Value &val, idx_t null_value) {
 	if (val.IsNull()) {
-		return is_offset ? 0 : MAX_LIMIT_VALUE;
-	}
-	if (!val.type().IsNumeric()) {
-		Vector source(val, count_t(1));
-		Vector result(LogicalType::BIGINT);
-		VectorOperations::DefaultCast(source, result, 1);
-		return GetLimitValue(result.GetValue(0), is_offset);
+		return null_value;
 	}
 	auto bigint = val.DefaultTryCastAs(LogicalType::BIGINT);
-	if (!bigint) {
+	if (!bigint || bigint->GetValue<int64_t>() < 0) {
+		auto value = val.GetValue<idx_t>();
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
-		                ERR_MSG("Max value ", val.ToString(), " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
-	}
-	if (bigint->GetValue<int64_t>() < 0) {
-		THROW_SQL_ERROR(ERR_CODE(is_offset ? ERRCODE_INVALID_ROW_COUNT_IN_RESULT_OFFSET_CLAUSE
-		                                   : ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
-		                ERR_MSG("LIMIT/OFFSET cannot be negative"));
+		                ERR_MSG("Max value ", value, " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
 	}
 	return MinValue<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()), MAX_LIMIT_VALUE);
 }
@@ -142,11 +131,11 @@ bool PhysicalLimit::ComputeOffset(ExecutionContext &context, DataChunk &input, o
                                   const BoundLimitNode &limit_val, const BoundLimitNode &offset_val) {
 	if (!limit.IsValid()) {
 		Value val = GetDelimiter(context, input, limit_val.GetValueExpression());
-		limit = GetLimitValue(val, false);
+		limit = GetLimitValue(val, MAX_LIMIT_VALUE);
 	}
 	if (!offset.IsValid()) {
 		Value val = GetDelimiter(context, input, offset_val.GetValueExpression());
-		offset = GetLimitValue(val, true);
+		offset = GetLimitValue(val, 0);
 	}
 	max_element = limit.GetIndex() + offset.GetIndex();
 	if (limit == 0 || current_offset >= max_element) {

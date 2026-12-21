@@ -37,7 +37,6 @@
 #include <openssl/x509.h>
 
 #include <cerrno>
-#include <cstring>
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/common/error_data.hpp>
@@ -143,9 +142,9 @@ class Certificate final : public cloud::TokenSource {
     auto content = cloud::ReadFile(path);
     if (!content) {
       const int error = errno;
-      THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
-                      ERR_MSG("Could not read the client certificate '", path,
-                              "': ", strerror(error)));
+      THROW_SQL_ERROR(
+        ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+        ERR_MSG("Could not read the client certificate '", path, "'"));
     }
     std::unique_ptr<BIO, decltype(&BIO_free)> bio{
       BIO_new_mem_buf(content->data(), static_cast<int>(content->size())),

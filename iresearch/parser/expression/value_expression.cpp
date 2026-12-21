@@ -46,14 +46,12 @@ std::unique_ptr<ConstantExpression> ConstantExpression::String(std::string text)
 	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::String(std::move(text)); });
 }
 
-std::unique_ptr<ConstantExpression> ConstantExpression::Hex(std::string text, QueryLocation location) {
-	return std::make_unique<ConstantExpression>(std::in_place,
-	                                            [&] { return Literal::Hex(std::move(text), location); });
+std::unique_ptr<ConstantExpression> ConstantExpression::Hex(std::string text) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Hex(std::move(text)); });
 }
 
-std::unique_ptr<ConstantExpression> ConstantExpression::Bit(std::string text, QueryLocation location) {
-	return std::make_unique<ConstantExpression>(std::in_place,
-	                                            [&] { return Literal::Bit(std::move(text), location); });
+std::unique_ptr<ConstantExpression> ConstantExpression::Bit(std::string text) {
+	return std::make_unique<ConstantExpression>(std::in_place, [&] { return Literal::Bit(std::move(text)); });
 }
 
 //! Whether binding the literal yields exactly this value (same type, same contents)
@@ -368,11 +366,10 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 	case LogicalTypeId::DECIMAL:
 		return LiteralOrCast(Literal::Number(value.ToString()), value);
 	case LogicalTypeId::BLOB: {
-		return LiteralOrCast(
-		    Literal::Hex(absl::AsciiStrToUpper(absl::BytesToHexString(StringValue::Get(value))), QueryLocation()), value);
+		return LiteralOrCast(Literal::Hex(absl::AsciiStrToUpper(absl::BytesToHexString(StringValue::Get(value)))), value);
 	}
 	case LogicalTypeId::BIT:
-		return LiteralOrCast(Literal::Bit(value.ToString(), QueryLocation()), value);
+		return LiteralOrCast(Literal::Bit(value.ToString()), value);
 	case LogicalTypeId::STRUCT:
 		return StructExpression(value);
 	case LogicalTypeId::VARIANT: {

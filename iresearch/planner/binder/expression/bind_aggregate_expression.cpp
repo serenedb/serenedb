@@ -17,7 +17,6 @@
 #include "iresearch/planner/query_node/bound_select_node.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/common/sql_identifier.hpp"
-#include "iresearch/utils/pg/error_position.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -133,29 +132,13 @@ static Value NegatePercentileValue(const Value &v, const bool desc) {
 	}
 }
 
-static bool IsPercentileFraction(const LogicalType &type) {
-	switch (type.id()) {
-	case LogicalTypeId::SQLNULL:
-	case LogicalTypeId::VARCHAR:
-	case LogicalTypeId::STRING_LITERAL:
-	case LogicalTypeId::INTEGER_LITERAL:
-		return true;
-	default:
-		return type.IsNumeric();
-	}
-}
-
 static void NegatePercentileFractions(ClientContext &context, std::unique_ptr<Expression> &bound, bool desc) {
 	if (!bound->IsFoldable()) {
 		return;
 	}
 
 	Value value = ExpressionExecutor::EvaluateScalar(context, *bound);
-	const auto is_list = value.type().id() == LogicalTypeId::LIST && !value.IsNull();
-	if (!IsPercentileFraction(is_list ? ListType::GetChildType(value.type()) : value.type())) {
-		return;
-	}
-	if (is_list) {
+	if (value.type().id() == LogicalTypeId::LIST && !value.IsNull()) {
 		std::vector<Value> values;
 		for (const auto &element_val : ListValue::GetChildren(value)) {
 			values.push_back(NegatePercentileValue(element_val, desc));
@@ -319,18 +302,19 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		for (auto &arg : arguments) {
 			arg_refs.emplace_back(*arg.second);
 		}
+		bool in_args = true;
 		for (const auto &order_by : order_bys->orders) {
-			if (!IsFunctionallyDependent(order_by.expression, arg_refs)) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
-				                ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list"),
-				                CURSOR_POS(order_by.expression->GetQueryLocation()));
-			}
+			in_args &= IsFunctionallyDependent(order_by.expression, arg_refs);
+		}
+
+		if (!in_args) {
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list"));
 		}
 	}
 
 	// Bind the function
 	FunctionBinder function_binder(binder);
-	const irs::ErrorPositionScope position {aggr.GetQueryLocation().offset, aggr.GetQueryLocation().length};
 	auto aggregate =
 	    function_binder.BindAggregateFunction(func, std::move(arguments), error, std::move(bound_filter),
 	                                          aggr.Distinct() ? AggregateType::DISTINCT : AggregateType::NON_DISTINCT);

@@ -403,32 +403,31 @@ void Binder::AddCorrelatedColumn(const CorrelatedColumnInfo &info) {
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &table_name, const Identifier &column_name,
-                                                 ErrorData &error, QueryLocation location) {
+                                                 ErrorData &error) {
 	Identifier empty_schema;
-	return GetMatchingBinding(empty_schema, table_name, column_name, error, location);
+	return GetMatchingBinding(empty_schema, table_name, column_name, error);
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &schema_name, const Identifier &table_name,
-                                                 const Identifier &column_name, ErrorData &error,
-                                                 QueryLocation location) {
+                                                 const Identifier &column_name, ErrorData &error) {
 	Identifier empty_catalog;
-	return GetMatchingBinding(empty_catalog, schema_name, table_name, column_name, error, location);
+	return GetMatchingBinding(empty_catalog, schema_name, table_name, column_name, error);
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const Identifier &catalog_name, const Identifier &schema_name,
                                                  const Identifier &table_name, const Identifier &column_name,
-                                                 ErrorData &error, QueryLocation location) {
+                                                 ErrorData &error) {
 	BindingAlias alias(catalog_name, schema_name, table_name);
-	return GetMatchingBinding(alias, column_name, error, location);
+	return GetMatchingBinding(alias, column_name, error);
 }
 
 optional_ptr<Binding> Binder::GetMatchingBinding(const BindingAlias &alias, const Identifier &column_name,
-                                                 ErrorData &error, QueryLocation location) {
+                                                 ErrorData &error) {
 	if (macro_binding && alias.GetSchemaPath().empty() && alias.GetCatalog().empty() &&
 	    alias.GetAlias() == macro_binding->GetAlias()) {
 		return optional_ptr<Binding>(macro_binding.get());
 	}
-	return bind_context.GetBinding(alias, column_name, error, location);
+	return bind_context.GetBinding(alias, column_name, error);
 }
 
 void Binder::SetBindingMode(BindingMode mode) {

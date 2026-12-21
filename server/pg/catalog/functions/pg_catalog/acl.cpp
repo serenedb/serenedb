@@ -924,8 +924,7 @@ void PgGetAclFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     const auto classid = classids[row];
     const auto objid = objids[row];
     const auto objsubid = objsubids[row];
-    if (!classid.IsValid() || !objid.IsValid() || !objsubid.IsValid() ||
-        (classid.GetValue() == 0 && objid.GetValue() == 0)) {
+    if (!classid.IsValid() || !objid.IsValid() || !objsubid.IsValid()) {
       writer.WriteNull();
       continue;
     }

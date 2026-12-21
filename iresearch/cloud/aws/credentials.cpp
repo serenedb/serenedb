@@ -33,7 +33,6 @@
 #include <unistd.h>
 
 #include <cerrno>
-#include <cstring>
 #include <iresearch/cloud/command.hpp>
 #include <iresearch/cloud/json.hpp>
 #include <iresearch/cloud/token.hpp>
@@ -233,9 +232,9 @@ Credentials Container() {
     auto token = cloud::ReadFile(file);
     if (!token) {
       const int error = errno;
-      THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
-                      ERR_MSG("Could not read the AWS token file \"", file,
-                              "\": ", strerror(error)));
+      THROW_SQL_ERROR(
+        ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
+        ERR_MSG("Could not read the AWS token file \"", file, "\""));
     }
     authorization = Trim(*token);
   }
@@ -310,7 +309,7 @@ Credentials WebIdentity(std::string_view role_arn, std::string_view token_file,
     const int error = errno;
     THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForFileAccess(error)),
                     ERR_MSG("Could not read the AWS web identity token file \"",
-                            token_file, "\": ", strerror(error)));
+                            token_file, "\""));
   }
   const auto endpoint = StsEndpoint(region, profile);
   const auto url = absl::StrCat(

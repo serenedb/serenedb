@@ -268,8 +268,7 @@ std::unique_ptr<ColumnHelper> ColumnHelper::Create(ClientContext &context, Schem
 		result = std::make_unique<ViewColumnHelper>(context, entry.Cast<ViewCatalogEntry>());
 		break;
 	default:
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
-		                ERR_MSG("Unsupported catalog type for sdb_columns: ", CatalogTypeToString(entry.type)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported catalog type for sdb_columns"));
 	}
 	result->listed_schema = schema;
 	return result;

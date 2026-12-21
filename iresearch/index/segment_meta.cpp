@@ -190,7 +190,8 @@ Enum ReadKnown(duckdb::BinaryDeserializer& obj, duckdb::field_id_t property,
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
       ERR_MSG(index, " of field ", id, " has ", tag, " ", uint32_t{value},
-              ", which this release of SereneDB does not have"));
+              ", which this release of SereneDB does not have; it was written "
+              "by a newer release"));
   }
   return static_cast<Enum>(value);
 }

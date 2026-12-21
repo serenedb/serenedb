@@ -95,8 +95,7 @@ public:
 	}
 
 	void Cancel() override {
-		result->SetError(ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request"),
-		                            ERR_DETAIL("Iceberg catalog request was cancelled")));
+		result->SetError(ERROR_DATA(ERR_CODE(ERRCODE_QUERY_CANCELED), ERR_MSG("canceling statement due to user request")));
 	}
 
 	std::string TaskType() const override {

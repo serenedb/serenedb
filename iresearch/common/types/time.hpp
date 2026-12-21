@@ -9,7 +9,6 @@
 #pragma once
 
 #include <optional>
-#include "iresearch/common/text_form.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/datetime.hpp"
 #include "iresearch/common/types/string_type.hpp"
@@ -25,22 +24,17 @@ public:
 	DUCKDB_API static dtime_t FromCString(const char *buf, idx_t len, bool strict = false,
 	                                      optional_ptr<int32_t> nanos = nullptr);
 	DUCKDB_API static bool TryConvertTime(const char *buf, idx_t len, idx_t &pos, dtime_t &result, bool strict = false,
-	                                      optional_ptr<int32_t> nanos = nullptr,
-	                                      optional_ptr<TextFailure> failure = nullptr);
+	                                      optional_ptr<int32_t> nanos = nullptr);
 	DUCKDB_API static bool TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result,
 	                                        bool &has_offset, string_t &zone, std::optional<timestamp_t> &local,
-	                                        bool strict = false, optional_ptr<int32_t> nanos = nullptr,
-	                                        optional_ptr<TextFailure> failure = nullptr);
+	                                        bool strict = false, optional_ptr<int32_t> nanos = nullptr);
 	DUCKDB_API static bool TryConvertTimeTZ(const char *buf, idx_t len, idx_t &pos, dtime_tz_t &result,
 	                                        bool &has_offset, bool strict = false,
-	                                        optional_ptr<int32_t> nanos = nullptr,
-	                                        optional_ptr<TextFailure> failure = nullptr);
+	                                        optional_ptr<int32_t> nanos = nullptr);
 	// No hour limit
 	DUCKDB_API static bool TryConvertInterval(const char *buf, idx_t len, idx_t &pos, dtime_t &result,
-	                                          bool strict = false, optional_ptr<int32_t> nanos = nullptr,
-	                                          optional_ptr<TextFailure> failure = nullptr);
-	DUCKDB_API static bool TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &time,
-	                                        optional_ptr<TextFailure> failure = nullptr);
+	                                          bool strict = false, optional_ptr<int32_t> nanos = nullptr);
+	DUCKDB_API static bool TryParseMeridiem(const char *buf, idx_t len, idx_t &pos, dtime_t &time);
 	DUCKDB_API static idx_t FieldsEnd(const char *buf, idx_t len);
 
 	//! Convert a UTC offset to ±HH[:MM]
@@ -78,7 +72,7 @@ public:
 
 private:
 	static bool TryConvertInternal(const char *buf, idx_t len, idx_t &pos, dtime_t &result, bool strict,
-	                               optional_ptr<int32_t> nanos = nullptr, optional_ptr<TextFailure> failure = nullptr);
+	                               optional_ptr<int32_t> nanos = nullptr);
 };
 
 } // namespace duckdb

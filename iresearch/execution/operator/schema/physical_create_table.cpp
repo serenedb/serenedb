@@ -19,9 +19,7 @@ PhysicalCreateTable::PhysicalCreateTable(PhysicalPlan &physical_plan, LogicalOpe
 SourceResultType PhysicalCreateTable::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                       OperatorSourceInput &input) const {
 	auto &catalog = schema.catalog;
-	Catalog::NoticeSkippedCreate(context.client, info->Base(),
-	                             catalog.CreateTable(catalog.GetCatalogTransaction(context.client), schema, *info),
-	                             info->Base().GetTableName());
+	catalog.CreateTable(catalog.GetCatalogTransaction(context.client), schema, *info);
 
 	return SourceResultType::FINISHED;
 }

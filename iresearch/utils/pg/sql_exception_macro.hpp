@@ -37,15 +37,6 @@
 #define ERR_HINT(...) sdb_sql_error_data.errhint = absl::StrCat(__VA_ARGS__)
 #define ERR_DETAIL(...) sdb_sql_error_data.errdetail = absl::StrCat(__VA_ARGS__)
 #define ERR_CONTEXT(...) sdb_sql_error_data.context = absl::StrCat(__VA_ARGS__)
-#define ERR_SCHEMA(...) \
-  sdb_sql_error_data.schema_name = absl::StrCat(__VA_ARGS__)
-#define ERR_TABLE(...) sdb_sql_error_data.table_name = absl::StrCat(__VA_ARGS__)
-#define ERR_COLUMN(...) \
-  sdb_sql_error_data.column_name = absl::StrCat(__VA_ARGS__)
-#define ERR_DATATYPE(...) \
-  sdb_sql_error_data.datatype_name = absl::StrCat(__VA_ARGS__)
-#define ERR_CONSTRAINT(...) \
-  sdb_sql_error_data.constraint_name = absl::StrCat(__VA_ARGS__)
 #define ERR_HTTP_STATUS(status)              \
   sdb_sql_error_data.http_status = (status), \
   sdb_sql_error_data.errcode =               \

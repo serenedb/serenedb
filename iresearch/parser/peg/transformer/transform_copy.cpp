@@ -1,4 +1,3 @@
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -34,9 +33,7 @@ void SetCopyOptions(std::unique_ptr<CopyInfo> &info, std::vector<GenericCopyOpti
 			if (option.expression) {
 				info->parsed_options[option.name] = std::move(option.expression);
 			} else {
-				if (option.children.empty() || absl::c_any_of(option.children, [](const Value &child) {
-					    return child.type().id() != LogicalTypeId::VARCHAR;
-				    })) {
+				if (option.children.empty()) {
 					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
 					                ERR_MSG(SQLQuotedIdentifier::ToString(option.name),
 					                        " expects a column list or * as parameter"));

@@ -112,8 +112,7 @@ void ConstructRange(duckdb::DataChunk& args, duckdb::ExpressionState&,
 }
 
 template<typename Traits>
-bool Finish(duckdb::Vector& vector, duckdb::idx_t row, uint8_t flags,
-            std::optional<SqlErrorData>& error) {
+bool Finish(duckdb::Vector& vector, duckdb::idx_t row, uint8_t flags) {
   using T = typename Traits::Element;
   auto& children = duckdb::StructVector::GetEntries(vector);
   const auto value = [&](duckdb::idx_t child, uint8_t infinite) {
@@ -123,8 +122,7 @@ bool Finish(duckdb::Vector& vector, duckdb::idx_t row, uint8_t flags,
   };
   auto range = FromFlags<T>(flags, value(kRangeLowerChild, kRangeLowerInfinite),
                             value(kRangeUpperChild, kRangeUpperInfinite));
-  error = MakeRange<Traits>(range);
-  if (error) {
+  if (MakeRange<Traits>(range)) {
     return false;
   }
   StoreValue(vector, row, range);
@@ -445,12 +443,11 @@ std::optional<irs::pg::SqlErrorData> ParseRange(std::string_view text,
   return std::nullopt;
 }
 
-bool FinishRange(duckdb::Vector& range, duckdb::idx_t row, uint8_t flags,
-                 std::optional<SqlErrorData>& error) {
+bool FinishRange(duckdb::Vector& range, duckdb::idx_t row, uint8_t flags) {
   return ranges::VisitRangeKind(
     ranges::ElementType(range.GetType()),
     [&]<typename Traits>(std::type_identity<Traits>) {
-      return ranges::Finish<Traits>(range, row, flags, error);
+      return ranges::Finish<Traits>(range, row, flags);
     });
 }
 

@@ -35,8 +35,7 @@ inline constexpr size_t kTidBytes = 6;
 std::optional<irs::pg::SqlErrorData> TryParseTid(std::string_view text,
                                                  int64_t& tid);
 size_t WriteTid(int64_t tid, char* buffer);
-std::optional<int64_t> TidRecv(std::string_view bytes,
-                               std::optional<irs::pg::SqlErrorData>& error);
+std::optional<int64_t> TidRecv(std::string_view bytes);
 void TidSend(int64_t tid, uint8_t* buffer);
 
 void RegisterTid(duckdb::CastFunctionSet& casts);

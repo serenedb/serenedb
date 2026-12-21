@@ -723,14 +723,10 @@ ScalarFunctionSet OperatorAddFun::GetFunctions() {
 //===--------------------------------------------------------------------===//
 template <>
 interval_t NegateOperator::Operation(interval_t input) {
-	if (input.months == NumericLimits<int32_t>::Minimum() || input.days == NumericLimits<int32_t>::Minimum() ||
-	    input.micros == NumericLimits<int64_t>::Minimum()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("interval out of range"));
-	}
 	interval_t result;
-	result.months = -input.months;
-	result.days = -input.days;
-	result.micros = -input.micros;
+	result.months = NegateOperator::Operation<int32_t, int32_t>(input.months);
+	result.days = NegateOperator::Operation<int32_t, int32_t>(input.days);
+	result.micros = NegateOperator::Operation<int64_t, int64_t>(input.micros);
 	return result;
 }
 

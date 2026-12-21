@@ -24,7 +24,6 @@
 #include <iresearch/formats/copy_options.hpp>
 #include <iresearch/formats/copy_rows_writer.hpp>
 #include <iresearch/main/database.hpp>
-#include <iresearch/parser/parsed_data/copy_info.hpp>
 #include <iresearch/pg/serialize.hpp>
 #include <optional>
 #include <span>
@@ -67,7 +66,7 @@ void SetCopyFormat(irs::pg::SerializationContext& context,
                    const duckdb::CopyFormatOptions& options, size_t columns);
 
 std::vector<irs::pg::VarFormat> CopyFieldFormats(
-  const duckdb::CopyFormatOptions& options, const duckdb::CopyInfo& info,
+  const duckdb::CopyFormatOptions& options,
   const std::vector<duckdb::Identifier>& names);
 
 void SerializeCopyHeader(irs::pg::SerializationContext& context,

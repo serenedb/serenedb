@@ -45,11 +45,11 @@ public:
 		PhysicalLimit::SetInitialLimits(op.limit_val, op.offset_val, limit, offset);
 		if (!offset.IsValid() && op.offset_val.GetValueExpression().IsScalar()) {
 			auto val = ExpressionExecutor::EvaluateScalar(context, op.offset_val.GetValueExpression(), true);
-			offset = PhysicalLimit::GetLimitValue(val, true);
+			offset = PhysicalLimit::GetLimitValue(val, 0);
 		}
 		if (!limit.IsValid() && op.limit_val.GetValueExpression().IsScalar()) {
 			auto val = ExpressionExecutor::EvaluateScalar(context, op.limit_val.GetValueExpression(), true);
-			limit = PhysicalLimit::GetLimitValue(val, false);
+			limit = PhysicalLimit::GetLimitValue(val, PhysicalLimit::MAX_LIMIT_VALUE);
 		}
 	}
 

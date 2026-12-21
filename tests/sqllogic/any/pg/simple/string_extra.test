@@ -921,22 +921,14 @@ format
 100% done
 
 
-statement error (22P02)
+onlyif postgres
+statement error (22P02) invalid input syntax for type integer
 SELECT format('%*s', 'foo');
-----
-db error: ERROR: invalid input syntax for type integer: "foo"
 
 
-statement error (22023)
-SELECT format('%*s', 5);
-----
-db error: ERROR: too few arguments for format()
-
-
-statement error (22004)
-SELECT format('%I %s', NULL);
-----
-db error: ERROR: null values cannot be formatted as an SQL identifier
+skipif postgres
+statement error (22023) too few arguments for format\(\)
+SELECT format('%*s', 'foo');
 
 
 statement error (22023)

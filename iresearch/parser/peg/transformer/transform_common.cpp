@@ -153,8 +153,7 @@ PEGTransformerFactory::TransformTimeType(PEGTransformer &transformer, const Logi
 		}
 		int64_t timestamp_precision;
 		if (!precision_literal.TryGetInt64(timestamp_precision)) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-			                ERR_MSG("syntax error at or near \"", precision_literal.ToString(), "\""));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("TIMESTAMP precision must be an integral type"));
 		}
 		if (timestamp_precision > 10) {
 			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),

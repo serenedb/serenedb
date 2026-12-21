@@ -37,7 +37,6 @@
 #include <iresearch/pg/types/xml.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
-#include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
 #include <optional>
 #include <span>
@@ -56,7 +55,6 @@ struct RecordDeserializers;
 
 struct InputFailure {
   duckdb::TextParsed parsed{duckdb::TextFailure::NONE, 0};
-  std::optional<SqlErrorData> error;
 };
 
 struct DeserializeContext {
@@ -139,8 +137,7 @@ struct VectorSink {
 
   // `bits` is the "0101" bit-char form; the cast packs it into the bitstring.
   bool Bit(std::string_view bits) {
-    std::string error;
-    duckdb::CastParameters params(/*strict=*/true, &error);
+    duckdb::CastParameters params(/*strict=*/true, nullptr);
     duckdb::string_t result;
     if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
                                          vec, params)) {
@@ -201,8 +198,7 @@ struct ValueSink {
   // the bit-packing logic non-throwing here.
   bool Bit(std::string_view bits) {
     duckdb::Vector scratch{duckdb::LogicalType::BIT, 1};
-    std::string error;
-    duckdb::CastParameters params(/*strict=*/true, &error);
+    duckdb::CastParameters params(/*strict=*/true, nullptr);
     duckdb::string_t result;
     if (!duckdb::TryCastToBit::Operation(duckdb::string_t::Unsafe(bits), result,
                                          scratch, params)) {
@@ -267,7 +263,7 @@ DeserializationFunction<Sink> GetDeserialization(
   const duckdb::LogicalType& type, VarFormat format);
 
 bool DeclaredNumericType(std::string_view data, VarFormat format, bool array,
-                         duckdb::LogicalType& type, InputFailure& failure);
+                         duckdb::LogicalType& type);
 
 // Field deserializers of record-like types (STRUCT/MAP), cached by
 // (type identity | format bit) -- a bind decodes mixed-format params, so the

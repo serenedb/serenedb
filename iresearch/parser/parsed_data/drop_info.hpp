@@ -41,7 +41,6 @@ public:
 	bool is_macro = false;
 	bool is_domain = false;
 	std::vector<ObjectReference> objects;
-	std::vector<ObjectReference> skipped;
 
 	//! Extra info related to this drop
 	std::unique_ptr<ExtraDropInfo> extra_drop_info;

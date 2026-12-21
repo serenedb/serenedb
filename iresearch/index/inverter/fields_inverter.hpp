@@ -516,15 +516,9 @@ class FieldInverter : util::Noncopyable {
     const bool fits = uint64_t{_state.value_offs} + max_end <=
                       std::numeric_limits<uint32_t>::max();
     if (!valid || !fits) [[unlikely]] {
-      if (valid) {
-        _error =
-          absl::StrCat("the document has more than ",
-                       std::numeric_limits<uint32_t>::max(), " bytes of text");
-        _errcode = ERRCODE_PROGRAM_LIMIT_EXCEEDED;
-      } else {
-        _error = "the tokenizer produced invalid token offsets";
-        _errcode = ERRCODE_INTERNAL_ERROR;
-      }
+      _error = "the tokenizer produced invalid token offsets";
+      _errcode =
+        valid ? ERRCODE_PROGRAM_LIMIT_EXCEEDED : ERRCODE_INTERNAL_ERROR;
       return false;
     }
     return true;

@@ -274,9 +274,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 
 	// now both sides have been bound we can resolve types
 	if (left.types.size() != right.types.size()) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-		                ERR_MSG("Set operations can only apply to expressions with the same number of result columns"),
-		                CURSOR_POS(SelectListLocation(*statement.right)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Set operations can only apply to expressions with the same number of result columns"));
 	}
 
 	if (!statement.modifiers.empty()) {

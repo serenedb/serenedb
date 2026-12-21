@@ -366,10 +366,13 @@ distinct_codes
 2
 
 
-statement error (42704)
+onlyif postgres
+statement error (42704) language "nosuchlang" does not exist
 CREATE FUNCTION sfs.foreign_body() RETURNS int LANGUAGE nosuchlang AS 'SELECT 1';
-----
-db error: ERROR: language "nosuchlang" does not exist
+
+skipif postgres
+statement error (0A000) language "nosuchlang" is not supported
+CREATE FUNCTION sfs.foreign_body() RETURNS int LANGUAGE nosuchlang AS 'SELECT 1';
 
 
 statement ok

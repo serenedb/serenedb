@@ -375,11 +375,6 @@ BoostPoint LineCentroid(std::span<const BoostLinestring> lines) {
 	return PointCentroid(fallback);
 }
 
-BoostPoint EmptyPoint() {
-	constexpr auto nan = std::numeric_limits<double>::quiet_NaN();
-	return BoostPoint {nan, nan};
-}
-
 BoostPoint InteriorPointOfLines(std::span<const BoostLinestring> lines) {
 	ClosestToCentroid closest(LineCentroid(lines));
 	for (const auto &line : lines) {
@@ -396,14 +391,14 @@ BoostPoint InteriorPointOfLines(std::span<const BoostLinestring> lines) {
 		}
 	}
 	if (!closest.Found()) {
-		return EmptyPoint();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_PointOnSurface: geometry is empty"));
 	}
 	return closest.Closest();
 }
 
 BoostPoint InteriorPointOfPoints(std::span<const BoostPoint> points) {
 	if (points.empty()) {
-		return EmptyPoint();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_PointOnSurface: geometry is empty"));
 	}
 	ClosestToCentroid closest(PointCentroid(points));
 	for (const auto &point : points) {
@@ -506,7 +501,7 @@ BoostPoint InteriorPointOfPolygons(std::span<const BoostPolygon> polygons) {
 		}
 	}
 	if (max_width < 0) {
-		return EmptyPoint();
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_PointOnSurface: geometry is empty"));
 	}
 	return point;
 }

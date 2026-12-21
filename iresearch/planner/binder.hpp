@@ -17,7 +17,7 @@
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/enums/merge_action_type.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"

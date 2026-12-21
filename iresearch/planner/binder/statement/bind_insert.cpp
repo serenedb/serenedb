@@ -39,7 +39,6 @@
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
-#include "iresearch/utils/pg/error_position.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/match.h>
@@ -50,13 +49,11 @@
 namespace duckdb {
 
 void Binder::CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
-                                            const Identifier &tname, QueryLocation surplus_location) {
+                                            const Identifier &tname) {
 	if (result_columns != expected_columns) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-		                ERR_MSG(!columns_provided ? "table " : "Column name/value mismatch for insert on ",
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(!columns_provided ? "table " : "Column name/value mismatch for insert on ",
 		                        SQLQuotedIdentifier::ToString(tname), !columns_provided ? " has " : ": expected ",
-		                        expected_columns, " columns but ", result_columns, " values were supplied"),
-		                CURSOR_POS(surplus_location));
+		                        expected_columns, " columns but ", result_columns, " values were supplied"));
 	}
 }
 
@@ -83,12 +80,7 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 	expr_list.case_sensitive_names = table.GetColumns().IsCaseSensitive();
 
 	D_ASSERT(!expr_list.values.empty());
-	auto &first_row = expr_list.values[0];
-	CheckInsertColumnCountMismatch(expected_columns, first_row.size(), !node.columns.empty(), table.name,
-	                               expected_columns < first_row.size() ? first_row[expected_columns]->GetQueryLocation()
-	                               : first_row.size() < node.column_locations.size()
-	                                   ? node.column_locations[first_row.size()]
-	                                   : QueryLocation());
+	CheckInsertColumnCountMismatch(expected_columns, expr_list.values[0].size(), !node.columns.empty(), table.name);
 
 	// VALUES list!
 	for (idx_t col_idx = 0; col_idx < expected_columns; col_idx++) {
@@ -360,8 +352,7 @@ std::unique_ptr<UpdateSetInfo> CreateSetInfoForReplace(TableCatalogEntry &table,
 
 void Binder::BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifier> &columns, bool default_values,
                                   std::vector<LogicalIndex> &named_column_map, std::vector<LogicalType> &expected_types,
-                                  IndexVector<idx_t, PhysicalIndex> &column_index_map,
-                                  const std::vector<QueryLocation> &column_locations) {
+                                  IndexVector<idx_t, PhysicalIndex> &column_index_map) {
 	if (!columns.empty() || default_values) {
 		// insertion statement specifies column list
 
@@ -370,8 +361,6 @@ void Binder::BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifi
 		identifier_map_t<idx_t> column_name_map(0, IdentifierHashFunction(case_sensitive),
 		                                        IdentifierEquality(case_sensitive));
 		for (idx_t i = 0; i < columns.size(); i++) {
-			const auto location = i < column_locations.size() ? column_locations[i] : QueryLocation();
-			const irs::ErrorPositionScope position {location.offset, location.length};
 			auto entry = column_name_map.insert(std::make_pair(columns[i], i));
 			if (!entry.second) {
 				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
@@ -780,8 +769,7 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	result.types = {LogicalType::BIGINT};
 
 	node.qualified_name = BindTableName(node.qualified_name);
-	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, node.qualified_name,
-	                             QueryErrorContext(node.table_location));
+	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, node.qualified_name);
 	auto &table_entry = *entry_retriever.GetEntry(AclMode::NoRights, table_lookup, OnEntryNotFound::THROW_EXCEPTION);
 	if (table_entry.type != CatalogType::TABLE_ENTRY) {
 		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
@@ -831,13 +819,12 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		D_ASSERT(node.select_statement);
 		bind_select();
 		node.columns = root_select.names;
-		node.column_locations.clear();
 	}
 	physical_index_vector_t<idx_t> column_index_map;
 	std::vector<LogicalIndex> named_column_map;
 	std::vector<LogicalType> expected_types;
 	BindInsertColumnList(table, node.columns, node.default_values, named_column_map, expected_types,
-	                     column_index_map, node.column_locations);
+	                     column_index_map);
 	if (node.select_statement && !values_list) {
 		for (auto &col_idx : named_column_map) {
 			auto &col = table.GetColumn(col_idx);
@@ -852,11 +839,8 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		if (!select_binder) {
 			bind_select();
 		}
-		const auto supplied = root_select.types.size();
-		CheckInsertColumnCountMismatch(named_column_map.size(), supplied, !node.columns.empty(), table.name,
-		                               supplied < node.column_locations.size()
-		                                   ? node.column_locations[supplied]
-		                                   : SelectListLocation(*node.select_statement->node, named_column_map.size()));
+		CheckInsertColumnCountMismatch(named_column_map.size(), root_select.types.size(), !node.columns.empty(),
+		                               table.name);
 	}
 	RequireColumns(table, target, AclMode::Insert, named_column_map);
 

@@ -270,23 +270,6 @@ std::string PEGTransformerFactory::TransformDotColLabel(PEGTransformer &transfor
 	return col_label;
 }
 
-static LogicalType SerialIntegerType(const TypeExpression &type_expr) {
-	if (!type_expr.GetQualifiedName().Schema().empty()) {
-		return LogicalType::INVALID;
-	}
-	const auto &type_name = type_expr.GetTypeName().GetIdentifierName();
-	if (type_name == "serial" || type_name == "serial4") {
-		return LogicalType::INTEGER;
-	}
-	if (type_name == "bigserial" || type_name == "serial8") {
-		return LogicalType::BIGINT;
-	}
-	if (type_name == "smallserial" || type_name == "serial2") {
-		return LogicalType::SMALLINT;
-	}
-	return LogicalType::INVALID;
-}
-
 bool PEGTransformerFactory::TransformSerialType(LogicalType &type) {
 	if (!type.IsUnbound()) {
 		return false;
@@ -296,23 +279,20 @@ bool PEGTransformerFactory::TransformSerialType(LogicalType &type) {
 		return false;
 	}
 	auto &type_expr = expr->Cast<TypeExpression>();
-	auto serial_type = SerialIntegerType(type_expr);
-	if (serial_type.id() != LogicalTypeId::INVALID) {
-		type = std::move(serial_type);
-		return true;
+	if (!type_expr.GetQualifiedName().Schema().empty()) {
+		return false;
 	}
-	const TypeExpression *element = &type_expr;
-	while (element->GetQualifiedName().Schema().empty() &&
-	       (element->GetTypeName().GetIdentifierName() == "list" ||
-	        element->GetTypeName().GetIdentifierName() == "array") &&
-	       !element->GetChildren().empty() &&
-	       element->GetChildren()[0]->GetExpressionClass() == ExpressionClass::TYPE) {
-		element = &element->GetChildren()[0]->Cast<TypeExpression>();
+	const auto &type_name = type_expr.GetTypeName().GetIdentifierName();
+	if (type_name == "serial" || type_name == "serial4") {
+		type = LogicalType::INTEGER;
+	} else if (type_name == "bigserial" || type_name == "serial8") {
+		type = LogicalType::BIGINT;
+	} else if (type_name == "smallserial" || type_name == "serial2") {
+		type = LogicalType::SMALLINT;
+	} else {
+		return false;
 	}
-	if (element != &type_expr && SerialIntegerType(*element).id() != LogicalTypeId::INVALID) {
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("array of serial is not implemented"));
-	}
-	return false;
+	return true;
 }
 
 ConstraintColumnDefinition PEGTransformerFactory::TransformColumnDefinition(

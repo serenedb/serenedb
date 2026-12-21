@@ -9,8 +9,7 @@ namespace duckdb {
 SourceResultType PhysicalCreateView::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                      OperatorSourceInput &input) const {
 	auto &catalog = Catalog::GetCatalog(context.client, info->GetQualifiedName().Catalog());
-	Catalog::NoticeSkippedCreate(context.client, *info, catalog.CreateView(context.client, *info),
-	                             info->GetViewName());
+	catalog.CreateView(context.client, *info);
 
 	return SourceResultType::FINISHED;
 }

@@ -222,20 +222,16 @@ static void HoistMeasureNavigation(std::unique_ptr<ParsedExpression> &expr, cons
 				auto wrapped_name =
 				    absl::AsciiStrToUpper(wrapped.Cast<FunctionExpression>().FunctionName().GetIdentifierName());
 				if (wrapped_name == "PREV" || wrapped_name == "NEXT") {
-					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-					                ERR_MSG(wrapped_name,
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(wrapped_name,
 					                        "() always reads the row it steps to, so RUNNING and FINAL cannot be written "
-					                        "in front of it"),
-					                CURSOR_POS(wrapped.GetQueryLocation()));
+					                        "in front of it"));
 				}
 			}
 		}
 		if (function_name == "PREV" || function_name == "NEXT") {
 			auto &arguments = function.GetArgumentsMutable();
 			if (arguments.empty() || arguments.size() > 2) {
-				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-				                ERR_MSG(function_name, "() takes an expression and an optional offset"),
-				                CURSOR_POS(function.GetQueryLocation()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(function_name, "() takes an expression and an optional offset"));
 			}
 			MatchRecognizeRejectNestedStep(arguments[0].GetExpression(), function_name);
 			if (MatchRecognizeContainsClassifier(arguments[0].GetExpression())) {
@@ -294,8 +290,7 @@ static void RemapToProjection(std::unique_ptr<Expression> &expr, MatchRecognizeC
                               column_binding_map_t<idx_t> &input_columns) {
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
 		// the matcher evaluates a condition per candidate row, which a subquery cannot be reduced to
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-		                ERR_MSG("A DEFINE condition may not contain a subquery"), CURSOR_POS(expr->GetQueryLocation()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("A DEFINE condition may not contain a subquery"));
 	}
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		auto &colref = expr->Cast<BoundColumnRefExpression>();
@@ -348,8 +343,7 @@ static void RebindToMatcherInputs(std::unique_ptr<Expression> &expr, std::vector
                                   expression_map_t<idx_t> &child_index, TableIndex match_number_index) {
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
 		// the matcher evaluates a condition per candidate row, which a subquery cannot be reduced to
-		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
-		                ERR_MSG("A DEFINE condition may not contain a subquery"), CURSOR_POS(expr->GetQueryLocation()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("A DEFINE condition may not contain a subquery"));
 	}
 	if (expr->GetExpressionClass() == ExpressionClass::BOUND_COLUMN_REF) {
 		if (expr->Cast<BoundColumnRefExpression>().Binding().table_index == match_number_index) {
@@ -422,9 +416,7 @@ static void ValidateClauses(const MatchRecognizeConfig &config, const MatchRecog
 	case_insensitive_set_t measure_names;
 	for (auto &expr : config.measures_expression_list) {
 		if (!measure_names.insert(expr->GetAlias().GetIdentifierName()).second) {
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
-			                ERR_MSG("MEASURES names \"", expr->GetAlias().GetIdentifierName(), "\" twice"),
-			                CURSOR_POS(expr->GetQueryLocation()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN), ERR_MSG("MEASURES names \"", expr->GetAlias().GetIdentifierName(), "\" twice"));
 		}
 	}
 }
@@ -879,15 +871,11 @@ static std::vector<std::unique_ptr<Expression>> BindDefineConditions(MatchRecogn
 		D_ASSERT(!define_name.empty());
 		if (pattern_symbols.find(define_name) != pattern_symbols.end()) {
 			// a symbol stands for one condition, so a second one for the same symbol has nowhere to go
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
-			                ERR_MSG("MATCH_RECOGNIZE defines pattern variable \"", define_name, "\" more than once"),
-			                CURSOR_POS(expr->GetQueryLocation()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT), ERR_MSG("MATCH_RECOGNIZE defines pattern variable \"", define_name, "\" more than once"));
 		}
 		if (!symbols.in_pattern.count(define_name)) {
 			// a condition for a variable the pattern never mentions decides nothing at all
-			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
-			                ERR_MSG("MATCH_RECOGNIZE defines \"", define_name, "\", which its PATTERN does not use"),
-			                CURSOR_POS(expr->GetQueryLocation()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("MATCH_RECOGNIZE defines \"", define_name, "\", which its PATTERN does not use"));
 		}
 		condition_binder.BeginDefine(define_name);
 		// the matcher reads a condition as a boolean, so the plan has to produce one

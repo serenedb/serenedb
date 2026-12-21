@@ -383,12 +383,6 @@ bool BaseCatalog::DropFrom(EntrySet& set,
   if (info.if_not_found == duckdb::OnEntryNotFound::THROW_EXCEPTION) {
     ThrowMissingEntry(type, name);
   }
-  if (transaction.HasContext()) {
-    transaction.GetContext().NoticeUser(
-      ERRCODE_SUCCESSFUL_COMPLETION,
-      absl::StrCat(duckdb::CatalogTypeToNoun(type), " \"",
-                   name.GetIdentifierName(), "\" does not exist, skipping"));
-  }
   return false;
 }
 

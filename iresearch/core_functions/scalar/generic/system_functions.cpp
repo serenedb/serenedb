@@ -142,7 +142,7 @@ std::unique_ptr<FunctionData> CurrentSchemaBind(BindScalarFunctionInput &input) 
 		    schema = Value(name);
 		    return false;
 	    });
-	if (schema.IsNull() && !searched_current_catalog) {
+	if (schema.IsNull() && !searched_current_catalog && !search_path.GetSetPaths().empty()) {
 		auto current_catalog = DatabaseManager::GetDefaultDatabase(context);
 		auto default_schema = search_path.GetDefaultSchema(context, current_catalog);
 		if (default_schema &&

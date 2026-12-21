@@ -1,10 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
+# SereneDB accepts URI for an Iceberg catalog. ENDPOINT belongs to S3.
 # description: unquoted SQL uses uppercase folding consistently across cold, listing and transaction caches
 
 statement ok
@@ -192,26 +191,27 @@ SET preserve_identifier_case = 'preserve_case';
 statement error does not exist
 SELECT id FROM unquoted_cache.UNQUOTED_CASE.orders;
 
+# The second ATTACH stored the alias in uppercase, which needs its exact spelling once USE has left it.
 statement ok
 USE ${__DATABASE__}.public;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.ORDERS;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.ORDERS;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.MixedCase;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.MixedCase;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.lower_t;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.lower_t;
 
 statement ok
-DROP TABLE unquoted_cache.UNQUOTED_CASE.Orders;
+DROP TABLE UNQUOTED_CACHE.UNQUOTED_CASE.Orders;
 
 statement ok
-DROP SCHEMA unquoted_cache.UNQUOTED_CASE;
+DROP SCHEMA UNQUOTED_CACHE.UNQUOTED_CASE;
 
 statement ok
-DETACH unquoted_cache;
+DETACH UNQUOTED_CACHE;
 
 statement ok
 RESET preserve_identifier_case;

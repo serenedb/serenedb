@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -60,9 +58,10 @@ ATTACH '' AS con2_datalake (
     URI '${ICEBERG_REST_URL}'
 );
 
+# Both attachments must write to the same per-test namespace to provoke the conflict.
 connection con2
 statement ok
-INSERT INTO con2_datalake.default.conflict_cache_test VALUES (2, 'from_con2');
+INSERT INTO con2_datalake.default_${__DATABASE__}.conflict_cache_test VALUES (2, 'from_con2');
 
 # Auto-commit INSERT on the default connection uses the stale S1
 # metadata from the cache. The REST catalog rejects with 409.

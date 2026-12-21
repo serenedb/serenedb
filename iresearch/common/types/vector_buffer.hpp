@@ -88,19 +88,11 @@ private:
 template <class T>
 class OwnedDataHolder : public AuxiliaryDataHolder {
 public:
-	explicit OwnedDataHolder(T data_p) : data(std::move(data_p)) {
+	explicit OwnedDataHolder(T &&data_p) : data(std::move(data_p)) {
 	}
 
 private:
 	T data;
-};
-
-class ArenaDataHolder final : public AuxiliaryDataHolder {
-public:
-	explicit ArenaDataHolder(Allocator &allocator) : arena(allocator) {
-	}
-
-	ArenaAllocator arena;
 };
 
 //! The VectorBuffer is a class used by the vector to hold its data

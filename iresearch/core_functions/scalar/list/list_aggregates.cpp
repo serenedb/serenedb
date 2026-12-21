@@ -24,12 +24,10 @@ namespace {
 constexpr idx_t LIST_AGGREGATES_CHECK_ELEMENTS = 1 << 20;
 
 struct ListAggregatesLocalState : public FunctionLocalState {
-	explicit ListAggregatesLocalState(Allocator &allocator_p)
-	    : allocator(allocator_p), arena(std::make_unique<ArenaDataHolder>(allocator_p)) {
+	explicit ListAggregatesLocalState(Allocator &allocator) : arena(allocator) {
 	}
 
-	Allocator &allocator;
-	std::unique_ptr<ArenaDataHolder> arena;
+	ArenaAllocator arena;
 	std::unique_ptr<ExpressionExecutor> element_executor;
 	DataChunk elements;
 	DataChunk element_results;
@@ -273,7 +271,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 	auto &info = func_expr.BindInfo()->Cast<ListAggregatesBindData>();
 	auto &aggr = info.aggr_expr->Cast<BoundAggregateExpression>();
 	auto &local_state = ExecuteFunctionState::GetFunctionState(state)->Cast<ListAggregatesLocalState>();
-	auto &allocator = local_state.arena->arena;
+	auto &allocator = local_state.arena;
 	allocator.Reset();
 	AggregateFinalizeInputData aggr_input_data(aggr, allocator);
 
@@ -378,8 +376,7 @@ void ListAggregatesFunction(DataChunk &args, ExpressionState &state, Vector &res
 		// finalize all the aggregate states
 		aggr.Function().GetStateFinalizeCallback()(state_vector.state_vector, aggr_input_data, result, count, 0);
 		if (!allocator.IsEmpty()) {
-			result.AddAuxiliaryData(std::move(local_state.arena));
-			local_state.arena = std::make_unique<ArenaDataHolder>(local_state.allocator);
+			result.AddAuxiliaryData(std::make_unique<OwnedDataHolder<ArenaAllocator>>(std::move(local_state.arena)));
 		}
 
 	} else {

@@ -3684,7 +3684,11 @@ bool wkt_reader::match_number(double &val) {
 		return false;
 	}
 	const auto parsed = absl::from_chars(number.data(), end, val);
-	if (parsed.ec != std::errc {} && parsed.ec != std::errc::result_out_of_range) {
+	if (parsed.ec == std::errc::result_out_of_range) {
+		if (std::abs(val) == std::numeric_limits<double>::max()) {
+			val = std::copysign(std::numeric_limits<double>::infinity(), val);
+		}
+	} else if (parsed.ec != std::errc {}) {
 		return false;
 	}
 	pos = parsed.ptr;

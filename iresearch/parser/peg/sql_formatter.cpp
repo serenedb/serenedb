@@ -623,7 +623,7 @@ std::string SQLFormatter::FormatMultiline(const std::string &sql, const std::vec
 			continue;
 		}
 
-		if (tok.text == "." && (tok.type == TokenType::OPERATOR || tok.type == TokenType::NUMBER_LITERAL)) {
+		if (tok.type == TokenType::OPERATOR && tok.text == ".") {
 			after_clause = false;
 			prev_was_keyword = false;
 			if (!result.empty() && result.back() == ' ') {
@@ -658,6 +658,26 @@ std::string SQLFormatter::FormatMultiline(const std::string &sql, const std::vec
 			result += "::";
 			at_line_start = false;
 			i++;
+			continue;
+		}
+
+		// A parameter is one lexical unit for formatting. In particular, a keyword
+		// used as its name must not become a clause or have its case changed.
+		if (tok.type == TokenType::OPERATOR && tok.text == "$" && i + 1 < tokens.size() &&
+		    (tokens[i + 1].type == TokenType::IDENTIFIER || tokens[i + 1].type == TokenType::KEYWORD ||
+		     tokens[i + 1].type == TokenType::NUMBER_LITERAL)) {
+			if (after_clause) {
+				write_newline();
+				write_indent(content_indent());
+				after_clause = false;
+			} else {
+				write_space();
+			}
+			absl::StrAppend(&result, "$", tokens[i + 1].text);
+			at_line_start = false;
+			prev_was_keyword = false;
+			prev_keyword.clear();
+			i += 2;
 			continue;
 		}
 

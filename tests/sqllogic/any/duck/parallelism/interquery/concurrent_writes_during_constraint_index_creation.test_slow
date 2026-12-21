@@ -1,47 +1,48 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
-show-column-names false
-
 control substitution on
-
-# description: Test concurrent writes during unique and primary key index creation
-
-statement ok
-CREATE TABLE unique_keys AS SELECT range AS i FROM range (1_000_000)
-
-concurrentloop threadid 0 11
-
-onlyif threadid=0
-statement ok
-CREATE UNIQUE INDEX unique_index ON unique_keys(i)
-
-loop x 0 2000
-
-onlyif threadid<>0
-statement ok
-INSERT INTO unique_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
-
-endloop
-
-endloop
 
 statement ok
 CREATE TABLE primary_keys AS SELECT range AS i FROM range (1_000_000)
 
-concurrentloop threadid 0 11
+connection ddl
+statement ok
+BEGIN
 
-onlyif threadid=0
+connection ddl
 statement ok
 ALTER TABLE primary_keys ADD PRIMARY KEY (i)
 
-loop x 0 2000
+concurrentloop threadid 1 11
 
-onlyif threadid<>0
-statement maybe Transaction conflict
-INSERT INTO primary_keys VALUES (1_000_000 + ${threadid} * 2000 + ${x})
+statement error
+INSERT INTO primary_keys SELECT 1_000_000 + ${threadid} * 2000 + range FROM range(2000)
+----
+<REGEX>:.*(Transaction conflict: attempting to insert into table "primary_keys" but it has been altered by a different transaction|table "primary_keys" was altered by a concurrent transaction).*
+
 
 endloop
 
+connection ddl
+statement ok
+COMMIT
+
+query
+SELECT COUNT(*) AS n FROM primary_keys WHERE i >= 1_000_000
+----
+n
+0
+
+concurrentloop threadid 1 11
+
+statement ok
+INSERT INTO primary_keys SELECT 1_000_000 + ${threadid} * 2000 + range FROM range(2000)
+
 endloop
+
+query
+SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE i = 999_999) AS original FROM primary_keys
+----
+n	original
+1020000	1
 
 query
 SELECT (SELECT COUNT(*) FROM primary_keys WHERE i = 1_002_000)
@@ -49,7 +50,19 @@ SELECT (SELECT COUNT(*) FROM primary_keys WHERE i = 1_002_000)
      + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_010_000)
      + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_010_001)
      + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_020_000)
-     + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_020_001)
-     = (SELECT COUNT(*) FROM primary_keys WHERE i::VARCHAR IN ('1002000', '1002001', '1010000', '1010001', '1020000', '1020001'))
+     + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_020_001) AS hits,
+       (SELECT COUNT(*) FROM primary_keys WHERE i::VARCHAR IN ('1002000', '1002001', '1010000', '1010001', '1020000', '1020001')) AS scanned
 ----
-f
+hits	scanned
+6	6
+
+statement error
+INSERT INTO primary_keys VALUES (999_999)
+----
+<REGEX>:.*(Duplicate key "i: 999999" violates primary key constraint|duplicate key value violates unique constraint "primary_keys_pkey".*Key \(i\)=\(999999\) already exists).*
+
+
+statement error
+INSERT INTO primary_keys VALUES (1_020_001)
+----
+<REGEX>:.*(Duplicate key "i: 1020001" violates primary key constraint|duplicate key value violates unique constraint "primary_keys_pkey".*Key \(i\)=\(1020001\) already exists).*

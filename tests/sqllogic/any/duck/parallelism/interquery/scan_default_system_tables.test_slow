@@ -1,6 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
-show-column-names false
-
 control substitution on
 
 # description: Test initialization and scanning of default catalog
@@ -9,6 +6,15 @@ concurrentloop threadid 0 10
 
 foreach system_table pragma_database_list sqlite_master sqlite_schema sqlite_temp_master sqlite_temp_schema duckdb_constraints duckdb_columns duckdb_indexes duckdb_schemas duckdb_tables duckdb_types duckdb_views
 
+onlyif duckdb
+statement ok
+SELECT * FROM ${system_table}
+
+endloop
+
+foreach system_table sdb_databases sdb_constraints sdb_columns sdb_indexes sdb_schemas sdb_tables sdb_types sdb_views
+
+skipif duckdb
 statement ok
 SELECT * FROM ${system_table}
 

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3031
 show-column-names false
 control comparemode duckdb
 
@@ -39,7 +38,7 @@ endloop
 
 # verify that all TPC-H results are correct after this
 
-loop i 1 9
+loop i 1 10
 
 query
 PRAGMA tpch(${i})

@@ -1,0 +1,107 @@
+control substitution on
+control max-async-connections 11
+
+statement ok
+CREATE TABLE unique_keys AS SELECT range AS i FROM range(1_000_000)
+
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish';
+
+connection builder
+statement async ok
+CREATE UNIQUE INDEX unique_index ON unique_keys(i)
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-pause_search_backfill_before_publish:parked';
+
+loop threadid 1 11
+
+statement async ok
+INSERT INTO unique_keys SELECT 1_000_000 + ${threadid} * 2000 + range FROM range(2000)
+
+endloop
+
+query ok retry 40 backoff 250ms
+SELECT COUNT(*) AS inserted FROM unique_keys WHERE i >= 1_000_000
+----
+inserted
+20000
+
+statement ok
+SET sdb_faults = 'pause_search_backfill_before_publish:release';
+
+wait
+
+query
+SELECT COUNT(*) AS n FROM unique_keys
+----
+n
+1020000
+
+query
+SELECT i FROM unique_index
+WHERE i IN (1_002_000, 1_002_001, 1_010_000, 1_010_001, 1_020_000, 1_020_001)
+ORDER BY i
+----
+i
+1002000
+1002001
+1010000
+1010001
+1020000
+1020001
+
+statement error
+INSERT INTO unique_keys VALUES (1_002_000)
+----
+db error: ERROR: duplicate key value violates unique constraint "unique_index"
+DETAIL: Key (i)=(1002000) already exists.
+
+
+statement error
+INSERT INTO unique_keys VALUES (1_020_001)
+----
+db error: ERROR: duplicate key value violates unique constraint "unique_index"
+DETAIL: Key (i)=(1020001) already exists.
+
+
+statement ok
+CREATE TABLE primary_keys AS SELECT range AS i FROM range(10000)
+
+statement ok
+SET sdb_faults = 'search_commit_validated';
+
+connection writer
+statement async ok
+INSERT INTO primary_keys VALUES (10000)
+
+statement ok retry 40 backoff 250ms
+SET sdb_faults = '-search_commit_validated:parked';
+
+connection builder
+statement async ok
+ALTER TABLE primary_keys ADD PRIMARY KEY (i)
+
+query ok retry 40 backoff 250ms
+SELECT COUNT(*) AS altering FROM pg_stat_activity
+WHERE state = 'active' AND query LIKE 'ALTER TABLE primary_keys%'
+----
+altering
+1
+
+statement ok
+SET sdb_faults = 'search_commit_validated:release';
+
+wait
+
+query
+SELECT COUNT(*) AS hits FROM primary_keys WHERE i = 10000
+----
+hits
+1
+
+statement error
+INSERT INTO primary_keys VALUES (10000)
+----
+db error: ERROR: duplicate key value violates unique constraint "primary_keys_pkey"
+DETAIL: Key (i)=(10000) already exists.

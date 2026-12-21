@@ -151,6 +151,12 @@ col_a	col_b
 statement ok
 use ${__DATABASE__}.public;
 
+statement error
+alter database my_datalake set alias to renamed_datalake;
+----
+db error: ERROR: renaming a database is not supported
+
+
 statement ok
 detach my_datalake;
 
@@ -172,6 +178,12 @@ col_a	col_b
 
 statement ok
 use ${__DATABASE__}.public;
+
+statement error
+alter database renamed_datalake set alias to my_datalake;
+----
+db error: ERROR: renaming a database is not supported
+
 
 statement ok
 detach renamed_datalake;

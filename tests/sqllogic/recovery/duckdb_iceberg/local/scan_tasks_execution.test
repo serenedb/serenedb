@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
 show-column-names false
 control comparemode duckdb
 
@@ -6,7 +5,6 @@ control substitution on
 
 # description: Catalog-independent task execution, equality deletes and task-local positional filtering
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -458,8 +456,8 @@ endloop
 statement ok
 reset iceberg_equality_delete_fast_filter;
 
-query rowsort
-select part from iceberg_scan_tasks(getvariable('scan_task_list_13'));
+query
+select part from iceberg_scan_tasks(getvariable('scan_task_list_13')) order by part;
 ----
 P
 P
@@ -510,6 +508,7 @@ set variable projection_io_tasks = (select list(task) from (select * replace(
  (select size from read_blob('${__TEST_DIR__}/task_projection_io.parquet'))::bigint as file_size_in_bytes,
  100000::bigint as record_count) from tasks) task);
 
+# Function lookup requires an explicit pg_temp schema for a temporary table macro.
 statement ok
 create temp macro projection_chunk_reads() as table
 select r.column_name, count(l.pos) as reads
@@ -521,8 +520,9 @@ group by r.column_name;
 # Test each direction, with a positive control for the selected column's reads.
 foreach projected_column id value
 
+# sdb_logs can read the in-memory log. SereneDB sends logs to stdout by default.
 statement ok
-call enable_logging('FileSystem');
+call enable_logging('FileSystem', storage = 'memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -535,7 +535,7 @@ select sum(${projected_column}) from iceberg_scan_tasks(getvariable('projection_
 query
 select count(*) filter (where column_name = '${projected_column}' and reads > 0),
        count(*) filter (where column_name <> '${projected_column}' and reads = 0)
-from projection_chunk_reads();
+from pg_temp.projection_chunk_reads();
 ----
 1	1
 
@@ -546,7 +546,7 @@ endloop
 
 # Reading both columns must be visible in both ranges.
 statement ok
-call enable_logging('FileSystem');
+call enable_logging('FileSystem', storage = 'memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -557,7 +557,7 @@ select sum(value), sum(id) from iceberg_scan_tasks(getvariable('projection_io_ta
 4999950000	4999950000
 
 query
-select count(*) from projection_chunk_reads() where reads > 0;
+select count(*) from pg_temp.projection_chunk_reads() where reads > 0;
 ----
 2
 
@@ -582,7 +582,7 @@ statement ok
 set iceberg_equality_delete_fast_filter=${fast_filter};
 
 statement ok
-call enable_logging('FileSystem');
+call enable_logging('FileSystem', storage = 'memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -592,8 +592,8 @@ select count(part) from iceberg_scan_tasks(getvariable('projection_io_delete_tas
 ----
 99999
 
-query rowsort
-select column_name, reads > 0 from projection_chunk_reads();
+query
+select column_name, reads > 0 from pg_temp.projection_chunk_reads() order by column_name;
 ----
 id	f
 value	t
@@ -751,7 +751,7 @@ set variable filtered_tasks = (select list(task) from (select t.*, 'value >= 999
  from (select unnest(getvariable('projection_io_tasks')) t)) task);
 
 statement ok
-call enable_logging('FileSystem');
+call enable_logging('FileSystem', storage = 'memory');
 
 statement ok
 call truncate_sdb_logs();
@@ -761,8 +761,8 @@ select distinct part from iceberg_scan_tasks(getvariable('filtered_tasks'));
 ----
 P
 
-query rowsort
-select column_name, reads > 0 from projection_chunk_reads();
+query
+select column_name, reads > 0 from pg_temp.projection_chunk_reads() order by column_name;
 ----
 id	f
 value	t

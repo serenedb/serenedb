@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -34,26 +32,28 @@ FROM iceberg_column_stats('my_datalake.default_${__DATABASE__}.variant_partial_o
 {'$[\\'a\\']': 10}	{'$[\\'a\\']': 10}
 
 # Project the whole VARIANT: count(*) can use a different projection/pushdown path.
+# SereneDB sends VARIANT objects as JSON, including field names and nested values.
 query
 SELECT v FROM my_datalake.default_${__DATABASE__}.variant_partial_object_bounds
 WHERE v.extra = []::INTEGER[]::VARIANT;
 ----
-(10,{})
+{"a":10,"extra":[]}
 
 query
 SELECT v FROM my_datalake.default_${__DATABASE__}.variant_partial_object_bounds
 WHERE v = {'a': 10, 'extra': []::INTEGER[]}::VARIANT;
 ----
-(10,{})
+{"a":10,"extra":[]}
 
 query
 SELECT v FROM my_datalake.default_${__DATABASE__}.variant_partial_object_bounds WHERE v.extra > 100;
 ----
-(10,{})
+{"a":10,"extra":[]}
 
 # A comparison against an exact scalar bound still prunes the file.
+# The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
-CALL enable_logging('Iceberg');
+CALL enable_logging('Iceberg', storage='memory');
 
 statement ok
 SELECT v FROM my_datalake.default_${__DATABASE__}.variant_partial_object_bounds WHERE v.a > 100;
@@ -78,7 +78,7 @@ SELECT v FROM (VALUES
 query
 SELECT v FROM my_datalake.default_${__DATABASE__}.variant_partial_object_bounds WHERE v.b = 'fallback';
 ----
-(3,fallback)
+{"a":3,"b":"fallback"}
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.variant_partial_object_bounds;

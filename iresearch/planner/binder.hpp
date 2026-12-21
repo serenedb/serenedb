@@ -17,8 +17,7 @@
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/enums/merge_action_type.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/common/exception.hpp"
-#include "iresearch/parser/query_error_context.hpp"
+#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -421,7 +420,6 @@ public:
 	//! applies; a nested schema path yields a fully resolved [catalog, schema path..., name].
 	static QualifiedName BindTableName(CatalogEntryRetriever &retriever, const QualifiedName &name);
 	static QualifiedName ResolveSchemaName(CatalogEntryRetriever &retriever, const QualifiedName &name);
-	static QueryLocation SelectListLocation(const QueryNode &node, idx_t index = 0);
 	//! Register a read of the catalog owning the entry - required when bind data holds a reference to the entry,
 	//! so that cached prepared statement plans are invalidated when the catalog changes
 	QualifiedName BindTableName(const QualifiedName &name);
@@ -559,16 +557,15 @@ public:
 	LogicalType BindLogicalType(const ParsedExpression &type_expr);
 
 	optional_ptr<Binding> GetMatchingBinding(const Identifier &table_name, const Identifier &column_name,
-	                                         ErrorData &error, QueryLocation location = QueryLocation());
+	                                         ErrorData &error);
 	optional_ptr<Binding> GetMatchingBinding(const Identifier &schema_name, const Identifier &table_name,
-	                                         const Identifier &column_name, ErrorData &error,
-	                                         QueryLocation location = QueryLocation());
+	                                         const Identifier &column_name, ErrorData &error);
 	optional_ptr<Binding> GetMatchingBinding(const Identifier &catalog_name, const Identifier &schema_name,
 	                                         const Identifier &table_name, const Identifier &column_name,
-	                                         ErrorData &error, QueryLocation location = QueryLocation());
+	                                         ErrorData &error);
 	//! Look up a binding for a (possibly nested) table qualification
 	optional_ptr<Binding> GetMatchingBinding(const BindingAlias &alias, const Identifier &column_name,
-	                                         ErrorData &error, QueryLocation location = QueryLocation());
+	                                         ErrorData &error);
 
 	void SetBindingMode(BindingMode mode);
 	BindingMode GetBindingMode();
@@ -873,8 +870,7 @@ private:
 
 	void BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifier> &columns, bool default_values,
 	                          std::vector<LogicalIndex> &named_column_map, std::vector<LogicalType> &expected_types,
-	                          IndexVector<idx_t, PhysicalIndex> &column_index_map,
-	                          const std::vector<QueryLocation> &column_locations = {});
+	                          IndexVector<idx_t, PhysicalIndex> &column_index_map);
 	void TryReplaceDefaultExpression(std::unique_ptr<ParsedExpression> &expr, const TableCatalogEntry &table,
 	                                 const ColumnDefinition &column);
 	void ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry &table,
@@ -907,7 +903,7 @@ private:
 	                                                 std::unique_ptr<TableRef> source);
 
 	static void CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
-	                                           const Identifier &tname, QueryLocation surplus_location);
+	                                           const Identifier &tname);
 
 	BoundCTEData PrepareCTE(const Identifier &ctename, CommonTableExpressionInfo &statement, bool continues_chain);
 	BoundStatement FinishCTE(BoundCTEData &bound_cte, BoundStatement child_data);

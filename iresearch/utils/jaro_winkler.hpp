@@ -46,7 +46,10 @@ class JaroPattern {
  private:
   std::u32string_view CodePointView() const noexcept;
 
-  std::string _pattern;
+  template<typename F>
+  double Match(std::string_view text, F&& f) const;
+
+  std::string _bytes;
   std::vector<uint64_t> _masks;
   ScratchVector<char32_t> _code_points;
   bool _ascii;

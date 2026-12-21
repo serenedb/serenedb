@@ -29,6 +29,8 @@
 #include <bit>
 #include <type_traits>
 
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/bytes_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
@@ -43,6 +45,7 @@ constexpr size_t kAlphabet = 256;
 constexpr size_t kInlineCodePoints = 256;
 constexpr size_t kSimdDecodeBytes = 64;
 constexpr char32_t kNoCodePoint = 0xFFFFFFFF;
+constexpr uint32_t kNonAscii = 0x80;
 
 struct LanesAxis : Axis<size_t{8}, size_t{16}, size_t{32}, size_t{64}> {
   static constexpr size_t Of(size_t size) noexcept {
@@ -81,48 +84,105 @@ struct CodePointMasks {
   }
 };
 
-size_t DecodePadded(std::string_view text, char32_t* out,
-                    size_t padding) noexcept {
+template<typename Unit>
+size_t DecodePadded(std::string_view text, Unit* out, size_t padding) noexcept {
   size_t size = 0;
-  if (text.size() >= kSimdDecodeBytes) {
-    size = simdutf::convert_utf8_to_utf32(text.data(), text.size(), out);
-  }
-  if (size == 0) {
-    const auto* data = reinterpret_cast<const byte_type*>(text.data());
-    for (size_t position = 0; position < text.size();) {
-      out[size++] = utf8_utils::DecodeReplacing(data, text.size(), position);
+  if constexpr (std::is_same_v<Unit, char32_t>) {
+    if (text.size() >= kSimdDecodeBytes) {
+      size = simdutf::convert_utf8_to_utf32(text.data(), text.size(), out);
+    }
+    if (size == 0) {
+      for (size_t position = 0; position < text.size();) {
+        const char* s = text.data() + position;
+        const auto lead = static_cast<uint8_t>(s[0]);
+        size_t length = 1;
+        while (length < text.size() - position &&
+               utf8_utils::IsContinuation(static_cast<uint8_t>(s[length]))) {
+          ++length;
+        }
+        if (lead < kNonAscii) {
+          out[size++] = lead;
+        } else if (!utf8_utils::IsContinuation(lead)) {
+          uint32_t cp;
+          out[size++] = utf8_utils::DecodeWellFormed(s, length, cp) == length
+                          ? cp
+                          : utf8_utils::kReplacementChar32;
+        }
+        position += length;
+      }
+    }
+  } else {
+    const auto* data = reinterpret_cast<const uint8_t*>(text.data());
+    const size_t length = text.size();
+    const auto keep = [&](simd::U8x16 block, uint32_t lanes) IRS_FORCE_INLINE {
+      const auto continuation =
+        simd::MoveMask((block & uint8_t{0xC0}) == uint8_t{0x80});
+      size += CompressStore(
+        reinterpret_cast<uint8_t*>(out + size),
+        __builtin_elementwise_min(block, simd::U8x16{} + uint8_t{kNonAscii}),
+        ~uint32_t{continuation} & lanes);
+    };
+    constexpr size_t kBlock = sizeof(simd::U8x16);
+    constexpr size_t kHalf = kBlock / 2;
+    if (length < kBlock) {
+      const bool two = length > kHalf;
+      const uint64_t low = length >= kHalf ? absl::little_endian::Load64(data)
+                                           : LoadPartial64(data, length);
+      const uint64_t high =
+        two ? absl::little_endian::Load64(data + length - kHalf) : 0;
+      keep(std::bit_cast<simd::U8x16>(simd::U64x2{low, high}),
+           two ? (0xFFFF & ~((1U << (kBlock + kHalf - length)) - 1)) | 0xFF
+               : (1U << length) - 1);
+    } else {
+      size_t position = 0;
+      for (; position + kBlock <= length; position += kBlock) {
+        keep(simd::Load<simd::U8x16>(data + position), 0xFFFF);
+      }
+      if (position < length) {
+        keep(simd::Load<simd::U8x16>(data + length - kBlock),
+             0xFFFF & ~((1U << (kBlock - (length - position))) - 1));
+      }
     }
   }
-  std::fill_n(out + size, padding, kNoCodePoint);
+  std::fill_n(out + size, padding, static_cast<Unit>(kNoCodePoint));
   return size;
 }
 
-template<size_t kPadding>
-class CodePoints {
+template<typename Unit>
+constexpr size_t kStoreSlack =
+  std::is_same_v<Unit, char> ? sizeof(simd::U8x16) : 0;
+
+template<typename Unit, size_t kPadding>
+class Units {
  public:
-  explicit CodePoints(std::string_view text) {
-    char32_t* out = _inline.data();
+  explicit Units(std::string_view text) {
+    Unit* out = _inline.data();
     if (text.size() > kInlineCodePoints) {
-      _heap.resize(text.size() + kPadding);
+      _heap.resize(text.size() + kExtra);
       out = _heap.data();
     }
     _view = {out, DecodePadded(text, out, kPadding)};
   }
 
-  CodePoints(const CodePoints&) = delete;
-  CodePoints& operator=(const CodePoints&) = delete;
+  Units(const Units&) = delete;
+  Units& operator=(const Units&) = delete;
 
-  std::u32string_view View() const noexcept { return _view; }
+  std::basic_string_view<Unit> View() const noexcept { return _view; }
 
  private:
-  std::array<char32_t, kInlineCodePoints + kPadding> _inline;
-  ScratchVector<char32_t> _heap;
-  std::u32string_view _view;
+  static constexpr size_t kExtra = kPadding + kStoreSlack<Unit>;
+
+  std::array<Unit, kInlineCodePoints + kExtra> _inline;
+  ScratchVector<Unit> _heap;
+  std::basic_string_view<Unit> _view;
 };
 
 bool LengthFilter(int64_t p_len, int64_t t_len, double score_cutoff) noexcept {
   if (p_len == 0 || t_len == 0) {
     return false;
+  }
+  if (score_cutoff <= 0) {
+    return true;
   }
   const auto min_len = static_cast<double>(std::min(p_len, t_len));
   double sim = min_len / static_cast<double>(p_len) +
@@ -135,6 +195,9 @@ bool CommonFilter(int64_t p_len, int64_t t_len, int64_t common,
                   double score_cutoff) noexcept {
   if (common == 0) {
     return false;
+  }
+  if (score_cutoff <= 0) {
+    return true;
   }
   double sim = 0;
   sim += static_cast<double>(common) / static_cast<double>(p_len);
@@ -192,13 +255,25 @@ Matches MatchWord(const Masks& masks, std::basic_string_view<Unit> p,
   uint64_t t_flag = 0;
   uint64_t window =
     bound + 1 >= kWordBits ? ~uint64_t{0} : (uint64_t{1} << (bound + 1)) - 1;
-  const auto size = static_cast<int64_t>(t.size());
-  for (int64_t j = 0; j < size; ++j) {
-    const uint64_t match = masks(0, t[j]) & window & ~p_flag;
+  const auto last = static_cast<int64_t>(t.size()) - 1;
+  uint64_t candidates = masks(0, t[0]) & window;
+  const auto take = [&](int64_t j) IRS_FORCE_INLINE {
+    const uint64_t match = candidates & ~p_flag;
     p_flag |= match & (0 - match);
     t_flag |= static_cast<uint64_t>(match != 0) << j;
-    window = j < bound ? (window << 1) | 1 : window << 1;
+  };
+  int64_t j = 0;
+  for (const int64_t grow = std::min(bound, last); j < grow; ++j) {
+    take(j);
+    window = (window << 1) | 1;
+    candidates = masks(0, t[j + 1]) & window;
   }
+  for (; j < last; ++j) {
+    take(j);
+    window <<= 1;
+    candidates = masks(0, t[j + 1]) & window;
+  }
+  take(last);
   const int64_t common = prefix + std::popcount(p_flag);
   if (!CommonFilter(p_len, t_len, common, score_cutoff)) {
     rejected = true;
@@ -360,69 +435,90 @@ double JaroWinkler(std::basic_string_view<Unit> p,
   return Cutoff(sim, score_cutoff);
 }
 
-bool AllAscii(std::string_view a, std::string_view b) noexcept {
-  return utf8_utils::IsAscii(a.data(), a.size()) &&
-         utf8_utils::IsAscii(b.data(), b.size());
+template<typename F>
+double ByUnits(std::string_view s1, std::string_view s2, F&& f) {
+  const bool ascii1 = utf8_utils::IsAscii(s1.data(), s1.size());
+  const bool ascii2 = utf8_utils::IsAscii(s2.data(), s2.size());
+  if (ascii1 && ascii2) {
+    return f(s1, s2);
+  }
+  if (ascii1) {
+    const Units<char, 0> t{s2};
+    return f(s1, t.View());
+  }
+  if (ascii2) {
+    const Units<char, 0> p{s1};
+    return f(p.View(), s2);
+  }
+  const Units<char32_t, kWordBits> p{s1};
+  const Units<char32_t, 0> t{s2};
+  return f(p.View(), t.View());
 }
 
 }  // namespace
 
 double JaroSimilarity(std::string_view s1, std::string_view s2,
                       double score_cutoff) {
-  if (AllAscii(s1, s2)) {
-    return Jaro(s1, s2, score_cutoff, false, nullptr);
-  }
-  const CodePoints<kWordBits> p{s1};
-  const CodePoints<0> t{s2};
-  return Jaro(p.View(), t.View(), score_cutoff, false, nullptr);
+  return ByUnits(s1, s2, [&](auto p, auto t) {
+    return Jaro(p, t, score_cutoff, false, nullptr);
+  });
 }
 
 double JaroWinklerSimilarity(std::string_view s1, std::string_view s2,
                              double score_cutoff) {
-  if (AllAscii(s1, s2)) {
-    return JaroWinkler(s1, s2, score_cutoff, false, nullptr);
-  }
-  const CodePoints<kWordBits> p{s1};
-  const CodePoints<0> t{s2};
-  return JaroWinkler(p.View(), t.View(), score_cutoff, false, nullptr);
+  return ByUnits(s1, s2, [&](auto p, auto t) {
+    return JaroWinkler(p, t, score_cutoff, false, nullptr);
+  });
 }
 
 JaroPattern::JaroPattern(std::string pattern)
-  : _pattern{std::move(pattern)},
-    _ascii{utf8_utils::IsAscii(_pattern.data(), _pattern.size())} {
+  : _ascii{utf8_utils::IsAscii(pattern.data(), pattern.size())} {
+  _code_points.resize(pattern.size() + kWordBits);
+  _code_points.resize(
+    DecodePadded(std::string_view{pattern}, _code_points.data(), kWordBits) +
+    kWordBits);
   if (_ascii) {
-    _masks.resize(static_cast<size_t>(std::max<int64_t>(
-                    1, Words(static_cast<int64_t>(_pattern.size())))) *
-                  kAlphabet);
-    SetMasks(_pattern, _masks.data());
+    _bytes = std::move(pattern);
+  } else {
+    _bytes.resize_and_overwrite(
+      pattern.size() + kStoreSlack<char>, [&](char* out, size_t) {
+        return DecodePadded(std::string_view{pattern}, out, 0);
+      });
   }
-  _code_points.resize(_pattern.size() + kWordBits);
-  _code_points.resize(DecodePadded(_pattern, _code_points.data(), kWordBits) +
-                      kWordBits);
+  _masks.resize(static_cast<size_t>(std::max<int64_t>(
+                  1, Words(static_cast<int64_t>(_bytes.size())))) *
+                kAlphabet);
+  SetMasks(_bytes, _masks.data());
 }
 
 std::u32string_view JaroPattern::CodePointView() const noexcept {
   return {_code_points.data(), _code_points.size() - kWordBits};
 }
 
-double JaroPattern::Jaro(std::string_view text, double score_cutoff) const {
-  if (_ascii && utf8_utils::IsAscii(text.data(), text.size())) {
-    return irs::Jaro(std::string_view{_pattern}, text, score_cutoff, true,
-                     _masks.data());
+template<typename F>
+double JaroPattern::Match(std::string_view text, F&& f) const {
+  if (utf8_utils::IsAscii(text.data(), text.size())) {
+    return f(std::string_view{_bytes}, text, _masks.data());
   }
-  const CodePoints<0> t{text};
-  return irs::Jaro(CodePointView(), t.View(), score_cutoff, true, nullptr);
+  if (_ascii) {
+    const Units<char, 0> t{text};
+    return f(std::string_view{_bytes}, t.View(), _masks.data());
+  }
+  const Units<char32_t, 0> t{text};
+  return f(CodePointView(), t.View(), nullptr);
+}
+
+double JaroPattern::Jaro(std::string_view text, double score_cutoff) const {
+  return Match(text, [&](auto p, auto t, const uint64_t* masks) {
+    return irs::Jaro(p, t, score_cutoff, true, masks);
+  });
 }
 
 double JaroPattern::JaroWinkler(std::string_view text,
                                 double score_cutoff) const {
-  if (_ascii && utf8_utils::IsAscii(text.data(), text.size())) {
-    return irs::JaroWinkler(std::string_view{_pattern}, text, score_cutoff,
-                            true, _masks.data());
-  }
-  const CodePoints<0> t{text};
-  return irs::JaroWinkler(CodePointView(), t.View(), score_cutoff, true,
-                          nullptr);
+  return Match(text, [&](auto p, auto t, const uint64_t* masks) {
+    return irs::JaroWinkler(p, t, score_cutoff, true, masks);
+  });
 }
 
 }  // namespace irs

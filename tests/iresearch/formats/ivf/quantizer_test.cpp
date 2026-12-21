@@ -415,7 +415,7 @@ void BuildPanorama(PanoramaIndex& index, uint32_t d, VectorMetric metric,
   ASSERT_FALSE(index.blob.empty())
     << "the rotation must have been trained for d=" << d;
   EXPECT_EQ(index.blob.size(),
-            2 * sizeof(uint32_t) + size_t{d} * d * sizeof(float));
+            3 * sizeof(uint32_t) + size_t{d} * d * sizeof(float));
 
   auto& out = index.file;
   index.pay_start = out.Position();
@@ -592,6 +592,27 @@ INSTANTIATE_TEST_SUITE_P(metrics, panorama_quantizer_test,
                          ::testing::Values(VectorMetric::L2Sqr,
                                            VectorMetric::InnerProduct,
                                            VectorMetric::Cosine));
+
+TEST(panorama_writer_test, batch_size_comes_from_the_segment) {
+  constexpr uint32_t kDim = 64;
+  constexpr auto kMetric = VectorMetric::L2Sqr;
+  PanoramaIndex index;
+  BuildPanorama(index, kDim, kMetric, MakePanoramaData(kDim, 600, 13));
+  ASSERT_FALSE(::testing::Test::HasFatalFailure());
+  const auto query = MakePanoramaData(kDim, 1, 21);
+  const auto batch_size = [&] {
+    return OpenPanorama(index, kDim, kMetric, query).Setting().group_size;
+  };
+  EXPECT_EQ(index.writer->BlockSetting().group_size, batch_size());
+  constexpr uint32_t kOtherBatch = 47;
+  auto* batch = index.blob.data() + index.blob.size() - sizeof(kOtherBatch);
+  std::memcpy(batch, &kOtherBatch, sizeof(kOtherBatch));
+  EXPECT_EQ(kOtherBatch, batch_size());
+  std::memset(batch, 0, sizeof(kOtherBatch));
+  EXPECT_THROW(batch_size(), irs::SqlException);
+  index.blob.resize(index.blob.size() - sizeof(kOtherBatch));
+  EXPECT_EQ(1024U, batch_size());
+}
 
 TEST(panorama_writer_test, l1_and_small_dims_decline_the_rotation) {
   constexpr uint32_t d = 64;

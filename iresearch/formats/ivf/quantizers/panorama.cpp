@@ -22,6 +22,7 @@
 #include <faiss/impl/Panorama.h>
 #include <faiss/utils/ordered_key_value.h>
 
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/core_functions/array_kernels.hpp>
 #include <limits>
 #include <optional>
@@ -30,12 +31,14 @@
 #include "iresearch/formats/ivf/quantizers/common.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::quantizers {
 namespace {
 
 constexpr uint32_t kPanoramaLevelWidth = 32;
-constexpr size_t kPanoramaBatch = 32;
+constexpr uint32_t kPanoramaBatch = 32;
+constexpr uint32_t kLegacyPanoramaBatch = 1024;
 
 constexpr size_t kPcaMinRows = 1024;
 constexpr size_t kPcaTrainRows = 4096;
@@ -78,7 +81,9 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
     }
     _rotation = TrainPcaRotation(vecs, n, _d);
     SDB_ASSERT(!_rotation.A.empty());
-    _pano = MakePanorama(_d, kPanoramaBatch);
+    auto batch = kPanoramaBatch;
+    SDB_IF_FAILURE("irs::PanoramaLegacyBatch") { batch = kLegacyPanoramaBatch; }
+    _pano = MakePanorama(_d, batch);
     SDB_ASSERT(_pano->n_levels == PanoramaLevels(_d));
   }
 
@@ -137,9 +142,15 @@ class PanoramaQuantizerWriter final : public QuantizerWriter {
       return;
     }
     const auto a = FloatSpan(_rotation.A);
-    out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size());
+    const auto batch = static_cast<uint32_t>(_pano->batch_size);
+    const bool store_batch = batch != kLegacyPanoramaBatch;
+    out.Write<uint64_t>(sizeof(PanoramaStatsHeader) + a.size() +
+                        (store_batch ? sizeof(batch) : 0));
     out.Write(PanoramaStatsHeader{PanoramaLevels(_d), _d});
     out.WriteData(a.data(), a.size());
+    if (store_batch) {
+      out.Write(batch);
+    }
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -175,16 +186,28 @@ template<VectorMetric M>
 class PanoramaQuantizerStats final : public QuantizerStats {
  public:
   PanoramaQuantizerStats(uint32_t d, std::span<const byte_type> stats) : _d{d} {
-    const size_t want = size_t{d} * d * sizeof(float);
-    if (stats.size() < sizeof(PanoramaStatsHeader) + want) {
+    if (stats.empty()) {
       return;
     }
+    const size_t end =
+      sizeof(PanoramaStatsHeader) + size_t{d} * d * sizeof(float);
     const auto header = ReadPodHeader<PanoramaStatsHeader>(stats);
-    if (header.n_levels != PanoramaLevels(d) || header.d != d) {
-      return;
+    if ((stats.size() != end && stats.size() != end + sizeof(_batch_size)) ||
+        header.n_levels != PanoramaLevels(d) || header.d != d) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                      ERR_MSG("Invalid Panorama statistics"));
     }
     _rotation = stats.data() + sizeof(PanoramaStatsHeader);
     _levels = header.n_levels;
+    _batch_size = stats.size() == end
+                    ? kLegacyPanoramaBatch
+                    : ReadPodHeader<uint32_t>(stats.subspan(end));
+    if (_batch_size == 0 ||
+        uint64_t{_batch_size} * PanoramaRecordSize(d, _levels) >
+          std::numeric_limits<uint32_t>::max()) {
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDEX_CORRUPTED),
+                      ERR_MSG("Invalid Panorama batch size ", _batch_size));
+    }
   }
 
   VectorQuantization Kind() const noexcept final {
@@ -196,11 +219,13 @@ class PanoramaQuantizerStats final : public QuantizerStats {
 
   uint32_t Dim() const noexcept { return _d; }
   uint32_t Levels() const noexcept { return _levels; }
+  uint32_t BatchSize() const noexcept { return _batch_size; }
   const byte_type* Rotation() const noexcept { return _rotation; }
 
  private:
   uint32_t _d;
   uint32_t _levels = 0;
+  uint32_t _batch_size = 1;
   const byte_type* _rotation = nullptr;
 };
 
@@ -220,7 +245,7 @@ class PanoramaQuantizerCodebook final : public QuantizerCodebook {
     _query.resize(d);
     RotateVector(reinterpret_cast<const float*>(_stats->Rotation()),
                  query.data(), _query.data(), d);
-    _pano = MakePanorama(d, kPanoramaBatch);
+    _pano = MakePanorama(d, _stats->BatchSize());
     _cums.resize(_levels + 1);
     _pano->compute_query_cum_sums(_query.data(), _cums.data());
   }

@@ -114,6 +114,30 @@ UnicodeType AnalyzeScalar(const char* s, size_t len, size_t i,
 
 }  // namespace
 
+bool IsAsciiLong(const char* s, size_t len) noexcept {
+  SDB_ASSERT(len > 16);
+  if (len < 32) {
+    if constexpr (simd::kNativeMoveMask) {
+      return !simd::AnyHighBit(simd::Load<simd::U8x16>(s) |
+                               simd::Load<simd::U8x16>(s + len - 16));
+    } else {
+      uint64_t words[4];
+      std::memcpy(words, s, 16);
+      std::memcpy(words + 2, s + len - 16, 16);
+      return ((words[0] | words[1] | words[2] | words[3]) &
+              UINT64_C(0x8080808080808080)) == 0;
+    }
+  }
+  if (len >= kSimdAsciiCheckBytes) {
+    return simdutf::validate_ascii(s, len);
+  }
+  auto bytes = simd::Load<simd::U8x32>(s + len - sizeof(simd::U8x32));
+  for (size_t i = 0; i + sizeof(simd::U8x32) < len; i += sizeof(simd::U8x32)) {
+    bytes |= simd::Load<simd::U8x32>(s + i);
+  }
+  return !simd::AnyHighBit(bytes);
+}
+
 UnicodeType Analyze(const char* s, size_t len,
                     UnicodeInvalidReason* invalid_reason, size_t* invalid_pos) {
   const size_t i = AsciiPrefix(s, len);

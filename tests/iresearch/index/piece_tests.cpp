@@ -784,6 +784,16 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
   EXPECT_TRUE(found.empty());
   field.LookupBatch(keys.size(), key, hit);
   EXPECT_EQ((std::vector<size_t>{1, 2, 3, 4, 6, 8, 9, 10}), found);
+
+  for (std::string_view start : terms) {
+    for (std::string_view end : terms) {
+      ASSERT_TRUE(it->seek(ViewCast<byte_type>(start)));
+      const auto target = ViewCast<byte_type>(end);
+      ASSERT_EQ(SeekResult::Found, it->seek_ge(target));
+      EXPECT_EQ(target, it->value());
+      EXPECT_EQ(field.Lookup(target), it->cookie());
+    }
+  }
 }
 
 struct SampledKey {

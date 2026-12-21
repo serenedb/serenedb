@@ -42,6 +42,30 @@ enum class Position : uint8_t {
   After,
 };
 
+size_t LowerBoundFrom(const PieceTermReader& field, bytes_view term,
+                      size_t lo) noexcept {
+  size_t hi = field.size();
+  SDB_ASSERT(lo <= hi);
+  if (lo != 0) {
+    for (size_t step = 1; step < hi - lo; step *= 4) {
+      if (field.TermOf(lo + step) >= term) {
+        hi = lo + step;
+        break;
+      }
+      lo += step + 1;
+    }
+  }
+  while (lo < hi) {
+    const auto mid = lo + (hi - lo) / 2;
+    if (field.TermOf(mid) < term) {
+      lo = mid + 1;
+    } else {
+      hi = mid;
+    }
+  }
+  return lo;
+}
+
 template<bool kHasPayload>
 class PieceTermIterator : public SeekTermIterator {
  public:
@@ -94,7 +118,9 @@ class PieceTermIterator : public SeekTermIterator {
                             }) -
         _matches.begin());
     } else {
-      _at = _field->LowerBound(target);
+      const auto lo =
+        _position == Position::At && _term.value < target ? _at + 1 : 0;
+      _at = LowerBoundFrom(*_field, target, lo);
     }
     if (!Stand()) {
       return SeekResult::End;
@@ -186,17 +212,7 @@ void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
 }
 
 size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
-  size_t lo = 0;
-  size_t hi = _entries.size();
-  while (lo < hi) {
-    const auto mid = lo + (hi - lo) / 2;
-    if (TermOf(mid) < term) {
-      lo = mid + 1;
-    } else {
-      hi = mid;
-    }
-  }
-  return lo;
+  return LowerBoundFrom(*this, term, 0);
 }
 
 size_t PieceTermReader::Find(bytes_view term) const noexcept {

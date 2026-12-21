@@ -468,22 +468,47 @@ size_t KeyProbe::FirstMatchSorted(
         keys.back().AsBytesView() < field.min()) {
       continue;
     }
-    const auto first = absl::c_lower_bound(
-      keys, field.min(),
-      [](const auto& key, auto min) { return key.AsBytesView() < min; });
+    const auto below = [](const auto& key, auto term) {
+      return key.AsBytesView() < term;
+    };
+    const auto first = absl::c_lower_bound(keys, field.min(), below);
     const auto last = absl::c_upper_bound(
       keys, field.max(),
       [](auto max, const auto& key) { return max < key.AsBytesView(); });
-    for (auto it = first; it != last; ++it) {
+    auto rest = std::span{first, last};
+    const auto terms = rest.size() > 1 ? field.iterator() : nullptr;
+    while (!rest.empty()) {
       bool found = false;
-      field.ReadDocs(it->AsBytesView(), [&](irs::doc_id_t doc) {
+      const auto visit = [&](irs::doc_id_t doc) {
         found = !source.masks.Contains(doc);
         return !found;
-      });
+      };
+      if (terms) {
+        const auto result = terms->seek_ge(rest.front().AsBytesView());
+        if (result == irs::SeekResult::End) {
+          break;
+        }
+        if (result == irs::SeekResult::NotFound) {
+          const auto term = terms->value();
+          rest = rest.subspan(1);
+          if (rest.empty() || term < rest.front().AsBytesView()) {
+            continue;
+          }
+          const auto next = absl::c_lower_bound(rest, term, below);
+          rest = rest.subspan(next - rest.begin());
+          if (rest.empty() || rest.front().AsBytesView() != term) {
+            continue;
+          }
+        }
+        field.ReadDocs(terms->cookie(), visit);
+      } else {
+        field.ReadDocs(rest.front().AsBytesView(), visit);
+      }
       if (found) {
-        keys = keys.first(it - keys.begin());
+        keys = keys.first(rest.data() - keys.data());
         break;
       }
+      rest = rest.subspan(1);
     }
   }
   return keys.size();

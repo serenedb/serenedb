@@ -216,3 +216,51 @@ r
 
 statement ok
 DROP TABLE kpr_text;
+
+statement ok
+CREATE TABLE kpr_gap (id INTEGER PRIMARY KEY);
+
+statement ok
+INSERT INTO kpr_gap VALUES (1000), (0), (500);
+
+statement ok
+INSERT INTO kpr_gap VALUES (750), (250);
+
+statement error
+INSERT INTO kpr_gap VALUES (750), (601), (501), (500), (499), (249), (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_gap_pkey"
+DETAIL: Key (id)=(500) already exists.
+
+
+statement ok
+DELETE FROM kpr_gap WHERE id = 500;
+
+statement error
+INSERT INTO kpr_gap VALUES (750), (600), (500), (499), (1);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_gap_pkey"
+DETAIL: Key (id)=(750) already exists.
+
+
+statement ok
+VACUUM (FLUSH_TABLE) kpr_gap;
+
+statement error
+INSERT INTO kpr_gap SELECT i FROM range(1, 1000) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_gap_pkey"
+DETAIL: Key (id)=(250) already exists.
+
+
+statement count 997
+INSERT INTO kpr_gap SELECT i FROM range(1, 1000) t(i) WHERE i NOT IN (250, 750);
+
+query
+SELECT count(*), min(id), max(id) FROM kpr_gap;
+----
+count	min	max
+1001	0	1000
+
+statement ok
+DROP TABLE kpr_gap;

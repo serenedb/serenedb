@@ -529,31 +529,42 @@ KeyProbe::Sorted::Sorted(const KeyProbe& probe) : _probe{probe} {
   }
 }
 
+bool KeyProbe::Sorted::Cursor::Seek(irs::bytes_view term) {
+  if (!terms) {
+    terms = source->field->iterator();
+  }
+  const auto result = terms->seek_ge(term);
+  next = terms->value();
+  if (result != irs::SeekResult::Found) {
+    return false;
+  }
+  bool found = false;
+  source->field->ReadDocs(terms->cookie(), [&](irs::doc_id_t doc) {
+    found = !source->masks.Contains(doc);
+    return !found;
+  });
+  return found;
+}
+
 bool KeyProbe::Sorted::Exists(std::string_view key) {
   if (!_probe._hots.empty()) {
     return _probe.Exists(key);
   }
   const auto term = Bytes(key);
+  if (_nearest && term < _nearest->next) {
+    return false;
+  }
+  _nearest = nullptr;
   for (auto& cursor : _cursors) {
-    if (term < cursor.next || cursor.last < term) {
+    if (cursor.last < term) {
       continue;
     }
-    const auto& source = *cursor.source;
-    if (!cursor.terms) {
-      cursor.terms = source.field->iterator();
-    }
-    const auto result = cursor.terms->seek_ge(term);
-    cursor.next = cursor.terms->value();
-    if (result != irs::SeekResult::Found) {
-      continue;
-    }
-    bool found = false;
-    source.field->ReadDocs(cursor.terms->cookie(), [&](irs::doc_id_t doc) {
-      found = !source.masks.Contains(doc);
-      return !found;
-    });
-    if (found) {
+    if (cursor.next <= term && cursor.Seek(term)) {
+      _nearest = nullptr;
       return true;
+    }
+    if (!_nearest || cursor.next < _nearest->next) {
+      _nearest = &cursor;
     }
   }
   return false;

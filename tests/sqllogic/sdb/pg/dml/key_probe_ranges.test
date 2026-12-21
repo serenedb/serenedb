@@ -301,6 +301,50 @@ statement ok
 DROP TABLE kpr_ordered;
 
 statement ok
+CREATE TABLE kpr_segments (id INTEGER PRIMARY KEY);
+
+statement ok
+INSERT INTO kpr_segments VALUES (0), (100), (8000);
+
+statement ok
+VACUUM (FLUSH_TABLE) kpr_segments;
+
+statement ok
+INSERT INTO kpr_segments VALUES (2000), (4000), (10000);
+
+statement ok
+VACUUM (FLUSH_TABLE) kpr_segments;
+
+statement ok
+DELETE FROM kpr_segments WHERE id = 100;
+
+statement error
+INSERT INTO kpr_segments SELECT i FROM range(9000, 0, -1) t(i);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_segments_pkey"
+DETAIL: Key (id)=(2000) already exists.
+
+
+statement error
+INSERT INTO kpr_segments SELECT i FROM range(1, 9001) t(i) WHERE i NOT IN (2000, 4000);
+----
+db error: ERROR: duplicate key value violates unique constraint "kpr_segments_pkey"
+DETAIL: Key (id)=(8000) already exists.
+
+
+statement count 8997
+INSERT INTO kpr_segments SELECT i FROM range(1, 9001) t(i) WHERE i NOT IN (2000, 4000, 8000);
+
+query
+SELECT count(*), count(DISTINCT id) AS unique_ids FROM kpr_segments;
+----
+count	unique_ids
+9002	9002
+
+statement ok
+DROP TABLE kpr_segments;
+
+statement ok
 CREATE TABLE kpr_prefix (id VARCHAR PRIMARY KEY);
 
 statement ok

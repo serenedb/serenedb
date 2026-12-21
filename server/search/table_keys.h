@@ -163,9 +163,12 @@ class KeyProbe::Sorted {
     irs::bytes_view last;
     const Source* source;
     irs::SeekTermIterator::ptr terms;
+
+    bool Seek(irs::bytes_view term);
   };
   const KeyProbe& _probe;
   std::vector<Cursor> _cursors;
+  const Cursor* _nearest = nullptr;
 };
 
 struct KeyRange {

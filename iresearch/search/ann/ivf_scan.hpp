@@ -48,7 +48,7 @@ struct IvfProbe {
 };
 
 struct IvfCluster {
-  PostingMeta meta;
+  PostingRecord record;
   uint32_t first;
   uint32_t count;
 };
@@ -107,7 +107,7 @@ class IvfQueryScan {
   std::vector<score_t> _window_err;
 };
 
-void ScanIvfClusters(const duckdb::InputFile& doc_in,
+void ScanIvfClusters(const duckdb::InputFile* doc_in,
                      const duckdb::InputFile& payload,
                      const PayloadBlockSetting& setting,
                      std::span<const IvfCluster> clusters,

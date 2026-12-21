@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types.hpp>
+#include <iresearch/common/types.hpp>
 #include <string_view>
 
 namespace sdb::connector {

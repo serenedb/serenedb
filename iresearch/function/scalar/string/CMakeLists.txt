@@ -1,0 +1,31 @@
+add_subdirectory(regexp)
+add_library_unity(
+  duckdb_func_string_main
+  OBJECT
+  caseconvert.cpp
+  concat.cpp
+  concat_ws.cpp
+  hive_partition_component.cpp
+  length.cpp
+  like.cpp
+  lower_equality_to_ilike.cpp
+  segmented_grapheme_count.cpp
+  md5.cpp
+  nfc_normalize.cpp
+  overlay.cpp
+  regexp.cpp
+  path_join.cpp
+  substring.cpp
+  prefix.cpp
+  regexp_escape.cpp
+  sha1.cpp
+  sha256.cpp
+  strip_accents.cpp
+  string_common.cpp
+  string_split.cpp
+  string_slice.cpp
+  suffix.cpp
+  contains.cpp)
+set(ALL_OBJECT_FILES
+    ${ALL_OBJECT_FILES} $<TARGET_OBJECTS:duckdb_func_string_main>
+    PARENT_SCOPE)

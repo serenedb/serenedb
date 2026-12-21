@@ -27,21 +27,22 @@
 #include <array>
 #include <cmath>
 #include <cstdio>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
 #include <iresearch/analysis/shingle_tokenizer.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/filters/shingle_phrase.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -52,6 +53,7 @@
 
 #include "index_dir.hpp"
 #include "insert_field.hpp"
+#include "iresearch/utils/down_cast.hpp"
 #include "mock_tokenizer.hpp"
 #include "test_resources.hpp"
 
@@ -214,7 +216,7 @@ Index BuildIndex(const std::vector<std::string>& docs,
     std::filesystem::temp_directory_path() / "sdb-bench-phrase" / strategy.name;
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
-  auto* db = &irs::DuckDBEngine::Instance().instance();
+  auto* db = &irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = path.string();
   tests::IndexDir dir{*db, fs, root};
@@ -362,7 +364,7 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
       continue;
     }
     if (auto plan = irs::count::MakeRoot(*query)) {
-      hits += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      hits += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
   }
   return hits;
@@ -526,10 +528,10 @@ void RegisterAll() {
 }  // namespace
 
 static int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
   absl::Cleanup shutdown = [] {
     gIndexes = {};
-    irs::DuckDBEngine::Instance().Shutdown();
+    sdb::bench::StopEngine();
   };
   benchmark::Initialize(&argc, argv);
   if (benchmark::ReportUnrecognizedArguments(argc, argv)) {

@@ -1,0 +1,22 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test cardinality function for maps
+
+# Note: this is **incredibly** slow on debug
+
+# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet, so the records leave it out
+# (https://github.com/serenedb/serenedb/issues/2960); the values are read as text, since the binary format,
+# which the extended protocol sends, can't hold the extreme dates
+query rowsort all_types
+SELECT columns(* EXCLUDE (bignum))::VARCHAR
+FROM test_all_types()
+WHERE bool IS NOT NULL;
+----
+
+# as above
+query rowsort all_types
+SELECT (map([columns(* EXCLUDE (bignum))], [columns(* EXCLUDE (bignum))])[columns(* EXCLUDE (bignum))])::VARCHAR
+FROM test_all_types()
+WHERE bool IS NOT NULL;
+----

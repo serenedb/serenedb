@@ -1,0 +1,65 @@
+# description: MonetDB Test: boolean_not.Bug-3505.sql
+
+statement ok
+CREATE TABLE BOOLTBL1 (f1 bool);
+
+statement ok
+INSERT INTO BOOLTBL1 (f1) VALUES (cast('true' AS boolean));
+
+statement ok
+INSERT INTO BOOLTBL1 (f1) VALUES ('true');
+
+statement ok
+INSERT INTO BOOLTBL1 (f1) VALUES ('false');
+
+query rowsort
+SELECT f1 FROM BOOLTBL1 WHERE f1 = NOT FALSE;
+----
+f1
+t
+t
+
+query
+SELECT f1 FROM BOOLTBL1 WHERE f1 = NOT TRUE;
+----
+f1
+f
+
+query rowsort
+SELECT f1 FROM BOOLTBL1 WHERE f1 = (NOT FALSE);
+----
+f1
+t
+t
+
+query rowsort
+SELECT f1 FROM BOOLTBL1 WHERE NOT FALSE = f1;
+----
+f1
+t
+t
+
+query rowsort
+SELECT f1 FROM BOOLTBL1 WHERE NOT f1 = FALSE;
+----
+f1
+t
+t
+
+query
+SELECT f1 FROM BOOLTBL1 WHERE f1 = (NOT TRUE);
+----
+f1
+f
+
+query
+SELECT f1 FROM BOOLTBL1 WHERE NOT TRUE = f1;
+----
+f1
+f
+
+query
+SELECT f1 FROM BOOLTBL1 WHERE NOT f1 = TRUE;
+----
+f1
+f

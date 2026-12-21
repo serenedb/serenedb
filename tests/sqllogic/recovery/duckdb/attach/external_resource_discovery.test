@@ -1,0 +1,62 @@
+show-column-names false
+control comparemode duckdb
+
+# description: SHOW ALL EXTERNAL RESOURCES — discovery union of locally managed + list-discovered resources
+
+# The whole test exercises discovery — the type's `list_function` callback and
+# duckdb_external_resources(discover := true) — which lands in the external-resource discovery part.
+# Skip until that lands (then remove this mode skip / mode unskip).
+# A resource type whose `list` callback enumerates what exists externally (handle/reference/state).
+statement ok
+CREATE MACRO qk_create(p) AS TABLE SELECT MAP {'id': 'q1'} AS handle;
+
+statement ok
+CREATE MACRO qk_status(h) AS TABLE
+  SELECT 'ready' AS state, MAP {'uri': 'localhost', 'attached_db_type': 'quack'} AS result;
+
+statement ok
+CREATE MACRO qk_list(p) AS TABLE
+  SELECT * FROM (VALUES
+    (MAP {'id': 'q1'}, 'ref-q1', 'running'),
+    (MAP {'id': 'q2'}, 'ref-q2', 'running')
+  ) t(handle, reference, state);
+
+statement ok
+CALL register_external_resource_type('quack@disco', kind := 'catalog', create_function := 'qk_create',
+    status_function := 'qk_status', list_function := 'qk_list');
+
+# The `list` callback is exposed by duckdb_external_resource_types().
+query
+SELECT name, list_function FROM sdb_external_resource_types() WHERE name = 'quack@disco';
+----
+quack@disco	qk_list
+
+# Provision one resource locally — its handle {'id': 'q1'} matches one of the listed resources.
+# serened does not find a callback by its unqualified name: https://github.com/serenedb/serenedb/issues/3569
+statement error
+CREATE EXTERNAL RESOURCE 'quack@disco' AS mine;
+----
+db error: ERROR: EXTERNAL RESOURCE: provisioning 'quack@disco' failed: IO Error: create_external_resource: create function "qk_create" failed: Catalog Error: Table Function with name qk_create does not exist!
+
+
+# Without `all`, only the locally managed resource is listed.
+# the resource above wasn't created (https://github.com/serenedb/serenedb/issues/3569)
+query
+SELECT name, type, managed FROM sdb_external_resources() ORDER BY name;
+----
+
+# SHOW ALL unions in the discovered resources not locally managed: q1 is managed (matched by handle,
+# shown once under its local name), q2 is an orphan (exists externally, not managed here).
+# serened does not find the list callback by its unqualified name: https://github.com/serenedb/serenedb/issues/3569
+statement error
+SELECT name, type, managed, state FROM sdb_external_resources(discover := true) ORDER BY managed DESC, reference;
+----
+db error: ERROR: external resource discovery for type "quack@disco": the list callback "qk_list" failed: Catalog Error: Table Function with name qk_list does not exist!
+
+
+# The orphan carries the reference the list callback reported.
+# as above
+statement error
+SELECT reference, state FROM sdb_external_resources(discover := true) WHERE managed = false;
+----
+db error: ERROR: external resource discovery for type "quack@disco": the list callback "qk_list" failed: Catalog Error: Table Function with name qk_list does not exist!

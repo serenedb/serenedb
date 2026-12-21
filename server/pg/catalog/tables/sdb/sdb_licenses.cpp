@@ -22,6 +22,8 @@
 #include "pg/catalog/tables/tables.h"
 #include "server/utils/credits.h"
 
+using irs::pg::kText;
+
 namespace sdb::pg {
 namespace {
 

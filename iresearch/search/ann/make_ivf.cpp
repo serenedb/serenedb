@@ -20,7 +20,8 @@
 
 #include <algorithm>
 #include <cmath>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <memory>
 
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/ivf_scan.hpp"
@@ -29,10 +30,8 @@
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/simd.hpp"
 
 namespace irs::ann {
 namespace {
@@ -98,7 +97,13 @@ class IvfScanRoot : public Root {
     _clusters.reserve(count);
     _probes.reserve(count);
     for (uint32_t c = 0; c < count; ++c) {
-      _clusters.push_back({.meta = _state.cookies[c], .first = c, .count = 1});
+      _clusters.push_back({
+        .record = {.meta = _state.cookies[c],
+                   .pos = {.pay_start = _state.pay_starts[c],
+                           .pos_offset = _state.pay_lanes[c]}},
+        .first = c,
+        .count = 1,
+      });
       _probes.push_back(
         {.query = 0,
          .centroid = centroids
@@ -108,7 +113,7 @@ class IvfScanRoot : public Root {
   }
 
   void Run(Collector& collector) final {
-    ScanIvfClusters(*irs::detail::DocOf(*_state.reader), *_state.payload,
+    ScanIvfClusters(irs::detail::DocOf(*_state.reader), *_state.payload,
                     _scan.Reader().BlockSetting(), _clusters, _probes,
                     {&_scan, 1}, {&collector, 1}, nullptr);
   }
@@ -134,7 +139,7 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
                                 .stats = record.stats,
                                 .fetcher = &routed.fetcher,
                                 .boost = Boost()};
-  return memory::make_managed<ann::IvfScanRoot>(*this, score, routed.table);
+  return std::make_unique<ann::IvfScanRoot>(*this, score, routed.table);
 }
 
 ann::Root::ptr RangeVectorQuery::PlanAnn(const ann::Context& ctx) const {

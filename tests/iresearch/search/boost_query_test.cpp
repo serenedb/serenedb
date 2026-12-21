@@ -22,7 +22,7 @@
 
 #include <algorithm>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
-#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/query_parser.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -178,7 +178,7 @@ TEST_P(BoostQueryTestCase, RequiredExcludesNonMatchingDocs) {
 
   for (auto& [score, doc, _] : hits) {
     EXPECT_FALSE(irs::doc_limits::eof(doc));
-    EXPECT_NE(irs::doc_limits::invalid(), doc);
+    EXPECT_TRUE(irs::doc_limits::valid(doc));
     EXPECT_GT(score, 0.f);
   }
 }

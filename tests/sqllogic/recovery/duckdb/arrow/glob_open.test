@@ -1,0 +1,35 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Globbed Arrow files open with the size the glob found, so remote ones need no HEAD request
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+statement ok
+COPY (SELECT i AS id, i % 7 AS k FROM range(200000) t(i))
+TO '${__TEST_DIR__}/many' (FORMAT ARROW, ROW_GROUP_SIZE 20480, ROW_GROUPS_PER_FILE 2);
+
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+CALL enable_logging('HTTP');
+
+query
+SELECT count(*), sum(k) FROM read_arrow('${__TEST_DIR__}/many/*.arrow');
+----
+200000	599994
+
+# Local files send no requests, so this only bites on the MinIO config
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.type = 'HEAD';
+----
+0

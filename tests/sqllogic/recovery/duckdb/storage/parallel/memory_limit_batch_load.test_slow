@@ -1,0 +1,76 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test batch streaming to disk with different row group sizes
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# in this test we load data of around 100M rows - uncompressed this will be 1.4GB~2GB (without/with NULLs)
+# we do these operations with a low memory limit to verify the data is streamed to and from disk correctly
+statement ok
+SET memory_limit='300MB'
+
+# per-thread buffers grow past the memory limit with more threads
+statement ok
+SET threads=16
+
+# on one CPU, or with one worker thread, COPY's async writes keep memory past memory_limit and the next COPY runs out: https://github.com/serenedb/serenedb/issues/1378
+statement ok
+SET async_threads=0
+
+foreach row_group_size 5000 150000 1000000
+
+statement ok
+COPY (FROM range_st(100000000) tbl(i)) TO '${__TEST_DIR__}/giant_row_groups.parquet' (ROW_GROUP_SIZE ${row_group_size})
+
+statement ok
+CREATE TABLE integers AS FROM '${__TEST_DIR__}/giant_row_groups.parquet'
+
+query
+SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
+----
+4999999950000000	0	99999999	100000000	100000000
+
+# ORDER BY i gives DuckDB's rows: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
+query rowsort
+SELECT * FROM integers ORDER BY i LIMIT 5 OFFSET 99998
+----
+100000
+100001
+100002
+99998
+99999
+
+statement ok
+DROP TABLE integers
+
+# now with NULL values
+statement ok
+COPY (SELECT CASE WHEN i%2=0 THEN NULL ELSE i END AS i FROM range_st(100000000) tbl(i)) TO '${__TEST_DIR__}/giant_row_groups_nulls.parquet' (ROW_GROUP_SIZE ${row_group_size})
+
+statement ok
+CREATE TABLE integers AS FROM '${__TEST_DIR__}/giant_row_groups_nulls.parquet'
+
+query
+SELECT SUM(i), MIN(i), MAX(i), COUNT(i), COUNT(*) FROM integers
+----
+2500000000000000	1	99999999	50000000	100000000
+
+# ORDER BY i pins the rows, the odd values from 199997 on: serened keeps no insertion order (https://github.com/serenedb/serenedb/issues/2105)
+query rowsort
+SELECT * FROM integers ORDER BY i LIMIT 5 OFFSET 99998
+----
+199997
+199999
+200001
+200003
+200005
+
+statement ok
+DROP TABLE integers
+
+endloop

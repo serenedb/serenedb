@@ -1,0 +1,28 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test detaching the database manager's default database
+
+statement ok
+CREATE DATABASE other;
+
+statement ok
+USE other;
+
+# DuckDB's default database memory is the file's own database here, and serened's DETACH refuses a database CREATE DATABASE made, as its docs say
+statement error
+DETACH ${__DATABASE__};
+----
+db error: ERROR: cannot detach database "<slt:ignore>", use DROP DATABASE
+
+
+statement ok
+RESET search_path;
+
+# An unset search path should use a remaining database
+query
+SELECT database_name FROM sdb_databases() WHERE database_name = 'other';
+----
+other

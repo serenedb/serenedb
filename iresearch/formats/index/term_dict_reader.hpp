@@ -23,7 +23,7 @@
 #include <fsst.h>
 
 #include <cstdint>
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -40,7 +40,7 @@
 
 namespace irs {
 
-class SegmentIndex;
+class SegmentReader;
 
 }  // namespace irs
 namespace irs::term_dict {
@@ -52,10 +52,10 @@ struct PinnedRange {
 
 class TermReaderImpl final : public TermReader {
  public:
-  TermReaderImpl(SegmentIndex& owner, const FieldHead& head, bytes_view prefix,
-                 duckdb::ReadStream& in,
+  TermReaderImpl(SegmentReader& owner, FieldHead&& head, bytes_view prefix,
                  std::span<const TermReaderImpl> levels = {});
 
+  using TermReader::iterator;
   SeekTermIterator::ptr iterator() const final;
   SeekTermIterator::ptr IteratorUntil(bytes_view upper) const final;
   SeekTermIterator::ptr iterator(const RegexpAcceptor& a) const final;
@@ -67,12 +67,8 @@ class TermReaderImpl final : public TermReader {
 
   PostingMeta Lookup(bytes_view term) const final;
   void LookupBatch(size_t count, TermAt term, FoundTerm found) const final;
-  void ReadDocs(bytes_view term, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, Lookup(term), acceptor);
-  }
-  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final {
-    ReadPostingDocs(*this, meta, acceptor);
-  }
+  void ReadDocs(bytes_view term, Acceptor acceptor) const final;
+  void ReadDocs(const PostingMeta& meta, Acceptor acceptor) const final;
   bool CoverRange(bytes_view from, bytes_view to,
                   TermVisitor visit) const final;
 
@@ -82,17 +78,18 @@ class TermReaderImpl final : public TermReader {
   const FieldMeta& meta() const noexcept final { return _meta; }
   size_t size() const noexcept final { return _terms; }
   uint64_t docs_count() const noexcept final { return _docs; }
+  uint64_t total_term_freq() const noexcept final { return _total_term_freq; }
   bytes_view min() const noexcept final { return _index.MinTerm(); }
   bytes_view max() const noexcept final { return _index.MaxTerm(); }
   void SampleTerms(
     uint64_t bytes,
     absl::FunctionRef<void(std::span<const bytes_view>)> visit) const final;
+  void SampleKeys(uint64_t step, uint64_t offset,
+                  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)>
+                    visit) const final;
   bool HasScoreBounds() const noexcept final { return _has_score_bounds; }
-  Attribute* GetMutable(TypeInfo::type_id type) noexcept final;
 
   const BlockStore& Store() const noexcept;
-  TermPostings::ptr PostingsOf(IndexFeatures features, const PostingMeta& meta,
-                               TermPostings::ptr reuse) const;
   const DictIndex& Index() const noexcept { return _index; }
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }
@@ -112,7 +109,7 @@ class TermReaderImpl final : public TermReader {
   bool Excludes(bytes_view term) const noexcept;
   const byte_type* PinBlock(size_t block, PinnedRange& pinned) const;
 
-  const SegmentIndex* _owner;
+  const SegmentReader* _owner;
   FieldMeta _meta;
   uint64_t _terms;
   uint64_t _docs;
@@ -121,8 +118,8 @@ class TermReaderImpl final : public TermReader {
   uint32_t _first_entry = 0;
   uint32_t _first_record = 0;
   uint32_t _last_entry = 0;
+  uint64_t _total_term_freq;
   bool _has_score_bounds;
-  FreqAttr _freq;
   std::span<const TermReaderImpl> _range_levels;
   std::unique_ptr<duckdb_fsst_decoder_t> _fsst;
 };

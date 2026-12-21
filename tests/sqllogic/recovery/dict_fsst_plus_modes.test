@@ -1,10 +1,8 @@
-# dict_fsst on both storages. force_compression pins dict_fsst so what a segment
+# dict_fsst in a SereneDB database. force_compression pins dict_fsst so what a segment
 # stores is observable via pragma_storage_info(..., include_segment_info=true).
 # Contract: a SereneDB database stores text with the columnstore's dict_fsst, a
-# dictionary with FSST over its entries; native storage uses DuckDB's and never
-# writes a plus mode (so it stays readable by vanilla duckdb). Every dataset is
-# copied from one shared source into both databases and read back to prove
-# byte-identical round-trip through both compress/decompress paths.
+# dictionary with FSST over its entries. Every dataset is copied from a source
+# table and read back to prove a byte-identical round-trip.
 
 control substitution on
 
@@ -21,10 +19,6 @@ statement ok
 CREATE DATABASE own;
 
 
-statement ok
-ATTACH '${__TEST_DIR__}/dfp_native.db' AS nat (TYPE duckdb, STORAGE_VERSION 'v2.0.0');
-
-
 # --- 1. FSST-worthy low-cardinality dictionary ---------------------------------
 statement ok
 CREATE TABLE src_dup AS
@@ -36,15 +30,7 @@ CREATE TABLE own.dup AS SELECT * FROM src_dup;
 
 
 statement ok
-CREATE TABLE nat.dup AS SELECT * FROM src_dup;
-
-
-statement ok
 CHECKPOINT own;
-
-
-statement ok
-CHECKPOINT nat;
 
 
 query
@@ -73,14 +59,6 @@ has_dict_fsst	other
 t	0
 
 
-# native never uses a _PLUS mode (stays readable by vanilla duckdb)
-query
-SELECT count(*) AS n FROM pragma_storage_info('nat.dup', include_segment_info=true) WHERE segment_info LIKE '%PLUS%';
-----
-n
-0
-
-
 # filter pushdown over a dict_fsst segment
 query
 SELECT count(*) AS n FROM own.dup WHERE s = 'https://example.com/path/segment/subpath/page/7';
@@ -96,7 +74,7 @@ n
 50
 
 
-# --- 2. High-cardinality / all-unique, round-trip on both ----------------------
+# --- 2. High-cardinality / all-unique round-trip --------------------------------
 statement ok
 CREATE TABLE src_uniq AS SELECT i, 'https://u.example/' || i::VARCHAR AS s FROM range(20000) t(i);
 
@@ -106,26 +84,11 @@ CREATE TABLE own.uniq AS SELECT * FROM src_uniq;
 
 
 statement ok
-CREATE TABLE nat.uniq AS SELECT * FROM src_uniq;
-
-
-statement ok
 CHECKPOINT own;
-
-
-statement ok
-CHECKPOINT nat;
 
 
 query
 SELECT count(*) AS n FROM own.uniq o JOIN src_uniq s USING (i) WHERE o.s IS DISTINCT FROM s.s;
-----
-n
-0
-
-
-query
-SELECT count(*) AS n FROM pragma_storage_info('nat.uniq', include_segment_info=true) WHERE segment_info LIKE '%PLUS%';
 ----
 n
 0
@@ -146,15 +109,7 @@ CREATE TABLE own.mixed AS SELECT * FROM src_mixed;
 
 
 statement ok
-CREATE TABLE nat.mixed AS SELECT * FROM src_mixed;
-
-
-statement ok
 CHECKPOINT own;
-
-
-statement ok
-CHECKPOINT nat;
 
 
 query
@@ -164,16 +119,9 @@ n	nn	e
 200000	160000	40000
 
 
-# owned == source == native (byte-identical, incl NULL/empty/unicode)
+# owned == source (byte-identical, incl NULL/empty/unicode)
 query
 SELECT count(*) AS n FROM own.mixed o JOIN src_mixed s USING (i) WHERE o.s IS DISTINCT FROM s.s;
-----
-n
-0
-
-
-query
-SELECT count(*) AS n FROM nat.mixed o JOIN src_mixed s USING (i) WHERE o.s IS DISTINCT FROM s.s;
 ----
 n
 0
@@ -204,7 +152,3 @@ n
 
 statement ok
 DROP DATABASE own;
-
-
-statement ok
-DETACH nat;

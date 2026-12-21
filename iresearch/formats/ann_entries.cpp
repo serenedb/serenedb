@@ -21,7 +21,7 @@
 #include "iresearch/formats/ann_entries.hpp"
 
 #include <algorithm>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/pg/errcodes.hpp"
@@ -31,10 +31,10 @@
 namespace irs {
 namespace {
 
-constexpr uint64_t kMaxEntries = doc_limits::eof() - doc_limits::min();
+constexpr uint64_t kMaxEntries = doc_limits::kMaxDocs;
 
 void CheckLimit(uint64_t count) {
-  if (count >= kMaxEntries) {
+  if (count > kMaxEntries) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
                     ERR_MSG("A segment of a vector index holds at most ",
                             kMaxEntries, " vectors"));

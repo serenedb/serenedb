@@ -24,10 +24,10 @@
 #include <absl/synchronization/mutex.h>
 
 #include <atomic>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/connection.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/connection.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <memory>
@@ -35,6 +35,7 @@
 #include <string>
 #include <string_view>
 
+#include "backup/backup_session.h"
 #include "catalog/entry/role.h"
 #include "catalog/transaction.h"
 #include "pg/progress_registry.h"
@@ -69,9 +70,12 @@ namespace sdb::network::pg {
 class WireSinkContext;
 
 }  // namespace sdb::network::pg
-namespace sdb::pg {
+namespace irs::pg {
 
 class CopyInBatches;
+
+}  // namespace irs::pg
+namespace sdb::pg {
 
 struct LoginCheck {
   duckdb::idx_t role;
@@ -85,8 +89,7 @@ struct LoginCheck {
 
 LoginCheck RequireLoginRole(std::string_view user, std::string_view dbname);
 
-std::optional<irs::pg::SqlErrorData> ConnectionLimitError(
-  const LoginCheck& login, std::string_view dbname);
+void CheckConnectionLimits(const LoginCheck& login, std::string_view dbname);
 
 }  // namespace sdb::pg
 namespace sdb::network {
@@ -98,7 +101,7 @@ class SendGate;
 namespace sdb {
 
 using SideChannel =
-  PointerUnion<pg::CopyInBatches, otel::ExportRequest<otel::LogRecord>,
+  PointerUnion<irs::pg::CopyInBatches, otel::ExportRequest<otel::LogRecord>,
                otel::ExportRequest<otel::Span>,
                otel::ExportRequest<otel::Metric>, connector::EsBulkInput,
                replication::ReplBatch, connector::CopyOutput>;
@@ -106,6 +109,7 @@ using SideChannel =
 struct SessionIdentity {
   std::string_view user;
   std::string_view system_user;
+  std::string_view claims;
   duckdb::idx_t role = 0;
   std::string_view database;
   duckdb::idx_t database_id = 0;
@@ -114,7 +118,7 @@ struct SessionIdentity {
   int32_t backend_pid = 0;
   network::CancelRegistry* cancel_registry = nullptr;
   bool client_backend = false;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
 };
 
 class ConnectionContext final : public duckdb::ClientContext {
@@ -139,6 +143,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   duckdb::idx_t GetRoleId() const { return security.current_role_id; }
   duckdb::idx_t GetLoginRoleId() const { return _login_role_id; }
+  std::string_view LoginClaims() const { return _login_claims; }
   duckdb::idx_t GetSessionRoleId() const { return security.session_role; }
 
   std::string EffectiveUserName();
@@ -203,8 +208,6 @@ class ConnectionContext final : public duckdb::ClientContext {
     }
   }
 
-  int8_t GetExtraFloatDigits() const;
-  ByteaOutput GetByteaOutput();
   std::string GetTimeZone() const;
   IsolationLevel GetIsolationLevel() const {
     return transaction.GetIsolationLevel();
@@ -223,6 +226,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   uint64_t SettingsVersion() const noexcept { return _settings_version; }
   void MarkSettingsChanged() noexcept { ++_settings_version; }
+  static uint64_t GlobalSettingsEpoch() noexcept;
 
   std::shared_ptr<catalog::SessionTransaction> AcquireTransaction();
   catalog::SessionTransaction* CurrentTransaction() const noexcept {
@@ -246,7 +250,7 @@ class ConnectionContext final : public duckdb::ClientContext {
     return _progress;
   }
   void ReportIdle();
-  absl::Mutex& SettingWritesMutex() noexcept { return _setting_writes; }
+  void ReportRefusedQuery(std::string_view query);
 
   std::atomic<int> copy_stdin_open_count = 0;
 
@@ -259,6 +263,8 @@ class ConnectionContext final : public duckdb::ClientContext {
   uint32_t job_depth = 0;
 
   std::unique_ptr<replication::OriginSession> replication_origin;
+
+  backup::BackupSession::Lease backup_lease;
 
   void ValidateIsolationLevel(duckdb::TransactionIsolationLevel level) final;
   bool EmitWarning(const char* message, std::string_view subtype) final;
@@ -304,6 +310,7 @@ class ConnectionContext final : public duckdb::ClientContext {
 
   const std::string _user;
   const std::string _system_user;
+  const std::string _login_claims;
   const duckdb::idx_t _database_id;
   const int32_t _backend_pid;
   network::CancelRegistry* const _cancel_registry;
@@ -320,7 +327,6 @@ class ConnectionContext final : public duckdb::ClientContext {
   irs::containers::NodeHashMap<std::string, TxnVariable> _variables;
   catalog::SessionSlot& _slot;
   absl::Mutex _transaction_mutex;
-  absl::Mutex _setting_writes;
   std::shared_ptr<catalog::SessionTransaction> _transaction;
   duckdb::transaction_t _transaction_owner = duckdb::MAX_TRANSACTION_ID;
   utils::DrainGate::Pass _commit_pass;
@@ -329,10 +335,10 @@ class ConnectionContext final : public duckdb::ClientContext {
   bool _had_query_in_transaction = false;
 };
 
-duckdb::shared_ptr<duckdb::ClientContext> CreateClientContext(
+std::shared_ptr<duckdb::ClientContext> CreateClientContext(
   duckdb::DatabaseInstance& db);
 
-duckdb::unique_ptr<duckdb::Connection> MakeConnection(
+std::unique_ptr<duckdb::Connection> MakeConnection(
   duckdb::DatabaseInstance& db, const SessionIdentity& identity);
 
 struct NoticeTarget {
@@ -350,7 +356,7 @@ struct SystemSession {
   std::string_view database;
   duckdb::idx_t database_id = 0;
   int32_t backend_pid = 0;
-  duckdb::shared_ptr<duckdb::AttachedDatabase> temporary;
+  std::shared_ptr<duckdb::AttachedDatabase> temporary;
 };
 
 struct SystemConnection {
@@ -360,7 +366,7 @@ struct SystemConnection {
   SystemConnection& operator=(const SystemConnection&) = delete;
   ~SystemConnection();
 
-  duckdb::unique_ptr<duckdb::Connection> conn;
+  std::unique_ptr<duckdb::Connection> conn;
   pg::ProgressRegistration progress;
   NoticeTarget notices;
 };

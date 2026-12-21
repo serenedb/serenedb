@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/parser/parsed_data/create_subscription_info.hpp>
+#include <iresearch/parser/parsed_data/create_subscription_info.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -47,18 +47,18 @@ class SubscriptionCatalogEntry final : public ReplicationLsnEntry {
   std::vector<duckdb::SubscriptionRelation> Relations(
     duckdb::transaction_t snapshot) const;
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> AlterEntry(
+  std::unique_ptr<duckdb::CatalogEntry> AlterEntry(
     duckdb::ClientContext& context, duckdb::AlterInfo& info) final;
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:
   void FoldSynced(std::span<duckdb::SubscriptionRelation> relations,
                   duckdb::transaction_t snapshot) const;
 
-  duckdb::unique_ptr<duckdb::CreateSubscriptionInfo> _info;
+  std::unique_ptr<duckdb::CreateSubscriptionInfo> _info;
 };
 
 }  // namespace sdb::catalog

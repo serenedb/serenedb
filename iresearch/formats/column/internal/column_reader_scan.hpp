@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
 #include "iresearch/utils/assert.hpp"

@@ -22,14 +22,14 @@
 
 #include <algorithm>
 #include <cstdint>
-#include <duckdb/common/page_residency.hpp>
-#include <duckdb/storage/external_file_cache/read_ahead_window.hpp>
+#include <iresearch/common/page_residency.hpp>
+#include <iresearch/storage/external_file_cache/read_ahead_window.hpp>
 #include <utility>
 
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_block.hpp"
 #include "iresearch/formats/index/term_dict_format.hpp"
 #include "iresearch/formats/index/term_dict_records.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs::term_dict {
@@ -162,6 +162,7 @@ class RecordCursor {
   void Reset() noexcept { _entry = kNoEntry; }
   bool Holds(uint32_t entry) const noexcept { return _entry == entry; }
   const PostingMeta& Meta() const noexcept { return _meta; }
+  PostingPositions Positions() { return _decoder.Positions(); }
 
   const PostingMeta& Read(const TermReaderImpl& field, const BlockView& view,
                           uint32_t block, uint32_t entry) {
@@ -225,7 +226,8 @@ class Cursor {
       _entries.Next();
       return;
     }
-    _entries.LowerBound(_probe.Assign(_field->Index().MinKey()));
+    _entries.LowerBound(
+      _probe.Assign(_field->KeyPrefix(), _field->Index().MinTerm()));
     SDB_ASSERT(_entries.Entry() == _field->FirstEntry());
   }
 
@@ -277,6 +279,11 @@ class Cursor {
       return _records.Meta();
     }
     return _records.Read(*_field, _entries.View(), _block, entry);
+  }
+
+  PostingPositions Positions() {
+    Meta();
+    return _records.Positions();
   }
 
  private:

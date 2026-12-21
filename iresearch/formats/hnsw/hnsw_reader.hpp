@@ -21,13 +21,14 @@
 #pragma once
 
 #include <cstdint>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <memory>
 #include <span>
 #include <vector>
 
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_graph.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/ivf/quantizer.hpp"
 #include "iresearch/search/ann/batch.hpp"
 #include "iresearch/search/ann/collector.hpp"
@@ -94,6 +95,7 @@ class HnswIndex final {
                                   std::span<const float> query,
                                   HnswSearchLimits limits,
                                   AnnQueryCache* cache) const;
+  HnswData Decode(duckdb::InputFileReader& in, Parallel parallel) const;
 
   HnswMeta _meta;
   field_id _field;

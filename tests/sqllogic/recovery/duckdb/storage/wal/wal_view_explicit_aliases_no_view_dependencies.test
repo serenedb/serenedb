@@ -1,0 +1,76 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test views with explicit column aliases
+
+# load the DB from disk
+# create a database and insert the table/view
+statement ok
+CREATE SCHEMA test;
+
+statement ok
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+
+# the view has aliases (b, c)
+statement ok
+CREATE VIEW test.v (b,c) AS SELECT * FROM test.t;
+
+# check the view info
+query rowsort view_info
+DESCRIBE test.v
+----
+
+statement ok
+SELECT * FROM test.v
+
+# serened tracks a view as a dependent of its table, so the drop fails (docs/reference/sql/statements/drop.md)
+statement error
+DROP TABLE test.t
+----
+db error: ERROR: cannot drop table test.t because other objects depend on it
+DETAIL: view test.v depends on table test.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+loop i 0 2
+
+# now reload
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# as above, so the view still reads the table
+statement ok
+SELECT * FROM test.v
+
+# we can query again after recreating the table
+# as above, so the table is still there
+statement error
+CREATE TABLE test.t (a INTEGER, b INTEGER);
+----
+db error: ERROR: relation "t" already exists
+
+
+statement ok
+SELECT * FROM test.t
+
+statement ok
+SELECT b,c FROM test.v
+
+# as above
+statement error
+DROP TABLE test.t
+----
+db error: ERROR: cannot drop table test.t because other objects depend on it
+DETAIL: view test.v depends on table test.t
+HINT: Use DROP ... CASCADE to drop the dependent objects too.
+
+
+endloop

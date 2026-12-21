@@ -1,0 +1,44 @@
+show-column-names false
+
+# description: Test basic Markdown extraction API
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+# Test basic extraction functions exist and work
+query
+SELECT len(md_extract_code_blocks(''));
+----
+0
+
+query
+SELECT len(md_extract_links(''));
+----
+0
+
+query
+SELECT len(md_extract_images(''));
+----
+0
+
+query
+SELECT len(md_extract_table_rows(''));
+----
+0
+
+query
+SELECT len(md_extract_tables_json(''));
+----
+0
+
+# Test functions return correct types
+query
+SELECT typeof(md_extract_code_blocks(''));
+----
+STRUCT("language" VARCHAR, code VARCHAR, line_number BIGINT, info_string VARCHAR)[]
+
+query
+SELECT typeof(md_extract_links(''));
+----
+STRUCT("text" VARCHAR, url VARCHAR, title VARCHAR, is_reference BOOLEAN, line_number BIGINT)[]

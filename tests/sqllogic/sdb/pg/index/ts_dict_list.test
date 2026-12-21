@@ -211,15 +211,14 @@ Brand=FENDT	2
 Status=Open	2
 
 
-query
+statement error
 SELECT t AS term, c AS docs
 FROM (SELECT unnest(ts_dict_agg(tags)) AS t, unnest(ts_dict_count(tags)) AS c
       FROM ldl_idx WHERE len(tags) + random() * 0 = 2) sub
 ORDER BY t
 ----
-term	docs
-Brand=FENDT	2
-Status=Open	2
+db error: ERROR: ts_dict_agg() WHERE accepts indexed document predicates (@@ ts_*, =, IN, LIKE, BETWEEN over indexed columns) plus scalar post-filters over the enumerated field's terms
+HINT: A condition on a column must give the same result for the same value: move random(), nextval() and other volatile calls out of it.
 
 
 query

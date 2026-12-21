@@ -27,6 +27,7 @@
 
 #include "iresearch/analysis/fast_text_model.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {

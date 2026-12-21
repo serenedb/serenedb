@@ -1,0 +1,70 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# serened has no setting geometry_minimum_shredding_size: its docs on settings list none
+statement error
+SET geometry_minimum_shredding_size = 0;
+----
+db error: ERROR: unrecognized configuration parameter "geometry_minimum_shredding_size"
+
+Did you mean: "variant_minimum_shredding_size"
+
+
+statement ok
+create table t1(g GEOMETRY);
+
+statement ok
+INSERT INTO t1 VALUES ('POINT(1 2)'::GEOMETRY);
+
+# write the row out before any read: serened's statistics of rows still in memory are less exact (https://github.com/serenedb/serenedb/issues/3745)
+statement ok
+VACUUM (FLUSH_TABLE) t1
+
+# Check stats
+query rowsort stats_result
+select stats(g) from t1;
+----
+
+statement ok
+CHECKPOINT
+
+# Stats should be the same
+query rowsort stats_result
+select stats(g) from t1;
+----
+
+# Now restart, to ensure persistence
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# Stats should be the same
+query rowsort stats_result
+select stats(g) from t1;
+----
+
+query
+SELECT ST_AsText(g) FROM t1;
+----
+POINT (1 2)
+
+# If we insert a non-point geometry, it should not be shredded
+statement ok
+INSERT INTO t1 VALUES ('LINESTRING(0 0, 1 1)'::GEOMETRY);
+
+# serened sends a GEOMETRY to the client as hexadecimal WKB, as its docs on the type say
+query rowsort
+select * from t1;
+----
+0101000000000000000000F03F0000000000000040
+01020000000200000000000000000000000000000000000000000000000000F03F000000000000F03F
+
+statement ok
+checkpoint;

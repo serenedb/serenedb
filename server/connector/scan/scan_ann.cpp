@@ -51,7 +51,7 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
     }
     if (!vs.maxsim) {
       reader = std::make_unique<irs::detail::RawVectorReader>(
-        *column, sub.Base().Columns(),
+        *column, sub.Base().Reader(),
         static_cast<uint32_t>(vs.query_vector.size()));
       reader->SetQuery(vs.query_vector, vs.metric);
       return reader.get();
@@ -61,7 +61,7 @@ irs::detail::RawVectorReader* SegmentRescorer(const ScanGlobalState& g,
       return nullptr;
     }
     reader = std::make_unique<irs::detail::RawVectorReader>(
-      *column->Child(), sub.Base().Columns(), vs.dims);
+      *column->Child(), sub.Base().Reader(), vs.dims);
     reader->SetMaxSim(vs.query_vector, *entries);
   }
   return reader.get();

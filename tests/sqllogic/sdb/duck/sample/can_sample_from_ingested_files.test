@@ -1,0 +1,46 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test reservoir sample crash on large data sets
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+create table all_types as select * exclude(small_enum, medium_enum, large_enum, "union", bit, empty_struct) from test_all_types();
+
+# serened's CSV writer uses the PostgreSQL text form of each value, and BIGNUM has none yet:
+# https://github.com/serenedb/serenedb/issues/2960
+statement error
+copy all_types to '${__TEST_DIR__}/sample_all_types.csv' (FORMAT CSV);
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+# so the CSV file does not exist
+statement error
+Create table all_types_csv_1 as select * from read_csv_auto('${__TEST_DIR__}/sample_all_types.csv');
+----
+db error: ERROR: No files found that match the pattern "<slt:ignore>/sample_all_types.csv"
+
+
+# as above
+statement error
+Create table all_types_csv_2 as select * from read_csv_auto('${__TEST_DIR__}/sample_all_types.csv');
+----
+db error: ERROR: No files found that match the pattern "<slt:ignore>/sample_all_types.csv"
+
+
+# nor the tables read from it
+statement error Table with name all_types_csv_1 does not exist
+select * from all_types_csv_1;
+
+# as above
+statement error Table with name all_types_csv_2 does not exist
+select * from all_types_csv_2;
+
+statement ok
+copy (SELECT * from all_types) to '${__TEST_DIR__}/sample_all_types.parquet' (FORMAT PARQUET);

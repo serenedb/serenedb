@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/parser/parsed_data/create_tokenizer_info.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
 #include <memory>
 #include <vector>
 

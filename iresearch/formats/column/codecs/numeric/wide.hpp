@@ -28,14 +28,14 @@
 #include <cmath>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/hugeint.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/uhugeint.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/hugeint.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/uhugeint.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -54,6 +54,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/utils/containers/flat_hash_map.hpp"
 #include "iresearch/utils/containers/flat_hash_set.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/system_compiler.hpp"
 
@@ -484,7 +485,10 @@ struct WideValues final : State {
     SDB_ASSERT(usable);
     if (!sampled) {
       const auto [every, rows] = WideSampleOf(lows.size());
-      for (size_t at = 0; at < lows.size(); at += every * kBlockValues) {
+      const size_t step = every * kBlockValues;
+      irs::containers::ReserveMore(sample,
+                                   (lows.size() + step - 1) / step * rows);
+      for (size_t at = 0; at < lows.size(); at += step) {
         for (size_t i = at, stop = std::min(lows.size(), at + rows); i < stop;
              ++i) {
           sample.push_back(absl::MakeUint128(highs[i], lows[i]));

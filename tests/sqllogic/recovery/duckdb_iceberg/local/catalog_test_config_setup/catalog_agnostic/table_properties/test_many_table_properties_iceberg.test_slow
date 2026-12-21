@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug';
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.many_properties;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.many_properties (a int);
+
+loop i 0 2050
+
+# set more than STANDARD vector size properties
+statement ok
+CALL set_iceberg_table_properties('my_datalake.default_${__DATABASE__}.many_properties',
+       {
+        'new_property_${i}': 'value',
+       });
+
+endloop
+
+# Check all properties returned and none are duplicated
+# the iceberg-rest-fixture adds 2 properties on table creation
+# created-at and write.parquet.compression-codec
+query
+select count(*) from iceberg_table_properties('my_datalake.default_${__DATABASE__}.many_properties') where key like 'new_property%';
+----
+2050

@@ -1,0 +1,87 @@
+show-column-names false
+
+# description: Statistics propagation test with between expression
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE integers AS SELECT * FROM (VALUES (1), (2), (3)) tbl(i);
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+# now verify all of the results
+query rowsort
+SELECT i=3 FROM integers WHERE i BETWEEN 0 AND 2;
+----
+f
+f
+
+query rowsort
+SELECT i=1 FROM integers WHERE i BETWEEN 0 AND 2;
+----
+f
+t
+
+query
+SELECT * FROM integers WHERE i BETWEEN 3 AND 2;
+----
+
+# verify the results
+query rowsort
+SELECT i=3 FROM (SELECT * FROM integers LIMIT 10) integers(i) WHERE i BETWEEN 0 AND 2;
+----
+f
+f
+
+query rowsort
+SELECT i=1 FROM (SELECT * FROM integers LIMIT 10) integers(i) WHERE i BETWEEN 0 AND 2;
+----
+f
+t
+
+query
+SELECT * FROM (SELECT * FROM integers LIMIT 10) integers(i) WHERE i BETWEEN 3 AND 2;
+----
+
+query rowsort
+SELECT * FROM (SELECT * FROM integers LIMIT 10) integers(i) WHERE i BETWEEN 0 AND 10;
+----
+1
+2
+3
+
+query rowsort
+SELECT * FROM (SELECT * FROM integers LIMIT 10) integers(i) WHERE i BETWEEN 0 AND 2;
+----
+1
+2
+
+query rowsort
+SELECT * FROM (SELECT * FROM integers LIMIT 10) integers(i) WHERE i BETWEEN 2 AND 10;
+----
+2
+3
+
+query
+SELECT * FROM (SELECT * FROM integers LIMIT 10) integers(i) WHERE i BETWEEN -1 AND 0;
+----
+
+query rowsort
+SELECT i BETWEEN -1 AND 0 FROM (SELECT * FROM integers LIMIT 10) integers(i);
+----
+f
+f
+f
+
+statement ok
+PRAGMA explain_output = PHYSICAL_ONLY;
+
+# now insert a null value
+statement ok
+INSERT INTO integers VALUES (NULL)

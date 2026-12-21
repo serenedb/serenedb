@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Test glob fallback (#4699)
+
+query rowsort
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/[avalon]_daily-avg.csv'
+----
+1	2	3
+3	4	5
+4	5	6
+
+statement error
+SELECT * FROM '${TEST_RESOURCES}/duckdb/data/csv/[avxalon]_daily-avg.csv'
+----
+<REGEX>:.*No files found.*

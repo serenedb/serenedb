@@ -1,0 +1,25 @@
+show-column-names false
+
+control substitution on
+
+# description: the line ending is detected when the first line is longer than the first piece the detection reads
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT (repeat('a', 5000) || chr(13) || chr(10) || 'b' || chr(13) || chr(10) || 'c' || chr(13) || chr(10))::BLOB) TO '${__TEST_DIR__}/long_crlf.csv' (FORMAT BLOB);
+
+query
+SELECT count(*), max(length(v)) FROM read_csv('${__TEST_DIR__}/long_crlf.csv', columns = {'v': 'VARCHAR'}, header = false, quote = '', delim = '|');
+----
+3	5000
+
+statement ok
+COPY (SELECT (repeat('a', 5000) || chr(10) || 'b' || chr(10))::BLOB) TO '${__TEST_DIR__}/long_lf.csv' (FORMAT BLOB);
+
+query
+SELECT count(*), max(length(v)) FROM read_csv('${__TEST_DIR__}/long_lf.csv', columns = {'v': 'VARCHAR'}, header = false, quote = '', delim = '|');
+----
+2	5000

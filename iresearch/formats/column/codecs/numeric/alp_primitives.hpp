@@ -23,11 +23,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/numeric_utils.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/vector_size.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/numeric_utils.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/vector_size.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <type_traits>
 
 #include "iresearch/formats/column/codecs/compression_function.hpp"
@@ -97,12 +97,12 @@ IRS_FORCE_INLINE T PackedValue(duckdb::const_data_ptr_t packed,
   if (bit_width <= kMaxWordBitWidth) {
     const duckdb::idx_t end_byte = (first_bit + bit_width + 7) / 8;
     const auto word =
-      duckdb::Load<uint64_t>(packed + end_byte - sizeof(uint64_t));
+      duckdb::LoadLE<uint64_t>(packed + end_byte - sizeof(uint64_t));
     return static_cast<T>((word >> (64 - (end_byte * 8 - first_bit))) & mask);
   }
   const auto* first_byte = packed + first_bit / 8;
   const auto shift = first_bit % 8;
-  const auto low = duckdb::Load<uint64_t>(first_byte) >> shift;
+  const auto low = duckdb::LoadLE<uint64_t>(first_byte) >> shift;
   const auto high =
     uint64_t{duckdb::Load<uint8_t>(first_byte + sizeof(uint64_t))}
     << 1 << (63 - shift);

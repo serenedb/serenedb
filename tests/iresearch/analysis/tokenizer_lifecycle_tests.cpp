@@ -19,15 +19,16 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <atomic>
-#include <duckdb.hpp>
 #include <iresearch/analysis/tokenizer_pool.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/duckdb.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <span>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "bound_config.hpp"
+#include "test_resources.hpp"
 #include "tests_shared.hpp"
 #include "tokenizer_fuzz_checks.hpp"
 #include "tokenizer_fuzz_corpus.hpp"
@@ -38,10 +39,9 @@ namespace {
 using namespace tests::fuzz;
 using irs::analysis::TokenizerPool;
 
-duckdb::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
-                                          std::string_view key,
-                                          const Spec& spec,
-                                          duckdb::ClientContext& ctx) {
+std::shared_ptr<TokenizerPool> GetPool(duckdb::DatabaseInstance& db,
+                                       std::string_view key, const Spec& spec,
+                                       duckdb::ClientContext& ctx) {
   return TokenizerPool::Get(db, key, [&] {
     return ::tests::Bound(spec.config(), duckdb::LogicalType{spec.input}, ctx);
   });
@@ -76,7 +76,7 @@ void ExpectSame(std::span<const Result> want, std::span<const Result> got,
 }  // namespace
 
 TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = ::tests::NewInstance();
   size_t pool_id = 0;
 
   for (const auto* spec : SelectedSpecs()) {
@@ -111,10 +111,10 @@ TEST(TokenizerLifecycle, PooledInstancesStayEquivalent) {
 }
 
 TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   auto conn = Connect();
-  const auto pool = duckdb::make_shared_ptr<TokenizerPool>(
+  const auto pool = std::make_shared<TokenizerPool>(
     *db.instance,
     ::tests::Bound(spec->config(), duckdb::LogicalType{spec->input},
                    *conn.context),
@@ -128,7 +128,7 @@ TEST(TokenizerLifecycle, PoolCapDropsExcessInstances) {
 }
 
 TEST(TokenizerLifecycle, OnePoolPerDictionaryAcrossThreads) {
-  duckdb::DuckDB db{nullptr};
+  duckdb::DuckDB db = ::tests::NewInstance();
   const auto* spec = SelectedSpecs().front();
   const auto values = SpecCorpus(*spec, Seed(), 32);
 

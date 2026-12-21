@@ -1,0 +1,88 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a block reads the same at the top level and nested in a list or a quote, and every heading takes its GitHub anchor
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+query
+SELECT [map_extract_value(b.attributes, 'id') FOR b IN parse_markdown_to_md_blocks(E'# A\n\n# A\n\n> # A\n\n- # A\n') IF b.element_type = 'heading'];
+----
+{a,a-1,a-2,a-3}
+
+query
+SELECT [s.section_id FOR s IN md_extract_sections(E'# A\n\n# A\n\n> # A\n\n- # A\n')];
+----
+{a,a-1,a-2,a-3}
+
+query
+SELECT [map_extract_value(b.attributes, 'id') FOR b IN parse_markdown_to_md_blocks('# See [x](http://y)') IF b.element_type = 'heading'],
+       [s.section_id FOR s IN md_extract_sections('# See [x](http://y)')];
+----
+{see-x}	{see-x}
+
+query
+SELECT [s.section_id FOR s IN md_extract_sections(E'# A\n\n## A\n', 2, 6)];
+----
+{a-1}
+
+query
+SELECT md_extract_section(E'# A\n\n## A\n\nsecond\n', 'a-1') LIKE 'second%';
+----
+t
+
+query
+SELECT md_extract_sections(E'# Top\n\n' || repeat('x', 2100) || E'\n\n## Sub\n\ny\n\n## Sub\n\nz\n', 1, 1, 'smart')[1].content LIKE '%(see #sub)%(see #sub-1)%';
+----
+t
+
+statement error content_mode must be 'minimal', 'full', or 'smart'
+SELECT md_extract_sections('# A', 1, 6, 'bogus');
+
+query
+SELECT [map_extract_value(b.attributes, 'language') FOR b IN parse_markdown_to_md_blocks(E'- item\n\n  ```py title=x\n  code\n  ```\n') IF b.element_type = 'code'],
+       [map_extract_value(b.attributes, 'info_string') FOR b IN parse_markdown_to_md_blocks(E'- item\n\n  ```py title=x\n  code\n  ```\n') IF b.element_type = 'code'] = ['py title=x'];
+----
+{py}	t
+
+query
+SELECT [b.attributes FOR b IN parse_markdown_to_md_blocks(E'```py title=x\ncode\n```\n') IF b.element_type = 'code']
+     = [b.attributes FOR b IN parse_markdown_to_md_blocks(E'> ```py title=x\n> code\n> ```\n') IF b.element_type = 'code'];
+----
+t
+
+query
+SELECT [b.element_type FOR b IN parse_markdown_to_md_blocks(E'> <div>\n> x\n> </div>\n')],
+       [b.content FOR b IN parse_markdown_to_md_blocks(E'> <div>\n> x\n> </div>\n') IF b.element_type = 'html'] = [E'<div>\nx\n</div>'];
+----
+{blockquote,html}	t
+
+query
+SELECT [b.element_type FOR b IN parse_markdown_to_md_blocks(E'- | a |\n  |---|\n  | 1 |\n')],
+       [b.content FOR b IN parse_markdown_to_md_blocks(E'- | a |\n  |---|\n  | 1 |\n') IF b.element_type = 'table'] = ['{"headers":["a"],"rows":[["1"]]}'];
+----
+{list,list_item,table}	t
+
+query
+SELECT md_blocks_to_md(parse_markdown_to_md_blocks(E'> ```py title=x\n> code\n> ```\n')) = E'> ```py title=x\n> code\n> ```\n\n';
+----
+t
+
+query
+SELECT md_block_to_md({kind: 'block', element_type: 'code', content: 'a ``` b', level: NULL, encoding: 'text', attributes: MAP{'language': 'py', 'info_string': 'py x=1'}, element_order: 0})
+     = E'````py x=1\na ``` b\n````\n\n';
+----
+t
+
+query
+SELECT md_block_to_md(parse_markdown_to_md_blocks(E'| h |\n|---|\n| a \\| b |\n')[1]) = E'| h |\n|---|\n| a \\| b |\n\n';
+----
+t
+
+query
+SELECT md_block_to_md({kind: 'block', element_type: 'table', content: '{"headers": ["x|y"], "rows": [["1\n2"]]}', level: NULL, encoding: 'json', attributes: MAP{}, element_order: 0})
+     = E'| x\\|y |\n|---|\n| 1<br>2 |\n\n';
+----
+t

@@ -1,0 +1,202 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: VARIANT bound pruning across all comparison operators (> >= < <= =), including flipped operands and boundary cases
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.variant_cmp_tbl;
+
+# data file 1: age bounds [10, 30]
+statement ok
+create table my_datalake.default_${__DATABASE__}.variant_cmp_tbl WITH ('format-version'='3') as from values
+({'age': 10}::VARIANT),
+({'age': 20}::VARIANT),
+({'age': 30}::VARIANT) t(variant_col);
+
+# data file 2: age bounds [70, 90]
+statement ok
+insert into my_datalake.default_${__DATABASE__}.variant_cmp_tbl values
+({'age': 70}::VARIANT),
+({'age': 80}::VARIANT),
+({'age': 90}::VARIANT);
+
+statement ok
+call enable_logging('Iceberg');
+
+# '>' prunes data file 1 (max 30)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age > 50;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# flipped '>' prunes data file 1 (max 30)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 50 < variant_col.age;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# '>=' prunes data file 1 (max 30)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age >= 70;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# flipped '>=' prunes data file 1 (max 30)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 70 <= variant_col.age;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# '<' prunes data file 2 (min 70)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age < 50;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# flipped '<' prunes data file 2 (min 70)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 50 > variant_col.age;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# '<=' prunes data file 2 (min 70)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age <= 30;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# flipped '<=' prunes data file 2 (min 70)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 30 >= variant_col.age;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# '=' to a value only in range of data file 1 prunes data file 2
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age = 20;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# flipped '=' to a value only in range of data file 1 prunes data file 2
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 20 = variant_col.age;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+# '=' to a value outside both ranges prunes both data files
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age = 1000;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+2
+
+statement ok
+CALL truncate_sdb_logs();
+
+# wrapped expression should not be considered for pruning
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_typeof(variant_col.age) is not null;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+# inclusive boundary: '>= 30' must NOT prune data file 1 (30 is its max)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age >= 30;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+0
+
+statement ok
+CALL truncate_sdb_logs();
+
+# inclusive boundary: '<= 70' must NOT prune data file 2 (70 is its min)
+statement ok
+select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_col.age <= 70;
+
+query
+select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
+----
+0

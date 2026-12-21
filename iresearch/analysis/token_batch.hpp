@@ -21,8 +21,8 @@
 #pragma once
 
 #include <bit>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/string_type.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
 #include <span>
 #include <utility>
 
@@ -93,7 +93,7 @@ struct BatchCtx {
 };
 
 struct DocRun {
-  uint32_t doc;
+  doc_id_t doc;
   uint32_t ntokens;
 };
 

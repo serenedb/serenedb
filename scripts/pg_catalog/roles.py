@@ -63,7 +63,7 @@ def capabilities(gen, roles):
     lines = [
         '#pragma once',
         '',
-        '#include "duckdb/common/constants.hpp"',
+        '#include "iresearch/common/constants.hpp"',
         '',
         'namespace duckdb {',
         '',

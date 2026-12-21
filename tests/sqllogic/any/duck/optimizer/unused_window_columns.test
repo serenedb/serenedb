@@ -1,0 +1,253 @@
+show-column-names false
+
+# description: Prune unused window outputs and preserve live bindings and input dependencies
+
+statement ok
+SET explain_output = 'optimized_only';
+
+# Drop both leading and middle outputs, retaining reordered scalar and nested outputs.
+statement ok
+CREATE TABLE window_input AS SELECT i, i % 2 AS k FROM range(4) t(i);
+
+# Retained window expressions must keep their own inputs, even if those inputs are not projected.
+query rowsort
+SELECT s FROM (
+    SELECT row_number() OVER () AS unused_rn,
+           sum(i) OVER (PARTITION BY k ORDER BY i ROWS BETWEEN 1 PRECEDING AND CURRENT ROW) AS s
+    FROM window_input
+) t;
+----
+0
+1
+2
+4
+
+# References in filters, QUALIFY and ordering keep the window output alive.
+query
+WITH a AS MATERIALIZED (SELECT i FROM range(3) t(i))
+SELECT i FROM (SELECT i, row_number() OVER (ORDER BY i) AS rn FROM a) t WHERE rn = 2;
+----
+1
+
+query rowsort
+SELECT i FROM window_input QUALIFY row_number() OVER (PARTITION BY k ORDER BY i DESC) = 1;
+----
+2
+3
+
+query
+SELECT i FROM window_input ORDER BY row_number() OVER (ORDER BY i DESC);
+----
+3
+2
+1
+0
+
+# All consumers of a shared CTE participate in the liveness decision.
+query
+WITH a AS MATERIALIZED (SELECT i, row_number() OVER (ORDER BY i) AS rn FROM range(3) t(i))
+SELECT sum(i) FROM a UNION ALL SELECT sum(rn) FROM a;
+----
+3
+6
+
+query
+WITH a AS MATERIALIZED (
+    SELECT i, row_number() OVER () AS unused_rn, sum(i) OVER () AS s FROM window_input
+)
+SELECT a.i, b.s FROM a JOIN a b ON a.i = b.i ORDER BY a.i;
+----
+0	6
+1	6
+2	6
+3	6
+
+# Recursive dependency analysis must agree with the subsequent pruning pass.
+query
+WITH RECURSIVE r(i, unused) AS (
+    SELECT 1, 10
+    UNION ALL
+    SELECT i + 1, unused FROM (
+        SELECT i, unused, sum(unused) OVER () AS unused_s FROM r
+    ) t WHERE i < 3
+)
+SELECT i FROM r ORDER BY i;
+----
+1
+2
+3
+
+query
+WITH RECURSIVE r(i, step, unused) AS (
+    SELECT 1, 1, 10
+    UNION ALL
+    SELECT i + CAST(s AS INTEGER), step, unused FROM (
+        SELECT i, step, unused, sum(step) OVER () AS s FROM r
+    ) t WHERE i < 3
+)
+SELECT i FROM r ORDER BY i;
+----
+1
+2
+3
+
+query
+WITH a AS MATERIALIZED (SELECT [4, 4, 7] AS xs)
+SELECT x, n FROM a, unnest(a.xs) WITH ORDINALITY u(x, n) ORDER BY n;
+----
+4	1
+4	2
+7	3
+
+# Unused volatile windows must still evaluate their side effects.
+statement ok
+CREATE SEQUENCE unused_window_sequence;
+
+query
+SELECT count(*) FROM (
+    SELECT sum(nextval('unused_window_sequence')) OVER () AS unused_s FROM range(3)
+) t;
+----
+3
+
+query
+SELECT currval('unused_window_sequence');
+----
+3
+
+query
+SELECT count(*) FROM (SELECT ntile(0) OVER () AS unused_n FROM range(2)) t;
+----
+2
+
+# An expression that is still used retains its effects and errors.
+query rowsort
+SELECT s FROM (SELECT sum(nextval('unused_window_sequence')) OVER () AS s FROM range(2)) t;
+----
+9
+9
+
+statement error Argument for ntile must be greater than zero
+SELECT ntile(0) OVER () FROM range(2);
+
+statement error Referenced column "missing_column" not found
+SELECT 1 FROM (SELECT sum(missing_column) OVER () FROM window_input) t;
+
+# Volatile ordering is rejected before the unused window could be pruned.
+statement ok
+CREATE SEQUENCE window_order_sequence;
+
+statement error ORDER BY window expressions cannot be volatile
+SELECT count(*) FROM (SELECT row_number() OVER (ORDER BY nextval('window_order_sequence')) AS unused_w FROM range(3) t(i)) t;
+
+# Volatile partitioning is rejected as well.
+statement ok
+CREATE SEQUENCE window_partition_sequence;
+
+statement error PARTITION BY window expressions cannot be volatile
+SELECT count(*) FROM (SELECT row_number() OVER (PARTITION BY nextval('window_partition_sequence')) AS unused_w FROM range(3) t(i)) t;
+
+# Volatility in filter must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_filter_sequence;
+
+query
+SELECT count(*) FROM (SELECT sum(i) FILTER (WHERE nextval('window_filter_sequence') > 0) OVER () AS unused_w FROM range(3) t(i)) t;
+----
+3
+
+query
+SELECT currval('window_filter_sequence');
+----
+3
+
+# Volatility in frame must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_frame_sequence;
+
+query
+SELECT count(*) FROM (SELECT sum(i) OVER (ORDER BY i ROWS BETWEEN nextval('window_frame_sequence') PRECEDING AND CURRENT ROW) AS unused_w FROM range(3) t(i)) t;
+----
+3
+
+query
+SELECT currval('window_frame_sequence');
+----
+3
+
+# Volatility in arg_order must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_arg_order_sequence;
+
+query
+SELECT count(*) FROM (SELECT first_value(i ORDER BY nextval('window_arg_order_sequence')) OVER () AS unused_w FROM range(3) t(i)) t;
+----
+3
+
+query
+SELECT currval('window_arg_order_sequence');
+----
+3
+
+# Volatility in lambda must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_lambda_sequence;
+
+query
+SELECT count(*) FROM (SELECT sum(list_sum(list_transform([i], lambda x: nextval('window_lambda_sequence')))) OVER () AS unused_w FROM range(3) t(i)) t;
+----
+3
+
+query
+SELECT currval('window_lambda_sequence');
+----
+3
+
+# Volatility in nested_lambda must keep the unused window and its inputs alive.
+statement ok
+CREATE SEQUENCE window_nested_lambda_sequence;
+
+query
+SELECT count(*) FROM (SELECT sum(list_sum(list_transform([i], lambda x: list_sum(list_transform([x], lambda y: nextval('window_nested_lambda_sequence')))))) OVER () AS unused_w FROM range(3) t(i)) t;
+----
+3
+
+query
+SELECT currval('window_nested_lambda_sequence');
+----
+3
+
+# A volatile output without readers still participates in index compaction.
+statement ok
+CREATE SEQUENCE mixed_window_sequence;
+
+query
+SELECT i, s FROM (
+    SELECT i, row_number() OVER () AS unused_rn,
+           sum(nextval('mixed_window_sequence')) OVER () AS unused_volatile,
+           rank() OVER (ORDER BY i) AS unused_rank, sum(i) OVER () AS s
+    FROM range(3) t(i)
+) t ORDER BY i;
+----
+0	3
+1	3
+2	3
+
+query
+SELECT currval('mixed_window_sequence');
+----
+3
+
+# Separate volatile lambda occurrences must not be merged.
+statement ok
+CREATE SEQUENCE separate_lambda_sequence;
+
+statement ok
+SELECT sum(list_sum(list_transform([i], lambda x: nextval('separate_lambda_sequence')))) OVER (),
+       sum(list_sum(list_transform([i], lambda x: nextval('separate_lambda_sequence')))) OVER ()
+FROM range(3) t(i);
+
+query
+SELECT currval('separate_lambda_sequence');
+----
+6

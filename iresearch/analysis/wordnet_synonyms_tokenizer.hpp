@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -79,16 +79,19 @@ class WordnetSynonymsTokenizer final
   }
 
   static SynonymsMap Parse(std::string& input);
-  static duckdb::unique_ptr<State> MakeState(std::string text);
+  static std::unique_ptr<State> MakeState(std::string text);
 
   explicit WordnetSynonymsTokenizer(
-    duckdb::shared_ptr<const State> state) noexcept;
+    std::shared_ptr<const State> state) noexcept;
 
   template<TokenLayout Layout, typename Sink>
   IRS_FORCE_INLINE bool DoFill(const duckdb::string_t& value, Sink& sink);
 
  private:
-  duckdb::shared_ptr<const State> _state;
+  std::shared_ptr<const State> _state;
 };
+
+extern template class TypedTokenizer<WordnetSynonymsTokenizer>;
+extern template struct TypedTokenExpander<WordnetSynonymsTokenizer>;
 
 }  // namespace irs::analysis

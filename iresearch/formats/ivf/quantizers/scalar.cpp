@@ -891,8 +891,8 @@ class ScalarQuantizerWriter final : public QuantizerWriter {
       }
     }
     if (IsUniformScalar(_quant)) {
-      const float lo = *std::min_element(_vmin.begin(), _vmin.end());
-      const float hi = *std::max_element(_vmax.begin(), _vmax.end());
+      const float lo = *absl::c_min_element(_vmin);
+      const float hi = *absl::c_max_element(_vmax);
       _sq.trained[0] = lo;
       _sq.trained[1] = hi - lo;
       return;

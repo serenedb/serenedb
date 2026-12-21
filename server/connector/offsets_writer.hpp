@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
 #include <span>
 
 #include "connector/highlight/highlight_types.h"

@@ -1,0 +1,21 @@
+show-column-names false
+
+control substitution on
+
+# description: Test that (concatenated) gzip archives with bgzf extra field can be read
+
+statement ok
+CREATE TABLE bgzf AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/bgzf.gz');
+
+query
+SELECT COUNT(*) FROM bgzf;
+----
+7
+
+statement ok
+CREATE TABLE concat AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/test/concat.gz');
+
+query
+SELECT COUNT(*) FROM concat;
+----
+14

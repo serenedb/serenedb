@@ -1,0 +1,87 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+control substitution on
+
+# Unmappable key in the manifest column_sizes map.
+
+statement error
+SELECT * FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/manifest_column_sizes', version='1')
+----
+<slt:ignore>db error: ERROR: column "version<slt:ignore>
+
+
+query
+SELECT 42
+----
+?column?
+42
+
+# Unmappable key in the manifest value_counts map.
+
+statement error
+SELECT * FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/manifest_value_counts', version='1')
+----
+<slt:ignore>db error: ERROR: column "version<slt:ignore>
+
+
+query
+SELECT 42
+----
+?column?
+42
+
+# Unmappable key in the manifest null_value_counts map.
+
+statement error
+SELECT * FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/manifest_null_value_counts', version='1')
+----
+<slt:ignore>db error: ERROR: column "version<slt:ignore>
+
+
+query
+SELECT 42
+----
+?column?
+42
+
+# Unmappable key in the manifest nan_value_counts map.
+
+statement error
+SELECT * FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/manifest_nan_value_counts', version='1')
+----
+<slt:ignore>db error: ERROR: column "version<slt:ignore>
+
+
+query
+SELECT 42
+----
+?column?
+42
+
+# Unmappable key in the manifest lower_bounds map.
+
+statement error
+SELECT * FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/manifest_lower_bounds', version='1')
+----
+<slt:ignore>db error: ERROR: column "version<slt:ignore>
+
+
+query
+SELECT 42
+----
+?column?
+42
+
+# Unmappable key in the manifest upper_bounds map.
+
+statement error
+SELECT * FROM iceberg_column_stats('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/missing_map_keys/manifest_upper_bounds', version='1')
+----
+<slt:ignore>db error: ERROR: column "version<slt:ignore>
+
+
+query
+SELECT 42
+----
+?column?
+42

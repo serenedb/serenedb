@@ -21,11 +21,11 @@
 #pragma once
 
 #include <deque>
-#include <duckdb/planner/column_binding.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/logical_operator.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
+#include <iresearch/planner/column_binding.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/logical_operator.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <span>

@@ -1,0 +1,129 @@
+show-column-names false
+
+# description: Test ANY with lists
+
+# scalar lists
+query
+SELECT 1=ALL([1, 2, 3]);
+----
+f
+
+query
+SELECT 1=ALL([1, 2, 3, NULL]);
+----
+f
+
+query
+SELECT 1=ANY([1, 2, 3]);
+----
+t
+
+query
+SELECT 4=ANY([1, 2, 3]);
+----
+f
+
+query
+SELECT 4=ANY([1, 2, 3, NULL]);
+----
+NULL
+
+query
+SELECT 4>ALL([1, 2, 3]);
+----
+t
+
+query
+SELECT 4>ALL([1, 2, 3, NULL]);
+----
+NULL
+
+query
+SELECT 1=ANY(NULL);
+----
+f
+
+# non-scalar list
+statement ok
+CREATE VIEW v1 AS SELECT LIST(i) l FROM RANGE(5) tbl(i)
+
+query
+SELECT 1=ANY(l) FROM v1;
+----
+t
+
+query
+SELECT 6=ANY(l) FROM v1;
+----
+f
+
+query
+SELECT NULL=ANY(l) FROM v1;
+----
+NULL
+
+# non-scalar list with nulls
+statement ok
+CREATE VIEW v2 AS SELECT LIST(case when i % 2 = 0 then null else i end) l FROM RANGE(5) tbl(i)
+
+query
+SELECT 1=ANY(l) FROM v2;
+----
+t
+
+query
+SELECT 6=ANY(l) FROM v2;
+----
+NULL
+
+query
+SELECT NULL=ANY(l) FROM v2;
+----
+NULL
+
+# multiple lists
+# 0	[0, 5, 10, 15]
+# 1	[1, NULL, 11, 16]
+# 2	[2, 7, 12, 17]
+# 3	[3, NULL, 13, 18]
+# 4	[4, 9, 14, 19]
+
+statement ok
+CREATE VIEW v3 AS SELECT i % 5 g, LIST(CASE WHEN i=6 or i=8 then null else i end) l FROM RANGE(20) tbl(i) group by g
+
+query
+SELECT g, 5=ANY(l) FROM v3 ORDER BY g;
+----
+0	t
+1	NULL
+2	f
+3	NULL
+4	f
+
+query
+SELECT g, 3>ANY(l) FROM v3 ORDER BY g;
+----
+0	t
+1	t
+2	t
+3	NULL
+4	f
+
+query
+SELECT g, 100>ALL(l) FROM v3 ORDER BY g;
+----
+0	t
+1	NULL
+2	t
+3	NULL
+4	t
+
+# INSIDE a subquery
+query
+SELECT g, (SELECT 5=ANY(l)) FROM v3 ORDER BY g;
+----
+0	t
+1	NULL
+2	f
+3	NULL
+4	f

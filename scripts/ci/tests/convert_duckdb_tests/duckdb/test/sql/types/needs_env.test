@@ -1,0 +1,10 @@
+# name: test/sql/types/needs_env.test
+# description: A service of DuckDB's CI
+# group: [types]
+
+require-env S3_TEST_SERVER_AVAILABLE 1
+
+query I
+SELECT 1
+----
+1

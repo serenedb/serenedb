@@ -1,0 +1,522 @@
+show-column-names false
+
+# description: Test ICU date + interval functionality
+
+# Normalise the testing locale
+statement ok
+SET Calendar = 'gregorian';
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+# Quick syntax check
+query
+SELECT '2021-12-01 13:54:48Z'::TIMESTAMPTZ + INTERVAL 1 DAY;
+----
+2021-12-02 05:54:48-08
+
+# Various intervals
+statement ok
+CREATE TABLE intervals AS SELECT iv FROM (VALUES
+	(INTERVAL 1 year),
+	(INTERVAL (-1) year),
+	(INTERVAL 1 month),
+	(INTERVAL (-1) month),
+	(INTERVAL 13 month),
+	(INTERVAL (-15) month),
+	(INTERVAL 1 day),
+	(INTERVAL (-1) day),
+	(INTERVAL 32 day),
+	(INTERVAL (-40) day),
+	(INTERVAL 1 hour),
+	(INTERVAL (-1) hour),
+	(INTERVAL 11 hour),
+	(INTERVAL (-14) hour),
+	(INTERVAL 1 minute),
+	(INTERVAL (-1) minute),
+	(INTERVAL 6 minute),
+	(INTERVAL (-72) minute),
+	(INTERVAL 1 second),
+	(INTERVAL (-1) second),
+	(INTERVAL 23 second),
+	(INTERVAL (-118) second),
+	(INTERVAL 1 millisecond),
+	(INTERVAL (-1) millisecond),
+	(INTERVAL 910 millisecond),
+	(INTERVAL (-150) millisecond),
+	(INTERVAL 1 microsecond),
+	(INTERVAL (-1) microsecond),
+	(INTERVAL 612 microsecond),
+	(INTERVAL (-485) microsecond)
+) tbl(iv);
+
+# timestamp + interval
+query rowsort
+SELECT iv, '2021-12-01 13:54:48.123456Z'::TIMESTAMPTZ + iv FROM intervals;
+----
+-00:00:00.000001	2021-12-01 05:54:48.123455-08
+-00:00:00.000485	2021-12-01 05:54:48.122971-08
+-00:00:00.001	2021-12-01 05:54:48.122456-08
+-00:00:00.15	2021-12-01 05:54:47.973456-08
+-00:00:01	2021-12-01 05:54:47.123456-08
+-00:01:00	2021-12-01 05:53:48.123456-08
+-00:01:58	2021-12-01 05:52:50.123456-08
+-01:00:00	2021-12-01 04:54:48.123456-08
+-01:12:00	2021-12-01 04:42:48.123456-08
+-1 days	2021-11-30 05:54:48.123456-08
+-1 mons	2021-11-01 05:54:48.123456-07
+-1 years	2020-12-01 05:54:48.123456-08
+-1 years -3 mons	2020-09-01 05:54:48.123456-07
+-14:00:00	2021-11-30 15:54:48.123456-08
+-40 days	2021-10-22 05:54:48.123456-07
+00:00:00.000001	2021-12-01 05:54:48.123457-08
+00:00:00.000612	2021-12-01 05:54:48.124068-08
+00:00:00.001	2021-12-01 05:54:48.124456-08
+00:00:00.91	2021-12-01 05:54:49.033456-08
+00:00:01	2021-12-01 05:54:49.123456-08
+00:00:23	2021-12-01 05:55:11.123456-08
+00:01:00	2021-12-01 05:55:48.123456-08
+00:06:00	2021-12-01 06:00:48.123456-08
+01:00:00	2021-12-01 06:54:48.123456-08
+1 day	2021-12-02 05:54:48.123456-08
+1 mon	2022-01-01 05:54:48.123456-08
+1 year	2022-12-01 05:54:48.123456-08
+1 year 1 mon	2023-01-01 05:54:48.123456-08
+11:00:00	2021-12-01 16:54:48.123456-08
+32 days	2022-01-02 05:54:48.123456-08
+
+# ms overflow
+query
+select '1999-12-31 16:00:00-08'::timestamptz + interval 2400 hours
+----
+2000-04-09 17:00:00-07
+
+# interval + timestamp
+query rowsort
+SELECT iv, iv + '2021-12-01 13:54:48.123456Z'::TIMESTAMPTZ FROM intervals;
+----
+-00:00:00.000001	2021-12-01 05:54:48.123455-08
+-00:00:00.000485	2021-12-01 05:54:48.122971-08
+-00:00:00.001	2021-12-01 05:54:48.122456-08
+-00:00:00.15	2021-12-01 05:54:47.973456-08
+-00:00:01	2021-12-01 05:54:47.123456-08
+-00:01:00	2021-12-01 05:53:48.123456-08
+-00:01:58	2021-12-01 05:52:50.123456-08
+-01:00:00	2021-12-01 04:54:48.123456-08
+-01:12:00	2021-12-01 04:42:48.123456-08
+-1 days	2021-11-30 05:54:48.123456-08
+-1 mons	2021-11-01 05:54:48.123456-07
+-1 years	2020-12-01 05:54:48.123456-08
+-1 years -3 mons	2020-09-01 05:54:48.123456-07
+-14:00:00	2021-11-30 15:54:48.123456-08
+-40 days	2021-10-22 05:54:48.123456-07
+00:00:00.000001	2021-12-01 05:54:48.123457-08
+00:00:00.000612	2021-12-01 05:54:48.124068-08
+00:00:00.001	2021-12-01 05:54:48.124456-08
+00:00:00.91	2021-12-01 05:54:49.033456-08
+00:00:01	2021-12-01 05:54:49.123456-08
+00:00:23	2021-12-01 05:55:11.123456-08
+00:01:00	2021-12-01 05:55:48.123456-08
+00:06:00	2021-12-01 06:00:48.123456-08
+01:00:00	2021-12-01 06:54:48.123456-08
+1 day	2021-12-02 05:54:48.123456-08
+1 mon	2022-01-01 05:54:48.123456-08
+1 year	2022-12-01 05:54:48.123456-08
+1 year 1 mon	2023-01-01 05:54:48.123456-08
+11:00:00	2021-12-01 16:54:48.123456-08
+32 days	2022-01-02 05:54:48.123456-08
+
+# ms overflow
+query
+select interval 2400 hours + '1999-12-31 16:00:00-08'::timestamptz
+----
+2000-04-09 17:00:00-07
+
+# timestamp - interval
+query rowsort
+SELECT iv, '2021-12-01 13:54:48.123456Z'::TIMESTAMPTZ - iv FROM intervals;
+----
+-00:00:00.000001	2021-12-01 05:54:48.123457-08
+-00:00:00.000485	2021-12-01 05:54:48.123941-08
+-00:00:00.001	2021-12-01 05:54:48.124456-08
+-00:00:00.15	2021-12-01 05:54:48.273456-08
+-00:00:01	2021-12-01 05:54:49.123456-08
+-00:01:00	2021-12-01 05:55:48.123456-08
+-00:01:58	2021-12-01 05:56:46.123456-08
+-01:00:00	2021-12-01 06:54:48.123456-08
+-01:12:00	2021-12-01 07:06:48.123456-08
+-1 days	2021-12-02 05:54:48.123456-08
+-1 mons	2022-01-01 05:54:48.123456-08
+-1 years	2022-12-01 05:54:48.123456-08
+-1 years -3 mons	2023-03-01 05:54:48.123456-08
+-14:00:00	2021-12-01 19:54:48.123456-08
+-40 days	2022-01-10 05:54:48.123456-08
+00:00:00.000001	2021-12-01 05:54:48.123455-08
+00:00:00.000612	2021-12-01 05:54:48.122844-08
+00:00:00.001	2021-12-01 05:54:48.122456-08
+00:00:00.91	2021-12-01 05:54:47.213456-08
+00:00:01	2021-12-01 05:54:47.123456-08
+00:00:23	2021-12-01 05:54:25.123456-08
+00:01:00	2021-12-01 05:53:48.123456-08
+00:06:00	2021-12-01 05:48:48.123456-08
+01:00:00	2021-12-01 04:54:48.123456-08
+1 day	2021-11-30 05:54:48.123456-08
+1 mon	2021-11-01 05:54:48.123456-07
+1 year	2020-12-01 05:54:48.123456-08
+1 year 1 mon	2020-11-01 05:54:48.123456-08
+11:00:00	2021-11-30 18:54:48.123456-08
+32 days	2021-10-30 05:54:48.123456-07
+
+# ms overflow
+query
+select '2000-04-09 17:00:00-07'::timestamptz - interval 2400 hours
+----
+1999-12-31 16:00:00-08
+
+onlyif duckdb
+statement error
+select 'epoch'::timestamptz - '9223372022400001001 microseconds'::interval
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+select 'epoch'::timestamptz - '9223372022400001001 microseconds'::interval
+
+
+# Before the epoch
+query rowsort
+SELECT iv, '1962-07-31 12:20:48.123456Z'::TIMESTAMPTZ + iv FROM intervals;
+----
+-00:00:00.000001	1962-07-31 05:20:48.123455-07
+-00:00:00.000485	1962-07-31 05:20:48.122971-07
+-00:00:00.001	1962-07-31 05:20:48.122456-07
+-00:00:00.15	1962-07-31 05:20:47.973456-07
+-00:00:01	1962-07-31 05:20:47.123456-07
+-00:01:00	1962-07-31 05:19:48.123456-07
+-00:01:58	1962-07-31 05:18:50.123456-07
+-01:00:00	1962-07-31 04:20:48.123456-07
+-01:12:00	1962-07-31 04:08:48.123456-07
+-1 days	1962-07-30 05:20:48.123456-07
+-1 mons	1962-06-30 05:20:48.123456-07
+-1 years	1961-07-31 05:20:48.123456-07
+-1 years -3 mons	1961-04-30 05:20:48.123456-07
+-14:00:00	1962-07-30 15:20:48.123456-07
+-40 days	1962-06-21 05:20:48.123456-07
+00:00:00.000001	1962-07-31 05:20:48.123457-07
+00:00:00.000612	1962-07-31 05:20:48.124068-07
+00:00:00.001	1962-07-31 05:20:48.124456-07
+00:00:00.91	1962-07-31 05:20:49.033456-07
+00:00:01	1962-07-31 05:20:49.123456-07
+00:00:23	1962-07-31 05:21:11.123456-07
+00:01:00	1962-07-31 05:21:48.123456-07
+00:06:00	1962-07-31 05:26:48.123456-07
+01:00:00	1962-07-31 06:20:48.123456-07
+1 day	1962-08-01 05:20:48.123456-07
+1 mon	1962-08-31 05:20:48.123456-07
+1 year	1963-07-31 05:20:48.123456-07
+1 year 1 mon	1963-08-31 05:20:48.123456-07
+11:00:00	1962-07-31 16:20:48.123456-07
+32 days	1962-09-01 05:20:48.123456-07
+
+#
+# Limits testing
+#
+statement ok
+CREATE TABLE limits AS SELECT ts, label FROM (VALUES
+	('290309-12-22 (BC) 00:00:00Z'::TIMESTAMPTZ, 'tsmin'),
+	('294247-01-10 04:00:54.775806Z'::TIMESTAMPTZ, 'tsmax')
+) tbl(ts, label);
+
+# Backwards from the minimum
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL (-1) year) FROM limits WHERE label = 'tsmin';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL (-1) month) FROM limits WHERE label = 'tsmin';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL (-15) month) FROM limits WHERE label = 'tsmin';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL (-1) day) FROM limits WHERE label = 'tsmin';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL (-40) day) FROM limits WHERE label = 'tsmin';
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) hour) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) hour) FROM limits WHERE label = 'tsmin';
+
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL (-14) hour) FROM limits WHERE label = 'tsmin';
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) minute) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) minute) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-72) minute) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-72) minute) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) second) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) second) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-118) second) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-118) second) FROM limits WHERE label = 'tsmin';
+
+
+# a millisecond below the smallest instant, which used to succeed only because a millisecond
+# was below the precision that a double has at that end of the range
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) millisecond) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) millisecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-150) millisecond) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-150) millisecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) microsecond) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-1) microsecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL (-485) microsecond) FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL (-485) microsecond) FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + INTERVAL (-150) millisecond FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + INTERVAL (-150) millisecond FROM limits WHERE label = 'tsmin';
+
+
+onlyif duckdb
+statement error
+SELECT ts + INTERVAL (-485) microsecond FROM limits WHERE label = 'tsmin';
+----
+Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+
+
+# DUCKDB_ERROR: Conversion Error: Unable to convert TIMESTAMPTZ to local TIMESTAMP
+skipif duckdb
+statement error
+SELECT ts + INTERVAL (-485) microsecond FROM limits WHERE label = 'tsmin';
+
+
+# Backward from the maximum. These used to be off by a millisecond, because a double loses
+# millisecond accuracy at this end of the range.
+
+query rowsort
+SELECT iv, ts + iv FROM limits, intervals
+WHERE label = 'tsmax'
+  AND iv < (INTERVAL (-1) millisecond);
+----
+-00:00:00.15	294247-01-09 20:00:54.625806-08
+-00:00:01	294247-01-09 20:00:53.775806-08
+-00:01:00	294247-01-09 19:59:54.775806-08
+-00:01:58	294247-01-09 19:58:56.775806-08
+-01:00:00	294247-01-09 19:00:54.775806-08
+-01:12:00	294247-01-09 18:48:54.775806-08
+-1 days	294247-01-08 20:00:54.775806-08
+-1 mons	294246-12-09 20:00:54.775806-08
+-1 years	294246-01-09 20:00:54.775806-08
+-1 years -3 mons	294245-10-09 20:00:54.775806-07
+-14:00:00	294247-01-09 06:00:54.775806-08
+-40 days	294246-11-30 20:00:54.775806-08
+
+# subtracting from the maximum stays inside the range; this used to overflow only because
+# a double cannot represent the result at this end of the range
+query
+SELECT ts + (INTERVAL (-485) microsecond) FROM limits WHERE label = 'tsmax';
+----
+294247-01-09 20:00:54.775321-08
+
+# subtracting from the maximum stays inside the range; this used to overflow only because
+# a double cannot represent the result at this end of the range
+query
+SELECT ts + (INTERVAL (-1) microsecond) FROM limits WHERE label = 'tsmax';
+----
+294247-01-09 20:00:54.775805-08
+
+# subtracting from the maximum stays inside the range; this used to overflow only because
+# a double cannot represent the result at this end of the range
+query
+SELECT ts + (INTERVAL (-1) millisecond) FROM limits WHERE label = 'tsmax';
+----
+294247-01-09 20:00:54.774806-08
+
+# Forward from the maximum
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 year) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 month) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 13 month) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 day) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 32 day) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 hour) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 11 hour) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 minute) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 6 minute) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 second) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 23 second) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 millisecond) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 910 millisecond) FROM limits WHERE label = 'tsmax';
+
+statement error ICU date overflows timestamp range
+SELECT ts + (INTERVAL 1 microsecond) FROM limits WHERE label = 'tsmax';
+
+onlyif duckdb
+statement error
+SELECT ts + (INTERVAL 612 microsecond) FROM limits WHERE label = 'tsmax';
+----
+Conversion Error: ICU date overflows timestamp range
+
+
+# DUCKDB_ERROR: Conversion Error: ICU date overflows timestamp range
+skipif duckdb
+statement error
+SELECT ts + (INTERVAL 612 microsecond) FROM limits WHERE label = 'tsmax';
+
+
+statement error Interval micros value out of range
+SELECT TIMESTAMPTZ '2024-01-01 12:00:00+00' - INTERVAL '-4611686018427387904 microseconds -4611686018427387904 microseconds'
+
+# DST arithmetic
+statement ok
+set timezone = 'Europe/London';
+
+statement ok
+CREATE TABLE london AS (
+	SELECT *
+	FROM (VALUES
+		('2000-10-29 03:00:00+00'::TIMESTAMPTZ, '2000-03-26 03:00:00+01'::TIMESTAMPTZ, '2000-01-03 00:00:00+00'::TIMESTAMPTZ)
+		) tbl(dst2, dst1, origin)
+	);
+
+# Months before days
+statement ok
+set timezone = 'Asia/Kolkata';
+
+# Adding and subtracting infinities
+statement error Cannot subtract infinite timestamps
+SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ 'Infinity';
+
+statement error Cannot subtract infinite timestamps
+SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ '-Infinity';
+
+statement error Cannot subtract infinite timestamps
+SELECT TIMESTAMPTZ 'Infinity' - TIMESTAMPTZ '2020-01-01';

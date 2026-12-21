@@ -34,14 +34,22 @@ SELECT id FROM vet_idx WHERE body @@ ts_phrase('pudge');
 ----
 id
 
+statement ok
+REINDEX INDEX vet_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vet_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vet_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
 
+statement ok
+REINDEX INDEX vet_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vet_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vet_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -49,8 +57,12 @@ up_to_date	0	0	0	0
 statement count 1
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vet_t VALUES (1, 'pudge goes mid');
 
+statement ok
+REINDEX INDEX vet_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vet_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vet_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -70,8 +82,12 @@ pudge goes mid
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vet_t;
 
+statement ok
+REINDEX INDEX vet_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vet_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vet_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	0	1	0	0
@@ -82,8 +98,12 @@ SELECT count(*) FROM vet_idx;
 count
 0
 
+statement ok
+REINDEX INDEX vet_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vet_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vet_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -91,8 +111,12 @@ up_to_date	0	0	0	0
 statement count 2
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vet_t VALUES (2, 'second row'), (3, 'third row');
 
+statement ok
+REINDEX INDEX vet_idx;
+
+
 query
-SELECT * FROM sdb_reindex('vet_idx');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vet_idx' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0

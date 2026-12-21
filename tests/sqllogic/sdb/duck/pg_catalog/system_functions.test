@@ -1,0 +1,111 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test various postgres' system functions (https://www.postgresql.org/docs/9.1/functions-info.html)
+
+# avoid loading a storage database because it changes the initial database name
+# serened's session user is postgres
+query
+SELECT CURRENT_USER
+----
+postgres
+
+# serened's catalog is the file's own database, whose name changes from run to run
+query
+SELECT CURRENT_CATALOG
+----
+<slt:ignore>
+
+# as above
+query
+SELECT CURRENT_DATABASE()
+----
+<slt:ignore>
+
+# as above
+query
+SELECT pg_catalog.CURRENT_DATABASE()
+----
+<slt:ignore>
+
+# serened's session user is postgres
+query
+SELECT USER
+----
+postgres
+
+# serened's session user is postgres
+query
+SELECT SESSION_USER
+----
+postgres
+
+statement ok
+SELECT version();
+
+query
+SELECT current_query();
+----
+SELECT current_query();
+
+query
+SELECT pg_catalog.current_query();
+----
+SELECT pg_catalog.current_query();
+
+query
+SELECT 1, 2, 3, current_query();
+----
+1	2	3	SELECT 1, 2, 3, current_query();
+
+# serened's default schema is public, as in PostgreSQL
+query
+SELECT current_schema();
+----
+public
+
+# serened's default schema is public, as in PostgreSQL
+query
+SELECT current_schemas(true);
+----
+{pg_catalog,public}
+
+# serened's default schema is public, as in PostgreSQL
+query
+SELECT current_schemas(false);
+----
+{public}
+
+# serened gives the address and port of both ends of the connection, as PostgreSQL does; the ports change from run to run
+query
+SELECT inet_client_addr(), inet_client_port(), inet_server_addr(), inet_server_port();
+----
+127.0.0.1	<slt:ignore>	127.0.0.1	<slt:ignore>
+
+statement ok
+select pg_postmaster_start_time();
+
+query
+SELECT pg_is_other_temp_schema(33)
+----
+f
+
+query
+SELECT col_description(0, 0), obj_description(0, 'duckdb'), shobj_description(0, 'duckdb');
+----
+NULL	NULL	NULL
+
+statement ok
+select txid_current();
+
+query
+select pg_typeof(1);
+----
+integer
+
+# serened's current_user is in pg_catalog, as in PostgreSQL
+statement error
+SELECT temp.current_user()
+----
+db error: ERROR: Scalar Function with name current_user does not exist!
+Did you mean "pg_catalog.current_user"?

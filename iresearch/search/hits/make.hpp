@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <span>
 #include <vector>
 
@@ -38,7 +39,7 @@ namespace hits {
 template<template<typename...> typename Shape, typename... Parts,
          typename... Args>
 Root::ptr MakeShape(const Context&, Args&&... args) {
-  return memory::make_managed<Shape<Parts...>>(std::forward<Args>(args)...);
+  return std::make_unique<Shape<Parts...>>(std::forward<Args>(args)...);
 }
 
 Root::ptr MakeRoot(const QueryBuilder& query, const Context& ctx);

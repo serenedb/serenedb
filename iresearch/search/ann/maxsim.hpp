@@ -54,12 +54,12 @@ class MaxSimCandidates {
   std::deque<SharedFloor> _floors;
   std::vector<Collector> _collectors;
   struct RowScore {
-    uint32_t row;
+    doc_id_t row;
     score_t score;
   };
 
   std::vector<RowScore> _rows;
-  irs::containers::FlatHashMap<uint32_t, score_t> _excess;
+  irs::containers::FlatHashMap<doc_id_t, score_t> _excess;
   std::vector<MaxSimBound> _bounds;
   std::vector<size_t> _group_first;
 };

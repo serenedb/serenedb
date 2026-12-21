@@ -26,7 +26,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <numeric>
 #include <optional>
 #include <span>
@@ -112,15 +112,12 @@ struct HnswCodeDist {
 
 struct HnswColumnDist {
   detail::RawVectorReader* reader;
-  std::vector<doc_id_t>* docs;
 
   void Batch(std::span<const uint32_t> ids, score_t* out,
              score_t = kHnswNoThreshold) {
-    docs->clear();
-    for (const auto id : ids) {
-      docs->push_back(static_cast<doc_id_t>(id) + doc_limits::min());
-    }
-    reader->ComputeDistances(*docs, {out, ids.size()});
+    reader->ComputeDistances(
+      {reinterpret_cast<const doc_id_t*>(ids.data()), ids.size()},
+      {out, ids.size()});
   }
 };
 
@@ -240,9 +237,8 @@ void HnswWiden(QuantizerReader& reader, const HnswData& data,
 }
 
 bool Admitted(const uint64_t* admitted, doc_id_t doc) noexcept {
-  const auto offset = doc - detail::LazyBitset::kMin;
-  return !admitted || CheckBit(admitted[offset / detail::LazyBitset::kBits],
-                               offset % detail::LazyBitset::kBits);
+  return !admitted || CheckBit(admitted[doc / detail::LazyBitset::kBits],
+                               doc % detail::LazyBitset::kBits);
 }
 
 void ForEachRow(uint32_t node, const SegmentView& segment,
@@ -250,13 +246,14 @@ void ForEachRow(uint32_t node, const SegmentView& segment,
                 auto emit) {
   const auto* mask = segment.Deleted();
   const auto keep = [&](uint32_t row) {
-    const auto doc = static_cast<doc_id_t>(row) + doc_limits::min();
+    const auto doc = static_cast<doc_id_t>(row);
     if ((!mask || !mask->Contains(doc)) && Admitted(admitted, doc)) {
       emit(doc);
     }
   };
   if (!entries) {
-    SDB_ENSURE(node < segment.Docs(), "an hnsw hit is outside its segment");
+    SDB_ENSURE(node < static_cast<uint32_t>(segment.Docs()),
+               "an hnsw hit is outside its segment");
     keep(node);
     return;
   }
@@ -320,7 +317,7 @@ inline constexpr double kHnswStallSlack = 5;
 
 class WalkFilter {
  public:
-  WalkFilter(detail::TableFilter& table, doc_id_t docs_count, size_t visits,
+  WalkFilter(detail::TableFilter& table, uint32_t docs_count, size_t visits,
              double stall_share, WalkFilterScratch& s)
     : _table{&table},
       _s{s},
@@ -348,7 +345,7 @@ class WalkFilter {
     ask.clear();
     for (const auto node : batch) {
       if (node < _docs_count && !_s.known.Test(node)) {
-        ask.push_back(node + doc_limits::min());
+        ask.push_back(node);
       }
     }
     if (ask.empty()) {
@@ -357,13 +354,13 @@ class WalkFilter {
     absl::c_sort(ask);
     ask.erase(std::unique(ask.begin(), ask.end()), ask.end());
     for (const auto doc : ask) {
-      _s.known.Set(doc - doc_limits::min());
+      _s.known.Set(doc);
     }
     _table->Rewind();
     const auto kept =
       _table->Narrow(ask.data(), nullptr, static_cast<uint32_t>(ask.size()));
     for (uint32_t i = 0; i < kept; ++i) {
-      _s.pass.Set(ask[i] - doc_limits::min());
+      _s.pass.Set(ask[i]);
     }
     _s.asked += ask.size();
     _s.admitted += kept;
@@ -375,7 +372,7 @@ class WalkFilter {
     }
     if (!_s.known.TestAndSet(node)) {
       ++_s.asked;
-      if (_table->Admits(node + doc_limits::min())) {
+      if (_table->Admits(node)) {
         _s.pass.Set(node);
         ++_s.admitted;
       }
@@ -387,7 +384,7 @@ class WalkFilter {
   detail::TableFilter* _table;
   WalkFilterScratch& _s;
   double _stall_share;
-  doc_id_t _docs_count;
+  uint32_t _docs_count;
   bool _points;
 };
 
@@ -401,7 +398,7 @@ class InnerAndTableFilter {
     auto& keep = _s.keep;
     keep.clear();
     for (const auto node : batch) {
-      if (_inner->Contains(node + doc_limits::min())) {
+      if (_inner->Contains(node)) {
         keep.push_back(node);
       }
     }
@@ -409,7 +406,7 @@ class InnerAndTableFilter {
   }
 
   bool operator()(uint32_t node) const {
-    return _inner->Contains(node + doc_limits::min()) && (*_table)(node);
+    return _inner->Contains(node) && (*_table)(node);
   }
 
   bool Stalled() const noexcept { return _table->Stalled(); }
@@ -580,9 +577,7 @@ HnswFilterPlan PlanHnswFilter(HnswFilterMode forced,
 }
 
 auto AdmitIn(detail::LazyBitset& set) {
-  return [&set](uint32_t node) {
-    return set.Contains(static_cast<doc_id_t>(node) + doc_limits::min());
-  };
+  return [&set](uint32_t node) { return set.Contains(node); };
 }
 
 template<typename Dist>
@@ -606,11 +601,10 @@ std::vector<uint32_t> AdmittedSeeds(detail::LazyBitset& set,
   std::vector<uint32_t> seeds;
   const auto size = static_cast<uint64_t>(graph.Size());
   for (uint32_t k = 0; k < want; ++k) {
-    const auto from =
-      doc_limits::min() + static_cast<doc_id_t>(size * k / want);
+    const doc_id_t from = size * k / want;
     for (auto doc = set.Probe(from); !doc_limits::eof(doc);
          doc = set.Probe(doc + 1)) {
-      const auto node = static_cast<uint32_t>(doc - doc_limits::min());
+      const uint32_t node = doc;
       if (node >= size) {
         break;
       }
@@ -627,7 +621,7 @@ std::vector<uint32_t> AdmittedSeeds(detail::LazyBitset& set,
 
 auto SetDocs(detail::LazyBitset& set) {
   return [&set](auto&& visit) {
-    for (auto doc = set.Probe(doc_limits::min()); !doc_limits::eof(doc);
+    for (auto doc = set.Probe(doc_limits::kMin); !doc_limits::eof(doc);
          doc = set.Probe(doc + 1)) {
       visit(doc);
     }
@@ -639,8 +633,8 @@ auto IndexDocs(const QueryBuilder& inner, detail::TableFilter* table,
   return [&inner, table, docs_count](auto&& visit) {
     const auto root = docs::MakeRoot(inner, {});
     SlackBuf<doc_id_t, detail::kWindowDocs, doc_limits::kDocsSlack> docs;
-    const auto end = doc_limits::min() + docs_count;
-    for (auto min = doc_limits::min(); min < end; min += detail::kWindowDocs) {
+    const auto end = docs_count;
+    for (auto min = doc_limits::kMin; min < end; min += detail::kWindowDocs) {
       auto n =
         root->Run(min, std::min(min + detail::kWindowDocs, end), docs.data());
       if (table) {
@@ -661,7 +655,7 @@ void HnswScanTopK(Docs&& docs, const HnswGraph& graph, Dist& dist, uint32_t ef,
   s.batch.clear();
   size_t limit = std::min<size_t>(kBatch, ef);
   docs([&](doc_id_t doc) {
-    const auto node = static_cast<uint32_t>(doc - doc_limits::min());
+    const uint32_t node = doc;
     SDB_ASSERT(node < graph.Size());
     if (graph.LevelOf(node) != 0) {
       s.batch.push_back(node);
@@ -736,7 +730,7 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   SDB_ASSERT(!columns || _inner);
   SDB_ASSERT(!admitted || (!table && !columns));
   const auto& graph = _data->graph;
-  const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
+  const uint32_t docs_count = _segment.Docs();
   const auto record = HnswCandidateBytes(_record_size, _d, _data->stats.get());
   const QueryBuilder* inner = _inner.get();
   auto* const index_table = table;
@@ -851,7 +845,7 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
   SDB_IF_FAILURE("irs::HnswFilteredScan") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
   }
-  if (inner && set.Filled() == doc_limits::min()) {
+  if (inner && set.Filled() == doc_limits::kMin) {
     HnswScanTopK(IndexDocs(*inner, table, docs_count), graph, dist, _ef,
                  scratch);
   } else {
@@ -902,10 +896,9 @@ bool HnswQuery::ScansByColumn() const {
 void HnswQuery::ScanColumn(HnswSearchScratch& s) const {
   SDB_ASSERT(_inner);
   const auto docs_count = static_cast<doc_id_t>(_segment.Docs());
-  detail::RawVectorReader reader{*_exact, _segment.Base().Columns(), _d};
+  detail::RawVectorReader reader{*_exact, _segment.Base().Reader(), _d};
   reader.SetQuery(_query, _metric);
-  std::vector<doc_id_t> docs;
-  HnswColumnDist dist{.reader = &reader, .docs = &docs};
+  HnswColumnDist dist{.reader = &reader};
   HnswScanTopK(IndexDocs(*_inner, nullptr, docs_count), _data->graph, dist, _ef,
                s);
 }

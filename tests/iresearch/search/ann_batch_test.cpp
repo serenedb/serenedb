@@ -22,11 +22,12 @@
 
 #include <algorithm>
 #include <deque>
-#include <duckdb.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/formats/ivf/centroids.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
@@ -34,7 +35,6 @@
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <random>
 #include <string>
 #include <vector>
@@ -88,7 +88,7 @@ void WriteVectorAt(irs::ColWriter& cs, irs::doc_id_t doc, const float* vec) {
   duckdb::FlatVector::ValidityMutable(v).SetAllValid(1);
   duckdb::FlatVector::ValidityMutable(child).SetAllValid(kDim);
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc) - irs::doc_limits::min(), v, 1);
+  cw.Append(doc, v, 1);
 }
 
 using Hits = std::vector<irs::ScoreDoc>;
@@ -180,8 +180,8 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
 
   void RemoveEveryThird() {
     irs::DocRemovalBuilder removal;
-    for (irs::doc_id_t doc = irs::doc_limits::min();
-         doc < irs::doc_limits::min() + kRows; ++doc) {
+    for (irs::doc_id_t doc = 0; doc < static_cast<irs::doc_id_t>(kRows);
+         ++doc) {
       if (doc % 3 == 0) {
         removal.Add(0, doc);
       }
@@ -240,8 +240,7 @@ class AnnBatchTest : public ::testing::TestWithParam<BatchCase> {
     return out;
   }
 
-  ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
-                         TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   tests::Reader _reader;
   std::vector<float> _queries;
   std::shared_ptr<const irs::Filter> _inner;
@@ -330,14 +329,12 @@ constexpr irs::PayloadBlockSetting kSplit{
   .fine_record_size = 300,
 };
 
-irs::PostingMeta ClusterMeta(uint64_t doc_start, uint64_t pay_start,
-                             uint16_t lane, uint32_t docs) {
-  irs::PostingMeta meta;
-  meta.doc_start = doc_start;
-  meta.pay_start = pay_start;
-  meta.pos_offset = lane;
-  meta.docs_count = docs;
-  return meta;
+irs::PostingRecord ClusterMeta(uint64_t doc_start, uint64_t pay_start,
+                               uint16_t lane, uint32_t docs) {
+  return {.meta = {.docs_count = docs,
+                   .last = static_cast<irs::doc_id_t>(2 * (docs - 1)),
+                   .doc_start = doc_start},
+          .pos = {.pay_start = pay_start, .pos_offset = lane}};
 }
 
 TEST(ClusterExtentsTest, CountsOnlyCoarseSpans) {

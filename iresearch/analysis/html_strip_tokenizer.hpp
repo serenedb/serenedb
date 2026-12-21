@@ -41,8 +41,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
     return "strip_html";
   }
 
-  explicit HtmlStripTokenizer(Options opts) noexcept
-    : TypedTokenizer{kTraits}, _options{opts} {}
+  explicit HtmlStripTokenizer(Options opts) noexcept;
 
   size_t MemoryUsage() const noexcept final { return _word.capacity(); }
 
@@ -53,5 +52,7 @@ class HtmlStripTokenizer final : public TypedTokenizer<HtmlStripTokenizer>,
   Options _options;
   std::string _word;
 };
+
+extern template class TypedTokenizer<HtmlStripTokenizer>;
 
 }  // namespace irs::analysis

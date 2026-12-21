@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Test JSON uses ICU for casts
+
+statement ok
+set calendar = 'gregorian';
+
+statement ok
+set timezone = 'Europe/Berlin';
+
+query
+select '1992-09-20 11:30:00.987654321'::TIMESTAMPTZ::JSON j;
+----
+"1992-09-20 11:30:00.987654+02"

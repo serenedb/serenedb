@@ -1,0 +1,49 @@
+show-column-names false
+
+control substitution on
+
+# description: Test correct reading of stats for timestamp columns with non-microsecond precision
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+select timestamp from '${TEST_RESOURCES}/duckdb/data/parquet-testing/issue_5533_timestamp_ms_stats.parquet' order by 1;
+----
+2022-11-27 17:42:43.514
+2022-11-27 17:42:43.514
+2022-11-27 17:42:44.28
+2022-11-27 17:42:44.28
+
+query rowsort
+select timestamp from '${TEST_RESOURCES}/duckdb/data/parquet-testing/issue_5533_timestamp_ms_stats.parquet' where timestamp >= '2022-11-27 00:00:00'
+----
+2022-11-27 17:42:43.514
+2022-11-27 17:42:43.514
+2022-11-27 17:42:44.28
+2022-11-27 17:42:44.28
+
+statement ok
+CREATE TABLE timestamp_ms_infinity(ts TIMESTAMP_MS)
+
+statement ok
+INSERT INTO timestamp_ms_infinity VALUES ('-infinity'), ('infinity')
+
+statement ok
+COPY timestamp_ms_infinity TO '${__TEST_DIR__}/timestamp_ms_infinity.parquet' (FORMAT parquet)
+
+query
+SELECT ts::VARCHAR, isinf(ts)
+FROM read_parquet('${__TEST_DIR__}/timestamp_ms_infinity.parquet')
+ORDER BY ts
+----
+-infinity	t
+infinity	t
+
+query
+SELECT count(*)
+FROM read_parquet('${__TEST_DIR__}/timestamp_ms_infinity.parquet')
+WHERE ts IN ('-infinity'::TIMESTAMP_MS, 'infinity'::TIMESTAMP_MS)
+----
+2

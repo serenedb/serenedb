@@ -22,21 +22,21 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/multi_file/multi_file_states.hpp>
-#include <duckdb/common/serializer/binary_deserializer.hpp>
-#include <duckdb/common/serializer/binary_serializer.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/common/serializer/binary_deserializer.hpp>
+#include <iresearch/common/serializer/binary_serializer.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/serializer.hpp>
 
-#include "core/deletes/iceberg_deletion_vector.hpp"
-#include "core/deletes/iceberg_positional_delete.hpp"
-#include "core/metadata/iceberg_table_metadata.hpp"
-#include "core/metadata/snapshot/iceberg_snapshot.hpp"
-#include "planning/iceberg_multi_file_list.hpp"
-#include "planning/snapshot/iceberg_snapshot_scan_info.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_deletion_vector.hpp"
+#include "iresearch/iceberg/core/deletes/iceberg_positional_delete.hpp"
+#include "iresearch/iceberg/core/metadata/iceberg_table_metadata.hpp"
+#include "iresearch/iceberg/core/metadata/snapshot/iceberg_snapshot.hpp"
+#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
+#include "iresearch/iceberg/planning/snapshot/iceberg_snapshot_scan_info.hpp"
 
 namespace sdb::search {
 
@@ -59,7 +59,7 @@ std::shared_ptr<const FileManifest> FileManifest::Read(
 namespace sdb::connector {
 namespace {
 
-const duckdb::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
+const std::vector<duckdb::MultiFileColumnDefinition>& GlobalScanColumns(
   const duckdb::MultiFileBindData& bind) {
   return bind.reader_bind.schema.empty() ? bind.columns
                                          : bind.reader_bind.schema;
@@ -71,21 +71,14 @@ void FillFileIdentity(duckdb::ClientContext& context,
                       const duckdb::OpenFileInfo& file,
                       search::FileManifestEntry& entry) {
   if (const auto& ext = file.extended_info) {
-    const auto find = [&](const char* name) -> const duckdb::Value* {
-      auto it = ext->options.find(name);
-      return it != ext->options.end() && !it->second.IsNull() ? &it->second
-                                                              : nullptr;
-    };
-    if (const auto* etag = find("etag")) {
-      entry.etag = duckdb::StringValue::Get(*etag);
+    if (ext->etag) {
+      entry.etag = *ext->etag;
       if (!entry.etag.empty()) {
         return;
       }
     }
-    if (const auto* mtime = find("last_modified")) {
-      entry.mtime_micros = mtime->DefaultCastAs(duckdb::LogicalType::TIMESTAMP)
-                             .GetValue<duckdb::timestamp_t>()
-                             .value;
+    if (ext->last_modified) {
+      entry.mtime_micros = ext->last_modified->value;
       return;
     }
   }
@@ -97,11 +90,11 @@ void FillFileIdentity(duckdb::ClientContext& context,
   }
 }
 
-duckdb::vector<duckdb::OpenFileInfo> ListSourceFiles(
+std::vector<duckdb::OpenFileInfo> ListSourceFiles(
   const duckdb::MultiFileList& list) {
   // Files() drives the lazy expansion; GetAllFiles returns only the
   // already-expanded prefix (a fresh iceberg bind stops at two files).
-  duckdb::vector<duckdb::OpenFileInfo> files;
+  std::vector<duckdb::OpenFileInfo> files;
   for (const auto& file : list.Files()) {
     files.push_back(file);
   }
@@ -248,7 +241,7 @@ bool IcebergObserve::TryMask(size_t listing_idx,
   return true;
 }
 
-const duckdb::vector<duckdb::MultiFileColumnDefinition>&
+const std::vector<duckdb::MultiFileColumnDefinition>&
 IcebergObserve::GlobalColumns() const {
   return GlobalScanColumns(*_bind);
 }

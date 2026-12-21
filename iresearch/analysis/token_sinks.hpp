@@ -23,8 +23,8 @@
 #include <absl/cleanup/cleanup.h>
 
 #include <cstring>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/arena_allocator.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/storage/arena_allocator.hpp>
 #include <ranges>
 #include <span>
 #include <type_traits>
@@ -214,7 +214,7 @@ class ValueAnalyzer {
     absl::Cleanup discard = [&] { Discard(out); };
     bool ok;
     if constexpr (Consumer::kLayout == TokenLayout::TermsPosOffs) {
-      ok = tokenizer.Fill(value, doc_limits::min(), _writer, ctx);
+      ok = tokenizer.Fill(value, doc_limits::kMin, _writer, ctx);
     } else {
       ok = tokenizer.Fill(value, _writer, ctx);
     }

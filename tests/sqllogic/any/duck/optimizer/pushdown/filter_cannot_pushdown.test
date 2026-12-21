@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Test Filter Can Not Push Down
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+# test some expressions which have side effects can not push down
+
+statement ok
+PRAGMA explain_output = OPTIMIZED_ONLY;
+
+statement ok
+CREATE TABLE t(a integer, b integer, c integer);
+
+statement ok
+insert into t(a) select 2;
+
+statement ok
+create table t1 as select range as a, random() as b from range(10);
+
+loop i 1 100
+
+endloop
+
+statement ok
+create sequence s1 start 1;
+
+statement ok
+create table volatile_group as select nextval('s1') as g, count(*) as c from range(3) group by 1 having g > 1;
+
+query
+select * from volatile_group order by g;
+----
+2	1
+3	1

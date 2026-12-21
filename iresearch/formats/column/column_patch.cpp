@@ -22,14 +22,14 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/main/config.hpp>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace irs {
 
@@ -390,6 +390,7 @@ std::shared_ptr<const ColumnPatch> ColumnPatch::Merge(const ColumnPatch* base,
         const uint64_t chunk_row =
           (group_id << kGroupRowShift) + (uint64_t{c} << kChunkShift);
         rows.clear();
+        irs::containers::ReserveMore(rows, chunk->offsets.size());
         for (const auto offset : chunk->offsets) {
           rows.push_back(chunk_row + offset);
         }
@@ -507,9 +508,9 @@ bool ColumnPatch::SameRows(const ColumnPatch& other) const noexcept {
 void ColumnPatch::AddRows(DocumentMaskBuilder& docs) const {
   std::vector<doc_id_t> rows;
   ForEachChunk([&](uint64_t first, const Chunk& chunk) {
+    irs::containers::ReserveMore(rows, chunk.offsets.size());
     for (const auto offset : chunk.offsets) {
-      const auto doc =
-        static_cast<doc_id_t>(first + offset + doc_limits::min());
+      const doc_id_t doc = first + offset;
       if (!rows.empty() && doc >> 16 != rows.back() >> 16) {
         docs.AddSorted(rows);
         rows.clear();
@@ -550,6 +551,7 @@ void ColumnPatch::Builder::Add(std::span<const uint64_t> rows,
     auto& slot =
       GroupOf(rows[i] >> kGroupRowShift).chunks[chunk_id & (kGroupChunks - 1)];
     if (slot && chunk_row + slot->offsets.back() < taken.front()) {
+      irs::containers::ReserveMore(slot->offsets, taken.size());
       for (const auto row : taken) {
         slot->offsets.push_back(static_cast<uint16_t>(row - chunk_row));
       }
@@ -638,7 +640,11 @@ void ColumnPatch::MergeStats(uint64_t first, uint64_t last,
 NullColumnReader::NullColumnReader(duckdb::DatabaseInstance& db, field_id id,
                                    const duckdb::LogicalType& type,
                                    uint64_t rows)
-  : ColumnReader{id, type, NullBlocks(type, rows), nullptr, {}} {
+  : NullColumnReader{id, type, NullBlocks(type, rows)} {}
+
+NullColumnReader::NullColumnReader(field_id id, const duckdb::LogicalType& type,
+                                   std::vector<ColumnBlockMeta> blocks)
+  : ColumnReader{id, type, blocks, nullptr, {}}, _blocks{std::move(blocks)} {
   _in_memory = true;
 }
 
@@ -690,11 +696,13 @@ PatchedColumnReader::PatchedColumnReader(
 
 PatchedColumnReader::PatchedColumnReader(
   const ColumnReader& base, std::shared_ptr<const ColumnPatch> patch)
-  : ColumnReader{base.Id(),
-                 base.Type(),
-                 PatchedBlocks(base, *patch),
-                 nullptr,
-                 {}},
+  : PatchedColumnReader{base, PatchedBlocks(base, *patch), std::move(patch)} {}
+
+PatchedColumnReader::PatchedColumnReader(
+  const ColumnReader& base, std::vector<ColumnBlockMeta> blocks,
+  std::shared_ptr<const ColumnPatch> patch)
+  : ColumnReader{base.Id(), base.Type(), blocks, nullptr, {}},
+    _blocks{std::move(blocks)},
     _patch{std::move(patch)} {
   _patch_base = &base;
   _validity_view = base.Validity();
@@ -706,9 +714,9 @@ PatchedColumnReader::PatchedColumnReader(
     stats.Merge(_patch->Stats(), duckdb::StatsMergeType::EXPAND_BOUNDS);
     _stats = stats.ToUnique();
   }
-  _distinct = SharedDistinct(base);
+  _distinct = base.Distinct();
   _array_size = base.ArraySize();
-  _file_id = base.FileId();
+  _cache_id = base.CacheId();
   _in_memory = base.InMemory();
 }
 

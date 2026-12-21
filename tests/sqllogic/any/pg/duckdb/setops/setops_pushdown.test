@@ -1,0 +1,57 @@
+# description: Test pushdown into UNION/EXCEPT/INTERSECT
+
+# EXCEPT, but LHS is empty
+query
+SELECT 42 WHERE 1=0 EXCEPT SELECT 42
+----
+?column?
+
+# EXCEPT, but RHS is empty
+query
+SELECT 42 EXCEPT SELECT 42 WHERE 1=0
+----
+?column?
+42
+
+# EXCEPT, both sides empty
+query
+SELECT 42 WHERE 1=0 EXCEPT SELECT 42 WHERE 1=0
+----
+?column?
+
+# INTERSECT, but LHS is empty
+query
+SELECT 42 WHERE 1=0 INTERSECT SELECT 42
+----
+?column?
+
+# INTERSECT, but RHS is empty
+query
+SELECT 42 INTERSECT SELECT 42 WHERE 1=0
+----
+?column?
+
+# INTERSECT, both sides empty
+query
+SELECT 42 WHERE 1=0 INTERSECT SELECT 42 WHERE 1=0
+----
+?column?
+
+# UNION, but LHS is empty
+query
+SELECT 42 WHERE 1=0 UNION ALL SELECT 42
+----
+?column?
+42
+
+# UNION, but RHS is empty
+query
+SELECT 42 UNION ALL SELECT 42 WHERE 1=0
+----
+?column?
+42
+
+query
+SELECT 42 WHERE 1=0 UNION ALL SELECT 42 WHERE 1=0
+----
+?column?

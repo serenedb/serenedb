@@ -1,0 +1,14 @@
+# description: Issue 560
+
+# Incorrect result for SUM() and negative number
+statement ok
+CREATE TABLE t0 (c0 INT);
+
+statement ok
+INSERT INTO t0 VALUES (0);
+
+query
+SELECT SUM(-1) FROM t0;
+----
+sum
+-1

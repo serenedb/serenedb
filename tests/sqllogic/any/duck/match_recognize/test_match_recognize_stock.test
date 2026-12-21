@@ -1,0 +1,20 @@
+show-column-names false
+
+control substitution on
+
+# description: MATCH_RECOGNIZE over a price series - the shapes chart analysis looks for
+
+# 52057 quotes of one instrument, newest first, price in cents. The patterns below are the ones a
+# share price is normally searched for: a fall and a recovery, the same with a flat stretch allowed
+# at the bottom, and a run of those repeating.
+
+statement ok
+pragma threads=1;
+
+statement ok
+create table quotes as select * from '${TEST_RESOURCES}/duckdb/data/match_recognize/dax.parquet';
+
+query
+SELECT count(*) FROM quotes
+----
+52057

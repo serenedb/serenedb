@@ -1,0 +1,7 @@
+# description: Window clause self-reference
+
+statement error window functions are not allowed in window definitions
+SELECT count(*) OVER w1 WINDOW w1 AS (ORDER BY count(*) OVER w1);
+
+statement error window functions are not allowed in window definitions
+SELECT count(*) OVER w1 WINDOW w1 AS (ORDER BY count(*) OVER w2), w2 AS (ORDER BY count(*) OVER w1);

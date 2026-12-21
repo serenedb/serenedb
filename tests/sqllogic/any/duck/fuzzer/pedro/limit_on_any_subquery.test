@@ -1,0 +1,16 @@
+show-column-names false
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT 1 WHERE 1 < ANY(SELECT 2 LIMIT 0%);
+----
+
+statement ok
+CREATE TABLE test (x INT);
+
+query
+SELECT 1 WHERE 1 < ANY(SELECT 2 FROM test);
+----

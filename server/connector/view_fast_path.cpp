@@ -25,40 +25,40 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/strip.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_function_catalog_entry.hpp>
-#include <duckdb/common/enums/file_compression_type.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/multi_file/multi_file_reader.hpp>
-#include <duckdb/common/multi_file/multi_file_states.hpp>
-#include <duckdb/common/multi_file/table_function_multi_file.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/function/function_binder.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/parser/expression/cast_expression.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/comparison_expression.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/parsed_data/create_view_info.hpp>
-#include <duckdb/parser/query_node/select_node.hpp>
-#include <duckdb/parser/result_modifier.hpp>
-#include <duckdb/parser/statement/select_statement.hpp>
-#include <duckdb/parser/tableref/basetableref.hpp>
-#include <duckdb/parser/tableref/table_function_ref.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression_binder/table_function_binder.hpp>
-#include <duckdb/planner/tableref/bound_at_clause.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp>
+#include <iresearch/common/enums/file_compression_type.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/multi_file/multi_file_reader.hpp>
+#include <iresearch/common/multi_file/multi_file_states.hpp>
+#include <iresearch/common/multi_file/table_function_multi_file.hpp>
+#include <iresearch/execution/expression_executor.hpp>
+#include <iresearch/function/function_binder.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/parser/expression/cast_expression.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/comparison_expression.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/parsed_data/create_view_info.hpp>
+#include <iresearch/parser/query_node/select_node.hpp>
+#include <iresearch/parser/result_modifier.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/table_function_ref.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression_binder/table_function_binder.hpp>
+#include <iresearch/planner/tableref/bound_at_clause.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/system_compiler.hpp>
 #include <iterator>
 
-#include "pg/types/logical.h"
-#include "planning/iceberg_multi_file_list.hpp"
+#include "iresearch/iceberg/planning/iceberg_multi_file_list.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -79,7 +79,6 @@ constexpr std::string_view kReaders[] = {
   "read_markdown",
   "read_markdown_sections",
   "read_markdown_blocks",
-  "read_duckdb",
   "read_avro",
   "read_binary",
 };
@@ -101,11 +100,8 @@ constexpr PkSpec GlobPkSpec(PkSpec single) noexcept {
       return PkSpec::FileIndexPlusRowNumber;
     case PkSpec::FileOffset:
       return PkSpec::FileIndexPlusOffset;
-    case PkSpec::DuckDBRowId:
-      return PkSpec::FileIndexPlusDuckDBRowId;
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileIndexPlusOffset:
-    case PkSpec::FileIndexPlusDuckDBRowId:
     case PkSpec::ExternalPostgresCtid:
     case PkSpec::ExternalColumnKey:
       return single;
@@ -117,16 +113,10 @@ struct ReaderRowIds {
   bool supports_filters;
 };
 
-ReaderRowIds DeriveReaderRowIds(duckdb::ClientContext& context,
-                                const duckdb::TableFunction& reader) {
+ReaderRowIds DeriveReaderRowIds(const duckdb::TableFunction& reader) {
   ReaderRowIds out{.single_pk_spec = PkSpec::FileRowNumber,
                    .supports_filters = reader.filter_pushdown};
   if (!reader.get_row_id_columns) {
-    return out;
-  }
-  const auto columns = reader.get_row_id_columns(context, nullptr);
-  if (!columns.empty() && columns.back() == duckdb::COLUMN_IDENTIFIER_ROW_ID) {
-    out.single_pk_spec = PkSpec::DuckDBRowId;
     return out;
   }
   if (const auto* wrapper =
@@ -199,7 +189,6 @@ std::optional<ViewBody> GetViewBody(const duckdb::CreateViewInfo& view) {
       case duckdb::ResultModifierType::ORDER_MODIFIER:
         break;
       case duckdb::ResultModifierType::LIMIT_MODIFIER:
-      case duckdb::ResultModifierType::LEGACY_LIMIT_PERCENT_MODIFIER:
         has_limit = true;
         break;
       case duckdb::ResultModifierType::DISTINCT_MODIFIER:
@@ -250,19 +239,6 @@ ViewFastPath IcebergFastPath(ViewFastPath out, bool has_limit) {
   out.pk_spec = PkSpec::FileIndexPlusRowNumber;
   out.supports_filters = true;
   out.supports_delta = !has_limit;
-  return out;
-}
-
-std::optional<ViewFastPath> AttachedDuckDBFastPath(duckdb::Catalog& catalog,
-                                                   ViewFastPath out) {
-  if (catalog.IsSystemCatalog() || catalog.InMemory()) {
-    return std::nullopt;
-  }
-  out.function_name = "read_duckdb";
-  out.pk_spec = PkSpec::DuckDBRowId;
-  // Attached duckdb table: materialized via DataTable::LookupScan, which
-  // applies pushed filters in-scan.
-  out.supports_filters = true;
   return out;
 }
 
@@ -343,9 +319,6 @@ std::optional<ViewFastPath> ResolveTableSource(
   if (cat_type == "iceberg") {
     return IcebergFastPath(std::move(out), body.has_limit);
   }
-  if (cat_type == "duckdb") {
-    return AttachedDuckDBFastPath(catalog, std::move(out));
-  }
   if (cat_type == "postgres" || cat_type == "clickhouse") {
     return ExternalFastPath(table, std::move(out), key_columns);
   }
@@ -375,10 +348,9 @@ std::optional<ViewFastPath> ResolveFunctionSource(duckdb::Binder& binder,
     if (!reader || reader->functions.Size() == 0) {
       return std::nullopt;
     }
-    row_ids = DeriveReaderRowIds(binder.context,
-                                 *reader->functions.GetFunctionByOffset(0));
+    row_ids = DeriveReaderRowIds(*reader->functions.GetFunctionByOffset(0));
   }
-  duckdb::vector<duckdb::Value> args;
+  std::vector<duckdb::Value> args;
   duckdb::named_parameter_map_t named_params;
   for (const auto& arg : fn_expr.GetArguments()) {
     auto child = arg.GetExpression().Copy();
@@ -456,14 +428,12 @@ duckdb::LogicalType ViewFastPath::GeneratedPkType() const {
   switch (pk_spec) {
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileIndexPlusOffset:
-    case PkSpec::FileIndexPlusDuckDBRowId:
       return FileIndexRowNumberStructType();
     case PkSpec::FileRowNumber:
     case PkSpec::FileOffset:
-    case PkSpec::DuckDBRowId:
       return duckdb::LogicalType::BIGINT;
     case PkSpec::ExternalPostgresCtid:
-      return pg::CTID();
+      return irs::pg::CTID();
     case PkSpec::ExternalColumnKey:
       return ExternalKeyStructType(key_columns);
   }
@@ -474,7 +444,6 @@ std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {
   switch (fp.pk_spec) {
     // Postgres ctid: the key is the virtual rowid, not a real column.
     case PkSpec::ExternalPostgresCtid:
-    case PkSpec::DuckDBRowId:
       return {duckdb::COLUMN_IDENTIFIER_ROW_ID};
     // Project the key columns in resolution order: the sink packs them into one
     // struct in that order, and the re-fetch matches on it positionally.
@@ -485,9 +454,6 @@ std::vector<duckdb::column_t> BackfillPkVirtualColumns(const ViewFastPath& fp) {
         [](const ExternalKeyColumn& key) { return key.source_index; });
       return columns;
     }
-    case PkSpec::FileIndexPlusDuckDBRowId:
-      return {duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX,
-              duckdb::COLUMN_IDENTIFIER_ROW_ID};
     case PkSpec::FileIndexPlusRowNumber:
     case PkSpec::FileIndexPlusOffset:
       return {duckdb::MultiFileReader::COLUMN_IDENTIFIER_FILE_INDEX,
@@ -512,21 +478,21 @@ void EnableIcebergSort(duckdb::FunctionData* bind_data) noexcept {
 
 namespace {
 
-duckdb::unique_ptr<duckdb::LogicalGet> MakeSourceGet(
+std::unique_ptr<duckdb::LogicalGet> MakeSourceGet(
   duckdb::ClientContext& context, duckdb::BoundTableFunction function,
-  duckdb::unique_ptr<duckdb::FunctionData> bind_data,
-  duckdb::vector<duckdb::LogicalType> types,
-  duckdb::vector<duckdb::Identifier> names) {
+  std::unique_ptr<duckdb::FunctionData> bind_data,
+  std::vector<duckdb::LogicalType> types,
+  std::vector<duckdb::Identifier> names) {
   auto virtual_columns =
     function.get_virtual_columns
       ? function.get_virtual_columns(context, bind_data.get())
       : duckdb::virtual_column_map_t{};
-  return duckdb::make_uniq<duckdb::LogicalGet>(
+  return std::make_unique<duckdb::LogicalGet>(
     duckdb::TableIndex(0), std::move(function), std::move(bind_data),
     std::move(types), std::move(names), std::move(virtual_columns));
 }
 
-duckdb::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
+std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
   SDB_IF_FAILURE("view_index_source_lookup") {
     THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
@@ -551,7 +517,7 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
       at_clause ? &*at_clause : nullptr, duckdb::QueryErrorContext{}});
 }
 
-duckdb::unique_ptr<duckdb::LogicalGet> BindReaderSource(
+std::unique_ptr<duckdb::LogicalGet> BindReaderSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
   SDB_ASSERT(!fp.args.empty());
   auto& reader =
@@ -560,14 +526,14 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindReaderSource(
   const bool pin_snapshot =
     fp.pinned_iceberg_snapshot_id != 0 && fp.function_name == "iceberg_scan";
   const duckdb::Identifier snapshot_param{"snapshot_from_id"};
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> positional;
+  std::vector<std::unique_ptr<duckdb::Expression>> positional;
   positional.reserve(fp.args.size());
   for (const auto& arg : fp.args) {
     positional.push_back(
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(arg));
+      std::make_unique<duckdb::BoundConstantExpression>(arg));
   }
-  duckdb::vector<
-    std::pair<duckdb::Identifier, duckdb::unique_ptr<duckdb::Expression>>>
+  std::vector<
+    std::pair<duckdb::Identifier, std::unique_ptr<duckdb::Expression>>>
     named;
   named.reserve(fp.named_params.size() + 1);
   for (const auto& [name, value] : fp.named_params) {
@@ -575,16 +541,16 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindReaderSource(
       continue;
     }
     named.emplace_back(
-      name, duckdb::make_uniq<duckdb::BoundConstantExpression>(value));
+      name, std::make_unique<duckdb::BoundConstantExpression>(value));
   }
   if (pin_snapshot) {
     named.emplace_back(
       snapshot_param,
-      duckdb::make_uniq<duckdb::BoundConstantExpression>(duckdb::Value::UBIGINT(
+      std::make_unique<duckdb::BoundConstantExpression>(duckdb::Value::UBIGINT(
         static_cast<uint64_t>(fp.pinned_iceberg_snapshot_id))));
   }
   duckdb::FunctionBinder function_binder{context};
-  duckdb::vector<duckdb::Value> parameters;
+  std::vector<duckdb::Value> parameters;
   duckdb::named_argument_map_t named_parameters;
   duckdb::ErrorData error;
   const auto index =
@@ -596,14 +562,14 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindReaderSource(
   duckdb::BoundTableFunction function{
     reader.functions.GetFunctionByOffset(index.GetIndex())};
   function.SetCallArguments(parameters, named_parameters);
-  duckdb::vector<duckdb::LogicalType> input_table_types;
-  duckdb::vector<duckdb::Identifier> input_table_names;
+  std::vector<duckdb::LogicalType> input_table_types;
+  std::vector<duckdb::Identifier> input_table_names;
   duckdb::TableFunctionRef ref;
   duckdb::TableFunctionBindInput input(
     parameters, named_parameters, input_table_types, input_table_names,
     function.function_info.get(), nullptr, function, ref);
-  duckdb::vector<duckdb::LogicalType> types;
-  duckdb::vector<duckdb::Identifier> names;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::Identifier> names;
   auto bind_data = function.bind(context, input, types, names);
   return MakeSourceGet(context, std::move(function), std::move(bind_data),
                        std::move(types), std::move(names));
@@ -611,13 +577,15 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindReaderSource(
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::LogicalGet> BindTableScan(
+std::unique_ptr<duckdb::LogicalGet> BindTableScan(
   duckdb::ClientContext& context, duckdb::TableCatalogEntry& table,
   const duckdb::EntryLookupInfo& lookup) {
-  duckdb::unique_ptr<duckdb::FunctionData> bind_data;
+  std::unique_ptr<duckdb::FunctionData> bind_data;
   auto function = table.GetScanFunction(context, bind_data, lookup);
-  duckdb::vector<duckdb::LogicalType> types;
-  duckdb::vector<duckdb::Identifier> names;
+  std::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::Identifier> names;
+  types.reserve(table.GetColumns().LogicalColumnCount());
+  names.reserve(table.GetColumns().LogicalColumnCount());
   for (const auto& column : table.GetColumns().Logical()) {
     types.push_back(column.Type());
     names.push_back(column.Name());
@@ -627,7 +595,7 @@ duckdb::unique_ptr<duckdb::LogicalGet> BindTableScan(
                        std::move(names));
 }
 
-duckdb::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
+std::unique_ptr<duckdb::LogicalGet> BindFastPathSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
   auto get = fp.catalog_ref ? BindCatalogSource(context, fp)
                             : BindReaderSource(context, fp);
@@ -654,8 +622,6 @@ std::string FormatLookupLabel(const ViewFastPath& fp) {
 
 std::string FormatSourceRowId(const ViewFastPath& fp) {
   switch (fp.pk_spec) {
-    case PkSpec::DuckDBRowId:
-      return "rowid";
     case PkSpec::FileRowNumber:
       return "file_row_number";
     case PkSpec::FileIndexPlusRowNumber:
@@ -664,8 +630,6 @@ std::string FormatSourceRowId(const ViewFastPath& fp) {
       return "file_offset";
     case PkSpec::FileIndexPlusOffset:
       return "file_index, file_offset";
-    case PkSpec::FileIndexPlusDuckDBRowId:
-      return "file_index, rowid";
     case PkSpec::ExternalPostgresCtid:
       return "ctid";
     case PkSpec::ExternalColumnKey:

@@ -1,0 +1,8 @@
+# description: UNIONS of subqueries
+
+query rowsort
+select * from (select 42) sq1 union all select * from (select 43) sq2;
+----
+?column?
+42
+43

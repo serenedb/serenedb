@@ -27,11 +27,11 @@
 #include <bit>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/storage/object_cache.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/storage/object_cache.hpp>
 #include <limits>
 #include <optional>
 #include <string>
@@ -304,8 +304,7 @@ class FrameReader {
   }
 
   const uint8_t* Inflated(const NumericFrameMeta& m, uint8_t* dst,
-                          uint32_t frame,
-                          duckdb::shared_ptr<DecodedFrame>& held) {
+                          uint32_t frame, std::shared_ptr<DecodedFrame>& held) {
     if (m.frame.comp_len == m.frame.raw_len) {
       return Data(m);
     }
@@ -313,7 +312,7 @@ class FrameReader {
     if (_cache && Admitted()) {
       if (_segment_key.empty()) {
         _segment_key =
-          SegmentCacheKey<DecodedFrame>(_slot.file_id, _slot.file_offset);
+          SegmentCacheKey<DecodedFrame>(_slot.cache_id, _slot.file_offset);
       }
       FrameCacheKey(_segment_key, frame, _key);
       if (auto hit = _cache->Get<DecodedFrame>(_key);
@@ -348,7 +347,7 @@ class FrameReader {
       ThrowCorrupted("numeric", "frame is inconsistent");
     }
     if (!admitted.empty()) {
-      held = duckdb::make_shared_ptr<DecodedFrame>(std::move(admitted));
+      held = std::make_shared<DecodedFrame>(std::move(admitted));
       _cache->Put(_key, held);
     }
     return dst;
@@ -715,9 +714,8 @@ class FrameReader {
     _block.resize(kBlockValues);
     Unpack<U>(block.bits, BlockWords<U>(block.packed, block.bits, rows),
               _block.data(), U{0});
-    WidenPrefixSumAs<U, U, true>(
-      reinterpret_cast<const uint8_t*>(_block.data()), rows,
-      static_cast<U>(base - step), step, out);
+    PrefixSum<U, U, true>(reinterpret_cast<const uint8_t*>(_block.data()), rows,
+                          static_cast<U>(base - step), step, out);
   }
 
   IRS_FORCE_INLINE T FetchPacked(this auto& self, uint64_t row, uint64_t next) {
@@ -816,15 +814,10 @@ class FrameReader {
       }
       if (count == kBlockValues) {
         Unpack<V>(bits, Words<LaneWord<V>>(src + off), block, from);
-      } else if (bits == 0) {
-        std::fill_n(block, count, from);
       } else {
-        duckdb::BitpackingPrimitives::UnPackBuffer<V>(
+        duckdb::BitpackingPrimitives::UnPackBufferWithFrame<V>(
           reinterpret_cast<duckdb::data_ptr_t>(block), src + off, count, bits,
-          true);
-        for (size_t i = 0; i < count; ++i) {
-          block[i] = static_cast<V>(block[i] + from);
-        }
+          from);
       }
       if (stepped) {
         V value = base;
@@ -850,8 +843,8 @@ class FrameReader {
   uint64_t _next = 0;
   bool _scan = false;
   const uint8_t* _view = nullptr;
-  duckdb::shared_ptr<DecodedFrame> _held;
-  duckdb::shared_ptr<DecodedFrame> _view_held;
+  std::shared_ptr<DecodedFrame> _held;
+  std::shared_ptr<DecodedFrame> _view_held;
   uint32_t _source_frame = kNoFrame;
   size_t _source_len = 0;
   const uint8_t* _source = nullptr;
@@ -939,7 +932,7 @@ class FrameReader {
   std::string _segment_key;
   std::string _key;
   int8_t _admit = -1;
-  duckdb::shared_ptr<DecodedFrame> _source_held;
+  std::shared_ptr<DecodedFrame> _source_held;
   ScratchVector<U> _rows;
   ScratchVector<uint8_t> _raw;
   ScratchVector<uint8_t> _shuffled;

@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test that CTE binding is lazy
+
+query
+with cte as (select * from read_parquet('does/not/exist/file.parquet'))
+select 42
+----
+42

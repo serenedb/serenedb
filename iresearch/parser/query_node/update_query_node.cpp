@@ -1,0 +1,65 @@
+#include "iresearch/parser/query_node/update_query_node.hpp"
+
+#include <absl/strings/str_cat.h>
+
+namespace duckdb {
+
+UpdateQueryNode::UpdateQueryNode() : QueryNode(QueryNodeType::UPDATE_QUERY_NODE) {
+}
+
+std::string UpdateQueryNode::ToString() const {
+	D_ASSERT(table && set_info);
+	auto &condition = set_info->condition;
+	return absl::StrCat(cte_map.ToString(), "UPDATE ", table->ToString(), " ", set_info->ToString(),
+	                    from_table ? " FROM " : "", from_table ? from_table->ToString() : std::string(),
+	                    condition ? " WHERE " : "", condition ? condition->ToString() : std::string(),
+	                    returning_list.empty() ? "" : " RETURNING ", SelectListToString(returning_list));
+}
+
+bool UpdateQueryNode::Equals(const QueryNode *other_p) const {
+	if (this == other_p) {
+		return true;
+	}
+	if (!QueryNode::Equals(other_p)) {
+		return false;
+	}
+	auto &other = other_p->Cast<UpdateQueryNode>();
+	if (!TableRef::Equals(table, other.table)) {
+		return false;
+	}
+	if (!TableRef::Equals(from_table, other.from_table)) {
+		return false;
+	}
+	if (!UpdateSetInfo::Equals(set_info, other.set_info)) {
+		return false;
+	}
+	if (returning_list.size() != other.returning_list.size()) {
+		return false;
+	}
+	for (idx_t i = 0; i < returning_list.size(); i++) {
+		if (!ParsedExpression::Equals(returning_list[i], other.returning_list[i])) {
+			return false;
+		}
+	}
+	if (prioritize_table_when_binding != other.prioritize_table_when_binding) {
+		return false;
+	}
+	return true;
+}
+
+std::unique_ptr<QueryNode> UpdateQueryNode::Copy() const {
+	auto result = std::make_unique<UpdateQueryNode>();
+	result->table = table->Copy();
+	if (from_table) {
+		result->from_table = from_table->Copy();
+	}
+	for (auto &expr : returning_list) {
+		result->returning_list.push_back(expr->Copy());
+	}
+	result->set_info = set_info->Copy();
+	result->prioritize_table_when_binding = prioritize_table_when_binding;
+	CopyProperties(*result);
+	return std::move(result);
+}
+
+} // namespace duckdb

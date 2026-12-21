@@ -24,8 +24,8 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_split.h>
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/query_context.hpp>
 #include <string>
 
 #include "iresearch/store/storage.hpp"

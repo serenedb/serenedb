@@ -20,11 +20,11 @@
 
 #pragma once
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/connection.hpp>
 #include <functional>
 #include <iresearch/analysis/tokenizer.hpp>
 #include <iresearch/analysis/tokenizer_config.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/connection.hpp>
 #include <string>
 #include <vector>
 

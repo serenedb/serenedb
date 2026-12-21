@@ -1,0 +1,151 @@
+mode skip https://github.com/serenedb/serenedb/issues/3057
+
+# description: Test IPv6 inet type
+
+# host
+query
+SELECT host(INET '::ffff:127.0.0.1/17')
+----
+host
+::ffff:127.0.0.1
+
+# we support auto-cast from string literals to inet
+query
+SELECT host('::ffff:127.0.0.1/17')
+----
+host
+::ffff:127.0.0.1
+
+# we don't support auto-casting of VARCHAR to INET
+statement error No function matches
+SELECT host(a) from (values ('::ffff:127.0.0.1/17')) t(a);
+
+query
+SELECT family('::ffff:127.0.0.1/17')
+----
+family
+6
+
+# netmask
+query
+SELECT netmask(INET '2001:db8:3c4d:8337:6405:d090:6727:4c52/128')
+----
+netmask
+ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff
+
+query
+SELECT netmask(INET '2001:db8:3c4d:8337:6405:d090:6727:4c52/96')
+----
+netmask
+ffff:ffff:ffff:ffff:ffff:ffff::
+
+query
+SELECT netmask(INET '2001:db8:3c4d:8337:6405:d090:6727:4c52/64')
+----
+netmask
+ffff:ffff:ffff:ffff::
+
+query
+SELECT netmask(INET '2001:db8:3c4d::/48')
+----
+netmask
+ffff:ffff:ffff::
+
+query
+SELECT netmask(INET '2001:db8:3c4d::/32')
+----
+netmask
+ffff:ffff::
+
+query
+SELECT netmask(INET '2001:db8:3c4d::/16')
+----
+netmask
+ffff::
+
+query
+SELECT netmask(INET '2001:db8:3c4d::/0')
+----
+netmask
+::
+
+# network
+query
+SELECT network(INET '2001:db8:3c4d::/48')
+----
+network
+2001:db8:3c4d::/48
+
+query
+SELECT network(INET '2001:db8:3c4d::/32')
+----
+network
+2001:db8::/32
+
+# broadcast
+query
+SELECT broadcast(INET '2001:db8:3c4d::/48')
+----
+broadcast
+2001:db8:3c4d:ffff:ffff:ffff:ffff:ffff/48
+
+query
+SELECT broadcast(INET '2001:db8:3c4d::/32')
+----
+broadcast
+2001:db8:ffff:ffff:ffff:ffff:ffff:ffff/32
+
+# broadcast result should equal the equivalent directly-parsed address
+query
+SELECT broadcast(INET '2001:db8:3c4d::/48') = INET '2001:db8:3c4d:ffff:ffff:ffff:ffff:ffff/48';
+----
+?column?
+t
+
+# subtract
+query
+SELECT INET '::ffff:127.0.0.255' - 32;
+----
+?column?
+::ffff:127.0.0.223
+
+query
+SELECT INET '::ffff:127.0.0.31' - 32;
+----
+?column?
+::ffff:126.255.255.255
+
+query
+SELECT INET '::ffff:127.0.0.31' - -32;
+----
+?column?
+::ffff:127.0.0.63
+
+# add
+query
+SELECT INET '::ffff:127.0.0.31' + 32;
+----
+?column?
+::ffff:127.0.0.63
+
+# underflow
+statement error
+SELECT INET '::' - 32;
+----
+db error: ERROR: result is out of range
+
+
+# overflow
+statement error
+SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
+----
+db error: ERROR: result is out of range
+
+
+query rowsort
+SELECT * FROM (VALUES (netmask('2001:db8:3c4d::/48')), (broadcast('2001:db8:3c4d::/48')), (network('2001:db8:3c4d::/32')));
+----
+column1
+2001:db8:3c4d:ffff:ffff:ffff:ffff:ffff/48
+2001:db8::/32
+ffff:ffff:ffff::

@@ -1,0 +1,6 @@
+show-column-names false
+
+# description: Test that starts_with/^@/prefix filters are pushed down as range filters
+
+statement ok
+CREATE TABLE t AS SELECT lpad(i::VARCHAR, 9, '0') AS s FROM range(500000) tbl(i);

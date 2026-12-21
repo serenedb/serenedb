@@ -30,7 +30,7 @@
 #include <string>
 #include <vector>
 
-#include "duckdb/common/string_util.hpp"
+#include "iresearch/common/string_util.hpp"
 
 namespace {
 

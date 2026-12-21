@@ -49,8 +49,7 @@ Result<Family> ExclusionMaker<Family, Ctx, P>::Make(const BooleanQuery& query,
   const bool no_must = must.empty() && must_filters.empty();
   auto candidates = IncludeCandidates(must, must_filters, segment);
   if (no_must && min_match != 0) {
-    candidates = std::min(
-      candidates, LeadCandidates(should, should_filters, segment.Docs()));
+    candidates = std::min(candidates, LeadCandidates(should, should_filters));
   }
   if constexpr (kScoredPlan<Family, Ctx>) {
     if constexpr (Family::kRoot) {

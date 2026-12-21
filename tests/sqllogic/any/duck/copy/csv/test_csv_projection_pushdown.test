@@ -1,0 +1,152 @@
+show-column-names false
+
+control substitution on
+
+# description: Test CSV projection pushdown
+
+query rowsort
+select l_returnflag, l_linenumber from read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|', header=False, columns={
+	'l_orderkey': 'INT',
+	'l_partkey': 'INT',
+	'l_suppkey': 'INT',
+	'l_linenumber': 'INT',
+	'l_quantity': 'INTEGER',
+	'l_extendedprice': 'DECIMAL(15,2)',
+	'l_discount': 'DECIMAL(15,2)',
+	'l_tax': 'DECIMAL(15,2)',
+	'l_returnflag': 'VARCHAR(1)',
+	'l_linestatus': 'VARCHAR(1)',
+	'l_shipdate': 'DATE',
+	'l_commitdate': 'DATE',
+	'l_receiptdate': 'DATE',
+	'l_shipinstruct': 'VARCHAR(25)',
+	'l_shipmode': 'VARCHAR(10)',
+	'l_comment': 'VARCHAR(44)'
+})
+----
+A	3
+N	1
+N	1
+N	2
+N	3
+N	4
+N	5
+N	6
+R	1
+R	2
+
+query
+SELECT COUNT(*) FROM '${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv'
+----
+10
+
+statement ok
+CREATE VIEW lineitem_csv AS SELECT * FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', delim='|', header=False, columns={
+	'l_orderkey': 'INT',
+	'l_partkey': 'INT',
+	'l_suppkey': 'INT',
+	'l_linenumber': 'INT',
+	'l_quantity': 'INTEGER',
+	'l_extendedprice': 'DECIMAL(15,2)',
+	'l_discount': 'DECIMAL(15,2)',
+	'l_tax': 'DECIMAL(15,2)',
+	'l_returnflag': 'VARCHAR(1)',
+	'l_linestatus': 'VARCHAR(1)',
+	'l_shipdate': 'DATE',
+	'l_commitdate': 'DATE',
+	'l_receiptdate': 'DATE',
+	'l_shipinstruct': 'VARCHAR(25)',
+	'l_shipmode': 'VARCHAR(10)',
+	'l_comment': 'VARCHAR(44)'
+})
+
+statement ok
+CREATE VIEW lineitem_csv_auto AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/real/lineitem_sample.csv', header=False) lineitem(l_orderkey, l_partkey, l_suppkey, l_linenumber, l_quantity, l_extendedprice, l_discount, l_tax, l_returnflag, l_linestatus, l_shipdate, l_commitdate, l_receiptdate, l_shipinstruct, l_shipmode, l_comment)
+
+foreach lineitem lineitem_csv lineitem_csv_auto
+
+query rowsort
+SELECT l_orderkey FROM ${lineitem}
+----
+1
+1
+1
+1
+1
+1
+2
+3
+3
+3
+
+query rowsort
+SELECT l_partkey FROM ${lineitem}
+----
+10617
+12845
+15519
+1564
+1904
+214
+2403
+430
+6370
+6731
+
+query rowsort
+SELECT l_shipdate FROM ${lineitem}
+----
+1993-11-09
+1994-01-16
+1994-02-02
+1996-01-29
+1996-01-30
+1996-03-13
+1996-03-30
+1996-04-12
+1996-04-21
+1997-01-28
+
+query
+SELECT COUNT(*) FROM ${lineitem}
+----
+10
+
+endloop
+
+# Test Projection over multiple buffers
+query
+select count(*) from read_csv('${TEST_RESOURCES}/duckdb/data/csv/projection_buffer.csv', quote = '"', escape = '"',  buffer_size=35)
+----
+27
+
+query rowsort
+select d,b,a from read_csv('${TEST_RESOURCES}/duckdb/data/csv/projection_buffer.csv', quote = '"', escape = '"',  buffer_size=35)
+----
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"
+d"	b"	a"

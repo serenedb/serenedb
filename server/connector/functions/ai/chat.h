@@ -23,7 +23,7 @@
 #include <simdjson.h>
 
 #include <cstdint>
-#include <duckdb/function/function.hpp>
+#include <iresearch/function/function.hpp>
 #include <span>
 #include <string>
 #include <string_view>

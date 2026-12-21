@@ -1,27 +1,20 @@
-add_executable(serenedb-bench-micro main.cpp)
+add_library(serenedb-bench-micro OBJECT main.cpp)
 target_link_libraries(
     serenedb-bench-micro
-    PRIVATE
+    PUBLIC
         sereneserver
         serene_listeners
         benchmark
         search-benchmark-common
         iresearch-test-writer
+        iresearch-test-engine
         simdutf
         simdjson
         faiss
 )
-sdb_link_duckdb_extensions(serenedb-bench-micro)
 target_include_directories(
     serenedb-bench-micro
     PRIVATE ${CMAKE_SOURCE_DIR}/tests/iresearch
-)
-target_include_directories(
-    serenedb-bench-micro
-    SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
 )
 
 function(add_bench name)
@@ -58,6 +51,7 @@ add_bench(tokenizer_pool)
 add_bench(invert_kernels)
 add_bench(lower_bound)
 add_bench(bits)
+add_bench(bitpack_kernels)
 add_bench(exclude_costs)
 add_bench(hits_window_skip)
 add_bench(multi_delimited_tokenizer)
@@ -80,6 +74,7 @@ set_property(
 add_bench(io_buffers)
 add_bench(fp_neg_zero_cmp)
 add_bench(hugeint)
+add_bench(interval_parse)
 add_bench(uuid_print)
 add_bench(json_functions)
 add_bench(config_var_lookup)
@@ -120,6 +115,8 @@ add_bench(nested_columns)
 add_bench(column_point_read)
 add_bench(select_thresholds)
 add_bench(clustering)
+add_bench(sorted_merge)
+add_bench(sorted_flush)
 add_bench(simd_base64)
 add_bench(simd_json_validate)
 add_bench(json_leaf_reader)
@@ -130,9 +127,11 @@ add_bench(stemming)
 add_bench(stringzilla_kernels)
 add_bench(vector_distances)
 add_bench(quant_quality)
-add_bench(table_fetch)
 add_bench(vfs_path_calls)
 add_bench(external_file_cache_pins)
+add_bench(pg_row_description)
+add_bench(window_frames)
+add_bench(window_quantiles)
 
 if(ARCH_AMD64)
     add_bench(ci_lower)

@@ -23,9 +23,9 @@
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <utility>
@@ -63,8 +63,7 @@ irs::field_id ResolveAnnTargetFieldId(const duckdb::Expression& col_arg,
                                       duckdb::ClientContext& client_context);
 
 bool TryClaimIResearchConjunct(
-  irs::BooleanFilter& root,
-  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,
   const connector::ExpressionGetter& expr_getter,
   duckdb::ClientContext& context, connector::FilterScorers* scorers = nullptr);

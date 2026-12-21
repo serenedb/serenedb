@@ -1,0 +1,17 @@
+# name: test/sql/types/indexes.test
+# description: Indexes are serened's own
+# group: [types]
+
+statement ok
+CREATE TABLE ix(i INTEGER, s VARCHAR)
+
+statement ok
+CREATE INDEX ix_i ON ix USING ART (i)
+
+statement ok
+CREATE UNIQUE INDEX ix_s ON ix(s)
+
+query I
+SELECT count(*) FROM ix WHERE i = 1
+----
+0

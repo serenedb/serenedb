@@ -22,9 +22,9 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
 #include <optional>
 #include <string>

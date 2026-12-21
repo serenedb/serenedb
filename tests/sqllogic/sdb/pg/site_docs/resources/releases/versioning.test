@@ -1,0 +1,15 @@
+# DOCS_TEST: version
+
+# DOCS_TEST_RAW
+#| SELECT version();
+#| ----
+#| version
+#| PostgreSQL 18.6 (SereneDB 26.12.0)
+
+# DOCS_TEST_BODY
+
+query
+SELECT version();
+----
+version
+PostgreSQL 18.6 (SereneDB <slt:ignore>)

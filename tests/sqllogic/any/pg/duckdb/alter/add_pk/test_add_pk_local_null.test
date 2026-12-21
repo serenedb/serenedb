@@ -1,0 +1,19 @@
+# description: ADD PRIMARY KEY must reject transaction-local NULLs
+
+statement ok
+CREATE TABLE t(a INTEGER);
+
+statement ok
+BEGIN;
+
+statement ok
+INSERT INTO t VALUES (NULL);
+
+statement error
+ALTER TABLE t ADD PRIMARY KEY (a);
+----
+db error: ERROR: column "a" of relation "t" contains null values
+
+
+statement ok
+ROLLBACK;

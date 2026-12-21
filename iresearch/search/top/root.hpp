@@ -21,11 +21,12 @@
 #pragma once
 
 #include <cstdint>
+#include <limits>
+#include <memory>
 
 #include "iresearch/index/iterators.hpp"
 #include "iresearch/search/detail/scored_context.hpp"
 #include "iresearch/search/scorers/root_window.hpp"
-#include "iresearch/utils/memory.hpp"
 
 namespace irs::top {
 
@@ -35,6 +36,7 @@ struct Context {
   detail::TableFilter* table = nullptr;
   bool prune = false;
   bool bounds = false;
+  bool seeding = false;
   uint32_t k = 0;
   doc_id_t span = 0;
 };
@@ -50,11 +52,17 @@ inline detail::ScoredCtx ScoredOf(const Context& ctx) noexcept {
   };
 }
 
-struct Root : memory::Managed {
-  using ptr = memory::managed_ptr<Root>;
+struct Root {
+  using ptr = std::unique_ptr<Root>;
+
+  virtual ~Root() = default;
 
   virtual void Run(doc_id_t min, doc_id_t max,
                    LoserScoreCollector& collector) = 0;
+
+  virtual score_t OutsideMax() const noexcept {
+    return std::numeric_limits<score_t>::max();
+  }
 };
 
 }  // namespace irs::top

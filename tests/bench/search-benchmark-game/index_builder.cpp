@@ -26,14 +26,14 @@
 
 #include <atomic>
 #include <cstdio>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iresearch/index/file_names.hpp>
 #include <iresearch/index/segment_list.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/database.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/index_utils.hpp>
 #include <memory>
 #include <optional>
@@ -56,10 +56,10 @@ IndexBuilder::IndexBuilder(std::string_view path,
                            const BenchConfig& config)
   : _opts{opts},
     _scorer{irs::BM25::Make(irs::BM25::Options{})},
-    _dir{::irs::DuckDBEngine::Instance().instance(),
-         MakeDirectory(duckdb::FileSystem::GetFileSystem(
-                         ::irs::DuckDBEngine::Instance().instance()),
-                       path)},
+    _dir{
+      ::irs::Runtime::Get().Db(),
+      MakeDirectory(
+        duckdb::FileSystem::GetFileSystem(::irs::Runtime::Get().Db()), path)},
     _options{
       .scorer = _scorer.get(),
       .fields = tests::FieldOptions({}, opts.row_group_size),
@@ -76,13 +76,14 @@ void IndexBuilder::Compact(const irs::CompactionPolicy& policy) {
 }
 
 void IndexBuilder::WriteSegmentList() {
-  std::string text;
-  for (const auto& segment : _dir.Read()) {
+  const auto reader = _dir.Read();
+  std::vector<const irs::Segment*> segments;
+  for (const auto& segment : reader) {
     SDB_ASSERT(!segment.HasDeletes());
-    irs::AppendSegmentList(text, segment.Base());
+    segments.push_back(&segment.Base());
   }
   irs::WriteWhole(_dir.Fs(), _dir.Fs().JoinPath(_dir.Root(), kSegmentListFile),
-                  text, true);
+                  irs::WriteSegmentList(segments), true);
 }
 
 void Batch::Add(std::string_view id, std::string_view text) {

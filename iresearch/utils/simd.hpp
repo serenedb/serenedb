@@ -370,6 +370,95 @@ IRS_FORCE_INLINE Vec<int32_t, N / 2> DotI16(const Vec<int32_t, N / 2>& acc,
 }
 
 template<typename V>
+IRS_FORCE_INLINE V ShiftEachDown(const V& v, const V& by) noexcept {
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(Element<V>) == 2) {
+    const V factors = Opaque<V>((V{} + 1) << (16 - by));
+    return std::bit_cast<V>(_mm256_mulhi_epu16(
+      std::bit_cast<__m256i>(v), std::bit_cast<__m256i>(factors)));
+  }
+#endif
+  return v >> by;
+}
+
+template<typename V>
+IRS_FORCE_INLINE V ShiftEachUp(const V& v, const V& by) noexcept {
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(Element<V>) == 2) {
+    const V factors = Opaque<V>((V{} + 1) << by);
+    return std::bit_cast<V>(_mm256_mullo_epi16(
+      std::bit_cast<__m256i>(v), std::bit_cast<__m256i>(factors)));
+  }
+#endif
+  return v << by;
+}
+
+template<typename L>
+using DoubleLane =
+  std::conditional_t<sizeof(L) == 1, uint16_t,
+                     std::conditional_t<sizeof(L) == 2, uint32_t, uint64_t>>;
+
+template<typename L, typename V>
+IRS_FORCE_INLINE Vec<L, 2 * kLanes<V>> NarrowInHalves(const V& a,
+                                                      const V& b) noexcept {
+  static_assert(sizeof(Element<V>) == 2 * sizeof(L));
+  using Narrow = Vec<L, 2 * kLanes<V>>;
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 1) {
+    return std::bit_cast<Narrow>(_mm256_packus_epi16(
+      std::bit_cast<__m256i>(a), std::bit_cast<__m256i>(b)));
+  }
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 2) {
+    return std::bit_cast<Narrow>(_mm256_packus_epi32(
+      std::bit_cast<__m256i>(a), std::bit_cast<__m256i>(b)));
+  }
+#endif
+  constexpr size_t kN = kLanes<Narrow>;
+  constexpr size_t kPart = 8 / sizeof(L);
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(
+      std::bit_cast<Narrow>(a), std::bit_cast<Narrow>(b),
+      (I / (2 * kPart) * (2 * kPart) + I % kPart * 2 + I / kPart % 2 * kN)...);
+  }(std::make_index_sequence<kN>{});
+}
+
+template<typename L, bool kHigh, typename V>
+IRS_FORCE_INLINE V ZipInHalves(const V& a, const V& b) noexcept {
+  using Units = Vec<L, sizeof(V) / sizeof(L)>;
+  constexpr size_t kN = kLanes<Units>;
+  constexpr size_t kPart = 8 / sizeof(L);
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return std::bit_cast<V>(__builtin_shufflevector(
+      std::bit_cast<Units>(a), std::bit_cast<Units>(b),
+      (I / (2 * kPart) * (2 * kPart) + size_t{kHigh} * kPart +
+       I % (2 * kPart) / 2 + I % 2 * kN)...));
+  }(std::make_index_sequence<kN>{});
+}
+
+template<uint32_t kBits, typename V>
+IRS_FORCE_INLINE Vec<DoubleLane<Element<V>>, kLanes<V> / 2> JoinFields(
+  const V& v) noexcept {
+  using L = Element<V>;
+  using Wide = Vec<DoubleLane<L>, kLanes<V> / 2>;
+  constexpr uint32_t kUp = 8 * sizeof(L) - kBits;
+#if defined(__AVX2__)
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 1) {
+    return std::bit_cast<Wide>(_mm256_maddubs_epi16(
+      _mm256_set1_epi16(static_cast<int16_t>(1 | 1 << (8 + kBits))),
+      std::bit_cast<__m256i>(v)));
+  }
+  if constexpr (sizeof(V) == sizeof(U8x32) && sizeof(L) == 2 && kBits < 15) {
+    return std::bit_cast<Wide>(_mm256_madd_epi16(
+      std::bit_cast<__m256i>(v), _mm256_set1_epi32(1 | 1 << (16 + kBits))));
+  }
+#endif
+  constexpr V kRaise = []<size_t... I>(std::index_sequence<I...>) {
+    return V{static_cast<L>(I % 2 == 0 ? kUp : 0)...};
+  }(std::make_index_sequence<kLanes<V>>{});
+  return std::bit_cast<Wide>(v << kRaise) >> kUp;
+}
+
+template<typename V>
 IRS_FORCE_INLINE Element<V> ReduceAdd(const V& v) noexcept {
   if constexpr (kLanes<V> > 4) {
     const auto h = Halves(v);
@@ -520,6 +609,90 @@ IRS_FORCE_INLINE inline U32x8 Gather(const uint32_t* base,
   }
   return out;
 #endif
+}
+
+IRS_FORCE_INLINE inline U32x8 SpreadLane(U32x8 v, uint32_t lane) noexcept {
+#if defined(__AVX2__)
+  return Permute(v, Opaque(U32x8{} + lane));
+#else
+  return U32x8{} + v[lane];
+#endif
+}
+
+template<typename V>
+IRS_FORCE_INLINE void BroadcastLast(V& out, const V& v) noexcept {
+  if constexpr (std::is_same_v<V, U32x8>) {
+    out = SpreadLane(v, 7);
+  } else {
+    [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+      out = __builtin_shufflevector(v, v, (void(I), kLanes<V> - 1)...);
+    }(std::make_index_sequence<kLanes<V>>{});
+  }
+}
+
+template<size_t kShift, typename V>
+IRS_FORCE_INLINE V ShiftLanesUp(const V& v) noexcept {
+  constexpr size_t kN = kLanes<V>;
+  constexpr size_t kHalf = 16 / sizeof(Element<V>);
+  return [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+    return __builtin_shufflevector(
+      V{}, v, (I % kHalf < kShift ? size_t{0} : kN + I - kShift)...);
+  }(std::make_index_sequence<kN>{});
+}
+
+template<typename V>
+  requires(sizeof(V) == sizeof(U8x32))
+IRS_FORCE_INLINE void InclusiveScan(V& v) noexcept {
+  constexpr size_t kHalf = kLanes<V> / 2;
+  [&]<size_t... S>(std::index_sequence<S...>) IRS_FORCE_INLINE {
+    ((v += ShiftLanesUp<size_t{1} << S>(v)), ...);
+  }(std::make_index_sequence<std::countr_zero(kHalf)>{});
+  if constexpr (std::is_same_v<V, U32x8>) {
+    v += SpreadLane(v, 3) & U32x8{0, 0, 0, 0, ~0U, ~0U, ~0U, ~0U};
+  } else {
+    v += [&]<size_t... I>(std::index_sequence<I...>) IRS_FORCE_INLINE {
+      return __builtin_shufflevector(
+        V{}, v, (I < kHalf ? size_t{0} : kLanes<V> + kHalf - 1)...);
+    }(std::make_index_sequence<kLanes<V>>{});
+  }
+}
+
+IRS_FORCE_INLINE inline void InclusiveScan(U32x16& v) noexcept {
+  const U32x16 zero{};
+  v += __builtin_shufflevector(zero, v, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24,
+                               25, 26, 27, 28, 29, 30);
+  v += __builtin_shufflevector(zero, v, 0, 1, 16, 17, 18, 19, 20, 21, 22, 23,
+                               24, 25, 26, 27, 28, 29);
+  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 16, 17, 18, 19, 20, 21, 22,
+                               23, 24, 25, 26, 27);
+  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 4, 5, 6, 7, 16, 17, 18, 19,
+                               20, 21, 22, 23);
+}
+
+IRS_FORCE_INLINE inline void InclusiveScanByQuarters(U32x16& v) noexcept {
+  const U32x16 zero{};
+  v += __builtin_shufflevector(zero, v, 0, 16, 17, 18, 0, 20, 21, 22, 0, 24, 25,
+                               26, 0, 28, 29, 30);
+  v += __builtin_shufflevector(zero, v, 0, 0, 16, 17, 0, 0, 20, 21, 0, 0, 24,
+                               25, 0, 0, 28, 29);
+  v += __builtin_shufflevector(zero, v, 0, 0, 0, 0, 19, 19, 19, 19, 23, 23, 23,
+                               23, 27, 27, 27, 27);
+  v += __builtin_shufflevector(zero, v, 0, 0, 0, 0, 0, 0, 0, 0, 19, 19, 19, 19,
+                               23, 23, 23, 23);
+}
+
+template<typename V>
+IRS_FORCE_INLINE void AddCarry(V& v, V& carry) noexcept {
+  V last;
+  BroadcastLast(last, v);
+  v += carry;
+  carry += last;
+}
+
+template<typename V>
+IRS_FORCE_INLINE void ScanCarry(V& v, V& carry) noexcept {
+  InclusiveScan(v);
+  AddCarry(v, carry);
 }
 
 }  // namespace irs::simd

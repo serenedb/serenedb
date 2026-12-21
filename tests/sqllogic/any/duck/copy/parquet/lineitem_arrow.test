@@ -1,0 +1,30 @@
+show-column-names false
+
+control substitution on
+
+# description: Issue #2261: TPC-H Q6 fails on Parquet input
+
+statement ok
+CREATE TABLE lineitem AS SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet'
+
+query rowsort q01
+PRAGMA tpch(1)
+----
+
+query rowsort q06
+PRAGMA tpch(6)
+----
+
+statement ok
+DROP TABLE lineitem
+
+statement ok
+CREATE VIEW lineitem AS SELECT * FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/arrow/lineitem-arrow.parquet'
+
+query rowsort q01
+PRAGMA tpch(1)
+----
+
+query rowsort q06
+PRAGMA tpch(6)
+----

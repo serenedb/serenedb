@@ -1,0 +1,116 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.many_column_tbl;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.many_column_tbl(
+	a VARCHAR,
+	b BOOLEAN,
+	c DATE,
+	d INTEGER
+);
+
+# Perform a DROP in the transaction, then aborting the transaction
+
+statement ok
+begin transaction
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.many_column_tbl VALUES
+	('test', true, '1983/05/21'::DATE, 2324);
+
+query
+select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
+----
+1983-05-21
+
+# Drop a COLUMN that never existed
+statement error
+ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN e;
+----
+<slt:ignore>Attempted to drop column 'e' from table 'many_column_tbl', but no column by this name exists in the current schema (id: 0)<slt:ignore>
+
+
+# Drop a COLUMN that never existed, but use IF EXISTS
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF EXISTS e;
+
+# Drop a COLUMN that exists, and use IF EXISTS
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF EXISTS c;
+
+query
+select d from my_datalake.default_${__DATABASE__}.many_column_tbl
+----
+2324
+
+statement ok
+abort
+
+# Verify that no trace of the modifications in the transaction persisted
+
+query
+select d from my_datalake.default_${__DATABASE__}.many_column_tbl;
+----
+
+# Perform the same DROP in a transaction, but COMMIT this time
+
+statement ok
+begin transaction
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.many_column_tbl VALUES
+	('test', true, '1983/05/21'::DATE, 2324);
+
+query
+select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
+----
+1983-05-21
+
+# Drop a COLUMN that never existed, but use IF EXISTS
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF EXISTS e;
+
+# Drop a COLUMN that exists, and use IF EXISTS
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN IF EXISTS c;
+
+statement error Referenced column "c" not found in FROM clause!
+select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
+
+query
+select d from my_datalake.default_${__DATABASE__}.many_column_tbl
+----
+2324
+
+statement ok
+commit
+
+query
+select * from my_datalake.default_${__DATABASE__}.many_column_tbl
+----
+test	t	2324

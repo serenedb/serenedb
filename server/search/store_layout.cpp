@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/formats/column/codecs/codec_type.hpp>
 
 #include "catalog/transaction.h"
@@ -112,14 +112,6 @@ StoreLayout::CompactionConfig() {
     RebuildConfig(_layout.configs, _layout.building_index);
   }
   return _layout.compaction_config;
-}
-
-auto StoreLayout::TryClaimReindex() noexcept -> ReindexClaim {
-  uint32_t idle = 0;
-  if (!_reindex_state.compare_exchange_strong(idle, kReindexing)) {
-    return {};
-  }
-  return ReindexClaim{&Self()};
 }
 
 auto StoreLayout::ClaimReindex(duckdb::ClientContext& context) -> ReindexClaim {

@@ -1,0 +1,55 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test sql_auto_complete
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('call histo') LIMIT 1;
+----
+histogram	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('call histogram_') LIMIT 1;
+----
+histogram_values	5
+
+# DuckDB's duckdb_* functions are serened's sdb_*, and the prefix completes to sdb_types
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('call duckdb_ty') LIMIT 1;
+----
+sdb_types	5
+
+# DuckDB's duckdb_* functions are serened's sdb_*, so complete serened's prefix, where sdb_catalog_sets comes first
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM sdb_c') LIMIT 1;
+----
+sdb_catalog_sets	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('call read_cs') LIMIT 1;
+----
+read_csv	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('FROM read_csv_a') LIMIT 1;
+----
+read_csv_auto	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('call unnes') LIMIT 1;
+----
+unnest	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('CALL glo') LIMIT 1;
+----
+"glob"	5
+
+query
+SELECT suggestion, suggestion_start FROM sql_auto_complete('from ran') LIMIT 1;
+----
+"range"	5

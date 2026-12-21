@@ -55,7 +55,7 @@ class TwoPhase : public detail::TwoPhaseBase<Slots, Scored> {
     return _doc = target;
   }
 
-  doc_id_t _doc = doc_limits::invalid();
+  doc_id_t _doc = doc_limits::kInvalid;
 };
 
 template<typename Slots>

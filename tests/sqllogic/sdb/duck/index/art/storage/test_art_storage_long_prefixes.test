@@ -1,0 +1,31 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test ART storage with long prefixes
+
+statement ok
+CREATE TABLE history(id TEXT, type TEXT, PRIMARY KEY(id, type));
+
+statement ok
+INSERT INTO history(id, type) VALUES ('5_create_aaaaaaaaaaa_mapping', 'sql');
+
+statement ok
+CHECKPOINT
+
+# Original issue #3019
+
+# serened keeps the test's database, where DuckDB loads a new one, so history exists
+statement error
+CREATE TABLE history(id TEXT, type TEXT, PRIMARY KEY(id, type));
+----
+db error: ERROR: relation "history" already exists
+
+
+statement ok
+INSERT INTO history(id, type) VALUES ('m0001_initialize', 'sql');
+
+statement ok
+INSERT INTO history(id, type) VALUES ('m0005_create_aaaaaaaaaaa_mapping_table', 'sql');
+
+statement ok
+CHECKPOINT

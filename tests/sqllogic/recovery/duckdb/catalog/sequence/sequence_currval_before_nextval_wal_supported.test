@@ -1,0 +1,49 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SEQUENCE IF NOT EXISTS scenario_id START 1 INCREMENT BY 1;
+
+statement error currval: sequence is not yet defined in this session
+SELECT currval('scenario_id');
+
+query
+SELECT nextval('scenario_id');
+----
+1
+
+query
+SELECT nextval('scenario_id');
+----
+2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# currval belongs to the session in serened, as in PostgreSQL (docs/reference/sql/statements/create-sequence.md): the session after the restart has called no nextval
+statement error
+SELECT currval('scenario_id');
+----
+db error: ERROR: currval: sequence is not yet defined in this session
+
+
+# but the sequence counter should have been restored
+# a clean restart skips sequence values: https://github.com/serenedb/serenedb/issues/3600
+query
+SELECT nextval('scenario_id');
+----
+34
+
+# currval is the value nextval gave above, after the skip: https://github.com/serenedb/serenedb/issues/3600
+query
+SELECT currval('scenario_id');
+----
+34

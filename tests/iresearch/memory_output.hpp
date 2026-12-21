@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/memory_mapped_file.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/memory_mapped_file.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <iresearch/utils/string.hpp>
 
 namespace tests {
@@ -47,9 +47,9 @@ class BytesMapping final : public duckdb::MemoryMappedFile {
   void Close() final {}
 };
 
-inline duckdb::shared_ptr<duckdb::InputFile> OpenBytes(irs::bytes_view bytes) {
-  return duckdb::make_shared_ptr<duckdb::InputFile>(
-    duckdb::make_uniq<BytesMapping>(bytes));
+inline std::shared_ptr<duckdb::InputFile> OpenBytes(irs::bytes_view bytes) {
+  return std::make_shared<duckdb::InputFile>(
+    std::make_unique<BytesMapping>(bytes));
 }
 
 }  // namespace tests

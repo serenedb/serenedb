@@ -1,0 +1,27 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/optimizer/deliminator.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/optimizer/column_binding_replacer.hpp"
+
+namespace duckdb {
+
+//! The EmptyResultPullup Optimizer traverses the logical operator tree and Pulls up empty operators when possible
+class EmptyResultPullup : LogicalOperatorVisitor {
+public:
+	EmptyResultPullup() {
+	}
+
+	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> op);
+
+private:
+	std::unique_ptr<LogicalOperator> PullUpEmptyJoinChildren(std::unique_ptr<LogicalOperator> op);
+};
+
+} // namespace duckdb

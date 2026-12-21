@@ -1,0 +1,28 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Attach with Top-N queries
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+query
+select * from s.pg_numtypes order by smallint_col limit 1
+----
+f	-42	-42	-42	-42.01	-42.01	-42.0	-42.01
+
+query
+select * from s.pg_numtypes where smallint_col >= 0 order by 2 limit 1
+----
+0	0	0	0	0.0	0.0	0.0	0.0

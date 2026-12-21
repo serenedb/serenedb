@@ -23,8 +23,8 @@
 #include <algorithm>
 #include <atomic>
 #include <cstddef>
-#include <duckdb/execution/operator/persistent/copy_output_gate.hpp>
-#include <duckdb/parallel/interrupt.hpp>
+#include <iresearch/execution/operator/persistent/copy_output_gate.hpp>
+#include <iresearch/parallel/interrupt.hpp>
 
 #include "network/cpu_resumer.h"
 
@@ -44,28 +44,28 @@ class SendGate final : public duckdb::CopyOutputGate,
   }
 
   bool BlockSink(const duckdb::InterruptState& state) final {
-    const auto committed = _committed.load(std::memory_order_relaxed);
-    const auto high_water = std::max(
-      kSendHighWater, 2 * _largest_write.load(std::memory_order_relaxed));
-    if (committed <= _written.load(std::memory_order_acquire) + high_water) {
+    const auto release = ReleaseAt();
+    if (release == 0) {
       return false;
     }
     {
-      duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{lock};
+      absl::MutexLock guard{lock};
       if (!BlockTask(state)) {
         return false;
       }
-      _release = std::max(_release, committed - high_water);
+      _release = std::max(_release, release);
       _blocked.store(true, std::memory_order_release);
     }
     _task.RequestRun();
     return true;
   }
 
+  bool Backlogged() const final { return ReleaseAt() != 0; }
+
   bool Blocked() const { return _blocked.load(std::memory_order_acquire); }
 
   bool Release(bool closed) {
-    duckdb::annotated_lock_guard<duckdb::annotated_mutex> guard{lock};
+    absl::MutexLock guard{lock};
     if (closed) {
       PreventBlocking();
     } else if (_written.load(std::memory_order_acquire) < _release) {
@@ -76,7 +76,23 @@ class SendGate final : public duckdb::CopyOutputGate,
     return true;
   }
 
+  void EndQuery() {
+    absl::MutexLock guard{lock};
+    UnblockTasks();
+    _release = 0;
+    _blocked.store(false, std::memory_order_relaxed);
+  }
+
  private:
+  size_t ReleaseAt() const {
+    const auto committed = _committed.load(std::memory_order_relaxed);
+    const auto high_water = std::max(
+      kSendHighWater, 2 * _largest_write.load(std::memory_order_relaxed));
+    return committed > _written.load(std::memory_order_acquire) + high_water
+             ? committed - high_water
+             : 0;
+  }
+
   const std::atomic<size_t>& _written;
   CpuResumer& _task;
   std::atomic<size_t> _committed{0};

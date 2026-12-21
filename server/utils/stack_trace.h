@@ -24,7 +24,7 @@
 
 #include <chrono>
 #include <cstdint>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <string>
 #include <vector>
 

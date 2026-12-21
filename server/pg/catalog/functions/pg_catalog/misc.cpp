@@ -22,55 +22,62 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
-#include <libpq-fe.h>
 
 #include <cmath>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/catalog_search_path.hpp>
-#include <duckdb/catalog/dependency_manager.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
-#include <duckdb/catalog/entry_lookup_info.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/string_util.hpp>
-#include <duckdb/common/types/bit.hpp>
-#include <duckdb/common/types/cast_helpers.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/vector_iterator.hpp>
-#include <duckdb/common/vector_operations/binary_executor.hpp>
-#include <duckdb/common/vector_operations/generic_executor.hpp>
-#include <duckdb/common/vector_operations/unary_executor.hpp>
-#include <duckdb/common/vector_operations/variadic_executor.hpp>
-#include <duckdb/execution/operator/helper/physical_reset.hpp>
-#include <duckdb/execution/operator/helper/physical_set.hpp>
-#include <duckdb/function/create_sort_key.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/inet/inet_ipaddress.hpp>
-#include <duckdb/main/client_data.hpp>
-#include <duckdb/main/settings.hpp>
-#include <duckdb/parser/expression/function_expression.hpp>
-#include <duckdb/parser/qualified_name.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
-#include <duckdb/planner/planner_extension.hpp>
-#include <duckdb/storage/data_table.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/catalog_search_path.hpp>
+#include <iresearch/catalog/entry_lookup_info.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/string_util.hpp>
+#include <iresearch/common/types/bit.hpp>
+#include <iresearch/common/types/cast_helpers.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/vector_iterator.hpp>
+#include <iresearch/common/vector_operations/binary_executor.hpp>
+#include <iresearch/common/vector_operations/generic_executor.hpp>
+#include <iresearch/common/vector_operations/unary_executor.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/execution/operator/helper/physical_reset.hpp>
+#include <iresearch/execution/operator/helper/physical_set.hpp>
+#include <iresearch/function/create_sort_key.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/icu/datetime/timezone.hpp>
+#include <iresearch/icu/text/text_data.hpp>
+#include <iresearch/inet/inet_ipaddress.hpp>
+#include <iresearch/main/client_data.hpp>
+#include <iresearch/main/settings.hpp>
+#include <iresearch/parser/expression/function_expression.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/pg/encoding.hpp>
+#include <iresearch/pg/types/cast.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/pg/types/time_zone.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
+#include <iresearch/planner/planner_pass.hpp>
+#include <iresearch/transaction/meta_transaction.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
+#include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iterator>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <text_data.hpp>
 #include <utf8proc.hpp>
 #include <utility>
 #include <vector>
@@ -81,24 +88,30 @@
 #include "catalog/entry/search_table.h"
 #include "connector/common.h"
 #include "network/cancel_registry.h"
+#include "network/pg/login.h"
+#include "network/tls_context.h"
+#include "pg/catalog/builtin/builtin.h"
 #include "pg/catalog/engine/registry.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/functions/pg_catalog/regproc.h"
 #include "pg/catalog/oids.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
+#include "pg/catalog/utils/types.h"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
 #include "pg/sql_utils.h"
-#include "pg/types/cast.h"
-#include "pg/types/logical.h"
-#include "pg/types/mapping.h"
 #include "pg/version.h"
 #include "query/config.h"
 #include "search/store.h"
 #include "server/utils/build.h"
 
-extern "C" int pg_encoding_max_length(int encoding);
+using irs::pg::CatalogTypeOid;
+using irs::pg::INET;
+using irs::pg::kInvalidOid;
+using irs::pg::OID;
+using irs::pg::RegKind;
+using irs::pg::REGTYPE;
 
 namespace sdb::pg {
 namespace {
@@ -111,10 +124,9 @@ void IsVisibleFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   const auto& session = SessionOf(state);
   duckdb::UnaryExecutor::Execute<int64_t, bool>(
-    args.data[0], result, args.size(),
-    [&](int64_t oid) -> duckdb::optional<bool> {
+    args.data[0], result, args.size(), [&](int64_t oid) -> std::optional<bool> {
       if (oid <= 0) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return Visible(session, static_cast<uint64_t>(oid));
     });
@@ -135,14 +147,14 @@ void PgGetUserByIdFunction(duckdb::DataChunk& args,
     });
 }
 
-duckdb::optional<duckdb::string_t> Comment(duckdb::Vector& result,
-                                           const duckdb::Value& comment) {
+std::optional<duckdb::string_t> Comment(duckdb::Vector& result,
+                                        const duckdb::Value& comment) {
   if (comment.IsNull()) {
-    return duckdb::nullopt;
+    return std::nullopt;
   }
   const auto& text = duckdb::StringValue::Get(comment);
   if (text.empty()) {
-    return duckdb::nullopt;
+    return std::nullopt;
   }
   return duckdb::StringVector::AddString(result, text);
 }
@@ -174,12 +186,12 @@ void ObjDescription2Function(duckdb::DataChunk& args,
                                     duckdb::string_t>(
     args, result,
     [&](int64_t oid,
-        duckdb::string_t catalog) -> duckdb::optional<duckdb::string_t> {
+        duckdb::string_t catalog) -> std::optional<duckdb::string_t> {
       const auto* table =
         GetSystemTable(irs::StaticStrings::kPgCatalogSchema, catalog.AsView());
       const auto described = Described(session, oid);
       if (!table || !described || described->classoid != table->Sql().oid) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return Comment(result, described->comment);
     });
@@ -196,17 +208,17 @@ void ShobjDescriptionFunction(duckdb::DataChunk& args,
                                     duckdb::string_t>(
     args, result,
     [&](int64_t oid,
-        duckdb::string_t catalog) -> duckdb::optional<duckdb::string_t> {
+        duckdb::string_t catalog) -> std::optional<duckdb::string_t> {
       const auto* table =
         GetSystemTable(irs::StaticStrings::kPgCatalogSchema, catalog.AsView());
       if (!table || oid <= 0) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       auto entry = cluster.LookupOid(transaction, static_cast<uint64_t>(oid));
       if (!entry ||
           duckdb::ObjectKindOf(entry->type).pg_class != table->Sql().oid ||
           !duckdb::CatalogEntryRetriever(context, role).Shows(*entry)) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return Comment(result, entry->comment);
     });
@@ -218,10 +230,10 @@ void ObjDescription1Function(duckdb::DataChunk& args,
   const auto& session = SessionOf(state);
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     args.data[0], result, args.size(),
-    [&](int64_t oid) -> duckdb::optional<duckdb::string_t> {
+    [&](int64_t oid) -> std::optional<duckdb::string_t> {
       const auto described = Described(session, oid);
       if (!described || described->classoid == kInvalidOid) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       return Comment(result, described->comment);
     });
@@ -233,12 +245,12 @@ void ColDescriptionFunction(duckdb::DataChunk& args,
   const auto& session = SessionOf(state);
   duckdb::VariadicExecutor::Execute<duckdb::string_t, int64_t, int32_t>(
     args, result,
-    [&](int64_t oid, int32_t column) -> duckdb::optional<duckdb::string_t> {
+    [&](int64_t oid, int32_t column) -> std::optional<duckdb::string_t> {
       auto entry = EntryByOid(session, oid);
       if (!entry || column < 0 ||
           (column == 0 &&
            duckdb::ObjectKindOf(entry->type).pg_class != kPgClassTable)) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       if (column == 0) {
         return Comment(result, entry->comment);
@@ -248,7 +260,7 @@ void ColDescriptionFunction(duckdb::DataChunk& args,
         const auto& columns =
           entry->Cast<duckdb::TableCatalogEntry>().GetColumns();
         if (index >= columns.LogicalColumnCount()) {
-          return duckdb::nullopt;
+          return std::nullopt;
         }
         return Comment(
           result, columns.GetColumn(duckdb::LogicalIndex(index)).Comment());
@@ -258,7 +270,7 @@ void ColDescriptionFunction(duckdb::DataChunk& args,
           result,
           entry->Cast<duckdb::ViewCatalogEntry>().GetColumnComment(index));
       }
-      return duckdb::nullopt;
+      return std::nullopt;
     });
 }
 
@@ -271,7 +283,7 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
                                     duckdb::string_t>(
     args, result,
     [&](duckdb::string_t table_name,
-        duckdb::string_t column_name) -> duckdb::optional<duckdb::string_t> {
+        duckdb::string_t column_name) -> std::optional<duckdb::string_t> {
       const auto oid =
         *RegIn(session, RegKind::Class, table_name.AsView(), nullptr);
       auto relation = EntryByOid(session, oid);
@@ -285,7 +297,7 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
                      .get();
       }
       if (!relation) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       const Identifier column_key{column_name.AsView()};
       if (relation->type == duckdb::CatalogType::VIEW_ENTRY) {
@@ -296,10 +308,10 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
             ERR_MSG("column \"", column_name.AsView(), "\" of relation \"",
                     relation->name.GetIdentifierName(), "\" does not exist"));
         }
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       if (relation->type != duckdb::CatalogType::TABLE_ENTRY) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       const auto& table = relation->Cast<duckdb::TableCatalogEntry>();
       const auto& columns = table.GetColumns();
@@ -332,7 +344,7 @@ void PgGetSerialSequenceFunction(duckdb::DataChunk& args,
           result, QualifiedOutName(schema.name.GetIdentifierName(),
                                    sequence.name.GetIdentifierName()));
       }
-      return duckdb::nullopt;
+      return std::nullopt;
     });
 }
 
@@ -378,16 +390,16 @@ void PgEncodingToCharFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int32_t, duckdb::string_t>(
     args.data[0], result, args.size(), [](int32_t encoding) {
-      return duckdb::string_t{pg_encoding_to_char(encoding)};
+      const auto name = irs::pg::EncodingName(encoding);
+      return duckdb::string_t{name.data(), static_cast<uint32_t>(name.size())};
     });
 }
 
 void PgCharToEncodingFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                               duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<duckdb::string_t, int32_t>(
-    args.data[0], result, args.size(), [](duckdb::string_t name) {
-      return pg_char_to_encoding(std::string{name.AsView()}.c_str());
-    });
+    args.data[0], result, args.size(),
+    [](duckdb::string_t name) { return irs::pg::EncodingId(name.AsView()); });
 }
 
 void PgEncodingMaxLengthFunction(duckdb::DataChunk& args,
@@ -395,12 +407,7 @@ void PgEncodingMaxLengthFunction(duckdb::DataChunk& args,
                                  duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int32_t, int32_t>(
     args.data[0], result, args.size(),
-    [](int32_t encoding) -> std::optional<int32_t> {
-      if (*pg_encoding_to_char(encoding) == '\0') {
-        return std::nullopt;
-      }
-      return pg_encoding_max_length(encoding);
-    });
+    [](int32_t encoding) { return irs::pg::EncodingMaxLength(encoding); });
 }
 
 int64_t LiveTuples(const Session& session, int64_t oid) {
@@ -409,13 +416,12 @@ int64_t LiveTuples(const Session& session, int64_t oid) {
     return 0;
   }
   auto& table = entry->Cast<duckdb::TableCatalogEntry>();
-  if (catalog::IsSearchTable(table)) {
-    const auto stats =
-      table.Cast<catalog::SearchTableEntry>().Storage()->GetStats();
-    return static_cast<int64_t>(stats.numLiveDocs + stats.numBufferedDocs);
+  if (!catalog::IsSearchTable(table)) {
+    return 0;
   }
-  SDB_ASSERT(table.IsDuckTable());
-  return static_cast<int64_t>(table.GetStorage().GetTotalRows());
+  const auto stats =
+    table.Cast<catalog::SearchTableEntry>().Storage()->GetStats();
+  return static_cast<int64_t>(stats.numLiveDocs + stats.numBufferedDocs);
 }
 
 void LiveTuplesFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -438,14 +444,14 @@ bool DatabaseShown(duckdb::ExpressionState& state, int64_t oid) {
 void NumBackendsFunction(duckdb::DataChunk& args,
                          duckdb::ExpressionState& state,
                          duckdb::Vector& result) {
-  const auto sessions = ProgressRegistry::Instance().GetSnapshots();
+  const auto backends = ProgressRegistry::Instance().BackendsPerDatabase();
   duckdb::UnaryExecutor::Execute<int64_t, int32_t>(
     args.data[0], result, args.size(), [&](int64_t oid) -> int32_t {
       if (!DatabaseShown(state, oid)) {
         return 0;
       }
-      return static_cast<int32_t>(absl::c_count_if(
-        sessions, [&](const auto& session) { return session.datid == oid; }));
+      const auto it = backends.find(oid);
+      return it == backends.end() ? 0 : it->second;
     });
 }
 
@@ -570,6 +576,48 @@ void PgBackendPidFunction(duckdb::DataChunk& args,
                    duckdb::count_t(args.size()));
 }
 
+template<bool kClient>
+void InetAddrFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                      duckdb::Vector& result) {
+  const auto& network =
+    ConnectionContext::Get(state.GetContext()).ProgressSource()->network;
+  const std::string_view address =
+    !network  ? std::string_view{}
+    : kClient ? std::string_view{network->address}
+              : std::string_view{network->server_address};
+  result.Reference(
+    address.empty() ? duckdb::Value{INET()}
+                    : duckdb::Value{address}.CastAs(state.GetContext(), INET()),
+    duckdb::count_t(args.size()));
+}
+
+template<bool kClient>
+void InetPortFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
+                      duckdb::Vector& result) {
+  const auto& network =
+    ConnectionContext::Get(state.GetContext()).ProgressSource()->network;
+  const int32_t port = !network  ? -1
+                       : kClient ? network->port
+                                 : network->server_port;
+  result.Reference(port < 0 ? duckdb::Value{duckdb::LogicalType::INTEGER}
+                            : duckdb::Value::INTEGER(port),
+                   duckdb::count_t(args.size()));
+}
+
+void PgReloadConfFunction(duckdb::DataChunk& args,
+                          duckdb::ExpressionState& state,
+                          duckdb::Vector& result) {
+  auto& conn_ctx = ConnectionContext::Get(state.GetContext());
+  auto errors = network::pg::ReloadAuthConfig();
+  absl::c_move(network::ReloadListenerTls(), std::back_inserter(errors));
+  for (const auto& error : errors) {
+    SDB_WARN(GENERAL, error);
+    conn_ctx.AddNotice(
+      SQL_ERROR_DATA(ERR_CODE(ERRCODE_WARNING), ERR_MSG(error)));
+  }
+  result.Reference(duckdb::Value::BOOLEAN(true), duckdb::count_t(args.size()));
+}
+
 template<bool kTerminate>
 [[noreturn]] void ThrowSignalDenied(std::string_view detail) {
   THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
@@ -651,7 +699,6 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
                        duckdb::Vector& result) {
   auto& context = state.GetContext();
   const auto& caller = duckdb::Role(state);
-  absl::MutexLock lock{&ConnectionContext::Get(context).SettingWritesMutex()};
   const auto names = args.data[0].Values<duckdb::string_t>();
   const auto values = args.data[1].Values<duckdb::string_t>();
   const auto locals = args.data[2].Values<bool>();
@@ -690,6 +737,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     } else {
       duckdb::PhysicalReset::ResetVariable(context, setting, scope, &caller);
     }
+    SDB_PARK_ONCE_ON_FAILURE("set_config_applied");
     duckdb::Value current;
     const bool ok = context.TryGetCurrentSetting(setting, current);
     SDB_ASSERT(ok);
@@ -707,7 +755,7 @@ void SetConfigFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindSetConfig(
+std::unique_ptr<duckdb::FunctionData> BindSetConfig(
   duckdb::BindScalarFunctionInput& input) {
   if (!input.HasBinder()) {
     return nullptr;
@@ -736,11 +784,11 @@ struct ServerStartInfo final : duckdb::ScalarFunctionInfo {
   duckdb::timestamp_tz_t time;
 };
 
-duckdb::unique_ptr<duckdb::Expression> BindServerStart(
+std::unique_ptr<duckdb::Expression> BindServerStart(
   duckdb::FunctionBindExpressionInput& input) {
   const auto& info =
     input.bound_function.GetExtraFunctionInfo().Cast<ServerStartInfo>();
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  return std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value::TIMESTAMPTZ(info.time));
 }
 
@@ -776,13 +824,13 @@ duckdb::Value TypeofValue(const duckdb::LogicalType& type) {
     .WithType(REGTYPE());
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindPgTypeof(
+std::unique_ptr<duckdb::Expression> BindPgTypeof(
   duckdb::FunctionBindExpressionInput& input) {
   auto& argument = *input.children[0];
   if (argument.IsVolatile() || argument.HasSubquery()) {
     return nullptr;
   }
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  return std::make_unique<duckdb::BoundConstantExpression>(
     TypeofValue(argument.GetReturnType()));
 }
 
@@ -849,7 +897,7 @@ void WidthBucketFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
+std::unique_ptr<duckdb::FunctionData> WidthBucketThresholdsBind(
   duckdb::BindScalarFunctionInput& input) {
   const auto& operand = input.GetArguments()[0]->GetReturnType();
   const auto& element =
@@ -893,10 +941,10 @@ void WidthBucketThresholdsFunction(duckdb::DataChunk& args,
   duckdb::CreateSortKeyHelpers::CreateSortKeyWithValidity(
     args.data[0], operand_keys, modifiers, count);
   duckdb::CreateSortKeyHelpers::CreateSortKeyWithValidity(
-    duckdb::ListVector::GetEntry(lists), threshold_keys, modifiers,
+    duckdb::ListVector::GetChild(lists), threshold_keys, modifiers,
     threshold_count);
   duckdb::UnifiedVectorFormat list_format;
-  lists.ToUnifiedFormat(count, list_format);
+  lists.ToUnifiedFormat(list_format);
   const auto* entries =
     duckdb::UnifiedVectorFormat::GetData<duckdb::list_entry_t>(list_format);
   const auto operands = operand_keys.Values<duckdb::string_t>();
@@ -939,9 +987,9 @@ void PgBasetypeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
   const auto& session = SessionOf(state);
   duckdb::UnaryExecutor::Execute<int64_t, int64_t>(
     args.data[0], result, args.size(),
-    [&](int64_t oid) -> duckdb::optional<int64_t> {
+    [&](int64_t oid) -> std::optional<int64_t> {
       if (oid < 0 || !TypeExists(session, static_cast<uint64_t>(oid))) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       for (const auto* builtin = FindBuiltinType(oid);
            builtin && builtin->type == 'd';
@@ -952,7 +1000,7 @@ void PgBasetypeFunction(duckdb::DataChunk& args, duckdb::ExpressionState& state,
     });
 }
 
-duckdb::unique_ptr<duckdb::Expression> BindPgCollationFor(
+std::unique_ptr<duckdb::Expression> BindPgCollationFor(
   duckdb::FunctionBindExpressionInput& input) {
   const auto& type = input.children[0]->GetReturnType();
   duckdb::Value collation{duckdb::LogicalType::VARCHAR};
@@ -968,7 +1016,7 @@ duckdb::unique_ptr<duckdb::Expression> BindPgCollationFor(
     collation =
       duckdb::Value{std::string{RegOut(session, RegKind::Collation, oid)}};
   }
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  return std::make_unique<duckdb::BoundConstantExpression>(
     std::move(collation));
 }
 
@@ -978,7 +1026,7 @@ void ReplicaIdentityIndexFunction(duckdb::DataChunk& args,
   const auto& session = SessionOf(state);
   duckdb::UnaryExecutor::Execute<int64_t, int64_t>(
     args.data[0], result, args.size(),
-    [&](int64_t oid) -> duckdb::optional<int64_t> {
+    [&](int64_t oid) -> std::optional<int64_t> {
       const auto relation = FindRelation(session, static_cast<uint64_t>(oid));
       if (!relation) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
@@ -997,7 +1045,7 @@ void ReplicaIdentityIndexFunction(duckdb::DataChunk& args,
                        : "This operation is not supported for indexes."));
       }
       if (type != CatalogType::TABLE_ENTRY) {
-        return duckdb::nullopt;
+        return std::nullopt;
       }
       for (const auto& key :
            KeyIndexes(relation->entry->Cast<duckdb::TableCatalogEntry>())) {
@@ -1005,7 +1053,7 @@ void ReplicaIdentityIndexFunction(duckdb::DataChunk& args,
           return static_cast<int64_t>(key.index_oid);
         }
       }
-      return duckdb::nullopt;
+      return std::nullopt;
     });
 }
 
@@ -1029,13 +1077,12 @@ void SettingsGetFlagsFunction(duckdb::DataChunk& args,
   }
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> TablespaceDatabasesBind(
+std::unique_ptr<duckdb::FunctionData> TablespaceDatabasesBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& types,
-  duckdb::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
   names.emplace_back("pg_tablespace_databases");
   types.emplace_back(OID());
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 void LoadTablespaceDatabases(duckdb::ClientContext& context,
@@ -1277,7 +1324,7 @@ int64_t DatumSize(const duckdb::Value& value) {
       type.id() == duckdb::LogicalTypeId::ARRAY) {
     return ArrayDatumSize(value);
   }
-  if (IsInetOrCidr(type)) {
+  if (irs::pg::IsInetOrCidr(type)) {
     const auto& fields = duckdb::StructValue::GetChildren(value);
     return kVarHdrSz + kInetHeaderSize +
            (fields[0].GetValue<uint8_t>() == INET_IP_ADDRESS_V4 ? 4 : 16);
@@ -1286,7 +1333,7 @@ int64_t DatumSize(const duckdb::Value& value) {
       type.id() == duckdb::LogicalTypeId::TUPLE) {
     return TupleDatumSize(value);
   }
-  if (Type2Oid(type) == kNumeric) {
+  if (irs::pg::Type2Oid(type) == irs::pg::kNumeric) {
     return NumericDatumSize(value.ToString());
   }
   return kVarHdrSz + static_cast<int64_t>(value.ToString().size());
@@ -1343,7 +1390,7 @@ void ColumnSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
   auto& input = args.data[0];
   const auto fixed = DescribeColumnType(input.GetType()).len;
   duckdb::UnifiedVectorFormat format;
-  input.ToUnifiedFormat(args.size(), format);
+  input.ToUnifiedFormat(format);
   auto writer = duckdb::FlatVector::Writer<int32_t>(result, args.size());
   for (duckdb::idx_t row = 0; row < args.size(); ++row) {
     const auto index = format.sel->get_index(row);
@@ -1359,14 +1406,14 @@ void ColumnSizeFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
 duckdb::LogicalType InputType(duckdb::ClientContext& context,
                               std::string_view name) {
   RegIn(MakeSession(&context), RegKind::Type, name, nullptr);
-  return duckdb::TransformStringToLogicalType(std::string{name}, context);
+  return duckdb::TransformStringToLogicalType(name, context);
 }
 
 class InputCheck final : public duckdb::FunctionLocalState {
  public:
   explicit InputCheck(duckdb::ClientContext& context) : _context{context} {}
 
-  TextInput& Input(duckdb::string_t type) {
+  irs::pg::TextInput& Input(duckdb::string_t type) {
     const auto name = type.AsView();
     if (!_input || name != _type) {
       _input.emplace(_context, InputType(_context, name));
@@ -1378,13 +1425,13 @@ class InputCheck final : public duckdb::FunctionLocalState {
  private:
   duckdb::ClientContext& _context;
   std::string _type;
-  std::optional<TextInput> _input;
+  std::optional<irs::pg::TextInput> _input;
 };
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitInputCheck(
+std::unique_ptr<duckdb::FunctionLocalState> InitInputCheck(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<InputCheck>(state.GetContext());
+  return std::make_unique<InputCheck>(state.GetContext());
 }
 
 InputCheck& InputCheckOf(duckdb::ExpressionState& state) {
@@ -1429,22 +1476,22 @@ void InputErrorInfoFunction(duckdb::DataChunk& args,
       continue;
     }
     const auto error = check.Input(type.GetValue()).Error(text.GetValue());
-    writer.WriteValue(
-      [&](auto& message, auto& detail, auto& hint, auto& sql_error_code) {
-        if (!error) {
-          message.WriteNull();
-          detail.WriteNull();
-          hint.WriteNull();
-          sql_error_code.WriteNull();
-          return;
-        }
-        message.WriteValue(duckdb::string_t{error->errmsg});
-        WriteNonEmpty(detail, error->errdetail);
-        WriteNonEmpty(hint, error->errhint);
-        char code[kSqlStateSize];
-        UnpackSqlState(code, error->errcode);
-        sql_error_code.WriteValue(duckdb::string_t{code, kSqlStateSize});
-      });
+    writer.WriteValue([&](auto& message, auto& detail, auto& hint,
+                          auto& sql_error_code) {
+      if (!error) {
+        message.WriteNull();
+        detail.WriteNull();
+        hint.WriteNull();
+        sql_error_code.WriteNull();
+        return;
+      }
+      message.WriteValue(duckdb::string_t{error->errmsg});
+      WriteNonEmpty(detail, error->errdetail);
+      WriteNonEmpty(hint, error->errhint);
+      char code[irs::pg::kSqlStateSize];
+      irs::pg::UnpackSqlState(code, error->errcode);
+      sql_error_code.WriteValue(duckdb::string_t{code, irs::pg::kSqlStateSize});
+    });
   }
 }
 
@@ -1474,12 +1521,12 @@ void ActualVersionFunction(duckdb::DataChunk& args,
                            duckdb::Vector& result) {
   duckdb::UnaryExecutor::Execute<int64_t, duckdb::string_t>(
     args.data[0], result, args.size(),
-    [&](int64_t oid) -> duckdb::optional<duckdb::string_t> {
+    [&](int64_t oid) -> std::optional<duckdb::string_t> {
       if (!Exists(state, oid)) {
         THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                         ERR_MSG(kKind, " with OID ", oid, " does not exist"));
       }
-      return duckdb::nullopt;
+      return std::nullopt;
     });
 }
 
@@ -1501,15 +1548,16 @@ constexpr std::string_view kDatabaseKind = "database";
                   ERR_DETAIL(detail));
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> ExtensionUpdatePathsBind(
+std::unique_ptr<duckdb::FunctionData> ExtensionUpdatePathsBind(
   duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
-  duckdb::vector<duckdb::LogicalType>& types,
-  duckdb::vector<Identifier>& names) {
+  std::vector<duckdb::LogicalType>& types, std::vector<Identifier>& names) {
+  irs::containers::ReserveMore(names, 3);
+  irs::containers::ReserveMore(types, 3);
   for (const auto name : {"source", "target", "path"}) {
     names.emplace_back(name);
     types.emplace_back(duckdb::LogicalType::VARCHAR);
   }
-  return duckdb::make_uniq<duckdb::TableFunctionData>();
+  return std::make_unique<duckdb::TableFunctionData>();
 }
 
 duckdb::OperatorResultType ExtensionUpdatePathsInOut(
@@ -1543,7 +1591,7 @@ duckdb::OperatorResultType ExtensionUpdatePathsInOut(
                     ERR_HINT("The extension must first be installed on the "
                              "system where PostgreSQL is running."));
   }
-  output.SetCardinality(0);
+  output.SetCardinalityUnsafe(0);
   return duckdb::OperatorResultType::NEED_MORE_INPUT;
 }
 
@@ -1555,23 +1603,87 @@ struct StatScalar {
 
 struct NullFunction {
   std::string_view name;
-  duckdb::vector<duckdb::LogicalType> arguments;
+  std::vector<duckdb::LogicalType> arguments;
   duckdb::LogicalType result;
   duckdb::FunctionStability stability;
 };
 
-duckdb::unique_ptr<duckdb::Expression> BindStatisticsNotRestored(
+std::unique_ptr<duckdb::Expression> BindStatisticsNotRestored(
   duckdb::FunctionBindExpressionInput&) {
-  return duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  return std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value::BOOLEAN(false));
+}
+
+struct AbbreviationsState : duckdb::GlobalTableFunctionState {
+  int64_t now_millis = 0;
+  size_t next = 0;
+};
+
+std::unique_ptr<duckdb::FunctionData> AbbreviationsBind(
+  duckdb::ClientContext&, duckdb::TableFunctionBindInput&,
+  std::vector<duckdb::LogicalType>& types,
+  std::vector<duckdb::Identifier>& names) {
+  names.emplace_back("abbrev");
+  types.emplace_back(duckdb::LogicalType::VARCHAR);
+  names.emplace_back("utc_offset");
+  types.emplace_back(duckdb::LogicalType::INTERVAL);
+  names.emplace_back("is_dst");
+  types.emplace_back(duckdb::LogicalType::BOOLEAN);
+  return std::make_unique<duckdb::TableFunctionData>();
+}
+
+std::unique_ptr<duckdb::GlobalTableFunctionState> AbbreviationsInit(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput&) {
+  auto state = std::make_unique<AbbreviationsState>();
+  state->now_millis =
+    duckdb::Timestamp::GetEpochMs(duckdb::MetaTransaction::Get(context)
+                                    .GetCurrentTransactionStartTimestamp());
+  return state;
+}
+
+void AbbreviationsScan(duckdb::ClientContext&,
+                       duckdb::TableFunctionInput& input,
+                       duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<AbbreviationsState>();
+  const auto abbreviations = irs::pg::TimeZoneAbbreviations();
+  const auto count =
+    std::min<size_t>(abbreviations.size() - state.next, STANDARD_VECTOR_SIZE);
+  auto names =
+    duckdb::FlatVector::Writer<duckdb::string_t>(output.data[0], count);
+  auto offsets =
+    duckdb::FlatVector::Writer<duckdb::interval_t>(output.data[1], count);
+  auto daylight = duckdb::FlatVector::Writer<bool>(output.data[2], count);
+  for (const auto& configured : abbreviations.subspan(state.next, count)) {
+    const auto& abbreviation = configured.abbreviation;
+    int64_t seconds = abbreviation.utc_offset;
+    bool is_dst = configured.is_dst;
+    if (!abbreviation.zone.empty()) {
+      const auto zone =
+        duckdb::datetime::TimeZone::TryCreate(abbreviation.zone);
+      SDB_ENSURE(zone);
+      int32_t raw = 0;
+      int32_t dst = 0;
+      zone->GetOffset(state.now_millis, raw, dst);
+      seconds = (raw + dst) / duckdb::Interval::MSECS_PER_SEC;
+      is_dst = dst != 0;
+    }
+    names.WriteValue(
+      duckdb::string_t{abbreviation.name.data(),
+                       static_cast<uint32_t>(abbreviation.name.size())});
+    offsets.WriteValue(
+      duckdb::Interval::FromMicro(seconds * duckdb::Interval::MICROS_PER_SEC));
+    daylight.WriteValue(is_dst);
+  }
+  state.next += count;
+  output.SetCardinalityUnsafe(count);
 }
 
 }  // namespace
 
-void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
   using enum duckdb::FunctionStability;
   const auto oid = OID();
-  const auto regclass = REGCLASS();
+  const auto regclass = irs::pg::REGCLASS();
   const auto text = duckdb::LogicalType::VARCHAR;
   const auto boolean = duckdb::LogicalType::BOOLEAN;
   const auto int2 = duckdb::LogicalType::SMALLINT;
@@ -1588,6 +1700,10 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
                      .function = IsVisibleFunction<TypeIsVisible>},
          NamedScalar{.name = "pg_function_is_visible",
                      .function = IsVisibleFunction<FunctionIsVisible>},
+         NamedScalar{.name = "pg_collation_is_visible",
+                     .function = IsVisibleFunction<CollationIsVisible>},
+         NamedScalar{.name = "pg_ts_dict_is_visible",
+                     .function = IsVisibleFunction<DictionaryIsVisible>},
        }) {
     RegisterScalar(loader, pg_catalog, name, CONSISTENT_WITHIN_QUERY,
                    InitSession,
@@ -1595,7 +1711,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
   }
   RegisterScalar(
     loader, pg_catalog, "pg_get_userbyid", CONSISTENT_WITHIN_QUERY, nullptr,
-    {duckdb::ScalarFunction{{oid}, NAME(), PgGetUserByIdFunction}});
+    {duckdb::ScalarFunction{{oid}, irs::pg::NAME(), PgGetUserByIdFunction}});
   RegisterScalar(
     loader, pg_catalog, "obj_description", CONSISTENT_WITHIN_QUERY, InitSession,
     {duckdb::ScalarFunction{{oid, text}, text, ObjDescription2Function},
@@ -1626,9 +1742,10 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     loader, pg_catalog, "statement_timestamp", CONSISTENT_WITHIN_QUERY, nullptr,
     {duckdb::ScalarFunction{
       {}, duckdb::LogicalType::TIMESTAMP_TZ, StatementTimestampFunction}});
-  RegisterScalar(
-    loader, pg_catalog, "pg_encoding_to_char", CONSISTENT_WITHIN_QUERY, nullptr,
-    {duckdb::ScalarFunction{{int4}, NAME(), PgEncodingToCharFunction}});
+  RegisterScalar(loader, pg_catalog, "pg_encoding_to_char",
+                 CONSISTENT_WITHIN_QUERY, nullptr,
+                 {duckdb::ScalarFunction{
+                   {int4}, irs::pg::NAME(), PgEncodingToCharFunction}});
   RegisterScalar(
     loader, pg_catalog, "pg_char_to_encoding", CONSISTENT_WITHIN_QUERY, nullptr,
     {duckdb::ScalarFunction{{text}, int4, PgCharToEncodingFunction}});
@@ -1687,6 +1804,7 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     function.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
     function.SetFallible();
     function.SetRequiresOrderedExecution(true);
+    function.SetParallelUnsafe(true);
     ExtendScalar(loader, "set_config", VOLATILE, nullptr, {function});
   }
 
@@ -1710,6 +1828,21 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 
   ExtendScalar(loader, "pg_backend_pid", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, int4, PgBackendPidFunction}});
+
+  ExtendScalar(loader, "inet_client_addr", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, INET(), InetAddrFunction<true>}});
+  ExtendScalar(loader, "inet_server_addr", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, INET(), InetAddrFunction<false>}});
+  ExtendScalar(loader, "inet_client_port", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, int4, InetPortFunction<true>}});
+  ExtendScalar(loader, "inet_server_port", CONSISTENT_WITHIN_QUERY, nullptr,
+               {duckdb::ScalarFunction{{}, int4, InetPortFunction<false>}});
+
+  {
+    duckdb::ScalarFunction reload{{}, boolean, PgReloadConfFunction};
+    reload.required_capability = duckdb::RoleCapability::Superuser;
+    ExtendScalar(loader, "pg_reload_conf", VOLATILE, nullptr, {reload});
+  }
 
   {
     duckdb::ScalarFunction cancel{
@@ -1750,10 +1883,12 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
                  {function, thresholds});
   }
 
-  ExtendScalar(loader, "pg_current_xact_id", CONSISTENT_WITHIN_QUERY, nullptr,
-               {duckdb::ScalarFunction{{}, XID8(), NotSupportedFunction}});
-  ExtendScalar(loader, "pg_xact_status", VOLATILE, nullptr,
-               {duckdb::ScalarFunction{{XID8()}, text, NotSupportedFunction}});
+  ExtendScalar(
+    loader, "pg_current_xact_id", CONSISTENT_WITHIN_QUERY, nullptr,
+    {duckdb::ScalarFunction{{}, irs::pg::XID8(), NotSupportedFunction}});
+  ExtendScalar(
+    loader, "pg_xact_status", VOLATILE, nullptr,
+    {duckdb::ScalarFunction{{irs::pg::XID8()}, text, NotSupportedFunction}});
 
   ExtendScalar(loader, "current_user", CONSISTENT_WITHIN_QUERY, nullptr,
                {duckdb::ScalarFunction{{}, text, CurrentUserFunction}});
@@ -1821,6 +1956,13 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
     RegisterTable(loader, pg_catalog, std::move(function));
   }
 
+  RegisterTable(loader, pg_catalog,
+                duckdb::TableFunction{"pg_timezone_abbrevs_abbrevs",
+                                      {},
+                                      AbbreviationsScan,
+                                      AbbreviationsBind,
+                                      AbbreviationsInit});
+
   RegisterScalar(loader, pg_catalog, "unicode_version", CONSISTENT, nullptr,
                  {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});
   RegisterScalar(loader, pg_catalog, "icu_unicode_version", CONSISTENT, nullptr,
@@ -1838,10 +1980,10 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
          NullFunction{
            "pg_column_toast_chunk_id", {any}, oid, CONSISTENT_WITHIN_QUERY},
          NullFunction{
-           "pg_clear_relation_stats", {text, text}, VOID(), VOLATILE},
+           "pg_clear_relation_stats", {text, text}, irs::pg::VOID(), VOLATILE},
          NullFunction{"pg_clear_attribute_stats",
                       {text, text, text, boolean},
-                      VOID(),
+                      irs::pg::VOID(),
                       VOLATILE},
        }) {
     duckdb::ScalarFunction function{arguments, result, nullptr};
@@ -1883,12 +2025,12 @@ void RegisterMiscFunctions(duckdb::ExtensionLoader& loader) {
 }
 
 duckdb::GetSQLValueFunctionReturnType SystemUserValueFunction(
-  duckdb::PlannerExtensionInput&, const std::string& column_name,
-  duckdb::unique_ptr<duckdb::ParsedExpression>& result) {
-  if (duckdb::StringUtil::CIEquals(column_name, "system_user")) {
+  duckdb::PlannerPassInput&, const std::string& column_name,
+  std::unique_ptr<duckdb::ParsedExpression>& result) {
+  if (absl::EqualsIgnoreCase(column_name, "system_user")) {
     result = duckdb::FunctionExpression::Builtin(
       duckdb::Identifier{"system_user"},
-      duckdb::vector<duckdb::unique_ptr<duckdb::ParsedExpression>>{});
+      std::vector<std::unique_ptr<duckdb::ParsedExpression>>{});
   }
   return duckdb::GetSQLValueFunctionReturnType::CONTINUE_BINDING;
 }

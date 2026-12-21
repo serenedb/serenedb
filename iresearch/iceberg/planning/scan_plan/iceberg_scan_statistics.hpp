@@ -1,0 +1,28 @@
+#pragma once
+
+#include "iresearch/iceberg/planning/metadata_io/manifest_list/bound_iceberg_manifest_list_entry.hpp"
+
+namespace duckdb {
+
+//! Count policy for a pruned manifest view. Does not load manifests or advance scan cursors.
+//! Estimates may account for delete counts; exact counts require no matching delete manifests.
+class IcebergScanStatistics {
+public:
+	IcebergScanStatistics(const std::vector<BoundIcebergManifestListEntry> &data_manifests,
+	                      const std::vector<bool> &data_manifest_matches,
+	                      const std::vector<BoundIcebergManifestListEntry> &delete_manifests,
+	                      const std::vector<bool> &delete_manifest_matches);
+
+	std::optional<idx_t> EstimateCardinality() const;
+	std::optional<idx_t> ExactRowCount() const;
+
+private:
+	std::optional<idx_t> CountDataRows() const;
+
+	const std::vector<BoundIcebergManifestListEntry> &data_manifests;
+	const std::vector<bool> &data_manifest_matches;
+	const std::vector<BoundIcebergManifestListEntry> &delete_manifests;
+	const std::vector<bool> &delete_manifest_matches;
+};
+
+} // namespace duckdb

@@ -20,6 +20,7 @@
 
 #include "iresearch/formats/column/norm_writer.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/base/internal/endian.h>
 
 #include <algorithm>
@@ -60,6 +61,19 @@ void NormStats::Add(std::span<const uint32_t> values) noexcept {
     min = std::min(min, v);
     max = std::max(max, v);
   }
+}
+
+void NormStats::AddRepeated(uint64_t count, uint32_t value) noexcept {
+  if (count == 0) {
+    return;
+  }
+  rows += count;
+  sum += count * value;
+  non_zero += value != 0 ? count : 0;
+  wide8 += value >= NormFirstCode(8) ? count : 0;
+  wide16 += value >= NormFirstCode(16) ? count : 0;
+  min = std::min(min, value);
+  max = std::max(max, value);
 }
 
 void NormStats::Merge(const NormStats& other) noexcept {
@@ -116,6 +130,31 @@ void NormColumnWriter::PadTo(uint64_t target) {
   }
 }
 
+void NormColumnWriter::Reorder(std::span<const uint32_t> new2old,
+                               uint32_t row_group_size) {
+  SDB_ASSERT(_row_group_size == 0 && row_group_size != 0);
+  SDB_ASSERT(_meta.row_count == 0);
+  SDB_ASSERT(new2old.empty() || _values.size() == new2old.size());
+  _row_group_size = row_group_size;
+  if (new2old.empty()) {
+    const std::span<const uint32_t> staged = _values;
+    const auto sealed = staged.size() - staged.size() % _row_group_size;
+    for (size_t at = 0; at != sealed; at += _row_group_size) {
+      EncodeRowGroup(staged.subspan(at, _row_group_size));
+    }
+    _values.erase(_values.begin(), _values.begin() + sealed);
+    return;
+  }
+  const auto values = std::exchange(_values, {});
+  _values.reserve(std::min<size_t>(values.size(), _row_group_size));
+  for (const auto old : new2old) {
+    _values.push_back(values[old]);
+    if (_values.size() == _row_group_size) {
+      FlushRowGroup();
+    }
+  }
+}
+
 void NormColumnWriter::FlushRowGroup() {
   EncodeRowGroup(_values);
   _values.clear();
@@ -146,6 +185,12 @@ void NormColumnWriter::Write(std::span<const uint32_t> values) {
   const uint64_t first_row = _region.stats.rows;
   _region.stats.Add(values);
   EncodeValues(values, first_row);
+}
+
+void NormColumnWriter::WriteRepeated(uint64_t rows, uint32_t value) {
+  SDB_ASSERT(rows == 0 ||
+             (_open_region && _region.bits == 0 && _region.value == value));
+  _region.stats.AddRepeated(rows, value);
 }
 
 void NormColumnWriter::CloseRegion() {
@@ -259,8 +304,8 @@ void NormColumnWriter::EncodeValues(std::span<const uint32_t> values,
                                     uint64_t first_row) {
   switch (_region.bits) {
     case 0:
-      SDB_ASSERT(std::all_of(values.begin(), values.end(),
-                             [&](uint32_t v) { return v == _region.value; }));
+      SDB_ASSERT(
+        absl::c_all_of(values, [&](uint32_t v) { return v == _region.value; }));
       return;
     case 8:
       return EncodeSlots<1>(values, first_row);

@@ -33,13 +33,12 @@
 #include <cstddef>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/local_file_system.hpp>
+#include <iresearch/common/local_file_system.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/crash_handler.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/remap_executable.hpp>
-#include <iresearch/utils/string_utils.hpp>
 #include <string>
 #include <string_view>
 #include <yaclib/log.hpp>

@@ -44,7 +44,7 @@
 
 namespace irs::block_codec {
 
-inline constexpr uint32_t kMaxBitsetWords = 32;
+inline constexpr uint32_t kMaxBitsetWords = 48;
 
 enum class DeltaEncoding : byte_type {
   Run = 0,
@@ -87,6 +87,10 @@ constexpr uint32_t TokenBitsetWords(uint32_t token) noexcept {
   return token - Code(DeltaEncoding::BitsetWords) + 1;
 }
 
+constexpr doc_id_t BitsetBase(doc_id_t prev) noexcept {
+  return (prev + 1) & ~(BitsRequired<uint64_t>() - 1);
+}
+
 struct BitsetView {
   const byte_type* bits;
   uint32_t words;
@@ -95,60 +99,6 @@ struct BitsetView {
 inline IRS_FORCE_INLINE BitsetView ParseBitset(const byte_type* in) noexcept {
   return {in + 1, TokenBitsetWords(in[0])};
 }
-
-#define IRS_BLOCK_CODEC_CASE(V)                                   \
-  case (V):                                                       \
-    if constexpr ((V) < N) {                                      \
-      return std::forward<Func>(func).template operator()<(V)>(); \
-    }                                                             \
-    break;
-#define IRS_BLOCK_CODEC_CASES4(V) \
-  IRS_BLOCK_CODEC_CASE(V)         \
-  IRS_BLOCK_CODEC_CASE(V + 1)     \
-  IRS_BLOCK_CODEC_CASE(V + 2)     \
-  IRS_BLOCK_CODEC_CASE(V + 3)
-#define IRS_BLOCK_CODEC_CASES16(V) \
-  IRS_BLOCK_CODEC_CASES4(V)        \
-  IRS_BLOCK_CODEC_CASES4(V + 4)    \
-  IRS_BLOCK_CODEC_CASES4(V + 8)    \
-  IRS_BLOCK_CODEC_CASES4(V + 12)
-#define IRS_BLOCK_CODEC_CASES64(V) \
-  IRS_BLOCK_CODEC_CASES16(V)       \
-  IRS_BLOCK_CODEC_CASES16(V + 16)  \
-  IRS_BLOCK_CODEC_CASES16(V + 32)  \
-  IRS_BLOCK_CODEC_CASES16(V + 48)
-
-template<uint32_t N, typename = std::make_integer_sequence<uint32_t, N>>
-struct ByteKeys;
-
-template<uint32_t N, uint32_t... V>
-struct ByteKeys<N, std::integer_sequence<uint32_t, V...>> : Axis<V...> {};
-
-template<uint32_t N>
-struct ByteAxis : ByteKeys<N> {
-  static_assert(N <= 256);
-
-  static constexpr uint32_t Of(uint32_t value) noexcept {
-    SDB_ASSERT(value < N);
-    return value;
-  }
-
-  template<typename Func>
-  IRS_FORCE_INLINE static decltype(auto) Dispatch(uint32_t value, Func&& func) {
-    switch (value) {
-      IRS_BLOCK_CODEC_CASES64(0)
-      IRS_BLOCK_CODEC_CASES64(64)
-      IRS_BLOCK_CODEC_CASES64(128)
-      IRS_BLOCK_CODEC_CASES64(192)
-    }
-    SDB_UNREACHABLE();
-  }
-};
-
-#undef IRS_BLOCK_CODEC_CASES64
-#undef IRS_BLOCK_CODEC_CASES16
-#undef IRS_BLOCK_CODEC_CASES4
-#undef IRS_BLOCK_CODEC_CASE
 
 enum class Family : uint8_t {
   Pack,
@@ -315,13 +265,30 @@ IRS_FORCE_INLINE const byte_type* DecodePacked(const byte_type* in,
   return highs + PackedSize(n, high_bits);
 }
 
+IRS_FORCE_INLINE inline doc_id_t* MaterializeBitset(
+  doc_id_t prev, const UnalignedWord* IRS_RESTRICT bitset, uint32_t words,
+  doc_id_t* IRS_RESTRICT out) noexcept {
+  SDB_ASSERT(words != 0);
+  constexpr auto kBits = BitsRequired<uint64_t>();
+  const auto base = BitsetBase(prev);
+  uint64_t word = bitset[0];
+  for (uint32_t i = 0;;) {
+    out = MaterializeBits(base + i * kBits, word, out);
+    if (++i == words) {
+      return out;
+    }
+    word = bitset[i];
+  }
+}
+
 inline IRS_FORCE_INLINE IRS_TARGET_AVX512 const byte_type* DecodeBitset16(
   const byte_type* in, uint32_t len, doc_id_t prev, doc_id_t* out) noexcept {
   const auto [bits, words] = ParseBitset(in);
   auto* p = out;
+  const auto base = BitsetBase(prev);
   for (uint32_t w = 0; w != words; ++w) {
     p = MaterializeWord16(
-      prev + 1 + w * BitsRequired<uint64_t>(),
+      base + w * BitsRequired<uint64_t>(),
       absl::little_endian::Load64(bits + w * sizeof(uint64_t)), p);
   }
   SDB_ASSERT(p == out + len);
@@ -370,17 +337,16 @@ IRS_FORCE_INLINE IRS_TARGET_AVX512_VBMI2 const byte_type* DecodeBitsetWords64(
   const auto [bits, words] = ParseBitset(in);
   auto* p = out;
   const auto* const end = out + len + kOutSlack;
+  const auto base = BitsetBase(prev);
   uint32_t w = 0;
   const auto word = [&] IRS_FORCE_INLINE {
     return absl::little_endian::Load64(bits + w * sizeof(uint64_t));
   };
   for (; w != words && end - p >= 16 * G; ++w) {
-    p =
-      MaterializeWord64<G>(prev + 1 + w * BitsRequired<uint64_t>(), word(), p);
+    p = MaterializeWord64<G>(base + w * BitsRequired<uint64_t>(), word(), p);
   }
   for (; w != words; ++w) {
-    p =
-      MaterializeWord64<1>(prev + 1 + w * BitsRequired<uint64_t>(), word(), p);
+    p = MaterializeWord64<1>(base + w * BitsRequired<uint64_t>(), word(), p);
   }
   SDB_ASSERT(p == out + len);
   return bits + words * sizeof(uint64_t);
@@ -438,13 +404,9 @@ IRS_FORCE_INLINE const byte_type* DecodeDeltaBody(const byte_type* in,
     return in + 1 + sizeof(uint32_t);
   } else if constexpr (IsTokenBitset(Token)) {
     const auto [bits, words] = ParseBitset(in);
-    auto* p = out;
-    for (uint32_t w = 0; w != words; ++w) {
-      p = MaterializeBits(
-        prev + 1 + w * BitsRequired<uint64_t>(),
-        absl::little_endian::Load64(bits + w * sizeof(uint64_t)), p);
-    }
-    SDB_ASSERT(p == out + len);
+    [[maybe_unused]] const auto* const end = MaterializeBitset(
+      prev, reinterpret_cast<const UnalignedWord*>(bits), words, out);
+    SDB_ASSERT(end == out + len);
     return bits + words * sizeof(uint64_t);
   } else {
     constexpr auto kShape = ShapeOf<DeltaEncoding>(Token);
@@ -456,18 +418,19 @@ IRS_FORCE_INLINE const byte_type* DecodeDeltaBody(const byte_type* in,
       }
       return in + 1 + PackedSize(kBlock, kShape.bits);
     } else if constexpr (kShape.family == Family::Pack) {
-      if constexpr (Avx512 && kShape.bits <= kMaxPackGroupBits) {
+      if constexpr (Avx512 && kShape.bits <= kMaxWholeWindowWidth) {
         UnpackHorizontalDelta16<kShape.bits>(in + 1, len, prev, out);
       } else {
         UnpackHorizontalDelta<kShape.bits>(in + 1, len, prev, out);
       }
       return in + 1 + PackedSize(len, kShape.bits);
     } else {
+      auto* const gaps = reinterpret_cast<uint32_t*>(out);
       const byte_type* end;
       if constexpr (kShape.family == Family::PatchByte) {
-        end = DecodePairs<kShape.bits, 0, Full>(in, len, out);
+        end = DecodePairs<kShape.bits, 0, Full>(in, len, gaps);
       } else {
-        end = DecodePacked<kShape.bits, 0, Full>(in, len, out);
+        end = DecodePacked<kShape.bits, 0, Full>(in, len, gaps);
       }
       if constexpr (Avx512 && Full) {
         ScanDocs16(out, prev);
@@ -526,7 +489,7 @@ consteval bool Avx512Tail(uint32_t token) noexcept {
     return false;
   }
   const auto shape = ShapeOf<DeltaEncoding>(token);
-  return shape.family == Family::Pack && shape.bits <= kMaxPackGroupBits;
+  return shape.family == Family::Pack && shape.bits <= kMaxWholeWindowWidth;
 }
 
 template<uint32_t Token, bool Avx512, bool Vbmi2>

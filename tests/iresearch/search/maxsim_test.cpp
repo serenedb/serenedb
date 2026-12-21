@@ -22,19 +22,19 @@
 
 #include <algorithm>
 #include <cmath>
-#include <core_functions/array_kernels.hpp>
-#include <duckdb.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
 #include <functional>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
+#include <iresearch/duckdb.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/maxsim.hpp>
 #include <iresearch/search/detail/vector_slots.hpp>
 #include <iresearch/search/filters/term_filter.hpp>
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <random>
 #include <span>
@@ -101,7 +101,7 @@ void WriteTokensAt(irs::ColWriter& cs, irs::doc_id_t doc,
     duckdb::FlatVector::SetNull(v, 0, true);
   }
   duckdb::FlatVector::SetSize(v, 1);
-  cw.Append(static_cast<uint64_t>(doc) - irs::doc_limits::min(), v, 1);
+  cw.Append(doc, v, 1);
 }
 
 class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
@@ -201,8 +201,8 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
 
   void RemoveEveryThird() {
     irs::DocRemovalBuilder removal;
-    for (irs::doc_id_t doc = irs::doc_limits::min();
-         doc < irs::doc_limits::min() + kRows; ++doc) {
+    for (irs::doc_id_t doc = 0; doc < static_cast<irs::doc_id_t>(kRows);
+         ++doc) {
       if (doc % 3 == 0) {
         removal.Add(0, doc);
       }
@@ -233,8 +233,7 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
       const auto group = candidates.Group(g);
       size_t expected = 0;
       for (uint32_t row = 0; row < kRows; ++row) {
-        expected +=
-          !Tokens(row).empty() && admitted(row + irs::doc_limits::min());
+        expected += !Tokens(row).empty() && admitted(row);
       }
       ASSERT_EQ(expected, group.size()) << "group " << g;
       for (size_t i = 0; i < group.size(); ++i) {
@@ -243,14 +242,12 @@ class MaxSimTest : public ::testing::TestWithParam<MaxSimCase> {
           EXPECT_LT(group[i - 1].doc, doc);
         }
         EXPECT_TRUE(admitted(doc)) << doc;
-        const auto row = doc - irs::doc_limits::min();
-        EXPECT_NEAR(BruteForce(row, queries), group[i].upper, 1e-4f) << doc;
+        EXPECT_NEAR(BruteForce(doc, queries), group[i].upper, 1e-4f) << doc;
       }
     }
   }
 
-  ::tests::IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
-                         TestEnv::MemoryRoot()};
+  ::tests::IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
   tests::Reader _reader;
   std::vector<uint32_t> _first;
   std::vector<float> _tokens;
@@ -264,14 +261,14 @@ TEST_P(MaxSimTest, EntriesMapRowsAndListsBothWays) {
   const auto* entries = irs::ann::Entries(segment, kVec, kVec);
   ASSERT_NE(nullptr, entries);
   irs::detail::RawVectorReader reader{*segment.Column(kVec)->Child(),
-                                      segment.Base().Columns(), kDim};
+                                      segment.Base().Reader(), kDim};
   for (uint32_t row = 0; row < kRows; ++row) {
     const auto tokens = Tokens(row);
     const auto first = entries->First(row);
     ASSERT_EQ(tokens.size() / kDim, entries->End(row) - first) << row;
     for (auto entry = first; entry < entries->End(row); ++entry) {
       ASSERT_LT(entry, entries->Count()) << row;
-      const auto* vec = reader.Row(entry + irs::doc_limits::min());
+      const auto* vec = reader.Row(entry);
       ASSERT_TRUE(std::equal(vec, vec + kDim,
                              tokens.data() + size_t{entry - first} * kDim))
         << row;
@@ -316,11 +313,11 @@ TEST_P(MaxSimTest, RescoreReadsEveryVectorOfTheRow) {
   const auto* entries = irs::ann::Entries(segment, kVec, kVec);
   ASSERT_NE(nullptr, entries);
   irs::detail::RawVectorReader reader{*segment.Column(kVec)->Child(),
-                                      segment.Base().Columns(), kDim};
+                                      segment.Base().Reader(), kDim};
   reader.SetMaxSim(_queries, *entries);
   const auto pair = std::span<const float>{_queries}.first(2 * kDim);
   for (uint32_t row = 0; row < kRows; ++row) {
-    const auto doc = row + irs::doc_limits::min();
+    const auto doc = static_cast<irs::doc_id_t>(row);
     if (Tokens(row).empty()) {
       EXPECT_TRUE(std::isnan(reader.MaxSim(doc))) << row;
       continue;

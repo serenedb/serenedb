@@ -22,10 +22,10 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
@@ -79,7 +79,7 @@ void OpenForeignStore(search::Store& store, const duckdb::CatalogEntry& entry) {
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
+std::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
   duckdb::ClientContext& context, duckdb::AttachedDatabase& db,
   const duckdb::AttachInfo& info, duckdb::AttachOptions& options) {
   const auto name = DatabaseName(options);
@@ -132,7 +132,7 @@ duckdb::unique_ptr<duckdb::Catalog> AttachForeignDatabase(
       ERR_MSG("database \"", name, "\" does not exist in \"", info.path, "\""));
   }
   foreign.database = it->first;
-  return duckdb::make_uniq<SereneDBCatalog>(
+  return std::make_unique<SereneDBCatalog>(
     db, std::make_shared<DatabaseDirectory>(layout.StoreDir()),
     std::move(foreign));
 }

@@ -1,0 +1,62 @@
+show-column-names false
+
+control substitution on
+
+# description: Preserve list and map scan types when extracting mapped struct fields
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+COPY (SELECT {'str': 'a', 'str_list': ['sunny', 'vibrant', 'day'], 'lookup': map {'x': 42}} AS data)
+TO '${__TEST_DIR__}/schema_nested_extract.parquet'
+
+statement ok
+CREATE VIEW mapped AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/schema_nested_extract.parquet', schema=map {
+    'data': {
+        name: 'data', type: 'STRUCT(str VARCHAR, str_list VARCHAR[], lookup MAP(VARCHAR, INTEGER))', default_value: NULL,
+        children: map {
+            'str': {name: 'str', type: 'VARCHAR', default_value: NULL, children: NULL},
+            'str_list': {
+                name: 'str_list', type: 'VARCHAR[]', default_value: NULL,
+                children: map {'list': {name: 'element', type: 'VARCHAR', default_value: NULL}}
+            },
+            'lookup': {
+                name: 'lookup', type: 'MAP(VARCHAR, INTEGER)', default_value: NULL,
+                children: map {
+                    'key': {name: 'key', type: 'VARCHAR', default_value: NULL},
+                    'value': {name: 'value', type: 'INTEGER', default_value: NULL}
+                }
+            }
+        }
+    }
+})
+
+query
+SELECT UNNEST(data) FROM mapped
+----
+a	{sunny,vibrant,day}	{"(x,42)"}
+
+query
+SELECT data.str_list FROM mapped
+----
+{sunny,vibrant,day}
+
+query
+SELECT data.lookup FROM mapped
+----
+{"(x,42)"}
+
+query rowsort
+SELECT UNNEST(data.str_list) FROM mapped
+----
+day
+sunny
+vibrant
+
+query
+SELECT data.lookup['x'] FROM mapped
+----
+42

@@ -1,0 +1,30 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET GLOBAL logging_level = 'INFO';
+
+statement ok
+SET GLOBAL logging_storage = 'memory';
+
+statement ok
+SET GLOBAL enable_logging = true;
+
+statement ok
+SELECT write_log('Failed to load invalid_extension', level := 'info');
+
+query
+SELECT COUNT(*) FROM sdb_logs WHERE starts_with(message, 'Failed to load');
+----
+1
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+SELECT write_log('Failed to load invalid_extension', level := 'info');
+
+query
+SELECT COUNT(*) FROM sdb_logs WHERE starts_with(message, 'Failed to load');
+----
+1

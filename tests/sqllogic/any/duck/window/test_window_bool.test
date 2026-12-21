@@ -1,0 +1,62 @@
+show-column-names false
+
+# description: Test window functions with booleans
+
+# bool as group
+statement ok
+create table a as select range%2==0 j, range::integer AS i from range(1, 5, 1)
+
+query
+select j, i, sum(i) over () from a order by 1,2
+----
+f	1	10
+f	3	10
+t	2	10
+t	4	10
+
+query
+select j, i, sum(i) over (partition by j) from a order by 1,2
+----
+f	1	4
+f	3	4
+t	2	6
+t	4	6
+
+query
+select j, i, sum(i) over (partition by j order by i) from a order by 1,2
+----
+f	1	1
+f	3	4
+t	2	2
+t	4	6
+
+statement ok
+drop table a
+
+# bool as input to aggregate
+statement ok
+create table a as select range%2 j, range%3==0 AS i from range(1, 5, 1)
+
+query
+select j, i, bool_and(i) over (), bool_or(i) over () from a order by 1,2
+----
+0	f	f	t
+0	f	f	t
+1	f	f	t
+1	t	f	t
+
+query
+select j, i, bool_and(i) over (partition by j), bool_or(i) over (partition by j) from a order by 1,2
+----
+0	f	f	f
+0	f	f	f
+1	f	f	t
+1	t	f	t
+
+query
+select j, i, bool_and(not i) over (partition by j order by i), bool_and(i) over (partition by j order by i), bool_or(i) over (partition by j order by i) from a order by 1,2
+----
+0	f	t	f	f
+0	f	t	f	f
+1	f	t	f	f
+1	t	f	f	t

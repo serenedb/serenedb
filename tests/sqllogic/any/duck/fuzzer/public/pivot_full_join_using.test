@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Test pivoting on a USING column that comes from a FULL JOIN
+
+statement ok
+CREATE TABLE t1 (c01 INT, c02 INT);
+
+statement ok
+CREATE TABLE t2 (c01 INT, c03 INT);
+
+query
+PIVOT t1 FULL JOIN t2 USING ( c01 ) ON c01;
+----

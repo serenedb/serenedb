@@ -22,9 +22,9 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/formats/value_text.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/formats/value_text.hpp>
 #include <string_view>
 #include <vector>
 

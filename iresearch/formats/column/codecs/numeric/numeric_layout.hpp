@@ -25,11 +25,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/hugeint.hpp>
-#include <duckdb/common/typedefs.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/uhugeint.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/hugeint.hpp>
+#include <iresearch/common/typedefs.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/uhugeint.hpp>
 #include <limits>
 #include <string_view>
 #include <type_traits>

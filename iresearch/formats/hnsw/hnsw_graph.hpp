@@ -29,8 +29,8 @@
 #include <bit>
 #include <cmath>
 #include <cstdint>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/storage/external_file_cache/input_file_reader.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/storage/external_file_cache/input_file_reader.hpp>
 #include <limits>
 #include <mutex>
 #include <new>
@@ -38,10 +38,11 @@
 #include <span>
 #include <vector>
 
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/index/vector_distance.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
@@ -621,9 +622,9 @@ IRS_FORCE_INLINE void HnswBatchUnvisited(std::span<const uint32_t> links,
 inline IRS_FORCE_INLINE void HnswKeepNearest(
   std::vector<HnswCandidate>& nearest, HnswCandidate cand, uint32_t ef) {
   nearest.push_back(cand);
-  std::push_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
+  absl::c_push_heap(nearest, HnswNearestOrder{});
   if (nearest.size() > ef) {
-    std::pop_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
+    absl::c_pop_heap(nearest, HnswNearestOrder{});
     nearest.pop_back();
   }
 }
@@ -680,134 +681,111 @@ void HnswCollectAsked(const HnswGraph& graph, Dist& dist, uint32_t level,
   }
 }
 
-enum class HnswStep : uint8_t {
-  Continue,
-  Done,
-  Stopped,
-};
-
-template<HnswWalk Walk = HnswWalk::Through, typename Dist, typename Accept>
-HnswStep HnswExpandOne(const HnswGraph& graph, Dist& dist, uint32_t level,
-                       uint32_t ef, HnswSearchScratch& s, const Accept& accept,
-                       uint64_t budget = kHnswNoBudget) {
-  auto& nearest = s.nearest;
-  auto& frontier = s.frontier;
-
-  if (frontier.empty()) {
-    return HnswStep::Done;
-  }
-  std::pop_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
-  const auto cur = frontier.back();
-  frontier.pop_back();
-
-  if (nearest.size() >= ef && cur.score < nearest.front().score) {
-    return HnswStep::Done;
-  }
-  if (!frontier.empty()) {
-    const auto* next = graph.Neighbors(frontier.front().node, level).data();
-    __builtin_prefetch(next, 0, 3);
-    __builtin_prefetch(next + kHnswLinksPerLine, 0, 3);
-  }
-
-  s.batch.clear();
-  const auto neighbors = graph.Neighbors(cur.node, level);
-  const bool through = Walk == HnswWalk::Through ||
-                       (Walk == HnswWalk::Adaptive && !s.two_hop) ||
-                       (Walk == HnswWalk::Bridge && accept(cur.node));
-  if (through) {
-    HnswBatchUnvisited(neighbors, dist, s);
-  } else if constexpr (Walk != HnswWalk::Through && requires {
-                         accept.Prepare(std::span<const uint32_t>{});
-                       }) {
-    HnswCollectAsked<Walk>(graph, dist, level, neighbors, s, accept);
-  } else {
-    HnswForEachUnvisited(neighbors, s.visited, [&](uint32_t id) {
-      if (accept(id)) {
-        s.batch.push_back(id);
-        dist.Prefetch(id);
-        return;
-      }
-      if constexpr (kHnswHops<Walk>) {
-        const auto limit = s.batch.size() + neighbors.size();
-        const auto hop = graph.Neighbors(id, level);
-        for (size_t j = 0; j < hop.size() && s.batch.size() < limit; ++j) {
-          const auto w = HnswLoadLink(hop[j]);
-          if (w == kHnswInvalidNode) {
-            break;
-          }
-          if (s.visited.Test(w) || s.visited_hop2.TestAndSet(w)) {
-            continue;
-          }
-          if (accept(w)) {
-            s.visited.Set(w);
-            s.batch.push_back(w);
-            dist.Prefetch(w);
-          }
-        }
-      }
-    });
-  }
-  if (s.batch.empty()) {
-    return HnswStep::Continue;
-  }
-
-  s.scores.resize(s.batch.size());
-  dist.Batch(s.batch, s.scores.data(),
-             nearest.size() >= ef ? nearest.front().score : kHnswNoThreshold);
-  s.scored += s.batch.size();
-
-  if constexpr (requires { accept.Prepare(std::span<const uint32_t>{}); }) {
-    accept.Prepare(std::span<const uint32_t>{s.batch});
-  }
-  if constexpr (Walk == HnswWalk::Adaptive) {
-    if (!s.two_hop) {
-      for (const auto id : s.batch) {
-        s.admitted += accept(id) ? 1 : 0;
-      }
-      s.two_hop = s.scored >= kHnswAdaptiveProbe &&
-                  HnswScarce(s.admitted, s.scored, s.admit_share);
-    }
-  }
-
-  for (size_t i = 0; i < s.batch.size(); ++i) {
-    const HnswCandidate cand{s.scores[i], s.batch[i]};
-    if (nearest.size() >= ef && cand.score <= nearest.front().score) {
-      continue;
-    }
-    if ((Walk != HnswWalk::Through && Walk != HnswWalk::Bridge &&
-         Walk != HnswWalk::Adaptive) ||
-        accept(cand.node)) {
-      HnswKeepNearest(nearest, cand, ef);
-    }
-    __builtin_prefetch(graph.Neighbors(cand.node, level).data(), 0, 1);
-    frontier.push_back(cand);
-    std::push_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
-  }
-  if (s.scored > budget) {
-    return HnswStep::Stopped;
-  }
-  if constexpr (requires { accept.Stalled(); }) {
-    if (accept.Stalled()) {
-      return HnswStep::Stopped;
-    }
-  }
-  return HnswStep::Continue;
-}
-
 template<HnswWalk Walk = HnswWalk::Through, typename Dist, typename Accept>
 bool HnswExpandLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
                      uint32_t ef, HnswSearchScratch& s, const Accept& accept,
                      uint64_t budget = kHnswNoBudget) {
-  for (;;) {
-    switch (HnswExpandOne<Walk>(graph, dist, level, ef, s, accept, budget)) {
-      case HnswStep::Continue:
-        break;
-      case HnswStep::Done:
-        return true;
-      case HnswStep::Stopped:
+  auto& nearest = s.nearest;
+  auto& frontier = s.frontier;
+
+  while (!frontier.empty()) {
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
+    const auto cur = frontier.back();
+    frontier.pop_back();
+
+    if (nearest.size() >= ef && cur.score < nearest.front().score) {
+      break;
+    }
+    if (!frontier.empty()) {
+      const auto* next = graph.Neighbors(frontier.front().node, level).data();
+      __builtin_prefetch(next, 0, 3);
+      __builtin_prefetch(next + kHnswLinksPerLine, 0, 3);
+    }
+
+    s.batch.clear();
+    const auto neighbors = graph.Neighbors(cur.node, level);
+    const bool through = Walk == HnswWalk::Through ||
+                         (Walk == HnswWalk::Adaptive && !s.two_hop) ||
+                         (Walk == HnswWalk::Bridge && accept(cur.node));
+    if (through) {
+      HnswBatchUnvisited(neighbors, dist, s);
+    } else if constexpr (Walk != HnswWalk::Through && requires {
+                           accept.Prepare(std::span<const uint32_t>{});
+                         }) {
+      HnswCollectAsked<Walk>(graph, dist, level, neighbors, s, accept);
+    } else {
+      HnswForEachUnvisited(neighbors, s.visited, [&](uint32_t id) {
+        if (accept(id)) {
+          s.batch.push_back(id);
+          dist.Prefetch(id);
+          return;
+        }
+        if constexpr (kHnswHops<Walk>) {
+          const auto limit = s.batch.size() + neighbors.size();
+          const auto hop = graph.Neighbors(id, level);
+          for (size_t j = 0; j < hop.size() && s.batch.size() < limit; ++j) {
+            const auto w = HnswLoadLink(hop[j]);
+            if (w == kHnswInvalidNode) {
+              break;
+            }
+            if (s.visited.Test(w) || s.visited_hop2.TestAndSet(w)) {
+              continue;
+            }
+            if (accept(w)) {
+              s.visited.Set(w);
+              s.batch.push_back(w);
+              dist.Prefetch(w);
+            }
+          }
+        }
+      });
+    }
+    if (s.batch.empty()) {
+      continue;
+    }
+
+    s.scores.resize(s.batch.size());
+    dist.Batch(s.batch, s.scores.data(),
+               nearest.size() >= ef ? nearest.front().score : kHnswNoThreshold);
+    s.scored += s.batch.size();
+
+    if constexpr (requires { accept.Prepare(std::span<const uint32_t>{}); }) {
+      accept.Prepare(std::span<const uint32_t>{s.batch});
+    }
+    if constexpr (Walk == HnswWalk::Adaptive) {
+      if (!s.two_hop) {
+        for (const auto id : s.batch) {
+          s.admitted += accept(id) ? 1 : 0;
+        }
+        s.two_hop = s.scored >= kHnswAdaptiveProbe &&
+                    HnswScarce(s.admitted, s.scored, s.admit_share);
+      }
+    }
+
+    for (size_t i = 0; i < s.batch.size(); ++i) {
+      const HnswCandidate cand{s.scores[i], s.batch[i]};
+      if (nearest.size() >= ef && cand.score <= nearest.front().score) {
+        continue;
+      }
+      if ((Walk != HnswWalk::Through && Walk != HnswWalk::Bridge &&
+           Walk != HnswWalk::Adaptive) ||
+          accept(cand.node)) {
+        HnswKeepNearest(nearest, cand, ef);
+      }
+      __builtin_prefetch(graph.Neighbors(cand.node, level).data(), 0, 1);
+      frontier.push_back(cand);
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
+    }
+    if (s.scored > budget) {
+      return false;
+    }
+    if constexpr (requires { accept.Stalled(); }) {
+      if (accept.Stalled()) {
         return false;
+      }
     }
   }
+  return true;
 }
 
 template<typename Dist>
@@ -816,8 +794,8 @@ void HnswSearchLevel(const HnswGraph& graph, Dist& dist, uint32_t level,
   auto& nearest = s.nearest;
   auto& frontier = s.frontier;
   frontier.assign(nearest.begin(), nearest.end());
-  std::make_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
-  std::make_heap(nearest.begin(), nearest.end(), HnswNearestOrder{});
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
+  absl::c_make_heap(nearest, HnswNearestOrder{});
   HnswExpandLevel(graph, dist, level, ef, s, HnswAcceptAll{});
 }
 
@@ -1104,6 +1082,7 @@ void HnswInsert(HnswGraphWriter& graph, uint32_t node, Dist& dist,
       }
       graph.SetProcessed(node, level, static_cast<uint32_t>(s.selected.size()));
     }
+    irs::containers::ReserveMore(s.pending, s.selected.size());
     for (const auto peer : s.selected) {
       s.pending.push_back({.peer = peer, .level = level});
     }
@@ -1171,6 +1150,7 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
   s.scores.resize(s.batch.size());
   dist.Batch(s.batch, s.scores.data(), kHnswNoThreshold);
   s.scored += s.batch.size();
+  irs::containers::ReserveMore(s.frontier, s.batch.size());
   for (size_t i = 0; i < s.batch.size(); ++i) {
     const HnswCandidate cand{s.scores[i], s.batch[i]};
     s.frontier.push_back(cand);
@@ -1178,10 +1158,10 @@ bool HnswSearchTopKFrom(const HnswGraph& graph, Dist& dist, uint32_t ef,
       s.nearest.push_back(cand);
     }
   }
-  std::make_heap(s.frontier.begin(), s.frontier.end(), HnswFrontierOrder{});
-  std::make_heap(s.nearest.begin(), s.nearest.end(), HnswNearestOrder{});
+  absl::c_make_heap(s.frontier, HnswFrontierOrder{});
+  absl::c_make_heap(s.nearest, HnswNearestOrder{});
   while (s.nearest.size() > ef) {
-    std::pop_heap(s.nearest.begin(), s.nearest.end(), HnswNearestOrder{});
+    absl::c_pop_heap(s.nearest, HnswNearestOrder{});
     s.nearest.pop_back();
   }
   return HnswExpandLevel<Walk>(graph, dist, 0, ef, s, accept, budget);
@@ -1208,7 +1188,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
   HnswSearchLevel(graph, dist, 0, kHnswDefaultEfSearch, s);
 
   frontier.assign(found.begin(), found.end());
-  std::make_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+  absl::c_make_heap(frontier, HnswFrontierOrder{});
   found.clear();
   s.visited.Next();
   for (const auto& seed : frontier) {
@@ -1219,7 +1199,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
   }
 
   while (!frontier.empty() && found.size() < max_results) {
-    std::pop_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+    absl::c_pop_heap(frontier, HnswFrontierOrder{});
     const auto node = frontier.back();
     frontier.pop_back();
     if (node.score < threshold) {
@@ -1243,7 +1223,7 @@ void HnswSearchRadius(const HnswGraph& graph, Dist& dist, score_t threshold,
         found.push_back(cand);
       }
       frontier.push_back(cand);
-      std::push_heap(frontier.begin(), frontier.end(), HnswFrontierOrder{});
+      absl::c_push_heap(frontier, HnswFrontierOrder{});
     }
   }
 }

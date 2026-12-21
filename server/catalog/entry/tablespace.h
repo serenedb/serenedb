@@ -20,8 +20,8 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/parser/parsed_data/create_tablespace_info.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/parser/parsed_data/create_tablespace_info.hpp>
 #include <string>
 #include <string_view>
 
@@ -38,9 +38,9 @@ class TablespaceCatalogEntry final : public duckdb::InCatalogEntry {
                          duckdb::CreateTablespaceInfo& info,
                          std::string directory);
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::string ToSQL() const final { return GetInfo()->ToString(); }
   void OnDrop() final;
   void Rollback(duckdb::CatalogEntry& prev_entry) final;

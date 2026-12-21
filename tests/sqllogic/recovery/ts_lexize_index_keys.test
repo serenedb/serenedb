@@ -33,6 +33,14 @@ CREATE INDEX lexize_named_idx ON lexize_named USING inverted (id, (ts_lexize('le
 
 
 statement ok
+CREATE TABLE lexize_filtered (id INTEGER PRIMARY KEY, body VARCHAR);
+
+
+statement ok
+CREATE INDEX lexize_filtered_idx ON lexize_filtered USING inverted (id, (ts_lexize(split_text() | filter_tokens(lambda x: TRY_CAST(x AS lexize_mood) IS NOT NULL), body)));
+
+
+statement ok
 CREATE TABLE lexize_per_row (id INTEGER PRIMARY KEY, dictionary VARCHAR, body VARCHAR);
 
 
@@ -49,11 +57,19 @@ INSERT INTO lexize_named VALUES (1, 'a b');
 
 
 statement ok
+INSERT INTO lexize_filtered VALUES (1, 'happy dog');
+
+
+statement ok
 SET search_path = lexize_other, public;
 
 
 statement ok
 INSERT INTO lexize_typed VALUES (3, 'sad');
+
+
+statement ok
+INSERT INTO lexize_filtered VALUES (3, 'sad ok');
 
 
 statement error Could not convert string 'ok' to
@@ -97,3 +113,17 @@ SELECT id FROM lexize_named WHERE ts_lexize('lexize_upper', body) @@ 'C' ORDER B
 ----
 id
 2
+
+
+connection after_crash
+statement ok
+INSERT INTO lexize_filtered VALUES (2, 'sad cat');
+
+
+connection after_crash
+query
+SELECT id FROM lexize_filtered WHERE ts_lexize(split_text() | filter_tokens(lambda x: TRY_CAST(x AS lexize_mood) IS NOT NULL), body) @@ 'sad' ORDER BY id;
+----
+id
+2
+3

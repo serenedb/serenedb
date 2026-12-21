@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test checkpoint with a transaction that needs to read old data
+
+statement ok
+create or replace table z(id integer);
+
+statement ok
+insert into z from range(200_000);
+
+connection con1
+statement ok
+begin
+
+connection con1
+statement ok
+insert into z from range(200_000, 400_000)
+
+connection con2
+statement ok
+checkpoint
+
+connection con1
+query
+select min(id), max(id) from z;
+----
+0	399999
+
+connection con2
+query
+select min(id), max(id) from z;
+----
+0	199999
+
+connection con1
+statement ok
+commit
+
+query
+select min(id), max(id) from z;
+----
+0	399999
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+select min(id), max(id) from z;
+----
+0	399999

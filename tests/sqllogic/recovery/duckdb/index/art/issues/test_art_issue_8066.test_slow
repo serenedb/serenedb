@@ -1,0 +1,21 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test CREATE INDEX on a lot of duplicate values with a persistent DB
+
+statement ok
+CREATE TABLE t AS SELECT now() AS d FROM generate_series(1, 218165);
+
+statement ok
+CREATE INDEX i ON t(d);
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;

@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ATTACH of a database with all types
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+CREATE TABLE db1.all_types AS SELECT * FROM test_all_types();
+
+# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet
+# (https://github.com/serenedb/serenedb/issues/2960), so the records read that column as text
+query rowsort all_types
+SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM test_all_types()
+----
+
+# as above
+query rowsort all_types
+SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM db1.all_types
+----
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# as above
+query rowsort all_types
+SELECT * REPLACE (bignum::VARCHAR AS bignum) FROM db1.all_types
+----

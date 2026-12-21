@@ -31,8 +31,8 @@
 #include <cstdint>
 #include <cstring>
 #include <deque>
-#include <duckdb/common/file_system.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
 #include <map>
 #include <span>
 #include <string>
@@ -417,7 +417,7 @@ int Main(int argc, char** argv) {
   }
   if (Inputs().empty()) {
     absl::FPrintF(stderr,
-                  "usage: serenedb-bench-micro read_once_codecs "
+                  "usage: serenedb bench-micro read_once_codecs "
                   "--blobs=<measure.py blobs dir> [--blobs=...] "
                   "[benchmark flags]\n");
     return 1;

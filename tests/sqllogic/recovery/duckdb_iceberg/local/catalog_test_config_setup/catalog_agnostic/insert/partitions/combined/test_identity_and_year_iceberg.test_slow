@@ -1,0 +1,77 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.test_identity_and_year;
+
+# Combine identity transform on one column with year transform on another
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_identity_and_year (id int, category varchar, ts TIMESTAMP)
+PARTITIONED BY (category, year(ts));
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_identity_and_year
+select range,
+       case range % 2 when 0 then 'even' else 'odd' end,
+       make_timestamp(2018 + (range % 4), 6, 15, 12, 0, 0)
+from range(40);
+
+statement ok
+create table local_combined as
+select range as id,
+       case range % 2 when 0 then 'even' else 'odd' end as category,
+       make_timestamp(2018 + (range % 4), 6, 15, 12, 0, 0) as ts
+from range(40);
+
+query nosort expected_result
+select * from local_combined order by id;
+----
+
+query nosort expected_result
+select * from my_datalake.default_${__DATABASE__}.test_identity_and_year order by id;
+----
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_identity_and_year;
+----
+40
+
+# Filter on identity partition column
+query
+select count(*) from my_datalake.default_${__DATABASE__}.test_identity_and_year where category = 'even';
+----
+20
+
+query nosort local_result
+select * from local_combined where category = 'even' and ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP order by id;
+----
+
+statement ok
+call enable_logging(level='debug');
+
+# Filter on both partition columns
+query nosort local_result
+select * from my_datalake.default_${__DATABASE__}.test_identity_and_year where category = 'even' and ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP order by id;
+----
+
+# 3 files should be skipped
+query
+select count(*) from sdb_logs() where type ilike '%iceberg%' and message like '%skipped%data_file%';
+----
+3

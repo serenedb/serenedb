@@ -1,0 +1,10 @@
+show-column-names false
+
+control substitution on
+
+# description: Test correct reading of stats for timetz columns
+
+query
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/timetz_4byte_stats.parquet' order by 1;
+----
+00:00:00+00	00:00:00+00

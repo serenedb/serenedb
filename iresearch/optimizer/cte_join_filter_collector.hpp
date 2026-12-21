@@ -1,0 +1,46 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/optimizer/cte_join_filter_collector.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/enums/expression_type.hpp"
+#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/planner/column_binding.hpp"
+
+namespace duckdb {
+
+class LogicalOperator;
+class LogicalCTERef;
+
+struct CTEJoinFilter {
+	TableIndex source;
+	TableIndex target;
+	TableIndex target_scan;
+	std::vector<ProjectionIndex> source_columns;
+	std::vector<ProjectionIndex> target_columns;
+	std::vector<ExpressionType> comparisons;
+};
+
+class CTEJoinFilterCollector {
+public:
+	static std::vector<CTEJoinFilter> Collect(LogicalOperator &op, const irs::containers::NodeHashMap<TableIndex, TableIndex> &targets);
+
+private:
+	explicit CTEJoinFilterCollector(const irs::containers::NodeHashMap<TableIndex, TableIndex> &targets);
+	void VisitOperator(LogicalOperator &op);
+	void PushFilter(LogicalOperator &op, const LogicalCTERef &source, const std::vector<ColumnBinding> &source_keys,
+	                std::vector<ColumnBinding> target_keys, const std::vector<ExpressionType> &comparisons);
+	void AddFilter(const LogicalCTERef &source, const LogicalCTERef &target, const std::vector<ColumnBinding> &source_keys,
+	               const std::vector<ColumnBinding> &target_keys, const std::vector<ExpressionType> &comparisons);
+
+private:
+	const irs::containers::NodeHashMap<TableIndex, TableIndex> &join_targets;
+	std::vector<CTEJoinFilter> join_filters;
+};
+
+} // namespace duckdb

@@ -21,9 +21,9 @@
 #include <benchmark/benchmark.h>
 #include <faiss/utils/distances.h>
 
-#include <core_functions/array_kernels.hpp>
 #include <cstdint>
-#include <duckdb/common/serializer/memory_stream.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <iresearch/formats/ivf/quantizer.hpp>
 #include <limits>
 #include <memory>

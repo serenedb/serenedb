@@ -20,8 +20,8 @@
 
 #include "iresearch/utils/parallel_for.hpp"
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/database.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/database.hpp>
 
 namespace irs {
 

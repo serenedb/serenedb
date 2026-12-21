@@ -1,0 +1,67 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test loading a table with deletes and then performing an operation
+
+# load the DB from disk
+statement ok
+CREATE TABLE integers AS SELECT * FROM generate_series(0,599999) t(i);
+
+statement count 300000
+DELETE FROM integers WHERE i%2=0
+
+# LOAD -> ALTER
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+ALTER TABLE integers ADD COLUMN k INTEGER
+
+query
+SELECT COUNT(*), COUNT(i), COUNT(k) FROM integers
+----
+300000	300000	0
+
+# LOAD -> UPDATE
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+UPDATE integers SET k=i+1
+
+query
+SELECT COUNT(*), COUNT(i), COUNT(k), SUM(k) - SUM(i) FROM integers
+----
+300000	300000	300000	300000
+
+# LOAD -> DELETE MORE
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement count 100000
+DELETE FROM integers WHERE i%3=0
+
+query
+SELECT COUNT(*), COUNT(i), COUNT(k), SUM(k) - SUM(i) FROM integers
+----
+200000	200000	200000	200000

@@ -25,10 +25,10 @@
 #include <iresearch/analysis/text/words/ascii.hpp>
 #include <iresearch/analysis/text_tokenizer.hpp>
 #include <iresearch/analysis/token_batch.hpp>
+#include <iresearch/icu/text/text_break_iterator.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/utf8_character_tables.hpp>
 #include <memory>
-#include <text_break_iterator.hpp>
 #include <vector>
 
 #include "gtest/gtest.h"
@@ -1071,7 +1071,7 @@ TEST(sentence_tokenizer_test, native_fills_match_pull) {
         }
       };
       tests::FnTokenSink sink{irs::TokenLayout::TermsPosOffs, check};
-      ASSERT_TRUE(stream->Fill(tests::ToStringT(value), irs::doc_limits::min(),
+      ASSERT_TRUE(stream->Fill(tests::ToStringT(value), irs::doc_limits::kMin,
                                sink.writer, {sink.layout}));
       sink.writer.Finish();
       ASSERT_EQ(1, flushes);

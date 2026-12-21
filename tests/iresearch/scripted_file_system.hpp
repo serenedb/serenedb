@@ -25,8 +25,8 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/memory_mapped_file.hpp>
 #include <functional>
+#include <iresearch/common/memory_mapped_file.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/string.hpp>
@@ -149,15 +149,16 @@ class ScriptedFileSystem final : public HookFileSystem {
  public:
   using HookFileSystem::HookFileSystem;
 
-  duckdb::shared_ptr<duckdb::InputFile> OpenBlockFile(
-    const std::string& /*path*/) final {
+  std::shared_ptr<duckdb::InputFile> OpenBlockFile(
+    const std::string& /*path*/,
+    duckdb::optional_ptr<const duckdb::WrittenFile> /*written*/) final {
     return nullptr;
   }
-  duckdb::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
+  std::unique_ptr<duckdb::MemoryMappedFile> MemoryMapFile(
     const duckdb::OpenFileInfo& path, duckdb::FileOpenFlags /*flags*/,
     const duckdb::MMapOptions& /*options*/,
     duckdb::optional_ptr<duckdb::FileOpener> /*opener*/) final {
-    auto mapping = duckdb::make_uniq<ScriptedMapping>(
+    auto mapping = std::make_unique<ScriptedMapping>(
       irs::ReadWhole<irs::bstring>(duckdb::QueryContext{}, *this, path.path));
     mapped = mapping.get();
     return mapping;

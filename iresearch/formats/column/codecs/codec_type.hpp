@@ -24,7 +24,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/enums/compression_type.hpp>
+#include <iresearch/common/enums/compression_type.hpp>
 #include <magic_enum/magic_enum.hpp>
 #include <utility>
 

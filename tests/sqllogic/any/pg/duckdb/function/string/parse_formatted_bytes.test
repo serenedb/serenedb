@@ -1,0 +1,38 @@
+# description: Test the parse_formatted_bytes function
+
+# Missing number cases
+# PostgreSQL has no parse_formatted_bytes; serened words this error as DuckDB does
+statement error
+SELECT parse_formatted_bytes('null');
+----
+<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Memory must have a number \(e\.g\. 1GB\)).*
+
+
+# as above
+statement error
+SELECT parse_formatted_bytes('none');
+----
+<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Memory must have a number \(e\.g\. 1GB\)).*
+
+
+# not a number
+# as above
+statement error
+SELECT parse_formatted_bytes('1.5.3 GB');
+----
+<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Invalid memory limit: '1\.5\.3').*
+
+
+# as above
+statement error
+SELECT parse_formatted_bytes('inf GiB');
+----
+<REGEX>:.*(function parse_formatted_bytes\(unknown\) does not exist|Memory must have a number \(e\.g\. 1GB\)).*
+
+
+# the memory_limit setting shares the same parser
+# PostgreSQL has no memory_limit; serened words this error as DuckDB does
+statement error
+SET memory_limit='17179869184GiB';
+----
+<REGEX>:.*(unrecognized configuration parameter "memory_limit"|Memory value out of range: value is too large).*

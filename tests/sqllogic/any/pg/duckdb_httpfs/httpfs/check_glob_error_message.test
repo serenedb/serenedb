@@ -1,0 +1,4 @@
+# description: check error message consistency between curl and httplib
+
+statement error
+FROM 's3://coiled-datasets/timeseries/20-years/parquet/1*.parquet'

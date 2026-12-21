@@ -30,10 +30,11 @@
 #include <array>
 #include <system_error>
 
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/formats/column/segment_norms.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/posting/writer.hpp"
+#include "iresearch/index/segment_meta.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -45,6 +46,7 @@ struct SegmentFileKind {
 };
 
 constexpr std::array kSegmentFileKinds{
+  SegmentFileKind{kSegFile, kSegExt},
   SegmentFileKind{kColFile, kFormatExt},
   SegmentFileKind{kIdxFile, kIdxFormatExt},
   SegmentFileKind{kDocFile, PostingsWriter::kDocExt},
@@ -66,8 +68,8 @@ static_assert([] {
 
 uint64_t SegmentBytes(const SegmentFileSizes& files) noexcept {
   uint64_t bytes = 0;
-  for (const auto& file : files) {
-    bytes += file.file;
+  for (const auto size : files) {
+    bytes += size;
   }
   return bytes;
 }
@@ -84,13 +86,10 @@ std::vector<std::string> SegmentFileNames(std::string_view segment,
 }
 
 std::vector<std::string> SegmentFileNames(const SegmentFiles& files) {
-  const auto columns = FileName(files.columns);
-  const auto index = FileName(files.index);
   std::vector<std::string> names;
   for (const auto& [kind, ext] : kSegmentFileKinds) {
     if ((files.kinds & kind) != 0) {
-      names.push_back(
-        FileName((kind & kColumnFiles) != 0 ? columns : index, ext));
+      names.push_back(FileName(FileName(files.Id(kind)), ext));
     }
   }
   return names;

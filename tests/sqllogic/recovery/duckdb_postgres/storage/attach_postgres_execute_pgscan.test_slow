@@ -1,0 +1,72 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test attaching postgres execute
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE IF EXISTS my_unlogged_table')
+
+statement ok
+CALL postgres_execute('s', 'CREATE UNLOGGED TABLE public.my_unlogged_table(i INTEGER)')
+
+statement ok
+INSERT INTO s.my_unlogged_table VALUES(42)
+
+query
+FROM s.my_unlogged_table
+----
+42
+
+statement error already exists
+CALL postgres_execute('s', 'CREATE TABLE public.my_unlogged_table(i INTEGER)')
+
+# row count
+
+query
+FROM postgres_execute('s', 'DROP TABLE IF EXISTS query_dml_test')
+----
+-1
+
+query
+FROM postgres_execute('s', 'CREATE TABLE query_dml_test(col1 INT)')
+----
+-1
+
+query
+FROM postgres_execute('s', 'INSERT INTO query_dml_test values(41), (42)')
+----
+2
+
+query
+FROM postgres_execute('s', 'UPDATE query_dml_test SET col1 = 43')
+----
+2
+
+query
+FROM postgres_execute('s', 'UPDATE query_dml_test SET col1 = 44 WHERE 1 < 0')
+----
+0
+
+query
+SELECT column_name, column_type FROM (
+  DESCRIBE FROM postgres_execute('s', 'UPDATE query_dml_test SET col1 = 44 WHERE 1 < 0')
+)
+----
+rowcount	BIGINT
+
+statement ok
+CALL postgres_execute('s', 'DROP TABLE query_dml_test')

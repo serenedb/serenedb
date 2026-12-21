@@ -1,0 +1,45 @@
+show-column-names false
+
+# description: Test scalar ANY/ALL queries
+
+# scalar ANY
+query
+SELECT 1 = ANY(SELECT 1)
+----
+t
+
+query
+SELECT 1 = ANY(SELECT NULL)
+----
+NULL
+
+query
+SELECT 1 = ANY(SELECT 2)
+----
+f
+
+query
+SELECT NULL = ANY(SELECT 2)
+----
+NULL
+
+# scalar ALL
+query
+SELECT 1 = ALL(SELECT 1)
+----
+t
+
+query
+SELECT 1 = ALL(SELECT NULL)
+----
+NULL
+
+query
+SELECT 1 = ALL(SELECT 2)
+----
+f
+
+query
+SELECT NULL = ALL(SELECT 2)
+----
+NULL

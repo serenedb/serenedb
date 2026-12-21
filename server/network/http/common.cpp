@@ -20,7 +20,7 @@
 
 #include "network/http/common.h"
 
-#include <iresearch/utils/string_utils.hpp>
+#include <cstring>
 
 namespace sdb::network::http {
 
@@ -53,16 +53,13 @@ std::string SqlIdentifier(std::string_view name) {
 }
 
 std::string FlattenBody(const message::SequenceView& body, size_t padding) {
-  size_t size = 0;
-  for (const auto buffer : body) {
-    size += buffer.size();
-  }
+  const size_t length = body.Size();
   std::string out;
-  out.reserve(size + padding);
-  for (const auto buffer : body) {
-    out.append(reinterpret_cast<const char*>(buffer.data()), buffer.size());
-  }
-  irs::utils::StrAppend(out, padding);
+  out.resize_and_overwrite(length + padding, [&](char* data, size_t size) {
+    body.CopyTo(reinterpret_cast<uint8_t*>(data));
+    std::memset(data + length, 0, padding);
+    return size;
+  });
   return out;
 }
 

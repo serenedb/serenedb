@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
 #include <iresearch/search/explain/explanation.hpp>
 #include <span>
 

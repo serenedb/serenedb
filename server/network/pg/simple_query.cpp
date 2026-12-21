@@ -20,8 +20,8 @@
 
 #include "network/pg/simple_query.h"
 
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/main/parse_iterator.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/main/parse_iterator.hpp>
 #include <utility>
 
 #include "network/pg/protocol_state.h"

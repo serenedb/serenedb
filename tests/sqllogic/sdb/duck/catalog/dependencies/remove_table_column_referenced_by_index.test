@@ -1,0 +1,11 @@
+show-column-names false
+
+statement ok
+create table tbl(a varchar, b integer);
+
+statement ok
+create index idx on tbl(a);
+
+# serened's DROP COLUMN drops the indexes on the column, as PostgreSQL's does
+statement ok
+alter table tbl drop column a;

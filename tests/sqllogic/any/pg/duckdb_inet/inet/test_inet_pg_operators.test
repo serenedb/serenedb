@@ -1,0 +1,49 @@
+# description: PostgreSQL inet operators <<, >>, &&, ~, & and |
+
+query
+SELECT '10.1.0.0/16'::INET << '10.0.0.0/8'::INET, '10.0.0.0/8'::INET << '10.0.0.0/8'::INET, '10.1.2.3/24'::INET << '10.1.2.0/24'::INET, '10.1.2.3/25'::INET << '10.1.2.3/24'::INET, '10.0.0.0/8'::INET << '10.1.0.0/16'::INET, '10.0.0.0/8'::INET << '::/0'::INET
+----
+?column?	?column?	?column?	?column?	?column?	?column?
+t	f	f	t	f	f
+
+query
+SELECT '10.0.0.0/8'::INET >> '10.1.0.0/16'::INET, '10.0.0.0/8'::INET >> '10.0.0.0/8'::INET, '10.1.2.3'::INET >> '10.1.2.3'::INET, '2001::/16'::INET >> '2001:db8::1'::INET
+----
+?column?	?column?	?column?	?column?
+t	f	f	t
+
+query
+SELECT '10.0.0.0/8'::INET && '10.1.0.0/16'::INET, '10.1.0.0/16'::INET && '10.0.0.0/8'::INET, '10.0.0.0/8'::INET && '10.0.0.0/8'::INET, '10.0.0.0/8'::INET && '11.0.0.0/8'::INET, '10.0.0.0/8'::INET && '::/0'::INET
+----
+?column?	?column?	?column?	?column?	?column?
+t	t	t	f	f
+
+query
+SELECT ~ '10.1.2.3/24'::INET, ~ '0.0.0.0/0'::INET, ~ '::1'::INET, ~ '2001:db8::/32'::INET
+----
+?column?	?column?	?column?	?column?
+245.254.253.252/24	255.255.255.255/0	ffff:ffff:ffff:ffff:ffff:ffff:ffff:fffe	dffe:f247:ffff:ffff:ffff:ffff:ffff:ffff/32
+
+query
+SELECT '10.1.2.3/24'::INET & '0.0.255.255/8'::INET, '10.1.2.3/8'::INET | '0.0.0.255/24'::INET, '2001:db8::1/64'::INET & 'ffff::/16'::INET, '2001:db8::/32'::INET | '::ff/128'::INET
+----
+?column?	?column?	?column?	?column?
+0.0.2.3/24	10.1.2.255/24	2001::/64	2001:db8::ff
+
+query
+SELECT NULL::INET << '10.0.0.0/8'::INET, '10.0.0.0/8'::INET && NULL::INET, ~ NULL::INET, NULL::INET & '10.0.0.0/8'::INET
+----
+?column?	?column?	?column?	?column?
+NULL	NULL	NULL	NULL
+
+query
+SELECT '10.0.0.0/8'::CIDR << '0.0.0.0/0'::CIDR, '10.0.0.0/8'::CIDR >> '10.1.2.3'::INET, ~ '10.0.0.0/8'::CIDR
+----
+?column?	?column?	?column?
+t	t	245.255.255.255/8
+
+statement error cannot AND inet values of different sizes
+SELECT '10.1.2.3'::INET & '::1'::INET
+
+statement error cannot OR inet values of different sizes
+SELECT '10.1.2.3'::INET | '::1'::INET

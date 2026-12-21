@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Mix GROUP BY ALL and positional references
+
+statement ok
+create table integers(c1 int, c2 int);
+
+statement error term out of range
+SELECT c1, c2, NULL FROM integers ORDER BY #10

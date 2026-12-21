@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Ensure ORDER BY ... NULLS FIRST LIMIT uses TopN path
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE topn_nulls(v INTEGER)
+
+statement ok
+INSERT INTO topn_nulls
+SELECT CASE WHEN i % 3 = 0 THEN NULL ELSE i END
+FROM range(12) tbl(i)
+
+statement ok
+PRAGMA explain_output='OPTIMIZED_ONLY'
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT v FROM topn_nulls ORDER BY v NULLS FIRST LIMIT 6;
+----
+logical_opt	<REGEX>:.*TOP_N.*optional:.*v IS NULL.*
+
+query
+SELECT v FROM topn_nulls ORDER BY v NULLS FIRST LIMIT 6;
+----
+NULL
+NULL
+NULL
+NULL
+1
+2

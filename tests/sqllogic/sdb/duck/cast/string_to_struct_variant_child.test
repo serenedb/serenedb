@@ -1,0 +1,68 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A string-to-struct cast whose child is a shredded VARIANT must not flip the child's vector type
+
+# the constant path used to set the result type directly, which propagated into the VARIANT child's
+# shredded buffer and raised an INTERNAL error
+
+# serened sends a VARIANT as JSON text, as its VARIANT docs show, so a string in it prints quoted
+query
+SELECT '{"v":"hello"}'::STRUCT(v VARIANT);
+----
+("""hello""")
+
+# as above: the cast reads 42 as a string
+query
+SELECT '{"v":42}'::STRUCT(v VARIANT);
+----
+("""42""")
+
+# as above
+query
+SELECT '{"a":"x","b":"y"}'::STRUCT(a VARIANT, b VARIANT);
+----
+("""x""","""y""")
+
+query
+SELECT '{"v":null}'::STRUCT(v VARIANT);
+----
+()
+
+query
+SELECT NULL::VARCHAR::STRUCT(v VARIANT);
+----
+NULL
+
+# a nested struct with a VARIANT leaf
+
+# as above
+query
+SELECT '{"s":{"v":"deep"}}'::STRUCT(s STRUCT(v VARIANT));
+----
+("(""""""deep"""""")")
+
+# the non-constant path, several rows through a table
+
+statement ok
+CREATE TABLE s(x VARCHAR);
+
+statement ok
+INSERT INTO s VALUES ('{"v":"one"}'), ('{"v":"two"}'), (NULL), ('{"v":"three"}');
+
+# as above
+query rowsort
+SELECT x::STRUCT(v VARIANT) FROM s;
+----
+("""one""")
+("""three""")
+("""two""")
+NULL
+
+# a struct with a VARIANT child alongside an ordinary child
+
+# as above
+query
+SELECT '{"v":"a","n":"1"}'::STRUCT(v VARIANT, n INTEGER);
+----
+("""a""",1)

@@ -32,7 +32,7 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <duckdb/formats/block_codecs.hpp>
+#include <iresearch/formats/block_codecs.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>

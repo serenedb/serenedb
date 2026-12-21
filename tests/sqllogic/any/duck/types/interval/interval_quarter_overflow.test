@@ -1,0 +1,7 @@
+query
+SELECT TRY_CAST('1.5 quarters' AS INTERVAL) AS fraction, TRY_CAST('715827883 quarters' AS INTERVAL) AS quarters,
+       TRY_CAST('715827882.9 quarters' AS INTERVAL) AS fraction_months,
+       TRY_CAST('2147483647 days 0.5 quarters' AS INTERVAL) AS fraction_days;
+----
+fraction	quarters	fraction_months	fraction_days
+4 mons 15 days	NULL	NULL	NULL

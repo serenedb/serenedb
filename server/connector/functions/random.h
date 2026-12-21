@@ -21,10 +21,10 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/common/random_engine.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
+#include <iresearch/common/random_engine.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 
 namespace sdb::connector {
 
@@ -34,12 +34,12 @@ struct RandomState final : duckdb::FunctionLocalState {
   duckdb::RandomEngine random;
 };
 
-inline duckdb::unique_ptr<duckdb::FunctionLocalState> InitRandomState(
+inline std::unique_ptr<duckdb::FunctionLocalState> InitRandomState(
   duckdb::ExpressionState& state, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
   auto& random = duckdb::RandomEngine::Get(state.GetContext());
-  duckdb::lock_guard<duckdb::mutex> guard{random.lock};
-  return duckdb::make_uniq<RandomState>(random.NextRandomInteger64());
+  absl::MutexLock guard{random.lock};
+  return std::make_unique<RandomState>(random.NextRandomInteger64());
 }
 
 }  // namespace sdb::connector

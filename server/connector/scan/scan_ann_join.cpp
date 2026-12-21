@@ -24,17 +24,17 @@
 
 #include <algorithm>
 #include <deque>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/constant_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
 #include <functional>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/constant_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/formats/ivf/ivf_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/search/ann/batch.hpp>
 #include <iresearch/search/ann/family.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
@@ -42,6 +42,7 @@
 #include <iresearch/search/filters/vector_similarity_filter.hpp>
 #include <iresearch/search/scorers/vector_similarity_scorer.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
+#include <iresearch/utils/down_cast.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -63,8 +64,8 @@ struct AnnJoinGlobalState final : duckdb::GlobalTableFunctionState {
   uint32_t batch_rows = 0;
   bool rescore = false;
   bool left_join = false;
-  duckdb::vector<duckdb::ColumnIndex> columns;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> outputs;
+  std::vector<duckdb::ColumnIndex> columns;
+  std::vector<std::unique_ptr<duckdb::Expression>> outputs;
 
   duckdb::idx_t MaxThreads() const final { return scan.workers; }
 };
@@ -120,7 +121,7 @@ struct AnnJoinLocalState final : RankedLocalState {
 
 void Renumber(duckdb::Expression& expr, const AnnJoinBindData& join,
               std::vector<duckdb::idx_t>& kept,
-              duckdb::vector<duckdb::ColumnIndex>& columns) {
+              std::vector<duckdb::ColumnIndex>& columns) {
   if (expr.GetExpressionClass() == duckdb::ExpressionClass::BOUND_REF) {
     auto& index = expr.Cast<duckdb::BoundReferenceExpression>().IndexMutable();
     if (kept[index] == duckdb::DConstants::INVALID_INDEX) {
@@ -135,17 +136,18 @@ void Renumber(duckdb::Expression& expr, const AnnJoinBindData& join,
     [&](duckdb::Expression& child) { Renumber(child, join, kept, columns); });
 }
 
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
+std::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
   const auto& join = input.bind_data->Cast<AnnJoinBindData>();
   const auto& bind = *join.scan;
-  auto state = duckdb::make_uniq<AnnJoinGlobalState>();
+  auto state = std::make_unique<AnnJoinGlobalState>();
   std::vector<duckdb::idx_t> kept(join.columns.size(),
                                   duckdb::DConstants::INVALID_INDEX);
   kept.back() = 0;
   state->columns.push_back(join.columns.back());
   const auto count = input.projection_ids.empty() ? input.column_ids.size()
                                                   : input.projection_ids.size();
+  state->outputs.reserve(count);
   for (duckdb::idx_t c = 0; c < count; ++c) {
     const auto id =
       input
@@ -201,11 +203,11 @@ duckdb::unique_ptr<duckdb::GlobalTableFunctionState> AnnJoinInitGlobal(
   return state;
 }
 
-duckdb::unique_ptr<duckdb::LocalTableFunctionState> AnnJoinInitLocal(
+std::unique_ptr<duckdb::LocalTableFunctionState> AnnJoinInitLocal(
   duckdb::ExecutionContext& context, duckdb::TableFunctionInitInput&,
   duckdb::GlobalTableFunctionState* global_state) {
   const auto& g = global_state->Cast<AnnJoinGlobalState>();
-  auto state = duckdb::make_uniq<AnnJoinLocalState>(context.client);
+  auto state = std::make_unique<AnnJoinLocalState>(context.client);
   state->batch.Initialize(context.client, g.scan.projected_types);
   state->rows_chunk.InitializeEmpty(g.scan.projected_types);
   for (const auto& output : g.outputs) {
@@ -262,7 +264,7 @@ void PrepareQueries(const AnnJoinGlobalState& g, AnnJoinLocalState& l,
   const auto d = g.vs.dims;
   auto& arrays = input.data[0];
   const auto& valid = duckdb::FlatVector::Validity(arrays);
-  auto& child = duckdb::ArrayVector::GetEntry(arrays);
+  const auto& child = duckdb::ArrayVector::GetChild(arrays);
   const auto& child_valid = duckdb::FlatVector::Validity(child);
   const auto* data = duckdb::FlatVector::GetData<float>(child);
   l.vectors.clear();
@@ -402,7 +404,7 @@ irs::detail::RawVectorReader* Rescorer(const AnnJoinGlobalState& g,
     if (!column) {
       return nullptr;
     }
-    const auto& columns = sub.Base().Columns();
+    const auto& columns = sub.Base().Reader();
     if (!g.vs.maxsim) {
       reader = std::make_unique<irs::detail::RawVectorReader>(*column, columns,
                                                               g.vs.dims);
@@ -551,7 +553,7 @@ void KeepTop(std::vector<irs::ScoreDoc>& pool, uint32_t k, irs::score_t floor) {
   std::erase_if(pool,
                 [&](const irs::ScoreDoc& hit) { return !(hit.score > floor); });
   if (pool.size() > k) {
-    std::nth_element(pool.begin(), pool.begin() + k, pool.end(), BetterScore{});
+    absl::c_nth_element(pool, pool.begin() + k, BetterScore{});
     pool.resize(k);
   }
   absl::c_sort(pool, BetterScore{});
@@ -574,7 +576,7 @@ void FetchAnswer(duckdb::ClientContext& ctx, AnnJoinGlobalState& g,
                   return AddressOf(a) == AddressOf(b);
                 }),
     l.unique.end());
-  l.answer_chunk = duckdb::make_uniq<duckdb::DataChunk>();
+  l.answer_chunk = std::make_unique<duckdb::DataChunk>();
   l.answer_chunk->Initialize(ctx, g.scan.projected_types,
                              std::max<size_t>(1, l.unique.size()));
   l.row_hits.clear();
@@ -700,7 +702,7 @@ void EmitRows(AnnJoinGlobalState& g, AnnJoinLocalState& l,
         l.rows_chunk.data[c].Slice(l.answer_chunk->data[c], sel, n);
       }
     }
-    l.rows_chunk.SetCardinality(n);
+    l.rows_chunk.SetChildCardinality(n);
     l.executor.SetChunk(&l.rows_chunk);
   }
   duckdb::idx_t expr = 0;
@@ -729,16 +731,13 @@ duckdb::OperatorResultType AnnJoinFunction(duckdb::ExecutionContext& context,
   auto& l = data.local_state->Cast<AnnJoinLocalState>();
   if (l.next_row == 0 && l.emitted == l.answer.size()) {
     auto& queries = input.data[0];
-    queries.Flatten(input.size());
-    auto count = input.size();
+    queries.Flatten();
+    auto& arrays =
+      g.vs.maxsim ? duckdb::ListVector::GetChildMutable(queries) : queries;
     if (g.vs.maxsim) {
-      count = duckdb::ListVector::GetListSize(queries);
-      auto& arrays = duckdb::ListVector::GetChildMutable(queries);
-      arrays.Flatten(count);
-      duckdb::ArrayVector::GetChildMutable(arrays).Flatten(count * g.vs.dims);
-    } else {
-      duckdb::ArrayVector::GetEntry(queries).Flatten(count * g.vs.dims);
+      arrays.Flatten();
     }
+    duckdb::ArrayVector::GetChildMutable(arrays).Flatten();
   }
   while (l.emitted == l.answer.size()) {
     if (l.next_row >= input.size()) {
@@ -770,11 +769,11 @@ duckdb::InsertionOrderPreservingMap<duckdb::ExplainValue> AnnJoinToStringValue(
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::FunctionData> AnnJoinBindData::Copy() const {
-  auto copy = duckdb::make_uniq<AnnJoinBindData>();
-  copy->scan =
-    duckdb::unique_ptr_cast<duckdb::FunctionData, ScanBindData>(scan->Copy());
+std::unique_ptr<duckdb::FunctionData> AnnJoinBindData::Copy() const {
+  auto copy = std::make_unique<AnnJoinBindData>();
+  copy->scan = irs::utils::downCast<ScanBindData>(scan->Copy());
   copy->columns = columns;
+  copy->outputs.reserve(outputs.size());
   for (const auto& output : outputs) {
     copy->outputs.push_back(output->Copy());
   }

@@ -22,12 +22,12 @@
 
 #include <algorithm>
 #include <cstring>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/enums/scan_vector_type.hpp>
-#include <duckdb/common/helper.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/enums/scan_vector_type.hpp>
+#include <iresearch/common/helper.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <memory>
 #include <span>
 #include <string_view>

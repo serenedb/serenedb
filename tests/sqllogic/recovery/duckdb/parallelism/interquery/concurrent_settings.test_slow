@@ -1,0 +1,44 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test concurrent modification of settings
+
+statement ok
+CREATE TABLE integers(i INTEGER)
+
+statement ok
+INSERT INTO integers SELECT 1 FROM range(3);
+
+concurrentloop threadid 0 3
+
+loop x 0 100
+
+foreach order_type asc desc
+
+onlyif threadid=0
+statement ok
+SET GLOBAL default_order='${order_type}'
+
+endloop
+
+foreach null_order_type asc desc
+
+onlyif threadid=1
+statement ok
+SET GLOBAL default_order='${null_order_type}'
+
+endloop
+
+onlyif threadid>1
+query
+FROM integers ORDER BY i
+----
+1
+1
+1
+
+endloop
+
+endloop

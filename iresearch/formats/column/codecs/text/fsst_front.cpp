@@ -26,10 +26,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/string_vector.hpp>
-#include <duckdb/common/vector/vector_writer.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -100,7 +100,8 @@ struct Fsst12 {
   static bool Import(Imported& imported, std::string_view table,
                      const ColumnSegment& segment, bool shared) {
     auto* slot = shared ? segment.shared_state : nullptr;
-    if (slot && slot->decoded && slot->file_id == segment.cache_slot.file_id &&
+    if (slot && slot->decoded &&
+        slot->cache_id == segment.cache_slot.cache_id &&
         slot->offset == segment.shared_offset &&
         slot->size == segment.shared_size) {
       const auto& held = utils::downCast<const ImportedTable>(*slot->decoded);
@@ -116,7 +117,7 @@ struct Fsst12 {
     imported = Imported{fresh, &fresh->decoder};
     if (slot) {
       *slot = {
-        .file_id = segment.cache_slot.file_id,
+        .cache_id = segment.cache_slot.cache_id,
         .offset = segment.shared_offset,
         .size = segment.shared_size,
         .decoded = std::move(fresh),
@@ -440,6 +441,20 @@ struct Scan {
                         : (end - m.first_entry) / kChainRestart;
     for (auto k = g; k < done; ++k) {
       group_decoded[groups.Base(f) + k] = 1;
+    }
+  }
+
+  template<typename Frames>
+  void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
+    const auto& m = s.frames[f];
+    const auto chain = WalkChain(
+      decoder, s.Data(), s.length_reader, lcps, FrameStart(m), s.FrameEnd(f),
+      CompEnd(m), out, m.raw_len, [&](uint32_t, std::string_view v) {
+        *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
+      });
+    if (chain.written != m.raw_len || chain.enc_off != CompEnd(m))
+      [[unlikely]] {
+      ThrowCorrupted("text", "frame is inconsistent");
     }
   }
 

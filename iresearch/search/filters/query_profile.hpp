@@ -24,7 +24,7 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/time_point.hpp>
+#include <iresearch/common/time_point.hpp>
 #include <list>
 #include <memory>
 #include <random>
@@ -200,7 +200,7 @@ class QueryProfile {
       return node;
     }
     auto& slot = Plan(id, typeid(*node));
-    return memory::make_managed<Wrapper>(std::move(node), slot);
+    return std::make_unique<Wrapper>(std::move(node), slot);
   }
 
   lead::Node::ptr Wrap(lead::Node::ptr node, uint32_t id);

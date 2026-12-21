@@ -22,8 +22,8 @@
 
 #include <atomic>
 #include <cstdint>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/execution/row_id_deduplicator.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/execution/row_id_deduplicator.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>

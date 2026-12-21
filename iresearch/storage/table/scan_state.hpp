@@ -1,0 +1,45 @@
+//===----------------------------------------------------------------------===//
+//                         DuckDB
+//
+// duckdb/storage/table/scan_state.hpp
+//
+//
+//===----------------------------------------------------------------------===//
+
+#pragma once
+
+#include "iresearch/common/common.hpp"
+#include "iresearch/common/random_engine.hpp"
+#include "iresearch/common/types/selection_vector.hpp"
+#include "iresearch/parser/parsed_data/sample_options.hpp"
+
+namespace duckdb {
+
+struct ScanSamplingInfo {
+	//! Whether or not to do a system sample during scanning
+	bool do_system_sample = false;
+	//! The sampling rate to use (for percentage-based sampling)
+	double sample_rate;
+	//! The seeded phase used for row-count based systematic sampling
+	double sample_phase = 0;
+	//! Whether the sampling is row-count based or percentage-based
+	bool is_percentage = false;
+	//! Target number of rows to sample (for row-count based sampling)
+	idx_t target_sample_rows = 0;
+	idx_t first_row = 0;
+
+	//! The sampling of a TABLESAMPLE pushed into a scan that reads about estimated_row_count rows
+	static ScanSamplingInfo FromOptions(const SampleOptions &options, idx_t estimated_row_count);
+	void SetRowCount(idx_t row_count);
+	//! Whether a percentage-based sample keeps the next vector
+	bool KeepsVector(RandomEngine &random) const {
+		return random.NextRandom() <= sample_rate;
+	}
+	//! Whether a row-count based sample keeps the row at row_idx; a rate of 1 keeps every row, which callers skip
+	bool KeepsRow(idx_t row_idx) const;
+	bool KeepsAnyRow(idx_t start_row, idx_t count) const;
+	//! Select the rows a row-count based sample keeps of the count rows from start_row on - returns how many
+	idx_t SelectRows(idx_t start_row, idx_t count, SelectionVector &sel) const;
+};
+
+} // namespace duckdb

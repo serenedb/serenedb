@@ -23,21 +23,22 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/operator/comparison_operators.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
-#include <duckdb/common/vector_operations/vector_operations.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
-#include <duckdb/storage/statistics/string_stats.hpp>
-#include <duckdb/storage/table/column_segment.hpp>
+#include <iresearch/common/operator/comparison_operators.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/string_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
+#include <iresearch/common/vector_operations/vector_operations.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
+#include <iresearch/storage/statistics/string_stats.hpp>
 #include <optional>
 #include <utility>
 
 #include "iresearch/formats/column/codecs/registry.hpp"
+#include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
@@ -228,15 +229,15 @@ void HotChunkStats::MergeDistinct(DistinctStats mode, const WriteChunk& chunk,
 
 std::unique_ptr<ColumnReader> HotColumnReader::Make(
   duckdb::DatabaseInstance& db, StagedColumn&& column, HotChunkStats* stats) {
-  duckdb::shared_ptr<duckdb::DistinctStatistics> distinct;
+  std::unique_ptr<duckdb::DistinctStatistics> distinct;
   if (stats && column.distinct != DistinctStats::None) {
-    distinct = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    distinct = std::make_unique<duckdb::DistinctStatistics>();
     for (const auto& chunk : column.chunks) {
       stats->MergeDistinct(column.distinct, chunk, *distinct);
     }
   }
   auto reader = Build(db, std::move(column), stats);
-  reader->_distinct = std::move(distinct);
+  reader->AdoptDistinct(std::move(distinct));
   return reader;
 }
 
@@ -254,6 +255,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   const auto flush = [&] {
     if (pending) {
       duckdb::FlatVector::SetSize(pending->data, pending->count);
+      CertifyPayloads(pending->data);
       column.chunks.push_back(std::move(*pending));
       pending.reset();
     }
@@ -270,7 +272,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       const auto take = static_cast<duckdb::idx_t>(
         std::min<uint64_t>(rows, capacity - chunk.count));
       if (source) {
-        duckdb::ImmutableStrings::Copy(*source, chunk.data, from + take, from,
+        duckdb::VectorOperations::Copy(*source, chunk.data, from + take, from,
                                        chunk.count);
       } else {
         for (duckdb::idx_t i = 0; i < take; ++i) {
@@ -286,10 +288,10 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
       }
     }
   };
-  duckdb::shared_ptr<duckdb::DistinctStatistics> merged;
+  std::unique_ptr<duckdb::DistinctStatistics> merged;
   duckdb::Vector hashes{duckdb::LogicalType::HASH, nullptr};
   if (distinct != DistinctStats::None) {
-    merged = duckdb::make_shared_ptr<duckdb::DistinctStatistics>();
+    merged = std::make_unique<duckdb::DistinctStatistics>();
   }
   for (const auto& part : parts) {
     if (!part.column) {
@@ -350,7 +352,7 @@ std::unique_ptr<ColumnReader> HotColumnReader::Concat(
   flush();
   SDB_ASSERT(left == 0);
   auto reader = Build(db, std::move(column), &stats);
-  reader->_distinct = std::move(merged);
+  reader->AdoptDistinct(std::move(merged));
   return reader;
 }
 
@@ -409,8 +411,8 @@ HotColumnReader::HotColumnReader(
   field_id id, duckdb::LogicalType type, std::vector<ColumnBlockMeta> blocks,
   std::vector<WriteChunk> chunks,
   std::vector<std::unique_ptr<ColumnReader>> children)
-  : ColumnReader{id, std::move(type), std::move(blocks), nullptr,
-                 std::move(children)},
+  : ColumnReader{id, std::move(type), blocks, nullptr, std::move(children)},
+    _blocks{std::move(blocks)},
     _chunks{std::move(chunks)} {
   _in_memory = true;
   _starts.reserve(_chunks.size() + 1);
@@ -463,12 +465,15 @@ void HotColumnReader::CopyRows(uint64_t row, duckdb::idx_t count,
         duckdb::FlatVector::GetDataMutable<duckdb::string_t>(out) + out_offset);
       const auto& valid = duckdb::FlatVector::Validity(source);
       auto& target = duckdb::FlatVector::ValidityMutable(out);
-      if (!valid.AllValid() || !target.AllValid()) {
+      if (!valid.CannotHaveNull() || !target.CannotHaveNull()) {
         for (duckdb::idx_t i = 0; i < take; ++i) {
           target.Set(out_offset + i, valid.RowIsValid(in_chunk + i));
         }
       }
-      out.AddHeapReference(source);
+      if (const auto& heap = source.GetBufferRef()->GetAuxiliaryData()) {
+        duckdb::StringVector::AddAuxiliaryData(
+          out, duckdb::ImmutableStrings::Reference(heap));
+      }
     } else {
       duckdb::VectorOperations::Copy(source, out, in_chunk + take, in_chunk,
                                      out_offset);

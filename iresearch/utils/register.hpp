@@ -22,13 +22,11 @@
 
 #pragma once
 
-#include <absl/strings/str_cat.h>
-#include <dlfcn.h>
+#include <absl/synchronization/mutex.h>
 
-#include <memory>
+#include <functional>
 #include <mutex>
-#include <string>
-#include <vector>
+#include <utility>
 
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/log.hpp"
@@ -58,15 +56,11 @@ class GenericRegister : public Singleton<RegisterType> {
     return std::make_pair(itr.first->second, itr.second);
   }
 
-  entry_type get(const key_type& key, bool load_library) const {
+  entry_type get(const key_type& key) const {
     const entry_type* entry = lookup(key);
 
     if (entry) {
       return *entry;
-    }
-
-    if (load_library) {
-      return load_entry_from_so(key);
     }
 
     SDB_ERROR(IRESEARCH, "key not found");
@@ -90,53 +84,6 @@ class GenericRegister : public Singleton<RegisterType> {
   using protected_visitor_t =
     std::function<bool(const key_type& key, const entry_type& value)>;
 
-  // Should override this in order to initialize with new library handle
-  virtual bool add_so_handle(void* /* handle */) { return true; }
-
-  // Should override this in order to load entry from shared object
-  virtual entry_type load_entry_from_so(const key_type& key) const {
-    const auto file = key_to_filename(key);
-
-    void* handle = ::dlopen(file.c_str(), RTLD_LAZY | RTLD_LOCAL);
-
-    if (nullptr == handle) {
-      SDB_ERROR(IRESEARCH, "load failed");
-      return entry_type();
-    }
-
-    auto* this_ptr = const_cast<
-      GenericRegister<KeyType, EntryType, RegisterType, Hash, Pred>*>(this);
-
-    {
-      std::lock_guard lock(_mutex);
-
-      this_ptr->_so_handles.emplace_back(handle,
-                                         [](void* h) -> void { ::dlclose(h); });
-    }
-
-    if (!this_ptr->add_so_handle(handle)) {
-      SDB_ERROR(IRESEARCH,
-                absl::StrCat("init failed in shared object : ", file));
-      return entry_type();
-    }
-
-    // Here we assume that shared object constructs global object
-    // that performs registration
-    const entry_type* entry = lookup(key);
-    if (nullptr == entry) {
-      SDB_ERROR(IRESEARCH,
-                absl::StrCat("lookup failed in shared object : ", file));
-      return entry_type{};
-    }
-
-    return *entry;
-  }
-
-  // Should convert key to corresponded shared object file name
-  virtual std::string key_to_filename(const key_type& /* key */) const {
-    return {};
-  }
-
   virtual const entry_type* lookup(const key_type& key) const {
     std::lock_guard lock(_mutex);
     auto it = _reg_map.find(key);
@@ -159,7 +106,6 @@ class GenericRegister : public Singleton<RegisterType> {
   mutable absl::Mutex _mutex{absl::kConstInit};
   irs::containers::NodeHashMap<key_type, entry_type, hash_type, pred_type>
     _reg_map;
-  std::vector<std::unique_ptr<void, std::function<void(void*)>>> _so_handles;
 };
 
 // A generic_registrar capable of storing an associated tag for each entry

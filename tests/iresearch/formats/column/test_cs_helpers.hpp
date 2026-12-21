@@ -26,15 +26,15 @@
 #include <absl/algorithm/container.h>
 
 #include <atomic>
-#include <duckdb/common/serializer/write_stream.hpp>
-#include <duckdb/common/types/vector.hpp>
 #include <functional>
+#include <iresearch/common/serializer/write_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/formats/column/read_context.hpp>
-#include <iresearch/formats/column/segment_columns.hpp>
+#include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -46,19 +46,25 @@
 
 namespace irs::tests {
 
+inline NormColumnIdProvider MakeNormColumnIdProvider() {
+  return [next = std::make_shared<std::atomic<field_id>>(0)](field_id) {
+    return next->fetch_add(1, std::memory_order_relaxed);
+  };
+}
+
 // Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
-// to the process-wide DuckDBEngine instance.
+// to the process-wide irs::Runtime.
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
                                         std::string_view segment_name);
 
-// Convenience: construct a new-cs Reader. Returns nullptr if the `.col`
+// Convenience: construct a new-cs Reader. Returns nullptr if the `.seg`
 // file does not exist.
-std::unique_ptr<SegmentColumns> MakeCsReader(const ::tests::IndexDir& dir,
-                                             std::string_view segment_name);
+std::unique_ptr<SegmentReader> MakeCsReader(const ::tests::IndexDir& dir,
+                                            std::string_view segment_name);
 
-SegmentColumns OpenColReader(const ::tests::IndexDir& dir,
-                             std::string_view segment_name);
-uint64_t ColFileId(SegmentColumns& reader, const ColumnReader& col);
+SegmentReader OpenColReader(const ::tests::IndexDir& dir,
+                            std::string_view segment_name);
+uint64_t ColCacheId(SegmentReader& reader, const ColumnReader& col);
 
 inline bool NullsInData(const ColumnReader& column) {
   return absl::c_any_of(column.DataBlocks(), [](const ColumnBlockMeta& m) {
@@ -72,7 +78,7 @@ inline bool NullsInData(const ColumnReader& column) {
 // doc -- BLOB matches that shape exactly.
 ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id);
 
-// Append one BLOB row at `doc - doc_limits::min()`. Wraps the
+// Append one BLOB row at `doc`. Wraps the
 // per-row-at-a-time append pattern legacy tests use (one Insert per
 // doc). For tests that already have a typed Vector available, call
 // ColumnWriter::Append directly.
@@ -113,8 +119,7 @@ void StoreFieldAt(ColWriter& cs, field_id id, doc_id_t doc,
 
 // Visit a cs BLOB column doc-by-doc, calling visitor(doc_id, payload) for
 // each row that is not null. Returns false if the visitor short-circuits.
-bool VisitBlobColumn(const SegmentColumns& cs_reader,
-                     const ColumnReader& column,
+bool VisitBlobColumn(const SegmentReader& cs_reader, const ColumnReader& column,
                      const std::function<bool(doc_id_t, bytes_view)>& visitor);
 
 struct ExpectedBlobRow {
@@ -126,7 +131,7 @@ struct ExpectedBlobRow {
 // reports the same total `RowCount`. Rows in `expected` correspond to the
 // non-null doc_ids the test wrote. Use `BlobPointReader` for per-doc lookups
 // when the test only cares about specific rows.
-void AssertBlobColumn(const SegmentColumns& cs_reader,
+void AssertBlobColumn(const SegmentReader& cs_reader,
                       const ColumnReader& column,
                       std::span<const ExpectedBlobRow> expected);
 
@@ -137,7 +142,7 @@ void AssertBlobColumn(const SegmentColumns& cs_reader,
 class BlobPointReader {
  public:
   BlobPointReader(const SegmentView& segment, const ColumnReader& column)
-    : _impl(segment.Base().Columns(), column) {}
+    : _impl(segment.Base().Reader(), column) {}
 
   BlobPointReader(const BlobPointReader&) = delete;
   BlobPointReader& operator=(const BlobPointReader&) = delete;

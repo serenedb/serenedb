@@ -20,31 +20,33 @@
 
 #include <absl/algorithm/container.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/dependency.hpp>
-#include <duckdb/catalog/dependency_manager.hpp>
-#include <duckdb/parser/constraints/list.hpp>
-#include <duckdb/parser/expression/columnref_expression.hpp>
-#include <duckdb/parser/expression/star_expression.hpp>
-#include <duckdb/parser/expression/subquery_expression.hpp>
-#include <duckdb/parser/parsed_expression_iterator.hpp>
-#include <duckdb/parser/qualified_name.hpp>
-#include <duckdb/parser/statement/select_statement.hpp>
-#include <duckdb/parser/tableref/basetableref.hpp>
-#include <duckdb/parser/tableref/joinref.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/dependency.hpp>
+#include <iresearch/parser/constraints/list.hpp>
+#include <iresearch/parser/expression/columnref_expression.hpp>
+#include <iresearch/parser/expression/star_expression.hpp>
+#include <iresearch/parser/expression/subquery_expression.hpp>
+#include <iresearch/parser/parsed_expression_iterator.hpp>
+#include <iresearch/parser/qualified_name.hpp>
+#include <iresearch/parser/statement/select_statement.hpp>
+#include <iresearch/parser/tableref/basetableref.hpp>
+#include <iresearch/parser/tableref/joinref.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
+
+using irs::pg::TypeArrayOid;
 
 namespace sdb::pg {
 namespace {
@@ -102,13 +104,16 @@ void CollectRule(duckdb::QueryNode& node, std::vector<RuleScope>& scopes,
                  size_t scope) {
   duckdb::ParsedExpressionIterator::EnumerateQueryNodeChildren(
     node,
-    [&](duckdb::unique_ptr<duckdb::ParsedExpression>& child) {
+    [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
       CollectExpression(*child, scopes, scope);
     },
     [&](duckdb::TableRef& ref) {
       if (ref.type == duckdb::TableReferenceType::BASE_TABLE) {
         scopes[scope].tables.emplace_back(&ref.Cast<duckdb::BaseTableRef>());
       } else if (ref.type == duckdb::TableReferenceType::JOIN) {
+        irs::containers::ReserveMore(
+          scopes[scope].joined,
+          ref.Cast<duckdb::JoinRef>().using_columns.size());
         for (const auto& column : ref.Cast<duckdb::JoinRef>().using_columns) {
           scopes[scope].joined.emplace_back(&column);
         }
@@ -258,18 +263,11 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       if (object.type == duckdb::CatalogType::TABLE_ENTRY) {
         const auto& table = object.Cast<duckdb::TableCatalogEntry>();
         const auto collect = [&](const duckdb::ParsedExpression& expression) {
-          duckdb::ParsedExpressionIterator::VisitExpression<
-            duckdb::ColumnRefExpression>(
-            expression, [&](const duckdb::ColumnRefExpression& ref) {
-              const auto& name = ref.GetColumnName();
-              if (!table.ColumnExists(name)) {
-                return;
-              }
-              const auto attnum = Attnum(table.GetColumn(name));
-              if (!absl::c_contains(attnums, attnum)) {
-                attnums.push_back(attnum);
-              }
-            });
+          for (const auto attnum : ExpressionAttnums(table, expression)) {
+            if (!absl::c_contains(attnums, attnum)) {
+              attnums.push_back(attnum);
+            }
+          }
         };
         for (const auto& expression : index.parsed_expressions) {
           collect(*expression);
@@ -278,6 +276,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
           collect(*index.where_clause);
         }
       } else {
+        irs::containers::ReserveMore(attnums, index.column_ids.size());
         for (const auto column : index.column_ids) {
           attnums.push_back(static_cast<int32_t>(column + 1));
         }
@@ -325,7 +324,25 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
     Namespace(type);
     Depend(kPgTypeTable, TypeArrayOid(type.oid), 0, kPgTypeTable, type.oid, 0,
            'i');
-    if (duckdb::StructType::IsStruct(type.user_type)) {
+    if (type.IsDomain()) {
+      const auto& domain = *type.domain_info;
+      if (Allows<"deptype">('a')) {
+        for (const auto& constraint : domain.constraints) {
+          if (IsPgConstraint(constraint)) {
+            Depend(kPgConstraintTable, constraint->oid, 0, kPgTypeTable,
+                   type.oid, 0, 'a');
+          }
+        }
+      }
+      const auto base =
+        domain.base_domain_oid
+          ? static_cast<uint32_t>(domain.base_domain_oid)
+          : irs::pg::CatalogTypeOid(
+              duckdb::TypeCatalogEntry::WithoutDomain(type.user_type));
+      if (Allows<"deptype">('n') && base >= irs::pg::kMaxSystem) {
+        Depend(kPgTypeTable, type.oid, 0, kPgTypeTable, base, 0, 'n');
+      }
+    } else if (duckdb::StructType::IsStruct(type.user_type)) {
       Depend(kPgClassTable, type.oid, 0, kPgTypeTable, type.oid, 0, 'i');
     }
   }
@@ -345,7 +362,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
 
   void RowType(const duckdb::CatalogEntry& relation) {
     const auto row = RowTypeOid(relation);
-    SDB_ASSERT(row != kInvalidOid);
+    SDB_ASSERT(row != irs::pg::kInvalidOid);
     Depend(kPgTypeTable, row, 0, kPgClassTable, relation.oid, 0, 'i');
     Depend(kPgTypeTable, TypeArrayOid(row), 0, kPgTypeTable, row, 0, 'i');
   }
@@ -601,7 +618,7 @@ class PgDepend final : public SystemTableScan<kPgDependSql> {
       return;
     }
     for (const auto& column : table.GetColumns().Logical()) {
-      const auto oid = CatalogTypeOid(column.Type());
+      const auto oid = irs::pg::CatalogTypeOid(column.Type());
       if (oid == type.oid || oid == TypeArrayOid(type.oid)) {
         Depend(kPgClassTable, table.oid, Attnum(column), kPgTypeTable, oid, 0,
                'n');

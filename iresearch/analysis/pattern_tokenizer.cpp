@@ -35,6 +35,7 @@
 #include "iresearch/analysis/text/delim/pattern.hpp"
 #include "iresearch/analysis/text/delim/split.hpp"
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 

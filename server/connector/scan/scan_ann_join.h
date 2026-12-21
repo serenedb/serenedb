@@ -20,20 +20,22 @@
 
 #pragma once
 
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/planner/expression.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <memory>
+#include <vector>
 
 #include "connector/scan/scan_bind.h"
 
 namespace sdb::connector {
 
 struct AnnJoinBindData final : duckdb::FunctionData {
-  duckdb::unique_ptr<ScanBindData> scan;
-  duckdb::vector<duckdb::ColumnIndex> columns;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> outputs;
+  std::unique_ptr<ScanBindData> scan;
+  std::vector<duckdb::ColumnIndex> columns;
+  std::vector<std::unique_ptr<duckdb::Expression>> outputs;
   bool left_join = false;
 
-  duckdb::unique_ptr<duckdb::FunctionData> Copy() const final;
+  std::unique_ptr<duckdb::FunctionData> Copy() const final;
   bool Equals(const duckdb::FunctionData& other) const final;
 };
 

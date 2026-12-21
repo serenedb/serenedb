@@ -39,7 +39,7 @@ class NearestNeighborsTokenizer final
   : public TypedTokenizer<NearestNeighborsTokenizer>,
     private util::Noncopyable {
  public:
-  using model_ptr = duckdb::shared_ptr<const fasttext::ImmutableFastText>;
+  using model_ptr = std::shared_ptr<const fasttext::ImmutableFastText>;
 
   struct Options {
     using Owner = NearestNeighborsTokenizer;
@@ -70,5 +70,7 @@ class NearestNeighborsTokenizer final
   std::vector<int32_t> _line_token_label_ids;
   int32_t _top_k;
 };
+
+extern template class TypedTokenizer<NearestNeighborsTokenizer>;
 
 }  // namespace irs::analysis

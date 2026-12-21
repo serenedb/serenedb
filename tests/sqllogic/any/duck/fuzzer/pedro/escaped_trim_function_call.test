@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Issue #4586: Escaped trim function call
+
+statement ok
+SELECT "trim"('hello');
+
+statement ok
+SELECT trim('hello');

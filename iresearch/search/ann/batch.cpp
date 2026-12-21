@@ -21,7 +21,7 @@
 #include "iresearch/search/ann/batch.hpp"
 
 #include <algorithm>
-#include <core_functions/array_kernels.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
 #include "iresearch/formats/ivf/ivf_reader.hpp"
@@ -58,7 +58,7 @@ const AnnEntries* Entries(const SegmentView& segment, field_id ann,
                           field_id column) {
   const auto& base = segment.Base();
   const auto* list = base.Column(column);
-  return list ? base.Index().Entries(ann, *list, base.Columns()) : nullptr;
+  return list ? base.Reader().Entries(ann, *list) : nullptr;
 }
 
 void SearchEach(

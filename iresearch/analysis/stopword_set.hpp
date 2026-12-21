@@ -22,7 +22,7 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/storage/shared_object_cache.hpp>
+#include <iresearch/storage/shared_object_cache.hpp>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -37,12 +37,10 @@ struct StopwordSet final : duckdb::ObjectCacheEntry,
 
   std::string GetObjectType() final { return std::string{ObjectType()}; }
 
-  static duckdb::shared_ptr<const StopwordSet> GetOrBuild(
-    duckdb::SharedObjectCache& cache, duckdb::unique_ptr<StopwordSet> set) {
-    char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-    set->Hash(hex);
-    const auto key =
-      absl::StrCat(ObjectType(), ":", std::string_view{hex, sizeof(hex)});
+  static std::shared_ptr<const StopwordSet> GetOrBuild(
+    duckdb::SharedObjectCache& cache, std::unique_ptr<StopwordSet> set) {
+    const auto hash = ToHex(set->Hash());
+    const auto key = absl::StrCat(ObjectType(), ":", std::string_view{hash});
     return cache.GetOrBuild<StopwordSet>(key, [&] { return std::move(set); });
   }
 

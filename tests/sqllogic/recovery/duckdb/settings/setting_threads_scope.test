@@ -1,0 +1,104 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A session value of threads caps that session's queries, SET GLOBAL threads sizes the pool
+
+statement ok
+SET GLOBAL threads = 4
+
+connection con1
+statement ok
+SET threads = 2
+
+connection con1
+query
+SELECT current_setting('threads')
+----
+2
+
+connection con2
+query
+SELECT current_setting('threads')
+----
+4
+
+connection con1
+statement ok
+SET threads = 100
+
+connection con1
+query
+SELECT current_setting('threads')
+----
+100
+
+connection con1
+query
+SELECT count(*) FROM range(1000000)
+----
+1000000
+
+connection con1
+statement error
+SET threads = 0
+----
+<REGEX>:.*Must have at least 1 thread.*
+
+
+connection con1
+query
+SELECT current_setting('threads')
+----
+100
+
+connection con2
+statement ok
+SET SESSION threads = 3
+
+statement ok
+SET GLOBAL threads = 6
+
+connection con2
+query
+SELECT current_setting('threads')
+----
+3
+
+connection con1
+query
+SELECT current_setting('threads')
+----
+100
+
+connection con1
+statement ok
+RESET threads
+
+connection con1
+query
+SELECT current_setting('threads')
+----
+6
+
+connection con2
+statement ok
+PRAGMA threads = 1
+
+connection con2
+query
+SELECT current_setting('threads')
+----
+1
+
+connection con2
+statement ok
+RESET threads
+
+connection con2
+query
+SELECT current_setting('threads')
+----
+6
+
+statement ok
+RESET GLOBAL threads

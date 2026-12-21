@@ -1,0 +1,168 @@
+show-column-names false
+control comparemode duckdb
+
+query
+select [100::VARIANT, 1.2]
+----
+{100,1.2}
+
+# Fallback conversion from VARIANT(BLOB) -> VARCHAR
+# serened's cast from BLOB to text writes the bytes in hex, as PostgreSQL's bytea_output does and its docs on binary data say
+query
+select from_hex('746869736973616C6F6E67626C6F6200776974686E756C6C6279746573')::BLOB::VARIANT::VARCHAR;
+----
+\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573
+
+statement ok
+create table struct_cast_tbl(a STRUCT(a VARCHAR));
+
+statement ok
+insert into struct_cast_tbl select {'a': '[1, 2, 3, 4]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[8, 7, 6]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[]'};
+
+statement ok
+insert into struct_cast_tbl select {'a': '[10, 6, 4, 8, 9, 10, 12]'};
+
+statement ok
+create table struct_cast_tbl2(a STRUCT(a INTEGER[]));
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [1, 2, 3, 4]};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [8, 7, 6]};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': []};
+
+statement ok
+insert into struct_cast_tbl2 select {'a': [10, 6, 4, 8, 9, 10, 12]};
+
+statement ok
+create table struct_cast_tbl3(a STRUCT(a STRUCT(b VARCHAR, c BOOL, a DATE)[]));
+
+statement ok
+insert into struct_cast_tbl3 select {'a': [
+	{
+		'b': 'hello',
+		'c': NULL,
+		'a': '1970/03/15'::DATE
+	},
+	{
+		'b': NULL,
+		'c': True,
+		'a': '2020/11/03'::DATE
+	}
+]};
+
+statement ok
+insert into struct_cast_tbl3 select {'a': [
+]};
+
+statement ok
+insert into struct_cast_tbl3 select {'a': [
+	{
+		'b': 'this is a long string',
+		'c': False,
+		'a': '1953/9/16'::DATE
+	}
+]};
+
+query rowsort
+select a::VARIANT::STRUCT(a STRUCT(a VARCHAR, b VARCHAR)[]) from struct_cast_tbl3;
+----
+("{""(1953-09-16,\\\\""this is a long string\\\\"")""}")
+("{""(1970-03-15,hello)"",""(2020-11-03,)""}")
+({})
+
+# serened sends a VARIANT to the client as JSON, as its VARIANT docs show, also in a struct
+query
+select [
+	{
+		'var': {'a': true, 'b': 42}::VARIANT
+	},
+	NULL,
+	{
+		'var': {'c': false}::VARIANT
+	}
+]
+----
+{"(\\"{\\"\\"a\\"\\":true,\\"\\"b\\"\\":42}\\")",NULL,"(\\"{\\"\\"c\\"\\":false}\\")"}
+
+# serened sends a VARIANT to the client as JSON
+query
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
+	true::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
+	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR),
+]::VARIANT
+----
+[42,true,"test"]
+
+# as above
+query
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	true::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+]::VARIANT
+----
+[42,true,"test"]
+
+# as above
+query
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	null::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+	'test'::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT,
+]::VARIANT
+----
+[42,null,"test"]
+
+# as above
+query rowsort
+with base as (
+	from (values
+		(null),
+		('test'),
+		(null)
+	) t(a)
+)
+select
+	a::UNION(a INTEGER, b BOOLEAN, c VARCHAR)::VARIANT from base;
+----
+"test"
+NULL
+NULL
+
+statement error
+select [
+	42::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
+	{'a': 21, 'b': false}::VARIANT::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
+	{'hello': 'world'},
+	'test'::VARIANT::UNION(a INTEGER, b BOOLEAN, c VARIANT)::VARIANT,
+]::VARIANT
+----
+<slt:ignore>Can't convert VARIANT to 'UNION(a INTEGER, b BOOLEAN, c VARIANT)'<slt:ignore>
+
+
+statement error
+select v::int from (values ({'a': 42}::variant)) t(v);
+----
+<slt:ignore>Can't convert VARIANT(OBJECT) value '{'a': 42}' to 'INTEGER'<slt:ignore>
+
+
+query
+select v.a.b from (values ({'a': 42}::variant)) t(v);
+----
+NULL
+
+query
+select v['helo'] from (values ({'hello': 42}::variant)) t(v);
+----
+NULL

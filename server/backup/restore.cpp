@@ -22,11 +22,11 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/error_data.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/path.hpp>
-#include <duckdb/common/query_context.hpp>
+#include <iresearch/common/error_data.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/path.hpp>
+#include <iresearch/common/query_context.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -76,11 +76,12 @@ auto Fatally(const catalog::ServerDirectory& layout, Prepare&& prepare) {
 std::optional<BackupCopy> FindBackupCopy(
   duckdb::FileSystem& fs, const catalog::ServerDirectory& layout) {
   auto label_path = fs.JoinPath(layout.directory, kBackupLabelFile);
-  if (!fs.FileExists(label_path)) {
+  const auto text =
+    irs::TryReadWhole<std::string>(duckdb::QueryContext{}, fs, label_path);
+  if (!text) {
     return std::nullopt;
   }
-  auto label = ParseBackupLabel(
-    irs::ReadWhole<std::string>(duckdb::QueryContext{}, fs, label_path));
+  auto label = ParseBackupLabel(*text);
   if (!label.ok()) {
     Fail("cannot use", label_path, label.status().message());
   }

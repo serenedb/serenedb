@@ -1,0 +1,32 @@
+---
+redirect_from:
+    - /docs/configuration/cli
+title: Command Line Interface
+description: "Command line reference for serenedb and serened: start the server, run the shell and psql clients, and look up every server flag with --help."
+sidebar_position: 1
+split: page
+---
+
+import CliHelpReference from "@site/src/components/CliHelpReference";
+
+The `serenedb` executable runs SereneDB's commands: `serenedb server` starts the SereneDB pg-wire server, and [`serenedb shell`](./serenedb-shell.md) and [`serenedb psql`](./serenedb-psql.md) are the command-line clients, which run without starting the server. `serened`, installed next to it, is `serenedb server`.
+
+Use `serenedb --help` to list the commands, and `serened --help` to print the server's command line reference below. The released packages turn `--remap_executable` on by default, although the reference shows `false`.
+
+[Configure the server](../../operate/configure.md) shows how flags work together with environment variables and settings. [Connect](../../get-started/connect.md) shows the `--listen` endpoints that PostgreSQL clients connect to, and [MCP endpoint](../http-apis/mcp.md#start-the-endpoint) an HTTP endpoint for AI agents.
+
+<CliHelpReference />
+
+## Check the version
+
+`--version` prints the release and the commit the binary was built from, and exits without starting the server:
+
+```sh
+serened --version
+```
+
+```text
+serened (SereneDB) 26.12.0 (59832e20834984ba6603dfb047d5ebb55ab9b9a9)
+```
+
+`serenedb --version` prints the same line, naming `serenedb`. [Check the version](../../resources/releases/versioning.md#check-the-version) shows how to read the version from SQL.

@@ -140,11 +140,10 @@ bench_one() {
 	done
 	"${PSQL[@]}" -c "CHECKPOINT;" >/dev/null
 
-	# Disable auto-checkpoint, then append the delta so it lands in the WAL and
-	# stays there (tolerate the old binary lacking these settings).
+	# Disable snapshots, then append the delta so it lands in the WAL and
+	# stays there (tolerate the old binary lacking this setting).
 	"${PSQL[@]}" \
-		-c "SET GLOBAL wal_autocheckpoint='1TB';" \
-		-c "SET GLOBAL checkpoint_threshold='1TB';" 2>/dev/null || true
+		-c "SET GLOBAL max_wal_size='1TB';" 2>/dev/null || true
 	"${PSQL[@]}" \
 		-c "INSERT INTO rec_txt SELECT x, 'lorem ipsum dolor sit amet word' || (x % 1000) || ' token' || (x % 50) FROM generate_series(${TABLE_ROWS} + 1, ${TABLE_ROWS} + ${DELTA_ROWS}) t(x);" >/dev/null
 	if [[ "${FLUSH_DELTA}" == "1" ]]; then

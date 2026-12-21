@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test information_schema.table_constraints with attach
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE DATABASE test;
+
+statement ok
+CREATE TABLE test.tbl(i INTEGER PRIMARY KEY);
+
+# serened's information_schema describes the current database, as its docs say: test becomes the current one
+statement ok
+USE test;
+
+query
+select constraint_catalog, table_catalog, table_name from information_schema.table_constraints limit 1
+----
+test	test	tbl

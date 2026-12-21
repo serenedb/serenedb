@@ -1,0 +1,46 @@
+show-column-names false
+
+# description: Test basic functionality when the provided argument is a column
+
+statement ok
+CREATE TABLE t1 (list STRUCT(a INT, b VARCHAR)[]);
+
+# Provide column as parameter
+statement ok
+INSERT INTO t1 VALUES (ARRAY[(1, 'x'), (2, 'y'), (4, 's')]);
+
+statement ok
+INSERT INTO t1 VALUES (ARRAY[(2, 'a'), (3,'b')])
+
+statement ok
+INSERT INTO t1 VALUES (ARRAY[(6, 'h'), (7,'g')])
+
+query rowsort
+SELECT MAP_FROM_ENTRIES(list) FROM t1;
+----
+{"(1,x)","(2,y)","(4,s)"}
+{"(2,a)","(3,b)"}
+{"(6,h)","(7,g)"}
+
+statement ok
+INSERT INTO t1 VALUES (NULL)
+
+query rowsort
+SELECT MAP_FROM_ENTRIES(list) FROM t1;
+----
+NULL
+{"(1,x)","(2,y)","(4,s)"}
+{"(2,a)","(3,b)"}
+{"(6,h)","(7,g)"}
+
+statement ok
+INSERT INTO t1 VALUES (ARRAY[(6, 'h'), (7,'g')])
+
+query rowsort
+SELECT MAP_FROM_ENTRIES(list) FROM t1;
+----
+NULL
+{"(1,x)","(2,y)","(4,s)"}
+{"(2,a)","(3,b)"}
+{"(6,h)","(7,g)"}
+{"(6,h)","(7,g)"}

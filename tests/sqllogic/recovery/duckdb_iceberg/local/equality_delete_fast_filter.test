@@ -1,0 +1,96 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Equality-delete hash-filter parity with the expression fallback
+
+# The hash filter is enabled by default.
+query
+SELECT current_setting('iceberg_equality_delete_fast_filter');
+----
+on
+
+foreach fast_filter true false
+
+statement ok
+SET iceberg_equality_delete_fast_filter = ${fast_filter};
+
+statement ok
+CALL enable_logging('Iceberg');
+
+statement ok
+CALL truncate_sdb_logs();
+
+# This fixture combines integral, VARCHAR and multi-column delete layouts.
+query
+SELECT *
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+ORDER BY ALL;
+----
+4	d	2025-01-04
+5	e	2025-01-05
+
+query
+SELECT (count(*) > 0) = ${fast_filter}
+FROM sdb_logs()
+WHERE type = 'Iceberg'
+  AND message LIKE 'Accelerated % equality-delete files using a hash filter'
+  AND message NOT LIKE 'Accelerated 0 of %';
+----
+t
+
+# Private equality columns remain available when the query does not project them.
+query
+SELECT bir
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+ORDER BY ALL;
+----
+2025-01-04
+2025-01-05
+
+# Correctness remains optimizer-independent (#1226).
+statement ok
+PRAGMA disable_optimizer;
+
+query
+SELECT count(*)
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable');
+----
+2
+
+query
+SELECT bir
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+WHERE id = 4;
+----
+2025-01-04
+
+statement ok
+PRAGMA enable_optimizer;
+
+# Partition/spec and sequence applicability remain with the upstream planner (#1255/#1269).
+query
+SELECT *
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable_partitioned')
+ORDER BY ALL;
+----
+1	a	2025-01-01
+4	d	2025-01-04
+5	e	2025-01-05
+
+endloop
+
+# Switching back on in-process must also work after using the expression path.
+statement ok
+SET iceberg_equality_delete_fast_filter = true;
+
+query
+SELECT *
+FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable')
+ORDER BY ALL;
+----
+4	d	2025-01-04
+5	e	2025-01-05

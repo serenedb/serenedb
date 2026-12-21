@@ -1,0 +1,66 @@
+mode skip https://github.com/serenedb/serenedb/issues/3054
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test azure extension
+
+# Require statement will ensure this test is run with this extension loaded
+# We need a connection string to do requests
+foreach prefix azure:// az://
+
+# Unset the connection string var
+statement ok
+SET azure_storage_connection_string = '';
+
+statement error No valid Azure credentials found
+SELECT sum(l_orderkey) FROM '${prefix}testing-private/l.parquet';
+
+# Set connection string from env var
+statement ok
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+
+# Read a column from a parquet file
+query
+SELECT sum(l_orderkey) FROM '${prefix}testing-private/l.parquet';
+----
+1802759573
+
+# Read from a csv file with no header
+query
+SELECT count(*) FROM '${prefix}testing-private/lineitem.csv';
+----
+60175
+
+query
+SELECT count(*) FROM '${prefix}testing-private/l.csv';
+----
+60175
+
+endloop
+
+# Enable http info for the explain analyze statement
+statement ok
+SET azure_http_stats = true;
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN ANALYZE SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*in\: \d[.]\d MiB.*\#HEAD\: 3.*GET\: 0.*PUT\: 0.*\#POST\: 0.*
+
+# Redoing query should still result in same request count
+query
+EXPLAIN ANALYZE SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet';
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*in\: \d[.]\d MiB.*\#HEAD\: 3.*GET\: 0.*PUT\: 0.*\#POST\: 0.*
+
+# Testing public blobs
+query
+EXPLAIN ANALYZE SELECT COUNT(*) FROM "azure://testing-public/l.parquet";
+----
+analyzed_plan	<REGEX>:.*HTTP Stats.*in\: \d[.]\d MiB.*\#HEAD\: 2.*GET\: 1.*PUT\: 0.*\#POST\: 0.*

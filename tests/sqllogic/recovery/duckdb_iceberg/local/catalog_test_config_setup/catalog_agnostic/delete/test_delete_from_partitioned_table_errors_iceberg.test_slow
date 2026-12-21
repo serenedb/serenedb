@@ -1,0 +1,37 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: test delete from partitioned table
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.partitioned_smoke;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.partitioned_smoke (l_shipmode VARCHAR, l_orderkey BIGINT) PARTITIONED BY (l_shipmode);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.partitioned_smoke VALUES ('AIR', 1), ('SHIP', 2);
+
+statement ok
+CALL enable_logging('HTTP');
+
+statement ok
+set logging_level='debug'
+
+statement ok
+select * from my_datalake.default_${__DATABASE__}.partitioned_smoke limit 1;

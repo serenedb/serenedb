@@ -1,0 +1,15 @@
+show-column-names false
+
+statement error
+SELECT finalize(
+	to_aggregate_state(
+	{
+		'k': CAST(1099511627776 AS UBIGINT),
+		'values': list_value({'value': 7, 'count': CAST(5 AS UBIGINT)}),
+		'filter': list_value(CAST(0 AS UBIGINT), CAST(0 AS UBIGINT))
+	},
+	'approx_top_k', ['INTEGER', 'BIGINT'], [NULL, 3]
+	)
+);
+----
+<slt:ignore>Requested 'k' (1099511627776) is bigger than accepted max (1000000)<slt:ignore>

@@ -65,9 +65,10 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
       }
       score_t lowest = std::numeric_limits<score_t>::max();
       _rows.clear();
+      _rows.reserve(hits.size());
       for (const auto& hit : hits) {
         lowest = std::min(lowest, hit.score);
-        _rows.emplace_back(hit.doc - doc_limits::min(), hit.score);
+        _rows.emplace_back(hit.doc, hit.score);
       }
       const score_t imputed = std::max(collector.Floor(), lowest);
       base += imputed;
@@ -85,8 +86,7 @@ void MaxSimCandidates::Search(uint32_t d, const SegmentView& segment,
     }
     const auto from = _bounds.size();
     for (const auto& [row, excess] : _excess) {
-      _bounds.push_back(
-        {.doc = row + doc_limits::min(), .upper = base + excess});
+      _bounds.push_back({.doc = row, .upper = base + excess});
     }
     absl::c_sort(
       std::span{_bounds}.subspan(from),

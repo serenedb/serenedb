@@ -22,9 +22,8 @@
 
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/common/crypto/md5.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <memory>
-#include <string_view>
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
@@ -36,12 +35,11 @@ namespace irs::analysis {
 template<typename Owner>
 Tokenizer::ptr MakeSynonyms(const typename Owner::Options& options,
                             const MakeContext& ctx) {
-  duckdb::MD5Context digest;
-  digest.Add(options.synonyms_text);
-  char hex[duckdb::MD5Context::MD5_HASH_LENGTH_TEXT];
-  digest.FinishHex(hex);
-  const auto key = absl::StrCat(Owner::State::ObjectType(), ":",
-                                std::string_view{hex, sizeof(hex)});
+  Md5 hash;
+  hash.Update(options.synonyms_text);
+  const auto hex = ToHex(hash.Finish());
+  const auto key =
+    absl::StrCat(Owner::State::ObjectType(), ":", std::string_view{hex});
   auto state = ctx.cache.GetOrBuild<typename Owner::State>(
     key, [&] { return Owner::MakeState(options.synonyms_text); });
   return std::make_unique<Owner>(std::move(state));
@@ -139,41 +137,7 @@ struct TokenExpander {
 template<typename Impl>
 struct TypedTokenExpander : TokenExpander {
   void ExpandTokens(const TokenBatch& batch, uint32_t first, uint32_t end,
-                    TokenSink& out, ExpandCtx ctx) final {
-    auto& impl = static_cast<Impl&>(*this);
-    const uint64_t* const valid = ctx.valid;
-    ChainPos pos = *ctx.pos;
-    DispatchFill(impl, ctx.layout, ctx.traits,
-                 [&](auto layout_tag, auto... tags) IRS_FORCE_INLINE {
-                   constexpr auto kLayout = layout_tag();
-                   for (uint32_t i = first; i < end; ++i) {
-                     uint32_t inc = 1;
-                     if constexpr (kLayout != TokenLayout::Terms) {
-                       inc = pos.Observe(batch, i);
-                     }
-                     if (valid && !IsValid(valid, i)) {
-                       if constexpr (kLayout != TokenLayout::Terms) {
-                         pos.Skip(inc);
-                       }
-                       continue;
-                     }
-                     Offs parent_offs{};
-                     if constexpr (kLayout == TokenLayout::TermsPosOffs) {
-                       parent_offs = {batch.offs_start[i], batch.offs_end[i]};
-                     }
-                     ExpandSink sink{&out, ctx.source, &pos,
-                                     ChildPos{pos.Effective(inc)}, parent_offs};
-                     impl.template DoFill<kLayout, tags()...>(batch.terms[i],
-                                                              sink);
-                     if constexpr (kLayout != TokenLayout::Terms) {
-                       if (sink._cp._first) {
-                         pos.Skip(inc);
-                       }
-                     }
-                   }
-                 });
-    *ctx.pos = pos;
-  }
+                    TokenSink& out, ExpandCtx ctx) final;
 
  private:
   struct ExpandSink final {

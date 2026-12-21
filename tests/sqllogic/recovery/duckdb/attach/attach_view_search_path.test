@@ -1,0 +1,81 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test ATTACH with search path
+
+statement ok
+CREATE DATABASE view_search_path;
+
+statement ok
+USE view_search_path
+
+statement ok
+CREATE TABLE my_tbl(i INTEGER)
+
+statement ok
+INSERT INTO my_tbl VALUES (42)
+
+statement ok
+CREATE VIEW my_view AS FROM my_tbl
+
+query
+FROM my_view
+----
+42
+
+statement ok
+CREATE SCHEMA my_schema
+
+statement ok
+USE my_schema
+
+statement ok
+CREATE TABLE my_tbl(i INTEGER)
+
+statement ok
+INSERT INTO my_tbl VALUES (84)
+
+statement ok
+CREATE VIEW my_view AS FROM my_tbl
+
+query
+FROM my_view
+----
+84
+
+statement ok
+CREATE DATABASE view_search_path_other;
+
+statement ok
+USE view_search_path_other;
+
+query
+FROM view_search_path.my_view
+----
+42
+
+query
+FROM view_search_path.my_schema.my_view
+----
+84
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+FROM view_search_path.my_view
+----
+42
+
+query
+FROM view_search_path.my_schema.my_view
+----
+84

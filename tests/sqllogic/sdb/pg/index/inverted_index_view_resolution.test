@@ -45,36 +45,6 @@ statement ok
 RESET search_path;
 
 statement ok
-DETACH DATABASE IF EXISTS meme_att;
-
-statement ok
-ATTACH '${__TEST_DIR__}/meme_att.duckdb' AS meme_att;
-
-statement ok
-CREATE TABLE meme_att.main.doge (id INTEGER, body TEXT);
-
-statement ok
-INSERT INTO meme_att.main.doge VALUES (1, 'much wow'), (2, 'such amaze');
-
-statement ok
-CREATE VIEW doge_v AS SELECT * FROM meme_att.doge;
-
-statement ok
-CREATE INDEX doge_idx ON doge_v USING inverted (id, body meme_res_en);
-
-query
-SELECT id, body FROM doge_idx WHERE body @@ 'wow';
-----
-id	body
-1	much wow
-
-query
-EXPLAIN (FORMAT compact) SELECT id, body FROM doge_idx WHERE body @@ 'wow';
-----
-QUERY PLAN
-<slt:ignore>Lookup: duckdb<slt:ignore>
-
-statement ok
 COPY (SELECT * FROM (VALUES (1, 'stonks go up'), (2, 'hodl the line')) t(id, body))
 TO '${__TEST_DIR__}/stonks.csv' (DELIMITER '|', HEADER);
 
@@ -181,15 +151,6 @@ DROP INDEX stonks_idx;
 
 statement ok
 DROP VIEW stonks_v;
-
-statement ok
-DROP INDEX doge_idx;
-
-statement ok
-DROP VIEW doge_v;
-
-statement ok
-DETACH DATABASE meme_att;
 
 statement ok
 DROP INDEX kek.pepe_idx;

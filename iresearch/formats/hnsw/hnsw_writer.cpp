@@ -27,12 +27,12 @@
 #include <array>
 #include <atomic>
 #include <chrono>
-#include <core_functions/array_kernels.hpp>
 #include <cstring>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/serializer/memory_stream.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/serializer/memory_stream.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/core_functions/array_kernels.hpp>
 #include <optional>
 #include <tuple>
 
@@ -41,7 +41,7 @@
 #include "iresearch/formats/column/read_context.hpp"
 #include "iresearch/formats/hnsw/hnsw_bases.hpp"
 #include "iresearch/formats/hnsw/hnsw_reader.hpp"
-#include "iresearch/formats/index/idx_footer.hpp"
+#include "iresearch/formats/index/index_meta.hpp"
 #include "iresearch/formats/index/index_writer.hpp"
 #include "iresearch/formats/ivf/clustering.hpp"
 #include "iresearch/index/docs_mask/docs_mask.hpp"
@@ -811,21 +811,17 @@ bool BuildGraphFromMerge(HnswGraphWriter& graph, const Factory& factory,
   std::vector<uint32_t> remap(src_rows, kHnswInvalidNode);
   uint64_t rank = 0;
   auto mask = MakeGenericDocsMask(donor.reader->Deleted());
-  uint32_t live[detail::kWindowDocs + doc_limits::kDocsSlack];
-  const auto end = static_cast<doc_id_t>(src_rows + doc_limits::min());
-  for (auto window = doc_limits::min(); window < end;) {
-    const auto count = std::min(end - window, detail::kWindowDocs);
-    const auto alive = mask.FillLive(window, count, live);
-    const auto base = donor.out_base + rank;
-    if (base + alive <= rows) {
-      auto* out = remap.data() + (window - doc_limits::min());
-      for (uint32_t i = 0; i != alive; ++i) {
-        out[live[i]] = static_cast<uint32_t>(base + i);
-      }
-    }
-    rank += alive;
-    window += count;
-  }
+  VisitLive(mask, doc_limits::kMin, src_rows,
+            [&](uint32_t window, std::span<const uint32_t> live) {
+              const auto base = donor.out_base + rank;
+              if (base + live.size() <= rows) {
+                auto* out = remap.data() + window;
+                for (size_t i = 0; i != live.size(); ++i) {
+                  out[live[i]] = static_cast<uint32_t>(base + i);
+                }
+              }
+              rank += live.size();
+            });
   if (donor.out_base + rank > rows || rank != donor.alive) {
     return false;
   }
@@ -1432,7 +1428,6 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
     .d = _d,
     .metric = _info.metric,
     .quant = _info.quant.kind,
-    .ef_construction = _info.ef_construction,
     .record_size = _record_size,
     .rows = _rows,
     .rotated = !_rotation.empty(),
@@ -1465,6 +1460,7 @@ void HnswWriter::Flush(IndexWriter& index, const Workers& workers) {
 
   index.AddHnsw(_info.index_id, HnswMeta{
                                   .offset = offset,
+                                  .size = out.Position() - offset,
                                   .header = header,
                                   .graph_compression = std::move(graph),
                                 });

@@ -1,0 +1,23 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test pg_settings function
+
+statement ok
+SET default_null_order='nulls_first';
+
+statement ok
+SELECT * FROM pg_settings;
+
+query
+SELECT name, setting FROM pg_settings WHERE name='default_null_order';
+----
+default_null_order	NULLS_FIRST
+
+statement ok
+SET default_null_order='nulls_last'
+
+query
+SELECT name, setting FROM pg_settings WHERE name='default_null_order';
+----
+default_null_order	NULLS_LAST

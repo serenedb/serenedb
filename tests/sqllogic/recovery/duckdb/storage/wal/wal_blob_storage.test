@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test BLOB with persistent storage with WAL
+
+# load the DB from disk
+# create a table with hugeints
+statement ok
+CREATE TABLE blobs (b BLOB);
+
+# serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits, so the strings are written that way
+statement ok
+INSERT INTO blobs VALUES('a'), ('\xAA'), ('\xAAFFAA'),  (''), (NULL), ('\x55AAFF55AAFF55AAFF01'), ('\x55AAFF55AAFF55AAFF01')
+
+# reload the database from disk a few times, and check that the data is still there
+loop i 0 2
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# serened writes a BYTEA as text in PostgreSQL's hex format
+query rowsort
+SELECT * FROM blobs
+----
+NULL
+\\x
+\\x55aaff55aaff55aaff01
+\\x55aaff55aaff55aaff01
+\\x61
+\\xaa
+\\xaaffaa
+
+endloop

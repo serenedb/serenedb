@@ -1,0 +1,82 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test RENAME TABLE with dependency check
+
+statement ok
+CREATE DATABASE db;
+
+statement ok
+CREATE TABLE db.t0 (c0 INT);
+
+statement ok
+CREATE UNIQUE INDEX i1 ON db.t0 (c0);
+
+statement ok
+INSERT INTO db.t0 VALUES (1);
+
+# serened renames a table that has an index, and the index follows it, as in PostgreSQL
+statement ok
+ALTER TABLE db.t0 RENAME TO t3;
+
+# the index now belongs to t3
+query
+SELECT index_name, table_name FROM sdb_indexes() WHERE database_name='db';
+----
+i1	t3
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+# the table is db.t3 now
+statement error
+INSERT INTO db.t0 VALUES (1);
+----
+db error: ERROR: Table with name t0 does not exist!
+Did you mean "t3"?
+
+
+# the table is db.t3 now
+statement error
+DROP TABLE db.t0;
+----
+db error: ERROR: Table with name t0 does not exist!
+Did you mean "t3"?
+
+
+statement error Table with name t0 does not exist!
+ANALYZE db.t0;
+
+# in memory the index follows the table
+statement ok
+CREATE TABLE t0 (c0 INT);
+
+statement ok
+CREATE UNIQUE INDEX i1 ON t0 (c0);
+
+statement ok
+ALTER TABLE t0 RENAME TO t3;
+
+# DuckDB's memory database is ours, the session's current database
+query
+SELECT index_name, table_name FROM sdb_indexes() WHERE database_name = current_database();
+----
+i1	t3
+
+# renaming onto a name that is taken still fails
+statement ok
+CREATE TABLE t4 (c0 INT);
+
+# serened words this error as PostgreSQL does
+statement error
+ALTER TABLE t3 RENAME TO t4;
+----
+db error: ERROR: relation "t4" already exists

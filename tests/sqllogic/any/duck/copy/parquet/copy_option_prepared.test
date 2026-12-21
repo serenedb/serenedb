@@ -1,0 +1,27 @@
+show-column-names false
+
+control substitution on
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+PREPARE statement as COPY (
+	SELECT
+		42 AS number,
+		true AS is_even
+) TO '${__TEST_DIR__}/prepared_parquet_copy.parquet' (
+	FORMAT parquet,
+	KV_METADATA {
+		number: $1,
+	}
+);
+
+statement ok
+execute statement(42)
+
+query
+select * from '${__TEST_DIR__}/prepared_parquet_copy.parquet';
+----
+42	t

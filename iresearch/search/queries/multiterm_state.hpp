@@ -22,12 +22,16 @@
 
 #pragma once
 
+#include <absl/algorithm/container.h>
+
 #include <span>
+#include <vector>
 
 #include "iresearch/formats/posting_meta.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/queries/term_state.hpp"
 #include "iresearch/search/scorers/scorer.hpp"
+#include "iresearch/utils/default_init_allocator.hpp"
 
 namespace irs {
 
@@ -40,9 +44,6 @@ class MultiTermState {
     score_t boost = kNoBoost;
     const byte_type* stats = nullptr;
   };
-
-  explicit MultiTermState(IResourceManager& memory) noexcept
-    : _terms{{memory}} {}
 
   void Prepare(const TermReader* reader) {
     SDB_ASSERT(reader);
@@ -61,14 +62,54 @@ class MultiTermState {
     _terms.emplace_back(cookie, boost, stats);
   }
 
+  void Push(const PostingMeta& cookie, const PostingPositions& positions,
+            score_t boost, const byte_type* stats = nullptr) {
+    SDB_ASSERT(_positions.size() == _terms.size());
+    Push(cookie, boost, stats);
+    _positions.push_back(positions);
+  }
+
   auto& Terms() noexcept { return _terms; }
   const auto& Terms() const noexcept { return _terms; }
   auto TermsSize() const { return _terms.size(); }
 
+  template<typename Less>
+  void Sort(Less&& less) {
+    if (_positions.empty()) {
+      absl::c_sort(_terms, less);
+      return;
+    }
+    SDB_ASSERT(_positions.size() == _terms.size());
+    ScratchVector<uint32_t> order(_terms.size());
+    absl::c_iota(order, uint32_t{0});
+    absl::c_sort(order, [&](uint32_t l, uint32_t r) {
+      return less(_terms[l], _terms[r]);
+    });
+    for (uint32_t start = 0; start < order.size(); ++start) {
+      const auto term = _terms[start];
+      const auto positions = _positions[start];
+      auto to = start;
+      for (auto from = order[to]; from != start; from = order[to]) {
+        _terms[to] = _terms[from];
+        _positions[to] = _positions[from];
+        order[to] = to;
+        to = from;
+      }
+      _terms[to] = term;
+      _positions[to] = positions;
+      order[to] = to;
+    }
+  }
+
+  const PostingPositions* PositionsAt(size_t i) const noexcept {
+    return i < _positions.size() ? &_positions[i] : nullptr;
+  }
+
  private:
   const TermReader* _reader = nullptr;
 
-  ManagedVector<Entry> _terms;
+  std::vector<Entry> _terms;
+  std::vector<PostingPositions> _positions;
   bool _range_postings = false;
 };
 

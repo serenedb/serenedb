@@ -21,7 +21,7 @@
 #include "connector/duckdb_physical_search_truncate.h"
 
 #include <cstdint>
-#include <duckdb/common/types/data_chunk.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <memory>
 

@@ -1,0 +1,24 @@
+statement ok
+SET threads = 1;
+
+
+statement ok
+SET debug_force_external = true;
+
+
+# The NOT IN's hash join runs in memory in one iteration and spills in a later one, which reuses the probe state
+query
+WITH RECURSIVE r(i, a, c, hit) AS (
+	SELECT 0, 7, 'a string that is not inlined', false
+	UNION ALL
+	SELECT o.i + 1, 8, 'a string that is not inlined', row(7, 'a string that is not inlined') NOT IN (SELECT n.a, n.c FROM r n)
+	FROM r o
+	WHERE o.i < 3
+)
+SELECT i, hit FROM r ORDER BY i;
+----
+i	hit
+0	f
+1	f
+2	t
+3	t

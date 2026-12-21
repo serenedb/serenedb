@@ -1574,7 +1574,6 @@ std::unique_ptr<OperatorState> PhysicalHashJoin::GetOperatorState(ExecutionConte
 	TupleDataCollection::InitializeChunkState(state->join_key_state, condition_types);
 
 	if (sink.external) {
-		state->spill_chunk.Initialize(allocator, sink.probe_types, std::vector<bool>(sink.probe_types.size(), false));
 		sink.InitializeProbeSpill();
 	}
 
@@ -1625,6 +1624,10 @@ OperatorResultType PhysicalHashJoin::ExecuteInternal(ExecutionContext &context, 
 
 	if (sink.external && !state.initialized) {
 		// some initialization for external hash join
+		if (state.spill_chunk.ColumnCount() == 0) {
+			state.spill_chunk.Initialize(BufferAllocator::Get(context.client), sink.probe_types,
+			                             std::vector<bool>(sink.probe_types.size(), false));
+		}
 		sink.InitializeProbeSpill();
 		state.spill_state = sink.probe_spill->RegisterThread();
 		state.initialized = true;

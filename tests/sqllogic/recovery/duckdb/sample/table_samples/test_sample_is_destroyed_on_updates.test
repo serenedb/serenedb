@@ -1,120 +1,124 @@
 show-column-names false
 control comparemode duckdb
+control substitution on
 
-# description: Test sampling of larger relations
-
-mode skip flaky
-# required when testing table samples. See basic_sample_test.test
+# A live reservoir replaces the removed optimizer sample. After a mutation its rows and
+# column types must reflect the current table, even when a previous sample was taken.
 statement ok
-create or replace table integers_1 as select range a, range+1 b  from range(102400);
+CREATE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
 
-# no sample collected yet. There are only 5
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('integers_1') order by all;
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
 1024
 
 statement ok
-delete from integers_1 where a = 3;
+DELETE FROM integers_1 WHERE a = 3;
 
-# sample no longer exists
-onlyif duckdb
+# Request the full population to catch a stale copy of the deleted row.
 query
-select count(*) from sdb_table_sample('integers_1') order by all;
+SELECT count(*), count(*) FILTER (WHERE a = 3)
+FROM integers_1 USING SAMPLE reservoir(102400 ROWS) REPEATABLE (42);
 ----
-0
+102399	0
 
 statement ok
-create or replace table integers_1 as select range a, range+1 b  from range(102400);
+CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
 
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('integers_1');
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
 1024
 
 statement ok
-update integers_1 set a = 5 where a = 1;
+UPDATE integers_1 SET a = 5 WHERE a = 1;
 
-onlyif duckdb
 query
-select * from sdb_table_sample('integers_1');
+SELECT count(*), count(*) FILTER (WHERE a = 1), count(*) FILTER (WHERE a = 5 AND b = 2)
+FROM integers_1 USING SAMPLE reservoir(102400 ROWS) REPEATABLE (42);
 ----
+102400	0	1
 
-# test adding columns destroys the sample.
 statement ok
-create or replace table integers_1 as select range a, range+1 b  from range(204800);
+CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(204800);
 
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('integers_1');
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
 2048
 
 statement ok
-Alter table integers_1 add column c DOUBLE;
+ALTER TABLE integers_1 ADD COLUMN c DOUBLE;
 
-onlyif duckdb
 query
-select * from sdb_table_sample('integers_1');
+SELECT count(*), count(c), min(typeof(c))
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+2048	0	DOUBLE
 
-# test altering types destroys the sample
 statement ok
-create or replace table integers_1 as select range a, range+1 b  from range(102400);
+CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
 
-# don't have enough smaples yet.
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('integers_1');
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
 1024
 
 statement ok
-Alter table integers_1 alter b TYPE VARCHAR
+ALTER TABLE integers_1 ALTER b TYPE VARCHAR;
 
-onlyif duckdb
 query
-select * from sdb_table_sample('integers_1');
+SELECT count(*), min(typeof(b)), count(*) FILTER (WHERE b = (a + 1)::VARCHAR)
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+1024	VARCHAR	1024
 
-# test dropping a columns
 statement ok
-create or replace table integers_1 as select range a, range+1 b  from range(102400);
+CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(102400);
 
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('integers_1');
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
 1024
 
 statement ok
-Alter table integers_1 drop b;
+ALTER TABLE integers_1 DROP b;
 
-onlyif duckdb
-query
-select * from sdb_table_sample('integers_1');
+statement error
+SELECT b FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+db error: ERROR: Referenced column "b" not found in FROM clause!
+Candidate bindings: "a"
 
-# test sample is destroyed after a restart
-statement ok
-create or replace table integers_1 as select range a, range+1 b  from range(500);
 
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('integers_1');
+SELECT count(*), min(a) >= 0, max(a) < 102400
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+1024	true	true
+
+statement ok
+CREATE OR REPLACE TABLE integers_1 AS SELECT range a, range + 1 b FROM range(500);
+
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
 5
 
 statement ok
-Alter table integers_1 drop b;
+ALTER TABLE integers_1 DROP b;
 
-# sample is destroyed
-onlyif duckdb
-query
-select * from sdb_table_sample('integers_1');
+statement error
+SELECT b FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+db error: ERROR: Referenced column "b" not found in FROM clause!
+Candidate bindings: "a"
+
+
+query
+SELECT count(*) FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
+----
+5
 
 statement ok
 SET sdb_faults = 'shutdown_on_packet';
@@ -126,10 +130,11 @@ statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
 statement ok
-insert into integers_1 select range a from range(500);
+INSERT INTO integers_1 SELECT range a FROM range(500);
 
-# sample is still destroyed
-onlyif duckdb
+# The live sample now covers both batches under the one-column schema.
 query
-select * from sdb_table_sample('integers_1');
+SELECT count(*), min(a) >= 0, max(a) < 500
+FROM integers_1 USING SAMPLE reservoir(1%) REPEATABLE (42);
 ----
+10	true	true

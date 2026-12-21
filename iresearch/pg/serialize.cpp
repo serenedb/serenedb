@@ -27,6 +27,7 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/logical_type_info.hpp>
+#include <iresearch/common/operator/date_trunc_operators.hpp>
 #include <iresearch/common/types/bit.hpp>
 #include <iresearch/common/types/time.hpp>
 #include <iresearch/common/types/timestamp.hpp>
@@ -435,7 +436,9 @@ int64_t TimestampMillisToWire(int64_t value) {
 }
 
 int64_t TimestampNanosToWire(int64_t value) {
-  return InfinityToWire(value, [](int64_t v) { return v / 1000 - kGapUs; });
+  return InfinityToWire(value, [](int64_t v) {
+    return duckdb::DateTrunc::FloorDiv<int64_t>(v, 1000) - kGapUs;
+  });
 }
 
 int64_t TimestampMicrosToWire(int64_t value) {

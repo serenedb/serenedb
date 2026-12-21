@@ -25,6 +25,7 @@
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/role_spec.hpp"
 #include "iresearch/parser/tableref/match_recognize_ref.hpp"
@@ -363,6 +364,8 @@ public:
 	std::unique_ptr<BoundCreateTableInfo> BindCreateTableInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema,
 	                                                     std::vector<std::unique_ptr<Expression>> &bound_defaults,
 	                                                     AlterBindMode bind_mode = AlterBindMode::BIND_ON_ALTER);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info);
+	std::unique_ptr<CreateTypeInfo> BindCreateTypeInfo(std::unique_ptr<CreateInfo> info, SchemaCatalogEntry &schema);
 	static std::unique_ptr<BoundCreateTableInfo> BindCreateTableCheckpoint(std::unique_ptr<CreateInfo> info,
 	                                                                  SchemaCatalogEntry &schema);
 

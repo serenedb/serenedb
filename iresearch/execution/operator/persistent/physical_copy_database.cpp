@@ -42,9 +42,12 @@ SourceResultType PhysicalCopyDatabase::GetDataInternal(ExecutionContext &context
 		case CatalogType::SEQUENCE_ENTRY:
 			catalog.CreateSequence(context.client, create_info->Cast<CreateSequenceInfo>());
 			break;
-		case CatalogType::TYPE_ENTRY:
-			catalog.CreateType(context.client, create_info->Cast<CreateTypeInfo>());
+		case CatalogType::TYPE_ENTRY: {
+			auto binder = Binder::CreateBinder(context.client);
+			auto bound_info = binder->BindCreateTypeInfo(std::move(create_info));
+			catalog.CreateType(context.client, *bound_info);
 			break;
+		}
 		case CatalogType::MACRO_ENTRY:
 		case CatalogType::TABLE_MACRO_ENTRY:
 			catalog.CreateFunction(context.client, create_info->Cast<CreateMacroInfo>());

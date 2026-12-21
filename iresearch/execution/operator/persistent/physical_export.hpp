@@ -12,11 +12,14 @@
 
 #include "iresearch/execution/physical_operator.hpp"
 #include "iresearch/function/copy_function.hpp"
+#include "iresearch/parser/parsed_data/alter_domain_info.hpp"
 #include "iresearch/parser/parsed_data/copy_info.hpp"
+#include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/parser/parsed_data/exported_table_data.hpp"
 #include "iresearch/catalog/catalog_entry_map.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 
 namespace duckdb {
 
@@ -68,6 +71,9 @@ public:
 	                             bool nested_only = false);
 	static optional_ptr<const ColumnDefinition> OwningColumn(CatalogTransaction transaction,
 	                                                         const TableCatalogEntry &table, const CatalogEntry &owned);
+	static void RemoveNotValidatedConstraints(CreateTypeInfo &info);
+	static std::vector<std::unique_ptr<AlterDomainInfo>> CollectNotValidatedConstraints(const TypeCatalogEntry &type,
+	                                                                               const Identifier &target_catalog);
 
 public:
 	// Sink interface

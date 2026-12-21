@@ -448,7 +448,8 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 
 	D_ASSERT(!entry->deleted);
 	if (info->type == AlterType::ALTER_DOMAIN ||
-	    (info->type == AlterType::SET_SCHEMA && info->Cast<SetSchemaInfo>().is_domain)) {
+	    (info->type == AlterType::SET_SCHEMA && info->Cast<SetSchemaInfo>().is_domain) ||
+	    (info->type == AlterType::SET_COMMENT && info->Cast<SetCommentInfo>().is_domain)) {
 		VerifyDomain(*entry);
 	}
 	optional_ptr<SchemaCatalogEntry> target;

@@ -4,6 +4,7 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -206,6 +207,33 @@ optional_ptr<const ColumnDefinition> PhysicalExport::OwningColumn(CatalogTransac
 	return nullptr;
 }
 
+void PhysicalExport::RemoveNotValidatedConstraints(CreateTypeInfo &info) {
+	if (info.domain_info) {
+		std::erase_if(info.domain_info->constraints,
+		              [](const std::unique_ptr<Constraint> &constraint) { return !constraint->validated; });
+	}
+}
+
+std::vector<std::unique_ptr<AlterDomainInfo>>
+PhysicalExport::CollectNotValidatedConstraints(const TypeCatalogEntry &type, const Identifier &target_catalog) {
+	std::vector<std::unique_ptr<AlterDomainInfo>> result;
+	if (!type.domain_info) {
+		return result;
+	}
+	for (auto &constraint : type.domain_info->constraints) {
+		if (constraint->validated) {
+			continue;
+		}
+		auto alter = std::make_unique<AlterDomainInfo>(
+		    AlterDomainType::ADD_CONSTRAINT,
+		    AlterEntryData(QualifiedName::FromCatalogSchema(target_catalog, type.ParentSchemaPath(), type.name),
+		                   OnEntryNotFound::THROW_EXCEPTION));
+		alter->constraint = constraint->Copy();
+		result.push_back(std::move(alter));
+	}
+	return result;
+}
+
 static void WriteOwnedBy(std::string &out, CatalogTransaction transaction, const TableCatalogEntry &table,
                          const CatalogEntry &owned) {
 	if (table.ParentCatalog().Compatibility() != SqlCompatibility::POSTGRES || owned.internal) {
@@ -259,7 +287,9 @@ static void WriteCatalogEntries(std::string &out, Catalog &catalog, CatalogTrans
 				}
 			}
 		} else if (create_info->type == CatalogType::TYPE_ENTRY) {
-			PhysicalExport::QualifyUserTypes(create_info->Cast<CreateTypeInfo>().type, user_types, true);
+			auto &type_info = create_info->Cast<CreateTypeInfo>();
+			PhysicalExport::QualifyUserTypes(type_info.type, user_types, !type_info.domain_info);
+			PhysicalExport::RemoveNotValidatedConstraints(type_info);
 		} else if (create_info->type == CatalogType::MACRO_ENTRY ||
 		           create_info->type == CatalogType::TABLE_MACRO_ENTRY) {
 			for (auto &macro : create_info->Cast<CreateMacroInfo>().macros) {
@@ -522,6 +552,15 @@ SourceResultType PhysicalExport::GetDataInternal(ExecutionContext &context, Data
 	for (idx_t i = 0; i < exported_tables->data.size(); i++) {
 		auto exported_table_info = exported_tables->data[i].table_data;
 		WriteCopyStatement(fs, load_sql, *info, exported_table_info, exported_tables->data[i].entry);
+	}
+	// NOT VALID domain constraints go after the data
+	for (auto &entry : catalog_entries) {
+		if (entry.get().type != CatalogType::TYPE_ENTRY) {
+			continue;
+		}
+		for (auto &alter : CollectNotValidatedConstraints(entry.get().Cast<TypeCatalogEntry>(), Identifier())) {
+			absl::StrAppend(&load_sql, alter->ToString(), "\n");
+		}
 	}
 	WriteStringToFile(fs, load_sql, fs.JoinPath(info->file_path, "load.sql"));
 	state.finished = true;

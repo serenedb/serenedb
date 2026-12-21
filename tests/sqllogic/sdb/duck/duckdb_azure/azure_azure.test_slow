@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3054
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test azure extension
@@ -26,17 +21,20 @@ SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
 query
 SELECT sum(l_orderkey) FROM '${prefix}testing-private/l.parquet';
 ----
+sum
 1802759573
 
 # Read from a csv file with no header
 query
 SELECT count(*) FROM '${prefix}testing-private/lineitem.csv';
 ----
+count
 60175
 
 query
 SELECT count(*) FROM '${prefix}testing-private/l.csv';
 ----
+count
 60175
 
 endloop
@@ -45,22 +43,26 @@ endloop
 statement ok
 SET azure_http_stats = true;
 
+# Each engine sends its own number of requests; recovery/azure_request_counts_azure pins SereneDB's.
 statement ok
 SET explain_output_format = 'CLI'
 
 query
 EXPLAIN ANALYZE SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet';
 ----
-analyzed_plan	<REGEX>:.*HTTP Stats.*in\: \d[.]\d MiB.*\#HEAD\: 3.*GET\: 0.*PUT\: 0.*\#POST\: 0.*
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: \d+.*GET\: \d+.*PUT\: 0.*\#POST\: 0.*
 
 # Redoing query should still result in same request count
 query
 EXPLAIN ANALYZE SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet';
 ----
-analyzed_plan	<REGEX>:.*HTTP Stats.*in\: \d[.]\d MiB.*\#HEAD\: 3.*GET\: 0.*PUT\: 0.*\#POST\: 0.*
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: \d+.*GET\: \d+.*PUT\: 0.*\#POST\: 0.*
 
 # Testing public blobs
 query
-EXPLAIN ANALYZE SELECT COUNT(*) FROM "azure://testing-public/l.parquet";
+EXPLAIN ANALYZE SELECT COUNT(*) FROM 'azure://testing-public/l.parquet';
 ----
-analyzed_plan	<REGEX>:.*HTTP Stats.*in\: \d[.]\d MiB.*\#HEAD\: 2.*GET\: 1.*PUT\: 0.*\#POST\: 0.*
+explain_key	explain_value
+analyzed_plan	<REGEX>:.*HTTP Stats.*\#HEAD\: \d+.*GET\: \d+.*PUT\: 0.*\#POST\: 0.*

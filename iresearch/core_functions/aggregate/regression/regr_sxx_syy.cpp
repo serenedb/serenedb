@@ -19,6 +19,8 @@ struct RegrSState {
 };
 
 struct RegrBaseOperation {
+	static constexpr bool PLAIN_STATE = true;
+
 	template <class STATE, class OP>
 	static void Combine(const STATE &source, STATE &target, AggregateInputData &aggr_input_data) {
 		RegrCountFunction::Combine<uint64_t, OP>(source.count, target.count, aggr_input_data);

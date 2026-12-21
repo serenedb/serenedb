@@ -51,76 +51,6 @@ using duckdb_parquet::Encoding;
 using duckdb_parquet::PageType;
 using duckdb_parquet::Type;
 
-const uint64_t ParquetDecodeUtils::BITPACK_MASKS[] = {0,
-                                                      1,
-                                                      3,
-                                                      7,
-                                                      15,
-                                                      31,
-                                                      63,
-                                                      127,
-                                                      255,
-                                                      511,
-                                                      1023,
-                                                      2047,
-                                                      4095,
-                                                      8191,
-                                                      16383,
-                                                      32767,
-                                                      65535,
-                                                      131071,
-                                                      262143,
-                                                      524287,
-                                                      1048575,
-                                                      2097151,
-                                                      4194303,
-                                                      8388607,
-                                                      16777215,
-                                                      33554431,
-                                                      67108863,
-                                                      134217727,
-                                                      268435455,
-                                                      536870911,
-                                                      1073741823,
-                                                      2147483647,
-                                                      4294967295,
-                                                      8589934591,
-                                                      17179869183,
-                                                      34359738367,
-                                                      68719476735,
-                                                      137438953471,
-                                                      274877906943,
-                                                      549755813887,
-                                                      1099511627775,
-                                                      2199023255551,
-                                                      4398046511103,
-                                                      8796093022207,
-                                                      17592186044415,
-                                                      35184372088831,
-                                                      70368744177663,
-                                                      140737488355327,
-                                                      281474976710655,
-                                                      562949953421311,
-                                                      1125899906842623,
-                                                      2251799813685247,
-                                                      4503599627370495,
-                                                      9007199254740991,
-                                                      18014398509481983,
-                                                      36028797018963967,
-                                                      72057594037927935,
-                                                      144115188075855871,
-                                                      288230376151711743,
-                                                      576460752303423487,
-                                                      1152921504606846975,
-                                                      2305843009213693951,
-                                                      4611686018427387903,
-                                                      9223372036854775807,
-                                                      18446744073709551615ULL};
-
-const uint64_t ParquetDecodeUtils::BITPACK_MASKS_SIZE = sizeof(ParquetDecodeUtils::BITPACK_MASKS) / sizeof(uint64_t);
-
-const uint8_t ParquetDecodeUtils::BITPACK_DLEN = 8;
-
 ColumnReader::ColumnReader(const ParquetReader &reader, const ParquetColumnSchema &schema_p)
     : column_schema(schema_p), reader(reader), page_rows_available(0), dictionary_decoder(*this),
       delta_binary_packed_decoder(*this), rle_decoder(*this), delta_length_byte_array_decoder(*this),
@@ -418,7 +348,7 @@ void ColumnReader::PrepareRead(optional_ptr<const TableFilter> filter, optional_
 			throw InvalidInputException("Failed to read file \"%s\": Invalid dictionary page header (num_values < 0)",
 			                            Reader().GetFileName());
 		}
-		dictionary_decoder.InitializeDictionary(dictionary_size, filter, filter_state, HasDefines());
+		dictionary_decoder.InitializeDictionary(dictionary_size, filter_state, HasDefines());
 		break;
 	}
 	default:
@@ -885,13 +815,14 @@ void ColumnReader::DirectFilter(ColumnReaderInput &input, Vector &result, const 
 	auto &repeat_out = input.repeat_out;
 
 	auto to_read = num_values;
+	dictionary_decoder.ResetFilter(filter_state);
 
 	// prepare the first read if we haven't yet
 	BeginRead(define_out, repeat_out);
 	auto read_now = ReadPageHeaders(to_read, &filter, &filter_state);
 
 	// we can only push the filter into the decoder if we are reading the ENTIRE vector in one go
-	if (encoding == ColumnEncoding::DICTIONARY && read_now == to_read && dictionary_decoder.HasFilter()) {
+	if (encoding == ColumnEncoding::DICTIONARY && read_now == to_read && dictionary_decoder.HasFilter(filter_state)) {
 		if (page_is_filtered_out) {
 			// the page has been filtered out entirely - skip
 			approved_tuple_count = 0;

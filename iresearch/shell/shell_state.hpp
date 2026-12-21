@@ -274,7 +274,7 @@ public:
 	//! True if an interrupt (Control-C) has been received.
 	std::atomic<idx_t> seenInterrupt;
 	//! The context an interrupt cancels, once the database is open
-	std::atomic<duckdb::ClientContext *> interrupt_context {nullptr};
+	static inline std::atomic<duckdb::ClientContext *> interrupt_context {nullptr};
 	int interrupt_pipe[2] = {-1, -1};
 	std::thread interrupt_watcher;
 	//! Name of our program

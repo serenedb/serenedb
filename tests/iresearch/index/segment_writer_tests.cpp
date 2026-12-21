@@ -21,15 +21,26 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
+#include <absl/strings/str_join.h>
+
+#include <algorithm>
+#include <functional>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/index/index_features.hpp>
+#include <iresearch/index/merge/sort_spec.hpp>
 #include <iresearch/index/segment_writer.hpp>
 #include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/string.hpp>
+#include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "formats/column/test_cs_helpers.hpp"
 #include "index/index_tests.hpp"
+#include "index/merge/support/segment_dump.hpp"
 #include "index_dir.hpp"
 #include "insert_field.hpp"
 #include "tests_shared.hpp"
@@ -38,6 +49,50 @@
 namespace {
 
 class SegmentWriterTests : public TestBase {};
+
+constexpr irs::field_id kKeyColumn = 0;
+constexpr irs::field_id kPayloadColumn = 1;
+constexpr irs::field_id kKeyField = 1;
+constexpr uint32_t kStagedDocs = 3 * STANDARD_VECTOR_SIZE + 17;
+
+struct RawField {
+  std::string_view value;
+  std::string_view Name() const { return "raw"; }
+  bool Write(duckdb::WriteStream& out) const {
+    out.WriteData(irs::ViewCast<irs::byte_type>(value).data(), value.size());
+    return true;
+  }
+};
+
+struct KeyField {
+  irs::IndexFeatures GetIndexFeatures() const {
+    return irs::IndexFeatures::None;
+  }
+  irs::analysis::Tokenizer& GetTokens() const { return _stream; }
+  std::string_view Value() const { return value; }
+  std::string_view Name() const { return "key"; }
+  irs::field_id Id() const noexcept { return kKeyField; }
+
+  std::string_view value;
+  mutable irs::KeywordTokenizer _stream;
+};
+
+irs::SegmentWriterOptions SortedOptions(const std::vector<irs::SortKey>* spec) {
+  return {.sort = spec};
+}
+
+tests::IndexDir MemoryDir() {
+  return {irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
+}
+
+std::vector<std::string> BlobValues(const irs::SegmentView& segment,
+                                    irs::field_id column) {
+  std::vector<std::string> out;
+  for (const auto& value : tests::merge::LiveValues(segment, column)) {
+    out.push_back(value.IsNull() ? "<null>" : duckdb::StringValue::Get(value));
+  }
+  return out;
+}
 
 }  // namespace
 
@@ -89,12 +144,11 @@ TEST_F(SegmentWriterTests, memory_index_field) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      ASSERT_TRUE(
-        tests::InsertField(*writer, i + irs::doc_limits::min(), field));
+      ASSERT_TRUE(tests::InsertField(*writer, i, field));
       ASSERT_TRUE(writer->Valid());
     }
     batch.reset();
@@ -171,11 +225,11 @@ TEST_F(SegmentWriterTests, memory_store_field_unsorted) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+      const auto doc = i;
       irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());
     }
@@ -239,11 +293,11 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
 
     std::optional<irs::SegmentWriter::Batch> batch;
     batch.emplace(*writer, 100);
-    ASSERT_EQ(irs::doc_limits::min(), batch->DocId());
+    ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
     ASSERT_TRUE(writer->Valid());
     ASSERT_EQ(100u, writer->Docs());
     for (irs::doc_id_t i = 0; i < 100; ++i) {
-      const auto doc = i + irs::doc_limits::min();
+      const auto doc = i;
       ASSERT_TRUE(::tests::InsertField(*writer, doc, field));
       irs::tests::StoreFieldAt(*writer->Columns(), /*id=*/0, doc, field);
       ASSERT_TRUE(writer->Valid());
@@ -256,25 +310,276 @@ TEST_F(SegmentWriterTests, memory_index_store_field_unsorted) {
 }
 
 TEST_F(SegmentWriterTests, memory_store_sorted_field) {
-  GTEST_SKIP() << "sorted-index not supported on new cs";
+  const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
+  for (const bool batched : {false, true}) {
+    SCOPED_TRACE(batched);
+    const auto dir = MemoryDir();
+    auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                       SortedOptions(&spec));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    if (batched) {
+      batch.emplace(*writer, kStagedDocs);
+      ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_EQ(kStagedDocs, writer->Docs());
+    }
+    for (uint32_t i = 0; i < kStagedDocs; ++i) {
+      const irs::doc_id_t doc = i;
+      std::optional<irs::SegmentWriter::Batch> single;
+      if (!batched) {
+        single.emplace(*writer);
+        ASSERT_EQ(doc, single->DocId());
+        ASSERT_TRUE(writer->Valid());
+      }
+      const auto value = absl::StrCat(kStagedDocs - i);
+      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
+                               RawField{value});
+      ASSERT_TRUE(writer->Valid());
+      single.reset();
+      ASSERT_LT(0u, writer->Columns()->Staged().total);
+      ASSERT_LE(writer->Columns()->Staged().total, writer->MemoryActive());
+    }
+    batch.reset();
+    ASSERT_EQ(kStagedDocs, writer->Docs());
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
+  }
 }
 
 TEST_F(SegmentWriterTests, memory_index_store_sorted_field) {
-  GTEST_SKIP() << "sorted-index not supported on new cs";
+  const std::vector<irs::SortKey> spec{
+    {{.column = kKeyColumn, .order = duckdb::OrderType::DESCENDING}}};
+  constexpr uint32_t kDocs = 100;
+  const auto key_of = [](uint32_t i) {
+    return absl::StrCat("key", i % 10, "-", i);
+  };
+  std::vector<std::string> expected;
+  for (uint32_t i = 0; i < kDocs; ++i) {
+    expected.push_back(key_of(i));
+  }
+  absl::c_sort(expected, std::greater{});
+  for (const bool batched : {false, true}) {
+    SCOPED_TRACE(batched);
+    const auto dir = MemoryDir();
+    auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                       SortedOptions(&spec));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    if (batched) {
+      batch.emplace(*writer, kDocs);
+      ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_EQ(kDocs, writer->Docs());
+    }
+    for (uint32_t i = 0; i < kDocs; ++i) {
+      const irs::doc_id_t doc = i;
+      std::optional<irs::SegmentWriter::Batch> single;
+      if (!batched) {
+        single.emplace(*writer);
+        ASSERT_EQ(doc, single->DocId());
+        ASSERT_TRUE(writer->Valid());
+      }
+      const auto value = key_of(i);
+      KeyField field{value};
+      ASSERT_TRUE(tests::InsertField(*writer, doc, field));
+      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
+                               RawField{value});
+      ASSERT_TRUE(writer->Valid());
+    }
+    batch.reset();
+    ASSERT_EQ(kDocs, writer->Docs());
+    ASSERT_LT(0u, writer->MemoryActive());
+
+    const auto written = writer->Flush();
+    ASSERT_NE(nullptr, written.segment);
+    EXPECT_EQ(nullptr, written.deleted);
+    EXPECT_EQ(kDocs, written.segment->Docs());
+    const auto reader = written.View();
+    const auto keys = BlobValues(reader, kKeyColumn);
+    ASSERT_EQ(kDocs, keys.size());
+    EXPECT_TRUE(std::ranges::is_sorted(keys, std::greater{}));
+    EXPECT_EQ(expected, keys);
+    const auto& fed_docs = written.fed_docs;
+    ASSERT_EQ(kDocs, fed_docs.size());
+    for (uint32_t i = 0; i < kDocs; ++i) {
+      EXPECT_EQ(key_of(i), keys[fed_docs[i]]) << i;
+    }
+    const auto* field = reader.Field(kKeyField);
+    ASSERT_NE(nullptr, field);
+    EXPECT_EQ(kDocs, field->size());
+    EXPECT_EQ(kDocs, field->docs_count());
+    for (uint32_t row = 0; row != kDocs; ++row) {
+      const irs::doc_id_t doc = row;
+      const auto& key = keys[row];
+      auto terms = field->iterator();
+      ASSERT_TRUE(
+        terms->seek(irs::ViewCast<irs::byte_type>(std::string_view{key})));
+      const auto postings = tests::PostingsOf(*field, terms->cookie());
+      irs::doc_id_t docs[irs::doc_limits::kBlockSize];
+      uint32_t freqs[irs::doc_limits::kBlockSize];
+      ASSERT_EQ(1u, postings->NextDocs(docs, freqs)) << key;
+      EXPECT_EQ(doc, docs[0]) << key;
+    }
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
+  }
 }
 
 TEST_F(SegmentWriterTests, memory_store_field_sorted) {
-  GTEST_SKIP() << "sorted-index not supported on new cs";
-}
+  const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
+  for (const bool batched : {false, true}) {
+    SCOPED_TRACE(batched);
+    const auto dir = MemoryDir();
+    auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                       SortedOptions(&spec));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    std::optional<irs::SegmentWriter::Batch> batch;
+    if (batched) {
+      batch.emplace(*writer, kStagedDocs);
+      ASSERT_EQ(irs::doc_limits::kMin, batch->DocId());
+      ASSERT_TRUE(writer->Valid());
+      ASSERT_EQ(kStagedDocs, writer->Docs());
+    }
+    for (uint32_t i = 0; i < kStagedDocs; ++i) {
+      const irs::doc_id_t doc = i;
+      std::optional<irs::SegmentWriter::Batch> single;
+      if (!batched) {
+        single.emplace(*writer);
+        ASSERT_EQ(doc, single->DocId());
+        ASSERT_TRUE(writer->Valid());
+      }
+      const auto key = absl::StrCat(10000 + kStagedDocs - i);
+      const auto payload = absl::StrCat("payload", i);
+      irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, doc,
+                               RawField{key});
+      irs::tests::StoreFieldAt(*writer->Columns(), kPayloadColumn, doc,
+                               RawField{payload});
+      ASSERT_TRUE(writer->Valid());
+    }
+    batch.reset();
+    ASSERT_EQ(kStagedDocs, writer->Docs());
+    EXPECT_LT(0u, writer->Columns()->Staged().total);
+    EXPECT_LE(writer->Columns()->Staged().total, writer->MemoryActive());
 
-TEST_F(SegmentWriterTests, memory_sorted_vs_unsorted) {
-  GTEST_SKIP() << "sorted-index not supported on new cs";
+    const auto written = writer->Flush();
+    ASSERT_NE(nullptr, written.segment);
+    EXPECT_EQ(nullptr, written.deleted);
+    EXPECT_EQ(kStagedDocs, written.segment->Docs());
+    const auto reader = written.View();
+    const auto keys = BlobValues(reader, kKeyColumn);
+    ASSERT_EQ(kStagedDocs, keys.size());
+    const auto payloads = BlobValues(reader, kPayloadColumn);
+    ASSERT_EQ(kStagedDocs, payloads.size());
+    for (uint32_t i = 0; i < kStagedDocs; ++i) {
+      EXPECT_EQ(absl::StrCat(10001 + i), keys[i]);
+      EXPECT_EQ(absl::StrCat("payload", kStagedDocs - 1 - i), payloads[i]);
+    }
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
+  }
 }
 
 TEST_F(SegmentWriterTests, insert_sorted_without_comparator) {
-  GTEST_SKIP() << "sorted-index not supported on new cs";
+  const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
+  constexpr uint32_t kDocs = 100;
+  for (const bool sorted : {true, false}) {
+    SCOPED_TRACE(sorted);
+    const auto column = sorted ? kPayloadColumn : kKeyColumn;
+    const auto dir = MemoryDir();
+    auto writer = std::make_unique<irs::SegmentWriter>(
+      dir.Directory(), SortedOptions(sorted ? &spec : nullptr));
+    ASSERT_EQ(0u, writer->MemoryActive());
+    writer->Start(1);
+    ASSERT_EQ(0u, writer->MemoryActive());
+    for (uint32_t i = 0; i < kDocs; ++i) {
+      irs::SegmentWriter::Batch batch{*writer};
+      const irs::doc_id_t doc = i;
+      ASSERT_EQ(doc, batch.DocId());
+      ASSERT_TRUE(writer->Valid());
+      irs::tests::StoreFieldAt(*writer->Columns(), column, batch.DocId(),
+                               RawField{absl::StrCat(kDocs - i)});
+      ASSERT_TRUE(writer->Valid());
+    }
+    ASSERT_EQ(kDocs, writer->Docs());
+    if (sorted) {
+      ASSERT_LT(0u, writer->MemoryActive());
+    } else {
+      ASSERT_EQ(0u, writer->MemoryActive());
+    }
+    ASSERT_TRUE(writer->Remove(7));
+    const auto written = writer->Flush();
+    ASSERT_NE(nullptr, written.segment);
+    ASSERT_NE(nullptr, written.deleted);
+    EXPECT_EQ(1u, written.deleted->Count());
+    EXPECT_TRUE(written.deleted->Contains(7));
+    EXPECT_EQ(kDocs, written.segment->Docs());
+    const auto reader = written.View();
+    EXPECT_EQ(kDocs - 1, reader.LiveDocs());
+    std::vector<std::string> expected;
+    for (uint32_t i = 0; i < kDocs; ++i) {
+      if (i != 7) {
+        expected.push_back(absl::StrCat(kDocs - i));
+      }
+    }
+    EXPECT_EQ(expected, BlobValues(reader, column));
+    writer->Clear();
+    ASSERT_EQ(0u, writer->MemoryActive());
+  }
 }
 
 TEST_F(SegmentWriterTests, reorder) {
-  GTEST_SKIP() << "sorted-index not supported on new cs";
+  constexpr std::string_view kNames[] = {"A", "B", "C", "D", "E"};
+  const std::vector<std::vector<size_t>> cases{
+    {0, 1, 2, 3, 4}, {2, 3, 1, 4, 0}, {3, 0, 4, 1, 2},
+    {4, 0, 3, 2, 1}, {2, 0, 1, 4, 3},
+  };
+  const std::vector<irs::SortKey> spec{{{.column = kKeyColumn}}};
+  for (const auto& inserted : cases) {
+    for (const bool remove : {false, true}) {
+      SCOPED_TRACE(
+        absl::StrCat(absl::StrJoin(inserted, ","), remove ? " without D" : ""));
+      const auto dir = MemoryDir();
+      auto writer = std::make_unique<irs::SegmentWriter>(dir.Directory(),
+                                                         SortedOptions(&spec));
+      ASSERT_EQ(0u, writer->MemoryActive());
+      writer->Start(1);
+      ASSERT_EQ(0u, writer->MemoryActive());
+      for (size_t i = 0; i != inserted.size(); ++i) {
+        irs::SegmentWriter::Batch batch{*writer};
+        ASSERT_EQ(static_cast<irs::doc_id_t>(i), batch.DocId());
+        ASSERT_TRUE(writer->Valid());
+        irs::tests::StoreFieldAt(*writer->Columns(), kKeyColumn, batch.DocId(),
+                                 RawField{kNames[inserted[i]]});
+        ASSERT_TRUE(writer->Valid());
+      }
+      ASSERT_LT(0u, writer->MemoryActive());
+      if (remove) {
+        const auto removed = std::ranges::find(inserted, 3) - inserted.begin();
+        ASSERT_TRUE(writer->Remove(removed));
+      }
+
+      const auto written = writer->Flush();
+      ASSERT_NE(nullptr, written.segment);
+      EXPECT_EQ(remove ? 1u : 0u,
+                written.deleted ? written.deleted->Count() : 0u);
+      EXPECT_EQ(remove, written.deleted && written.deleted->Contains(3));
+      EXPECT_EQ(5u, written.segment->Docs());
+      const auto reader = written.View();
+      EXPECT_EQ(remove ? 4u : 5u, reader.LiveDocs());
+      std::vector<std::string> expected{"A", "B", "C", "D", "E"};
+      if (remove) {
+        expected.erase(expected.begin() + 3);
+      }
+      EXPECT_EQ(expected, BlobValues(reader, kKeyColumn));
+      writer->Clear();
+      ASSERT_EQ(0u, writer->MemoryActive());
+    }
+  }
 }

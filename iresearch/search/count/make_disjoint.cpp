@@ -43,7 +43,7 @@ struct MemberClauses {
 
 struct TermKey {
   enum class Kind : uint8_t {
-    Single,
+    Inline,
     Stored,
   };
 
@@ -57,9 +57,9 @@ struct TermKey {
 TermKey KeyOf(const detail::PostingClause& clause) noexcept {
   const auto& cookie = clause.state.cookie;
   const auto member = clause.state.reader->meta().dict.member;
-  if (cookie.docs_count == 1) {
-    return {
-      .member = member, .kind = TermKey::Kind::Single, .at = cookie.doc_delta};
+  if (IsInline(cookie)) {
+    const uint32_t first = cookie.first;
+    return {.member = member, .kind = TermKey::Kind::Inline, .at = first};
   }
   return {
     .member = member, .kind = TermKey::Kind::Stored, .at = cookie.doc_start};

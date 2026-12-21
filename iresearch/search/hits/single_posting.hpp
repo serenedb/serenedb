@@ -20,37 +20,32 @@
 
 #pragma once
 
-#include "iresearch/index/segment_view.hpp"
-#include "iresearch/search/detail/scored_context.hpp"
+#include <algorithm>
+
+#include "iresearch/search/detail/inline_hits.hpp"
 #include "iresearch/search/hits/root.hpp"
-#include "iresearch/search/scorers/all_docs_score.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs::hits {
 
-class SinglePosting : public Root {
+class InlinePosting : public Root {
  public:
-  void Prepare(const PostingMeta& meta, const SegmentView& segment,
-               const TermReader& field, const irs::detail::ScoreArgs& args) {
-    SDB_ASSERT(meta.docs_count == 1);
-    _doc = doc_limits::min() + meta.doc_delta;
-    _score = irs::detail::SingleDocScore(segment, field, _doc, meta.freq, args);
-  }
+  InlinePosting(const PostingMeta& meta, const SegmentView& segment,
+                const TermReader& field, const irs::detail::ScoreArgs& args)
+    : _hits{meta, segment, field, args} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* docs,
                score_t* scores) final {
-    if (!doc_limits::valid(_doc) || _doc < min || _doc >= max) {
-      return 0;
-    }
-    docs[0] = _doc;
-    scores[0] = _score;
-    _doc = doc_limits::invalid();
-    return 1;
+    return _hits.Take(
+      min, max,
+      [&](const doc_id_t* taken, const score_t* taken_scores, uint32_t n) {
+        std::copy_n(taken, n, docs);
+        std::copy_n(taken_scores, n, scores);
+      });
   }
 
  private:
-  doc_id_t _doc = doc_limits::invalid();
-  score_t _score = 0;
+  irs::detail::InlineHits _hits;
 };
 
 }  // namespace irs::hits

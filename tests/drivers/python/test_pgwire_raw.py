@@ -3077,6 +3077,39 @@ def test_copy_disconnect_ends_the_session(conn):
         conn.run("drop table if exists t_copy_done_wake")
 
 
+def await_full_socket(sock):
+    unread = -1
+    while (now := len(sock.recv(1 << 24, socket.MSG_PEEK))) != unread:
+        unread = now
+        time.sleep(0.2)
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server_two_io_threads")
+def test_terminate_closes_a_session_that_waits_for_its_canceled_write():
+    ctl = WireConn()
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("select pg_backend_pid()")))
+        victim.send("Q", _cstr("select repeat('x', 1000) from range(40000)"))
+        await_full_socket(victim.sock)
+        ctl.run_ok("set sdb_faults='pause_write_completed'")
+        ctl.run_ok(f"select pg_terminate_backend({pid})")
+        deadline = time.time() + 10
+        while "E" in types(ctl.run("set sdb_faults='-pause_write_completed:parked'")):
+            assert time.time() < deadline, "the write was never canceled"
+            time.sleep(0.05)
+        time.sleep(0.5)
+        ctl.run_ok("set sdb_faults='pause_write_completed:release'")
+        victim.sock.settimeout(10)
+        while victim.sock.recv(1 << 20):
+            pass
+    finally:
+        ctl.run("reset sdb_faults")
+        ctl.close()
+        victim.sock.close()
+
+
 @pytest.mark.faults
 @pytest.mark.usefixtures("own_server_two_io_threads")
 def test_bytes_read_while_a_query_runs_keep_their_place():

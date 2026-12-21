@@ -194,6 +194,11 @@ idx_t PartitionedTupleData::TakeHashedRows(PartitionedTupleDataAppendState &stat
 	return total_heap_size;
 }
 
+void PartitionedTupleData::AppendRows(PartitionedTupleDataAppendState &state, TupleDataChunkState &input,
+                                      const idx_t count) {
+	Append(state, input, count, radix_bits);
+}
+
 void PartitionedTupleData::FlushAppendState(PartitionedTupleDataAppendState &state) {
 	for (idx_t partition_index = 0; partition_index < partitions.size(); partition_index++) {
 		FinishAppend(state, partition_index);
@@ -361,6 +366,14 @@ idx_t PartitionedTupleData::SizeInBytes() const {
 	return data_size + stl_allocator->AllocationSize();
 }
 
+idx_t PartitionedTupleData::GetAllocatedSizeInBytes() const {
+	idx_t result = stl_allocator->AllocationSize();
+	for (const auto &partition : partitions) {
+		result += partition->GetBlockAllocationSize();
+	}
+	return result;
+}
+
 idx_t PartitionedTupleData::PartitionCount() const {
 	return partitions.size();
 }
@@ -373,6 +386,15 @@ void PartitionedTupleData::GetSizesAndCounts(std::vector<idx_t> &partition_sizes
 		partition_sizes[i] += partition.SizeInBytes();
 		partition_counts[i] += partition.Count();
 	}
+}
+
+std::vector<idx_t> PartitionedTupleData::GetRowCounts(const PartitionedTupleDataAppendState &state) const {
+	std::vector<idx_t> counts;
+	counts.reserve(partitions.size());
+	for (idx_t i = 0; i < partitions.size(); ++i) {
+		counts.push_back(GetRowCount(state, i));
+	}
+	return counts;
 }
 
 void PartitionedTupleData::Verify() const {

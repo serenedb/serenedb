@@ -24,6 +24,7 @@
 
 #include <cstdint>
 #include <iresearch/main/client_context.hpp>
+#include <memory>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -47,34 +48,42 @@ CreatedBackup CreateBackup(duckdb::ClientContext& context,
 void DropBackup(std::string_view name);
 std::vector<std::string> Backups();
 
-struct BackupOwner {
-  const void* session = nullptr;
-  int32_t pid = 0;
-};
-
 struct FinishedBackup {
   uint64_t lsn = 0;
   std::string label_file;
 };
 
+struct StartedBackup;
+
 class BackupSession final {
+  struct Aborter {
+    void operator()(BackupSession* session) const noexcept { session->Abort(); }
+  };
+
  public:
+  using Lease = std::unique_ptr<BackupSession, Aborter>;
+
   static BackupSession& Instance();
 
-  uint64_t Begin(duckdb::ClientContext& context, BackupOwner owner,
-                 std::string_view label, pg::ProgressMetrics& progress);
-  FinishedBackup Finish(const void* session);
-  void AbortIfOwnedBy(const void* session) noexcept;
+  StartedBackup Begin(duckdb::ClientContext& context, int32_t pid,
+                      std::string_view label, pg::ProgressMetrics& progress);
+  FinishedBackup Finish(Lease lease);
   void End() noexcept;
 
  private:
+  void Abort() noexcept;
   void Stop() noexcept ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
 
   absl::Mutex _mutex;
   bool _active ABSL_GUARDED_BY(_mutex) = false;
   std::string _name ABSL_GUARDED_BY(_mutex);
-  BackupOwner _owner ABSL_GUARDED_BY(_mutex);
+  int32_t _owner_pid ABSL_GUARDED_BY(_mutex) = 0;
   std::string _label_file ABSL_GUARDED_BY(_mutex);
+};
+
+struct StartedBackup {
+  BackupSession::Lease lease;
+  uint64_t start_lsn = 0;
 };
 
 }  // namespace sdb::backup

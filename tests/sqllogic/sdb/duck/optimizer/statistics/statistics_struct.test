@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -9,6 +8,10 @@ SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
 statement ok
 CREATE TABLE structs AS SELECT {'i': i} c FROM range(4) tbl(i);
+
+# serened writes a table's rows out a few seconds after its last write, and the optimizer's statistics before that are less exact, so the file writes them out first (https://github.com/serenedb/serenedb/issues/3745)
+statement ok
+VACUUM (FLUSH_TABLE) structs;
 
 statement ok
 PRAGMA explain_output = OPTIMIZED_ONLY;

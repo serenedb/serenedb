@@ -240,7 +240,7 @@ statement ok
 CREATE TABLE mem.dim AS SELECT * FROM dim
 
 statement ok
-CREATE TABLE mem.fact AS SELECT id, k FROM fact LIMIT 100
+CREATE TABLE mem.fact AS SELECT id, k FROM fact ORDER BY id LIMIT 100
 
 query
 SELECT count(*) FROM mem.fact f JOIN mem.dim d ON f.k = d.k

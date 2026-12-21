@@ -325,14 +325,14 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator> &op) {
 		parents.push_back(*op);
 		if (comp_join.join_type == JoinType::SEMI || comp_join.join_type == JoinType::ANTI) {
 			// LHS: can pull through
-			VisitChildOfOperatorWithProjectionMap(comp_join.children[0], comp_join.left_projection_map);
+			VisitChild(comp_join, 0);
 
 			// RHS: Cannot pull through. Add a projection "barrier"
 			InsertProjectionBelowOp(op, comp_join.children[1], false);
 		} else {
 			// All other joins: recurse normally on both sides
-			VisitChildOfOperatorWithProjectionMap(comp_join.children[0], comp_join.left_projection_map);
-			VisitChildOfOperatorWithProjectionMap(comp_join.children[1], comp_join.right_projection_map);
+			VisitChild(comp_join, 0);
+			VisitChild(comp_join, 1);
 		}
 
 		PopParents(*op);
@@ -343,8 +343,7 @@ void ProjectionPullup::VisitPathOperator(std::unique_ptr<LogicalOperator> &op) {
 		parents.push_back(*op);
 
 		// Recurse
-		auto &filter = op->Cast<LogicalFilter>();
-		VisitChildOfOperatorWithProjectionMap(op->children[0], filter.projection_map);
+		VisitChild(*op, 0);
 
 		PopParents(*op);
 		return;

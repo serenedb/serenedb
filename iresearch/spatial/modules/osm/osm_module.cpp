@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/spatial/modules/osm/osm_module.hpp"
@@ -14,8 +15,6 @@
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <iresearch/spatial/util/function_builder.hpp>
 
 namespace duckdb {
@@ -459,6 +458,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 1: { // ID
 				auto ids = dense_nodes.ReadPackedSint64();
 				int64_t last_id = 0;
+				irs::containers::ReserveMore(dense_node_ids, ids.size());
 				for (auto id : ids) {
 					last_id += id;
 					dense_node_ids.push_back(last_id);
@@ -467,6 +467,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 8: { // Lats
 				auto lats = dense_nodes.ReadPackedSint64();
 				int64_t last_lat = 0;
+				irs::containers::ReserveMore(dense_node_lats, lats.size());
 				for (auto lat : lats) {
 					last_lat += lat;
 					dense_node_lats.push_back(last_lat);
@@ -475,6 +476,7 @@ struct LocalState final : LocalTableFunctionState {
 			case 9: { // Lons
 				auto lons = dense_nodes.ReadPackedSint64();
 				int64_t last_lon = 0;
+				irs::containers::ReserveMore(dense_node_lons, lons.size());
 				for (auto lon : lons) {
 					last_lon += lon;
 					dense_node_lons.push_back(last_lon);
@@ -843,15 +845,14 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 }
 
 std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-	auto &table_name = input.table_name;
-	// Check if the table name ends with .osm.pbf
-	if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".osm.pbf")) {
+	const auto &table_name = input.name.Name();
+	if (!table_name.EndsWith(".osm.pbf")) {
 		return nullptr;
 	}
 
 	auto table_function = std::make_unique<TableFunctionRef>();
 	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::FromValue(Value(table_name)));
+	children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
 	table_function->function = std::make_unique<FunctionExpression>("ST_ReadOSM", std::move(children));
 	return std::move(table_function);
 }

@@ -25,7 +25,7 @@
 
 #include <cstdint>
 #include <iresearch/pg/scram.hpp>
-#include <iresearch/utils/hmac.hpp>
+#include <iresearch/utils/crypto_hash.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <string>
 #include <string_view>

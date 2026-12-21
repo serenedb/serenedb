@@ -18,7 +18,7 @@ std::unique_ptr<LogicalOperator> FilterPullup::PullupFilter(std::unique_ptr<Logi
 		}
 		return child;
 	}
-	op->children[0] = Rewrite(std::move(op->children[0]));
+	RewriteChild(*op, 0);
 	return op;
 }
 

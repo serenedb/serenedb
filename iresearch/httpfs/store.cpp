@@ -159,6 +159,7 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   }
   const auto code = duckdb::ToHTTPStatusCode(failure.status);
   std::vector<std::pair<std::string, std::string>> headers;
+  headers.reserve(failure.headers.size());
   for (const auto& [name, value] : failure.headers) {
     headers.emplace_back(name, value);
   }

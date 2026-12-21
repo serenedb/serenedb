@@ -392,6 +392,26 @@ def test_invalid_input_sqlstate_not_internal():
         c.close()
 
 
+def test_boolean_option_sqlstate():
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            with pytest.raises(psycopg.Error) as ei:
+                cur.execute("EXPLAIN (ANALYZE 'maybe') SELECT 1")
+            assert ei.value.sqlstate == "42601", ei.value.sqlstate
+            cur.execute("DROP TABLE IF EXISTS boolean_option_sqlstate")
+            cur.execute("CREATE TABLE boolean_option_sqlstate (a INT)")
+            try:
+                with pytest.raises(psycopg.Error) as ei:
+                    with cur.copy("COPY boolean_option_sqlstate FROM STDIN (FORMAT csv, FREEZE 'maybe')"):
+                        pass
+                assert ei.value.sqlstate == "42601", ei.value.sqlstate
+            finally:
+                cur.execute("DROP TABLE boolean_option_sqlstate")
+    finally:
+        c.close()
+
+
 def test_unknown_guc_sqlstate():
     """An unknown configuration parameter is undefined_object (42704), like
     PG -- not undefined_table (42P01). Applies to SET / RESET /

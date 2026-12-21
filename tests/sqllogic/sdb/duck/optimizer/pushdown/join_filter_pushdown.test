@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -33,6 +32,7 @@ CREATE TABLE jfpp_comment AS SELECT (i + 1000)::BIGINT AS messageid FROM range(1
 statement ok
 SET explain_output_format = 'CLI'
 
+# serened lists the filter the join pushes into each scan under the scan's Column Filter, and prints it as optional: (...)
 query
 EXPLAIN ANALYZE
 WITH limited(label, messageid) AS MATERIALIZED (
@@ -46,7 +46,7 @@ JOIN (
 	SELECT 'Comment' AS label, messageid FROM jfpp_comment
 ) x ON x.label = l.label AND x.messageid = l.messageid;
 ----
-analyzed_plan	<REGEX>:.*Dynamic Column Filter:.*messageid IN.*
+analyzed_plan	<REGEX>:.*Column Filter.*optional: \(messageid IN .*
 
 query
 WITH limited(label, messageid) AS MATERIALIZED (
@@ -64,6 +64,7 @@ JOIN (
 
 # One pushable join key should still be pushed when multiple other join keys
 # are projection expressions that cannot be pushed through the UNION branches.
+# as above
 query
 EXPLAIN ANALYZE
 WITH limited(label, source, messageid) AS MATERIALIZED (
@@ -78,7 +79,7 @@ JOIN (
 	SELECT 'Comment' AS label, 'Forum' AS source, messageid FROM jfpp_comment
 ) x ON x.label = l.label AND x.source = l.source AND x.messageid = l.messageid;
 ----
-analyzed_plan	<REGEX>:.*Dynamic Column Filter:.*messageid IN.*
+analyzed_plan	<REGEX>:.*Column Filter.*optional: \(messageid IN .*
 
 query
 WITH limited(label, source, messageid) AS MATERIALIZED (
@@ -103,6 +104,7 @@ CREATE TABLE jfpp_multi_comment AS SELECT (i + 1000)::BIGINT AS messageid, (i % 
 
 # Multiple pushable join keys should be pushed independently when multiple
 # other join keys cannot be pushed through the UNION branch projections.
+# as above
 query
 EXPLAIN ANALYZE
 WITH limited(label, source, messageid, creatorid) AS MATERIALIZED (
@@ -117,8 +119,9 @@ JOIN (
 	SELECT 'Comment' AS label, 'Forum' AS source, messageid, creatorid FROM jfpp_multi_comment
 ) x ON x.label = l.label AND x.source = l.source AND x.messageid = l.messageid AND x.creatorid = l.creatorid;
 ----
-analyzed_plan	<REGEX>:.*Dynamic Column Filter:.*messageid IN.*
+analyzed_plan	<REGEX>:.*Column Filter.*optional: \(messageid IN .*
 
+# as above
 query
 EXPLAIN ANALYZE
 WITH limited(label, source, messageid, creatorid) AS MATERIALIZED (
@@ -133,7 +136,7 @@ JOIN (
 	SELECT 'Comment' AS label, 'Forum' AS source, messageid, creatorid FROM jfpp_multi_comment
 ) x ON x.label = l.label AND x.source = l.source AND x.messageid = l.messageid AND x.creatorid = l.creatorid;
 ----
-analyzed_plan	<REGEX>:.*Dynamic Column Filter:.*creatorid IN.*
+analyzed_plan	<REGEX>:.*Column Filter.*optional: \(creatorid IN .*
 
 query
 WITH limited(label, source, messageid, creatorid) AS MATERIALIZED (

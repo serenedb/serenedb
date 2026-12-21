@@ -30,12 +30,34 @@
 #include "iresearch/formats/column/norm_writer.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/bit_utils.hpp"
+#include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/shared.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
 inline constexpr uint32_t kNormWindowShift = 16;
+inline constexpr doc_id_t kNormWindowDocs = doc_id_t{1} << kNormWindowShift;
+static_assert(kNormWindowDocs <= doc_limits::kHeadroom);
+
+struct NormBytesAxis : Axis<uint32_t{1}, uint32_t{2}, uint32_t{4}> {
+  static constexpr uint32_t Of(uint32_t bits) noexcept { return bits / 8; }
+};
+
+template<uint32_t Bytes>
+IRS_FORCE_INLINE inline uint32_t LoadNormSlot(const byte_type* base,
+                                              uint32_t doc) noexcept {
+  const auto* const at = base + size_t{doc} * Bytes;
+  if constexpr (Bytes == sizeof(uint8_t)) {
+    return *at;
+  } else if constexpr (Bytes == sizeof(uint16_t)) {
+    return absl::little_endian::Load16(at);
+  } else {
+    return absl::little_endian::Load32(at);
+  }
+}
 
 struct NormRegion {
   const byte_type* base = nullptr;
@@ -58,17 +80,13 @@ struct NormRegion {
   size_t page = 0;
   uintptr_t first_page = 0;
 
-  IRS_FORCE_INLINE uint32_t Slot(doc_id_t doc) const noexcept {
-    switch (bits) {
-      case 0:
-        return value;
-      case 8:
-        return base[doc];
-      case 16:
-        return absl::little_endian::Load16(base + size_t{doc} * 2);
-      default:
-        return absl::little_endian::Load32(base + size_t{doc} * 4);
+  IRS_FORCE_INLINE uint32_t Slot(uint32_t doc) const noexcept {
+    if (bits == 0) {
+      return value;
     }
+    return Resolve<NormBytesAxis>(bits, [&]<uint32_t Bytes>() IRS_FORCE_INLINE {
+      return LoadNormSlot<Bytes>(base, doc);
+    });
   }
 
   IRS_FORCE_INLINE uint32_t Exception(doc_id_t doc, uint32_t code) const {
@@ -92,6 +110,37 @@ struct NormRegion {
 
   [[noreturn]] void Corrupt(doc_id_t doc) const;
 };
+
+template<typename DocAt>
+IRS_NO_INLINE void PatchNormEscapes(const NormRegion& region, DocAt doc_at,
+                                    uint32_t* IRS_RESTRICT values, size_t n) {
+  size_t i = 0;
+  const auto limit = static_cast<int32_t>(region.first_code - 1);
+  for (; i + 8 <= n; i += 8) {
+    ForEachSetBit(simd::MoveMask(simd::Load<simd::I32x8>(values + i) > limit),
+                  [&](uint32_t bit) IRS_FORCE_INLINE {
+                    values[i + bit] =
+                      region.Exception(doc_at(i + bit), values[i + bit]);
+                  });
+  }
+  for (; i != n; ++i) {
+    if (values[i] >= region.first_code) {
+      values[i] = region.Exception(doc_at(i), values[i]);
+    }
+  }
+}
+
+template<typename DocAt>
+IRS_FORCE_INLINE void PatchNormSlots(const NormRegion& region, DocAt doc_at,
+                                     uint32_t* IRS_RESTRICT values, size_t n) {
+  bool escaped = false;
+  for (size_t i = 0; i != n; ++i) {
+    escaped |= values[i] >= region.first_code;
+  }
+  if (escaped) [[unlikely]] {
+    PatchNormEscapes(region, doc_at, values, n);
+  }
+}
 
 class NormColumnReader final {
  public:

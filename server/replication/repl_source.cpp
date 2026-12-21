@@ -51,6 +51,7 @@
 #include <iresearch/parser/tableref/subqueryref.hpp>
 #include <iresearch/parser/tableref/table_function_ref.hpp>
 #include <iresearch/pg/deserialize.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <stdexcept>
@@ -122,6 +123,7 @@ std::unique_ptr<duckdb::TableRef> MakeReplSrc(
     duckdb::Identifier{"repl_src"},
     std::vector<std::unique_ptr<duckdb::ParsedExpression>>{});
   ref->alias = "src";
+  irs::containers::ReserveMore(ref->column_name_alias, aliases.size());
   for (const auto& a : aliases) {
     ref->column_name_alias.push_back(duckdb::Identifier{a});
   }
@@ -143,6 +145,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildInsert(
   auto node = std::make_unique<duckdb::InsertQueryNode>();
   node->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{schema},
                          duckdb::Identifier{table});
+  irs::containers::ReserveMore(node->columns, cols.size());
   for (const auto& c : cols) {
     node->columns.push_back(duckdb::Identifier{c});
   }
@@ -172,15 +175,12 @@ std::unique_ptr<duckdb::ParsedExpression> Match(
   const auto cmp = full ? duckdb::ExpressionType::COMPARE_NOT_DISTINCT_FROM
                         : duckdb::ExpressionType::COMPARE_EQUAL;
   std::vector<std::unique_ptr<duckdb::ParsedExpression>> terms;
+  terms.reserve(keys.size());
   for (size_t i = 0; i < keys.size(); ++i) {
     terms.push_back(std::make_unique<duckdb::ComparisonExpression>(
       cmp, Column(keys[i], target), Column(sources[i], "src")));
   }
-  if (terms.size() == 1) {
-    return std::move(terms.front());
-  }
-  return std::make_unique<duckdb::ConjunctionExpression>(
-    duckdb::ExpressionType::CONJUNCTION_AND, std::move(terms));
+  return duckdb::ConjunctionExpression::Conjoin(std::move(terms));
 }
 
 std::unique_ptr<duckdb::TableRef> FirstMatches(
@@ -258,6 +258,8 @@ std::unique_ptr<duckdb::SQLStatement> BuildUpdate(
     full ? FirstMatches(schema, table, keys, aliases) : MakeReplSrc(aliases);
 
   auto set_info = std::make_unique<duckdb::UpdateSetInfo>();
+  irs::containers::ReserveMore(set_info->columns, sets.size());
+  irs::containers::ReserveMore(set_info->expressions, sets.size());
   for (size_t j = 0; j < sets.size(); ++j) {
     set_info->columns.push_back(duckdb::Identifier{sets[j]});
     set_info->expressions.push_back(Column("v" + std::to_string(j), "src"));
@@ -606,6 +608,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
     }
     if (shape.op == 'U') {
       std::vector<std::unique_ptr<duckdb::ParsedExpression>> self;
+      self.reserve(nkeys);
       for (size_t i = 0; i < nkeys; ++i) {
         self.push_back(std::make_unique<duckdb::ComparisonExpression>(
           duckdb::ExpressionType::COMPARE_DISTINCT_FROM,
@@ -620,10 +623,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
       duckdb::Literal::Integer(1)));
     probe->from_table = TargetTable(relation.schema, relation.table);
     probe->where_clause =
-      terms.size() == 1
-        ? std::move(terms.front())
-        : std::make_unique<duckdb::ConjunctionExpression>(
-            duckdb::ExpressionType::CONJUNCTION_AND, std::move(terms));
+      duckdb::ConjunctionExpression::Conjoin(std::move(terms));
     auto exists = std::make_unique<duckdb::SubqueryExpression>();
     exists->GetSubqueryTypeMutable() = duckdb::SubqueryType::EXISTS;
     exists->SubqueryMutable() = std::make_unique<duckdb::SelectStatement>();
@@ -667,6 +667,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildTruncate(
   auto node = std::make_unique<duckdb::DeleteQueryNode>();
   node->table = TargetTable(schema, table);
   node->is_truncate = true;
+  irs::containers::ReserveMore(node->truncate_group, group.size());
   for (const auto& [group_schema, group_table] : group) {
     auto ref = TargetTable(group_schema, group_table);
     ref->alias = duckdb::Identifier{};

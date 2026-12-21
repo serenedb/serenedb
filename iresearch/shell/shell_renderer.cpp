@@ -1,5 +1,6 @@
 #include "iresearch/shell/shell_renderer.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include "iresearch/common/box_renderer.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
@@ -349,6 +350,7 @@ ResultMetadata::ResultMetadata(const std::vector<duckdb::Identifier> &names,
 	idx_t nCol = names.size();
 	column_names.reserve(nCol);
 	types.reserve(nCol);
+	irs::containers::ReserveMore(type_names, nCol);
 	for (idx_t c = 0; c < nCol; c++) {
 		column_names.push_back(names[c].GetIdentifierName());
 		types.push_back(result_types[c]);
@@ -373,6 +375,7 @@ std::unique_ptr<duckdb::DataChunk> ShellRenderer::ConvertChunk(duckdb::DataChunk
 	// cast to the varchar chunk
 	auto varchar_chunk = std::make_unique<duckdb::DataChunk>();
 	std::vector<duckdb::LogicalType> all_varchar;
+	all_varchar.reserve(chunk.ColumnCount());
 	for (idx_t c = 0; c < chunk.ColumnCount(); c++) {
 		all_varchar.emplace_back(duckdb::LogicalType(duckdb::LogicalTypeId::VARCHAR));
 	}
@@ -441,6 +444,7 @@ void ColumnRenderer::Analyze(RenderingQueryResult &result) {
 	}
 
 	// compute the column widths
+	irs::containers::ReserveMore(column_width, result.ColumnCount());
 	for (idx_t c = 0; c < result.ColumnCount(); c++) {
 		int w = c < state.colWidth.size() ? state.colWidth[c] : 0;
 		if (w < 0) {
@@ -1935,6 +1939,7 @@ SuccessState ModeDescribeRenderer::RenderQueryResult(PrintStream &out, ShellStat
 	std::vector<ShellTableInfo> result;
 	ShellTableInfo table;
 	table.table_name = state.describe_table_name;
+	table.columns.reserve(res.result->RowCount());
 	for (auto &row : *res.result) {
 		ShellColumnInfo column;
 		column.column_name = row.GetValue<std::string>(0);

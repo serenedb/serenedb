@@ -35,8 +35,8 @@ yaclib::Task<bool> HttpSession::Negotiate() {
   co_return handshaken;
 }
 
-yaclib::Future<> HttpSession::Run() {
-  auto self = shared_from_this();
+yaclib::Future<> HttpSession::Run(std::shared_ptr<HttpSession> session) {
+  const auto self = std::move(session);
   co_await Park();
   absl::Cleanup finish_guard = [this] { _task->Finish(); };
   if (_active) {
@@ -49,14 +49,7 @@ yaclib::Future<> HttpSession::Run() {
     }
     metrics::Sub(metrics::Gauge::HttpConnections);
   };
-  // Detach-then-Unregister on every exit path, while _conn is still alive, so
-  // a racing Cancel/Terminate can never touch a torn-down context or session.
-  absl::Cleanup cancel_guard = [this] {
-    _cancel_token->Detach();
-    if (_cancel && _cancel_key) {
-      _cancel->Unregister(_cancel_key);
-    }
-  };
+  const auto cancel_guard = CancelGuard();
   if (co_await Negotiate()) {
     _peer = Peer();
     CaptureNetwork();
@@ -281,7 +274,9 @@ yaclib::Task<> HttpSession::Serve() {
         auto refused = http::HttpStatus::None;
         if (_login) {
           const auto authorization = request.Header(HttpHeader::Authorization);
-          const auto digest = Sha256(authorization);
+          irs::Sha256 hash;
+          hash.Update(authorization);
+          const auto digest = hash.Finish();
           if (!KnownLogin(digest)) {
             const auto auth_epoch = catalog::Transactions::Get().AuthEpoch();
             auto login = co_await http::Authenticate(

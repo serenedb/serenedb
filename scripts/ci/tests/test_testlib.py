@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -732,7 +733,13 @@ def test_a_stuck_unit_dumps_and_kills_the_server_its_test_started_in_its_own_ses
     assert not alive(server)
 
 
-def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
+def test_the_shard_count_follows_the_work_whatever_box_built_the_config():
+    count = partial(ci.shard_count, target_seconds=900.0, max_shards=64)
+    assert [count(work) for work in (25208.0, 125543.0, 170038.0, 213144.0)] == [1, 5, 6, 8]
+    assert count(0.0) == 1 and count(1e9) == 64
+
+
+def test_a_single_shard_runs_in_the_build_job_unless_test_jobs_run_every_shard(capsys):
     def shards(count, check=""):
         prefix = f"{check}-" if check else ""
         return [{"spec": f"{i}/{count}", "name": f"{prefix}{i}of{count}", "plan": f"p{check}",
@@ -743,6 +750,10 @@ def test_a_single_shard_runs_in_the_build_job_and_more_go_to_test_jobs():
     assert one["runs"]["biglake-1of1"] == {"spec": "1/1", "plan": "pbiglake", "check": "biglake"}
     three = ci.plan_runs(shards(3))
     assert not three["inline"] and three["names"] == ["1of3", "2of3", "3of3"]
+    ci.main(["runs", json.dumps(shards(1))])
+    ci.main(["runs", json.dumps(shards(1)), "--remote"])
+    assert [line for line in capsys.readouterr().out.splitlines() if line.startswith("remote=")] == [
+        "remote=false", "remote=true"]
 
 
 def test_a_unit_without_timings_costs_what_its_kind_takes_and_keeps_the_default_timeout():

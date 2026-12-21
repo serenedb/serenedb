@@ -20,7 +20,6 @@
 
 #include "iresearch/formats/index/term_dict_single.hpp"
 
-#include <limits>
 #include <memory>
 #include <utility>
 
@@ -79,6 +78,7 @@ class SingleIterator : public SeekTermIterator {
   }
 
   const PostingMeta& cookie() const final { return _field->SingleMeta(); }
+  PostingPositions positions() const final { return _field->SinglePositions(); }
 
  private:
   bool End() noexcept {
@@ -113,20 +113,17 @@ SingleTermReader::SingleTermReader(SegmentReader& owner, FieldHead&& head)
   : _owner{&owner},
     _meta{head.id, head.features},
     _term{std::move(head.min)},
+    _total_term_freq{head.text.total_freq},
     _has_score_bounds{head.text.has_score_bounds} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
   key_width = head.width;
   single_valued = true;
-  SDB_ENSURE(head.text.total_freq <= std::numeric_limits<uint32_t>::max(),
-             "term dictionary: total frequency ", head.text.total_freq,
-             " exceeds uint32_t::max");
-  _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
   const auto& record = head.record;
   if (head.width > kMaxStride ||
-      PostingsReader::decode(record.bytes.data(), head.features, _single) !=
-        record.size) {
+      PostingsReader::decode(record.bytes.data(), head.features,
+                             _has_score_bounds, _single) != record.size) {
     Corrupted("record", head.id);
   }
 }
@@ -164,7 +161,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
                                    FoundTerm found) const {
   for (size_t i = 0; i != count; ++i) {
     if (term(i) == min()) {
-      found(i, _single);
+      found(i, _single.meta, [&] { return _single.pos; });
     }
   }
 }
@@ -172,7 +169,7 @@ void SingleTermReader::LookupBatch(size_t count, TermAt term,
 bool SingleTermReader::CoverRange(bytes_view from, bytes_view to,
                                   TermVisitor visit) const {
   if ((from.empty() || from <= min()) && (to.empty() || min() < to)) {
-    visit(min(), _single);
+    visit(min(), _single.meta);
   }
   return false;
 }
@@ -188,13 +185,6 @@ void SingleTermReader::ReadDocs(const PostingMeta& meta,
 
 PostingsHandles SingleTermReader::Handles() const noexcept {
   return _owner->Postings().Handles();
-}
-
-Attribute* SingleTermReader::GetMutable(TypeInfo::type_id type) noexcept {
-  return type == irs::Type<FreqAttr>::id() &&
-             _meta.dict.member == DictMember::Strings
-           ? &_freq
-           : nullptr;
 }
 
 }  // namespace irs::term_dict

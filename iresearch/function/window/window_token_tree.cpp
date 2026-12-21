@@ -15,10 +15,11 @@ public:
 };
 
 void WindowTokenTreeLocalState::BuildLeaves() {
-	// Find our chunk range
 	auto &collection = *token_tree.sorted;
-	const auto block_begin = (build_task * collection.ChunkCount()) / token_tree.total_tasks;
-	const auto block_end = ((build_task + 1) * collection.ChunkCount()) / token_tree.total_tasks;
+	const auto [block_begin, block_end] = LeafBlocks();
+	if (block_begin == block_end) {
+		return;
+	}
 
 	auto &deltas = token_tree.deltas;
 	if (!block_begin) {

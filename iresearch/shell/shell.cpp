@@ -81,7 +81,7 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
-#include "iresearch/shell/linenoise/highlighting.hpp"
+#include "linenoise/highlighting.hpp"
 #include "iresearch/shell/shell_extension.hpp"
 #include <ctype.h>
 #include <algorithm>
@@ -109,9 +109,9 @@
 #include <sys/stat.h>
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
+#include "linenoise/linenoise.h"
 #endif
-#include "iresearch/shell/linenoise/terminal.hpp"
+#include "linenoise/terminal.hpp"
 
 #include "iresearch/duckdb.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
@@ -1307,6 +1307,7 @@ std::vector<std::string> ShellState::TableColumnList(const char *zTab) {
 	if (query_result->HasError()) {
 		return result;
 	}
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		result.push_back(row.GetValue<std::string>(0));
 	}
@@ -1439,6 +1440,10 @@ void ShellState::OpenDB() {
 			client_config.display_create_func = CreateAgentProgressBar;
 		}
 		duckdb::RegisterShell(*db->instance);
+		if (agent_mode_active) {
+			// structured errors: the engine renders them as JSON instead of a LINE/caret block
+			ExecuteQuery("SET errors_as_json = true");
+		}
 		if (safe_mode) {
 			ExecuteQuery("SET enable_external_access=false");
 			ExecuteQuery("SET lock_configuration=true");
@@ -1446,10 +1451,6 @@ void ShellState::OpenDB() {
 		if (stdout_is_console || agent_mode_active) {
 			ExecuteQuery("PRAGMA enable_progress_bar");
 			ExecuteQuery("PRAGMA enable_print_progress_bar");
-		}
-		if (agent_mode_active) {
-			// structured errors: the engine renders them as JSON instead of a LINE/caret block
-			ExecuteQuery("SET errors_as_json = true");
 		}
 	}
 }
@@ -1624,6 +1625,9 @@ std::string ShellState::GetSystemPager() {
 }
 
 bool ShellState::ShouldUsePager() {
+	if (safe_mode) {
+		return false;
+	}
 	if (out != stdout || !stdout_is_console || !outfile.empty() || !stdin_is_interactive) {
 		// if we have an outfile specified, or we are in non-interactive/batch mode, don't use the pager
 		return false;
@@ -1744,22 +1748,24 @@ void ShellState::ResetOutput() {
 		CloseOutputFile(out);
 #ifndef SQLITE_NOHAVE_SYSTEM
 		if (doXdgOpen) {
-			const char *zXdgOpenCmd =
+			if (!safe_mode) {
+				const char *zXdgOpenCmd =
 #if defined(_WIN32)
-			    "start";
+				    "start";
 #elif defined(__APPLE__)
-			    "open";
+				    "open";
 #else
-			    "xdg-open";
+				    "xdg-open";
 #endif
-			auto zCmd = absl::StrCat(zXdgOpenCmd, " ", zTempFile);
-			if (system(zCmd.c_str())) {
-				Print(PrintOutput::STDERR, absl::StrCat("Failed: [", zCmd, "]\n"));
-			} else {
-				/* Give the start/open/xdg-open command some time to get
-				** going before we continue, and potentially delete the
-				** zTempFile data file out from under it */
-				Sleep(2000);
+				auto zCmd = absl::StrCat(zXdgOpenCmd, " ", zTempFile);
+				if (system(zCmd.c_str())) {
+					Print(PrintOutput::STDERR, absl::StrCat("Failed: [", zCmd, "]\n"));
+				} else {
+					/* Give the start/open/xdg-open command some time to get
+					** going before we continue, and potentially delete the
+					** zTempFile data file out from under it */
+					Sleep(2000);
+				}
 			}
 			PopOutputMode();
 			doXdgOpen = 0;
@@ -1906,6 +1912,9 @@ void ShellState::NewTempFile(const char *zSuffix) {
 
 MetadataResult ShellState::EnableSafeMode(ShellState &state, const std::vector<std::string> &args) {
 	state.safe_mode = true;
+	if (state.doXdgOpen) {
+		state.ResetOutput();
+	}
 	if (state.db) {
 		// db has been opened - disable external access
 		state.ExecuteQuery("SET enable_external_access=false");
@@ -2377,6 +2386,7 @@ GROUP BY ALL;
 		return MetadataResult::FAIL;
 	}
 	std::vector<ShellTableInfo> result;
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ShellTableInfo table;
 		table.database_name = row.GetValue<std::string>(0);
@@ -2384,7 +2394,9 @@ GROUP BY ALL;
 		table.table_name = row.GetValue<std::string>(2);
 
 		auto column_val = row.GetBaseValue(3);
-		for (auto &column_entry : duckdb::ListValue::GetChildren(column_val)) {
+		auto &column_entries = duckdb::ListValue::GetChildren(column_val);
+		table.columns.reserve(column_entries.size());
+		for (auto &column_entry : column_entries) {
 			ShellColumnInfo column;
 			auto &struct_children = duckdb::StructValue::GetChildren(column_entry);
 			column.column_name = struct_children[0].GetValue<std::string>();
@@ -2413,7 +2425,9 @@ static std::vector<std::string> ManualStringList(const duckdb::Value &value) {
 	if (value.IsNull()) {
 		return result;
 	}
-	for (auto &child : duckdb::ListValue::GetChildren(value)) {
+	auto &children = duckdb::ListValue::GetChildren(value);
+	result.reserve(children.size());
+	for (auto &child : children) {
 		result.push_back(child.IsNull() ? "" : child.ToString());
 	}
 	return result;
@@ -2467,6 +2481,7 @@ ORDER BY function_name, function_type, database_name, schema_name, length(parame
 	}
 
 	std::vector<ManualItem> items;
+	items.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ManualItem item;
 		item.function_name = row.GetValue<std::string>(0);
@@ -2500,6 +2515,7 @@ LIMIT 5)");
 			    suggest_prepared->Execute(name_pattern.c_str(), database_pattern.c_str(), schema_pattern.c_str());
 			if (!suggest_result->HasError()) {
 				std::vector<std::string> suggestions;
+				suggestions.reserve(suggest_result->RowCount());
 				for (auto &row : *suggest_result) {
 					suggestions.push_back(row.GetValue<std::string>(0));
 				}
@@ -2656,6 +2672,7 @@ SELECT DISTINCT display_name FROM disambiguated ORDER BY display_name
 		PrintDatabaseError(query_result->GetError());
 	}
 	std::vector<std::string> result;
+	result.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		result.push_back(row.GetValue<std::string>(0));
 	}
@@ -2718,6 +2735,7 @@ SuccessState ShellState::ShowDatabases() {
 	}
 	ShellTableInfo result;
 	result.table_name = "databases";
+	result.columns.reserve(query_result->RowCount());
 	for (auto &row : *query_result) {
 		ShellColumnInfo column;
 		// database name
@@ -2829,11 +2847,7 @@ int ShellState::DoMetaCommand(const std::string &zLine) {
 		auto &command = *metadata_command;
 		MetadataResult result = MetadataResult::PRINT_USAGE;
 		try {
-			if (!command.callback) {
-				Print(PrintOutput::STDERR, absl::StrCat("Command \"", command.command,
-				                                        "\" is unsupported in the current version of the CLI\n"));
-				result = MetadataResult::FAIL;
-			} else if (command.argument_count == 0 || command.argument_count == args.size()) {
+			if (command.argument_count == 0 || command.argument_count == args.size()) {
 				result = command.callback(*this, args);
 			}
 			if (result == MetadataResult::PRINT_USAGE) {

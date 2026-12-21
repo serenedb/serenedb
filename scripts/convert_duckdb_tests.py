@@ -60,10 +60,12 @@ REMOVED = {
         "attach/external_resource_attach_failure.test", "attach/external_resource_option_collision.test",
         "logging/file_system_logging_attach.test", "pragma/profiling/test_attach_and_checkpoint_latency.test",
         "pragma/profiling/test_commit_write_wal_latency_and_count.test",
+        "storage/compression/alp/alp_uncompressed_mode_regression.test_slow",
+        "storage/compression/alprd/alprd_uncompressed_mode_regression.test_slow",
         "storage/encryption/temp_files/encrypted_tmp_file_setting.test", "storage/read_duckdb/read_duckdb_top_n.test",
         "storage/storage_versions.test", "storage/wal/wal_autocheckpoint_entries.test",
         "storage/wal/wal_replay_unbound_index_shutdown_checkpoint.test",
-        "storage/wal/wal_torn_uncommitted_row_group.test"),
+        "storage/wal/wal_torn_uncommitted_row_group.test", "types/geo/geometry_compatability.test"),
     "DuckDB in-memory databases": ("connect/connect_string_ephemeral.test", "connect/connect_syntax.test"),
     "extension framework": (
         "azure_vfs_ops.test", "curl_client/test_load_other_extensions.test",
@@ -187,6 +189,8 @@ AREAS = [
     ("copy/parquet/parquet_debug_use_openssl.test", "drop", "DuckDB's deprecated Parquet options, which serened doesn't take"),
     ("copy/parquet/dictionary_compression_ratio_threshold.test", "drop",
      "DuckDB's deprecated Parquet options, which serened doesn't take"),
+    ("copy/parquet/required_dictionary_page_boundary.test", "sdb",
+     "serened's Parquet reader reads no page index and has no parquet_use_page_index setting"),
     ("table_function/duckdb_dialects.test", "drop",
      "DuckDB's SQL dialects (`duckdb_dialects()`, `current_dialect`), which serened doesn't have"),
     ("window/test_window_filtered_count.test_slow", "sdb",
@@ -194,6 +198,9 @@ AREAS = [
     ("window/test_window_tpcds.test", "sdb",
      "serened's avg returns double precision (serenedb/serenedb#1435) and its DECIMAL without a precision prints "
      "ten fractional digits"),
+    ("storage/concurrent_wal/concurrent_checkpoint_abort.test_slow", "drop", "feature removed in #2983: DuckDB database files"),
+    ("storage/encryption/temp_files/temp_directory_enable_external_access.test", "drop", "feature removed in #2983: DuckDB database files"),
+    ("storage/prefetch/prefetch_run_size_cap.test", "drop", "feature removed in #2983: DuckDB database files"),
     ("trigger/trigger_before_after_mixed.test", "sdb",
      "serened's AFTER statement trigger reads its table as it was before the statement (serenedb/serenedb#2196)"),
     ("trigger/trigger_for_each_row.test", "sdb",
@@ -202,9 +209,40 @@ AREAS = [
     ("trigger/trigger_multiple_per_event.test", "sdb",
      "serened's triggers on one event read their tables as they were before the statement "
      "(serenedb/serenedb#3636)"),
+    *((f"storage/rowid_gaps/{name}.test", "drop",
+       "DuckDB's rowids, which keep their gaps across checkpoints and vacuums: serened's rowid is a row's position "
+       "in the snapshot a statement reads (docs/reference/sql/select/index.md)")
+      for name in (
+        "alter_preserves_rowid_gaps",
+        "append_after_gap_checkpoint",
+        "bulk_append_after_gap_checkpoint",
+        "indexed_checkpoint_drop_row_group",
+        "indexed_geometry_legacy_no_remap",
+        "indexed_geometry_vacuum_remap",
+        "indexed_incremental_vacuum_remap",
+        "indexed_old_storage_keeps_deleted_row_group",
+        "indexed_remap_duplicate_key_across_tasks",
+        "indexed_remap_merges_across_gap",
+        "indexed_remap_partial_chunk",
+        "indexed_remap_same_key_rowid_collision",
+        "leading_gap_lookup",
+        "old_storage_dense_rewrite",
+        "wal_replay_after_gap_checkpoint",
+      )),
+    ("storage/serenedb_state_in_duckdb_file.test", "drop", "feature removed in #2983: DuckDB database files"),
     ("trigger/trigger_returning.test", "sdb", "serened's default schema is public, as in PostgreSQL"),
     ("trigger/trigger_update_from_multi_match.test", "sdb",
      "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
+    ("storage/compression/rle/rle_constant.test", "sdb",
+     "the file writes its rows out with serened's VACUUM (FLUSH_TABLE) and counts kinds of vectors, since serened's "
+     "scan keeps no insertion order (serenedb/serenedb#2105)"),
+    ("storage/compression/skip_explicit_compression_analyze.test", "drop",
+     "DuckDB's Dictionary codec and the compression analysis it skips, which serened doesn't have"),
+    ("storage/compression/storage_version_compatibility.test_slow", "drop",
+     "DuckDB's storage versions, the format of its database files"),
+    ("storage/types/variant/variant_index.test", "sdb", "serened takes a UNIQUE constraint on a VARIANT column"),
+    ("storage/types/variant/variant_storage_version.test", "drop",
+     "DuckDB's storage versions, the format of its database files"),
     ("storage/*", "pg duck", "our tables' storage: what a restart replays from our log, what a checkpoint writes"),
     ("attach/*", "pg duck", "our databases in place of attached DuckDB files"),
     ("copy_database/*", "pg duck", "COPY FROM DATABASE between our databases"),
@@ -278,6 +316,35 @@ AREAS = [
     ("progress_bar/*", "sdb", "the progress bar is serened's own"),
     ("progress/*", "sdb", "query progress is serened's own"),
     ("pg_catalog/*", "pg", "PostgreSQL's catalog"),
+    ("copy/csv/test_csv_typed_decode.test", "sdb",
+     "serened words a CSV conversion error as DuckDB's own test expects"),
+    ("copy/csv/test_dateformat.test", "sdb",
+     "serened applies a timestamp format to every timestamp type and takes 'iso' for the ISO format, "
+     "as DuckDB's own test expects"),
+    ("copy/csv/test_decimal.test", "sdb", "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("copy/csv/test_escape_long_value.test", "sdb",
+     "serened's COPY takes a one-byte delimiter, as PostgreSQL's does (serenedb/serenedb#2959)"),
+    ("copy/csv/test_force_not_null_projection.test", "sdb",
+     "serened's force_not_null reads an empty value as an empty string, as DuckDB's own test expects"),
+    ("copy/csv/test_ncvoter.test", "sdb",
+     "serened's COPY in the csv format reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/test_non_unicode_header.test", "sdb",
+     "serened words a CSV conversion error as DuckDB's own test expects"),
+    ("copy/csv/test_ontime.test", "sdb",
+     "serened's COPY in the csv format reads a quoted empty value as an empty string, as PostgreSQL does, "
+     "so an empty number fails to load"),
+    ("copy/csv/test_skip_comment_after_invalid.test", "sdb",
+     "serened reads a line whose comment follows an invalid byte as a comment line, as DuckDB's own test expects"),
+    ("copy/csv/test_sniff_type_runs.test", "sdb",
+     "serened sniffs numbers with thousands separators as BIGINT, as DuckDB's own test expects"),
+    ("copy/csv/timestamp_with_tz.test", "sdb",
+     "serened reads a timestamp with AM or PM as PostgreSQL does and as DuckDB's own test expects"),
+    ("copy/csv/write_header_default.test", "sdb",
+     "serened's COPY TO writes a CSV file without a header unless asked, as PostgreSQL does"),
+    ("copy/csv/zstd_fs.test", "sdb",
+     "serened's COPY in the csv format reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/test_csv_wrong_file.test_slow", "drop", "feature removed in #2983: DuckDB database files"),
+    ("copy/csv/test_empty_quote.test", "sdb", "serened's COPY refuses an empty quote or escape, as PostgreSQL's does"),
     ("returning/returning_update.test", "sdb",
      "serened's `UPDATE ... FROM` updates each row once, as PostgreSQL's does"),
     ("select/test_projection_names.test", "sdb", "serened folds an unquoted name to lower case, as PostgreSQL does"),
@@ -288,6 +355,33 @@ AREAS = [
     ("aggregate/aggregates/histogram_tpch.test_slow", "sdb",
      "serened's `range` of dates gives dates, as DuckDB's test expects, and serened writes a whole DOUBLE "
      "without `.0`, as PostgreSQL does"),
+    ("copy/csv/auto/test_auto_greek_ncvoter.test", "sdb",
+     "serened's COPY reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/auto/test_auto_ontime.test", "sdb",
+     "serened's COPY reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/auto/test_header_completion.test", "sdb",
+     "serened names a duplicate header that meets another column's name a_2, as DuckDB's test expects"),
+    ("copy/csv/auto/test_sniffer_blob.test", "sdb",
+     "serened reads a BYTEA string as PostgreSQL does, with one `\\x` before all its hex digits"),
+    ("copy/csv/multidelimiter/test_abac.test", "sdb",
+     "serened's COPY takes a one-byte delimiter, as PostgreSQL does (serenedb/serenedb#2959)"),
+    ("copy/csv/parallel/test_parallel_cast_errors.test", "sdb",
+     "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/parallel/test_parallel_row_shapes.test", "sdb",
+     "serened applies `force_not_null` to its own column in any column order, as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_buffer_size_rejects.test_slow", "sdb",
+     "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_auto.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_cache_key_collision.test", "sdb",
+     "serened's `information_schema` lists no temporary table (serenedb/serenedb#998)"),
+    ("copy/csv/rejects/csv_rejects_flush_cast.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_flush_message.test", "sdb",
+     "serened words a CSV cast error and names its column as DuckDB's test expects, and its DECIMAL is DECIMAL(38,10)"),
+    ("copy/csv/rejects/csv_rejects_read.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/csv_rejects_two_tables.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/test_mixed.test", "sdb", "serened words a CSV cast error as DuckDB's test expects"),
+    ("copy/csv/rejects/test_multiple_errors_same_line.test", "sdb",
+     "serened words a CSV cast error as DuckDB's test expects"),
     ("aggregate/aggregates/test_corr.test", "sdb",
      "serened's `corr` is NULL when a variance is zero, as PostgreSQL's is"),
     ("aggregate/aggregates/test_corr_covar_batched.test", "sdb",
@@ -300,8 +394,70 @@ AREAS = [
      "serened names a function call's column after the function, as PostgreSQL does"),
     ("aggregate/aggregates/test_regression.test", "sdb",
      "serened's `regr_slope` is NULL when the variance of x is zero, as PostgreSQL's is"),
+    ("copy/parquet/kv_metadata.test", "sdb", "serened casts a BLOB to text in hex, as PostgreSQL casts a bytea"),
+    ("copy/parquet/metadata_full.test", "sdb", "serened casts a BLOB to text in hex, as PostgreSQL casts a bytea"),
+    ("copy/parquet/parquet_13053_duplicate_column_names.test", "sdb",
+     "serened gives a repeated column name the lowest number no column has, as its JSON reader does"),
+    ("copy/parquet/parquet_file_index_pruned_files.test", "sdb",
+     "serened keeps a file's position in the list the scan was bound with when filters prune files, as DuckDB's "
+     "own test expects"),
+    ("copy/parquet/parquet_filename.test", "sdb", "serened casts a BLOB to text in hex, as PostgreSQL casts a bytea"),
+    ("copy/parquet/parquet_metadata_blob.test", "sdb",
+     "serened casts text to a BLOB as PostgreSQL casts text to bytea, reading hex digits after a leading `\\x`"),
+    ("copy/parquet/parquet_nan_count.test", "sdb",
+     "serened writes a whole FLOAT or DOUBLE without `.0`, as PostgreSQL does and DuckDB's own test expects"),
+    ("copy/parquet/writer/write_stats_min_max.test_slow", "sdb",
+     "serened casts text to a BLOB as PostgreSQL casts text to bytea, reading hex digits after a leading `\\x`"),
+    ("optimizer/joins/join_on_doubles.test", "sdb",
+     "serened writes a DOUBLE as text as PostgreSQL does, and every NaN as `NaN`"),
+    ("optimizer/joins/join_on_floats.test", "sdb",
+     "serened writes a FLOAT as text as PostgreSQL does, and every NaN as `NaN`"),
+    ("optimizer/joins/joins_with_correlated_subqueries.test", "sdb",
+     "serened computes a correlated subquery that COALESCE doesn't need, and its division by zero fails "
+     "(serenedb/serenedb#1899)"),
+    ("optimizer/joins/updating_the_join_node_hash_map_has_no_errors.test_slow", "sdb",
+     "serened has no `scalar_subquery_error_on_multiple_rows`, so a scalar subquery that returns more than one row "
+     "always fails, as in PostgreSQL"),
+    ("optimizer/projection_placement/lift_through_left_join_filter.test", "sdb",
+     "serened writes a whole DOUBLE without `.0`, as PostgreSQL does and DuckDB's own test expects"),
+    ("optimizer/projection_placement/lift_through_nested_joins.test", "sdb",
+     "serened writes a whole DOUBLE without `.0`, as PostgreSQL does and DuckDB's own test expects"),
+    ("copy/copy_blob.test", "sdb",
+     "serened's gzip file of a three-byte blob is 29 bytes, as DuckDB's own test expects, "
+     "where DuckDB 2.0.1 writes 26"),
+    ("copy/copy_cte.test", "sdb",
+     "serened returns the rows of a query over a COPY CTE, as DuckDB's own test expects, "
+     "where DuckDB 2.0.1 returns none"),
+    ("copy/file_size_bytes.test", "sdb",
+     "serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows "
+     "(serenedb/serenedb#3795) and its scan reads a small table on one thread"),
+    ("copy/file_size_bytes_large.test_slow", "sdb",
+     "serened's CSV COPY checks FILE_SIZE_BYTES only every 131072 rows "
+     "(serenedb/serenedb#3795)"),
     ("aggregate/aggregate_state_export/*", "duck", "DuckDB's EXPORT_STATE of aggregates"),
+    ("optimizer/nested_null_segment_pruning.test", "sdb",
+     "serened's scan reads only the rows its index finds for IS NULL"),
+    ("optimizer/regex_optimizer_anchors.test", "sdb",
+     "serened's `regexp_replace` reads the backslashes of a replacement as PostgreSQL's does"),
+    ("optimizer/secure_view_pushed_filter_statistics.test", "sdb",
+     "serened's secure views hide the statistics of the rows they filter, as DuckDB's own test expects"),
+    ("optimizer/test_rowid_pruning.test", "sdb",
+     "serened's `rowid` numbers the rows of each storage segment, so the file merges each table into one segment first"),
     ("optimizer/*", "duck", "DuckDB's optimizer: its results, plans are serened's own"),
+    ("copy/csv/comment_quoting.test", "sdb",
+     "serened's COPY TO writes the CSV of PostgreSQL, which has no comment character to quote"),
+    ("copy/csv/csv_line_too_long.test", "sdb",
+     "serened's COPY takes COMPRESSION and the options of read_csv, which PostgreSQL's COPY refuses"),
+    ("copy/csv/csv_nullstr_list.test", "sdb",
+     "serened's COPY TO takes a list for NULL as the list's text (serenedb/serenedb#3778)"),
+    ("copy/csv/empty_string_quote.test", "sdb",
+     "serened's COPY in the csv format reads a quoted empty value as an empty string, as PostgreSQL does"),
+    ("copy/csv/test_blob.test", "sdb",
+     "serened reads a BYTEA string as PostgreSQL does, with one `\\x` before all its hex digits"),
+    ("copy/csv/test_copy.test", "sdb",
+     "serened's COPY reads its options as PostgreSQL's does, a number as text, and words their errors the same way"),
+    ("copy/csv/test_copy_null.test", "sdb",
+     "serened's COPY reads NULL in the csv format as PostgreSQL does, where a quoted value is never NULL"),
     ("copy/*", "pg duck", "COPY with PostgreSQL's options on PostgreSQL; read_csv and DuckDB's own options on DuckDB"),
     ("json/issues/issue16968.test", "sdb",
      "serened's `json()` returns NULL for a BLOB or BIT argument (serenedb/serenedb#3689)"),
@@ -357,6 +513,7 @@ AREAS = [
      "serened creates a table whose only column is generated, as PostgreSQL 18 does"),
     ("generated_columns/virtual/group_by.test", "sdb",
      "serened has no `sqlite_master`, and its `sdb_tables()` lists every database of the server, with the schema in each definition"),
+    ("arrow/arrow_testing.test", "sdb", "serened numbers a repeated Arrow field name as DuckDB's own test expects"),
     ("show_select/show_settings.test", "pg",
      "serened's `SHOW` reads a setting, as PostgreSQL's does, and serened has no `show_behavior`"),
     ("show_select/test_describe_all.test", "sdb",
@@ -370,6 +527,39 @@ AREAS = [
      "serened casts a BLOB to VARCHAR in hex, as PostgreSQL does"),
     ("parquet/*", "duck", "DuckDB's Parquet reader and writer"),
     ("geoparquet/*", "duck", "DuckDB's GeoParquet"),
+    ("avro/copy/test_temporal_types.test", "sdb",
+     "serened writes a TIMESTAMP_MS to Avro in microseconds, as DuckDB's own test expects"),
+    ("avro/copy/written_statistics.test", "sdb",
+     "serened writes Avro files of the sizes DuckDB's own test expects, smaller than DuckDB 2.0.1's"),
+    ("avro/reader/logical_uuid.test", "sdb",
+     "serened reads an Avro uuid on a string as UUID, as DuckDB's own test expects"),
+    ("markdown/markdown.test", "sdb", "serened links the markdown extension, so its functions exist before any LOAD"),
+    ("markdown/markdown_blocks_metadata.test", "sdb",
+     "serened leaves the frontmatter block out for extract_metadata false, as DuckDB's own test expects"),
+    ("markdown/markdown_copy_cell_types.test", "sdb",
+     "serened writes the table cells of every type as DuckDB's own test expects"),
+    ("markdown/markdown_copy_cells.test", "sdb",
+     "serened escapes every pipe and line break of a table cell as DuckDB's own test expects"),
+    ("markdown/markdown_empty_sections.test", "sdb",
+     "serened leaves an empty section out for include_empty_sections false, as DuckDB's own test expects"),
+    ("markdown/markdown_large_documents.test", "sdb",
+     "serened's sections hold the content DuckDB's own test expects, one character less each than DuckDB 2.0.1's"),
+    ("markdown/markdown_section_lines.test", "sdb",
+     "serened counts section lines from a file's first line, frontmatter included, as DuckDB's own test expects"),
+    ("markdown/markdown_sections_ast.test", "sdb",
+     "serened makes a hyphen of a dot in a section id and numbers repeated ids as DuckDB's own test expects"),
+    ("markdown/markdown_sections_features.test", "sdb",
+     "serened writes punctuation in a heading as a hyphen in its section id, as DuckDB's own test expects"),
+    ("markdown/markdown_typed_results.test", "sdb",
+     "serened's extractors return NULL for a NULL document and count section lines from the first line, "
+     "as DuckDB's own test expects"),
+    ("markdown/read_markdown_line_endings.test", "sdb",
+     "serened turns each lone CR into a line feed, as DuckDB's own test expects"),
+    ("markdown/read_markdown_mapped_file.test", "sdb",
+     "serened turns the CRLFs of a large file into line feeds and numbers repeated section ids as DuckDB's own test "
+     "expects"),
+    ("markdown/wikilinks_tags.test", "sdb",
+     "serened finds tags outside fenced code only, as DuckDB's own test expects"),
     ("avro/*", "duck", "read_avro and COPY to Avro"),
     ("arrow/*", "duck", "Arrow"),
     ("markdown/*", "duck", "the markdown extension"),
@@ -614,15 +804,79 @@ AREAS = [
     ("issues/monetdb/test_round_bug.test", "sdb",
      "serened's round keeps the value's scale where PostgreSQL pads it (serenedb/serenedb#3694)"),
     ("issues/rigger/test_507.test", "sdb", "serened creates a table without columns, as PostgreSQL does"),
+    ("types/test_qualified_type_cast.test", "sdb",
+     "serened's types are in `pg_catalog`, as PostgreSQL's are, and it has no schema `main`"),
+    ("types/test_quotes.test", "sdb",
+     "serened's information_schema gives a column's type as PostgreSQL clients know it, and serened folds an unquoted "
+     "type name to lower case, as PostgreSQL does"),
+    ("types/time/time_cast_trailing_text.test", "sdb",
+     "serened's TIME and TIMESTAMP casts take a word after the time only when it names a time zone, where DuckDB 2.0.1 "
+     "rejects some zone names there and takes other words"),
+    ("types/time/time_cast_trailing_text_icu.test", "sdb",
+     "serened's casts take a word after the time only when it names a time zone, as DuckDB's test expects, where "
+     "DuckDB 2.0.1 rejects some zone names there and takes other words"),
+    ("types/timestamp/test_infinite_time.test", "sdb",
+     "serened's QUANTILE_CONT of timestamps gives what DuckDB's test expects, where DuckDB 2.0.1 gives one microsecond "
+     "more"),
+    ("types/timestamp/timestamp_precision.test", "sdb",
+     "serened rounds a TIMESTAMP(9) to microseconds for EXTRACT, as DuckDB's test expects, where DuckDB 2.0.1 cuts the "
+     "nanoseconds off"),
     ("issues/rigger/test_521.test", "sdb",
      "serened's round keeps the value's scale where PostgreSQL pads it (serenedb/serenedb#3694)"),
+    ("types/enum/test_3641.test", "sdb",
+     "serened converts a text compared with an enum to the enum type, so a text that isn't one of its values compares "
+     "as NULL"),
+    ("types/enum/test_6356.test", "sdb",
+     "serened gives COALESCE of a text and an enum the enum's type (serenedb/serenedb#3761), and its IN "
+     "fails on a text that isn't one of the enum's values (serenedb/serenedb#3746)"),
+    ("types/enum/test_alter_enum.test", "sdb",
+     "serened's typeof names an enum by its type, and a column keeps its enum type from being dropped, as in PostgreSQL"),
+    ("types/enum/test_enum_case.test", "sdb", "serened's typeof names an enum by its type, as pg_typeof does in PostgreSQL"),
+    ("types/enum/test_enum_comparisons.test", "sdb",
+     "serened compares and combines two enum types through the first one's type (serenedb/serenedb#3761)"),
+    ("types/enum/test_enum_table.test", "sdb",
+     "serened compares an enum with a text in the enum's order, as PostgreSQL does"),
+    ("types/enum/test_enum_temp_tbl.test", "sdb", "serened refuses to drop a type that a column uses, as PostgreSQL does"),
+    ("types/enum/test_enums_and_built_in_types.test", "sdb",
+     "serened creates a type named integer in schema public, as PostgreSQL does"),
+    ("types/variant/variant_json_scalars.test", "sdb",
+     "serened writes the TIMESTAMPTZ and DECIMAL values of a VARIANT to JSON as to_json does, as DuckDB's test expects"),
     ("issues/rigger/test_567.test", "sdb",
      "serened's reverse keeps each grapheme cluster whole, as DuckDB's does, where PostgreSQL reverses code points"),
     ("issues/rigger/test_609.test", "sdb", "serened's rowid is the row's position in its storage segment"),
+    ("types/bit/test_bit_functions.test", "sdb",
+     "serened reads '' as an empty BIT, as DuckDB's test expects, where DuckDB 2.0.1 reads it as the bit 0"),
+    ("types/bit/test_hex_to_bit.test", "sdb",
+     "serened ignores the length of a BIT, as DuckDB does, where PostgreSQL's BIT holds one bit "
+     "(serenedb/serenedb#1434)"),
+    ("types/blob/test_blob.test", "sdb",
+     "serened reads a BYTEA string as PostgreSQL does, with one `\\x` before all its hex digits"),
+    ("types/blob/test_blob_cast.test", "sdb",
+     "serened reads a BYTEA string and writes a BYTEA as text as PostgreSQL does, in its hex format"),
+    ("types/blob/test_blob_function.test", "sdb", "serened writes a BYTEA as text in PostgreSQL's hex format"),
+    ("types/blob/test_blob_invalid_utf8.test", "sdb",
+     "serened reads a BYTEA string as PostgreSQL does, with one `\\x` before all its hex digits"),
+    ("types/blob/test_blob_try_cast.test", "sdb",
+     "serened reads a BYTEA string without a leading `\\x` in PostgreSQL's escape format"),
+    ("types/decimal/decimal_arithmetic.test", "sdb", "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/decimal/decimal_exponent.test", "sdb", "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/decimal/decimal_text_scales.test", "sdb",
+     "serened's VARCHAR is text, so a cast to VARCHAR names its column text"),
+    ("types/decimal/test_decimal.test", "pg", "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/decimal/test_decimal_ops.test", "sdb", "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/decimal/test_empty_dec.test", "sdb", "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/decimal/test_empty_decimal.test", "sdb", "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/numeric/combinations/usmallint_combinations.test", "sdb",
+     "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/numeric/combinations/utinyint_combinations.test", "sdb",
+     "serened's DECIMAL without a width is DECIMAL(38,10)"),
+    ("types/numeric/test_empty_numeric.test", "sdb", "serened's DECIMAL without a width is DECIMAL(38,10)"),
     ("issues/rigger/test_625.test", "sdb",
      "serened drops a column beside a UNIQUE constraint on another column, as PostgreSQL does"),
     ("issues/rigger/zonemap_column_out_of_range.test", "sdb",
      "serened's rowid holds the row's storage segment in its upper 32 bits"),
+    ("types/struct/struct_case_insensitivity.test", "sdb",
+     "serened matches a quoted name only in its own case, as PostgreSQL does"),
     ("*", "pg duck", "SQL semantics: PostgreSQL first, then DuckDB"),
 ]
 KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")
@@ -633,7 +887,8 @@ TEST_CONFIGS = re.compile(
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
-    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode)\b[^;]*;?\s*$",
+    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode|"
+    r"(?:debug_)?force_mbedtls_unsafe)\b[^;]*;?\s*$",
     re.I | re.S)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
@@ -685,7 +940,7 @@ SYSTEM_FUNCTIONS = re.compile(
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
 OLD_DEBUG_SETTINGS = re.compile(
-    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|force_mbedtls_unsafe|"
+    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|"
     r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
@@ -3749,15 +4004,17 @@ def data_sizes(duckdb, paths):
     for path in paths:
         if glob.has_magic(path):
             matched = [Path(p) for p in glob.glob(str(duckdb / path), recursive=True)]
+            # a file whose name only looks like a glob, read by name when the glob matches nothing
+            matched += [duckdb / path] if (duckdb / path).is_file() else []
         else:
             matched = [duckdb / path]
         for p in matched:
-            if p.is_dir():
+            if p.is_dir() and not p.is_symlink():
                 for f in p.rglob("*"):
-                    if f.is_file():
-                        files[str(f.relative_to(duckdb))] = f.stat().st_size
-            elif p.is_file():
-                files[str(p.relative_to(duckdb))] = p.stat().st_size
+                    if f.is_file() or f.is_symlink():
+                        files[str(f.relative_to(duckdb))] = f.lstat().st_size
+            elif p.is_file() or p.is_symlink():
+                files[str(p.relative_to(duckdb))] = p.lstat().st_size
     return files
 
 
@@ -3909,8 +4166,15 @@ def install_files(args, work, root, manifest, rels):
         link_to(data, duckdb)
     else:
         for name in sorted(data_sizes(duckdb, used | {"LICENSE"}) if used else ()):
-            (data / name).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(duckdb / name, data / name)
+            src, dst = duckdb / name, data / name
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if src.is_symlink() or dst.is_symlink():
+                dst.unlink(missing_ok=True)
+            # DuckDB's tests read some of its links as links, the glob crawl's among them
+            if src.is_symlink():
+                dst.symlink_to(src.readlink())
+            else:
+                shutil.copyfile(src, dst)
     for link, dest in STAGED_LINKS.items():
         path = root / SQLLOGIC / link
         if not path.exists() and not path.is_symlink():

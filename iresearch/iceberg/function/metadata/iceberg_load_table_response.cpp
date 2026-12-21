@@ -69,15 +69,13 @@ static std::unique_ptr<FunctionData> IcebergLoadTableResponseBind(ClientContext 
                                                              std::vector<LogicalType> &return_types,
                                                              std::vector<Identifier> &names) {
 	auto input_string = input.inputs[0].ToString();
-	auto qualified_name = QualifiedName::ParseComponents(input_string);
-
-	if (qualified_name.size() != 3) {
+	const auto table_name = IcebergUtils::ParseFullName(input_string);
+	if (!table_name) {
 		throw InvalidInputException("Expected fully qualified table name (catalog.schema.table), got: %s",
 		                            input_string);
 	}
 
-	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY,
-	                             QualifiedName(qualified_name[0], qualified_name[1], qualified_name[2]));
+	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, *table_name);
 	CatalogEntryRetriever own_retriever(context);
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto catalog_entry = retriever.GetEntry(AclMode::NoRights, table_lookup, OnEntryNotFound::THROW_EXCEPTION);

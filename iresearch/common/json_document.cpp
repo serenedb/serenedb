@@ -13,6 +13,7 @@
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/read_within_page.hpp"
+#include "iresearch/common/stack_depth.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/text_parse.hpp"
 #include "iresearch/common/types/blob.hpp"
@@ -22,6 +23,7 @@
 
 #include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <bit>
 #ifdef __BMI2__
@@ -90,6 +92,7 @@ bool JSONEquals(const JSONNode &left, const JSONNode &right) {
 		if (left.size != right.size) {
 			return false;
 		}
+		StackDepth::Check();
 		auto cursor = right.First();
 		uint32_t cursor_index = 0;
 		auto member = left.First();
@@ -120,6 +123,7 @@ bool JSONEquals(const JSONNode &left, const JSONNode &right) {
 		if (left.size != right.size) {
 			return false;
 		}
+		StackDepth::Check();
 		auto l = left.First();
 		auto r = right.First();
 		for (uint32_t i = 0; i < left.size; i++) {
@@ -880,11 +884,10 @@ static optional_idx JSONEscapeUnit(const char *data, idx_t len, idx_t pos) {
 	}
 	idx_t unit = 0;
 	for (idx_t i = pos + 2; i < pos + 6; i++) {
-		const int digit = Blob::HEX_MAP[static_cast<uint8_t>(data[i])];
-		if (digit < 0) {
+		if (!absl::IsHexDigit(data[i])) {
 			return optional_idx();
 		}
-		unit = unit * 16 + static_cast<idx_t>(digit);
+		unit = unit * 16 + static_cast<idx_t>(absl::HexDigitValue(data[i]));
 	}
 	return unit;
 }

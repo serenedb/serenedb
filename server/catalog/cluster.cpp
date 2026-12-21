@@ -50,6 +50,7 @@
 #include <iresearch/parser/parsed_data/create_schema_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
 #include <iresearch/runtime/runtime.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -132,6 +133,7 @@ void RefuseDependents(duckdb::ClientContext& context, ClusterCatalog& cluster,
       });
   const auto databases =
     SereneDBDatabases(duckdb::DatabaseManager::Get(context));
+  irs::containers::ReserveMore(lines, remote.size());
   for (const auto& [dbid, count] : remote) {
     const auto database = absl::c_find_if(
       databases, [&](const auto& db) { return db->oid == dbid; });
@@ -470,6 +472,7 @@ void ClusterCatalog::Bootstrap(duckdb::ClientContext& context,
     info.SetName(name);
     info.oid = predefined.oid;
     info.options = predefined.options;
+    irs::containers::ReserveMore(info.member_of, predefined.member_of.size());
     for (const auto role : predefined.member_of) {
       info.member_of.push_back({.role = role, .grantor = pg::kRootUser});
     }

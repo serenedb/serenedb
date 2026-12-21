@@ -1,10 +1,11 @@
 #include "iresearch/shell/shell_docs.hpp"
 
-#include "iresearch/shell/linenoise/terminal.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "linenoise/terminal.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.hpp"
+#include "linenoise/linenoise.hpp"
 #include <unistd.h>
 #endif
 
@@ -78,6 +79,7 @@ MetadataResult ShowDocumentation(ShellState &state, const std::vector<std::strin
 	}
 
 	DocsRequest request;
+	irs::containers::ReserveMore(request.args, args.size() - 1);
 	for (duckdb::idx_t i = 1; i < args.size(); i++) {
 		request.args.push_back(args[i]);
 	}

@@ -4,7 +4,6 @@
 #include "iresearch/common/operator/abs.hpp"
 #include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/operator/subtract.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/planner/expression.hpp"
 
@@ -90,13 +89,15 @@ struct MadAccessor<dtime_t, interval_t, dtime_t> {
 	}
 };
 
-// Find the element at zero-based rank k in the union of two sorted ranges.
+// Find the elements at zero-based ranks k and, when next is set, k + 1 in the union of two sorted ranges.
 // Instead of combining and sorting the ranges, partition each range so that their two lower partitions together
 // contain the first k + 1 elements of the union. The largest element in that combined partition is the element at
 // rank k.
-template <typename RESULT_TYPE, typename LEFT_OP, typename RIGHT_OP>
-static RESULT_TYPE SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, LEFT_OP &&left, RIGHT_OP &&right) {
-	D_ASSERT(k < left_count + right_count);
+template <typename RESULT_TYPE, typename PAIR_OP, typename LEFT_OP>
+static void SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, bool next, PAIR_OP &&pair, LEFT_OP &&left,
+                           RESULT_TYPE *dest, int64_t &hint) {
+	D_ASSERT(k + 1 == left_count);
+	D_ASSERT(next == (left_count == right_count));
 
 	// Lower bound: assume the right range contributes as many elements as it can, leftovers are supplied by the left
 	// range.
@@ -104,40 +105,87 @@ static RESULT_TYPE SelectUnionNth(idx_t left_count, idx_t right_count, idx_t k, 
 	// Upper bound: the left range cannot contribute more elements than it contains.
 	idx_t hi = MinValue(k + 1, left_count);
 
+	// The partition size for the left range is too small when the next unselected value from the left range precedes
+	// the last selected value from the right range, so that left value belongs in the combined lower partition.
+	std::array<RESULT_TYPE, 2> smaller {};
+	std::array<RESULT_TYPE, 2> larger {};
+	auto smaller_at = DConstants::INVALID_INDEX;
+	auto larger_at = DConstants::INVALID_INDEX;
+	const auto too_small = [&](idx_t i) {
+		D_ASSERT(i < left_count);
+		const auto values = pair(i);
+		if (LessThan::Operation(values[0], values[1])) {
+			smaller = values;
+			smaller_at = i;
+			return true;
+		}
+		larger = values;
+		larger_at = i;
+		return false;
+	};
+
+	const auto even = int64_t(k + 1) / 2;
+	auto probe = idx_t(MinValue<int64_t>(MaxValue<int64_t>(even + hint, int64_t(lo)), int64_t(hi)));
+	if (probe < hi && too_small(probe)) {
+		lo = probe + 1;
+		for (idx_t step = 1; lo < hi; step *= 2) {
+			probe = MinValue(lo + step, hi) - 1;
+			if (!too_small(probe)) {
+				hi = probe;
+				break;
+			}
+			lo = probe + 1;
+		}
+	} else {
+		hi = probe;
+		for (idx_t step = 1; lo < hi; step *= 2) {
+			probe = hi - MinValue(step, hi - lo);
+			if (too_small(probe)) {
+				lo = probe + 1;
+				break;
+			}
+			hi = probe;
+		}
+	}
+
 	// Binary-search the number of elements contributed by the left range.
 	while (lo < hi) {
 		const idx_t i = lo + (hi - lo) / 2;
-		const idx_t j = k + 1 - i;
-
-		D_ASSERT(i < left_count);
-		D_ASSERT(j > 0);
-
-		if (LessThan::Operation(left(i), right(j - 1))) {
-			// The chosen partition size for the left range is too small. The next unselected value from the left range
-			// precedes the last selected value from the right range, so that left value belongs in the combined lower
-			// partition.
+		if (too_small(i)) {
 			lo = i + 1;
 		} else {
 			hi = i;
 		}
 	}
+	hint = int64_t(lo) - even;
 
 	const idx_t i = lo;
-	const idx_t j = k + 1 - i;
+	const bool below = i > 0 && smaller_at == i - 1;
+	D_ASSERT(i == left_count || larger_at == i);
 	if (i == 0) {
-		return right(j - 1);
+		dest[0] = larger[1];
+	} else {
+		const auto l = below ? smaller[0] : left(i - 1);
+		dest[0] = i == left_count || LessThan::Operation(larger[1], l) ? l : larger[1];
 	}
-	if (j == 0) {
-		return left(i - 1);
+	if (!next) {
+		return;
 	}
-
-	const auto l = left(i - 1);
-	const auto r = right(j - 1);
-	return LessThan::Operation(r, l) ? l : r;
+	D_ASSERT(i == 0 || below);
+	if (i == left_count) {
+		dest[1] = smaller[1];
+	} else if (i == 0) {
+		dest[1] = larger[0];
+	} else {
+		dest[1] = LessThan::Operation(smaller[1], larger[0]) ? smaller[1] : larger[0];
+	}
 }
 
 template <typename MEDIAN_TYPE>
 struct MedianAbsoluteDeviationOperation : QuantileOperation {
+	static constexpr idx_t kMaxScannedDeviations = 32;
+	static constexpr idx_t kDeviationSelects = 8;
+
 	template <class T, class STATE>
 	static void Finalize(STATE &state, T &target, AggregateFinalizeData &finalize_data) {
 		if (state.linked_list.total_capacity == 0) {
@@ -181,31 +229,32 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 		const auto &quantile = bind_data.quantiles[0];
 
 		auto &window_state = state.GetOrCreateWindowState();
-		auto &prevs = window_state.prevs;
+		D_ASSERT(gstate && gstate->window_tree);
+		const auto tree = gstate->window_tree->ForBatch(aggr_input_data, partition, subframes_per_row, count,
+		                                                kDeviationSelects, window_state.prevs);
 		std::vector<RESULT_TYPE> deviations;
 		MEDIAN_TYPE med;
+		int64_t hint = 0;
+		typename QuantileSortTree<INPUT_TYPE>::Ranges ranges;
 
 		for (idx_t ridx = 0; ridx < count; ++ridx) {
 			const auto &frames = subframes_per_row[ridx];
-			const auto n = FrameSize(included, frames);
+			if (!tree) {
+				window_state.UpdateFrames(partition, data, included, frames);
+			}
+			const auto n = tree ? tree->FrameRanges(partition, frames, ranges) : window_state.values.Size();
 			if (!n) {
 				rmask.Set(ridx, false);
 				continue;
 			}
 
-			if (gstate && gstate->HasTree()) {
-				med = gstate->GetWindowState().template WindowScalar<MEDIAN_TYPE, false>(partition.context.client, data,
-				                                                                         frames, n, result, quantile);
-			} else {
-				window_state.UpdateSkip(data, frames, included);
-				med = window_state.template WindowScalar<MEDIAN_TYPE, false>(partition.context.client, data, frames, n,
-				                                                             result, quantile);
-			}
+			med = tree ? tree->template WindowScalar<MEDIAN_TYPE, false>(data, frames, n, result, quantile)
+			           : window_state.template WindowScalar<MEDIAN_TYPE, false>(n, result, quantile, bind_data.desc);
 
 			QuantileInterpolator<false> interp(quantile, n, false);
 			MAD mad(med);
 
-			if (gstate && gstate->HasTree()) {
+			if ((tree && n <= kMaxScannedDeviations) || !Value::IsFinite(med)) {
 				deviations.clear();
 				deviations.reserve(n);
 
@@ -228,30 +277,36 @@ struct MedianAbsoluteDeviationOperation : QuantileOperation {
 				D_ASSERT(deviations.size() == n);
 				rdata[ridx] = interp.template Operation<RESULT_TYPE, RESULT_TYPE>(deviations.data(), result);
 			} else {
-				// The median lies between the two halves of the values stored in the sorted skip list. Absolute
-				// deviations decrease as values in the lower half approach the median and increase as values in the
-				// upper half move away from the median. Reading the lower half in reverse therefore produces two
-				// non-decreasing deviation ranges without materializing or sorting those ranges.
+				// The median lies between the two halves of the sorted frame values. Absolute deviations decrease as
+				// values in the lower half approach the median and increase as values in the upper half move away from
+				// the median. Reading the lower half in reverse therefore produces two non-decreasing deviation ranges
+				// without materializing or sorting those ranges.
+				const auto select = [&](auto ranks) {
+					if (tree) {
+						return tree->SelectValues(data, ranges, frames.size(), ranks);
+					}
+					std::array<INPUT_TYPE, std::tuple_size_v<decltype(ranks)>> values;
+					for (idx_t r = 0; r < values.size(); ++r) {
+						values[r] = window_state.values.Select(ranks[r]);
+					}
+					return values;
+				};
 				const auto left_count = (n + 1) / 2;
 				const auto right_count = n - left_count;
-				auto left = [&](idx_t i) {
-					return mad(window_state.SkipNth(left_count - i - 1));
+				const auto k = interp.FRN;
+				auto pair = [&](idx_t i) {
+					const auto values = select(std::array {left_count - i - 1, left_count + k - i});
+					return std::array {mad(values[0]), mad(values[1])};
 				};
-				auto right = [&](idx_t i) {
-					return mad(window_state.SkipNth(left_count + i));
+				auto left = [&](idx_t i) {
+					return mad(select(std::array {left_count - i - 1})[0]);
 				};
 
 				std::array<RESULT_TYPE, 2> dest;
-				dest[0] = SelectUnionNth<RESULT_TYPE>(left_count, right_count, interp.FRN, left, right);
-				if (interp.CRN != interp.FRN) {
-					dest[1] = SelectUnionNth<RESULT_TYPE>(left_count, right_count, interp.CRN, left, right);
-				}
-
+				SelectUnionNth<RESULT_TYPE>(left_count, right_count, k, interp.CRN != interp.FRN, pair, left, dest.data(),
+				                            hint);
 				rdata[ridx] = interp.template Extract<RESULT_TYPE, RESULT_TYPE>(dest.data(), result);
 			}
-
-			//	Prev is used by both skip lists and increments
-			prevs = frames;
 		}
 	}
 };
@@ -270,10 +325,8 @@ AggregateFunction GetTypedMedianAbsoluteDeviationAggregateFunction(const Logical
 	fun.SetStructStateExport(QuantileStateLayout<STATE>);
 	fun.SetOrderDependent(AggregateOrderDependent::NOT_ORDER_DEPENDENT);
 	fun.SetIsHolistic(true);
-#if !DUCKDB_SMALLER_BINARY(mad_window)
 	fun.SetWindowBatchCallback(OP::template Window<STATE, INPUT_TYPE, TARGET_TYPE>);
 	fun.SetWindowInitCallback(OP::template WindowInit<STATE, INPUT_TYPE>);
-#endif
 	return fun;
 }
 

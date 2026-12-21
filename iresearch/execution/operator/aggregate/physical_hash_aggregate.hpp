@@ -12,8 +12,11 @@
 #include "iresearch/execution/operator/aggregate/distinct_aggregate_data.hpp"
 #include "iresearch/execution/operator/aggregate/grouped_aggregate_data.hpp"
 #include "iresearch/execution/physical_operator.hpp"
+#include "iresearch/execution/group_top_n_table.hpp"
 #include "iresearch/execution/radix_partitioned_hashtable.hpp"
 #include "iresearch/parser/group_by_node.hpp"
+
+#include <variant>
 
 namespace duckdb {
 
@@ -28,11 +31,21 @@ public:
 	                          TupleDataValidityType distinct_validity);
 
 public:
-	RadixPartitionedHashTable table_data;
+	std::variant<RadixPartitionedHashTable, GroupTopNTable> table_data;
 	std::unique_ptr<DistinctAggregateData> distinct_data;
 
 public:
 	bool HasDistinct() const;
+	template <class F>
+	decltype(auto) Visit(F &&f) const {
+		return std::visit(std::forward<F>(f), table_data);
+	}
+	const GroupingSetTable &Table() const {
+		return Visit([](const GroupingSetTable &table) -> const GroupingSetTable & { return table; });
+	}
+	bool ReturnsTopGroups() const {
+		return std::holds_alternative<GroupTopNTable>(table_data);
+	}
 };
 
 struct HashAggregateGroupingGlobalState {
@@ -108,7 +121,8 @@ public:
 	}
 
 	OrderPreservationType SourceOrder() const override {
-		return OrderPreservationType::NO_ORDER;
+		return groupings.size() == 1 && groupings[0].ReturnsTopGroups() ? OrderPreservationType::FIXED_ORDER
+		                                                                            : OrderPreservationType::NO_ORDER;
 	}
 
 public:
@@ -143,6 +157,13 @@ public:
 	//! Toggle multi-scan capability on a hash table, which prevents the scan of the aggregate from being destructive
 	//! If this is not toggled the GetData method will destroy the hash table as it is scanning it
 	static void SetMultiScan(GlobalSinkState &state);
+	static optional_ptr<PhysicalHashAggregate> GetLimitable(PhysicalOperator &plan);
+	struct AggregateColumnSource {
+		optional_idx column;
+		bool decompressed = false;
+	};
+	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
+	void FuseTopN(idx_t offset);
 
 private:
 	//! When we only have distinct aggregates, we can delay adding groups to the main ht

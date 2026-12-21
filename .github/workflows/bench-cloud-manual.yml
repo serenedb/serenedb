@@ -1,0 +1,41 @@
+name: serenedb | benchmarks on AWS
+run-name: "serenedb | benchmarks on AWS: ${{ inputs.BENCHMARK }} ${{ inputs.SCALE }} of ${{ inputs.TARGET }} on ${{ inputs.MACHINES }}"
+
+on:
+  workflow_dispatch:
+    inputs:
+      TARGET:
+        description: "What to benchmark: a branch, tag or commit of serenedb, or a PR as #N"
+        type: string
+        required: true
+        default: "main"
+      BENCHMARK:
+        description: "The benchmark of tests/bench"
+        type: choice
+        options:
+          - tpch
+          - tpcds
+      MACHINES:
+        description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all"
+        type: string
+        required: false
+        default: "c6a.4xlarge"
+      SCALE:
+        description: "Scales, separated by spaces: ci, large, or a scale factor such as 10"
+        type: string
+        required: false
+        default: "ci"
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  bench:
+    uses: ./.github/workflows/bench-cloud.yml
+    with:
+      TARGET: ${{ inputs.TARGET }}
+      BENCHMARK: ${{ inputs.BENCHMARK }}
+      MACHINES: ${{ inputs.MACHINES }}
+      SCALE: ${{ inputs.SCALE }}
+    secrets: inherit

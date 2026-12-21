@@ -19,7 +19,6 @@
 #include "iresearch/catalog/dependency_list.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/constraints/list.hpp"
-#include "iresearch/parser/parser.hpp"
 
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
@@ -43,13 +42,14 @@ SELECT pg_namespace.oid AS namespace_id, relname, relpages, attname,
     NULL constraint_type, NULL constraint_key, type_ns.nspname AS type_schema,
     col_desc.description AS column_comment,
     tbl_desc.description AS table_comment, pg_type.typtype AS type_kind,
-    elem_type.typtype AS element_kind
+    elem_type.typtype AS element_kind, pg_get_expr(d.adbin, d.adrelid) AS column_default
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_attribute ON pg_class.oid=pg_attribute.attrelid
 JOIN pg_type ON atttypid=pg_type.oid
 JOIN pg_namespace type_ns ON pg_type.typnamespace = type_ns.oid
 LEFT JOIN pg_type elem_type ON pg_type.typelem = elem_type.oid
+LEFT JOIN pg_attrdef d ON d.adrelid = pg_class.oid AND d.adnum = pg_attribute.attnum
 LEFT JOIN pg_description col_desc ON col_desc.objoid=pg_class.oid AND col_desc.objsubid=pg_attribute.attnum
 LEFT JOIN pg_description tbl_desc ON tbl_desc.objoid=pg_class.oid AND tbl_desc.objsubid=0
 WHERE attnum > 0 AND relkind IN ('r', 'v', 'm', 'f', 'p') ${CONDITION}
@@ -58,7 +58,7 @@ SELECT pg_namespace.oid AS namespace_id, relname, NULL relpages, NULL attname, N
     NULL type_modifier, NULL ndim, NULL attnum, NULL AS notnull,
     pg_constraint.oid AS constraint_id, contype AS constraint_type,
     conkey AS constraint_key, NULL AS type_schema,
-    NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind
+    NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind, NULL AS column_default
 FROM pg_class
 JOIN pg_namespace ON relnamespace = pg_namespace.oid
 JOIN pg_constraint ON (pg_class.oid=pg_constraint.conrelid)
@@ -83,7 +83,7 @@ SELECT table_schema AS namespace_id, table_name AS relname, 0 AS relpages, colum
     data_type AS type_name, -1 AS type_modifier, 0 AS ndim, ordinal_position AS attnum,
     CASE WHEN is_nullable = 'NO' THEN 't' ELSE 'f' END AS notnull,
     NULL AS constraint_id, NULL AS constraint_type, NULL AS constraint_key,
-    NULL AS type_schema, NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind
+    NULL AS type_schema, NULL AS column_comment, NULL AS table_comment, NULL AS type_kind, NULL AS element_kind, column_default
 FROM information_schema.columns
 WHERE table_schema NOT IN ('information_schema', 'pg_catalog', 'pg_toast') ${CONDITION}
 ORDER BY table_schema, table_name, ordinal_position;
@@ -119,7 +119,6 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 		const auto element_kind = result.GetStringRef(row, 16);
 		type_info.element_kind = element_kind.GetSize() == 0 ? 0 : element_kind.GetData()[0];
 	}
-	std::string default_value;
 
 	PostgresType postgres_type;
 	auto column_type = PostgresUtils::TypeToLogicalType(transaction, schema, type_info, postgres_type);
@@ -129,12 +128,8 @@ void PostgresTableSet::AddColumn(optional_ptr<PostgresTransaction> transaction,
 	if (!column_comment.empty()) {
 		column.SetComment(Value(std::move(column_comment)));
 	}
-	if (!default_value.empty()) {
-		auto expressions = Parser::GetBuiltinParser().ParseExpressionList(default_value);
-		if (expressions.empty()) {
-			throw InternalException("Expression list is empty");
-		}
-		column.SetDefaultValue(std::move(expressions[0]));
+	if (!result.IsNull(row, 17)) {
+		column.SetRemoteDefault(result.GetString(row, 17));
 	}
 	auto &create_info = *table_info.create_info;
 	if (!result.IsNull(row, 7)) {

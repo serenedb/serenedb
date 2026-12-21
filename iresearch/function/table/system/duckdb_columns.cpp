@@ -159,13 +159,7 @@ public:
 		return entry.GetColumn(LogicalIndex(col)).Type();
 	}
 	const Value ColumnDefault(idx_t col) override {
-		auto &column = entry.GetColumn(LogicalIndex(col));
-		if (column.Generated()) {
-			return Value(column.GeneratedExpression().ToString());
-		} else if (column.HasDefaultValue()) {
-			return Value(column.DefaultValue().ToString());
-		}
-		return Value();
+		return entry.GetColumn(LogicalIndex(col)).DefaultSQL();
 	}
 	bool IsNullable(idx_t col) override {
 		return !not_null_cols.contains(col);

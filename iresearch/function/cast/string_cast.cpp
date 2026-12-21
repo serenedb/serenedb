@@ -276,7 +276,7 @@ bool VectorStringToStruct::StringToNestedTypeCastLoop(const string_t *source_dat
 	auto &result_children = StructVector::GetEntries(result);
 	auto is_unnamed = result.GetType().id() == LogicalTypeId::TUPLE;
 
-	string_map_t<idx_t> child_names;
+	case_insensitive_map_view_t<idx_t> child_names;
 	std::vector<std::reference_wrapper<ValidityMask>> child_masks;
 	for (idx_t child_idx = 0; child_idx < result_children.size(); child_idx++) {
 		if (!is_unnamed) {

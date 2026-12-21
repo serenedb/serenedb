@@ -14,6 +14,7 @@
 #include "iresearch/common/operator/decimal_cast_operators.hpp"
 #include "iresearch/common/types/cast_helpers.hpp"
 #include "iresearch/common/likely.hpp"
+#include "iresearch/common/case_insensitive_map.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/function/cast/nested_to_varchar_cast.hpp"
 
@@ -375,7 +376,8 @@ struct VectorStringToArray {
 
 struct VectorStringToStruct {
 	static bool SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
-	                        string_map_t<idx_t> &child_names, std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
+	                        const case_insensitive_map_view_t<idx_t> &child_names,
+	                        std::vector<std::reference_wrapper<ValidityMask>> &child_masks);
 	static bool StringToNestedTypeCastLoop(const string_t *source_data, ValidityMask &source_mask, Vector &result,
 	                                       ValidityMask &result_mask, idx_t count, CastParameters &parameters,
 	                                       const SelectionVector *sel);

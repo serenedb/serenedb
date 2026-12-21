@@ -230,7 +230,8 @@ idx_t VectorStringToMap::CountPartsMap(const string_t &input, const CastParamete
 
 // ------- STRUCT SPLIT -------
 bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector> &varchar_vectors, idx_t &row_idx,
-                                       string_map_t<idx_t> &child_names, std::vector<std::reference_wrapper<ValidityMask>> &child_masks) {
+                                       const case_insensitive_map_view_t<idx_t> &child_names,
+                                       std::vector<std::reference_wrapper<ValidityMask>> &child_masks) {
 	const char *buf = input.GetData();
 	Vector temp_vec(LogicalType::VARCHAR);
 	optional_idx named;
@@ -244,7 +245,8 @@ bool VectorStringToStruct::SplitStruct(const string_t &input, std::vector<Vector
 		    if (IsNull(buf, start, end)) {
 			    return false;
 		    }
-		    auto it = child_names.find(HandleString<false>(temp_vec, buf, start, end));
+		    const auto name = HandleString<false>(temp_vec, buf, start, end);
+		    auto it = child_names.find(name.AsView());
 		    if (it == child_names.end()) {
 			    return false;
 		    }

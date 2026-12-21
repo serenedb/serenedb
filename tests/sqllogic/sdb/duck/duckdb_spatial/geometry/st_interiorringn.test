@@ -1,22 +1,19 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
+# GEOMETRY and POLYGON_2D have different wire formats. WKT makes the selected hole's
+# coordinates comparable while a missing hole still has to return NULL.
+
 show-column-names false
-control comparemode duckdb
 
 control substitution on
-
-onlyif duckdb
-statement ok
-LOAD spatial
 
 foreach TYPE GEOMETRY POLYGON_2D
 
 query
-select st_interiorringn(
+select st_astext(st_interiorringn(
     st_geomfromtext('POLYGON((0 0,10 0,10 10,0 10,0 0),
                              (2 2,4 2,4 4,2 4,2 2),
                              (6 6,8 6,8 8,6 8,6 6))')::${TYPE},
     2
-);
+));
 ----
 LINESTRING (6 6, 8 6, 8 8, 6 8, 6 6)
 

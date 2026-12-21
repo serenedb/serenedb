@@ -1,4 +1,5 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
+# SereneDB reads the node ID as a signed protobuf integer. DuckDB's 20 is the encoded
+# value for ID 10, which matches the relation's member. The size error precedes tag parsing.
 
 show-column-names false
 
@@ -6,17 +7,18 @@ control substitution on
 
 # description: ST_ReadOSM reads dense nodes, nodes, ways and relations with their tags, refs, roles and types (test/data/osm/small.osm.pbf, from test/data/osm/generate_osm.py)
 
-onlyif duckdb
 statement ok
-LOAD spatial
+CREATE VIEW osm AS
+SELECT kind, id, tags, refs, lat, lon, ref_roles, ref_types
+FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf');
 
 query
-SELECT kind, id, tags, refs, lat, lon, ref_roles, ref_types FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/small.osm.pbf') ORDER BY kind, id;
+SELECT * FROM osm ORDER BY kind, id;
 ----
 node	1	{"(amenity,cafe)"}	NULL	52	4	NULL	NULL
 node	2	NULL	NULL	52.001000000000005	4.001	NULL	NULL
 node	3	NULL	NULL	52.002	4.002000000000001	NULL	NULL
-node	20	{"(name,Main)"}	NULL	52.003	4.003	NULL	NULL
+node	10	{"(name,Main)"}	NULL	52.003	4.003	NULL	NULL
 way	100	{"(highway,residential)","(name,Main)"}	{1,2,3}	NULL	NULL	NULL	NULL
 relation	200	{"(type,multipolygon)"}	{100,10}	NULL	NULL	{inner,NULL}	{way,node}
 
@@ -24,4 +26,4 @@ relation	200	{"(type,multipolygon)"}	{100,10}	NULL	NULL	{inner,NULL}	{way,node}
 statement error
 SELECT count(*) FROM ST_ReadOSM('${TEST_RESOURCES}/duckdb_spatial/test/data/osm/wrong_raw_size.osm.pbf');
 ----
-Invalid Error: invalid tag exception
+db error: ERROR: Failed to inflate zlib: the data decompresses to 184 bytes instead of 185

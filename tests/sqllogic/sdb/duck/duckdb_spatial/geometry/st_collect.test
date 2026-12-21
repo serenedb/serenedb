@@ -1,15 +1,13 @@
-mode skip https://github.com/serenedb/serenedb/issues/3059
-show-column-names false
+# An empty list or a list of NULLs yields NULL in SereneDB and an empty collection in DuckDB.
+# A list containing an empty point still supplies a geometry.
 
-onlyif duckdb
-statement ok
-LOAD spatial
+show-column-names false
 
 # Test empty collection
 query
 SElECT ST_Collect([]);
 ----
-010700000000000000
+NULL
 
 # Test collection of only empties
 query
@@ -57,7 +55,7 @@ SElECT ST_Collect([ST_Point(1, 2), NULL, ST_GeomFromText('GEOMETRYCOLLECTION EMP
 query
 SElECT ST_Collect([NULL, NULL]);
 ----
-010700000000000000
+NULL
 
 # Multidimensional geometries
 query

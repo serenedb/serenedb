@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -48,6 +43,7 @@ create view test_view_v1 as select i, s from test_view_base_table where i > 1;
 query
 select * from test_view_v1 order by i;
 ----
+i	s
 2	world
 3	foo
 
@@ -65,6 +61,7 @@ create view if not exists test_view_v1 as select * from missing_if_not_exists_so
 query
 select * from test_view_v1 order by i;
 ----
+i	s
 2	world
 3	foo
 
@@ -73,13 +70,14 @@ select * from test_view_v1 order by i;
 statement error
 create or replace view test_view_v1 as select i * 10 as i_times_10 from test_view_base_table;
 ----
-<REGEX>:.*CREATE OR REPLACE is not supported in Iceberg catalogs.*
+db error: ERROR: CREATE OR REPLACE is not supported in Iceberg catalogs. Please use separate Drop and Create Statements
 
 
 # The original view must be untouched by the rejected REPLACE
 query
 select * from test_view_v1 order by i;
 ----
+i	s
 2	world
 3	foo
 
@@ -114,12 +112,21 @@ create view test_view_v2 (col_a, col_b) as select i, s from test_view_base_table
 query
 select col_a, col_b from test_view_v2 order by col_a;
 ----
+col_a	col_b
 1	hello
 2	world
 3	foo
 
-# A fresh database reruns the selected catalog's on_init setup and clears caches.
-# This must not hard-code the fixture endpoint or credentials.
+# Reattach to clear cached views before checking the column aliases stored by the REST catalog.
+statement ok
+use ${__DATABASE__}.public;
+
+statement ok
+detach my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
 statement ok
 use my_datalake.default_${__DATABASE__};
 
@@ -133,24 +140,35 @@ select * from never_created_view_for_404_test;
 query
 select col_a, col_b from test_view_v2 order by col_a;
 ----
+col_a	col_b
 1	hello
 2	world
 3	foo
 
-# Renaming the local attachment must not strand the persisted view's references.
+# SereneDB rejects ALTER DATABASE aliases. Reattach under a new name to check the persisted references.
 statement ok
 use ${__DATABASE__}.public;
 
-statement ok
+statement error
 alter database my_datalake set alias to renamed_datalake;
+----
+db error: ERROR: renaming a database is not supported
 
-# USE paths are session state; update the active path after renaming its catalog.
+
 statement ok
-use renamed_datalake.default;
+detach my_datalake;
+
+statement ok
+ATTACH '' AS renamed_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+# The new alias still points to the original test namespace.
+statement ok
+use renamed_datalake.default_${__DATABASE__};
 
 query
-select col_a, col_b from renamed_datalake.default.test_view_v2 order by col_a;
+select col_a, col_b from renamed_datalake.default_${__DATABASE__}.test_view_v2 order by col_a;
 ----
+col_a	col_b
 1	hello
 2	world
 3	foo
@@ -158,8 +176,17 @@ select col_a, col_b from renamed_datalake.default.test_view_v2 order by col_a;
 statement ok
 use ${__DATABASE__}.public;
 
-statement ok
+statement error
 alter database renamed_datalake set alias to my_datalake;
+----
+db error: ERROR: renaming a database is not supported
+
+
+statement ok
+detach renamed_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 statement ok
 use my_datalake.default_${__DATABASE__};

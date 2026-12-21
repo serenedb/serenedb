@@ -14,7 +14,7 @@ starts it for the driver tests, so `public.otel_body_dict` exists.
 ## Refresh goldens (after psql/PG version bumps or new commands)
 
     docker run --rm -d --name pg-oracle --network=host \
-      -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.6
+      -e POSTGRES_HOST_AUTH_METHOD=trust postgres:18.7
 
     SDB_DRV_HOST=127.0.0.1 SDB_DRV_PORT=5432 SDB_DRV_ENGINE=postgres \
       tests/drivers/psql/run.py --update

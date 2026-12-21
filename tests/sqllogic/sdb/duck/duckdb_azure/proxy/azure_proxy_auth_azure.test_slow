@@ -1,19 +1,17 @@
-mode skip https://github.com/serenedb/serenedb/issues/3054
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: test azure extension with a proxy requiring an authentication
+include proxy.inc
+
+statement ok
+SET GLOBAL enable_external_file_cache = false;
 
 foreach prefix azure:// az://
 
 statement ok
-SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
+SET azure_storage_connection_string = regexp_replace('${AZURITE_CONNECTION_STRING}', 'BlobEndpoint=http://[^/]+', 'BlobEndpoint=http://auth.azurite.invalid');
 
 statement ok
-SET azure_http_proxy = 'http://localhost:3129';
+SET azure_http_proxy = getvariable('proxy_url');
 
 statement ok
 SET azure_proxy_user_name = 'john';
@@ -22,8 +20,23 @@ statement ok
 SET azure_proxy_password = 'doe';
 
 query
-SELECT count(*) FROM '${prefix}testing-private/l.csv';
+SELECT count(*) AS rows FROM '${prefix}testing-private/l.csv';
 ----
+rows
 60175
 
 endloop
+
+statement ok
+SET azure_proxy_password = 'wrong';
+
+statement error
+SELECT count(*) FROM 'az://testing-private/l.csv';
+----
+db error: ERROR: HTTP GET error listing 'az://testing-private/' (HTTP 407 Proxy Authentication Required)
+
+
+system ok
+rm '$__TEST_DIR__/proxy.url'
+
+wait

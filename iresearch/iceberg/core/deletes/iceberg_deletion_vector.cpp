@@ -27,8 +27,8 @@ IcebergDeletionVectorData::FromBlob(const IcebergFileIdentity &file, const_data_
 	D_ASSERT(blob_start < blob_end);
 
 	if (blob_length < 12) {
-		throw InvalidConfigurationException("Blob is too small (length of %d bytes) to be a deletion-vector-v1",
-		                                    blob_length);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Blob is too small (length of ", blob_length, " bytes) to be a deletion-vector-v1"));
 	}
 	constexpr char DELETION_VECTOR_MAGIC[] = {'\xD1', '\xD3', '\x39', '\x64'};
 	char magic_bytes[4];
@@ -41,7 +41,7 @@ IcebergDeletionVectorData::FromBlob(const IcebergFileIdentity &file, const_data_
 
 	auto memcmp_res = memcmp(DELETION_VECTOR_MAGIC, magic_bytes, 4);
 	if (memcmp_res != 0) {
-		throw InvalidInputException("Magic bytes mismatch, deletion vector is corrupt!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Magic bytes mismatch, deletion vector is corrupt!"));
 	}
 
 	int64_t amount_of_bitmaps = Load<int64_t>(blob_start);
@@ -74,9 +74,9 @@ IcebergDeletionVectorData::FromBlob(const IcebergFileIdentity &file, const_data_
 
 	uint32_t checksum = Checksum(checksummed_data_start, checksummed_data_length);
 	if (checksum != stored_checksum) {
-		throw InvalidInputException(
-		    "Stored checksum (%d) does not match computed checksum (%d), the DeletionVector is corrupted",
-		    stored_checksum, checksum);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Stored checksum (", stored_checksum, ") does not match computed checksum (", checksum,
+		                        "), the DeletionVector is corrupted"));
 	}
 	return result_p;
 }

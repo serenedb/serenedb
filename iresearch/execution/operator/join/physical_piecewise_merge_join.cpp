@@ -49,7 +49,7 @@ PhysicalPiecewiseMergeJoin::PhysicalPiecewiseMergeJoin(PhysicalPlan &physical_pl
 
 		default:
 			// COMPARE EQUAL not supported with merge join
-			throw NotImplementedException("Unimplemented join type for merge join");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented join type for merge join"));
 		}
 	}
 }
@@ -383,7 +383,7 @@ static bool MergeJoinStrictComparison(ExpressionType comparison) {
 	case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 		return false;
 	default:
-		throw InternalException("Unimplemented comparison type for merge join!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented comparison type for merge join!"));
 	}
 }
 
@@ -459,7 +459,7 @@ static idx_t MergeJoinSimpleBlocks(PiecewiseMergeJoinState &lstate, MergeJoinGlo
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("MergeJoinSimpleBlocks for %s", magic_enum::enum_name(lstate.sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MergeJoinSimpleBlocks for ", magic_enum::enum_name(lstate.sort_key_type)));
 	}
 }
 
@@ -508,7 +508,7 @@ void PhysicalPiecewiseMergeJoin::ResolveSimpleJoin(ExecutionContext &context, Da
 		PhysicalJoin::ConstructAntiJoinResult(payload, chunk, found_match);
 		break;
 	default:
-		throw NotImplementedException("Unimplemented join type for merge join");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented join type for merge join"));
 	}
 }
 
@@ -608,7 +608,7 @@ static idx_t MergeJoinComplexBlocks(const SortKeyType &sort_key_type, ChunkMerge
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("MergeJoinSimpleBlocks for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MergeJoinSimpleBlocks for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -777,7 +777,7 @@ OperatorResultType PhysicalPiecewiseMergeJoin::ExecuteInternal(ExecutionContext 
 	case JoinType::OUTER:
 		return ResolveComplexJoin(context, input, chunk, state);
 	default:
-		throw NotImplementedException("Unimplemented type for piecewise merge loop join!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for piecewise merge loop join!"));
 	}
 }
 

@@ -61,12 +61,12 @@ std::vector<ColumnBinding> LogicalOperator::GetDerivedColumnBindings() {
 TableIndex LogicalOperator::GetRootIndex() {
 	auto bindings = GetColumnBindings();
 	if (bindings.empty()) {
-		throw InternalException("Empty bindings in GetRootIndex");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Empty bindings in GetRootIndex"));
 	}
 	auto root_index = bindings[0].table_index;
 	for (idx_t i = 1; i < bindings.size(); i++) {
 		if (bindings[i].table_index != root_index) {
-			throw InternalException("GetRootIndex - multiple column bindings found");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetRootIndex - multiple column bindings found"));
 		}
 	}
 	return root_index;

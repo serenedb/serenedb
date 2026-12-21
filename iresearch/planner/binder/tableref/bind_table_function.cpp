@@ -69,20 +69,23 @@ static TableFunctionBindType GetTableFunctionBindType(TableFunctionCatalogEntry 
 		} else if (function.function || function.bind_replace || function.bind_operator) {
 			has_standard_table_function = true;
 		} else {
-			throw InternalException("Function %s has neither in_out_function nor function defined",
-			                        table_function.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(table_function.name),
+			                        " has neither in_out_function nor function defined"));
 		}
 	}
 	if (has_table_parameter) {
 		if (table_function.functions.Size() != 1) {
-			throw InternalException(
-			    "Function %s has a TABLE parameter, and multiple function overloads - this is not supported",
-			    table_function.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(table_function.name),
+			                        " has a TABLE parameter, and multiple function overloads - this is not supported"));
 		}
 		return TableFunctionBindType::TABLE_PARAMETER_FUNCTION;
 	}
 	if (has_in_out_function && has_standard_table_function) {
-		throw InternalException("Function %s is both an in_out_function and a table function", table_function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(table_function.name),
+		                        " is both an in_out_function and a table function"));
 	}
 	return has_in_out_function ? TableFunctionBindType::TABLE_IN_OUT_FUNCTION
 	                           : TableFunctionBindType::STANDARD_TABLE_FUNCTION;
@@ -134,12 +137,12 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 			D_ASSERT(table_function.functions.Size() == 1);
 			const auto &fun = *table_function.functions.GetFunctionByOffset(0);
 			if (table_function.functions.Size() != 1 || fun.GetSignature().GetPositionalParameterCount() == 0) {
-				throw BinderException(
-				    "Only table-in-out functions can have subquery parameters - %s only accepts constant parameters",
-				    fun.GetName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Only table-in-out functions can have subquery parameters - ",
+				                        SQLQuotedIdentifier::ToString(fun.GetName()), " only accepts constant parameters"));
 			}
 			if (seen_subquery) {
-				error = ErrorData("Table function can have at most one subquery parameter");
+				error = ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                   ERR_MSG("Table function can have at most one subquery parameter"));
 				return false;
 			}
 			auto binder = Binder::CreateBinder(this->context, this);
@@ -157,10 +160,12 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 			throw ParameterNotResolvedException();
 		}
 		if (!expr->IsScalar()) {
-			throw BinderException(expr->GetQueryLocation(),
-			                      "Table function \"%s\" does not support lateral join column parameters - cannot use "
-			                      "column \"%s\" in this context.\nThe function only supports literals as parameters.",
-			                      table_function.name.GetIdentifierName(), expr->GetName().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("Table function \"", table_function.name.GetIdentifierName(),
+			                        "\" does not support lateral join column parameters - cannot use column \"",
+			                        expr->GetName().GetIdentifierName(),
+			                        "\" in this context.\nThe function only supports literals as parameters."),
+			                CURSOR_POS(expr->GetQueryLocation()));
 		}
 		// The argument is folded to a constant only after the overload has been chosen, so that the bound
 		// expression's STRING_LITERAL / INTEGER_LITERAL type reaches overload selection - which is what lets
@@ -168,7 +173,8 @@ bool Binder::BindTableFunctionParameters(TableFunctionCatalogEntry &table_functi
 		if (parameter_name.empty()) {
 			// unnamed parameter
 			if (!named_arguments.empty()) {
-				error = ErrorData("Unnamed parameters cannot come after named parameters");
+				error = ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                   ERR_MSG("Unnamed parameters cannot come after named parameters"));
 				return false;
 			}
 			positional_arguments.push_back(std::move(expr));
@@ -275,13 +281,15 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 				}
 				new_plan->ResolveOperatorTypes();
 				if (new_plan->types.size() != return_names.size()) {
-					throw InternalException("Failed to bind %s: return_types/names must have same size",
-					                        table_function.GetName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Failed to bind ", SQLQuotedIdentifier::ToString(table_function.GetName()),
+					                        ": return_types/names must have same size"));
 				}
 				for (auto &binding : new_plan->GetColumnBindings()) {
 					if (binding.table_index != bind_index) {
-						throw InternalException("Failed to bind %s: root bind index must be the passed in bind index",
-						                        table_function.GetName());
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+						                ERR_MSG("Failed to bind ", SQLQuotedIdentifier::ToString(table_function.GetName()),
+						                        ": root bind index must be the passed in bind index"));
 					}
 				}
 				auto setof_column_name = ApplyPostgresSetofAliasCompatibility(table_function, ref, return_names);
@@ -307,8 +315,8 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 			}
 		}
 		if (!table_function.bind) {
-			throw BinderException("Failed to bind %s: nullptr returned from bind_replace without bind function",
-			                      table_function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to bind ", SQLQuotedIdentifier::ToString(table_function.GetName()),
+			                        ": nullptr returned from bind_replace without bind function"));
 		}
 		bind_data = table_function.bind(context, bind_input, return_types, return_names);
 		if (ref.with_ordinality == OrdinalityType::WITH_ORDINALITY) {
@@ -333,18 +341,22 @@ BoundStatement Binder::BindTableFunctionInternal(BoundTableFunction &table_funct
 			}
 		}
 	} else {
-		throw InvalidInputException("Cannot call function %s directly - it has no bind function",
-		                            table_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot call function ", SQLQuotedIdentifier::ToString(table_function.GetName()),
+		                        " directly - it has no bind function"));
 	}
 	if (bind_data && !bind_data->SupportStatementCache()) {
 		SetAlwaysRequireRebind();
 	}
 	if (return_types.size() != return_names.size()) {
-		throw InternalException("Failed to bind %s: return_types/names must have same size", table_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Failed to bind ", SQLQuotedIdentifier::ToString(table_function.GetName()),
+		                        ": return_types/names must have same size"));
 	}
 	if (return_types.empty()) {
-		throw InternalException("Failed to bind %s: Table function must return at least one column",
-		                        table_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Failed to bind ", SQLQuotedIdentifier::ToString(table_function.GetName()),
+		                        ": Table function must return at least one column"));
 	}
 	auto setof_column_name = ApplyPostgresSetofAliasCompatibility(table_function, ref, return_names);
 	// overwrite the names with any supplied aliases
@@ -661,9 +673,9 @@ BoundStatement Binder::Bind(TableFunctionRef &ref) {
 		while (!node.get().children.empty()) {
 			D_ASSERT(node.get().children.size() == 1);
 			if (node.get().children.size() != 1) {
-				throw InternalException(
-				    "Binder::CreatePlan<BoundTableFunction>: linear path expected, but found node with %d children",
-				    node.get().children.size());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Binder::CreatePlan<BoundTableFunction>: linear path expected, but found node with ",
+				                        node.get().children.size(), " children"));
 			}
 			node = *node.get().children[0];
 		}

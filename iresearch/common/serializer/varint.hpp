@@ -18,7 +18,7 @@ T VarintDecode(const_data_ptr_t &ptr) {
 		}
 		shift += 7;
 		if (shift > sizeof(T) * 8) {
-			throw std::runtime_error("Varint-decoding found too large number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Varint-decoding found too large number"));
 		}
 	}
 	return result;

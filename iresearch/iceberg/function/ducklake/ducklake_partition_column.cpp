@@ -22,8 +22,9 @@ DuckLakePartitionColumn::DuckLakePartitionColumn(const IcebergPartitionSpecField
 	case IcebergTransformType::TRUNCATE:
 	case IcebergTransformType::VOID:
 	default:
-		throw InvalidInputException("This type of transform (%s) can not be translated to DuckLake",
-		                            field.transform.RawType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This type of transform (", field.transform.RawType(),
+		                        ") can not be translated to DuckLake"));
 	};
 	column_id = field.source_id;
 	partition_field_id = field.partition_field_id;

@@ -238,7 +238,8 @@ bool PostgresBinaryReader::NextBatch(idx_t rows_left) {
 			throw IOException("Failed to read binary COPY data from Postgres: %s", conn.ErrorText());
 		}
 		if (header.size() < irs::pg::kPgCopyHeader.size() || extension != 0) {
-			throw IOException("Unable to read binary COPY data from Postgres: invalid header");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+			                ERR_MSG("Unable to read binary COPY data from Postgres: invalid header"));
 		}
 		builder->Finish();
 		ended = true;

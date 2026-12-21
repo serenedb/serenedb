@@ -30,9 +30,9 @@ constexpr idx_t CUT_SEARCH_BYTES = 1 << 16;
 constexpr idx_t LINE_WALK_BYTES = 1 << 12;
 
 [[noreturn]] void ThrowRowTooLong(idx_t at, const std::string &path) {
-	throw InvalidInputException(
-	    "The row at byte %llu of \"%s\" is longer than %llu bytes, the longest row that can be read", at, path,
-	    ROW_LIMIT);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+	                ERR_MSG("The row at byte ", at, " of \"", path, "\" is longer than ", ROW_LIMIT,
+	                        " bytes, the longest row that can be read"));
 }
 
 class RowCarry final : public RowBuffer {
@@ -2240,7 +2240,8 @@ bool RowRangeReader::Recover() {
 		return FromChain();
 	}
 	if (extract) {
-		throw InternalException("The row lexer refused a verified range of \"%s\"", ranges.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("The row lexer refused a verified range of \"", ranges.path, "\""));
 	}
 	force_extract = true;
 	StartPass(true);

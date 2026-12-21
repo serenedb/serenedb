@@ -57,7 +57,7 @@ std::optional<TextEncoding> CopyOutputEncoding(const std::string &name) {
 	if (name == "utf-32be") {
 		return TextEncoding::UTF32_BE;
 	}
-	throw InternalException("COPY has no encoder for \"%s\"", name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("COPY has no encoder for \"", name, "\""));
 }
 
 CopyEncoder::CopyEncoder(TextEncoding encoding_p) : encoding(encoding_p) {

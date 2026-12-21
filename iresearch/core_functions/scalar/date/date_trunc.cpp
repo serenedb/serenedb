@@ -40,7 +40,7 @@ void DateTruncFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 	if (part_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 		// Common case of constant part.
 		if (ConstantVector::IsNull(part_arg)) {
-			throw InternalException("DateTrunc called with constant NULL part");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DateTrunc called with constant NULL part"));
 		}
 		const auto type = GetDatePartSpecifier(ConstantVector::GetData<string_t>(part_arg)->GetString());
 		DateTruncUnaryExecutor<TA, TR>(type, date_arg, result);
@@ -113,7 +113,7 @@ std::unique_ptr<FunctionData> DateTruncBind(BindScalarFunctionInput &input) {
 		bound_function.SetFunctionCallback(DateTruncFast::Callback<date_t, timestamp_t>(part_code));
 		break;
 	default:
-		throw NotImplementedException("Temporal argument type for DATETRUNC");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Temporal argument type for DATETRUNC"));
 	}
 
 	return nullptr;

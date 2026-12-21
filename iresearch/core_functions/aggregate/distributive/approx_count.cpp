@@ -42,7 +42,7 @@ void ApproxCountDistinctUpdateFunction(Vector inputs[], AggregateInputData &, id
 	auto input_validity = input.Validity();
 
 	if (count > STANDARD_VECTOR_SIZE) {
-		throw InternalException("ApproxCountDistinct - count must be at most vector size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ApproxCountDistinct - count must be at most vector size"));
 	}
 	Vector hash_vec(LogicalType::HASH, count);
 	VectorOperations::Hash(input, hash_vec, count);
@@ -118,26 +118,31 @@ void ApproxCountDistinctImportState(AggregateImportInputData &input) {
 		const auto precision_entry = entry.template GetChildValue<0>();
 		const auto register_list = entry.template GetChildValue<1>();
 		if (!precision_entry.IsValid() || !register_list.IsValid()) {
-			throw InvalidInputException("Invalid approx_count_distinct state - the state fields cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("Invalid approx_count_distinct state - the state fields cannot be NULL"));
 		}
 		if (precision_entry.GetValue() != ApproxCountDistinctHLL::PRECISION) {
-			throw InvalidInputException("Invalid approx_count_distinct state - expected precision %d, got %d",
-			                            ApproxCountDistinctHLL::PRECISION, precision_entry.GetValue());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid approx_count_distinct state - expected precision ",
+			                        ApproxCountDistinctHLL::PRECISION, ", got ", precision_entry.GetValue()));
 		}
 		if (register_list.GetListLength() != ApproxCountDistinctHLL::M) {
-			throw InvalidInputException("Invalid approx_count_distinct state - expected %llu registers, got %llu",
-			                            ApproxCountDistinctHLL::M, register_list.GetListLength());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid approx_count_distinct state - expected ", ApproxCountDistinctHLL::M,
+			                        " registers, got ", register_list.GetListLength()));
 		}
 		idx_t register_idx = 0;
 		for (const auto register_entry : register_list.GetChildValues()) {
 			if (!register_entry.IsValid()) {
-				throw InvalidInputException("Invalid approx_count_distinct state - the registers cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Invalid approx_count_distinct state - the registers cannot be NULL"));
 			}
 			const auto value = register_entry.GetValue();
 			// a register holds the position of the first set bit of a hash, which is at most Q + 1
 			if (value > ApproxCountDistinctHLL::Q + 1) {
-				throw InvalidInputException("Invalid approx_count_distinct state - register value %d exceeds %d", value,
-				                            ApproxCountDistinctHLL::Q + 1);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid approx_count_distinct state - register value ", value, " exceeds ",
+				                        ApproxCountDistinctHLL::Q + 1));
 			}
 			state.hll.SetRegister(register_idx++, value);
 		}

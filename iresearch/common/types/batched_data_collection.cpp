@@ -56,10 +56,10 @@ void BatchedDataCollection::Append(DataChunk &input, idx_t batch_index) {
 void BatchedDataCollection::Merge(BatchedDataCollection &other) {
 	for (auto &entry : other.data) {
 		if (data.find(entry.first) != data.end()) {
-			throw InternalException(
-			    "BatchedDataCollection::Merge error - batch index %d is present in both collections. This occurs when "
-			    "batch indexes are not uniquely distributed over threads",
-			    entry.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("BatchedDataCollection::Merge error - batch index ", entry.first,
+			                        " is present in both collections. This occurs when "
+			                        "batch indexes are not uniquely distributed over threads"));
 		}
 		data[entry.first] = std::move(entry.second);
 	}

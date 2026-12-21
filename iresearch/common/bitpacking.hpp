@@ -266,7 +266,7 @@ private:
 		} else if (std::is_same<T, hugeint_t>::value || std::is_same<T, uhugeint_t>::value) {
 			HugeIntPacker::Pack(reinterpret_cast<const uhugeint_t *>(values), reinterpret_cast<uint32_t *>(dst), width);
 		} else {
-			throw InternalException("Unsupported type for bitpacking");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for bitpacking"));
 		}
 	}
 
@@ -288,7 +288,7 @@ private:
 		} else if (std::is_same<T, hugeint_t>::value || std::is_same<T, uhugeint_t>::value) {
 			HugeIntPacker::Unpack(reinterpret_cast<const uint32_t *>(src), reinterpret_cast<uhugeint_t *>(dst), width);
 		} else {
-			throw InternalException("Unsupported type for bitpacking");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for bitpacking"));
 		}
 
 		if (NumericLimits<T>::IsSigned() && !skip_sign_extension && width > 0 && width < sizeof(T) * 8) {

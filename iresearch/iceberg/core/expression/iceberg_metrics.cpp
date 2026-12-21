@@ -29,11 +29,12 @@ IcebergMetricsConfig ParseMetricsMode(std::string_view raw) {
 		    length > 0) {
 			return {IcebergMetricsMode::TRUNCATE, length};
 		}
-		throw InvalidConfigurationException("Invalid metrics mode '%s': truncate length must be a positive integer",
-		                                    raw);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Invalid metrics mode '", raw, "': truncate length must be a positive integer"));
 	}
-	throw InvalidConfigurationException(
-	    "Invalid write.metadata.metrics mode '%s': expected 'none', 'counts', 'truncate(<n>)', or 'full'", raw);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Invalid write.metadata.metrics mode '", raw,
+	                        "': expected 'none', 'counts', 'truncate(<n>)', or 'full'"));
 }
 
 IcebergMetricsConfig GetDefaultMetricsConfig(const IcebergTableMetadata &table_metadata) {

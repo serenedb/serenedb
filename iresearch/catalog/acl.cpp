@@ -266,7 +266,8 @@ static void ApplyGrant(const AlterPermissionsInfo &info, Permissions &permission
 	const AclRoles roles {owner, info.inheriting_roles, info.inherited_roles};
 
 	if (!info.column_privileges.empty() && !columns) {
-		throw InvalidInputException("column privileges are only valid for relations");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+		                ERR_MSG("column privileges are only valid for relations"));
 	}
 	if (columns) {
 		for (auto &column_privilege : info.column_privileges) {

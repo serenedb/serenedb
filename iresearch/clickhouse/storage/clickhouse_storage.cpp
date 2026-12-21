@@ -27,6 +27,7 @@
 #include "iresearch/catalog/catalog_transaction.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_catalog.hpp"
 #include "iresearch/clickhouse/storage/clickhouse_transaction.hpp"
+#include "iresearch/common/error_data.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/main/settings.hpp"
@@ -49,7 +50,8 @@ std::unique_ptr<SecretEntry> FindSecret(ClientContext& context,
     return secret;
   }
   if (!name.empty()) {
-    throw BinderException("Secret with name \"%s\" not found", name);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+                    ERR_MSG("Secret with name \"", name, "\" not found"));
   }
   return nullptr;
 }
@@ -59,8 +61,10 @@ std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
                                 const std::string&, AttachInfo& info,
                                 AttachOptions& options) {
   if (!Settings::Get<EnableExternalAccessSetting>(context)) {
-    throw PermissionException(
-      "Attaching ClickHouse databases is disabled through configuration");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG(
+        "Attaching ClickHouse databases is disabled through configuration"));
   }
   std::string secret;
   std::optional<std::string> database;
@@ -74,8 +78,9 @@ std::unique_ptr<Catalog> Attach(optional_ptr<StorageExtensionInfo>,
     } else if (name == "secure") {
       secure = value.GetValue<bool>();
     } else {
-      throw BinderException("Unrecognized option for ClickHouse attach: %s",
-                            key);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
+        ERR_MSG("Unrecognized option for ClickHouse attach: ", key));
     }
   }
   ClickHouseConnectionParams params;

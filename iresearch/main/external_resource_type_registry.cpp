@@ -1,6 +1,5 @@
 #include "iresearch/main/external_resource_type_registry.hpp"
 
-#include "iresearch/common/error_data.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -28,14 +27,15 @@ static void ValidateFunctionName(const ExternalResourceType &type, const std::st
 		                            key, error.RawMessage());
 	}
 	if (qname.Name().empty()) {
-		throw InvalidInputException("external resource type \"%s\": '%s' is not a valid function name: \"%s\"",
-		                            type.name, key, value);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+		                ERR_MSG("external resource type \"", type.name, "\": '", key,
+		                        "' is not a valid function name: \"", value, "\""));
 	}
 	for (auto &component : qname.Path()) {
 		if (component.empty()) {
-			throw InvalidInputException(
-			    "external resource type \"%s\": '%s' has an empty catalog or schema component: \"%s\"", type.name, key,
-			    value);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+			                ERR_MSG("external resource type \"", type.name, "\": '", key,
+			                        "' has an empty catalog or schema component: \"", value, "\""));
 		}
 	}
 }
@@ -43,13 +43,16 @@ static void ValidateFunctionName(const ExternalResourceType &type, const std::st
 //! Invariants of a registry entry, enforced for every caller (SQL and extensions alike).
 static void ValidateType(const ExternalResourceType &type) {
 	if (type.name.empty()) {
-		throw InvalidInputException("an external resource type must have a name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("an external resource type must have a name"));
 	}
 	if (type.kind.empty()) {
-		throw InvalidInputException("external resource type \"%s\": 'kind' is required", type.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("external resource type \"", type.name, "\": 'kind' is required"));
 	}
 	if (type.create_function.empty()) {
-		throw InvalidInputException("external resource type \"%s\": 'create_function' is required", type.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("external resource type \"", type.name, "\": 'create_function' is required"));
 	}
 	// The optional callbacks are only validated when set - leaving one out is how a type opts out of it.
 	ValidateFunctionName(type, "create_function", type.create_function);
@@ -73,7 +76,8 @@ void ExternalResourceTypeRegistry::Add(ExternalResourceType type) {
 	// First-wins: a name is claimed by its first registration and cannot be redefined.
 	for (auto &existing : types) {
 		if (existing.name == type.name) {
-			throw InvalidInputException("external resource type \"%s\" is already registered", type.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("external resource type \"", type.name, "\" is already registered"));
 		}
 	}
 	types.push_back(std::move(type));

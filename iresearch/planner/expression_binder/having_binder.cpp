@@ -51,7 +51,9 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 	auto found_alias = column_alias_binder.BindAlias(*this, expr_ptr, depth, root_expression, alias_result);
 	if (found_alias) {
 		if (depth > 0) {
-			throw BinderException("Having clause cannot reference alias %s in correlated subquery", column_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Having clause cannot reference alias ", SQLQuotedIdentifier::ToString(column_name),
+			                        " in correlated subquery"));
 		}
 		return alias_result;
 	}
@@ -66,8 +68,9 @@ BindResult HavingBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_p
 	}
 
 	if (depth > 0) {
-		throw BinderException("Having clause cannot reference column %s in correlated subquery and group by all",
-		                      column_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Having clause cannot reference column ", SQLQuotedIdentifier::ToString(column_name),
+		                        " in correlated subquery and group by all"));
 	}
 
 	auto expr = duckdb::BaseSelectBinder::BindColumnRef(expr_ptr, depth, root_expression);

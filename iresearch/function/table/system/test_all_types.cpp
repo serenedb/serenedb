@@ -394,14 +394,16 @@ static std::unique_ptr<FunctionData> TestAllTypesBind(ClientContext &context, Ta
 	auto entry = input.named_parameters.find("use_large_enum");
 	if (entry != input.named_parameters.end()) {
 		if (entry->second.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for use_large_enum");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("Cannot use NULL as argument for use_large_enum"));
 		}
 		use_large_enum = BooleanValue::Get(entry->second);
 	}
 	entry = input.named_parameters.find("use_large_bignum");
 	if (entry != input.named_parameters.end()) {
 		if (entry->second.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for use_large_bignum");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("Cannot use NULL as argument for use_large_bignum"));
 		}
 		use_large_bignum = BooleanValue::Get(entry->second);
 	}

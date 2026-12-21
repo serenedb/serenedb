@@ -103,7 +103,7 @@ LogManager &LogManager::Get(ClientContext &context) {
 RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingContext &context) {
 	auto id = next_registered_logging_context_index.fetch_add(1, std::memory_order_relaxed);
 	if (id == NumericLimits<idx_t>::Maximum()) {
-		throw InternalException("Ran out of available log context ids.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Ran out of available log context ids."));
 	}
 	return {id, context};
 }
@@ -111,7 +111,7 @@ RegisteredLoggingContext LogManager::RegisterLoggingContextInternal(LoggingConte
 void LogManager::WriteLogEntry(timestamp_t timestamp, std::string_view log_type, LogLevel log_level,
                                std::string_view log_message, const RegisteredLoggingContext &context) {
 	if (log_level == LogLevel::LOG_WARNING && Settings::Get<WarningsAsErrorsSetting>(db_instance)) {
-		throw InvalidInputException(log_message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(log_message));
 	} else {
 		absl::MutexLock lck(lock);
 		log_storage->WriteLogEntry(timestamp, log_level, log_type, log_message, context);
@@ -174,9 +174,9 @@ void LogManager::SetLogStorage(DatabaseInstance &db, const std::string &storage_
 	// path-less storage that throws on every later flush.
 	auto storage_name_to_lower = absl::AsciiStrToLower(storage_name);
 	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME && config.storage != storage_name_to_lower) {
-		throw InvalidConfigurationException(
-		    "Cannot select 'file' log storage via 'SET logging_storage' because it requires a path. "
-		    "Use CALL enable_logging(storage='file', storage_path='...') instead.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Cannot select 'file' log storage via 'SET logging_storage' because it requires a path. "
+		                        "Use CALL enable_logging(storage='file', storage_path='...') instead."));
 	}
 	SetLogStorageInternal(db, storage_name);
 }
@@ -198,7 +198,8 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 	if (storage_name_to_lower == LogConfig::FILE_STORAGE_NAME) {
 		auto &fs = FileSystem::GetFileSystem(db);
 		if (fs.SubSystemIsDisabled(LocalFileSystem().GetName())) {
-			throw InvalidConfigurationException("Can not enable file logging with the LocalFileSystem disabled");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("Can not enable file logging with the LocalFileSystem disabled"));
 		}
 	}
 
@@ -214,7 +215,8 @@ void LogManager::SetLogStorageInternal(DatabaseInstance &db, const std::string &
 	} else if (custom_storage && storage_name_to_lower == custom_storage_name) {
 		log_storage = custom_storage;
 	} else {
-		throw InvalidInputException("Log storage '%s' is not yet registered", storage_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Log storage '", storage_name, "' is not yet registered"));
 	}
 	config.storage = storage_name_to_lower;
 }
@@ -235,7 +237,8 @@ void LogManager::SetEnableStructuredLoggers(std::vector<std::string> &enabled_lo
 	for (const auto &enabled_logger_type : enabled_logger_types) {
 		auto lookup = LookupLogTypeInternal(enabled_logger_type);
 		if (!lookup) {
-			throw InvalidInputException("Unknown log type: '%s'", enabled_logger_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Unknown log type: '", enabled_logger_type, "'"));
 		}
 
 		new_config.enabled_log_types.insert(lookup->name);
@@ -292,7 +295,8 @@ void LogManager::RegisterLogType(std::unique_ptr<LogType> type) {
 
 	auto lookup = registered_log_types.find(type->name);
 	if (lookup != registered_log_types.end()) {
-		throw InvalidInputException("Registered log writer '%s' already exists", type->name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+		                ERR_MSG("Registered log writer '", type->name, "' already exists"));
 	}
 
 	registered_log_types[type->name] = std::move(type);

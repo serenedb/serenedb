@@ -44,11 +44,12 @@ std::string PEGTransformerFactory::TransformIdentifierOrKeyword(PEGTransformer &
 			if (child.get().type == ParseResultType::KEYWORD) {
 				return std::string(child.get().Cast<KeywordParseResult>().keyword);
 			}
-			throw InternalException("Unexpected IdentifierOrKeyword type encountered %s.",
-			                        ParseResultToString(child.get().type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unexpected IdentifierOrKeyword type encountered ",
+			                        ParseResultToString(child.get().type), "."));
 		}
 	}
-	throw ParserException("Unexpected ParseResult type in identifier transformation.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected ParseResult type in identifier transformation."));
 }
 
 LogicalType PEGTransformerFactory::TransformType(PEGTransformer &transformer,
@@ -93,16 +94,17 @@ int64_t PEGTransformerFactory::TransformSquareBracketsArray(PEGTransformer &tran
 	}
 	auto &array_size = *expression;
 	if (array_size->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("Expected a constant number as array size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a constant number as array size"));
 	}
 	auto &const_number = array_size->Cast<ConstantExpression>();
 	int64_t number_val;
 	if (!const_number.GetLiteral().TryGetInt64(number_val)) {
-		throw BinderException("Expected an integer as array bound instead of %s",
-		                      const_number.GetLiteral().ToValue().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Expected an integer as array bound instead of ",
+		                        const_number.GetLiteral().ToValue().ToString()));
 	}
 	if (number_val < 0) {
-		throw ParserException("Array size must be greater than 0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Array size must be greater than 0"));
 	}
 	return number_val;
 }
@@ -119,7 +121,7 @@ PEGTransformerFactory::TransformTimeType(PEGTransformer &transformer, const Logi
 	auto with_timezone = time_zone && *time_zone;
 	if (type == LogicalTypeId::TIME) {
 		if (!modifiers.empty()) {
-			throw ParserException("Type TIME does not allow any modifiers");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Type TIME does not allow any modifiers"));
 		}
 		if (with_timezone) {
 			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIME_TZ)),
@@ -138,24 +140,28 @@ PEGTransformerFactory::TransformTimeType(PEGTransformer &transformer, const Logi
 			                                 std::vector<std::unique_ptr<ParsedExpression>> {});
 		}
 		if (modifiers.size() > 1) {
-			throw ParserException("TIMESTAMP only supports a single modifier");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("TIMESTAMP only supports a single modifier"));
 		}
 		if (modifiers[0]->GetExpressionClass() != ExpressionClass::CONSTANT) {
-			throw ParserException("Expected a constant expression for timestamp precision");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Expected a constant expression for timestamp precision"));
 		}
 		auto &precision_literal = modifiers[0]->Cast<ConstantExpression>().GetLiteral();
 		if (precision_literal.IsNull()) {
-			throw ParserException("TIMESTAMP precision cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("TIMESTAMP precision cannot be NULL"));
 		}
 		int64_t timestamp_precision;
 		if (!precision_literal.TryGetInt64(timestamp_precision)) {
-			throw ParserException("TIMESTAMP precision must be an integral type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("TIMESTAMP precision must be an integral type"));
 		}
 		if (timestamp_precision > 10) {
-			throw ParserException("TIMESTAMP only supports until nano-second precision (9)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("TIMESTAMP only supports until nano-second precision (9)"));
 		}
 		if (timestamp_precision < 0) {
-			throw ParserException("TIMESTAMP precision should be between 0 and 10 (inclusive)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("TIMESTAMP precision should be between 0 and 10 (inclusive)"));
 		}
 		if (with_timezone) {
 			return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_TZ)),
@@ -177,7 +183,7 @@ PEGTransformerFactory::TransformTimeType(PEGTransformer &transformer, const Logi
 		return std::make_unique<TypeExpression>(Identifier(magic_enum::enum_name(LogicalType::TIMESTAMP_NS)),
 		                                 std::vector<std::unique_ptr<ParsedExpression>> {});
 	}
-	throw ParserException("Unexpected time type encountered");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected time type encountered"));
 }
 
 bool PEGTransformerFactory::TransformTimeZone(PEGTransformer &transformer, const bool &with_or_without) {
@@ -275,7 +281,7 @@ PEGTransformerFactory::TransformTypeModifiers(PEGTransformer &transformer,
 	}
 	for (auto &expr : *expression) {
 		if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
-			throw ParserException("Expected a constant as type modifier");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a constant as type modifier"));
 		}
 	}
 	return std::move(*expression);
@@ -370,7 +376,7 @@ PEGTransformerFactory::TransformGeometryType(PEGTransformer &transformer,
 	auto geo_modifier = std::move(*expression);
 	std::vector<std::unique_ptr<ParsedExpression>> geo_children;
 	if (geo_modifier->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("Expected a constant as type modifier");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected a constant as type modifier"));
 	}
 	geo_children.push_back(std::move(geo_modifier));
 	return std::make_unique<TypeExpression>(Identifier("GEOMETRY"), std::move(geo_children));
@@ -491,8 +497,9 @@ DatePartSpecifier PEGTransformerFactory::TransformMillenniumKeyword(PEGTransform
 }
 
 static DatePartSpecifier UnsupportedIntervalRange(DatePartSpecifier first_interval, DatePartSpecifier second_interval) {
-	throw ParserException("%s TO %s is not supported", magic_enum::enum_name(first_interval),
-	                      magic_enum::enum_name(second_interval));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+	                ERR_MSG(magic_enum::enum_name(first_interval), " TO ", magic_enum::enum_name(second_interval),
+	                        " is not supported"));
 }
 
 DatePartSpecifier PEGTransformerFactory::TransformYearToMonth(PEGTransformer &transformer,

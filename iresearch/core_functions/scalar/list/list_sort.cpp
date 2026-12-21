@@ -324,7 +324,7 @@ static std::unique_ptr<FunctionData> ListSortBind(ClientContext &context, BoundS
 
 	arguments[0] = BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-		throw BinderException("list_sort can only operate on LISTs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("list_sort can only operate on LISTs"));
 	}
 	child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 
@@ -369,7 +369,7 @@ static std::unique_ptr<FunctionData> ListGradeUpBind(BindScalarFunctionInput &in
 
 	arguments[0] = BoundCastExpression::AddArrayCastToList(context, std::move(arguments[0]));
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::LIST) {
-		throw BinderException("list_grade_up can only operate on LISTs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("list_grade_up can only operate on LISTs"));
 	}
 
 	bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
@@ -420,7 +420,7 @@ static std::unique_ptr<FunctionData> ListReverseSortBind(BindScalarFunctionInput
 		order = OrderType::ASCENDING;
 		break;
 	default:
-		throw InternalException("Unexpected order type in list reverse sort");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected order type in list reverse sort"));
 	}
 	null_order = config.ResolveNullOrder(context, order, null_order);
 	return ListSortBind(context, bound_function, arguments, order, null_order);

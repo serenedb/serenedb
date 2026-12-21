@@ -37,7 +37,7 @@ bool BatchedBufferedData::AppendOrBlock(std::unique_ptr<ResultUnit> unit, idx_t 
 				break;
 			}
 			// There should not be any batches in the buffer that are lower or equal to the minimum batch index
-			throw InternalException("Batches remaining in buffer");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Batches remaining in buffer"));
 		}
 		read_queue.push(std::move(unit));
 		read_queue_byte_count += unit_data_size;

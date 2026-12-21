@@ -114,7 +114,7 @@ TEST_F(SharedObjectCacheTest, get_sees_live_entries_only) {
 
 TEST_F(SharedObjectCacheTest, throwing_build_caches_nothing) {
   const auto failing = []() -> std::unique_ptr<SharedTestObject> {
-    throw duckdb::InternalException("build failed");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("build failed"));
   };
   EXPECT_THROW(cache.GetOrBuild<SharedTestObject>("boom", failing),
                duckdb::InternalException);
@@ -172,7 +172,8 @@ TEST_F(SharedObjectCacheTest, failed_build_hands_key_to_next_waiter) {
           ++failing_started;
           std::unique_lock<std::mutex> lock{m};
           cv.wait(lock, [&] { return release_failure; });
-          throw duckdb::InternalException("build failed");
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("build failed"));
         });
     } catch (const duckdb::InternalException&) {
       threw = true;

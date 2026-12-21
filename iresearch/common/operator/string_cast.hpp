@@ -25,7 +25,7 @@ class StringHeap;
 struct StringCast {
 	template <class SRC>
 	static inline string_t Operation(SRC input, StringHeap &heap) {
-		throw NotImplementedException("Unimplemented type for string cast!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for string cast!"));
 	}
 };
 

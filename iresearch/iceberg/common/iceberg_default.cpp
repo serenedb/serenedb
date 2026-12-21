@@ -28,7 +28,8 @@ Value IcebergDefaultBinder::Evaluate(optional_ptr<const ParsedExpression> expr, 
 	auto bound_expr = constant_binder.Bind(expr_copy, nullptr);
 
 	if (!bound_expr->IsFoldable()) {
-		throw NotImplementedException("Only foldable expressions are allowed as DEFAULT values");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Only foldable expressions are allowed as DEFAULT values"));
 	}
 	auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, false);
 
@@ -41,8 +42,9 @@ Value IcebergDefaultBinder::Evaluate(optional_ptr<const ParsedExpression> expr, 
 		if (!val.IsNull()) {
 			//! SPEC: All columns of unknown, variant, geometry, and geography types must default to null. Non-null
 			//! values for initial-default or write-default are invalid.
-			throw InvalidInputException("Non-null DEFAULT values are not accepted for columns of type %s",
-			                            IcebergTypeHelper::LogicalTypeToIcebergType(type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Non-null DEFAULT values are not accepted for columns of type ",
+			                        IcebergTypeHelper::LogicalTypeToIcebergType(type)));
 		}
 		break;
 	}
@@ -158,7 +160,8 @@ static Value EvaluateStructDefault(ClientContext &context, const Expression &def
 	// IcebergColumnDefinition::GetColumnDefinition has been bound by DuckDB, so generic_common.hpp can identify it
 	// from the bound function and its bind data.
 	if (!default_expr.IsFoldable()) {
-		throw BinderException("Cannot resolve partial STRUCT insert with non-constant default value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot resolve partial STRUCT insert with non-constant default value"));
 	}
 
 	// Evaluate first because ConstantOrNull::IsConstantOrNull verifies that the function's bound constant is the
@@ -167,7 +170,8 @@ static Value EvaluateStructDefault(ClientContext &context, const Expression &def
 	Value default_value;
 	if (!ExpressionExecutor::TryEvaluateFoldable(context, default_expr, default_value,
 	                                             NumericLimits<idx_t>::Maximum())) {
-		throw BinderException("Cannot resolve partial STRUCT insert with non-constant default value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot resolve partial STRUCT insert with non-constant default value"));
 	}
 	if (default_expr.GetExpressionClass() == ExpressionClass::BOUND_FUNCTION) {
 		// The catalog hook exposes the default as const, while the generic recognition helper accepts a mutable

@@ -43,6 +43,7 @@
 
 #include "cloud/environment.hpp"
 #include "network/http_server.hpp"
+#include "tests_shared.hpp"
 
 namespace irs::azure {
 namespace {

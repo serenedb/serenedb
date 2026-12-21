@@ -119,7 +119,8 @@ static std::vector<idx_t> GetColumnPath(const ColumnIndex &column_index) {
 static ColumnIndex GetColumnIndexBySourceId(const IcebergTableSchema &schema, idx_t source_id) {
 	auto column_index = schema.TryGetColumnIndexByFieldId(source_id);
 	if (!column_index) {
-		throw InvalidInputException("Partition source column with id %d not found in schema", source_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Partition source column with id ", source_id, " not found in schema"));
 	}
 	return *column_index;
 }
@@ -154,17 +155,19 @@ static LogicalType GetWrittenType(const LogicalType &type, const std::string &pa
 			                      GetWrittenType(child.second, absl::StrCat(path, ".", child.first.GetIdentifierName())));
 		}
 		if (children.empty()) {
-			throw NotImplementedException(
-			    "Cannot write \"%s\": a struct whose fields are all of type unknown has no data file representation",
-			    path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Cannot write \"", path,
+			                        "\": a struct whose fields are all of type unknown has no data file "
+			                        "representation"));
 		}
 		return LogicalType::STRUCT(std::move(children));
 	}
 	case LogicalTypeId::LIST: {
 		auto &element = ListType::GetChildType(type);
 		if (!IsWrittenToDataFile(element)) {
-			throw NotImplementedException(
-			    "Cannot write \"%s\": a list element of type unknown has no data file representation", path);
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			    ERR_MSG("Cannot write \"", path, "\": a list element of type unknown has no data file representation"));
 		}
 		return LogicalType::LIST(GetWrittenType(element, absl::StrCat(path, ".element")));
 	}
@@ -172,8 +175,9 @@ static LogicalType GetWrittenType(const LogicalType &type, const std::string &pa
 		auto &key = MapType::KeyType(type);
 		auto &value = MapType::ValueType(type);
 		if (!IsWrittenToDataFile(key) || !IsWrittenToDataFile(value)) {
-			throw NotImplementedException(
-			    "Cannot write \"%s\": a map key or value of type unknown has no data file representation", path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Cannot write \"", path,
+			                        "\": a map key or value of type unknown has no data file representation"));
 		}
 		return LogicalType::MAP(GetWrittenType(key, absl::StrCat(path, ".key")),
 		                        GetWrittenType(value, absl::StrCat(path, ".value")));
@@ -366,7 +370,7 @@ SinkFinalizeType IcebergInsert::Finalize(Pipeline &pipeline, Event &event, Clien
 	auto effective_table = GetEffectiveTable();
 	if (!effective_table) {
 		// Table does not exist (INSERT INTO) or was not created in Physical Create Iceberg table (CTAS). Throw Error
-		throw InternalException("Table to insert into does not exist.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table to insert into does not exist."));
 	}
 	auto &irc_table = effective_table->Cast<IcebergTableSchemaVersion>();
 	auto &table_info = irc_table.table_info;
@@ -529,9 +533,10 @@ static std::unique_ptr<Expression> GetTransformExpression(ClientContext &context
 	case IcebergTransformType::TRUNCATE:
 		return GetTruncateExpression(context, copy_input, source_id, transform);
 	case IcebergTransformType::VOID:
-		throw InvalidInputException("VOID partition transform should not be used for %s", usage);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("VOID partition transform should not be used for ", usage));
 	default:
-		throw NotImplementedException("Unsupported %s transform type", usage);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported ", usage, " transform type"));
 	}
 }
 
@@ -542,7 +547,8 @@ static OrderType GetDuckDBOrderType(const std::string &direction) {
 	if (absl::EqualsIgnoreCase(direction, "desc")) {
 		return OrderType::DESCENDING;
 	}
-	throw NotImplementedException("Unsupported Iceberg sort direction '%s'", direction);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Unsupported Iceberg sort direction '", direction, "'"));
 }
 
 static OrderByNullType GetDuckDBNullOrder(const std::string &null_order) {
@@ -552,7 +558,8 @@ static OrderByNullType GetDuckDBNullOrder(const std::string &null_order) {
 	if (absl::EqualsIgnoreCase(null_order, "nulls-last")) {
 		return OrderByNullType::NULLS_LAST;
 	}
-	throw NotImplementedException("Unsupported Iceberg null order '%s'", null_order);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Unsupported Iceberg null order '", null_order, "'"));
 }
 
 static void GenerateSortOrderExpressions(ClientContext &context, const IcebergCopyInput &copy_input,
@@ -622,7 +629,8 @@ static idx_t FindWrittenColumn(const IcebergWriteLayout &layout, idx_t child_idx
 			return i;
 		}
 	}
-	throw InternalException("Child plan column %d is not written to the data file", child_idx);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Child plan column ", child_idx, " is not written to the data file"));
 }
 
 //! Number of columns the child plan produces: the schema columns followed by the virtual columns.
@@ -840,8 +848,9 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 	}
 
 	if (names_to_write.empty()) {
-		throw NotImplementedException("Cannot write to a table where every column is of type unknown: unknown "
-		                              "columns are omitted from data files, leaving no columns to write");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot write to a table where every column is of type unknown: unknown "
+		                        "columns are omitted from data files, leaving no columns to write"));
 	}
 
 	// Get Parquet Copy function
@@ -994,7 +1003,8 @@ PhysicalOperator &IcebergInsert::PlanInsert(ClientContext &context, PhysicalPlan
 PhysicalOperator &IcebergCatalog::PlanInsert(ClientContext &context, PhysicalPlanGenerator &planner, LogicalInsert &op,
                                              optional_ptr<PhysicalOperator> plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not yet supported for insertion into Iceberg table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not yet supported for insertion into Iceberg table"));
 	}
 
 	auto &table_entry = op.table.Cast<IcebergTableSchemaVersion>();
@@ -1006,7 +1016,8 @@ PhysicalOperator &IcebergCatalog::PlanInsert(ClientContext &context, PhysicalPla
 	auto &updated_table = alter.GetOrInitializeTable(table_entry.table_info);
 	auto &table_metadata = updated_table.table_metadata;
 	if (table_metadata.iceberg_version < 2) {
-		throw NotImplementedException("Insert into Iceberg V%d tables", table_metadata.iceberg_version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Insert into Iceberg V", table_metadata.iceberg_version, " tables"));
 	}
 	auto &schema = table_metadata.GetLatestSchema();
 	auto &updated_table_entry = *updated_table.schema_versions[schema.schema_id];
@@ -1043,10 +1054,12 @@ static std::unique_ptr<IcebergTableMetadata> BuildPlaceholderMetadata(ClientCont
 		if (option.first == "format-version") {
 			auto version = val.DefaultCastAs(LogicalType::INTEGER).GetValue<int32_t>();
 			if (version < 1) {
-				throw InvalidInputException("The lowest supported iceberg version is 1!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("The lowest supported iceberg version is 1!"));
 			}
 			if (version > MAX_ICEBERG_FORMAT_VERSION) {
-				throw InvalidInputException("The highest supported iceberg version is %d!", MAX_ICEBERG_FORMAT_VERSION);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("The highest supported iceberg version is ", MAX_ICEBERG_FORMAT_VERSION, "!"));
 			}
 			metadata->iceberg_version = version;
 		}
@@ -1120,7 +1133,8 @@ PhysicalOperator &IcebergCatalog::PlanCreateTableAs(ClientContext &context, Phys
 	// create a fake local iceberg table with desired columns
 	auto placeholder_metadata = BuildPlaceholderMetadata(context, *op.info);
 	if (placeholder_metadata->iceberg_version < 2) {
-		throw NotImplementedException("Insert into Iceberg V%d tables", placeholder_metadata->iceberg_version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Insert into Iceberg V", placeholder_metadata->iceberg_version, " tables"));
 	}
 	auto &placeholder_schema = placeholder_metadata->GetLatestSchema();
 	auto &plan = CastCtasToIcebergStorageTypes(context, planner, plan_p, *placeholder_metadata);

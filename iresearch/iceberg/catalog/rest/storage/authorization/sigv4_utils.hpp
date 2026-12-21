@@ -50,7 +50,7 @@ inline std::string_view GetAwsRegion(std::string_view host ABSL_ATTRIBUTE_LIFETI
 			return part;
 		}
 	}
-	throw InvalidInputException("Could not parse AWS region from host: %s", host);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Could not parse AWS region from host: ", host));
 }
 
 inline std::string_view GetAwsService(std::string_view host ABSL_ATTRIBUTE_LIFETIME_BOUND) {
@@ -61,7 +61,7 @@ inline std::string_view GetAwsService(std::string_view host ABSL_ATTRIBUTE_LIFET
 		}
 		previous = part;
 	}
-	throw InvalidInputException("Could not parse AWS service from host: %s", host);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Could not parse AWS service from host: ", host));
 }
 
 //! Detect storage type from a location URL.

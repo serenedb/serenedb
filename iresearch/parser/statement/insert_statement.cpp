@@ -61,7 +61,7 @@ std::string_view OnConflictInfo::ActionToString(OnConflictAction action) {
 		// Explicitly left empty, for ToString purposes
 		return "";
 	default: {
-		throw NotImplementedException("type not implemented for OnConflictActionType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("type not implemented for OnConflictActionType"));
 	}
 	}
 }

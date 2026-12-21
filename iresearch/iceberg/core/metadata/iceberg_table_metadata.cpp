@@ -33,7 +33,8 @@ optional_ptr<const IcebergColumnDefinition> IcebergTableMetadataSchemas::FindCol
 const IcebergTableSchema &IcebergTableMetadataSchemas::GetSchemaFromId(int32_t schema_id) const {
 	auto it = schemas.find(schema_id);
 	if (it == schemas.end()) {
-		throw InvalidConfigurationException("Schema id %d not found in Iceberg metadata", schema_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Schema id ", schema_id, " not found in Iceberg metadata"));
 	}
 	return *it->second;
 }
@@ -155,7 +156,8 @@ const IcebergSortOrder &IcebergTableMetadata::GetLatestSortOrder() const {
 optional_ptr<const IcebergSnapshot> IcebergTableMetadata::GetSnapshotById(int64_t snapshot_id) const {
 	auto snapshot = FindSnapshotByIdInternal(snapshot_id);
 	if (!snapshot) {
-		throw InvalidConfigurationException(absl::StrCat("Could not find snapshot with id ", snapshot_id));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Could not find snapshot with id ", snapshot_id));
 	}
 	return snapshot;
 }
@@ -180,7 +182,7 @@ IcebergSnapshotScanInfo IcebergTableMetadata::GetSnapshot(const IcebergSnapshotL
 		}
 		return snapshot_info;
 	default:
-		throw InternalException("SnapshotSource type not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SnapshotSource type not implemented"));
 	}
 }
 
@@ -227,7 +229,7 @@ static std::string GenerateMetaDataUrl(FileSystem &fs, const std::string &meta_p
 	if (refused.HasError()) {
 		refused.Throw(absl::StrCat(error, "\n"));
 	}
-	throw InvalidConfigurationException(error);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE), ERR_MSG(error));
 }
 
 std::string IcebergTableMetadata::GetTableVersionFromHint(const std::string &meta_path, FileSystem &fs,
@@ -269,9 +271,9 @@ std::string IcebergTableMetadata::GuessTableVersion(const std::string &meta_path
 		}
 	}
 
-	throw InvalidConfigurationException(
-	    "Could not guess Iceberg table version using '%s' compression and format(s): '%s'", metadata_compression_codec,
-	    version_format);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+	                ERR_MSG("Could not guess Iceberg table version using '", metadata_compression_codec,
+	                        "' compression and format(s): '", version_format, "'"));
 }
 
 std::string IcebergTableMetadata::PickTableVersion(std::vector<OpenFileInfo> &found_metadata, std::string &version_pattern,
@@ -314,11 +316,12 @@ std::string IcebergTableMetadata::GetMetaDataPath(ClientContext &context, const 
 	}
 	if (!options.version_explicitly_set && !UnsafeVersionGuessingEnabled(context)) {
 		// Make sure we're allowed to guess versions
-		throw InvalidConfigurationException(
-		    "Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the "
-		    "filesystem to locate the latest version is disabled by default as this is considered unsafe and could "
-		    "result in reading uncommitted data. To enable this use 'SET %s = true;'",
-		    UnsafeEnableVersionGuessingSetting::Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+		                ERR_MSG("Failed to read iceberg table. No version was provided and no version-hint could be "
+		                        "found, globbing the filesystem to locate the latest version is disabled by default as "
+		                        "this is considered unsafe and could result in reading uncommitted data. To enable this "
+		                        "use 'SET ",
+		                        UnsafeEnableVersionGuessingSetting::Name, " = true;'"));
 	}
 
 	// We are allowed to guess to guess from file paths
@@ -335,7 +338,7 @@ int32_t IcebergTableMetadata::GetCurrentSchemaId() const {
 
 IcebergTableSchema &IcebergTableMetadataSchemas::AddSchemaOrGetExisting(std::shared_ptr<IcebergTableSchema> schema) {
 	if (!schema) {
-		throw InternalException("Can't add NULL schema");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Can't add NULL schema"));
 	}
 	for (auto &it : schemas) {
 		auto &item = *it.second;
@@ -346,8 +349,9 @@ IcebergTableSchema &IcebergTableMetadataSchemas::AddSchemaOrGetExisting(std::sha
 	auto new_schema_id = schema->schema_id;
 	auto res = schemas.emplace(new_schema_id, std::move(schema));
 	if (!res.second) {
-		throw InvalidConfigurationException("Attempted to add schema with id %d, but this already exists in the table!",
-		                                    new_schema_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Attempted to add schema with id ", new_schema_id,
+		                        ", but this already exists in the table!"));
 	}
 	return *res.first->second;
 }
@@ -392,8 +396,9 @@ IcebergTableMetadata::IcebergTableMetadata(IcebergTableMetadataSchemas schemas) 
 
 IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_objects::TableMetadata &table_metadata) {
 	if (table_metadata.format_version > MAX_ICEBERG_FORMAT_VERSION) {
-		throw NotImplementedException("Iceberg format-version %d is not supported, the highest supported version is %d",
-		                              table_metadata.format_version, MAX_ICEBERG_FORMAT_VERSION);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Iceberg format-version ", table_metadata.format_version,
+		                        " is not supported, the highest supported version is ", MAX_ICEBERG_FORMAT_VERSION));
 	}
 	irs::containers::NodeHashMap<int32_t, std::shared_ptr<IcebergTableSchema>> schemas;
 	if (table_metadata.schemas) {
@@ -454,7 +459,8 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 		if (res.iceberg_version == 1 && table_metadata.schema) {
 			res.current_schema_id = table_metadata.schema->object_1.schema_id.value_or(0);
 		} else {
-			throw InvalidConfigurationException("'current_schema_id' field is missing from the metadata.json file");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("'current_schema_id' field is missing from the metadata.json file"));
 		}
 	} else {
 		res.current_schema_id = *table_metadata.current_schema_id;
@@ -479,7 +485,8 @@ IcebergTableMetadata IcebergTableMetadata::FromTableMetadata(const rest_api_obje
 	} else if (res.iceberg_version == 1 && table_metadata.partition_spec) {
 		res.default_spec_id = 0;
 	} else {
-		throw InvalidConfigurationException("'default-spec-id' field is missing from the metadata.json file");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("'default-spec-id' field is missing from the metadata.json file"));
 	}
 	if (table_metadata.default_sort_order_id) {
 		res.default_sort_order_id = *table_metadata.default_sort_order_id;
@@ -631,7 +638,7 @@ JSONMutableValue IcebergTableMetadata::SnapshotLogToJSON(JSONWriter &writer) con
 		auto &snapshot = it.second;
 		auto log_item = writer.CreateObject();
 		if (!snapshot.snapshot_id) {
-			throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("snapshot.snapshot_id is not set"));
 		}
 		log_item.Add("snapshot-id", writer.CreateSignedInteger(*snapshot.snapshot_id));
 		log_item.Add("timestamp-ms", writer.CreateSignedInteger(snapshot.timestamp_ms.value));

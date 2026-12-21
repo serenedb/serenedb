@@ -36,14 +36,14 @@ void ListStats::Copy(BaseStatistics &stats, const BaseStatistics &other) {
 
 const BaseStatistics &ListStats::GetChildStats(const BaseStatistics &stats) {
 	if (stats.GetStatsType() != StatisticsType::LIST_STATS) {
-		throw InternalException("ListStats::GetChildStats called on stats that is not a list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ListStats::GetChildStats called on stats that is not a list"));
 	}
 	D_ASSERT(stats.child_stats);
 	return stats.child_stats[0];
 }
 BaseStatistics &ListStats::GetChildStats(BaseStatistics &stats) {
 	if (stats.GetStatsType() != StatisticsType::LIST_STATS) {
-		throw InternalException("ListStats::GetChildStats called on stats that is not a list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ListStats::GetChildStats called on stats that is not a list"));
 	}
 	D_ASSERT(stats.child_stats);
 	return stats.child_stats[0];

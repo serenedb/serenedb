@@ -124,7 +124,8 @@ std::unique_ptr<SecretEntry> PostgresCatalog::GetSecretEntry(ClientContext &ctx,
 	auto secret_entry = GetSecret(ctx, name);
 	if (!secret_entry && explicit_secret) {
 		// secret not found and one was explicitly provided - throw an error
-		throw BinderException("Secret with name \"%s\" not found", secret_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("Secret with name \"", secret_name, "\" not found"));
 	}
 	return secret_entry;
 }
@@ -140,14 +141,16 @@ std::string PostgresCatalog::CreateConnectionString(optional_ptr<SecretEntry> se
 			// no other options can be specified along with the URI
 			for (const std::string &opt_name : PostgresSecrets::ConnectionOptionNames()) {
 				if (!kv_secret.TryGetValue(Identifier(opt_name)).IsNull()) {
-					throw BinderException("Options with name \"%s\" cannot be specified when 'URI' option is specified",
-					                      opt_name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG("Options with name \"", opt_name,
+					                        "\" cannot be specified when 'URI' option is specified"));
 				}
 			}
 			// attach path must be empty
 			if (!attach_path.empty()) {
-				throw BinderException("ATTACH path must be empty when 'URI' option is specified, was: \"%s\"",
-				                      attach_path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("ATTACH path must be empty when 'URI' option is specified, was: \"", attach_path,
+				                        "\""));
 			}
 			return uri_val.ToString();
 		}
@@ -213,8 +216,9 @@ optional_ptr<CatalogEntry> PostgresCatalog::CreateSchema(CatalogTransaction tran
 			return entry;
 		case OnCreateConflict::ERROR_ON_CONFLICT:
 		default:
-			throw BinderException("Failed to create schema %s: schema already exists",
-			                      info.GetQualifiedName().Schema());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_SCHEMA),
+			                ERR_MSG("Failed to create schema ", SQLQuotedIdentifier::ToString(info.GetQualifiedName().Schema()),
+			                        ": schema already exists"));
 		}
 	}
 	return schemas.CreateSchema(postgres_transaction, info);
@@ -241,7 +245,7 @@ optional_ptr<SchemaCatalogEntry> PostgresCatalog::LookupSchema(CatalogTransactio
 	}
 	auto entry = schemas.GetEntry(transaction.GetContext(), postgres_transaction, schema_name);
 	if (!entry && if_not_found != OnEntryNotFound::RETURN_NULL) {
-		throw BinderException("Schema with name \"%s\" not found", schema_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA), ERR_MSG("Schema with name \"", schema_name, "\" not found"));
 	}
 	return reinterpret_cast<SchemaCatalogEntry *>(entry.get());
 }
@@ -338,8 +342,9 @@ dbconnector::attached::AttachedCatalog PostgresCatalog::Lookup(ClientContext &ct
 
 	AttachedCatalog attached_catalog = AttachedCatalog::Lookup(ctx, "postgres", name);
 	if (!attached_catalog) {
-		throw InvalidInputException("Attached PostgreSQL database not found in the specified client session, name: %s",
-		                            name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Attached PostgreSQL database not found in the specified client session, name: ",
+		                        SQLQuotedIdentifier::ToString(name)));
 	}
 	return attached_catalog;
 }

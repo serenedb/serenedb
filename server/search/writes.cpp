@@ -2046,7 +2046,8 @@ void Writes::PrepareCommit(duckdb::ClientContext& context) {
     }
     if (changes.HasBufferedRows() || !changes.removals.empty()) {
       SDB_IF_FAILURE("search_feed_pending_fails") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
     }
     if (!w.table) {

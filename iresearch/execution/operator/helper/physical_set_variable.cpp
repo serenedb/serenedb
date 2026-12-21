@@ -31,7 +31,8 @@ std::unique_ptr<GlobalSinkState> PhysicalSetVariable::GetGlobalSinkState(ClientC
 SinkResultType PhysicalSetVariable::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
 	auto &gstate = input.global_state.Cast<SetVariableGlobalState>();
 	if (chunk.size() != 1 || gstate.is_set) {
-		throw InvalidInputException("PhysicalSetVariable can only handle a single value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+		                ERR_MSG("PhysicalSetVariable can only handle a single value"));
 	}
 	auto &config = ClientConfig::GetConfig(context.client);
 	config.SetUserVariable(name, chunk.GetValue(0, 0));

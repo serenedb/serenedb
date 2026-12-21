@@ -38,7 +38,7 @@ public:
 public:
 	template <bool fixed>
 	typename std::conditional<fixed, fixed_size_map_t<list_entry_t>, perfect_map_t<list_entry_t>>::type &GetMap() {
-		throw NotImplementedException("PartitionedColumnDataAppendState::GetMap for boolean value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PartitionedColumnDataAppendState::GetMap for boolean value"));
 	}
 
 	optional_idx GetPartitionIndexIfSinglePartition(const bool use_fixed_size_map) {
@@ -112,7 +112,7 @@ protected:
 	//! `partition_data` of the local state. If this type creates partitions on the fly (for, e.g., hive), this
 	//! function is also in charge of creating new partitions and mapping the input data to a partition index
 	virtual void ComputePartitionIndices(PartitionedColumnDataAppendState &state, DataChunk &input) {
-		throw NotImplementedException("ComputePartitionIndices for this type of PartitionedColumnData");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ComputePartitionIndices for this type of PartitionedColumnData"));
 	}
 	//!
 

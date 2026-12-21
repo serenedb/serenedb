@@ -43,7 +43,7 @@ std::string_view StorageVersionInfo::GetStorageVersionString(const StorageVersio
 			return storage_version_info[i].version_name;
 		}
 	}
-	throw InvalidInputException("Invalid storage version %llu", version);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid storage version ", version));
 }
 
 std::vector<std::string_view> GetStorageCandidates() {
@@ -56,23 +56,24 @@ std::vector<std::string_view> GetStorageCandidates() {
 
 void Storage::VerifyBlockAllocSize(const idx_t block_alloc_size) {
 	if (!IsPowerOfTwo(block_alloc_size)) {
-		throw InvalidInputException("the block size must be a power of two, got %llu", block_alloc_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("the block size must be a power of two, got ", block_alloc_size));
 	}
 	if (block_alloc_size < MIN_BLOCK_ALLOC_SIZE) {
-		throw InvalidInputException(
-		    "the block size must be greater or equal than the minimum block size of %llu, got %llu",
-		    MIN_BLOCK_ALLOC_SIZE, block_alloc_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("the block size must be greater or equal than the minimum block size of ",
+		                        MIN_BLOCK_ALLOC_SIZE, ", got ", block_alloc_size));
 	}
 	if (block_alloc_size > MAX_BLOCK_ALLOC_SIZE) {
-		throw InvalidInputException(
-		    "the block size must be lesser or equal than the maximum block size of %llu, got %llu",
-		    MAX_BLOCK_ALLOC_SIZE, block_alloc_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("the block size must be lesser or equal than the maximum block size of ",
+		                        MAX_BLOCK_ALLOC_SIZE, ", got ", block_alloc_size));
 	}
 	auto max_value = NumericCast<idx_t>(NumericLimits<int32_t>().Maximum());
 	if (block_alloc_size > max_value) {
-		throw InvalidInputException(
-		    "the block size must not be greater than the maximum 32-bit signed integer value of %llu, got %llu",
-		    max_value, block_alloc_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("the block size must not be greater than the maximum 32-bit signed integer value of ",
+		                        max_value, ", got ", block_alloc_size));
 	}
 }
 

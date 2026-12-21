@@ -26,9 +26,8 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 	auto alias_index = entry->second;
 	// Simple way to prevent circular aliasing (`SELECT alias.y as x, alias.x as y;`)
 	if (alias_index >= node.bound_column_count) {
-		throw BinderException("Column %s referenced that exists in the SELECT clause - but this column "
-		                      "cannot be referenced before it is defined",
-		                      colref.ColumnNames().back());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(StringUtil::Format("Column %s referenced that exists in the SELECT clause - but this column "
+		                      "cannot be referenced before it is defined", colref.ColumnNames().back())));
 	}
 
 	if (depth == 0 && node.lateral_aliases_by_value && !inside_window && !inside_aggregate &&
@@ -43,10 +42,11 @@ bool SelectBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t d
 		return true;
 	}
 	if (node.bind_state.AliasHasSubquery(alias_index)) {
-		throw BinderException(colref,
-		                      "Alias %s referenced in a SELECT clause - but the expression has a subquery. This is "
-		                      "not yet supported.",
-		                      alias_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(alias_name),
+		                        " referenced in a SELECT clause - but the expression has a subquery. This is not yet "
+		                        "supported."),
+		                CURSOR_POS(colref.GetQueryLocation()));
 	}
 	auto copied_unbound = node.bind_state.BindAlias(alias_index);
 	ShareAliasReferences(copied_unbound, node.bind_state);

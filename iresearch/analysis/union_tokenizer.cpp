@@ -52,7 +52,8 @@ TokenizerOptions UnionTokenizer::Bind(Options def,
   auto term_type = duckdb::LogicalTypeId::VARCHAR;
   for (auto& child : def.children) {
     if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("union: null child analyzer config"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("union: null child analyzer config"));
     }
     BindChild(child, input, ctx);
     if (term_type != child->term_type) {

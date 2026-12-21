@@ -37,9 +37,10 @@ static void ListFilesRecursive(FileSystem &fs, const std::string &directory, std
 }
 
 static void ThrowTableExists(const CopyIcebergBindData &bind_data) {
-	throw IOException("Cannot COPY to \"%s\": an Iceberg table already exists at this location, and COPY ... "
-	                  "(FORMAT ICEBERG) only creates new tables",
-	                  bind_data.file_path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_TABLE),
+	                ERR_MSG("Cannot COPY to \"", bind_data.file_path,
+	                        "\": an Iceberg table already exists at this location, and COPY ... "
+	                        "(FORMAT ICEBERG) only creates new tables"));
 }
 
 //! COPY creates a new table, so any file in the metadata directory means there is already a table at this

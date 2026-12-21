@@ -49,7 +49,7 @@ void PackPair(Vector inputs[], idx_t count, Vector &packed) {
 	for (idx_t i = 0; i < count; i++) {
 		if (!key_validity.IsValid(i)) {
 			// Similar to JSON, we do not accept NULL key values.
-			throw InvalidInputException("variant_group_object key cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("variant_group_object key cannot be NULL"));
 		}
 	}
 }
@@ -91,7 +91,8 @@ public:
 
 		// The VARIANT type does not support duplicate keys
 		if (const auto duplicate = HasDuplicateKeys(keys)) {
-			throw InvalidInputException("variant_group_object contains duplicate key \"%s\"", *duplicate);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_JSON_OBJECT_KEY_VALUE),
+			                ERR_MSG("variant_group_object contains duplicate key \"", *duplicate, "\""));
 		}
 
 		VariantIterator value_it(values);

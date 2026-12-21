@@ -55,7 +55,8 @@ OpenFileInfo TableFunctionFileBindInput::GetFile(ClientContext &context, const T
 		return *file_input.file;
 	}
 	if (input.inputs[0].IsNull()) {
-		throw BinderException("%s requires a non-NULL file name", input.table_function.GetName().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG(input.table_function.GetName().GetIdentifierName(), " requires a non-NULL file name"));
 	}
 	OpenFileInfo file(StringValue::Get(input.inputs[0]));
 	context.CheckFileAccess(file.path, RoleCapability::ReadServerFiles);
@@ -98,8 +99,9 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
                                            const MultiFileOptions &file_options, bool schema_only,
                                            optional_ptr<const FunctionData> file_bind_data) {
 	if (!function.bind) {
-		throw InternalException("Table function %s cannot be wrapped in a multi file function - it has no bind",
-		                        function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name),
+		                        " cannot be wrapped in a multi file function - it has no bind"));
 	}
 	std::vector<Value> inputs;
 	inputs.emplace_back(file.path);
@@ -134,8 +136,10 @@ void TableFunctionFileReader::BindFunction(ClientContext &context, const TableFu
 		columns = settings.get_file_columns(context, *bind_data);
 	} else if (!file_info.columns.empty()) {
 		if (file_info.columns.size() != names.size()) {
-			throw InternalException("Table function %s described %llu columns of file \"%s\", but bound %llu",
-			                        function.name, file_info.columns.size(), file.path, names.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name), " described ",
+			                        file_info.columns.size(), " columns of file \"", file.path, "\", but bound ",
+			                        names.size()));
 		}
 		columns = std::move(file_info.columns);
 	} else {
@@ -203,7 +207,9 @@ std::unique_ptr<BaseStatistics> TableFunctionFileReader::GetVirtualColumnStatist
 
 void TableFunctionFileReader::AddVirtualColumn(column_t virtual_column_id) {
 	if (!function.get_virtual_columns) {
-		throw NotImplementedException("Table function %s does not support reading virtual columns", function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Table function ", SQLQuotedIdentifier::ToString(function.name),
+		                        " does not support reading virtual columns"));
 	}
 	// our caller has given this virtual column an index of its own, past the columns the function bound - the
 	// function is told which virtual column that index stands for when it is initialized
@@ -596,12 +602,14 @@ Value TableFunctionMultiFileWrapper::CopyOptionValue(const Identifier &key, cons
 		return ConvertVectorToValue(values);
 	}
 	if (values.size() > 1) {
-		throw BinderException("COPY parameter %s expects a single argument", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key), " expects a single argument"));
 	}
 	if (values.empty()) {
 		// a bare option is a shorthand for setting a flag - only boolean parameters can be given like that
 		if (type.id() != LogicalTypeId::BOOLEAN) {
-			throw BinderException("COPY parameter %s expects a single argument", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("COPY parameter ", SQLQuotedIdentifier::ToString(key), " expects a single argument"));
 		}
 		return Value::BOOLEAN(true);
 	}

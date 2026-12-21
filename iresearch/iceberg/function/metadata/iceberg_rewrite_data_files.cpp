@@ -30,13 +30,15 @@ constexpr int64_t MIN_TARGET_FILE_SIZE_BYTES = 100;
 static QualifiedName ParseRewriteTableName(const std::string &identifier) {
 	auto parts = QualifiedName::ParseComponents(identifier);
 	if (parts.size() != 3) {
-		throw InvalidInputException(
-		    "iceberg_rewrite_data_files: table identifier must be 'catalog.schema.table', got '%s'", identifier);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+		                ERR_MSG("iceberg_rewrite_data_files: table identifier must be 'catalog.schema.table', got '",
+		                        identifier, "'"));
 	}
 	for (auto &part : parts) {
 		if (part.empty()) {
-			throw InvalidInputException("iceberg_rewrite_data_files: table identifier '%s' has an empty component",
-			                            identifier);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+			                ERR_MSG("iceberg_rewrite_data_files: table identifier '", identifier,
+			                        "' has an empty component"));
 		}
 	}
 	return QualifiedName {parts[0], parts[1], parts[2]};
@@ -47,22 +49,26 @@ static int64_t ParseByteSizeNamedParameter(const Value &value, const char *param
 	if (value.type().id() == LogicalTypeId::VARCHAR) {
 		auto error = StringUtil::TryParseFormattedBytes(StringValue::Get(value), parsed_value);
 		if (!error.empty()) {
-			throw InvalidInputException("iceberg_rewrite_data_files: invalid '%s': %s", parameter_name, error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("iceberg_rewrite_data_files: invalid '", parameter_name, "': ", error));
 		}
 	} else {
 		auto numeric_value = value.DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>();
 		if (numeric_value < MIN_TARGET_FILE_SIZE_BYTES) {
-			throw InvalidInputException("iceberg_rewrite_data_files: '%s' must be >= %lld bytes, got %lld",
-			                            parameter_name, MIN_TARGET_FILE_SIZE_BYTES, numeric_value);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("iceberg_rewrite_data_files: '", parameter_name, "' must be >= ",
+			                        MIN_TARGET_FILE_SIZE_BYTES, " bytes, got ", numeric_value));
 		}
 		return numeric_value;
 	}
 	if (parsed_value < static_cast<idx_t>(MIN_TARGET_FILE_SIZE_BYTES)) {
-		throw InvalidInputException("iceberg_rewrite_data_files: '%s' must be >= %lld bytes, got %llu", parameter_name,
-		                            MIN_TARGET_FILE_SIZE_BYTES, static_cast<unsigned long long>(parsed_value));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_rewrite_data_files: '", parameter_name, "' must be >= ",
+		                        MIN_TARGET_FILE_SIZE_BYTES, " bytes, got ", parsed_value));
 	}
 	if (parsed_value > static_cast<idx_t>(NumericLimits<int64_t>::Maximum())) {
-		throw InvalidInputException("iceberg_rewrite_data_files: '%s' is too large", parameter_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_rewrite_data_files: '", parameter_name, "' is too large"));
 	}
 	return static_cast<int64_t>(parsed_value);
 }
@@ -83,18 +89,19 @@ static RewriteDataFilesPlanInput ParseRewritePlanInput(TableFunctionBindInput &i
 		} else if (opt == "min_input_files") {
 			auto value = val.GetValue<int64_t>();
 			if (value < 1) {
-				throw InvalidInputException("iceberg_rewrite_data_files: 'min_input_files' must be >= 1, got %lld",
-				                            value);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("iceberg_rewrite_data_files: 'min_input_files' must be >= 1, got ", value));
 			}
 			result.min_input_files = value;
 		} else if (opt == "max_files_to_rewrite") {
 			if (val.IsNull()) {
-				throw InvalidInputException("iceberg_rewrite_data_files: 'max_files_to_rewrite' cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("iceberg_rewrite_data_files: 'max_files_to_rewrite' cannot be NULL"));
 			}
 			auto value = val.GetValue<int64_t>();
 			if (value < 1) {
-				throw InvalidInputException("iceberg_rewrite_data_files: 'max_files_to_rewrite' must be >= 1, got %lld",
-				                            value);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("iceberg_rewrite_data_files: 'max_files_to_rewrite' must be >= 1, got ", value));
 			}
 			result.max_files_to_rewrite = value;
 		} else if (opt == "rewrite_all") {
@@ -103,9 +110,9 @@ static RewriteDataFilesPlanInput ParseRewritePlanInput(TableFunctionBindInput &i
 	}
 	if (result.min_file_size_bytes && result.max_file_size_bytes &&
 	    result.min_file_size_bytes.value() > result.max_file_size_bytes.value()) {
-		throw InvalidInputException(
-		    "iceberg_rewrite_data_files: 'min_file_size_bytes' (%lld) must be <= 'max_file_size_bytes' (%lld)",
-		    result.min_file_size_bytes.value(), result.max_file_size_bytes.value());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("iceberg_rewrite_data_files: 'min_file_size_bytes' (", result.min_file_size_bytes.value(),
+		                        ") must be <= 'max_file_size_bytes' (", result.max_file_size_bytes.value(), ")"));
 	}
 	return result;
 }
@@ -166,7 +173,8 @@ static std::unique_ptr<LogicalOperator> RewriteDataFilesBindOperator(ClientConte
                                                                 TableIndex bind_index,
                                                                 std::vector<Identifier> &return_names) {
 	if (!input.binder) {
-		throw InternalException("iceberg_rewrite_data_files: bind_operator called without a binder");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("iceberg_rewrite_data_files: bind_operator called without a binder"));
 	}
 	auto plan_input = ParseRewritePlanInput(input);
 	input.binder->EntryRetriever().GetEntry<TableCatalogEntry>(AclMode::Own, plan_input.table_name);

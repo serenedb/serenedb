@@ -16,7 +16,8 @@ PEGTransformerFactory::TransformGenericCopyOptionList(PEGTransformer &transforme
 	identifier_set_t option_names;
 	for (const auto &option : generic_copy_option) {
 		if (option_names.find(option.name) != option_names.end()) {
-			throw ParserException("Unexpected duplicate option %s", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unexpected duplicate option ", SQLQuotedIdentifier::ToString(option.name)));
 		}
 		option_names.insert(option.name);
 	}
@@ -42,8 +43,9 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, std::
 			} else if (child->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 				copy_option.children.push_back(Value(child->Cast<ColumnRefExpression>().GetColumnName()));
 			} else {
-				throw InternalException("Unexpected expression type %s encountered for GenericCopyOption",
-				                        magic_enum::enum_name(child->GetExpressionClass()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Unexpected expression type ", magic_enum::enum_name(child->GetExpressionClass()),
+				                        " encountered for GenericCopyOption"));
 			}
 		}
 	} else if (expression->GetExpressionType() == ExpressionType::FUNCTION) {
@@ -67,8 +69,9 @@ static void SetGenericCopyOptionExpression(GenericCopyOption &copy_option, std::
 			copy_option.expression = std::move(expression);
 		}
 	} else {
-		throw NotImplementedException("Unrecognized expression type %s",
-		                              ExpressionTypeToString(expression->GetExpressionType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Unrecognized expression type ",
+		                        ExpressionTypeToString(expression->GetExpressionType())));
 	}
 }
 
@@ -100,7 +103,7 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 	copy_option.name = Identifier(absl::AsciiStrToLower(generic_copy_option_name.GetIdentifierName()));
 	const bool has_value = generic_copy_option_value && generic_copy_option_value->has_value;
 	if (!has_value && copy_option.name == "PARTITION_PATH") {
-		throw ParserException("PARTITION_PATH expects an expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("PARTITION_PATH expects an expression"));
 	}
 	if (!has_value) {
 		return copy_option;
@@ -116,7 +119,7 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 		auto &orders = generic_copy_option_value->order_list;
 		if (orders.size() != 1 || orders[0].type != OrderType::ORDER_DEFAULT ||
 		    orders[0].null_order != OrderByNullType::ORDER_DEFAULT) {
-			throw ParserException("PARTITION_PATH expects a single expression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("PARTITION_PATH expects a single expression"));
 		}
 		copy_option.expression = std::move(orders[0].expression);
 		return copy_option;
@@ -135,7 +138,8 @@ static GenericCopyOption BuildGenericCopyOption(const Identifier &generic_copy_o
 		if (copy_option.name == "ORDER_BY") {
 			copy_option.expression = CreateOrderByRowFunction(orders);
 		} else if (has_order_modifier) {
-			throw ParserException("ORDER BY modifiers are only supported in the ORDER BY option");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("ORDER BY modifiers are only supported in the ORDER BY option"));
 		} else if (orders.size() == 1) {
 			SetGenericCopyOptionExpression(copy_option, std::move(orders[0].expression));
 		} else {
@@ -221,12 +225,14 @@ void PEGTransformerFactory::SplitGenericOptions(const std::vector<GenericCopyOpt
 			options[option.name.GetIdentifierName()] = Value(true);
 		} else if (option.children.size() == 1) {
 			if (option.children[0].IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for %s option %s", statement_name,
-				                      option.name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("NULL is not supported as a valid option for ", statement_name, " option ",
+				                        SQLQuotedIdentifier::ToString(option.name)));
 			}
 			options[option.name.GetIdentifierName()] = option.children[0];
 		} else {
-			throw ParserException("Option %s can only have one argument", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Option ", SQLQuotedIdentifier::ToString(option.name), " can only have one argument"));
 		}
 	}
 }
@@ -245,12 +251,14 @@ void PEGTransformerFactory::CollectGenericOptions(const std::vector<GenericCopyO
 			options[name] = ConstantExpression::Boolean(true);
 		} else if (option.children.size() == 1) {
 			if (option.children[0].IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for %s option %s", statement_name,
-				                      option.name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("NULL is not supported as a valid option for ", statement_name, " option ",
+				                        SQLQuotedIdentifier::ToString(option.name)));
 			}
 			options[name] = ConstantExpression::FromValue(option.children[0]);
 		} else {
-			throw ParserException("Option %s can only have one argument", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Option ", SQLQuotedIdentifier::ToString(option.name), " can only have one argument"));
 		}
 	}
 }

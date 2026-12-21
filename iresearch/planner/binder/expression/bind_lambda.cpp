@@ -45,7 +45,7 @@ static void ExtractParameter(const ParsedExpression &expr, std::vector<Identifie
                              std::vector<std::string> &column_aliases) {
 	auto &column_ref = expr.Cast<ColumnRefExpression>();
 	if (column_ref.IsQualified() || column_ref.MacroParameter().IsValid()) {
-		throw BinderException(LambdaExpression::InvalidParametersErrorMessage());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(LambdaExpression::InvalidParametersErrorMessage()));
 	}
 
 	column_names.emplace_back(column_ref.GetName());
@@ -59,7 +59,7 @@ static void ExtractParameters(LambdaExpression &expr, std::vector<Identifier> &c
 	std::string error_message;
 	auto column_refs = expr.ExtractColumnRefExpressions(error_message);
 	if (!error_message.empty()) {
-		throw BinderException(error_message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(error_message));
 	}
 
 	for (const auto &column_ref : column_refs) {
@@ -300,7 +300,7 @@ void ExpressionBinder::TransformCapturedLambdaColumn(std::unique_ptr<Expression>
 			}
 
 			// error resolving the lambda index
-			throw InternalException("Failed to bind lambda parameter internally");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to bind lambda parameter internally"));
 		}
 		// refers to a lambda parameter inside the current lambda function
 		auto logical_type = (*bind_lambda_function)(context, function_child_types,
@@ -328,7 +328,8 @@ ExpressionBinder::CaptureLambdaColumns(BoundLambdaExpression &bound_lambda_expr,
                                        const optional_ptr<BindLambdaContext> bind_lambda_context,
                                        const std::vector<LogicalType> &function_child_types) {
 	if (expr.GetExpressionClass() == ExpressionClass::BOUND_SUBQUERY) {
-		throw BinderException("subqueries in lambda expressions are not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("subqueries in lambda expressions are not supported"));
 	}
 
 	// lambdas are bound depth-first, so an inner lambda has already had its own columns captured by the

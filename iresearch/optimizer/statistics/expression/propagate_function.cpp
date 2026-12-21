@@ -199,8 +199,10 @@ std::unique_ptr<BaseStatistics> StatisticsPropagator::PropagateMonotoneBounds(Cl
 		return nullptr;
 	}
 	if (out_hi < out_lo) {
-		throw InternalException("Monotonic arg annotation violated for %s: output min exceeds output max",
-		                        func.Function().GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Monotonic arg annotation violated for ",
+		                        SQLQuotedIdentifier::ToString(func.Function().GetName()),
+		                        ": output min exceeds output max"));
 	}
 
 	auto result = NumericStats::CreateEmpty(func.GetReturnType());

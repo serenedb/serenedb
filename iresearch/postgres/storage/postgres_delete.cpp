@@ -123,7 +123,8 @@ InsertionOrderPreservingMap<std::string> PostgresDelete::ParamsToString() const 
 PhysicalOperator &PostgresCatalog::PlanDelete(ClientContext &context, PhysicalPlanGenerator &planner, LogicalDelete &op,
                                               PhysicalOperator &plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not yet supported for deletion of a Postgres table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not yet supported for deletion of a Postgres table"));
 	}
 	auto &bound_ref = op.expressions[0]->Cast<BoundReferenceExpression>();
 	PostgresCatalog::MaterializePostgresScans(plan);

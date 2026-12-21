@@ -171,8 +171,9 @@ Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, s
 	Value value(Unescape(str_val));
 	auto cast = value.TryCastAs(context, type);
 	if (!cast) {
-		throw InvalidInputException("Unable to cast '%s' (from hive partition column '%s') to: '%s'", value.ToString(),
-		                            absl::AsciiStrToUpper(key), type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Unable to cast '", value.ToString(), "' (from hive partition column '",
+		                        absl::AsciiStrToUpper(key), "') to: '", type.ToString(), "'"));
 	}
 	return std::move(*cast);
 }

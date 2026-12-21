@@ -125,17 +125,17 @@ bool PhysicalOperator::ResetGlobalOperatorState(ClientContext &context, GlobalOp
 
 OperatorResultType PhysicalOperator::Execute(ExecutionContext &context, DataChunk &input, DataChunk &chunk,
                                              GlobalOperatorState &gstate, OperatorState &state) const {
-	throw InternalException("Calling Execute on a node that is not an operator!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling Execute on a node that is not an operator!"));
 }
 
 OperatorFinalizeResultType PhysicalOperator::FinalExecute(ExecutionContext &context, DataChunk &chunk,
                                                           GlobalOperatorState &gstate, OperatorState &state) const {
-	throw InternalException("Calling FinalExecute on a node that is not an operator!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling FinalExecute on a node that is not an operator!"));
 }
 
 OperatorFinalResultType PhysicalOperator::OperatorFinalize(Pipeline &pipeline, Event &event, ClientContext &context,
                                                            OperatorFinalizeInput &input) const {
-	throw InternalException("Calling FinalExecute on a node that is not an operator!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling FinalExecute on a node that is not an operator!"));
 }
 // LCOV_EXCL_STOP
 
@@ -165,13 +165,13 @@ SourceResultType PhysicalOperator::GetData(ExecutionContext &context, DataChunk 
 
 SourceResultType PhysicalOperator::GetDataInternal(ExecutionContext &context, DataChunk &chunk,
                                                    OperatorSourceInput &input) const {
-	throw InternalException("Calling GetDataInternal on a node that is not a source!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling GetDataInternal on a node that is not a source!"));
 }
 
 OperatorPartitionData PhysicalOperator::GetPartitionData(ExecutionContext &context, DataChunk &chunk,
                                                          GlobalSourceState &gstate, LocalSourceState &lstate,
                                                          const OperatorPartitionInfo &partition_info) const {
-	throw InternalException("Calling GetPartitionData on a node that does not support it");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling GetPartitionData on a node that does not support it"));
 }
 
 TableFunctionParallelism PhysicalOperator::SourceParallelism() const {
@@ -198,7 +198,7 @@ void PhysicalOperator::LocalSourceFinished(ExecutionContext &context, GlobalSour
 //===--------------------------------------------------------------------===//
 // LCOV_EXCL_START
 SinkResultType PhysicalOperator::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
-	throw InternalException("Calling Sink on a node that is not a sink!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Calling Sink on a node that is not a sink!"));
 }
 
 // LCOV_EXCL_STOP
@@ -276,7 +276,7 @@ void PhysicalOperator::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipe
 	}
 
 	if (children.size() != 1) {
-		throw InternalException("Operator not supported in BuildPipelines");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Operator not supported in BuildPipelines"));
 	}
 
 	if (IsSink()) {
@@ -306,7 +306,7 @@ std::vector<std::reference_wrapper<const PhysicalOperator>> PhysicalOperator::Ge
 	}
 
 	if (children.size() != 1) {
-		throw InternalException("Operator not supported in GetSource");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Operator not supported in GetSource"));
 	}
 
 	if (IsSink()) {
@@ -552,9 +552,10 @@ static void AppendToCache(CachingOperatorState &state, DataChunk &source, Client
 			// A global dictionary wraps the same entry for the producer's lifetime, so a change is a producer bug
 			// that would desync the downstream sink layout -> fail loudly. A non-global dict rotating is normal.
 			if (slot.entry->global_dictionary) {
-				throw InternalException("dict-surviving cache: global dictionary column %llu changed identity "
-				                        "after being seeded for dictionary caching",
-				                        static_cast<uint64_t>(col_idx));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("dict-surviving cache: global dictionary column ", col_idx,
+				                        " changed identity "
+				                        "after being seeded for dictionary caching"));
 			}
 			FlattenDictColumn(state, cache, col_idx, base);
 		}

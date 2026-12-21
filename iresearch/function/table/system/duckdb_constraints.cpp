@@ -165,7 +165,7 @@ ExtraConstraintInfo GetExtraConstraintInfo(const TableCatalogEntry &table, const
 		break;
 	}
 	default:
-		throw InternalException("Unsupported type for constraint name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for constraint name"));
 	}
 	if (result.column_indexes.empty()) {
 		// generate column indexes from names
@@ -203,7 +203,7 @@ std::string GetConstraintName(const TableCatalogEntry &table, Constraint &constr
 		case ConstraintType::FOREIGN_KEY:
 			return "fkey";
 		default:
-			throw InternalException("Unsupported type for constraint name");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for constraint name"));
 		}
 	}();
 	return absl::StrCat(table.name.GetIdentifierName(), "_", columns, kind);
@@ -283,7 +283,7 @@ void DuckDBConstraintsFunction(ClientContext &context, TableFunctionInput &data_
 				break;
 			}
 			default:
-				throw NotImplementedException("Unimplemented constraint for sdb_constraints");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented constraint for sdb_constraints"));
 			}
 
 			database_name.Append(Value(table.ParentCatalog().GetName()));

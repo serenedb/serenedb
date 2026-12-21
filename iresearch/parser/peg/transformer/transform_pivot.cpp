@@ -48,11 +48,14 @@ std::vector<PivotColumn> PEGTransformerFactory::TransformPivotColumnList(PEGTran
 		}
 		for (auto &expr : col.pivot_expressions) {
 			if (expr->IsScalar()) {
-				throw ParserException(expr->GetQueryLocation(), "Cannot pivot on constant value \"%s\"",
-				                      expr->ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Cannot pivot on constant value \"", expr->ToString(), "\""),
+				                CURSOR_POS(expr->GetQueryLocation()));
 			}
 			if (expr->HasSubquery()) {
-				throw ParserException(expr->GetQueryLocation(), "Cannot pivot on subquery \"%s\"", expr->ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Cannot pivot on subquery \"", expr->ToString(), "\""),
+				                CURSOR_POS(expr->GetQueryLocation()));
 			}
 		}
 	}
@@ -147,7 +150,7 @@ PEGTransformerFactory::FinalizePivotStatementTrampoline(PEGTransformer &transfor
 			continue;
 		}
 		if (col.pivot_expressions.size() != 1) {
-			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PIVOT statement with multiple names in pivot entry!?"));
 		}
 		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
 
@@ -258,8 +261,8 @@ PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(PEGTransformer &transf
 		name_and_values = process.TakeResult<UnpivotNameValues>(2);
 		auto unpivot_list_size = name_and_values.column.unpivot_names.size();
 		if (unpivot_list_size != 1) {
-			throw NotImplementedException("Only expected a single value after NAME, got %d instead.",
-			                              unpivot_list_size);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Only expected a single value after NAME, got ", unpivot_list_size, " instead."));
 		}
 		auto &col = name_and_values.column;
 		for (auto &expr : target_list) {
@@ -277,7 +280,7 @@ PEGTransformerFactory::FinalizeUnpivotStatementTrampoline(PEGTransformer &transf
 			continue;
 		}
 		if (col.pivot_expressions.size() != 1) {
-			throw InternalException("PIVOT statement with multiple names in pivot entry!?");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PIVOT statement with multiple names in pivot entry!?"));
 		}
 		auto enum_name = absl::StrCat("__pivot_enum_", UUID::ToString(UUID::GenerateRandomUUID()));
 

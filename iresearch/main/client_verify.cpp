@@ -137,7 +137,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 			to_serialize_node = (QueryNode &)*statement->Cast<UpdateStatement>().node;
 			break;
 		default:
-			throw InternalException("Unsupported type for serialization verification");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for serialization verification"));
 		}
 		// do the round-trip
 		std::unique_ptr<SelectStatement> deserialized_stmt;
@@ -175,7 +175,7 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 			break;
 		}
 		default:
-			throw InternalException("Unsupported type for serialization verification");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for serialization verification"));
 		}
 	} else if (verification == DebugStatementVerification::PREPARED_STATEMENT) {
 		if (statement->type != StatementType::SELECT_STATEMENT) {
@@ -288,7 +288,8 @@ void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_p
 			parser.ParseQuery(sql);
 			if (parser.statements.size() != 1 || parser.statements[0]->type != StatementType::SELECT_STATEMENT ||
 			    !parser.statements[0]->named_param_map.empty()) {
-				throw InternalException("SQL export verification did not produce one parameter-free SELECT");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("SQL export verification did not produce one parameter-free SELECT"));
 			}
 			ReplaceStatement(statement, std::move(parser.statements[0]));
 		};

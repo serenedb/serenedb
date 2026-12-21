@@ -11,8 +11,8 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/serializer/varint.hpp"
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
-#include "iresearch/common/checked_integer.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/operator/add.hpp"
 
 namespace duckdb {
 namespace variant {

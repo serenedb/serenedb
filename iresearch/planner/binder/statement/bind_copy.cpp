@@ -7,7 +7,7 @@
 #include "iresearch/common/filename_pattern.hpp"
 #include "iresearch/common/index_vector.hpp"
 #include "iresearch/common/local_file_system.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/stack_depth.hpp"
 #include "iresearch/formats/copy_options.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -119,14 +119,17 @@ void Binder::CheckCopyOptions(const identifier_map_t<CopyOption> &copy_options, 
 			std::string candidate_str = StringUtil::CandidatesMessage(
 			    StringUtil::TopNJaroWinkler(candidates, provided_option), "Candidate options");
 
-			throw NotImplementedException("Unrecognized option %s for %s\n%s", provided_option, info.format,
-			                              candidate_str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unrecognized option ", SQLQuotedIdentifier::ToString(provided_option), " for ",
+			                        info.format, "\n", candidate_str));
 		}
 		auto &copy_option = option_entry->second;
 		// check if this matches the mode
 		if (copy_option.mode != CopyOptionMode::READ_WRITE && copy_option.mode != copy_mode) {
-			throw InvalidInputException("Option %s is not supported for %s - only for %s", provided_option,
-			                            info.is_from ? "reading" : "writing", info.is_from ? "writing" : "reading");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Option ", SQLQuotedIdentifier::ToString(provided_option), " is not supported for ",
+			                        info.is_from ? "reading" : "writing", " - only for ",
+			                        info.is_from ? "writing" : "reading"));
 		}
 		if (copy_option.type.id() != LogicalTypeId::ANY) {
 			if (provided_values.empty()) {
@@ -134,15 +137,20 @@ void Binder::CheckCopyOptions(const identifier_map_t<CopyOption> &copy_options, 
 					// boolean can be empty (e.g. "HEADER")
 					continue;
 				}
-				throw InvalidInputException("Copy option %s requires an argument of type %s", provided_option,
-				                            copy_option.type.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Copy option ", SQLQuotedIdentifier::ToString(provided_option),
+				                        " requires an argument of type ", copy_option.type.ToString()));
 			}
 			if (provided_values.size() > 1) {
-				throw InvalidInputException("Copy option %s did not expect a list as argument", provided_option);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Copy option ", SQLQuotedIdentifier::ToString(provided_option),
+				                        " did not expect a list as argument"));
 			}
 			auto &original_value = provided_values[0];
 			if (original_value.IsNull()) {
-				throw BinderException("NULL is not supported as a valid option for COPY option %s", provided_option);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("NULL is not supported as a valid option for COPY option ",
+				                        SQLQuotedIdentifier::ToString(provided_option)));
 			}
 			if (copy_option.type == original_value.type()) {
 				// types match
@@ -163,10 +171,11 @@ void Binder::CheckCopyOptions(const identifier_map_t<CopyOption> &copy_options, 
 
 			auto new_value = can_cast ? original_value.TryCastAs(context, copy_option.type) : std::nullopt;
 			if (!new_value) {
-				throw InvalidInputException("Copy option %s expected an argument of type %s - the argument "
-				                            "\"%s\" of type %s could not be cast as this type",
-				                            provided_option, copy_option.type, original_value.ToString(),
-				                            original_value.type());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Copy option ", SQLQuotedIdentifier::ToString(provided_option),
+				                        " expected an argument of type ", copy_option.type.ToString(), " - the argument \"",
+				                        original_value.ToString(), "\" of type ", original_value.type().ToString(),
+				                        " could not be cast as this type"));
 			}
 			original_value = std::move(*new_value);
 		}
@@ -203,8 +212,9 @@ static idx_t ParseBytesArg(const Identifier &name, Value &arg) {
 	}
 	auto cast_arg = arg.DefaultTryCastAs(LogicalType::UBIGINT);
 	if (!cast_arg) {
-		throw BinderException("Unable to parse bytes from \"%s\" for copy option \"%s\" ", arg.ToString(),
-		                      absl::AsciiStrToUpper(name.GetIdentifierName()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Unable to parse bytes from \"", arg.ToString(), "\" for copy option \"",
+		                        absl::AsciiStrToUpper(name.GetIdentifierName()), "\" "));
 	}
 	return cast_arg->GetValue<idx_t>();
 }
@@ -271,7 +281,8 @@ struct CopyToParsedOptions {
 
 	void SetReturnType(CopyFunctionReturnType return_type_p) {
 		if (return_type.has_value() && *return_type != return_type_p) {
-			throw BinderException("Can only set one of RETURN_FILES or RETURN_STATS for COPY");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Can only set one of RETURN_FILES or RETURN_STATS for COPY"));
 		}
 		return_type = return_type_p;
 	}
@@ -370,59 +381,73 @@ static CopyToResolvedOptions ResolveCopyToOptions(ClientContext &context, const 
 static void ValidateCopyToOptionCombinations(const CopyToParsedOptions &options, const CopyFunction &function,
                                              const std::string &format) {
 	if (options.OverwriteMode() == CopyOverwriteMode::COPY_APPEND && !options.GetFilenamePattern().HasUUID()) {
-		throw BinderException("APPEND mode requires a {uuid} label in filename_pattern");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("APPEND mode requires a {uuid} label in filename_pattern"));
 	}
 	if (options.UserSetUseTmpFile() && options.PerThreadOutput()) {
-		throw NotImplementedException("Can't combine USE_TMP_FILE and PER_THREAD_OUTPUT for COPY");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't combine USE_TMP_FILE and PER_THREAD_OUTPUT for COPY"));
 	}
 	if (options.UserSetUseTmpFile() && options.Rotate()) {
-		throw NotImplementedException("Can't combine USE_TMP_FILE and FILE_SIZE_BYTES/BATCHES_PER_FILE for COPY");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't combine USE_TMP_FILE and FILE_SIZE_BYTES/BATCHES_PER_FILE for COPY"));
 	}
 	if (options.UserSetUseTmpFile() && options.Partitioned()) {
-		throw NotImplementedException("Can't combine USE_TMP_FILE and PARTITIONED BY for COPY");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't combine USE_TMP_FILE and PARTITIONED BY for COPY"));
 	}
 	if (options.UserSetUseTmpFile() && !options.order_columns.empty()) {
-		throw NotImplementedException("Can't combine USE_TMP_FILE and ORDER BY for COPY");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't combine USE_TMP_FILE and ORDER BY for COPY"));
 	}
 	if (options.PerThreadOutput() && options.Partitioned()) {
-		throw NotImplementedException("Can't combine PER_THREAD_OUTPUT and PARTITIONED BY for COPY");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't combine PER_THREAD_OUTPUT and PARTITIONED BY for COPY"));
 	}
 	if (options.PerThreadOutput() && !options.order_columns.empty()) {
-		throw NotImplementedException("Can't combine PER_THREAD_OUTPUT and ORDER BY for COPY");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't combine PER_THREAD_OUTPUT and ORDER BY for COPY"));
 	}
 	if (options.Rotate() && (!function.prepare_batch || !function.flush_batch)) {
-		throw NotImplementedException("Can't use file rotation (e.g., ROW_GROUPS_PER_FILE) with FORMAT %s",
-		                              function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Can't use file rotation (e.g., ROW_GROUPS_PER_FILE) with FORMAT ",
+		                        SQLQuotedIdentifier::ToString(function.name)));
 	}
 	if (!options.WriteEmptyFile()) {
 		if (options.PerThreadOutput()) {
-			throw NotImplementedException("Can't combine WRITE_EMPTY_FILE false with PER_THREAD_OUTPUT");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Can't combine WRITE_EMPTY_FILE false with PER_THREAD_OUTPUT"));
 		}
 		if (options.Partitioned()) {
-			throw NotImplementedException("Can't combine WRITE_EMPTY_FILE false with PARTITIONED BY");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Can't combine WRITE_EMPTY_FILE false with PARTITIONED BY"));
 		}
 		if (!options.order_columns.empty()) {
-			throw NotImplementedException("Can't combine WRITE_EMPTY_FILE false with ORDER BY");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Can't combine WRITE_EMPTY_FILE false with ORDER BY"));
 		}
 	}
 	if (options.partition_path) {
 		if (!options.Partitioned()) {
-			throw BinderException("PARTITION_PATH requires PARTITION_BY");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("PARTITION_PATH requires PARTITION_BY"));
 		}
 		if (options.hive_file_pattern.has_value()) {
-			throw BinderException("Can't combine HIVE_FILE_PATTERN and PARTITION_PATH for COPY");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Can't combine HIVE_FILE_PATTERN and PARTITION_PATH for COPY"));
 		}
 	}
 	if (options.ReturnType() == CopyFunctionReturnType::WRITTEN_FILE_STATISTICS &&
 	    !function.copy_to_get_written_statistics) {
-		throw NotImplementedException("RETURN_STATS is not supported for the \"%s\" copy format", format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURN_STATS is not supported for the \"", format, "\" copy format"));
 	}
 }
 
 static void ValidateCopyToOutputColumns(const CopyToResolvedOptions &options, idx_t column_count) {
 	if (!options.write_partition_columns && options.partition_cols.size() == column_count) {
-		throw NotImplementedException("No column to write as all columns are specified as partition columns. "
-		                              "WRITE_PARTITION_COLUMNS option can be used to write partition columns.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("No column to write as all columns are specified as partition columns. "
+		                        "WRITE_PARTITION_COLUMNS option can be used to write partition columns."));
 	}
 }
 
@@ -474,8 +499,9 @@ private:
 				}
 			}
 		}
-		throw BinderException(col_ref, "Column \"%s\" referenced in PARTITION_PATH is not a PARTITION_BY column",
-		                      col_ref.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("Column \"", col_ref.ToString(), "\" referenced in PARTITION_PATH is not a PARTITION_BY column"),
+		                CURSOR_POS(col_ref.GetQueryLocation()));
 	}
 
 private:
@@ -490,7 +516,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 		auto result = function.plan(*this, stmt);
 		// a rewrite that re-binds the COPY consumes PARTITION_PATH
 		if (stmt.info && stmt.info->parsed_options.find("partition_path") != stmt.info->parsed_options.end()) {
-			throw NotImplementedException("PARTITION_PATH is not supported for FORMAT \"%s\"", stmt.info->format);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("PARTITION_PATH is not supported for FORMAT \"", stmt.info->format, "\""));
 		}
 		return result;
 	}
@@ -503,7 +530,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 	auto select_node = Bind(*node_copy);
 
 	if (!function.copy_to_bind) {
-		throw NotImplementedException("COPY TO is not supported for FORMAT \"%s\"", stmt.info->format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("COPY TO is not supported for FORMAT \"", stmt.info->format, "\""));
 	}
 
 	CopyToParsedOptions parsed_options;
@@ -523,7 +551,8 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 			parsed_options.use_tmp_file = GetBooleanArg(context, option_values);
 		} else if (option_name == "overwrite_or_ignore" || option_name == "overwrite" || option_name == "append") {
 			if (parsed_options.overwrite_mode.has_value()) {
-				throw BinderException("Can only set one of OVERWRITE_OR_IGNORE, OVERWRITE or APPEND");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Can only set one of OVERWRITE_OR_IGNORE, OVERWRITE or APPEND"));
 			}
 
 			auto boolean = GetBooleanArg(context, option_values);
@@ -543,42 +572,45 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 			}
 		} else if (option_name == "filename_pattern") {
 			if (option_values.empty()) {
-				throw IOException("FILENAME_PATTERN cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("FILENAME_PATTERN cannot be empty"));
 			}
 			parsed_options.SetFilenamePattern(
 			    option_values[0].CastAs(context, LogicalType::VARCHAR).GetValue<std::string>());
 		} else if (option_name == "file_extension") {
 			if (option_values.empty()) {
-				throw IOException("FILE_EXTENSION cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("FILE_EXTENSION cannot be empty"));
 			}
 			bind_input.file_extension = option_values[0].CastAs(context, LogicalType::VARCHAR).GetValue<std::string>();
 		} else if (option_name == "per_thread_output") {
 			parsed_options.per_thread_output = GetBooleanArg(context, option_values);
 		} else if (option_name == "batch_size" || option_name == "row_group_size") {
 			if (option_values.empty()) {
-				throw BinderException("BATCH_SIZE/ROW_GROUP_SIZE cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("BATCH_SIZE/ROW_GROUP_SIZE cannot be empty"));
 			}
 			parsed_options.batch_size = option_values[0].GetValue<uint64_t>();
 		} else if (option_name == "batch_size_bytes" || option_name == "row_group_size_bytes") {
 			if (option_values.empty()) {
-				throw BinderException("BATCH_SIZE_BYTES/ROW_GROUP_SIZE_BYTES cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("BATCH_SIZE_BYTES/ROW_GROUP_SIZE_BYTES cannot be empty"));
 			}
 			parsed_options.batch_size_bytes = ParseBytesArg(option_name, option_values[0]);
 		} else if (option_name == "file_size_bytes") {
 			if (option_values.empty()) {
-				throw BinderException("FILE_SIZE_BYTES cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("FILE_SIZE_BYTES cannot be empty"));
 			}
 			if (!function.file_size_bytes) {
-				throw BinderException("FILE_SIZE_BYTES not implemented for %s", function.name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("FILE_SIZE_BYTES not implemented for ", SQLQuotedIdentifier::ToString(function.name)));
 			}
 			parsed_options.file_size_bytes = ParseBytesArg(option_name, option_values[0]);
 		} else if (option_name == "batches_per_file" || option_name == "row_groups_per_file") {
 			if (option_values.empty()) {
-				throw BinderException("BATCHES_PER_FILE/ROW_GROUPS_PER_FILE cannot be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("BATCHES_PER_FILE/ROW_GROUPS_PER_FILE cannot be empty"));
 			}
 			parsed_options.batches_per_file = option_values[0].GetValue<uint64_t>();
 			if (parsed_options.batches_per_file.GetIndex() == 0) {
-				throw BinderException("BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be greater than 0");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("BATCHES_PER_FILE/ROW_GROUPS_PER_FILE must be greater than 0"));
 			}
 		} else if (option_name == "partition_by") {
 			auto converted = ConvertVectorToValue(std::move(option_values));
@@ -705,7 +737,7 @@ BoundStatement Binder::BindCopyTo(CopyStatement &stmt, const CopyFunction &funct
 		properties.return_type = StatementReturnType::QUERY_RESULT;
 		break;
 	default:
-		throw NotImplementedException("Unknown CopyFunctionReturnType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown CopyFunctionReturnType"));
 	}
 
 	// This must be set
@@ -743,10 +775,11 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 	result.names = {"Count"};
 
 	if (stmt.info->Table().empty()) {
-		throw ParserException("COPY FROM requires a table name to be specified");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("COPY FROM requires a table name to be specified"));
 	}
 	if (!function.copy_from_bind) {
-		throw NotImplementedException("COPY FROM is not supported for FORMAT \"%s\"", stmt.info->format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("COPY FROM is not supported for FORMAT \"", stmt.info->format, "\""));
 	}
 
 	// lookup the table to copy into
@@ -782,7 +815,7 @@ BoundStatement Binder::BindCopyFrom(CopyStatement &stmt, const CopyFunction &fun
 	auto insert_statement = Bind(insert);
 	auto copy_source = FindCopySource(insert_statement.plan, empty_collection);
 	if (!copy_source) {
-		throw InternalException("Failed to find the source operator for COPY FROM");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to find the source operator for COPY FROM"));
 	}
 	D_ASSERT((*copy_source)->Cast<LogicalColumnDataGet>().chunk_types == expected_types);
 	auto source_bindings = (*copy_source)->GetColumnBindings();
@@ -845,8 +878,9 @@ std::vector<Value> BindCopyOption(ClientContext &context, TableFunctionBinder &o
 
 	auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
 	if (val.IsNull()) {
-		throw BinderException(absl::StrCat("NULL is not supported as a valid option for COPY option \"",
-		                                   name.GetIdentifierName(), "\""));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("NULL is not supported as a valid option for COPY option \"", name.GetIdentifierName(),
+		                        "\""));
 	}
 	if (val.type().id() == LogicalTypeId::TUPLE) {
 		// unpack unnamed structs (tuples) into a list of options
@@ -892,11 +926,13 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 	if (info.file_path_expression) {
 		auto inputs = BindCopyOption(context, option_binder, "filename", info.file_path_expression);
 		if (inputs.size() != 1 || inputs[0].type().id() != LogicalTypeId::VARCHAR) {
-			throw InternalException("Unsupported parameter type for filename: expected e.g. TARGET 'file.parquet'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Unsupported parameter type for filename: expected e.g. TARGET 'file.parquet'"));
 		}
 		if (!info.file_path.empty()) {
-			throw InternalException("Both a file path and a file path expression were provided for COPY - only one of "
-			                        "the two can be provided");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Both a file path and a file path expression were provided for COPY - only one of "
+			                        "the two can be provided"));
 		}
 		info.file_path = inputs[0].ToString();
 		info.file_path_expression.reset();
@@ -906,7 +942,7 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 		if (option_name == "partition_path") {
 			// bound later against the partition columns
 			if (!option_expr) {
-				throw BinderException("PARTITION_PATH expects an expression");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("PARTITION_PATH expects an expression"));
 			}
 			partition_path = std::move(option_expr);
 			continue;
@@ -915,7 +951,8 @@ void Binder::BindCopyOptions(CopyInfo &info) {
 		if (option_name == "format") {
 			// format specifier: interpret this option
 			if (inputs.size() != 1 || inputs[0].type().id() != LogicalTypeId::VARCHAR) {
-				throw ParserException("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Unsupported parameter type for FORMAT: expected e.g. FORMAT 'csv', 'parquet'"));
 			}
 			info.format = absl::AsciiStrToLower(inputs[0].ToString());
 			info.is_format_auto_detected = false;
@@ -957,7 +994,8 @@ BoundStatement Binder::Bind(CopyStatement &stmt, CopyToType copy_to_type) {
 	context.CheckFileAccess(stmt.info->file_path,
 	                        stmt.info->is_from ? RoleCapability::ReadServerFiles : RoleCapability::WriteServerFiles);
 	if (stmt.info->is_from && stmt.info->parsed_options.find("partition_path") != stmt.info->parsed_options.end()) {
-		throw InvalidInputException("Option partition_path is not supported for reading - only for writing");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Option partition_path is not supported for reading - only for writing"));
 	}
 
 	if (!stmt.info->is_from && !stmt.info->select_statement) {

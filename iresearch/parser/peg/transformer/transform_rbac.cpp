@@ -10,7 +10,6 @@
 #include "iresearch/catalog/catalog_search_path.hpp"
 #include "iresearch/catalog/permissions.hpp"
 #include "iresearch/common/enum_util.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/parser/parsed_data/alter_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_role_info.hpp"
@@ -51,7 +50,8 @@ int64_t TransformValidUntil(ParseResult &opt) {
 	timestamp_t parsed;
 	if (Timestamp::TryConvertTimestamp(literal.data(), literal.size(), parsed,
 	                                   /*use_offset=*/true) != TimestampCastResult::SUCCESS) {
-		throw InvalidInputException("invalid input syntax for type timestamp with time zone: \"%s\"", literal);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+		                ERR_MSG("invalid input syntax for type timestamp with time zone: \"", literal, "\""));
 	}
 	return parsed.value;
 }
@@ -64,7 +64,8 @@ int32_t TransformConnLimit(ParseResult &opt) {
 	int64_t value;
 	if (!Literal::Number(digits).TryGetInt64(value) || value > NumericLimits<int32_t>::Maximum() ||
 	    (negative && value > 1)) {
-		throw ParserException("invalid connection limit: %s%s", negative ? "-" : "", digits);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("invalid connection limit: ", negative ? "-" : "", digits));
 	}
 	return static_cast<int32_t>(negative ? -value : value);
 }
@@ -215,7 +216,7 @@ CatalogType GrantObjectType(const std::string &keyword) {
 	if (keyword == "TEXT SEARCH DICTIONARY") {
 		return CatalogType::TOKENIZER_ENTRY;
 	}
-	throw ParserException("unrecognized privilege object type %s", keyword);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("unrecognized privilege object type ", keyword));
 }
 
 std::string ObjectTypeKeyword(ParseResult &objtype) {
@@ -286,7 +287,8 @@ void PEGTransformerFactory::CollectConfigClause(PEGTransformer &transformer, Par
 		auto statement = TransformStandardAssignment(transformer, setting, std::move(values));
 		auto &assigned = *statement->Cast<SetVariableStatement>().value;
 		if (assigned.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-			throw ParserException("SET search_path: expected identifier or string literal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("SET search_path: expected identifier or string literal"));
 		}
 		text = CatalogSearchEntry::ListToString(CatalogSearchEntry::ParseList(ConfigValueText(assigned)));
 	} else {
@@ -317,7 +319,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateRoleStatemen
 	absl::flat_hash_set<std::string_view> seen;
 	auto once = [&seen](std::string_view category) {
 		if (!seen.insert(category).second) {
-			throw ParserException("conflicting or redundant options");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("conflicting or redundant options"));
 		}
 	};
 	auto collect_members = [&](ParseResult &clause, std::vector<RoleSpec> &target) {
@@ -361,7 +363,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateRoleStatemen
 			bool on;
 			auto named = RoleOptionOf(opt, on);
 			if (!named) {
-				throw ParserException("Unexpected role option in CREATE ROLE: %s", opt.Name());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected role option in CREATE ROLE: ", opt.Name()));
 			}
 			once(named->keyword);
 			info->options = on ? info->options | named->option : info->options & ~named->option;
@@ -384,7 +386,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropRoleStatement(
 	for (auto &name : PEGTransformerFactory::ExtractParseResultsFromList(list_pr.GetChild(3))) {
 		auto role = TransformOwnerRoleSpec(transformer, name.get());
 		if (role.type != RoleSpecType::NAME || role.IsPublic()) {
-			throw InvalidInputException("cannot use special role specifier in DROP ROLE");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("cannot use special role specifier in DROP ROLE"));
 		}
 		names.emplace_back(Identifier(), Identifier(), std::move(role.name));
 	}
@@ -393,22 +396,22 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropRoleStatement(
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreatePolicyStatement(PEGTransformer &transformer,
                                                                                ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("row-level security is not supported"));
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterPolicyStatement(PEGTransformer &transformer,
                                                                               ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("row-level security is not supported"));
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformDropPolicyStatement(PEGTransformer &transformer,
                                                                              ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("row-level security is not supported"));
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterTableRowSecurityStatement(PEGTransformer &transformer,
                                                                                         ParseResult &parse_result) {
-	throw NotImplementedException("row-level security is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("row-level security is not supported"));
 }
 
 std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterRoleStatement(PEGTransformer &transformer,
@@ -430,7 +433,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterRoleStatement
 		return AlterStatementOf(std::move(settings));
 	}
 	if (all_roles) {
-		throw ParserException("syntax error at or near \"ALL\"");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("syntax error at or near \"ALL\""));
 	}
 
 	auto info = std::make_unique<AlterRoleInfo>(std::move(role.name));
@@ -449,7 +452,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterRoleStatement
 	absl::flat_hash_set<std::string_view> seen;
 	auto once = [&seen](std::string_view category) {
 		if (!seen.insert(category).second) {
-			throw ParserException("conflicting or redundant options");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("conflicting or redundant options"));
 		}
 	};
 	// LIST(AlterRoleOptionList) -> 0:'WITH'? 1:the AlterRoleOption+ REPEAT.
@@ -483,7 +486,7 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterRoleStatement
 		bool on;
 		auto named = RoleOptionOf(opt, on);
 		if (!named) {
-			throw ParserException("Unexpected role option in ALTER ROLE: %s", opt.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected role option in ALTER ROLE: ", opt.Name()));
 		}
 		once(named->keyword);
 		if (on) {
@@ -561,18 +564,21 @@ static void TransformPrivilegeList(PEGTransformer &transformer, ParseResult &pri
 	auto add = [&](const std::string &keyword, optional_ptr<ParseResult> columns) {
 		AclMode mode;
 		if (!Permissions::TryParsePrivilege(keyword, acl_class, mode)) {
-			throw ParserException("invalid privilege type %s for %s", keyword,
-			                      absl::AsciiStrToLower(CatalogTypeToString(acl_class)));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+			                ERR_MSG("invalid privilege type ", keyword, " for ",
+			                        absl::AsciiStrToLower(CatalogTypeToString(acl_class))));
 		}
 		if (!columns) {
 			info.privileges |= mode;
 			return;
 		}
 		if (info.default_objtype != CatalogType::INVALID) {
-			throw ParserException("default privileges cannot be set for columns");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+			                ERR_MSG("default privileges cannot be set for columns"));
 		}
 		if (keyword != "ALL" && (mode & ~ACL_COLUMN_PRIVILEGES) != AclMode::NoRights) {
-			throw ParserException("invalid privilege type %s for column", keyword);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_GRANT_OPERATION),
+			                ERR_MSG("invalid privilege type ", keyword, " for column"));
 		}
 		auto &inner = PEGTransformerFactory::ExtractResultFromParens(columns->Cast<ListParseResult>().GetChild(0));
 		for (auto &col_ref : PEGTransformerFactory::ExtractParseResultsFromList(inner)) {

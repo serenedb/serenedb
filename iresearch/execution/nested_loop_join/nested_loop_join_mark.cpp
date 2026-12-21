@@ -99,7 +99,7 @@ static void MarkJoinNested(const Vector &left, const Vector &right, idx_t lcount
 			case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 				return VectorOperations::NotDistinctFrom(left_reference, right, nullptr, rcount, nullptr, nullptr);
 			default:
-				throw InternalException("Unsupported comparison type for MarkJoinNested");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported comparison type for MarkJoinNested"));
 			}
 		}();
 		if (count > 0) {
@@ -141,7 +141,7 @@ static void MarkJoinSwitch(const Vector &left, const Vector &right, idx_t lcount
 	case PhysicalType::VARCHAR:
 		return TemplatedMarkJoin<string_t, OP>(left, right, lcount, rcount, found_match);
 	default:
-		throw NotImplementedException("Unimplemented type for mark join!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for mark join!"));
 	}
 }
 
@@ -173,7 +173,7 @@ static void MarkJoinComparisonSwitch(const Vector &left, const Vector &right, id
 	case ExpressionType::COMPARE_DISTINCT_FROM:
 		return MarkJoinSwitch<DistinctFrom>(left, right, lcount, rcount, found_match);
 	default:
-		throw NotImplementedException("Unimplemented comparison type for join!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented comparison type for join!"));
 	}
 }
 

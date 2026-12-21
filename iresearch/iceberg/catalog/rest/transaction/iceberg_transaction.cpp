@@ -62,7 +62,8 @@ IcebergTable &IcebergTransactionTableState::GetOrCreateTransactionInfo(IcebergTr
 		return *transaction_table;
 	}
 	if (!catalog_table) {
-		throw InternalException("Cannot materialize transaction table state without table information");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot materialize transaction table state without table information"));
 	}
 	transaction_table = std::make_unique<IcebergTable>(catalog_table->Copy(transaction));
 	transaction_table->InitSchemaVersions();
@@ -204,14 +205,15 @@ static bool DeleteCanReapply(const IcebergTableMetadata &metadata, int64_t base_
 		return false;
 	}
 	if (!base->sequence_number || !tip->sequence_number) {
-		throw InvalidConfigurationException("Committed snapshot is missing a sequence number");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Committed snapshot is missing a sequence number"));
 	}
 	int64_t base_sequence = *base->sequence_number;
 	int64_t tip_sequence = *tip->sequence_number;
 	for (auto &entry : metadata.snapshots) {
 		auto &snapshot = entry.second;
 		if (!snapshot.sequence_number) {
-			throw InvalidConfigurationException("Committed snapshot is missing a sequence number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Committed snapshot is missing a sequence number"));
 		}
 		int64_t sequence = *snapshot.sequence_number;
 		if (sequence <= base_sequence || sequence > tip_sequence) {
@@ -244,7 +246,7 @@ static void VerifyDeleteRetryability(const IcebergTable &table_info,
 		return;
 	}
 	if (!current_snapshot->snapshot_id) {
-		throw InvalidConfigurationException("Committed snapshot is missing a snapshot_id");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Committed snapshot is missing a snapshot_id"));
 	}
 	auto scan_snapshot_id = *transaction_data.base_snapshot_id;
 	auto tip_snapshot_id = *current_snapshot->snapshot_id;
@@ -264,10 +266,11 @@ static void VerifyDeleteRetryability(const IcebergTable &table_info,
 	    DeleteCanReapply(table_info.table_metadata, scan_snapshot_id, tip_snapshot_id)) {
 		return;
 	}
-	throw TransactionException(
-	    "DELETE on \"%s\" conflicts with a concurrent commit (scanned snapshot %s, now at %s); re-run the DELETE. "
-	    "Set 'write.delete.isolation-level'='snapshot' to allow re-applying deletes over concurrent appends.",
-	    table_info.name, absl::StrCat(scan_snapshot_id), absl::StrCat(tip_snapshot_id));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+	                ERR_MSG("DELETE on \"", table_info.name, "\" conflicts with a concurrent commit (scanned snapshot ",
+	                        scan_snapshot_id, ", now at ", tip_snapshot_id,
+	                        "); re-run the DELETE. Set 'write.delete.isolation-level'='snapshot' to allow re-applying "
+	                        "deletes over concurrent appends."));
 }
 
 static SingleTableStagedCommit StageSingleTableCommit(DatabaseInstance &db, IcebergTable &table_info,
@@ -302,7 +305,7 @@ static SingleTableStagedCommit StageSingleTableCommit(DatabaseInstance &db, Iceb
 	if (!transaction_data.alters.empty()) {
 		auto &snapshot = *commit_state.latest_snapshot;
 		if (!snapshot.snapshot_id) {
-			throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("snapshot.snapshot_id is not set"));
 		}
 		SetSnapshotRef set_snapshot_ref(*snapshot.snapshot_id);
 		set_snapshot_ref.CreateUpdate(db, context, commit_state);
@@ -351,7 +354,7 @@ static optional_ptr<IcebergTable> GetSingleUpdatedTable(IcebergTransactionAlterU
 			continue;
 		}
 		if (result) {
-			throw InternalException("Single-table Iceberg commit staged multiple tables");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Single-table Iceberg commit staged multiple tables"));
 		}
 		result = table_info;
 	}
@@ -383,8 +386,9 @@ void IcebergTransaction::VerifyAlterUpdateAtomicity(const IcebergTransactionAlte
 	if (CanUseMultiTableCommit(alter_update)) {
 		return;
 	}
-	throw TransactionException("Iceberg REST Catalog cannot commit this transaction atomically because it would "
-	                           "require multiple table commit requests without atomic multi-table commit support");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Iceberg REST Catalog cannot commit this transaction atomically because it would require "
+	                        "multiple table commit requests without atomic multi-table commit support"));
 }
 
 bool IcebergTransaction::MultiTableCommitAvailable() const {
@@ -448,11 +452,13 @@ void IcebergTransaction::RefreshRetryTables(IcebergTransactionAlterUpdate &alter
 			continue;
 		}
 		if (!table_info.transaction_data->RetryStateMatches(table_info)) {
-			throw TransactionException("Table %s changed incompatibly while retrying commit", table_key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+			                ERR_MSG("Table ", table_key, " changed incompatibly while retrying commit"));
 		}
 		table_info.RefreshFromCatalog(context);
 		if (!table_info.transaction_data->RetryStateMatches(table_info)) {
-			throw TransactionException("Table %s changed incompatibly while retrying commit", table_key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+			                ERR_MSG("Table ", table_key, " changed incompatibly while retrying commit"));
 		}
 	}
 }
@@ -506,8 +512,9 @@ void IcebergTransaction::Commit() {
 	if (view_operations && (view_operations > 1 || HasTableUpdate() || !created_schemas.empty() ||
 	                        !deleted_schemas.empty() || !schema_property_updates.empty())) {
 		CleanupFiles();
-		throw TransactionException("Iceberg REST Catalog cannot commit view changes atomically with other catalog "
-		                           "changes; commit each view create or drop separately");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Iceberg REST Catalog cannot commit view changes atomically with other catalog "
+		                        "changes; commit each view create or drop separately"));
 	}
 
 	Connection temp_con(db);
@@ -779,7 +786,8 @@ void IcebergTransaction::DoViewCreates(ClientContext &context) {
 		} else if (view_info->query) {
 			view_sql = view_info->query->ToString();
 		} else {
-			throw InternalException("Cannot commit view '%s': no SQL representation available", view_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Cannot commit view '", view_name, "': no SQL representation available"));
 		}
 
 		// Build the CreateViewRequest JSON body
@@ -997,7 +1005,8 @@ IcebergTransaction::SetTransactionTableState(const std::string &table_key, Icebe
 		it = current_table_data.emplace(table_key, IcebergTransactionTableState(std::move(table))).first;
 	} else {
 		if (!it->second.IsMissing()) {
-			throw InternalException("Transaction state already exists for table '%s'", table_key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Transaction state already exists for table '", table_key, "'"));
 		}
 		it->second = IcebergTransactionTableState(std::move(table));
 	}
@@ -1021,8 +1030,9 @@ IcebergTransactionAlterUpdate &IcebergTransaction::GetOrCreateAlter() {
 	}
 	auto alter_update = GetAlterUpdate();
 	if (!alter_update) {
-		throw TransactionException("Iceberg REST Catalog cannot commit this transaction atomically because it mixes "
-		                           "table updates with rename/drop requests");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Iceberg REST Catalog cannot commit this transaction atomically because it mixes "
+		                        "table updates with rename/drop requests"));
 	}
 	return *alter_update;
 }
@@ -1031,8 +1041,9 @@ IcebergTable &IcebergTransaction::DeleteTable(IcebergTable &table) {
 	auto table_key = table.GetTableKey();
 	auto state = GetLatestTableState(table_key);
 	if (HasTableUpdate()) {
-		throw TransactionException("Iceberg REST Catalog cannot commit this transaction atomically because it mixes "
-		                           "table updates with rename/drop requests");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Iceberg REST Catalog cannot commit this transaction atomically because it mixes "
+		                        "table updates with rename/drop requests"));
 	}
 
 	if (!state) {
@@ -1048,8 +1059,9 @@ IcebergTable &IcebergTransaction::RenameTable(IcebergTable &table, const std::st
 	auto table_key = table.GetTableKey();
 	auto state = GetLatestTableState(table_key);
 	if (HasTableUpdate()) {
-		throw TransactionException("Iceberg REST Catalog cannot commit this transaction atomically because it mixes "
-		                           "table updates with rename/drop requests");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Iceberg REST Catalog cannot commit this transaction atomically because it mixes "
+		                        "table updates with rename/drop requests"));
 	}
 
 	if (!state) {

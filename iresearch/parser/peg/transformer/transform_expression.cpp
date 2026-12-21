@@ -52,14 +52,15 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(const st
 	auto reject_named_arguments = [&function_children](const char *context) {
 		for (auto &arg : function_children) {
 			if (arg.HasName()) {
-				throw ParserException("Named arguments are not supported in %s", context);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Named arguments are not supported in ", context));
 			}
 		}
 	};
 
 	if (lowercase_name == "unpack") {
 		if (function_children.size() != 1) {
-			throw ParserException("Wrong number of arguments to the UNPACK operator");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Wrong number of arguments to the UNPACK operator"));
 		}
 		reject_named_arguments("UNPACK operator");
 		auto expr = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_UNPACK);
@@ -70,7 +71,8 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(const st
 	}
 	if (lowercase_name == "try") {
 		if (function_children.size() != 1) {
-			throw ParserException("Wrong number of arguments provided to TRY expression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Wrong number of arguments provided to TRY expression"));
 		}
 		reject_named_arguments("TRY expression");
 		auto try_expression = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_TRY);
@@ -89,7 +91,7 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(const st
 	}
 	if (lowercase_name == "ifnull") {
 		if (function_children.size() != 2) {
-			throw ParserException("Wrong number of arguments to IFNULL.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Wrong number of arguments to IFNULL."));
 		}
 		reject_named_arguments("IFNULL expressions");
 
@@ -113,7 +115,8 @@ static std::unique_ptr<ParsedExpression> TransformParserFunctionRewrite(const st
 	}
 	if (lowercase_name == "date") {
 		if (function_children.size() != 1) {
-			throw ParserException("Wrong number of arguments provided to DATE function");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Wrong number of arguments provided to DATE function"));
 		}
 		return std::make_unique<CastExpression>(LogicalType::DATE, std::move(function_children[0].GetExpressionMutable()));
 	}
@@ -136,8 +139,9 @@ PEGTransformerFactory::TransformExpressionStatement(PEGTransformer &transformer,
 	}
 
 	if (any_column_ref && expressions.size() > 1) {
-		throw ParserException("Mix of table names and expressions is not supported. "
-		                      "Use SELECT to explicitly specify what you want to query.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Mix of table names and expressions is not supported. "
+		                        "Use SELECT to explicitly specify what you want to query."));
 	}
 
 	if (any_column_ref) {
@@ -145,8 +149,9 @@ PEGTransformerFactory::TransformExpressionStatement(PEGTransformer &transformer,
 		auto &col_expr = expressions[0]->Cast<ColumnRefExpression>();
 		if (col_expr.IsQualified()) {
 			if (col_expr.ColumnNames().size() >= 4) {
-				throw ParserException(
-				    "Too many qualifiers encountered. Expected \"catalog.schema.table\" or \"schema.table\"");
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				    ERR_MSG("Too many qualifiers encountered. Expected \"catalog.schema.table\" or \"schema.table\""));
 			}
 			if (col_expr.ColumnNames().size() == 3) {
 				auto table_description = TableDescription(
@@ -193,9 +198,9 @@ PEGTransformerFactory::TransformBaseExpression(PEGTransformer &transformer,
 			prev_indirection_was_cast = true;
 		} else if (indirection_expr->GetExpressionClass() == ExpressionClass::OPERATOR) {
 			if (prev_indirection_was_cast) {
-				throw ParserException(
-				    "Subscript/slice cannot be applied directly after a cast operator (e.g. x::TYPE[1:3] is not "
-				    "allowed). Wrap the cast in parentheses: (x::TYPE)[1:3]");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Subscript/slice cannot be applied directly after a cast operator (e.g. "
+				                        "x::TYPE[1:3] is not allowed). Wrap the cast in parentheses: (x::TYPE)[1:3]"));
 			}
 			auto operator_expr = irs::utils::downCast<OperatorExpression>(std::move(indirection_expr));
 			operator_expr->GetChildrenMutable().insert(operator_expr->GetChildrenMutable().begin(), std::move(expr));
@@ -214,10 +219,12 @@ PEGTransformerFactory::TransformBaseExpression(PEGTransformer &transformer,
 				// syntax node with nowhere to put them. Reject rather than drop them silently.
 				auto upper_name = absl::AsciiStrToUpper(lowercase_name);
 				if (distinct) {
-					throw ParserException("DISTINCT is not supported in %s expressions", upper_name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("DISTINCT is not supported in ", upper_name, " expressions"));
 				}
 				if (has_order_by) {
-					throw ParserException("ORDER BY is not supported in %s expressions", upper_name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("ORDER BY is not supported in ", upper_name, " expressions"));
 				}
 				expr = std::move(rewritten);
 			} else {
@@ -238,7 +245,7 @@ PEGTransformerFactory::TransformBaseExpression(PEGTransformer &transformer,
 			expr = std::move(star_expr);
 			prev_indirection_was_cast = false;
 		} else {
-			throw NotImplementedException("Unhandled case for Base Expression with indirection");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unhandled case for Base Expression with indirection"));
 		}
 	}
 	return expr;
@@ -318,7 +325,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 
 	if (over_clause) {
 		if (transformer.in_window_definition) {
-			throw ParserException("window functions are not allowed in window definitions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+			                ERR_MSG("window functions are not allowed in window definitions"));
 		}
 		//	We map first/last OVER() to first_value/last_value.
 		//	Not sure the semantics match, but we are stuck with it.
@@ -327,7 +335,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 		}
 
 		if (export_clause) {
-			throw ParserException("EXPORT_STATE is not supported for window functions!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("EXPORT_STATE is not supported for window functions!"));
 		}
 
 		transformer.in_window_definition = true;
@@ -368,40 +377,48 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformFunctionExpres
 		}
 	}
 	if (function_expression_arguments.has_ignore_nulls) {
-		throw ParserException("RESPECT/IGNORE NULLS is not supported for non-window functions");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RESPECT/IGNORE NULLS is not supported for non-window functions"));
 	}
 	if (within_group_clause) {
 		auto order_by_clause = std::move(*within_group_clause);
 		if (distinct) {
-			throw ParserException("DISTINCT is not allowed in combination with WITHIN GROUP");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("DISTINCT is not allowed in combination with WITHIN GROUP"));
 		}
 		if (!order_modifier->orders.empty()) {
-			throw ParserException("Cannot use multiple ORDER BY statements with WITHIN GROUP");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Cannot use multiple ORDER BY statements with WITHIN GROUP"));
 		}
 		if (!order_modifier) {
-			throw InternalException("ORDER modifier for WITHIN GROUP is not initialized");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ORDER modifier for WITHIN GROUP is not initialized"));
 		}
 		order_modifier->orders = std::move(order_by_clause);
 		if (order_modifier->orders.size() != 1) {
-			throw ParserException("Cannot use multiple ORDER BY clauses with WITHIN GROUP");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Cannot use multiple ORDER BY clauses with WITHIN GROUP"));
 		}
 		if (lowercase_name == "percentile_cont") {
 			if (function_children.size() != 1) {
-				throw ParserException("Wrong number of arguments for PERCENTILE_CONT");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+				                ERR_MSG("Wrong number of arguments for PERCENTILE_CONT"));
 			}
 			lowercase_name = "quantile_cont";
 		} else if (lowercase_name == "percentile_disc") {
 			if (function_children.size() != 1) {
-				throw ParserException("Wrong number of arguments for PERCENTILE_DISC");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+				                ERR_MSG("Wrong number of arguments for PERCENTILE_DISC"));
 			}
 			lowercase_name = "quantile_disc";
 		} else if (lowercase_name == "mode") {
 			if (!function_children.empty()) {
-				throw ParserException("Wrong number of arguments for MODE");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("Wrong number of arguments for MODE"));
 			}
 			lowercase_name = "mode";
 		} else {
-			throw ParserException("Unknown ordered aggregate %s.", qualified_function.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Unknown ordered aggregate ", SQLQuotedIdentifier::ToString(qualified_function.Name()),
+			                        "."));
 		}
 	}
 	auto result = std::make_unique<FunctionExpression>(qualified_function.WithName(Identifier(lowercase_name)),
@@ -416,7 +433,8 @@ MethodArguments PEGTransformerFactory::TransformFunctionExpressionArgumentList(
     std::optional<std::vector<FunctionArgument>> function_argument_list, std::optional<std::vector<OrderByNode>> order_by_clause,
     const std::optional<bool> &ignore_or_respect_nulls) {
 	if (distinct_or_all && !function_argument_list) {
-		throw ParserException("%s requires at least one argument", *distinct_or_all ? "DISTINCT" : "ALL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG(*distinct_or_all ? "DISTINCT" : "ALL", " requires at least one argument"));
 	}
 	MethodArguments result;
 	if (distinct_or_all) {
@@ -525,10 +543,12 @@ static std::unique_ptr<ParsedExpression> MakeRow(std::optional<std::vector<std::
 	auto &left = row->Cast<FunctionExpression>().GetArgumentsMutable();
 	auto &right = (*overlaps_tail)->Cast<FunctionExpression>().GetArgumentsMutable();
 	if (left.size() != 2) {
-		throw ParserException("wrong number of parameters on left side of OVERLAPS expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("wrong number of parameters on left side of OVERLAPS expression"));
 	}
 	if (right.size() != 2) {
-		throw ParserException("wrong number of parameters on right side of OVERLAPS expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("wrong number of parameters on right side of OVERLAPS expression"));
 	}
 	for (auto &bound : right) {
 		left.push_back(std::move(bound));
@@ -586,8 +606,9 @@ PEGTransformerFactory::TransformArrayParensSelect(PEGTransformer &transformer,
 		// easy case - subquery is a SELECT
 		sub_select = subquery_expr->Subquery()->node->Cast<SelectNode>();
 		if (sub_select->select_list.size() != 1) {
-			throw BinderException(*subquery_expr, "Subquery returns %zu columns - expected 1",
-			                      sub_select->select_list.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Subquery returns ", sub_select->select_list.size(), " columns - expected 1"),
+			                CURSOR_POS(subquery_expr->GetQueryLocation()));
 		}
 		array_agg_child = std::make_unique<PositionalReferenceExpression>(1ULL);
 	} else {
@@ -824,8 +845,9 @@ static std::unique_ptr<ParsedExpression> ApplyIsTest(std::unique_ptr<ParsedExpre
 		arguments.insert(arguments.begin(), FunctionArgument(std::move(expr)));
 		return is_expr;
 	}
-	throw InternalException("Unexpected expression encountered in IsExpression: %s",
-	                        magic_enum::enum_name(is_expr->GetExpressionClass()));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Unexpected expression encountered in IsExpression: ",
+	                        magic_enum::enum_name(is_expr->GetExpressionClass())));
 }
 
 static std::unique_ptr<ParsedExpression> ApplyIsDistinctFromTail(std::unique_ptr<ParsedExpression> expr,
@@ -858,7 +880,8 @@ PEGTransformerFactory::TransformIsExpression(PEGTransformer &transformer,
 	for (auto &tail : *is_expression_continuation) {
 		if (tail.type == previous_type &&
 		    (tail.type == ExpressionTailType::DISTINCT || tail.type == ExpressionTailType::COMPARISON)) {
-			throw ParserException("Chained comparisons are not supported, use AND to combine comparisons");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Chained comparisons are not supported, use AND to combine comparisons"));
 		}
 		switch (tail.type) {
 		case ExpressionTailType::IS_TEST:
@@ -980,7 +1003,8 @@ PEGTransformerFactory::TransformIsDistinctFromExpression(PEGTransformer &transfo
 		return expr;
 	}
 	if (is_distinct_from_tail->size() > 1) {
-		throw ParserException("Chained comparisons are not supported, use AND to combine comparisons");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Chained comparisons are not supported, use AND to combine comparisons"));
 	}
 	transformer.AddDepth(is_distinct_from_tail->size());
 	for (auto &is_distinct : *is_distinct_from_tail) {
@@ -997,7 +1021,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformComparisonExpr
 		return expr;
 	}
 	if (comparison_expression_tail->size() > 1) {
-		throw ParserException("Chained comparisons are not supported, use AND to combine comparisons");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Chained comparisons are not supported, use AND to combine comparisons"));
 	}
 	transformer.AddDepth(comparison_expression_tail->size());
 	for (auto &comparison_expr : *comparison_expression_tail) {
@@ -1388,8 +1413,9 @@ PEGTransformerFactory::TransformLikeClause(PEGTransformer &transformer, const st
 	std::vector<std::unique_ptr<ParsedExpression>> like_children;
 	like_children.push_back(std::move(other_operator_expression));
 	if (case_insensitive_regex && escape_clause) {
-		throw ParserException(
-		    "ESCAPE clause is not supported with case-insensitive regular expression match operators");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("ESCAPE clause is not supported with case-insensitive regular expression match operators"));
 	}
 	if (escape_clause) {
 		if (like_variation == "~~") {
@@ -1474,7 +1500,8 @@ static std::unique_ptr<ParsedExpression> TransformOperatorFunction(const std::st
 		schema_name = split_operator[0];
 		function_name = split_operator[1];
 	} else {
-		throw ParserException("Too many identifiers found, expected schema.operator or operator");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Too many identifiers found, expected schema.operator or operator"));
 	}
 
 	auto result = std::make_unique<FunctionExpression>(
@@ -1548,7 +1575,8 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 			auto subquery_expr = std::make_unique<SubqueryExpression>();
 			if (right_expr->GetExpressionClass() == ExpressionClass::SUBQUERY) {
 				if (expression_type == ExpressionType::INVALID) {
-					throw ParserException("ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("ANY and ALL operators require one of =,<>,>,<,>=,<= comparisons!"));
 				}
 				subquery_expr->GetSubqueryTypeMutable() = SubqueryType::ANY;
 				subquery_expr->GetComparisonTypeMutable() = expression_type;
@@ -1636,7 +1664,8 @@ PEGTransformerFactory::TransformInfixOtherOperatorExpression(PEGTransformer &tra
 				if (expression_type == ExpressionType::INVALID) {
 					// not a comparison, so the generic `left=ANY((SELECT UNNEST(right)))` rewrite below cannot
 					// represent it either
-					throw ParserException("Unsupported comparison \"%s\" for ANY/ALL subquery", op_string);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Unsupported comparison \"", op_string, "\" for ANY/ALL subquery"));
 				}
 				// left=ANY(right)
 				// we turn this into left=ANY((SELECT UNNEST(right)))
@@ -1910,8 +1939,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformCollateExpress
 			auto &col_ref = collate_string_expr->Cast<ColumnRefExpression>();
 			collate_string = absl::StrJoin(col_ref.ColumnNames(), ".", IdentifierNameFormatter());
 		} else {
-			throw NotImplementedException("Unexpected expression encountered for collate, %s",
-			                              magic_enum::enum_name(collate_string_expr->GetExpressionClass()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected expression encountered for collate, ",
+			                        magic_enum::enum_name(collate_string_expr->GetExpressionClass())));
 		}
 		auto collate_expr = std::make_unique<CollateExpression>(std::move(collate_string), std::move(expr));
 		expr = std::move(collate_expr);
@@ -2036,8 +2065,9 @@ static int64_t TransformParameterNumber(ParseResult &parse_result, const char *s
 	bool overflow = false;
 	for (const char c : text) {
 		if (!absl::ascii_isdigit(c)) {
-			throw ParserException(parse_result.GetLocation(), "trailing junk after parameter at or near \"%s%s\"",
-			                      sigil, text);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("trailing junk after parameter at or near \"", sigil, text, "\""),
+			                CURSOR_POS(parse_result.GetLocation()));
 		}
 		overflow |= __builtin_mul_overflow(param_number, 10, &param_number) ||
 		            __builtin_add_overflow(param_number, c - '0', &param_number);
@@ -2118,7 +2148,8 @@ PEGTransformerFactory::TransformPositionalExpression(PEGTransformer &transformer
 	auto &const_expr = number_literal->Cast<ConstantExpression>();
 	int64_t index;
 	if (!const_expr.GetLiteral().TryGetInt64(index) || index <= 0) {
-		throw ParserException("Positional reference node needs to be >= 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("Positional reference node needs to be >= 1"));
 	}
 	return std::make_unique<PositionalReferenceExpression>(NumericCast<idx_t>(index));
 }
@@ -2161,7 +2192,8 @@ PEGTransformerFactory::FinalizeLiteralExpressionTrampoline(PEGTransformer &trans
 		} else if (constant_name == "FalseLiteral") {
 			value = TransformFalseLiteral(transformer);
 		} else {
-			throw InternalException("Unexpected literal expression process child '%s'", constant_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unexpected literal expression process child '", constant_name, "'"));
 		}
 		result = TransformConstantLiteral(transformer, value);
 	}
@@ -2236,7 +2268,8 @@ PEGTransformerFactory::TransformMethodExpression(PEGTransformer &transformer, co
 		method_expression_arguments.arguments.clear();
 	}
 	if (method_expression_arguments.has_ignore_nulls) {
-		throw ParserException("RESPECT/IGNORE NULLS is not supported for non-window functions");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RESPECT/IGNORE NULLS is not supported for non-window functions"));
 	}
 	auto result =
 	    std::make_unique<FunctionExpression>(Identifier(col_label), std::move(method_expression_arguments.arguments));
@@ -2286,7 +2319,7 @@ std::unique_ptr<ParsedExpression>
 PEGTransformerFactory::TransformSliceExpression(PEGTransformer &transformer,
                                                 std::vector<std::unique_ptr<ParsedExpression>> slice_bound) {
 	if (slice_bound.empty()) {
-		throw ParserException("Empty subscript '[]' is not allowed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Empty subscript '[]' is not allowed"));
 	}
 	if (slice_bound.size() == 1) {
 		return std::make_unique<OperatorExpression>(ExpressionType::ARRAY_EXTRACT, std::move(slice_bound));
@@ -2371,7 +2404,8 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformStarExpression
 	auto result = std::make_unique<StarExpression>();
 	if (star_qualifier_list) {
 		if (star_qualifier_list->size() > 1) {
-			throw ParserException("Did not expect more than one column in front of a star expression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Did not expect more than one column in front of a star expression"));
 		}
 		result->RelationNameMutable() = Identifier((*star_qualifier_list)[0]);
 	}
@@ -2384,7 +2418,9 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformStarExpression
 		}
 		for (auto &replace_entry : result->ReplaceList()) {
 			if (result->ExcludeList().find(QualifiedColumnName(replace_entry.first)) != result->ExcludeList().end()) {
-				throw ParserException("Column %s cannot occur in both EXCLUDE and REPLACE list", replace_entry.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(replace_entry.first),
+				                        " cannot occur in both EXCLUDE and REPLACE list"));
 			}
 		}
 	}
@@ -2394,12 +2430,14 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformStarExpression
 		}
 		for (auto &rename_column : result->RenameList()) {
 			if (result->ExcludeList().find(rename_column.first) != result->ExcludeList().end()) {
-				throw ParserException("Column \"%s\" cannot occur in both EXCLUDE and RENAME list",
-				                      rename_column.first.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Column \"", rename_column.first.ToString(),
+				                        "\" cannot occur in both EXCLUDE and RENAME list"));
 			}
 			if (result->ReplaceList().find(rename_column.first.column) != result->ReplaceList().end()) {
-				throw ParserException("Column \"%s\" cannot occur in both REPLACE and RENAME list",
-				                      rename_column.first.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Column \"", rename_column.first.ToString(),
+				                        "\" cannot occur in both REPLACE and RENAME list"));
 			}
 		}
 	}
@@ -2417,7 +2455,8 @@ PEGTransformerFactory::TransformExcludeNameList(PEGTransformer &transformer,
 	qualified_column_set_t result;
 	for (auto &exclude_column : exclude_name) {
 		if (result.find(exclude_column) != result.end()) {
-			throw ParserException("Duplicate entry \"%s\" in EXCLUDE list", exclude_column.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Duplicate entry \"", exclude_column.ToString(), "\" in EXCLUDE list"));
 		}
 		result.insert(exclude_column);
 	}
@@ -2444,7 +2483,7 @@ QualifiedColumnName PEGTransformerFactory::TransformExcludeColumnName(PEGTransfo
 void PEGTransformerFactory::InitializeOverClauseTrampoline(PEGTransformer &transformer,
                                                            GeneratedTransformProcess &process) {
 	if (transformer.in_window_definition) {
-		throw ParserException("window functions are not allowed in window definitions");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("window functions are not allowed in window definitions"));
 	}
 	auto &list_pr = process.parse_result.Cast<ListParseResult>();
 	transformer.in_window_definition = true;
@@ -2470,7 +2509,8 @@ std::unique_ptr<WindowExpression> PEGTransformerFactory::TransformParensIdentifi
 	auto window_clause = transformer.GetWindowClause(identifier);
 	if (window_clause->StartExpr() || window_clause->EndExpr() ||
 	    !transformer.IsWindowFrameDefault(window_clause->WindowStart(), window_clause->WindowEnd())) {
-		throw ParserException("cannot copy window \"%s\" because it has a frame clause", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("cannot copy window \"", window_name, "\" because it has a frame clause"));
 	}
 	return window_clause;
 }
@@ -2497,12 +2537,13 @@ PEGTransformerFactory::TransformWindowFrameNameContents(PEGTransformer &transfor
 	const auto &window_name = base_window_name->GetIdentifierName();
 	auto lower_name = absl::AsciiStrToLower(window_name);
 	if (lower_name == "partition" || lower_name == "range" || lower_name == "rows" || lower_name == "groups") {
-		throw ParserException("Invalid window name \"%s\"", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Invalid window name \"", window_name, "\""));
 	}
 	auto copied_window = transformer.GetWindowClause(*base_window_name);
 	if (copied_window->StartExpr() || copied_window->EndExpr() ||
 	    !transformer.IsWindowFrameDefault(copied_window->WindowStart(), copied_window->WindowEnd())) {
-		throw ParserException("cannot copy window \"%s\" because it has a frame clause", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("cannot copy window \"", window_name, "\" because it has a frame clause"));
 	}
 	copied_window->WindowStartMutable() = window_frame_contents->WindowStart();
 	copied_window->WindowEndMutable() = window_frame_contents->WindowEnd();
@@ -2511,13 +2552,15 @@ PEGTransformerFactory::TransformWindowFrameNameContents(PEGTransformer &transfor
 	copied_window->EndExprMutable() = std::move(window_frame_contents->EndExprMutable());
 
 	if (!copied_window->OrderBy().empty() && !window_frame_contents->OrderBy().empty()) {
-		throw ParserException("Cannot override ORDER BY clause of window \"%s\"", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("Cannot override ORDER BY clause of window \"", window_name, "\""));
 	}
 	if (copied_window->OrderBy().empty()) {
 		copied_window->OrderByMutable() = std::move(window_frame_contents->OrderByMutable());
 	}
 	if (!copied_window->Partitions().empty() && !window_frame_contents->Partitions().empty()) {
-		throw ParserException("Cannot override PARTITION BY clause of window \"%s\"", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("Cannot override PARTITION BY clause of window \"", window_name, "\""));
 	}
 	if (copied_window->Partitions().empty()) {
 		copied_window->PartitionsMutable() = std::move(window_frame_contents->PartitionsMutable());
@@ -2543,7 +2586,7 @@ std::unique_ptr<WindowExpression> PEGTransformerFactory::TransformWindowFrameCon
 			if (order.expression->GetExpressionType() == ExpressionType::STAR) {
 				auto &star = order.expression->Cast<StarExpression>();
 				if (!star.Expression()) {
-					throw ParserException("Cannot ORDER BY ALL in a window expression");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot ORDER BY ALL in a window expression"));
 				}
 			}
 		}
@@ -2567,12 +2610,14 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(PEGTransformer &transfor
 	WindowFrame result;
 	if (frame_extent[0].boundary == WindowBoundary::CURRENT_ROW_RANGE &&
 	    frame_extent[1].boundary == WindowBoundary::EXPR_PRECEDING_RANGE) {
-		throw ParserException("Frame starting from current row cannot have preceding rows");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("Frame starting from current row cannot have preceding rows"));
 	}
 	if (frame_extent[0].boundary == WindowBoundary::EXPR_FOLLOWING_RANGE &&
 	    (frame_extent[1].boundary == WindowBoundary::CURRENT_ROW_RANGE ||
 	     frame_extent[1].boundary == WindowBoundary::EXPR_PRECEDING_RANGE)) {
-		throw ParserException("Frame starting from following row cannot have preceding rows");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("Frame starting from following row cannot have preceding rows"));
 	}
 	for (auto &frame : frame_extent) {
 		if (absl::EqualsIgnoreCase(framing, "rows")) {
@@ -2600,11 +2645,11 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(PEGTransformer &transfor
 				frame.boundary = WindowBoundary::CURRENT_ROW_RANGE;
 			}
 		} else {
-			throw ParserException("Invalid result from frame: %s", framing);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid result from frame: ", framing));
 		}
 	}
 	if (frame_extent[0].boundary == WindowBoundary::UNBOUNDED_FOLLOWING) {
-		throw ParserException("Frame start cannot be UNBOUNDED FOLLOWING");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("Frame start cannot be UNBOUNDED FOLLOWING"));
 	}
 	result.start = frame_extent[0].boundary;
 	if (frame_extent[0].expr) {
@@ -2612,7 +2657,7 @@ WindowFrame PEGTransformerFactory::TransformFrameClause(PEGTransformer &transfor
 	}
 	if (frame_extent.size() == 2) {
 		if (frame_extent[1].boundary == WindowBoundary::UNBOUNDED_PRECEDING) {
-			throw ParserException("Frame end cannot be UNBOUNDED PRECEDING");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("Frame end cannot be UNBOUNDED PRECEDING"));
 		}
 		result.end = frame_extent[1].boundary;
 		if (frame_extent[1].expr) {
@@ -2637,7 +2682,8 @@ PEGTransformerFactory::TransformBetweenFrameExtent(PEGTransformer &transformer, 
 std::vector<WindowBoundaryExpression>
 PEGTransformerFactory::TransformSingleFrameExtent(PEGTransformer &transformer, WindowBoundaryExpression frame_bound) {
 	if (frame_bound.boundary == WindowBoundary::EXPR_FOLLOWING_RANGE) {
-		throw ParserException("Frame starting from following row cannot end with current row");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("Frame starting from following row cannot end with current row"));
 	}
 	std::vector<WindowBoundaryExpression> result;
 	result.push_back(std::move(frame_bound));
@@ -3280,7 +3326,8 @@ PEGTransformerFactory::TransformReplaceEntryList(PEGTransformer &transformer,
 	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> entry_map;
 	for (auto &entry : replace_entry) {
 		if (entry_map.find(entry.first) != entry_map.end()) {
-			throw ParserException("Duplicate entry \"%s\" in REPLACE list", entry.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Duplicate entry \"", entry.first, "\" in REPLACE list"));
 		}
 		entry_map.insert(std::move(entry));
 	}
@@ -3291,7 +3338,7 @@ std::pair<std::string, std::unique_ptr<ParsedExpression>>
 PEGTransformerFactory::TransformReplaceEntry(PEGTransformer &transformer, std::unique_ptr<ParsedExpression> expression,
                                              std::unique_ptr<ParsedExpression> column_reference) {
 	if (column_reference->GetExpressionClass() != ExpressionClass::COLUMN_REF) {
-		throw InternalException("Expected a column reference in the replace entry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a column reference in the replace entry"));
 	}
 	auto &col_ref = column_reference->Cast<ColumnRefExpression>();
 	auto column_name = col_ref.GetColumnName();

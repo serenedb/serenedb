@@ -28,12 +28,12 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 
 	auto bound_table = BindTarget(*info.ref, TableRefUse::UTILITY_TARGET);
 	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("Can only vacuum or analyze base tables");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Can only vacuum or analyze base tables"));
 	}
 	auto &get = bound_table.plan->Cast<LogicalGet>();
 	auto table_ptr = get.GetTable();
 	if (!table_ptr) {
-		throw BinderException("Can only vacuum or analyze base tables");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Can only vacuum or analyze base tables"));
 	}
 	auto &table = *table_ptr;
 	auto &base_ref = info.ref->Cast<BaseTableRef>();
@@ -63,19 +63,22 @@ void Binder::BindVacuumTable(LogicalVacuum &vacuum) {
 	std::vector<Identifier> non_generated_column_names;
 	for (auto &col_name : columns) {
 		if (column_name_set.count(col_name) > 0) {
-			throw BinderException("cannot vacuum or analyze the same column twice, i.e., there is a duplicate entry in "
-			                      "the list of column names");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("cannot vacuum or analyze the same column twice, i.e., there is a duplicate entry in "
+			                        "the list of column names"));
 		}
 		column_name_set.insert(col_name);
 		if (!table.ColumnExists(col_name)) {
-			throw BinderException("Column with name %s does not exist", col_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Column with name ", SQLQuotedIdentifier::ToString(col_name), " does not exist"));
 		}
 		auto &col = table.GetColumn(col_name);
 		// ignore generated column
 		if (col.Generated()) {
-			throw BinderException(
-			    "cannot vacuum or analyze generated column %s - specify non-generated columns to vacuum or analyze",
-			    col.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("cannot vacuum or analyze generated column ",
+			                        SQLQuotedIdentifier::ToString(col.GetName()),
+			                        " - specify non-generated columns to vacuum or analyze"));
 		}
 		non_generated_column_names.emplace_back(col_name);
 		ColumnRefExpression colref(col_name, binding_name);

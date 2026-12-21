@@ -208,7 +208,8 @@ std::vector<Identifier> DefaultFunctionGenerator::GetDefaultEntries() {
 	std::vector<Identifier> result;
 	auto add_entry = [&](const DefaultMacro &macro) {
 		if (absl::AsciiStrToLower(macro.name) != macro.name) {
-			throw InternalException("Default macro name %s should be lowercase", macro.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Default macro name ", macro.name, " should be lowercase"));
 		}
 		if (ServesDefaults(schema.name, macro.schema)) {
 			result.emplace_back(macro.name);

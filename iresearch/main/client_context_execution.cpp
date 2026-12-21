@@ -36,7 +36,7 @@ void ClientContext::BeginQueryInternal(ClientContextLock &, const SQLStatement &
 	D_ASSERT(!active_query);
 	auto &db_inst = DatabaseInstance::GetDatabase(*this);
 	if (ValidChecker::IsInvalidated(db_inst)) {
-		throw ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_inst));
+		THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidatedDatabase(*this, ValidChecker::InvalidatedMessage(db_inst)));
 	}
 	active_query = std::make_unique<ActiveQueryContext>();
 	if (transaction.IsAutoCommit() && !transaction.HasActiveTransaction()) {
@@ -266,11 +266,13 @@ std::unique_ptr<QueryResult> ClientContext::SubmitPreparedStatementInternal(
 	if (delegating && parameters.format) {
 		if (!parameters.format->Is<ChunkFormat>()) {
 			// The collector builds its own result, which the format would never reach
-			throw InvalidInputException("A result format cannot be combined with a custom result collector");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("A result format cannot be combined with a custom result collector"));
 		}
 		if (parameters.format->Cast<ChunkFormat>().MemoryType() == QueryResultMemoryType::BUFFER_MANAGED) {
 			// The collector chooses its own store, so the request would be silently downgraded
-			throw InvalidInputException("A buffer-managed result cannot be combined with a custom result collector");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("A buffer-managed result cannot be combined with a custom result collector"));
 		}
 	}
 

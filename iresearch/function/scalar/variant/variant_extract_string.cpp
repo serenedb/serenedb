@@ -25,7 +25,7 @@ public:
 
 		const auto text = json_writer.WriteText(*node, string_writer.GetHeap(), error);
 		if (!text) {
-			throw SerializationException(error.c_str());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG(error));
 		}
 
 		string_writer.WriteStringRef(*text);

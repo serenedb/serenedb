@@ -36,8 +36,9 @@ namespace duckdb {
 BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &entry,
                                          std::unique_ptr<AlterInfo> alter_info) {
 	if (entry.type != CatalogType::TABLE_ENTRY) {
-		throw BinderException("Cannot execute the `ALTER TABLE` statement on `%s`, only `Table` entries are accepted.",
-		                      CatalogTypeToString(entry.type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Cannot execute the `ALTER TABLE` statement on `", CatalogTypeToString(entry.type),
+		                        "`, only `Table` entries are accepted."));
 	}
 	auto &table_info = alter_info->Cast<AlterTableInfo>();
 	auto &constraint_info = table_info.Cast<AddConstraintInfo>();
@@ -49,7 +50,9 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 	auto &bound_unique = bound_constraint->Cast<BoundUniqueConstraint>();
 	const auto existing_pk = table.GetPrimaryKey();
 	if (bound_unique.is_primary_key && existing_pk) {
-		throw CatalogException("table %s can have only one primary key: %s", table.name, existing_pk->ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+		                ERR_MSG("table ", SQLQuotedIdentifier::ToString(table.name), " can have only one primary key: ",
+		                        existing_pk->ToString()));
 	}
 	auto &unique_constraint = constraint_info.constraint->Cast<UniqueConstraint>();
 
@@ -76,7 +79,7 @@ BoundStatement Binder::BindAlterAddIndex(BoundStatement &result, CatalogEntry &e
 	auto table_ref = std::make_unique<BaseTableRef>(table_description);
 	auto bound_table = Bind(*table_ref);
 	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("can only add an index to a base table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("can only add an index to a base table"));
 	}
 	auto &get = bound_table.plan->Cast<LogicalGet>();
 	get.names = StringsToIdentifiers(column_list.GetColumnNames());
@@ -181,7 +184,8 @@ static void QualifyAlterUserFunctions(Binder &binder, const SchemaCatalogEntry &
 
 static void VerifyDomain(const CatalogEntry &entry) {
 	if (!entry.Cast<TypeCatalogEntry>().IsDomain()) {
-		throw BinderException("%s is not a domain", entry.name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG(entry.name.GetIdentifierName(), " is not a domain"));
 	}
 }
 
@@ -230,7 +234,7 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 	auto &properties = GetStatementProperties();
 	// Special handling for ALTER DATABASE - doesn't use schema binding
 	if (info->type == AlterType::ALTER_DATABASE) {
-		throw NotImplementedException("renaming a database is not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("renaming a database is not supported"));
 	}
 
 	if (info->type == AlterType::ALTER_SCHEMA) {
@@ -323,7 +327,8 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 		auto &function = *BindRoutine(attributes.GetQualifiedName(), attributes, AclMode::Own,
 		                              OnEntryNotFound::THROW_EXCEPTION, CatalogType::MACRO_ENTRY, false, true);
 		if (function.internal) {
-			throw PermissionException("permission denied for function %s", function.name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+			                ERR_MSG("permission denied for function ", function.name.GetIdentifierName()));
 		}
 		auto &routine = function.Cast<MacroCatalogEntry>();
 		auto create_info = routine.GetInfo();
@@ -334,7 +339,8 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 		                      routine.macros.begin();
 		auto &macro = *create_info->Cast<CreateMacroInfo>().macros[position];
 		if (attributes.set_strict && macro.strict != attributes.strict) {
-			throw NotImplementedException("ALTER FUNCTION cannot change whether a function is strict");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ALTER FUNCTION cannot change whether a function is strict"));
 		}
 		if (attributes.set_security) {
 			macro.security_definer = attributes.security_definer;
@@ -480,7 +486,7 @@ std::unique_ptr<LogicalOperator> Binder::BindAlter(std::unique_ptr<AlterInfo> &i
 	}
 
 	if (catalog.IsSystemCatalog()) {
-		throw BinderException("Can not comment on System Catalog entries");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("Can not comment on System Catalog entries"));
 	}
 	if (!entry->temporary) {
 		// We can only alter temporary tables and views in read-only mode.

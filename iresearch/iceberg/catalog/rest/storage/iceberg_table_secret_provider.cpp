@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/function/built_in_functions.hpp"
@@ -56,14 +55,14 @@ static Value RefreshInfoToStruct(const Value &refresh_info) {
 		return refresh_info;
 	}
 	if (refresh_info.type().id() != LogicalTypeId::MAP) {
-		throw InvalidInputException("Invalid input passed to refresh_info");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Invalid input passed to refresh_info"));
 	}
 
 	child_list_t<Value> struct_fields;
 	for (const auto &kv_child : MapValue::GetChildren(refresh_info)) {
 		auto kv_pair = StructValue::GetChildren(kv_child);
 		if (kv_pair.size() != 2) {
-			throw InvalidInputException("Invalid input passed to refresh_info");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Invalid input passed to refresh_info"));
 		}
 		struct_fields.emplace_back(kv_pair[0].ToString(), kv_pair[1]);
 	}
@@ -108,7 +107,8 @@ static std::unique_ptr<BaseSecret> BuildVendedSecret(CreateSecretInput &input) {
 static std::string GetRequiredRefreshOption(const CreateSecretInput &input, const std::string &key) {
 	auto entry = input.options.find(key);
 	if (entry == input.options.end() || entry->second.IsNull()) {
-		throw InvalidInputException("Missing '%s' in Iceberg vended credential refresh_info", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Missing '", key, "' in Iceberg vended credential refresh_info"));
 	}
 	return entry->second.ToString();
 }
@@ -125,7 +125,7 @@ static std::unique_ptr<SecretEntry> GetNamedHTTPProxySecret(ClientContext &conte
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(context);
 	auto secret_entry = context.db->GetSecretManager().GetSecretByName(transaction, secret_name);
 	if (!secret_entry) {
-		throw InternalException("Secret '%s' not found", secret_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Secret '", secret_name, "' not found"));
 	}
 	if (SecretHasHTTPProxy(*secret_entry)) {
 		return secret_entry;
@@ -177,7 +177,9 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	EntryLookupInfo lookup(CatalogType::TABLE_ENTRY, QualifiedName(catalog_name, schema_name, table_name));
 	auto table_entry_p = iceberg_schema.LookupEntry(catalog_transaction, lookup);
 	if (!table_entry_p) {
-		throw CatalogException("Table by name %s could not be located in secret refresh", table_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+		                ERR_MSG("Table by name ", SQLQuotedIdentifier::ToString(table_name),
+		                        " could not be located in secret refresh"));
 	}
 	auto &table_entry = table_entry_p->Cast<IcebergTableSchemaVersion>();
 	auto &table_info = table_entry.table_info;
@@ -185,11 +187,11 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 	auto refreshed_credentials =
 	    IRCAPI::GetTableCredentials(context, ic_catalog, iceberg_schema, table_name.GetIdentifierName());
 	if (refreshed_credentials.error_) {
-		throw HTTPException(absl::StrCat("Could not refresh Iceberg vended credentials for table '",
-		                                 table_name.GetIdentifierName(),
-		                                 "': GetTableInformation returned response code ",
-		                                 magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
-		                                 " with message \"", refreshed_credentials.error_->_error.message, "\""));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(refreshed_credentials.status_)),
+		                ERR_MSG("Could not refresh Iceberg vended credentials for table '",
+		                        table_name.GetIdentifierName(), "': GetTableInformation returned response code ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(refreshed_credentials.status_)),
+		                        " with message \"", refreshed_credentials.error_->_error.message, "\""));
 	}
 	auto credentials = table_info.GetVendedCredentials(context, refreshed_credentials.result_->storage_credentials);
 
@@ -208,10 +210,10 @@ static CreateSecretInput ReVendVendedCredentials(ClientContext &context, CreateS
 		}
 	}
 	if (!match) {
-		throw InvalidConfigurationException("Could not refresh Iceberg vended credentials for table %s: no "
-		                                    "matching "
-		                                    "credential was re-vended",
-		                                    table_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+		                ERR_MSG("Could not refresh Iceberg vended credentials for table ",
+		                        SQLQuotedIdentifier::ToString(table_name),
+		                        ": no matching credential was re-vended"));
 	}
 
 	auto result = std::move(*match);

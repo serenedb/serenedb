@@ -313,7 +313,7 @@ ShellTableRenderInfo::ShellTableRenderInfo(ShellTableInfo table_p, char decimal_
 	max_component_widths.resize(component_count);
 	for (auto &row : render_row.columns) {
 		if (row.components.size() != component_count) {
-			throw InternalException("Component count is misaligned");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Component count is misaligned"));
 		}
 		for (idx_t component_idx = 0; component_idx < row.components.size(); component_idx++) {
 			max_component_widths[component_idx] = duckdb::MaxValue<idx_t>(max_component_widths[component_idx],

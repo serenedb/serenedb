@@ -25,12 +25,12 @@ struct Radix {
 public:
 	template <class T>
 	static inline void EncodeData(data_ptr_t dataptr, T value) {
-		throw NotImplementedException("Cannot create data from this type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot create data from this type"));
 	}
 
 	template <class T>
 	static inline T DecodeData(const_data_ptr_t input) {
-		throw NotImplementedException("Cannot read data from this type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot read data from this type"));
 	}
 
 	static inline uint32_t EncodeFloat(float x) {

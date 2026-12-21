@@ -21,13 +21,13 @@
 #include "catalog/base_catalog.h"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_cat.h>
 
 #include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
 #include <iresearch/catalog/default/default_schemas.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/common/enums/catalog_type.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
 #include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/alter_schema_info.hpp>
 #include <iresearch/parser/parsed_data/create_function_info.hpp>

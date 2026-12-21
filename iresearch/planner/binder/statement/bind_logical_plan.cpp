@@ -34,7 +34,7 @@ BoundStatement Binder::Bind(LogicalPlanStatement &stmt) {
 	properties.return_type = StatementReturnType::QUERY_RESULT; // TODO could also be something else
 
 	if (parent) {
-		throw InternalException("LogicalPlanStatement should be bound in root binder");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LogicalPlanStatement should be bound in root binder"));
 	}
 	global_binder_state->bound_tables = GetMaxTableIndex(*result.plan).index + 1;
 	return result;

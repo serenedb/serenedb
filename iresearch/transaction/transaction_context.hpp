@@ -31,7 +31,8 @@ public:
 
 	MetaTransaction &ActiveTransaction() {
 		if (!current_transaction) {
-			throw InternalException("TransactionContext::ActiveTransaction called without active transaction");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("TransactionContext::ActiveTransaction called without active transaction"));
 		}
 		return *current_transaction;
 	}

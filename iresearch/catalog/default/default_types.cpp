@@ -9,7 +9,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/parser/parsed_data/create_type_info.hpp"
 #include "iresearch/common/types/decimal.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include <array>
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/main/settings.hpp"
@@ -33,13 +33,17 @@ void RegisterFloatConstructors(TypeConstructorSet &set) {
 	set.AddFunction(TypeConstructor(std::move(signature), [](BindLogicalTypeInput &input) -> LogicalType {
 		auto precision = input.modifiers[0].GetValue().GetValue<int64_t>();
 		if (precision < 1) {
-			throw BinderException(input.GetLocation(0), "precision for type float must be at least 1 bit");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("precision for type float must be at least 1 bit"),
+			                CURSOR_POS(input.GetLocation(0)));
 		} else if (precision <= 24) {
 			return LogicalType::FLOAT;
 		} else if (precision <= 53) {
 			return LogicalType::DOUBLE;
 		} else {
-			throw BinderException(input.GetLocation(0), "precision for type float must be less than 54 bits");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("precision for type float must be less than 54 bits"),
+			                CURSOR_POS(input.GetLocation(0)));
 		}
 	}));
 }
@@ -59,11 +63,13 @@ LogicalType BindDecimalType(BindLogicalTypeInput &input) {
 	auto scale = input.modifiers[1].GetValue().GetValue<uint8_t>();
 
 	if (width < 1 || width > Decimal::MAX_WIDTH_DECIMAL) {
-		throw BinderException(input.GetLocation(0), "DECIMAL type width must be between 1 and %d",
-		                      Decimal::MAX_WIDTH_DECIMAL);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("DECIMAL type width must be between 1 and ", static_cast<int>(Decimal::MAX_WIDTH_DECIMAL)),
+		                CURSOR_POS(input.GetLocation(0)));
 	}
 	if (scale > width) {
-		throw BinderException(input.GetLocation(1), "DECIMAL type scale cannot be greater than width");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("DECIMAL type scale cannot be greater than width"), CURSOR_POS(input.GetLocation(1)));
 	}
 	return LogicalType::DECIMAL(width, scale);
 }
@@ -88,7 +94,9 @@ LogicalType BindTimestampType(BindLogicalTypeInput &input) {
 	auto precision = input.modifiers[0].GetValue().GetValue<uint8_t>();
 
 	if (precision > 9) {
-		throw BinderException(input.GetLocation(0), "TIMESTAMP only supports until nano-second precision (9)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("TIMESTAMP only supports until nano-second precision (9)"),
+		                CURSOR_POS(input.GetLocation(0)));
 	}
 	if (precision == 0) {
 		return LogicalType::TIMESTAMP_S;
@@ -116,7 +124,9 @@ LogicalType BindDefaultTimestampTzType(BindLogicalTypeInput &input) {
 
 LogicalType BindTimestampTzType(BindLogicalTypeInput &input) {
 	if (input.modifiers[0].GetValue().GetValue<uint8_t>() > 9) {
-		throw BinderException(input.GetLocation(0), "TIMESTAMP only supports until nano-second precision (9)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("TIMESTAMP only supports until nano-second precision (9)"),
+		                CURSOR_POS(input.GetLocation(0)));
 	}
 	return LogicalType::TIMESTAMP_TZ;
 }
@@ -134,7 +144,8 @@ void RegisterTimestampTzConstructors(TypeConstructorSet &set) {
 //----------------------------------------------------------------------------------------------------------------------
 LogicalType BindVarcharType(BindLogicalTypeInput &input) {
 	if (!input.modifiers.empty() && input.modifiers[0].GetValue().GetValue<int64_t>() < 1) {
-		throw BinderException(input.GetLocation(0), "length for type varchar must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("length for type varchar must be at least 1"), CURSOR_POS(input.GetLocation(0)));
 	}
 	return LogicalType::VARCHAR;
 }
@@ -170,7 +181,8 @@ void RegisterVarcharConstructors(TypeConstructorSet &set) {
 //----------------------------------------------------------------------------------------------------------------------
 LogicalType BindBitType(BindLogicalTypeInput &input) {
 	if (!input.modifiers.empty() && input.modifiers[0].GetValue().GetValue<int64_t>() < 1) {
-		throw BinderException(input.GetLocation(0), "length for type bit must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("length for type bit must be at least 1"),
+		                CURSOR_POS(input.GetLocation(0)));
 	}
 	return LogicalType::BIT;
 }
@@ -207,7 +219,8 @@ LogicalType BindEnumType(BindLogicalTypeInput &input) {
 	auto &arguments = input.modifiers;
 
 	if (arguments.empty()) {
-		throw BinderException(input.query_location, "ENUM type requires at least one argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ENUM type requires at least one argument"),
+		                CURSOR_POS(input.query_location));
 	}
 
 	Vector enum_vector(LogicalType::VARCHAR, NumericCast<idx_t>(arguments.size()));
@@ -247,10 +260,13 @@ LogicalType BindArrayType(BindLogicalTypeInput &input) {
 	auto array_size = input.modifiers[1].GetValue().GetValue<int64_t>();
 
 	if (array_size < 1) {
-		throw BinderException(input.GetLocation(1), "ARRAY type size must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ARRAY type size must be at least 1"),
+		                CURSOR_POS(input.GetLocation(1)));
 	}
 	if (array_size > static_cast<int64_t>(ArrayType::MAX_ARRAY_SIZE)) {
-		throw BinderException(input.GetLocation(1), "ARRAY type size must be at most %d", ArrayType::MAX_ARRAY_SIZE);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("ARRAY type size must be at most ", ArrayType::MAX_ARRAY_SIZE),
+		                CURSOR_POS(input.GetLocation(1)));
 	}
 
 	return LogicalType::ARRAY(child_type, UnsafeNumericCast<idx_t>(array_size));
@@ -326,11 +342,13 @@ LogicalType BindUnionType(BindLogicalTypeInput &input) {
 	auto &arguments = input.modifiers;
 
 	if (arguments.empty()) {
-		throw BinderException(input.query_location, "UNION type requires at least one type modifier");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("UNION type requires at least one type modifier"), CURSOR_POS(input.query_location));
 	}
 	if (arguments.size() > UnionType::MAX_UNION_MEMBERS) {
-		throw BinderException(input.query_location, "UNION type supports at most %d type modifiers",
-		                      UnionType::MAX_UNION_MEMBERS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("UNION type supports at most ", UnionType::MAX_UNION_MEMBERS, " type modifiers"),
+		                CURSOR_POS(input.query_location));
 	}
 
 	child_list_t<LogicalType> children;
@@ -371,8 +389,9 @@ LogicalType BindGeometryType(BindLogicalTypeInput &input) {
 	auto &crs = StringValue::Get(input.modifiers[0].GetValue());
 
 	if (!input.context) {
-		throw BinderException(input.query_location,
-		                      "Cannot create GEOMETRY type with coordinate system without a connection");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot create GEOMETRY type with coordinate system without a connection"),
+		                CURSOR_POS(input.query_location));
 	}
 
 	const auto crs_result = CoordinateReferenceSystem::TryIdentify(*input.context, crs);

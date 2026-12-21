@@ -34,7 +34,7 @@ static std::unique_ptr<FunctionData> DuckDBSecretsBind(ClientContext &context, T
 	auto entry = input.named_parameters.find("redact");
 	if (entry != input.named_parameters.end()) {
 		if (entry->second.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for redact");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for redact"));
 		}
 		if (BooleanValue::Get(entry->second)) {
 			result->redact = SecretDisplayType::REDACTED;
@@ -44,7 +44,7 @@ static std::unique_ptr<FunctionData> DuckDBSecretsBind(ClientContext &context, T
 	}
 
 	if (!Settings::Get<AllowUnredactedSecretsSetting>(context) && result->redact == SecretDisplayType::UNREDACTED) {
-		throw InvalidInputException("Displaying unredacted secrets is disabled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("Displaying unredacted secrets is disabled"));
 	}
 
 	names.emplace_back("name");

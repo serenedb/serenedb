@@ -124,7 +124,8 @@ static void AddUnnamedField(JSONWriter &writer, JSONMutableValue field_obj, cons
 		break;
 	}
 	default:
-		throw NotImplementedException("Unrecognized nested type %s", magic_enum::enum_name(column.type.id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unrecognized nested type ", magic_enum::enum_name(column.type.id())));
 	}
 }
 
@@ -136,9 +137,10 @@ IcebergCreateTableRequest::CreateIcebergColumn(const ColumnDefinition &column_de
 	const auto &logical_type = column_def.GetType();
 	auto minimum_version = IcebergTypeHelper::MinimumFormatVersion(logical_type);
 	if (static_cast<idx_t>(minimum_version) > iceberg_version) {
-		throw InvalidInputException("Column '%s' of type %s requires Iceberg format-version %d, the table uses %d",
-		                            name.GetIdentifierName(), logical_type.ToString(), minimum_version,
-		                            iceberg_version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Column '", name.GetIdentifierName(), "' of type ", logical_type.ToString(),
+		                        " requires Iceberg format-version ", minimum_version, ", the table uses ",
+		                        iceberg_version));
 	}
 
 	Value default_value;
@@ -146,7 +148,8 @@ IcebergCreateTableRequest::CreateIcebergColumn(const ColumnDefinition &column_de
 		auto &default_expr = column_def.DefaultValue();
 		default_value = default_binder.Evaluate(default_expr, logical_type);
 		if (iceberg_version < 3 && !default_value.IsNull()) {
-			throw InvalidInputException("non-null DEFAULT values are not supported for <V3 tables");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("non-null DEFAULT values are not supported for <V3 tables"));
 		}
 	}
 
@@ -235,7 +238,8 @@ std::string IcebergCreateTableRequest::CreateTableToJSON(bool stage_create) cons
 	auto schema_json = writer.CreateObject();
 	root_object.Add("schema", schema_json);
 	if (!schema) {
-		throw InternalException("Attempted to create a CreateTableRequest without a schema payload");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempted to create a CreateTableRequest without a schema payload"));
 	}
 	PopulateSchema(writer, schema_json, *schema);
 

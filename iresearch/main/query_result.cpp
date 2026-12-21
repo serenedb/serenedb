@@ -247,8 +247,9 @@ void QueryResult::AdoptCollected(QueryResult &produced) {
 }
 
 void QueryResult::ThrowFormatMismatch(const char *expected) const {
-	throw InvalidInputException("This query result is in the \"%s\" format, but it was asked for the \"%s\" format",
-	                            Format().Name(), expected);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+	                ERR_MSG("This query result is in the \"", Format().Name(), "\" format, but it was asked for the \"",
+	                        expected, "\" format"));
 }
 
 void QueryResult::PrepareCollected(const char *expected) {
@@ -309,8 +310,9 @@ void QueryResult::CompleteInternal(ClientContextLock &lock) {
 }
 
 void QueryResult::ThrowNoCollection() const {
-	throw InvalidInputException("This query result no longer holds a collection: it was taken with TakeCollection, or "
-	                            "the result was closed before it was collected");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+	                ERR_MSG("This query result no longer holds a collection: it was taken with TakeCollection, or the "
+	                        "result was closed before it was collected"));
 }
 
 idx_t QueryResult::RowCount() {

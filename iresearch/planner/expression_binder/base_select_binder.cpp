@@ -112,7 +112,9 @@ BindResult BaseSelectBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &ex
 
 BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression &op, idx_t depth) {
 	if (node.groups.group_expressions.empty()) {
-		return BindResult(BinderException(op, "GROUPING statement cannot be used without groups"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_GROUPING_ERROR),
+		                             ERR_MSG("GROUPING statement cannot be used without groups"),
+		                             CURSOR_POS(op.GetQueryLocation())));
 	}
 	std::vector<ProjectionIndex> group_indexes;
 	if (op.GetChildren().empty()) {
@@ -125,13 +127,18 @@ BindResult BaseSelectBinder::BindGroupingFunction(OperatorExpression &op, idx_t 
 			ExpressionBinder::QualifyColumnNames(binder, child);
 			auto idx = TryBindGroup(*child);
 			if (!idx.IsValid()) {
-				return BindResult(BinderException(op, "GROUPING child %s must be a grouping column", child->GetName()));
+				return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_GROUPING_ERROR),
+				                             ERR_MSG("GROUPING child ", SQLQuotedIdentifier::ToString(child->GetName()),
+				                                     " must be a grouping column"),
+				                             CURSOR_POS(op.GetQueryLocation())));
 			}
 			group_indexes.push_back(idx);
 		}
 	}
 	if (group_indexes.size() >= 64) {
-		return BindResult(BinderException(op, "GROUPING statement cannot have more than 64 groups"));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_TOO_MANY_ARGUMENTS),
+		                             ERR_MSG("GROUPING statement cannot have more than 64 groups"),
+		                             CURSOR_POS(op.GetQueryLocation())));
 	}
 	ProjectionIndex col_idx(node.grouping_functions.size());
 	node.grouping_functions.push_back(std::move(group_indexes));

@@ -11,7 +11,8 @@ SourceResultType PhysicalDisconnect::GetDataInternal(ExecutionContext &context, 
 	auto &client = context.client;
 	// IsConnected() so DISCONNECT still works when the target was detached elsewhere.
 	if (!client.IsConnected()) {
-		throw InvalidInputException("DISCONNECT: no active CONNECT (already on LOCAL)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("DISCONNECT: no active CONNECT (already on LOCAL)"));
 	}
 	// Capture the target before clearing the binding so we can reap an ephemeral attachment.
 	auto target = client.TryGetConnectedCatalog();

@@ -88,8 +88,8 @@ duckdb::Value MapToStruct(const duckdb::Value& map) {
   for (const auto& child : duckdb::MapValue::GetChildren(map)) {
     const auto& pair = duckdb::StructValue::GetChildren(child);
     if (pair.size() != 2) {
-      throw duckdb::InvalidInputException(
-        "Invalid input passed to refresh_info");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Invalid input passed to refresh_info"));
     }
     fields.emplace_back(pair[0].ToString(), pair[1]);
   }
@@ -107,10 +107,10 @@ duckdb::Value OptionsToStruct(const duckdb::CreateSecretInput& input) {
 void SetBoolean(duckdb::KeyValueSecret& secret, const std::string& name,
                 const duckdb::Value& value) {
   if (value.type() != duckdb::LogicalType::BOOLEAN) {
-    throw duckdb::InvalidInputException(
-      "Invalid type passed to secret option: '%s', found '%s', expected: "
-      "'BOOLEAN'",
-      name, value.type().ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Invalid type passed to secret option: '", name, "', found '",
+              value.type().ToString(), "', expected: 'BOOLEAN'"));
   }
   secret.secret_map[duckdb::Identifier{name}] =
     duckdb::Value::BOOLEAN(value.GetValue<bool>());
@@ -177,8 +177,9 @@ std::unique_ptr<duckdb::BaseSecret> CreateFromConfig(
     const auto name = absl::AsciiStrToLower(option);
     if (name == "refresh" || name == "refresh_info") {
       if (refresh) {
-        throw duckdb::InvalidInputException(
-          "Can not set `refresh` and `refresh_info` at the same time");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Can not set `refresh` and `refresh_info` at the same time"));
       }
       refresh = name == "refresh_info" ||
                 absl::AsciiStrToLower(value.GetValue<std::string>()) == "auto";
@@ -192,9 +193,11 @@ std::unique_ptr<duckdb::BaseSecret> CreateFromConfig(
       continue;
     }
     if (!ApplyCommon(input, *secret, name, value)) {
-      throw duckdb::InvalidInputException(
-        "Unknown named parameter passed to CreateSecretFunctionInternal: " +
-        name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(
+          "Unknown named parameter passed to CreateSecretFunctionInternal: ",
+          name));
     }
   }
   return secret;
@@ -255,9 +258,10 @@ std::string ChainError(const aws::ChainOptions& options) {
 std::unique_ptr<duckdb::BaseSecret> CreateFromChain(
   duckdb::ClientContext& context, duckdb::CreateSecretInput& input) {
   if (!duckdb::Settings::Get<duckdb::EnableExternalAccessSetting>(context)) {
-    throw duckdb::PermissionException(
-      "The credential_chain provider cannot be used when external access is "
-      "disabled (enable_external_access)");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+      ERR_MSG("The credential_chain provider cannot be used when external "
+              "access is disabled (enable_external_access)"));
   }
   aws::ChainOptions options{
     .chain = absl::AsciiStrToLower(Parameter(input, "chain")),
@@ -271,12 +275,13 @@ std::unique_ptr<duckdb::BaseSecret> CreateFromChain(
   };
   const auto validation = absl::AsciiStrToLower(Parameter(input, "validation"));
   if (!validation.empty() && validation != "exists" && validation != "none") {
-    throw duckdb::InvalidInputException("Unknown AWS validation mode: `%s`",
-                                        validation);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Unknown AWS validation mode: `", validation, "`"));
   }
   if (!options.assume_role_arn.empty() && options.chain.empty()) {
-    throw duckdb::InvalidConfigurationException(
-      "Must pass CHAIN value when passing ASSUME_ROLE_ARN");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_SYNTAX_ERROR),
+      ERR_MSG("Must pass CHAIN value when passing ASSUME_ROLE_ARN"));
   }
   const auto refresh_text = Parameter(input, "refresh");
   const auto refresh = absl::AsciiStrToLower(refresh_text);
@@ -286,10 +291,10 @@ std::unique_ptr<duckdb::BaseSecret> CreateFromChain(
     refreshing = false;
   } else if (!refresh.empty() && refresh != "auto" && refresh != "true" &&
              refresh != "on" && refresh != "1") {
-    throw duckdb::InvalidInputException(
-      "Unknown REFRESH value '%s' for a credential_chain secret: expected "
-      "'auto' ('true'/'on'/'1') or 'none' ('false'/'off'/'0')",
-      refresh_text);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Unknown REFRESH value '", refresh_text,
+                            "' for a credential_chain secret: expected 'auto' "
+                            "('true'/'on'/'1') or 'none' ('false'/'off'/'0')"));
   }
   if (options.region.empty()) {
     options.region = aws::ResolveRegion(options.profile);
@@ -303,7 +308,8 @@ std::unique_ptr<duckdb::BaseSecret> CreateFromChain(
   }
   auto credentials = aws::SharedProvider(options)->Current();
   if (!credentials && validation != "none") {
-    throw duckdb::InvalidConfigurationException(ChainError(options));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                    ERR_MSG(ChainError(options)));
   }
   const auto& type = static_cast<const std::string&>(input.type);
   auto secret = MakeSecret(input);
@@ -356,9 +362,11 @@ std::unique_ptr<duckdb::BaseSecret> CreateGcsChain(
   for (const auto& [option, value] : input.options) {
     const auto name = absl::AsciiStrToLower(option);
     if (!ApplyCommon(input, *secret, name, value)) {
-      throw duckdb::InvalidInputException(
-        "Unknown named parameter passed to CreateSecretFunctionInternal: " +
-        name);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(
+          "Unknown named parameter passed to CreateSecretFunctionInternal: ",
+          name));
     }
   }
   return secret;
@@ -373,9 +381,9 @@ std::unique_ptr<duckdb::BaseSecret> CreateGoogle(
   auto require = [&](std::string_view name, std::string_view label) {
     auto value = Parameter(input, name);
     if (value.empty()) {
-      throw duckdb::InvalidInputException("%s provider requires '%s' parameter",
-                                          std::string{label},
-                                          std::string{name});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_SYNTAX_ERROR),
+        ERR_MSG(label, " provider requires '", name, "' parameter"));
     }
     return value;
   };
@@ -455,8 +463,9 @@ std::optional<std::string> FirstLine(const std::string& path) {
 std::string RequireFirstLine(const std::string& path, std::string_view source) {
   auto line = FirstLine(path);
   if (!line) {
-    throw duckdb::IOException("Failed to read token path '%s'%s.", path,
-                              std::string{source});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_IO_ERROR),
+      ERR_MSG("Failed to read token path '", path, "'", source, "."));
   }
   return std::move(*line);
 }

@@ -295,7 +295,7 @@ std::unique_ptr<Expression> ColumnLifetimeAnalyzer::VisitReplace(BoundColumnRefE
 std::unique_ptr<Expression> ColumnLifetimeAnalyzer::VisitReplace(BoundReferenceExpression &expr,
                                                             std::unique_ptr<Expression> *expr_ptr) {
 	// BoundReferenceExpression should not be used here yet, they only belong in the physical plan
-	throw InternalException("BoundReferenceExpression should not be used here yet!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("BoundReferenceExpression should not be used here yet!"));
 }
 
 } // namespace duckdb

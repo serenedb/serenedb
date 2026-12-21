@@ -24,7 +24,8 @@ bool TableFunctionRef::Equals(const TableRef &other_p) const {
 
 const std::unique_ptr<ParsedExpression> &TableFunctionRef::SerializableFunction() const {
 	if (bind_info) {
-		throw NotImplementedException("Cannot serialize a table function with process-local bind input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot serialize a table function with process-local bind input"));
 	}
 	return function;
 }

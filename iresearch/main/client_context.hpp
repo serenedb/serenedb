@@ -30,6 +30,8 @@
 #include "iresearch/common/query_context.hpp"
 #include "iresearch/logging/logging.hpp"
 #include "iresearch/main/query_parameters.hpp"
+#include "iresearch/utils/pg/errcodes.hpp"
+#include "iresearch/utils/pg/sql_error.hpp"
 
 namespace duckdb {
 class Logger;

@@ -299,7 +299,8 @@ std::optional<ViewFastPath> ResolveTableSource(
     }
   }
   SDB_IF_FAILURE("view_index_source_lookup") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   auto entry = retriever.GetEntry(
     duckdb::AclMode::NoRights,
@@ -495,7 +496,8 @@ std::unique_ptr<duckdb::LogicalGet> MakeSourceGet(
 std::unique_ptr<duckdb::LogicalGet> BindCatalogSource(
   duckdb::ClientContext& context, const ViewFastPath& fp) {
   SDB_IF_FAILURE("view_index_source_lookup") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   auto& entry =
     duckdb::Catalog::GetEntry(

@@ -204,7 +204,8 @@ duckdb::idx_t EmitChunk(duckdb::ClientContext& ctx, ScanGlobalState& g,
     }
     SDB_IF_FAILURE("SearchLookupFault") {
       if (g.needs_lookup) {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
     }
     const auto produced = EmitReadyBatch(ctx, g, l, output);

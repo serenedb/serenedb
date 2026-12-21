@@ -38,7 +38,7 @@ std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropTable(PEGTran
 }
 
 CatalogType PEGTransformerFactory::TransformMaterializedViewEntry(PEGTransformer &transformer) {
-	throw NotImplementedException("Cannot drop MATERIALIZED VIEW yet");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot drop MATERIALIZED VIEW yet"));
 }
 
 bool PEGTransformerFactory::TransformFunctionTypeMacroKeyword(PEGTransformer &transformer) {
@@ -147,12 +147,12 @@ Identifier PEGTransformerFactory::TransformCollationName(PEGTransformer &transfo
 std::unique_ptr<DropStatement> PEGTransformerFactory::TransformDropCollation(PEGTransformer &transformer,
                                                                         const std::optional<bool> &if_exists,
                                                                         const std::vector<Identifier> &collation_name) {
-	throw NotImplementedException("Cannot drop collation yet");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot drop collation yet"));
 	/*
 	auto result = make_uniq<DropStatement>();
 	auto info = make_uniq<DropInfo>();
 	if (collation_name.size() > 1) {
-	    throw NotImplementedException("Can only drop one object at a time");
+	    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Can only drop one object at a time"));
 	}
 	auto collation = collation_name[0];
 	info->catalog = INVALID_CATALOG;

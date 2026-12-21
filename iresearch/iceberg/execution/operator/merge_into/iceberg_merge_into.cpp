@@ -19,7 +19,8 @@ PhysicalOperator &IcebergCatalog::PlanMergeInto(ClientContext &context, Physical
 		}
 	}
 	if (update_delete_count > 1) {
-		throw NotImplementedException("MERGE INTO with Iceberg only supports a single UPDATE/DELETE action currently");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("MERGE INTO with Iceberg only supports a single UPDATE/DELETE action currently"));
 	}
 	auto &irc_transaction = IcebergTransaction::Get(context, *this);
 	// an insert-only MERGE writes no delete files

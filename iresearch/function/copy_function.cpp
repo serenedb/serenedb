@@ -39,7 +39,7 @@ std::vector<Identifier> GetCopyFunctionReturnNames(CopyFunctionReturnType return
 		return {"filename",          "count",          "file_size_bytes", "footer_size_bytes",
 		        "column_statistics", "partition_keys", "extra_info"};
 	default:
-		throw NotImplementedException("Unknown CopyFunctionReturnType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown CopyFunctionReturnType"));
 	}
 }
 
@@ -65,7 +65,7 @@ std::vector<LogicalType> GetCopyFunctionReturnLogicalTypes(CopyFunctionReturnTyp
 		        //! format-specific extra info (e.g. row_group_count)
 		        LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARIANT())};
 	default:
-		throw NotImplementedException("Unknown CopyFunctionReturnType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown CopyFunctionReturnType"));
 	}
 }
 

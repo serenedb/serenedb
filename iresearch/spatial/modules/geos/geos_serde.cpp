@@ -34,7 +34,7 @@ static T StorageTypeFromGEOS(int type) {
 	case GEOS_GEOMETRYCOLLECTION:
 		return static_cast<T>(7);
 	default:
-		throw InvalidInputException("Unsupported GEOS geometry type %d", type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unsupported GEOS geometry type ", type));
 	}
 }
 
@@ -196,7 +196,7 @@ void GeosSerde::Serialize(GEOSContextHandle_t ctx, const GEOSGeom_t *geom, char 
 	const auto type = GEOSGeomTypeId_r(ctx, geom);
 	if (type < GEOS_POINT || type > GEOS_GEOMETRYCOLLECTION) {
 		// Unsupported geometry type
-		throw InvalidInputException("Unsupported GEOS geometry type %d", type);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unsupported GEOS geometry type ", type));
 	}
 
 	// Serialize the geometry
@@ -299,7 +299,8 @@ static GEOSGeom_t *DeserializeTemplated(BinaryReader &reader, ArenaAllocator &ar
 		return GEOSGeom_createCollection_r(ctx, GEOS_GEOMETRYCOLLECTION, part_array, part_count);
 	}
 	default:
-		throw InvalidInputException("Unsupported geometry type %d", static_cast<int>(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+		                ERR_MSG("Unsupported geometry type ", static_cast<int>(type)));
 	}
 }
 
@@ -308,7 +309,7 @@ static GEOSGeom_t *DeserializeInternal(BinaryReader &reader, ArenaAllocator &are
 	while (true) {
 		const auto le = reader.Read<uint8_t>();
 		if (!le) {
-			throw InvalidInputException("Only little-endian WKB is supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Only little-endian WKB is supported"));
 		}
 
 		const auto meta = reader.Read<uint32_t>();

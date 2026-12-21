@@ -259,7 +259,7 @@ void TupleDataCollection::ComputeHeapSizes(Vector &heap_sizes_v, const Vector &s
 		break;
 	}
 	default:
-		throw NotImplementedException("ComputeHeapSizes for %s", magic_enum::enum_name(source_v.GetType().id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ComputeHeapSizes for ", magic_enum::enum_name(source_v.GetType().id())));
 	}
 }
 
@@ -317,7 +317,7 @@ void TupleDataCollection::WithinCollectionComputeHeapSizes(Vector &heap_sizes_v,
 		                                           list_data);
 		break;
 	default:
-		throw NotImplementedException("WithinListHeapComputeSizes for %s", magic_enum::enum_name(source_v.GetType().id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("WithinListHeapComputeSizes for ", magic_enum::enum_name(source_v.GetType().id())));
 	}
 }
 
@@ -1284,7 +1284,8 @@ TupleDataScatterFunction TupleDataCollection::GetScatterFunction(const LogicalTy
 		result.child_functions.emplace_back(GetScatterFunction(ArrayType::GetChildType(type), true));
 		break;
 	default:
-		throw InternalException("Unsupported type for TupleDataCollection::GetScatterFunction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported type for TupleDataCollection::GetScatterFunction"));
 	}
 	return result;
 }
@@ -1300,7 +1301,7 @@ TupleDataScatterFunction GetSortKeyScatterFunctionInternal(SortKeyType sort_key_
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("GetSortKeyScatterFunction for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetSortKeyScatterFunction for ", magic_enum::enum_name(sort_key_type)));
 	}
 	return result;
 }
@@ -1313,7 +1314,7 @@ TupleDataScatterFunction TupleDataCollection::GetSortKeyScatterFunction(const Lo
 	case LogicalTypeId::BLOB:
 		return GetSortKeyScatterFunctionInternal<string_t>(sort_key_type);
 	default:
-		throw NotImplementedException("TupleDataCollection::GetSortKeyScatterFunction for %s", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TupleDataCollection::GetSortKeyScatterFunction for ", type.ToString()));
 	}
 }
 
@@ -1461,7 +1462,7 @@ void TupleDataSortKeyGather(const TupleDataLayout &layout, Vector &row_locations
                             const SelectionVector &scan_sel, const idx_t scan_count, Vector &target,
                             const SelectionVector &target_sel, optional_ptr<Vector>,
                             const std::vector<TupleDataGatherFunction> &) {
-	throw NotImplementedException("Unimplemented type for TupleDataSortKeyGather");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for TupleDataSortKeyGather"));
 }
 
 static void TupleDataStructGather(const TupleDataLayout &layout, Vector &row_locations, const idx_t col_idx,
@@ -1870,7 +1871,8 @@ static TupleDataGatherFunction TupleDataGetGatherFunctionInternal(const LogicalT
 		child_functions.push_back(TupleDataGetGatherFunctionInternal(ArrayType::GetChildType(type), true));
 		break;
 	default:
-		throw InternalException("Unsupported type for TupleDataCollection::GetGatherFunction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported type for TupleDataCollection::GetGatherFunction"));
 	}
 	return TupleDataGatherFunction(function, std::move(child_functions));
 }
@@ -1899,7 +1901,8 @@ TupleDataGatherFunction TupleDataCollection::GetGatherFunction(const LogicalType
 			}
 			break;
 		default:
-			throw InternalException("Unsupported type for TupleDataCollection::GetGatherFunction");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unsupported type for TupleDataCollection::GetGatherFunction"));
 		}
 		return TupleDataGatherFunction(function, std::move(child_functions));
 	}
@@ -1917,7 +1920,7 @@ TupleDataGatherFunction GetSortKeyGatherFunctionInternal(SortKeyType sort_key_ty
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("GetSortKeyGatherFunction for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetSortKeyGatherFunction for ", magic_enum::enum_name(sort_key_type)));
 	}
 	return TupleDataGatherFunction(function);
 }
@@ -1930,7 +1933,7 @@ TupleDataGatherFunction TupleDataCollection::GetSortKeyGatherFunction(const Logi
 	case LogicalTypeId::BLOB:
 		return GetSortKeyGatherFunctionInternal<string_t>(sort_key_type);
 	default:
-		throw NotImplementedException("TupleDataCollection::GetSortKeyGatherFunction for %s", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TupleDataCollection::GetSortKeyGatherFunction for ", type.ToString()));
 	}
 }
 

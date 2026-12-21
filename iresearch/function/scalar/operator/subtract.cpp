@@ -35,12 +35,12 @@ date_t SubtractOperator::Operation(date_t left, int32_t right) {
 	}
 	int32_t days;
 	if (!TrySubtractOperator::Operation(left.days, right, days)) {
-		throw OutOfRangeException("Date out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 	}
 
 	date_t result(days);
 	if (!result.IsFinite()) {
-		throw OutOfRangeException("Date out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 	}
 	return result;
 }
@@ -49,13 +49,16 @@ template <>
 interval_t SubtractOperator::Operation(interval_t left, interval_t right) {
 	interval_t result;
 	if (!TrySubtractOperator::Operation(left.months, right.months, result.months)) {
-		throw OutOfRangeException("Interval months subtraction out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Interval months subtraction out of range"));
 	}
 	if (!TrySubtractOperator::Operation(left.days, right.days, result.days)) {
-		throw OutOfRangeException("Interval days subtraction out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Interval days subtraction out of range"));
 	}
 	if (!TrySubtractOperator::Operation(left.micros, right.micros, result.micros)) {
-		throw OutOfRangeException("Interval micros subtraction out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Interval micros subtraction out of range"));
 	}
 	return result;
 }
@@ -79,7 +82,7 @@ template <>
 int64_t SubtractOperator::Operation(timestamp_t left, timestamp_t right) {
 	int64_t result;
 	if (!TrySubtractOperator::Operation(left, right, result)) {
-		throw OutOfRangeException("Overflow in timestamp subtraction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Overflow in timestamp subtraction"));
 	}
 	return result;
 }
@@ -132,7 +135,8 @@ template <>
 hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left, hugeint_t right) {
 	hugeint_t result;
 	if (!TryDecimalSubtract::Operation(left, right, result)) {
-		throw OutOfRangeException("Overflow in subtract of DECIMAL(38) (%s - %s);", left.ToString(), right.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Overflow in subtract of DECIMAL(38) (", left.ToString(), " - ", right.ToString(), ");"));
 	}
 	return result;
 }
@@ -141,7 +145,7 @@ hugeint_t DecimalSubtractOverflowCheck::Operation(hugeint_t left, hugeint_t righ
 // subtract time operator
 //===--------------------------------------------------------------------===//
 [[noreturn, gnu::noinline]] static void ThrowIntervalMicrosRange() {
-	throw OutOfRangeException("Interval micros value out of range");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval micros value out of range"));
 }
 
 template <>

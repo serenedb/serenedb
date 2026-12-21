@@ -281,7 +281,8 @@ struct FromHexOperator {
 		auto size = input.GetSize();
 
 		if (size > NumericLimits<uint32_t>::Maximum()) {
-			throw InvalidInputException("Hexadecimal input length larger than 2^32 are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("Hexadecimal input length larger than 2^32 are not supported"));
 		}
 
 		D_ASSERT(size <= NumericLimits<uint32_t>::Maximum());
@@ -318,7 +319,8 @@ struct FromBinaryOperator {
 		auto size = input.GetSize();
 
 		if (size > NumericLimits<uint32_t>::Maximum()) {
-			throw InvalidInputException("Binary input length larger than 2^32 are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("Binary input length larger than 2^32 are not supported"));
 		}
 
 		D_ASSERT(size <= NumericLimits<uint32_t>::Maximum());

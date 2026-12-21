@@ -151,7 +151,7 @@ public:
 		if (child_result) {
 			awaiting_child = false;
 			if (!child_state) {
-				throw InternalException("Choice matcher child state is missing");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Choice matcher child state is missing"));
 			}
 			if (child_result->IsSuccess()) {
 				state.token_iterator.SetPosition(child_state->token_iterator);

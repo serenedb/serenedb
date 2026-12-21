@@ -57,16 +57,19 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterStatement(PEG
 	auto &column_entry = add_column.new_column;
 	const auto follow_ups = add_column.add_column_constraints;
 	if (follow_ups.explicit_null && (follow_ups.add_not_null || follow_ups.add_primary_key)) {
-		throw ParserException("conflicting NULL/NOT NULL declarations for column \"%s\" of table \"%s\"",
-		                      column_entry.GetName().GetIdentifierName(),
-		                      add_column.GetQualifiedName().Name().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("conflicting NULL/NOT NULL declarations for column \"",
+		                        column_entry.GetName().GetIdentifierName(), "\" of table \"",
+		                        add_column.GetQualifiedName().Name().GetIdentifierName(), "\""));
 	}
 	std::unique_ptr<SQLStatement> serial_sequence;
 	if (follow_ups.serial) {
 		auto &table = add_column.GetQualifiedName();
 		if (column_entry.HasDefaultValue()) {
-			throw ParserException("multiple default values specified for column \"%s\" of table \"%s\"",
-			                      column_entry.GetName().GetIdentifierName(), table.Name().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("multiple default values specified for column \"",
+			                        column_entry.GetName().GetIdentifierName(), "\" of table \"",
+			                        table.Name().GetIdentifierName(), "\""));
 		}
 		auto sequence_name = table.WithName(Identifier(
 		    absl::StrCat(table.Name().GetIdentifierName(), "_", column_entry.GetName().GetIdentifierName(), "_seq")));
@@ -92,13 +95,16 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAlterStatement(PEG
 
 	if (add_column.if_column_not_exists && !follow_ups.serial) {
 		if (follow_ups.add_not_null) {
-			throw NotImplementedException("Adding a NOT NULL column with IF NOT EXISTS is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Adding a NOT NULL column with IF NOT EXISTS is not supported"));
 		}
 		if (follow_ups.add_unique) {
-			throw NotImplementedException("Adding a UNIQUE column with IF NOT EXISTS is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Adding a UNIQUE column with IF NOT EXISTS is not supported"));
 		}
 		if (follow_ups.add_primary_key) {
-			throw NotImplementedException("Adding a PRIMARY KEY column with IF NOT EXISTS is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Adding a PRIMARY KEY column with IF NOT EXISTS is not supported"));
 		}
 		// IF NOT EXISTS is not supported by the multi-statement rewrite - keep the plain ALTER
 		return std::move(result);
@@ -139,7 +145,8 @@ PEGTransformerFactory::TransformAlterTableStmt(PEGTransformer &transformer, cons
                                                const bool &has_result, std::unique_ptr<BaseTableRef> base_table_name,
                                                std::vector<std::unique_ptr<AlterTableInfo>> alter_table_options) {
 	if (alter_table_options.size() > 1) {
-		throw ParserException("Only one ALTER command per statement is supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Only one ALTER command per statement is supported"));
 	}
 	auto result = std::move(alter_table_options[0]);
 	result->if_not_found = if_exists ? OnEntryNotFound::RETURN_NULL : OnEntryNotFound::THROW_EXCEPTION;
@@ -196,7 +203,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainDropDefault(PEG
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainSetNotNull(PEGTransformer &transformer) {
-	throw NotImplementedException("ALTER DOMAIN ... SET NOT NULL is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ALTER DOMAIN ... SET NOT NULL is not supported"));
 }
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainDropNotNull(PEGTransformer &transformer) {
@@ -224,7 +231,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformDomainRenameConstrain
 
 std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformValidateConstraint(PEGTransformer &transformer,
                                                                          const Identifier &constraint_name) {
-	throw NotImplementedException("ALTER DOMAIN ... VALIDATE CONSTRAINT is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ALTER DOMAIN ... VALIDATE CONSTRAINT is not supported"));
 }
 
 bool PEGTransformerFactory::TransformNotValid(PEGTransformer &transformer) {
@@ -274,7 +282,7 @@ PEGTransformerFactory::TransformAlterDatabaseOptionsStmt(PEGTransformer &transfo
 		const bool limit = option.first == "connection_limit";
 		auto &set = limit ? result->set_connection_limit : result->set_allow_connections;
 		if (set) {
-			throw ParserException("conflicting or redundant options");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("conflicting or redundant options"));
 		}
 		set = true;
 		if (limit) {
@@ -318,7 +326,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterSchemaStmt(PEGTr
 		return std::make_unique<RenameSchemaInfo>(data, rename.new_table_name);
 	}
 	default:
-		throw NotImplementedException("Altering schemas is not yet supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Altering schemas is not yet supported"));
 	}
 }
 
@@ -377,7 +385,7 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterIndexStmt(PEGTra
 		return std::make_unique<RenameIndexInfo>(data,
 		                                                  alter_index_alter->Cast<RenameTableInfo>().new_table_name);
 	default:
-		throw NotImplementedException("unsupported ALTER INDEX action");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("unsupported ALTER INDEX action"));
 	}
 }
 
@@ -437,14 +445,14 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSetSequenceOption(
 	for (auto &seq_option : alter_sequence_option) {
 		if (seq_option.first == "restart") {
 			if (restart_info) {
-				throw ParserException("conflicting or redundant options");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("conflicting or redundant options"));
 			}
 			auto restart = irs::utils::downCast<ValueSequenceOption>(std::move(seq_option.second));
 			restart_info = std::make_unique<RestartSequenceInfo>(
 			    AlterEntryData(), restart->value.IsNull() ? std::optional<int64_t>() : restart->value.GetValue<int64_t>());
 		} else if (seq_option.first == "owned") {
 			if (has_owned) {
-				throw ParserException("Owned by value should be passed at most once");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Owned by value should be passed at most once"));
 			}
 			has_owned = true;
 			auto owned_by = irs::utils::downCast<QualifiedSequenceOption>(std::move(seq_option.second));
@@ -460,11 +468,13 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformSetSequenceOption(
 			}
 			owned_info = std::move(ownership);
 		} else {
-			throw NotImplementedException("ALTER SEQUENCE option not yet supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ALTER SEQUENCE option not yet supported"));
 		}
 	}
 	if (owned_info && restart_info) {
-		throw NotImplementedException("ALTER SEQUENCE cannot combine OWNED BY and RESTART");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("ALTER SEQUENCE cannot combine OWNED BY and RESTART"));
 	}
 	if (owned_info) {
 		return owned_info;
@@ -483,20 +493,20 @@ PEGTransformerFactory::TransformSeqRestart(PEGTransformer &transformer,
 		auto func_expr = irs::utils::downCast<FunctionExpression>(std::move(expression));
 		if (func_expr->FunctionName() != "-" || func_expr->GetArguments().size() != 1 ||
 		    func_expr->GetArguments()[0].GetExpression().GetExpressionClass() != ExpressionClass::CONSTANT) {
-			throw ParserException("Expected constant expression.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected constant expression."));
 		}
 		auto &literal = func_expr->GetArguments()[0].GetExpression().Cast<ConstantExpression>().GetLiteral();
 		if (!literal.IsNumeric()) {
-			throw ParserException("Expected constant expression.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected constant expression."));
 		}
 		expression = ConstantExpression::FromLiteral(literal.Negate());
 	}
 	if (expression->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("Expected constant expression.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected constant expression."));
 	}
 	auto value = expression->Cast<ConstantExpression>().GetLiteral().ToValue();
 	if (value.IsNull()) {
-		throw ParserException("Expected constant expression.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected constant expression."));
 	}
 	return std::make_pair("restart", std::make_unique<ValueSequenceOption>(SequenceInfo::SEQ_START, std::move(value)));
 }
@@ -588,16 +598,20 @@ std::unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformAddColumn(PEGTra
 		                                  add_column_entry.add_column_constraints);
 	} else {
 		if (add_column_entry.add_column_constraints.add_not_null) {
-			throw NotImplementedException("Adding NOT NULL constraints to nested fields is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Adding NOT NULL constraints to nested fields is not supported"));
 		}
 		if (add_column_entry.add_column_constraints.add_unique) {
-			throw NotImplementedException("Adding UNIQUE constraints to nested fields is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Adding UNIQUE constraints to nested fields is not supported"));
 		}
 		if (add_column_entry.add_column_constraints.add_primary_key) {
-			throw NotImplementedException("Adding PRIMARY KEY constraints to nested fields is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Adding PRIMARY KEY constraints to nested fields is not supported"));
 		}
 		if (add_column_entry.compression_type != CompressionType::COMPRESSION_AUTO) {
-			throw NotImplementedException("Adding compression to nested fields is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Adding compression to nested fields is not supported"));
 		}
 		const auto parent_path =
 		    std::vector<Identifier>(add_column_entry.column_path.begin(), add_column_entry.column_path.end() - 1);
@@ -616,10 +630,12 @@ AddColumnEntry PEGTransformerFactory::TransformAddColumnEntry(
 	bool has_generated = generated_column && generated_column->expr != nullptr;
 	// TODO(Dtenwolde) this checking logic should be moved to the binder
 	if (!has_type && !has_generated) {
-		throw ParserException("Column definition requires a type or generated expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Column definition requires a type or generated expression"));
 	}
 	if (has_generated) {
-		throw ParserException("Adding generated columns after table creation is not supported yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Adding generated columns after table creation is not supported yet"));
 	}
 	if (type) {
 		new_column.type = *type;
@@ -627,13 +643,14 @@ AddColumnEntry PEGTransformerFactory::TransformAddColumnEntry(
 	if (column_constraint) {
 		for (auto &constraint : *column_constraint) {
 			if (!constraint.constraint_type_info.name.empty()) {
-				throw ParserException("Named constraints on a column added by ALTER TABLE are not supported yet");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Named constraints on a column added by ALTER TABLE are not supported yet"));
 			}
 			auto constraint_type =
 			    constraint.constraint ? constraint.constraint->type : constraint.constraint_type_info.type;
 			if (constraint.constraint_name == "DefaultValue") {
 				if (new_column.default_value) {
-					throw ParserException("Cannot define a default value twice");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Cannot define a default value twice"));
 				}
 				new_column.default_value = std::move(constraint.expression);
 			} else if (constraint_type == ConstraintType::NOT_NULL) {
@@ -648,17 +665,22 @@ AddColumnEntry PEGTransformerFactory::TransformAddColumnEntry(
 					new_column.add_column_constraints.add_unique = true;
 				}
 			} else if (constraint_type == ConstraintType::UNIQUE) {
-				throw ParserException("Adding columns with deferrable %s constraints is not supported yet",
-				                      constraint.constraint_type_info.is_primary_key ? "PRIMARY KEY" : "UNIQUE");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Adding columns with deferrable ",
+				                        constraint.constraint_type_info.is_primary_key ? "PRIMARY KEY" : "UNIQUE",
+				                        " constraints is not supported yet"));
 			} else if (constraint_type == ConstraintType::CHECK) {
-				throw ParserException("Adding columns with CHECK constraints is not supported yet");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Adding columns with CHECK constraints is not supported yet"));
 			} else if (constraint_type == ConstraintType::FOREIGN_KEY) {
-				throw ParserException("Adding columns with FOREIGN KEY constraints is not supported yet");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Adding columns with FOREIGN KEY constraints is not supported yet"));
 			} else if (constraint.constraint_name == "ColumnCompression") {
 				new_column.compression_type = constraint.compression_type;
 				new_column.compression_level = constraint.compression_level;
 				if (new_column.compression_type == CompressionType::COMPRESSION_AUTO) {
-					throw ParserException("Unrecognized option for column compression");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+					                ERR_MSG("Unrecognized option for column compression"));
 				}
 			} else if (constraint.constraint_name == "ColumnCollation") {
 				new_column.type = ApplyColumnCollation(new_column.type, std::move(constraint.expression));
@@ -707,7 +729,8 @@ PEGTransformerFactory::TransformAlterColumn(PEGTransformer &transformer, const b
 		return std::move(set_not_null);
 	} else if (alter_column_entry->alter_table_type == AlterTableType::SET_COLUMN_COMPRESSION) {
 		if (nested_column_name->ColumnNames().size() != 1) {
-			throw ParserException("SET COMPRESSION is not supported on a struct field");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("SET COMPRESSION is not supported on a struct field"));
 		}
 		auto set_compression = irs::utils::downCast<SetColumnCompressionInfo>(std::move(alter_column_entry));
 		set_compression->column_name = nested_column_name->ColumnNames()[0];
@@ -717,7 +740,7 @@ PEGTransformerFactory::TransformAlterColumn(PEGTransformer &transformer, const b
 		change_column_type->column_path = column_path;
 		return std::move(change_column_type);
 	} else {
-		throw NotImplementedException("Unrecognized type for alter column encountered");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized type for alter column encountered"));
 	}
 }
 
@@ -738,7 +761,8 @@ std::unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformAlterType(
     PEGTransformer &transformer, const bool &has_result, const std::optional<LogicalType> &type,
     std::optional<ColumnConstraintEntry> column_collation, std::optional<std::unique_ptr<ParsedExpression>> using_expression) {
 	if (!type && !using_expression) {
-		throw ParserException("Omitting the type is only possible in combination with USING");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Omitting the type is only possible in combination with USING"));
 	}
 	auto alter_type = type ? *type : LogicalType::UNKNOWN;
 	if (column_collation) {
@@ -824,7 +848,7 @@ std::unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformResetSortedBy(PE
 
 std::unique_ptr<AlterTableInfo> PEGTransformerFactory::TransformSetTablespace(PEGTransformer &transformer,
                                                                          const Identifier &col_id) {
-	throw NotImplementedException("SET TABLESPACE is not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("SET TABLESPACE is not supported"));
 }
 
 std::unique_ptr<AlterTableInfo>
@@ -843,11 +867,13 @@ PEGTransformerFactory::TransformResetOptions(PEGTransformer &transformer,
 			continue;
 		}
 		if (opt.second->GetExpressionClass() != ExpressionClass::CONSTANT) {
-			throw ParserException("Reset option \"%s\" cannot set any value. Did you mean to use SET?", opt.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Reset option \"", opt.first, "\" cannot set any value. Did you mean to use SET?"));
 		}
 		auto &const_expr = opt.second->Cast<ConstantExpression>();
 		if (!const_expr.GetLiteral().IsNull()) {
-			throw ParserException("Reset option \"%s\" cannot set any value. Did you mean to use SET?", opt.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Reset option \"", opt.first, "\" cannot set any value. Did you mean to use SET?"));
 		}
 		option_names.insert(Identifier(opt.first));
 	}

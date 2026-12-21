@@ -43,7 +43,7 @@ std::unique_ptr<Expression> OrderBinder::CreateProjectionReference(ParsedExpress
 
 std::unique_ptr<Expression> OrderBinder::CreateExtraReference(std::unique_ptr<ParsedExpression> expr) {
 	if (!extra_list) {
-		throw InternalException("CreateExtraReference called without extra_list");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CreateExtraReference called without extra_list"));
 	}
 	bind_state.projection_map[*expr] = extra_list->size();
 	auto result = CreateProjectionReference(*expr, extra_list->size());
@@ -64,10 +64,11 @@ optional_idx OrderBinder::TryGetProjectionReference(ParsedExpression &expr) cons
 			auto order_by_non_integer_literal =
 			    Settings::Get<OrderByNonIntegerLiteralSetting>(binders[0].get().context);
 			if (!order_by_non_integer_literal) {
-				throw BinderException(expr,
-				                      "%s non-integer literal has no effect.\n* SET "
-				                      "order_by_non_integer_literal=true to allow this behavior.",
-				                      query_component);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG(query_component,
+				                        " non-integer literal has no effect.\n* SET order_by_non_integer_literal=true to "
+				                        "allow this behavior."),
+				                CURSOR_POS(expr.GetQueryLocation()));
 			}
 			break;
 		}
@@ -160,7 +161,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(std::unique_ptr<ParsedExpression> 
 		break;
 	}
 	case ExpressionClass::PARAMETER: {
-		throw ParameterNotAllowedException("Parameter not supported in %s clause", query_component);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Parameter not supported in ", query_component, " clause"));
 	}
 	case ExpressionClass::COLLATE: {
 		auto &collation = expr->Cast<CollateExpression>();
@@ -185,7 +186,7 @@ std::unique_ptr<Expression> OrderBinder::Bind(std::unique_ptr<ParsedExpression> 
 	auto entry = bind_state.projection_map.find(*expr);
 	if (entry != bind_state.projection_map.end()) {
 		if (entry->second == DConstants::INVALID_INDEX) {
-			throw BinderException("Ambiguous reference to column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN), ERR_MSG("Ambiguous reference to column"));
 		}
 		// there is a matching entry in the projection list
 		// just point to that entry

@@ -243,42 +243,42 @@ int64_t DateSub::HoursOperator::Operation(date_t startdate, date_t enddate) {
 // TIME specialisations
 template <>
 int64_t DateSub::YearOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"year\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"year\" not recognized"));
 }
 
 template <>
 int64_t DateSub::MonthOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"month\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"month\" not recognized"));
 }
 
 template <>
 int64_t DateSub::DayOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"day\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"day\" not recognized"));
 }
 
 template <>
 int64_t DateSub::DecadeOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"decade\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"decade\" not recognized"));
 }
 
 template <>
 int64_t DateSub::CenturyOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"century\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"century\" not recognized"));
 }
 
 template <>
 int64_t DateSub::MilleniumOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"millennium\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"millennium\" not recognized"));
 }
 
 template <>
 int64_t DateSub::QuarterOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"quarter\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"quarter\" not recognized"));
 }
 
 template <>
 int64_t DateSub::WeekOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"week\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"week\" not recognized"));
 }
 
 template <>
@@ -343,7 +343,7 @@ int64_t SubtractDateParts(DatePartSpecifier type, TA startdate, TB enddate) {
 	case DatePartSpecifier::HOUR:
 		return DateSub::HoursOperator::template Operation<TA, TB, TR>(startdate, enddate);
 	default:
-		throw NotImplementedException("Specifier type not implemented for DATESUB");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Specifier type not implemented for DATESUB"));
 	}
 }
 
@@ -408,7 +408,7 @@ void DateSubBinaryExecutor(DatePartSpecifier type, const Vector &left, const Vec
 		DateSub::BinaryExecute<TA, TB, TR, DateSub::HoursOperator>(left, right, result);
 		break;
 	default:
-		throw NotImplementedException("Specifier type not implemented for DATESUB");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Specifier type not implemented for DATESUB"));
 	}
 }
 
@@ -422,7 +422,7 @@ void DateSubFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	if (part_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 		// Common case of constant part.
 		if (ConstantVector::IsNull(part_arg)) {
-			throw InternalException("DateSub called with constant NULL part");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DateSub called with constant NULL part"));
 		}
 		const auto type = GetDatePartSpecifier(ConstantVector::GetData<string_t>(part_arg)->GetString());
 		DateSubBinaryExecutor<T, T, int64_t>(type, start_arg, end_arg, result);

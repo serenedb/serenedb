@@ -142,7 +142,7 @@ SinkResultType IcebergDelete::Sink(ExecutionContext &context, DataChunk &chunk, 
 		auto row_idx = row_data.sel->get_index(i);
 		auto file_name_idx = file_name_vdata.sel->get_index(i);
 		if (!file_name_vdata.validity.RowIsValid(file_name_idx)) {
-			throw InternalException("Filename cannot be NULL!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Filename cannot be NULL!"));
 		}
 		auto file_name_data = UnifiedVectorFormat::GetData<string_t>(file_name_vdata);
 		const auto file_name = file_name_data[file_name_idx].AsView();
@@ -321,7 +321,7 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 	bool write_deletion_vector = table.table_info.table_metadata.iceberg_version >= 3;
 
 	if (!multi_file_list) {
-		throw InternalException("IcebergDelete multi_file_list is NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergDelete multi_file_list is NULL"));
 	}
 
 	absl::MutexLock guard(global_state.lock);
@@ -335,8 +335,9 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 			sorted_deletes.insert(row_idx);
 		}
 		if (sorted_deletes.size() != deleted_rows.size()) {
-			throw NotImplementedException("The same row was updated multiple times - this is not (yet) supported in "
-			                              "Iceberg. Eliminate duplicate matches prior to running the UPDATE");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("The same row was updated multiple times - this is not (yet) supported in "
+			                        "Iceberg. Eliminate duplicate matches prior to running the UPDATE"));
 		}
 		if (write_deletion_vector) {
 			//! Addd the existing delete we're replacing
@@ -362,7 +363,7 @@ void IcebergDelete::FlushDeletes(IcebergTransaction &transaction, ClientContext 
 		auto sep = fs.PathSeparator(filename);
 		auto last_sep = filename.rfind(sep);
 		if (last_sep == std::string::npos) {
-			throw InvalidConfigurationException("Cannot create valid file path for delete file");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("Cannot create valid file path for delete file"));
 		}
 		delete_file.file_name = fs.JoinPath(std::string_view {filename}.substr(0, last_sep), delete_filename);
 
@@ -533,7 +534,8 @@ PhysicalOperator &IcebergCatalog::PlanDelete(ClientContext &context, PhysicalPla
 PhysicalOperator &IcebergCatalog::PlanDeleteOperation(ClientContext &context, PhysicalPlanGenerator &planner,
                                                       LogicalDelete &op, PhysicalOperator &plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not yet supported for deletion from Iceberg table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not yet supported for deletion from Iceberg table"));
 	}
 	auto &table_entry = op.table.Cast<IcebergTableSchemaVersion>();
 	table_entry.PrepareIcebergScanFromEntry(context);
@@ -548,7 +550,8 @@ PhysicalOperator &IcebergCatalog::PlanDeleteOperation(ClientContext &context, Ph
 	auto &metadata = updated_table_entry.table_info.table_metadata;
 	auto iceberg_version = metadata.iceberg_version;
 	if (iceberg_version < 2) {
-		throw NotImplementedException("Delete from Iceberg V%d tables", metadata.iceberg_version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Delete from Iceberg V", metadata.iceberg_version, " tables"));
 	}
 
 	std::vector<idx_t> row_id_indexes;

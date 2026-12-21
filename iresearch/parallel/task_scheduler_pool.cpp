@@ -10,7 +10,6 @@
 #include "lightweightsemaphore.h"
 
 #include <functional>
-#include <stdexcept>
 #include <type_traits>
 
 #if defined(_WIN32)
@@ -44,7 +43,7 @@ struct TaskSchedulerThread {
 		const int rc = pthread_create(&handle, &attr, &Trampoline, boxed_entry.get());
 		pthread_attr_destroy(&attr);
 		if (rc != 0) {
-			throw std::runtime_error("could not create task scheduler thread");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_RESOURCES), ERR_MSG("could not create task scheduler thread"));
 		}
 		boxed_entry.release(); // ownership passes to the running thread
 	}

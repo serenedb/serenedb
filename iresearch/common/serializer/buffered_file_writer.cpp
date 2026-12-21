@@ -48,7 +48,7 @@ void BufferedFileWriter::ChecksumWindow() {
 void BufferedFileWriter::Overflow(const_data_ptr_t source, idx_t write_size) {
 	D_ASSERT(write_size > WindowRoom());
 	if (!writer) {
-		throw InternalException("Cannot write to the closed file \"%s\"", path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot write to the closed file \"", path, "\""));
 	}
 	const auto fill = [&] {
 		const auto chunk = MinValue(write_size, WindowRoom());

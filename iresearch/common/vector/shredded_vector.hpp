@@ -51,7 +51,8 @@ struct ShreddedVector {
 		D_ASSERT(vector.GetVectorType() == VectorType::SHREDDED_VECTOR);
 #else
 		if (vector.GetVectorType() != VectorType::SHREDDED_VECTOR) {
-			throw InternalException("Operation requires a shredded vector but a non-shredded vector was encountered");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Operation requires a shredded vector but a non-shredded vector was encountered"));
 		}
 #endif
 	}

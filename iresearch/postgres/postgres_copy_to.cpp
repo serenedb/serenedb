@@ -34,7 +34,8 @@ void PostgresCopyState::Initialize(ClientContext &context) {
 	auto replacement_str = StringValue::Get(replacement_value);
 	for (const auto c : replacement_str) {
 		if (c == '\0') {
-			throw InternalException("NULL byte replacement string cannot contain NULL values");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("NULL byte replacement string cannot contain NULL values"));
 		}
 	}
 	has_null_byte_replacement = true;
@@ -53,7 +54,7 @@ void PostgresConnection::BeginCopyTo(ClientContext &context, PostgresCopyState &
 		case PostgresCopyFormat::TEXT:
 			return "TEXT)";
 		default:
-			throw InternalException("Unsupported type for postgres copy format");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for postgres copy format"));
 		}
 	}();
 	const auto query = absl::StrCat(
@@ -98,9 +99,10 @@ void ReplaceNullBytes(const PostgresCopyState &state, Vector &vector, idx_t coun
 				continue;
 			}
 			if (!state.has_null_byte_replacement) {
-				throw InvalidInputException("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not "
-				                            "support NULL-bytes in VARCHAR values.\n* SET pg_null_byte_replacement='' "
-				                            "to remove NULL bytes or replace them with another character");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+				                ERR_MSG("Attempting to write a VARCHAR value with a NULL-byte. Postgres does not "
+				                        "support NULL-bytes in VARCHAR values.\n* SET pg_null_byte_replacement='' "
+				                        "to remove NULL bytes or replace them with another character"));
 			}
 			std::string replaced;
 			for (const auto c : text) {

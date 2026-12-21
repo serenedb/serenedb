@@ -7,7 +7,6 @@
 #include "iresearch/common/enums/file_compression_type.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/message_buffer.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 
@@ -262,7 +261,7 @@ bool BlockDecompressor::Decompress(BlockCodec codec, const_data_ptr_t src, idx_t
 	case BlockCodec::BROTLI:
 		return Stream(codec, src, src_size, out, error);
 	}
-	throw InternalException("Unknown block codec");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown block codec"));
 }
 
 bool BlockDecompressor::Stream(BlockCodec codec, const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
@@ -343,7 +342,8 @@ bool BlockDecompressor::Zstd(const_data_ptr_t src, idx_t src_size, Output &out, 
 
 bool BlockDecompressor::Lz4(const_data_ptr_t src, idx_t src_size, Output &out, std::string &error) {
 	if (!out.Fixed()) {
-		throw InternalException("An LZ4 block decompresses only into a buffer of its known size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("An LZ4 block decompresses only into a buffer of its known size"));
 	}
 	if (src_size > NumericLimits<int32_t>::Maximum() || out.Room() > NumericLimits<int32_t>::Maximum()) {
 		error = "the block is larger than LZ4 supports";
@@ -403,8 +403,9 @@ std::optional<BlockCodec> ParseBlockCodecOption(const std::string &value, std::i
 			}
 		}
 	}
-	throw BinderException("Unsupported COMPRESSION '%s' for %s, expected one of: %s", value, format,
-	                      absl::StrJoin(names, ", "));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unsupported COMPRESSION '", value, "' for ", format,
+	                        ", expected one of: ", absl::StrJoin(names, ", ")));
 }
 
 int ParseBlockLevelOption(std::optional<BlockCodec> codec, std::optional<int64_t> level) {
@@ -412,8 +413,9 @@ int ParseBlockLevelOption(std::optional<BlockCodec> codec, std::optional<int64_t
 		return BlockCompressor::DEFAULT_LEVEL;
 	}
 	if (!codec || !BlockCompressor::TakesLevel(*codec)) {
-		throw BinderException(
-		    "COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("COMPRESSION_LEVEL is only supported for the deflate, gzip, zstd, lz4 and brotli compressions"));
 	}
 	return BlockCompressor::CheckLevel(*codec, level);
 }
@@ -429,11 +431,12 @@ int BlockCompressor::CheckLevel(BlockCodec codec, std::optional<int64_t> level) 
 	}
 	LevelRange range;
 	if (!TryGetLevelRange(codec, range)) {
-		throw InternalException("This block codec takes no compression level");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("This block codec takes no compression level"));
 	}
 	if (*level < range.minimum || *level > range.maximum) {
-		throw InvalidInputException("Compression level for %s must be between %d and %d", range.codec, range.minimum,
-		                            range.maximum);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Compression level for ", range.codec, " must be between ", range.minimum, " and ",
+		                        range.maximum));
 	}
 	return static_cast<int>(*level);
 }
@@ -445,7 +448,8 @@ std::unique_ptr<z_stream> CreateDeflater(BlockCodec codec, int level) {
 	memset(stream.get(), 0, sizeof(z_stream));
 	if (deflateInit2(stream.get(), level == BlockCompressor::DEFAULT_LEVEL ? Z_DEFAULT_COMPRESSION : level, Z_DEFLATED,
 	                 ZlibWindowBits(codec), DEFLATE_MEMORY_LEVEL, Z_DEFAULT_STRATEGY) != Z_OK) {
-		throw InvalidInputException("Failed to initialize the zlib encoder at level %d", level);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Failed to initialize the zlib encoder at level ", level));
 	}
 	return stream;
 }
@@ -518,7 +522,8 @@ idx_t BlockCompressor::MaxCompressedSize(idx_t size) {
 		return duckdb_zstd::ZSTD_compressBound(size);
 	case BlockCodec::LZ4:
 		if (size > LZ4_MAX_INPUT_SIZE) {
-			throw InvalidInputException("A block of %llu bytes is larger than LZ4 compresses", size);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("A block of ", size, " bytes is larger than LZ4 compresses"));
 		}
 		return NumericCast<idx_t>(duckdb_lz4::LZ4_compressBound(NumericCast<int>(size)));
 	case BlockCodec::LZ4_FRAME: {
@@ -528,14 +533,15 @@ idx_t BlockCompressor::MaxCompressedSize(idx_t size) {
 	case BlockCodec::BROTLI: {
 		const auto bound = duckdb_brotli::BrotliEncoderMaxCompressedSize(size);
 		if (bound == 0 && size > 0) {
-			throw InvalidInputException("A block of %llu bytes is larger than Brotli compresses", size);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("A block of ", size, " bytes is larger than Brotli compresses"));
 		}
 		return bound;
 	}
 	case BlockCodec::LZ4_HADOOP:
 		break;
 	}
-	throw InternalException("Unknown block codec");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown block codec"));
 }
 
 idx_t BlockCompressor::Compress(const_data_ptr_t src, idx_t size, data_ptr_t dst, idx_t capacity) {
@@ -548,7 +554,7 @@ idx_t BlockCompressor::Compress(std::span<const std::span<const data_t>> inputs,
 	if (codec == BlockCodec::DEFLATE || codec == BlockCodec::GZIP || codec == BlockCodec::ZLIB) {
 		auto &stream = Zlib();
 		if (deflateReset(&stream) != Z_OK) {
-			throw InternalException("Failed to reset the zlib encoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to reset the zlib encoder"));
 		}
 		const auto flush = finish ? Z_FINISH : Z_SYNC_FLUSH;
 		idx_t written = 0;
@@ -561,17 +567,18 @@ idx_t BlockCompressor::Compress(std::span<const std::span<const data_t>> inputs,
 		return written;
 	}
 	if (!finish) {
-		throw InternalException("Only a deflate block can end without finishing its stream");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Only a deflate block can end without finishing its stream"));
 	}
 	if (inputs.size() <= 1) {
 		const auto written = TryCompressOne(inputs.empty() ? std::span<const data_t>() : inputs[0], dst, capacity);
 		if (written == 0) {
-			throw InternalException("A block exceeds its compressed size bound");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("A block exceeds its compressed size bound"));
 		}
 		return written;
 	}
 	if (codec != BlockCodec::ZSTD) {
-		throw InternalException("This block codec compresses one input at a time");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("This block codec compresses one input at a time"));
 	}
 	idx_t total = 0;
 	for (auto &input : inputs) {
@@ -586,14 +593,14 @@ idx_t BlockCompressor::Compress(std::span<const std::span<const data_t>> inputs,
 		while (true) {
 			const auto remaining = duckdb_zstd::ZSTD_compressStream2(zstd, &output, &input, mode);
 			if (duckdb_zstd::ZSTD_isError(remaining)) {
-				throw InternalException("Failed to compress a zstd block: %s",
-				                        duckdb_zstd::ZSTD_getErrorName(remaining));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Failed to compress a zstd block: ", duckdb_zstd::ZSTD_getErrorName(remaining)));
 			}
 			if (mode == duckdb_zstd::ZSTD_e_end ? remaining == 0 : input.pos == input.size) {
 				break;
 			}
 			if (output.pos == output.size) {
-				throw InternalException("A zstd block exceeds its compressed size bound");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("A zstd block exceeds its compressed size bound"));
 			}
 		}
 	}
@@ -613,13 +620,13 @@ void BlockCompressor::Deflate(std::span<const data_t> input, int flush, data_ptr
 		do {
 			const auto room = StreamStep(capacity - written);
 			if (room == 0) {
-				throw InternalException("A deflate block exceeds its compressed size bound");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("A deflate block exceeds its compressed size bound"));
 			}
 			stream.next_out = dst + written;
 			stream.avail_out = room;
 			const auto result = deflate(&stream, last ? flush : Z_NO_FLUSH);
 			if (result != Z_OK && result != Z_BUF_ERROR && result != Z_STREAM_END) {
-				throw InternalException("Failed to compress a deflate block");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to compress a deflate block"));
 			}
 			written += room - stream.avail_out;
 		} while (stream.avail_in > 0 || stream.avail_out == 0);
@@ -659,7 +666,7 @@ idx_t BlockCompressor::Lz4Block(std::span<const data_t> input, data_ptr_t dst, i
 		                              : static_cast<void *>(duckdb_lz4::LZ4_initStream(lz4_state.get(), size));
 		if (!initialized) {
 			lz4_state.reset();
-			throw InternalException("Failed to initialize the LZ4 encoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to initialize the LZ4 encoder"));
 		}
 	}
 	const auto written =
@@ -686,13 +693,15 @@ idx_t BlockCompressor::TryCompressOne(std::span<const data_t> input, data_ptr_t 
 			if (duckdb_zstd::ZSTD_getErrorCode(written) == duckdb_zstd::ZSTD_error_dstSize_tooSmall) {
 				return 0;
 			}
-			throw InternalException("Failed to compress a zstd block: %s", duckdb_zstd::ZSTD_getErrorName(written));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to compress a zstd block: ", duckdb_zstd::ZSTD_getErrorName(written)));
 		}
 		return written;
 	}
 	case BlockCodec::LZ4:
 		if (input.size() > LZ4_MAX_INPUT_SIZE) {
-			throw InvalidInputException("A block of %llu bytes is larger than LZ4 compresses", input.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("A block of ", input.size(), " bytes is larger than LZ4 compresses"));
 		}
 		return Lz4Block(input, dst, capacity);
 	case BlockCodec::LZ4_FRAME: {
@@ -703,7 +712,8 @@ idx_t BlockCompressor::TryCompressOne(std::span<const data_t> input, data_ptr_t 
 			if (duckdb_lz4::LZ4F_getErrorCode(written) == duckdb_lz4::LZ4F_ERROR_dstMaxSize_tooSmall) {
 				return 0;
 			}
-			throw InternalException("Failed to compress an LZ4 frame: %s", duckdb_lz4::LZ4F_getErrorName(written));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to compress an LZ4 frame: ", duckdb_lz4::LZ4F_getErrorName(written)));
 		}
 		return written;
 	}
@@ -717,7 +727,7 @@ idx_t BlockCompressor::TryCompressOne(std::span<const data_t> input, data_ptr_t 
 		return length;
 	}
 	default:
-		throw InternalException("Unknown block codec");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown block codec"));
 	}
 }
 
@@ -759,7 +769,8 @@ const char *CodecName(BlockCodec codec) {
 
 size_t CheckLz4(size_t ret) {
 	if (duckdb_lz4::LZ4F_isError(ret)) {
-		throw InternalException("Failed to compress an LZ4 frame: %s", duckdb_lz4::LZ4F_getErrorName(ret));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Failed to compress an LZ4 frame: ", duckdb_lz4::LZ4F_getErrorName(ret)));
 	}
 	return ret;
 }
@@ -781,7 +792,7 @@ BlockStreamDecoder::BlockStreamDecoder(BlockCodec codec_p) : codec(codec_p) {
 		memset(zlib.get(), 0, sizeof(z_stream));
 		if (inflateInit2(zlib.get(), ZlibWindowBits(codec)) != Z_OK) {
 			zlib.reset();
-			throw InternalException("Failed to initialize the zlib decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to initialize the zlib decoder"));
 		}
 		break;
 	case BlockCodec::ZSTD:
@@ -803,7 +814,8 @@ BlockStreamDecoder::BlockStreamDecoder(BlockCodec codec_p) : codec(codec_p) {
 		}
 		break;
 	default:
-		throw InternalException("The %s codec has no stream decoder", CodecName(codec));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("The ", CodecName(codec), " codec has no stream decoder"));
 	}
 }
 
@@ -828,7 +840,7 @@ void BlockStreamDecoder::Reset() {
 	ended = false;
 	if (zlib) {
 		if (inflateReset2(zlib.get(), ZlibWindowBits(codec)) != Z_OK) {
-			throw InternalException("Failed to reset the zlib decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to reset the zlib decoder"));
 		}
 		if (!validate) {
 			inflateValidate(zlib.get(), 0);
@@ -878,7 +890,7 @@ bool BlockStreamDecoder::Inflate(const_data_ptr_t &in, idx_t &in_size, data_ptr_
 	if (codec == BlockCodec::ZLIB && !started && in_size != 0) {
 		started = true;
 		if (!IsZlibHeader(in, in_size) && inflateReset2(&stream, -MAX_WBITS) != Z_OK) {
-			throw InternalException("Failed to reset the zlib decoder");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to reset the zlib decoder"));
 		}
 	}
 	while (true) {
@@ -887,7 +899,7 @@ bool BlockStreamDecoder::Inflate(const_data_ptr_t &in, idx_t &in_size, data_ptr_
 				return true;
 			}
 			if (inflateReset(&stream) != Z_OK) {
-				throw InternalException("Failed to reset the zlib decoder");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to reset the zlib decoder"));
 			}
 			if (!validate) {
 				inflateValidate(&stream, 0);
@@ -1034,7 +1046,8 @@ BlockStreamEncoder::BlockStreamEncoder(BlockCodec codec_p, int level_p)
 	case BlockCodec::SNAPPY:
 		break;
 	default:
-		throw InternalException("The %s codec has no stream encoder", CodecName(codec));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("The ", CodecName(codec), " codec has no stream encoder"));
 	}
 }
 
@@ -1087,13 +1100,15 @@ void BlockStreamEncoder::Deflate(std::span<const data_t> input, bool finish, mes
 			stream.avail_out = StreamStep(STREAM_OUT_BLOCK);
 			ret = deflate(&stream, flush);
 			if (ret != Z_OK && ret != Z_STREAM_END && ret != Z_BUF_ERROR) {
-				throw InternalException("Failed to compress a %s stream: %s", CodecName(codec), zError(ret));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Failed to compress a ", CodecName(codec), " stream: ", zError(ret)));
 			}
 			return STREAM_OUT_BLOCK - stream.avail_out;
 		});
 	} while (ret != Z_BUF_ERROR && stream.avail_out == 0);
 	if (stream.avail_in != 0) {
-		throw InternalException("A %s stream did not consume its input", CodecName(codec));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("A ", CodecName(codec), " stream did not consume its input"));
 	}
 }
 
@@ -1106,8 +1121,8 @@ void BlockStreamEncoder::ZstdStream(std::span<const data_t> input, bool finish, 
 			duckdb_zstd::ZSTD_outBuffer output {dst, STREAM_OUT_BLOCK, 0};
 			remaining = duckdb_zstd::ZSTD_compressStream2(compressor.zstd, &output, &in, mode);
 			if (duckdb_zstd::ZSTD_isError(remaining)) {
-				throw InternalException("Failed to compress a zstd stream: %s",
-				                        duckdb_zstd::ZSTD_getErrorName(remaining));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Failed to compress a zstd stream: ", duckdb_zstd::ZSTD_getErrorName(remaining)));
 			}
 			return output.pos;
 		});
@@ -1124,7 +1139,7 @@ void BlockStreamEncoder::BrotliStream(std::span<const data_t> input, bool finish
 			uint8_t *next_out = dst;
 			if (!duckdb_brotli::BrotliEncoderCompressStream(brotli, operation, &available_in, &next_in, &available_out,
 			                                                &next_out, nullptr)) {
-				throw InternalException("Failed to compress a Brotli stream");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to compress a Brotli stream"));
 			}
 			return STREAM_OUT_BLOCK - available_out;
 		});

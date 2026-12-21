@@ -133,7 +133,7 @@ bool BoundComparisonExpression::TryBindComparison(ClientContext &context, const 
 			auto left_collation = StringType::GetCollation(left_type);
 			auto right_collation = StringType::GetCollation(right_type);
 			if (!left_collation.empty() && !right_collation.empty() && left_collation != right_collation) {
-				throw BinderException("Cannot combine types with different collation!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_COLLATION_MISMATCH), ERR_MSG("Cannot combine types with different collation!"));
 			}
 		}
 		break;
@@ -148,8 +148,9 @@ LogicalType BoundComparisonExpression::BindComparison(ClientContext &context, co
                                                       const LogicalType &right_type, ExpressionType comparison_type) {
 	LogicalType result_type;
 	if (!BoundComparisonExpression::TryBindComparison(context, left_type, right_type, result_type, comparison_type)) {
-		throw BinderException("Cannot mix values of type %s and %s - an explicit cast is required",
-		                      left_type.ToString(), right_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("Cannot mix values of type ", left_type.ToString(), " and ", right_type.ToString(),
+		                        " - an explicit cast is required"));
 	}
 	return result_type;
 }
@@ -178,9 +179,9 @@ bool ExpressionBinder::PrepareComparison(ExpressionType comparison_type, std::un
 	LogicalType input_type;
 	if (!BoundComparisonExpression::TryBindComparison(context, left_sql_type, right_sql_type, input_type,
 	                                                  comparison_type)) {
-		error = ErrorData(ExceptionType::BINDER,
-		                  absl::StrCat("Cannot compare values of type ", left_sql_type.ToString(), " and type ",
-		                               right_sql_type.ToString(), " - an explicit cast is required"));
+		error = ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                   ERR_MSG("Cannot compare values of type ", left_sql_type.ToString(), " and type ",
+		                           right_sql_type.ToString(), " - an explicit cast is required"));
 		return false;
 	}
 	// add casts (if necessary)
@@ -221,11 +222,11 @@ std::unique_ptr<Expression> CreateRowComparison(ExpressionBinder &binder, Expres
                                            std::vector<std::unique_ptr<Expression>> &left, std::vector<std::unique_ptr<Expression>> &right,
                                            ErrorData &error) {
 	if (left.size() != right.size()) {
-		error = ErrorData(ExceptionType::BINDER, "unequal number of entries in row expressions");
+		error = ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("unequal number of entries in row expressions"));
 		return nullptr;
 	}
 	if (left.empty()) {
-		error = ErrorData(ExceptionType::BINDER, "cannot compare rows of zero length");
+		error = ERROR_DATA(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("cannot compare rows of zero length"));
 		return nullptr;
 	}
 	for (idx_t i = 0; i < left.size(); i++) {

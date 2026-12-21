@@ -36,15 +36,18 @@ void ValidateRewriteSnapshot(const RewritePlan &plan, const IcebergTable &table_
 	auto snapshot = table_info.table_metadata.GetLatestSnapshot();
 	if (plan.starting_snapshot_id < 0) {
 		if (snapshot) {
-			throw CatalogException(
-			    "iceberg_rewrite_data_files: table snapshot changed after planning an empty rewrite during %s", phase);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+			                ERR_MSG("iceberg_rewrite_data_files: table snapshot changed after planning an empty "
+			                        "rewrite during ",
+			                        phase));
 		}
 		return;
 	}
 	if (!snapshot || !snapshot->snapshot_id || *snapshot->snapshot_id != plan.starting_snapshot_id) {
-		throw CatalogException("iceberg_rewrite_data_files: table snapshot changed between planning (%lld) and %s (%s)",
-		                       plan.starting_snapshot_id, phase,
-		                       snapshot && snapshot->snapshot_id ? absl::StrCat(*snapshot->snapshot_id) : "none");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+		                ERR_MSG("iceberg_rewrite_data_files: table snapshot changed between planning (",
+		                        plan.starting_snapshot_id, ") and ", phase, " (",
+		                        snapshot && snapshot->snapshot_id ? absl::StrCat(*snapshot->snapshot_id) : "none", ")"));
 	}
 }
 
@@ -64,7 +67,8 @@ void CommitRewrite(ClientContext &context, const RewritePlan &plan, RewriteExecu
 		return;
 	}
 	if (!plan.table_info) {
-		throw InternalException("iceberg_rewrite_data_files: rewrite plan has no table information");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("iceberg_rewrite_data_files: rewrite plan has no table information"));
 	}
 	auto &table_info = *plan.table_info;
 	ValidateRewriteSnapshot(plan, table_info, "commit");

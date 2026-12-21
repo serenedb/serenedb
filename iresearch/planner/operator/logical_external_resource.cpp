@@ -13,7 +13,7 @@ idx_t LogicalExternalResource::EstimateCardinality(ClientContext &context) {
 void LogicalExternalResource::ResolveTypes() {
 	if (data.operation == ExternalResourceOperation::SHOW) {
 		// SHOW is handled as a table-function scan, not this operator.
-		throw InternalException("LogicalExternalResource does not handle SHOW");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LogicalExternalResource does not handle SHOW"));
 	}
 	types = {LogicalType::BOOLEAN};
 }

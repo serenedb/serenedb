@@ -83,14 +83,15 @@ int64_t Micros(timestamp_ns_t ts) {
 
 void ValidateWidth(int64_t width) {
 	if (width <= 0) {
-		throw InvalidInputException("Bucket width must be positive");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Bucket width must be positive"));
 	}
 }
 
 int64_t Origin(int64_t bucket, int64_t width, int64_t anchor) {
 	int64_t result = 0;
 	if (!TryMultiplyOperator::Operation(bucket, width, result) || !TryAddOperator::Operation(result, anchor, result)) {
-		throw OutOfRangeException("Bucket %lld of width %lld is out of range", bucket, width);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Bucket ", bucket, " of width ", width, " is out of range"));
 	}
 	return result;
 }
@@ -113,7 +114,8 @@ template <>
 dtime_t Unbucket<dtime_t>(int64_t bucket, int64_t width, int64_t anchor) {
 	const auto micros = Origin(bucket, width, anchor);
 	if (micros < 0 || micros >= Interval::MICROS_PER_DAY) {
-		throw OutOfRangeException("Bucket %lld of width %lld is not a time of day", bucket, width);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Bucket ", bucket, " of width ", width, " is not a time of day"));
 	}
 	return dtime_t(micros);
 }
@@ -266,7 +268,8 @@ ScalarFunction FunctionFor(const ScalarFunctionSet &set, LogicalTypeId input) {
 	case LogicalTypeId::TIME:
 		return *set.functions[3];
 	default:
-		throw InternalException("No bucket function for input type %s", magic_enum::enum_name(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No bucket function for input type ", magic_enum::enum_name(input)));
 	}
 }
 
@@ -881,7 +884,7 @@ void DayOfWeekFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 void MonthNameFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	UnaryExecutor::Execute<int64_t, string_t>(args.data[0], result, args.size(), [&](int64_t month) {
 		if (month < 1 || month > 12) {
-			throw InvalidInputException("Month bucket %d outside 1..12", month);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Month bucket ", month, " outside 1..12"));
 		}
 		return Date::MONTH_NAMES[month - 1];
 	});
@@ -890,7 +893,7 @@ void MonthNameFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 void DayNameFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	UnaryExecutor::Execute<int64_t, string_t>(args.data[0], result, args.size(), [&](int64_t day) {
 		if (day < 0 || day > 6) {
-			throw InvalidInputException("Day bucket %d outside 0..6", day);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Day bucket ", day, " outside 0..6"));
 		}
 		return Date::DAY_NAMES[day];
 	});
@@ -942,7 +945,7 @@ namespace {
 
 void ValidateTimeOfDayWidth(int64_t width) {
 	if (width <= 0) {
-		throw InvalidInputException("Time of day bucket width must be positive");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Time of day bucket width must be positive"));
 	}
 }
 

@@ -102,7 +102,7 @@ struct KurtosisOperation {
 			target = (n - 1) * ((n + 1) * m4 / (m2 * m2) - 3 * (n - 1)) / ((n - 2) * (n - 3));
 		}
 		if (!Value::DoubleIsFinite(target)) {
-			throw OutOfRangeException("Kurtosis is out of range!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Kurtosis is out of range!"));
 		}
 	}
 

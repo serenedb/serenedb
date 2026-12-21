@@ -38,7 +38,8 @@ static void RunQuery(Connection &conn, const std::string &query, std::string_vie
 	auto res = conn.Query(query);
 	if (res->HasError()) {
 		if (err_msg.empty()) {
-			throw InvalidConfigurationException("Error generating RDS IAM token: %s", res->GetError());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+			                ERR_MSG("Error generating RDS IAM token: ", res->GetError()));
 		} else {
 			const auto error_type = magic_enum::enum_name(res->GetErrorType());
 			throw InvalidConfigurationException("Error generating RDS IAM token, type: %s, %s", error_type, err_msg);
@@ -50,7 +51,8 @@ static std::unique_ptr<SecretEntry> GetRdsSecret(SecretManager &secret_manager, 
 	auto transaction = CatalogTransaction::GetSystemCatalogTransaction(*conn.context);
 	auto secret_entry = secret_manager.GetSecretByName(transaction, name);
 	if (!secret_entry) {
-		throw InvalidConfigurationException("Specified RDS secret with name: \"%s\" not found", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("Specified RDS secret with name: \"", name, "\" not found"));
 	}
 	return secret_entry;
 }
@@ -86,8 +88,9 @@ std::string PostgresAws::GenerateRdsAuthToken(AttachedDatabase &attached_db,
 	std::string token = kv_secret.TryGetValue("session_token").ToString();
 
 	if (token.find("X-Amz-Algorithm") == std::string::npos) {
-		throw InvalidConfigurationException("Unable to generate RDS IAM token for secret with name: \"%s\"",
-		                                    token_config.rds_secret_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+		                ERR_MSG("Unable to generate RDS IAM token for secret with name: \"",
+		                        token_config.rds_secret_name, "\""));
 	}
 
 	return token;
@@ -117,8 +120,9 @@ PostgresAwsRdsTokenConfig PostgresAws::ExtractTokenConfigFromSecret(optional_ptr
 
 	std::string password = ExtractString(kv, "password");
 	if (!password.empty()) {
-		throw BinderException("Invalid AWS RDS IAM auth secret configuration: 'PASSWORD' parameters must not be "
-		                      "specified - generated IAM token will be used instead of the password");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Invalid AWS RDS IAM auth secret configuration: 'PASSWORD' parameters must not be "
+		                        "specified - generated IAM token will be used instead of the password"));
 	}
 
 	// Build the base connection string (without password)

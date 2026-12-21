@@ -69,7 +69,8 @@ static std::unique_ptr<FunctionData> SetIcebergSchemaPropertiesBind(ClientContex
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_schema = IcebergUtils::GetSchemaEntry(retriever, input_string, AclMode::Own);
 	if (!CheckEntryIsIcebergSchema(iceberg_schema)) {
-		throw InvalidInputException("Cannot call set_iceberg_schema_properties on non-iceberg schema");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Cannot call set_iceberg_schema_properties on non-iceberg schema"));
 	}
 	ret->iceberg_schema = iceberg_schema->Cast<IcebergSchemaEntry>();
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
@@ -103,7 +104,8 @@ static std::unique_ptr<FunctionData> RemoveIcebergSchemaPropertiesBind(ClientCon
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_schema = IcebergUtils::GetSchemaEntry(retriever, input_string, AclMode::Own);
 	if (!CheckEntryIsIcebergSchema(iceberg_schema)) {
-		throw InvalidInputException("Cannot call remove_iceberg_schema_properties on non-iceberg schema");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Cannot call remove_iceberg_schema_properties on non-iceberg schema"));
 	}
 	ret->iceberg_schema = iceberg_schema->Cast<IcebergSchemaEntry>();
 	// This mutates the catalog: declare the modification so the statement is treated as a write (e.g. so it
@@ -135,7 +137,8 @@ static std::unique_ptr<FunctionData> GetIcebergSchemaPropertiesBind(ClientContex
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_schema = IcebergUtils::GetSchemaEntry(retriever, input_string);
 	if (!CheckEntryIsIcebergSchema(iceberg_schema)) {
-		throw InvalidInputException("Cannot call get_iceberg_schema_properties on non-iceberg schema");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Cannot call get_iceberg_schema_properties on non-iceberg schema"));
 	}
 	ret->iceberg_schema = iceberg_schema->Cast<IcebergSchemaEntry>();
 

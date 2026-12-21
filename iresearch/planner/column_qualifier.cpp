@@ -11,8 +11,10 @@
 #include "iresearch/planner/expression_binder/having_binder.hpp"
 #include "iresearch/planner/planner_pass.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
+#include "iresearch/common/string_util.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/strings/str_join.h>
 
 namespace duckdb {
 

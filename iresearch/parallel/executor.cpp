@@ -125,7 +125,7 @@ static std::shared_ptr<Event> CreatePipelineScheduleEvent(const PipelineSchedule
 	case PipelineScheduleStageType::COMPLETE:
 		return std::make_shared<PipelineCompleteEvent>(stage.pipeline->executor, initial_schedule);
 	default:
-		throw InternalException("Unsupported pipeline schedule stage");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported pipeline schedule stage"));
 	}
 }
 
@@ -135,7 +135,7 @@ void Executor::ScheduleEventsInternal(ScheduleEventData &event_data) {
 
 	auto schedule = BuildPipelineSchedule(event_data.meta_pipelines);
 	if (schedule->HasCycle()) {
-		throw InternalException("Cyclic dependency in pipeline schedule");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cyclic dependency in pipeline schedule"));
 	}
 	events.reserve(schedule->stages.size());
 	for (auto &stage : schedule->stages) {
@@ -574,8 +574,9 @@ QueryResultState Executor::ExecuteTask(std::function<void()> on_reschedule_arg) 
 			} else if (result == TaskExecutionResult::TASK_ERROR) {
 				if (!HasError()) {
 					// This is very much unexpected, TASK_ERROR means this executor should have an Error
-					throw InternalException("A task executed within Executor::ExecuteTask, from own producer, returned "
-					                        "TASK_ERROR without setting error on the Executor");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("A task executed within Executor::ExecuteTask, from own producer, returned "
+					                        "TASK_ERROR without setting error on the Executor"));
 				}
 			}
 		}
@@ -646,7 +647,7 @@ QueryResultState Executor::FinishExecution() {
 	if (progress_verifier && !HasError()) {
 		auto progress_error = progress_verifier->Finalize(pipelines);
 		if (!progress_error.empty()) {
-			error_manager.PushError(ErrorData(ExceptionType::INVALID_INPUT, progress_error));
+			error_manager.PushError(ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(progress_error)));
 		}
 	}
 	pipelines.clear();

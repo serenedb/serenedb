@@ -6,7 +6,6 @@
 
 #include <cmath>
 #include <limits>
-#include <stdexcept>
 
 namespace duckdb {
 
@@ -27,7 +26,7 @@ struct Header {
 
 Header ReadHeader(BinaryReader &reader) {
 	if (reader.Read<uint8_t>() != 1) {
-		throw std::runtime_error("Only little-endian WKB is supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Only little-endian WKB is supported"));
 	}
 	const auto meta = reader.Read<uint32_t>();
 	const auto type = (meta & 0x0000FFFF) % 1000;
@@ -142,7 +141,7 @@ void ReadSingle(BinaryReader &reader, std::vector<BoostSingle> &out) {
 		ReadCollectionParts(reader, out);
 	} break;
 	default:
-		throw std::runtime_error("Unsupported geometry type in GEOMETRY blob");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported geometry type in GEOMETRY blob"));
 	}
 }
 

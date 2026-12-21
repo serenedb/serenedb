@@ -1,6 +1,6 @@
 #include "iresearch/transaction/meta_transaction.hpp"
 
-#include "iresearch/common/exception/transaction_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/database.hpp"
@@ -57,7 +57,7 @@ Transaction &Transaction::Get(ClientContext &context, AttachedDatabase &db) {
 static void VerifyAllTransactionsUnique(AttachedDatabase &db, std::vector<std::reference_wrapper<AttachedDatabase>> &all_transactions) {
 	for (auto &tx : all_transactions) {
 		if (RefersToSameObject(db, tx.get())) {
-			throw InternalException("Database is already present in all_transactions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Database is already present in all_transactions"));
 		}
 	}
 }
@@ -75,7 +75,7 @@ optional_ptr<Transaction> MetaTransaction::TryGetTransaction(AttachedDatabase &d
 
 Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 	if (ValidChecker::IsInvalidated(db)) {
-		throw IOException("%s", ValidChecker::InvalidatedMessage(db));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ValidChecker::InvalidatedMessage(db)));
 	}
 	{
 		absl::MutexLock guard(lock);
@@ -112,7 +112,8 @@ Transaction &MetaTransaction::GetTransaction(AttachedDatabase &db) {
 
 void MetaTransaction::SetReadOnly() {
 	if (modified_database) {
-		throw InternalException("Cannot set MetaTransaction to read only - modifications have already been made");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot set MetaTransaction to read only - modifications have already been made"));
 	}
 	this->is_read_only = true;
 }
@@ -135,20 +136,23 @@ ErrorData MetaTransaction::Commit() {
 		auto &db = all_transactions[i - 1].get();
 		auto entry = transactions.find(db);
 		if (entry == transactions.end()) {
-			throw InternalException("Could not find transaction corresponding to database in MetaTransaction");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Could not find transaction corresponding to database in MetaTransaction"));
 		}
 
 #ifdef DEBUG
 		auto already_committed = committed_tx.insert(db).second == false;
 		if (already_committed) {
-			throw InternalException("All databases inside all_transactions should be unique, invariant broken!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("All databases inside all_transactions should be unique, invariant broken!"));
 		}
 #endif
 
 		auto &transaction_manager = db.GetTransactionManager();
 		auto &transaction_ref = entry->second;
 		if (ValidChecker::IsInvalidated(db)) {
-			error.Merge(ErrorData(IOException("%s", ValidChecker::InvalidatedMessage(db))));
+			error.Merge(
+			    ErrorData(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ValidChecker::InvalidatedMessage(db)))));
 			continue;
 		}
 		if (transaction_ref.state != TransactionState::UNCOMMITTED) {
@@ -183,7 +187,8 @@ void MetaTransaction::Rollback() {
 		D_ASSERT(entry != transactions.end());
 		auto &transaction_ref = entry->second;
 		if (ValidChecker::IsInvalidated(db)) {
-			error.Merge(ErrorData(IOException("%s", ValidChecker::InvalidatedMessage(db))));
+			error.Merge(
+			    ErrorData(SQL_ERROR_DATA(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG(ValidChecker::InvalidatedMessage(db)))));
 			continue;
 		}
 		if (transaction_ref.state != TransactionState::UNCOMMITTED) {

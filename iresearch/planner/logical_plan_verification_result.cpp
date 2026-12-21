@@ -63,7 +63,7 @@ static uint8_t PathComponentOrder(LogicalPlanVerificationPathComponentType type)
 	case LogicalPlanVerificationPathComponentType::EXPRESSION_CHILD:
 		return 2;
 	}
-	throw InternalException("Unknown logical plan verification path component type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown logical plan verification path component type"));
 }
 
 bool LogicalPlanVerificationPath::operator<(const LogicalPlanVerificationPath &other) const {

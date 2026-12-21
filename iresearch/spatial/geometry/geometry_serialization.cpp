@@ -52,7 +52,7 @@ size_t Serde::GetRequiredSize(const sgl::geometry &geom) {
 			continue;
 		}
 		default: {
-			throw InvalidInputException("Cannot serialize geometry of type %d", static_cast<int>(part->get_type()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Cannot serialize geometry of type ", static_cast<int>(part->get_type())));
 		}
 		}
 
@@ -136,7 +136,7 @@ void Serde::Serialize(const sgl::geometry &geom, char *buffer, size_t buffer_siz
 			continue;
 		}
 		default: {
-			throw InvalidInputException("Cannot serialize geometry of type %d", static_cast<int>(part->get_type()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Cannot serialize geometry of type ", static_cast<int>(part->get_type())));
 		}
 		}
 
@@ -169,7 +169,8 @@ void Prepare<sgl::prepared_geometry>(sgl::prepared_geometry &type, ArenaAllocato
 template <class GEOM_TYPE = sgl::geometry>
 static void DeserializeInternal(GEOM_TYPE &result, ArenaAllocator &arena, const char *buffer, size_t buffer_size) {
 	if (buffer_size == 0) {
-		throw InvalidInputException("Unexpected end of binary data at position 0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+		                ERR_MSG("Unexpected end of binary data at position 0"));
 	}
 	BinaryReader reader(buffer, buffer_size);
 
@@ -181,7 +182,7 @@ static void DeserializeInternal(GEOM_TYPE &result, ArenaAllocator &arena, const 
 	while (true) {
 		const auto le = reader.Read<uint8_t>() == 1;
 		if (!le) {
-			throw InvalidInputException("Only little-endian WKB is supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("Only little-endian WKB is supported"));
 		}
 		const auto meta = reader.Read<uint32_t>();
 		const auto type = static_cast<sgl::geometry_type>((meta & 0x0000FFFF) % 1000);
@@ -234,7 +235,8 @@ static void DeserializeInternal(GEOM_TYPE &result, ArenaAllocator &arena, const 
 		case sgl::geometry_type::MULTI_POLYGON:
 		case sgl::geometry_type::GEOMETRY_COLLECTION: {
 			if (depth >= 32) {
-				throw InvalidInputException("Geometry is too deeply nested to deserialize");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+				                ERR_MSG("Geometry is too deeply nested to deserialize"));
 			}
 
 			const auto part_count = reader.Read<uint32_t>();
@@ -255,7 +257,8 @@ static void DeserializeInternal(GEOM_TYPE &result, ArenaAllocator &arena, const 
 			continue;
 		}
 		default: {
-			throw InvalidInputException("Cannot deserialize geometry of type %d", static_cast<int>(type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+			                ERR_MSG("Cannot deserialize geometry of type ", static_cast<int>(type)));
 		}
 		}
 

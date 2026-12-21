@@ -499,7 +499,7 @@ void PhysicalRangeJoin::SliceSortedPayload(DataChunk &chunk, GlobalSortedTable &
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("MergeJoinSimpleBlocks for %s", magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MergeJoinSimpleBlocks for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -523,7 +523,7 @@ idx_t PhysicalRangeJoin::SelectJoinTail(const ExpressionType &condition, const V
 	case ExpressionType::COMPARE_EQUAL:
 		return VectorOperations::Equals(left, right, sel, count, true_sel, nullptr);
 	default:
-		throw InternalException("Unsupported comparison type for PhysicalRangeJoin");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported comparison type for PhysicalRangeJoin"));
 	}
 
 	return count;

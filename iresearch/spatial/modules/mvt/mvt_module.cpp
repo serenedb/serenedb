@@ -86,16 +86,16 @@ struct ST_TileEnvelope {
 
 	static void validate_tile_zoom_argument(int32_t tile_zoom) {
 		if ((tile_zoom < 0) || (tile_zoom > 30)) {
-			throw InvalidInputException("ST_TileEnvelope: tile_zoom must be in the range [0,30]");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_TileEnvelope: tile_zoom must be in the range [0,30]"));
 		}
 	}
 
 	static void validate_tile_index_arguments(uint32_t zoom_extent, int32_t tile_x, int32_t tile_y) {
 		if ((tile_x < 0) || (static_cast<uint32_t>(tile_x) >= zoom_extent)) {
-			throw InvalidInputException("ST_TileEnvelope: tile_x is out of range for specified tile_zoom");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_TileEnvelope: tile_x is out of range for specified tile_zoom"));
 		}
 		if ((tile_y < 0) || (static_cast<uint32_t>(tile_y) >= zoom_extent)) {
-			throw InvalidInputException("ST_TileEnvelope: tile_y is out of range for specified tile_zoom");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_TileEnvelope: tile_y is out of range for specified tile_zoom"));
 		}
 	}
 
@@ -394,7 +394,7 @@ struct MVTLayer {
 				val_writer.AddBool(7, val.bool_value);
 				break;
 			default:
-				throw InternalException("ST_AsMVT: Unsupported MVT value type");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ST_AsMVT: Unsupported MVT value type"));
 			}
 		}
 
@@ -422,7 +422,7 @@ public:
 
 		const auto le = reader.Read<uint8_t>();
 		if (le != 1) {
-			throw InvalidInputException("ST_AsMVT: Unsupported geometry endian-ness");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION), ERR_MSG("ST_AsMVT: Unsupported geometry endian-ness"));
 		}
 		const auto meta = reader.Read<uint32_t>();
 		const auto type = static_cast<sgl::geometry_type>((meta & 0x0000FFFF) % 1000);
@@ -444,7 +444,7 @@ public:
 
 			if (std::isnan(x_double) && std::isnan(y_double)) {
 				// Empty point
-				throw InvalidInputException("ST_AsMVT: POINT geometry cant be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: POINT geometry cant be empty"));
 			}
 
 			const auto x = CastDouble(x_double);
@@ -461,7 +461,7 @@ public:
 			const auto vertex_count = reader.Read<uint32_t>();
 			if (vertex_count < 2) {
 				// Invalid linestring, skip
-				throw InvalidInputException("ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices"));
 			}
 			// Read the vertices
 			int32_t cursor_x = 0;
@@ -493,7 +493,7 @@ public:
 			const auto part_count = reader.Read<uint32_t>();
 			if (part_count == 0) {
 				// No parts, invalid
-				throw InvalidInputException("ST_AsMVT: POLYGON geometry cant be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: POLYGON geometry cant be empty"));
 			}
 
 			int32_t cursor_x = 0;
@@ -503,7 +503,7 @@ public:
 				const auto vertex_count = reader.Read<uint32_t>();
 				if (vertex_count < 3) {
 					// Invalid polygon, skip
-					throw InvalidInputException("ST_AsMVT: POLYGON ring cant contain less than 3 vertices");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: POLYGON ring cant contain less than 3 vertices"));
 				}
 
 				for (uint32_t vertex_idx = 0; vertex_idx < vertex_count; vertex_idx++) {
@@ -539,7 +539,7 @@ public:
 
 			const auto part_count = reader.Read<uint32_t>();
 			if (part_count == 0) {
-				throw InvalidInputException("ST_AsMVT: MULTI_POINT geometry cant be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: MULTI_POINT geometry cant be empty"));
 			}
 
 			int32_t cursor_x = 0;
@@ -558,7 +558,7 @@ public:
 
 				if (std::isnan(x_double) && std::isnan(y_double)) {
 					// Empty point
-					throw InvalidInputException("ST_AsMVT: POINT geometry cant be empty");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: POINT geometry cant be empty"));
 				}
 
 				const auto x = CastDouble(x_double);
@@ -578,7 +578,7 @@ public:
 			const auto part_count = reader.Read<uint32_t>();
 			if (part_count == 0) {
 				// No parts, invalid
-				throw InvalidInputException("ST_AsMVT: MULTI_LINESTRING geometry cant be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: MULTI_LINESTRING geometry cant be empty"));
 			}
 			int32_t cursor_x = 0;
 			int32_t cursor_y = 0;
@@ -589,7 +589,7 @@ public:
 
 				if (vertex_count < 2) {
 					// Invalid linestring, skip
-					throw InvalidInputException("ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: LINESTRING geometry cant contain less than 2 vertices"));
 				}
 
 				for (uint32_t vertex_idx = 0; vertex_idx < vertex_count; vertex_idx++) {
@@ -620,7 +620,7 @@ public:
 			const auto poly_count = reader.Read<uint32_t>();
 			if (poly_count == 0) {
 				// No parts, invalid
-				throw InvalidInputException("ST_AsMVT: MULTI_POLYGON geometry cant be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: MULTI_POLYGON geometry cant be empty"));
 			}
 
 			int32_t cursor_x = 0;
@@ -631,14 +631,14 @@ public:
 				const auto part_count = reader.Read<uint32_t>();
 				if (part_count == 0) {
 					// No parts, invalid
-					throw InvalidInputException("ST_AsMVT: POLYGON geometry cant be empty");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: POLYGON geometry cant be empty"));
 				}
 
 				for (uint32_t part_idx = 0; part_idx < part_count; part_idx++) {
 					const auto vertex_count = reader.Read<uint32_t>();
 					if (vertex_count < 3) {
 						// Invalid polygon, skip
-						throw InvalidInputException("ST_AsMVT: POLYGON ring cant contain less than 3 vertices");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: POLYGON ring cant contain less than 3 vertices"));
 					}
 
 					for (uint32_t vertex_idx = 0; vertex_idx < vertex_count; vertex_idx++) {
@@ -671,10 +671,10 @@ public:
 			}
 		} break;
 		case sgl::geometry_type::GEOMETRY_COLLECTION: {
-			throw InvalidInputException("ST_AsMVT: Geometries of type \"GEOMETRYCOLLECTION\" are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ST_AsMVT: Geometries of type \"GEOMETRYCOLLECTION\" are not supported"));
 		} break;
 		default:
-			throw InvalidInputException("ST_AsMVT: unsupported geometry type %d", static_cast<int>(type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ST_AsMVT: unsupported geometry type ", static_cast<int>(type)));
 		}
 	}
 
@@ -781,7 +781,7 @@ private:
 	static int32_t CastDouble(double d) {
 		if (d < static_cast<double>(std::numeric_limits<int32_t>::min()) ||
 		    d > static_cast<double>(std::numeric_limits<int32_t>::max())) {
-			throw InvalidInputException("ST_AsMVT: coordinate out of range for int32_t");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("ST_AsMVT: coordinate out of range for int32_t"));
 		}
 		return static_cast<int32_t>(d);
 	}
@@ -832,7 +832,7 @@ struct ST_AsMVT {
 		// Figure part of the row is the geometry column
 		const auto &row_type = arguments[0]->GetReturnType();
 		if (row_type.id() != LogicalTypeId::STRUCT) {
-			throw InvalidInputException("ST_AsMVT: first argument must be a STRUCT (i.e. a row type)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("ST_AsMVT: first argument must be a STRUCT (i.e. a row type)"));
 		}
 
 		// Fold all the other parameters
@@ -844,11 +844,12 @@ struct ST_AsMVT {
 				if (!layer_val.IsNull()) {
 					result->layer_name = StringValue::Get(layer_val);
 					if (result->layer_name.empty()) {
-						throw InvalidInputException("ST_AsMVT: layer name cannot be empty");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: layer name cannot be empty"));
 					}
 				}
 			} else {
-				throw InvalidInputException("ST_AsMVT: layer name must be a constant string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("ST_AsMVT: layer name must be a constant string"));
 			}
 		}
 
@@ -857,14 +858,15 @@ struct ST_AsMVT {
 			if (extent_expr->IsFoldable()) {
 				auto extent_val = ExpressionExecutor::EvaluateScalar(context, *extent_expr);
 				if (extent_val.IsNull()) {
-					throw InvalidInputException("ST_AsMVT: extent cannot be NULL");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("ST_AsMVT: extent cannot be NULL"));
 				}
 				result->extent = IntegerValue::Get(extent_val);
 				if (result->extent == 0) {
-					throw InvalidInputException("ST_AsMVT: extent must be greater than zero");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: extent must be greater than zero"));
 				}
 			} else {
-				throw InvalidInputException("ST_AsMVT: extent must be a constant integer");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("ST_AsMVT: extent must be a constant integer"));
 			}
 		}
 		std::string geom_name;
@@ -875,11 +877,12 @@ struct ST_AsMVT {
 				if (!geom_val.IsNull()) {
 					geom_name = StringValue::Get(geom_val);
 					if (geom_name.empty()) {
-						throw InvalidInputException("ST_AsMVT: geometry column name cannot be empty");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: geometry column name cannot be empty"));
 					}
 				}
 			} else {
-				throw InvalidInputException("ST_AsMVT: geometry column name must be a constant string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("ST_AsMVT: geometry column name must be a constant string"));
 			}
 		}
 
@@ -891,11 +894,12 @@ struct ST_AsMVT {
 				if (!feature_val.IsNull()) {
 					feature_id_name = StringValue::Get(feature_val);
 					if (feature_id_name.empty()) {
-						throw InvalidInputException("ST_AsMVT: feature id column name cannot be empty");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_AsMVT: feature id column name cannot be empty"));
 					}
 				}
 			} else {
-				throw InvalidInputException("ST_AsMVT: feature id column name must be a constant string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+				                ERR_MSG("ST_AsMVT: feature id column name must be a constant string"));
 			}
 		}
 
@@ -907,7 +911,7 @@ struct ST_AsMVT {
 				auto &child = StructType::GetChildType(row_type, i);
 				if (child == LogicalType::GEOMETRY()) {
 					if (geom_idx != optional_idx::Invalid()) {
-						throw InvalidInputException("ST_AsMVT: only one geometry column is allowed in the input row");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN), ERR_MSG("ST_AsMVT: only one geometry column is allowed in the input row"));
 					}
 					geom_idx = i;
 				}
@@ -919,14 +923,14 @@ struct ST_AsMVT {
 				auto &child_name = StructType::GetChildName(row_type, i);
 				if (child == LogicalType::GEOMETRY() && child_name == geom_name) {
 					if (geom_idx != optional_idx::Invalid()) {
-						throw InvalidInputException("ST_AsMVT: only one geometry column is allowed in the input row");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN), ERR_MSG("ST_AsMVT: only one geometry column is allowed in the input row"));
 					}
 					geom_idx = i;
 				}
 			}
 		}
 		if (!geom_idx.IsValid()) {
-			throw InvalidInputException("ST_AsMVT: input row must contain a geometry column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("ST_AsMVT: input row must contain a geometry column"));
 		}
 
 		result->geometry_column_idx = geom_idx.GetIndex();
@@ -938,17 +942,17 @@ struct ST_AsMVT {
 				auto &child_name = StructType::GetChildName(row_type, i);
 				if (child_name == feature_id_name) {
 					if (result->feature_id_column_idx.IsValid()) {
-						throw InvalidInputException("ST_AsMVT: only one feature id column is allowed in the input row");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_COLUMN), ERR_MSG("ST_AsMVT: only one feature id column is allowed in the input row"));
 					}
 					auto &child_type = StructType::GetChildType(row_type, i);
 					if (child_type != LogicalTypeId::INTEGER && child_type != LogicalTypeId::BIGINT) {
-						throw InvalidInputException("ST_AsMVT: feature id column must be of type INTEGER or BIGINT");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("ST_AsMVT: feature id column must be of type INTEGER or BIGINT"));
 					}
 					result->feature_id_column_idx = i;
 				}
 			}
 			if (!result->feature_id_column_idx.IsValid()) {
-				throw InvalidInputException("ST_AsMVT: feature id column not found in input row");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("ST_AsMVT: feature id column not found in input row"));
 			}
 		}
 
@@ -1074,12 +1078,12 @@ struct ST_AsMVT {
 						auto &fid_val = UnifiedVectorFormat::GetData<int64_t>(fid_format)[fid_idx];
 						if (fid_val < std::numeric_limits<int32_t>::min() ||
 						    fid_val > std::numeric_limits<int32_t>::max()) {
-							throw InvalidInputException("ST_AsMVT: feature id out of range for int32");
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("ST_AsMVT: feature id out of range for int32"));
 						}
 						feature.SetId(static_cast<int32_t>(fid_val));
 					} break;
 					default:
-						throw InvalidInputException("ST_AsMVT: feature id column must be of type INTEGER or BIGINT");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("ST_AsMVT: feature id column must be of type INTEGER or BIGINT"));
 					}
 				}
 			}
@@ -1121,7 +1125,7 @@ struct ST_AsMVT {
 					feature.AddProperty(prop_vec_idx, prop_val);
 				} break;
 				default:
-					throw InvalidInputException("ST_AsMVT: unsupported property type: %s", prop_type.ToString());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ST_AsMVT: unsupported property type: ", prop_type.ToString()));
 				}
 			}
 

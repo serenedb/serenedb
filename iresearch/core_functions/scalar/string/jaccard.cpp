@@ -25,7 +25,7 @@ static inline std::bitset<MAX_SIZE> GetSet(const string_t &str) {
 
 static double JaccardSimilarity(const string_t &str, const string_t &txt) {
 	if (str.GetSize() < 1 || txt.GetSize() < 1) {
-		throw InvalidInputException("Jaccard Function: An argument too short!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Jaccard Function: An argument too short!"));
 	}
 	std::bitset<MAX_SIZE> m_str, m_txt;
 

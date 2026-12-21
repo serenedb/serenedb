@@ -24,9 +24,9 @@
 #include <simdutf.h>
 
 #include <cstdint>
-#include <iresearch/common/error_data.hpp>
 #include <iresearch/formats/protobuf.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
+#include <iresearch/utils/pg/sql_exception.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <string>
 #include <string_view>

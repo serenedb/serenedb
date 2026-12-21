@@ -63,12 +63,12 @@ std::unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(ClientContext &context, A
 		result->comment = info.Cast<SetCommentInfo>().comment_value;
 		return result;
 	}
-	throw InternalException("Unsupported alter type for catalog entry!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported alter type for catalog entry!"));
 }
 
 std::unique_ptr<CatalogEntry> CatalogEntry::AlterEntry(CatalogTransaction transaction, AlterInfo &info) {
 	if (!transaction.context) {
-		throw InternalException("Cannot AlterEntry without client context");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot AlterEntry without client context"));
 	}
 	return AlterEntry(*transaction.context, info);
 }
@@ -77,7 +77,7 @@ void CatalogEntry::UndoAlter(ClientContext &context, AlterInfo &info) {
 }
 
 std::unique_ptr<CatalogEntry> CatalogEntry::Copy(ClientContext &context) const {
-	throw InternalException("Unsupported copy type for catalog entry!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported copy type for catalog entry!"));
 }
 
 std::vector<idx_t> CatalogEntry::GetSubObjectOids() const {
@@ -85,7 +85,7 @@ std::vector<idx_t> CatalogEntry::GetSubObjectOids() const {
 }
 
 std::unique_ptr<CreateInfo> CatalogEntry::GetInfo() const {
-	throw InternalException("Unsupported type for CatalogEntry::GetInfo!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for CatalogEntry::GetInfo!"));
 }
 
 std::unique_ptr<CreateInfo> CatalogEntry::GetInfo(CatalogTransaction transaction) const {
@@ -123,15 +123,18 @@ CatalogEntry &CatalogEntry::Child() {
 }
 
 Catalog &CatalogEntry::ParentCatalog() {
-	throw InternalException("CatalogEntry::ParentCatalog called on catalog entry without catalog");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("CatalogEntry::ParentCatalog called on catalog entry without catalog"));
 }
 
 const Catalog &CatalogEntry::ParentCatalog() const {
-	throw InternalException("CatalogEntry::ParentCatalog called on catalog entry without catalog");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("CatalogEntry::ParentCatalog called on catalog entry without catalog"));
 }
 
 Identifier CatalogEntry::ParentSchemaName() const {
-	throw InternalException("CatalogEntry::ParentSchemaName called on catalog entry without schema");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("CatalogEntry::ParentSchemaName called on catalog entry without schema"));
 }
 
 Identifier CatalogEntry::ParentSchemaName(CatalogTransaction transaction) const {
@@ -139,7 +142,8 @@ Identifier CatalogEntry::ParentSchemaName(CatalogTransaction transaction) const 
 }
 
 std::vector<Identifier> CatalogEntry::ParentSchemaPath() const {
-	throw InternalException("CatalogEntry::ParentSchemaPath called on catalog entry without schema");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("CatalogEntry::ParentSchemaPath called on catalog entry without schema"));
 }
 
 std::vector<Identifier> CatalogEntry::ParentSchemaPath(CatalogTransaction transaction) const {
@@ -147,7 +151,8 @@ std::vector<Identifier> CatalogEntry::ParentSchemaPath(CatalogTransaction transa
 }
 
 SchemaCatalogEntry &CatalogEntry::ParentSchema(CatalogTransaction transaction) const {
-	throw InternalException("CatalogEntry::ParentSchema called on catalog entry without schema");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("CatalogEntry::ParentSchema called on catalog entry without schema"));
 }
 // LCOV_EXCL_STOP
 

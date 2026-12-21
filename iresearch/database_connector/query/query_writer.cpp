@@ -33,8 +33,9 @@ void QueryWriter::AppendQuotedAndEscaped(std::string &out, const QueryWriter::Co
 				out.push_back(config.quote);
 				break;
 			default:
-				throw QueryWriterException(absl::StrCat("Invalid unsupported escape style specified: ",
-				                                        static_cast<int>(config.escape_style)));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Invalid unsupported escape style specified: ",
+				                        static_cast<int>(config.escape_style)));
 			}
 			out.push_back(config.quote);
 		} else if (c == '\\' && config.escape_style == QuoteEscapeStyle::BACKSLASH) {

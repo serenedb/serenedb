@@ -57,6 +57,7 @@
 #include <iresearch/analysis/wildcard_tokenizer.hpp>
 #include <iresearch/analysis/wordnet_synonyms_tokenizer.hpp>
 #include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/icu/text/text_normalizer.hpp>
 #include <iresearch/icu/text/text_utf8.hpp>
 #include <iresearch/index/index_features.hpp>

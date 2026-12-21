@@ -31,7 +31,7 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return nullptr;
 		}
-		throw CatalogException("Schema '%s' does not exist", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA), ERR_MSG("Schema '", name, "' does not exist"));
 	}
 
 	// Transaction-local creations take precedence over catalog entries with the same name.
@@ -66,7 +66,8 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 		if (if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return nullptr;
 		}
-		throw CatalogException("Iceberg namespace by the name of '%s' does not exist", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+		                ERR_MSG("Iceberg namespace by the name of '", name, "' does not exist"));
 	}
 	if (entry == entries.end()) {
 		CreateSchemaInfo info;
@@ -79,12 +80,13 @@ optional_ptr<CatalogEntry> IcebergSchemaSet::GetEntry(ClientContext &context, co
 					return nullptr;
 				}
 				if (lookup_name == default_schema) {
-					throw CatalogException(
-					    "default namespace '%s' does not exist in this Iceberg catalog - create it, or attach "
-					    "with DEFAULT_SCHEMA '<namespace>'",
-					    name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+					                ERR_MSG("default namespace '", name,
+					                        "' does not exist in this Iceberg catalog - create it, or attach with "
+					                        "DEFAULT_SCHEMA '<namespace>'"));
 				}
-				throw CatalogException("Iceberg namespace by the name of '%s' does not exist", name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+				                ERR_MSG("Iceberg namespace by the name of '", name, "' does not exist"));
 			}
 		}
 		info.SetQualifiedName(
@@ -192,7 +194,7 @@ void IcebergSchemaSet::ApplyListResult(IcebergListSchemasResult schemas) {
 std::shared_ptr<IcebergSchemaEntry> IcebergSchemaSet::CreateEntryInternal(std::shared_ptr<IcebergSchemaEntry> entry) {
 	auto &name = entry->name.GetIdentifierName();
 	if (name.empty()) {
-		throw InternalException("IcebergSchemaSet::CreateEntry called with empty name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergSchemaSet::CreateEntry called with empty name"));
 	}
 	auto existing_entry = entries.find(name);
 	if (existing_entry == entries.end()) {

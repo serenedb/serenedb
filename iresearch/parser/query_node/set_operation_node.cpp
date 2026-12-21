@@ -22,7 +22,7 @@ std::string SetOperationNode::ToString() const {
 		case SetOperationType::INTERSECT:
 			return setop_all ? "INTERSECT ALL" : "INTERSECT";
 		default:
-			throw InternalException("Unsupported set operation type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported set operation type"));
 		}
 	};
 	const auto rest = absl::StrJoin(children.begin() + 1, children.end(), "",

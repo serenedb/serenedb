@@ -1,7 +1,6 @@
 #include "iresearch/catalog/catalog_entry/struct_field_remap.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
@@ -45,7 +44,8 @@ child_list_t<LogicalType> GetChildList(const LogicalType &type) {
 		break;
 	}
 	default:
-		throw BinderException("Can't ConstructMapping for type '%s'", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Can't ConstructMapping for type '", type.ToString(), "'"));
 	}
 	return child_types;
 }
@@ -72,8 +72,9 @@ Value ConstructMapping(const Identifier &name, const LogicalType &type) {
 StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Identifier> &column_path,
                                    const ColumnDefinition &new_field, idx_t depth = 0) {
 	if (!type.IsNested()) {
-		throw BinderException("Column %s is not a nested type, ADD COLUMN can only be used on nested types",
-		                      column_path[depth]);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(column_path[depth]),
+		                        " is not a nested type, ADD COLUMN can only be used on nested types"));
 	}
 
 	StructMappingInfo result;
@@ -83,16 +84,19 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Id
 
 	if (last_entry) {
 		if (type.id() != LogicalTypeId::STRUCT) {
-			throw BinderException("Column %s is not a struct - ALTER TABLE can only add fields to structs",
-			                      current_component);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(current_component),
+			                        " is not a struct - ALTER TABLE can only add fields to structs"));
 		}
 		// root path - we are adding at this level
 		// check if a field with this name already exists
 		for (auto &entry : child_list) {
 			if (entry.first == new_field.Name()) {
 				// already exists!
-				result.error = ErrorData(CatalogException("Duplicate field %s - field already exists in struct %s",
-				                                          new_field.Name(), current_component));
+				result.error = ERROR_DATA(
+				    ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				    ERR_MSG("Duplicate field ", SQLQuotedIdentifier::ToString(new_field.Name()),
+				            " - field already exists in struct ", SQLQuotedIdentifier::ToString(current_component)));
 				return result;
 			}
 		}
@@ -131,7 +135,9 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Id
 		}
 	}
 	if (!found) {
-		throw BinderException("Sub-field %s does not exist in column %s", next_component, column_path[depth]);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Sub-field ", SQLQuotedIdentifier::ToString(next_component), " does not exist in column ",
+		                        SQLQuotedIdentifier::ToString(column_path[depth])));
 	}
 	result.new_type = LogicalType::ConstructNestedType(type, std::move(child_list));
 	return result;
@@ -139,7 +145,9 @@ StructMappingInfo AddFieldToStruct(const LogicalType &type, const std::vector<Id
 
 DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vector<Identifier> &column_path, idx_t depth) {
 	if (!type.IsNested()) {
-		throw CatalogException("Cannot drop field from column %s - not a nested type", column_path[0]);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Cannot drop field from column ", SQLQuotedIdentifier::ToString(column_path[0]),
+		                        " - not a nested type"));
 	}
 	auto &dropped_entry = column_path[depth];
 	bool last_entry = depth + 1 == column_path.size();
@@ -157,14 +165,17 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vect
 			found = true;
 			if (last_entry) {
 				if (type.id() != LogicalTypeId::STRUCT) {
-					throw CatalogException("Cannot drop field %s from column %s - it's not a struct",
-					                       column_path.back(), column_path.front());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+					                ERR_MSG("Cannot drop field ", SQLQuotedIdentifier::ToString(column_path.back()),
+					                        " from column ", SQLQuotedIdentifier::ToString(column_path.front()),
+					                        " - it's not a struct"));
 				}
 				// we are dropping this entry in its entirety - just skip
 				if (child_types.size() == 1) {
-					throw CatalogException("Cannot drop field %s from column %s - it is the last field of the struct",
-					                       column_path.back().GetIdentifierName(),
-					                       column_path.front().GetIdentifierName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Cannot drop field ", column_path.back().GetIdentifierName(), " from column ",
+					                        column_path.front().GetIdentifierName(),
+					                        " - it is the last field of the struct"));
 				}
 				continue;
 			} else {
@@ -194,7 +205,9 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vect
 	}
 
 	if (!found) {
-		result.error = ErrorData(CatalogException("Cannot drop field %s - it does not exist", dropped_entry));
+		result.error = ERROR_DATA(
+		    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		    ERR_MSG("Cannot drop field ", SQLQuotedIdentifier::ToString(dropped_entry), " - it does not exist"));
 	} else {
 		result.mapping = Value::STRUCT(std::move(child_mapping));
 		result.new_type = LogicalType::ConstructNestedType(type, std::move(new_type_children));
@@ -205,7 +218,9 @@ DroppedFieldMapping DropFieldFromStruct(const LogicalType &type, const std::vect
 DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::vector<Identifier> &column_path,
                                           const std::string &new_name, idx_t depth) {
 	if (!type.IsNested()) {
-		throw CatalogException("Cannot rename field from column %s - not a nested type", column_path[0]);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Cannot rename field from column ", SQLQuotedIdentifier::ToString(column_path[0]),
+		                        " - not a nested type"));
 	}
 	auto &rename_entry = column_path[depth];
 	bool last_entry = depth + 1 == column_path.size();
@@ -223,16 +238,19 @@ DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::ve
 			found = true;
 			if (last_entry) {
 				if (type.id() != LogicalTypeId::STRUCT) {
-					throw CatalogException(
-					    "Cannot rename field %s from column %s - can only rename fields inside a struct",
-					    column_path.back(), column_path.front());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+					                ERR_MSG("Cannot rename field ", SQLQuotedIdentifier::ToString(column_path.back()),
+					                        " from column ", SQLQuotedIdentifier::ToString(column_path.front()),
+					                        " - can only rename fields inside a struct"));
 				}
 				// we are renaming this entry
 				for (auto &sub_entry : child_types) {
 					if (sub_entry.first == new_name) {
-						throw CatalogException(
-						    "Cannot rename field %s from column %s to %s - a field with this name already exists",
-						    column_path.back(), column_path.front(), new_name);
+						THROW_SQL_ERROR(
+						    ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+						    ERR_MSG("Cannot rename field ", SQLQuotedIdentifier::ToString(column_path.back()), " from column ",
+						            SQLQuotedIdentifier::ToString(column_path.front()), " to ", new_name,
+						            " - a field with this name already exists"));
 					}
 				}
 				field_name = Identifier(new_name);
@@ -263,7 +281,9 @@ DroppedFieldMapping RenameFieldFromStruct(const LogicalType &type, const std::ve
 		new_type_children.emplace_back(field_name, type_value);
 	}
 	if (!found) {
-		result.error = ErrorData(CatalogException("Cannot rename field \"%s\" - it does not exist", rename_entry));
+		result.error = ERROR_DATA(
+		    ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		    ERR_MSG("Cannot rename field \"", rename_entry.GetIdentifierName(), "\" - it does not exist"));
 	} else {
 		result.mapping = Value::STRUCT(std::move(child_mapping));
 		result.new_type = LogicalType::ConstructNestedType(type, std::move(new_type_children));

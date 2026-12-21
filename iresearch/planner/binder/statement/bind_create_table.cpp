@@ -14,7 +14,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include <string>
 #include <queue>
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/list.hpp"
 #include "iresearch/common/index_map.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
@@ -218,7 +218,9 @@ static void ForEachName(CatalogEntryRetriever &scope, ParsedExpression &expressi
 
 static void VerifyNotTemporary(const TableExpressionName &use, const Catalog &home) {
 	if (use.entry.ParentCatalog().IsTemporaryCatalog() && !home.IsTemporaryCatalog()) {
-		throw BinderException("Cannot use temporary %s %s in a non-temporary relation", use.Kind(), use.entry.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+		                ERR_MSG("Cannot use temporary ", use.Kind(), " ", SQLQuotedIdentifier::ToString(use.entry.name),
+		                        " in a non-temporary relation"));
 	}
 }
 
@@ -357,10 +359,12 @@ void Binder::VerifyMovedTableExpressions(ClientContext &context, TableCatalogEnt
 			if (use.sequence_name && catalog.OwnerOf(transaction, use.entry).get() == &table) {
 				return;
 			}
-			throw BinderException("Cannot move table %s to schema %s: its expressions %s %s %s, which would resolve "
-			                      "to a different %s there",
-			                      table.name, target.name, use.sequence_name ? "use" : "call", use.Kind(),
-			                      use.entry.name, use.Kind());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Cannot move table ", SQLQuotedIdentifier::ToString(table.name), " to schema ",
+			                        SQLQuotedIdentifier::ToString(target.name), ": its expressions ",
+			                        use.sequence_name ? "use" : "call", " ", use.Kind(), " ",
+			                        SQLQuotedIdentifier::ToString(use.entry.name), ", which would resolve to a different ",
+			                        use.Kind(), " there"));
 		});
 	};
 	for (auto &column : table.GetColumns().Logical()) {
@@ -442,7 +446,7 @@ static std::string DefaultConstraintName(const CreateTableInfo &base, const Cons
 		    base.columns.GetColumn(constraint.Cast<NotNullConstraint>().index).Name().GetIdentifierName(),
 		    "_not_null");
 	default:
-		throw InternalException("Unrecognized constraint type in DefaultConstraintName");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized constraint type in DefaultConstraintName"));
 	}
 }
 
@@ -499,7 +503,9 @@ std::vector<std::unique_ptr<BoundConstraint>> Binder::BindNewConstraints(BoundCr
 			const auto &unique = bound_constr->Cast<BoundUniqueConstraint>();
 			if (unique.is_primary_key) {
 				if (has_primary_key) {
-					throw ParserException("table %s has more than one primary key", table_name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+					                ERR_MSG("table ", SQLQuotedIdentifier::ToString(table_name),
+					                        " has more than one primary key"));
 				}
 				has_primary_key = true;
 				primary_keys = unique.keys;
@@ -567,18 +573,23 @@ std::unique_ptr<BoundConstraint> Binder::BindUniqueConstraint(const Constraint &
 	// The UNIQUE constraint is defined on a list of columns.
 	for (auto &col_name : unique.GetColumnNames()) {
 		if (!columns.ColumnExists(col_name)) {
-			throw CatalogException("table %s does not have a column named %s", table, col_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("table ", SQLQuotedIdentifier::ToString(table), " does not have a column named ",
+			                        SQLQuotedIdentifier::ToString(col_name)));
 		}
 		auto &col = columns.GetColumn(col_name);
 		if (col.Generated()) {
 			std::string constraint_type = unique.IsPrimaryKey() ? "PRIMARY KEY" : "UNIQUE constraint";
-			throw BinderException("cannot create a %s on a generated column: %s", constraint_type,
-			                      SQLIdentifier::ToString(col.GetName()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("cannot create a ", constraint_type, " on a generated column: ",
+			                        SQLIdentifier::ToString(col.GetName())));
 		}
 
 		auto physical_index = col.Physical();
 		if (index_set.find(physical_index) != index_set.end()) {
-			throw ParserException("column %s appears twice in primary key constraint", col_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("column ", SQLQuotedIdentifier::ToString(col_name),
+			                        " appears twice in primary key constraint"));
 		}
 		indexes.push_back(physical_index);
 		index_set.insert(physical_index);
@@ -596,7 +607,8 @@ std::unique_ptr<BoundConstraint> BindForeignKey(const Constraint &constraint) {
 	physical_index_set_t pk_key_set;
 	for (auto &pk_key : fk.info.pk_keys) {
 		if (pk_key_set.find(pk_key) != pk_key_set.end()) {
-			throw ParserException("duplicate primary key referenced in FOREIGN KEY constraint");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
+			                ERR_MSG("duplicate primary key referenced in FOREIGN KEY constraint"));
 		}
 		pk_key_set.insert(pk_key);
 	}
@@ -604,7 +616,8 @@ std::unique_ptr<BoundConstraint> BindForeignKey(const Constraint &constraint) {
 	physical_index_set_t fk_key_set;
 	for (auto &fk_key : fk.info.fk_keys) {
 		if (fk_key_set.find(fk_key) != fk_key_set.end()) {
-			throw ParserException("duplicate key specified in FOREIGN KEY constraint");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
+			                ERR_MSG("duplicate key specified in FOREIGN KEY constraint"));
 		}
 		fk_key_set.insert(fk_key);
 	}
@@ -630,7 +643,7 @@ std::unique_ptr<BoundConstraint> Binder::BindConstraint(const Constraint &constr
 		return BindForeignKey(constraint);
 	}
 	default:
-		throw NotImplementedException("unrecognized constraint type in bind");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("unrecognized constraint type in bind"));
 	}
 }
 
@@ -693,15 +706,16 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 		auto bound_expression = expr_binder.Bind(expression);
 		D_ASSERT(bound_expression);
 		if (bound_expression->HasSubquery()) {
-			throw BinderException("Failed to bind generated column %s because the expression contains a subquery",
-			                      col.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Failed to bind generated column ", SQLQuotedIdentifier::ToString(col.Name()),
+			                        " because the expression contains a subquery"));
 		}
 		bool computed_by_readers = postgres && creates && col.Category() == TableColumnType::GENERATED_VIRTUAL;
 		SDB_IF_FAILURE("generated_column_unchecked") {
 			computed_by_readers = false;
 		}
 		if (computed_by_readers && (!bound_expression->IsConsistent() || properties.always_require_rebind)) {
-			throw BinderException("generation expression is not immutable");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION), ERR_MSG("generation expression is not immutable"));
 		}
 		if (computed_by_readers && user_defined) {
 			auto extra_info = Exception::InitializeExtraInfo("FEATURE_NOT_SUPPORTED", optional_idx());
@@ -722,8 +736,9 @@ void Binder::BindGeneratedColumns(BoundCreateTableInfo &info, bool creates) {
 			table_binding->SetColumnType(i.index, col.Type());
 		}
 		if (col.Category() == TableColumnType::GENERATED_VIRTUAL && TypeCatalogEntry::ContainsDomain(col.Type())) {
-			throw NotImplementedException("virtual generated column \"%s\" cannot have a domain type",
-			                              col.Name().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("virtual generated column \"", col.Name().GetIdentifierName(),
+			                        "\" cannot have a domain type"));
 		}
 
 		bound_indices.insert(i);
@@ -757,7 +772,7 @@ void Binder::BindDefaultValues(const ColumnList &columns, std::vector<std::uniqu
 			// and we want to keep the original expression around for serialization
 			auto default_copy = column.DefaultValue().Copy();
 			if (default_copy->HasParameter()) {
-				throw BinderException("DEFAULT values cannot contain parameters");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("DEFAULT values cannot contain parameters"));
 			}
 			auto binder = default_binder;
 			if (evaluated && !evaluated(column)) {
@@ -860,7 +875,7 @@ static bool AnyConstraintReferencesGeneratedColumn(CreateTableInfo &table_info) 
 			break;
 		}
 		default: {
-			throw NotImplementedException("ConstraintType not implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ConstraintType not implemented"));
 		}
 		}
 	}
@@ -873,20 +888,23 @@ static void FindForeignKeyIndexes(const ColumnList &columns, const std::vector<I
 	D_ASSERT(!names.empty());
 	for (auto &name : names) {
 		if (!columns.ColumnExists(name)) {
-			throw BinderException("column %s named in key does not exist", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("column ", SQLQuotedIdentifier::ToString(name), " named in key does not exist"));
 		}
 		auto &column = columns.GetColumn(name);
 		if (column.Generated()) {
-			throw BinderException("Failed to create foreign key: referenced column %s is a generated column",
-			                      column.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Failed to create foreign key: referenced column ",
+			                        SQLQuotedIdentifier::ToString(column.Name()), " is a generated column"));
 		}
 		indexes.push_back(column.Physical());
 	}
 }
 
 static void ThrowDeferredReferencedKey() {
-	throw BinderException(
-	    "Failed to create foreign key: the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED");
+	THROW_SQL_ERROR(
+	    ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+	    ERR_MSG("Failed to create foreign key: the referenced PRIMARY KEY or UNIQUE constraint cannot be DEFERRED"));
 }
 
 static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints,
@@ -897,10 +915,11 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::
 	// if no columns are defined, we will automatically try to bind to the primary key
 	bool find_primary_key = fk.pk_columns.empty();
 	if (!find_primary_key && fk.pk_columns.size() != fk.fk_columns.size()) {
-		throw BinderException(
-		    "Failed to create foreign key: number of referencing (%s) and referenced columns (%s) differ",
-		    absl::StrJoin(fk.fk_columns, ",", IdentifierNameFormatter()),
-		    absl::StrJoin(fk.pk_columns, ",", IdentifierNameFormatter()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
+		                ERR_MSG("Failed to create foreign key: number of referencing (",
+		                        absl::StrJoin(fk.fk_columns, ",", IdentifierNameFormatter()),
+		                        ") and referenced columns (",
+		                        absl::StrJoin(fk.pk_columns, ",", IdentifierNameFormatter()), ") differ"));
 	}
 	for (auto &constr : constraints) {
 		if (constr->type != ConstraintType::UNIQUE) {
@@ -921,10 +940,11 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::
 		if (find_primary_key) {
 			// found matching primary key
 			if (pk_names.size() != fk.fk_columns.size()) {
-				throw BinderException(
-				    "Failed to create foreign key: number of referencing (%s) and referenced columns (%s) differ",
-				    absl::StrJoin(fk.fk_columns, ",", IdentifierNameFormatter()),
-				    absl::StrJoin(pk_names, ",", IdentifierNameFormatter()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
+				                ERR_MSG("Failed to create foreign key: number of referencing (",
+				                        absl::StrJoin(fk.fk_columns, ",", IdentifierNameFormatter()),
+				                        ") and referenced columns (", absl::StrJoin(pk_names, ",", IdentifierNameFormatter()),
+				                        ") differ"));
 			}
 			if (unique.IsDeferred()) {
 				ThrowDeferredReferencedKey();
@@ -957,13 +977,17 @@ static void FindMatchingPrimaryKeyColumns(const ColumnList &columns, const std::
 	for (auto &name : fk.pk_columns) {
 		bool found = columns.ColumnExists(name);
 		if (!found) {
-			throw BinderException("Failed to create foreign key: referenced table %s does not have a column named %s",
-			                      fk.info.table, name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Failed to create foreign key: referenced table ",
+			                        SQLQuotedIdentifier::ToString(fk.info.table), " does not have a column named ",
+			                        SQLQuotedIdentifier::ToString(name)));
 		}
 	}
-	throw BinderException("Failed to create foreign key: referenced table %s does not have a primary key or unique "
-	                      "constraint on the columns %s",
-	                      fk.info.table, absl::StrJoin(fk.pk_columns, ",", IdentifierNameFormatter()));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FOREIGN_KEY),
+	                ERR_MSG("Failed to create foreign key: referenced table ",
+	                        SQLQuotedIdentifier::ToString(fk.info.table),
+	                        " does not have a primary key or unique constraint on the columns ",
+	                        absl::StrJoin(fk.pk_columns, ",", IdentifierNameFormatter())));
 }
 
 static void CheckForeignKeyTypes(const ColumnList &pk_columns, const ColumnList &fk_columns, ForeignKeyConstraint &fk) {
@@ -972,9 +996,11 @@ static void CheckForeignKeyTypes(const ColumnList &pk_columns, const ColumnList 
 		auto &pk_col = pk_columns.GetColumn(fk.info.pk_keys[c_idx]);
 		auto &fk_col = fk_columns.GetColumn(fk.info.fk_keys[c_idx]);
 		if (pk_col.Type() != fk_col.Type()) {
-			throw BinderException("Failed to create foreign key: incompatible types between column %s (\"%s\") and "
-			                      "column %s (\"%s\")",
-			                      pk_col.Name(), pk_col.Type().ToString(), fk_col.Name(), fk_col.Type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Failed to create foreign key: incompatible types between column ",
+			                        SQLQuotedIdentifier::ToString(pk_col.Name()), " (\"", pk_col.Type().ToString(),
+			                        "\") and column ", SQLQuotedIdentifier::ToString(fk_col.Name()), " (\"",
+			                        fk_col.Type().ToString(), "\")"));
 		}
 	}
 }
@@ -1045,13 +1071,14 @@ static void BindCreateTableConstraints(BoundCreateTableInfo &info, CatalogEntryR
 
 		auto table_entry = entry_retriever.GetEntry(AclMode::NoRights, ReferencedTableLookup(schema, fk));
 		if (table_entry->type == CatalogType::VIEW_ENTRY) {
-			throw BinderException("cannot reference a VIEW with a FOREIGN KEY");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("cannot reference a VIEW with a FOREIGN KEY"));
 		}
 
 		auto &pk_table_entry_ptr = table_entry->Cast<TableCatalogEntry>();
 		fk.info.schema = pk_table_entry_ptr.ParentSchema(entry_retriever.GetContext()).name;
 		if (pk_table_entry_ptr.schema_info != schema.GetSchemaInfo()) {
-			throw BinderException("Creating foreign keys across different schemas or catalogs is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Creating foreign keys across different schemas or catalogs is not supported"));
 		}
 		FindMatchingPrimaryKeyColumns(pk_table_entry_ptr.GetColumns(), pk_table_entry_ptr.GetConstraints(), fk);
 		RequireReferences(entry_retriever, pk_table_entry_ptr, fk);
@@ -1207,7 +1234,8 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 		base.columns.SetAllowDuplicates(true);
 		if (!target_col_names.empty()) {
 			if (target_col_names.size() > sql_types.size()) {
-				throw BinderException("Target table has more column names than query result.");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Target table has more column names than query result."));
 			} else if (target_col_names.size() < sql_types.size()) {
 				// filled the target_col_names with the name of query names
 				for (idx_t i = target_col_names.size(); i < sql_types.size(); i++) {
@@ -1266,7 +1294,8 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 		BindCreateTableConstraints(*result, entry_retriever, schema);
 
 		if (AnyConstraintReferencesGeneratedColumn(base)) {
-			throw BinderException("Constraints on virtual generated columns are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Constraints on virtual generated columns are not supported"));
 		}
 		auto constraint_binder = CreateTableBinder(context, schema, this);
 		bound_constraints = constraint_binder->BindNewConstraints(*result);
@@ -1284,7 +1313,8 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 
 	for (auto &column : base.columns.Physical()) {
 		if (TypeVisitor::Contains(column.Type(), LogicalTypeId::TYPE)) {
-			throw InvalidInputException("A table cannot be created with a 'TYPE' column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+			                ERR_MSG("A table cannot be created with a 'TYPE' column"));
 		}
 	}
 
@@ -1293,7 +1323,9 @@ std::unique_ptr<BoundCreateTableInfo> Binder::BindCreateTableInfo(std::unique_pt
 	for (idx_t i = 0; i < base.columns.LogicalColumnCount(); i++) {
 		auto &column = base.columns.GetColumn(LogicalIndex(i));
 		if (TypeVisitor::Contains(column.Type(), LogicalTypeId::UNBOUND)) {
-			throw InternalException("Unbound type remaining in column %s during Create Table bind", column.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unbound type remaining in column ", SQLQuotedIdentifier::ToString(column.Name()),
+			                        " during Create Table bind"));
 		}
 	}
 #endif

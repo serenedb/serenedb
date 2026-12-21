@@ -36,7 +36,8 @@ std::shared_ptr<CSVBufferHandle> CSVSequentialBufferManager::GetBuffer(const idx
 			absl::MutexLock parallel_lock(main_mutex);
 			if (pos == 0 && done && cached_buffers.empty()) {
 				if (is_pipe) {
-					throw InvalidInputException("Recursive CTEs are not allowed when using piped csv files");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Recursive CTEs are not allowed when using piped csv files"));
 				}
 				done = false;
 				file_handle->Reset();

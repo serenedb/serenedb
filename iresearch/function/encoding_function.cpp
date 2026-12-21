@@ -86,7 +86,7 @@ auto VisitDecoder(TextEncoding encoding, OP &&op) {
 	case TextEncoding::UTF32_BE:
 		return op.template operator()<Utf32Decoder<std::endian::big>>();
 	}
-	throw InternalException("Unsupported text encoding");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported text encoding"));
 }
 
 template <typename DECODER>
@@ -218,7 +218,8 @@ Utf8DecodeResult DecodeToUtf8(TextEncoding encoding, const char *input, idx_t si
 void DecodeUTF8(CSVEncoderBuffer &encoded_buffer, char *target_buffer, idx_t &target_buffer_current_position,
                 const idx_t target_buffer_size, char *remaining_bytes_buffer, idx_t &remaining_bytes_size,
                 EncodingFunction *encoding_function) {
-	throw InternalException("Decode UTF8 is not a valid function, and should be verified one level up.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Decode UTF8 is not a valid function, and should be verified one level up."));
 }
 
 std::span<EncodingFunction> EncodingFunctions() {

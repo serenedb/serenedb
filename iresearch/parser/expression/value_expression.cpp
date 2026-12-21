@@ -266,7 +266,8 @@ static std::unique_ptr<ParsedExpression> NestedValueExpression(const LogicalType
 		child_types.resize(ArrayType::GetSize(type), {Identifier(), ArrayType::GetChildType(type)});
 		break;
 	default:
-		throw NotImplementedException("The nested value type has no SQL constructor");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("The nested value type has no SQL constructor"));
 	}
 	for (idx_t i = 0; i < child_types.size(); i++) {
 		auto child = NestedValueExpression(child_types[i].second, children ? &(*children)[i] : nullptr);
@@ -288,7 +289,8 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 		storage.Reinterpret(source);
 		auto result = ExportAggregateFunction::StateToSQL(type, FromValue(storage.GetValue(0)));
 		if (!result) {
-			throw NotImplementedException("Aggregate state SQL parameters are not representable");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Aggregate state SQL parameters are not representable"));
 		}
 		return result;
 	}
@@ -314,7 +316,8 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 	if (TypeVisitor::Contains(type, [](const LogicalType &child) {
 		    return child.id() == LogicalTypeId::ENUM && EnumType::GetSize(child) == 0;
 	    })) {
-		throw NotImplementedException("The nested value type has no SQL constructor");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("The nested value type has no SQL constructor"));
 	}
 	if (RequiresTypeWitness(type) || type.id() == LogicalTypeId::TUPLE) {
 		return NestedValueExpression(type, value);
@@ -373,7 +376,8 @@ std::unique_ptr<ParsedExpression> ConstantExpression::FromValue(const Value &val
 		Vector vector(value, count_t(1));
 		VariantIterator iterator(vector);
 		if (HasUnsupportedVariantKeys(iterator.Root(0))) {
-			throw NotImplementedException("VARIANT object keys cannot be represented by a struct literal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("VARIANT object keys cannot be represented by a struct literal"));
 		}
 		auto payload = VariantValue::GetValue(value);
 		return CastTo(type, CastTo(payload.type(), FromValue(payload)));

@@ -111,10 +111,10 @@ static void IcebergSnapshotsFunction(ClientContext &context, TableFunctionInput 
 		auto &snapshot = it->second;
 
 		if (!snapshot.sequence_number) {
-			throw InvalidConfigurationException("snapshot.sequence_number is not set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("snapshot.sequence_number is not set"));
 		}
 		if (!snapshot.snapshot_id) {
-			throw InvalidConfigurationException("snapshot.snapshot_id is not set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG("snapshot.snapshot_id is not set"));
 		}
 		FlatVector::GetDataMutable<uint64_t>(output.data[0])[i] = *snapshot.sequence_number;
 		FlatVector::GetDataMutable<uint64_t>(output.data[1])[i] = *snapshot.snapshot_id;

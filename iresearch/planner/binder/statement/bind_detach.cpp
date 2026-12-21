@@ -11,8 +11,9 @@ BoundStatement Binder::Bind(DetachStatement &stmt) {
 	if (Catalog::GetEntry(NoCheck, context,
 	                      EntryLookupInfo(CatalogType::DATABASE_ENTRY, QualifiedName(stmt.info->name)),
 	                      OnEntryNotFound::RETURN_NULL)) {
-		throw NotImplementedException("cannot detach database \"%s\", use DROP DATABASE",
-		                              stmt.info->name.GetIdentifierName());
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("cannot detach database \"", stmt.info->name.GetIdentifierName(), "\", use DROP DATABASE"));
 	}
 
 	result.plan = std::make_unique<LogicalDetach>(std::move(stmt.info));

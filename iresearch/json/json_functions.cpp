@@ -24,7 +24,7 @@ using JSONPathType = JSONCommon::JSONPathType;
 
 JSONPathType JSONReadFunctionData::CheckPath(const Value &path_val, std::string &path, idx_t &len) {
 	if (path_val.IsNull()) {
-		throw BinderException("JSON path cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("JSON path cannot be NULL"));
 	}
 	const auto path_str_val = path_val.DefaultCastAs(LogicalType::VARCHAR);
 	auto path_str = path_str_val.GetValueUnsafe<string_t>();
@@ -126,7 +126,8 @@ std::unique_ptr<FunctionData> JSONReadManyFunctionData::Bind(BindScalarFunctionI
 		paths.emplace_back("");
 		lens.push_back(0);
 		if (JSONReadFunctionData::CheckPath(path_val, paths.back(), lens.back()) == JSONPathType::WILDCARD) {
-			throw BinderException("Cannot have wildcards in JSON path when supplying multiple paths");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Cannot have wildcards in JSON path when supplying multiple paths"));
 		}
 	}
 
@@ -145,7 +146,8 @@ ArenaAllocator &JSONFunctionLocalState::Results(Vector &strings) {
 
 const JSONPathTree &JSONFunctionLocalState::RowTree(const string_t &path, bool integral) {
 	if (JSONCommon::ParsePath(path.GetData(), path.GetSize(), integral, false, row_path) == JSONPathType::WILDCARD) {
-		throw InvalidInputException("JSON path cannot contain wildcards if the path is not a constant parameter");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("JSON path cannot contain wildcards if the path is not a constant parameter"));
 	}
 	row_tree.Clear();
 	row_tree.Add(row_path.steps, 0);

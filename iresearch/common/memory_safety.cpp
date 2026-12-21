@@ -5,69 +5,74 @@
 namespace duckdb {
 
 void ThrowNullUniquePtrDereference() {
-	throw InternalException("Attempted to dereference unique_ptr that is NULL!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempted to dereference unique_ptr that is NULL!"));
 }
 
 void ThrowNullSharedPtrDereference() {
-	throw InternalException("Attempted to dereference shared_ptr that is NULL!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempted to dereference shared_ptr that is NULL!"));
 }
 
 void ThrowOptionalPointerNotSet() {
-	throw InternalException("Attempting to dereference an optional pointer that is not set");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Attempting to dereference an optional pointer that is not set"));
 }
 
 void ThrowNullArrayPtrConstruction() {
-	throw InternalException("Attempted to construct an array_ptr from a NULL pointer");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempted to construct an array_ptr from a NULL pointer"));
 }
 
 void ThrowArrayPtrIteratorOutOfRange() {
-	throw InternalException("array_ptr iterator dereferenced while iterator is out of range");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("array_ptr iterator dereferenced while iterator is out of range"));
 }
 
 void ThrowVectorIndexOutOfBounds(idx_t index, idx_t size) {
-	throw InternalException("Attempted to access index %lld within vector of size %lld", index, size);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Attempted to access index ", index, " within vector of size ", size));
 }
 
 void ThrowDequeIndexOutOfBounds(idx_t index, idx_t size) {
-	throw InternalException("Attempted to access index %lld within deque of size %lld", index, size);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Attempted to access index ", index, " within deque of size ", size));
 }
 
 void ThrowArrayPtrIndexOutOfBounds(idx_t index, idx_t size) {
-	throw InternalException("Attempted to access index %lld within array_ptr of size %lld", index, size);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Attempted to access index ", index, " within array_ptr of size ", size));
 }
 
 void ThrowArrayPtrSubArrayOutOfBounds(idx_t offset, idx_t count, idx_t size) {
-	throw InternalException(
-	    "Attempted to construct a sub-array at offset %lld with size %lld from array_ptr of size %lld", offset, count,
-	    size);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Attempted to construct a sub-array at offset ", offset, " with size ", count,
+	                        " from array_ptr of size ", size));
 }
 
 void ThrowVectorBackOnEmpty() {
-	throw InternalException("'back' called on an empty vector!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'back' called on an empty vector!"));
 }
 
 void ThrowVectorPopBackOnEmpty() {
-	throw InternalException("'pop_back' called on an empty vector!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'pop_back' called on an empty vector!"));
 }
 
 void ThrowDequeFrontOnEmpty() {
-	throw InternalException("'front' called on an empty deque!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'front' called on an empty deque!"));
 }
 
 void ThrowDequeBackOnEmpty() {
-	throw InternalException("'back' called on an empty deque!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'back' called on an empty deque!"));
 }
 
 void ThrowQueueFrontOnEmpty() {
-	throw InternalException("'front' called on an empty queue!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'front' called on an empty queue!"));
 }
 
 void ThrowQueueBackOnEmpty() {
-	throw InternalException("'back' called on an empty queue!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'back' called on an empty queue!"));
 }
 
 void ThrowQueuePopOnEmpty() {
-	throw InternalException("'pop' called on an empty queue!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("'pop' called on an empty queue!"));
 }
 
 } // namespace duckdb

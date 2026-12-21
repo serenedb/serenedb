@@ -22,7 +22,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentStatement(P
 		// Column type returned
 		column_name = Identifier(comment_target.back());
 		if (comment_target.size() == 1) {
-			throw ParserException("Invalid column reference: %s", SQLIdentifier::ToString(column_name));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Invalid column reference: ", SQLIdentifier::ToString(column_name)));
 		}
 		auto qualified_name =
 		    StringToQualifiedName(std::span<const std::string>(comment_target).first(comment_target.size() - 1));
@@ -30,19 +31,20 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCommentStatement(P
 		                                       column_name, comment_value, OnEntryNotFound::THROW_EXCEPTION);
 	} else if (comment_on_type == CatalogType::DATABASE_ENTRY || comment_on_type == CatalogType::ROLE_ENTRY) {
 		if (comment_target.size() != 1) {
-			throw ParserException("syntax error at or near \".\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("syntax error at or near \".\""));
 		}
 		info = std::make_unique<SetCommentInfo>(comment_on_type, Identifier(), Identifier(), Identifier(comment_target[0]),
 		                                 comment_value, OnEntryNotFound::THROW_EXCEPTION);
 	} else if (comment_on_type == CatalogType::SCHEMA_ENTRY) {
-		throw NotImplementedException("Adding comments to schemas is not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Adding comments to schemas is not implemented"));
 	} else {
 		auto qualified_name = StringToQualifiedName(comment_target);
 		info = std::make_unique<SetCommentInfo>(comment_on_type, qualified_name.Catalog(), qualified_name.Schema(),
 		                                 qualified_name.Name(), comment_value, OnEntryNotFound::THROW_EXCEPTION);
 	}
 	if (!info) {
-		throw NotImplementedException("Cannot comment on this type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot comment on this type"));
 	}
 	result->info = std::move(info);
 	return std::move(result);

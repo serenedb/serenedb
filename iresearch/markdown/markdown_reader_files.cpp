@@ -142,9 +142,11 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 			context.WarnUser(absl::StrCat("Skipped ", markdown_path, ", it does not exist"));
 			return;
 		} else if (markdown_path.find("://") != std::string::npos && markdown_path.find("file://") != 0) {
-			throw InvalidInputException("Remote file does not exist or is not accessible: %s", markdown_path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+			                ERR_MSG("Remote file does not exist or is not accessible: ", markdown_path));
 		} else {
-			throw InvalidInputException("File or directory does not exist: %s", markdown_path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE),
+			                ERR_MSG("File or directory does not exist: ", markdown_path));
 		}
 	};
 
@@ -163,7 +165,8 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 		// Check if the file names a markdown file (tolerating VFS decoration)
 		if (!IsMarkdownFileName(file.path) && file.path != "/dev/stdin") {
 			if (!ignore_errors) {
-				throw InvalidInputException("File is not a markdown file: %s", file.path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("File is not a markdown file: ", file.path));
 			}
 			context.WarnUser(absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
 			continue;
@@ -176,7 +179,7 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 			if (fs.FileExists(file.path)) {
 				markdown_files.push_back(std::move(file));
 			} else if (!ignore_errors) {
-				throw InvalidInputException("File does not exist: %s", file.path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FILE), ERR_MSG("File does not exist: ", file.path));
 			} else {
 				context.WarnUser(absl::StrCat("Skipped ", file.path, ", it does not exist"));
 			}
@@ -246,7 +249,7 @@ MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &con
 	auto memory = source->Memory();
 	const std::string_view content(memory.data, size);
 	if (!Value::StringIsValid(content.data(), content.size())) {
-		throw ErrorManager::InvalidUnicodeError(content, "markdown file");
+		THROW_SQL_ERROR_FROM_DATA(ErrorManager::InvalidUnicodeError(content, "markdown file"));
 	}
 
 	// Normalize content if requested

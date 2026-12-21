@@ -187,8 +187,9 @@ dbconnector::attached::AttachedTable PostgresTableEntry::Lookup(ClientContext &c
 
 	AttachedTable table = AttachedTable::Lookup(ctx, "postgres", name);
 	if (!table) {
-		throw InvalidInputException("Attached PostgreSQL table, name: %s is not found in the specified client session",
-		                            name.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+		                ERR_MSG("Attached PostgreSQL table, name: ", name.ToString(),
+		                        " is not found in the specified client session"));
 	}
 	return table;
 }

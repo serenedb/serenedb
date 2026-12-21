@@ -66,7 +66,8 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, Scala
 	auto catalog_entry = schema.GetEntry(transaction, CatalogType::SCALAR_FUNCTION_ENTRY, Identifier(name));
 	if (!catalog_entry) {
 		// This should not happen, we just registered the function
-		throw InternalException("Function with name \"%s\" not found in FunctionBuilder::AddScalar", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Function with name \"", name, "\" not found in FunctionBuilder::AddScalar"));
 	}
 
 	auto &func_entry = catalog_entry->Cast<FunctionEntry>();
@@ -110,7 +111,8 @@ void FunctionBuilder::Register(BuiltinFunctions &loader, const char *name, Aggre
 	auto catalog_entry = schema.GetEntry(transaction, CatalogType::AGGREGATE_FUNCTION_ENTRY, Identifier(name));
 	if (!catalog_entry) {
 		// This should not happen, we just registered the function
-		throw InternalException("Function with name \"%s\" not found in FunctionBuilder::AddAggregate", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Function with name \"", name, "\" not found in FunctionBuilder::AddAggregate"));
 	}
 
 	auto &func_entry = catalog_entry->Cast<FunctionEntry>();
@@ -174,7 +176,8 @@ void FunctionBuilder::AddTableFunctionDocs(BuiltinFunctions &loader, const char 
 	auto catalog_entry = schema.GetEntry(transaction, CatalogType::TABLE_FUNCTION_ENTRY, Identifier(name));
 	if (!catalog_entry) {
 		// This should not happen, we just registered the function
-		throw InternalException("Function with name \"%s\" not found in FunctionBuilder::AddScalar", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Function with name \"", name, "\" not found in FunctionBuilder::AddScalar"));
 	}
 
 	auto &func_entry = catalog_entry->Cast<FunctionEntry>();

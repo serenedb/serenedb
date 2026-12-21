@@ -202,12 +202,12 @@ NaturalSort::HashGroupPtr NaturalSort::GetColumnData(idx_t hash_bin, OperatorSou
 
 SourceResultType NaturalSort::MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
                                                    OperatorSourceInput &source) const {
-	throw InternalException("NaturalSort does not implement sorted runs.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("NaturalSort does not implement sorted runs."));
 }
 
 NaturalSort::SortedRunPtr NaturalSort::GetSortedRun(ClientContext &client, idx_t hash_bin,
                                                     OperatorSourceInput &source) const {
-	throw InternalException("NaturalSort does not implement sorted runs.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("NaturalSort does not implement sorted runs."));
 }
 
 } // namespace duckdb

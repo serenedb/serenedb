@@ -51,10 +51,9 @@ namespace duckdb {
 void Binder::CheckInsertColumnCountMismatch(idx_t expected_columns, idx_t result_columns, bool columns_provided,
                                             const Identifier &tname) {
 	if (result_columns != expected_columns) {
-		throw BinderException(absl::StrCat(
-		    !columns_provided ? "table " : "Column name/value mismatch for insert on ",
-		    SQLQuotedIdentifier::ToString(tname), !columns_provided ? " has " : ": expected ", expected_columns,
-		    " columns but ", result_columns, " values were supplied"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(!columns_provided ? "table " : "Column name/value mismatch for insert on ",
+		                        SQLQuotedIdentifier::ToString(tname), !columns_provided ? " has " : ": expected ",
+		                        expected_columns, " columns but ", result_columns, " values were supplied"));
 	}
 }
 
@@ -100,8 +99,9 @@ void Binder::ExpandDefaultInValuesList(InsertQueryNode &node, TableCatalogEntry 
 			auto &value = expr_list.values[list_idx][col_idx];
 			if (value->GetExpressionType() != ExpressionType::VALUE_DEFAULT) {
 				if (column.Generated()) {
-					throw BinderException("Cannot insert a non-DEFAULT value into generated column \"%s\"",
-					                      column.Name().GetIdentifierName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+					                ERR_MSG("Cannot insert a non-DEFAULT value into generated column \"",
+					                        column.Name().GetIdentifierName(), "\""));
 				}
 				continue;
 			}
@@ -295,7 +295,7 @@ void DoUpdateSetQualify(std::unique_ptr<ParsedExpression> &expr, const std::stri
 		break;
 	}
 	case ExpressionClass::SUBQUERY: {
-		throw BinderException("DO UPDATE SET clause cannot contain a subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("DO UPDATE SET clause cannot contain a subquery"));
 	}
 	default:
 		break;
@@ -363,11 +363,13 @@ void Binder::BindInsertColumnList(TableCatalogEntry &table, std::vector<Identifi
 		for (idx_t i = 0; i < columns.size(); i++) {
 			auto entry = column_name_map.insert(std::make_pair(columns[i], i));
 			if (!entry.second) {
-				throw BinderException("Duplicate column name %s in INSERT", columns[i]);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+				                ERR_MSG("Duplicate column name ", SQLQuotedIdentifier::ToString(columns[i]), " in INSERT"));
 			}
 			auto column_index = table.GetColumnIndex(columns[i]);
 			if (column_index.index == COLUMN_IDENTIFIER_ROW_ID) {
-				throw BinderException("Cannot explicitly insert values into rowid column");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Cannot explicitly insert values into rowid column"));
 			}
 			auto &col = table.GetColumn(column_index);
 			// A generated column may be named (PostgreSQL allows it, but only with
@@ -426,8 +428,9 @@ static std::vector<irs::containers::NodeHashSet<column_t>> ConflictArbiters(OnCo
 			}
 			if (index.check_mode == ConstraintCheckMode::DEFERRED) {
 				// Without a conflict target, every constraint is a conflict target.
-				throw BinderException("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets, "
-				                      "specify the ON CONFLICT columns of a constraint that is not DEFERRED");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets, "
+				                        "specify the ON CONFLICT columns of a constraint that is not DEFERRED"));
 			}
 			if (!index.column_set.empty()) {
 				arbiters.push_back(index.column_set);
@@ -441,11 +444,13 @@ static std::vector<irs::containers::NodeHashSet<column_t>> ConflictArbiters(OnCo
 		specified_columns[on_conflict_info.indexed_columns[i]] = i;
 		auto column_index = table.GetColumnIndex(on_conflict_info.indexed_columns[i]);
 		if (column_index.index == COLUMN_IDENTIFIER_ROW_ID) {
-			throw BinderException("Cannot specify ROWID as ON CONFLICT target");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("Cannot specify ROWID as ON CONFLICT target"));
 		}
 		auto &col = columns.GetColumn(column_index);
 		if (col.Generated()) {
-			throw BinderException("Cannot specify a generated column as ON CONFLICT target");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Cannot specify a generated column as ON CONFLICT target"));
 		}
 	}
 	irs::containers::NodeHashSet<column_t> on_conflict_filter;
@@ -465,18 +470,21 @@ static std::vector<irs::containers::NodeHashSet<column_t>> ConflictArbiters(OnCo
 			continue;
 		}
 		if (on_conflict_info.condition) {
-			throw BinderException("ON CONFLICT WHERE clause is only supported in DO UPDATE SET ... WHERE ...\nThe "
-			                      "WHERE clause after the conflict columns is used for partial indexes which are not "
-			                      "supported.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ON CONFLICT WHERE clause is only supported in DO UPDATE SET ... WHERE ...\nThe "
+			                        "WHERE clause after the conflict columns is used for partial indexes which are not "
+			                        "supported."));
 		}
 		arbiters.push_back(std::move(on_conflict_filter));
 		return arbiters;
 	}
 	if (deferred_index_matches) {
-		throw BinderException("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DEFERRED PRIMARY KEY or UNIQUE constraints cannot be ON CONFLICT targets"));
 	}
-	throw BinderException("The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY "
-	                      "CONSTRAINT or INDEX");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+	                ERR_MSG("The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY "
+	                        "CONSTRAINT or INDEX"));
 }
 
 struct ReplacedColumns {
@@ -578,14 +586,16 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 	std::vector<std::vector<Identifier>> all_distinct_on_columns;
 	if (on_conflict_info.indexed_columns.empty()) {
 		if (arbiters.empty()) {
-			throw BinderException("There are no UNIQUE/PRIMARY KEY constraints that refer to this table, specify ON "
-			                      "CONFLICT columns manually");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("There are no UNIQUE/PRIMARY KEY constraints that refer to this table, specify ON "
+			                        "CONFLICT columns manually"));
 		}
 		if (arbiters.size() != 1 && on_conflict_info.action_type != OnConflictAction::NOTHING) {
 			// When no conflict target is provided, and the action type is UPDATE,
 			// we only allow the operation when only a single Index exists
-			throw BinderException("Conflict target has to be provided for a DO UPDATE operation when the table has "
-			                      "multiple UNIQUE/PRIMARY KEY constraints");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Conflict target has to be provided for a DO UPDATE operation when the table has "
+			                        "multiple UNIQUE/PRIMARY KEY constraints"));
 		}
 	}
 	if (on_conflict_info.indexed_columns.empty() || !absl::EqualsIgnoreCase(table_name, "excluded")) {
@@ -762,15 +772,17 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	EntryLookupInfo table_lookup(CatalogType::TABLE_ENTRY, node.qualified_name);
 	auto &table_entry = *entry_retriever.GetEntry(AclMode::NoRights, table_lookup, OnEntryNotFound::THROW_EXCEPTION);
 	if (table_entry.type != CatalogType::TABLE_ENTRY) {
-		throw CatalogException("%s is not an %s", node.qualified_name.Name().GetIdentifierName(),
-		                       TableCatalogEntry::Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG(node.qualified_name.Name().GetIdentifierName(), " is not an ", TableCatalogEntry::Name));
 	}
 	auto &table = table_entry.Cast<TableCatalogEntry>();
 
 	// SereneDB fork: a zero-physical-column table (CREATE TABLE t();) has no columns to
 	// materialize a row into, so INSERT ... DEFAULT VALUES is rejected here (PostgreSQL allows it).
 	if (node.default_values && table.GetColumns().PhysicalColumnCount() == 0) {
-		throw NotImplementedException("cannot insert into table %s with no columns", table.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("cannot insert into table ", SQLQuotedIdentifier::ToString(table.name),
+		                        " with no columns"));
 	}
 
 	if (auto expanded = TryExpandTriggers(node, table, TriggerEventType::INSERT_EVENT)) {
@@ -785,13 +797,16 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 	auto values_list = node.GetValuesList();
 	if (node.column_order == InsertColumnOrder::INSERT_BY_NAME) {
 		if (values_list) {
-			throw BinderException("INSERT BY NAME can only be used when inserting from a SELECT statement");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("INSERT BY NAME can only be used when inserting from a SELECT statement"));
 		}
 		if (node.default_values) {
-			throw BinderException("INSERT BY NAME cannot be combined with with DEFAULT VALUES");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("INSERT BY NAME cannot be combined with with DEFAULT VALUES"));
 		}
 		if (!node.columns.empty()) {
-			throw BinderException("INSERT BY NAME cannot be combined with an explicit column list");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("INSERT BY NAME cannot be combined with an explicit column list"));
 		}
 	}
 	BoundStatement root_select;
@@ -814,7 +829,8 @@ BoundStatement Binder::BindNode(InsertQueryNode &node) {
 		for (auto &col_idx : named_column_map) {
 			auto &col = table.GetColumn(col_idx);
 			if (col.Generated()) {
-				throw BinderException("Cannot insert into a generated column \"%s\"", col.Name().GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+				                ERR_MSG("Cannot insert into a generated column \"", col.Name().GetIdentifierName(), "\""));
 			}
 		}
 	}

@@ -89,7 +89,7 @@ LogicalType ListReduceBindLambdaOverride(ClientContext &context, const std::vect
 		} else if (list_child_type.id() == LogicalTypeId::LIST) {
 			list_child_type = ListType::GetChildType(list_child_type);
 		} else {
-			throw InternalException("The first argument must be a list or array type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("The first argument must be a list or array type"));
 		}
 	}
 	switch (parameter_idx) {
@@ -100,7 +100,8 @@ LogicalType ListReduceBindLambdaOverride(ClientContext &context, const std::vect
 	case 2:
 		return LogicalType::BIGINT;
 	default:
-		throw BinderException("This lambda function only supports up to three lambda parameters!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This lambda function only supports up to three lambda parameters!"));
 	}
 }
 
@@ -138,7 +139,8 @@ ListReduceRebindResult MaybeRebindListReduceLambda(ClientContext &context, idx_t
 		} else if (list_child_type.id() == LogicalTypeId::LIST) {
 			list_child_type = ListType::GetChildType(list_child_type);
 		} else {
-			throw BinderException("The first argument must be a list or array type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("The first argument must be a list or array type"));
 		}
 	}
 
@@ -146,13 +148,15 @@ ListReduceRebindResult MaybeRebindListReduceLambda(ClientContext &context, idx_t
 	if (has_initial) {
 		const auto &initial_type = function_child_types[2];
 		if (!LogicalType::TryGetMaxLogicalType(context, initial_type, lambda_return_type, accumulator_type)) {
-			throw BinderException("No common super type between initial value type %s and lambda return type %s",
-			                      initial_type.ToString(), lambda_return_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("No common super type between initial value type ", initial_type.ToString(),
+			                        " and lambda return type ", lambda_return_type.ToString()));
 		}
 	} else {
 		if (!LogicalType::TryGetMaxLogicalType(context, list_child_type, lambda_return_type, accumulator_type)) {
-			throw BinderException("No common super type between list element type %s and lambda return type %s",
-			                      list_child_type.ToString(), lambda_return_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("No common super type between list element type ", list_child_type.ToString(),
+			                        " and lambda return type ", lambda_return_type.ToString()));
 		}
 	}
 
@@ -180,8 +184,9 @@ ListReduceRebindResult MaybeRebindListReduceLambda(ClientContext &context, idx_t
 				auto cast_expr = BoundCastExpression::AddCastToType(context, rebound_lambda_expr.LambdaExpr()->Copy(),
 				                                                    accumulator_type);
 				if (!cast_expr) {
-					throw BinderException("Could not cast lambda return type %s to accumulator type %s",
-					                      old_return_type.ToString(), accumulator_type.ToString());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+					                ERR_MSG("Could not cast lambda return type ", old_return_type.ToString(),
+					                        " to accumulator type ", accumulator_type.ToString()));
 				}
 				rebound_lambda_expr.SetLambdaExpr(std::move(cast_expr));
 			}
@@ -190,7 +195,7 @@ ListReduceRebindResult MaybeRebindListReduceLambda(ClientContext &context, idx_t
 		result.capture_child_types = std::move(rebind_child_types);
 	} else if (accumulator_type != list_child_type) {
 		if (!lambda_expr_copy) {
-			throw InternalException("list_reduce lambda copy is missing for rebind");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("list_reduce lambda copy is missing for rebind"));
 		}
 		auto &lambda_expr_rebind = lambda_expr_copy->Cast<LambdaExpression>();
 		result.override_bind_lambda = &ListReduceBindLambdaOverride;
@@ -273,7 +278,7 @@ constexpr const char *DEPRECATED_LAMBDA_ARROW =
 
 void ExpressionBinder::VerifyLambdaSyntax(LambdaSyntaxType syntax_type) {
 	if (syntax_type == LambdaSyntaxType::SINGLE_ARROW) {
-		throw BinderException(DEPRECATED_LAMBDA_ARROW);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(DEPRECATED_LAMBDA_ARROW));
 	}
 }
 
@@ -484,9 +489,11 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 		break;
 	default:
 		if (function.Distinct() || function.Filter() || !function.OrderBy()->orders.empty()) {
-			throw InvalidInputException("Function %s is a %s. \"DISTINCT\", \"FILTER\", and \"ORDER BY\" are only "
-			                            "applicable to window and aggregate functions.",
-			                            function.FunctionName(), CatalogTypeToString(func.get().type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(function.FunctionName()), " is a ",
+			                        CatalogTypeToString(func.get().type),
+			                        ". \"DISTINCT\", \"FILTER\", and \"ORDER BY\" are only applicable to window and "
+			                        "aggregate functions."));
 		}
 		break;
 	}
@@ -564,7 +571,7 @@ BindResult ExpressionBinder::BindExpression(FunctionExpression &function, idx_t 
 		return BindExpression(expr_ptr, depth, false);
 	}
 	default:
-		throw InvalidInputException("Unsupported catalog type when binding function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported catalog type when binding function"));
 	}
 }
 

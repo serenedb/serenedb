@@ -46,7 +46,7 @@ static void VerifyResultTypes(const ExecuteStatement &stmt, const PreparedStatem
                               const identifier_map_t<BoundParameterData> &values) {
 	if (replanned.types != stored.types && !ClientContext::IsPreparedStatementHandle(stmt.name) &&
 	    ResultTypesAreFixed(stored, values)) {
-		throw NotImplementedException("cached plan must not change result type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("cached plan must not change result type"));
 	}
 }
 
@@ -67,8 +67,9 @@ BoundStatement Binder::Bind(ExecuteStatement &stmt) {
 	auto &named_param_map = prepared->unbound_statement->named_param_map;
 	const auto provided = stmt.bound_values.empty() ? stmt.named_values.size() : stmt.bound_values.size();
 	if (provided != named_param_map.size() && OnlyPositionalParameters(named_param_map)) {
-		throw ParserException("wrong number of parameters for prepared statement \"%s\"",
-		                      stmt.name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("wrong number of parameters for prepared statement \"", stmt.name.GetIdentifierName(),
+		                        "\""));
 	}
 
 	// values that were supplied pre-typed do not go through the literal binding below

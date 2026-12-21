@@ -30,7 +30,7 @@ void ComparisonFunction(DataChunk &args, ExpressionState &state, Vector &result)
 	} else if constexpr (TYPE == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
 		VectorOperations::NotDistinctFrom(left, right, result);
 	} else {
-		throw InternalException("Unknown comparison type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown comparison type!"));
 	}
 }
 
@@ -60,7 +60,7 @@ idx_t ComparisonSelect(DataChunk &args, ExpressionState &state, optional_ptr<con
 	} else if constexpr (TYPE == ExpressionType::COMPARE_NOT_DISTINCT_FROM) {
 		return VectorOperations::NotDistinctFrom(left, right, sel, count, true_sel, false_sel);
 	} else {
-		throw InternalException("Unknown comparison type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown comparison type!"));
 	}
 }
 #endif
@@ -104,7 +104,7 @@ static ScalarFunction GetComparisonFunction(ExpressionType type) {
 	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 		return IsNotDistinctFromFun::GetFunction();
 	default:
-		throw InternalException("Unknown comparison type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown comparison type!"));
 	}
 }
 

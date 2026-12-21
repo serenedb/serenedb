@@ -210,7 +210,8 @@ void StoreLayout::RebuildConfig(Configs&& configs,
       ? config
       : MergeConfigs(configs, _layout.retired, std::nullopt);
   SDB_IF_FAILURE("SearchTable::RebuildConfig") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   _layout.configs = std::forward<Configs>(configs);
   _layout.building_index = building_index;

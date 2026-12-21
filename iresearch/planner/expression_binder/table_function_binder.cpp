@@ -48,10 +48,12 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 	if (!table_function_name.empty()) {
 		if (!BindInEnclosingScope(col_ref, depth, expr_ptr, not_a_parameter).HasError()) {
 			// it is a lateral join parameter - this is not supported in this type of table function
-			throw BinderException(query_location,
-			                      "Table function \"%s\" does not support lateral join column parameters - cannot use "
-			                      "column \"%s\" in this context.\nThe function only supports literals as parameters.",
-			                      table_function_name, result_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Table function \"", table_function_name,
+			                        "\" does not support lateral join column parameters - cannot use column \"",
+			                        result_name,
+			                        "\" in this context.\nThe function only supports literals as parameters."),
+			                CURSOR_POS(query_location));
 		}
 	}
 
@@ -68,15 +70,18 @@ BindResult TableFunctionBinder::BindColumnReference(std::unique_ptr<ParsedExpres
 		if (!result.HasError()) {
 			return result;
 		}
-		throw BinderException(query_location,
-		                      "Failed to bind \"%s\" - COLUMNS expression can only contain lambda parameters",
-		                      result_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Failed to bind \"", result_name,
+		                        "\" - COLUMNS expression can only contain lambda parameters"),
+		                CURSOR_POS(query_location));
 	}
 
 	if (identifiers_are_strings || inside_struct_literal) {
 		return BindResult(std::make_unique<BoundConstantExpression>(Value(std::move(result_name))));
 	}
-	throw BinderException(query_location, "Referenced column \"%s\" not found in FROM clause!", result_name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                ERR_MSG("Referenced column \"", result_name, "\" not found in FROM clause!"),
+	                CURSOR_POS(query_location));
 }
 
 BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth,
@@ -88,7 +93,7 @@ BindResult TableFunctionBinder::BindExpression(std::unique_ptr<ParsedExpression>
 	case ExpressionClass::COLUMN_REF:
 		return BindColumnReference(expr_ptr, depth, root_expression);
 	case ExpressionClass::SUBQUERY:
-		throw BinderException(absl::StrCat(clause, " cannot contain subqueries"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(clause, " cannot contain subqueries"));
 	case ExpressionClass::DEFAULT:
 		return BindResult(absl::StrCat(clause, " cannot contain DEFAULT clause"));
 	case ExpressionClass::WINDOW:

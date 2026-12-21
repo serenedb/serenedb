@@ -164,7 +164,7 @@ SnifferResult CSVSniffer::AdaptiveSniff(const CSVSchema &file_schema) {
 			std::string error;
 			if (!file_schema.SchemasMatch(error, full_sniffer, options.file_path, false) &&
 			    !options.ignore_errors.GetValue()) {
-				throw InvalidInputException(error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
 			}
 		}
 		return full_sniffer;
@@ -242,7 +242,7 @@ SnifferResult CSVSniffer::SniffCSV(const bool force_match) {
 		}
 	}
 	if (!error.empty() && force_match) {
-		throw InvalidInputException(error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
 	}
 	options.was_type_manually_set = manually_set;
 	if (set_columns.IsSet()) {

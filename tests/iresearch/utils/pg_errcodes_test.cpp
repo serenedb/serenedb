@@ -23,7 +23,9 @@
 #include <iresearch/common/exception.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
-#include <string>
+#include <new>
+#include <source_location>
+#include <stdexcept>
 #include <utility>
 
 #include "tests_shared.hpp"

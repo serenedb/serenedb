@@ -23,8 +23,9 @@ void IndexBinder::InitCreateIndexInfo(LogicalGet &get, CreateIndexInfo &info) {
 	auto &column_ids = get.GetColumnIds();
 	for (auto &column_id : column_ids) {
 		if (column_id.IsVirtualColumn()) {
-			throw BinderException("cannot create an index on the virtual column \"%s\"",
-			                      get.GetColumnName(column_id).GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("cannot create an index on the virtual column \"",
+			                        get.GetColumnName(column_id).GetIdentifierName(), "\""));
 		}
 		auto col_id = column_id.GetPrimaryIndex();
 		info.column_ids.push_back(col_id);
@@ -70,11 +71,15 @@ std::unique_ptr<Expression> IndexBinder::BindKey(std::unique_ptr<ParsedExpressio
 	const auto key_requires_rebind = properties.always_require_rebind;
 	properties.always_require_rebind = statement_requires_rebind;
 	if (!result->IsConsistent()) {
-		throw BinderException("Index keys cannot contain expressions with side effects. Function %s is not immutable.",
-		                      InconsistentPart(*result).Cast<BoundFunctionExpression>().Function().GetName());
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+		    ERR_MSG("Index keys cannot contain expressions with side effects. Function ",
+		            SQLQuotedIdentifier::ToString(InconsistentPart(*result).Cast<BoundFunctionExpression>().Function().GetName()),
+		            " is not immutable."));
 	}
 	if (key_requires_rebind) {
-		throw BinderException("Index keys cannot contain expressions with side effects.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+		                ERR_MSG("Index keys cannot contain expressions with side effects."));
 	}
 	return result;
 }

@@ -23,7 +23,7 @@ PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan &physical_plan, std:
 		auto &left_scan = left.Cast<PhysicalPositionalScan>();
 		child_tables = std::move(left_scan.child_tables);
 	} else {
-		throw InternalException("Invalid left input for PhysicalPositionalScan");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid left input for PhysicalPositionalScan"));
 	}
 
 	if (right.type == PhysicalOperatorType::TABLE_SCAN) {
@@ -34,7 +34,7 @@ PhysicalPositionalScan::PhysicalPositionalScan(PhysicalPlan &physical_plan, std:
 		child_tables.reserve(child_tables.size() + right_tables.size());
 		std::move(right_tables.begin(), right_tables.end(), std::back_inserter(child_tables));
 	} else {
-		throw InternalException("Invalid right input for PhysicalPositionalScan");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid right input for PhysicalPositionalScan"));
 	}
 }
 
@@ -75,8 +75,9 @@ public:
 					source_result = table.GetData(context, source, source_input);
 					source_count = source.size();
 					if (source_result == SourceResultType::BLOCKED) {
-						throw NotImplementedException(
-						    "Unexpected interrupt from table Source in PositionalTableScanner refill");
+						THROW_SQL_ERROR(
+						    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+						    ERR_MSG("Unexpected interrupt from table Source in PositionalTableScanner refill"));
 					}
 				}
 			}

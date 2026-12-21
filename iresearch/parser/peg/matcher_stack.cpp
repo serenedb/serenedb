@@ -398,7 +398,7 @@ bool MatchStack::ExecuteFrame(MatchStackFrame &frame) {
 
 MatcherResult MatchStack::FinalizeFrame(MatchStackFrame &frame) {
 	if (!frame.result) {
-		throw InternalException("Trying to finalize a frame without a stored result");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Trying to finalize a frame without a stored result"));
 	}
 	auto result = *frame.result;
 	auto &matcher = frame.matcher;
@@ -439,7 +439,7 @@ MatcherResult MatchStack::ExecuteFrames(MatchInput input) {
 		D_ASSERT(!parent.child_result);
 		parent.child_result = result;
 	}
-	throw InternalException("Matcher stack completed without a result");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Matcher stack completed without a result"));
 }
 
 } // namespace duckdb

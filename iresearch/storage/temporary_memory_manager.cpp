@@ -431,7 +431,7 @@ idx_t TemporaryMemoryManager::ComputeReservation(const TemporaryMemoryState &tem
 	}
 
 	// We cannot have gotten through the loop above without finding the current state
-	throw InternalException("Did not find state_index in ComputeOptimalReservation");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Did not find state_index in ComputeOptimalReservation"));
 }
 
 void TemporaryMemoryManager::Verify() const {

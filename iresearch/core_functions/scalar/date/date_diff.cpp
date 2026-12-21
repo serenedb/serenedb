@@ -238,47 +238,47 @@ int64_t DateDiff::HoursOperator::Operation(timestamp_t startdate, timestamp_t en
 // TIME specialisations
 template <>
 int64_t DateDiff::YearOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"year\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"year\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::MonthOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"month\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"month\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::DayOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"day\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"day\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::DecadeOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"decade\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"decade\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::CenturyOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"century\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"century\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::MilleniumOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"millennium\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"millennium\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::QuarterOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"quarter\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"quarter\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::WeekOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"week\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"week\" not recognized"));
 }
 
 template <>
 int64_t DateDiff::ISOYearOperator::Operation(dtime_t startdate, dtime_t enddate) {
-	throw NotImplementedException("\"time\" units \"isoyear\" not recognized");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("\"time\" units \"isoyear\" not recognized"));
 }
 
 template <>
@@ -344,7 +344,8 @@ int64_t DifferenceDates(DatePartSpecifier type, TA startdate, TB enddate) {
 	case DatePartSpecifier::HOUR:
 		return DateDiff::HoursOperator::template Operation<TA, TB, TR>(startdate, enddate);
 	default:
-		throw NotImplementedException("Specifier type not implemented for DATEDIFF");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for DATEDIFF"));
 	}
 }
 
@@ -411,7 +412,8 @@ void DateDiffBinaryExecutor(DatePartSpecifier type, const Vector &left, const Ve
 		DateDiff::BinaryExecute<TA, TB, TR, DateDiff::HoursOperator>(left, right, result);
 		break;
 	default:
-		throw NotImplementedException("Specifier type not implemented for DATEDIFF");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for DATEDIFF"));
 	}
 }
 
@@ -425,7 +427,7 @@ void DateDiffFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	if (part_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 		// Common case of constant part.
 		if (ConstantVector::IsNull(part_arg)) {
-			throw InternalException("DateDiff called with constant NULL part");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DateDiff called with constant NULL part"));
 		}
 		const auto type = GetDatePartSpecifier(ConstantVector::GetData<string_t>(part_arg)->GetString());
 		DateDiffBinaryExecutor<T, T, int64_t>(type, start_arg, end_arg, result);

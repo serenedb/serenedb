@@ -41,7 +41,7 @@ public:
 		if (cast) {
 			return true;
 		}
-		error = ErrorData(ExceptionType::CONVERSION, message);
+		error = ERROR_DATA(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(message));
 		return false;
 	}
 
@@ -58,7 +58,8 @@ ValueRendering ValueRenderingFromString(const std::string &name, const std::stri
 	if (absl::EqualsIgnoreCase(name, "postgres")) {
 		return ValueRendering::POSTGRES;
 	}
-	throw InvalidInputException("%s must be 'duckdb' or 'postgres', got '%s'", option, name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG(option, " must be 'duckdb' or 'postgres', got '", name, "'"));
 }
 
 std::unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext &context, const LogicalType &type, ValueRendering rendering) {
@@ -67,8 +68,9 @@ std::unique_ptr<ValueDecoder> MakeValueDecoder(ClientContext &context, const Log
 	}
 	auto create = DBConfig::GetConfig(context).create_postgres_decoder;
 	if (!create) {
-		throw InvalidInputException("The postgres rendering needs PostgreSQL's input functions, which this database "
-		                            "does not provide");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("The postgres rendering needs PostgreSQL's input functions, which this database does not "
+		                        "provide"));
 	}
 	return create(context, type);
 }

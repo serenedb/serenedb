@@ -54,7 +54,7 @@ public:
 	template <bool CHECK_OVERFLOW = true>
 	inline static void NegateInPlace(uhugeint_t &input) {
 		if (!TryNegate(input, input)) {
-			throw OutOfRangeException("UHUGEINT is out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("UHUGEINT is out of range"));
 		}
 	}
 	[[noreturn, gnu::noinline]] DUCKDB_API static void ThrowOutOfRange(const char *format, uhugeint_t lhs,

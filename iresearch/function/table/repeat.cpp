@@ -25,11 +25,12 @@ static std::unique_ptr<FunctionData> RepeatBind(ClientContext &context, TableFun
 	return_types.push_back(inputs[0].type());
 	names.emplace_back(inputs[0].ToString());
 	if (inputs[1].IsNull()) {
-		throw BinderException("Repeat second parameter cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Repeat second parameter cannot be NULL"));
 	}
 	auto repeat_count = inputs[1].GetValue<int64_t>();
 	if (repeat_count < 0) {
-		throw BinderException("Repeat second parameter cannot be be less than 0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Repeat second parameter cannot be be less than 0"));
 	}
 	return std::make_unique<RepeatFunctionData>(inputs[0], NumericCast<idx_t>(repeat_count));
 }

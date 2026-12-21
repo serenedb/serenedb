@@ -133,7 +133,8 @@ OperatorPartitionData PhysicalOrder::GetPartitionData(ExecutionContext &context,
 	auto &gstate = gstate_p.Cast<OrderGlobalSourceState>();
 	auto &lstate = lstate_p.Cast<OrderLocalSourceState>();
 	if (partition_info.RequiresPartitionColumns()) {
-		throw InternalException("PhysicalOrder::GetPartitionData: partition columns not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PhysicalOrder::GetPartitionData: partition columns not supported"));
 	}
 	return gstate.sort.GetPartitionData(context, chunk, *gstate.state, *lstate.state, partition_info);
 }

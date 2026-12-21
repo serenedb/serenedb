@@ -6,6 +6,7 @@
 #include <absl/strings/str_join.h>
 #include <fast_float/fast_float.h>
 
+#include <cstring>
 #include <limits>
 
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
@@ -37,7 +38,8 @@ void PostgresUtils::PGConnect(irs::pg::Connection &connection, const std::string
 	options.oauth_token = PostgresOAuthToken();
 	TaskScheduler::BlockingScope blocking;
 	if (!connection.Connect(conninfo, options)) {
-		throw IOException("Unable to connect to Postgres at \"%s\": %s", attach_path, connection.ErrorText());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SQLCLIENT_UNABLE_TO_ESTABLISH_SQLCONNECTION),
+		                ERR_MSG("Unable to connect to Postgres at \"", attach_path, "\": ", connection.ErrorText()));
 	}
 }
 
@@ -75,15 +77,17 @@ std::string PostgresUtils::TypeToString(const LogicalType &input) {
 	case LogicalTypeId::LIST:
 		return absl::StrCat(PostgresUtils::TypeToString(ListType::GetChildType(input)), "[]");
 	case LogicalTypeId::ENUM:
-		throw NotImplementedException("Enums in Postgres must be named - unnamed enums are not supported. Use CREATE "
-		                              "TYPE to create a named enum.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Enums in Postgres must be named - unnamed enums are not supported. Use CREATE "
+		                        "TYPE to create a named enum."));
 	case LogicalTypeId::STRUCT:
-		throw NotImplementedException("Composite types in Postgres must be named - unnamed composite types are not "
-		                              "supported. Use CREATE TYPE to create a named composite type.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Composite types in Postgres must be named - unnamed composite types are not "
+		                        "supported. Use CREATE TYPE to create a named composite type."));
 	case LogicalTypeId::MAP:
-		throw NotImplementedException("MAP type not supported in Postgres");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("MAP type not supported in Postgres"));
 	case LogicalTypeId::UNION:
-		throw NotImplementedException("UNION type not supported in Postgres");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UNION type not supported in Postgres"));
 	default:
 		return input.ToString();
 	}
@@ -108,7 +112,7 @@ LogicalType PostgresUtils::RemoveAlias(const LogicalType &type) {
 		return LogicalType::ENUM(new_vector, EnumType::GetSize(type));
 	}
 	default:
-		throw InternalException("Unsupported logical type for RemoveAlias");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported logical type for RemoveAlias"));
 	}
 }
 
@@ -361,7 +365,7 @@ LogicalType PostgresUtils::TypeToLogicalType(optional_ptr<PostgresTransaction> t
 
 	auto context = transaction->GetContext();
 	if (!context) {
-		throw InternalException("Context is destroyed!?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Context is destroyed!?"));
 	}
 
 	Identifier type_schema = Identifier(type_info.type_schema);
@@ -536,9 +540,10 @@ std::string_view PostgresUtils::VarcharCast(const LogicalType &type, const Postg
 		return "::VARCHAR[]";
 	}
 	if (ContainsCastToVarchar(postgres_type)) {
-		throw NotImplementedException("Error reading table \"%s\" - cast to varchar not implemented for "
-		                              "composite column \"%s\" (type %s)",
-		                              table, column, type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Error reading table \"", table,
+		                        "\" - cast to varchar not implemented for composite column \"", column, "\" (type ",
+		                        type.ToString(), ")"));
 	}
 	return {};
 }
@@ -580,7 +585,8 @@ uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {
 	case LogicalTypeId::LIST:
 		return PostgresUtils::ToPostgresOid(ListType::GetChildType(input));
 	default:
-		throw NotImplementedException("Unsupported type for Postgres array copy: %s", input.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported type for Postgres array copy: ", input.ToString()));
 	}
 }
 

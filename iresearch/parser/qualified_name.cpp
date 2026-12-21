@@ -3,7 +3,7 @@
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
 #include "iresearch/parser/parsed_data/parse_info.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/planner/binding_alias.hpp"
@@ -60,20 +60,24 @@ std::vector<Identifier> QualifiedName::ParseComponents(std::string_view input, I
 		std::string entry;
 		if (input[idx] == '"') {
 			if (!StringUtil::TryParseQuotedString(input, idx, entry)) {
-				throw ParserException("Unterminated quote in qualified name! (input: %s)", input);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+				                ERR_MSG("Unterminated quote in qualified name! (input: ", input, ")"));
 			}
 			if (entry.empty()) {
-				throw ParserException("Zero-length delimited identifier in qualified name! (input: %s)", input);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+				                ERR_MSG("Zero-length delimited identifier in qualified name! (input: ", input, ")"));
 			}
 			if (idx < input.size() && input[idx] != '.') {
-				throw ParserException("Unexpected character after a quoted identifier in a qualified name! (input: %s)",
-				                      input);
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_NAME),
+				    ERR_MSG("Unexpected character after a quoted identifier in a qualified name! (input: ", input, ")"));
 			}
 		} else {
 			for (; idx < input.size() && input[idx] != '.'; idx++) {
 				if (input[idx] == '"') {
-					throw ParserException("Unexpected quote in the middle of a qualified name component! (input: %s)",
-					                      input);
+					THROW_SQL_ERROR(
+					    ERR_CODE(ERRCODE_INVALID_NAME),
+					    ERR_MSG("Unexpected quote in the middle of a qualified name component! (input: ", input, ")"));
 				}
 				entry += input[idx];
 			}

@@ -563,7 +563,7 @@ public:
 		case LogicalTypeId::DOUBLE:
 			return &ScalarFunction::UnaryFunction<double, double, OP>;
 		default:
-			throw InternalException("Unimplemented type for GetScalarUnaryFunction");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for GetScalarUnaryFunction"));
 		}
 	}
 
@@ -595,7 +595,8 @@ public:
 		case LogicalTypeId::DOUBLE:
 			return &ScalarFunction::UnaryFunction<double, TR, OP>;
 		default:
-			throw InternalException("Unimplemented type for GetScalarUnaryFunctionFixedReturn");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unimplemented type for GetScalarUnaryFunctionFixedReturn"));
 		}
 	}
 };
@@ -671,7 +672,9 @@ public:
 	}
 	Binder &GetBinder() {
 		if (binder == nullptr) {
-			throw InternalException("Function %s has cannot be bound without a Binder!", bound_function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(bound_function.GetName()),
+			                        " has cannot be bound without a Binder!"));
 		}
 		return *binder;
 	}

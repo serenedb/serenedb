@@ -46,7 +46,7 @@ std::unique_ptr<LogicalOperator> Binder::VisitQueryNode(BoundQueryNode &node, st
 			break;
 		}
 		default:
-			throw BinderException("Unimplemented modifier type!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented modifier type!"));
 		}
 	}
 	return root;

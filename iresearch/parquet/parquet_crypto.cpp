@@ -4,7 +4,6 @@
 #include <memory>
 #include <utility>
 
-#include "iresearch/common/exception/conversion_exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/blob.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
@@ -14,7 +13,6 @@
 #include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/encryption_types.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -92,7 +90,7 @@ void ParquetAdditionalAuthenticatedData::WriteParquetAAD(const CryptoMetaData &c
 
 void ParquetAdditionalAuthenticatedData::WritePrefix(const std::string &prefix) {
 	if (prefix.empty()) {
-		throw InvalidInputException("Prefix for Additional Authenticated Data is empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Prefix for Additional Authenticated Data is empty"));
 	}
 	WriteStringData(prefix);
 	additional_authenticated_data_prefix_size = additional_authenticated_data->GetPosition();
@@ -100,17 +98,17 @@ void ParquetAdditionalAuthenticatedData::WritePrefix(const std::string &prefix) 
 
 void ParquetAdditionalAuthenticatedData::WriteSuffix(const CryptoMetaData &crypto_meta_data) {
 	if (!additional_authenticated_data_prefix_size.IsValid()) {
-		throw InvalidInputException("Prefix for Parquet additional authenticated data is not set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Prefix for Parquet additional authenticated data is not set"));
 	}
 
 	if (crypto_meta_data.module < 0) {
-		throw InvalidInputException("Parquet Crypto Module not initialized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Parquet Crypto Module not initialized"));
 	}
 	WriteData<int8_t>(crypto_meta_data.module);
 
 	if (crypto_meta_data.row_group_ordinal < 0) {
 		if (crypto_meta_data.module != ParquetCrypto::FOOTER) {
-			throw InvalidInputException("Parquet Encryption: Row group not initialized");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Parquet Encryption: Row group not initialized"));
 		}
 		// Footer
 		return;
@@ -136,7 +134,7 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(std::string footer_key_p) : foo
 
 ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const Value &arg) {
 	if (arg.type().id() != LogicalTypeId::STRUCT) {
-		throw BinderException("Parquet encryption_config must be of type STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Parquet encryption_config must be of type STRUCT"));
 	}
 	const auto &child_types = StructType::GetChildTypes(arg.type());
 	auto &children = StructValue::GetChildren(arg);
@@ -146,9 +144,9 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const V
 		if (struct_key == "footer_key") {
 			const auto footer_key_name = StringValue::Get(children[i].DefaultCastAs(LogicalType::VARCHAR));
 			if (!keys.HasKey(footer_key_name)) {
-				throw BinderException(
-				    "No key with name \"%s\" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');",
-				    footer_key_name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+				                ERR_MSG("No key with name \"", footer_key_name,
+				                        "\" exists. Add it with PRAGMA add_parquet_key('<key_name>','<key>');"));
 			}
 			// footer key name provided - read the key from the config
 			const auto &keys = ParquetKeys::Get(context);
@@ -156,9 +154,11 @@ ParquetEncryptionConfig::ParquetEncryptionConfig(ClientContext &context, const V
 		} else if (struct_key == "footer_key_value") {
 			footer_key = StringValue::Get(children[i].DefaultCastAs(LogicalType::BLOB));
 		} else if (struct_key == "column_keys") {
-			throw NotImplementedException("Parquet encryption_config column_keys not yet implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Parquet encryption_config column_keys not yet implemented"));
 		} else {
-			throw BinderException("Unknown key in encryption_config %s", struct_key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unknown key in encryption_config ", SQLQuotedIdentifier::ToString(struct_key)));
 		}
 	}
 }
@@ -185,7 +185,7 @@ public:
 
 	void Read(uint8_t *buf, uint32_t len) {
 		if (len > transport_remaining - ParquetCrypto::TAG_BYTES + read_buffer_size - read_buffer_offset) {
-			throw InvalidInputException("Too many bytes requested from crypto buffer");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Too many bytes requested from crypto buffer"));
 		}
 
 		while (len != 0) {
@@ -201,9 +201,10 @@ public:
 
 	uint32_t Finalize() {
 		if (read_buffer_offset != read_buffer_size) {
-			throw InternalException("DecryptionTransport::Finalize was called with bytes remaining in read buffer: \n"
-			                        "read buffer offset: %d, read buffer size: %d",
-			                        read_buffer_offset, read_buffer_size);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DecryptionTransport::Finalize was called with bytes remaining in read buffer: \n"
+			                        "read buffer offset: ",
+			                        read_buffer_offset, ", read buffer size: ", read_buffer_size));
 		}
 
 		data_t computed_tag[ParquetCrypto::TAG_BYTES];
@@ -211,7 +212,8 @@ public:
 		aes->Finalize(read_buffer, 0, computed_tag, ParquetCrypto::TAG_BYTES);
 
 		if (transport_remaining != 0) {
-			throw InvalidInputException("Encoded ciphertext length differs from actual ciphertext length");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Encoded ciphertext length differs from actual ciphertext length"));
 		}
 
 		return ParquetCrypto::LENGTH_BYTES + total_bytes;
@@ -318,9 +320,10 @@ std::string_view ParquetCrypto::UniqueFileIdentifier(const duckdb_parquet::Encry
 		return encryption_algorithm.AES_GCM_V1.aad_file_unique;
 	}
 	if (encryption_algorithm.__isset.AES_GCM_CTR_V1) {
-		throw InvalidInputException("File is encrypted with AES_GCM_CTR_V1, which is not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("File is encrypted with AES_GCM_CTR_V1, which is not supported"));
 	}
-	throw InvalidInputException("File is encrypted but no encryption algorithm is set");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("File is encrypted but no encryption algorithm is set"));
 }
 
 int8_t ParquetCrypto::GetModuleHeader(const ColumnChunk &chunk, uint16_t page_ordinal) {
@@ -358,7 +361,7 @@ int8_t ParquetCrypto::GetModule(const ColumnChunk &chunk, PageType::type page_ty
 		}
 		return COLUMN_INDEX;
 	default:
-		throw InvalidInputException("Module not found");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Module not found"));
 	}
 }
 
@@ -407,7 +410,8 @@ static std::string Base64Decode(const std::string &key) {
 
 void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &parameters) {
 	if (parameters.values[0].IsNull() || parameters.values[1].IsNull()) {
-		throw InvalidInputException("add_parquet_key: key name and key cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("add_parquet_key: key name and key cannot be NULL"));
 	}
 	const auto &key_name = StringValue::Get(parameters.values[0]);
 	const auto &key = StringValue::Get(parameters.values[1]);
@@ -423,8 +427,8 @@ void ParquetCrypto::AddKey(ClientContext &context, const FunctionParameters &par
 			throw InvalidInputException("Invalid AES key. Not a plain AES key NOR a base64 encoded string");
 		}
 		if (!ValidKey(decoded_key)) {
-			throw InvalidInputException(
-			    "Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid AES key. Must have a length of 128, 192, or 256 bits (16, 24, or 32 bytes)"));
 		}
 		keys.AddKey(key_name, decoded_key);
 	}

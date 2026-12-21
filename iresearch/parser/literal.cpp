@@ -1,7 +1,7 @@
 #include "iresearch/parser/literal.hpp"
 
 #include "iresearch/common/algorithm.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/fault_points.hpp"
 #include "iresearch/common/number_text.hpp"
 #include "iresearch/common/operator/add.hpp"
@@ -300,11 +300,11 @@ Literal Literal::String(std::string text) {
 
 Literal Literal::Hex(std::string text) {
 	if (text.size() % 2 != 0) {
-		throw ParserException("Hex string literal must have an even number of hex digits");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Hex string literal must have an even number of hex digits"));
 	}
 	for (auto c : text) {
 		if (!absl::ascii_isxdigit(c)) {
-			throw ParserException("Hex string literal contains a non-hexadecimal character '%c'", c);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(StringUtil::Format("Hex string literal contains a non-hexadecimal character '%c'", c)));
 		}
 	}
 	return Literal(LiteralKind::HEX, std::move(text));
@@ -313,7 +313,7 @@ Literal Literal::Hex(std::string text) {
 Literal Literal::Bit(std::string text) {
 	for (auto c : text) {
 		if (c != '0' && c != '1') {
-			throw ParserException("Bit string literal contains a non-binary character '%c'", c);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(StringUtil::Format("Bit string literal contains a non-binary character '%c'", c)));
 		}
 	}
 	return Literal(LiteralKind::BIT, std::move(text));
@@ -425,7 +425,7 @@ Value Literal::ToValue() const {
 	case LiteralKind::POINTER:
 		return Value::POINTER(CastToPointer::Operation<string_t, uintptr_t>(string_t(text)));
 	default:
-		throw InternalException("Cannot convert an invalid literal to a value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot convert an invalid literal to a value"));
 	}
 }
 
@@ -451,7 +451,7 @@ std::string Literal::ToString() const {
 	case LiteralKind::POINTER:
 		return text;
 	default:
-		throw InternalException("Cannot render an invalid literal");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot render an invalid literal"));
 	}
 }
 

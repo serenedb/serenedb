@@ -1,6 +1,5 @@
 #include "iresearch/function/lambda_functions.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/main/client_context.hpp"
 
 #include "iresearch/common/serializer/serializer.hpp"
@@ -330,7 +329,7 @@ LogicalType LambdaFunctions::DetermineListChildType(const LogicalType &child_typ
 		} else if (child_type.id() == LogicalTypeId::LIST) {
 			return ListType::GetChildType(child_type);
 		}
-		throw InternalException("The first argument must be a list or array type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("The first argument must be a list or array type"));
 	}
 
 	return child_type;
@@ -346,7 +345,8 @@ LogicalType LambdaFunctions::BindBinaryChildren(const std::vector<LogicalType> &
 	case 1:
 		return LogicalType::BIGINT;
 	default:
-		throw BinderException("This lambda function only supports up to two lambda parameters!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This lambda function only supports up to two lambda parameters!"));
 	}
 }
 

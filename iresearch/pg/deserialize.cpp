@@ -31,7 +31,6 @@
 #include <cstdint>
 #include <cstring>
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/logical_type_info.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/cast_operators.hpp>

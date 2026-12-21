@@ -50,8 +50,9 @@ BindResult CheckBinder::BindCheckColumn(ColumnRefExpression &colref) {
 		return BindQualifiedColumnName(colref, table);
 	}
 	if (!columns.ColumnExists(colref.ColumnNames()[0])) {
-		throw BinderException("Table does not contain column %s referenced in check constraint!",
-		                      colref.ColumnNames()[0]);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Table does not contain column ", SQLQuotedIdentifier::ToString(colref.ColumnNames()[0]),
+		                        " referenced in check constraint!"));
 	}
 	auto &col = columns.GetColumn(colref.ColumnNames()[0]);
 	if (col.Generated()) {

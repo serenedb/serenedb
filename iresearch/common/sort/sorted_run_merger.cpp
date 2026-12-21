@@ -329,8 +329,8 @@ SortedRunMergerLocalState::SortedRunMergerLocalState(SortedRunMergerGlobalState 
 			external_states.emplace_back(key_data, run->payload_data.get());
 			break;
 		default:
-			throw NotImplementedException("SortedRunMergerLocalState::SortedRunMergerLocalState for %s",
-			                              magic_enum::enum_name(iterator_state_type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::SortedRunMergerLocalState for ",
+			                        magic_enum::enum_name(iterator_state_type)));
 		}
 	}
 }
@@ -354,7 +354,7 @@ bool SortedRunMergerLocalState::TaskFinished() const {
 		D_ASSERT(!partition_idx.IsValid());
 		return true;
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::TaskFinished for task");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::TaskFinished for task"));
 	}
 }
 
@@ -398,7 +398,7 @@ SourceResultType SortedRunMergerLocalState::ExecuteTask(SortedRunMergerGlobalSta
 		}
 		break;
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::ExecuteTask for task");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::ExecuteTask for task"));
 	}
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
@@ -444,8 +444,7 @@ void SortedRunMergerLocalState::ComputePartitionBoundaries(SortedRunMergerGlobal
 		                                                                                       external_states);
 		break;
 	default:
-		throw NotImplementedException(
-		    "SortedRunMergerLocalState::ComputePartitionBoundaries for SortedRunIteratorType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::ComputePartitionBoundaries for SortedRunIteratorType"));
 	}
 
 	// The computed boundaries of the current partition may be the start boundaries of the next partition
@@ -489,8 +488,8 @@ void SortedRunMergerLocalState::ComputePartitionBoundariesSwitch(SortedRunMerger
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::ComputePartitionBoundariesSwitch for %s",
-		                              magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::ComputePartitionBoundariesSwitch for ",
+		                        magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -617,8 +616,8 @@ void SortedRunMergerLocalState::MergePartition(SortedRunMergerGlobalState &gstat
 		MergePartitionSwitch<BlockIteratorState<BlockIteratorStateType::EXTERNAL>>(gstate, external_states);
 		break;
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::MergePartition for %s",
-		                              magic_enum::enum_name(iterator_state_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::MergePartition for ", magic_enum::enum_name(iterator_state_type)));
 	}
 }
 
@@ -631,8 +630,8 @@ void SortedRunMergerLocalState::MergePartitionSwitch(SortedRunMergerGlobalState 
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::MergePartitionSwitch for %s",
-		                              magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::MergePartitionSwitch for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -688,8 +687,8 @@ void SortedRunMergerLocalState::ScanPartition(SortedRunMergerGlobalState &gstate
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::ScanPartition for %s",
-		                              magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::ScanPartition for ", magic_enum::enum_name(sort_key_type)));
 	}
 }
 
@@ -722,8 +721,8 @@ void SortedRunMergerLocalState::MaterializePartition(SortedRunMergerGlobalState 
 		DUCKDB_FOR_EACH_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SortedRunMergerLocalState::MaterializePartition for %s",
-		                              magic_enum::enum_name(sort_key_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortedRunMergerLocalState::MaterializePartition for ", magic_enum::enum_name(sort_key_type)));
 	}
 
 	// Add to global state

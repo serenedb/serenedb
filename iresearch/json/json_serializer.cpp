@@ -14,7 +14,7 @@ void JsonSerializer::AddValue(JSONBuildValue *val, const char *tag) {
 	}
 	// Else throw
 	else {
-		throw InternalException("Cannot add value to non-array/object json value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot add value to non-array/object json value"));
 	}
 }
 

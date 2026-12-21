@@ -69,8 +69,10 @@ FileBuffer::~FileBuffer() {
 
 void FileBuffer::ReallocBuffer(idx_t new_size) {
 	if (internal_buffer && !owns_internal_buffer) {
-		throw InternalException(
-		    "Cannot resize a FileBuffer that does not own its internal buffer (it points into a memory-mapped region)");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG(
+		        "Cannot resize a FileBuffer that does not own its internal buffer (it points into a memory-mapped region)"));
 	}
 	data_ptr_t new_buffer;
 	if (internal_buffer) {

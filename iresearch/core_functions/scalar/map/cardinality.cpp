@@ -4,6 +4,7 @@
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
+#include "iresearch/planner/expression_binder.hpp"
 
 namespace duckdb {
 
@@ -27,7 +28,7 @@ static std::unique_ptr<FunctionData> CardinalityBind(BindScalarFunctionInput &in
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.size() != 1) {
-		throw BinderException("Cardinality must have exactly one arguments");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("Cardinality must have exactly one arguments"));
 	}
 
 	auto &context = input.GetClientContext();

@@ -32,6 +32,7 @@
 #include <cstdint>
 #include <cstdlib>
 #include <cstring>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/types/date.hpp>
 #include <iresearch/common/types/decimal.hpp>
 #include <iresearch/common/types/hugeint.hpp>

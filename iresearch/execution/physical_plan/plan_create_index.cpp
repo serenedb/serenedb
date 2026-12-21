@@ -24,9 +24,10 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex &op) {
 			throw CatalogException::EntryAlreadyExists(entry->type, op.info->GetIndexName());
 		}
 		if (entry->type != CatalogType::INDEX_ENTRY) {
-			throw CatalogException("Existing object %s is of type %s, trying to replace with type %s",
-			                       op.info->GetIndexName(), CatalogTypeToString(entry->type),
-			                       CatalogTypeToString(CatalogType::INDEX_ENTRY));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Existing object ", SQLQuotedIdentifier::ToString(op.info->GetIndexName()),
+			                        " is of type ", CatalogTypeToString(entry->type), ", trying to replace with type ",
+			                        CatalogTypeToString(CatalogType::INDEX_ENTRY)));
 		}
 	}
 
@@ -35,14 +36,15 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalCreateIndex &op) {
 	for (idx_t i = 0; i < op.unbound_expressions.size(); i++) {
 		auto &expr = op.unbound_expressions[i];
 		if (!expr->IsConsistent()) {
-			throw BinderException("Index keys cannot contain expressions with side effects.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+			                ERR_MSG("Index keys cannot contain expressions with side effects."));
 		}
 	}
 
 	// If we get here and the index type is not valid index type, we throw an exception.
 	const auto index_type = FindIndexType(op.info->index_type);
 	if (!index_type) {
-		throw BinderException(absl::StrCat("Unknown index type: ", op.info->index_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Unknown index type: ", op.info->index_type));
 	}
 
 	// Add a dependency for the entire table on which we create the index.

@@ -77,7 +77,7 @@ static std::unique_ptr<FunctionData> BindEnumFunction(BindScalarFunctionInput &i
 	auto &arguments = input.GetArguments();
 	CheckEnumParameter(*arguments[0]);
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM) {
-		throw BinderException("This function needs an ENUM as an argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("This function needs an ENUM as an argument"));
 	}
 	return nullptr;
 }
@@ -87,7 +87,7 @@ static std::unique_ptr<FunctionData> BindEnumCodeFunction(BindScalarFunctionInpu
 	auto &arguments = input.GetArguments();
 	CheckEnumParameter(*arguments[0]);
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM) {
-		throw BinderException("This function needs an ENUM as an argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("This function needs an ENUM as an argument"));
 	}
 
 	auto phy_type = EnumType::GetPhysicalType(arguments[0]->GetReturnType());
@@ -105,7 +105,7 @@ static std::unique_ptr<FunctionData> BindEnumCodeFunction(BindScalarFunctionInpu
 		bound_function.SetReturnType(LogicalType(LogicalTypeId::UBIGINT));
 		break;
 	default:
-		throw InternalException("Unsupported Enum Internal Type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported Enum Internal Type"));
 	}
 
 	return nullptr;
@@ -117,20 +117,21 @@ static std::unique_ptr<FunctionData> BindEnumRangeBoundaryFunction(BindScalarFun
 	CheckEnumParameter(*arguments[1]);
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::ENUM &&
 	    arguments[0]->GetReturnType() != LogicalType::SQLNULL) {
-		throw BinderException("This function needs an ENUM as an argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("This function needs an ENUM as an argument"));
 	}
 	if (arguments[1]->GetReturnType().id() != LogicalTypeId::ENUM &&
 	    arguments[1]->GetReturnType() != LogicalType::SQLNULL) {
-		throw BinderException("This function needs an ENUM as an argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("This function needs an ENUM as an argument"));
 	}
 	if (arguments[0]->GetReturnType() == LogicalType::SQLNULL &&
 	    arguments[1]->GetReturnType() == LogicalType::SQLNULL) {
-		throw BinderException("This function needs an ENUM as an argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("This function needs an ENUM as an argument"));
 	}
 	if (arguments[0]->GetReturnType().id() == LogicalTypeId::ENUM &&
 	    arguments[1]->GetReturnType().id() == LogicalTypeId::ENUM &&
 	    arguments[0]->GetReturnType() != arguments[1]->GetReturnType()) {
-		throw BinderException("The parameters need to link to ONLY one enum OR be NULL ");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("The parameters need to link to ONLY one enum OR be NULL "));
 	}
 	return nullptr;
 }

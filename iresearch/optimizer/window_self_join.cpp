@@ -275,7 +275,7 @@ std::unique_ptr<LogicalOperator> WindowSelfJoinOptimizer::OptimizeInternal(std::
 		agg_op->ResolveOperatorTypes();
 
 		if (agg_op->types.size() <= agg_op->groups.size()) {
-			throw InternalException("LogicalAggregate types size mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LogicalAggregate types size mismatch"));
 		}
 
 		// Inner Join on the partition keys, or cross join against the aggregate

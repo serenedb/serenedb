@@ -1,5 +1,10 @@
 #include "iresearch/catalog/entry_lookup_info.hpp"
 
+#include "iresearch/common/string_util.hpp"
+#include "iresearch/planner/tableref/bound_at_clause.hpp"
+
+#include <absl/strings/ascii.h>
+
 namespace duckdb {
 
 EntryLookupInfo::EntryLookupInfo(CatalogType catalog_type_p, QualifiedName name_p, QueryErrorContext error_context_p)

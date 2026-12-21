@@ -34,7 +34,7 @@ static std::string GetColumnNameBySourceId(const IcebergTableSchema &schema, idx
 
 static std::string ParseQuotedValue(const std::string &input, idx_t &pos) {
 	if (pos >= input.size() || input[pos] != '"') {
-		throw InvalidInputException("Failed to parse quoted value - expected a quote");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to parse quoted value - expected a quote"));
 	}
 	std::string result;
 	pos++;
@@ -49,7 +49,7 @@ static std::string ParseQuotedValue(const std::string &input, idx_t &pos) {
 		}
 		result += input[pos];
 	}
-	throw InvalidInputException("Failed to parse quoted value - unterminated quote");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to parse quoted value - unterminated quote"));
 }
 
 static std::vector<std::string> ParseQuotedList(const std::string &input, char list_separator) {
@@ -64,7 +64,7 @@ static std::vector<std::string> ParseQuotedList(const std::string &input, char l
 			break;
 		}
 		if (input[pos] != list_separator) {
-			throw InvalidInputException("Failed to parse list - expected a %s", std::string_view(&list_separator, 1));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to parse list - expected a ", std::string_view(&list_separator, 1)));
 		}
 		pos++;
 	}
@@ -103,8 +103,9 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		auto column_info_p = ic_schema.GetFromPath(StringsToIdentifiers(column_names), &name_offset);
 		if (!column_info_p) {
 			auto normalized_col_name = absl::StrJoin(column_names, ".");
-			throw InternalException("Column '%s' can not be found in the schema, but returned by RETURN_STATS",
-			                        normalized_col_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Column '", normalized_col_name,
+			                        "' can not be found in the schema, but returned by RETURN_STATS"));
 		}
 		if (name_offset.IsValid()) {
 			variant_bounds[column_info_p->id].AddStatsEntry(column_names, name_offset.GetIndex(), col_stats);
@@ -118,7 +119,8 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 		const bool is_map_leaf = stats.column_size_bytes && HasMapParent(column_names, ic_schema);
 		if (!is_map_leaf && column_info.required && stats.null_count && *stats.null_count > 0) {
 			auto normalized_col_name = absl::StrJoin(column_names, ".");
-			throw ConstraintException("NOT NULL constraint failed: %s.%s", table_name, normalized_col_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+			                ERR_MSG("NOT NULL constraint failed: ", table_name, ".", normalized_col_name));
 		}
 
 		auto metrics = GetColumnMetricsConfig(table_metadata, default_metrics, absl::StrJoin(column_names, "."));
@@ -132,7 +134,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 			auto serialized_value =
 			    IcebergValue::SerializeValue(*stats.min, column_info.type, SerializeBound::LOWER_BOUND, metrics);
 			if (serialized_value.HasError()) {
-				throw InvalidConfigurationException(serialized_value.GetError());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(serialized_value.GetError()));
 			} else if (serialized_value.HasValue()) {
 				data_file.lower_bounds[column_info.id] = serialized_value.GetValue();
 			}
@@ -141,7 +143,7 @@ void IcebergDataFileStats::PopulateFromReturnStats(ClientContext &context, Icebe
 			auto serialized_value =
 			    IcebergValue::SerializeValue(*stats.max, column_info.type, SerializeBound::UPPER_BOUND, metrics);
 			if (serialized_value.HasError()) {
-				throw InvalidConfigurationException(serialized_value.GetError());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(serialized_value.GetError()));
 			} else if (serialized_value.HasValue()) {
 				data_file.upper_bounds[column_info.id] = serialized_value.GetValue();
 			}

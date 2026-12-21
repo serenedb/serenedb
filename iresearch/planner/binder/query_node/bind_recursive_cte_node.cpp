@@ -68,8 +68,9 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 
 		if (expr->GetExpressionType() == ExpressionType::COLUMN_REF) {
 			if (expr->HasAlias()) {
-				throw BinderException(expr->GetQueryLocation(),
-				                      "In USING KEY, only direct calls to an aggregate function can have an alias.");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("In USING KEY, only direct calls to an aggregate function can have an alias."),
+				                CURSOR_POS(expr->GetQueryLocation()));
 			}
 
 			auto bound_expr = expression_binder.Bind(expr);
@@ -99,18 +100,21 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			auto &func_expr = expr->Cast<FunctionExpression>();
 
 			if (func_expr.Filter()) {
-				throw BinderException(func_expr.Filter()->GetQueryLocation(),
-				                      "FILTER clause is not yet supported for aggregates in USING KEY");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("FILTER clause is not yet supported for aggregates in USING KEY"),
+				                CURSOR_POS(func_expr.Filter()->GetQueryLocation()));
 			}
 
 			if (!func_expr.OrderBy()->orders.empty()) {
-				throw BinderException(func_expr.GetQueryLocation(),
-				                      "ORDER BY clause is not yet supported for aggregates in USING KEY");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("ORDER BY clause is not yet supported for aggregates in USING KEY"),
+				                CURSOR_POS(func_expr.GetQueryLocation()));
 			}
 
 			if (func_expr.Distinct()) {
-				throw BinderException(func_expr.GetQueryLocation(),
-				                      "DISTINCT is not yet supported for aggregates in USING KEY");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("DISTINCT is not yet supported for aggregates in USING KEY"),
+				                CURSOR_POS(func_expr.GetQueryLocation()));
 			}
 
 			QueryErrorContext error_context(expr->GetQueryLocation());
@@ -138,12 +142,15 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 				// the aggregates are evaluated on the rows of the CTE, where nothing plans a subquery, so it is
 				// rejected before binding, and once more after it for one that a macro expands to
 				if (child.GetExpression().HasSubquery()) {
-					throw BinderException(child.GetExpression(),
-					                      "Subqueries are not yet supported for aggregates in USING KEY");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Subqueries are not yet supported for aggregates in USING KEY"),
+					                CURSOR_POS(child.GetExpression().GetQueryLocation()));
 				}
 				auto bound_child = expression_binder.Bind(child.GetExpressionMutable());
 				if (bound_child->HasSubquery()) {
-					throw BinderException(*bound_child, "Subqueries are not yet supported for aggregates in USING KEY");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Subqueries are not yet supported for aggregates in USING KEY"),
+					                CURSOR_POS(bound_child->GetQueryLocation()));
 				}
 				aggregation_input_types.push_back(bound_child->GetReturnType());
 				bound_children.push_back(std::move(bound_child));
@@ -155,18 +162,19 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 			if (func_expr.HasAlias()) {
 				auto names_iter = find(result.names.begin(), result.names.end(), func_expr.GetAlias());
 				if (names_iter == result.names.end()) {
-					throw BinderException(expr->GetQueryLocation(),
-					                      "Could not find column with name %s to bind aggregate to.",
-					                      func_expr.GetAlias());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+					                ERR_MSG("Could not find column with name ",
+					                        SQLQuotedIdentifier::ToString(func_expr.GetAlias()), " to bind aggregate to."),
+					                CURSOR_POS(expr->GetQueryLocation()));
 				}
 				aggregate_idx = ProjectionIndex(NumericCast<idx_t>(std::distance(result.names.begin(), names_iter)));
 			} else {
 				if (bound_children.empty() ||
 				    bound_children[0]->GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
 					// No alias and no way to infer target column through first argument
-					throw BinderException(
-					    expr->GetQueryLocation(),
-					    "In USING KEY, an aggregate must either have a column reference or an alias.");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+					                ERR_MSG("In USING KEY, an aggregate must either have a column reference or an alias."),
+					                CURSOR_POS(expr->GetQueryLocation()));
 				}
 				aggregate_idx = bound_children[0]->Cast<BoundColumnRefExpression>().Binding().column_index;
 			}
@@ -210,7 +218,7 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 	AdoptStatementProperties(*aggregate_binder);
 
 	if (key_targets.empty() && !payload_references.empty()) {
-		throw BinderException("USING KEY clause requires at least one key column.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("USING KEY clause requires at least one key column."));
 	}
 
 	// Now that we have finished binding all aggregates, we can update the operator types
@@ -263,12 +271,11 @@ BoundStatement Binder::BindNode(RecursiveCTENode &statement) {
 
 	// now both sides have been bound we can resolve types
 	if (left.types.size() != right.types.size()) {
-		throw BinderException("Set operations can only apply to expressions with the "
-		                      "same number of result columns");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Set operations can only apply to expressions with the same number of result columns"));
 	}
 
 	if (!statement.modifiers.empty()) {
-		throw NotImplementedException("FIXME: bind modifiers in recursive CTE");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FIXME: bind modifiers in recursive CTE"));
 	}
 
 	// Generate the logical plan for the left and right sides of the set operation

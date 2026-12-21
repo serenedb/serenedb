@@ -471,7 +471,8 @@ bool JSONStructureNode::EliminateCandidateFormats(const idx_t vec_count, Vector 
 			case LogicalTypeId::TIMESTAMP:
 				return TryParse<TryParseTimeStamp, timestamp_t>(string_vector, format, vec_count);
 			default:
-				throw InternalException("No date/timestamp formats for %s", magic_enum::enum_name(type));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("No date/timestamp formats for ", magic_enum::enum_name(type)));
 			}
 		}();
 

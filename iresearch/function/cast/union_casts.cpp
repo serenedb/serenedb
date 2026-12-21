@@ -1,7 +1,7 @@
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/union_vector.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/function/cast/bound_cast_data.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
@@ -87,27 +87,29 @@ static std::unique_ptr<BoundCastData> BindToUnionMemberCast(BindCastInput &input
 	// no possible casts found!
 	if (candidates.empty()) {
 		const auto source_name = source.ToString();
-		throw ConversionException(absl::StrCat(
-		    "Type ", source_name, " can't be cast as ", target.ToString(), ". ", source_name,
-		    " can't be implicitly cast to any of the union member types: ",
-		    absl::StrJoin(std::views::iota(idx_t(0), UnionType::GetMemberCount(target)), ", ",
-		                  [&](std::string *out, idx_t member_idx) {
-			                  absl::StrAppend(out, UnionType::GetMemberType(target, member_idx).ToString());
-		                  })));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+		                ERR_MSG("Type ", source_name, " can't be cast as ", target.ToString(), ". ", source_name,
+		                        " can't be implicitly cast to any of the union member types: ",
+		                        absl::StrJoin(std::views::iota(idx_t(0), UnionType::GetMemberCount(target)), ", ",
+		                                      [&](std::string *out, idx_t member_idx) {
+			                                      absl::StrAppend(
+			                                          out, UnionType::GetMemberType(target, member_idx).ToString());
+		                                      })));
 	}
 
 	// check if the cast is ambiguous (2 or more casts have the same cost)
 	if (candidates.size() > 1) {
 		// collect all the ambiguous types
-		throw ConversionException(absl::StrCat(
-		    "Type ", source.ToString(), " can't be cast as ", target.ToString(),
-		    ". The cast is ambiguous, multiple possible members in target: ",
-		    absl::StrJoin(std::views::iota(size_t(0), candidates.size()), ", ",
-		                  [&](std::string *out, size_t i) {
-			                  absl::StrAppend(out, "'", names[i], " (", candidates[i].type.ToString(), ")'");
-		                  }),
-		    ". Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the "
-		    "source value to a single member union before casting."));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_CANNOT_COERCE),
+		    ERR_MSG("Type ", source.ToString(), " can't be cast as ", target.ToString(),
+		            ". The cast is ambiguous, multiple possible members in target: ",
+		            absl::StrJoin(std::views::iota(size_t(0), candidates.size()), ", ",
+		                          [&](std::string *out, size_t i) {
+			                          absl::StrAppend(out, "'", names[i], " (", candidates[i].type.ToString(), ")'");
+		                          }),
+		            ". Disambiguate the target type by using the 'union_value(<tag> := <arg>)' function to promote the "
+		            "source value to a single member union before casting."));
 	}
 
 	// otherwise, return the selected cast
@@ -166,9 +168,9 @@ static std::unique_ptr<BoundCastData> BindUnionToUnionCast(BindCastInput &input,
 			} catch (ConversionException &_) {
 			};
 			// no matching member tag found in the target set
-			throw ConversionException(absl::StrCat("Type ", source.ToString(), " can't be cast as ", target.ToString(),
-			                                       ". The member ", SQLQuotedIdentifier::ToString(source_member_name),
-			                                       " is not present in target union"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+			                ERR_MSG("Type ", source.ToString(), " can't be cast as ", target.ToString(), ". The member ",
+			                        SQLQuotedIdentifier::ToString(source_member_name), " is not present in target union"));
 		}
 	}
 

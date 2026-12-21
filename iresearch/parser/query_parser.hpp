@@ -604,7 +604,8 @@ struct ParserContext {
 
   void RequirePair(std::string_view name) {
     if (fn_terms.size() != 2) {
-      THROW_SQL_ERROR(ERR_MSG("`", name,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("`", name,
                               "` is supported over two terms, where what it "
                               "bounds is a distance rather than a total"));
     }
@@ -811,7 +812,8 @@ struct ParserContext {
 
   void RequireTerms(std::string_view name) const {
     if (!fn_other.empty()) {
-      THROW_SQL_ERROR(ERR_MSG("`", name, "` over ", fn_other,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("`", name, "` over ", fn_other,
                               " is not supported: it would ask where the "
                               "matches lie, and only terms can be answered "
                               "for here"));
@@ -862,13 +864,15 @@ struct ParserContext {
     RequireTerms("fn:maxwidth");
     RequirePair("fn:maxwidth");
     if (width < 2) {
-      THROW_SQL_ERROR(ERR_MSG("`fn:maxwidth` needs a width of at least two"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("`fn:maxwidth` needs a width of at least two"));
     }
     return FnPhrase(1, static_cast<size_t>(width) - 1);
   }
 
   void Unsupported(std::string_view name) {
-    THROW_SQL_ERROR(ERR_MSG("`", name, "` is not supported"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("`", name, "` is not supported"));
   }
 
   irs::ByEditDistance& AddFuzzy(std::string_view value, bool has_value,
@@ -879,7 +883,8 @@ struct ParserContext {
   irs::ByEditDistance& AddFnFuzzy(std::string_view value, int edits) {
     constexpr int kMaxEdits = 3;
     if (edits > kMaxEdits) {
-      THROW_SQL_ERROR(ERR_MSG("`fn:fuzzyTerm` allows at most ", kMaxEdits,
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("`fn:fuzzyTerm` allows at most ", kMaxEdits,
                               " edits, got ", edits));
     }
     return AddFuzzyTerm(Normalize(value), edits);

@@ -48,7 +48,8 @@ IcebergUpdate &IcebergUpdate::PlanUpdateOperator(ClientContext &context, Physica
                                                  PhysicalOperator &child_plan, IcebergCopyInput &copy_input) {
 	auto &table_metadata = table.table_info.table_metadata;
 	if (table_metadata.iceberg_version < 2) {
-		throw NotImplementedException("Update Iceberg V%d tables", table_metadata.iceberg_version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Update Iceberg V", table_metadata.iceberg_version, " tables"));
 	}
 
 	std::vector<idx_t> row_id_indexes = {0, 1};
@@ -188,7 +189,8 @@ OperatorFinalizeResultType IcebergUpdate::FinalExecute(ExecutionContext &context
 	OperatorSinkCombineInput del_combine_input {*delete_op.sink_state, *lstate.delete_local_state, interrupt_state};
 	auto result = delete_op.Combine(context, del_combine_input);
 	if (result != SinkCombineResultType::FINISHED) {
-		throw InternalException("IcebergUpdate::FinalExecute does not support async child operators");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("IcebergUpdate::FinalExecute does not support async child operators"));
 	}
 	gstate.total_updated_count += lstate.updated_count;
 	return OperatorFinalizeResultType::FINISHED;
@@ -222,7 +224,8 @@ InsertionOrderPreservingMap<std::string> IcebergUpdate::ParamsToString() const {
 PhysicalOperator &IcebergCatalog::PlanUpdate(ClientContext &context, PhysicalPlanGenerator &planner, LogicalUpdate &op,
                                              PhysicalOperator &child_plan) {
 	if (op.return_chunk) {
-		throw BinderException("RETURNING clause not yet supported for updates of a Iceberg table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("RETURNING clause not yet supported for updates of a Iceberg table"));
 	}
 
 	auto &table_entry = op.table.Cast<IcebergTableSchemaVersion>();

@@ -20,7 +20,8 @@ struct ToSecondsOperator {
 		result.months = 0;
 		result.days = 0;
 		if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(input, Interval::MICROS_PER_SEC, result.micros)) {
-			throw OutOfRangeException("Interval value %s seconds out of range", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERVAL_FIELD_OVERFLOW),
+			                ERR_MSG("Interval value ", NumericHelper::ToString(input), " seconds out of range"));
 		}
 		return result;
 	}

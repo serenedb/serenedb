@@ -30,13 +30,13 @@ VacuumOptions PEGTransformerFactory::TransformVacuumLegacyOptions(PEGTransformer
 	options.vacuum = true;
 	options.analyze = opt_analyze.has_value();
 	if (opt_full) {
-		throw NotImplementedException("FULL is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FULL is not yet implemented"));
 	}
 	if (opt_freeze) {
-		throw NotImplementedException("FREEZE is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FREEZE is not yet implemented"));
 	}
 	if (opt_verbose) {
-		throw NotImplementedException("VERBOSE is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("VERBOSE is not yet implemented"));
 	}
 	return options;
 }
@@ -66,16 +66,16 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 	bool any_standard_option = false;
 	for (auto &option : vacuum_option) {
 		if (absl::EqualsIgnoreCase(option, "disable_page_skipping")) {
-			throw NotImplementedException("Disable Page Skipping vacuum option");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Disable Page Skipping vacuum option"));
 		}
 		if (absl::EqualsIgnoreCase(option, "freeze")) {
-			throw NotImplementedException("FREEZE is not yet implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FREEZE is not yet implemented"));
 		}
 		if (absl::EqualsIgnoreCase(option, "full")) {
-			throw NotImplementedException("FULL is not yet implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("FULL is not yet implemented"));
 		}
 		if (absl::EqualsIgnoreCase(option, "verbose")) {
-			throw NotImplementedException("VERBOSE is not yet implemented");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("VERBOSE is not yet implemented"));
 		}
 		if (absl::EqualsIgnoreCase(option, "analyze")) {
 			options.analyze = true;
@@ -90,18 +90,21 @@ VacuumOptions PEGTransformerFactory::TransformVacuumParensOptions(PEGTransformer
 			}
 		}
 		if (!matched) {
-			throw ParserException("unrecognized VACUUM option \"%s\"", option);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("unrecognized VACUUM option \"", option, "\""));
 		}
 		if (options.maintenance != VacuumMaintenance::NONE) {
-			throw ParserException("VACUUM accepts at most one SereneDB option (got both '%s' and '%s')",
-			                      VacuumMaintenanceOption(options.maintenance, options.scope), matched->name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("VACUUM accepts at most one SereneDB option (got both '",
+			                        VacuumMaintenanceOption(options.maintenance, options.scope), "' and '",
+			                        matched->name, "')"));
 		}
 		options.maintenance = matched->maintenance;
 		options.scope = matched->scope;
 	}
 	if (options.maintenance != VacuumMaintenance::NONE && any_standard_option) {
-		throw ParserException("VACUUM SereneDB option '%s' cannot be combined with standard VACUUM options",
-		                      VacuumMaintenanceOption(options.maintenance, options.scope));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("VACUUM SereneDB option '", VacuumMaintenanceOption(options.maintenance, options.scope),
+		                        "' cannot be combined with standard VACUUM options"));
 	}
 	return options;
 }

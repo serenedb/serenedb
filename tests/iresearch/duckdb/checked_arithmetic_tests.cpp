@@ -19,7 +19,6 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/conversion_exception.hpp>
 #include <iresearch/common/limits.hpp>
 #include <iresearch/common/operator/add.hpp>
 #include <iresearch/common/operator/cast_operators.hpp>

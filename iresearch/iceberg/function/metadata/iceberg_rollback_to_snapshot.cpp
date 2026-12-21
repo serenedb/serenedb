@@ -48,7 +48,8 @@ static void VerifyInputIsNotAFile(ClientContext &context, std::string &input_str
 	if (qualified_name.size() == 1) {
 		auto &fs = FileSystem::GetFileSystem(context);
 		if (fs.DirectoryExists(input_string) || fs.FileExists(input_string)) {
-			throw InvalidInputException("Cannot call iceberg_rollback_to_snapshot() on a file/directory");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Cannot call iceberg_rollback_to_snapshot() on a file/directory"));
 		}
 	}
 }
@@ -59,20 +60,23 @@ static std::unique_ptr<FunctionData> IcebergRollbackToSnapshotBind(ClientContext
 	auto ret = std::make_unique<IcebergRollbackToSnapshotBindData>();
 
 	if (input.inputs[1].IsNull()) {
-		throw InvalidInputException("iceberg_rollback_to_snapshot: snapshot_id cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("iceberg_rollback_to_snapshot: snapshot_id cannot be NULL"));
 	}
 
 	auto input_string = input.inputs[0].ToString();
 	VerifyInputIsNotAFile(context, input_string);
 	auto parts = QualifiedName::ParseComponents(input_string);
 	if (parts.size() != 3) {
-		throw InvalidInputException(
-		    "iceberg_rollback_to_snapshot: table identifier must be 'catalog.schema.table', got '%s'", input_string);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+		                ERR_MSG("iceberg_rollback_to_snapshot: table identifier must be 'catalog.schema.table', got '",
+		                        input_string, "'"));
 	}
 	for (auto &part : parts) {
 		if (part.empty()) {
-			throw InvalidInputException("iceberg_rollback_to_snapshot: table identifier '%s' has an empty component",
-			                            input_string);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME),
+			                ERR_MSG("iceberg_rollback_to_snapshot: table identifier '", input_string,
+			                        "' has an empty component"));
 		}
 	}
 
@@ -80,7 +84,8 @@ static std::unique_ptr<FunctionData> IcebergRollbackToSnapshotBind(ClientContext
 	auto &retriever = input.binder ? input.binder->EntryRetriever() : own_retriever;
 	auto iceberg_table = IcebergUtils::GetTableEntry(retriever, input_string, AclMode::Own);
 	if (!CheckTableIsIcebergTable(iceberg_table)) {
-		throw InvalidInputException("Cannot call iceberg_rollback_to_snapshot on non-iceberg table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Cannot call iceberg_rollback_to_snapshot on non-iceberg table"));
 	}
 	ret->iceberg_table = iceberg_table->Cast<IcebergTableSchemaVersion>();
 	// Accept BIGINT / UBIGINT from iceberg_snapshots without overflowing signed range unexpectedly.

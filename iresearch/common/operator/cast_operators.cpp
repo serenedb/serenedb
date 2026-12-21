@@ -48,11 +48,16 @@ ConversionException TryCast::UnimplementedErrorMessage(PhysicalType source, Phys
 		if (parameters->cast_source && parameters->cast_target) {
 			auto &source_expr = *parameters->cast_source;
 			auto &target_expr = *parameters->cast_target;
-			return ConversionException(
-			    query_location, UnimplementedCastMessage(source_expr.GetReturnType(), target_expr.GetReturnType()));
+			return SQL_ERROR_DATA(
+			    ERR_CODE(ERRCODE_CANNOT_COERCE),
+			    ERR_MSG(UnimplementedCastMessage(source_expr.GetReturnType(), target_expr.GetReturnType())),
+			    CURSOR_POS(query_location));
 		}
 	}
-	return ConversionException(query_location, "Unimplemented type for cast (%s -> %s)", source, target);
+	return SQL_ERROR_DATA(ERR_CODE(ERRCODE_CANNOT_COERCE),
+	                      ERR_MSG("Unimplemented type for cast (", magic_enum::enum_name(source), " -> ",
+	                              magic_enum::enum_name(target), ")"),
+	                      CURSOR_POS(query_location));
 }
 
 std::string TryCast::UnimplementedCastMessage(const LogicalType &source, const LogicalType &target) {
@@ -1078,7 +1083,8 @@ template <typename SRC, typename DST>
 static DST CastTimeBase(const SRC &input) {
 	DST result;
 	if (!TryCastTimeBase(input, result)) {
-		throw ConversionException("Could not convert time to higher precision.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+		                ERR_MSG("Could not convert time to higher precision."));
 	}
 	return result;
 }
@@ -1145,7 +1151,7 @@ template <typename SRC, typename DST>
 static DST CastTimestampOperation(const SRC &input, const char *error_message) {
 	DST result;
 	if (!TryCast::Operation(input, result)) {
-		throw ConversionException(error_message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW), ERR_MSG(error_message));
 	}
 	return result;
 }
@@ -1655,12 +1661,14 @@ uintptr_t CastToPointer::Operation(string_t input) {
 	auto data = input.GetData();
 	auto size = input.GetSize();
 	if (size < 3 || data[0] != '0' || (data[1] != 'x' && data[1] != 'X')) {
-		throw ConversionException("Could not convert string '%s' to a pointer", input.AsView());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Could not convert string '", input.AsView(), "' to a pointer"));
 	}
 	uint64_t address = 0;
 	for (idx_t i = 2; i < size; i++) {
 		if (!absl::ascii_isxdigit(data[i]) || address > (NumericLimits<uint64_t>::Maximum() >> 4)) {
-			throw ConversionException("Could not convert string '%s' to a pointer", input.AsView());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+			                ERR_MSG("Could not convert string '", input.AsView(), "' to a pointer"));
 		}
 		address = (address << 4) | StringUtil::GetHexValue(data[i]);
 	}
@@ -1889,9 +1897,9 @@ date_t Cast::Operation(string_t input) {
 		return result;
 	case TextFailure::RANGE:
 	case TextFailure::MONTH:
-		throw ConversionException(Date::RangeError(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW), ERR_MSG(Date::RangeError(input)));
 	default:
-		throw ConversionException(Date::FormatError(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(Date::FormatError(input)));
 	}
 }
 
@@ -1970,7 +1978,7 @@ template <>
 dtime_tz_t Cast::Operation(string_t input) {
 	dtime_tz_t result;
 	if (!TryCast::Operation(input, result, false)) {
-		throw ConversionException(Time::ConversionError(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(Time::ConversionError(input)));
 	}
 	return result;
 }
@@ -2088,7 +2096,7 @@ timestamp_tz_ns_t Cast::Operation(string_t input) {
 	const auto us = Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
 	timestamp_ns_t ns;
 	if (!Timestamp::TryFromTimestampNanos(us, nanos, ns)) {
-		throw ConversionException(Timestamp::RangeError(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW), ERR_MSG(Timestamp::RangeError(input)));
 	}
 	return CastTimestampPrecisionOperation<timestamp_ns_t, timestamp_tz_ns_t>(ns);
 }
@@ -2099,7 +2107,7 @@ timestamp_ns_t Cast::Operation(string_t input) {
 	const auto ts = Timestamp::FromCString(input.GetData(), input.GetSize(), false, &nanos);
 	timestamp_ns_t result;
 	if (!Timestamp::TryFromTimestampNanos(ts, nanos, result)) {
-		throw ConversionException(Timestamp::RangeError(input));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW), ERR_MSG(Timestamp::RangeError(input)));
 	}
 	return result;
 }

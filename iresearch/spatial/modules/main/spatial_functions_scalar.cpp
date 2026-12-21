@@ -984,7 +984,8 @@ struct ST_AsSVG {
 			    lstate.Deserialize(blob, geom);
 
 			    if (max_digits < 0 || max_digits > 15) {
-				    throw InvalidInputException("ST_AsSVG: Precision must be between 0 and 15");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_AsSVG: Precision must be between 0 and 15"));
 			    }
 
 			    FormatRecursive(&geom, buffer, max_digits, rel);
@@ -1573,8 +1574,9 @@ struct ST_CollectionExtract {
 				    }
 				    break;
 			    default:
-				    throw InvalidInputException("Invalid requested type parameter for collection extract, must be 1 "
-				                                "(POINT), 2 (LINESTRING) or 3 (POLYGON)");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("Invalid requested type parameter for collection extract, must be 1 "
+				                            "(POINT), 2 (LINESTRING) or 3 (POLYGON)"));
 			    }
 		    });
 	}
@@ -1626,7 +1628,7 @@ struct ST_CollectionExtract {
 				return lstate.Serialize(result, multi);
 			}
 			default: {
-				throw InternalException("Invalid dimension in collection extract");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid dimension in collection extract"));
 			}
 			}
 		});
@@ -1937,7 +1939,8 @@ struct ST_Azimuth {
 
 			    if (left_geom.get_type() != sgl::geometry_type::POINT ||
 			        right_geom.get_type() != sgl::geometry_type::POINT) {
-				    throw InvalidInputException("ST_Azimuth only accepts POINT geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_Azimuth only accepts POINT geometries"));
 			    }
 
 			    if (left_geom.is_empty() || right_geom.is_empty()) {
@@ -2641,7 +2644,8 @@ struct ST_Dump {
 					}
 				} break;
 				default: {
-					throw NotImplementedException("Unsupported geometry type in ST_Dump");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Unsupported geometry type in ST_Dump"));
 				}
 				}
 
@@ -3891,7 +3895,8 @@ struct ST_GeomFromHEXWKB {
 			const auto hex_ptr = const_data_ptr_cast(input_hex.GetData());
 
 			if (hex_size % 2 == 1) {
-				throw InvalidInputException("Invalid HEX WKB string, length must be even.");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("Invalid HEX WKB string, length must be even."));
 			}
 
 			const auto blob_size = hex_size / 2;
@@ -3913,7 +3918,8 @@ struct ST_GeomFromHEXWKB {
 			sgl::geometry geom;
 			if (!reader.try_parse(geom, blob_ptr, blob_size)) {
 				const auto error = reader.get_error_message();
-				throw InvalidInputException("Could not parse HEX WKB string: %s", error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("Could not parse HEX WKB string: ", error));
 			}
 
 			// Enforce that we have a cohesive ZM layout
@@ -3998,26 +4004,29 @@ struct ST_GeomFromText {
 		auto &context = input.GetClientContext();
 
 		if (arguments.empty()) {
-			throw InvalidInputException("ST_GeomFromText requires at least one argument");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("ST_GeomFromText requires at least one argument"));
 		}
 		const auto &input_type = arguments[0]->GetReturnType();
 		if (input_type.id() != LogicalTypeId::VARCHAR) {
-			throw InvalidInputException("ST_GeomFromText requires a string argument");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("ST_GeomFromText requires a string argument"));
 		}
 
 		bool ignore_invalid = false;
 		for (idx_t i = 1; i < arguments.size(); i++) {
 			auto &arg = arguments[i];
 			if (arg->HasParameter()) {
-				throw InvalidInputException("Parameters are not supported in ST_GeomFromText optional arguments");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Parameters are not supported in ST_GeomFromText optional arguments"));
 			}
 			if (!arg->IsFoldable()) {
-				throw InvalidInputException(
-				    "Non-constant arguments are not supported in ST_GeomFromText optional arguments");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Non-constant arguments are not supported in ST_GeomFromText optional arguments"));
 			}
 			if (arg->GetAlias() == "ignore_invalid") {
 				if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-					throw InvalidInputException("ST_GeomFromText optional argument 'ignore_invalid' must be a boolean");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+					                ERR_MSG("ST_GeomFromText optional argument 'ignore_invalid' must be a boolean"));
 				}
 				ignore_invalid = BooleanValue::Get(ExpressionExecutor::EvaluateScalar(context, *arg));
 			}
@@ -4051,7 +4060,8 @@ struct ST_GeomFromText {
 					                                           return std::nullopt;
 				                                           }
 				                                           const auto error = reader.get_error_message();
-				                                           throw InvalidInputException(error);
+				                                           THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                                                           ERR_MSG(error));
 			                                           }
 
 			                                           return lstate.Serialize(result, geom);
@@ -4127,11 +4137,12 @@ struct ST_GeomFromWKB {
 			sgl::geometry geom;
 
 			if (!reader.try_parse(geom, wkb_buf, wkb_len)) {
-				throw InvalidInputException(absl::StrCat(
-				    "Could not parse WKB input:", reader.get_error_message(),
-				    reader.get_error() == sgl::wkb_reader_error::UNSUPPORTED_TYPE
-				        ? "\n(You can use TRY_CAST instead to replace unsupported geometries with NULL)"
-				        : ""));
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+				    ERR_MSG("Could not parse WKB input:", reader.get_error_message(),
+				            reader.get_error() == sgl::wkb_reader_error::UNSUPPORTED_TYPE
+				                ? "\n(You can use TRY_CAST instead to replace unsupported geometries with NULL)"
+				                : ""));
 			}
 
 			if (reader.parsed_mixed_zm()) {
@@ -4178,11 +4189,12 @@ struct ST_GeomFromWKB {
 			sgl::geometry geom;
 			if (!reader.try_parse(geom, wkb_ptr, wkb_len)) {
 				const auto error = reader.get_error_message();
-				throw InvalidInputException("Could not parse WKB input: %s", error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+				                ERR_MSG("Could not parse WKB input: ", error));
 			}
 
 			if (geom.get_type() != sgl::geometry_type::POINT) {
-				throw InvalidInputException("ST_Point2DFromWKB: WKB is not a POINT");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_Point2DFromWKB: WKB is not a POINT"));
 			}
 
 			const auto vertex = geom.get_vertex_xy(0);
@@ -4234,11 +4246,13 @@ struct ST_GeomFromWKB {
 			sgl::geometry geom;
 			if (!reader.try_parse(geom, wkb_ptr, wkb_len)) {
 				const auto error = reader.get_error_message();
-				throw InvalidInputException("Could not parse WKB input: %s", error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+				                ERR_MSG("Could not parse WKB input: ", error));
 			}
 
 			if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				throw InvalidInputException("ST_LineString2DFromWKB: WKB is not a LINESTRING");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("ST_LineString2DFromWKB: WKB is not a LINESTRING"));
 			}
 
 			const auto line_size = geom.get_vertex_count();
@@ -4313,11 +4327,13 @@ struct ST_GeomFromWKB {
 			sgl::geometry geom;
 			if (!reader.try_parse(geom, wkb_ptr, wkb_len)) {
 				const auto error = reader.get_error_message();
-				throw InvalidInputException("Could not parse WKB input: %s", error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_BINARY_REPRESENTATION),
+				                ERR_MSG("Could not parse WKB input: ", error));
 			}
 
 			if (geom.get_type() != sgl::geometry_type::POLYGON) {
-				throw InvalidInputException("ST_Polygon2DFromWKB: WKB is not a POLYGON");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("ST_Polygon2DFromWKB: WKB is not a POLYGON"));
 			}
 
 			const auto ring_count = geom.get_part_count();
@@ -4606,7 +4622,8 @@ struct ST_LineInterpolatePoint {
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				    throw InvalidInputException("ST_LineInterpolatePoint: input is not a LINESTRING");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LineInterpolatePoint: input is not a LINESTRING"));
 			    }
 
 			    sgl::vertex_xyzm out_vertex = {0, 0, 0, 0};
@@ -4673,7 +4690,8 @@ struct ST_LineInterpolatePoints {
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				    throw InvalidInputException("ST_LineInterpolatePoints: input is not a LINESTRING");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LineInterpolatePoints: input is not a LINESTRING"));
 			    }
 
 			    // equivalent to ST_LineInterpolatePoint
@@ -4752,21 +4770,25 @@ struct ST_LineLocatePoint {
 			    lstate.Deserialize(line_blob, line);
 
 			    if (line.get_type() != sgl::geometry_type::LINESTRING) {
-				    throw InvalidInputException("ST_LineLocatePoint: input is not a LINESTRING");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LineLocatePoint: input is not a LINESTRING"));
 			    }
 			    if (line.is_empty()) {
-				    throw InvalidInputException("ST_LineLocatePoint: input LINESTRING is empty");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LineLocatePoint: input LINESTRING is empty"));
 			    }
 
 			    sgl::geometry point;
 			    lstate.Deserialize(point_blob, point);
 
 			    if (point.get_type() != sgl::geometry_type::POINT) {
-				    throw InvalidInputException("ST_LineLocatePoint: input point is not a POINT");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LineLocatePoint: input point is not a POINT"));
 			    }
 
 			    if (point.is_empty()) {
-				    throw InvalidInputException("ST_LineLocatePoint: input point is empty");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LineLocatePoint: input point is empty"));
 			    }
 
 			    return sgl::linestring::line_locate_point(line, point);
@@ -4825,7 +4847,8 @@ struct ST_LineSubstring {
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::LINESTRING) {
-				    throw InvalidInputException("ST_LineSubstring: input is not a LINESTRING");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LineSubstring: input is not a LINESTRING"));
 			    }
 
 			    sgl::geometry sline;
@@ -4905,7 +4928,8 @@ struct ST_LocateAlong {
 			    lstate.Deserialize(blob, geom);
 
 			    if (!geom.has_m()) {
-				    throw InvalidInputException("ST_LocateAlong: input geometry does not have M dimension");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_LocateAlong: input geometry does not have M dimension"));
 			    }
 
 			    sgl::geometry points(sgl::geometry_type::MULTI_POINT, geom.has_z(), geom.has_m());
@@ -5037,7 +5061,8 @@ struct ST_LocateBetween {
 			lstate.Deserialize(geom_data[geom_idx], geom);
 
 			if (!geom.has_m()) {
-				throw InvalidInputException("ST_LocateBetween: input geometry does not have M dimension");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("ST_LocateBetween: input geometry does not have M dimension"));
 			}
 
 			sgl::geometry collection(sgl::geometry_type::GEOMETRY_COLLECTION, geom.has_z(), geom.has_m());
@@ -5273,11 +5298,13 @@ struct ST_Distance_Sphere {
 			    lstate.Deserialize(r_blob, rhs);
 
 			    if (lhs.get_type() != sgl::geometry_type::POINT || rhs.get_type() != sgl::geometry_type::POINT) {
-				    throw InvalidInputException("ST_Distance_Sphere only accepts POINT geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_Distance_Sphere only accepts POINT geometries"));
 			    }
 
 			    if (lhs.is_empty() || rhs.is_empty()) {
-				    throw InvalidInputException("ST_Distance_Sphere does not accept empty geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_Distance_Sphere does not accept empty geometries"));
 			    }
 
 			    const auto lv = lhs.get_vertex_xy(0);
@@ -5465,7 +5492,8 @@ struct ST_Hilbert {
 			    sgl::extent_xy geom_bounds = sgl::extent_xy::smallest();
 
 			    if (sgl::ops::get_total_extent_xy(geom, geom_bounds) == 0) {
-				    throw InvalidInputException("ST_Hilbert(geom, bounds) does not support empty geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                    ERR_MSG("ST_Hilbert(geom, bounds) does not support empty geometries"));
 			    }
 
 			    const auto dx = geom_bounds.min.x + (geom_bounds.max.x - geom_bounds.min.x) / 2;
@@ -5795,24 +5823,24 @@ struct ST_InterpolatePoint {
 			    lstate.Deserialize(point_blob, point_geom);
 
 			    if (line_geom.get_type() != sgl::geometry_type::LINESTRING) {
-				    throw InvalidInputException("ST_InterpolatePoint: input is not a LINESTRING");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_InterpolatePoint: input is not a LINESTRING"));
 			    }
 			    if (point_geom.get_type() != sgl::geometry_type::POINT) {
-				    throw InvalidInputException("ST_InterpolatePoint: input is not a POINT");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_InterpolatePoint: input is not a POINT"));
 			    }
 			    if (!line_geom.has_m()) {
-				    throw InvalidInputException("ST_InterpolatePoint: input LINESTRING must have M values");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_InterpolatePoint: input LINESTRING must have M values"));
 			    }
 			    if (line_geom.is_empty()) {
-				    throw InvalidInputException("ST_InterpolatePoint: input LINESTRING must not be empty");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_InterpolatePoint: input LINESTRING must not be empty"));
 			    }
 			    if (point_geom.is_empty()) {
-				    throw InvalidInputException("ST_InterpolatePoint: input POINT must not be empty");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_InterpolatePoint: input POINT must not be empty"));
 			    }
 
 			    double result = 0.0;
 			    if (!sgl::linestring::interpolate_point(line_geom, point_geom, result)) {
-				    throw InvalidInputException("ST_InterpolatePoint: unknown error");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_InterpolatePoint: unknown error"));
 			    }
 			    return result;
 		    });
@@ -5997,7 +6025,8 @@ struct ST_IsClosed {
 				return sgl::multi_linestring::is_closed(geom);
 			default:
 				// TODO: We should support more than just LINESTRING and MULTILINESTRING (like PostGIS does)
-				throw InvalidInputException("ST_IsClosed only accepts LINESTRING and MULTILINESTRING geometries");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("ST_IsClosed only accepts LINESTRING and MULTILINESTRING geometries"));
 			}
 		});
 	}
@@ -6316,13 +6345,12 @@ struct ST_MakeLine {
 				    lstate.Deserialize(blob, geom);
 
 				    if (geom.get_type() != sgl::geometry_type::POINT) {
-					    throw InvalidInputException("ST_MakeLine only accepts POINT geometries");
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakeLine only accepts POINT geometries"));
 				    }
 
 				    // TODO: Support Z and M
 				    if (geom.has_z() || geom.has_m()) {
-					    throw InvalidInputException(
-					        "ST_MakeLine from list does not accept POINT geometries with Z or M values");
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakeLine from list does not accept POINT geometries with Z or M values"));
 				    }
 
 				    if (geom.is_empty()) {
@@ -6339,7 +6367,7 @@ struct ST_MakeLine {
 			    }
 
 			    if (line_length == 1) {
-				    throw InvalidInputException("ST_MakeLine requires zero or two or more POINT geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakeLine requires zero or two or more POINT geometries"));
 			    }
 
 			    const auto line_data = lstate.GetArena().AllocateAligned(line_length * 2 * sizeof(double));
@@ -6388,7 +6416,7 @@ struct ST_MakeLine {
 			    lstate.Deserialize(r_blob, r_geom);
 
 			    if (l_geom.get_type() != sgl::geometry_type::POINT || r_geom.get_type() != sgl::geometry_type::POINT) {
-				    throw InvalidInputException("ST_MakeLine only accepts POINT geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakeLine only accepts POINT geometries"));
 			    }
 
 			    if (l_geom.is_empty() && r_geom.is_empty()) {
@@ -6397,7 +6425,7 @@ struct ST_MakeLine {
 			    }
 
 			    if (l_geom.is_empty() || r_geom.is_empty()) {
-				    throw InvalidInputException("ST_MakeLine requires zero or two or more POINT geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakeLine requires zero or two or more POINT geometries"));
 			    }
 
 			    const auto has_z = l_geom.has_z() || r_geom.has_z();
@@ -6512,15 +6540,16 @@ struct ST_MakePolygon {
 			lstate.Deserialize(blob, line);
 
 			if (line.get_type() != sgl::geometry_type::LINESTRING) {
-				throw InvalidInputException("ST_MakePolygon only accepts LINESTRING geometries");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon only accepts LINESTRING geometries"));
 			}
 
 			if (line.get_vertex_count() < 4) {
-				throw InvalidInputException("ST_MakePolygon shell requires at least 4 vertices");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon shell requires at least 4 vertices"));
 			}
 
 			if (!sgl::linestring::is_closed(line)) {
-				throw std::runtime_error("ST_MakePolygon shell must be closed (first and last vertex must be equal)");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("ST_MakePolygon shell must be closed (first and last vertex must be equal)"));
 			}
 
 			sgl::geometry polygon(sgl::geometry_type::POLYGON, line.has_z(), line.has_m());
@@ -6549,18 +6578,17 @@ struct ST_MakePolygon {
 			    lstate.Deserialize(blob, shell);
 
 			    if (shell.get_type() != sgl::geometry_type::LINESTRING) {
-				    throw InvalidInputException("ST_MakePolygon only accepts LINESTRING geometries");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon only accepts LINESTRING geometries"));
 			    }
 			    // TODO: Support Z and M
 			    if (shell.has_z() || shell.has_m()) {
-				    throw InvalidInputException("ST_MakePolygon from list does not support Z or M values");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon from list does not support Z or M values"));
 			    }
 			    if (shell.get_vertex_count() < 4) {
-				    throw InvalidInputException("ST_MakePolygon shell requires at least 4 vertices");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon shell requires at least 4 vertices"));
 			    }
 			    if (!sgl::linestring::is_closed(shell)) {
-				    throw InvalidInputException(
-				        "ST_MakePolygon shell must be closed (first and last vertex must be equal)");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon shell must be closed (first and last vertex must be equal)"));
 			    }
 
 			    // Make a polygon!
@@ -6585,20 +6613,16 @@ struct ST_MakePolygon {
 				    auto hole = lstate.DeserializeToHeap(hole_blob);
 
 				    if (hole->get_type() != sgl::geometry_type::LINESTRING) {
-					    throw InvalidInputException("ST_MakePolygon hole #%lu is not a LINESTRING geometry",
-					                                hole_idx + 1);
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon hole #", hole_idx + 1, " is not a LINESTRING geometry"));
 				    }
 				    if (hole->has_z() || hole->has_m()) {
-					    throw InvalidInputException("ST_MakePolygon hole #%lu has Z or M values", hole_idx + 1);
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon hole #", hole_idx + 1, " has Z or M values"));
 				    }
 				    if (hole->get_vertex_count() < 4) {
-					    throw InvalidInputException("ST_MakePolygon hole #%lu requires at least 4 vertices",
-					                                hole_idx + 1);
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon hole #", hole_idx + 1, " requires at least 4 vertices"));
 				    }
 				    if (!sgl::linestring::is_closed(*hole)) {
-					    throw InvalidInputException(
-					        "ST_MakePolygon hole #%lu must be closed (first and last vertex must be equal)",
-					        hole_idx + 1);
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakePolygon hole #", hole_idx + 1, " must be closed (first and last vertex must be equal)"));
 				    }
 
 				    // Add the hole to the polygon
@@ -6695,7 +6719,7 @@ struct ST_MakeBox2D {
 			lstate.Deserialize(blob2, geom2);
 
 			if (geom1.get_type() != sgl::geometry_type::POINT || geom2.get_type() != sgl::geometry_type::POINT) {
-				throw InvalidInputException("ST_MakeBox2D only accepts POINT geometries");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_MakeBox2D only accepts POINT geometries"));
 			}
 
 			if (geom1.is_empty() || geom2.is_empty()) {
@@ -7744,18 +7768,18 @@ struct ST_QuadKey {
 		BinaryExecutor::Execute<string_t, int32_t, string_t>(
 		    point_in, level_in, result, args.size(), [&](const string_t &blob, const int32_t level) {
 			    if (level < 1 || level > 23) {
-				    throw InvalidInputException("ST_QuadKey: Level must be between 1 and 23");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_QuadKey: Level must be between 1 and 23"));
 			    }
 
 			    sgl::geometry point;
 			    lstate.Deserialize(blob, point);
 
 			    if (point.get_type() != sgl::geometry_type::POINT) {
-				    throw InvalidInputException("ST_QuadKey: Only POINT geometries are supported");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_QuadKey: Only POINT geometries are supported"));
 			    }
 
 			    if (point.is_empty()) {
-				    throw InvalidInputException("ST_QuadKey: Empty geometries are not supported");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_QuadKey: Empty geometries are not supported"));
 			    }
 
 			    const auto vertex = point.get_vertex_xy(0);
@@ -7778,7 +7802,7 @@ struct ST_QuadKey {
 		TernaryExecutor::Execute<double, double, int32_t, string_t>(
 		    lon_in, lat_in, lev_in, result, [&](const double lon, const double lat, const int32_t level) {
 			    if (level < 1 || level > 23) {
-				    throw InvalidInputException("ST_QuadKey: Level must be between 1 and 23");
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_QuadKey: Level must be between 1 and 23"));
 			    }
 			    char buffer[64];
 			    GetQuadKey(lon, lat, level, buffer);
@@ -8454,7 +8478,7 @@ struct PointAccessFunctionBase {
 			    lstate.Deserialize(blob, geom);
 
 			    if (geom.get_type() != sgl::geometry_type::POINT) {
-				    throw InvalidInputException("%s only supports POINT geometries", OP::NAME);
+				    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(OP::NAME, " only supports POINT geometries"));
 			    }
 
 			    if (geom.is_empty()) {

@@ -55,8 +55,9 @@ std::unique_ptr<QueryNode> PEGTransformerFactory::TransformShowTables(PEGTransfo
 	auto showref = std::make_unique<ShowRef>();
 	showref->show_type = ShowType::SHOW_FROM;
 	if (!IsInvalidCatalog(qualified_name.Catalog())) {
-		throw ParserException("Expected \"SHOW TABLES FROM database\", \"SHOW TABLES FROM schema\", or "
-		                      "\"SHOW TABLES FROM database.schema\"");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Expected \"SHOW TABLES FROM database\", \"SHOW TABLES FROM schema\", or "
+		                        "\"SHOW TABLES FROM database.schema\""));
 	}
 	if (IsInvalidSchema(qualified_name.Schema())) {
 		showref->SetSchemaName(qualified_name.Name());
@@ -148,7 +149,7 @@ static std::unique_ptr<ShowRef> BuildDescribeByName(ShowType show_type, std::opt
 	if (!describe_target || HasNoTarget(*describe_target)) {
 		// Bare "DESCRIBE" lists all tables; "SUMMARIZE" requires a target.
 		if (show_type == ShowType::SUMMARY) {
-			throw ParserException("Expected table name with SUMMARIZE");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Expected table name with SUMMARIZE"));
 		}
 		SetShowAllTables(*showref);
 		return showref;

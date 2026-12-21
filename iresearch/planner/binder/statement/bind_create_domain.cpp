@@ -18,8 +18,9 @@ static void NameDomainConstraints(const Identifier &domain_name, std::vector<std
 	for (auto &constraint : constraints) {
 		const auto &name = constraint->constraint_name;
 		if (!name.empty() && !names.insert(name).second) {
-			throw CatalogException("constraint \"%s\" for domain \"%s\" already exists", name,
-			                       domain_name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("constraint \"", name, "\" for domain \"", domain_name.GetIdentifierName(),
+			                        "\" already exists"));
 		}
 	}
 	for (auto &constraint : constraints) {
@@ -84,7 +85,7 @@ void Binder::BindDomainInfo(SchemaCatalogEntry &schema, const Identifier &domain
 	if (info.default_value) {
 		auto default_copy = info.default_value->Copy();
 		if (default_copy->HasParameter()) {
-			throw BinderException("DEFAULT values cannot contain parameters");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER), ERR_MSG("DEFAULT values cannot contain parameters"));
 		}
 		ConstantBinder default_binder(*binder, context, "DEFAULT value");
 		default_binder.target_type = base_type;
@@ -101,7 +102,8 @@ void Binder::BindDomainInfo(SchemaCatalogEntry &schema, const Identifier &domain
 	for (auto &constraint : info.constraints) {
 		if (constraint->type == ConstraintType::CHECK) {
 			if (constraint->Cast<CheckConstraint>().expression->HasParameter()) {
-				throw BinderException("CHECK expression cannot contain parameters");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+				                ERR_MSG("CHECK expression cannot contain parameters"));
 			}
 			subdependency = SubDependency {AlterTableType::DROP_CONSTRAINT, Identifier(constraint->constraint_name)};
 		}

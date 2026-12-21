@@ -43,10 +43,11 @@ struct MutationState final : GlobalSinkState {
 std::string Key(TableCatalogEntry& table, std::string_view op) {
   auto key = table.Cast<ClickHouseTableEntry>().RowIdColumn();
   if (key.empty()) {
-    throw BinderException(
-      "Cannot %s ClickHouse table \"%s\": it has no single integer PRIMARY KEY "
-      "to use as a row identifier",
-      std::string{op}, table.name.GetIdentifierName());
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Cannot ", op, " ClickHouse table \"",
+                            table.name.GetIdentifierName(),
+                            "\": it has no single integer PRIMARY KEY to use "
+                            "as a row identifier"));
   }
   return key;
 }
@@ -79,8 +80,10 @@ SinkResultType ClickHouseMutation::Sink(ExecutionContext&, DataChunk& chunk,
   const auto count = chunk.size();
   for (idx_t i = 0; i < _expressions.size(); ++i) {
     if (_expressions[i]->GetExpressionType() == ExpressionType::VALUE_DEFAULT) {
-      throw BinderException(
-        "SET DEFAULT is not supported for updates of a ClickHouse table");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("SET DEFAULT is not supported for updates of a ClickHouse "
+                "table"));
     }
     auto& values =
       chunk.data[_expressions[i]->Cast<BoundReferenceExpression>().Index()];
@@ -118,11 +121,13 @@ SinkFinalizeType ClickHouseMutation::Finalize(
     }
     for (const auto& values : state.values) {
       if (values[row] != values[it->second]) {
-        throw InvalidInputException(
-          "Cannot UPDATE ClickHouse table \"%s\": the key \"%s\" used as the "
-          "row identifier is not unique, and rows sharing key value %d would "
-          "receive different new values",
-          table.Table(), _key, state.ids[row]);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+          ERR_MSG("Cannot UPDATE ClickHouse table \"", table.Table(),
+                  "\": the key \"", _key,
+                  "\" used as the row identifier is not unique, and rows "
+                  "sharing key value ",
+                  state.ids[row], " would receive different new values"));
       }
     }
   }
@@ -179,8 +184,10 @@ PhysicalOperator& ClickHouseCatalog::PlanDelete(ClientContext&,
                                                 LogicalDelete& op,
                                                 PhysicalOperator& plan) {
   if (op.return_chunk) {
-    throw BinderException(
-      "RETURNING clause not supported for deletion from ClickHouse table");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("RETURNING clause not supported for deletion from ClickHouse "
+              "table"));
   }
   auto& mutation = planner.Make<ClickHouseMutation>(
     op, op.table, Key(op.table, "DELETE from"),
@@ -195,8 +202,10 @@ PhysicalOperator& ClickHouseCatalog::PlanUpdate(ClientContext&,
                                                 LogicalUpdate& op,
                                                 PhysicalOperator& plan) {
   if (op.return_chunk) {
-    throw BinderException(
-      "RETURNING clause not supported for updates of a ClickHouse table");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("RETURNING clause not supported for updates of a ClickHouse "
+              "table"));
   }
   auto& mutation = planner.Make<ClickHouseMutation>(
     op, op.table, Key(op.table, "UPDATE"), std::nullopt, std::move(op.columns),

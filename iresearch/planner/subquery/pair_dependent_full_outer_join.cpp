@@ -125,7 +125,7 @@ static PairDependentJoinSide PreparePairDependentJoinSide(Binder &binder, std::u
 		}
 	}
 	if (result.domain_positions.empty()) {
-		throw InternalException("Pair-dependent FULL OUTER join side has no domain bindings");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Pair-dependent FULL OUTER join side has no domain bindings"));
 	}
 	if (preserve_row_identity) {
 		result.domain_positions.push_back(result.bindings.size() - 1);

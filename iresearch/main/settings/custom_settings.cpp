@@ -67,7 +67,7 @@ namespace {
 template <class T>
 static DatabaseInstance &GetDB(DatabaseInstance *db) {
 	if (!db) {
-		throw InvalidInputException("Cannot change/set %s before the database is started", T::Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Cannot change/set ", T::Name, " before the database is started"));
 	}
 	return *db;
 }
@@ -84,7 +84,7 @@ static idx_t ParseMemoryLimitOrPercentage(const std::string &input, BASE &&get_b
 	                                        percentage)
 	         .Ok() ||
 	    percentage < 0 || percentage > 100) {
-		throw InvalidInputException("Unable to parse valid percentage (input: %s)", input);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unable to parse valid percentage (input: ", input, ")"));
 	}
 	auto result = percentage * static_cast<double>(get_base()) / 100.0;
 	if (result >= static_cast<double>(NumericLimits<idx_t>::Maximum())) {
@@ -110,7 +110,7 @@ static idx_t ParseSizeOrZero(const Value &input) {
 
 void RefuseNull(const char *name, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("%s setting cannot be NULL", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(name, " setting cannot be NULL"));
 	}
 }
 
@@ -121,8 +121,7 @@ void RefuseNull(const char *name, const Value &input) {
 //===----------------------------------------------------------------------===//
 bool AccessModeSetting::OnGlobalSet(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	if (db) {
-		throw InvalidInputException("Cannot change access_mode setting while database is running - it must be set when "
-		                            "opening or attaching the database");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("Cannot change access_mode setting while database is running - it must be set when opening or attaching the database"));
 	}
 	return true;
 }
@@ -166,11 +165,11 @@ Value AllocatorBulkDeallocationFlushThresholdSetting::GetSetting(const ClientCon
 //===----------------------------------------------------------------------===//
 void DebugDeltaOnlyVariantEncodingEnabledSetting::SetGlobal(DatabaseInstance *db, DBConfig &config,
                                                             const Value &input) {
-	throw InvalidInputException("This setting is not adjustable by a user");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("This setting is not adjustable by a user"));
 }
 
 void DebugDeltaOnlyVariantEncodingEnabledSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	throw InvalidInputException("This setting is not adjustable by a user");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("This setting is not adjustable by a user"));
 }
 
 Value DebugDeltaOnlyVariantEncodingEnabledSetting::GetSetting(const ClientContext &context) {
@@ -209,7 +208,7 @@ Value AllowPersistentSecretsSetting::GetSetting(const ClientContext &context) {
 void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	RefuseNull(Name, input);
 	if ((info.db || info.context) && input.GetValue<bool>()) {
-		throw InvalidInputException("Cannot change allow_unredacted_secrets setting while database is running");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("Cannot change allow_unredacted_secrets setting while database is running"));
 	}
 }
 
@@ -218,7 +217,7 @@ void AllowUnredactedSecretsSetting::OnSet(SettingCallbackInfo &info, Value &inpu
 //===----------------------------------------------------------------------===//
 void DisableDatabaseInvalidationSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (info.db || info.context) {
-		throw InvalidInputException("Cannot change disable_database_invalidation setting while database is running");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("Cannot change disable_database_invalidation setting while database is running"));
 	}
 }
 
@@ -253,10 +252,10 @@ Value AllowedConfigsSetting::GetSetting(const ClientContext &context) {
 void AllowedDirectoriesSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	RefuseNull(Name, input);
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
-		throw InvalidInputException("Cannot change allowed_directories when enable_external_access is disabled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Cannot change allowed_directories when enable_external_access is disabled"));
 	}
 	if (!config.file_system) {
-		throw InvalidInputException("Cannot change/set allowed_directories before the database is started");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Cannot change/set allowed_directories before the database is started"));
 	}
 	config.options.allowed_directories.clear();
 	auto &list = ListValue::GetChildren(input);
@@ -267,7 +266,7 @@ void AllowedDirectoriesSetting::SetGlobal(DatabaseInstance *db, DBConfig &config
 
 void AllowedDirectoriesSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
-		throw InvalidInputException("Cannot change allowed_directories when enable_external_access is disabled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Cannot change allowed_directories when enable_external_access is disabled"));
 	}
 	config.options.allowed_directories = DBConfigOptions().allowed_directories;
 }
@@ -287,10 +286,10 @@ Value AllowedDirectoriesSetting::GetSetting(const ClientContext &context) {
 void AllowedPathsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	RefuseNull(Name, input);
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
-		throw InvalidInputException("Cannot change allowed_paths when enable_external_access is disabled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Cannot change allowed_paths when enable_external_access is disabled"));
 	}
 	if (!config.file_system) {
-		throw InvalidInputException("Cannot change/set allowed_paths before the database is started");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Cannot change/set allowed_paths before the database is started"));
 	}
 
 	config.options.allowed_paths.clear();
@@ -302,7 +301,7 @@ void AllowedPathsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, cons
 
 void AllowedPathsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
-		throw InvalidInputException("Cannot change allowed_paths when enable_external_access is disabled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Cannot change allowed_paths when enable_external_access is disabled"));
 	}
 	config.options.allowed_paths = DBConfigOptions().allowed_paths;
 }
@@ -346,7 +345,7 @@ Value BlockAllocatorMemorySetting::GetSetting(const ClientContext &context) {
 void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	auto new_value = input.GetValue<std::string>();
 	if (db) {
-		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("Cannot change custom_user_agent setting while database is running"));
 	}
 	if (config.options.custom_user_agent.empty()) {
 		config.options.custom_user_agent = std::move(new_value);
@@ -357,7 +356,7 @@ void CustomUserAgentSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, c
 
 void CustomUserAgentSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	if (db) {
-		throw InvalidInputException("Cannot change custom_user_agent setting while database is running");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("Cannot change custom_user_agent setting while database is running"));
 	}
 	config.options.custom_user_agent = DBConfigOptions().custom_user_agent;
 }
@@ -412,9 +411,9 @@ void DefaultNullOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 	} else if (parameter == "nulls_last_on_asc_first_on_desc" || parameter == "postgres") {
 		input = Value("NULLS_LAST_ON_ASC_FIRST_ON_DESC");
 	} else {
-		throw ParserException("Unrecognized parameter for option NULL_ORDER \"%s\", expected either NULLS FIRST, NULLS "
-		                      "LAST, SQLite, MySQL or Postgres",
-		                      parameter);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Unrecognized parameter for option NULL_ORDER \"", parameter,
+		                        "\", expected either NULLS FIRST, NULLS LAST, SQLite, MySQL or Postgres"));
 	}
 }
 
@@ -428,8 +427,7 @@ void DefaultOrderSetting::OnSet(SettingCallbackInfo &, Value &input) {
 	} else if (parameter == "descending" || parameter == "desc") {
 		input = Value("DESC");
 	} else {
-		throw InvalidInputException("Unrecognized parameter for option DEFAULT_ORDER \"%s\". Expected ASC or DESC.",
-		                            parameter);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unrecognized parameter for option DEFAULT_ORDER \"", parameter, "\". Expected ASC or DESC."));
 	}
 }
 
@@ -476,7 +474,7 @@ void DisabledCompressionMethodsSetting::SetGlobal(DatabaseInstance *db, DBConfig
 		case CompressionType::COMPRESSION_EMPTY:
 		case CompressionType::COMPRESSION_UNCOMPRESSED:
 		case CompressionType::ENUM_SIZE:
-			throw InvalidInputException("Compression method %s cannot be disabled", param);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Compression method ", param, " cannot be disabled"));
 		default:
 			break;
 		}
@@ -589,7 +587,7 @@ void EnableExternalAccessSetting::OnSet(SettingCallbackInfo &info, Value &input)
 		return;
 	}
 	if (input.GetValue<bool>()) {
-		throw InvalidInputException("Cannot enable external access while database is running");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("Cannot enable external access while database is running"));
 	}
 	auto &config = info.config;
 	if (info.db && Settings::Get<EnableExternalAccessSetting>(*info.db)) {
@@ -626,10 +624,10 @@ static void ValidateExternalFileCacheBlockSize(const char *name, const Value &in
 	RefuseNull(name, input);
 	const auto bytes = input.GetValue<uint64_t>();
 	if (bytes == 0) {
-		throw InvalidInputException("Invalid option for %s: value must be positive", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid option for ", name, ": value must be positive"));
 	}
 	if (!IsPowerOfTwo(bytes)) {
-		throw InvalidInputException("Invalid option for %s: block size must be a power of two, got %llu", name, bytes);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid option for ", name, ": block size must be a power of two, got ", bytes));
 	}
 }
 
@@ -645,8 +643,7 @@ void ExternalFileCacheRemoteMinBlockSizeSetting::OnSet(SettingCallbackInfo &info
 	ValidateExternalFileCacheBlockSize(Name, input);
 	const auto bytes = input.GetValue<uint64_t>();
 	if (bytes < ExternalFileCache::MIN_BLOCK_SIZE || bytes > ExternalFileCache::MAX_BLOCK_SIZE) {
-		throw InvalidInputException("Invalid option for %s: block size must be between %llu and %llu bytes, got %llu",
-		                            Name, ExternalFileCache::MIN_BLOCK_SIZE, ExternalFileCache::MAX_BLOCK_SIZE, bytes);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid option for ", Name, ": block size must be between ", ExternalFileCache::MIN_BLOCK_SIZE, " and ", ExternalFileCache::MAX_BLOCK_SIZE, " bytes, got ", bytes));
 	}
 }
 
@@ -681,7 +678,7 @@ static constexpr const char *MAX_TEMP_DIRECTORY_SIZE = "max_temp_directory_size"
 
 void ExternalFileCacheSpillSizeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("%s setting cannot be NULL", Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(Name, " setting cannot be NULL"));
 	}
 	if (input == MAX_TEMP_DIRECTORY_SIZE) {
 		ResetGlobal(db, config);
@@ -731,23 +728,22 @@ void ForceVariantShredding::SetGlobal(DatabaseInstance *_, DBConfig &config, con
 	auto &force_variant_shredding = config.options.force_variant_shredding;
 
 	if (value.type().id() != LogicalTypeId::VARCHAR) {
-		throw InvalidInputException("The argument to 'debug_force_variant_shredding' should be of type VARCHAR, not %s",
-		                            value.type().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("The argument to 'debug_force_variant_shredding' should be of type VARCHAR, not ",
+		                        value.type().ToString()));
 	}
 
 	auto logical_type = UnboundType::TryParseAndDefaultBind(value.GetValue<std::string>());
 	if (logical_type.id() == LogicalTypeId::INVALID) {
-		throw InvalidInputException(
-		    "Could not parse the argument '%s' to 'debug_force_variant_shredding' as a built in type",
-		                            value.GetValue<std::string>());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Could not parse the argument '", value.GetValue<std::string>(),
+		                        "' to 'debug_force_variant_shredding' as a built in type"));
 	}
 
 	TypeVisitor::Contains(logical_type, [](const LogicalType &type) {
 		if (type.IsNested()) {
 			if (type.id() != LogicalTypeId::STRUCT && type.id() != LogicalTypeId::LIST) {
-				throw InvalidInputException("Shredding can consist of the nested types LIST (for ARRAY Variant values) "
-				                            "or STRUCT (for OBJECT Variant values), not %s",
-				                            type.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Shredding can consist of the nested types LIST (for ARRAY Variant values) or STRUCT (for OBJECT Variant values), not ", type.ToString()));
 			}
 			return false;
 		}
@@ -785,7 +781,7 @@ void ForceVariantShredding::SetGlobal(DatabaseInstance *_, DBConfig &config, con
 		case LogicalTypeId::GEOMETRY:
 			break;
 		default:
-			throw InvalidInputException("Variants can not be shredded on type: %s", type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Variants can not be shredded on type: ", type.ToString()));
 		}
 		return false;
 	});
@@ -914,10 +910,11 @@ void EnableProfilingSetting::SetLocal(ClientContext &context, const Value &input
 		auto &file_system = FileSystem::GetFileSystem(context);
 		const auto file_type = file_system.ExtractExtension(config.profiler_save_location);
 		if (file_type != parameter && file_type != "txt") {
-			throw ParserException(
-			    "Profiler file type (%s) must either have the same file extension as the profiling output type (%s), "
-			    "or be a '.txt' file. Set 'profiling_output' to a '%s' file or run \"RESET profiling_output\" first.",
-			    config.profiler_save_location, parameter, parameter);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Profiler file type (", config.profiler_save_location,
+			                        ") must either have the same file extension as the profiling output type (",
+			                        parameter, "), or be a '.txt' file. Set 'profiling_output' to a '", parameter,
+			                        "' file or run \"RESET profiling_output\" first."));
 		}
 	}
 
@@ -943,10 +940,10 @@ Value EnableProfilingSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void EnableProgressBarPrintSetting::SetLocal(ClientContext &context, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("enable_progress_bar_print setting cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("enable_progress_bar_print setting cannot be NULL"));
 	}
 	if (input.type().id() != LogicalTypeId::BOOLEAN) {
-		throw InvalidInputException("enable_progress_bar_print setting must be a boolean value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("enable_progress_bar_print setting must be a boolean value"));
 	}
 	auto &config = ClientConfig::GetConfig(context);
 	ProgressBar::SystemOverrideCheck(config);
@@ -968,10 +965,10 @@ Value EnableProgressBarPrintSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 bool EnableProgressBarSetting::OnLocalSet(ClientContext &context, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("enable_progress_bar setting cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("enable_progress_bar setting cannot be NULL"));
 	}
 	if (input.type().id() != LogicalTypeId::BOOLEAN) {
-		throw InvalidInputException("enable_progress_bar setting must be a boolean value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("enable_progress_bar setting must be a boolean value"));
 	}
 	auto &config = ClientConfig::GetConfig(context);
 	ProgressBar::SystemOverrideCheck(config);
@@ -989,7 +986,7 @@ bool EnableProgressBarSetting::OnLocalReset(ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void ExternalThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("external_threads must be a positive integer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("external_threads must be a positive integer"));
 	}
 	auto new_external_threads = input.GetValue<uint64_t>();
 	if (info.db) {
@@ -1008,11 +1005,13 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		auto compression_type = EnumFromString<CompressionType>(compression);
 		if (compression_type == CompressionType::COMPRESSION_CONSTANT ||
 		    compression_type == CompressionType::COMPRESSION_EMPTY) {
-			throw ParserException("auto / constant cannot be used for force_compression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("auto / constant cannot be used for force_compression"));
 		}
 		if (CompressionTypeIsDeprecated(compression_type)) {
-			throw ParserException("Attempted to force a deprecated compression type (%s)",
-			                      CompressionTypeToString(compression_type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Attempted to force a deprecated compression type (",
+			                        CompressionTypeToString(compression_type), ")"));
 		}
 	}
 }
@@ -1032,7 +1031,7 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (fs && !input.IsNull()) {
 		auto new_home_directory = input.ToString();
 		if (fs->IsRemoteFile(new_home_directory)) {
-			throw InvalidInputException("Cannot set the home directory to a remote path");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Cannot set the home directory to a remote path"));
 		}
 	}
 }
@@ -1176,11 +1175,12 @@ Value OperatorMemoryLimitSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("ordered_aggregate_threshold must be a positive integer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ordered_aggregate_threshold must be a positive integer"));
 	}
 	const auto param = input.GetValue<uint64_t>();
 	if (param <= 0) {
-		throw ParserException("Invalid option for PRAGMA ordered_aggregate_threshold, value must be positive");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Invalid option for PRAGMA ordered_aggregate_threshold, value must be positive"));
 	}
 }
 
@@ -1189,11 +1189,12 @@ void OrderedAggregateThresholdSetting::OnSet(SettingCallbackInfo &info, Value &i
 //===----------------------------------------------------------------------===//
 void PerfectHtThresholdSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("perfect_ht_threshold must be an integer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("perfect_ht_threshold must be an integer"));
 	}
 	auto bits = input.GetValue<int64_t>();
 	if (bits < 0 || bits > 32) {
-		throw ParserException("Perfect HT threshold out of range: should be within range 0 - 32");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Perfect HT threshold out of range: should be within range 0 - 32"));
 	}
 }
 
@@ -1202,7 +1203,7 @@ void PerfectHtThresholdSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 //===----------------------------------------------------------------------===//
 void PreserveIdentifierCaseSetting::OnSet(SettingCallbackInfo &, Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("preserve_identifier_case setting cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("preserve_identifier_case setting cannot be NULL"));
 	}
 	auto parameter = StringValue::Get(input);
 	try {
@@ -1230,15 +1231,18 @@ void ProfilingOutputSetting::SetLocal(ClientContext &context, const Value &input
 			try {
 				QueryProfiler::Get(context).CreateProfiler(file_type);
 			} catch (std::exception &e) {
-				throw ParserException("Invalid output file type: %s", file_type);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid output file type: ", file_type));
 			}
 		}
 
 		const auto &printer_format = config.profiler_print_format;
 		if (file_type != printer_format && file_type != "txt") {
-			throw ParserException("Profiler file type (%s) must either have the same file extension as the profiling "
-			                      "output type (%s), or be a '.txt' file. Set \"enable_profiling = \'%s\'\" first.",
-			                      parameter, printer_format, file_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Profiler file type (", parameter,
+			                        ") must either have the same file extension as the profiling output type (",
+			                        printer_format, "), or be a '.txt' file. Set \"enable_profiling = '", file_type,
+			                        "'\" first."));
 		}
 	}
 
@@ -1260,9 +1264,7 @@ Value ProfilingOutputSetting::GetSetting(const ClientContext &context) {
 void ProfilingRendererSettingsSetting::SetLocal(ClientContext &context, const Value &input) {
 	auto &config = ClientConfig::GetConfig(context);
 	if (input.IsNull() || input.type().id() != LogicalTypeId::MAP) {
-		throw InvalidInputException("Invalid profiling_renderer_settings type \"%s\", expected a map of settings "
-		                            "(e.g. {'maximum_render_width': 300})",
-		                            input.type().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid profiling_renderer_settings type \"", input.type().ToString(), "\", expected a map of settings (e.g. {'maximum_render_width': 300})"));
 	}
 	irs::containers::NodeHashMap<std::string, Value> new_settings;
 	for (auto &entry : MapValue::GetChildren(input)) {
@@ -1344,10 +1346,10 @@ Value ProgressBarTimeSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void ReadAheadDepthSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("read_ahead_depth setting cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("read_ahead_depth setting cannot be NULL"));
 	}
 	if (BigIntValue::Get(input) < -1) {
-		throw InvalidInputException("read_ahead_depth must be -1 (automatic), 0 (disabled) or a positive number");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("read_ahead_depth must be -1 (automatic), 0 (disabled) or a positive number"));
 	}
 }
 
@@ -1376,7 +1378,7 @@ Value SchemaSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void SearchPathSetting::SetLocal(ClientContext &context, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("%s setting cannot be NULL", Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(Name, " setting cannot be NULL"));
 	}
 	auto parameter = input.ToString();
 	auto &client_data = ClientData::Get(context);
@@ -1433,11 +1435,11 @@ Value StorageCompatibilityVersionSetting::GetSetting(const ClientContext &contex
 // Standard Vector Size
 //===----------------------------------------------------------------------===//
 void StandardVectorSizeSetting::SetGlobal(DatabaseInstance *, DBConfig &, const Value &) {
-	throw InvalidInputException("standard_vector_size is a read-only setting determined at compile time");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("standard_vector_size is a read-only setting determined at compile time"));
 }
 
 void StandardVectorSizeSetting::ResetGlobal(DatabaseInstance *, DBConfig &) {
-	throw InvalidInputException("standard_vector_size is a read-only setting determined at compile time");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM), ERR_MSG("standard_vector_size is a read-only setting determined at compile time"));
 }
 
 Value StandardVectorSizeSetting::GetSetting(const ClientContext &) {
@@ -1467,7 +1469,8 @@ Value MaxStreamingBufferSizeSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void TempDirectorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
-		throw PermissionException("Modifying the temp_directory has been disabled by configuration");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("Modifying the temp_directory has been disabled by configuration"));
 	}
 	config.options.temporary_directory = input.IsNull() ? "" : input.ToString();
 	config.options.use_temporary_directory = !config.options.temporary_directory.empty();
@@ -1479,7 +1482,8 @@ void TempDirectorySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, con
 
 void TempDirectorySetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 	if (!Settings::Get<EnableExternalAccessSetting>(config)) {
-		throw PermissionException("Modifying the temp_directory has been disabled by configuration");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("Modifying the temp_directory has been disabled by configuration"));
 	}
 	config.SetDefaultTempDirectory();
 	config.options.use_temporary_directory = DBConfigOptions().use_temporary_directory;
@@ -1506,8 +1510,7 @@ void TrackedMetricsSetting::SetLocal(ClientContext &context, const Value &input)
 			config.tracked_metrics.push_back(child.GetValue<std::string>());
 		}
 	} else {
-		throw InvalidInputException("Invalid tracked_metrics type \"%s\", expected LIST(VARCHAR)",
-		                            input.type().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Invalid tracked_metrics type \"", input.type().ToString(), "\", expected LIST(VARCHAR)"));
 	}
 }
 
@@ -1529,11 +1532,11 @@ Value TrackedMetricsSetting::GetSetting(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void ThreadsSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("threads must be a positive integer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("threads must be a positive integer"));
 	}
 	auto new_val = input.GetValue<int64_t>();
 	if (new_val < 1) {
-		throw SyntaxException("Must have at least 1 thread!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Must have at least 1 thread!"));
 	}
 	auto new_maximum_threads = NumericCast<idx_t>(new_val);
 	if (db) {
@@ -1553,11 +1556,11 @@ void ThreadsSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
 
 void ThreadsSetting::SetLocal(ClientContext &context, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("threads must be a positive integer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("threads must be a positive integer"));
 	}
 	auto new_val = input.GetValue<int64_t>();
 	if (new_val < 1) {
-		throw SyntaxException("Must have at least 1 thread!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Must have at least 1 thread!"));
 	}
 	ClientConfig::GetConfig(context).threads = NumericCast<idx_t>(new_val);
 }
@@ -1588,11 +1591,11 @@ Value ThreadsSetting::GetLocal(const ClientContext &context) {
 //===----------------------------------------------------------------------===//
 void AsyncThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("async_threads setting cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("async_threads setting cannot be NULL"));
 	}
 	const auto async_threads = BigIntValue::Get(input);
 	if (async_threads < -1) {
-		throw InvalidInputException("async_threads must be -1 (automatic), 0 or a positive number");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("async_threads must be -1 (automatic), 0 or a positive number"));
 	}
 	if (info.scope == SetScope::GLOBAL && info.db) {
 		irs::http::SetPoolCapacity(info.config.GetHTTPPoolCapacity(async_threads));
@@ -1601,12 +1604,11 @@ void AsyncThreadsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 
 void HTTPClientPoolCapacitySetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
 	if (input.IsNull()) {
-		throw InvalidInputException("http_client_pool_capacity must be a positive integer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("http_client_pool_capacity must be a positive integer"));
 	}
 	auto new_val = input.GetValue<int64_t>();
 	if (new_val <= 0) {
-		throw InvalidInputException(
-		    "http_client_pool_capacity must be a positive integer, RESET it to return to the automatic value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("http_client_pool_capacity must be a positive integer, RESET it to return to the automatic value"));
 	}
 	config.options.http_client_pool_capacity = NumericCast<idx_t>(new_val);
 	if (db) {
@@ -1641,8 +1643,7 @@ void WarningsAsErrorsSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 
 void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 	if (!info.context) {
-		throw InvalidInputException(
-		    "current_transaction_invalidation_policy can only be set when there is an active client context");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("current_transaction_invalidation_policy can only be set when there is an active client context"));
 	}
 	info.context->transaction.SetInvalidationPolicy(
 	    EnumFromString<TransactionInvalidationPolicy>(input.GetValue<std::string>()));
@@ -1653,7 +1654,7 @@ void CurrentTransactionInvalidationPolicySetting::OnSet(SettingCallbackInfo &inf
 //===----------------------------------------------------------------------===//
 void DefaultTransactionIsolationSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidInputException("%s setting cannot be NULL", Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(Name, " setting cannot be NULL"));
 	}
 	auto level = EnumFromString<TransactionIsolationLevel>(StringValue::Get(parameter));
 	if (info.context && info.context->transaction.IsAutoCommit()) {
@@ -1676,7 +1677,7 @@ void TransactionIsolationSetting::SetLocal(ClientContext &context, const Value &
 }
 
 void TransactionIsolationSetting::ResetLocal(ClientContext &context) {
-	throw InvalidInputException("parameter \"transaction_isolation\" cannot be reset");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("parameter \"transaction_isolation\" cannot be reset"));
 }
 
 Value TransactionIsolationSetting::GetSetting(const ClientContext &context) {

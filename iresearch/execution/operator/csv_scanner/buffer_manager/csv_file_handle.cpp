@@ -1,5 +1,5 @@
 #include "iresearch/execution/operator/csv_scanner/csv_file_handle.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/compressed_file_system.hpp"
 #include "iresearch/common/string_util.hpp"

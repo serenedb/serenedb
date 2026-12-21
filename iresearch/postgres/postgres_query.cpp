@@ -99,7 +99,7 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names,
                                                     bool lookup) {
 	if (input.inputs[0].IsNull() || input.inputs[1].IsNull()) {
-		throw BinderException("Parameters to postgres_query cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Parameters to postgres_query cannot be NULL"));
 	}
 
 	// look up the database to query
@@ -107,11 +107,13 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	auto &db_manager = DatabaseManager::Get(context);
 	auto db = db_manager.GetDatabase(context, Identifier(db_name));
 	if (!db) {
-		throw BinderException("Failed to find attached database \"%s\" referenced in postgres_query", db_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Failed to find attached database \"", db_name, "\" referenced in postgres_query"));
 	}
 	auto &catalog = db->GetCatalog();
 	if (catalog.GetCatalogType() != "postgres") {
-		throw BinderException("Attached database \"%s\" does not refer to a Postgres database", db_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Attached database \"", db_name, "\" does not refer to a Postgres database"));
 	}
 	auto &pg_catalog = catalog.Cast<PostgresCatalog>();
 	auto &transaction = Transaction::Get(context, catalog).Cast<PostgresTransaction>();
@@ -130,15 +132,17 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	if (params_it != input.named_parameters.end()) {
 		Value &struct_val = params_it->second;
 		if (struct_val.IsNull()) {
-			throw BinderException("Parameters to postgres_query cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("Parameters to postgres_query cannot be NULL"));
 		}
 		if (struct_val.type().id() != LogicalTypeId::STRUCT && struct_val.type().id() != LogicalTypeId::TUPLE) {
-			throw BinderException("Query parameters must be specified in a STRUCT");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Query parameters must be specified in a STRUCT"));
 		}
 		param_values = StructValue::GetChildren(struct_val);
 	}
 	if (lookup && !param_values.empty()) {
-		throw BinderException("postgres_lookup supplies parameters per call; params := cannot be used");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("postgres_lookup supplies parameters per call; params := cannot be used"));
 	}
 
 	// schema_query: an optional cheaper query with the SAME result schema, used
@@ -165,7 +169,8 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 
 	if (!ExtractFlag(input, "prepare", true)) {
 		if (param_values.size() > 0) {
-			throw BinderException("query parameters cannot be used with 'prepare=FALSE'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("query parameters cannot be used with 'prepare=FALSE'"));
 		}
 		return BindDML(context, input, return_types, names, pg_catalog, con, std::move(sql), use_transaction);
 	}
@@ -180,8 +185,9 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 	PostgresCatalog::DescribeCacheEntry cached;
 	if (pg_catalog.TryGetDescribe(cache_key, cached)) {
 		if (!lookup && cached.param_types.size() != param_values.size()) {
-			throw BinderException("Incorrect number of parameters specified, expected: %zu, actual: %zu, query: \"%s\"",
-			                      cached.param_types.size(), param_values.size(), sql);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Incorrect number of parameters specified, expected: ", cached.param_types.size(),
+			                        ", actual: ", param_values.size(), ", query: \"", sql, "\""));
 		}
 		names = std::move(cached.names);
 		return_types = std::move(cached.types);
@@ -201,9 +207,9 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 		const idx_t nparams = described_params.size();
 		if (fields.empty()) {
 			if (nparams != param_values.size()) {
-				throw BinderException(
-				    "Incorrect number of parameters specified, expected: %llu, actual: %zu, query: \"%s\"", nparams,
-				    param_values.size(), sql);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Incorrect number of parameters specified, expected: ", nparams,
+				                        ", actual: ", param_values.size(), ", query: \"", sql, "\""));
 			}
 			PostgresParameters command_params;
 			if (!param_values.empty()) {
@@ -225,8 +231,9 @@ static std::unique_ptr<FunctionData> PGQueryBindInternal(ClientContext &context,
 			names.emplace_back(field.name);
 		}
 		if (!lookup && nparams != param_values.size()) {
-			throw BinderException("Incorrect number of parameters specified, expected: %llu, actual: %zu, query: \"%s\"",
-			                      nparams, param_values.size(), sql);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Incorrect number of parameters specified, expected: ", nparams,
+			                        ", actual: ", param_values.size(), ", query: \"", sql, "\""));
 		}
 		param_types.assign(described_params.begin(), described_params.end());
 		pg_catalog.StoreDescribe(

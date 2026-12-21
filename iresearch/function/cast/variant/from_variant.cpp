@@ -13,7 +13,7 @@
 
 #include "iresearch/common/algorithm.hpp"
 #include <magic_enum/magic_enum.hpp>
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
@@ -97,7 +97,7 @@ static bool FinalizeErrorMessage(FromVariantConversionData &conversion_data, Vec
 		*parameters.error_message = std::move(conversion_error);
 		return false;
 	}
-	throw ConversionException(conversion_error);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(conversion_error));
 }
 
 //! ------- Primitive Conversion Methods -------
@@ -720,8 +720,8 @@ static bool CastVariant(FromVariantConversionData &conversion_data, Vector &resu
 				return CastVariantToPrimitive<VariantDecimalConversion<hugeint_t>>(conversion_data, result, sel, offset,
 				                                                                   count, row, decimal_payload);
 			default:
-				throw NotImplementedException("Can't convert VARIANT to DECIMAL value of physical type: %s",
-				                              magic_enum::enum_name(physical_type));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Can't convert VARIANT to DECIMAL value of physical type: ",
+				                        magic_enum::enum_name(physical_type)));
 			};
 		}
 		case LogicalTypeId::TIME:

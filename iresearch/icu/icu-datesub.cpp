@@ -117,7 +117,7 @@ struct ICUCalendarSub : public ICUDateFunc {
 		if (part_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			// Common case of constant part.
 			if (ConstantVector::IsNull(part_arg)) {
-				throw InternalException("ICUDateSub called with constant NULL bucket width");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICUDateSub called with constant NULL bucket width"));
 			}
 			const auto specifier = ConstantVector::GetData<string_t>(part_arg)->GetString();
 			const auto part = GetDatePartSpecifier(specifier);
@@ -216,7 +216,8 @@ ICUDateFunc::part_sub_t ICUDateFunc::SubtractFactory(DatePartSpecifier type) {
 	case DatePartSpecifier::ERA:
 		return ICUCalendarSub::SubtractEra;
 	default:
-		throw NotImplementedException("Specifier type not implemented for ICU subtraction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Specifier type not implemented for ICU subtraction"));
 	}
 }
 

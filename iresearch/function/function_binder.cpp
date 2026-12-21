@@ -8,6 +8,7 @@
 #include "iresearch/common/extension_type_info.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/type_visitor.hpp"
+#include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate_function.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
@@ -81,9 +82,10 @@ static auto SplitArguments(std::vector<std::pair<Identifier, std::unique_ptr<Exp
 		}
 		// Defensive: a positional argument following a named one should already have been rejected during binding
 		// (see TrySplitArgumentTypes / BindFunctionWithImplicitNaming).
-		throw BinderException(arg.second->GetQueryLocation(),
-		                      "Positional argument '%s' cannot follow named arguments in a function call.",
-		                      arg.second->ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Positional argument '", arg.second->ToString(),
+		                        "' cannot follow named arguments in a function call."),
+		                CURSOR_POS(arg.second->GetQueryLocation()));
 	}
 
 	return {std::move(regular_args), std::move(keyword_args)};
@@ -397,14 +399,14 @@ MultipleCandidateException(const Identifier &catalog_name, const Identifier &sch
 	D_ASSERT(functions.functions.size() > 1);
 	// there are multiple possible function definitions
 	// throw an exception explaining which overloads are there
-	error = ErrorData(
-	    ExceptionType::BINDER,
-	    absl::StrCat("Could not choose a best candidate function for the function call \"",
-	                 Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
-	                 "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n",
-	                 absl::StrJoin(candidate_functions, "", [&](std::string *out, idx_t conf) {
-		                 absl::StrAppend(out, "\t", functions.GetFunctionByOffset(conf)->ToString(), "\n");
-	                 })));
+	error = ERROR_DATA(
+	    ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION),
+	    ERR_MSG("Could not choose a best candidate function for the function call \"",
+	            Function::CallToString(catalog_name, schema_name, name, arguments, named_arguments),
+	            "\". In order to select one, please add explicit type casts.\n\tCandidate functions:\n",
+	            absl::StrJoin(candidate_functions, "", [&](std::string *out, idx_t conf) {
+		            absl::StrAppend(out, "\t", functions.GetFunctionByOffset(conf)->ToString(), "\n");
+	            })));
 	return optional_idx();
 }
 
@@ -566,13 +568,15 @@ static optional_idx PositionalAfterNamedArgumentError(const std::vector<std::pai
 			continue;
 		}
 		if (seen_named) {
-			error = ErrorData(BinderException(
-			    expr->GetQueryLocation(), "Positional argument '%s' cannot follow named arguments in function call.",
-			    expr->ToString()));
+			error = ERROR_DATA(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                   ERR_MSG("Positional argument '", expr->ToString(),
+			                           "' cannot follow named arguments in function call."),
+			                   CURSOR_POS(expr->GetQueryLocation()));
 			return optional_idx();
 		}
 	}
-	throw InternalException("ThrowPositionalAfterNamed called without a positional-after-named argument");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("ThrowPositionalAfterNamed called without a positional-after-named argument"));
 }
 
 template <class T>
@@ -683,15 +687,17 @@ static void VerifyNamedArgumentsAccepted(const Identifier &name, const FunctionS
 		}
 		const auto closest = StringUtil::TopNJaroWinkler(candidate_names, named_argument.first, 1);
 		const auto suggestion = closest.empty() ? std::string() : absl::StrCat("Did you mean \"", closest[0], "\"?\n");
-		throw BinderException(
-		    "Invalid named parameter %s for function %s\n%s%s", named_argument.first, name.GetIdentifierName(),
-		    suggestion,
-		    candidates.empty() ? "Function does not accept any named parameters."
-		                       : absl::StrCat("Candidates:\n",
-		                                      absl::StrJoin(candidates, "", [](std::string *out, const auto &candidate) {
-			                                      absl::StrAppend(out, "    ", candidate.first, " ", candidate.second,
-			                                                      "\n");
-		                                      })));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		    ERR_MSG("Invalid named parameter ", SQLQuotedIdentifier::ToString(named_argument.first), " for function ",
+		            name.GetIdentifierName(), "\n", suggestion,
+		            candidates.empty() ? "Function does not accept any named parameters."
+		                               : absl::StrCat("Candidates:\n",
+		                                              absl::StrJoin(candidates, "",
+		                                                            [](std::string *out, const auto &candidate) {
+			                                                            absl::StrAppend(out, "    ", candidate.first, " ",
+			                                                                            candidate.second, "\n");
+		                                                            }))));
 	}
 }
 
@@ -750,8 +756,11 @@ static Value PlaceOption(ClientContext &context, Expression &expr, const TypedKw
 	std::string error_message;
 	auto result = value.TryCastAs(context, option.type, &error_message);
 	if (!result) {
-		throw InvalidInputException(expr, "Could not cast value %s to named parameter %s of type %s: %s",
-		                            value.ToSQLString(), option.name, option.type.ToString(), error_message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Could not cast value ", value.ToSQLString(), " to named parameter ",
+		                        SQLQuotedIdentifier::ToString(option.name), " of type ", option.type.ToString(), ": ",
+		                        error_message),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 	return std::move(*result);
 }
@@ -779,8 +788,9 @@ static void PlaceArguments(ClientContext &context, const T &function,
 	for (auto &named_argument : named_arguments) {
 		auto &argument_name = named_argument.first;
 		if (!seen_names.insert(argument_name).second) {
-			throw BinderException("Duplicate named argument %s for function %s", argument_name,
-			                      function.GetName().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Duplicate named argument ", SQLQuotedIdentifier::ToString(argument_name),
+			                        " for function ", function.GetName().GetIdentifierName()));
 		}
 		auto param_idx = signature.GetParameterIndexByName(argument_name);
 		if (!param_idx.IsValid()) {
@@ -806,15 +816,19 @@ static void PlaceArguments(ClientContext &context, const T &function,
 					}
 				}
 				auto similar = StringUtil::TopNStrings(scores, 3, similarity_threshold);
-				throw BinderException(expr.GetQueryLocation(), "Invalid named parameter %s for function %s%s",
-				                      argument_name, function.GetName().GetIdentifierName(),
-				                      StringUtil::CandidatesMessage(similar, "Did you mean"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+				                ERR_MSG("Invalid named parameter ", SQLQuotedIdentifier::ToString(argument_name),
+				                        " for function ", function.GetName().GetIdentifierName(),
+				                        StringUtil::CandidatesMessage(similar, "Did you mean")),
+				                CURSOR_POS(expr.GetQueryLocation()));
 			}
 			auto &option = *option_ptr;
 			if (named_parameters.find(option.name) != named_parameters.end()) {
-				throw BinderException(named_argument.second->GetQueryLocation(),
-				                      "Named parameter %s was passed more than once in function call to %s",
-				                      option.name, function.GetName().GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Named parameter ", SQLQuotedIdentifier::ToString(option.name),
+				                        " was passed more than once in function call to ",
+				                        function.GetName().GetIdentifierName()),
+				                CURSOR_POS(named_argument.second->GetQueryLocation()));
 			}
 			named_parameters.insert(std::make_pair(option.name, PlaceOption(context, *named_argument.second, option)));
 			continue;
@@ -826,11 +840,12 @@ static void PlaceArguments(ClientContext &context, const T &function,
 			continue;
 		}
 		if (param_idx.GetIndex() < passed_count) {
-			throw BinderException(named_argument.second->GetQueryLocation(),
-			                      "Named argument '%s' cannot be used for parameter %s because it has already "
-			                      "been provided as a positional argument in function call to '%s'",
-			                      named_argument.second->ToString(), argument_name,
-			                      function.GetName().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Named argument '", named_argument.second->ToString(),
+			                        "' cannot be used for parameter ", SQLQuotedIdentifier::ToString(argument_name),
+			                        " because it has already been provided as a positional argument in function call to '",
+			                        function.GetName().GetIdentifierName(), "'"),
+			                CURSOR_POS(named_argument.second->GetQueryLocation()));
 		}
 		named_slots[param_idx.GetIndex()] = *named_argument.second;
 	}
@@ -846,8 +861,9 @@ static void PlaceArguments(ClientContext &context, const T &function,
 			    FunctionBinder::CastToParameterType(context, *param.GetDefaultValue(), param.GetType()));
 		} else {
 			// overload selection only picks an overload whose required parameters the call fills
-			throw InternalException("Missing value for parameter %s in function call to %s", param.GetName(),
-			                        function.GetName().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Missing value for parameter ", SQLQuotedIdentifier::ToString(param.GetName()),
+			                        " in function call to ", function.GetName().GetIdentifierName()));
 		}
 	}
 	if (passed_count > positional_count) {
@@ -960,9 +976,9 @@ void FunctionBinder::CastToFunctionArguments(BoundSimpleFunction &function, std:
 	for (idx_t i = 0; i < children.size(); i++) {
 		auto &target_type = function.GetArguments()[i];
 		if (target_type.id() == LogicalTypeId::STRING_LITERAL || target_type.id() == LogicalTypeId::INTEGER_LITERAL) {
-			throw InternalException(
-			    "Function %s returned a STRING_LITERAL or INTEGER_LITERAL type - return an explicit type instead",
-			    function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(function.GetName()),
+			                        " returned a STRING_LITERAL or INTEGER_LITERAL type - return an explicit type instead"));
 		}
 		target_type.Verify();
 		// don't cast lambda children, their slot only ever holds a placeholder
@@ -1152,7 +1168,7 @@ static void ExtractCollationFromType(const LogicalType &source_type, const Logic
 		if (collations.collation.empty()) {
 			collations.collation = collation;
 		} else if (!collation.empty() && collations.collation != collation) {
-			throw BinderException("Cannot combine types with different collation");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_COLLATION_MISMATCH), ERR_MSG("Cannot combine types with different collation"));
 		}
 		break;
 	}
@@ -1246,7 +1262,8 @@ static std::string_view ExtractCollation(const std::vector<std::unique_ptr<Expre
 		if (collation.empty()) {
 			collation = child_collation;
 		} else if (!child_collation.empty() && collation != child_collation) {
-			throw BinderException("Cannot combine types with different collation!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_COLLATION_MISMATCH),
+			                ERR_MSG("Cannot combine types with different collation!"));
 		}
 	}
 	return collation;
@@ -1319,7 +1336,7 @@ static void HandleCollations(ClientContext &context, BoundSimpleFunction &bound_
 		PushCollations(context, bound_function, children, CollationType::COMBINABLE_COLLATIONS);
 		break;
 	default:
-		throw InternalException("Unrecognized collation handling");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized collation handling"));
 	}
 }
 
@@ -1388,11 +1405,11 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 			}
 		}
 		const auto &template_name = TemplateType::GetName(source);
-		throw BinderException(current_expr.GetQueryLocation(),
-		                      absl::StrCat("Cannot deduce template type '", template_name, "' in function: '",
-		                                   function.ToString(), "'\nType '", template_name, "' was inferred to be:\n",
-		                                   inferred_steps, " - '", target.ToString(),
-		                                   "', which is incompatible with previously inferred type!"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Cannot deduce template type '", template_name, "' in function: '", function.ToString(),
+		                        "'\nType '", template_name, "' was inferred to be:\n", inferred_steps, " - '",
+		                        target.ToString(), "', which is incompatible with previously inferred type!"),
+		                CURSOR_POS(current_expr.GetQueryLocation()));
 	}
 
 	// Otherwise, recurse downwards into nested types, and try to infer nested type members
@@ -1428,7 +1445,8 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 	} break;
 	case LogicalTypeId::UNION: {
 		// TODO: Support union types with template member types.
-		throw NotImplementedException("Union types cannot infer templated member types yet!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Union types cannot infer templated member types yet!"));
 	} break;
 	case LogicalTypeId::STRUCT:
 	case LogicalTypeId::TUPLE: {
@@ -1445,7 +1463,8 @@ static void InferTemplateType(ClientContext &context, const LogicalType &source,
 			}
 		} else {
 			// TODO: Support named structs with template child types.
-			throw NotImplementedException("Named structs cannot infer templated child types yet!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Named structs cannot infer templated child types yet!"));
 		}
 	} break;
 	default:
@@ -1549,23 +1568,28 @@ static std::vector<Identifier> ResolveArguments(const SimpleFunction &function, 
 
 		if (name.empty()) {
 			// Somehow this was not a named argument, throw an error.
-			throw BinderException(location,
-			                      "Positional arguments cannot follow named arguments in a function call to %s",
-			                      function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Positional arguments cannot follow named arguments in a function call to ",
+			                        SQLQuotedIdentifier::ToString(function.GetName())),
+			                CURSOR_POS(location));
 		}
 
 		if (seen_names.count(name)) {
 			// This should also not really happen when invoked through SQL
-			throw BinderException(location, "Duplicate named argument %s in function call to %s", name,
-			                      function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Duplicate named argument ", SQLQuotedIdentifier::ToString(name),
+			                        " in function call to ", SQLQuotedIdentifier::ToString(function.GetName())),
+			                CURSOR_POS(location));
 		}
 		seen_names.insert(name);
 
 		const auto opt_param_idx = sig.GetParameterIndexByName(name);
 		if (!opt_param_idx.IsValid()) {
 			if (!kwargs_param) {
-				throw BinderException(location, "Function %s does not have a parameter named %s", function.GetName(),
-				                      name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+				                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(function.GetName()),
+				                        " does not have a parameter named ", SQLQuotedIdentifier::ToString(name)),
+				                CURSOR_POS(location));
 			}
 			kwargs.emplace_back(name, std::move(arg));
 			continue;
@@ -1573,10 +1597,12 @@ static std::vector<Identifier> ResolveArguments(const SimpleFunction &function, 
 
 		const auto param_idx = opt_param_idx.GetIndex();
 		if (sig.GetParameter(param_idx).AcceptsPosition() && param_idx < passed_count) {
-			throw BinderException(location,
-			                      "Named argument '%s' cannot be used for parameter %s because it has already "
-			                      "been provided as a positional argument in function call to %s",
-			                      arg->ToString(), name, function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Named argument '", arg->ToString(), "' cannot be used for parameter ",
+			                        SQLQuotedIdentifier::ToString(name),
+			                        " because it has already been provided as a positional argument in function call to ",
+			                        SQLQuotedIdentifier::ToString(function.GetName())),
+			                CURSOR_POS(location));
 		}
 		keyword_arguments[param_idx] = std::move(arg);
 	}
@@ -1622,8 +1648,9 @@ static std::vector<Identifier> ResolveArguments(const SimpleFunction &function, 
 			default_arg->SetAlias(param.GetName());
 			add_argument(std::move(default_arg), param.GetName());
 		} else {
-			throw BinderException("Missing value for parameter %s in function call to %s", param.GetName(),
-			                      function.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Missing value for parameter ", SQLQuotedIdentifier::ToString(param.GetName()),
+			                        " in function call to ", SQLQuotedIdentifier::ToString(function.GetName())));
 		}
 		if (param.GetKind() == FunctionParameterKind::KEYWORD_ONLY) {
 			named_arguments_names.push_back(param.GetName());
@@ -1647,9 +1674,10 @@ static std::vector<Identifier> ResolveArguments(const SimpleFunction &function, 
 // The names of the named arguments have to stay parallel to the last arguments
 static void VerifyArgumentCount(const BoundSimpleFunction &bound_function, idx_t resolved_count, idx_t argument_count) {
 	if (resolved_count != argument_count && !bound_function.GetNamedArguments().empty()) {
-		throw InternalException("Function %s cannot add or remove arguments in its bind callback when it is "
-		                        "called with keyword-only or '**kwargs' arguments",
-		                        bound_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Function ", SQLQuotedIdentifier::ToString(bound_function.GetName()),
+		                        " cannot add or remove arguments in its bind callback when it is "
+		                        "called with keyword-only or '**kwargs' arguments"));
 	}
 }
 

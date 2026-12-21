@@ -6,6 +6,7 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/common/serializer/binary_serializer.hpp"
 #include "iresearch/common/serializer/buffered_file_reader.hpp"
+#include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/common/types/uuid.hpp"
 #include "iresearch/function/function_set.hpp"
 #include "iresearch/main/secret/secret_storage.hpp"
@@ -36,14 +37,16 @@ std::unique_ptr<SecretEntry> TransactionSecretStorage::StoreSecret(std::unique_p
 	if (entry != secrets.end()) {
 		switch (on_conflict) {
 		case OnCreateConflict::ERROR_ON_CONFLICT:
-			throw InvalidInputException("Transaction secret with name %s already exists!", secret->GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("Transaction secret with name ", SQLQuotedIdentifier::ToString(secret->GetName()),
+			                        " already exists!"));
 		case OnCreateConflict::IGNORE_ON_CONFLICT:
 			return nullptr;
 		case OnCreateConflict::REPLACE_ON_CONFLICT:
 			secrets.erase(entry);
 			break;
 		default:
-			throw InternalException("Unsupported conflict mode for transaction secret");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported conflict mode for transaction secret"));
 		}
 	}
 
@@ -70,7 +73,8 @@ void TransactionSecretStorage::DropSecretByName(const Identifier &name, OnEntryN
 	auto entry = secrets.find(name);
 	if (entry == secrets.end()) {
 		if (on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-			throw InvalidInputException("Failed to remove non-existent transaction secret %s", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+			                ERR_MSG("Failed to remove non-existent transaction secret ", SQLQuotedIdentifier::ToString(name)));
 		}
 		return;
 	}
@@ -204,7 +208,7 @@ std::unique_ptr<SecretEntry> ConnectionSecretStorage::StoreSecret(std::unique_pt
                                                              optional_ptr<CatalogTransaction> transaction) {
 	auto state = GetConnectionState(transaction, true);
 	if (!state) {
-		throw InvalidInputException("Cannot create a connection-scoped secret without an active client context");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot create a connection-scoped secret without an active client context"));
 	}
 	absl::MutexLock guard(state->lock);
 	// Copy the name: we std::move(secret) below, after which a reference into it would dangle and the entry would be
@@ -215,7 +219,8 @@ std::unique_ptr<SecretEntry> ConnectionSecretStorage::StoreSecret(std::unique_pt
 	if (existing != state->secrets.end()) {
 		switch (on_conflict) {
 		case OnCreateConflict::ERROR_ON_CONFLICT:
-			throw InvalidInputException("Connection secret with name '%s' already exists", name.GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+			                ERR_MSG("Connection secret with name '", name.GetIdentifierName(), "' already exists"));
 		case OnCreateConflict::IGNORE_ON_CONFLICT:
 			return nullptr;
 		default: // REPLACE_ON_CONFLICT
@@ -275,7 +280,8 @@ void ConnectionSecretStorage::DropSecretByName(const Identifier &name, OnEntryNo
 		}
 	}
 	if (erased == 0 && on_entry_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-		throw InvalidInputException("Connection secret with name '%s' not found", name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("Connection secret with name '", name.GetIdentifierName(), "' not found"));
 	}
 }
 

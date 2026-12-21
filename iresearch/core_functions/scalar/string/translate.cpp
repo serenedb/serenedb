@@ -107,9 +107,10 @@ static string_t TranslateScalarFunction(const string_t &haystack, const Translat
 	}
 
 	if (result.size() > string_t::MAX_STRING_SIZE) {
-		throw ObjectSizeException(
-		    "Cannot create a string of size: '%d' in TRANSLATE, the maximum supported string size is: '%d'",
-		    result.size(), string_t::MAX_STRING_SIZE);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Cannot create a string of size: '", result.size(),
+		                        "' in TRANSLATE, the maximum supported string size is: '", string_t::MAX_STRING_SIZE,
+		                        "'"));
 	}
 	return string_t(result.data(), UnsafeNumericCast<uint32_t>(result.size()));
 }

@@ -46,8 +46,8 @@ RETURN_TYPE RadixBitsSwitch(const idx_t radix_bits, ARGS &&... args) {
 	case 12:
 		return OP::template Operation<12>(std::forward<ARGS>(args)...);
 	default:
-		throw InternalException(
-		    "radix_bits higher than RadixPartitioning::MAX_RADIX_BITS encountered in RadixBitsSwitch");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("radix_bits higher than RadixPartitioning::MAX_RADIX_BITS encountered in RadixBitsSwitch"));
 	} // LCOV_EXCL_STOP
 }
 

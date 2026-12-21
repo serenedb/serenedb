@@ -103,7 +103,8 @@ void SegmentSession::FlushWriter() {
     return;
   }
   SDB_IF_FAILURE("SegmentSession::Flush") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   auto written = _writer->Flush();
   const auto removed = written.deleted ? written.deleted->Count() : 0;

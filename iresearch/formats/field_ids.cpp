@@ -1,6 +1,6 @@
 #include "iresearch/formats/field_ids.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
@@ -58,7 +58,8 @@ bool HasNamedChildren(const LogicalType &type) {
 void CheckReservedName(const std::string &name) {
 	if (absl::EqualsIgnoreCase(name, FieldID::DUCKDB_FIELD_ID) ||
 	    absl::EqualsIgnoreCase(name, FieldID::DUCKDB_NULLABLE)) {
-		throw BinderException("Cannot have a column named \"%s\" when writing FIELD_IDS", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+		                ERR_MSG("Cannot have a column named \"", name, "\" when writing FIELD_IDS"));
 	}
 }
 
@@ -108,9 +109,9 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
                    const case_insensitive_map_t<LogicalType> &name_to_type_map, const char *element) {
 	const auto &struct_type = field_ids_value.type();
 	if (struct_type.id() != LogicalTypeId::STRUCT) {
-		throw BinderException(
-		    "Expected FIELD_IDS to be a STRUCT, e.g., {col1: 42, col2: {%s: 43, nested_col: 44}, col3: 44}",
-		    FieldID::DUCKDB_FIELD_ID);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Expected FIELD_IDS to be a STRUCT, e.g., {col1: 42, col2: {", FieldID::DUCKDB_FIELD_ID,
+		                        ": 43, nested_col: 44}, col3: 44}"));
 	}
 	const auto &struct_children = StructValue::GetChildren(field_ids_value);
 	D_ASSERT(StructType::GetChildTypes(struct_type).size() == struct_children.size());
@@ -124,12 +125,13 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 		if (it == name_to_type_map.end()) {
 			const auto first_named =
 			    absl::c_find_if(name_to_type_map, [](const auto &entry) { return !entry.first.empty(); });
-			throw BinderException(
-			    "Column name \"%s\" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this "
-			    "column is a partition column. Available column names: [%s]",
-			    col_name.GetIdentifierName(),
-			    absl::StrJoin(first_named, name_to_type_map.end(), ", ",
-			                  [](std::string *out, const auto &entry) { out->append(entry.first); }));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Column name \"", col_name.GetIdentifierName(),
+			                        "\" specified in FIELD_IDS not found. Consider using WRITE_PARTITION_COLUMNS if this "
+			                        "column is a partition column. Available column names: [",
+			                        absl::StrJoin(first_named, name_to_type_map.end(), ", ",
+			                                      [](std::string *out, const auto &entry) { out->append(entry.first); }),
+			                        "]"));
 		}
 		D_ASSERT(field_ids.ids->find(col_name) == field_ids.ids->end());
 
@@ -160,7 +162,8 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 			const auto integer_value = field_id_value->DefaultCastAs(LogicalType::INTEGER);
 			const uint32_t field_id_int = IntegerValue::Get(integer_value);
 			if (!unique_field_ids.insert(field_id_int).second) {
-				throw BinderException("Duplicate field_id %s found in FIELD_IDS", integer_value.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Duplicate field_id ", integer_value.ToString(), " found in FIELD_IDS"));
 			}
 			field_id = FieldID(UnsafeNumericCast<int32_t>(field_id_int));
 		}
@@ -173,8 +176,10 @@ void ParseFieldIDs(const Value &field_ids_value, ChildFieldIDs &field_ids, irs::
 		if (child_field_ids_value) {
 			const auto &col_type = it->second;
 			if (!HasNamedChildren(col_type)) {
-				throw BinderException("Column \"%s\" with type \"%s\" cannot have a nested FIELD_IDS specification",
-				                      col_name.GetIdentifierName(), magic_enum::enum_name(col_type.id()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Column \"", col_name.GetIdentifierName(), "\" with type \"",
+				                        magic_enum::enum_name(col_type.id()),
+				                        "\" cannot have a nested FIELD_IDS specification"));
 			}
 			ParseFieldIDs(*child_field_ids_value, inserted.first->second.child_field_ids, unique_field_ids,
 			              ChildNameToTypeMap(col_type, element), element);

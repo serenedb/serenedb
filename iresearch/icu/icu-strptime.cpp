@@ -75,7 +75,8 @@ struct ICUStrptime : public ICUDateFunc {
 		format.format_specifier = format_specifier.AsView();
 		const auto error = StrTimeFormat::ParseFormatSpecifier(format.format_specifier, format);
 		if (!error.empty()) {
-			throw InvalidInputException("Failed to parse format specifier %s: %s", format.format_specifier, error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+			                ERR_MSG("Failed to parse format specifier ", format.format_specifier, ": ", error));
 		}
 	}
 
@@ -141,7 +142,7 @@ struct ICUStrptime : public ICUDateFunc {
 			}
 		}
 
-		throw InvalidInputException(parsed.FormatError(input, formats[0].format_specifier));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(parsed.FormatError(input, formats[0].format_specifier)));
 	}
 
 	static inline void ParseOne(Calendar *calendar, CalendarCacheState &cache, string_t input,
@@ -163,7 +164,7 @@ struct ICUStrptime : public ICUDateFunc {
 			}
 		}
 
-		throw InvalidInputException(parsed.FormatError(input, formats[0].format_specifier));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(parsed.FormatError(input, formats[0].format_specifier)));
 	}
 
 	template <typename T>
@@ -272,7 +273,7 @@ struct ICUStrptime : public ICUDateFunc {
 			format.format_specifier = format_string;
 			std::string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 			if (!error.empty()) {
-				throw InvalidInputException("Failed to parse format specifier %s: %s", format_string, error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG("Failed to parse format specifier ", format_string, ": ", error));
 			}
 
 			// If we have a time zone, we should use ICU for parsing and return a TSTZ instead.
@@ -290,7 +291,7 @@ struct ICUStrptime : public ICUDateFunc {
 		} else if (format_value.type() == LogicalType::LIST(LogicalType::VARCHAR)) {
 			const auto &children = ListValue::GetChildren(format_value);
 			if (children.empty()) {
-				throw InvalidInputException("strptime format list must not be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("strptime format list must not be empty"));
 			}
 			std::vector<StrpTimeFormat> formats;
 			for (const auto &child : children) {
@@ -298,7 +299,7 @@ struct ICUStrptime : public ICUDateFunc {
 				format.format_specifier = format_string;
 				std::string error = StrTimeFormat::ParseFormatSpecifier(format_string, format);
 				if (!error.empty()) {
-					throw InvalidInputException("Failed to parse format specifier %s: %s", format_string, error);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG("Failed to parse format specifier ", format_string, ": ", error));
 				}
 				// If any format has UTC offsets or names, then we have to produce TSTZ
 				has_tz = has_tz || format.HasFormatSpecifier(StrTimeSpecifier::TZ_NAME);
@@ -351,7 +352,7 @@ struct ICUStrptime : public ICUDateFunc {
 			break;
 		}
 		if (!best_index.IsValid()) {
-			throw InternalException("ICU - Function for TailPatch not found");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICU - Function for TailPatch not found"));
 		}
 		// the overloads are immutable - swap in a patched copy
 		auto patched = std::make_shared<ScalarFunction>(*functions[best_index.GetIndex()]);
@@ -494,7 +495,7 @@ struct ICUStrptime : public ICUDateFunc {
 	static BoundCastInfo BindCastFromVarchar(BindCastInput &input, const LogicalType &source,
 	                                         const LogicalType &target) {
 		if (!input.context) {
-			throw InternalException("Missing context for VARCHAR to TIME/TIMESTAMPTZ cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for VARCHAR to TIME/TIMESTAMPTZ cast."));
 		}
 
 		auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
@@ -507,7 +508,7 @@ struct ICUStrptime : public ICUDateFunc {
 		case LogicalTypeId::TIME_TZ:
 			return BoundCastInfo(VarcharToTimeTZ, std::move(cast_data), InitCastCalendarCache);
 		default:
-			throw InternalException("Unsupported type for VARCHAR to TIME/TIMESTAMPTZ cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for VARCHAR to TIME/TIMESTAMPTZ cast."));
 		}
 	}
 
@@ -525,7 +526,8 @@ struct ICUStrftime : public ICUDateFunc {
 		const auto format_specifier = format_str.GetString();
 		const auto error = StrTimeFormat::ParseFormatSpecifier(format_specifier, format);
 		if (!error.empty()) {
-			throw InvalidInputException("Failed to parse format specifier %s: %s", format_specifier, error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+			                ERR_MSG("Failed to parse format specifier ", format_specifier, ": ", error));
 		}
 	}
 
@@ -600,7 +602,7 @@ struct ICUStrftime : public ICUDateFunc {
 		if (fmt_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			// Common case of constant part.
 			if (ConstantVector::IsNull(fmt_arg)) {
-				throw InternalException("ICUStrfTime called with constant NULL format");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICUStrfTime called with constant NULL format"));
 			}
 			StrfTimeFormat format;
 			ParseFormatSpecifier(*ConstantVector::GetData<string_t>(fmt_arg), format);
@@ -676,7 +678,7 @@ struct ICUStrftime : public ICUDateFunc {
 
 	static BoundCastInfo BindCastToVarchar(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
 		if (!input.context) {
-			throw InternalException("Missing context for TIMESTAMPTZ to VARCHAR cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for TIMESTAMPTZ to VARCHAR cast."));
 		}
 
 		auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
@@ -687,7 +689,7 @@ struct ICUStrftime : public ICUDateFunc {
 		case LogicalTypeId::TIMESTAMP_TZ_NS:
 			return BoundCastInfo(CastToVarchar<timestamp_tz_ns_t>, std::move(cast_data));
 		default:
-			throw InternalException("Unexpected TIMESTAMPTZ type to VARCHAR cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TIMESTAMPTZ type to VARCHAR cast."));
 		}
 	}
 

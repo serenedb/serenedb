@@ -152,7 +152,7 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 	if (expression_type == ExpressionType::COMPARE_IN || expression_type == ExpressionType::COMPARE_NOT_IN) {
 		auto &children = expr.GetChildren();
 		if (children.size() < 2) {
-			throw InvalidInputException("IN needs at least two children");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IN needs at least two children"));
 		}
 		auto &in_state = state->Cast<InState>();
 		if (!in_state.initialized) {
@@ -336,10 +336,10 @@ void ExpressionExecutor::Execute(const BoundOperatorExpression &expr, Expression
 			break;
 		}
 		default:
-			throw NotImplementedException("Unsupported operator type with 1 child!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported operator type with 1 child!"));
 		}
 	} else {
-		throw NotImplementedException("operator");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("operator"));
 	}
 }
 

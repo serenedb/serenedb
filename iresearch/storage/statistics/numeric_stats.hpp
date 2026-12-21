@@ -166,14 +166,16 @@ struct NumericStats {
 	template <class T>
 	static T GetMin(const BaseStatistics &stats) {
 		if (!HasMin(stats)) {
-			throw InternalException("GetMin() called on statistics that does not have min");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("GetMin() called on statistics that does not have min"));
 		}
 		return GetMinUnsafe<T>(stats);
 	}
 	template <class T>
 	static T GetMax(const BaseStatistics &stats) {
 		if (!HasMax(stats)) {
-			throw InternalException("GetMax() called on statistics that does not have max");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("GetMax() called on statistics that does not have max"));
 		}
 		return GetMaxUnsafe<T>(stats);
 	}

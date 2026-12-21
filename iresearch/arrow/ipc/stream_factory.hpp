@@ -43,7 +43,7 @@ public:
 	//! Opens the file, wraps it in the ArrowIpcInputStream, and wraps it in
 	//! the ArrowArrayStream reader.
 	virtual void InitReader() {
-		throw NotImplementedException("ArrowIPCStreamFactory::InitReader not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ArrowIPCStreamFactory::InitReader not implemented"));
 	}
 
 	Allocator &allocator;

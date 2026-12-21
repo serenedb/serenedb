@@ -61,12 +61,12 @@ static std::string QualifyPath(FileSystem &fs, const std::string &raw_path) {
 
 static Value CastCopyOption(const std::string &name, const std::vector<Value> &values, const LogicalType &type) {
 	if (values.size() != 1) {
-		throw BinderException("COPY option \"%s\" expects a single value", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("COPY option \"", name, "\" expects a single value"));
 	}
 	auto casted = values[0].DefaultTryCastAs(type, nullptr, true);
 	if (!casted || casted->IsNull()) {
-		throw InvalidInputException("Can't cast COPY option \"%s\" (%s) to %s", name, values[0].ToString(),
-		                            type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Can't cast COPY option \"", name, "\" (",
+		                                                        values[0].ToString(), ") to ", type.ToString()));
 	}
 	return std::move(*casted);
 }
@@ -81,10 +81,12 @@ static int32_t GetFormatVersion(const CopyInfo &info) {
 		}
 	}
 	if (format_version == 1) {
-		throw NotImplementedException("Writing Iceberg tables with format-version 1 is not supported, use 2 or 3");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Writing Iceberg tables with format-version 1 is not supported, use 2 or 3"));
 	}
 	if (format_version != 2 && format_version != 3) {
-		throw InvalidInputException("\"format-version\" must be 2 or 3, got %d", format_version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("\"format-version\" must be 2 or 3, got ", format_version));
 	}
 	return NumericCast<int32_t>(format_version);
 }
@@ -121,7 +123,8 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, std::vector<std::
 	table_schema->schema_id = 0;
 	auto &result_schema = table_metadata->GetSchemasMutable().AddSchemaOrGetExisting(table_schema);
 	if (result_schema.schema_id != 0) {
-		throw InternalException("Iceberg COPY created non-0 schema id (%d)", result_schema.schema_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Iceberg COPY created non-0 schema id (", result_schema.schema_id, ")"));
 	}
 	table_metadata->SetCurrentSchemaId(0);
 	//! FIXME: adapt when we have partitioning support
@@ -155,7 +158,7 @@ CopyIcebergBindData::CopyIcebergBindData(const CopyInfo &info, std::vector<std::
 }
 
 std::unique_ptr<FunctionData> CopyIcebergBindData::Copy() const {
-	throw NotImplementedException("Can't copy CopyIcebergBindData!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Can't copy CopyIcebergBindData!"));
 	// return make_uniq<CopyIcebergBindData>(names, types, file_path, table_metadata->Copy(), table_schema->Copy());
 }
 

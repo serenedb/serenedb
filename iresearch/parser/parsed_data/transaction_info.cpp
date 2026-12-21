@@ -23,8 +23,9 @@ std::string TransactionInfo::ToString() const {
 		case TransactionType::ROLLBACK:
 			return "ROLLBACK";
 		default: {
-			throw InternalException("ToString for TransactionStatement with type: %s not implemented",
-			                        magic_enum::enum_name(type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ToString for TransactionStatement with type: ", magic_enum::enum_name(type),
+			                        " not implemented"));
 		}
 		}
 	}();
@@ -37,8 +38,9 @@ std::string TransactionInfo::ToString() const {
 		case TransactionModifierType::TRANSACTION_READ_WRITE:
 			return " READ WRITE";
 		default:
-			throw InternalException("ToString for TransactionStatement with modifier type: %s not implemented",
-			                        magic_enum::enum_name(modifier));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ToString for TransactionStatement with modifier type: ",
+			                        magic_enum::enum_name(modifier), " not implemented"));
 		}
 	}();
 	return absl::StrCat(statement, access_mode, ";");

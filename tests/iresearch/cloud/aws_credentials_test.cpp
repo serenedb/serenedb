@@ -39,6 +39,7 @@
 
 #include "cloud/environment.hpp"
 #include "network/http_server.hpp"
+#include "tests_shared.hpp"
 
 namespace irs::aws {
 namespace {
@@ -584,7 +585,7 @@ struct Counter final : cloud::Refreshing<Credentials> {
   std::optional<Credentials> Fetch() final {
     ++fetches;
     if (fail) {
-      throw duckdb::IOException("down");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE), ERR_MSG("down"));
     }
     if (empty) {
       return std::nullopt;

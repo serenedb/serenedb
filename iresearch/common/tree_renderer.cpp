@@ -75,10 +75,11 @@ static const ProfilerPrintFormatEntry &LookupProfilerPrintFormat(const std::stri
 			return entry;
 		}
 	}
-	throw InvalidInputException(
-	    "\"%s\" is not a valid FORMAT argument, valid options are: %s", name,
-	    absl::StrJoin(PRINT_FORMATS, ", ",
-	                  [](std::string *out, const ProfilerPrintFormatEntry &entry) { out->append(entry.name); }));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("\"", name, "\" is not a valid FORMAT argument, valid options are: ",
+	                        absl::StrJoin(PRINT_FORMATS, ", ", [](std::string *out, const ProfilerPrintFormatEntry &entry) {
+		                        out->append(entry.name);
+	                        })));
 }
 
 std::unique_ptr<TreeRenderer> TreeRenderer::CreateRenderer(const std::string &name) {

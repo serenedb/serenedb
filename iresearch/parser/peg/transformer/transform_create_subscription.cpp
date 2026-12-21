@@ -47,7 +47,7 @@ static Value SubscriptionOptionValue(PEGTransformer &transformer, ParseResult &d
 		}
 	}
 	if (expr->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("subscription option value must be a constant");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("subscription option value must be a constant"));
 	}
 	auto value = expr->Cast<ConstantExpression>().GetLiteral().ToValue();
 	if (value.IsNull()) {
@@ -65,7 +65,8 @@ static void SubscriptionOptionInto(PEGTransformer &transformer, ParseResult &opt
 	                 ? SubscriptionOptionValue(transformer, arg.GetResult().Cast<ListParseResult>().GetChild(1))
 	                 : Value::BOOLEAN(true);
 	if (!options.emplace(name, std::move(value)).second) {
-		throw ParserException("conflicting or redundant options: \"%s\" specified more than once", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("conflicting or redundant options: \"", name, "\" specified more than once"));
 	}
 }
 

@@ -90,7 +90,7 @@ static std::unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(Client
 				result->path_column_index = i;
 				break;
 			default:
-				throw NotImplementedException("Column %llu for json_each/json_tree", col_idx.GetPrimaryIndex());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Column ", col_idx.GetPrimaryIndex(), " for json_each/json_tree"));
 			}
 		} else {
 			if (col_idx.GetPrimaryIndex() == VIRTUAL_COLUMN_START + JSONTableInOutGlobalState::JSON_COLUMN_OFFSET) {
@@ -103,7 +103,7 @@ static std::unique_ptr<GlobalTableFunctionState> JSONTableInOutInitGlobal(Client
 			} else if (col_idx.IsRowIdColumn()) {
 				result->rowid_column_index = i;
 			} else {
-				throw NotImplementedException("Virtual column %llu for json_each/json_tree", col_idx.GetPrimaryIndex());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Virtual column ", col_idx.GetPrimaryIndex(), " for json_each/json_tree"));
 			}
 		}
 	}
@@ -326,11 +326,12 @@ static void InitializeLocalState(JSONTableInOutLocalState &lstate, DataChunk &in
 	}
 
 	if (JSONReadFunctionData::CheckPath(path_value, lstate.path, lstate.len) == JSONCommon::JSONPathType::WILDCARD) {
-		throw BinderException("Wildcard JSON path not supported in json_each/json_tree");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Wildcard JSON path not supported in json_each/json_tree"));
 	}
 
 	if (lstate.path.c_str()[0] != '$') {
-		throw BinderException("JSON path must start with '$' for json_each/json_tree");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("JSON path must start with '$' for json_each/json_tree"));
 	}
 
 	// Parse document and get the value at the supplied path

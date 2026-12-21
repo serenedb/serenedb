@@ -3,7 +3,7 @@
 #include <absl/strings/ascii.h>
 #include <fast_float/fast_float.h>
 
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/parser/expression_depth_check.hpp"
 #include "iresearch/parser/peg/compiled_grammar.hpp"
@@ -33,23 +33,24 @@ std::string_view ParseResult::Name() const {
 }
 
 void ParseResult::ThrowCastError(ParseResultType target) const {
-	throw InternalException("Failed to cast parse result of type %s to type %s for rule %s",
-	                        ParseResultToString(target), ParseResultToString(type), Name());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Failed to cast parse result of type ", ParseResultToString(target), " to type ",
+	                        ParseResultToString(type), " for rule ", Name()));
 }
 
 void ParseResult::ThrowChildIndexError() {
-	throw InternalException("Child index out of bounds");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Child index out of bounds"));
 }
 
 static uint32_t ReadUnicodeEscape(std::string_view text, size_t &pos) {
 	const size_t digits = text[pos] == 'u' ? 4 : 8;
 	if (pos + digits >= text.size()) {
-		throw ParserException("invalid Unicode escape");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid Unicode escape"));
 	}
 	uint32_t code_point = 0;
 	for (size_t k = 1; k <= digits; k++) {
 		if (!absl::ascii_isxdigit(text[pos + k])) {
-			throw ParserException("invalid Unicode escape");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ESCAPE_SEQUENCE), ERR_MSG("invalid Unicode escape"));
 		}
 		code_point = (code_point << 4) | StringUtil::GetHexValue(text[pos + k]);
 	}
@@ -61,19 +62,19 @@ static void AppendUnicodeEscape(std::string_view text, size_t &pos, std::string 
 	auto code_point = ReadUnicodeEscape(text, pos);
 	if (code_point >= 0xD800 && code_point <= 0xDBFF) {
 		if (pos + 2 >= text.size() || text[pos + 1] != '\\' || (text[pos + 2] != 'u' && text[pos + 2] != 'U')) {
-			throw ParserException("invalid Unicode surrogate pair");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"));
 		}
 		pos += 2;
 		const auto low = ReadUnicodeEscape(text, pos);
 		if (low < 0xDC00 || low > 0xDFFF) {
-			throw ParserException("invalid Unicode surrogate pair");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"));
 		}
 		code_point = 0x10000 + ((code_point - 0xD800) << 10) + (low - 0xDC00);
 	} else if (code_point >= 0xDC00 && code_point <= 0xDFFF) {
-		throw ParserException("invalid Unicode surrogate pair");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode surrogate pair"));
 	}
 	if (code_point == 0 || code_point > 0x10FFFF) {
-		throw ParserException("invalid Unicode escape value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("invalid Unicode escape value"));
 	}
 	char utf8[4];
 	int size = 0;
@@ -175,7 +176,7 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 			}
 		}
 		if (escaped_result.find('\0') != std::string::npos) {
-			throw ParserException("Null character not permitted in escape string literal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG("Null character not permitted in escape string literal"));
 		}
 		UnicodeInvalidReason reason;
 		size_t pos;
@@ -183,7 +184,7 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 		if (utf_validity == UnicodeType::INVALID) {
 			const char *reason_str =
 			    reason == UnicodeInvalidReason::BYTE_MISMATCH ? "byte mismatch" : "invalid unicode codepoint";
-			throw ParserException("Invalid UTF-8 in escape string literal at byte offset %d: %s", pos, reason_str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE), ERR_MSG("Invalid UTF-8 in escape string literal at byte offset ", pos, ": ", reason_str));
 		}
 		return ConstantExpression::String(std::move(escaped_result));
 	}
@@ -191,7 +192,7 @@ std::unique_ptr<ParsedExpression> StringLiteralParseResult::ToExpression() {
 }
 
 void ParseResult::ThrowEmptyOptionalError() {
-	throw InternalException("OptionalParseResult is null");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("OptionalParseResult is null"));
 }
 
 TransformStep TransformStep::Child(TransformInput input) {
@@ -217,7 +218,8 @@ GeneratedTransformProcess::GeneratedTransformProcess(PEGTransformer &transformer
                                                      const TransformFrameOps &info_p)
     : parse_result(input.parse_result), info(info_p), transformer(transformer_p) {
 	if (!info.initialize || !info.finalize) {
-		throw InternalException("Incomplete transformer process for rule '%s'", info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Incomplete transformer process for rule '", info.name, "'"));
 	}
 	info.initialize(transformer, *this);
 }
@@ -253,29 +255,35 @@ void GeneratedTransformProcess::ResizeChildSlots(idx_t count) {
 }
 
 void GeneratedTransformProcess::ThrowMissingResult(idx_t slot) const {
-	throw InternalException("Missing transformer result for slot %llu in rule '%s'", slot, info.name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Missing transformer result for slot ", slot, " in rule '", info.name, "'"));
 }
 
 void GeneratedTransformProcess::ThrowUnexpectedResult(idx_t slot) const {
-	throw InternalException("Unexpected transformer result type for slot %llu in rule '%s'", slot, info.name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Unexpected transformer result type for slot ", slot, " in rule '", info.name, "'"));
 }
 
 void GeneratedTransformProcess::SetChildResult(idx_t slot, arena_ptr<TransformResultValue> result) {
 	if (slot >= child_results.size()) {
-		throw InternalException("Invalid transformer result slot %llu for rule '%s'", slot, info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid transformer result slot ", slot, " for rule '", info.name, "'"));
 	}
 	if (!result) {
-		throw InternalException("Cannot set nullptr transformer result for slot %llu in rule '%s'", slot, info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot set nullptr transformer result for slot ", slot, " in rule '", info.name, "'"));
 	}
 	if (child_results[slot]) {
-		throw InternalException("Duplicate transformer result for slot %llu in rule '%s'", slot, info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Duplicate transformer result for slot ", slot, " in rule '", info.name, "'"));
 	}
 	child_results[slot] = std::move(result);
 }
 
 void GeneratedTransformProcess::PushChild(TransformInput input, idx_t slot) {
 	if (slot >= child_results.size() || pending_count >= pending_capacity) {
-		throw InternalException("Invalid transformer child slot %llu for rule '%s'", slot, info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid transformer child slot ", slot, " for rule '", info.name, "'"));
 	}
 	new (pending_children + pending_count++) PendingChild {input.rule, slot, input.parse_result};
 }
@@ -294,8 +302,9 @@ TransformStep GeneratedTransformProcess::NextStep() {
 		return TransformStep::Complete(std::move(result));
 	}
 	if (pending_count == 0) {
-		throw InternalException("Transformer process for rule '%s' returned nullptr without requesting a child",
-		                        info.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Transformer process for rule '", info.name,
+		                        "' returned nullptr without requesting a child"));
 	}
 	return NextStep();
 }
@@ -303,11 +312,12 @@ TransformStep GeneratedTransformProcess::NextStep() {
 arena_ptr<TransformProcess> CompiledGrammarRule::StartTransform(PEGTransformer &transformer,
                                                                 ParseResult &parse_result) const {
 	if (!transform_process) {
-		throw NotImplementedException("No transform process found for rule '%s'", parse_result.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No transform process found for rule '", parse_result.Name(), "'"));
 	}
 	auto result = transform_process(transformer, parse_result);
 	if (!result) {
-		throw InternalException("Transform process factory for rule '%s' returned a nullptr", parse_result.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Transform process factory for rule '", parse_result.Name(), "' returned a nullptr"));
 	}
 	return result;
 }
@@ -336,7 +346,8 @@ void TransformStack::PushFrame(TransformInput input) {
 
 void TransformStack::InitializeFrame(TransformStackFrame &frame) {
 	if (!frame.rule) {
-		throw InternalException("No registered data exists for rule '%s'", frame.parse_result.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No registered data exists for rule '", frame.parse_result.Name(), "'"));
 	}
 	frame.process = frame.rule->StartTransform(transformer, frame.parse_result);
 }
@@ -399,8 +410,9 @@ arena_ptr<TransformResultValue> TransformStack::RunProcess(GeneratedTransformPro
 			return result;
 		}
 		if (!process.HasPendingChild()) {
-			throw InternalException("Transformer process for rule '%s' returned nullptr without requesting a child",
-			                        process.info.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Transformer process for rule '", process.info.name,
+			                        "' returned nullptr without requesting a child"));
 		}
 	}
 }
@@ -412,7 +424,8 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteRecursive(TransformInput 
 	}
 	TransformStackFrame frame(input);
 	if (!frame.rule) {
-		throw InternalException("No registered data exists for rule '%s'", frame.parse_result.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No registered data exists for rule '", frame.parse_result.Name(), "'"));
 	}
 	transformer.running_frame = frame;
 	arena_ptr<TransformResultValue> result;
@@ -452,7 +465,7 @@ arena_ptr<TransformResultValue> TransformStack::ExecuteFrames(TransformInput inp
 		parent.child_result = std::move(result);
 		parent.height = MaxValue(parent.height, frame_height);
 	}
-	throw InternalException("Transformer stack completed without a result");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Transformer stack completed without a result"));
 }
 
 arena_ptr<TransformResultValue> TransformStack::Execute(TransformInput input) {
@@ -466,7 +479,8 @@ arena_ptr<TransformResultValue> TransformStack::Execute(TransformInput input) {
 arena_ptr<TransformResultValue> PEGTransformer::TransformInternal(ParseResult &parse_result) {
 	auto rule = parse_result.GetRule();
 	if (!rule) {
-		throw InternalException("No registered data exists for rule '%s'", parse_result.Name());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No registered data exists for rule '", parse_result.Name(), "'"));
 	}
 	TransformInput input {*rule, parse_result};
 	auto caller = running_frame;
@@ -513,8 +527,9 @@ void PEGTransformer::VerifyResultHeight(const ParseResult &parse_result, Transfo
 		verify(named_string->second.get());
 	}
 	if (measure.deepest > height) {
-		throw InternalException("Rule %s built an expression %llu levels deep at height %llu", parse_result.Name(),
-		                        measure.deepest, height);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Rule ", parse_result.Name(), " built an expression ", measure.deepest,
+		                        " levels deep at height ", height));
 	}
 }
 #endif
@@ -545,12 +560,14 @@ void PEGTransformer::ParamTypeCheck(PreparedParamType last_type, PreparedParamTy
 	}
 	if (last_type == PreparedParamType::NAMED) {
 		if (new_type != PreparedParamType::NAMED) {
-			throw NotImplementedException("Mixing named and positional parameters is not supported yet");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Mixing named and positional parameters is not supported yet"));
 		}
 	}
 	if (last_type != PreparedParamType::NAMED) {
 		if (new_type == PreparedParamType::NAMED) {
-			throw NotImplementedException("Mixing named and positional parameters is not supported yet");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Mixing named and positional parameters is not supported yet"));
 		}
 	}
 }
@@ -657,10 +674,11 @@ std::unique_ptr<SQLStatement> PEGTransformer::CreatePivotStatement(std::unique_p
 
 void PEGTransformer::PivotEntryCheck(const std::string &type) {
 	if (!pivot_entries.empty()) {
-		throw ParserException(
-		    "PIVOT statements with pivot elements extracted from the data cannot be used in %ss.\nIn order to use "
-		    "PIVOT in a %s the PIVOT values must be manually specified, e.g.:\nPIVOT ... ON %s IN (val1, val2, ...)",
-		    type, type, pivot_entries[0]->column->ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("PIVOT statements with pivot elements extracted from the data cannot be used in ", type,
+		                        "s.\nIn order to use PIVOT in a ", type,
+		                        " the PIVOT values must be manually specified, e.g.:\nPIVOT ... ON ",
+		                        pivot_entries[0]->column->ToString(), " IN (val1, val2, ...)"));
 	}
 }
 
@@ -686,11 +704,11 @@ bool PEGTransformer::IsWindowFrameDefault(WindowBoundary start, WindowBoundary e
 
 void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const WindowExpression &window) {
 	if (window_clauses.empty()) {
-		throw InternalException("WINDOW clause registered outside of a SELECT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("WINDOW clause registered outside of a SELECT"));
 	}
 	auto &current_windows = window_clauses.back();
 	if (current_windows.find(window_name) != current_windows.end()) {
-		throw ParserException("window %s is already defined", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name), " is already defined"));
 	}
 	D_ASSERT(running_frame);
 	current_windows[window_name] = {irs::utils::downCast<WindowExpression>(window.Copy()),
@@ -699,12 +717,14 @@ void PEGTransformer::RegisterWindowClause(const Identifier &window_name, const W
 
 std::unique_ptr<WindowExpression> PEGTransformer::GetWindowClause(const Identifier &window_name) {
 	if (window_clauses.empty()) {
-		throw ParserException("window %s does not exist", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name), " does not exist"));
 	}
 	auto &current_windows = window_clauses.back();
 	auto it = current_windows.find(window_name);
 	if (it == current_windows.end()) {
-		throw ParserException("window %s does not exist", window_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+		                ERR_MSG("window ", SQLQuotedIdentifier::ToString(window_name), " does not exist"));
 	}
 	if (running_frame) {
 		running_frame->height = MaxValue(running_frame->height, it->second.height);

@@ -13,7 +13,7 @@ static std::unique_ptr<FunctionData> ListFilterBind(BindScalarFunctionInput &inp
 	// the list column and the bound lambda expression
 	D_ASSERT(arguments.size() == 2);
 	if (arguments[1]->GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-		throw BinderException("Invalid lambda expression!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Invalid lambda expression!"));
 	}
 
 	auto &bound_lambda_expr = arguments[1]->Cast<BoundLambdaExpression>();

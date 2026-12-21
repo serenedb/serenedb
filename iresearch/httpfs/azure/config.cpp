@@ -46,13 +46,13 @@ constexpr const char* kPrefixes[] = {"azure://", "az://", "abfss://",
                                      "abfs://"};
 
 [[noreturn]] void Malformed(std::string_view url) {
-  throw duckdb::IOException(
-    "The URL %s does not match the expected formats: (azure|az)://<container>/"
-    "[<path>] or the fully qualified one: (abfs[s]|azure|az)://<storage "
-    "account>.<endpoint>/<container>/[<path>] or "
-    "abfs[s]://<container>@<storage "
-    "account>.<endpoint>/[<path>]",
-    std::string{url});
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+    ERR_MSG("The URL ", url,
+            " does not match the expected formats: (azure|az)://<container>/"
+            "[<path>] or the fully qualified one: (abfs[s]|azure|az)://"
+            "<storage account>.<endpoint>/<container>/[<path>] or "
+            "abfs[s]://<container>@<storage account>.<endpoint>/[<path>]"));
 }
 
 std::string Setting(duckdb::optional_ptr<duckdb::FileOpener> opener,
@@ -74,8 +74,8 @@ std::string Text(const duckdb::KeyValueSecret& secret, const char* key,
 bool Matches(std::string_view connection, std::string_view account) {
   const auto at = connection.find("AccountName=");
   if (at == std::string_view::npos) {
-    throw duckdb::InvalidInputException(
-      "A invalid connection string has been provided.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("A invalid connection string has been provided."));
   }
   return connection.substr(at + 12, account.size()) == account;
 }
@@ -96,8 +96,9 @@ void Apply(const ConnectionString& connection, Service service,
   if (!connection.key.empty()) {
     config.auth = AuthKind::SharedKey;
     if (!absl::Base64Unescape(connection.key, &config.key)) {
-      throw duckdb::InvalidInputException(
-        "The AccountKey of the Azure connection string is not base64");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("The AccountKey of the Azure connection string is not base64"));
     }
   } else if (!connection.sas.empty()) {
     config.auth = AuthKind::Sas;
@@ -117,8 +118,10 @@ Url Url::Parse(std::string_view url) {
     known = known || absl::StartsWith(url, prefix);
   }
   if (!known) {
-    throw duckdb::IOException(
-      "URL needs to start with azure:// or az:// or abfss:// or abfs://");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG(
+        "URL needs to start with azure:// or az:// or abfss:// or abfs://"));
   }
   Url result;
   const auto begin = url.find("//") + 2;
@@ -216,8 +219,8 @@ ConnectionString ConnectionString::Parse(std::string_view text) {
     }
   }
   if (result.account.empty() && result.blob.empty() && result.dfs.empty()) {
-    throw duckdb::InvalidInputException(
-      "A invalid connection string has been provided.");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("A invalid connection string has been provided."));
   }
   if (result.dfs.empty()) {
     result.dfs =
@@ -277,10 +280,10 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       const auto connection = Text(secret, "connection_string");
       if (!connection.empty()) {
         if (url.qualified && !Matches(connection, url.account)) {
-          throw duckdb::InvalidInputException(
-            "The provided connection string does not match the storage "
-            "account named %s",
-            url.account);
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                          ERR_MSG("The provided connection string does not "
+                                  "match the storage account named ",
+                                  url.account));
         }
         Apply(ConnectionString::Parse(connection), service, config);
         return config;
@@ -299,9 +302,10 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       if (int{!identity.client_id.empty()} + int{!identity.object_id.empty()} +
             int{!identity.resource_id.empty()} >
           1) {
-        throw duckdb::InvalidInputException(
-          "Only 1 of client_id, object_id, or resource_id, may be specified "
-          "with provider managed_identity");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_SYNTAX_ERROR),
+          ERR_MSG("Only 1 of client_id, object_id, or resource_id, may be "
+                  "specified with provider managed_identity"));
       }
       config.tokens = irs::azure::Managed(identity);
       config.auth = AuthKind::Bearer;
@@ -318,9 +322,11 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
         config.tokens = irs::azure::ClientCertificate(
           tenant, client, certificate, config.options.proxy);
       } else {
-        throw duckdb::InvalidInputException(
-          "Failed to fetch key 'client_secret' or 'client_certificate_path' "
-          "from secret 'service_principal' of type 'azure'");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("Failed to fetch key 'client_secret' or "
+                  "'client_certificate_path' from secret 'service_principal' "
+                  "of type 'azure'"));
       }
       config.auth = AuthKind::Bearer;
       config.base = account_url();
@@ -329,8 +335,9 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
       config.auth = AuthKind::Bearer;
       config.base = account_url();
     } else {
-      throw duckdb::InvalidInputException(
-        "Unsupported provider type %s for azure", provider);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Unsupported provider type ", provider, " for azure"));
     }
     return config;
   }
@@ -339,11 +346,12 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
         Setting(opener, "azure_proxy_password"));
   if (service == Service::Dfs) {
     if (!url.qualified) {
-      throw duckdb::InvalidInputException(
-        "Cannot identify the storage account from path '%s'. To connect "
-        "anonymously to a storage account easier a fully qualified path has "
-        "to be provided or secret must be created.",
-        path);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Cannot identify the storage account from path '", path,
+                "'. To connect anonymously to a storage account easier a "
+                "fully qualified path has to be provided or secret must be "
+                "created."));
     }
     config.account = url.account;
     config.base = AccountUrl(url.account, url.endpoint);
@@ -361,7 +369,8 @@ Config Resolve(duckdb::optional_ptr<duckdb::FileOpener> opener,
   config.account =
     url.account.empty() ? Setting(opener, "azure_account_name") : url.account;
   if (config.account.empty()) {
-    throw duckdb::InvalidInputException("No valid Azure credentials found!");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_AUTHORIZATION_SPECIFICATION),
+                    ERR_MSG("No valid Azure credentials found!"));
   }
   config.base = AccountUrl(config.account, custom.empty() ? endpoint : custom);
   if (const auto chain = Setting(opener, "azure_credential_chain");

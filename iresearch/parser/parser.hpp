@@ -15,7 +15,7 @@
 #include "iresearch/parser/simplified_token.hpp"
 #include "iresearch/parser/parser_options.hpp"
 #include "iresearch/parser/peg/matcher.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 

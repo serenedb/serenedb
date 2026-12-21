@@ -29,7 +29,7 @@ void LateralBinder::ExtractCorrelatedColumns(Expression &expr) {
 
 BindResult LateralBinder::BindColumnRef(std::unique_ptr<ParsedExpression> &expr_ptr, idx_t depth, bool root_expression) {
 	if (depth == 0) {
-		throw InternalException("Lateral binder can only bind correlated columns");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Lateral binder can only bind correlated columns"));
 	}
 	auto result = ExpressionBinder::BindExpression(expr_ptr, depth);
 	if (result.HasError()) {

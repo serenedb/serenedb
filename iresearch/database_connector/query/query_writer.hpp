@@ -5,7 +5,7 @@
 
 #include "iresearch/common/types/value.hpp"
 
-#include "iresearch/database_connector/query/query_writer_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace dbconnector {
 namespace query {

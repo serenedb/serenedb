@@ -157,7 +157,7 @@ bool PostgresConnection::PingServer(const std::string &health_check_query) {
 
 void PostgresConnection::Reset(const std::string &health_check_query) {
 	if (!IsOpen()) {
-		throw InternalException("Cannot reset a connection that is not open");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot reset a connection that is not open"));
 	}
 	TaskScheduler::BlockingScope blocking;
 	auto &conn = GetConn();
@@ -171,7 +171,7 @@ void PostgresConnection::Reset(const std::string &health_check_query) {
 	}
 	conn.Reset();
 	if (!PingServer(health_check_query)) {
-		throw InternalException("Connection reset failure");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE), ERR_MSG("Connection reset failure"));
 	}
 }
 

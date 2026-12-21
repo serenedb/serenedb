@@ -506,9 +506,9 @@ std::unique_ptr<FunctionData> ListAggregatesBindFunction(ClientContext &context,
 			continue;
 		}
 		if (!child->IsFoldable()) {
-			throw InvalidInputException(
-			    "Aggregate function %s is not supported for list_aggr: extra arguments must be constant",
-			    bound_aggr_function->ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("Aggregate function ", bound_aggr_function->ToString(),
+			                        " is not supported for list_aggr: extra arguments must be constant"));
 		}
 		child = std::make_unique<BoundConstantExpression>(ExpressionExecutor::EvaluateScalar(context, *child));
 		folded_children.push_back(*child);
@@ -544,7 +544,7 @@ std::unique_ptr<FunctionData> ListAggregatesBind(BindScalarFunctionInput &input)
 		child_type = ListType::GetChildType(arguments[0]->GetReturnType());
 	} else {
 		// Unreachable
-		throw InvalidInputException("First argument of list aggregate must be a list, map or array");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("First argument of list aggregate must be a list, map or array"));
 	}
 
 	std::string function_name = "histogram";

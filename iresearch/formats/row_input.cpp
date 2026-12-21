@@ -83,7 +83,8 @@ idx_t ReadFileToEnd(ClientContext &context, FileHandle &handle, const std::strin
 		const auto read = NumericCast<idx_t>(handle.Read(context, data.get() + size, capacity - size));
 		if (read == 0) {
 			if (!until_end) {
-				throw IOException("Failed to read file '%s' at offset %llu, unexpected EOF", path, size);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+				                ERR_MSG("Failed to read file '", path, "' at offset ", size, ", unexpected EOF"));
 			}
 			break;
 		}

@@ -57,7 +57,8 @@ class DFI final : public irs::ScorerBase<DFI, DFIStats> {
 
   static std::unique_ptr<DFI> Make(const Options& opts) {
     if (opts.measure > DFIMeasure::ChiSquared) {
-      THROW_SQL_ERROR(ERR_MSG("dfi: invalid measure"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("dfi: invalid measure"));
     }
     return std::make_unique<DFI>(opts.measure);
   }

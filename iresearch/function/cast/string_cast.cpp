@@ -6,7 +6,7 @@
 #include "iresearch/common/vector/struct_vector.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
 #include <utility>
 #include <vector>
@@ -92,7 +92,8 @@ static BoundCastInfo VectorStringCastNumericSwitch(BindCastInput &input, const L
 		case PhysicalType::UINT32:
 			return StringEnumCast<uint32_t>;
 		default:
-			throw InternalException("ENUM can only have unsigned integers (except UINT64) as physical types");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ENUM can only have unsigned integers (except UINT64) as physical types"));
 		}
 	}
 	case LogicalTypeId::BOOLEAN:
@@ -453,7 +454,7 @@ bool VectorStringToArray::StringToNestedTypeCastLoop(const string_t *source_data
 				                        "' can't be cast to the destination type ", result.GetType().ToString(),
 				                        ", the size of the array must match the destination type");
 				if (parameters.strict) {
-					throw ConversionException(msg);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(msg));
 				}
 				HandleCastError::AssignError(msg, parameters);
 			}

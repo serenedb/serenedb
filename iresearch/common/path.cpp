@@ -216,8 +216,9 @@ Path Path::Join(const Path &rhs) const {
 			lhs.segments = rhs.segments;
 		}
 	} else {
-		throw InvalidInputException("Path: cannot join incompatible paths: \"%s\" onto \"%s\"", rhs.ToString(),
-		                            lhs.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Path: cannot join incompatible paths: \"", rhs.ToString(), "\" onto \"", lhs.ToString(),
+		                        "\""));
 	}
 	lhs.has_trailing_separator = rhs.has_trailing_separator;
 	return lhs;
@@ -341,8 +342,8 @@ size_t Path::ParseFileSchemes(std::string_view input, Path &parsed) {
 		// NOTE: the anchor may be synthesized, so the offset must come from ParseURIScheme, not from the sizes
 		path_begin = ParseURIScheme(input, parsed);
 		if (!absl::EqualsIgnoreCase(parsed.authority, "localhost")) {
-			throw InvalidInputException("Path: file:// scheme only supports localhost authority, got: %s",
-			                            parsed.authority);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Path: file:// scheme only supports localhost authority, got: ", parsed.authority));
 		}
 	} else /* file:/ */ {
 		parsed.scheme = "file:";
@@ -384,7 +385,8 @@ size_t Path::ParseUNCScheme(std::string_view input, Path &parsed) {
 	auto pos = input.find_first_of("/\\", share_begin);
 	const auto share_len = (pos == std::string::npos ? input.size() : pos) - share_begin;
 	if (share_begin - server_begin <= 1 || share_len == 0) {
-		throw InvalidInputException("Path: UNC path missing server\\share: %s", input);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Path: UNC path missing server\\share: ", input));
 	}
 
 	parsed.scheme = extended_unc ? extended_unc_prefix : R"(\\)";

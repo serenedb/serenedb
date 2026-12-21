@@ -1,7 +1,7 @@
 #include "iresearch/common/types/date.hpp"
 #include "iresearch/common/types/time.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/function/cast_rules.hpp"
 #include "iresearch/function/built_in_functions.hpp"
@@ -203,7 +203,8 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 
 		timestamp_ns_t result;
 		if (!Timestamp::TryFromTimestampNanos(cast, nanos, result)) {
-			throw ConversionException("ICU date overflows timestamp_ns range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("ICU date overflows timestamp_ns range"));
 		}
 		return timestamp_tz_ns_t(result);
 	}
@@ -251,17 +252,19 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 		case LogicalTypeId::TIMESTAMP_TZ_NS:
 			return BoundCastInfo(CastFromNaive<SRC, timestamp_tz_ns_t>, std::move(cast_data));
 		default:
-			throw InternalException("Type %s not handled in BindCastFromNaiveType", magic_enum::enum_name(target.id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Type ", magic_enum::enum_name(target.id()), " not handled in BindCastFromNaiveType"));
 		}
 	}
 
 	static BoundCastInfo BindCastFromNaive(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
 		if (!input.context) {
-			throw InternalException("Missing context for TIMESTAMP to TIMESTAMPTZ cast.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for TIMESTAMP to TIMESTAMPTZ cast."));
 		}
 		if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-			throw BinderException("Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an explicit time zone "
-			                      "has been disabled  - use \"AT TIME ZONE ...\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+			                ERR_MSG("Casting from TIMESTAMP to TIMESTAMP WITH TIME ZONE without an explicit time zone "
+			                        "has been disabled  - use \"AT TIME ZONE ...\""));
 		}
 
 		switch (source.id()) {
@@ -276,7 +279,8 @@ struct ICUFromNaiveTimestamp : public ICUDateFunc {
 		case LogicalTypeId::DATE:
 			return BindCastFromNaiveType<date_t>(input, target);
 		default:
-			throw InternalException("Type %s not handled in BindCastFromNaive", magic_enum::enum_name(source.id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Type ", magic_enum::enum_name(source.id()), " not handled in BindCastFromNaive"));
 		}
 	}
 	static void AddCast(CastFunctionSet &casts, const LogicalType &source, const LogicalType &target) {
@@ -345,7 +349,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 		timestamp_t naive;
 		std::string error;
 		if (!TryOperation(calendar, instant, naive, error)) {
-			throw ConversionException(error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG(error));
 		}
 		return naive;
 	}
@@ -374,7 +378,7 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 		timestamp_ns_t result;
 		std::string error;
 		if (!TryOperation(calendar, instant, result, error)) {
-			throw ConversionException(error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG(error));
 		}
 		return result;
 	}
@@ -439,12 +443,13 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 
 	static BoundCastInfo BindCastToNaive(BindCastInput &input, const LogicalType &source, const LogicalType &target) {
 		if (!input.context) {
-			throw InternalException("Missing context for TIMESTAMPTZ to %s cast.", magic_enum::enum_name(target.id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Missing context for TIMESTAMPTZ to ", magic_enum::enum_name(target.id()), " cast."));
 		}
 		if (Settings::Get<DisableTimestamptzCastsSetting>(*input.context)) {
-			throw BinderException("Casting from TIMESTAMP WITH TIME ZONE to %s without an explicit time zone "
-			                      "has been disabled  - use \"AT TIME ZONE ...\"",
-			                      magic_enum::enum_name(target.id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+			                ERR_MSG("Casting from TIMESTAMP WITH TIME ZONE to ", magic_enum::enum_name(target.id()),
+			                        " without an explicit time zone has been disabled  - use \"AT TIME ZONE ...\""));
 		}
 
 		auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
@@ -465,7 +470,8 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 			case LogicalType::TIMESTAMP_NS:
 				return NaiveCast<timestamp_tz_t, timestamp_ns_t>(std::move(cast_data));
 			default:
-				throw InternalException("Type %s not handled in BindCastToNaive", magic_enum::enum_name(target.id()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Type ", magic_enum::enum_name(target.id()), " not handled in BindCastToNaive"));
 			}
 		case LogicalTypeId::TIMESTAMP_TZ_NS:
 			switch (target.id()) {
@@ -482,10 +488,12 @@ struct ICUToNaiveTimestamp : public ICUDateFunc {
 			case LogicalType::TIMESTAMP_NS:
 				return NaiveCast<timestamp_tz_ns_t, timestamp_ns_t>(std::move(cast_data));
 			default:
-				throw InternalException("Type %s not handled in BindCastToNaive", magic_enum::enum_name(target.id()));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Type ", magic_enum::enum_name(target.id()), " not handled in BindCastToNaive"));
 			}
 		default:
-			throw InternalException("Type %s not handled in BindCastToNaive", magic_enum::enum_name(source.id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Type ", magic_enum::enum_name(source.id()), " not handled in BindCastToNaive"));
 		}
 	}
 
@@ -682,7 +690,7 @@ bool ICUToTimeTZ::CastToTimeTZNs(Vector &source, Vector &result, idx_t count, Ca
 BoundCastInfo ICUToTimeTZ::BindCastToTimeTZ(BindCastInput &input, const LogicalType &source,
                                             const LogicalType &target) {
 	if (!input.context) {
-		throw InternalException("Missing context for TIMESTAMPTZ to TIMETZ cast.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for TIMESTAMPTZ to TIMETZ cast."));
 	}
 
 	auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
@@ -720,7 +728,7 @@ bool ICUToTimeTZ::CastFromTime(Vector &source, Vector &result, idx_t count, Cast
 BoundCastInfo ICUToTimeTZ::BindCastFromTime(BindCastInput &input, const LogicalType &source,
                                             const LogicalType &target) {
 	if (!input.context) {
-		throw InternalException("Missing context for TIME to TIMETZ cast.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing context for TIME to TIMETZ cast."));
 	}
 
 	auto cast_data = std::make_unique<CastData>(std::make_unique<BindData>(*input.context));
@@ -750,7 +758,7 @@ struct ICUTimeZoneFunc : public ICUDateFunc {
 		const auto &ts_vec = input.data[1];
 		if (tz_vec.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 			if (ConstantVector::IsNull(tz_vec)) {
-				throw InternalException("ICUTimeZone called with constant NULL tz");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ICUTimeZone called with constant NULL tz"));
 			}
 			auto calendar = cache.GetCalendar(*ConstantVector::GetData<string_t>(tz_vec));
 			const auto lut =

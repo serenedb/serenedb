@@ -53,7 +53,8 @@ PhysicalOperator &PhysicalPlanGenerator::CreatePlan(LogicalDistinct &op) {
 			}
 		} else {
 			if (op.distinct_type == DistinctType::DISTINCT && op.order_by) {
-				throw InternalException("Entry that is not a group, but not a DISTINCT ON aggregate");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Entry that is not a group, but not a DISTINCT ON aggregate"));
 			}
 			// entry is not one of the groups: need to push a FIRST aggregate
 			auto bound = std::make_unique<BoundReferenceExpression>(logical_type, i);

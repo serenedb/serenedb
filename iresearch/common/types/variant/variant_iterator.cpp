@@ -353,7 +353,8 @@ static VariantLogicalType ShreddedTypeId(const ShreddedVariantIterator &content,
 	case LogicalTypeId::GEOMETRY:
 		return VariantLogicalType::GEOMETRY;
 	default:
-		throw NotImplementedException("Shredded VARIANT type '%s' is not supported by VariantNode", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Shredded VARIANT type '", type.ToString(), "' is not supported by VariantNode"));
 	}
 }
 
@@ -366,7 +367,7 @@ VariantLogicalType VariantNode::GetTypeId() const {
 	case Kind::SHREDDED:
 		return ShreddedTypeId(*shredded_format, shredded_index);
 	default:
-		throw InternalException("VariantNode::GetTypeId called on a MISSING value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VariantNode::GetTypeId called on a MISSING value"));
 	}
 }
 

@@ -36,8 +36,9 @@ SinkResultType PhysicalCreateType::Sink(ExecutionContext &context, DataChunk &ch
 	auto &gstate = input.global_state.Cast<CreateTypeGlobalState>();
 	idx_t total_row_count = gstate.size + chunk.size();
 	if (total_row_count > NumericLimits<uint32_t>::Maximum()) {
-		throw InvalidInputException("Attempted to create ENUM of size %llu, which exceeds the maximum size of %llu",
-		                            total_row_count, NumericLimits<uint32_t>::Maximum());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Attempted to create ENUM of size ", total_row_count, ", which exceeds the maximum size of ",
+		                        NumericLimits<uint32_t>::Maximum()));
 	}
 	if (total_row_count > gstate.capacity) {
 		// We must resize our result vector

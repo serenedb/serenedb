@@ -6,7 +6,7 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types/interval.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 

@@ -93,11 +93,10 @@ struct ArrowVarcharData {
 		}
 		if (!LARGE_STRING && total > NumericLimits<int32_t>::Maximum()) {
 			D_ASSERT(append_data.options.arrow_offset_size == ArrowOffsetSize::REGULAR);
-			throw InvalidInputException(
-			    "Arrow Appender: The maximum total string size for regular string buffers is "
-			    "%u but the offset of %lu exceeds this.\n* SET arrow_large_buffer_size=true to use large string "
-			    "buffers",
-			    NumericLimits<int32_t>::Maximum(), total);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+			                ERR_MSG("Arrow Appender: The maximum total string size for regular string buffers is ",
+			                        NumericLimits<int32_t>::Maximum(), " but the offset of ", total,
+			                        " exceeds this.\n* SET arrow_large_buffer_size=true to use large string buffers"));
 		}
 		aux_buffer.reserve(total + OP::WRITE_SLACK);
 		auto aux = aux_buffer.data();

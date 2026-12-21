@@ -35,7 +35,6 @@
 #include <iresearch/catalog/entry_lookup_info.hpp>
 #include <iresearch/catalog/role_graph.hpp>
 #include <iresearch/common/enums/database_modification_type.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/memory_file_system.hpp>
 #include <iresearch/function/built_in_functions.hpp>
@@ -965,7 +964,8 @@ duckdb::optional_ptr<duckdb::CatalogEntry> ClusterCatalog::CreateDatabase(
               "\" already exists"));
   }
   SDB_IF_FAILURE("unable_to_create") {
-    THROW_SQL_ERROR(ERR_MSG("internal error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("internal error"));
   }
   AttachDatabaseCatalog(transaction.GetContext(), database,
                         DirectoryOf(transaction, database),

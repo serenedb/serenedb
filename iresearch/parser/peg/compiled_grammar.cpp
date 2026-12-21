@@ -16,10 +16,10 @@ CompiledGrammar::CompiledGrammar(MatcherAllocator &&allocator_p, std::unique_ptr
 
 static void ValidateParsedGrammarRoots(const ParsedGrammar &grammar) {
 	if (!grammar.GetRule("Program")) {
-		throw InvalidInputException("Grammar is missing required root rule 'Program'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Grammar is missing required root rule 'Program'"));
 	}
 	if (!grammar.GetRule("TopLevelStatement")) {
-		throw InvalidInputException("Grammar is missing required root rule 'TopLevelStatement'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Grammar is missing required root rule 'TopLevelStatement'"));
 	}
 }
 
@@ -37,8 +37,8 @@ static void CheckReference(const ParsedGrammar &grammar, const ParsedGrammarRule
 			break;
 		}
 		if (!grammar.GetRule(expression.text.AsView())) {
-			throw InvalidInputException("Grammar rule '%s' references missing rule '%s'", parsed_rule.name,
-			                            expression.text.AsView());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Grammar rule '", parsed_rule.name, "' references missing rule '",
+			                        expression.text.AsView(), "'"));
 		}
 	} while (false);
 	for (auto &child : expression.children) {

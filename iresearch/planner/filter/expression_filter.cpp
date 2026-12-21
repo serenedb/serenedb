@@ -48,7 +48,7 @@ ExpressionFilter::ExpressionFilter(std::unique_ptr<Expression> expr_p, std::vect
 const ExpressionFilter &ExpressionFilter::GetExpressionFilter(const TableFilter &filter, const char *context) {
 	D_ASSERT(filter.filter_type == TableFilterType::EXPRESSION_FILTER);
 	if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
-		throw InternalException("%s expected ExpressionFilter", context);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(context, " expected ExpressionFilter"));
 	}
 	return filter.Cast<ExpressionFilter>();
 }
@@ -56,7 +56,7 @@ const ExpressionFilter &ExpressionFilter::GetExpressionFilter(const TableFilter 
 ExpressionFilter &ExpressionFilter::GetExpressionFilter(TableFilter &filter, const char *context) {
 	D_ASSERT(filter.filter_type == TableFilterType::EXPRESSION_FILTER);
 	if (filter.filter_type != TableFilterType::EXPRESSION_FILTER) {
-		throw InternalException("%s expected ExpressionFilter", context);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG(context, " expected ExpressionFilter"));
 	}
 	return filter.Cast<ExpressionFilter>();
 }

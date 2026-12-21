@@ -10,7 +10,7 @@
 
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/query_location.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/expression/lambda_expression.hpp"
 #include "iresearch/parser/expression/lambdaref_expression.hpp"

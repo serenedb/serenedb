@@ -32,10 +32,12 @@ namespace duckdb {
 OpenFileInfo IcebergMultiFileReader::FileInfo(const std::string &path, const std::string &format, int64_t size,
                                               std::optional<int64_t> first_row_id, std::optional<int64_t> sequence_number) {
 	if (!absl::EqualsIgnoreCase(format, "parquet")) {
-		throw NotImplementedException("File format '%s' not supported, only supports 'parquet' currently", format);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("File format '", format, "' not supported, only supports 'parquet' currently"));
 	}
 	if (path.empty() || size < 0) {
-		throw InvalidInputException("Iceberg data file requires a path and nonnegative size");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Iceberg data file requires a path and nonnegative size"));
 	}
 	OpenFileInfo result(path);
 	result.extended_info = std::make_shared<ExtendedOpenFileInfo>();
@@ -124,7 +126,7 @@ std::unique_ptr<MultiFileReader> IcebergMultiFileReader::CreateInstance(const Bo
 std::shared_ptr<MultiFileList> IcebergMultiFileReader::CreateFileList(ClientContext &context, const std::vector<std::string> &paths,
                                                                  const FileGlobInput &glob_input) {
 	if (paths.size() != 1) {
-		throw BinderException("'iceberg_scan' only supports single path as input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("'iceberg_scan' only supports single path as input"));
 	}
 
 	//! Scan initiated from a REST Catalog
@@ -195,8 +197,9 @@ IcebergEqualityDeleteReadColumn IcebergMultiFileReader::AddEqualityDeleteColumn(
 	if (field_entry == field_id_to_scan_column.end()) {
 		auto column = schemas.FindColumnByFieldId(field_id);
 		if (!column) {
-			throw InvalidConfigurationException(
-			    "Column %d must be read to apply equality deletes, but no schema contains that field id", field_id);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Column ", field_id,
+			                        " must be read to apply equality deletes, but no schema contains that field id"));
 		}
 		auto new_column = column->GetMultiFileColumnDefinition();
 		// Equality-delete matching treats a field that is absent from a data file as NULL,
@@ -327,7 +330,8 @@ ReaderInitializeType IcebergMultiFileReader::InitializeReader(MultiFileReaderDat
 	auto file_id = reader_data.reader->file_list_idx.GetIndex();
 	auto task = planner.GetScanTask(file_id);
 	if (!task) {
-		throw InternalException("Unable to find Iceberg scan task for file index %llu", file_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unable to find Iceberg scan task for file index ", file_id));
 	}
 	return InitializeTaskReader(reader_data, bind_data, global_columns, global_column_ids, table_filters, context,
 	                            gstate, metadata.GetSchemas(), metadata.mappings, multi_file_list.ProcessDeletes(*task),
@@ -402,7 +406,7 @@ void IcebergMultiFileReader::FinalizeBind(MultiFileReaderData &reader_data, cons
                                           const std::vector<MultiFileColumnDefinition> &global_columns,
                                           const std::vector<ColumnIndex> &global_column_ids, ClientContext &context,
                                           optional_ptr<MultiFileReaderGlobalState> global_state) {
-	throw InternalException("IcebergMultiFileReader::FinalizeBind is unreachable");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergMultiFileReader::FinalizeBind is unreachable"));
 }
 
 std::unique_ptr<Expression> IcebergMultiFileReader::CreateEqualityDeleteExpression(
@@ -436,7 +440,8 @@ std::unique_ptr<Expression> IcebergMultiFileReader::CreateEqualityDeleteExpressi
 		}
 		auto &equality_ids = delete_file.equality_ids;
 		if (equality_values.ColumnCount() != equality_ids.size()) {
-			throw InvalidConfigurationException("Equality delete file contains an unexpected number of columns");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Equality delete file contains an unexpected number of columns"));
 		}
 		auto row_count = equality_values.size();
 		for (idx_t row_index = 0; row_index < row_count; row_index++) {
@@ -454,7 +459,8 @@ std::unique_ptr<Expression> IcebergMultiFileReader::CreateEqualityDeleteExpressi
 
 				auto state_entry = read_state.field_indexes.find(field_id);
 				if (state_entry == read_state.field_indexes.end()) {
-					throw InternalException("Missing private scan column for equality-delete field id %d", field_id);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Missing private scan column for equality-delete field id ", field_id));
 				}
 				auto equality_column_index = state_entry->second;
 				auto &column = read_state.columns[equality_column_index];
@@ -567,14 +573,16 @@ bool IcebergMultiFileReader::ParseOption(const Identifier &key, const Value &val
 	}
 	if (key == "snapshot_from_id") {
 		if (snapshot_lookup->GetSource() != SnapshotSource::LATEST) {
-			throw InvalidInputException("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'"));
 		}
 		snapshot_lookup.emplace(IcebergSnapshotLookup::FromSnapshotId(val.GetValue<uint64_t>()));
 		return true;
 	}
 	if (key == "snapshot_from_timestamp") {
 		if (snapshot_lookup->GetSource() != SnapshotSource::LATEST) {
-			throw InvalidInputException("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'"));
 		}
 		snapshot_lookup.emplace(IcebergSnapshotLookup::FromTimestamp(
 		    val.DefaultCastAs(LogicalType::TIMESTAMP_MS).GetValue<timestamp_ms_t>()));
@@ -612,7 +620,7 @@ MultiFileReaderVirtualColumnBinding IcebergMultiFileReader::GetVirtualColumnExpr
 		// first check if the row id is explicitly defined in this file
 		// get the row id start for this file
 		if (!reader_data.file_to_be_opened.extended_info) {
-			throw InternalException("Extended info not found for reading row id column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Extended info not found for reading row id column"));
 		}
 		auto &options = reader_data.file_to_be_opened.extended_info->options;
 		auto entry = options.find("first_row_id");
@@ -654,7 +662,7 @@ MultiFileReaderVirtualColumnBinding IcebergMultiFileReader::GetVirtualColumnExpr
 	if (column_id == COLUMN_IDENTIFIER_LAST_SEQUENCE_NUMBER) {
 		// get the row id start for this file
 		if (!reader_data.file_to_be_opened.extended_info) {
-			throw InternalException("Missing extended info for data file");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing extended info for data file"));
 		}
 		auto &options = reader_data.file_to_be_opened.extended_info->options;
 		auto entry = options.find("sequence_number");

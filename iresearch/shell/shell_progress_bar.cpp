@@ -57,7 +57,7 @@ public:
 			right_padding = 1;
 			break;
 		default:
-			throw InternalException("Unsupported alignment type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported alignment type"));
 		}
 		text = absl::StrCat(std::string(left_padding, ' '), text, std::string(right_padding, ' '));
 		render_length += padding_required;
@@ -79,7 +79,8 @@ protected:
 			} else if (value == "left") {
 				alignment = ProgressBarAlignment::LEFT;
 			} else {
-				throw InvalidInputException("Unsupported type %s for align: expected left or right", value);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Unsupported type ", value, " for align: expected left or right"));
 			}
 			return true;
 		}
@@ -91,7 +92,8 @@ protected:
 			} else if (value == "middle") {
 				content_alignment = ProgressBarAlignment::MIDDLE;
 			} else {
-				throw InvalidInputException("Unsupported type %s for content_align: expected left or right", value);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Unsupported type ", value, " for content_align: expected left or right"));
 			}
 			return true;
 		}

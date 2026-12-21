@@ -2,7 +2,6 @@
 #include "iresearch/logging/log_manager.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/transaction_exception.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/main/client_data.hpp"
@@ -38,7 +37,8 @@ TransactionContext::~TransactionContext() {
 
 void TransactionContext::BeginTransaction() {
 	if (current_transaction) {
-		throw TransactionException("cannot start a transaction within a transaction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_ACTIVE_SQL_TRANSACTION),
+		                ERR_MSG("cannot start a transaction within a transaction"));
 	}
 	auto start_timestamp = Timestamp::GetCurrentTimestamp();
 	auto global_transaction_id = context.db->GetDatabaseManager().GetNewTransactionNumber();
@@ -60,7 +60,7 @@ void TransactionContext::SetInvalidationPolicy(TransactionInvalidationPolicy new
 
 void TransactionContext::Commit() {
 	if (!current_transaction) {
-		throw TransactionException("failed to commit: no transaction active");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION), ERR_MSG("failed to commit: no transaction active"));
 	}
 	autocheckpoint_error = ErrorData();
 	ErrorData precommit_error;
@@ -143,7 +143,8 @@ void TransactionContext::SetReadOnly() {
 
 void TransactionContext::Rollback(optional_ptr<ErrorData> error) {
 	if (!current_transaction) {
-		throw TransactionException("failed to rollback: no transaction active");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NO_ACTIVE_SQL_TRANSACTION),
+		                ERR_MSG("failed to rollback: no transaction active"));
 	}
 	context.OnTransactionPreRollback(*current_transaction);
 	auto transaction = std::move(current_transaction);
@@ -175,7 +176,7 @@ void TransactionContext::ClearTransaction() {
 
 idx_t TransactionContext::GetActiveQuery() {
 	if (!current_transaction) {
-		throw InternalException("GetActiveQuery called without active transaction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetActiveQuery called without active transaction"));
 	}
 	return current_transaction->GetActiveQuery();
 }
@@ -188,7 +189,7 @@ void TransactionContext::ResetActiveQuery() {
 
 void TransactionContext::SetActiveQuery(transaction_t query_number) {
 	if (!current_transaction) {
-		throw InternalException("SetActiveQuery called without active transaction");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SetActiveQuery called without active transaction"));
 	}
 	current_transaction->SetActiveQuery(query_number);
 }

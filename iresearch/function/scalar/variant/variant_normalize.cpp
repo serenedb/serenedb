@@ -181,7 +181,8 @@ void VariantNormalizer::VisitObject(const UnifiedVariantVectorData &variant, idx
 }
 
 void VariantNormalizer::VisitDefault(VariantLogicalType type_id, const_data_ptr_t, VariantNormalizerState &state) {
-	throw InternalException("VariantLogicalType(%s) not handled", magic_enum::enum_name(type_id));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("VariantLogicalType(", magic_enum::enum_name(type_id), ") not handled"));
 }
 
 void VariantNormalizer::Normalize(const Vector &variant_vec, Vector &result) {

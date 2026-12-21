@@ -26,7 +26,8 @@ bool EncodeNumeric(const BaseStatistics &stats, bool min, OrderModifiers modifie
 
 bool EncodeString(const BaseStatistics &stats, bool min, OrderModifiers modifiers, data_ptr_t key) {
 	if (stats.GetType().id() != LogicalTypeId::VARCHAR) {
-		throw InternalException("RowGroupOrderKey: unsupported type %s", stats.GetType().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("RowGroupOrderKey: unsupported type ", stats.GetType().ToString()));
 	}
 	if (!StringStats::HasMinMax(stats)) {
 		return false;
@@ -43,7 +44,8 @@ bool Encode(const BaseStatistics &stats, bool min, OrderModifiers modifiers, dat
 		return EncodeString(stats, min, modifiers, key);
 	case PhysicalType::BOOL:
 	case PhysicalType::INTERVAL:
-		throw InternalException("RowGroupOrderKey: unsupported type %s", stats.GetType().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("RowGroupOrderKey: unsupported type ", stats.GetType().ToString()));
 	default:
 		return VisitPhysicalType(stats.GetType().InternalType(),
 		                         [&]<class T>() { return EncodeNumeric<T>(stats, min, modifiers, key); });

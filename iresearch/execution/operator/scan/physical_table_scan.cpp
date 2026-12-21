@@ -173,20 +173,26 @@ static void ValidateAsyncStrategyResult(const PhysicalTableScanExecutionStrategy
                                         const idx_t output_chunk_size) {
 	auto execution_mode_pre_computed = AsyncResult::ConvertToAsyncResultExecutionMode(strategy);
 	if (execution_mode_pre_computed != execution_mode_pre) {
-		throw InternalException("ValidateAsyncStrategyResult: invalid conversion PhysicalTableScanExecutionStrategy to "
-		                        "AsyncResultsExecutionMode, from '%s', to '%s'",
-		                        magic_enum::enum_name(strategy), magic_enum::enum_name(execution_mode_pre));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ValidateAsyncStrategyResult: invalid conversion PhysicalTableScanExecutionStrategy to "
+		                        "AsyncResultsExecutionMode, from '",
+		                        magic_enum::enum_name(strategy), "', to '", magic_enum::enum_name(execution_mode_pre),
+		                        "'"));
 	}
 
 	if (execution_mode_pre != execution_mode_post) {
-		throw InternalException("ValidateAsyncStrategyResult: results_execution_mode changed within table API's "
-		                        "`function` call, before '%s', after '%s'",
-		                        magic_enum::enum_name(execution_mode_pre), magic_enum::enum_name(execution_mode_post));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ValidateAsyncStrategyResult: results_execution_mode changed within table API's "
+		                        "`function` call, before '",
+		                        magic_enum::enum_name(execution_mode_pre), "', after '",
+		                        magic_enum::enum_name(execution_mode_post), "'"));
 	}
 	if (result_pre != AsyncResultType::IMPLICIT) {
-		throw InternalException("ValidateAsyncStrategyResult: async_result is supposed to be IMPLICIT, was '%s', "
-		                        "before table API's `function` call",
-		                        magic_enum::enum_name(result_pre));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ValidateAsyncStrategyResult: async_result is supposed to be IMPLICIT, was '",
+		                        magic_enum::enum_name(result_pre),
+		                        "', "
+		                        "before table API's `function` call"));
 	}
 	switch (strategy) {
 	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR_BUT_FORCE_SYNC_CHECKS:
@@ -194,17 +200,19 @@ static void ValidateAsyncStrategyResult(const PhysicalTableScanExecutionStrategy
 	case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
 		switch (result_post) {
 		case AsyncResultType::INVALID:
-			throw InternalException("ValidateAsyncStrategyResult: found INVALID");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ValidateAsyncStrategyResult: found INVALID"));
 		case AsyncResultType::BLOCKED:
-			throw InternalException("ValidateAsyncStrategyResult: found BLOCKED");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ValidateAsyncStrategyResult: found BLOCKED"));
 		case AsyncResultType::FINISHED:
 			if (output_chunk_size > 0) {
-				throw InternalException("ValidateAsyncStrategyResult: found FINISHED with non-empty chunk");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("ValidateAsyncStrategyResult: found FINISHED with non-empty chunk"));
 			}
 			break;
 		case AsyncResultType::HAVE_MORE_OUTPUT:
 			if (output_chunk_size == 0) {
-				throw InternalException("ValidateAsyncStrategyResult: found HAVE_MORE_OUTPUT with empty chunk");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("ValidateAsyncStrategyResult: found HAVE_MORE_OUTPUT with empty chunk"));
 			}
 			break;
 		case AsyncResultType::IMPLICIT:
@@ -214,7 +222,8 @@ static void ValidateAsyncStrategyResult(const PhysicalTableScanExecutionStrategy
 	default:
 		if (result_post == AsyncResultType::BLOCKED) {
 			if (output_chunk_size > 0) {
-				throw InternalException("ValidateAsyncStrategyResult: found BLOCKED with non-empty chunk");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("ValidateAsyncStrategyResult: found BLOCKED with non-empty chunk"));
 			}
 		}
 		break;
@@ -366,7 +375,8 @@ void AddProjectionNames(const ColumnIndex &index, const std::string &name, const
 			AddProjectionNames(child_index, absl::StrCat(name, ".", child_index.GetFieldName()), field_type, result);
 		}
 	} else {
-		throw InternalException("Unexpected type (%s) in AddProjectionNames", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unexpected type (", type.ToString(), ") in AddProjectionNames"));
 	}
 }
 
@@ -382,7 +392,7 @@ std::string PhysicalTableScan::GetFilterInfo(const TableFilterSet &filter_set) c
 			if (IsVirtualColumn(col_id)) {
 				auto entry = virtual_columns.find(col_id);
 				if (entry == virtual_columns.end()) {
-					throw InternalException("Virtual column not found");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Virtual column not found"));
 				}
 				absl::StrAppend(&filters_info, first_item ? "" : "\n",
 				                filter.ToString(entry->second.name.GetIdentifierName()));

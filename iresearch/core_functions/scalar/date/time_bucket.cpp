@@ -79,16 +79,17 @@ struct TimeBucket {
 		if (bucket_width.months == 0) {
 			int64_t bucket_width_micros = Interval::GetMicro(bucket_width);
 			if (bucket_width_micros <= 0) {
-				throw NotImplementedException("Period must be greater than 0");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Period must be greater than 0"));
 			}
 			return BucketWidthType::CONVERTIBLE_TO_MICROS;
 		} else if (bucket_width.months != 0 && bucket_width.days == 0 && bucket_width.micros == 0) {
 			if (bucket_width.months < 0) {
-				throw NotImplementedException("Period must be greater than 0");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Period must be greater than 0"));
 			}
 			return BucketWidthType::CONVERTIBLE_TO_MONTHS;
 		} else {
-			throw NotImplementedException("Month intervals cannot have day or time component");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Month intervals cannot have day or time component"));
 		}
 	}
 
@@ -168,7 +169,7 @@ struct TimeBucket {
 			case BucketWidthType::CONVERTIBLE_TO_MONTHS:
 				return WidthConvertibleToMonthsBinaryOperator::Operation<TA, TB, TR>(bucket_width, ts);
 			default:
-				throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
 			}
 		}
 	};
@@ -212,7 +213,7 @@ struct TimeBucket {
 				return OffsetWidthConvertibleToMonthsTernaryOperator::Operation<TA, TB, TC, TR>(bucket_width, ts,
 				                                                                                offset);
 			default:
-				throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
 			}
 		}
 	};
@@ -258,7 +259,7 @@ struct TimeBucket {
 				return OriginWidthConvertibleToMonthsTernaryOperator::Operation<TA, TB, TC, TR>(bucket_width, ts,
 				                                                                                origin);
 			default:
-				throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
 			}
 		}
 	};
@@ -273,7 +274,7 @@ void TimeBucketFunction(DataChunk &args, ExpressionState &state, Vector &result)
 
 	if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 		if (ConstantVector::IsNull(bucket_width_arg)) {
-			throw InternalException("DateSub called with constant NULL part");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DateSub called with constant NULL part"));
 		}
 		interval_t bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
 		TimeBucket::BucketWidthType bucket_width_type = TimeBucket::ClassifyBucketWidth(bucket_width);
@@ -293,7 +294,7 @@ void TimeBucketFunction(DataChunk &args, ExpressionState &state, Vector &result)
 			                                          TimeBucket::BinaryOperator::Operation<interval_t, T, T>);
 			break;
 		default:
-			throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
 		}
 	} else {
 		BinaryExecutor::Execute<interval_t, T, T>(bucket_width_arg, ts_arg, result,
@@ -311,7 +312,7 @@ void TimeBucketOffsetFunction(DataChunk &args, ExpressionState &state, Vector &r
 
 	if (bucket_width_arg.GetVectorType() == VectorType::CONSTANT_VECTOR) {
 		if (ConstantVector::IsNull(bucket_width_arg)) {
-			throw InternalException("TimeBucketOffset called with constant NULL bucket width");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TimeBucketOffset called with constant NULL bucket width"));
 		}
 		interval_t bucket_width = *ConstantVector::GetData<interval_t>(bucket_width_arg);
 		TimeBucket::BucketWidthType bucket_width_type = TimeBucket::ClassifyBucketWidth(bucket_width);
@@ -332,7 +333,7 @@ void TimeBucketOffsetFunction(DataChunk &args, ExpressionState &state, Vector &r
 			    TimeBucket::OffsetTernaryOperator::Operation<interval_t, T, interval_t, T>);
 			break;
 		default:
-			throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
 		}
 	} else {
 		TernaryExecutor::Execute<interval_t, T, interval_t, T>(
@@ -374,7 +375,7 @@ void TimeBucketOriginFunction(DataChunk &args, ExpressionState &state, Vector &r
 				    TimeBucket::OriginTernaryOperator::Operation<interval_t, T, T, T>);
 				break;
 			default:
-				throw NotImplementedException("Bucket type not implemented for TIME_BUCKET");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Bucket type not implemented for TIME_BUCKET"));
 			}
 		}
 	} else {

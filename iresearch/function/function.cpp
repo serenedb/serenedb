@@ -24,7 +24,7 @@ TypedKwargs &TypedKwargs::Add(Identifier name, LogicalType type) {
 
 TypedKwargs &TypedKwargs::Alias(Identifier alias) {
 	if (options.empty()) {
-		throw InternalException("TypedKwargs::Alias called before any option was added");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TypedKwargs::Alias called before any option was added"));
 	}
 	options.back().aliases.push_back(std::move(alias));
 	return *this;
@@ -59,11 +59,13 @@ void TypedKwargs::Verify() const {
 	identifier_set_t names;
 	for (auto &option : options) {
 		if (!names.insert(option.name).second) {
-			throw InvalidInputException("Duplicate option name: %s", option.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+			                ERR_MSG("Duplicate option name: ", SQLQuotedIdentifier::ToString(option.name)));
 		}
 		for (auto &alias : option.aliases) {
 			if (!names.insert(alias).second) {
-				throw InvalidInputException("Duplicate option name: %s", alias);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("Duplicate option name: ", SQLQuotedIdentifier::ToString(alias)));
 			}
 		}
 	}
@@ -105,7 +107,7 @@ TableFunctionData::~TableFunctionData() {
 }
 
 std::unique_ptr<FunctionData> TableFunctionData::Copy() const {
-	throw InternalException("Copy not supported for TableFunctionData");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Copy not supported for TableFunctionData"));
 }
 
 bool TableFunctionData::Equals(const FunctionData &other) const {
@@ -184,7 +186,8 @@ auto FunctionSignature::WithTypedKwargs(Identifier name, const std::function<voi
 
 auto FunctionSignature::ExtendTypedKwargs(const std::function<void(TypedKwargs &)> &configure) -> FunctionSignature & {
 	if (!typed_kwargs) {
-		throw InternalException("ExtendTypedKwargs called on a signature without typed \"**kwargs\"");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ExtendTypedKwargs called on a signature without typed \"**kwargs\""));
 	}
 	if (typed_kwargs.use_count() > 1) {
 		// other signatures copied from this one share its schema - extend a copy of it
@@ -281,7 +284,8 @@ void FunctionSignature::Verify() const {
 	identifier_set_t seen_names;
 	for (const auto &param : parameters) {
 		if (seen_names.find(param.GetName()) != seen_names.end()) {
-			throw InvalidInputException("Duplicate parameter name: %s", param.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+			                ERR_MSG("Duplicate parameter name: ", SQLQuotedIdentifier::ToString(param.GetName())));
 		}
 		seen_names.insert(param.GetName());
 	}
@@ -295,10 +299,10 @@ void FunctionSignature::Verify() const {
 		if (param.HasDefaultValue()) {
 			found_default_value = true;
 		} else if (found_default_value) {
-			throw InvalidInputException(
-			    "Parameters with default values must be at the end of the parameter list. Parameter %s does not "
-			    "have a default value but follows a parameter with a default value.",
-			    param.GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+			                ERR_MSG("Parameters with default values must be at the end of the parameter list. Parameter ",
+			                        SQLQuotedIdentifier::ToString(param.GetName()),
+			                        " does not have a default value but follows a parameter with a default value."));
 		}
 	}
 
@@ -310,33 +314,36 @@ void FunctionSignature::Verify() const {
 	bool found_standard = false;
 	for (const auto &param : parameters) {
 		if (found_kwargs) {
-			throw InvalidInputException("Parameter '%s' follows '**kwargs', which must be the last parameter",
-			                            param.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+			                ERR_MSG("Parameter '", param.ToString(), "' follows '**kwargs', which must be the last parameter"));
 		}
 		if (param.IsVariadic() && param.HasDefaultValue()) {
-			throw InvalidInputException("Variadic parameter '%s' cannot have a default value", param.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+			                ERR_MSG("Variadic parameter '", param.ToString(), "' cannot have a default value"));
 		}
 		switch (param.GetKind()) {
 		case FunctionParameterKind::POSITIONAL_ONLY:
 			if (found_standard || found_args || found_keyword_only) {
-				throw InvalidInputException(
-				    "Positional-only parameter '%s' must be declared before every parameter that can be passed by name",
-				    param.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("Positional-only parameter '", param.ToString(),
+				                        "' must be declared before every parameter that can be passed by name"));
 			}
 			break;
 		case FunctionParameterKind::STANDARD:
 			if (found_args || found_keyword_only) {
-				throw InvalidInputException("Parameter '%s' follows '*args' and must therefore be keyword-only",
-				                            param.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("Parameter '", param.ToString(), "' follows '*args' and must therefore be keyword-only"));
 			}
 			found_standard = true;
 			break;
 		case FunctionParameterKind::VAR_POSITIONAL:
 			if (found_args) {
-				throw InvalidInputException("A function signature can only have one '*args' parameter");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("A function signature can only have one '*args' parameter"));
 			}
 			if (found_keyword_only) {
-				throw InvalidInputException("Parameter '%s' cannot follow a keyword-only parameter", param.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("Parameter '", param.ToString(), "' cannot follow a keyword-only parameter"));
 			}
 			found_args = true;
 			break;
@@ -351,13 +358,16 @@ void FunctionSignature::Verify() const {
 
 	if (typed_kwargs) {
 		if (!found_kwargs) {
-			throw InvalidInputException("A function signature with options must have a '**kwargs' parameter");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+			                ERR_MSG("A function signature with options must have a '**kwargs' parameter"));
 		}
 		typed_kwargs->Verify();
 		// a named argument binds to a parameter of its name first, so an option of the same name is never reached
 		for (auto &param : parameters) {
 			if (param.AcceptsName() && typed_kwargs->Find(param.GetName())) {
-				throw InvalidInputException("Option %s has the same name as a parameter", param.GetName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("Option ", SQLQuotedIdentifier::ToString(param.GetName()),
+				                        " has the same name as a parameter"));
 			}
 		}
 	}
@@ -473,7 +483,9 @@ std::unique_ptr<Expression> BindFunctionInput::CastToParameter(idx_t arg_idx) co
 
 Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
 	if (arg_idx >= arguments.size()) {
-		throw InternalException("%s: Argument index %llu is out of range", function.GetName(), arg_idx);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function.GetName()), ": Argument index ", arg_idx,
+		                        " is out of range"));
 	}
 	const auto &expr = *arguments[arg_idx];
 	// an unresolved parameter or an as-yet-unknown type (e.g. a macro/prepared argument) - defer binding
@@ -488,13 +500,18 @@ Value BindFunctionInput::GetConstant(idx_t arg_idx, bool accept_null) const {
 		argument_name = absl::StrCat("Argument #", arg_idx + 1);
 	}
 	if (!expr.IsFoldable()) {
-		throw BinderException(expr, "%s in function %s must be a constant expression", argument_name,
-		                      function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG(argument_name, " in function ", SQLQuotedIdentifier::ToString(function.GetName()),
+		                        " must be a constant expression"),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 	const auto cast = CastToParameter(arg_idx);
 	auto value = ExpressionExecutor::EvaluateScalar(context, cast ? *cast : expr);
 	if (!accept_null && value.IsNull()) {
-		throw BinderException(expr, "%s in function %s must not be NULL", argument_name, function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG(argument_name, " in function ", SQLQuotedIdentifier::ToString(function.GetName()),
+		                        " must not be NULL"),
+		                CURSOR_POS(expr.GetQueryLocation()));
 	}
 	return value;
 }

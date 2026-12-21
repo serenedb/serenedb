@@ -51,7 +51,7 @@ inline duckdb_parquet::CompressionCodec::type ParquetCompressionCodec(BlockCodec
 	case BlockCodec::BROTLI:
 		return duckdb_parquet::CompressionCodec::BROTLI;
 	default:
-		throw InternalException("Parquet writes no blocks with this codec");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Parquet writes no blocks with this codec"));
 	}
 }
 

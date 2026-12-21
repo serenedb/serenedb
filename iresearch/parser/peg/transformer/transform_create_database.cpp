@@ -32,14 +32,17 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateDatabaseStat
 		for (auto &option : *with_list) {
 			auto name = absl::AsciiStrToLower(option.first);
 			if (name != "block_size" && name != "row_group_size") {
-				throw ParserException("option \"%s\" not recognized", option.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("option \"", option.first, "\" not recognized"));
 			}
 			if (option.second->GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-				throw ParserException("CREATE DATABASE option \"%s\" must be a constant", option.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("CREATE DATABASE option \"", option.first, "\" must be a constant"));
 			}
 			auto value = option.second->Cast<ConstantExpression>().GetLiteral().ToValue();
 			if (value.IsNull()) {
-				throw ParserException("CREATE DATABASE option \"%s\" needs a value", option.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("CREATE DATABASE option \"", option.first, "\" needs a value"));
 			}
 			info->options[name] = value;
 		}
@@ -72,7 +75,7 @@ PEGTransformerFactory::TransformCreateDatabaseOptions(PEGTransformer &transforme
 	case_insensitive_map_t<Value> result;
 	for (auto &option : create_database_option) {
 		if (!result.emplace(option.first, option.second).second) {
-			throw ParserException("conflicting or redundant options");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("conflicting or redundant options"));
 		}
 	}
 	return result;

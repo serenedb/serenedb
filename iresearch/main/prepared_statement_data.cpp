@@ -1,7 +1,7 @@
 #include "iresearch/main/prepared_statement_data.hpp"
 #include "iresearch/parser/sql_statement.hpp"
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/main/client_config.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -46,8 +46,9 @@ void PreparedStatementEntry::CountExecution(bool planned) {
 void PreparedStatementData::CheckParameterCount(idx_t parameter_count) {
 	const auto required = properties.parameter_count;
 	if (parameter_count != required) {
-		throw BinderException("Parameter/argument count mismatch for prepared statement. Expected %llu, got %llu",
-		                      required, parameter_count);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Parameter/argument count mismatch for prepared statement. Expected ", required,
+		                        ", got ", parameter_count));
 	}
 }
 
@@ -59,7 +60,9 @@ bool CheckCatalogIdentity(ClientContext &context, const Identifier &catalog_name
 	}
 	auto database = DatabaseManager::Get(context).GetDatabase(context, catalog_name);
 	if (!database) {
-		throw BinderException("Prepared statement requires database %s but it was not attached", catalog_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Prepared statement requires database ", SQLQuotedIdentifier::ToString(catalog_name),
+		                        " but it was not attached"));
 	}
 	Transaction::Get(context, *database);
 	auto current_catalog_oid = database->GetCatalog().GetOid();
@@ -78,7 +81,8 @@ static BoundParameterData GetParameterValue(ClientContext &context, const identi
 	if (allow_user_variables && ClientConfig::GetConfig(context).GetUserVariable(identifier, variable_value)) {
 		return BoundParameterData(std::move(variable_value));
 	}
-	throw BinderException("Could not find parameter with identifier %s", identifier);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_PARAMETER),
+	                ERR_MSG("Could not find parameter with identifier ", SQLQuotedIdentifier::ToString(identifier)));
 }
 
 static identifier_map_t<idx_t> GetExpectedParameters(const bound_parameter_map_t &value_map) {
@@ -124,7 +128,7 @@ bool PreparedStatementData::RequireRebind(ClientContext &context,
 	identifier_map_t<BoundParameterData> empty_values;
 	auto &parameter_values = values ? *values : empty_values;
 	if (!unbound_statement) {
-		throw InternalException("Prepared statement without unbound statement");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Prepared statement without unbound statement"));
 	}
 	const auto expected_parameters = GetExpectedParameters(*this);
 	const bool allow_user_variables = HasNamedParameters(*this);
@@ -208,9 +212,10 @@ void PreparedStatementData::Bind(ClientContext &context, const identifier_map_t<
 		const auto &value = parameter_value.GetValue();
 		auto cast_value = value.DefaultTryCastAs(it.second->return_type);
 		if (!cast_value) {
-			throw BinderException(
-			    "Type mismatch for binding parameter with identifier %s, expected type %s but got type %s", identifier,
-			    it.second->return_type, value.type());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Type mismatch for binding parameter with identifier ",
+			                        SQLQuotedIdentifier::ToString(identifier), ", expected type ",
+			                        it.second->return_type.ToString(), " but got type ", value.type().ToString()));
 		}
 		it.second->SetValue(std::move(*cast_value));
 	}

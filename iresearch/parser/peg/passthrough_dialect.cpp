@@ -40,7 +40,7 @@ void ApplyPassthroughDialect(ParsedGrammar &grammar) {
 	// keep Statement's dispatch transform - it forwards to whichever alternative matched
 	auto statement_rule = grammar.GetRule("Statement");
 	if (!statement_rule) {
-		throw InternalException("The passthrough dialect requires a Statement rule");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("The passthrough dialect requires a Statement rule"));
 	}
 	grammar.ReplaceRule("Statement <- DisconnectStatement / PassthroughStatement", statement_rule->transform_process);
 }

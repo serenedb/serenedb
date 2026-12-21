@@ -52,14 +52,17 @@ static void AccumulateSortKeyWidth(const LogicalType &type, bool &all_constant, 
 static void VerifyDecodeSortKeyType(const LogicalType &sort_key_type, bool all_constant, idx_t constant_size) {
 	if (sort_key_type == LogicalType::BIGINT) {
 		if (!all_constant || constant_size > sizeof(int64_t)) {
-			throw BinderException("sort_key has type BIGINT but arguments require BLOB");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("sort_key has type BIGINT but arguments require BLOB"));
 		}
 	} else if (sort_key_type == LogicalType::BLOB) {
 		if (all_constant && constant_size <= sizeof(int64_t)) {
-			throw BinderException("sort_key has type BLOB but arguments require BIGINT");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("sort_key has type BLOB but arguments require BIGINT"));
 		}
 	} else {
-		throw BinderException("sort_key must be either BIGINT or BLOB, got %s instead", sort_key_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("sort_key must be either BIGINT or BLOB, got ", sort_key_type.ToString(), " instead"));
 	}
 }
 
@@ -68,8 +71,9 @@ std::unique_ptr<FunctionData> CreateSortKeyBind(BindScalarFunctionInput &input) 
 	auto &function = input.GetBoundFunction();
 
 	if (arguments.size() % 2 != 0) {
-		throw BinderException(
-		    "Arguments to create_sort_key must be [key1, sort_specifier1, key2, sort_specifier2, ...]");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		    ERR_MSG("Arguments to create_sort_key must be [key1, sort_specifier1, key2, sort_specifier2, ...]"));
 	}
 	auto result = std::make_unique<SortKeyBindData>();
 	for (idx_t i = 1; i < arguments.size(); i += 2) {
@@ -580,7 +584,9 @@ void GetSortKeyLengthRecursive(SortKeyVectorData &vector_data, SortKeyChunk chun
 		GetSortKeyLengthList<SortKeyArrayEntry>(vector_data, chunk, result);
 		break;
 	default:
-		throw NotImplementedException("Unsupported physical type %s in GetSortKeyLength", physical_type);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Unsupported physical type ", magic_enum::enum_name(physical_type), " in GetSortKeyLength"));
 	}
 }
 
@@ -796,7 +802,7 @@ void ConstructSortKeyRecursive(SortKeyVectorData &vector_data, SortKeyChunk chun
 		ConstructSortKeyList<SortKeyArrayEntry>(vector_data, chunk, info);
 		break;
 	default:
-		throw NotImplementedException("Unsupported type %s in ConstructSortKey", vector_data.vec.GetType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type ", vector_data.vec.GetType().ToString(), " in ConstructSortKey"));
 	}
 }
 
@@ -840,7 +846,7 @@ void PrepareSortData(Vector &result, idx_t size, SortKeyLengthInfo &key_lengths,
 		break;
 	}
 	default:
-		throw InternalException("Unsupported key type for CreateSortKey");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported key type for CreateSortKey"));
 	}
 }
 
@@ -864,7 +870,7 @@ void FinalizeSortData(Vector &result, idx_t size, const SortKeyLengthInfo &key_l
 		break;
 	}
 	default:
-		throw InternalException("Unsupported key type for CreateSortKey");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported key type for CreateSortKey"));
 	}
 }
 
@@ -1306,8 +1312,9 @@ void DecodeSortKeyArray(DecodeSortKeyData decode_data_arr[], DecodeSortKeyVector
 		// skip the list delimiter
 		decode_data.ReadByte("consuming array delimiter");
 		if (found_elements != array_size) {
-			throw InvalidInputException("Failed to decode array - found %d elements but expected %d", found_elements,
-			                            array_size);
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("Failed to decode array - found ", found_elements, " elements but expected ", array_size));
 		}
 	}
 }
@@ -1384,7 +1391,7 @@ void DecodeSortKeyRecursive(DecodeSortKeyData decode_data[], DecodeSortKeyVector
 		DecodeSortKeyArray(decode_data, vector_data, result, result_offset, count);
 		break;
 	default:
-		throw NotImplementedException("Unsupported type %s in DecodeSortKey", result.GetType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type ", result.GetType().ToString(), " in DecodeSortKey"));
 	}
 }
 

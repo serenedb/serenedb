@@ -220,10 +220,11 @@ InputFile::InputFile(std::unique_ptr<MemoryMappedFile> mapping_p)
 
 void InputFile::ThrowPastEnd(optional_ptr<const InputFile> file, idx_t offset, idx_t size) {
 	if (file) {
-		throw DataCorruptionException("Read past the end of \"%s\" at offset %llu of %llu", file->path, offset,
-		                              file->GetSize());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Read past the end of \"", file->path, "\" at offset ", offset, " of ", file->GetSize()));
 	}
-	throw DataCorruptionException("Read past the end of a buffer at offset %llu of %llu", offset, size);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+	                ERR_MSG("Read past the end of a buffer at offset ", offset, " of ", size));
 }
 
 FilePin InputFile::Pin(idx_t offset, idx_t nr_bytes) const {
@@ -468,7 +469,8 @@ void InputFile::SetSource(std::shared_ptr<FileHandle> handle) {
 std::shared_ptr<FileHandle> InputFile::Source() const {
 	absl::MutexLock guard(source_lock);
 	if (!source) {
-		throw InternalException("The external file cache has no source to read \"%s\" from", path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("The external file cache has no source to read \"", path, "\" from"));
 	}
 	return source;
 }
@@ -1142,7 +1144,8 @@ void ExternalFileCache::Fetch(InputFile &file, idx_t first_block, std::span<opti
 FilePin ExternalFileCache::Pin(InputFile &file, idx_t block) {
 	const auto size = file.BlockBytes(block);
 	if (size == 0) {
-		throw InternalException("Block %llu of \"%s\" lies past its end", block, file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Block ", block, " of \"", file.path, "\" lies past its end"));
 	}
 	auto &slot = file.blocks->Get(block);
 	while (true) {
@@ -1171,8 +1174,9 @@ FilePin ExternalFileCache::Pin(InputFile &file, idx_t block) {
 			return result;
 		}
 		if (file.IsUnbacked()) {
-			throw InternalException("A block of the in-memory file \"%s\" is missing from the external file cache",
-			                        file.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("A block of the in-memory file \"", file.path,
+			                        "\" is missing from the external file cache"));
 		}
 		misses.fetch_add(1, std::memory_order_relaxed);
 		Fetch(file, block, std::span(&claimed, 1), std::span(&result, 1));
@@ -1657,11 +1661,13 @@ FilePin ExternalFileCache::CreateBlock(InputFile &file, idx_t block) {
 	D_ASSERT(file.IsUnbacked() || !file.HasSource());
 	auto &slot = file.blocks->Get(block);
 	if (slot.load(std::memory_order_acquire)) {
-		throw InternalException("Block %llu of \"%s\" is written twice", block, file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Block ", block, " of \"", file.path, "\" is written twice"));
 	}
 	auto &memory = MemoryOf(file, slot, block, file.BlockSize());
 	if (!memory.TryClaim()) {
-		throw InternalException("Block %llu of \"%s\" is written twice", block, file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Block ", block, " of \"", file.path, "\" is written twice"));
 	}
 	absl::Cleanup finish = [&] {
 		memory.FinishLoad();

@@ -8,9 +8,10 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromTimestamp(timestamp_ms_t snapsh
 	               .DefaultCastAs(LogicalType::TIMESTAMP_MS)
 	               .GetValue<timestamp_ms_t>();
 	if (snapshot_timestamp > now) {
-		throw InvalidInputException(
-		    "Can not time travel to '%s', it lies in the future (the current timestamp is '%s')",
-		    Value::TIMESTAMPMS(snapshot_timestamp).ToString(), Value::TIMESTAMPMS(now).ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Can not time travel to '", Value::TIMESTAMPMS(snapshot_timestamp).ToString(),
+		                        "', it lies in the future (the current timestamp is '",
+		                        Value::TIMESTAMPMS(now).ToString(), "')"));
 	}
 	return IcebergSnapshotLookup(SnapshotFromTimestamp(snapshot_timestamp));
 }
@@ -24,16 +25,17 @@ IcebergSnapshotLookup IcebergSnapshotLookup::FromAtClause(optional_ptr<BoundAtCl
 	auto &value = at->GetValue();
 
 	if (value.IsNull()) {
-		throw InvalidInputException("NULL values can not be used as the 'unit' of a time travel clause");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("NULL values can not be used as the 'unit' of a time travel clause"));
 	}
 	if (unit == "version") {
 		return FromSnapshotId(value.DefaultCastAs(LogicalType::BIGINT).GetValue<int64_t>());
 	} else if (unit == "timestamp") {
 		return FromTimestamp(value.DefaultCastAs(LogicalType::TIMESTAMP_MS).GetValue<timestamp_ms_t>());
 	} else {
-		throw InvalidInputException(
-		    "Unit '%s' for time travel is not valid, supported options are 'version' and 'timestamp'",
-		    unit.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Unit '", unit.GetIdentifierName(),
+		                        "' for time travel is not valid, supported options are 'version' and 'timestamp'"));
 	}
 }
 

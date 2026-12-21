@@ -21,11 +21,11 @@ struct EnumTypeInfoTemplated : public EnumTypeInfo {
 		for (idx_t i = 0; i < size_p; i++) {
 			auto idx = vdata.sel->get_index(i);
 			if (!vdata.validity.RowIsValid(idx)) {
-				throw InternalException("Attempted to create ENUM type with NULL value");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempted to create ENUM type with NULL value"));
 			}
 			if (values.count(data[idx]) > 0) {
-				throw InvalidInputException("Attempted to create ENUM type with duplicate value %s",
-				                            data[idx].AsView());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_OBJECT),
+				                ERR_MSG("Attempted to create ENUM type with duplicate value ", data[idx].AsView()));
 			}
 			values[data[idx]] = UnsafeNumericCast<T>(i);
 		}

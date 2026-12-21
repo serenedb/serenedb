@@ -36,7 +36,6 @@
 #include <iresearch/catalog/dependency_list.hpp>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/enums/compression_type.hpp>
-#include <iresearch/common/exception/binder_exception.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/common/helper.hpp>
 #include <iresearch/common/string_util.hpp>

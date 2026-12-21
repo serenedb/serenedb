@@ -522,9 +522,10 @@ std::unique_ptr<FunctionData> BindLeastGreatest(BindScalarFunctionInput &input) 
 	for (idx_t i = 1; i < arguments.size(); i++) {
 		auto arg_type = ExpressionBinder::GetExpressionReturnType(*arguments[i]);
 		if (!LogicalType::TryGetMaxLogicalType(context, child_type, arg_type, child_type)) {
-			throw BinderException(arguments[i]->GetQueryLocation(),
-			                      "Cannot combine types of %s and %s - an explicit cast is required",
-			                      child_type.ToString(), arg_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("Cannot combine types of ", child_type.ToString(), " and ", arg_type.ToString(),
+			                        " - an explicit cast is required"),
+			                CURSOR_POS(arguments[i]->GetQueryLocation()));
 		}
 	}
 	switch (child_type.id()) {

@@ -41,7 +41,7 @@ std::unique_ptr<SetStatement> TransformSetSearchPath(const Identifier &name, Set
 			}
 			return literal.ToValue().ToString();
 		}
-		throw ParserException("SET search_path: expected identifier or string literal");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("SET search_path: expected identifier or string literal"));
 	};
 	if (values.empty()) {
 		return make_set("");
@@ -265,7 +265,8 @@ PEGTransformerFactory::TransformStandardAssignment(PEGTransformer &transformer,
 		                              std::move(set_assignment));
 	}
 	if (set_assignment.size() > 1) {
-		throw ParserException("SET %s takes only one argument", set_variable_or_setting.name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("SET ", set_variable_or_setting.name.GetIdentifierName(), " takes only one argument"));
 	}
 	auto value = std::move(set_assignment[0]);
 	if (value->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
@@ -319,16 +320,19 @@ SetScope PEGTransformerFactory::TransformGlobalScope(PEGTransformer &transformer
 static std::unique_ptr<ParsedExpression> TimeZoneFromInterval(const std::string &literal) {
 	interval_t offset;
 	if (!Interval::FromString(literal, offset)) {
-		throw InvalidInputException("invalid input syntax for type interval: \"%s\"", literal);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+		                ERR_MSG("invalid input syntax for type interval: \"", literal, "\""));
 	}
 	if (offset.months != 0 || offset.days != 0) {
-		throw InvalidInputException("invalid interval value for time zone: %s not allowed",
-		                            offset.months != 0 ? "month" : "day");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("invalid interval value for time zone: ", offset.months != 0 ? "month" : "day",
+		                        " not allowed"));
 	}
 	const auto minutes = offset.micros / Interval::MICROS_PER_MINUTE;
 	if (minutes <= -Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR ||
 	    minutes >= Interval::HOURS_PER_DAY * Interval::MINS_PER_HOUR) {
-		throw InvalidInputException("invalid interval value for time zone: UTC timezone offset is out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("invalid interval value for time zone: UTC timezone offset is out of range"));
 	}
 	return ConstantExpression::String(
 	    absl::StrCat("GMT", Time::ToUTCOffset(static_cast<int>(minutes / Interval::MINS_PER_HOUR),

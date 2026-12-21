@@ -37,7 +37,8 @@ irs::containers::NodeHashMap<int32_t, Value> IcebergPartitionConstants::Resolve(
                                                                  const IcebergTableSchema &schema) {
 	auto spec = metadata.partition_specs.find(spec_id);
 	if (spec == metadata.partition_specs.end()) {
-		throw InvalidConfigurationException("'partition_spec_id' %d doesn't exist in the metadata", spec_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("'partition_spec_id' ", spec_id, " doesn't exist in the metadata"));
 	}
 	irs::containers::NodeHashMap<int32_t, idx_t> field_indexes;
 	for (idx_t i = 0; i < spec->second.fields.size(); i++) {

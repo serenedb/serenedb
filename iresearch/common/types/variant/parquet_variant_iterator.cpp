@@ -27,7 +27,9 @@ namespace {
 //! Throw if reading 'size' bytes starting at 'ptr' would read past the end of the value buffer
 void CheckBinaryRead(const_data_ptr_t ptr, idx_t size, const_data_ptr_t end) {
 	if (ptr + size > end) {
-		throw IOException("Data corruption detected, read of length_in_bytes (%d) would exceed buffer capacity", size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Data corruption detected, read of length_in_bytes (", size,
+		                        ") would exceed buffer capacity"));
 	}
 }
 
@@ -72,7 +74,7 @@ struct BinaryObjectReader {
 	string_t Key(idx_t i) const {
 		auto field_id = ReadVarLE(field_id_size, field_ids + (i * field_id_size), end);
 		if (field_id >= metadata.strings.size()) {
-			throw IOException("Corrupted VARIANT 'value' buffer");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Corrupted VARIANT 'value' buffer"));
 		}
 		auto &key = metadata.strings[field_id];
 		return string_t(key.c_str(), NumericCast<uint32_t>(key.size()));
@@ -164,7 +166,8 @@ VariantLogicalType ShreddedLeafTypeId(const ShreddedGroupView &view, idx_t index
 	case LogicalTypeId::UUID:
 		return VariantLogicalType::UUID;
 	default:
-		throw NotImplementedException("Variant shredding on type: '%s' is not implemented", view.typed_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Variant shredding on type: '", view.typed_type.ToString(), "' is not implemented"));
 	}
 }
 
@@ -181,7 +184,7 @@ VariantLogicalType BinaryTypeId(const_data_ptr_t data) {
 	case VariantBasicType::PRIMITIVE:
 		break;
 	default:
-		throw InternalException("Unexpected VariantBasicType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected VariantBasicType"));
 	}
 	switch (value_metadata.primitive_type) {
 	case VariantPrimitiveType::NULL_TYPE:
@@ -226,8 +229,9 @@ VariantLogicalType BinaryTypeId(const_data_ptr_t data) {
 	case VariantPrimitiveType::UUID:
 		return VariantLogicalType::UUID;
 	default:
-		throw NotImplementedException("Variant PrimitiveType (%d) is not supported",
-		                              static_cast<uint8_t>(value_metadata.primitive_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Variant PrimitiveType (", static_cast<int>(value_metadata.primitive_type),
+		                        ") is not supported"));
 	}
 }
 
@@ -278,7 +282,7 @@ T ReadBinaryUUID(const_data_ptr_t payload) {
 	if constexpr (std::is_same<T, hugeint_t>::value) {
 		return BaseUUID::FromBlob(payload);
 	} else {
-		throw InternalException("Variant UUID must be read as hugeint_t");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Variant UUID must be read as hugeint_t"));
 	}
 }
 
@@ -302,7 +306,8 @@ T ReadBinaryDecimalValue(VariantPrimitiveType primitive_type, const_data_ptr_t p
 		}
 		}
 	} else {
-		throw InternalException("Variant DECIMAL must be read as int16/int32/int64/hugeint");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Variant DECIMAL must be read as int16/int32/int64/hugeint"));
 	}
 }
 
@@ -327,11 +332,14 @@ void ShreddedGroupView::Build(Vector &group) {
 		} else if (name == "typed_value") {
 			typed_vec = entries[i];
 		} else {
-			throw InvalidInputException("Variant group can only contain 'value'/'typed_value', not: %s", name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Variant group can only contain 'value'/'typed_value', not: ",
+			                        SQLQuotedIdentifier::ToString(name)));
 		}
 	}
 	if (!value_vec) {
-		throw InvalidInputException("Required column 'value' not found in Variant group");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Required column 'value' not found in Variant group"));
 	}
 
 	value = std::make_unique<VectorIterator<string_t>>(*value_vec);
@@ -420,8 +428,8 @@ ParquetVariantNode ParquetVariantIterator::ResolveGroup(const ShreddedGroupView 
 					overlay_end = overlay_data + overlay_blob.GetSize();
 					CheckBinaryRead(overlay_data, 1, overlay_end);
 					if (VariantValueMetadata::FromHeaderByte(overlay_data[0]).basic_type != VariantBasicType::OBJECT) {
-						throw InvalidInputException(
-						    "Partially shredded objects have to encode Object Variants in the 'value'");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+						                ERR_MSG("Partially shredded objects have to encode Object Variants in the 'value'"));
 					}
 					overlay = overlay_data;
 				}
@@ -441,8 +449,9 @@ ParquetVariantNode ParquetVariantIterator::ResolveGroup(const ShreddedGroupView 
 		CheckBinaryRead(data, 1, end);
 		if (view.has_typed_value && view.kind == ParquetGroupKind::OBJECT &&
 		    VariantValueMetadata::FromHeaderByte(data[0]).basic_type == VariantBasicType::OBJECT) {
-			throw InvalidInputException(
-			    "When 'typed_value' for a shredded Object is NULL, 'value' can not contain an Object value");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			    ERR_MSG("When 'typed_value' for a shredded Object is NULL, 'value' can not contain an Object value"));
 		}
 		return ParquetVariantNode::MakeBinary(*this, data, end);
 	}
@@ -485,7 +494,7 @@ VariantLogicalType ParquetVariantNode::GetTypeId() const {
 	case Kind::BINARY:
 		return BinaryTypeId(binary);
 	default:
-		throw InternalException("ParquetVariantNode::GetTypeId on a MISSING value");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ParquetVariantNode::GetTypeId on a MISSING value"));
 	}
 }
 
@@ -513,7 +522,8 @@ T ParquetVariantNode::GetData() const {
 	case VariantPrimitiveType::TIME_NTZ_MICROS: {
 		auto micros = LoadChecked<int64_t>(payload, binary_end);
 		if (micros < 0 || micros > Interval::MICROS_PER_DAY) {
-			throw IOException("Corrupted VARIANT 'value' buffer, TIME value (%d) is out of range", micros);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Corrupted VARIANT 'value' buffer, TIME value (", micros, ") is out of range"));
 		}
 		return LoadChecked<T>(payload, binary_end);
 	}
@@ -531,7 +541,8 @@ string_t ParquetVariantNode::GetString() const {
 			return str;
 		}
 		if (!Utf8Proc::IsValid(str.GetData(), str.GetSize())) {
-			throw IOException("Can't decode Variant string, it isn't valid UTF8");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+			                ERR_MSG("Can't decode Variant string, it isn't valid UTF8"));
 		}
 		return str;
 	}
@@ -542,7 +553,8 @@ string_t ParquetVariantNode::GetString() const {
 		auto string_data = const_char_ptr_cast(payload);
 		CheckBinaryRead(payload, value_metadata.string_size, binary_end);
 		if (!Utf8Proc::IsValid(string_data, value_metadata.string_size)) {
-			throw IOException("Can't decode Variant short-string, string isn't valid UTF8");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+			                ERR_MSG("Can't decode Variant short-string, string isn't valid UTF8"));
 		}
 		return string_t(string_data, value_metadata.string_size);
 	}
@@ -554,7 +566,8 @@ string_t ParquetVariantNode::GetString() const {
 		return string_t(string_data, size);
 	}
 	if (!Utf8Proc::IsValid(string_data, size)) {
-		throw IOException("Can't decode Variant string, it isn't valid UTF8");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("Can't decode Variant string, it isn't valid UTF8"));
 	}
 	return string_t(string_data, size);
 }
@@ -571,8 +584,9 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
 	auto payload = binary + 1;
 	uint8_t scale = LoadChecked<uint8_t>(payload, binary_end);
 	if (scale > Decimal::MAX_WIDTH_DECIMAL) {
-		throw IOException("Corrupted VARIANT 'value' buffer, decimal scale %d exceeds the maximum of %d", scale,
-		                  Decimal::MAX_WIDTH_DECIMAL);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Corrupted VARIANT 'value' buffer, decimal scale ", scale, " exceeds the maximum of ",
+		                        Decimal::MAX_WIDTH_DECIMAL));
 	}
 	auto value_data = payload + sizeof(uint8_t);
 	uint32_t width;
@@ -591,8 +605,9 @@ VariantDecimalProperties ParquetVariantNode::GetDecimalProperties() const {
 		value.upper = Load<int64_t>(value_data + sizeof(uint64_t));
 		auto &limit = Hugeint::POWERS_OF_TEN[Decimal::MAX_WIDTH_DECIMAL];
 		if (value >= limit || value <= -limit) {
-			throw IOException("Corrupted VARIANT 'value' buffer, DECIMAL16 value exceeds the maximum width of %d",
-			                  Decimal::MAX_WIDTH_DECIMAL);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Corrupted VARIANT 'value' buffer, DECIMAL16 value exceeds the maximum width of ",
+			                        Decimal::MAX_WIDTH_DECIMAL));
 		}
 		width = Decimal::MAX_WIDTH_DECIMAL;
 		break;

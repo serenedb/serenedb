@@ -65,7 +65,7 @@ void WriteData(data_ptr_t ptr, const string_t &val, uint32_t lengths[3], EmptyCo
 
 template <typename T>
 static void WriteData(data_ptr_t ptr, const T &val, uint32_t lengths[3], DecimalConversionPayloadToVariant &payload) {
-	throw InternalException("WriteData not implemented for this type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("WriteData not implemented for this type"));
 }
 template <>
 void WriteData(data_ptr_t ptr, const int16_t &val, uint32_t lengths[3], DecimalConversionPayloadToVariant &payload) {
@@ -96,7 +96,7 @@ void WriteData(data_ptr_t ptr, const hugeint_t &val, uint32_t lengths[3], Decima
 
 template <typename T>
 static void WriteData(data_ptr_t ptr, const T &val, uint32_t lengths[3], EnumConversionPayload &payload) {
-	throw InternalException("WriteData not implemented for this Enum physical type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("WriteData not implemented for this Enum physical type"));
 }
 template <>
 void WriteData(data_ptr_t ptr, const uint8_t &val, uint32_t lengths[3], EnumConversionPayload &payload) {
@@ -140,7 +140,8 @@ void GetValueSize(const string_t &val, uint32_t lengths[3], idx_t &lengths_size,
 template <typename T>
 static void GetValueSize(const T &val, uint32_t lengths[3], idx_t &lengths_size,
                          DecimalConversionPayloadToVariant &payload) {
-	throw InternalException("GetValueSize not implemented for this Decimal physical type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("GetValueSize not implemented for this Decimal physical type"));
 }
 template <>
 void GetValueSize(const int16_t &val, uint32_t lengths[3], idx_t &lengths_size,
@@ -179,7 +180,8 @@ void GetValueSize(const hugeint_t &val, uint32_t lengths[3], idx_t &lengths_size
 
 template <typename T>
 static void GetValueSize(const T &val, uint32_t lengths[3], idx_t &lengths_size, EnumConversionPayload &payload) {
-	throw InternalException("GetValueSize not implemented for this Enum physical type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("GetValueSize not implemented for this Enum physical type"));
 }
 template <>
 void GetValueSize(const uint8_t &val, uint32_t lengths[3], idx_t &lengths_size, EnumConversionPayload &payload) {
@@ -353,8 +355,9 @@ bool ConvertPrimitiveToVariant(ToVariantSourceData &source, ToVariantGlobalResul
 			return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS, VariantLogicalType::DECIMAL, hugeint_t>(
 			    source, result, count, selvec, values_index_selvec, payload, is_root);
 		default:
-			throw NotImplementedException("Can't convert DECIMAL value of physical type: %s",
-			                              magic_enum::enum_name(physical_type));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("Can't convert DECIMAL value of physical type: ", magic_enum::enum_name(physical_type)));
 		};
 	}
 	case LogicalTypeId::VARCHAR:
@@ -386,8 +389,9 @@ bool ConvertPrimitiveToVariant(ToVariantSourceData &source, ToVariantGlobalResul
 			return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS, VariantLogicalType::VARCHAR, uint32_t>(
 			    source, result, count, selvec, values_index_selvec, payload, is_root);
 		default:
-			throw NotImplementedException("ENUM conversion for PhysicalType (%s) not supported",
-			                              magic_enum::enum_name(physical_type));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("ENUM conversion for PhysicalType (", magic_enum::enum_name(physical_type), ") not supported"));
 		}
 	}
 	case LogicalTypeId::BIGNUM:
@@ -397,10 +401,11 @@ bool ConvertPrimitiveToVariant(ToVariantSourceData &source, ToVariantGlobalResul
 		return ConvertPrimitiveTemplated<WRITE_DATA, IGNORE_NULLS, VariantLogicalType::BITSTRING, string_t>(
 		    source, result, count, selvec, values_index_selvec, empty_payload, is_root);
 	case LogicalTypeId::TYPE:
-		throw NotImplementedException("Cannot convert TYPE to VARIANT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot convert TYPE to VARIANT"));
 	default:
-		throw NotImplementedException("Invalid LogicalType (%s) for ConvertToVariant",
-		                              magic_enum::enum_name(logical_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("Invalid LogicalType (", magic_enum::enum_name(logical_type), ") for ConvertToVariant"));
 	}
 }
 

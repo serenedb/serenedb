@@ -43,16 +43,18 @@ void MergeHeaders(const duckdb::Value& headers, http::Options& options) {
     return;
   }
   if (headers.type().id() != duckdb::LogicalTypeId::MAP) {
-    throw duckdb::InvalidInputException(
-      "extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"%s\"",
-      headers.type().ToString());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("extra_http_headers must be a MAP(VARCHAR, VARCHAR), got \"",
+              headers.type().ToString(), "\""));
   }
   for (const auto& child : duckdb::MapValue::GetChildren(headers)) {
     const auto& pair = duckdb::StructValue::GetChildren(child);
     auto name = pair[0].GetValue<std::string>();
     if (pair[1].IsNull()) {
-      throw duckdb::InvalidInputException(
-        "extra_http_headers value for \"%s\" must not be NULL", name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("extra_http_headers value for \"", name,
+                              "\" must not be NULL"));
     }
     auto value = pair[1].GetValue<std::string>();
     auto it = absl::c_find_if(options.extra_headers, [&](const auto& header) {
@@ -76,15 +78,17 @@ void ChangeUrlParameters(duckdb::DBConfig& config, const duckdb::Value& next) {
       config.TryGetCurrentSetting(duckdb::Identifier{s3::kUrlParameters},
                                   current) &&
       Disabled(current)) {
-    throw duckdb::InvalidInputException(
-      "%s cannot be changed after being explicitly disabled",
-      s3::kUrlParameters);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+                    ERR_MSG(s3::kUrlParameters,
+                            " cannot be changed after being explicitly "
+                            "disabled"));
   }
 }
 
 void AtLeastOne(const duckdb::Value& value, const char* setting) {
   if (value.IsNull() || value.GetValue<uint64_t>() == 0) {
-    throw duckdb::InvalidInputException("%s must be at least 1", setting);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG(setting, " must be at least 1"));
   }
 }
 
@@ -192,8 +196,9 @@ Value ExtraHttpHeadersSetting::GetDefault() {
 
 void ExtraHttpHeadersSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
   if (parameter.IsNull()) {
-    throw InvalidInputException(
-      "NULL is not a valid option for extra_http_headers");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("NULL is not a valid option for extra_http_headers"));
   }
   irs::http::Options options;
   irs::httpfs::MergeHeaders(parameter, options);
@@ -201,7 +206,8 @@ void ExtraHttpHeadersSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
 
 void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {
   if (parameter.IsNull()) {
-    throw InvalidInputException("NULL is not a valid option for ca_cert_file");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("NULL is not a valid option for ca_cert_file"));
   }
   const auto& value = StringValue::Get(parameter);
   if (value.empty()) {
@@ -218,9 +224,10 @@ void CaCertFileSetting::OnSet(SettingCallbackInfo& info, Value& parameter) {
 
 void S3UrlStyleSetting::OnSet(SettingCallbackInfo&, Value& parameter) {
   if (parameter.IsNull()) {
-    throw InvalidInputException(
-      "s3_url_style must be 'vhost', 'virtual', 'path' or an empty string, "
-      "not NULL");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+      ERR_MSG("s3_url_style must be 'vhost', 'virtual', 'path' or an empty "
+              "string, not NULL"));
   }
   irs::httpfs::s3::ParseStyle(StringValue::Get(parameter));
 }

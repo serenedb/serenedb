@@ -106,11 +106,12 @@ SourceResultType PhysicalDrop::GetDataInternal(ExecutionContext &context, DataCh
 	case CatalogType::TRIGGER_ENTRY: {
 		// Triggers are stored per-table; must be dropped through the table, not the schema
 		if (!info->extra_drop_info) {
-			throw InternalException("DROP TRIGGER: missing extra_drop_info (expected ExtraDropTriggerInfo)");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("DROP TRIGGER: missing extra_drop_info (expected ExtraDropTriggerInfo)"));
 		}
 		auto &trigger_extra = info->extra_drop_info->Cast<ExtraDropTriggerInfo>();
 		if (!trigger_extra.base_table) {
-			throw InternalException("DROP TRIGGER: ExtraDropTriggerInfo has no base_table");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DROP TRIGGER: ExtraDropTriggerInfo has no base_table"));
 		}
 		auto &base_table_ref = trigger_extra.base_table->Cast<BaseTableRef>();
 		auto &table_entry = Catalog::GetEntry<TableCatalogEntry>(context.client, base_table_ref.GetQualifiedName());
@@ -121,8 +122,9 @@ SourceResultType PhysicalDrop::GetDataInternal(ExecutionContext &context, DataCh
 		}
 		if (!table_entry.DropTrigger(transaction, trigger, info->cascade)) {
 			if (info->if_not_found == OnEntryNotFound::THROW_EXCEPTION) {
-				throw CatalogException("Trigger with name %s does not exist on table %s", trigger,
-				                       base_table_ref.Table());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+				                ERR_MSG("Trigger with name ", SQLQuotedIdentifier::ToString(trigger),
+				                        " does not exist on table ", SQLQuotedIdentifier::ToString(base_table_ref.Table())));
 			}
 		}
 		break;

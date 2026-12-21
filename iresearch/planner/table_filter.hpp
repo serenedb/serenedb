@@ -42,7 +42,8 @@ public:
 	template <class TARGET>
 	TARGET &Cast() {
 		if (filter_type != TARGET::TYPE) {
-			throw InternalException("Failed to cast to type - table filter type mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to cast to type - table filter type mismatch"));
 		}
 		return reinterpret_cast<TARGET &>(*this);
 	}
@@ -50,7 +51,8 @@ public:
 	template <class TARGET>
 	const TARGET &Cast() const {
 		if (filter_type != TARGET::TYPE) {
-			throw InternalException("Failed to cast to type - table filter type mismatch");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to cast to type - table filter type mismatch"));
 		}
 		return reinterpret_cast<const TARGET &>(*this);
 	}

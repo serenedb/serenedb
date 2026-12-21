@@ -22,7 +22,8 @@ struct ToMillenniaOperator {
 		result.micros = 0;
 		if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(iinput, Interval::MONTHS_PER_MILLENIUM,
 		                                                               result.months)) {
-			throw OutOfRangeException("Interval value %s millennia out of range", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Interval value ", NumericHelper::ToString(input), " millennia out of range"));
 		}
 		return result;
 	}
@@ -37,7 +38,8 @@ struct ToCenturiesOperator {
 		result.micros = 0;
 		if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(iinput, Interval::MONTHS_PER_CENTURY,
 		                                                               result.months)) {
-			throw OutOfRangeException("Interval value %s centuries out of range", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Interval value ", NumericHelper::ToString(input), " centuries out of range"));
 		}
 		return result;
 	}
@@ -52,7 +54,8 @@ struct ToDecadesOperator {
 		result.micros = 0;
 		if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(iinput, Interval::MONTHS_PER_DECADE,
 		                                                               result.months)) {
-			throw OutOfRangeException("Interval value %s decades out of range", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Interval value ", NumericHelper::ToString(input), " decades out of range"));
 		}
 		return result;
 	}
@@ -67,7 +70,8 @@ struct ToYearsOperator {
 		result.micros = 0;
 		if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(iinput, Interval::MONTHS_PER_YEAR,
 		                                                               result.months)) {
-			throw OutOfRangeException("Interval value %d years out of range", input);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Interval value ", input, " years out of range"));
 		}
 		return result;
 	}
@@ -80,7 +84,8 @@ struct ToQuartersOperator {
 		interval_t result;
 		if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(iinput, Interval::MONTHS_PER_QUARTER,
 		                                                               result.months)) {
-			throw OutOfRangeException("Interval value %d quarters out of range", input);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Interval value ", input, " quarters out of range"));
 		}
 		result.days = 0;
 		result.micros = 0;
@@ -107,7 +112,8 @@ struct ToWeeksOperator {
 		interval_t result;
 		result.months = 0;
 		if (!TryMultiplyOperator::Operation<int32_t, int32_t, int32_t>(iinput, Interval::DAYS_PER_WEEK, result.days)) {
-			throw OutOfRangeException("Interval value %d weeks out of range", input);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Interval value ", input, " weeks out of range"));
 		}
 		result.micros = 0;
 		return result;
@@ -132,7 +138,8 @@ struct ToHoursOperator {
 		result.months = 0;
 		result.days = 0;
 		if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(input, Interval::MICROS_PER_HOUR, result.micros)) {
-			throw OutOfRangeException("Interval value %s hours out of range", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERVAL_FIELD_OVERFLOW),
+			                ERR_MSG("Interval value ", NumericHelper::ToString(input), " hours out of range"));
 		}
 		return result;
 	}
@@ -145,7 +152,8 @@ struct ToMinutesOperator {
 		result.months = 0;
 		result.days = 0;
 		if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(input, Interval::MICROS_PER_MINUTE, result.micros)) {
-			throw OutOfRangeException("Interval value %s minutes out of range", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERVAL_FIELD_OVERFLOW),
+			                ERR_MSG("Interval value ", NumericHelper::ToString(input), " minutes out of range"));
 		}
 		return result;
 	}
@@ -158,7 +166,8 @@ struct ToMilliSecondsOperator {
 		result.months = 0;
 		result.days = 0;
 		if (!TryMultiplyOperator::Operation<TA, int64_t, int64_t>(input, Interval::MICROS_PER_MSEC, result.micros)) {
-			throw OutOfRangeException("Interval value %s milliseconds out of range", NumericHelper::ToString(input));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERVAL_FIELD_OVERFLOW),
+			                ERR_MSG("Interval value ", NumericHelper::ToString(input), " milliseconds out of range"));
 		}
 		return result;
 	}

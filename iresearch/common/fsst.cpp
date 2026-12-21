@@ -8,7 +8,8 @@ void FSSTPrimitives::ThrowInvalidCompressedString() {
 }
 
 void FSSTPrimitives::ThrowDecodedStringTooLarge() {
-	throw DataCorruptionException("Failed to decompress FSST string - decoded size exceeds the output buffer");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+	                ERR_MSG("Failed to decompress FSST string - decoded size exceeds the output buffer"));
 }
 
 std::string FSSTPrimitives::DecompressValue(void *duckdb_fsst_decoder, const char *compressed_string,

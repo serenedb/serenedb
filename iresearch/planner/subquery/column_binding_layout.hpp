@@ -25,7 +25,8 @@ struct ColumnBindingLayout {
 	idx_t GetPosition(const ColumnBinding &binding) const {
 		auto entry = positions.find(binding);
 		if (entry == positions.end()) {
-			throw InternalException("Could not find binding %s in %s", binding.ToString(), error_context);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Could not find binding ", binding.ToString(), " in ", error_context));
 		}
 		return entry->second;
 	}
@@ -68,7 +69,7 @@ struct ColumnBindingLayout {
 		result.reserve(projection_map.size());
 		for (auto &projection_index : projection_map) {
 			if (!projection_index.IsValid() || projection_index.GetIndex() >= bindings.size()) {
-				throw InternalException("Invalid projection index in %s", error_context);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid projection index in ", error_context));
 			}
 			result.push_back(bindings[projection_index.GetIndex()]);
 		}

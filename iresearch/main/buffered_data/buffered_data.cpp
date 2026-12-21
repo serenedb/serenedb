@@ -52,7 +52,8 @@ ResultLifetime BufferedData::Decide(ResultLifetime decision) {
 
 void BufferedData::DecideDraining() {
 	if (Decide(ResultLifetime::DRAINING) != ResultLifetime::DRAINING) {
-		throw InvalidInputException("Cannot fetch from a stream result that is being materialized");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+		                ERR_MSG("Cannot fetch from a stream result that is being materialized"));
 	}
 }
 

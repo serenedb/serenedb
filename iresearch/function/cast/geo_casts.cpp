@@ -2,8 +2,7 @@
 #include "iresearch/common/types/geometry_crs.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
 #include "iresearch/function/cast/vector_cast_helpers.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/error_data.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -55,9 +54,9 @@ BoundCastInfo DefaultCasts::GeoCastSwitch(BindCastInput &input, const LogicalTyp
 			// TODO: Use client context (and allow extensions) to determine if the cast is okay (crs's are equivalent)
 
 			if (!source_crs.Equals(target_crs)) {
-				throw BinderException(absl::StrCat("Cannot cast GEOMETRY with CRS '", source_crs.GetIdentifier(),
-				                                   "' to GEOMETRY with different CRS '", target_crs.GetIdentifier(),
-				                                   "'"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANNOT_COERCE),
+				                ERR_MSG("Cannot cast GEOMETRY with CRS '", source_crs.GetIdentifier(),
+				                        "' to GEOMETRY with different CRS '", target_crs.GetIdentifier(), "'"));
 			}
 		}
 		// The actual data representation stays the same, so we can do a reinterpret cast

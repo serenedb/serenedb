@@ -40,7 +40,8 @@ static std::string_view ScopePrefix(SetScope scope) {
 	case SetScope::VARIABLE:
 		return "VARIABLE ";
 	default:
-		throw InternalException("ToString not implemented for SetScope of type: %s", magic_enum::enum_name(scope));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ToString not implemented for SetScope of type: ", magic_enum::enum_name(scope)));
 	}
 }
 

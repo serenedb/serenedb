@@ -27,6 +27,7 @@
 #include <cmath>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/token_type.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/execution/expression_executor.hpp>

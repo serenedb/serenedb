@@ -263,7 +263,7 @@ std::unique_ptr<Expression> BoundBetweenExpression::Create(std::unique_ptr<Expre
 }
 
 std::unique_ptr<FunctionData> BindBetweenFun(BindScalarFunctionInput &input) {
-	throw InvalidInputException("Between function cannot be called directly");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Between function cannot be called directly"));
 }
 
 std::string BetweenToString(FunctionToStringInput &input) {

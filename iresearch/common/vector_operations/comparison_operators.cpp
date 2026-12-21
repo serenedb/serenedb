@@ -214,8 +214,9 @@ static idx_t GetComparisonCount(const Vector &left, const Vector &right, const c
 	const bool left_is_const = left.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	const bool right_is_const = right.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	if (!left_is_const && !right_is_const && left.size() != right.size()) {
-		throw InternalException("Mismatch in input vector sizes for %s - left has %d rows but right has %d", fname,
-		                        left.size(), right.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Mismatch in input vector sizes for ", fname, " - left has ", left.size(),
+		                        " rows but right has ", right.size()));
 	}
 	return left_is_const ? right.size() : left.size();
 }
@@ -440,7 +441,7 @@ static void StructComparator(const Vector &left, const Vector &right, int8_t *re
 			                                [](int8_t c, bool n) { return c != Comparator::VALUES_ARE_EQUAL || n; });
 			break;
 		default:
-			throw InternalException("Invalid STRUCT Comparison");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid STRUCT Comparison"));
 		}
 	}
 }
@@ -529,7 +530,7 @@ static void UnionComparator(const Vector &left, const Vector &right, int8_t *res
 			                     remaining_rhs_sel, remaining_count, comp, child_validity);
 			break;
 		default:
-			throw InternalException("Invalid UNION Comparison");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid UNION Comparison"));
 		}
 
 		//	Scatter back
@@ -686,7 +687,7 @@ static void ListOrArrayComparator(const Vector &left, const Vector &right, int8_
 			                                [](int8_t c, bool n) { return c != Comparator::VALUES_ARE_EQUAL || n; });
 			break;
 		default:
-			throw InternalException("Invalid LIST Comparison");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid LIST Comparison"));
 		}
 	}
 }
@@ -768,7 +769,7 @@ static void DistinctComparatorTypeSwitch(const Vector &left, const Vector &right
 		ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count, comp);
 		break;
 	default:
-		throw InternalException("Invalid type for comparator");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid type for comparator"));
 	}
 }
 
@@ -834,7 +835,7 @@ static void ComparatorTypeSwitch(const Vector &left, const Vector &right, int8_t
 		ArrayComparator(left, right, result_data, lhs_sel, rhs_sel, sel_count, comp, validity);
 		break;
 	default:
-		throw InternalException("Invalid type for comparator");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid type for comparator"));
 	}
 }
 

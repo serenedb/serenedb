@@ -259,7 +259,7 @@ static void InitializeFunctionPointers(ArrowAppendData &append_data, const Logic
 			InitializeAppenderForType<ArrowScalarData<hugeint_t>>(append_data);
 			break;
 		default:
-			throw InternalException("Unsupported internal decimal type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported internal decimal type"));
 		}
 		break;
 	case LogicalTypeId::VARCHAR:
@@ -288,7 +288,7 @@ static void InitializeFunctionPointers(ArrowAppendData &append_data, const Logic
 			InitializeAppenderForType<ArrowEnumData<uint32_t>>(append_data);
 			break;
 		default:
-			throw InternalException("Unsupported internal enum type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported internal enum type"));
 		}
 		break;
 	case LogicalTypeId::INTERVAL:
@@ -326,7 +326,8 @@ static void InitializeFunctionPointers(ArrowAppendData &append_data, const Logic
 		InitializeAppenderForType<ArrowMapData<int32_t>>(append_data);
 		break;
 	default:
-		throw NotImplementedException("Unsupported type in Arrow Conversion: %s\n", type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Unsupported type in Arrow Conversion: ", type.ToString(), "\n"));
 	}
 }
 

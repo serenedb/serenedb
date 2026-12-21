@@ -260,7 +260,8 @@ private:
 			                                result_validity, adapter);
 			return;
 		default:
-			throw InternalException("Invalid nullable generic scalar executor selection profile");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Invalid nullable generic scalar executor selection profile"));
 		}
 	}
 
@@ -322,7 +323,8 @@ private:
 			                              adapter);
 			return;
 		default:
-			throw InternalException("Invalid non-null generic scalar executor selection profile");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Invalid non-null generic scalar executor selection profile"));
 		}
 	}
 
@@ -440,7 +442,8 @@ private:
 					}
 					break;
 				default:
-					throw InternalException("Invalid flat/constant scalar executor profile");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Invalid flat/constant scalar executor profile"));
 				}
 			}
 		}
@@ -843,7 +846,7 @@ public:
 	static idx_t Select(const std::array<VectorRef, sizeof...(ARGS)> &inputs, const SelectionVector *sel, idx_t count,
 	                    SelectionVector *true_sel, SelectionVector *false_sel, ADAPTER &adapter) {
 		if (!true_sel && !false_sel) {
-			throw InternalException("Either true or false sel must be set");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Either true or false sel must be set"));
 		}
 		if (!sel) {
 			sel = FlatVector::IncrementalSelectionVector();

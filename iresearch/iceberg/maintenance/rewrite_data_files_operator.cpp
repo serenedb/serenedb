@@ -98,8 +98,8 @@ PhysicalOperator &LogicalRewriteDataFiles::CreatePlan(ClientContext &context, Ph
 	//! IcebergInsert::PlanCopyForInsert (partitioned IcebergCopyOptions).
 	auto &logical_child = *children[0];
 	if (logical_child.type != LogicalOperatorType::LOGICAL_COPY_TO_FILE || logical_child.children.size() != 1) {
-		throw InternalException(
-		    "iceberg_rewrite_data_files: expected a single LogicalCopyToFile child with one scan child");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("iceberg_rewrite_data_files: expected a single LogicalCopyToFile child with one scan child"));
 	}
 	auto &scan = planner.CreatePlan(*logical_child.children[0]);
 	//! Vended credentials are already installed: PlanRewrite loads them for the manifests,
@@ -159,7 +159,8 @@ SinkResultType PhysicalRewriteDataFiles::Sink(ExecutionContext &context, DataChu
 		for (idx_t row = 0; row < chunk.size(); row++) {
 			auto produced_file = chunk.GetValue(0, row).GetValue<std::string>();
 			if (produced_file.empty()) {
-				throw InternalException("iceberg_rewrite_data_files: COPY returned an empty file path");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("iceberg_rewrite_data_files: COPY returned an empty file path"));
 			}
 			gstate.produced_paths.push_back(produced_file);
 		}
@@ -173,8 +174,8 @@ SinkFinalizeType PhysicalRewriteDataFiles::Finalize(Pipeline &pipeline, Event &e
 	{
 		absl::MutexLock guard(gstate.lock);
 		if (gstate.insert_state.written_files.empty()) {
-			throw InternalException(
-			    "iceberg_rewrite_data_files: COPY returned no written files for selected candidates");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("iceberg_rewrite_data_files: COPY returned no written files for selected candidates"));
 		}
 		gstate.result.new_entries = IcebergInsert::GetInsertManifestEntries(gstate.insert_state);
 		PinRewriteSequenceNumbers(gstate.result.new_entries, gstate.plan.starting_sequence_number);

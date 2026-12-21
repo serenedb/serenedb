@@ -60,7 +60,7 @@ BoundStatement Binder::Bind(ExternalResourceStatement &stmt) {
 
 	// A durable resource is registered under its name, so every verb needs one.
 	if (data.name.empty()) {
-		throw BinderException("EXTERNAL RESOURCE requires a name (AS <name>)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("EXTERNAL RESOURCE requires a name (AS <name>)"));
 	}
 
 	if (stmt.operation != ExternalResourceOperation::DESTROY) {
@@ -70,7 +70,8 @@ BoundStatement Binder::Bind(ExternalResourceStatement &stmt) {
 		if (stmt.operation == ExternalResourceOperation::REGISTER) {
 			data.handle = BindExternalResourceValue(stmt.handle);
 			if (data.handle.IsNull()) {
-				throw BinderException("REGISTER EXTERNAL RESOURCE: the handle must not be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("REGISTER EXTERNAL RESOURCE: the handle must not be NULL"));
 			}
 		}
 	}

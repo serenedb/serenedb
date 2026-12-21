@@ -11,7 +11,7 @@ StandardVectorBuffer::StandardVectorBuffer(Allocator &allocator, capacity_t capa
       type_size(type_size_p), capacity(capacity_p) {
 	if (capacity > 0) {
 		if (type_size == 0) {
-			throw InternalException("StandardVectorBuffer: empty type size");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("StandardVectorBuffer: empty type size"));
 		}
 		allocated_data = allocator.Allocate(capacity * type_size);
 		data_ptr = allocated_data.get();
@@ -31,7 +31,7 @@ StandardVectorBuffer::StandardVectorBuffer(AllocatedData &&data_p, count_t count
     : VectorBuffer(VectorType::FLAT_VECTOR, VectorBufferType::STANDARD_BUFFER, count), data_ptr(data_p.get()),
       type_size(type_size_p), capacity(data_p.GetSize() / type_size), allocated_data(std::move(data_p)) {
 	if (count > capacity) {
-		throw InternalException("Count is out of range for capacity");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Count is out of range for capacity"));
 	}
 	validity.Resize(capacity);
 }
@@ -58,27 +58,30 @@ idx_t StandardVectorBuffer::GetAllocationSize() const {
 void StandardVectorBuffer::VerifyInternal(const LogicalType &type, const SelectionVector &sel, idx_t count) const {
 	D_ASSERT(vector_type == VectorType::FLAT_VECTOR || vector_type == VectorType::CONSTANT_VECTOR);
 	if (type_size != GetTypeIdSize(type.InternalType())) {
-		throw InternalException("Type size mismatch in flat vector buffer");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Type size mismatch in flat vector buffer"));
 	}
 	// verify all entries in the sel fit within the validity
 	if (sel.IsSet()) {
 		for (idx_t i = 0; i < count; i++) {
 			auto sel_idx = sel.get_index(i);
 			if (sel_idx > validity.Capacity()) {
-				throw InternalException("Selection vector index %d out of range for validity capacity %d", sel_idx,
-				                        validity.Capacity());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Selection vector index ", sel_idx, " out of range for validity capacity ",
+				                        validity.Capacity()));
 			}
 			if (sel_idx > Capacity()) {
-				throw InternalException("Selection vector index %d out of range for vector capacity %d", sel_idx,
-				                        Capacity());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Selection vector index ", sel_idx, " out of range for vector capacity ", Capacity()));
 			}
 		}
 	} else if (vector_type == VectorType::FLAT_VECTOR) {
 		if (count > validity.Capacity()) {
-			throw InternalException("Count %d out of range for validity capacity %d", count, validity.Capacity());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Count ", count, " out of range for validity capacity ", validity.Capacity()));
 		}
 		if (count > Capacity()) {
-			throw InternalException("Count %d out of range for capacity %d", count, Capacity());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Count ", count, " out of range for capacity ", Capacity()));
 		}
 	}
 	if (type.id() == LogicalTypeId::VARCHAR) {
@@ -136,9 +139,10 @@ void StandardVectorBuffer::ReserveInternal(idx_t new_size) {
 
 	// We have an upper limit of 128GB for a single vector.
 	if (target_byte_count > DConstants::MAX_VECTOR_SIZE) {
-		throw OutOfRangeException("Cannot resize vector to %s: maximum allowed vector size is %s",
-		                          StringUtil::BytesToHumanReadableString(target_byte_count),
-		                          StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Cannot resize vector to ", StringUtil::BytesToHumanReadableString(target_byte_count),
+		                        ": maximum allowed vector size is ",
+		                        StringUtil::BytesToHumanReadableString(DConstants::MAX_VECTOR_SIZE)));
 	}
 	// Copy the data buffer to a resized buffer.
 	auto stored_allocator = GetAllocator();
@@ -290,8 +294,8 @@ void StandardVectorBuffer::SetValue(const LogicalType &type, idx_t index, const 
 		return;
 	}
 	if (index >= capacity) {
-		throw InvalidInputException("Vector::SetValue index %d is out of range for vector with capacity %d", index,
-		                            capacity);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Vector::SetValue index ", index, " is out of range for vector with capacity ", capacity));
 	}
 	validity.Set(index, !val.IsNull());
 	if (val.IsNull()) {
@@ -341,7 +345,7 @@ void StandardVectorBuffer::SetValue(const LogicalType &type, idx_t index, const 
 		reinterpret_cast<interval_t *>(data_ptr)[index] = val.GetValueUnsafe<interval_t>();
 		break;
 	default:
-		throw InternalException("Unimplemented type for StandardVectorBuffer::SetValue");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for StandardVectorBuffer::SetValue"));
 	}
 }
 
@@ -410,8 +414,9 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 		case PhysicalType::INT128:
 			return Value::DECIMAL(reinterpret_cast<const hugeint_t *>(data_ptr)[index], width, scale);
 		default:
-			throw InternalException("Physical type '%s' has a width bigger than 38, which is not supported",
-			                        magic_enum::enum_name(type.InternalType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Physical type '", magic_enum::enum_name(type.InternalType()),
+			                        "' has a width bigger than 38, which is not supported"));
 		}
 	}
 	case LogicalTypeId::ENUM: {
@@ -423,7 +428,7 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 		case PhysicalType::UINT32:
 			return Value::ENUM(reinterpret_cast<const uint32_t *>(data_ptr)[index], type);
 		default:
-			throw InternalException("ENUM can only have unsigned integers as physical types");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ENUM can only have unsigned integers as physical types"));
 		}
 	}
 	case LogicalTypeId::POINTER:
@@ -464,17 +469,17 @@ Value StandardVectorBuffer::GetValue(const LogicalType &type, idx_t index) const
 		return Value::TYPE(blob);
 	}
 	default:
-		throw InternalException("Unimplemented type for StandardVectorBuffer::GetValue");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for StandardVectorBuffer::GetValue"));
 	}
 }
 
 void FlatVector::SetData(Vector &vector, data_ptr_t data, count_t count) {
 	VerifyFlatVector(vector);
 	if (vector.GetType().InternalType() == PhysicalType::ARRAY) {
-		throw InternalException("SetData not supported for array");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SetData not supported for array"));
 	}
 	if (vector.GetType().InternalType() == PhysicalType::STRUCT) {
-		throw InternalException("SetData not supported for struct");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SetData not supported for struct"));
 	}
 	// Preserve the validity mask from the old buffer before replacing it.
 	// FIXME: this can maybe be removed in the future - it seems only the Arrow conversion code relies on this behavior

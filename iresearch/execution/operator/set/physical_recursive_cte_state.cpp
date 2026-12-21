@@ -106,7 +106,7 @@ idx_t RecursiveCTEMetricDistribution::MedianUpperBound() const {
 		}
 		return (idx_t(1) << bucket) - 1;
 	}
-	throw InternalException("Recursive CTE metric distribution is inconsistent");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Recursive CTE metric distribution is inconsistent"));
 }
 
 void RecursiveCTEEpochMetrics::Record(idx_t frontier_rows_p, idx_t workers_p, idx_t tasks_p, idx_t elapsed_us_p,
@@ -455,7 +455,7 @@ void RecursiveCTESchedulerState::CompleteInlineStage(const RecursiveCTEPipelineS
 	for (auto dependent_stage : plan.stages[stage_idx].dependents) {
 		auto &remaining = remaining_schedule_dependencies[dependent_stage];
 		if (remaining == 0) {
-			throw InternalException("Recursive inline schedule dependency underflow");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Recursive inline schedule dependency underflow"));
 		}
 		remaining--;
 		if (remaining == 0) {
@@ -482,7 +482,7 @@ void RecursiveCTESchedulerState::PrepareExecutors(Pipeline &pipeline, idx_t max_
 	// Recursive CTEs re-enter pipelines repeatedly, so retain executors locally and recycle them across states.
 	auto entry = cached_executors.find(pipeline);
 	if (entry == cached_executors.end()) {
-		throw InternalException("Missing recursive pipeline executor cache entry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing recursive pipeline executor cache entry"));
 	}
 	auto &executors = entry->second;
 	if (executors.size() >= max_threads) {
@@ -516,7 +516,7 @@ void RecursiveCTESchedulerState::PrepareExecutors(Pipeline &pipeline, idx_t max_
 std::vector<std::unique_ptr<PipelineExecutor>> &RecursiveCTESchedulerState::GetExecutors(Pipeline &pipeline) {
 	auto entry = cached_executors.find(pipeline);
 	if (entry == cached_executors.end()) {
-		throw InternalException("Missing recursive pipeline executor cache entry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing recursive pipeline executor cache entry"));
 	}
 	return entry->second;
 }

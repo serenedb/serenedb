@@ -5,7 +5,7 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/common/error_data.hpp"
 #include "iresearch/http/client.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/json_document.hpp"
 
 #include "iresearch/iceberg/catalog/rest/api/catalog_utils.hpp"
@@ -167,7 +167,7 @@ IcebergLoadTableResult IcebergLoadTableRequest::Execute(ClientContext &context, 
 		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result.body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(result.body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(result.body));
 		}
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
 		return ret;
@@ -211,7 +211,7 @@ IRCAPI::GetTableCredentials(ClientContext &context, IcebergCatalog &catalog, con
 		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result.body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(result.body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(result.body));
 		}
 		ret.status_ = result.status;
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
@@ -227,7 +227,8 @@ IRCAPI::GetTableCredentials(ClientContext &context, IcebergCatalog &catalog, con
 APIResult<std::unique_ptr<const rest_api_objects::GetNamespaceResponse>>
 IRCAPI::GetNamespace(ClientContext &context, IcebergCatalog &catalog, const IcebergSchemaEntry &schema) {
 	if (catalog.supported_urls.find("GET /v1/{prefix}/namespaces/{namespace}") == catalog.supported_urls.end()) {
-		throw NotImplementedException("This Iceberg REST catalog server does not support this operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This Iceberg REST catalog server does not support this operation"));
 	}
 
 	auto ret = APIResult<std::unique_ptr<const rest_api_objects::GetNamespaceResponse>>();
@@ -248,7 +249,7 @@ IRCAPI::GetNamespace(ClientContext &context, IcebergCatalog &catalog, const Iceb
 		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(result.body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(result.body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(result.body));
 		}
 		ret.status_ = result.status;
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
@@ -315,7 +316,8 @@ IcebergListTablesResult IcebergListTablesRequest::Execute(ClientContext &context
 		auto list_tables_response = rest_api_objects::ListTablesResponse::FromJSON(root);
 
 		if (!list_tables_response.identifiers) {
-			throw NotImplementedException("List of 'identifiers' is missing, missing support for Iceberg V1");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("List of 'identifiers' is missing, missing support for Iceberg V1"));
 		}
 		auto &identifiers = *list_tables_response.identifiers;
 
@@ -539,7 +541,8 @@ void IRCAPI::CommitNamespacePropertiesUpdate(ClientContext &context, IcebergCata
                                              const std::vector<std::string> &namespace_items) {
 	if (catalog.supported_urls.find("POST /v1/{prefix}/namespaces/{namespace}/properties") ==
 	    catalog.supported_urls.end()) {
-		throw NotImplementedException("This Iceberg REST catalog server does not support this operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("This Iceberg REST catalog server does not support this operation"));
 	}
 	auto url_builder = catalog.GetBaseUrl();
 	url_builder.AddPrefixComponents(catalog.prefix);
@@ -684,7 +687,7 @@ IcebergLoadViewResult IcebergLoadViewRequest::Execute(ClientContext &context, Ic
 		std::unique_ptr<JSONDocument> out_doc;
 		auto error_obj = ICUtils::GetErrorMessage(response.body, out_doc);
 		if (!error_obj.IsValid()) {
-			throw InvalidConfigurationException(response.body);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION), ERR_MSG(response.body));
 		}
 		ret.error_ = rest_api_objects::IcebergErrorResponse::FromJSON(error_obj);
 		return ret;
@@ -708,9 +711,10 @@ void IRCAPI::CommitNewView(ClientContext &context, IcebergCatalog &catalog, cons
 	headers.Insert("Content-Type", "application/json");
 	auto response = catalog.auth_handler->Request(irs::http::Method::Post, context, url_builder, headers, json_body);
 	if (response.status != 200) {
-		throw InvalidConfigurationException(
-		    "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 	}
 }
 
@@ -726,9 +730,10 @@ void IRCAPI::CommitViewDelete(ClientContext &context, IcebergCatalog &catalog, c
 	irs::http::HeaderMap headers;
 	auto response = catalog.auth_handler->Request(irs::http::Method::Delete, context, url_builder, headers);
 	if (response.status != 204 && response.status != 200) {
-		throw InvalidConfigurationException(
-		    "Request to '%s' returned a non-200 status code (%s), with reason: %s, body: %s",
-		    url_builder.GetURLEncoded(), magic_enum::enum_name(ToHTTPStatusCode(response.status)), HTTPStatusMessage(ToHTTPStatusCode(response.status)), response.body);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+		                ERR_MSG("Request to '", url_builder.GetURLEncoded(), "' returned a non-200 status code (",
+		                        magic_enum::enum_name(ToHTTPStatusCode(response.status)), "), with reason: ",
+		                        HTTPStatusMessage(ToHTTPStatusCode(response.status)), ", body: ", response.body));
 	}
 }
 

@@ -73,7 +73,7 @@ void IcebergCopyToFile::EnsureTableCreated(ClientContext &context) const {
 
 	auto table = schema_entry.CreateTable(transaction, context, *op.ctas_info);
 	if (!table) {
-		throw InternalException("Iceberg CTAS: CreateTable request failed");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Iceberg CTAS: CreateTable request failed"));
 	}
 	auto &ic_table = table->Cast<IcebergTableSchemaVersion>();
 	// Load any per-table credentials (e.g. SigV4 for the data location).

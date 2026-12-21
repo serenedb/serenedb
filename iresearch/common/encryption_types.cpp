@@ -44,14 +44,14 @@ EncryptionNonce::EncryptionNonce(CipherType cipher_p, Version version_p) : versi
 		nonce = std::unique_ptr<data_t[]>(new data_t[nonce_len]());
 		break;
 	default:
-		throw InvalidConfigurationException("Encryption version not recognized!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Encryption version not recognized!"));
 	}
 
 #ifdef DEBUG
 	// Check whether the nonce is zero-initialized
 	for (idx_t i = 0; i < nonce_len; i++) {
 		if (nonce[i] != 0) {
-			throw InvalidInputException("Nonce is not correctly zero-initialized!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Nonce is not correctly zero-initialized!"));
 		}
 	}
 #endif

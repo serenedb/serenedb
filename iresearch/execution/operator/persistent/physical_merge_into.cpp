@@ -30,7 +30,7 @@ static std::string_view MergeActionName(MergeActionType action_type) {
 	case MergeActionType::MERGE_ERROR:
 		return "ERROR";
 	default:
-		throw InternalException("Unsupported merge action");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported merge action"));
 	}
 }
 
@@ -53,7 +53,8 @@ public:
 	MergeActionGlobalSourceState(ClientContext &context, const PhysicalMergeActionSource &op)
 	    : exchange(op.exchange), consumer_idx(op.consumer_idx) {
 		if (!exchange) {
-			throw InternalException("MERGE INTO action source has no exchange - pipelines have not been built");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("MERGE INTO action source has no exchange - pipelines have not been built"));
 		}
 		max_threads = op.parallel ? exchange->MaxThreads() : 1;
 	}
@@ -376,7 +377,8 @@ public:
 			if (action->source) {
 				exchange = action->source->exchange;
 				if (!exchange) {
-					throw InternalException("MERGE INTO action has no exchange - pipelines have not been built");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("MERGE INTO action has no exchange - pipelines have not been built"));
 				}
 			}
 			exchanges.push_back(std::move(exchange));
@@ -395,7 +397,7 @@ public:
 	static std::vector<LogicalType> GetRowIdTypes(const PhysicalMergeInto &op) {
 		auto &input_types = op.children[0].get().types;
 		if (op.row_id_index >= input_types.size()) {
-			throw InternalException("MERGE row ID index is out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MERGE row ID index is out of range"));
 		}
 		auto row_id_offset = NumericCast<std::vector<LogicalType>::difference_type>(op.row_id_index);
 		return std::vector<LogicalType>(input_types.begin() + row_id_offset, input_types.end());
@@ -421,10 +423,10 @@ public:
 			                     "constrained values.";
 			throw InvalidInputException(extra_info, "ON CONFLICT DO UPDATE command cannot affect row a second time");
 		}
-		throw InvalidInputException(
-		    extra_info,
-		    "MERGE INTO command cannot affect the same target row more than once. A target row matched more "
-		    "than one source row; ensure the source rows are deduplicated or the ON condition is unique.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+		                ERR_MSG("MERGE INTO command cannot affect the same target row more than once. A target row "
+		                        "matched more than one source row; ensure the source rows are deduplicated or the ON "
+		                        "condition is unique."));
 	}
 
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, MergeIntoLocalState &local_state,
@@ -456,14 +458,14 @@ public:
 				if (action->action_type == MergeActionType::MERGE_ERROR) {
 					// abort - generate an error message
 					// if there are any user-provided error messages: add the first error message encountered
-					throw ConstraintException(
-					    "Merge error condition %s",
-					    absl::StrCat(MergeQueryNode::ActionConditionToString(range.condition),
-					                 action->condition ? " AND " : "",
-					                 action->condition ? action->condition->ToString() : std::string(),
-					                 action_state.expression_executor ? ": " : "",
-					                 action_state.expression_executor ? input_chunk->data[0].GetValue(0).ToString()
-					                                                  : std::string()));
+					THROW_SQL_ERROR(
+					    ERR_CODE(ERRCODE_RAISE_EXCEPTION),
+					    ERR_MSG("Merge error condition ", MergeQueryNode::ActionConditionToString(range.condition),
+					            action->condition ? " AND " : "",
+					            action->condition ? action->condition->ToString() : std::string(),
+					            action_state.expression_executor ? ": " : "",
+					            action_state.expression_executor ? input_chunk->data[0].GetValue(0).ToString()
+					                                             : std::string()));
 				}
 				D_ASSERT(action->action_type == MergeActionType::MERGE_DO_NOTHING);
 				input_chunk = nullptr;
@@ -497,7 +499,7 @@ idx_t PhysicalMergeInto::GetIndex(MergeActionCondition condition) const {
 			return i;
 		}
 	}
-	throw InternalException("Unsupported match action condition");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported match action condition"));
 }
 
 void PhysicalMergeInto::ComputeMatches(MergeIntoLocalState &local_state, DataChunk &chunk) const {

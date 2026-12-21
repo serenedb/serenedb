@@ -224,7 +224,7 @@ struct GenericListType {
 	using STRUCT_STATE = PrimitiveTypeState;
 
 	static bool ConstructType(STRUCT_STATE &state, idx_t i, GenericListType<CHILD_TYPE> &result) {
-		throw InternalException("FIXME: implement ConstructType for lists");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("FIXME: implement ConstructType for lists"));
 	}
 
 	static void AssignResult(Vector &result, idx_t i, GenericListType<CHILD_TYPE> value) {
@@ -390,9 +390,10 @@ private:
 		idx_t count = (*inputs.begin())->size();
 		for (auto *v : inputs) {
 			if (v->size() != count) {
-				throw InternalException("Mismatch in input vector sizes for GenericExecutor - "
-				                        "expected %d rows but got %d",
-				                        count, v->size());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Mismatch in input vector sizes for GenericExecutor - "
+				                        "expected ",
+				                        count, " rows but got ", v->size()));
 			}
 		}
 		return count;

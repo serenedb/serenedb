@@ -361,13 +361,16 @@ std::unique_ptr<FunctionData> BindListConcat(ClientContext &context, BoundScalar
 				                                                    : ", ",
 				                arguments[arg_idx]->GetReturnType().ToString());
 			}
-			throw BinderException(*arg, "Cannot concatenate types %s - an explicit cast is required", type_list);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Cannot concatenate types ", type_list, " - an explicit cast is required"),
+			                CURSOR_POS(arg->GetQueryLocation()));
 		}
 		}
 		if (!LogicalType::TryGetMaxLogicalType(context, child_type, next_type, child_type)) {
-			throw BinderException(*arg,
-			                      "Cannot concatenate lists of types %s[] and %s[] - an explicit cast is required",
-			                      child_type.ToString(), next_type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("Cannot concatenate lists of types ", child_type.ToString(), "[] and ",
+			                        next_type.ToString(), "[] - an explicit cast is required"),
+			                CURSOR_POS(arg->GetQueryLocation()));
 		}
 	}
 	if (all_null) {

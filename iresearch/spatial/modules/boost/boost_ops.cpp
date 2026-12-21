@@ -2,11 +2,12 @@
 
 #include <absl/algorithm/container.h>
 
+#include "iresearch/utils/pg/sql_exception_macro.hpp"
+
 #include <algorithm>
 #include <cmath>
 #include <limits>
 #include <span>
-#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -30,7 +31,8 @@ int DimOf(const BoostSingle &geom) {
 }
 
 [[noreturn]] void RejectCollection() {
-	throw std::runtime_error("this function does not support GEOMETRYCOLLECTION arguments");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("this function does not support GEOMETRYCOLLECTION arguments"));
 }
 
 const BoostSingle &Only(const BoostGeometry &geom) {
@@ -389,14 +391,14 @@ BoostPoint InteriorPointOfLines(std::span<const BoostLinestring> lines) {
 		}
 	}
 	if (!closest.Found()) {
-		throw std::runtime_error("ST_PointOnSurface: geometry is empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_PointOnSurface: geometry is empty"));
 	}
 	return closest.Closest();
 }
 
 BoostPoint InteriorPointOfPoints(std::span<const BoostPoint> points) {
 	if (points.empty()) {
-		throw std::runtime_error("ST_PointOnSurface: geometry is empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_PointOnSurface: geometry is empty"));
 	}
 	ClosestToCentroid closest(PointCentroid(points));
 	for (const auto &point : points) {
@@ -471,7 +473,8 @@ InteriorSection WidestInteriorSection(const BoostPolygon &polygon) {
 		AddScanLineCrossings(hole, y, crossings);
 	}
 	if (crossings.size() % 2 != 0) {
-		throw std::runtime_error("ST_PointOnSurface: odd number of scan-line crossings, the polygon is invalid");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("ST_PointOnSurface: odd number of scan-line crossings, the polygon is invalid"));
 	}
 	absl::c_sort(crossings);
 	for (size_t i = 0; i < crossings.size(); i += 2) {
@@ -498,7 +501,7 @@ BoostPoint InteriorPointOfPolygons(std::span<const BoostPolygon> polygons) {
 		}
 	}
 	if (max_width < 0) {
-		throw std::runtime_error("ST_PointOnSurface: geometry is empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("ST_PointOnSurface: geometry is empty"));
 	}
 	return point;
 }
@@ -553,9 +556,10 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry &lhs_geom, cons
 	case BoostOverlay::UNION:
 	case BoostOverlay::SYM_DIFFERENCE: {
 		if (ldim != rdim) {
-			throw std::runtime_error(
-			    "this function needs both geometries to have the same dimension: mixing points, lines and polygons "
-			    "would produce a GEOMETRYCOLLECTION, which the geometry engine cannot build");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			    ERR_MSG("this function needs both geometries to have the same dimension: mixing points, lines and "
+			            "polygons would produce a GEOMETRYCOLLECTION, which the geometry engine cannot build"));
 		}
 		switch (ldim) {
 		case 2:
@@ -567,7 +571,7 @@ BoostGeometry Overlay(const BoostOverlay op, const BoostGeometry &lhs_geom, cons
 		}
 	}
 	default:
-		throw std::runtime_error("unknown overlay operation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("unknown overlay operation"));
 	}
 }
 

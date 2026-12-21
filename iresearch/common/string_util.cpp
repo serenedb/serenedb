@@ -6,7 +6,6 @@
 #include <utility>
 #include <stack>
 #include "iresearch/common/helper.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/random_engine.hpp"
 #include "fast_float/fast_float.h"
 #include "jaro_winkler.hpp"
@@ -49,7 +48,8 @@ uint8_t StringUtil::GetHexValue(char c) {
 	auto index = static_cast<uint8_t>(c);
 	uint8_t value = index > 102 ? 255 : hex_lookup[index];
 	if (value == 255) {
-		throw InvalidInputException("Invalid input for hex digit: %s", std::string_view(&c, 1));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Invalid input for hex digit: ", std::string_view(&c, 1)));
 	}
 	return value;
 }
@@ -70,7 +70,8 @@ idx_t StringUtil::ToUnsigned(std::string_view str) {
 	uint64_t result;
 	auto res = duckdb_fast_float::from_chars(str.data(), str.data() + str.size(), result);
 	if (res.ec != std::errc()) {
-		throw InternalException("Could not parse '%s' as an unsigned integer", str);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Could not parse '", str, "' as an unsigned integer"));
 	}
 	return result;
 }
@@ -79,7 +80,8 @@ int64_t StringUtil::ToSigned(std::string_view str) {
 	int64_t result;
 	auto res = duckdb_fast_float::from_chars(str.data(), str.data() + str.size(), result);
 	if (res.ec != std::errc()) {
-		throw InternalException("Could not parse '%s' as a signed integer", str);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Could not parse '", str, "' as a signed integer"));
 	}
 	return result;
 }
@@ -188,7 +190,8 @@ std::vector<std::string> StringUtil::SplitWithParentheses(std::string_view str, 
 			if (!parentheses.empty()) {
 				parentheses.pop();
 			} else {
-				throw InvalidInputException("Incongruent parentheses in string: '%s'", str);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+				                ERR_MSG("Incongruent parentheses in string: '", str, "'"));
 			}
 		}
 		// split if not within parentheses
@@ -204,7 +207,8 @@ std::vector<std::string> StringUtil::SplitWithParentheses(std::string_view str, 
 		result.push_back(current);
 	}
 	if (!parentheses.empty()) {
-		throw InvalidInputException("Incongruent parentheses in string: '%s'", str);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Incongruent parentheses in string: '", str, "'"));
 	}
 	return result;
 }
@@ -354,7 +358,7 @@ idx_t StringUtil::ParseFormattedBytes(const std::string &arg) {
 	idx_t result;
 	const std::string error = TryParseFormattedBytes(arg, result);
 	if (!error.empty()) {
-		throw InvalidInputException(error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(error));
 	}
 	return result;
 }
@@ -587,7 +591,7 @@ static std::string JSONValueToString(std::string_view json, JSONValue value) {
 	case JSONValueType::ARRAY:
 		return value.ToString(JSONWriteFlags::ALLOW_INVALID_UNICODE);
 	default:
-		throw SerializationException("Failed to parse JSON string: %s", json);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to parse JSON string: ", json));
 	}
 }
 
@@ -602,14 +606,14 @@ irs::containers::NodeHashMap<std::string, std::string> StringUtil::ParseJSONMap(
 		if (ignore_errors) {
 			return result;
 		}
-		throw SerializationException("Failed to parse JSON string: %s", json);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Failed to parse JSON string: ", json));
 	}
 	auto root = doc->GetRoot();
 	if (!root.IsObject()) {
 		if (ignore_errors) {
 			return result;
 		}
-		throw SerializationException("Failed to parse JSON string: %s", json);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Failed to parse JSON string: ", json));
 	}
 	root.IterateObject([&](std::string_view key, JSONValue value) { result[key] = JSONValueToString(json, value); });
 	return result;
@@ -788,8 +792,9 @@ void StringUtil::URLDecodeBuffer(const char *input, idx_t input_size, char *outp
 	char *output_start = output;
 	URLDecodeInternal<URLEncodeWrite>(input, input_size, output, plus_to_space);
 	if (!Utf8Proc::IsValid(output_start, NumericCast<idx_t>(output - output_start))) {
-		throw InvalidInputException("Failed to decode string \"%s\" using URL decoding - decoded value is invalid UTF8",
-		                            std::string_view(input, input_size));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("Failed to decode string \"", std::string_view(input, input_size),
+		                        "\" using URL decoding - decoded value is invalid UTF8"));
 	}
 }
 

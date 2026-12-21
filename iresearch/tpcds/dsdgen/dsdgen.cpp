@@ -141,7 +141,7 @@ static idx_t GetDSDGenTableColumnCount(int table_id) {
 	case WEB_SITE:
 		return WebSiteInfo::ColumnCount;
 	default:
-		throw InternalException("Unexpected TPC-DS table id");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS table id"));
 	}
 }
 
@@ -163,7 +163,7 @@ static idx_t GetDSDGenTableOrder(int table_id) {
 			return i;
 		}
 	}
-	throw InternalException("Unexpected TPC-DS table id");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS table id"));
 }
 
 static idx_t GetDSDGenReturnPercent(int table_id) {
@@ -336,7 +336,7 @@ public:
 		for (idx_t row_idx = 0; row_idx < work_item.count; row_idx++) {
 			auto row_number = static_cast<ds_key_t>(work_item.offset + row_idx + 1);
 			if (builder_func((void *)&append_info, row_number)) {
-				throw InternalException("Table generation failed");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table generation failed"));
 			}
 			row_stop(work_item.table_id);
 			if (row_idx % 1000 == 0) {
@@ -447,7 +447,7 @@ public:
 	                     const Identifier &schema, std::string suffix)
 	    : context(context), scale(scale), catalog_name(catalog_name), schema(schema), suffix(std::move(suffix)) {
 		if (Value::IsNan(scale)) {
-			throw InvalidInputException("DSDGen requires a valid scale factor");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("DSDGen requires a valid scale factor"));
 		}
 
 		if (scale <= 0) {
@@ -456,8 +456,8 @@ public:
 		}
 
 		if (scale > DSDGEN_MAX_SCALE_FACTOR) {
-			throw InvalidInputException("DSDGen does not support a scale factor exceeding %d.",
-			                            DSDGEN_MAX_SCALE_FACTOR);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("DSDGen does not support a scale factor exceeding ", DSDGEN_MAX_SCALE_FACTOR, "."));
 		}
 
 #ifdef DEBUG
@@ -465,7 +465,8 @@ public:
 		// r->cc_sq_ft *= r->cc_employees overflows;
 		// 3,464,105 * 649 = 2,248,204,145 (max. signed int value: 2,147,483,647)
 		if (scale > 777) {
-			throw InvalidInputException("DSDGen results in a signed integer overflow with a scale exceeding 777.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("DSDGen results in a signed integer overflow with a scale exceeding 777."));
 		}
 #endif
 
@@ -503,7 +504,7 @@ public:
 		case DSDGenMode::SEQUENTIAL:
 			return GenerateSequential();
 		default:
-			throw InternalException("Unexpected TPC-DS dsdgen mode");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected TPC-DS dsdgen mode"));
 		}
 	}
 
@@ -547,7 +548,7 @@ private:
 			}
 
 			if (builder_func((void *)&append_info, current_row)) {
-				throw InternalException("Table generation failed");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Table generation failed"));
 			}
 			row_stop(table_id);
 
@@ -738,7 +739,8 @@ private:
 		while (FlushNextFinishedAppender()) {
 		}
 		if (!finished_appenders.empty()) {
-			throw InternalException("Failed to flush TPC-DS dsdgen appenders in deterministic order");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to flush TPC-DS dsdgen appenders in deterministic order"));
 		}
 	}
 
@@ -805,7 +807,7 @@ uint32_t DSDGenWrapper::QueriesCount() {
 
 std::string DSDGenWrapper::GetQuery(int query) {
 	if (query <= 0 || query > TPCDS_QUERIES_COUNT) {
-		throw SyntaxException("Out of range TPC-DS query number %d", query);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Out of range TPC-DS query number ", query));
 	}
 	return TPCDS_QUERIES[query - 1];
 }
@@ -845,7 +847,8 @@ static std::string ScaleQ9Thresholds(const std::string &query, double sf) {
 
 std::string DSDGenWrapper::GetQuery(int query, double sf) {
 	if (Value::IsNan(sf) || sf <= 0 || sf > DSDGEN_MAX_SCALE_FACTOR) {
-		throw InvalidInputException("TPC-DS queries require a scale factor between 0 and %d", DSDGEN_MAX_SCALE_FACTOR);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("TPC-DS queries require a scale factor between 0 and ", DSDGEN_MAX_SCALE_FACTOR));
 	}
 	auto result = GetQuery(query);
 	if (query != 9) {
@@ -856,7 +859,7 @@ std::string DSDGenWrapper::GetQuery(int query, double sf) {
 
 std::string DSDGenWrapper::GetAnswer(double sf, int query) {
 	if (query <= 0 || query > TPCDS_QUERIES_COUNT) {
-		throw SyntaxException("Out of range TPC-DS query number %d", query);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Out of range TPC-DS query number ", query));
 	}
 
 	if (sf == 0.01) {
@@ -864,7 +867,7 @@ std::string DSDGenWrapper::GetAnswer(double sf, int query) {
 	} else if (sf == 1) {
 		return TPCDS_ANSWERS_SF1[query - 1];
 	} else {
-		throw NotImplementedException("Don't have TPC-DS answers for SF %llf!", sf);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Don't have TPC-DS answers for SF ", sf, "!"));
 	}
 }
 

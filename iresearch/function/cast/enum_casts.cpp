@@ -39,7 +39,8 @@ static BoundCastInfo EnumEnumCastSwitch(BindCastInput &input, const LogicalType 
 	case PhysicalType::UINT32:
 		return EnumEnumCast<SRC_TYPE, uint32_t>;
 	default:
-		throw InternalException("ENUM can only have unsigned integers (except UINT64) as physical types");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ENUM can only have unsigned integers (except UINT64) as physical types"));
 	}
 }
 
@@ -126,7 +127,8 @@ BoundCastInfo DefaultCasts::EnumCastSwitch(BindCastInput &input, const LogicalTy
 		case PhysicalType::UINT32:
 			return EnumEnumCastSwitch<uint32_t>(input, source, target);
 		default:
-			throw InternalException("ENUM can only have unsigned integers (except UINT64) as physical types");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ENUM can only have unsigned integers (except UINT64) as physical types"));
 		}
 	}
 	if (target == LogicalType::VARCHAR) {
@@ -138,7 +140,8 @@ BoundCastInfo DefaultCasts::EnumCastSwitch(BindCastInput &input, const LogicalTy
 		case PhysicalType::UINT32:
 			return EnumToVarcharCast<uint32_t>;
 		default:
-			throw InternalException("ENUM can only have unsigned integers (except UINT64) as physical types");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("ENUM can only have unsigned integers (except UINT64) as physical types"));
 		}
 	}
 	// Otherwise, fall back to ANY cast

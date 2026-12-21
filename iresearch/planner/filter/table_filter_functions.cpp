@@ -9,7 +9,7 @@
 #include "iresearch/planner/filter/table_filter_functions.hpp"
 #include "iresearch/planner/filter/table_filter_function_helpers.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/filter/expression_filter.hpp"
@@ -19,7 +19,7 @@ namespace duckdb {
 
 // LCOV_EXCL_START
 std::unique_ptr<FunctionData> TableFilterFunctions::Bind(BindScalarFunctionInput &input) {
-	throw BinderException("Table filter functions are for internal use only!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Table filter functions are for internal use only!"));
 }
 
 bool TableFilterFunctions::IsTableFilterFunction(const Identifier &name) {
@@ -54,7 +54,7 @@ void GetThresholdAndVectorsToCheck(SelectivityOptionalFilterType type, float &se
 		n_vectors_to_check = PRF_CHECK_N;
 		return;
 	default:
-		throw NotImplementedException("GetThresholdAndVectorsToCheck");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetThresholdAndVectorsToCheck"));
 	}
 }
 
@@ -130,7 +130,9 @@ std::unique_ptr<FunctionData> TableFilterFunctionDeserialize(Deserializer &deser
 	if (function.GetName() == DynamicFilterScalarFun::NAME) {
 		return std::make_unique<DynamicFilterFunctionData>(nullptr);
 	}
-	throw InternalException("Unsupported table filter function %s during deserialization", function.GetName());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Unsupported table filter function ", SQLQuotedIdentifier::ToString(function.GetName()),
+	                        " during deserialization"));
 }
 
 } // namespace duckdb

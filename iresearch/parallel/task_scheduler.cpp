@@ -922,13 +922,15 @@ idx_t TaskScheduler::GetTaskCountForProducer(ProducerToken &token) const {
 
 void TaskScheduler::SetThreads(idx_t total_threads, idx_t external_threads) {
 	if (total_threads == 0) {
-		throw SyntaxException("Number of threads must be positive!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Number of threads must be positive!"));
 	}
 	if (total_threads < external_threads) {
-		throw SyntaxException("Number of threads can't be smaller than number of external threads!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Number of threads can't be smaller than number of external threads!"));
 	}
 	if (total_threads > MAX_WORKERS) {
-		throw InvalidInputException("Number of threads can't be larger than %d!", MAX_WORKERS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Number of threads can't be larger than ", MAX_WORKERS, "!"));
 	}
 	pool->SetThreads(total_threads - external_threads);
 }

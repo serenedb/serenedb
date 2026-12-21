@@ -93,14 +93,16 @@ static std::unique_ptr<FunctionData> PragmaStorageInfoBind(ClientContext &contex
 	auto include_entry = input.named_parameters.find("include_segment_info");
 	if (include_entry != input.named_parameters.end()) {
 		if (include_entry->second.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for include_segment_info");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("Cannot use NULL as argument for include_segment_info"));
 		}
 		options.include_segment_info = include_entry->second.GetValue<bool>();
 	}
 	auto loaded_only_entry = input.named_parameters.find("loaded_segments_only");
 	if (loaded_only_entry != input.named_parameters.end()) {
 		if (loaded_only_entry->second.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for loaded_segments_only");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("Cannot use NULL as argument for loaded_segments_only"));
 		}
 		options.loaded_segments_only = loaded_only_entry->second.GetValue<bool>();
 	}

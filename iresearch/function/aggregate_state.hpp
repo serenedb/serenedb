@@ -143,7 +143,7 @@ struct AggregateFinalizeData {
 			ConstantVector::SetNull(result, count_t(result_count));
 			break;
 		default:
-			throw InternalException("Invalid result vector type for aggregate");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid result vector type for aggregate"));
 		}
 	}
 

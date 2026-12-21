@@ -26,7 +26,7 @@ static idx_t EvictionQueueTypeIdx(const BlockMemory &memory) {
 	case FileBufferType::TINY_BUFFER:
 		return 3; // Evict tiny buffers last (last resort)
 	default:
-		throw InternalException("Unknown FileBufferType in EvictionQueueTypeIdx");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown FileBufferType in EvictionQueueTypeIdx"));
 	}
 }
 
@@ -41,7 +41,8 @@ static std::vector<FileBufferType> EvictionQueueTypeIdxToFileBufferTypes(const i
 	case 3:
 		return {FileBufferType::TINY_BUFFER};
 	default:
-		throw InternalException("Unknown queue type index in EvictionQueueTypeIdxToFileBufferTypes");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unknown queue type index in EvictionQueueTypeIdxToFileBufferTypes"));
 	}
 }
 

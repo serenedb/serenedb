@@ -65,8 +65,9 @@ std::unique_ptr<UpdateSetInfo> PEGTransformerFactory::TransformUpdateSetTuple(PE
 	if (is_row_assignment) {
 		auto &func_expr = expression->Cast<FunctionExpression>();
 		if (func_expr.GetArguments().size() != result->columns.size()) {
-			throw ParserException("Could not perform assignment, expected %d values, got %d", result->columns.size(),
-			                      func_expr.GetArguments().size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Could not perform assignment, expected ", result->columns.size(), " values, got ",
+			                        func_expr.GetArguments().size()));
 		}
 		for (auto &arg : func_expr.GetArgumentsMutable()) {
 			result->expressions.push_back(std::move(arg.GetExpressionMutable()));
@@ -100,7 +101,8 @@ PEGTransformerFactory::TransformUpdateSetElement(PEGTransformer &transformer, co
 std::string PEGTransformerFactory::TransformUpdateSetColumnTarget(PEGTransformer &transformer, const Identifier &column_name,
                                                              const std::optional<std::vector<Identifier>> &dot_identifier) {
 	if (dot_identifier) {
-		throw ParserException("Qualified column names in UPDATE .. SET not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Qualified column names in UPDATE .. SET not supported"));
 	}
 	return column_name.GetIdentifierName();
 }

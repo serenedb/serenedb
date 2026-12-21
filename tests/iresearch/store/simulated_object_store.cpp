@@ -27,7 +27,6 @@
 #include <fast_float/fast_float.h>
 
 #include <algorithm>
-#include <cerrno>
 #include <cstring>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
@@ -161,10 +160,11 @@ std::shared_ptr<const SimulatedObjectStore::Object> SimulatedObjectStore::Fetch(
                               std::string{path});
   }
   if (version != 0 && object->version != version) {
-    throw duckdb::IOException(
-      "GET \"%s\": the object changed after it was opened (version %llu, "
-      "expected %llu)",
-      std::string{path}, object->version, version);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+      ERR_MSG("GET \"", path,
+              "\": the object changed after it was opened (version ",
+              object->version, ", expected ", version, ")"));
   }
   return object;
 }
@@ -180,8 +180,9 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
   const auto& path = file.path;
   if (flags.OpenForWriting()) {
     if (flags.OpenForReading()) {
-      throw duckdb::NotImplementedException(
-        "objects under %s are written or read, not both", kPrefix);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("objects under ", kPrefix, " are written or read, not both"));
     }
     auto handle =
       std::make_unique<ObjectHandle>(*this, path, flags, nullptr, 0, false);
@@ -198,8 +199,9 @@ std::unique_ptr<duckdb::FileHandle> SimulatedObjectStore::OpenFileExtended(
       const auto [end, ec] =
         fast_float::from_chars(etag.data(), etag.data() + etag.size(), version);
       if (ec != std::errc{} || end != etag.data() + etag.size()) {
-        throw duckdb::IOException("\"%s\" is not a version of \"%s\"", etag,
-                                  path);
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+          ERR_MSG("\"", etag, "\" is not a version of \"", path, "\""));
       }
       auto handle = std::make_unique<ObjectHandle>(*this, path, flags, nullptr,
                                                    known_size, false);
@@ -244,16 +246,17 @@ void SimulatedObjectStore::Read(duckdb::FileHandle& handle_p, void* buffer,
                                 int64_t nr_bytes, duckdb::idx_t location) {
   auto& handle = handle_p.Cast<ObjectHandle>();
   if (handle.writing) {
-    throw duckdb::NotImplementedException("\"%s\" is open for writing",
-                                          handle.path);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("\"", handle.path, "\" is open for writing"));
   }
   const auto bytes = duckdb::NumericCast<duckdb::idx_t>(nr_bytes);
   const auto object =
     handle.downloaded ? handle.object : Fetch(handle.path, handle.version);
   if (location + bytes > object->bytes.size()) {
-    throw duckdb::IOException(
-      "Could not read %llu bytes at %llu from \"%s\": it has %llu bytes", bytes,
-      location, handle.path, object->bytes.size());
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_DATA_CORRUPTED),
+      ERR_MSG("Could not read ", bytes, " bytes at ", location, " from \"",
+              handle.path, "\": it has ", object->bytes.size(), " bytes"));
   }
   std::memcpy(buffer, object->bytes.data() + location, bytes);
   if (!handle.downloaded) {
@@ -281,10 +284,11 @@ void SimulatedObjectStore::Write(duckdb::FileHandle& handle_p, void* buffer,
                                  int64_t nr_bytes, duckdb::idx_t location) {
   auto& handle = handle_p.Cast<ObjectHandle>();
   if (!handle.writing || location != handle.pending.size()) {
-    throw duckdb::NotImplementedException(
-      "objects under %s are written once from start to end; \"%s\" has %llu "
-      "bytes, not %llu",
-      kPrefix, handle.path, handle.pending.size(), location);
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("objects under ", kPrefix,
+              " are written once from start to end; \"", handle.path, "\" has ",
+              handle.pending.size(), " bytes, not ", location));
   }
   handle.pending.append(static_cast<const char*>(buffer),
                         duckdb::NumericCast<size_t>(nr_bytes));
@@ -431,8 +435,9 @@ void SimulatedObjectStore::RemoveFiles(
   for (size_t begin = 0; begin < filenames.size(); begin += kDeleteBatch) {
     Request(_remove);
     SDB_IF_FAILURE("object_store_delete_fails") {
-      throw duckdb::IOException("simulated DELETE failure for \"%s\"",
-                                filenames[begin]);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("simulated DELETE failure for \"", filenames[begin], "\""));
     }
     const auto end = std::min(filenames.size(), begin + kDeleteBatch);
     absl::MutexLock lock{&_mutex};
@@ -483,7 +488,8 @@ bool SimulatedObjectStore::TryRemoveFile(
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   Request(_remove);
   SDB_IF_FAILURE("object_store_delete_fails") {
-    throw duckdb::IOException("simulated DELETE failure for \"%s\"", filename);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                    ERR_MSG("simulated DELETE failure for \"", filename, "\""));
   }
   absl::MutexLock lock{&_mutex};
   return _objects.erase(filename) != 0;

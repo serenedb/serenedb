@@ -19,7 +19,6 @@
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 #include "iresearch/common/enums/sql_compatibility.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
 #include <optional>
@@ -406,7 +405,9 @@ public:
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.GetIdentifierName(), T::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG(name.GetIdentifierName(), " is not an ", T::Name),
+			                CURSOR_POS(error_context.query_location));
 		}
 		return &entry->template Cast<T>();
 	}
@@ -440,7 +441,9 @@ public:
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.GetIdentifierName(), T::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG(name.GetIdentifierName(), " is not an ", T::Name),
+			                CURSOR_POS(error_context.query_location));
 		}
 		return &entry->template Cast<T>();
 	}
@@ -582,7 +585,9 @@ public:
 			return nullptr;
 		}
 		if (entry->type != T::Type) {
-			throw CatalogException(error_context, "%s is not an %s", name.Name().GetIdentifierName(), T::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG(name.Name().GetIdentifierName(), " is not an ", T::Name),
+			                CURSOR_POS(error_context.query_location));
 		}
 		return &entry->template Cast<T>();
 	}

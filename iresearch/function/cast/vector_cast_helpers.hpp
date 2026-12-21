@@ -268,7 +268,7 @@ struct VectorCastHelpers {
 		case PhysicalType::INT128:
 			return NumericToDecimalCast<T, hugeint_t>(source, result, count, parameters, width, scale);
 		default:
-			throw InternalException("Unimplemented internal type for decimal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented internal type for decimal"));
 		}
 	}
 

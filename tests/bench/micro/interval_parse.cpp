@@ -24,6 +24,7 @@
 #include <string_view>
 
 #include "iresearch/common/types/interval.hpp"
+#include "iresearch/function/cast/default_casts.hpp"
 
 namespace {
 

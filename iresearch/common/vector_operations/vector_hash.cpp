@@ -32,7 +32,7 @@ struct HashOp {
 struct CachedHashOp {
 	template <class T>
 	static hash_t Operation(T) {
-		throw InternalException("CachedHashOp::Operation called on non-hash input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CachedHashOp::Operation called on non-hash input"));
 	}
 };
 

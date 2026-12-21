@@ -300,7 +300,9 @@ int Utf8Proc::CodepointLength(int cp) {
 		return 2;
 	}
 	 if (0xd800 <= cp && cp <= 0xdfff) {
-	 	throw InternalException("invalid code point detected in Utf8Proc::CodepointLength (0xd800 to 0xdfff), likely due to invalid UTF-8");
+	 	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	 	                ERR_MSG("invalid code point detected in Utf8Proc::CodepointLength (0xd800 to 0xdfff), likely "
+	 	                        "due to invalid UTF-8"));
 	}
 	 if (cp <= 0xFFFF) {
 		return 3;
@@ -308,7 +310,8 @@ int Utf8Proc::CodepointLength(int cp) {
 	 if (cp <= 0x10FFFF) {
 		return 4;
 	}
-	throw InternalException("invalid code point detected in Utf8Proc::CodepointLength, likely due to invalid UTF-8");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("invalid code point detected in Utf8Proc::CodepointLength, likely due to invalid UTF-8"));
 }
 
 int32_t Utf8Proc::UTF8ToCodepoint(const char *u_input, int &sz, const size_t length) {
@@ -329,10 +332,12 @@ int32_t Utf8Proc::UTF8ToCodepoint(const char *u_input, int &sz, const size_t len
 	} else if (u0 >= 192 && u0 <= 223) {
 		needed = 2;
 	} else {
-		throw InvalidInputException("invalid lead byte detected in Utf8Proc::UTF8ToCodepoint, likely due to invalid UTF-8");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("invalid lead byte detected in Utf8Proc::UTF8ToCodepoint, likely due to invalid UTF-8"));
 	}
 	if (length < needed) {
-		throw InvalidInputException("truncated UTF-8 sequence detected in Utf8Proc::UTF8ToCodepoint");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("truncated UTF-8 sequence detected in Utf8Proc::UTF8ToCodepoint"));
 	}
 	unsigned char u1 = u[1];
 	if (needed == 2) {
@@ -340,7 +345,9 @@ int32_t Utf8Proc::UTF8ToCodepoint(const char *u_input, int &sz, const size_t len
 		return (u0 - 192) * 64 + (u1 - 128);
 	}
 	if (u0 == 0xed && (u1 & 0xa0) == 0xa0) {
-		throw InvalidInputException("invalid code point detected in Utf8Proc::UTF8ToCodepoint (0xd800 to 0xdfff), likely due to invalid UTF-8");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("invalid code point detected in Utf8Proc::UTF8ToCodepoint (0xd800 to 0xdfff), likely due "
+		                        "to invalid UTF-8"));
 	}
 	unsigned char u2 = u[2];
 	if (needed == 3) {
@@ -427,7 +434,8 @@ bool Utf8Proc::FindNextLegalUTF8(std::string &str) {
 			}
 		}
 		if (last_codepoint_start == 0) {
-			throw InvalidInputException("Invalid UTF8 found in string \"%s\"", str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+			                ERR_MSG("Invalid UTF8 found in string \"", str, "\""));
 		}
 		last_codepoint_start--;
 		// Surrogates (U+D800–U+DFFF, encoded as ED A0 80–ED BF BF) cannot be decoded

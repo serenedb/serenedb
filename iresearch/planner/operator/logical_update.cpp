@@ -139,7 +139,8 @@ void LogicalUpdate::RewriteInPlaceUpdates(LogicalOperator &update_op) {
 
 	// We should have found the GET operator by now, if not, this is an error in the plan.
 	if (!is_done || !get_op) {
-		throw InternalException("Could not find the expected GET operator in the LogicalUpdate operator children");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Could not find the expected GET operator in the LogicalUpdate operator children"));
 	}
 
 	auto &get = get_op->get()->Cast<LogicalGet>();

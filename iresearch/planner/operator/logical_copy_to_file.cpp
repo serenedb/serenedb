@@ -101,7 +101,8 @@ std::unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &de
 
 	auto &func_catalog_entry = Catalog::GetBuiltinEntry<CopyFunctionCatalogEntry>(context, Identifier(name));
 	if (func_catalog_entry.type != CatalogType::COPY_FUNCTION_ENTRY) {
-		throw InternalException("DeserializeFunction - cant find catalog entry for function %s", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("DeserializeFunction - cant find catalog entry for function ", name));
 	}
 	auto &function_entry = func_catalog_entry.Cast<CopyFunctionCatalogEntry>();
 	auto function = function_entry.function;
@@ -141,7 +142,9 @@ std::unique_ptr<LogicalOperator> LogicalCopyToFile::Deserialize(Deserializer &de
 	if (!has_serialize) {
 		// If not serialized, re-bind with the copy info
 		if (!function.copy_to_bind) {
-			throw InternalException("Copy function %s has neither bind nor (de)serialize", function.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Copy function ", SQLQuotedIdentifier::ToString(function.name),
+			                        " has neither bind nor (de)serialize"));
 		}
 
 		CopyFunctionBindInput function_bind_input(*copy_info, function.function_info);

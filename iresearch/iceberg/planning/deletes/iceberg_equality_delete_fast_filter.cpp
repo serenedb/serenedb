@@ -107,8 +107,9 @@ IcebergEqualityDeleteFastFilter::BuildResult IcebergEqualityDeleteFastFilterCach
 			continue;
 		}
 		if (file.equality_values.ColumnCount() != file.equality_ids.size()) {
-			throw InvalidConfigurationException("Equality delete file '%s' contains an unexpected number of columns",
-			                                    file.file_path);
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			    ERR_MSG("Equality delete file '", file.file_path, "' contains an unexpected number of columns"));
 		}
 
 		std::vector<EqualityDeleteField> fields;

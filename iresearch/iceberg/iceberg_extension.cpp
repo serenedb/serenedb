@@ -4,7 +4,6 @@
 #include "iresearch/logging/log_manager.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/error_data.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/function/cast/default_casts.hpp"
@@ -41,14 +40,15 @@ Value IcebergDefaultFormatVersionSetting::GetDefault() {
 
 void IcebergDefaultFormatVersionSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull()) {
-		throw InvalidConfigurationException("'%s' must be 2 or 3, got NULL", Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'", Name, "' must be 2 or 3, got NULL"));
 	}
 	auto version = parameter.GetValue<uint64_t>();
 	if (version == 1) {
-		throw NotImplementedException("Writing Iceberg tables with format-version 1 is not supported, use 2 or 3");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Writing Iceberg tables with format-version 1 is not supported, use 2 or 3"));
 	}
 	if (version < 2 || version > 3) {
-		throw InvalidConfigurationException("'%s' must be 2 or 3, got %llu", Name, version);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'", Name, "' must be 2 or 3, got ", version));
 	}
 }
 
@@ -58,7 +58,8 @@ Value IcebergMetadataLogClockSkewMsSetting::GetDefault() {
 
 void IcebergMetadataLogClockSkewMsSetting::OnSet(SettingCallbackInfo &info, Value &parameter) {
 	if (parameter.IsNull() || parameter.GetValue<int64_t>() < 0) {
-		throw InvalidConfigurationException("'%s' must be a non-negative number of milliseconds", Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'", Name, "' must be a non-negative number of milliseconds"));
 	}
 }
 
@@ -70,7 +71,8 @@ void IcebergUnsafeStructNullDefaultInterpSetting::OnSet(SettingCallbackInfo &inf
 	}
 	auto interpretation = parameter.GetValue<std::string>();
 	if (interpretation != "{}") {
-		throw InvalidConfigurationException("'%s' must be NULL or '{}', got '%s'", Name, interpretation);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'", Name, "' must be NULL or '{}', got '", interpretation, "'"));
 	}
 	value = true;
 }

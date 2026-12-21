@@ -209,24 +209,27 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileBind(ClientContext &contex
 		                                                         return_types, names, file_list, false);
 	} else {
 		if (!options.columns_set) {
-			throw BinderException("read_csv requires columns to be specified through the 'columns' option. Use "
-			                      "read_csv_auto or set read_csv(..., AUTO_DETECT=TRUE) to automatically guess "
-			                      "columns.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_csv requires columns to be specified through the 'columns' option. Use "
+			                        "read_csv_auto or set read_csv(..., AUTO_DETECT=TRUE) to automatically guess "
+			                        "columns."));
 		}
 		names = options.name_list;
 		return_types = options.sql_type_list;
 	}
 	if (return_types.size() != names.size()) {
-		throw BinderException("read_csv: mismatch between the number of column names (%d) and column types (%d)",
-		                      names.size(), return_types.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("read_csv: mismatch between the number of column names (", names.size(),
+		                        ") and column types (", return_types.size(), ")"));
 	}
 	options.dialect_options.num_cols = names.size();
 	if (options.escape_sequences) {
 		auto &dialect = options.dialect_options.state_machine_options;
 		if (dialect.quote.GetValue() != '\0' || dialect.escape.GetValue() != '\\' ||
 		    dialect.delimiter.GetValue().size() != 1 || options.null_str.size() > 1) {
-			throw BinderException("read_csv: escape_sequences reads PostgreSQL text and needs quote := '', "
-			                      "escape := '\\', a single-byte delimiter and at most one nullstr");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("read_csv: escape_sequences reads PostgreSQL text and needs quote := '', "
+			                        "escape := '\\', a single-byte delimiter and at most one nullstr"));
 		}
 	}
 
@@ -256,7 +259,7 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 		if (!options.sql_types_per_column.empty()) {
 			const auto exception = CSVError::ColumnTypesError(options.sql_types_per_column, names);
 			if (!exception.error_message.empty()) {
-				throw BinderException(exception.error_message);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(exception.error_message));
 			}
 			for (idx_t i = 0; i < names.size(); i++) {
 				auto entry = options.sql_types_per_column.find(names[i]);
@@ -307,8 +310,9 @@ static std::unique_ptr<FunctionData> ReadSingleCSVFileCombineSchema(ClientContex
 		return nullptr;
 	}
 	if (best_schema.Empty()) {
-		throw InvalidInputException("No columns found in CSV files. Provide the columns option or ensure at least one "
-		                            "file contains a header or data row.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("No columns found in CSV files. Provide the columns option or ensure at least one file "
+		                        "contains a header or data row."));
 	}
 	best_schema.ReplaceNullWithVarchar();
 	names = StringsToIdentifiers(best_schema.GetNames());

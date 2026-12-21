@@ -24,8 +24,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
 		node.columns = StringsToIdentifiers(*insert_column_list);
 	}
 	if (!node.columns.empty() && insert_values.default_values) {
-		throw ParserException(
-		    "You can not provide both a column list and DEFAULT VALUES, please remove one of the two");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("You can not provide both a column list and DEFAULT VALUES, please remove one of the two"));
 	}
 	if (insert_values.default_values) {
 		node.default_values = true;
@@ -37,8 +37,9 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformInsertStatement(
 	if (on_conflict_clause) {
 		if (action != OnConflictAction::THROW) {
 			// OR REPLACE | OR IGNORE are shorthands for the ON CONFLICT clause
-			throw ParserException("You can not provide both OR REPLACE|IGNORE and an ON CONFLICT clause, please remove "
-			                      "the first if you want to have more granular control");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("You can not provide both OR REPLACE|IGNORE and an ON CONFLICT clause, please remove "
+			                        "the first if you want to have more granular control"));
 		}
 		node.on_conflict_info = std::move(*on_conflict_clause);
 		node.table_ref = std::move(insert_target);
@@ -110,7 +111,8 @@ PEGTransformerFactory::TransformOnConflictExpressionTarget(PEGTransformer &trans
 
 OnConflictExpressionTarget PEGTransformerFactory::TransformOnConflictIndexTarget(PEGTransformer &transformer,
                                                                                  const Identifier &constraint_name) {
-	throw NotImplementedException("ON CONSTRAINT conflict target is not supported yet");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("ON CONSTRAINT conflict target is not supported yet"));
 }
 
 std::unique_ptr<OnConflictInfo>

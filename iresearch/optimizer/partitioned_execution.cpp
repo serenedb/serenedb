@@ -99,7 +99,7 @@ PartitionedExecutionHandleColumnRemoval(const LogicalOperatorType type, std::vec
 		columns.erase(it, columns.end()); // Have to remove from the first non-colref onward
 		return columns.end();
 	default:
-		throw NotImplementedException("PartitionedExecutionHandleColumnRemoval for %s", magic_enum::enum_name(type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PartitionedExecutionHandleColumnRemoval for ", magic_enum::enum_name(type)));
 	}
 }
 
@@ -188,8 +188,7 @@ static bool PartitionedExecutionMinMaxEqual(const BaseStatistics &stats) {
 	case StatisticsType::STRING_STATS:
 		return StringStats::Min(stats) == StringStats::Max(stats);
 	default:
-		throw NotImplementedException("PartitionedExecutionMinMaxEqual for %s",
-		                              magic_enum::enum_name(stats.GetStatsType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PartitionedExecutionMinMaxEqual for ", magic_enum::enum_name(stats.GetStatsType())));
 	}
 }
 
@@ -242,8 +241,7 @@ static void PartitionedExecutionAddStatsNodes(const BaseStatistics &stats, const
 		max = StringStats::Max(stats);
 		break;
 	default:
-		throw NotImplementedException("PartitionedExecutionAddStatsNodes for %s",
-		                              magic_enum::enum_name(stats.GetStatsType()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PartitionedExecutionAddStatsNodes for ", magic_enum::enum_name(stats.GetStatsType())));
 	}
 
 	stats_nodes.emplace_back(std::move(min), NumericCast<int64_t>(count));
@@ -451,7 +449,7 @@ void PartitionedExecutionSplitPipeline(Optimizer &optimizer, std::unique_ptr<Log
 		// Do this again for the copied plan so we can get the new column bindings
 		std::vector<PartitionedExecutionColumn> copy_columns;
 		if (!PartitionedExecutionGetColumns(*copy, copy_columns) || copy_columns.empty()) {
-			throw InternalException("PartitionedExecutionSplitPipeline failed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PartitionedExecutionSplitPipeline failed"));
 		}
 
 		// Create filter operator

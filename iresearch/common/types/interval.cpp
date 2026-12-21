@@ -13,6 +13,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/limits.hpp"
+#include "iresearch/function/cast/default_casts.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -535,17 +536,21 @@ std::string Interval::ToString(const interval_t &interval) {
 int64_t Interval::GetMilli(const interval_t &val) {
 	int64_t milli_month, milli_day, milli;
 	if (!TryMultiplyOperator::Operation((int64_t)val.months, Interval::MICROS_PER_MONTH / 1000, milli_month)) {
-		throw ConversionException("Could not convert Interval to Milliseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Interval to Milliseconds"));
 	}
 	if (!TryMultiplyOperator::Operation((int64_t)val.days, Interval::MICROS_PER_DAY / 1000, milli_day)) {
-		throw ConversionException("Could not convert Interval to Milliseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Interval to Milliseconds"));
 	}
 	milli = val.micros / 1000;
 	if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(milli, milli_month, milli)) {
-		throw ConversionException("Could not convert Interval to Milliseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Interval to Milliseconds"));
 	}
 	if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(milli, milli_day, milli)) {
-		throw ConversionException("Could not convert Interval to Milliseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Interval to Milliseconds"));
 	}
 	return milli;
 }
@@ -573,16 +578,20 @@ int64_t Interval::GetMicro(const interval_t &val) {
 	int64_t micro_month, micro_day, micro_total;
 	micro_total = val.micros;
 	if (!TryMultiplyOperator::Operation((int64_t)val.months, MICROS_PER_MONTH, micro_month)) {
-		throw ConversionException("Could not convert Month to Microseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Month to Microseconds"));
 	}
 	if (!TryMultiplyOperator::Operation((int64_t)val.days, MICROS_PER_DAY, micro_day)) {
-		throw ConversionException("Could not convert Day to Microseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Day to Microseconds"));
 	}
 	if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(micro_total, micro_month, micro_total)) {
-		throw ConversionException("Could not convert Interval to Microseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Interval to Microseconds"));
 	}
 	if (!TryAddOperator::Operation<int64_t, int64_t, int64_t>(micro_total, micro_day, micro_total)) {
-		throw ConversionException("Could not convert Interval to Microseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Interval to Microseconds"));
 	}
 
 	return micro_total;
@@ -592,7 +601,8 @@ int64_t Interval::GetNanoseconds(const interval_t &val) {
 	int64_t nano;
 	const auto micro_total = GetMicro(val);
 	if (!TryMultiplyOperator::Operation(micro_total, NANOS_PER_MICRO, nano)) {
-		throw ConversionException("Could not convert Interval to Nanoseconds");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Could not convert Interval to Nanoseconds"));
 	}
 
 	return nano;
@@ -680,25 +690,25 @@ interval_t Interval::GetAge(timestamp_t timestamp_1, timestamp_t timestamp_2) {
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowInfiniteDifference() {
-	throw InvalidInputException("Cannot subtract infinite timestamps");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Cannot subtract infinite timestamps"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowDifferenceRange() {
-	throw ConversionException("Timestamp difference is out of bounds");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Timestamp difference is out of bounds"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowMonthDayMillisRange() {
-	throw InvalidInputException("a duration is out of range");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("a duration is out of range"));
 }
 
 [[noreturn, gnu::noinline]] void Interval::ThrowInvertRange(interval_t interval) {
 	if (interval.days == NumericLimits<int32_t>::Minimum()) {
-		throw OutOfRangeException("Interval days value out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval days value out of range"));
 	}
 	if (interval.micros == NumericLimits<int64_t>::Minimum()) {
-		throw OutOfRangeException("Interval micros value out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval micros value out of range"));
 	}
-	throw OutOfRangeException("Interval months value out of range");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Interval months value out of range"));
 }
 
 date_t Interval::Add(date_t left, interval_t right) {
@@ -726,16 +736,16 @@ date_t Interval::Add(date_t left, interval_t right) {
 	}
 	if (right.days != 0) {
 		if (!TryAddOperator::Operation(result.days, right.days, result.days)) {
-			throw OutOfRangeException("Date out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 		}
 	}
 	if (right.micros != 0) {
 		if (!TryAddOperator::Operation(result.days, int32_t(right.micros / Interval::MICROS_PER_DAY), result.days)) {
-			throw OutOfRangeException("Date out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 		}
 	}
 	if (!result.IsFinite()) {
-		throw OutOfRangeException("Date out of range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Date out of range"));
 	}
 	return result;
 }

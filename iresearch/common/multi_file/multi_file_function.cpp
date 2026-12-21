@@ -1,6 +1,6 @@
 #include "iresearch/common/enums/role_capability.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
@@ -131,7 +131,8 @@ public:
 			interface.GetVirtualColumns(context, *result, virtual_columns);
 			auto entry = virtual_columns.find(MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER);
 			if (entry == virtual_columns.end()) {
-				throw BinderException("The file_row_number option is not supported by this reader");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("The file_row_number option is not supported by this reader"));
 			}
 			result->virtual_columns.insert(*entry);
 		}
@@ -215,7 +216,8 @@ public:
 			if (interface->ParseOption(kv.first, kv.second, file_options, *options)) {
 				continue;
 			}
-			throw NotImplementedException("Unimplemented option %s", kv.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unimplemented option ", SQLQuotedIdentifier::ToString(kv.first)));
 		}
 		return MultiFileBindInternal(context, std::move(multi_file_reader), std::move(file_list), return_types, names,
 		                             std::move(file_options), std::move(options), std::move(interface),
@@ -244,7 +246,8 @@ public:
 			if (interface->ParseCopyOption(option_name, option_values, *options)) {
 				continue;
 			}
-			throw NotImplementedException("Unsupported option for COPY FROM: %s", option_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Unsupported option for COPY FROM: ", SQLQuotedIdentifier::ToString(option_name)));
 		}
 		interface->FinalizeCopyBind(*options, expected_names, expected_types);
 
@@ -483,7 +486,8 @@ public:
 	                            MultiFileGlobalState &global_state, std::unique_lock<absl::Mutex> &parallel_lock,
 	                            idx_t &opened_index, optional_ptr<LocalTableFunctionState> local_state) {
 		if (!parallel_lock.owns_lock()) {
-			throw InternalException("parallel_lock is not held in TryOpenNextFile, this should not happen");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("parallel_lock is not held in TryOpenNextFile, this should not happen"));
 		}
 
 		const auto file_lookahead_limit = TaskScheduler::QueryThreads(context);
@@ -606,8 +610,9 @@ public:
 
 		if (!reader_data.extra_columns.empty()) {
 			if (!gstate.multi_file_reader_state || !gstate.multi_file_reader_state->supports_local_extra_columns) {
-				throw InternalException(
-				    "MultiFileReader added local extra columns without declaring support in its global state");
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				    ERR_MSG("MultiFileReader added local extra columns without declaring support in its global state"));
 			}
 		}
 		if (!projection_ids.empty()) {
@@ -617,23 +622,26 @@ public:
 			}
 			const auto expected_expression_count = gstate.scanned_types.size() + extra_columns.size();
 			if (reader_data.expressions.size() != expected_expression_count) {
-				throw InternalException(
-				    "MultiFileReader input schema contains %llu columns, but the reader produced %llu expressions",
-				    expected_expression_count, reader_data.expressions.size());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("MultiFileReader input schema contains ", expected_expression_count,
+				                        " columns, but the reader produced ", reader_data.expressions.size(),
+				                        " expressions"));
 			}
 			for (idx_t i = 0; i < gstate.scanned_types.size(); i++) {
 				if (reader_data.expressions[i]->GetReturnType() != gstate.scanned_types[i]) {
-					throw InternalException(
-					    "MultiFileReader input column %llu has type %s, but the reader expression has type %s", i,
-					    gstate.scanned_types[i], reader_data.expressions[i]->GetReturnType());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("MultiFileReader input column ", i, " has type ",
+					                        gstate.scanned_types[i].ToString(), ", but the reader expression has type ",
+					                        reader_data.expressions[i]->GetReturnType().ToString()));
 				}
 			}
 			for (idx_t i = 0; i < extra_columns.size(); i++) {
 				auto expression_idx = gstate.scanned_types.size() + i;
 				if (reader_data.expressions[expression_idx]->GetReturnType() != extra_columns[i]) {
-					throw InternalException(
-					    "MultiFileReader extra column %llu has type %s, but the reader expression has type %s", i,
-					    extra_columns[i], reader_data.expressions[expression_idx]->GetReturnType());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("MultiFileReader extra column ", i, " has type ", extra_columns[i].ToString(),
+					                        ", but the reader expression has type ",
+					                        reader_data.expressions[expression_idx]->GetReturnType().ToString()));
 				}
 			}
 		}
@@ -865,7 +873,8 @@ public:
 			                             : MultiFileFileState::SKIPPED;
 		}
 		if (!reader_data.reader) {
-			throw InternalException("A file of a scan that plans its partitions was released before planning");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("A file of a scan that plans its partitions was released before planning"));
 		}
 		if (!reader_data.reader->ListPartitions(context, result.partitions)) {
 			return;
@@ -919,9 +928,10 @@ public:
 			gstate.files_opened += file.opened;
 			if (!file.listed) {
 				if (PinsPartitions(bind_data)) {
-					throw InvalidInputException("The row groups of \"%s\" are no longer known - the files of the scan "
-					                            "changed after the query was planned",
-					                            gstate.readers[file_idx]->reader->GetFileName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+					                ERR_MSG("The row groups of \"", gstate.readers[file_idx]->reader->GetFileName(),
+					                        "\" are no longer known - the files of the scan changed after the query was "
+					                        "planned"));
 				}
 				// the partitions cannot be planned - every file is read in the regular way
 				for (auto &opened : gstate.readers) {
@@ -958,7 +968,8 @@ public:
 			auto &to_scan = *bind_data.partitions_to_scan;
 			for (auto partition : to_scan) {
 				if (partition >= partitions.size()) {
-					throw InvalidInputException("The files of the scan changed after the query was planned");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
+					                ERR_MSG("The files of the scan changed after the query was planned"));
 				}
 			}
 			irs::containers::NodeHashSet<idx_t> wanted(to_scan.begin(), to_scan.end());
@@ -1459,12 +1470,14 @@ public:
 			file_list.Scan(result->file_list_scan, file_name);
 			if (reader_data->union_data) {
 				if (file_name.path != reader_data->union_data->GetFileName()) {
-					throw InternalException("Mismatch in filename order and union reader order in multi file scan");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Mismatch in filename order and union reader order in multi file scan"));
 				}
 			} else {
 				D_ASSERT(reader_data->reader);
 				if (file_name.path != reader_data->reader->GetFileName()) {
-					throw InternalException("Mismatch in filename order and reader order in multi file scan");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Mismatch in filename order and reader order in multi file scan"));
 				}
 				auto init_result = InitializeReader(*reader_data, bind_data, input.column_indexes, input.filters,
 				                                    context, file_idx, *result);
@@ -1533,7 +1546,8 @@ public:
 				if (col_idx.IsVirtualColumn()) {
 					auto entry = bind_data.virtual_columns.find(column_id);
 					if (entry == bind_data.virtual_columns.end()) {
-						throw InternalException("MultiFileReader - virtual column definition not found");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+						                ERR_MSG("MultiFileReader - virtual column definition not found"));
 					}
 					result->scanned_types.emplace_back(entry->second.type);
 				} else {
@@ -1789,8 +1803,9 @@ public:
 			                                  : MultiFileDecodeResult::CONTINUE;
 		}
 		if (res.GetResultType() != AsyncResultType::FINISHED) {
-			throw InternalException("Unexpected result in MultiFileScan, must be FINISHED, is %s",
-			                        magic_enum::enum_name(res.GetResultType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unexpected result in MultiFileScan, must be FINISHED, is ",
+			                        magic_enum::enum_name(res.GetResultType())));
 		}
 		return MultiFileDecodeResult::JOB_FINISHED;
 	}
@@ -2245,8 +2260,9 @@ static std::unique_ptr<FunctionData> TableFunctionMultiFileBind(ClientContext &c
 	if (!input.table_function.function_info) {
 		// the wrapped function is reached through the function info, which a caller binding the function itself has
 		// to pass along
-		throw InvalidInputException("Multi-file table function %s was bound without its function info",
-		                            input.table_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Multi-file table function ", SQLQuotedIdentifier::ToString(input.table_function.GetName()),
+		                        " was bound without its function info"));
 	}
 	return MultiFileFunction::MultiFileBindInterface(context, input, return_types, names,
 	                                                 WrapAs(input.table_function.function_info));
@@ -2366,9 +2382,10 @@ TableFunction TableFunctionMultiFileWrapper::CreateFunction(TableFunction single
 	auto &wrapped_signature = single_file_function.GetSignature();
 	if (wrapped_signature.GetPositionalParameterCount() != 1 ||
 	    wrapped_signature.GetParameter(0).GetType() != LogicalType::VARCHAR) {
-		throw InternalException("Only table functions taking a single VARCHAR file path can be wrapped in a multi "
-		                        "file function, %s does not",
-		                        single_file_function.name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Only table functions taking a single VARCHAR file path can be wrapped in a multi "
+		                        "file function, ",
+		                        SQLQuotedIdentifier::ToString(single_file_function.name), " does not"));
 	}
 	if (settings.reader_type.empty()) {
 		settings.reader_type = name.GetIdentifierName();

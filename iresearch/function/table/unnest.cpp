@@ -47,12 +47,13 @@ struct UnnestLocalState : public LocalTableFunctionState {
 static std::unique_ptr<FunctionData> UnnestBind(ClientContext &context, TableFunctionBindInput &input,
                                            std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.input_table_types.empty()) {
-		throw BinderException("UNNEST requires at least one list or array as input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("UNNEST requires at least one list or array as input"));
 	}
 	for (idx_t i = 0; i < input.input_table_types.size(); i++) {
 		auto &input_type = input.input_table_types[i];
 		if (input_type.id() != LogicalTypeId::LIST && input_type.id() != LogicalTypeId::ARRAY) {
-			throw BinderException("UNNEST requires list or array arguments");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("UNNEST requires list or array arguments"));
 		}
 		if (input_type.id() == LogicalTypeId::LIST) {
 			return_types.push_back(ListType::GetChildType(input_type));

@@ -454,7 +454,8 @@ std::string_view PgWireSession::UserName() const {
 
 bool PgWireSession::SetupConnection() {
   SDB_IF_FAILURE("setup_connection_throw") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   if (lifecycle::IsStopping()) {
     WriteFatalResponse(
@@ -892,7 +893,8 @@ void PgWireSession::WriteCommandTag(const sdb::pg::CommandTag& tag,
 
 yaclib::Task<bool> PgWireSession::Authenticate() {
   SDB_IF_FAILURE("authenticate_throw") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
 
   const auto peer = this->Peer();
@@ -1583,7 +1585,8 @@ yaclib::Future<> PgWireSession::RunCopyInFeeder(irs::pg::CopyInBatches& batches,
         this->ExpectMessageEnd(this->_recv.TotalConsumed() + body);
       }
       SDB_IF_FAILURE("copy_feeder_throw") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
       while (body > 0) {
         while (!this->_recv.Readable()) {
@@ -2568,7 +2571,8 @@ yaclib::Task<bool> PgWireSession::Negotiate() {
   absl::Cleanup deadline_guard = [this] { this->ClearDeadline(); };
   try {
     SDB_IF_FAILURE("negotiate_throw") {
-      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("intentional debug error"));
     }
     if (_auth_timeout.count() > 0) {
       this->SetDeadline(Clock::now() + _auth_timeout);

@@ -8,7 +8,7 @@ AddSchemaUpdate::AddSchemaUpdate(std::shared_ptr<IcebergTableSchema> schema_p, o
     : IcebergTableUpdate(IcebergTableUpdateType::ADD_SCHEMA), last_column_id(last_column_id_p),
       schema(std::move(schema_p)) {
 	if (!schema) {
-		throw InternalException("(AddSchemaUpdate) Missing schema payload");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("(AddSchemaUpdate) Missing schema payload"));
 	}
 }
 

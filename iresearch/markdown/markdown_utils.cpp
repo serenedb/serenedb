@@ -813,7 +813,8 @@ std::string GenerateSectionId(std::string_view heading_text, SectionIdCounts &id
 
 void CheckContentMode(std::string_view content_mode) {
 	if (content_mode != "minimal" && content_mode != "full" && content_mode != "smart") {
-		throw InvalidInputException("content_mode must be 'minimal', 'full', or 'smart', got: %s", content_mode);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("content_mode must be 'minimal', 'full', or 'smart', got: ", content_mode));
 	}
 }
 
@@ -938,7 +939,7 @@ std::vector<MarkdownSection> ExtractSections(std::string_view markdown_str, int3
 	const CmarkArenaScope arena;
 	cmark_node *doc = ParseCmark(arena, content);
 	if (!doc) {
-		throw std::runtime_error("Failed to parse markdown document");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to parse markdown document"));
 	}
 
 	const std::vector<size_t> line_starts = include_content ? LineStarts(content) : std::vector<size_t>();
@@ -1152,7 +1153,8 @@ static constexpr int MAX_INLINE_DEPTH = 1000;
 // either way, and the form the source is usually written in.
 static std::string GetInlineText(cmark_node *node, int depth = 0) {
 	if (depth > MAX_INLINE_DEPTH) {
-		throw InvalidInputException("Markdown inline nesting exceeds maximum supported depth (%d)", MAX_INLINE_DEPTH);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Markdown inline nesting exceeds maximum supported depth (", MAX_INLINE_DEPTH, ")"));
 	}
 	std::string result;
 	cmark_node *child = cmark_node_first_child(node);
@@ -1406,7 +1408,8 @@ static bool SingleTextChild(cmark_node *container, std::string &text) {
 static void WalkInlines(cmark_node *container, int level, int32_t &order, std::vector<MarkdownBlock> &out,
                         int depth = 0) {
 	if (depth > MAX_INLINE_DEPTH) {
-		throw InvalidInputException("Markdown inline nesting exceeds maximum supported depth (%d)", MAX_INLINE_DEPTH);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Markdown inline nesting exceeds maximum supported depth (", MAX_INLINE_DEPTH, ")"));
 	}
 	for (cmark_node *c = cmark_node_first_child(container); c; c = cmark_node_next(c)) {
 		cmark_node_type t = cmark_node_get_type(c);
@@ -1557,7 +1560,8 @@ static void ReadCodeBlock(cmark_node *node, MarkdownBlock &block) {
 static void EmitListStructural(cmark_node *list_node, int level, int32_t &order, std::vector<MarkdownBlock> &out,
                                SectionIdCounts &id_counts, int depth) {
 	if (depth > MAX_LIST_NESTING) {
-		throw InvalidInputException("Markdown list nesting exceeds maximum supported depth (%d)", MAX_LIST_NESTING);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Markdown list nesting exceeds maximum supported depth (", MAX_LIST_NESTING, ")"));
 	}
 
 	const bool is_ordered = cmark_node_get_list_type(list_node) == CMARK_ORDERED_LIST;
@@ -1741,7 +1745,8 @@ static void EmitBlock(cmark_node *c, int level, int32_t &order, std::vector<Mark
 static void EmitBlockChildren(cmark_node *container, int level, int32_t &order, std::vector<MarkdownBlock> &out,
                               SectionIdCounts &id_counts, int depth, bool tight_runs) {
 	if (depth > MAX_LIST_NESTING) {
-		throw InvalidInputException("Markdown block nesting exceeds maximum supported depth (%d)", MAX_LIST_NESTING);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Markdown block nesting exceeds maximum supported depth (", MAX_LIST_NESTING, ")"));
 	}
 	for (cmark_node *c = cmark_node_first_child(container); c; c = cmark_node_next(c)) {
 		EmitBlock(c, level, order, out, id_counts, depth, tight_runs);

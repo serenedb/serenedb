@@ -4,8 +4,8 @@
 
 #include "iresearch/database_connector/pool/pooled_connection.hpp"
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/database_connector/pool/connection_pool.hpp"
-#include "iresearch/database_connector/pool/pool_exception.hpp"
 
 namespace dbconnector {
 namespace pool {
@@ -65,7 +65,8 @@ uint64_t PooledConnection<ConnectionT>::Id() {
 template <typename ConnectionT>
 ConnectionT &PooledConnection<ConnectionT>::GetConnection() {
 	if (!connection) {
-		throw PoolException("PooledConnection::GetConnection - no connection available");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PooledConnection::GetConnection - no connection available"));
 	}
 	return *connection;
 }
@@ -73,7 +74,8 @@ ConnectionT &PooledConnection<ConnectionT>::GetConnection() {
 template <typename ConnectionT>
 ConnectionT *PooledConnection<ConnectionT>::operator->() {
 	if (!connection) {
-		throw PoolException("PooledConnection::operator-> - no connection available");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PooledConnection::operator-> - no connection available"));
 	}
 	return connection.get();
 }
@@ -96,8 +98,8 @@ bool PooledConnection<ConnectionT>::OriginatesFrom(ConnectionPool<ConnectionT> *
 template <typename ConnectionT>
 void PooledConnection<ConnectionT>::PinBack() {
 	if (!pool) {
-		throw PoolException(absl::StrCat("Cannot pin the connection, ID: ", Id(),
-		                                 " back because it is does not belong to the pool"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Cannot pin the connection, ID: ", Id(), " back because it is does not belong to the pool"));
 	}
 	pool->PinConnection(std::move(*this));
 }

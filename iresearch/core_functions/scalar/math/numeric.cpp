@@ -67,7 +67,7 @@ static scalar_function_t GetScalarIntegerUnaryFunctionFixedReturn(const LogicalT
 	case LogicalTypeId::HUGEINT:
 		return &ScalarFunction::UnaryFunction<hugeint_t, TR, OP>;
 	default:
-		throw NotImplementedException("Unimplemented type for GetScalarIntegerUnaryFunctionFixedReturn");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for GetScalarIntegerUnaryFunctionFixedReturn"));
 	}
 }
 
@@ -80,7 +80,7 @@ namespace {
 struct NextAfterOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA base, TB exponent) {
-		throw NotImplementedException("Unimplemented type for NextAfter Function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for NextAfter Function"));
 	}
 
 	template <class TA, class TB, class TR>
@@ -169,7 +169,7 @@ static std::unique_ptr<BaseStatistics> PropagateAbsStats(ClientContext &context,
 	case PhysicalType::DOUBLE:
 		return PropagateAbsStats<double>(input);
 	default:
-		throw InternalException("abs statistics for an unsupported type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("abs statistics for an unsupported type"));
 	}
 }
 
@@ -533,7 +533,7 @@ ScalarFunctionSet CeilFun::GetFunctions() {
 			bind_func = BindGenericRoundFunctionDecimal<CeilDecimalOperator>;
 			break;
 		default:
-			throw InternalException("Unimplemented numeric type for function \"ceil\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented numeric type for function \"ceil\""));
 		}
 		ceil.AddFunction(NameXArgument(ScalarFunction({}, type, func, bind_func), type));
 	}
@@ -589,7 +589,7 @@ ScalarFunctionSet FloorFun::GetFunctions() {
 			bind_func = BindGenericRoundFunctionDecimal<FloorDecimalOperator>;
 			break;
 		default:
-			throw InternalException("Unimplemented numeric type for function \"floor\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented numeric type for function \"floor\""));
 		}
 		floor.AddFunction(NameXArgument(ScalarFunction({}, type, func, bind_func), type));
 	}
@@ -864,7 +864,7 @@ ScalarFunctionSet TruncFun::GetFunctions() {
 			trunc_prec_func = ScalarFunction::BinaryFunction<uhugeint_t, int32_t, uhugeint_t, TruncIntegerOperator>;
 			break;
 		default:
-			throw InternalException("Unimplemented numeric type for function \"trunc\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented numeric type for function \"trunc\""));
 		}
 		trunc.AddFunction(NameXArgument(ScalarFunction({}, type, trunc_func, bind_func), type));
 		trunc.AddFunction(NameXPrecisionArguments(ScalarFunction({}, type, trunc_prec_func, bind_prec_func), type));
@@ -1035,11 +1035,13 @@ struct RoundIntegerOperator {
 		}
 		hugeint_t rounded_value = 0;
 		if (!Hugeint::TryMultiply(rounded, power_of_ten, rounded_value)) {
-			throw OutOfRangeException("Overflow in %s of integer", ROUND_POLICY::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of integer"));
 		}
 		TR result;
 		if (!TryCast::Operation(rounded_value, result)) {
-			throw OutOfRangeException("Overflow in %s of integer", ROUND_POLICY::Name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of integer"));
 		}
 		return result;
 	}
@@ -1072,7 +1074,8 @@ struct DecimalRoundNegativePrecisionOperator {
 				if constexpr (std::is_same_v<T, hugeint_t>) {
 					if (rounded <= -Hugeint::POWERS_OF_TEN[Decimal::MAX_WIDTH_DECIMAL] ||
 					    rounded >= Hugeint::POWERS_OF_TEN[Decimal::MAX_WIDTH_DECIMAL]) {
-						throw OutOfRangeException("Overflow in %s of DECIMAL(38)", ROUND_POLICY::Name);
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+						                ERR_MSG("Overflow in ", ROUND_POLICY::Name, " of DECIMAL(38)"));
 					}
 				}
 			}
@@ -1146,7 +1149,7 @@ ScalarFunctionSet RoundFun::GetFunctions() {
 				// no round for integral numbers
 				continue;
 			}
-			throw InternalException("Unimplemented numeric type for function \"round\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented numeric type for function \"round\""));
 		}
 		auto round_function = NameXArgument(ScalarFunction({}, type, round_func, bind_func), type);
 		auto round_prec_function =
@@ -1210,7 +1213,8 @@ ScalarFunctionSet RoundEvenFun::GetFunctions() {
 				// no round for integral numbers
 				continue;
 			}
-			throw InternalException("Unimplemented numeric type for function \"round_even\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unimplemented numeric type for function \"round_even\""));
 		}
 		auto round_even_function =
 		    NameXPrecisionArguments(ScalarFunction({}, type, round_prec_func, bind_prec_func), type);
@@ -1241,9 +1245,9 @@ struct ExpOperator {
 		}
 		if (Value::IsFinite(left)) {
 			if (result == 0) {
-				throw OutOfRangeException("value out of range: underflow");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("value out of range: underflow"));
 			}
-			throw OutOfRangeException("value out of range: overflow");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("value out of range: overflow"));
 		}
 		return result;
 	}
@@ -1276,7 +1280,8 @@ struct PowOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA base, TB exponent) {
 		if (base == 0.0 && exponent < 0.0) {
-			throw OutOfRangeException("zero raised to a negative power is undefined");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
+			                ERR_MSG("zero raised to a negative power is undefined"));
 		}
 		auto result = std::pow(base, exponent);
 		if (result != 0.0 && Value::IsFinite(result)) {
@@ -1285,10 +1290,11 @@ struct PowOperator {
 		if (Value::IsFinite(base) && Value::IsFinite(exponent)) {
 			if (result == 0.0) {
 				if (base != 0.0) {
-					throw OutOfRangeException("value out of range: underflow");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+					                ERR_MSG("value out of range: underflow"));
 				}
 			} else if (!Value::IsNan(result)) {
-				throw OutOfRangeException("value out of range: overflow");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("value out of range: overflow"));
 			}
 		}
 		return result;
@@ -1376,7 +1382,8 @@ struct SqrtOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < 0) {
-			throw OutOfRangeException("cannot take square root of a negative number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_POWER_FUNCTION),
+			                ERR_MSG("cannot take square root of a negative number"));
 		}
 		return std::sqrt(input);
 	}
@@ -1430,10 +1437,11 @@ struct LnOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < 0) {
-			throw OutOfRangeException("cannot take logarithm of a negative number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
+			                ERR_MSG("cannot take logarithm of a negative number"));
 		}
 		if (input == 0) {
-			throw OutOfRangeException("cannot take logarithm of zero");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG), ERR_MSG("cannot take logarithm of zero"));
 		}
 		return std::log(input);
 	}
@@ -1465,10 +1473,11 @@ struct Log10Operator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < 0) {
-			throw OutOfRangeException("cannot take logarithm of a negative number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
+			                ERR_MSG("cannot take logarithm of a negative number"));
 		}
 		if (input == 0) {
-			throw OutOfRangeException("cannot take logarithm of zero");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG), ERR_MSG("cannot take logarithm of zero"));
 		}
 		return std::log10(input);
 	}
@@ -1502,7 +1511,7 @@ struct LogBaseOperator {
 	static inline TR Operation(TA b, TB x) {
 		auto divisor = Log10Operator::Operation<TA, TR>(b);
 		if (divisor == 0) {
-			throw OutOfRangeException("division by zero in based logarithm");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DIVISION_BY_ZERO), ERR_MSG("division by zero in based logarithm"));
 		}
 		return Log10Operator::Operation<TB, TR>(x) / divisor;
 	}
@@ -1542,10 +1551,11 @@ struct Log2Operator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < 0) {
-			throw OutOfRangeException("cannot take logarithm of a negative number");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG),
+			                ERR_MSG("cannot take logarithm of a negative number"));
 		}
 		if (input == 0) {
-			throw OutOfRangeException("cannot take logarithm of zero");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ARGUMENT_FOR_LOG), ERR_MSG("cannot take logarithm of zero"));
 		}
 		return std::log2(input);
 	}
@@ -1647,7 +1657,7 @@ static std::unique_ptr<BaseStatistics> PropagateIsNanStats(ClientContext &, Func
 		case LogicalTypeId::DOUBLE:
 			return Value::IsNan(NumericStats::GetMax<double>(child_stats));
 		default:
-			throw InternalException("Unsupported type for isnan statistics propagation");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for isnan statistics propagation"));
 		}
 	}();
 	if (max_is_nan) {
@@ -1792,7 +1802,8 @@ struct NoInfiniteDoubleWrapper {
 			if (Value::IsNan(input)) {
 				return input;
 			}
-			throw OutOfRangeException("input value %lf is out of range for numeric function", input);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("input value ", input, " is out of range for numeric function"));
 		}
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 	}
@@ -1866,7 +1877,7 @@ struct ASinOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < -1 || input > 1) {
-			throw InvalidInputException("ASIN is undefined outside [-1,1]");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("ASIN is undefined outside [-1,1]"));
 		}
 		return (double)std::asin(input);
 	}
@@ -1935,7 +1946,7 @@ struct ACos {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < -1 || input > 1) {
-			throw InvalidInputException("ACOS is undefined outside [-1,1]");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("ACOS is undefined outside [-1,1]"));
 		}
 		return (double)std::acos(input);
 	}
@@ -2061,7 +2072,7 @@ struct AtanhOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input < -1 || input > 1) {
-			throw InvalidInputException("ATANH is undefined outside [-1,1]");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("ATANH is undefined outside [-1,1]"));
 		}
 		if (input == 1) {
 			return INFINITY;
@@ -2101,10 +2112,13 @@ struct NoInfiniteNoZeroDoubleWrapper {
 			if (Value::IsNan(input)) {
 				return input;
 			}
-			throw OutOfRangeException("input value %lf is out of range for numeric function", input);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("input value ", input, " is out of range for numeric function"));
 		}
 		if (DUCKDB_UNLIKELY((double)input == 0.0 || (double)input == -0.0)) {
-			throw OutOfRangeException("input value %lf is out of range for numeric function cotangent", input);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("input value ", std::to_string(input),
+			                        " is out of range for numeric function cotangent"));
 		}
 		return OP::template Operation<INPUT_TYPE, RESULT_TYPE>(input);
 	}
@@ -2134,7 +2148,7 @@ struct GammaOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input == 0) {
-			throw OutOfRangeException("cannot take gamma of zero");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("cannot take gamma of zero"));
 		}
 		return std::tgamma(input);
 	}
@@ -2164,7 +2178,7 @@ struct LogGammaOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA input) {
 		if (input == 0) {
-			throw OutOfRangeException("cannot take log gamma of zero");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("cannot take log gamma of zero"));
 		}
 		return std::lgamma(input);
 	}
@@ -2194,12 +2208,13 @@ struct FactorialOperator {
 	template <class TA, class TR>
 	static inline TR Operation(TA left) {
 		if (left < 0) {
-			throw OutOfRangeException("factorial of a negative number is undefined");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("factorial of a negative number is undefined"));
 		}
 		TR ret = 1;
 		for (TA i = 2; i <= left; i++) {
 			if (!TryMultiplyOperator::Operation(ret, TR(i), ret)) {
-				throw OutOfRangeException("Value out of range");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Value out of range"));
 			}
 		}
 		return ret;
@@ -2315,7 +2330,7 @@ struct LeastCommonMultipleOperator {
 		}
 		TR result;
 		if (!TryMultiplyOperator::Operation<TA, TB, TR>(left, right / GreatestCommonDivisor(left, right), result)) {
-			throw OutOfRangeException("lcm value is out of range");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("lcm value is out of range"));
 		}
 		return TryAbsOperator::Operation<TR, TR>(result);
 	}
@@ -2347,7 +2362,7 @@ struct BinomOperator {
 	template <class TA, class TB, class TR>
 	static inline TR Operation(TA left, TB right) {
 		if (left < 0 || right < 0) {
-			throw OutOfRangeException("binom with negative input is undefined");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("binom with negative input is undefined"));
 		}
 		if (left < right) {
 			return 0;
@@ -2371,7 +2386,7 @@ struct BinomOperator {
 			D_ASSERT(denominator == 1);
 
 			if (!TryMultiplyOperator::Operation(ret, numerator, ret)) {
-				throw OutOfRangeException("Value out of range");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("Value out of range"));
 			}
 		}
 		return ret;

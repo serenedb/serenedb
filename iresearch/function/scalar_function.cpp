@@ -1,6 +1,8 @@
 #include "iresearch/function/scalar_function.hpp"
 #include "iresearch/catalog/permissions.hpp"
+#include "iresearch/common/enums/debug_verification_mode.hpp"
 #include "iresearch/function/function_binder.hpp"
+#include "iresearch/main/config.hpp"
 #include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -30,9 +32,11 @@ void ThrowNonFallibleFunctionError(const Identifier &name, std::exception &ex) {
 	if (!Exception::IsExecutionError(error.Type())) {
 		throw;
 	}
-	throw InternalException("Scalar function %s threw an execution error, but the function is not marked as "
-	                        "fallible - the function must call SetFallible(). Error: %s",
-	                        name, error.RawMessage());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Scalar function ", SQLQuotedIdentifier::ToString(name),
+	                        " threw an execution error, but the function is not marked as "
+	                        "fallible - the function must call SetFallible(). Error: ",
+	                        error.RawMessage()));
 }
 
 bool ScalarFunctionCallbacks::operator==(const ScalarFunctionCallbacks &rhs) const {
@@ -119,7 +123,7 @@ std::unique_ptr<BoundFunctionExpression> ScalarFunction::Bind(ClientContext &con
 	auto expr = func_binder.BindScalarFunction(*this, std::move(arguments), binder);
 
 	if (expr->GetExpressionClass() != ExpressionClass::BOUND_FUNCTION) {
-		throw InvalidInputException("BindScalarFunction did not return a BoundFunctionExpression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("BindScalarFunction did not return a BoundFunctionExpression"));
 	}
 
 	return irs::utils::downCast<BoundFunctionExpression>(std::move(expr));

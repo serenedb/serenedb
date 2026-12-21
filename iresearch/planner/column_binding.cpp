@@ -24,7 +24,7 @@ bool ColumnBinding::operator!=(const ColumnBinding &rhs) const {
 ProjectionIndex ColumnBinding::PushExpression(std::vector<std::unique_ptr<Expression>> &expressions,
                                               std::unique_ptr<Expression> new_expr) {
 	if (!new_expr) {
-		throw InternalException("No expression to push");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No expression to push"));
 	}
 	auto result_idx = expressions.size();
 	expressions.push_back(std::move(new_expr));

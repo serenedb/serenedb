@@ -286,7 +286,7 @@ public:
 	}
 	template <class T>
 	static bool IsNan(T value) {
-		throw InternalException("Unimplemented template type for Value::IsNan");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented template type for Value::IsNan"));
 	}
 	template <class T>
 	static bool IsFinite(T value) {

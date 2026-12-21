@@ -206,7 +206,7 @@ private:
 			// these node types have no children
 			return false;
 		default:
-			throw InternalException("ExpressionIterator used on unbound expression");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ExpressionIterator used on unbound expression"));
 		}
 	}
 

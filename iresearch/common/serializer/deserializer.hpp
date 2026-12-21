@@ -17,7 +17,7 @@
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 
 namespace duckdb {
@@ -625,7 +625,7 @@ public:
 	// Handle primitive types, a serializer needs to implement these.
 	virtual bool ReadBool() = 0;
 	virtual char ReadChar() {
-		throw NotImplementedException("ReadChar not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("ReadChar not implemented"));
 	}
 	virtual int8_t ReadSignedInt8() = 0;
 	virtual uint8_t ReadUnsignedInt8() = 0;

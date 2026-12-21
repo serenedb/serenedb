@@ -38,7 +38,7 @@
 #include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
 #include <iresearch/catalog/catalog_entry/window_function_catalog_entry.hpp>
 #include <iresearch/catalog/entry_lookup_info.hpp>
-#include <iresearch/common/exception/catalog_exception.hpp>
+#include <iresearch/common/enums/catalog_type.hpp>
 #include <iresearch/common/fault_points.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_data.hpp>

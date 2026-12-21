@@ -174,8 +174,10 @@ PhysicalOperator& ClickHouseCatalog::PlanInsert(
   ClientContext&, PhysicalPlanGenerator& planner, LogicalInsert& op,
   optional_ptr<PhysicalOperator> plan) {
   if (op.return_chunk) {
-    throw BinderException(
-      "RETURNING clause not supported for insertion into ClickHouse table");
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("RETURNING clause not supported for insertion into ClickHouse "
+              "table"));
   }
   auto& insert = planner.Make<ClickHouseInsert>(op, op.table);
   insert.children.push_back(*plan);

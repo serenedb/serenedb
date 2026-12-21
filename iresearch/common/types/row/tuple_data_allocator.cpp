@@ -296,8 +296,8 @@ void SortKeySetPayload(const data_ptr_t row_locations[], const idx_t offset, con
 		DUCKDB_FOR_EACH_PAYLOAD_SORT_KEY_TYPE(DUCKDB_SORT_KEY_CASE)
 #undef DUCKDB_SORT_KEY_CASE
 	default:
-		throw NotImplementedException("SortKeySetPayload for %s",
-		                              magic_enum::enum_name(sort_key_payload_state.sort_key_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SortKeySetPayload for ", magic_enum::enum_name(sort_key_payload_state.sort_key_type)));
 	}
 }
 
@@ -451,8 +451,9 @@ void TupleDataAllocator::RecomputeHeapPointers(Vector &old_heap_ptrs, const Sele
 			                                                               new_heap_ptrs, offset, count);
 			break;
 		default:
-			throw NotImplementedException("SortKeyRecomputeHeapPointers for %s",
-			                              magic_enum::enum_name(layout.GetSortKeyType()));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("SortKeyRecomputeHeapPointers for ", magic_enum::enum_name(layout.GetSortKeyType())));
 		}
 		return;
 	}
@@ -677,7 +678,7 @@ void TupleDataAllocator::ReleaseOrStoreHandlesInternal(TupleDataSegment &segment
 				break;
 			default:
 				D_ASSERT(properties == TupleDataPinProperties::INVALID);
-				throw InternalException("Encountered TupleDataPinProperties::INVALID");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Encountered TupleDataPinProperties::INVALID"));
 			}
 			handles.erase(it);
 			found_handle = true;

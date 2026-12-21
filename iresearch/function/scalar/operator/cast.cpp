@@ -114,7 +114,7 @@ static std::unique_ptr<FunctionLocalState> CastInitLocalState(ExpressionState &s
 }
 
 static std::unique_ptr<FunctionData> BindCastFun(BindScalarFunctionInput &input) {
-	throw InvalidInputException("Cast function cannot be called directly");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cast function cannot be called directly"));
 }
 
 static std::unique_ptr<BaseStatistics> CastPropagateStatistics(ClientContext &context, FunctionStatisticsInput &input) {

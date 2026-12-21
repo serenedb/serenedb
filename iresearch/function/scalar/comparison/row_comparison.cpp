@@ -397,7 +397,7 @@ std::string RowComparisonToString(FunctionToStringInput &input) {
 }
 
 std::unique_ptr<FunctionData> RowComparisonBind(BindScalarFunctionInput &input) {
-	throw BinderException("%s is for internal use only", RowCompareFun::Name);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG(RowCompareFun::Name, " is for internal use only"));
 }
 
 void RowComparisonSerialize(Serializer &serializer, const optional_ptr<FunctionData> bind_data,

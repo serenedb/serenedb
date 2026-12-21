@@ -9,7 +9,6 @@
 #include "iresearch/main/database_manager.hpp"
 
 #include "iresearch/database_connector/attached/attached_catalog.hpp"
-#include "iresearch/database_connector/attached/attached_exception.hpp"
 
 namespace dbconnector {
 namespace attached {
@@ -29,7 +28,7 @@ public:
 	template <typename T>
 	T &Get() {
 		if (!table) {
-			throw AttachedException("Attached catalog table is not initialized");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attached catalog table is not initialized"));
 		}
 		return table->Cast<T>();
 	}

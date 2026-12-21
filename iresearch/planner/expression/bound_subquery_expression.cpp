@@ -19,7 +19,7 @@ bool BoundSubqueryExpression::Equals(const BaseExpression &other_p) const {
 }
 
 std::unique_ptr<Expression> BoundSubqueryExpression::Copy() const {
-	throw SerializationException("Cannot copy BoundSubqueryExpression");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot copy BoundSubqueryExpression"));
 }
 
 bool BoundSubqueryExpression::PropagatesNullValues() const {

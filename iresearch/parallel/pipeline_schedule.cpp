@@ -223,7 +223,8 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::s
 			auto dependency_entry = stage_map.find(*dep);
 			if (dependency_entry == stage_map.end()) {
 				if (!allow_missing_meta_pipelines) {
-					throw InternalException("Missing dependency pipeline in meta-pipeline dependency");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Missing dependency pipeline in meta-pipeline dependency"));
 				}
 				continue;
 			}
@@ -247,7 +248,7 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::s
 			auto child1_entry = stage_map.find(*child1->GetBasePipeline());
 			if (child1_entry == stage_map.end()) {
 				if (!allow_missing_meta_pipelines) {
-					throw InternalException("Missing sibling join-build pipeline");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing sibling join-build pipeline"));
 				}
 				continue;
 			}
@@ -262,7 +263,8 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::s
 				auto child2_entry = stage_map.find(*child2->GetBasePipeline());
 				if (child2_entry == stage_map.end()) {
 					if (!allow_missing_meta_pipelines) {
-						throw InternalException("Missing sibling join-build dependency pipeline");
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+						                ERR_MSG("Missing sibling join-build dependency pipeline"));
 					}
 					continue;
 				}
@@ -288,7 +290,7 @@ std::unique_ptr<PipelineSchedule> BuildPipelineSchedule(const std::vector<std::s
 			auto producer_entry = stage_map.find(*producer);
 			if (producer_entry == stage_map.end()) {
 				if (!allow_missing_meta_pipelines) {
-					throw InternalException("Missing external input producer pipeline");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing external input producer pipeline"));
 				}
 				continue;
 			}

@@ -20,7 +20,7 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 	// The 4 grammar forms are accepted at parse time. `CONNECT LOCAL` and bare `CONNECT` stay as
 	// per-form NotImplementedException placeholders and get swapped in by follow-up PRs.
 	if (info->target_is_local) {
-		throw NotImplementedException("CONNECT LOCAL is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("CONNECT LOCAL is not yet implemented"));
 	}
 
 	auto &client = context.client;
@@ -31,8 +31,10 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 	auto ensure_not_connected = [&]() {
 		if (client.IsConnected()) {
 			auto current = client.TryGetConnectedCatalog();
-			throw InvalidInputException("Already connected to \"%s\"; DISCONNECT first before issuing another CONNECT",
-			                            current ? current->GetName().GetIdentifierName() : "<detached>");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE),
+			                ERR_MSG("Already connected to \"",
+			                        current ? current->GetName().GetIdentifierName() : "<detached>",
+			                        "\"; DISCONNECT first before issuing another CONNECT"));
 		}
 	};
 
@@ -49,8 +51,9 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 		if (!external_resource.reference_name.empty()) {
 			auto instance = ExternalResourcesManager::Get(client).Lookup(external_resource.reference_name);
 			if (!instance) {
-				throw InvalidInputException("no external resource named \"%s\" is registered",
-				                            external_resource.reference_name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
+				                ERR_MSG("no external resource named \"", external_resource.reference_name,
+				                        "\" is registered"));
 			}
 			launched = ProvisionExternalResource(client, instance->type, {}, instance->name, instance->handle);
 			// Record the borrow so DESTROY refuses while this connection is still using the resource.
@@ -100,15 +103,16 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 		if (!target->GetCatalog().Supports(RemoteCapability::CONNECT)) {
 			// The detach also runs the extracted deleter, destroying the provisioned resource.
 			db_manager.DetachDatabase(client, attach_info.name, OnEntryNotFound::RETURN_NULL);
-			throw InvalidInputException("CONNECT TO EXTERNAL RESOURCE: the provisioned resource does not "
-			                            "support CONNECT");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("CONNECT TO EXTERNAL RESOURCE: the provisioned resource does not support CONNECT"));
 		}
 		client.ConnectToCatalog(target);
 		return SourceResultType::FINISHED;
 	}
 
 	if (info->name.empty()) {
-		throw NotImplementedException("CONNECT with no target is not yet implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CONNECT with no target is not yet implemented"));
 	}
 
 	ensure_not_connected();
@@ -134,8 +138,8 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 		if (!target->GetCatalog().Supports(RemoteCapability::CONNECT)) {
 			// No CONNECT capability: roll back the implicit attach so it does not leak.
 			db_manager.DetachDatabase(client, attach_info.name, OnEntryNotFound::RETURN_NULL);
-			throw InvalidInputException("CONNECT '%s': the attached database does not support CONNECT",
-			                            attach_info.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("CONNECT '", attach_info.path, "': the attached database does not support CONNECT"));
 		}
 		// Capability confirmed above, so ConnectToCatalog's own support check will not fire.
 		client.ConnectToCatalog(target);
@@ -144,7 +148,8 @@ SourceResultType PhysicalConnect::GetDataInternal(ExecutionContext &context, Dat
 
 	auto target = db_manager.GetDatabase(info->name);
 	if (!target) {
-		throw InvalidInputException("Database %s is not attached", info->name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+		                ERR_MSG("Database ", SQLQuotedIdentifier::ToString(info->name), " is not attached"));
 	}
 	// ConnectToCatalog resolves and caches the dispatch function name; throws if the catalog returns
 	// empty from GetConnectFunctionName (i.e. CONNECT is not supported in this context).

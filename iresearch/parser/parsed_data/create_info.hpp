@@ -98,8 +98,9 @@ public:
 	DUCKDB_API std::string GetCreatePrefix(std::string_view entry) const;
 
 	virtual std::string ToString() const {
-		throw NotImplementedException("ToString not supported for this type of CreateInfo: '%s'",
-		                              magic_enum::enum_name(info_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("ToString not supported for this type of CreateInfo: '",
+		                        magic_enum::enum_name(info_type), "'"));
 	}
 
 protected:

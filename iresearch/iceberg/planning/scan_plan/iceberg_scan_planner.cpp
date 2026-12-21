@@ -368,7 +368,8 @@ IcebergPartition IcebergScanPlanner::GetPartitionForDataFile(const std::string &
 	if (entry != shared_state->data_file_partitions.end()) {
 		return entry->second;
 	}
-	throw InvalidConfigurationException("Could not find data file '%s' in manifest entries", file_path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+	                ERR_MSG("Could not find data file '", file_path, "' in manifest entries"));
 }
 
 std::vector<IcebergDeleteFile>
@@ -401,8 +402,9 @@ IcebergScanPlanner::ResolveApplicableDeleteFiles(const BoundIcebergManifestEntry
 		auto &delete_manifest = delete_manifests[delete_file.manifest_idx].entry;
 		auto &entries = delete_manifest.GetManifestEntries();
 		if (delete_file.entry_idx >= entries.size()) {
-			throw InternalException("Delete manifest entry index %llu is out of bounds for manifest %llu",
-			                        delete_file.entry_idx, delete_file.manifest_idx);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Delete manifest entry index ", delete_file.entry_idx, " is out of bounds for manifest ",
+			                        delete_file.manifest_idx));
 		}
 		auto &delete_entry = entries[delete_file.entry_idx];
 		if (IcebergDeletePlanner::DeleteEntryMatchesFilters(delete_context, delete_file.manifest_idx, delete_entry) &&

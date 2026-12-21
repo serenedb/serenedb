@@ -345,7 +345,7 @@ idx_t GroupedAggregateHashTable::GetHLLUpperBound() const {
 void GroupedAggregateHashTable::Resize(idx_t size) {
 	D_ASSERT(IsPowerOfTwo(size));
 	if (Count() != 0 && size < capacity) {
-		throw InternalException("Cannot downsize a non-empty hash table!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot downsize a non-empty hash table!"));
 	}
 	D_ASSERT(Count() == 0 || adopted_rows || Count() == GetMaterializedCount());
 
@@ -530,9 +530,10 @@ optional_idx GroupedAggregateHashTable::AddDictionaryGroups(DataChunk &groups, D
 		dict_state.address_high_bits_uniform =
 		    (sizeof(uintptr_t) == sizeof(uint64_t)); // only relevant on 64-bits systems
 	} else if (dict_size > dict_state.capacity) {
-		throw InternalException("AggregateHT - using cached dictionary data but dictionary has changed (dictionary id "
-		                        "%s - dict size %d, current capacity %d)",
-		                        dict_state.dictionary_id, dict_size, dict_state.capacity);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("AggregateHT - using cached dictionary data but dictionary has changed (dictionary id ",
+		                        dict_state.dictionary_id, " - dict size ", dict_size, ", current capacity ",
+		                        dict_state.capacity, ")"));
 	}
 
 	auto &found_entry = dict_state.found_entry;
@@ -1120,7 +1121,8 @@ static void GroupedAggregateHashTableInnerLoop(ht_entry_t *const entries, const 
 			SaltIncrementAndWrap(ht_offset, salt, bitmask);
 		}
 		if (DUCKDB_UNLIKELY(inner_iteration_count == capacity)) {
-			throw InternalException("Maximum inner iteration count reached in GroupedAggregateHashTable");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Maximum inner iteration count reached in GroupedAggregateHashTable"));
 		}
 	}
 }
@@ -1228,7 +1230,7 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 		if (DUCKDB_UNLIKELY(occupied_count > new_entry_count + need_compare_count)) {
 			// We use the useless occupied_count we summed above here so the variable is used,
 			// and the compiler cannot optimize away the vectorized lookups above. This should never be triggered.
-			throw InternalException("Internal validation failed in GroupedAggregateHashTable");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Internal validation failed in GroupedAggregateHashTable"));
 		}
 		occupied_count = 0; // Have to set to 0 for next iterations
 
@@ -1276,7 +1278,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroupsInternal(DataChunk &groups, V
 		remaining_entries = no_match_count;
 	}
 	if (iteration_count == capacity) {
-		throw InternalException("Maximum outer iteration count reached in GroupedAggregateHashTable");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Maximum outer iteration count reached in GroupedAggregateHashTable"));
 	}
 
 	FlatVector::SetSize(addresses_v, chunk_size);
@@ -1312,7 +1315,8 @@ idx_t GroupedAggregateHashTable::FindOrCreateGroups(DataChunk &groups, Vector &a
 void GroupedAggregateHashTable::InitializeLookupState(AggregateHTLookupState &lookup_state) const {
 	if (lookup_state.initialized) {
 		if (lookup_state.owner.get() != this) {
-			throw InternalException("Aggregate hash-table lookup state cannot be reused across hash tables");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Aggregate hash-table lookup state cannot be reused across hash tables"));
 		}
 		return;
 	}
@@ -1398,7 +1402,8 @@ idx_t GroupedAggregateHashTable::LookupGroups(DataChunk &groups, AggregateHTLook
 		remaining_count = no_match_count;
 	}
 	if (iteration_count == capacity && remaining_count > 0) {
-		throw InternalException("Maximum outer iteration count reached in GroupedAggregateHashTable lookup");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Maximum outer iteration count reached in GroupedAggregateHashTable lookup"));
 	}
 	absl::c_sort(std::span {found_groups_out.data(), found_count});
 	return found_count;

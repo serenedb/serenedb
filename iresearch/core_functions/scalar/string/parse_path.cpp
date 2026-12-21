@@ -125,7 +125,7 @@ static void ReadOptionalArgs(DataChunk &args, Vector &sep, Vector &trim, const b
 				break;
 			}
 			default:
-				throw InvalidInputException("Invalid argument type");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid argument type"));
 			}
 		}
 		break;
@@ -144,12 +144,12 @@ static void ReadOptionalArgs(DataChunk &args, Vector &sep, Vector &trim, const b
 				sep.Reinterpret(args.data[2]);
 			}
 		} else {
-			throw InvalidInputException("Invalid number of arguments");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid number of arguments"));
 		}
 		break;
 	}
 	default:
-		throw InvalidInputException("Invalid number of arguments");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid number of arguments"));
 	}
 }
 

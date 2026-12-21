@@ -20,8 +20,9 @@ static void ValidateRowFilter(const ParsedExpression &expression) {
 	case ExpressionClass::OPERATOR:
 		break;
 	default:
-		throw BinderException("Iceberg row_filter supports comparisons, Boolean operators, IN and null checks; "
-		                      "subqueries, parameters and function calls are not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Iceberg row_filter supports comparisons, Boolean operators, IN and null checks; "
+		                        "subqueries, parameters and function calls are not supported"));
 	}
 	ParsedExpressionIterator::EnumerateChildren(expression,
 	                                            [](const ParsedExpression &child) { ValidateRowFilter(child); });
@@ -30,7 +31,8 @@ static void ValidateRowFilter(const ParsedExpression &expression) {
 std::unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext &context, const std::string &sql, const LogicalType &schema) {
 	auto expressions = Parser::GetBuiltinParser().ParseExpressionList(sql);
 	if (expressions.size() != 1) {
-		throw BinderException("Iceberg row_filter requires exactly one Boolean expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Iceberg row_filter requires exactly one Boolean expression"));
 	}
 	ValidateRowFilter(*expressions[0]);
 	auto binder = Binder::CreateBinder(context);
@@ -44,7 +46,7 @@ std::unique_ptr<Expression> IcebergRowFilter::Bind(ClientContext &context, const
 	WhereBinder expression_binder(*binder, context);
 	auto result = expression_binder.Bind(expressions[0]);
 	if (!result->IsConsistent()) {
-		throw BinderException("Iceberg row_filter must be deterministic");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION), ERR_MSG("Iceberg row_filter must be deterministic"));
 	}
 	return result;
 }

@@ -821,7 +821,7 @@ struct ValueBinder {
 		case LogicalTypeId::UUID:
 			return BindForm<FORM, UuidText>();
 		default:
-			throw InternalException("ValueTextColumn: no text for type %s", type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ValueTextColumn: no text for type ", type.ToString()));
 		}
 	}
 };

@@ -58,7 +58,7 @@ void FunctionList::RegisterFunctions(BuiltinFunctions &builtins, const StaticFun
 			FillExtraInfo(function, info);
 			builtins.AddFunction(std::move(info));
 		} else {
-			throw InternalException("Do not know how to register function of this type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Do not know how to register function of this type"));
 		}
 	}
 }

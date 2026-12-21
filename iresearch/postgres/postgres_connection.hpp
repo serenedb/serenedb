@@ -76,7 +76,8 @@ public:
 
 	irs::pg::Connection &GetConn() {
 		if (!connection) {
-			throw InternalException("PostgresConnection::GetConn - no connection available");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("PostgresConnection::GetConn - no connection available"));
 		}
 		return connection->connection;
 	}

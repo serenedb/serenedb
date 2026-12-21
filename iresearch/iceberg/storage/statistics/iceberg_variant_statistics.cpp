@@ -29,8 +29,9 @@ static std::vector<std::string> ExtractVariantFieldNames(const std::vector<std::
 	std::vector<std::string> field_names;
 	for (idx_t i = variant_field_start; i + 1 < path.size(); i += 2) {
 		if (path[i] != "typed_value") {
-			throw InvalidInputException("Expected typed_value at position %d in variant stats path %s", i,
-			                            absl::StrJoin(path, "."));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Expected typed_value at position ", i, " in variant stats path ",
+			                        absl::StrJoin(path, ".")));
 		}
 		field_names.push_back(path[i + 1]);
 	}
@@ -42,8 +43,8 @@ static std::vector<std::string> ExtractVariantFieldNames(const std::vector<std::
 static LogicalType ExtractVariantType(const LogicalType &variant_type, const std::vector<std::string> &field_names,
                                       idx_t field_idx = 0) {
 	if (variant_type.id() != LogicalTypeId::STRUCT) {
-		throw InvalidInputException("Expected variant shredding type to be a struct, found %s",
-		                            variant_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Expected variant shredding type to be a struct, found ", variant_type.ToString()));
 	}
 	for (auto &entry : StructType::GetChildTypes(variant_type)) {
 		if (entry.first != "typed_value") {
@@ -56,24 +57,28 @@ static LogicalType ExtractVariantType(const LogicalType &variant_type, const std
 		auto &field_name = field_names[field_idx];
 		if (entry.second.id() == LogicalTypeId::LIST) {
 			if (field_name != "element") {
-				throw InvalidInputException("Found a list while resolving variant field %s - expected \"element\"",
-				                            absl::StrJoin(field_names, "."));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+				                ERR_MSG("Found a list while resolving variant field ", absl::StrJoin(field_names, "."),
+				                        " - expected \"element\""));
 			}
 			return ExtractVariantType(ListType::GetChildType(entry.second), field_names, field_idx + 1);
 		}
 		if (entry.second.id() != LogicalTypeId::STRUCT) {
-			throw InvalidInputException("Expected struct while resolving variant field %s, found %s",
-			                            absl::StrJoin(field_names, "."), entry.second.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Expected struct while resolving variant field ", absl::StrJoin(field_names, "."),
+			                        ", found ", entry.second.ToString()));
 		}
 		for (auto &typed_child : StructType::GetChildTypes(entry.second)) {
 			if (typed_child.first == field_name) {
 				return ExtractVariantType(typed_child.second, field_names, field_idx + 1);
 			}
 		}
-		throw InvalidInputException("Could not find variant field %s in shredding type %s",
-		                            absl::StrJoin(field_names, "."), variant_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Could not find variant field ", absl::StrJoin(field_names, "."), " in shredding type ",
+		                        variant_type.ToString()));
 	}
-	throw InvalidInputException("Could not find typed_value in variant shredding type %s", variant_type.ToString());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+	                ERR_MSG("Could not find typed_value in variant shredding type ", variant_type.ToString()));
 }
 
 //! Build a normalized Iceberg JSON path from a list of field names, e.g. {"person","age"} ->

@@ -13,7 +13,6 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/multi_file/table_function_multi_file.hpp"
 #include "iresearch/common/multi_file/union_by_name.hpp"
@@ -115,7 +114,8 @@ void MultiFileReader::AddParameters(TableFunction &table_function, MultiFilePara
 
 OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 	if (input.IsNull()) {
-		throw ParserException("%s reader cannot take NULL input as parameter", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name), " reader cannot take NULL input as parameter"));
 	}
 	if (input.type().id() == LogicalTypeId::VARCHAR) {
 		return OpenFileInfo(StringValue::Get(input));
@@ -126,8 +126,9 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 		return ParseFileEntry(VariantValue::GetValue(input));
 	}
 	if (input.type().id() != LogicalTypeId::STRUCT) {
-		throw ParserException("%s reader can only take a list of strings, structs or variants as a parameter",
-		                      function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
+		                        " reader can only take a list of strings, structs or variants as a parameter"));
 	}
 	// a file specified as a struct holds the path in the "filename" field - every other field is an open option
 	auto &child_types = StructType::GetChildTypes(input.type());
@@ -140,8 +141,10 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 		auto &child = children[child_idx];
 		if (name == MultiFileReader::FILE_PATH_FIELD) {
 			if (child.IsNull() || child.type().id() != LogicalTypeId::VARCHAR) {
-				throw ParserException("%s reader requires the \"%s\" field of a file struct to be a non-NULL VARCHAR",
-				                      function_name, MultiFileReader::FILE_PATH_FIELD);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG(SQLQuotedIdentifier::ToString(function_name), " reader requires the \"",
+				                        MultiFileReader::FILE_PATH_FIELD,
+				                        "\" field of a file struct to be a non-NULL VARCHAR"));
 			}
 			result.path = StringValue::Get(child);
 			found_path = true;
@@ -155,8 +158,10 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 		extended_info->SetOption(name.GetIdentifierName(), child);
 	}
 	if (!found_path) {
-		throw ParserException("%s reader requires a file struct to have a \"%s\" field holding the path of the file",
-		                      function_name, MultiFileReader::FILE_PATH_FIELD);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name),
+		                        " reader requires a file struct to have a \"", MultiFileReader::FILE_PATH_FIELD,
+		                        "\" field holding the path of the file"));
 	}
 	result.extended_info = std::move(extended_info);
 	return result;
@@ -164,7 +169,8 @@ OpenFileInfo MultiFileReader::ParseFileEntry(const Value &input) {
 
 std::vector<OpenFileInfo> MultiFileReader::ParseFileList(const Value &input) {
 	if (input.IsNull()) {
-		throw ParserException("%s cannot take NULL list as parameter", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name), " cannot take NULL list as parameter"));
 	}
 	if (input.type().id() != LogicalTypeId::LIST) {
 		return {ParseFileEntry(input)};
@@ -180,7 +186,8 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &co
                                                           const FileGlobInput &glob_input) {
 	auto res = std::make_unique<GlobMultiFileList>(context, paths, glob_input);
 	if (res->GetExpandResult() == FileExpandResult::NO_FILES && !glob_input.AllowsEmpty()) {
-		throw IOException("%s needs at least one file to read", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name), " needs at least one file to read"));
 	}
 	return std::move(res);
 }
@@ -205,7 +212,8 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &co
 	}
 	auto res = std::make_unique<GlobMultiFileList>(context, std::move(files), glob_input);
 	if (res->GetExpandResult() == FileExpandResult::NO_FILES && !glob_input.AllowsEmpty()) {
-		throw IOException("%s needs at least one file to read", function_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(function_name), " needs at least one file to read"));
 	}
 	return std::move(res);
 }
@@ -218,37 +226,33 @@ std::shared_ptr<MultiFileList> MultiFileReader::CreateFileList(ClientContext &co
 static void VerifySchemaDefinitionType(const LogicalType &definition_type, bool is_root) {
 	if (definition_type.id() != LogicalTypeId::STRUCT) {
 		if (is_root) {
-			throw InvalidInputException("'schema' expects a STRUCT as the value type of the map");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects a STRUCT as the value type of the map"));
 		}
-		throw BinderException("'schema' 'children' expects a STRUCT as the value type of the map, not %s",
-		                      definition_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'schema' 'children' expects a STRUCT as the value type of the map, not ",
+		                        definition_type.ToString()));
 	}
 	auto &fields = StructType::GetChildTypes(definition_type);
 	if (fields.size() != 3 && fields.size() != 4) {
-		throw InvalidInputException(
-		    "'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally "
-		    "'children', not %d",
-		    fields.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the STRUCT to have 3 or 4 fields, 'name', 'type', 'default_value' and optionally 'children', not ", fields.size()));
 	}
 	if (fields[0].first != "name") {
-		throw InvalidInputException("'schema' expects the first field of the struct to be called 'name'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the first field of the struct to be called 'name'"));
 	}
 	if (fields[0].second.id() != LogicalTypeId::VARCHAR) {
-		throw InvalidInputException("'schema' expects the 'name' field to be of type VARCHAR, not %s",
-		                            magic_enum::enum_name(fields[0].second.id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the 'name' field to be of type VARCHAR, not ", magic_enum::enum_name(fields[0].second.id())));
 	}
 	if (fields[1].first != "type") {
-		throw InvalidInputException("'schema' expects the second field of the struct to be called 'type'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the second field of the struct to be called 'type'"));
 	}
 	if (fields[1].second.id() != LogicalTypeId::VARCHAR) {
-		throw InvalidInputException("'schema' expects the 'type' field to be of type VARCHAR, not %s",
-		                            magic_enum::enum_name(fields[1].second.id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the 'type' field to be of type VARCHAR, not ", magic_enum::enum_name(fields[1].second.id())));
 	}
 	if (fields[2].first != "default_value") {
-		throw InvalidInputException("'schema' expects the third field of the struct to be called 'default_value'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the third field of the struct to be called 'default_value'"));
 	}
 	if (fields.size() == 4 && fields[3].first != "children") {
-		throw InvalidInputException("'schema' expects the fourth field of the struct to be called 'children'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the fourth field of the struct to be called 'children'"));
 	}
 }
 
@@ -270,7 +274,8 @@ static void VerifySchemaChildType(const MultiFileColumnDefinition &column, const
 		error = absl::StrCat("name \"", expected_name, "\" (got \"", child_name, "\") and type \"",
 		                     expected_type.ToString(), "\" (got \"", child.type.ToString(), "\")");
 	}
-	throw BinderException("'schema' column \"%s\" expects a child with %s", column.name.GetIdentifierName(), error);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("'schema' column \"", column.name.GetIdentifierName(), "\" expects a child with ", error));
 }
 
 static void VerifySchemaChildren(const MultiFileColumnDefinition &column) {
@@ -281,13 +286,15 @@ static void VerifySchemaChildren(const MultiFileColumnDefinition &column) {
 	case LogicalTypeId::MAP:
 		break;
 	default:
-		throw BinderException("'schema' column \"%s\" of type %s cannot define nested children", column_name,
-		                      column.type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'schema' column \"", column_name, "\" of type ", column.type.ToString(),
+		                        " cannot define nested children"));
 	}
 	auto expected_children = LogicalType::GetNamedChildTypes(column.type);
 	if (column.children.size() != expected_children.size()) {
-		throw BinderException("'schema' column \"%s\" of type %s expects %d child definitions, not %d", column_name,
-		                      column.type.ToString(), expected_children.size(), column.children.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'schema' column \"", column_name, "\" of type ", column.type.ToString(), " expects ",
+		                        expected_children.size(), " child definitions, not ", column.children.size()));
 	}
 	for (idx_t i = 0; i < expected_children.size(); i++) {
 		VerifySchemaChildType(column, column.children[i], expected_children[i].first.GetIdentifierName(),
@@ -303,7 +310,7 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	auto &map_entry = StructValue::GetChildren(column_value);
 	const auto &column_def = map_entry[1];
 	if (column_def.IsNull()) {
-		throw BinderException("'schema' definition cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("'schema' definition cannot be NULL"));
 	}
 	VerifySchemaDefinitionType(column_def.type(), false);
 
@@ -314,8 +321,9 @@ static MultiFileColumnDefinition ParseSchemaDefinition(ClientContext &context, c
 	std::string error_message;
 	auto default_value = children[2].TryCastAs(context, result.type, &error_message);
 	if (!default_value) {
-		throw BinderException("Unable to cast 'schema' default_value \"%s\" to %s", children[2].ToString(),
-		                      result.type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Unable to cast 'schema' default_value \"", children[2].ToString(), "\" to ",
+		                        result.type.ToString()));
 	}
 	result.default_expression = ConstantExpression::FromValue(*default_value);
 	if (children.size() > 3 && !children[3].IsNull()) {
@@ -329,11 +337,11 @@ static std::vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &cont
                                                         const LogicalType &root_key_type, bool is_root) {
 	if (schema_value.type().id() != LogicalTypeId::MAP) {
 		if (is_root) {
-			throw InvalidInputException("'schema' expects a value of type MAP, not %s",
-			                            magic_enum::enum_name(schema_value.type().id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects a value of type MAP, not ", magic_enum::enum_name(schema_value.type().id())));
 		}
-		throw BinderException("'schema' 'children' expects a value of type MAP, not %s",
-		                      magic_enum::enum_name(schema_value.type().id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'schema' 'children' expects a value of type MAP, not ",
+		                        magic_enum::enum_name(schema_value.type().id())));
 	}
 	auto &map_type = schema_value.type();
 	auto &key_type = MapType::KeyType(map_type);
@@ -341,13 +349,12 @@ static std::vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &cont
 	VerifySchemaDefinitionType(value_type, is_root);
 	if (is_root) {
 		if (key_type.id() != LogicalTypeId::INTEGER && key_type.id() != LogicalTypeId::VARCHAR) {
-			throw InvalidInputException(
-			    "'schema' expects the value type of the map to be either INTEGER or VARCHAR, not %s",
-			    magic_enum::enum_name(key_type.id()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects the value type of the map to be either INTEGER or VARCHAR, not ", magic_enum::enum_name(key_type.id())));
 		}
 	} else if (key_type != root_key_type) {
-		throw BinderException("'schema' 'children' key type must match the root schema key type %s, not %s",
-		                      root_key_type.ToString(), key_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("'schema' 'children' key type must match the root schema key type ",
+		                        root_key_type.ToString(), ", not ", key_type.ToString()));
 	}
 
 	auto &entries = ListValue::GetChildren(schema_value);
@@ -362,8 +369,7 @@ static std::vector<MultiFileColumnDefinition> ParseSchemaMap(ClientContext &cont
 std::vector<MultiFileColumnDefinition> MultiFileReader::ParseSchemaOption(ClientContext &context,
                                                                      const Value &schema_value) {
 	if (schema_value.type().id() != LogicalTypeId::MAP) {
-		throw InvalidInputException("'schema' expects a value of type MAP, not %s",
-		                            magic_enum::enum_name(schema_value.type().id()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' expects a value of type MAP, not ", magic_enum::enum_name(schema_value.type().id())));
 	}
 	return ParseSchemaMap(context, schema_value, MapType::KeyType(schema_value.type()), true);
 }
@@ -380,7 +386,7 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
                                   ClientContext &context) {
 	if (key == "filename") {
 		if (val.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", SQLQuotedIdentifier::ToString(key)));
 		}
 		if (val.type() == LogicalType::VARCHAR) {
 			// If not, we interpret it as the name of the column containing the filename
@@ -396,43 +402,40 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 		}
 	} else if (key == "hive_partitioning") {
 		if (val.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", SQLQuotedIdentifier::ToString(key)));
 		}
 		options.hive_partitioning = BooleanValue::Get(val);
 		options.auto_detect_hive_partitioning = false;
 	} else if (key == "union_by_name") {
 		if (val.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", SQLQuotedIdentifier::ToString(key)));
 		}
 		options.union_by_name = BooleanValue::Get(val);
 	} else if (key == "allow_empty") {
 		if (val.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", SQLQuotedIdentifier::ToString(key)));
 		}
 		options.allow_empty = BooleanValue::Get(val);
 	} else if (key == "maximum_sample_files") {
 		options.SetMaximumSampleFiles(key, val);
 	} else if (key == "hive_types_autocast" || key == "hive_type_autocast") {
 		if (val.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", SQLQuotedIdentifier::ToString(key)));
 		}
 		options.hive_types_autocast = BooleanValue::Get(val);
 	} else if (key == "hive_types" || key == "hive_type") {
 		if (val.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", SQLQuotedIdentifier::ToString(key)));
 		}
 		if (val.type().id() != LogicalTypeId::STRUCT) {
-			throw InvalidInputException(
-			    "'hive_types' only accepts a STRUCT('name':VARCHAR, ...), but '%s' was provided",
-			    val.type().ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'hive_types' only accepts a STRUCT('name':VARCHAR, ...), but '", val.type().ToString(), "' was provided"));
 		}
 		// verify that all the children of the struct value are VARCHAR
 		auto &children = StructValue::GetChildren(val);
 		for (idx_t i = 0; i < children.size(); i++) {
 			const Value &child = children[i];
 			if (child.type().id() != LogicalType::VARCHAR) {
-				throw InvalidInputException("hive_types: %s must be a VARCHAR, instead: '%s' was provided",
-				                            StructType::GetChildName(val.type(), i), child.type().ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("hive_types: ", SQLQuotedIdentifier::ToString(StructType::GetChildName(val.type(), i)), " must be a VARCHAR, instead: '", child.type().ToString(), "' was provided"));
 			}
 			// for every child of the struct, get the logical type
 			LogicalType transformed_type = TransformStringToLogicalType(child.ToString(), context);
@@ -443,12 +446,12 @@ bool MultiFileReader::ParseOption(const Identifier &key, const Value &val, Multi
 	} else if (key == "schema") {
 		options.schema = ParseSchemaOption(context, val);
 		if (options.schema.empty()) {
-			throw BinderException("'schema' cannot be empty");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("'schema' cannot be empty"));
 		}
 		options.auto_detect_hive_partitioning = false;
 	} else if (key == "file_row_number") {
 		if (val.IsNull()) {
-			throw InvalidInputException("Cannot use NULL as argument for %s", key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as argument for ", SQLQuotedIdentifier::ToString(key)));
 		}
 		options.file_row_number = BooleanValue::Get(val);
 	} else {
@@ -488,7 +491,8 @@ bool MultiFileReader::Bind(MultiFileOptions &options, MultiFileList &files, std:
 		return false;
 	}
 	if (options.union_by_name || options.hive_partitioning) {
-		throw BinderException("'schema' cannot be combined with union_by_name=true or hive_partitioning=true");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("'schema' cannot be combined with union_by_name=true or hive_partitioning=true"));
 	}
 	// the files are mapped onto the schema by field id when its columns are identified by INTEGER, by name otherwise
 	const bool by_field_id = options.schema[0].identifier.type().id() == LogicalTypeId::INTEGER;
@@ -506,8 +510,9 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 	// Add the file_row_number column - it is read from the row number virtual column of the reader
 	if (options.file_row_number) {
 		if (StringUtil::CIFind(names, "file_row_number") != DConstants::INVALID_INDEX) {
-			throw BinderException("Option file_row_number adds column \"file_row_number\", but a column with this "
-			                      "name is also in the file");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Option file_row_number adds column \"file_row_number\", but a column with this "
+			                        "name is also in the file"));
 		}
 		bind_data.file_row_number_idx = names.size();
 		return_types.emplace_back(LogicalType::BIGINT);
@@ -517,9 +522,10 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 	// Add generated constant column for filename
 	if (options.filename) {
 		if (absl::c_linear_search(names, options.filename_column)) {
-			throw BinderException("Option filename adds column \"%s\", but a column with this name is also in the "
-			                      "file. Try setting a different name: filename='<filename column name>'",
-			                      options.filename_column);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Option filename adds column \"", options.filename_column,
+			                        "\", but a column with this name is also in the file. Try setting a different name: "
+			                        "filename='<filename column name>'"));
 		}
 		bind_data.filename_idx = names.size();
 		return_types.emplace_back(LogicalType::VARCHAR);
@@ -536,24 +542,26 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 			for (auto &part_info : partitions) {
 				if (file_partitions.find(part_info.first) == file_partitions.end()) {
 					if (options.auto_detect_hive_partitioning == true) {
-						throw InternalException(
-						    "Hive partition mismatch between file \"%s\" and \"%s\": key \"%s\" not found(hive "
-						    "partitioning was autodetected)",
-						    files.GetFirstFile().path, file.path, part_info.first);
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+						                ERR_MSG("Hive partition mismatch between file \"", files.GetFirstFile().path,
+						                        "\" and \"", file.path, "\": key \"", part_info.first,
+						                        "\" not found(hive "
+						                        "partitioning was autodetected)"));
 					}
-					throw BinderException(
-					    "Hive partition mismatch between file \"%s\" and \"%s\": key \"%s\" not found",
-					    files.GetFirstFile().path, file.path, part_info.first);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+					                ERR_MSG("Hive partition mismatch between file \"", files.GetFirstFile().path,
+					                        "\" and \"", file.path, "\": key \"", part_info.first, "\" not found"));
 				}
 			}
 			if (partitions.size() != file_partitions.size()) {
 				if (options.auto_detect_hive_partitioning == true) {
-					throw InternalException(
-					    "Hive partition mismatch between file \"%s\" and \"%s\"(hive partitioning was autodetected)",
-					    files.GetFirstFile().path, file.path);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+					                ERR_MSG("Hive partition mismatch between file \"", files.GetFirstFile().path,
+					                        "\" and \"", file.path, "\"(hive partitioning was autodetected)"));
 				}
-				throw BinderException("Hive partition mismatch between file \"%s\" and \"%s\"",
-				                      files.GetFirstFile().path, file.path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("Hive partition mismatch between file \"", files.GetFirstFile().path, "\" and \"",
+				                        file.path, "\""));
 			}
 		}
 
@@ -568,10 +576,10 @@ void MultiFileReader::BindOptions(MultiFileOptions &options, MultiFileList &file
 			if (lookup != names.end()) {
 				auto idx = NumericCast<idx_t>(lookup - names.begin());
 				if (bind_data.filename_idx == idx) {
-					throw BinderException(
-					    "Option filename adds column \"%s\", but a hive partition column with this "
-					    "name also exists. Try setting a different name: filename='<filename column name>'",
-					    options.filename_column);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+					                ERR_MSG("Option filename adds column \"", options.filename_column,
+					                        "\", but a hive partition column with this name also exists. Try setting a "
+					                        "different name: filename='<filename column name>'"));
 				}
 				// hive partitioning column also exists in file - override
 				hive_partitioning_index = idx;
@@ -812,8 +820,8 @@ void MultiFileReader::GetPartitionData(ClientContext &context, const MultiFileRe
 			}
 		}
 		if (!found_constant) {
-			throw InternalException(
-			    "MultiFileReader::GetPartitionData - did not find constant for the given partition");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("MultiFileReader::GetPartitionData - did not find constant for the given partition"));
 		}
 	}
 }
@@ -1186,7 +1194,7 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 	const bool hp_explicitly_disabled = !auto_detect_hive_partitioning && !hive_partitioning;
 	const bool ht_enabled = !hive_types_schema.empty();
 	if (hp_explicitly_disabled && ht_enabled) {
-		throw InvalidInputException("cannot disable hive_partitioning when hive_types is enabled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("cannot disable hive_partitioning when hive_types is enabled"));
 	}
 	if (ht_enabled && auto_detect_hive_partitioning && !hive_partitioning) {
 		// hive_types flag implies hive_partitioning
@@ -1203,7 +1211,7 @@ void MultiFileOptions::AutoDetectHivePartitioning(MultiFileList &files, ClientCo
 void MultiFileOptions::VerifyHiveTypesArePartitions(const absl::btree_map<std::string, std::string> &partitions) const {
 	for (auto &hive_type : hive_types_schema) {
 		if (partitions.find(hive_type.first) == partitions.end()) {
-			throw InvalidInputException("Unknown hive_type: \"%s\" does not appear to be a partition", hive_type.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("Unknown hive_type: \"", hive_type.first, "\" does not appear to be a partition"));
 		}
 	}
 }
@@ -1219,12 +1227,14 @@ LogicalType MultiFileOptions::GetHiveLogicalType(std::string_view hive_partition
 
 void MultiFileOptions::SetMaximumSampleFiles(const Identifier &key, const Value &val) {
 	if (val.IsNull()) {
-		throw BinderException("Cannot use NULL as argument to key %s", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Cannot use NULL as argument to key ", SQLQuotedIdentifier::ToString(key)));
 	}
 	if (!TrySetMaximumSampleFiles(val)) {
-		throw BinderException("%s parameter must be positive, or -1 to remove the limit on the number of files "
-		                      "used to determine the schema.",
-		                      key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(key),
+		                        " parameter must be positive, or -1 to remove the limit on the number of files used "
+		                        "to determine the schema."));
 	}
 }
 

@@ -115,7 +115,8 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateMacroStmt
 	if (info->macros.size() > 1) {
 		for (idx_t i = 1; i < info->macros.size(); ++i) {
 			if (info->macros[i]->type != macro_type) {
-				throw ParserException("Cannot mix table and scalar macro function definitions");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("Cannot mix table and scalar macro function definitions"));
 			}
 		}
 	}
@@ -182,7 +183,8 @@ static void ApplyFunctionDecorators(PEGTransformer &transformer, RepeatParseResu
 		} else if (decorator_name == "LanguageClause") {
 			const std::string language = decorator_choice.Cast<ListParseResult>().Child<IdentifierParseResult>(1).identifier;
 			if (!absl::EqualsIgnoreCase(language, "sql")) {
-				throw NotImplementedException("language \"%s\" is not supported", language);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("language \"", language, "\" is not supported"));
 			}
 			info.has_language = true;
 		} else if (decorator_name == "StrictClause") {
@@ -320,14 +322,16 @@ static bool IsSameResultType(const LogicalType &declared, const LogicalType &out
 static void CheckOutputResultType(const LogicalType &declared, const std::vector<LogicalType> &output_types) {
 	if (output_types.size() > 1) {
 		if (!declared.IsUnbound() || TypeName(declared) != "record") {
-			throw ParserException("function result type must be record because of OUT parameters");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+			                ERR_MSG("function result type must be record because of OUT parameters"));
 		}
 		return;
 	}
 	const auto output = UnboundType::TryDefaultBind(output_types[0]);
 	if (!IsSameResultType(UnboundType::TryDefaultBind(declared), output)) {
-		throw ParserException("function result type must be %s because of OUT parameters",
-		                      absl::AsciiStrToLower(output.ToString()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+		                ERR_MSG("function result type must be ", absl::AsciiStrToLower(output.ToString()),
+		                        " because of OUT parameters"));
 	}
 }
 
@@ -384,8 +388,9 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 			}
 			D_ASSERT(!parameter.name.empty());
 			if (parameter_names.find(parameter.name) != parameter_names.end()) {
-				throw ParserException("Duplicate parameter '%s' in macro definition",
-				                      parameter.name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+				                ERR_MSG("Duplicate parameter '", parameter.name.GetIdentifierName(),
+				                        "' in macro definition"));
 			}
 			parameter_names.insert(parameter.name);
 			macro_function->parameter_modes.push_back(parameter.mode);
@@ -406,7 +411,8 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 				default_value_found = true;
 			} else {
 				if (default_value_found) {
-					throw ParserException("Parameter without a default follows parameter with a default");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION),
+					                ERR_MSG("Parameter without a default follows parameter with a default"));
 				}
 				macro_function->parameters.push_back(std::move(parameter.expression));
 			}
@@ -416,7 +422,8 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 			macro_function->parameter_modes.clear();
 		} else {
 			if (!macro_function->return_names.empty()) {
-				throw ParserException("OUT and INOUT arguments aren't allowed in TABLE functions");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("OUT and INOUT arguments aren't allowed in TABLE functions"));
 			}
 			if (!macro_function->return_types.empty()) {
 				CheckOutputResultType(macro_function->return_types[0], output_types);
@@ -438,7 +445,8 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 				Parser parser(transformer.options);
 				parser.ParseQuery(body_string);
 				if (parser.statements.size() != 1) {
-					throw ParserException("Function body must contain exactly one statement");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Function body must contain exactly one statement"));
 				}
 				auto &stmt = *parser.statements[0];
 				std::unique_ptr<QueryNode> body_node;
@@ -456,7 +464,8 @@ std::unique_ptr<MacroFunction> PEGTransformerFactory::TransformMacroDefinition(P
 					body_node = std::move(stmt.Cast<DeleteStatement>().node);
 					break;
 				default:
-					throw ParserException("Unsupported statement type in SQL function/procedure body: %s", body_string);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Unsupported statement type in SQL function/procedure body: ", body_string));
 				}
 				auto table_macro = TableMacro(*macro_function, std::move(body_node));
 				table_macro->source = body_string;
@@ -580,7 +589,7 @@ char PEGTransformerFactory::TransformInoutArgMode(PEGTransformer &transformer) {
 }
 
 char PEGTransformerFactory::TransformVariadicArgMode(PEGTransformer &transformer) {
-	throw NotImplementedException("VARIADIC parameters are not supported");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("VARIADIC parameters are not supported"));
 }
 
 MacroParameter PEGTransformerFactory::TransformDefaultParameter(PEGTransformer &transformer,
@@ -656,7 +665,8 @@ std::unique_ptr<AlterInfo> PEGTransformerFactory::TransformAlterFunctionAttribut
 	FunctionDecoratorInfo info;
 	ApplyFunctionDecorators(transformer, list_pr.Child<RepeatParseResult>(3), attributes, info);
 	if (info.has_language || info.has_returns) {
-		throw ParserException("syntax error at or near \"%s\"", info.has_language ? "LANGUAGE" : "RETURNS");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("syntax error at or near \"", info.has_language ? "LANGUAGE" : "RETURNS", "\""));
 	}
 	result->set_security = info.has_security;
 	result->security_definer = attributes.security_definer;

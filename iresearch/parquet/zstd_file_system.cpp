@@ -39,7 +39,7 @@ public:
 	void DecompressAll(const_data_ptr_t piece, const PieceSpan &span, data_ptr_t out) override {
 		std::string error;
 		if (!decompressor.TryDecompress(BlockCodec::ZSTD, piece, span.size, out, span.output_size, error)) {
-			throw IOException(error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
 		}
 	}
 	void Begin(const_data_ptr_t piece, const PieceSpan &span) override {
@@ -61,10 +61,11 @@ public:
 				const auto consumed = input_size;
 				std::string error;
 				if (!decoder->Decode(input, input_size, target, room, error)) {
-					throw IOException(error);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG(error));
 				}
 				if (room == before && input_size == consumed) {
-					throw IOException("A ZSTD frame ends before its content size");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+					                ERR_MSG("A ZSTD frame ends before its content size"));
 				}
 			}
 			count -= step;

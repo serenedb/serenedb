@@ -26,7 +26,7 @@ LogicalType ExpressionBinder::ResolveNotType(OperatorExpression &op, std::vector
 
 LogicalType ExpressionBinder::ResolveCoalesceType(OperatorExpression &op, std::vector<std::unique_ptr<Expression>> &children) {
 	if (children.empty()) {
-		throw InternalException("IN requires at least a single child node");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IN requires at least a single child node"));
 	}
 	// get the maximum type from the children
 	LogicalType max_type = ExpressionBinder::GetExpressionReturnType(*children[0]);
@@ -38,17 +38,21 @@ LogicalType ExpressionBinder::ResolveCoalesceType(OperatorExpression &op, std::v
 			// If it's IN/NOT_IN operator, adjust DECIMAL and VARCHAR returned type.
 			if (!BoundComparisonExpression::TryBindComparison(context, max_type, child_return, max_type,
 			                                                  op.GetExpressionType())) {
-				throw BinderException(op,
-				                      "Cannot mix values of type %s and %s in %s clause - an explicit cast is required",
-				                      max_type.ToString(), child_return.ToString(),
-				                      op.GetExpressionType() == ExpressionType::COMPARE_IN ? "IN" : "NOT IN");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("Cannot mix values of type ", max_type.ToString(), " and ",
+				                        child_return.ToString(), " in ",
+				                        op.GetExpressionType() == ExpressionType::COMPARE_IN ? "IN" : "NOT IN",
+				                        " clause - an explicit cast is required"),
+				                CURSOR_POS(op.GetQueryLocation()));
 			}
 		} else {
 			// If it's COALESCE operator, don't do extra adjustment.
 			if (!LogicalType::TryGetMaxLogicalType(context, max_type, child_return, max_type)) {
-				throw BinderException(
-				    op, "Cannot mix values of type %s and %s in COALESCE operator - an explicit cast is required",
-				    max_type.ToString(), child_return.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("Cannot mix values of type ", max_type.ToString(), " and ",
+				                        child_return.ToString(),
+				                        " in COALESCE operator - an explicit cast is required"),
+				                CURSOR_POS(op.GetQueryLocation()));
 			}
 		}
 	}
@@ -87,7 +91,7 @@ LogicalType ExpressionBinder::ResolveOperatorType(OperatorExpression &op, std::v
 	case ExpressionType::OPERATOR_NOT:
 		return ResolveNotType(op, children);
 	default:
-		throw InternalException("Unrecognized expression type for ResolveOperatorType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized expression type for ResolveOperatorType"));
 	}
 }
 
@@ -114,7 +118,9 @@ BindResult ExpressionBinder::BindOperatorAsFunction(OperatorExpression &op, cons
 	                                              QueryErrorContext(op.GetQueryLocation())),
 	                              OnEntryNotFound::THROW_EXCEPTION);
 	if (func.type != CatalogType::SCALAR_FUNCTION_ENTRY) {
-		throw BinderException(op, "%s is not a scalar function", function_name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG(function_name.GetIdentifierName(), " is not a scalar function"),
+		                CURSOR_POS(op.GetQueryLocation()));
 	}
 
 	ErrorData error;
@@ -298,10 +304,12 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	case ExpressionType::OPERATOR_TRY: {
 		auto &expr = *children[0];
 		if (expr.HasSubquery()) {
-			throw BinderException("TRY can not be used in combination with a scalar subquery");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("TRY can not be used in combination with a scalar subquery"));
 		}
 		if (expr.IsVolatile()) {
-			throw BinderException("TRY can not be used in combination with a volatile function");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("TRY can not be used in combination with a volatile function"));
 		}
 		break;
 	}
@@ -321,7 +329,7 @@ BindResult ExpressionBinder::BindExpression(OperatorExpression &op, idx_t depth)
 	LogicalType result_type = ResolveOperatorType(op, children);
 	if (op.GetExpressionType() == ExpressionType::OPERATOR_COALESCE) {
 		if (children.empty()) {
-			throw BinderException("COALESCE needs at least one child");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("COALESCE needs at least one child"));
 		}
 		if (children.size() == 1) {
 			return BindResult(std::move(children[0]));

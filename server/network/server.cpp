@@ -191,7 +191,8 @@ void Server::StartListeners() {
     _listeners.push_back(spec.protocol->listen(context, spec));
   }
   SDB_IF_FAILURE("listeners_start_throws") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   for (const auto& listener : _listeners) {
     listener->Start();

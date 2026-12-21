@@ -124,8 +124,10 @@ static bool NamesCatalog(CatalogEntryRetriever &retriever, std::span<const Ident
 		if (local.size() == 1 && catalog_ptr->Compatibility() == SqlCompatibility::POSTGRES) {
 			return false;
 		}
-		throw BinderException("Ambiguous reference to catalog or schema %s - use a fully qualified path like '%s.%s'",
-		                      schema, SQLIdentifier::ToString(catalog_name), SQLIdentifier::ToString(schema));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_ALIAS),
+		                ERR_MSG("Ambiguous reference to catalog or schema ", SQLQuotedIdentifier::ToString(schema),
+		                        " - use a fully qualified path like '", SQLIdentifier::ToString(catalog_name), ".",
+		                        SQLIdentifier::ToString(schema), "'"));
 	}
 	return true;
 }
@@ -200,7 +202,9 @@ void Binder::SearchSchema(CreateInfo &info) {
 		// a catalog was given but no schema: use the catalog's default schema
 		auto default_schema = search_path->GetDefaultSchema(context, catalog);
 		if (!default_schema) {
-			throw BinderException("Catalog %s has no default schema - specify a schema explicitly", catalog);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+			                ERR_MSG("Catalog ", SQLQuotedIdentifier::ToString(catalog),
+			                        " has no default schema - specify a schema explicitly"));
 		}
 		schema_path.push_back(*default_schema);
 	} else if (IsInvalidCatalog(catalog)) {
@@ -212,14 +216,16 @@ void Binder::SearchSchema(CreateInfo &info) {
 	}
 	if (IsInvalidSchema(schema_path.back())) {
 		// Empty search_path / no resolvable entry -> PG-style error.
-		throw CatalogException("no schema has been selected to create in");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA), ERR_MSG("no schema has been selected to create in"));
 	}
 	if (!info.temporary) {
 		if (catalog == TEMP_CATALOG) {
-			throw ParserException("Only TEMPORARY table names can use the \"%s\" catalog", TEMP_CATALOG);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+			                ERR_MSG("Only TEMPORARY table names can use the \"", TEMP_CATALOG, "\" catalog"));
 		}
 	} else if (catalog != TEMP_CATALOG) {
-		throw ParserException("TEMPORARY table names can *only* use the \"%s\" catalog", TEMP_CATALOG);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TABLE_DEFINITION),
+		                ERR_MSG("TEMPORARY table names can *only* use the \"", TEMP_CATALOG, "\" catalog"));
 	}
 	info.SetQualifiedName(
 	    QualifiedName::FromCatalogSchema(std::move(catalog), std::move(schema_path), std::move(name)));
@@ -249,7 +255,7 @@ QualifiedName Binder::ResolveCatalog(CatalogEntryRetriever &retriever, const Qua
 
 QualifiedName Binder::BindTableName(CatalogEntryRetriever &retriever, const QualifiedName &name) {
 	if (name.Path().empty()) {
-		throw ParserException("invalid name syntax");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_NAME), ERR_MSG("invalid name syntax"));
 	}
 	if (name.Path().size() == 1) {
 		return name;
@@ -293,7 +299,7 @@ QualifiedName Binder::ResolveSchemaName(CatalogEntryRetriever &retriever, const 
 Catalog &Binder::BindCreateSchema(CreateSchemaInfo &info) {
 	if (info.temporary) {
 		// unsupported - otherwise the schema silently lands in (and is persisted to) the default catalog
-		throw BinderException("Temporary schemas are not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Temporary schemas are not supported"));
 	}
 	info.SetQualifiedName(ResolveSchemaName(entry_retriever, info.GetQualifiedName()));
 
@@ -344,7 +350,7 @@ SchemaCatalogEntry &Binder::BindCreateSchema(CreateInfo &info) {
 	const bool trigger = info.type == CatalogType::TRIGGER_ENTRY;
 	auto &schema = BindSchema(info, trigger ? AclMode::NoRights : AclMode::Create);
 	if (schema.catalog.IsSystemCatalog()) {
-		throw BinderException("Cannot create entry in system catalog");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE), ERR_MSG("Cannot create entry in system catalog"));
 	}
 	if (!trigger) {
 		RequireReplacedOwner(schema, info, info.GetQualifiedName().Name());
@@ -555,7 +561,7 @@ void Binder::BindView(ClientContext &context, const RoleAccess &lookups, const S
 		ViewColumnDependencies(catalog, *dependencies).VisitOperator(*query_node.plan);
 	}
 	if (aliases.size() > query_node.names.size()) {
-		throw BinderException("More VIEW aliases than columns in query result");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("More VIEW aliases than columns in query result"));
 	}
 	result_types = query_node.types;
 	result_names = query_node.names;
@@ -582,10 +588,12 @@ void Binder::BindCreateViewInfo(CreateViewInfo &base) {
 		auto t = cte.query_node->type;
 		if (t == QueryNodeType::INSERT_QUERY_NODE || t == QueryNodeType::UPDATE_QUERY_NODE ||
 		    t == QueryNodeType::DELETE_QUERY_NODE) {
-			throw BinderException("DML statements (INSERT/UPDATE/DELETE) are not allowed as CTE bodies inside a VIEW");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("DML statements (INSERT/UPDATE/DELETE) are not allowed as CTE bodies inside a VIEW"));
 		}
 		if (t == QueryNodeType::COPY_QUERY_NODE) {
-			throw BinderException("COPY statements are not allowed as CTE bodies inside a VIEW");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("COPY statements are not allowed as CTE bodies inside a VIEW"));
 		}
 	}
 	optional_ptr<LogicalDependencyList> dependencies;
@@ -635,8 +643,9 @@ idx_t Binder::MergeMacroOverloads(CreateInfo &info) {
 		if (!redefined) {
 			macro_info.macros.push_back(overload->Copy());
 		} else if (!replace) {
-			throw CatalogException("function \"%s\" already exists with same argument types",
-			                       macro_info.GetFunctionName().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
+			                ERR_MSG("function \"", macro_info.GetFunctionName().GetIdentifierName(),
+			                        "\" already exists with same argument types"));
 		} else {
 			Check<AclMode::Own>(context, CheckAs(), existing_macro.OverloadTarget(*overload)).Require();
 		}
@@ -694,7 +703,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		if (info.type == CatalogType::MACRO_ENTRY) {
 			auto &scalar_function = function->Cast<ScalarMacroFunction>();
 			if (scalar_function.expression->HasParameter()) {
-				throw BinderException("Parameter expressions within macro's are not supported!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Parameter expressions within macro's are not supported!"));
 			}
 		} else {
 			D_ASSERT(info.type == CatalogType::TABLE_MACRO_ENTRY);
@@ -702,7 +712,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			ParsedExpressionIterator::EnumerateQueryNodeChildren(
 			    *table_function.query_node, [](std::unique_ptr<ParsedExpression> &child) {
 				    if (child->HasParameter()) {
-					    throw BinderException("Parameter expressions within macro's are not supported!");
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                    ERR_MSG("Parameter expressions within macro's are not supported!"));
 				    }
 			    });
 		}
@@ -729,7 +740,7 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 			auto default_expr = param_expr->Copy();
 			auto bound_default = binder.Bind(default_expr);
 			if (!bound_default->IsFoldable()) {
-				throw BinderException(absl::StrCat("Default value '", param_expr->ToString(), "' for parameter ",
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG(absl::StrCat("Default value '", param_expr->ToString(), "' for parameter ",
 				                                   SQLQuotedIdentifier::ToString(param_name),
 				                                   " is not a constant expression."));
 			}
@@ -776,10 +787,11 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					val_type = LogicalType::INTEGER_LITERAL(value);
 				}
 				if (CastFunctionSet::ImplicitCastCost(context, val_type, type) < 0) {
-					throw BinderException(absl::StrCat(
-					    "Default value '", function->default_parameters[param_name]->ToString(), "' for parameter ",
-					    SQLQuotedIdentifier::ToString(param_name), " cannot be implicitly cast to '", type.ToString(),
-					    "'. Please add an explicit type cast."));
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+					                ERR_MSG("Default value '", function->default_parameters[param_name]->ToString(),
+					                        "' for parameter ", SQLQuotedIdentifier::ToString(param_name),
+					                        " cannot be implicitly cast to '", type.ToString(),
+					                        "'. Please add an explicit type cast."));
 				}
 			}
 		}
@@ -793,9 +805,9 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 		}
 
 		if (!type_overloads.insert(dummy_types).second) {
-			throw BinderException(
-			    "Ambiguity in macro overloads - macro %s() has multiple definitions with the same parameters",
-			    base.GetFunctionName().GetIdentifierName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_FUNCTION),
+			                ERR_MSG("Ambiguity in macro overloads - macro ", base.GetFunctionName().GetIdentifierName(),
+			                        "() has multiple definitions with the same parameters"));
 		}
 
 		auto this_macro_binding =
@@ -897,9 +909,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 							auto body = record.subquery->node->Copy();
 							const auto columns = CreateBinder(context, this)->Bind(*body).types.size();
 							if (columns != ret_types.size()) {
-								throw BinderException("return type mismatch in function declared to return record\n"
-								                      "DETAIL: Final statement returns too %s columns.",
-								                      columns > ret_types.size() ? "many" : "few");
+								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return record\n"
+								                      "DETAIL: Final statement returns too %s columns.", columns > ret_types.size() ? "many" : "few")));
 							}
 						}
 						auto bound = dummy_binder->Bind(*query_node);
@@ -907,15 +918,12 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						const bool is_void_return = MacroFunction::IsVoid(resolved);
 						if (!is_void_return) {
 							if (!bound.types.empty() && !types_compatible(bound.types[0], resolved)) {
-								throw BinderException("return type mismatch in function declared to return %s\n"
-								                      "DETAIL: Actual return type is %s.",
-								                      absl::AsciiStrToLower(resolved.ToString()),
-								                      absl::AsciiStrToLower(bound.types[0].ToString()));
+								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
+								                      "DETAIL: Actual return type is %s.", absl::AsciiStrToLower(resolved.ToString()), absl::AsciiStrToLower(bound.types[0].ToString()))));
 							}
 							if (bound.types.size() != 1) {
-								throw BinderException("return type mismatch in function declared to return %s\n"
-								                      "DETAIL: Final statement must return exactly one column.",
-								                      absl::AsciiStrToLower(resolved.ToString()));
+								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
+								                      "DETAIL: Final statement must return exactly one column.", absl::AsciiStrToLower(resolved.ToString()))));
 							}
 						}
 					}
@@ -932,10 +940,8 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 						const auto resolved = function->ResultType();
 						auto &actual = bind_result.expression->GetReturnType();
 						if (!types_compatible(actual, resolved)) {
-							throw BinderException("return type mismatch in function declared to return %s\n"
-							                      "DETAIL: Actual return type is %s.",
-							                      absl::AsciiStrToLower(resolved.ToString()),
-							                      absl::AsciiStrToLower(actual.ToString()));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
+							                      "DETAIL: Actual return type is %s.", absl::AsciiStrToLower(resolved.ToString()), absl::AsciiStrToLower(actual.ToString()))));
 						}
 					}
 				}
@@ -977,32 +983,27 @@ SchemaCatalogEntry &Binder::BindCreateFunctionInfo(CreateInfo &info) {
 					const auto check_count = MinValue(bound.types.size(), declared.size());
 					if (is_scalar && !is_void_return) {
 						if (check_count >= 1 && !types_compatible(bound.types[0], declared[0])) {
-							throw BinderException("return type mismatch in function declared to return %s\n"
-							                      "DETAIL: Actual return type is %s.",
-							                      absl::AsciiStrToLower(declared[0].ToString()),
-							                      absl::AsciiStrToLower(bound.types[0].ToString()));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
+							                      "DETAIL: Actual return type is %s.", absl::AsciiStrToLower(declared[0].ToString()), absl::AsciiStrToLower(bound.types[0].ToString()))));
 						}
 						if (bound.types.size() != 1) {
-							throw BinderException("return type mismatch in function declared to return %s\n"
-							                      "DETAIL: Final statement must return exactly one column.",
-							                      absl::AsciiStrToLower(declared[0].ToString()));
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return %s\n"
+							                      "DETAIL: Final statement must return exactly one column.", absl::AsciiStrToLower(declared[0].ToString()))));
 						}
 					} else if (is_table) {
 						for (idx_t i = 0; i < check_count; i++) {
 							if (!types_compatible(bound.types[i], declared[i])) {
-								throw BinderException("return type mismatch in function declared to return record\n"
-								                      "DETAIL: Final statement returns %s instead of %s at column %d.",
-								                      absl::AsciiStrToLower(bound.types[i].ToString()),
-								                      absl::AsciiStrToLower(declared[i].ToString()), i + 1);
+								THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG(StringUtil::Format("return type mismatch in function declared to return record\n"
+								                      "DETAIL: Final statement returns %s instead of %s at column %d.", absl::AsciiStrToLower(bound.types[i].ToString()), absl::AsciiStrToLower(declared[i].ToString()), i + 1)));
 							}
 						}
 						if (bound.types.size() > declared.size()) {
-							throw BinderException("return type mismatch in function declared to return record\n"
-							                      "DETAIL: Final statement returns too many columns.");
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG("return type mismatch in function declared to return record\n"
+							                      "DETAIL: Final statement returns too many columns."));
 						}
 						if (bound.types.size() < declared.size()) {
-							throw BinderException("return type mismatch in function declared to return record\n"
-							                      "DETAIL: Final statement returns too few columns.");
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_FUNCTION_DEFINITION), ERR_MSG("return type mismatch in function declared to return record\n"
+							                      "DETAIL: Final statement returns too few columns."));
 						}
 					}
 				}
@@ -1052,12 +1053,15 @@ LogicalType Binder::BindLogicalType(const ParsedExpression &type_expr) {
 	auto expr = binder.Bind(copy);
 
 	if (!expr->IsFoldable()) {
-		throw BinderException(type_expr, "Type expression is not constant");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Type expression is not constant"),
+		                CURSOR_POS(type_expr.GetQueryLocation()));
 	}
 
 	if (expr->GetReturnType() != LogicalTypeId::TYPE) {
-		throw BinderException(type_expr, "Expected a type returning expression, but got expression of type '%s'",
-		                      expr->GetReturnType().ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Expected a type returning expression, but got expression of type '",
+		                        expr->GetReturnType().ToString(), "'"),
+		                CURSOR_POS(type_expr.GetQueryLocation()));
 	}
 
 	// Shortcut for constant expressions
@@ -1096,19 +1100,20 @@ bool BoundBodyContainsTrigger(const LogicalOperator &op);
 SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trigger_info) {
 	if (create_trigger_info.temporary) {
 		// unsupported - a trigger is temporary iff its base table is (see below)
-		throw BinderException("Temporary triggers are not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Temporary triggers are not supported"));
 	}
 	// Resolve the base table first — triggers inherit catalog/schema from their table (like Postgres).
 	TableDescription table_description(create_trigger_info.base_table->GetQualifiedName());
 	auto table_ref = std::make_unique<BaseTableRef>(table_description);
 	auto bound_table = BindTarget(*table_ref, TableRefUse::UTILITY_TARGET, AclMode::Trigger);
 	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("CREATE TRIGGER requires a base table, not a view or subquery");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("CREATE TRIGGER requires a base table, not a view or subquery"));
 	}
 	auto &get = bound_table.plan->Cast<LogicalGet>();
 	auto table_ptr = get.GetTable();
 	if (!table_ptr) {
-		throw BinderException("CREATE TRIGGER requires a base table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("CREATE TRIGGER requires a base table"));
 	}
 	auto &table = *table_ptr;
 	// Dropping the trigger's own table must not require CASCADE. If the trigger body also references this table,
@@ -1124,44 +1129,52 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	auto &catalog = Catalog::GetCatalog(context, create_trigger_info.GetQualifiedName().Catalog());
 
 	if (create_trigger_info.timing == TriggerTiming::INSTEAD_OF) {
-		throw NotImplementedException("INSTEAD OF triggers are not yet supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("INSTEAD OF triggers are not yet supported"));
 	}
 
 	// Validate UPDATE OF columns exist
 	if (create_trigger_info.event_type == TriggerEventType::UPDATE_EVENT && !create_trigger_info.columns.empty()) {
 		for (const auto &col_name : create_trigger_info.columns) {
 			if (!table.ColumnExists(col_name)) {
-				throw BinderException("Column %s does not exist in table %s", col_name, table.name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+				                ERR_MSG("Column ", SQLQuotedIdentifier::ToString(col_name), " does not exist in table ",
+				                        SQLQuotedIdentifier::ToString(table.name)));
 			}
 		}
 	}
 	if (create_trigger_info.for_each == TriggerForEach::ROW &&
 	    (!create_trigger_info.referencing_new_table.empty() || !create_trigger_info.referencing_old_table.empty())) {
-		throw BinderException("REFERENCING is not valid for FOR EACH ROW triggers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("REFERENCING is not valid for FOR EACH ROW triggers"));
 	}
 	if (create_trigger_info.for_each == TriggerForEach::ROW && create_trigger_info.timing != TriggerTiming::AFTER) {
-		throw NotImplementedException("BEFORE FOR EACH ROW triggers are not yet supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("BEFORE FOR EACH ROW triggers are not yet supported"));
 	}
 	if (create_trigger_info.for_each == TriggerForEach::ROW &&
 	    create_trigger_info.event_type == TriggerEventType::UPDATE_EVENT) {
-		throw NotImplementedException("UPDATE FOR EACH ROW triggers are not yet supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("UPDATE FOR EACH ROW triggers are not yet supported"));
 	}
 	if ((!create_trigger_info.referencing_new_table.empty() || !create_trigger_info.referencing_old_table.empty()) &&
 	    create_trigger_info.timing != TriggerTiming::AFTER) {
-		throw BinderException("Transition tables can only be specified for AFTER triggers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+		                ERR_MSG("Transition tables can only be specified for AFTER triggers"));
 	}
 	if ((!create_trigger_info.referencing_new_table.empty() || !create_trigger_info.referencing_old_table.empty()) &&
 	    !create_trigger_info.columns.empty()) {
-		throw BinderException("UPDATE OF is not valid with transition tables");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UPDATE OF is not valid with transition tables"));
 	}
 	if (!create_trigger_info.referencing_old_table.empty()) {
 		if (create_trigger_info.event_type == TriggerEventType::INSERT_EVENT) {
-			throw BinderException("REFERENCING OLD TABLE AS is not valid for AFTER INSERT triggers");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+			                ERR_MSG("REFERENCING OLD TABLE AS is not valid for AFTER INSERT triggers"));
 		}
 	}
 	if (!create_trigger_info.referencing_new_table.empty() &&
 	    create_trigger_info.event_type == TriggerEventType::DELETE_EVENT) {
-		throw BinderException("REFERENCING NEW TABLE AS is not valid for AFTER DELETE triggers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+		                ERR_MSG("REFERENCING NEW TABLE AS is not valid for AFTER DELETE triggers"));
 	}
 
 	auto opposite_for_each =
@@ -1176,8 +1189,9 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 		return !(is_replace && t.get().name == create_trigger_info.GetTriggerName());
 	});
 	if (has_real_conflict) {
-		throw NotImplementedException(
-		    "Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("Mixing FOR EACH STATEMENT and FOR EACH ROW triggers on the same table is not yet supported"));
 	}
 
 	// Validate the trigger body using an isolated binder (own GlobalBinderState).
@@ -1200,8 +1214,11 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 			if (entry.internal) {
 				return;
 			}
-			throw BinderException("Trigger %s cannot reference %s from a different catalog (%s)",
-			                      create_trigger_info.GetTriggerName(), entry.name, entry.ParentCatalog().GetName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Trigger ", SQLQuotedIdentifier::ToString(create_trigger_info.GetTriggerName()),
+			                        " cannot reference ", SQLQuotedIdentifier::ToString(entry.name),
+			                        " from a different catalog (",
+			                        SQLQuotedIdentifier::ToString(entry.ParentCatalog().GetName()), ")"));
 		}
 		DependencyDependentFlags flags;
 		flags.SetAlterBlocking();
@@ -1227,11 +1244,12 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 	std::unique_ptr<ExpressionBinder> row_scope_binder;
 	if (create_trigger_info.for_each == TriggerForEach::ROW) {
 		if (table.HasGeneratedColumns()) {
-			throw NotImplementedException(
-			    "FOR EACH ROW triggers on tables with generated columns are not yet supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("FOR EACH ROW triggers on tables with generated columns are not yet supported"));
 		}
 		if (create_trigger_info.trigger_action->type == QueryNodeType::UPDATE_QUERY_NODE) {
-			throw NotImplementedException("UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("UPDATE trigger bodies in FOR EACH ROW triggers are not yet supported"));
 		}
 		std::vector<Identifier> col_names;
 		std::vector<LogicalType> col_types;
@@ -1248,15 +1266,20 @@ SchemaCatalogEntry &Binder::BindCreateTriggerInfo(CreateTriggerInfo &create_trig
 		auto bound_body = body_binder->Bind(*body_copy);
 		validation_binder->PopScope();
 		if (body_binder->correlated_columns.empty()) {
-			throw BinderException("FOR EACH ROW trigger %s on table %s must reference at least one NEW or OLD "
-			                      "column in the trigger body (use FOR EACH STATEMENT if row data is not needed)",
-			                      create_trigger_info.GetTriggerName(), table.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("FOR EACH ROW trigger ",
+			                        SQLQuotedIdentifier::ToString(create_trigger_info.GetTriggerName()), " on table ",
+			                        SQLQuotedIdentifier::ToString(table.name),
+			                        " must reference at least one NEW or OLD column in the trigger body (use FOR EACH "
+			                        "STATEMENT if row data is not needed)"));
 		}
 		if (BoundBodyContainsTrigger(*bound_body.plan)) {
-			throw NotImplementedException(
-			    "FOR EACH ROW trigger %s on table %s writes to a table that has its own FOR EACH ROW "
-			    "trigger (cascading row triggers are not yet supported)",
-			    create_trigger_info.GetTriggerName(), table.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("FOR EACH ROW trigger ",
+			                        SQLQuotedIdentifier::ToString(create_trigger_info.GetTriggerName()), " on table ",
+			                        SQLQuotedIdentifier::ToString(table.name),
+			                        " writes to a table that has its own FOR EACH ROW trigger (cascading row triggers "
+			                        "are not yet supported)"));
 		}
 	} else {
 		validation_binder->Bind(*body_copy);
@@ -1307,7 +1330,8 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			auto parents = info.ParentSchemas();
 			if (!entry_retriever.GetSchema(AclMode::NoRights, info.SchemaCatalog(), {parents[0]},
 			                               OnEntryNotFound::RETURN_NULL)) {
-				throw CatalogException("%s is not a catalog or schema", parents[0]);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+				                ERR_MSG(SQLQuotedIdentifier::ToString(parents[0]), " is not a catalog or schema"));
 			}
 			RequireUserSchema(*entry_retriever.GetSchema(AclMode::Create, info.SchemaCatalog(), parents,
 			                                             OnEntryNotFound::THROW_EXCEPTION),
@@ -1343,7 +1367,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		}
 		const bool binds_on_create = schema.catalog.Compatibility() == SqlCompatibility::POSTGRES;
 		if (binds_on_create && base.binding_mode == CreateViewBindingMode::SKIP_BINDING) {
-			throw BinderException("unrecognized parameter \"defer_binding\"");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("unrecognized parameter \"defer_binding\""));
 		}
 		if (stmt.info->on_conflict == OnCreateConflict::IGNORE_ON_CONFLICT) {
 			CatalogTransaction transaction(schema.ParentCatalog(), context);
@@ -1383,7 +1407,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		auto &create_index_info = stmt.info->Cast<CreateIndexInfo>();
 		if (create_index_info.temporary) {
 			// unsupported - an index is temporary iff the table it is created on is (see below)
-			throw BinderException("Temporary indexes are not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Temporary indexes are not supported"));
 		}
 
 		// Plan the table scan - the table lives in the same (possibly nested) schema as the index.
@@ -1503,7 +1527,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			auto &sql_types = query_obj.types;
 			if (sql_types.size() != 1) {
 				// add cast expression?
-				throw BinderException("The query must return a single column");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("The query must return a single column"));
 			}
 			if (sql_types[0].id() != LogicalType::VARCHAR) {
 				// push a projection casting to varchar
@@ -1520,7 +1544,8 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		} else {
 			if (create_type_info.domain_info) {
 				if (catalog.Compatibility() != SqlCompatibility::POSTGRES) {
-					throw NotImplementedException("domains are supported only in a PostgreSQL-compatible database");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("domains are supported only in a PostgreSQL-compatible database"));
 				}
 				QualifyUserFunctions(schema, *create_type_info.domain_info);
 			}
@@ -1529,21 +1554,24 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 			BindLogicalType(create_type_info.type);
 			RequireStoredTypes(create_type_info, catalog);
 			if (!create_type_info.domain_info && TypeCatalogEntry::IsDomain(create_type_info.type)) {
-				throw BinderException("type %s cannot be defined as a domain, use CREATE DOMAIN instead",
-				                      create_type_info.GetTypeName().GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+				                ERR_MSG("type ", create_type_info.GetTypeName().GetIdentifierName(),
+				                        " cannot be defined as a domain, use CREATE DOMAIN instead"));
 			}
 			if (create_type_info.domain_info) {
 				if (create_type_info.temporary) {
-					throw NotImplementedException("temporary domains are not supported");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("temporary domains are not supported"));
 				}
 				if (create_type_info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-					throw ParserException("syntax error at or near \"DOMAIN\"");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("syntax error at or near \"DOMAIN\""));
 				}
 				auto &domain_info = *create_type_info.domain_info;
 				if (!create_type_info.collation.empty()) {
 					if (create_type_info.type.id() != LogicalTypeId::VARCHAR) {
-						throw BinderException("collations are not supported by type %s",
-						                      create_type_info.type.ToString());
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+						                ERR_MSG("collations are not supported by type ",
+						                        create_type_info.type.ToString()));
 					}
 					ExpressionBinder::TestCollation(context, create_type_info.collation);
 
@@ -1559,10 +1587,11 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				}
 				auto base_domain = TypeCatalogEntry::TryGetDomain(context, create_type_info.type);
 				if (base_domain && &base_domain->ParentCatalog() != &catalog) {
-					throw NotImplementedException("cross-database references are not implemented: %s.%s.%s",
-					                              base_domain->ParentCatalog().GetName().GetIdentifierName(),
-					                              base_domain->ParentSchema(context).name.GetIdentifierName(),
-					                              base_domain->name.GetIdentifierName());
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("cross-database references are not implemented: ",
+					                        base_domain->ParentCatalog().GetName().GetIdentifierName(), ".",
+					                        base_domain->ParentSchema(context).name.GetIdentifierName(), ".",
+					                        base_domain->name.GetIdentifierName()));
 				}
 				domain_info.base_domain_oid = base_domain ? base_domain->oid : 0;
 				if (!domain_info.default_value && base_domain && base_domain->domain_info->default_value) {
@@ -1590,7 +1619,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		if (info.provider) {
 			auto bound_provider = default_binder.Bind(info.provider);
 			if (bound_provider->HasParameter()) {
-				throw InvalidInputException("Create Secret expressions can not have parameters!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Create Secret expressions can not have parameters!"));
 			}
 			provider_string =
 			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_provider, true).ToString());
@@ -1598,7 +1627,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		if (info.type) {
 			auto bound_type = default_binder.Bind(info.type);
 			if (bound_type->HasParameter()) {
-				throw InvalidInputException("Create Secret expressions can not have parameters!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Create Secret expressions can not have parameters!"));
 			}
 			type_string =
 			    absl::AsciiStrToLower(ExpressionExecutor::EvaluateScalar(context, *bound_type, true).ToString());
@@ -1606,7 +1635,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		if (info.scope) {
 			auto bound_scope = default_binder.Bind(info.scope);
 			if (bound_scope->HasParameter()) {
-				throw InvalidInputException("Create Secret expressions can not have parameters!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Create Secret expressions can not have parameters!"));
 			}
 			// Execute all scope expressions
 			Value scope = ExpressionExecutor::EvaluateScalar(context, *bound_scope, true);
@@ -1622,13 +1651,15 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 				// 'bloe'))
 				for (const auto &child : StructValue::GetChildren(scope)) {
 					if (child.type() != LogicalType::VARCHAR) {
-						throw InvalidInputException(
-						    "Invalid input to scope parameter of create secret: only struct of VARCHARs is allowed");
+						THROW_SQL_ERROR(
+						    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+						    ERR_MSG("Invalid input to scope parameter of create secret: only struct of VARCHARs is allowed"));
 					}
 					scope_strings.push_back(child.GetValue<std::string>());
 				}
 			} else {
-				throw InvalidInputException("Create Secret scope must be of type VARCHAR or LIST(VARCHAR)");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("Create Secret scope must be of type VARCHAR or LIST(VARCHAR)"));
 			}
 		}
 
@@ -1637,7 +1668,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		for (auto &option : info.options) {
 			auto bound_value = default_binder.Bind(option.second);
 			if (bound_value->HasParameter()) {
-				throw InvalidInputException("Create Secret expressions can not have parameters!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Create Secret expressions can not have parameters!"));
 			}
 			bound_options.insert({option.first, ExpressionExecutor::EvaluateScalar(context, *bound_value, true)});
 		}
@@ -1748,7 +1779,7 @@ BoundStatement Binder::Bind(CreateStatement &stmt) {
 		break;
 	}
 	default:
-		throw InternalException("Unrecognized type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized type!"));
 	}
 
 	properties.return_type = return_type;

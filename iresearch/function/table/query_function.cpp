@@ -16,7 +16,7 @@ static std::unique_ptr<SubqueryRef> ParseSubquery(const std::string &query, Clie
 	Parser parser(context);
 	parser.ParseQuery(query);
 	if (parser.statements.size() != 1) {
-		throw ParserException(err_msg);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(err_msg));
 	}
 
 	auto &stmt = parser.statements[0];
@@ -27,11 +27,11 @@ static std::unique_ptr<SubqueryRef> ParseSubquery(const std::string &query, Clie
 		return std::make_unique<SubqueryRef>(std::move(select_stmt));
 	} else if (stmt->type == StatementType::MULTI_STATEMENT) {
 		// MultiStatement (e.g., from PIVOT statements that create enum types)
-		throw ParserException(
-		    "PIVOT statements without explicit IN clauses are not supported in query() function. "
-		    "Please specify the pivot values explicitly, e.g.: PIVOT ... ON col IN (val1, val2, ...)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("PIVOT statements without explicit IN clauses are not supported in query() function. "
+		                        "Please specify the pivot values explicitly, e.g.: PIVOT ... ON col IN (val1, val2, ...)"));
 	} else {
-		throw ParserException(err_msg);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(err_msg));
 	}
 }
 
@@ -59,7 +59,7 @@ static std::string TableReference(const std::string &input) {
 static std::string UnionTablesQuery(TableFunctionBindInput &input) {
 	for (auto &input_val : input.inputs) {
 		if (input_val.IsNull()) {
-			throw BinderException("Cannot use NULL as function argument");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Cannot use NULL as function argument"));
 		}
 	}
 	const std::string_view by_name =
@@ -71,11 +71,12 @@ static std::string UnionTablesQuery(TableFunctionBindInput &input) {
 		return absl::StrCat("FROM ", TableReference(input.inputs[0].ToString()));
 	}
 	if (input.inputs[0].type() != LogicalType::LIST(LogicalType::VARCHAR)) {
-		throw InvalidInputException("Expected a table or a list with tables as input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Expected a table or a list with tables as input"));
 	}
 	const auto &children = ListValue::GetChildren(input.inputs[0]);
 	if (children.empty()) {
-		throw InvalidInputException("Input list is empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Input list is empty"));
 	}
 	return absl::StrCat("FROM ",
 	                    absl::StrJoin(children, absl::StrCat(" UNION ALL ", by_name, "FROM "),

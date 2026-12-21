@@ -74,7 +74,7 @@ std::unique_ptr<FunctionData> CurrentSchemasBind(BindScalarFunctionInput &input)
 	auto &context = input.GetClientContext();
 	auto &arguments = input.GetArguments();
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-		throw BinderException("current_schemas requires a boolean input");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("current_schemas requires a boolean input"));
 	}
 	Value schema_value = input.GetConstant(0);
 	Value result_val;

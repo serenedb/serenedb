@@ -75,7 +75,7 @@ OperatorResultType PhysicalPivot::Execute(ExecutionContext &context, DataChunk &
 		for (idx_t aggr = 0; aggr < aggregate_count; aggr++) {
 			auto pivot_value_lists = FlatVector::GetData<list_entry_t>(input.data[bound_pivot.group_count + aggr]);
 			if (list.length != pivot_value_lists[r].length) {
-				throw InternalException("Pivot - unaligned lists between values and columns!?");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Pivot - unaligned lists between values and columns!?"));
 			}
 		}
 		for (idx_t l = 0; l < list.length; l++) {

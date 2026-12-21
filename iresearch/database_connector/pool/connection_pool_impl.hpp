@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
+#include "iresearch/common/exception.hpp"
 #include "iresearch/database_connector/pool/connection_pool.hpp"
 #include "iresearch/database_connector/pool/connection_pool_config.hpp"
-#include "iresearch/database_connector/pool/pool_exception.hpp"
 
 namespace dbconnector {
 namespace pool {
@@ -168,7 +168,8 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::Acquire() {
 	case AcquireMode::TRY:
 		return TryAcquire();
 	default:
-		throw PoolException(absl::StrCat("Invalid unsupported acquire mode: ", static_cast<int>(mode)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid unsupported acquire mode: ", static_cast<int>(mode)));
 	}
 }
 
@@ -177,8 +178,9 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 	{
 		const absl::MutexLock lock(pool_lock);
 		if (IsPoolDisabled()) {
-			throw PoolException("Connection pool is disabled (pool_size=0). Use "
-			                    "the force acquire mode to create connections without pooling.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Connection pool is disabled (pool_size=0). Use "
+			                        "the force acquire mode to create connections without pooling."));
 		}
 	}
 
@@ -203,13 +205,13 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 			};
 			if (!pool_lock.AwaitWithTimeout(absl::Condition(&ready),
 			                                absl::FromChrono(deadline - std::chrono::steady_clock::now()))) {
-				throw PoolException(absl::StrCat("Connection pool timeout: all ",
-				                                 max_connections.load(std::memory_order_relaxed),
-				                                 " connections in use, waited ",
-				                                 wait_timeout_millis.load(std::memory_order_relaxed), "ms"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_TOO_MANY_CONNECTIONS),
+				                ERR_MSG("Connection pool timeout: all ", max_connections.load(std::memory_order_relaxed),
+				                        " connections in use, waited ",
+				                        wait_timeout_millis.load(std::memory_order_relaxed), "ms"));
 			}
 			if (shutdown_flag.load(std::memory_order_relaxed)) {
-				throw PoolException("Connection pool has been shut down");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST), ERR_MSG("Connection pool has been shut down"));
 			}
 			if (available.empty()) {
 				total_connections.fetch_add(1, std::memory_order_relaxed);
@@ -224,7 +226,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::WaitAcquire() {
 		const absl::MutexLock lock(pool_lock);
 		if (shutdown_flag.load(std::memory_order_relaxed)) {
 			DecrementTotalConnections();
-			throw PoolException("Connection pool has been shut down");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST), ERR_MSG("Connection pool has been shut down"));
 		}
 
 		if (healthy) {
@@ -242,8 +244,9 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::TryAcquire() {
 	{
 		const absl::MutexLock lock(pool_lock);
 		if (IsPoolDisabled()) {
-			throw PoolException("Connection pool is disabled (pool_size=0). Use "
-			                    "the force acquire mode to create connections without pooling.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Connection pool is disabled (pool_size=0). Use "
+			                        "the force acquire mode to create connections without pooling."));
 		}
 	}
 
@@ -308,7 +311,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::ForceAcquire() {
 	{
 		const absl::MutexLock lock(pool_lock);
 		if (shutdown_flag.load(std::memory_order_relaxed)) {
-			throw PoolException("Connection pool has been shut down");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST), ERR_MSG("Connection pool has been shut down"));
 		}
 		pooling_disabled = IsPoolDisabled();
 	}
@@ -324,7 +327,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::ForceAcquire() {
 		{
 			const absl::MutexLock lock(pool_lock);
 			if (shutdown_flag.load(std::memory_order_relaxed)) {
-				throw PoolException("Connection pool has been shut down");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST), ERR_MSG("Connection pool has been shut down"));
 			}
 			if (available.empty()) {
 				total_connections.fetch_add(1, std::memory_order_relaxed);
@@ -338,7 +341,7 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::ForceAcquire() {
 		const absl::MutexLock lock(pool_lock);
 		if (shutdown_flag.load(std::memory_order_relaxed)) {
 			DecrementTotalConnections();
-			throw PoolException("Connection pool has been shut down");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_DOES_NOT_EXIST), ERR_MSG("Connection pool has been shut down"));
 		}
 
 		if (healthy) {
@@ -741,17 +744,18 @@ bool ConnectionPool<ConnectionT>::IsPoolDisabled() {
 template <typename ConnectionT>
 uint64_t ConnectionPool<ConnectionT>::PinConnection(PooledConnection<ConnectionT> conn) {
 	if (!conn.OriginatesFrom(this)) {
-		throw PoolException(absl::StrCat("Specified connection, ID: ", conn.Id(),
-		                                 " does not originate from the specified attached database"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Specified connection, ID: ", conn.Id(),
+		                        " does not originate from the specified attached database"));
 	}
 	if (!conn || conn.Id() == 0) {
-		throw PoolException(absl::StrCat("Specified connection, ID:", conn.Id(), " is invalid"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Specified connection, ID:", conn.Id(), " is invalid"));
 	}
 
 	const absl::MutexLock guard(pinned_connections_lock);
 	uint64_t conn_id = conn.Id();
 	if (!pinned_connections.try_emplace(conn_id, std::move(conn)).second) {
-		throw PoolException(absl::StrCat("Error inserting pinned connection, ID: ", conn_id));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Error inserting pinned connection, ID: ", conn_id));
 	}
 	return conn_id;
 }
@@ -761,8 +765,8 @@ PooledConnection<ConnectionT> ConnectionPool<ConnectionT>::UnpinConnection(uint6
 	const absl::MutexLock guard(pinned_connections_lock);
 	auto it = pinned_connections.find(conn_id);
 	if (it == pinned_connections.end()) {
-		throw PoolException(
-		    absl::StrCat("Pinned connection, ID: ", conn_id, " not found in the specified attached database"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Pinned connection, ID: ", conn_id, " not found in the specified attached database"));
 	}
 	PooledConnection<ConnectionT> res = std::move(it->second);
 	pinned_connections.erase(it);

@@ -48,7 +48,7 @@ Sort::Sort(ClientContext &client_context_p, const std::vector<BoundOrderByNode> 
 	create_sort_key =
 	    binder.BindScalarFunction(Identifier::DefaultSchema(), "create_sort_key", std::move(create_children), error);
 	if (!create_sort_key) {
-		throw InternalException("Unable to bind create_sort_key in Sort::Sort");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unable to bind create_sort_key in Sort::Sort"));
 	}
 
 	auto sort_key_reference =

@@ -66,7 +66,8 @@ bool ExpressionExecutor::HasContext() {
 ClientContext &ExpressionExecutor::GetContext() {
 	auto result = GetContextPtr();
 	if (!result) {
-		throw InternalException("Calling ExpressionExecutor::GetContext on an expression executor without a context");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Calling ExpressionExecutor::GetContext on an expression executor without a context"));
 	}
 	return *result;
 }
@@ -420,7 +421,7 @@ std::unique_ptr<ExpressionState> ExpressionExecutor::InitializeState(const Expre
 	case ExpressionClass::BOUND_PARAMETER:
 		return InitializeState(expr.Cast<BoundParameterExpression>(), state);
 	default:
-		throw InternalException("Attempting to initialize state of expression of unknown type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempting to initialize state of expression of unknown type!"));
 	}
 }
 
@@ -443,9 +444,10 @@ void ExpressionExecutor::Execute(const Expression &expr, ExpressionState *state,
 		return;
 	}
 	if (result.GetType().id() != expr.GetReturnType().id()) {
-		throw InternalException(
-		    "ExpressionExecutor::Execute called with a result vector of type %s that does not match expression type %s",
-		    result.GetType(), expr.GetReturnType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ExpressionExecutor::Execute called with a result vector of type ",
+		                        result.GetType().ToString(), " that does not match expression type ",
+		                        expr.GetReturnType().ToString()));
 	}
 	switch (expr.GetExpressionClass()) {
 	case ExpressionClass::BOUND_REF:
@@ -473,7 +475,7 @@ void ExpressionExecutor::Execute(const Expression &expr, ExpressionState *state,
 		Execute(expr.Cast<BoundParameterExpression>(), state, sel, count, result);
 		break;
 	default:
-		throw InternalException("Attempting to execute expression of unknown type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempting to execute expression of unknown type!"));
 	}
 	if (expr.GetExpressionClass() != ExpressionClass::BOUND_REF && result.size() != count_t(count)) {
 		// BoundReferenceExpression shares buffer with its source - we cannot resize it

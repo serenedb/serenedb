@@ -117,7 +117,7 @@ public:
 			}
 			if (children.empty()) {
 				if (avro_type.children.empty()) {
-					throw InvalidInputException("Empty union type");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Empty union type"));
 				}
 				auto res = MultiFileColumnDefinition(name, LogicalType::SQLNULL);
 				if (avro_type.HasFieldId()) {

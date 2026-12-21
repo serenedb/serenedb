@@ -3,7 +3,7 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
 
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 
@@ -70,7 +70,7 @@ QuantifiedExpression::QuantifiedExpression(std::unique_ptr<ParsedExpression> chi
     : PatternExpression(ExpressionType::QUANTIFIER), excluded(excluded_p), reluctant(reluctant_p),
       child(std::move(child_p)), min_count(min_count_p), max_count(max_count_p) {
 	if (min_count.IsValid() && max_count.IsValid() && min_count.GetIndex() > max_count.GetIndex()) {
-		throw ParserException("Min count cannot be larger than max count");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Min count cannot be larger than max count"));
 	}
 }
 

@@ -72,7 +72,8 @@ struct InternalApproxTopKState {
 		D_ASSERT(lookup_map.empty());
 		k = kval;
 		if (k > MAX_APPROX_K) {
-			throw InvalidInputException("Requested 'k' (%d) is bigger than accepted max (%d)", kval, MAX_APPROX_K);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Requested 'k' (", kval, ") is bigger than accepted max (", MAX_APPROX_K, ")"));
 		}
 		capacity = kval * MONITORED_VALUES_RATIO;
 		stored_values = std::make_unique_for_overwrite<ApproxTopKValue[]>(capacity);
@@ -187,7 +188,7 @@ struct ApproxTopKState {
 
 	const InternalApproxTopKState &GetState() const {
 		if (!state) {
-			throw InternalException("No state available");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No state available"));
 		}
 		return *state;
 	}
@@ -204,14 +205,17 @@ struct ApproxTopKOperation {
 			auto top_k_format = top_k_vector.Values<int64_t>();
 			auto top_k_entry = top_k_format[offset];
 			if (!top_k_entry.IsValid()) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Invalid input for approx_top_k: k value cannot be NULL"));
 			}
 			auto kval = top_k_entry.GetValue();
 			if (kval <= 0) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value must be > 0");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid input for approx_top_k: k value must be > 0"));
 			}
 			if (kval >= MAX_APPROX_K) {
-				throw InvalidInputException("Invalid input for approx_top_k: k value must be < %d", MAX_APPROX_K);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid input for approx_top_k: k value must be < ", MAX_APPROX_K));
 			}
 			state.Initialize(UnsafeNumericCast<idx_t>(kval));
 		}
@@ -246,8 +250,9 @@ struct ApproxTopKOperation {
 			target.Initialize(source.k);
 		} else {
 			if (source.k != target.k) {
-				throw NotImplementedException("Approx Top K - cannot combine approx_top_K with different k values. "
-				                              "K values must be the same for all entries within the same group");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Approx Top K - cannot combine approx_top_K with different k values. "
+				                        "K values must be the same for all entries within the same group"));
 			}
 			min_target = target.values.back().get().count;
 		}
@@ -514,15 +519,16 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 		auto &target = *internal_state;
 		target.Initialize(k_data[i]);
 		if (value_entries[i].length > target.capacity || filter_entries[i].length != target.filter.size()) {
-			throw InvalidInputException("Invalid approx_top_k state - "
-			                            "the values/filter sizes do not match the k value");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid approx_top_k state - the values/filter sizes do not match the k value"));
 		}
 		// insert the values - these are ordered by descending count, keeping "values" sorted
 		for (idx_t value_idx = 0; value_idx < value_entries[i].length; value_idx++) {
 			const auto idx = value_entries[i].offset + value_idx;
 			const auto sel_idx = value_data.sel->get_index(idx);
 			if (!value_data.validity.RowIsValid(sel_idx)) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Invalid approx_top_k state - the state values cannot be NULL"));
 			}
 
 			auto &val = target.stored_values[target.values.size()];
@@ -535,15 +541,17 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 			const bool inserted =
 			    target.lookup_map.insert(std::make_pair(val.str_val, std::reference_wrapper<ApproxTopKValue>(val))).second;
 			if (!inserted) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values must be unique");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid approx_top_k state - the state values must be unique"));
 			}
 			val.count = count_data[idx];
 			if (val.count == 0) {
-				throw InvalidInputException("Invalid approx_top_k state - the state values must have a count > 0");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid approx_top_k state - the state values must have a count > 0"));
 			}
 			if (value_idx > 0 && val.count > target.values[value_idx - 1].get().count) {
-				throw InvalidInputException(
-				    "Invalid approx_top_k state - the state values must be ordered by descending count");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid approx_top_k state - the state values must be ordered by descending count"));
 			}
 		}
 		for (idx_t filter_idx = 0; filter_idx < filter_entries[i].length; filter_idx++) {

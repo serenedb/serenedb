@@ -57,13 +57,15 @@ static std::unique_ptr<FunctionData> StructUpdateBind(BindScalarFunctionInput &i
 	auto &bound_function = input.GetBoundFunction();
 	auto &arguments = input.GetArguments();
 	if (arguments.empty()) {
-		throw InvalidInputException("Missing required arguments for struct_update function.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("Missing required arguments for struct_update function."));
 	}
 	if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
-		throw InvalidInputException("The first argument to struct_update must be a STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("The first argument to struct_update must be a STRUCT"));
 	}
 	if (arguments.size() < 2) {
-		throw InvalidInputException("Can't update nothing into a STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("Can't update nothing into a STRUCT"));
 	}
 
 	child_list_t<LogicalType> new_children;

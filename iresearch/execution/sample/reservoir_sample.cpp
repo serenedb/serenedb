@@ -81,7 +81,7 @@ idx_t ReservoirSample::GetActiveSampleCount() const {
 	case SamplingState::RESERVOIR:
 		return base_reservoir_sample->reservoir_weights.size();
 	default:
-		throw InternalException("Sampling State is INVALID");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Sampling State is INVALID"));
 	}
 }
 
@@ -256,7 +256,8 @@ idx_t ReservoirSample::FillReservoir(DataChunk &chunk) {
 	idx_t ingested_count = 0;
 	if (!reservoir_chunk) {
 		if (chunk.size() > FIXED_SAMPLE_SIZE) {
-			throw InternalException("Creating sample with DataChunk that is larger than the fixed sample size");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Creating sample with DataChunk that is larger than the fixed sample size"));
 		}
 		auto types = chunk.GetTypes();
 		// create a new sample chunk to store new samples
@@ -498,7 +499,7 @@ void ReservoirSample::Verify() {
 		} else {
 			index_count[pair.second] += 1;
 			base_reservoir_copy->reservoir_weights.pop();
-			throw InternalException("Duplicate selection index in reservoir weights");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Duplicate selection index in reservoir weights"));
 		}
 	}
 	// TODO: Verify the Sel as well. No duplicate indices.
@@ -595,7 +596,7 @@ idx_t ReservoirSamplePercentage::GetActiveSampleCount() const {
 }
 
 std::unique_ptr<BlockingSample> ReservoirSamplePercentage::Copy() const {
-	throw InternalException("Cannot call Copy on ReservoirSample Percentage");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot call Copy on ReservoirSample Percentage"));
 }
 
 void ReservoirSamplePercentage::Finalize() {

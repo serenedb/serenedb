@@ -35,10 +35,11 @@ static std::unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &i
 	auto &arguments = input.GetArguments();
 	auto &names = *input.GetArgumentNames();
 	if (LogicalTypeId::STRUCT != arguments[0]->GetReturnType().id()) {
-		throw InvalidInputException("The first argument to struct_insert must be a STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("The first argument to struct_insert must be a STRUCT"));
 	}
 	if (arguments.size() < 2) {
-		throw InvalidInputException("Can't insert nothing into a STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("Can't insert nothing into a STRUCT"));
 	}
 
 	identifier_set_t name_collision_set;
@@ -54,7 +55,8 @@ static std::unique_ptr<FunctionData> StructInsertBind(BindScalarFunctionInput &i
 	// Loop through the fields that are inserted
 	for (idx_t i = 1; i < arguments.size(); i++) {
 		if (name_collision_set.find(names[i]) != name_collision_set.end()) {
-			throw BinderException("Duplicate struct entry name \"%s\"", names[i]);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+			                ERR_MSG("Duplicate struct entry name \"", names[i].GetIdentifierName(), "\""));
 		}
 		name_collision_set.insert(names[i]);
 		new_children.emplace_back(std::make_pair(names[i], arguments[i]->GetReturnType()));

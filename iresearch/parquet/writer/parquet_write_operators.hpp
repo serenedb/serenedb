@@ -257,7 +257,8 @@ struct ParquetIntervalOperator : public BaseParquetOperator {
 	template <class SRC, class TGT>
 	static TGT Operation(SRC input) {
 		if (input.days < 0 || input.months < 0 || input.micros < 0) {
-			throw NotImplementedException("Parquet files do not support negative intervals");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Parquet files do not support negative intervals"));
 		}
 		TGT result;
 		ParquetIntervalUtils::Encode(input, result.bytes);

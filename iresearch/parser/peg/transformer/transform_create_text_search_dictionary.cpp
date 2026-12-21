@@ -38,8 +38,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformCreateTSDictionary
 			}
 			auto [_, inserted] = info->parsed_options.emplace(opt_name, std::move(value_expr));
 			if (!inserted) {
-				throw InvalidInputException("conflicting or redundant options: \"%s\" specified more than once",
-				                            opt_name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("conflicting or redundant options: \"", opt_name, "\" specified more than once"));
 			}
 		}
 	}

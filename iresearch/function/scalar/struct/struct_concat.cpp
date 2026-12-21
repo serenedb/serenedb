@@ -26,7 +26,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 	auto &arguments = input.GetArguments();
 	// collect names and deconflict, construct return type
 	if (arguments.empty()) {
-		throw InvalidInputException("struct_concat: At least one argument is required");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("struct_concat: At least one argument is required"));
 	}
 
 	child_list_t<LogicalType> combined_children;
@@ -42,7 +42,8 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 		}
 
 		if (!StructType::IsStruct(arg->GetReturnType())) {
-			throw InvalidInputException("struct_concat: Argument at position \"%d\" is not a STRUCT", arg_idx + 1);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+			                ERR_MSG("struct_concat: Argument at position \"", arg_idx + 1, "\" is not a STRUCT"));
 		}
 
 		const auto &child_types = StructType::GetChildTypes(arg->GetReturnType());
@@ -51,12 +52,14 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 				auto it = name_set.find(child.first);
 				if (it != name_set.end()) {
 					if (it->GetIdentifierName() == child.first.GetIdentifierName()) {
-						throw InvalidInputException("struct_concat: Arguments contain duplicate STRUCT entry %s",
-						                            child.first);
+						THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+						                ERR_MSG("struct_concat: Arguments contain duplicate STRUCT entry ",
+						                        SQLQuotedIdentifier::ToString(child.first)));
 					}
-					throw InvalidInputException(
-					    "struct_concat: Arguments contain case-insensitive duplicate STRUCT entry %s and %s",
-					    child.first, *it);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_DUPLICATE_COLUMN),
+					                ERR_MSG("struct_concat: Arguments contain case-insensitive duplicate STRUCT entry ",
+					                        SQLQuotedIdentifier::ToString(child.first), " and ",
+					                        SQLQuotedIdentifier::ToString(*it)));
 				}
 				name_set.insert(child.first);
 			} else {
@@ -67,7 +70,7 @@ static std::unique_ptr<FunctionData> StructConcatBind(BindScalarFunctionInput &i
 	}
 
 	if (has_unnamed && !name_set.empty()) {
-		throw InvalidInputException("struct_concat: Cannot mix named and unnamed STRUCTs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("struct_concat: Cannot mix named and unnamed STRUCTs"));
 	}
 
 	// all-unnamed inputs produce an unnamed TUPLE, otherwise a named STRUCT

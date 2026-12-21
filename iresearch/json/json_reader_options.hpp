@@ -50,7 +50,7 @@ public:
 		const auto error = StrpTimeFormat::ParseFormatSpecifier(formats.back().format_specifier, formats.back());
 		if (!error.empty()) {
 			formats.pop_back();
-			throw InvalidInputException(error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT), ERR_MSG(error));
 		}
 	}
 

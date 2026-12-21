@@ -3,7 +3,7 @@
 #include <magic_enum/magic_enum.hpp>
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/function/aggregate/distributive_function_utils.hpp"
 #include "iresearch/function/aggregate/distributive_functions.hpp"
@@ -69,7 +69,8 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 	auto expr = expr_binder.Bind(limit_val);
 	if (expr->HasSubquery()) {
 		if (!order_binder.HasExtraList()) {
-			throw BinderException("Subquery in LIMIT/OFFSET not supported in set operation");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Subquery in LIMIT/OFFSET not supported in set operation"));
 		}
 		auto bound_limit = order_binder.CreateExtraReference(std::move(original_limit));
 		if (is_percentage) {
@@ -90,7 +91,8 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 				percentage_val = val.GetValue<double>();
 			}
 			if (Value::IsNan(percentage_val) || percentage_val < 0 || percentage_val > 100) {
-				throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
+				                ERR_MSG("Limit percent out of range, should be between 0% and 100%"));
 			}
 			return BoundLimitNode::ConstantPercentage(percentage_val);
 		} else {
@@ -107,7 +109,8 @@ BoundLimitNode Binder::BindLimitValue(OrderBinder &order_binder, std::unique_ptr
 		}
 	}
 	if (!new_binder->correlated_columns.empty()) {
-		throw BinderException("Correlated columns not supported in LIMIT/OFFSET");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("Correlated columns not supported in LIMIT/OFFSET"));
 	}
 	// move any correlated columns to this binder
 	MoveCorrelatedExpressions(*new_binder);
@@ -264,7 +267,7 @@ void Binder::PrepareModifiers(OrderBinder &order_binder, QueryNode &statement, B
 			bound_modifier = BindLimit(order_binder, mod->Cast<LimitModifier>());
 			break;
 		default:
-			throw InternalException("Unsupported result modifier");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported result modifier"));
 		}
 		if (bound_modifier) {
 			result.modifiers.push_back(std::move(bound_modifier));
@@ -276,7 +279,9 @@ static std::unique_ptr<Expression> CreateOrderExpression(std::unique_ptr<Express
                                                     const std::vector<LogicalType> &sql_types, TableIndex table_index,
                                                     ProjectionIndex index) {
 	if (index >= sql_types.size()) {
-		throw BinderException(*expr, "ORDER term out of range - should be between 1 and %lld", sql_types.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+		                ERR_MSG("ORDER term out of range - should be between 1 and ", sql_types.size()),
+		                CURSOR_POS(expr->GetQueryLocation()));
 	}
 	Identifier alias;
 	if (index < names.size()) {
@@ -308,7 +313,7 @@ static std::unique_ptr<Expression> FinalizeBindOrderExpression(std::unique_ptr<E
 		// collation
 		auto &struct_values = StructValue::GetChildren(constant.GetValue());
 		if (struct_values.size() > 2) {
-			throw InternalException("Expected one or two children: index and optional collation");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected one or two children: index and optional collation"));
 		}
 		auto index = UBigIntValue::Get(struct_values[0]);
 		std::string collation;
@@ -318,14 +323,15 @@ static std::unique_ptr<Expression> FinalizeBindOrderExpression(std::unique_ptr<E
 		auto result = CreateOrderExpression(std::move(expr), names, sql_types, table_index, ProjectionIndex(index));
 		if (!collation.empty()) {
 			if (sql_types[index].id() != LogicalTypeId::VARCHAR) {
-				throw BinderException(*result, "COLLATE can only be applied to varchar columns");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("COLLATE can only be applied to varchar columns"),
+				                CURSOR_POS(result->GetQueryLocation()));
 			}
 			result->SetReturnType(LogicalType::VARCHAR_COLLATION(sql_types[index], collation));
 		}
 		return result;
 	}
 	default:
-		throw InternalException("Unknown type in FinalizeBindOrderExpression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown type in FinalizeBindOrderExpression"));
 	}
 }
 
@@ -354,7 +360,7 @@ void Binder::BindModifiers(BoundQueryNode &result, TableIndex table_index, const
 			for (auto &expr : distinct.target_distincts) {
 				expr = FinalizeBindOrderExpression(std::move(expr), table_index, names, sql_types, bind_state);
 				if (!expr) {
-					throw InternalException("DISTINCT ON ORDER BY ALL not supported");
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DISTINCT ON ORDER BY ALL not supported"));
 				}
 			}
 			for (auto &expr : distinct.target_distincts) {
@@ -436,14 +442,15 @@ void Binder::BindWhereStarExpression(std::unique_ptr<ParsedExpression> &expr) {
 	if (expr->GetExpressionType() == ExpressionType::STAR) {
 		auto &star = expr->Cast<StarExpression>();
 		if (!star.IsColumns()) {
-			throw ParserException("STAR expression is not allowed in the WHERE clause. Use COLUMNS(*) instead.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("STAR expression is not allowed in the WHERE clause. Use COLUMNS(*) instead."));
 		}
 	}
 	// expand the stars for this expression
 	std::vector<std::unique_ptr<ParsedExpression>> new_conditions;
 	ExpandStarExpression(std::move(expr), new_conditions);
 	if (new_conditions.empty()) {
-		throw ParserException("COLUMNS expansion resulted in empty set of columns");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("COLUMNS expansion resulted in empty set of columns"));
 	}
 
 	// set up an AND conjunction between the expanded conditions
@@ -515,14 +522,15 @@ static void InlineLateralAliases(std::unique_ptr<Expression> &expr, const BoundS
 		if (colref.Depth() == 0 && colref.Binding().table_index == node.lateral_index) {
 			auto &source = *node.select_list[colref.Binding().column_index.GetIndex()];
 			if (source.IsVolatile()) {
-				throw BinderException("Alias %s referenced - but the expression has side effects. This is not yet "
-				                      "supported.",
-				                      source.GetAlias());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source.GetAlias()),
+				                        " referenced - but the expression has side effects. This is not yet supported."));
 			}
 			if (source.HasSubquery()) {
-				throw BinderException("Alias %s referenced in a SELECT clause - but the expression has a subquery. "
-				                      "This is not yet supported.",
-				                      source.GetAlias());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Alias ", SQLQuotedIdentifier::ToString(source.GetAlias()),
+				                        " referenced in a SELECT clause - but the expression has a subquery. This is not "
+				                        "yet supported."));
 			}
 			expr = source.Copy();
 			InlineLateralAliases(expr, node);
@@ -561,7 +569,8 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	ExpandStarExpressions(statement.select_list, new_select_list);
 
 	if (new_select_list.empty()) {
-		throw BinderException("SELECT list is empty after resolving * expressions!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("SELECT list is empty after resolving * expressions!"));
 	}
 	statement.select_list = std::move(new_select_list);
 
@@ -657,7 +666,8 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 			LogicalType group_type;
 			auto bound_expr = group_binder.Bind(group_expressions[i], &group_type);
 			if (bound_expr->GetExpressionType() == ExpressionType::BOUND_EXPANDED) {
-				throw BinderException("UNNEST of struct cannot be used in GROUP BY clause");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("UNNEST of struct cannot be used in GROUP BY clause"));
 			}
 			D_ASSERT(bound_expr->GetReturnType().id() != LogicalTypeId::INVALID);
 
@@ -702,13 +712,15 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	std::vector<BoundColumnReferenceInfo> bound_qualify_columns;
 	if (statement.qualify) {
 		if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-			throw BinderException("Combining QUALIFY with GROUP BY ALL is not supported yet");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Combining QUALIFY with GROUP BY ALL is not supported yet"));
 		}
 		QualifyBinder qualify_binder(*this, context, result);
 		result.qualify = qualify_binder.Bind(statement.qualify);
 		if (qualify_binder.HasBoundColumns()) {
 			if (qualify_binder.BoundAggregates()) {
-				throw BinderException("Cannot mix aggregates with non-aggregated columns!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+				                ERR_MSG("Cannot mix aggregates with non-aggregated columns!"));
 			}
 			bound_qualify_columns = qualify_binder.GetBoundColumns();
 		}
@@ -736,16 +748,18 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 
 		if (expr->GetExpressionType() == ExpressionType::BOUND_EXPANDED) {
 			if (!is_original_column) {
-				throw BinderException("UNNEST of struct cannot be used in ORDER BY/DISTINCT ON clause");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("UNNEST of struct cannot be used in ORDER BY/DISTINCT ON clause"));
 			}
 			if (statement.aggregate_handling == AggregateHandling::FORCE_AGGREGATES) {
-				throw BinderException("UNNEST of struct cannot be combined with GROUP BY ALL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("UNNEST of struct cannot be combined with GROUP BY ALL"));
 			}
 
 			auto &expanded = expr->Cast<BoundExpandedExpression>();
 			auto &struct_expressions = expanded.GetChildrenMutable();
 			if (struct_expressions.empty()) {
-				throw BinderException("UNNEST of an empty struct is not supported");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("UNNEST of an empty struct is not supported"));
 			}
 
 			for (auto &struct_expr : struct_expressions) {
@@ -767,14 +781,15 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 		bind_state.AddRegularColumn();
 
 		if (can_group_by_all && is_window) {
-			throw BinderException("Cannot group on a window clause");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("Cannot group on a window clause"));
 		}
 		if (can_group_by_all && result.unnests.SelectList().size() > unnest_count) {
-			throw BinderException("Cannot group on an UNNEST or UNLIST clause");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot group on an UNNEST or UNLIST clause"));
 		}
 		if (can_group_by_all && select_binder.HasBoundColumns()) {
 			if (select_binder.BoundAggregates()) {
-				throw BinderException("Cannot mix aggregates with non-aggregated columns!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+				                ERR_MSG("Cannot mix aggregates with non-aggregated columns!"));
 			}
 			// we are forcing aggregates, and the node has columns bound
 			// this entry becomes a group
@@ -823,7 +838,7 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	if (!result.groups.group_expressions.empty() || !result.aggregates.empty() || statement.having ||
 	    !result.groups.grouping_sets.empty()) {
 		if (statement.aggregate_handling == AggregateHandling::NO_AGGREGATES_ALLOWED) {
-			throw BinderException("Aggregates cannot be present in a Project relation!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Aggregates cannot be present in a Project relation!"));
 		} else {
 			std::vector<BoundColumnReferenceInfo> bound_columns;
 			if (select_binder.HasBoundColumns()) {
@@ -855,7 +870,8 @@ BoundStatement Binder::BindSelectNode(SelectNode &statement, BoundStatement from
 	// QUALIFY clause requires at least one window function to be specified in at least one of the SELECT column list or
 	// the filter predicate of the QUALIFY clause
 	if (statement.qualify && result.windows.empty()) {
-		throw BinderException("at least one window function must appear in the SELECT column or QUALIFY clause");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR),
+		                ERR_MSG("at least one window function must appear in the SELECT column or QUALIFY clause"));
 	}
 
 	// now that the SELECT list is bound, we set the types of DISTINCT/ORDER BY expressions

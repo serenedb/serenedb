@@ -37,11 +37,13 @@ ExpressionFilterState::~ExpressionFilterState() {
 }
 
 bool ExpressionFilterExecutor::FilterValue(const_data_ptr_t value, bool valid) {
-	throw InternalException("FilterValue called on a filter executor that does not filter single values");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("FilterValue called on a filter executor that does not filter single values"));
 }
 
 void ExpressionFilterExecutor::FilterMask(Vector &vector, idx_t count, uint64_t *mask) {
-	throw InternalException("FilterMask called on a filter executor that does not filter masks");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("FilterMask called on a filter executor that does not filter masks"));
 }
 
 static constexpr idx_t MASK_WORDS = ValidityMask::STANDARD_ENTRY_COUNT;
@@ -166,7 +168,7 @@ static auto DispatchComparison(ExpressionType comparison, FUNC &func) {
 	case ExpressionType::COMPARE_LESSTHANOREQUALTO:
 		return func.template operator()<T, LessThanEquals>();
 	default:
-		throw InternalException("Unsupported comparison type for comparison filter executor");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported comparison type for comparison filter executor"));
 	}
 }
 

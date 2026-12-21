@@ -1,5 +1,6 @@
 #include "iresearch/parser/peg/tokenizer/parser_tokenizer.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
+#include "iresearch/common/query_location.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -16,9 +17,9 @@ ParserTokenizerBehavior::ParserTokenizerBehavior(std::string_view sql, std::vect
 
 void ParserTokenizerBehavior::PushToken(idx_t start, idx_t end, TokenType type, bool unterminated) {
 	if (type == TokenType::COMMENT && unterminated) {
-		throw ParserException::SyntaxError(
-		    sql, absl::StrCat("unterminated /* comment at or near \"", sql.substr(start, end - start), "\""),
-		    optional_idx(start));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("unterminated /* comment at or near \"", sql.substr(start, end - start), "\""),
+		                CURSOR_POS(QueryLocation(start, 0)));
 	}
 	if (IsEmptyQuotedIdentifier(sql, start, end, type)) {
 		throw ParserException::SyntaxError(sql, "zero-length delimited identifier", optional_idx(start));

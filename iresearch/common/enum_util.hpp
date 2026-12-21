@@ -23,6 +23,7 @@
 #include <absl/strings/match.h>
 #include <magic_enum/magic_enum.hpp>
 #include <array>
+#include <optional>
 #include <span>
 #include <string_view>
 

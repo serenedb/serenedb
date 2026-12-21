@@ -38,7 +38,8 @@ IcebergManifestFileScanInfo::IcebergManifestFileScanInfo(
 	irs::containers::NodeHashSet<int32_t> partition_spec_ids;
 	for (auto manifest_idx : manifest_indexes) {
 		if (manifest_idx >= manifest_files.size()) {
-			throw InternalException("Manifest selection index %llu is out of bounds", manifest_idx);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Manifest selection index ", manifest_idx, " is out of bounds"));
 		}
 		auto &manifest_list_entry = manifest_files[manifest_idx];
 		auto &manifest = manifest_list_entry.file;
@@ -57,14 +58,14 @@ IcebergManifestFileScanInfo::~IcebergManifestFileScanInfo() {
 
 idx_t IcebergManifestFileScanInfo::GetManifestIndex(idx_t scan_index) const {
 	if (scan_index >= manifest_indexes.size()) {
-		throw InternalException("Manifest scan index %llu is out of bounds", scan_index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Manifest scan index ", scan_index, " is out of bounds"));
 	}
 	return manifest_indexes[scan_index];
 }
 
 absl::Mutex &IcebergManifestFileScanInfo::GetManifestLock(idx_t manifest_index) {
 	if (manifest_index >= manifest_locks.size()) {
-		throw InternalException("Manifest lock index %llu is out of bounds", manifest_index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Manifest lock index ", manifest_index, " is out of bounds"));
 	}
 	return *manifest_locks[manifest_index];
 }

@@ -37,11 +37,12 @@ static std::unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &
 	D_ASSERT(StructType::IsStruct(child_type));
 	auto &struct_children = StructType::GetChildTypes(child_type);
 	if (struct_children.empty()) {
-		throw BinderException("Can't extract something from an empty struct");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("Can't extract something from an empty struct"));
 	}
 	if (child_type.id() == LogicalTypeId::TUPLE) {
-		throw BinderException(
-		    "struct_extract with a string key cannot be used on an unnamed struct, use a numeric index instead");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		    ERR_MSG("struct_extract with a string key cannot be used on an unnamed struct, use a numeric index instead"));
 	}
 	bound_function.GetArguments()[0] = child_type;
 
@@ -49,7 +50,7 @@ static std::unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &
 	D_ASSERT(key_val.type().id() == LogicalTypeId::VARCHAR);
 	auto &key_str = StringValue::Get(key_val);
 	if (key_str.empty()) {
-		throw BinderException("Key name for struct_extract must not be empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("Key name for struct_extract must not be empty"));
 	}
 	auto key = Identifier(key_str);
 
@@ -75,7 +76,8 @@ static std::unique_ptr<FunctionData> StructExtractBind(BindScalarFunctionInput &
 		}
 		auto closest_settings = StringUtil::TopNJaroWinkler(candidates, key);
 		auto message = StringUtil::CandidatesMessage(closest_settings, "Candidate Entries");
-		throw BinderException("Could not find key %s in struct\n%s", key, message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Could not find key ", SQLQuotedIdentifier::ToString(key), " in struct\n", message));
 	}
 
 	bound_function.SetReturnType(std::move(return_type));
@@ -93,19 +95,21 @@ static std::unique_ptr<FunctionData> StructExtractBindInternal(BindScalarFunctio
 	D_ASSERT(StructType::IsStruct(child_type));
 	auto &struct_children = StructType::GetChildTypes(child_type);
 	if (struct_children.empty()) {
-		throw BinderException("Can't extract something from an empty struct");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("Can't extract something from an empty struct"));
 	}
 	if (struct_extract && child_type.id() != LogicalTypeId::TUPLE) {
-		throw BinderException(
-		    "struct_extract with an integer key can only be used on unnamed structs, use a string key instead");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		    ERR_MSG("struct_extract with an integer key can only be used on unnamed structs, use a string key instead"));
 	}
 	bound_function.GetArguments()[0] = child_type;
 
 	Value key_val = input.GetConstant(1);
 	auto index = key_val.GetValue<int64_t>();
 	if (index <= 0 || idx_t(index) > struct_children.size()) {
-		throw BinderException("Key index %lld for struct_extract out of range - expected an index between 1 and %llu",
-		                      index, struct_children.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Key index ", index, " for struct_extract out of range - expected an index between 1 and ",
+		                        struct_children.size()));
 	}
 	bound_function.SetReturnType(struct_children[NumericCast<idx_t>(index - 1)].second);
 	return StructExtractAtFun::GetBindData(NumericCast<idx_t>(index - 1));

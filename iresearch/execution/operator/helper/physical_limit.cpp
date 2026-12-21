@@ -7,7 +7,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_streaming_limit.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parallel/pipeline.hpp"
 
 #include <absl/container/btree_map.h>
@@ -120,7 +120,8 @@ idx_t PhysicalLimit::GetLimitValue(const Value &val, idx_t null_value) {
 	auto bigint = val.DefaultTryCastAs(LogicalType::BIGINT);
 	if (!bigint || bigint->GetValue<int64_t>() < 0) {
 		auto value = val.GetValue<idx_t>();
-		throw BinderException("Max value %llu for LIMIT/OFFSET is %llu", value, MAX_LIMIT_VALUE);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Max value ", value, " for LIMIT/OFFSET is ", MAX_LIMIT_VALUE));
 	}
 	return MinValue<idx_t>(UnsafeNumericCast<idx_t>(bigint->GetValue<int64_t>()), MAX_LIMIT_VALUE);
 }

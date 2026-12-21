@@ -367,10 +367,11 @@ void CheckValues(Vector& vector, idx_t count, int64_t low, int64_t high,
     }
     const auto value = values[index];
     if (!value.IsFinite() || Raw(value) < low || Raw(value) > high) {
-      throw InvalidInputException(
-        "%s value %s is outside the range of the ClickHouse %s type",
-        vector.GetType().ToString(), Show(value).ToString(),
-        std::string{clickhouse_type});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+        ERR_MSG(vector.GetType().ToString(), " value ", Show(value).ToString(),
+                " is outside the range of the ClickHouse ", clickhouse_type,
+                " type"));
     }
   }
 }
@@ -645,9 +646,10 @@ std::string ClickHouseValueLiteral(const Value& value) {
     case LogicalTypeId::DATE: {
       const auto days = value.GetValue<date_t>().days;
       if (days < kDate32Min || days > kDate32Max) {
-        throw InvalidInputException(
-          "DATE value %s is outside the range of the ClickHouse Date32 type",
-          value.ToString());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("DATE value ", value.ToString(),
+                                " is outside the range of the ClickHouse "
+                                "Date32 type"));
       }
       return absl::StrCat("toDate32(", days, ")");
     }
@@ -659,10 +661,10 @@ std::string ClickHouseValueLiteral(const Value& value) {
       const auto timestamp =
         value.DefaultCastAs(LogicalType::TIMESTAMP).GetValue<timestamp_t>();
       if (!timestamp.IsFinite()) {
-        throw InvalidInputException(
-          "TIMESTAMP value %s is outside the range of the ClickHouse "
-          "DateTime64 type",
-          value.ToString());
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+                        ERR_MSG("TIMESTAMP value ", value.ToString(),
+                                " is outside the range of the ClickHouse "
+                                "DateTime64 type"));
       }
       return absl::StrCat("fromUnixTimestamp64Micro(", timestamp.value, ")");
     }
@@ -673,9 +675,9 @@ std::string ClickHouseValueLiteral(const Value& value) {
     case LogicalTypeId::ARRAY:
     case LogicalTypeId::STRUCT:
     case LogicalTypeId::MAP:
-      throw NotImplementedException(
-        "Cannot render a %s value as a ClickHouse literal",
-        value.type().ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Cannot render a ", value.type().ToString(),
+                              " value as a ClickHouse literal"));
     default:
       return ClickHouseStringLiteral(value.ToString());
   }
@@ -787,8 +789,9 @@ std::string LogicalTypeToClickHouseType(const LogicalType& type,
         ", ", LogicalTypeToClickHouseType(value, ChildNullable(value)), ")");
     }
     default:
-      throw NotImplementedException(
-        "Cannot map DuckDB type %s to a ClickHouse type", type.ToString());
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("Cannot map DuckDB type ", type.ToString(),
+                              " to a ClickHouse type"));
   }
   return nullable ? absl::StrCat("Nullable(", base, ")") : base;
 }

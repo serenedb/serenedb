@@ -454,7 +454,7 @@ AggregateFunction GetVectorArgMinMaxFunctionBy(const LogicalType &by_type, const
 	case PhysicalType::VARCHAR:
 		return GetVectorArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(by_type, type, null_handling);
 	default:
-		throw InternalException("Unimplemented arg_min/arg_max aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented arg_min/arg_max aggregate"));
 	}
 }
 #endif
@@ -514,7 +514,7 @@ AggregateFunction GetArgMinMaxFunctionBy(const LogicalType &by_type, const Logic
 	case PhysicalType::VARCHAR:
 		return GetArgMinMaxFunctionInternal<OP, ARG_TYPE, string_t>(by_type, type, null_handling);
 	default:
-		throw InternalException("Unimplemented arg_min/arg_max by aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented arg_min/arg_max by aggregate"));
 	}
 }
 #endif
@@ -723,15 +723,17 @@ void ArgMinMaxNUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t inp
 		if (!state.is_initialized) {
 			const auto nidx = n_format.sel->get_index(i);
 			if (!n_format.validity.RowIsValid(nidx)) {
-				throw InvalidInputException("Invalid input for arg_min/arg_max: n value cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Invalid input for arg_min/arg_max: n value cannot be NULL"));
 			}
 			const auto nval = UnifiedVectorFormat::GetData<int64_t>(n_format)[nidx];
 			if (nval <= 0) {
-				throw InvalidInputException("Invalid input for arg_min/arg_max: n value must be > 0");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid input for arg_min/arg_max: n value must be > 0"));
 			}
 			if (nval >= MIN_MAX_N_MAX_VALUE) {
-				throw InvalidInputException("Invalid input for arg_min/arg_max: n value must be < %d",
-				                            MIN_MAX_N_MAX_VALUE);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid input for arg_min/arg_max: n value must be < ", MIN_MAX_N_MAX_VALUE));
 			}
 			state.Initialize(aggr_input.allocator, UnsafeNumericCast<idx_t>(nval));
 		}

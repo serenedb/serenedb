@@ -42,7 +42,7 @@ void GrammarLiteralTable::Register(std::string_view text, keyword_categories_t c
 	auto entry = literals.find(text);
 	if (entry == literals.end()) {
 		if (literals.size() >= LiteralInfo::MAX_LITERAL_ID) {
-			throw InvalidInputException("Grammar has too many distinct literals");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Grammar has too many distinct literals"));
 		}
 		auto id = static_cast<uint16_t>(literals.size() + 1);
 		entry = literals.emplace(text, LiteralInfo(id)).first;

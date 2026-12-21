@@ -61,7 +61,7 @@ public:
 
 	bool IsValid() const {
 		if (!(cipher != EncryptionTypes::INVALID && key_len > 0)) {
-			throw InvalidInputException("EncryptionStateMetadata is not initialized!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptionStateMetadata is not initialized!"));
 		}
 		return true;
 	}
@@ -122,7 +122,7 @@ public:
 	}
 
 	DUCKDB_API virtual void OverrideEncryptionUtil() {
-		throw InvalidInputException("Abstract Method");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Abstract Method"));
 	}
 };
 

@@ -293,14 +293,16 @@ std::unique_ptr<FunctionData> LambdaInvokeBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 	// the list column and the bound lambda expression
 	if (arguments[0]->GetExpressionClass() != ExpressionClass::BOUND_LAMBDA) {
-		throw BinderException("Invalid lambda expression passed to 'invoke' function.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG("Invalid lambda expression passed to 'invoke' function."));
 	}
 
 	auto &bound_lambda_expr = arguments[0]->Cast<BoundLambdaExpression>();
 	if (bound_lambda_expr.ParameterCount() != arguments.size() - 1) {
-		throw BinderException("The number of lambda parameters does not match the number of arguments passed to the "
-		                      "'invoke' function, expected %d, got %d.",
-		                      bound_lambda_expr.ParameterCount(), arguments.size() - 1);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("The number of lambda parameters does not match the number of arguments passed to the "
+		                        "'invoke' function, expected ",
+		                        bound_lambda_expr.ParameterCount(), ", got ", arguments.size() - 1, "."));
 	}
 
 	bound_function.SetReturnType(bound_lambda_expr.LambdaExpr()->GetReturnType());
@@ -314,9 +316,10 @@ LogicalType LambdaInvokeBindParameters(ClientContext &context, const std::vector
 	// The first parameter is always the lambda
 	auto child_idx = parameter_idx + 1;
 	if (child_idx >= function_child_types.size()) {
-		throw BinderException("The number of lambda parameters does not match the number of arguments passed to the "
-		                      "'invoke' function, expected at least %d, got %d.",
-		                      parameter_idx + 1, function_child_types.size() - 1);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("The number of lambda parameters does not match the number of arguments passed to the "
+		                        "'invoke' function, expected at least ",
+		                        parameter_idx + 1, ", got ", function_child_types.size() - 1, "."));
 	}
 	return function_child_types[child_idx];
 }

@@ -86,7 +86,7 @@ std::unique_ptr<TableRef> DuckDBLogBindReplace(ClientContext &context, TableFunc
 	auto denormalized_table_setting = input.named_parameters.find("denormalized_table");
 	if (denormalized_table_setting != input.named_parameters.end()) {
 		if (denormalized_table_setting->second.IsNull()) {
-			throw InvalidInputException("denormalized_table cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("denormalized_table cannot be NULL"));
 		}
 		denormalized_table = denormalized_table_setting->second.GetValue<bool>();
 	}

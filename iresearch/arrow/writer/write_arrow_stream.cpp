@@ -48,7 +48,8 @@ struct ArrowWriteGlobalState final : public CopyFileGlobalState {
 // Reads a STRUCT of column name to STRUCT of key/value pairs
 std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const std::vector<Identifier> &names) {
 	if (columns.IsNull() || columns.type().id() != LogicalTypeId::STRUCT) {
-		throw BinderException("Expected field_metadata argument to be a STRUCT");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Expected field_metadata argument to be a STRUCT"));
 	}
 	std::vector<ArrowFieldMetadata> result;
 	auto &values = StructValue::GetChildren(columns);
@@ -56,7 +57,8 @@ std::vector<ArrowFieldMetadata> ReadFieldMetadata(const Value &columns, const st
 		const auto &column = StructType::GetChildName(columns.type(), i).GetIdentifierName();
 		const auto column_index = FindCopyColumn(names, column);
 		if (!column_index.IsValid()) {
-			throw BinderException("Column \"%s\" in field_metadata is not among the written columns", column);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+			                ERR_MSG("Column \"", column, "\" in field_metadata is not among the written columns"));
 		}
 		auto what = absl::StrCat("field_metadata entry for column \"", column, "\"");
 		result.push_back({column_index.GetIndex(), CopyOptionKeyValues(values[i], what, true)});
@@ -81,7 +83,8 @@ std::unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctio
 			continue;
 		}
 		if (option.second.size() != 1) {
-			throw BinderException("%s requires exactly one argument", absl::AsciiStrToUpper(loption));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG(absl::AsciiStrToUpper(loption), " requires exactly one argument"));
 		}
 
 		if (loption == "chunk_size") {
@@ -92,18 +95,20 @@ std::unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctio
 			bind_data->field_metadata = ReadFieldMetadata(option.second[0], names);
 		} else if (loption == "type_metadata_namespace") {
 			if (option.second[0].IsNull()) {
-				throw BinderException("TYPE_METADATA_NAMESPACE must not be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("TYPE_METADATA_NAMESPACE must not be NULL"));
 			}
 			bind_data->type_metadata_namespace = option.second[0].ToString();
 			if (bind_data->type_metadata_namespace.empty()) {
-				throw BinderException("TYPE_METADATA_NAMESPACE must not be empty");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("TYPE_METADATA_NAMESPACE must not be empty"));
 			}
 			// The Arrow format reserves the ARROW namespace of custom_metadata keys
 			const auto &type_metadata_namespace = bind_data->type_metadata_namespace;
 			if (type_metadata_namespace == "ARROW" || absl::StartsWith(type_metadata_namespace, "ARROW:")) {
-				throw BinderException("TYPE_METADATA_NAMESPACE \"%s\" is in the ARROW namespace, which the Arrow "
-				                      "format reserves",
-				                      type_metadata_namespace);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+				                ERR_MSG("TYPE_METADATA_NAMESPACE \"", type_metadata_namespace,
+				                        "\" is in the ARROW namespace, which the Arrow format reserves"));
 			}
 		}
 	}
@@ -112,8 +117,8 @@ std::unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctio
 		for (const auto &field : bind_data->field_metadata) {
 			for (const auto &item : field.metadata) {
 				if (ArrowStreamWriter::IsTypeMetadataKey(item.first, type_metadata_namespace)) {
-					throw BinderException("FIELD_METADATA key \"%s\" is reserved by TYPE_METADATA_NAMESPACE",
-					                      item.first);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+					                ERR_MSG("FIELD_METADATA key \"", item.first, "\" is reserved by TYPE_METADATA_NAMESPACE"));
 				}
 			}
 		}
@@ -127,15 +132,18 @@ std::unique_ptr<FunctionData> ArrowWriteBind(ClientContext &context, CopyFunctio
 
 	if (bind_data->size_metadata) {
 		if (!bind_data->file_format) {
-			throw BinderException("SIZE_METADATA requires the Arrow IPC file format, use FORMAT ARROW or the "
-			                      ".arrow extension");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("SIZE_METADATA requires the Arrow IPC file format, use FORMAT ARROW or the .arrow "
+			                        "extension"));
 		}
 		if (FileSystem::IsRemoteFile(input.info.file_path)) {
-			throw BinderException("SIZE_METADATA requires a seekable local output to update the schema");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("SIZE_METADATA requires a seekable local output to update the schema"));
 		}
 		for (const auto &item : bind_data->kv_metadata) {
 			if (ArrowStreamWriter::IsSizeMetadataKey(item.first)) {
-				throw BinderException("KV_METADATA key \"%s\" is written by SIZE_METADATA", item.first);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_RESERVED_NAME),
+				                ERR_MSG("KV_METADATA key \"", item.first, "\" is written by SIZE_METADATA"));
 			}
 		}
 	}

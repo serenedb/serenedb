@@ -56,7 +56,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t 
                                                                      FileBufferType type) {
 	std::unique_ptr<FileBuffer> result;
 	if (type == FileBufferType::BLOCK) {
-		throw InternalException("ConstructManagedBuffer cannot be used to construct blocks");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("ConstructManagedBuffer cannot be used to construct blocks"));
 	}
 	if (source && source->OwnsInternalBuffer()) {
 		auto tmp = std::move(source);
@@ -73,7 +73,8 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ConstructManagedBuffer(idx_t 
 void StandardBufferManager::SetTemporaryDirectory(const std::string &new_dir) {
 	absl::MutexLock guard(temporary_directory.lock);
 	if (temporary_directory.handle) {
-		throw NotImplementedException("Cannot switch temporary directory after the current one has been used");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CANT_CHANGE_RUNTIME_PARAM),
+		                ERR_MSG("Cannot switch temporary directory after the current one has been used"));
 	}
 	temporary_directory.path = new_dir;
 }
@@ -640,9 +641,8 @@ std::string StandardBufferManager::GetTemporaryPath(block_id_t id) {
 
 void StandardBufferManager::RequireTemporaryDirectory() {
 	if (temporary_directory.path.empty()) {
-		throw InvalidInputException(
-		    "Out-of-memory: cannot write buffer because no temporary directory is specified!\nTo enable "
-		    "temporary buffer eviction set a temporary directory using PRAGMA temp_directory='/path/to/tmp.tmp'");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OUT_OF_MEMORY), ERR_MSG("Out-of-memory: cannot write buffer because no temporary directory is specified!\nTo enable "
+		    "temporary buffer eviction set a temporary directory using PRAGMA temp_directory='/path/to/tmp.tmp'"));
 	}
 	absl::MutexLock guard(temporary_directory.lock);
 	if (!temporary_directory.handle) {
@@ -739,7 +739,8 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	D_ASSERT(!temporary_directory.path.empty());
 	auto id = block.BlockId();
 	if (!temporary_directory.handle) {
-		throw InternalException("ReadTemporaryBuffer called but temporary directory has not been instantiated yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ReadTemporaryBuffer called but temporary directory has not been instantiated yet"));
 	}
 	auto &memory = block.GetMemory();
 	if (memory.GetCopyName().IsSet()) {
@@ -786,13 +787,15 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	// as [size][header_size][payload], where the payload is GetAllocSize(header + size).
 	auto file_size = handle->GetFileSize();
 	if (block_header_size > file_size || block_size > file_size) {
-		throw IOException(
-		    "Corrupt temporary file \"%s\": block header size (%llu) or block size (%llu) exceeds file size %llu", path,
-		    block_header_size, block_size, file_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file \"", path, "\": block header size (", block_header_size,
+		                        ") or block size (", block_size, ") exceeds file size ", file_size));
 	}
 	if (offset + GetAllocSize(block_header_size + block_size) != file_size) {
-		throw IOException("Corrupt temporary file \"%s\": header describes %llu bytes but file is %llu", path,
-		                  offset + GetAllocSize(block_header_size + block_size), file_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file \"", path, "\": header describes ",
+		                        offset + GetAllocSize(block_header_size + block_size), " bytes but file is ",
+		                        file_size));
 	}
 
 	// Allocate a buffer of the file's size and read the data into that buffer.

@@ -37,8 +37,8 @@ std::unique_ptr<GlobalTableFunctionState> AvroMetadataInit(ClientContext &contex
 	result->metadata = std::move(source.header.metadata);
 	for (auto &entry : result->metadata) {
 		if (!Utf8Proc::IsValid(entry.key.data(), entry.key.size())) {
-			throw InvalidInputException("Avro file \"%s\" has a metadata key that is not valid UTF-8",
-			                            bind_data.file_path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+			                ERR_MSG("Avro file \"", bind_data.file_path, "\" has a metadata key that is not valid UTF-8"));
 		}
 	}
 	return std::move(result);

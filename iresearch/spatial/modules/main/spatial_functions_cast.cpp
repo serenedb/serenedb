@@ -201,11 +201,13 @@ struct PointCasts {
 			lstate.Deserialize(blob.val, geom);
 
 			if (geom.get_type() != sgl::geometry_type::POINT) {
-				throw ConversionException("Cannot cast non-point GEOMETRY to POINT_2D");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast non-point GEOMETRY to POINT_2D"));
 			}
 			if (geom.is_empty()) {
 				// TODO: Maybe make this return NULL instead
-				throw ConversionException("Cannot cast empty point GEOMETRY to POINT_2D");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast empty point GEOMETRY to POINT_2D"));
 			}
 			const auto vertex = geom.get_vertex_xy(0);
 			return POINT_TYPE {vertex.x, vertex.y};
@@ -228,11 +230,13 @@ struct PointCasts {
 			lstate.Deserialize(blob.val, geom);
 
 			if (geom.get_type() != sgl::geometry_type::POINT) {
-				throw ConversionException("Cannot cast non-point GEOMETRY to POINT_3D");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast non-point GEOMETRY to POINT_3D"));
 			}
 			if (geom.is_empty()) {
 				// TODO: Maybe make this return NULL instead
-				throw ConversionException("Cannot cast empty point GEOMETRY to POINT_3D");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast empty point GEOMETRY to POINT_3D"));
 			}
 			const auto vertex = geom.get_vertex_xyzm(0);
 			return POINT_TYPE {vertex.x, vertex.y, vertex.z};
@@ -303,11 +307,13 @@ struct PointCasts {
 			lstate.Deserialize(blob.val, geom);
 
 			if (geom.get_type() != sgl::geometry_type::POINT) {
-				throw ConversionException("Cannot cast non-point GEOMETRY to POINT_4D");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast non-point GEOMETRY to POINT_4D"));
 			}
 			if (geom.is_empty()) {
 				// TODO: Maybe make this return NULL instead
-				throw ConversionException("Cannot cast empty point GEOMETRY to POINT_4D");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast empty point GEOMETRY to POINT_4D"));
 			}
 			const auto vertex = geom.get_vertex_xyzm(0);
 			return POINT_TYPE {vertex.x, vertex.y, vertex.z, vertex.m};
@@ -444,8 +450,8 @@ struct LinestringCasts {
 
 			if (line.get_type() != sgl::geometry_type::LINESTRING) {
 				// TODO: Dont throw here, return NULL instead to allow TRY_CAST
-				throw ConversionException(
-				    absl::StrCat("Cannot cast non-linestring GEOMETRY to LINESTRING_", HAS_Z ? "3D" : "2D"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast non-linestring GEOMETRY to LINESTRING_", HAS_Z ? "3D" : "2D"));
 			}
 
 			const auto line_size = line.get_vertex_count();
@@ -666,8 +672,8 @@ struct PolygonCasts {
 
 			// TODO: Dont throw here, return NULL instead to allow TRY_CAST
 			if (poly.get_type() != sgl::geometry_type::POLYGON) {
-				throw ConversionException(
-				    absl::StrCat("Cannot cast non-polygon GEOMETRY to POLYGON_", HAS_Z ? "3D" : "2D"));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Cannot cast non-polygon GEOMETRY to POLYGON_", HAS_Z ? "3D" : "2D"));
 			}
 
 			const auto poly_size = poly.get_part_count();

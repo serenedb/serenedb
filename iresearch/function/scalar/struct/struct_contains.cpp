@@ -171,8 +171,9 @@ static void StructSearchOp(const Vector &input_vector, const std::vector<Vector>
 	case PhysicalType::ARRAY:
 		return StructNestedOp<RETURN_TYPE, FIND_NULLS>(input_vector, members, target, count, result);
 	default:
-		throw NotImplementedException("This function has not been implemented for logical type %s",
-		                              magic_enum::enum_name(target_type));
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("This function has not been implemented for logical type ", magic_enum::enum_name(target_type)));
 	}
 }
 
@@ -215,7 +216,9 @@ static std::unique_ptr<FunctionData> StructContainsBind(BindScalarFunctionInput 
 		return nullptr;
 	}
 	if (child_type.id() != LogicalTypeId::TUPLE) {
-		throw BinderException("%s can only be used on unnamed structs", bound_function.GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+		                ERR_MSG(SQLQuotedIdentifier::ToString(bound_function.GetName()),
+		                        " can only be used on unnamed structs"));
 	}
 	bound_function.GetArguments()[0] = child_type;
 

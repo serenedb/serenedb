@@ -667,7 +667,8 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
     by_columns = reads(matches);
     if (by_columns) {
       SDB_IF_FAILURE("irs::HnswReadsColumns") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
       most = _inner->EstimateMax();
       inner = _index_part.get();
@@ -729,7 +730,8 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
     }
     if (walk_filter.Stalled()) {
       SDB_IF_FAILURE("irs::HnswColumnsStalled") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
       RunFiltered(dist, index_table, nullptr, scratch);
       return;
@@ -749,7 +751,8 @@ void HnswQuery::RunFiltered(Dist& dist, detail::TableFilter* table,
     }
   }
   SDB_IF_FAILURE("irs::HnswFilteredScan") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   if (inner && set.Filled() == doc_limits::min()) {
     HnswScanTopK(IndexDocs(*inner, table, docs_count), graph, dist, _ef,

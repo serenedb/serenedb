@@ -50,11 +50,11 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 		throw ParameterNotResolvedException();
 	}
 	if (arguments[0]->GetReturnType().id() != LogicalTypeId::UNION) {
-		throw BinderException("union_extract can only take a union parameter");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("union_extract can only take a union parameter"));
 	}
 	idx_t union_member_count = UnionType::GetMemberCount(arguments[0]->GetReturnType());
 	if (union_member_count == 0) {
-		throw InternalException("Can't extract something from an empty union");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Can't extract something from an empty union"));
 	}
 	bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
 
@@ -62,7 +62,7 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 	D_ASSERT(key_val.type().id() == LogicalTypeId::VARCHAR);
 	auto &key_str = StringValue::Get(key_val);
 	if (key_str.empty()) {
-		throw BinderException("Key name for union_extract must not be empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Key name for union_extract must not be empty"));
 	}
 	auto key = Identifier(key_str);
 
@@ -89,7 +89,8 @@ std::unique_ptr<FunctionData> UnionExtractBind(BindScalarFunctionInput &input) {
 		}
 		auto closest_settings = StringUtil::TopNJaroWinkler(candidates, key);
 		auto message = StringUtil::CandidatesMessage(closest_settings, "Candidate Entries");
-		throw BinderException("Could not find key %s in union\n%s", key, message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Could not find key ", SQLQuotedIdentifier::ToString(key), " in union\n", message));
 		// LCOV_EXCL_STOP
 	}
 

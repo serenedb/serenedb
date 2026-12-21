@@ -101,7 +101,7 @@ void MarkJoinRowComparison::Compare(const Vector &left, const Vector &right, Exp
 	case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 		return VectorOperations::NotDistinctFrom(left, right, result);
 	default:
-		throw InternalException("Unsupported comparison type for MARK join");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported comparison type for MARK join"));
 	}
 }
 

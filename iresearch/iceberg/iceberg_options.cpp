@@ -26,21 +26,19 @@ IcebergOptions::IcebergOptions(named_argument_map_t &named_parameters) : Iceberg
 			auto value = StringValue::Get(kv.second);
 			auto string_substitutions = IcebergUtils::CountOccurrences(value, "%s");
 			if (string_substitutions != 2) {
-				throw InvalidInputException(
-				    "'version_name_format' has to contain two occurrences of '%s' in it, found %d", value,
-				    string_substitutions);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(StringUtil::Format("'version_name_format' has to contain two occurrences of '%s' in it, found %d", value, string_substitutions)));
 			}
 			version_name_format = value;
 		} else if (loption == "snapshot_from_id") {
 			if (snapshot_lookup) {
-				throw InvalidInputException(
-				    "Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'"));
 			}
 			snapshot_lookup.emplace(IcebergSnapshotLookup::FromSnapshotId(val.GetValue<uint64_t>()));
 		} else if (loption == "snapshot_from_timestamp") {
 			if (snapshot_lookup) {
-				throw InvalidInputException(
-				    "Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Can't use 'snapshot_from_id' in combination with 'snapshot_from_timestamp'"));
 			}
 			snapshot_lookup.emplace(IcebergSnapshotLookup::FromTimestamp(
 			    val.DefaultCastAs(LogicalType::TIMESTAMP_MS).GetValue<timestamp_ms_t>()));

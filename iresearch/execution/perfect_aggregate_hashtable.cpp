@@ -116,7 +116,7 @@ static void ComputeGroupLocation(const Vector &group, Value &min, uintptr_t *add
 		ComputeGroupLocationTemplated<uint64_t>(vdata, min, address_data, current_shift, count);
 		break;
 	default:
-		throw InternalException("Unsupported group type for perfect aggregate hash table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported group type for perfect aggregate hash table"));
 	}
 }
 
@@ -145,7 +145,7 @@ void PerfectAggregateHashTable::AddChunk(DataChunk &groups, DataChunk &payload) 
 	for (idx_t i = 0; i < count; i++) {
 		const auto group = address_data[i];
 		if (group >= total_groups) {
-			throw InvalidInputException("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED), ERR_MSG(StringUtil::Format("Perfect hash aggregate: aggregate group %llu exceeded total groups %llu. This "
 			                            "likely means that the statistics in your data source are corrupt.\n* PRAGMA "
 			                            "disable_optimizer to disable optimizations that rely on correct statistics",
 			                            group, total_groups);
@@ -305,7 +305,7 @@ static void ReconstructGroupVector(uint32_t group_values[], Value &min, idx_t re
 		ReconstructGroupVectorTemplated<uint64_t>(group_values, min, mask, shift, entry_count, result);
 		break;
 	default:
-		throw InternalException("Invalid type for perfect aggregate HT group");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid type for perfect aggregate HT group"));
 	}
 }
 

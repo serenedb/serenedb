@@ -33,7 +33,7 @@ public:
 	//! Perform the task's work in one call - throwing is allowed, the executor captures the error and cancels the
 	//! other tasks. Run-to-completion tasks override this.
 	virtual void ExecuteTask() {
-		throw InternalException("BaseExecutorTask::ExecuteTask was not implemented");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("BaseExecutorTask::ExecuteTask was not implemented"));
 	}
 	//! Perform one unit of work, returning TASK_NOT_FINISHED while more remains and TASK_FINISHED when done.
 	//! Incremental tasks override this instead of ExecuteTask; the default runs the whole task in one call. The

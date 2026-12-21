@@ -111,9 +111,10 @@ struct ReadFileLocalState final : public LocalTableFunctionState {
 
 void CheckContentSize(const std::string &path, idx_t size) {
 	if (size > MAX_CONTENT_BYTES) {
-		throw InvalidInputException(absl::StrCat(
-		    "File '", path, "' size (", StringUtil::BytesToHumanReadableString(size),
-		    ") exceeds maximum allowed file (", StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("File '", path, "' size (", StringUtil::BytesToHumanReadableString(size),
+		                        ") exceeds maximum allowed file (",
+		                        StringUtil::BytesToHumanReadableString(MAX_CONTENT_BYTES), ")"));
 	}
 }
 
@@ -276,9 +277,9 @@ string_t ReadContent(ClientContext &context, const ReadFileGlobalState &state, O
 	}
 	const string_t content(const_char_ptr_cast(data), NumericCast<uint32_t>(size));
 	if (state.content_type.id() == LogicalTypeId::VARCHAR && !Utf8Proc::IsValid(content.GetData(), content.GetSize())) {
-		throw InvalidInputException("read_text: could not read content of file '%s' as valid UTF-8 encoded text. You "
-		                            "may want to use read_blob instead.",
-		                            path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHARACTER_NOT_IN_REPERTOIRE),
+		                ERR_MSG("read_text: could not read content of file '", path,
+		                        "' as valid UTF-8 encoded text. You may want to use read_blob instead."));
 	}
 	return content;
 }

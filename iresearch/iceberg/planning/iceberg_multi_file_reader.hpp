@@ -54,8 +54,8 @@ public:
 		absl::MutexLock guard(equality_delete_read_state_lock);
 		auto &cached_state = equality_delete_read_states[file_list_idx];
 		if (cached_state) {
-			throw InternalException("Equality-delete state was initialized twice for file-list index %llu",
-			                        file_list_idx);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Equality-delete state was initialized twice for file-list index ", file_list_idx));
 		}
 		cached_state = std::move(read_state);
 	}
@@ -64,8 +64,8 @@ public:
 		absl::MutexLock guard(equality_delete_read_state_lock);
 		auto entry = equality_delete_read_states.find(file_list_idx);
 		if (entry == equality_delete_read_states.end()) {
-			throw InternalException("Equality-delete state was not initialized for file-list index %llu",
-			                        file_list_idx);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Equality-delete state was not initialized for file-list index ", file_list_idx));
 		}
 		return *entry->second;
 	}

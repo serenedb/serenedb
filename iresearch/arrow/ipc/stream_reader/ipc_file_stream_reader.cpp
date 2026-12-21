@@ -129,7 +129,7 @@ bool IPCFileStreamReader::TryReadFooter() {
 		}
 	}
 	if (base_schema->release) {
-		throw InternalException("TryReadFooter must run before the schema is read");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("TryReadFooter must run before the schema is read"));
 	}
 
 	// One read usually holds the whole footer, which saves a round trip on remote files
@@ -307,7 +307,8 @@ IpcBytes IPCFileStreamReader::SchemaWindow() const {
 void IPCFileStreamReader::LoadSchemaMessage(IpcBytes window) {
 	std::memcpy(&message_prefix, window.data, sizeof(message_prefix));
 	if (DecodeHeaderBuffer(window.data, window.size) || message.type != ArrowIpcMessageType::SCHEMA) {
-		throw InternalException("LoadSchemaMessage needs the schema message TryIndexStream read");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("LoadSchemaMessage needs the schema message TryIndexStream read"));
 	}
 	DecodeSchema();
 }
@@ -355,7 +356,8 @@ void IPCFileStreamReader::CheckInFile(idx_t start, idx_t size) {
 	}
 	const auto file_size = file_reader.FileSize();
 	if (start > file_size || size > file_size - start) {
-		throw IOException("Arrow IPC stream is truncated, it ends inside a message");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Arrow IPC stream is truncated, it ends inside a message"));
 	}
 }
 
@@ -574,7 +576,7 @@ bool IPCFileStreamReader::CanCountWithoutBodies() {
 
 void IPCFileStreamReader::CountOnly() {
 	if (!countable && !CanCountWithoutBodies()) {
-		throw InternalException("NextBatchLength needs a field without dictionaries");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("NextBatchLength needs a field without dictionaries"));
 	}
 	skip_bodies = true;
 }
@@ -801,7 +803,8 @@ bool IPCFileStreamReader::DecodeBlockHeader(const ArrowIpcBlock &block, const Fe
 	}
 	const auto header_size = DecodeMetadata();
 	if (header_size > static_cast<idx_t>(block.metadata_length)) {
-		throw IOException("Arrow IPC message header is larger than its footer block");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Arrow IPC message header is larger than its footer block"));
 	}
 	// An end of stream marker has no body, and a footer block should never name one
 	return !DecodeHeaderBuffer(fetched.ptr, header_size);
@@ -813,7 +816,8 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(const ArrowIpcBlock 
 	}
 	// A dictionary batch among the record batches would change dictionaries readers share
 	if (!reading_dictionaries && message.type == ArrowIpcMessageType::DICTIONARY_BATCH) {
-		throw IOException("Arrow IPC footer names a dictionary batch as a record batch block");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Arrow IPC footer names a dictionary batch as a record batch block"));
 	}
 	message_body.reset();
 	cur_ptr = nullptr;
@@ -821,7 +825,8 @@ ArrowIpcMessageType IPCFileStreamReader::DecodeFetchedBlock(const ArrowIpcBlock 
 	if (message.body_length > 0) {
 		const auto body_size = static_cast<idx_t>(message.body_length);
 		if (body_size > static_cast<idx_t>(block.body_length)) {
-			throw IOException("Arrow IPC message body is larger than its footer block");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Arrow IPC message body is larger than its footer block"));
 		}
 		if (skip_bodies && !NeedsEndianSwap() && message.codec == ArrowIpcCodec::NONE) {
 			SetUnreadBody(body_size);
@@ -869,7 +874,8 @@ void IPCFileStreamReader::LoadDictionaries(const std::vector<ArrowIpcBlock> &blo
 	ArrowArrayWrapper none;
 	reading_dictionaries = true;
 	if (GetNextBatch(none.get())) {
-		throw IOException("Arrow IPC footer names a record batch as a dictionary block");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Arrow IPC footer names a record batch as a dictionary block"));
 	}
 	reading_dictionaries = false;
 }
@@ -963,8 +969,9 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 				ReadFileEnd();
 			}
 			if (missing_footer) {
-				throw IOException("Arrow IPC file \"%s\" is truncated, it has no footer",
-				                  file_reader.handle->GetPath());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("Arrow IPC file \"", file_reader.handle->GetPath(),
+				                        "\" is truncated, it has no footer"));
 			}
 			uint32_t token;
 			do {
@@ -980,7 +987,8 @@ ArrowIpcMessageType IPCFileStreamReader::ReadNextMessage() {
 	} catch (SerializationException &e) {
 		// A stream may stop at a message boundary, but a pipe has no size to compare against
 		if (SequentialOffset() > message_start || message_start < file_reader.FileSize()) {
-			throw IOException("Arrow IPC stream is truncated, it ends inside a message prefix");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Arrow IPC stream is truncated, it ends inside a message prefix"));
 		}
 		finished = true;
 		return ArrowIpcMessageType::NONE;

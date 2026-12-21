@@ -28,10 +28,9 @@
 #include <absl/strings/str_split.h>
 
 #include <iresearch/common/enums/http_status_code.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/function/scalar/strftime_format.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 
 namespace irs::httpfs {
 namespace {
@@ -87,8 +86,8 @@ bool Store::Directory(std::string_view, const http::Headers&) const {
 }
 
 void Store::Unsupported(std::string_view what) const {
-  throw duckdb::NotImplementedException("%s is not supported for '%s'",
-                                        std::string{what}, Display({}));
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                  ERR_MSG(what, " is not supported for '", Display({}), "'"));
 }
 
 void Store::List(std::string_view, bool, std::string_view, uint32_t,
@@ -153,9 +152,9 @@ void Store::Throw(const Call& call, const Failure& failure) const {
   const auto method = http::MethodName(call.method);
   const auto display = Display(call.key);
   if (!failure.Received()) {
-    throw duckdb::IOException("%s error for HTTP %s to '%s'", failure.error,
-                              std::string{method},
-                              failure.url.empty() ? display : failure.url);
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+                    ERR_MSG(failure.error, " error for HTTP ", method, " to '",
+                            failure.url.empty() ? display : failure.url, "'"));
   }
   const auto code = duckdb::ToHTTPStatusCode(failure.status);
   std::vector<std::pair<std::string, std::string>> headers;

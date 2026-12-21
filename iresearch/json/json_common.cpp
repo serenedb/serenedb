@@ -1,5 +1,5 @@
 #include "iresearch/json/json_common.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -15,16 +15,16 @@ std::string JSONCommon::ValToString(const JSONNode &val, idx_t max_len) {
 }
 
 void JSONCommon::ThrowValFormatError(std::string_view prefix, const JSONNode &val) {
-	throw InvalidInputException(absl::StrCat(prefix, JSONCommon::ValToString(val)));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG(absl::StrCat(prefix, JSONCommon::ValToString(val))));
 }
 
 std::string ThrowPathError(const char *ptr, const char *end, const bool binder) {
 	ptr--;
 	auto msg = absl::StrCat("JSON path error near '", std::string_view(ptr, end - ptr), "'");
 	if (binder) {
-		throw BinderException(msg);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG(msg));
 	} else {
-		throw InvalidInputException(msg);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(msg));
 	}
 }
 
@@ -290,7 +290,8 @@ static inline const JSONNode *GetPathElement(const JSONNode *val, const JSONPath
 		// [#] always returns NULL in SQLite
 		return nullptr;
 	default: // LCOV_EXCL_START
-		throw InternalException("Invalid JSON path element encountered, call JSONCommon::ValidatePath first!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid JSON path element encountered, call JSONCommon::ValidatePath first!"));
 	} // LCOV_EXCL_STOP
 }
 

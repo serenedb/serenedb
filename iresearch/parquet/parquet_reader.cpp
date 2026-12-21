@@ -43,7 +43,6 @@
 #include "iresearch/common/enums/filter_propagate_result.hpp"
 #include "iresearch/common/enums/operator_result_type.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/limits.hpp"
 #include "iresearch/common/numeric_utils.hpp"
@@ -94,7 +93,8 @@ const char *ParquetPrefetchStrategyToString(ParquetPrefetchStrategy strategy) {
 	case ParquetPrefetchStrategy::NONE:
 		return "none";
 	default:
-		throw InternalException("Invalid ParquetPrefetchStrategy for ParquetPrefetchStrategyToString()");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Invalid ParquetPrefetchStrategy for ParquetPrefetchStrategyToString()"));
 	}
 }
 
@@ -105,7 +105,8 @@ ParquetPrefetchStrategyOption ParquetPrefetchStrategyOptionFromString(const std:
 	if (absl::EqualsIgnoreCase(value, "whole_group")) {
 		return ParquetPrefetchStrategyOption::WHOLE_GROUP;
 	}
-	throw BinderException("Unrecognized prefetch_strategy '%s' (supported: 'auto', 'whole_group')", value);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Unrecognized prefetch_strategy '", value, "' (supported: 'auto', 'whole_group')"));
 }
 
 static idx_t ParquetColumnChunkFileOffset(const duckdb_parquet::ColumnChunk &chunk) {
@@ -248,21 +249,21 @@ static void ParseParquetFooter(const_data_ptr_t buffer, const std::string &file_
 	if (memcmp(buffer + 4, "PAR1", 4) == 0) {
 		footer_encrypted = false;
 		if (encryption_config) {
-			throw InvalidInputException("File '%s' is not encrypted, but 'encryption_config' was set", file_path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("File '", file_path, "' is not encrypted, but 'encryption_config' was set"));
 		}
 	} else if (memcmp(buffer + 4, "PARE", 4) == 0) {
 		footer_encrypted = true;
 		if (!encryption_config) {
-			throw InvalidInputException("File '%s' is encrypted, but 'encryption_config' was not set", file_path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("File '", file_path, "' is encrypted, but 'encryption_config' was not set"));
 		}
 	} else {
-		throw InvalidInputException("No magic bytes found at end of file '%s'", file_path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("No magic bytes found at end of file '", file_path, "'"));
 	}
 
 	// read four-byte footer length from just before the end magic bytes
 	footer_len = Load<uint32_t>(buffer);
 	if (footer_len == 0 || file_size < 12 + footer_len) {
-		throw InvalidInputException("Footer length error in file '%s'", file_path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Footer length error in file '", file_path, "'"));
 	}
 }
 
@@ -274,7 +275,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 	auto &transport = *file_transport;
 	auto file_size = transport.GetSize();
 	if (file_size < 12) {
-		throw InvalidInputException("File '%s' too small to be a Parquet file", file_handle.GetPath());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("File '", file_handle.GetPath(), "' too small to be a Parquet file"));
 	}
 
 	bool footer_encrypted;
@@ -314,7 +315,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 	} else {
 		footer_len = UnsafeNumericCast<uint32_t>(footer_size.GetIndex());
 		if (footer_len == 0 || file_size < 12 + footer_len) {
-			throw InvalidInputException("Invalid footer length provided for file '%s'", file_handle.GetPath());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Invalid footer length provided for file '", file_handle.GetPath(), "'"));
 		}
 
 		idx_t total_footer_len = footer_len + 8;
@@ -329,7 +330,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		ParseParquetFooter(footer_end, file_handle.GetPath(), file_size, encryption_config, read_footer_len,
 		                   footer_encrypted);
 		if (read_footer_len != footer_len) {
-			throw InvalidInputException("Parquet footer length stored in file is not equal to footer length provided");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Parquet footer length stored in file is not equal to footer length provided"));
 		}
 	}
 
@@ -343,8 +344,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		ReadThriftCopy(transport, footer->arena, allocator, footer->crypto_bytes, footer->crypto);
 
 		if (footer->crypto.encryption_algorithm.__isset.AES_GCM_CTR_V1) {
-			throw InvalidInputException("File '%s' is encrypted with AES_GCM_CTR_V1, but only AES_GCM_V1 is supported",
-			                            file_handle.GetPath());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("File '", file_handle.GetPath(), "' is encrypted with AES_GCM_CTR_V1, but only AES_GCM_V1 is supported"));
 		}
 		const auto file_aad = footer->crypto.encryption_algorithm.AES_GCM_V1.aad_file_unique;
 		CryptoMetaData aad_crypto_metadata = CryptoMetaData(allocator);
@@ -363,7 +363,8 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 		const auto footer_pos = file_size - (footer_len + 8);
 		auto read_head = transport.GetReadHead(footer_pos);
 		if (!read_head || !read_head->data_isset || footer_pos + footer_len > read_head->GetEnd()) {
-			throw InternalException("The footer of \"%s\" was not read in one piece", file_handle.GetPath());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("The footer of \"", file_handle.GetPath(), "\" was not read in one piece"));
 		}
 		const auto offset = footer_pos - read_head->location;
 		footer->pin = read_head->ShareRange(offset, footer_len);
@@ -383,8 +384,7 @@ LoadMetadata(ClientContext &context, Allocator &allocator, CachingFileHandle &fi
 	ThriftRead(footer_reader, footer->arena, footer->root);
 
 	if (footer->root.num_rows < 0) {
-		throw InvalidInputException("Failed to read Parquet file \"%s\": has negative number of rows",
-		                            file_handle.GetPath());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read Parquet file \"", file_handle.GetPath(), "\": has negative number of rows"));
 	}
 
 	// Try to read the GeoParquet metadata (if present)
@@ -415,7 +415,8 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
                                              ParquetColumnSchema &schema) {
 	// inner node
 	if (s_ele.type == Type::FIXED_LEN_BYTE_ARRAY && !s_ele.__isset.type_length) {
-		throw IOException("FIXED_LEN_BYTE_ARRAY requires length to be set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("FIXED_LEN_BYTE_ARRAY requires length to be set"));
 	}
 	if (s_ele.__isset.type_length) {
 		schema.type_length = NumericCast<uint32_t>(s_ele.type_length);
@@ -441,7 +442,8 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 			} else if (s_ele.logicalType.TIMESTAMP.unit.__isset.NANOS) {
 				schema.type_info = ParquetExtraTypeInfo::UNIT_NS;
 			} else {
-				throw NotImplementedException("Unimplemented TIMESTAMP encoding - missing UNIT");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Unimplemented TIMESTAMP encoding - missing UNIT"));
 			}
 			if (s_ele.logicalType.TIMESTAMP.isAdjustedToUTC) {
 				return LogicalType(ParquetTimestampTzLogicalType(schema.type_info));
@@ -455,7 +457,8 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 			} else if (s_ele.logicalType.TIME.unit.__isset.NANOS) {
 				schema.type_info = ParquetExtraTypeInfo::UNIT_NS;
 			} else {
-				throw NotImplementedException("Unimplemented TIME encoding - missing UNIT");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Unimplemented TIME encoding - missing UNIT"));
 			}
 			if (s_ele.logicalType.TIME.isAdjustedToUTC) {
 				return LogicalType(ParquetTimeTzLogicalType(schema.type_info));
@@ -473,73 +476,85 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::TINYINT;
 			} else {
-				throw IOException("INT8 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT8 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::INT_16:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::SMALLINT;
 			} else {
-				throw IOException("INT16 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT16 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::INT_32:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::INTEGER;
 			} else {
-				throw IOException("INT32 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT32 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::INT_64:
 			if (s_ele.type == Type::INT64) {
 				return LogicalType::BIGINT;
 			} else {
-				throw IOException("INT64 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("INT64 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_8:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::UTINYINT;
 			} else {
-				throw IOException("UINT8 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT8 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_16:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::USMALLINT;
 			} else {
-				throw IOException("UINT16 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT16 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_32:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::UINTEGER;
 			} else {
-				throw IOException("UINT32 converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT32 converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::UINT_64:
 			if (s_ele.type == Type::INT64) {
 				return LogicalType::UBIGINT;
 			} else {
-				throw IOException("UINT64 converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UINT64 converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::DATE:
 			if (s_ele.type == Type::INT32) {
 				return LogicalType::DATE;
 			} else {
-				throw IOException("DATE converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("DATE converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::TIMESTAMP_MICROS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MICROS;
 			if (s_ele.type == Type::INT64) {
 				return LogicalType(ParquetTimestampLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIMESTAMP converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIMESTAMP converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::TIMESTAMP_MILLIS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MS;
 			if (s_ele.type == Type::INT64) {
 				return LogicalType(ParquetTimestampLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIMESTAMP converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIMESTAMP converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::DECIMAL:
 			if (!s_ele.__isset.precision || !s_ele.__isset.scale) {
-				throw IOException("DECIMAL requires a length and scale specifier!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("DECIMAL requires a length and scale specifier!"));
 			}
 			schema.type_scale = NumericCast<uint32_t>(s_ele.scale);
 			if (s_ele.precision > DecimalType::MaxWidth()) {
@@ -558,8 +573,9 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 				schema.type_info = ParquetExtraTypeInfo::DECIMAL_INT64;
 				break;
 			default:
-				throw IOException(
-				    "DECIMAL converted type can only be set for value of Type::(FIXED_LEN_)BYTE_ARRAY/INT32/INT64");
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				    ERR_MSG("DECIMAL converted type can only be set for value of Type::(FIXED_LEN_)BYTE_ARRAY/INT32/INT64"));
 			}
 			return LogicalType::DECIMAL(s_ele.precision, s_ele.scale);
 		case ConvertedType::UTF8:
@@ -569,21 +585,24 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 			case Type::FIXED_LEN_BYTE_ARRAY:
 				return LogicalType::VARCHAR;
 			default:
-				throw IOException("UTF8 converted type can only be set for Type::(FIXED_LEN_)BYTE_ARRAY");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("UTF8 converted type can only be set for Type::(FIXED_LEN_)BYTE_ARRAY"));
 			}
 		case ConvertedType::TIME_MILLIS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MS;
 			if (s_ele.type == Type::INT32) {
 				return LogicalType(ParquetTimeLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIME_MILLIS converted type can only be set for value of Type::INT32");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIME_MILLIS converted type can only be set for value of Type::INT32"));
 			}
 		case ConvertedType::TIME_MICROS:
 			schema.type_info = ParquetExtraTypeInfo::UNIT_MICROS;
 			if (s_ele.type == Type::INT64) {
 				return LogicalType(ParquetTimeLogicalType(schema.type_info));
 			} else {
-				throw IOException("TIME_MICROS converted type can only be set for value of Type::INT64");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("TIME_MICROS converted type can only be set for value of Type::INT64"));
 			}
 		case ConvertedType::INTERVAL:
 			return LogicalType::INTERVAL;
@@ -594,7 +613,8 @@ LogicalType ParquetReader::DeriveLogicalType(const SchemaElement &s_ele, const P
 		case ConvertedType::LIST:
 		case ConvertedType::BSON:
 		default:
-			throw IOException("Unsupported converted type (%d)", (int32_t)s_ele.converted_type);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported converted type (", static_cast<int32_t>(s_ele.converted_type), ")"));
 		}
 	} else {
 		// no converted type set
@@ -720,16 +740,19 @@ static ColumnIndex CreateVariantTypedValuePushdown(const ParquetColumnSchema &sc
 		auto &field_name = child.GetFieldName();
 		auto child_column_index = typed_value.get().GetChildIndexByName(field_name);
 		if (!child_column_index.IsValid()) {
-			throw InternalException("Can't locate the child by name '%s' in the VARIANT column", field_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Can't locate the child by name '", field_name, "' in the VARIANT column"));
 		}
 		auto &child_column = typed_value.get().GetChildByIndex(child_column_index.GetIndex());
 		if (!StructType::IsStruct(child_column.type)) {
-			throw InternalException("Extracted field for '%s' from 'typed_value', is not a struct (received: %s)",
-			                        field_name, child_column.type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Extracted field for '", field_name, "' from 'typed_value', is not a struct (received: ",
+			                        child_column.type.ToString(), ")"));
 		}
 		auto typed_value_index = child_column.GetChildIndexByName("typed_value");
 		if (!typed_value_index.IsValid()) {
-			throw InternalException("Can't find 'typed_value' inside type %s", child_column.type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Can't find 'typed_value' inside type ", child_column.type.ToString()));
 		}
 		auto &typed_value_column = child_column.GetChildByIndex(typed_value_index.GetIndex());
 
@@ -816,12 +839,12 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(ClientContext
 			return std::make_unique<StructColumnReader>(*this, schema, std::move(children));
 		}
 		default:
-			throw InternalException("Unsupported schema type for schema with children");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported schema type for schema with children"));
 		}
 	}
 	case ParquetColumnSchemaType::VARIANT: {
 		if (schema.children.size() < 2) {
-			throw InternalException("VARIANT schema type used for a non-variant type column");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VARIANT schema type used for a non-variant type column"));
 		}
 		std::vector<std::unique_ptr<ColumnReader>> children;
 		children.resize(schema.children.size());
@@ -859,7 +882,7 @@ std::unique_ptr<ColumnReader> ParquetReader::CreateReaderRecursive(ClientContext
 		                                         std::move(expr_schema));
 	}
 	default:
-		throw InternalException("Unsupported ParquetColumnSchemaType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported ParquetColumnSchemaType"));
 	}
 }
 
@@ -930,7 +953,7 @@ static bool IsVariantType(const SchemaElement &root, const std::vector<ParquetCo
 		if (typed_value.name != "typed_value") {
 			return false;
 		}
-		throw NotImplementedException("Shredded Variants are not supported yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Shredded Variants are not supported yet"));
 	} else if (children.size() != 2) {
 		return false;
 	}
@@ -943,8 +966,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 	auto file_meta_data = GetFileMetadata();
 	D_ASSERT(file_meta_data);
 	if (next_schema_idx >= file_meta_data->schema.size()) {
-		throw InvalidInputException("Malformed Parquet schema in file \"%s\": invalid schema index %d", file.path,
-		                            next_schema_idx);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Malformed Parquet schema in file \"", file.path, "\": invalid schema index ", next_schema_idx));
 	}
 	auto &s_ele = file_meta_data->schema[next_schema_idx];
 	auto this_idx = next_schema_idx;
@@ -1008,8 +1030,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 		idx_t c_idx = 0;
 		idx_t num_children = 0;
 		if (s_ele.__isset.num_children && !TryCast::Operation(s_ele.num_children, num_children)) {
-			throw InvalidInputException(
-			    "Failed to read Parquet file \"%s\": schema element has negative number of children", file.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read Parquet file \"", file.path, "\": schema element has negative number of children"));
 		}
 		while (c_idx < num_children) {
 			next_schema_idx++;
@@ -1042,10 +1063,10 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 
 		if (is_map_kv) {
 			if (child_schemas.size() != 2) {
-				throw IOException("MAP_KEY_VALUE requires two children");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("MAP_KEY_VALUE requires two children"));
 			}
 			if (!is_repeated) {
-				throw IOException("MAP_KEY_VALUE needs to be repeated");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("MAP_KEY_VALUE needs to be repeated"));
 			}
 			auto result_type = LogicalType::MAP(child_schemas[0].type, child_schemas[1].type);
 			std::vector<ParquetColumnSchema> map_children;
@@ -1073,8 +1094,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 			result = ParquetColumnSchema::FromChildSchemas(s_ele.name, result_type, max_define, max_repeat, this_idx,
 			                                               next_file_idx, std::move(child_schemas), schema_type);
 		} else if (child_schemas.empty()) {
-			throw InvalidInputException("Failed to read Parquet file \"%s\": schema element has no children",
-			                            file.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read Parquet file \"", file.path, "\": schema element has no children"));
 		} else {
 			// if we have a struct with only a single type, pull up
 			result = std::move(child_schemas[0]);
@@ -1090,9 +1110,7 @@ ParquetColumnSchema ParquetReader::ParseSchemaRecursive(idx_t depth, idx_t max_d
 		return result;
 	} else { // leaf node
 		if (!s_ele.__isset.type) {
-			throw InvalidInputException(
-			    "Node '%s' has neither num_children nor type set - this violates the Parquet spec (corrupted file)",
-			    s_ele.name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Node '", s_ele.name, "' has neither num_children nor type set - this violates the Parquet spec (corrupted file)"));
 		}
 		auto result = ParseColumnSchema(s_ele, max_define, max_repeat, this_idx, next_file_idx++);
 		if (s_ele.repetition_type == FieldRepetitionType::REPEATED) {
@@ -1120,20 +1138,20 @@ std::unique_ptr<ParquetColumnSchema> ParquetReader::ParseSchema(ClientContext &c
 	idx_t next_file_idx = 0;
 
 	if (file_meta_data->schema.empty()) {
-		throw IOException("Failed to read Parquet file \"%s\": no schema elements found", file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Failed to read Parquet file \"", file.path, "\": no schema elements found"));
 	}
 	if (file_meta_data->schema[0].num_children == 0) {
-		throw IOException("Failed to read Parquet file \"%s\": root schema element has no children", file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Failed to read Parquet file \"", file.path, "\": root schema element has no children"));
 	}
 	auto root = ParseSchemaRecursive(0, 0, 0, next_schema_idx, next_file_idx, context);
 	if (!StructType::IsStruct(root.type)) {
-		throw InvalidInputException("Failed to read Parquet file \"%s\": Root element of Parquet file must be a struct",
-		                            file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read Parquet file \"", file.path, "\": Root element of Parquet file must be a struct"));
 	}
 	D_ASSERT(next_schema_idx == file_meta_data->schema.size() - 1);
 	if (!file_meta_data->row_groups.empty() && next_file_idx != file_meta_data->row_groups[0].columns.size()) {
-		throw InvalidInputException("Failed to read Parquet file \"%s\": row group does not have enough columns",
-		                            file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read Parquet file \"", file.path, "\": row group does not have enough columns"));
 	}
 	return std::make_unique<ParquetColumnSchema>(root);
 }
@@ -1173,14 +1191,12 @@ void ParquetReader::InitializeSchema(ClientContext &context) {
 
 	if (file_meta_data->__isset.encryption_algorithm) {
 		if (file_meta_data->encryption_algorithm.__isset.AES_GCM_CTR_V1) {
-			throw InvalidInputException("File '%s' is encrypted with AES_GCM_CTR_V1, but only AES_GCM_V1 is supported",
-			                            GetFileName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("File '", GetFileName(), "' is encrypted with AES_GCM_CTR_V1, but only AES_GCM_V1 is supported"));
 		}
 	}
 	// check if we like this schema
 	if (file_meta_data->schema.size() < 2) {
-		throw InvalidInputException("Failed to read Parquet file '%s': Need at least one non-root column in the file",
-		                            GetFileName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read Parquet file '", GetFileName(), "': Need at least one non-root column in the file"));
 	}
 	root_schema = ParseSchema(context);
 	for (idx_t i = 0; i < root_schema->children.size(); i++) {
@@ -1195,7 +1211,8 @@ void ParquetReader::AddVirtualColumn(column_t virtual_column_id) {
 	} else if (virtual_column_id == ParquetReader::COLUMN_IDENTIFIER_FILE_ROW_GROUP_NUMBER) {
 		root_schema->children.push_back(FileRowGroupNumberSchema());
 	} else {
-		throw InternalException("Unsupported virtual column id %d for parquet reader", virtual_column_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unsupported virtual column id ", virtual_column_id, " for parquet reader"));
 	}
 }
 
@@ -1216,9 +1233,11 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 	}
 	file_handle = fs.OpenFile(context_p, file, flags);
 	if (!file_handle->CanSeek()) {
-		throw NotImplementedException(
-		    "Reading parquet files from a FIFO stream is not supported and cannot be efficiently supported since "
-		    "metadata is located at the end of the file. Write the stream to disk first and read from there instead.");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("Reading parquet files from a FIFO stream is not supported and cannot be efficiently supported "
+		            "since metadata is located at the end of the file. Write the stream to disk first and read from "
+		            "there instead."));
 	}
 	// read the extended file open info (if any)
 	optional_idx footer_size;
@@ -1255,18 +1274,17 @@ ParquetReader::ParquetReader(ClientContext &context_p, OpenFileInfo file_p, Parq
 	can_use_metadata_statistics = CanUseParquetMetadataStatistics(context_p, metadata, parquet_options);
 	if (metadata->IsEncrypted()) {
 		if (!parquet_options.encryption_config) {
-			throw InvalidInputException("File '%s' is encrypted, but 'encryption_config' was not set",
-			                            file_handle->GetPath());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("File '", file_handle->GetPath(), "' is encrypted, but 'encryption_config' was not set"));
 		}
 		if (!can_use_metadata_statistics) {
-			throw InvalidInputException("Computed AES tag differs from read AES tag, are you using the right key?");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_EXTERNAL_ROUTINE_INVOCATION_EXCEPTION),
+			                ERR_MSG("Computed AES tag differs from read AES tag, are you using the right key?"));
 		}
 		if (!encryption_util) {
 			encryption_util = context_p.db->GetEncryptionUtil(true);
 		}
 	} else if (parquet_options.encryption_config) {
-		throw InvalidInputException("File '%s' is not encrypted, but 'encryption_config' was set",
-		                            file_handle->GetPath());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("File '", file_handle->GetPath(), "' is not encrypted, but 'encryption_config' was set"));
 	}
 	interval_bloom_filter_version = ParquetStatisticsUtils::GetIntervalBloomFilterVersion(*GetFileMetadata());
 	InitializeSchema(context_p);
@@ -1358,9 +1376,7 @@ uint64_t ParquetReader::GetGroupCompressedSize(ParquetReaderScanState &state) {
 
 	if (total_compressed_size != 0 && calc_compressed_size != 0 &&
 	    (idx_t)total_compressed_size != calc_compressed_size) {
-		throw InvalidInputException(
-		    "Failed to read file \"%s\": mismatch between calculated compressed size and reported compressed size",
-		    GetFileName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read file \"", GetFileName(), "\": mismatch between calculated compressed size and reported compressed size"));
 	}
 
 	return total_compressed_size ? total_compressed_size : calc_compressed_size;
@@ -1669,9 +1685,7 @@ void ParquetReader::PrepareRowGroupBuffer(ClientContext &context, ParquetReaderS
 	}
 
 	if (group.num_rows < 0) {
-		throw InvalidInputException("Failed to read file \"%s\": metadata is corrupt. Row group has invalid "
-		                            "number of rows (%lld)",
-		                            GetFileName(), group.num_rows);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Failed to read file \"", GetFileName(), "\": metadata is corrupt. Row group has invalid number of rows (", group.num_rows, ")"));
 	}
 	auto row_group_num_rows = NumericCast<idx_t>(group.num_rows);
 
@@ -2113,11 +2127,12 @@ ParquetPrefetchStrategy ParquetReader::RegisterRowGroupReads(ClientContext &cont
 
 		if (to_scan_compressed_bytes > total_row_group_span) {
 			if (!state.file_handle->OnDiskFile()) {
-				throw IOException(
-				    "The parquet file '%s' seems to have incorrectly set page offsets. This interferes with the "
-				    "prefetching optimization. SereneDB may still be able to scan this file by manually disabling the "
-				    "prefetching mechanism using: 'SET disable_parquet_prefetching=true'.",
-				    GetFileName());
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				    ERR_MSG("The parquet file '", GetFileName(),
+				            "' seems to have incorrectly set page offsets. This interferes with the prefetching "
+				            "optimization. SereneDB may still be able to scan this file by manually disabling the "
+				            "prefetching mechanism using: 'SET disable_parquet_prefetching=true'."));
 			}
 			// broken page offsets cannot be prefetched, local files fall back to synchronous reads
 			state.prefetch_mode = false;
@@ -2173,7 +2188,7 @@ AsyncResult ParquetReader::ScheduleRowGroupReads(ParquetReaderScanState &state, 
 		io_tasks = CollectIOTasks(trans, state.file_handle, 0, read_head_count);
 		break;
 	default:
-		throw InternalException("Unexpected parquet prefetch strategy when scheduling I/O");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected parquet prefetch strategy when scheduling I/O"));
 	}
 	return AsyncResult::FromTasks(std::move(io_tasks), TaskSchedulerType::ASYNC);
 }

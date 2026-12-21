@@ -10,7 +10,7 @@
 #include "iresearch/common/enums/date_part_specifier.hpp"
 #include "iresearch/common/enums/merge_action_type.hpp"
 #include "iresearch/common/enums/subquery_type.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/expression/cast_expression.hpp"
 #include "iresearch/catalog/default/default_types.hpp"
 #include "iresearch/parser/expression/type_expression.hpp"
@@ -176,7 +176,7 @@ bool PEGTransformerFactory::ExpressionIsEmptyStar(const ParsedExpression &expr) 
 
 QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const std::string> input) {
 	if (input.empty()) {
-		throw InternalException("QualifiedName cannot be made with an empty input.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("QualifiedName cannot be made with an empty input."));
 	}
 	if (input.size() == 1) {
 		return QualifiedName(Identifier(input[0]));
@@ -185,13 +185,14 @@ QualifiedName PEGTransformerFactory::StringToQualifiedName(std::span<const std::
 	} else if (input.size() == 3) {
 		return QualifiedName(Identifier(input[0]), Identifier(input[1]), Identifier(input[2]));
 	} else {
-		throw ParserException("Too many qualifications found - expected [catalog.schema.name] or [schema.name]");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Too many qualifications found - expected [catalog.schema.name] or [schema.name]"));
 	}
 }
 
 QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const std::vector<std::string> &input) {
 	if (input.empty()) {
-		throw InternalException("QualifiedColumnName cannot be made with an empty input.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("QualifiedColumnName cannot be made with an empty input."));
 	}
 	auto identifiers = StringsToIdentifiers(input);
 	if (identifiers.size() == 1) {
@@ -212,8 +213,9 @@ QualifiedColumnName PEGTransformerFactory::StringToQualifiedColumnName(const std
 		result.column = std::move(identifiers[3]);
 		return result;
 	}
-	throw ParserException("Expected at most 4 entries (catalog.schema.table.column), but found %zu entries (input: %s)",
-	                      input.size(), absl::StrJoin(input, "."));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+	                ERR_MSG("Expected at most 4 entries (catalog.schema.table.column), but found ", input.size(),
+	                        " entries (input: ", absl::StrJoin(input, "."), ")"));
 }
 
 LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_part) {
@@ -235,25 +237,25 @@ LogicalType PEGTransformerFactory::GetIntervalTargetType(DatePartSpecifier date_
 	case DatePartSpecifier::SECOND:
 		return LogicalType::DOUBLE;
 	default:
-		throw InternalException("Unsupported interval post-fix");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported interval post-fix"));
 	}
 }
 
 LogicalType PEGTransformerFactory::ApplyColumnCollation(const std::optional<LogicalType> &type,
                                                         std::unique_ptr<ParsedExpression> collation) {
 	if (!type) {
-		throw ParserException("Specify the VARCHAR type to set a collation");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Specify the VARCHAR type to set a collation"));
 	}
 	if (!type->IsUnbound()) {
-		throw InternalException("Expected only unbound types here");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected only unbound types here"));
 	}
 	auto &expr = UnboundType::GetTypeExpression(*type);
 	if (expr->GetExpressionClass() != ExpressionClass::TYPE) {
-		throw InternalException("Expected a type expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Expected a type expression"));
 	}
 	auto &type_expr = expr->Cast<TypeExpression>();
 	if (DefaultTypeGenerator::GetDefaultType(type_expr.GetTypeName()) != LogicalTypeId::VARCHAR) {
-		throw ParserException("Only VARCHAR columns can have collations!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Only VARCHAR columns can have collations!"));
 	}
 	std::vector<std::unique_ptr<ParsedExpression>> type_children;
 	type_children.push_back(std::move(collation));

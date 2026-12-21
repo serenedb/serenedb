@@ -8,7 +8,7 @@
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
-#include "iresearch/common/exception/catalog_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/parser/parsed_data/extra_drop_info.hpp"
 #include "iresearch/parser/tableref/basetableref.hpp"
@@ -22,11 +22,13 @@ namespace duckdb {
 
 void Binder::BindDropTrigger(DropInfo &info, StatementProperties &properties) {
 	if (!info.extra_drop_info) {
-		throw BinderException("DROP TRIGGER requires an ON clause specifying the table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("DROP TRIGGER requires an ON clause specifying the table"));
 	}
 	auto &trigger_extra = info.extra_drop_info->Cast<ExtraDropTriggerInfo>();
 	if (!trigger_extra.base_table) {
-		throw BinderException("DROP TRIGGER requires an ON clause specifying the table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("DROP TRIGGER requires an ON clause specifying the table"));
 	}
 	auto &base_table_ref = trigger_extra.base_table->Cast<BaseTableRef>();
 	// resolve the (possibly nested) catalog/schema qualification of the base table
@@ -82,7 +84,8 @@ bool Binder::BindDropCatalogLevel(const DropInfo &info, const ObjectReference &o
 	auto found =
 	    entry_retriever.Find(AclMode::Drop, EntryLookupInfo(info.type, object.name), OnEntryNotFound::RETURN_NULL);
 	if (found.entry && found.entry->type == CatalogType::TABLESPACE_ENTRY && found.entry->internal) {
-		throw PermissionException("permission denied for tablespace %s", found.entry->name.GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INSUFFICIENT_PRIVILEGE),
+		                ERR_MSG("permission denied for tablespace ", found.entry->name.GetIdentifierName()));
 	}
 	if (found.entry || !found.hidden) {
 		return true;
@@ -159,12 +162,14 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 			return false;
 		}
 		if (entry->internal) {
-			throw CatalogException("Cannot drop internal catalog entry %s!", entry->name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DEPENDENT_OBJECTS_STILL_EXIST),
+			                ERR_MSG("Cannot drop internal catalog entry ", SQLQuotedIdentifier::ToString(entry->name), "!"));
 		}
 		if (entry->type == CatalogType::TYPE_ENTRY) {
 			auto &type = entry->Cast<TypeCatalogEntry>();
 			if (!type.IsDomain() && info.is_domain) {
-				throw BinderException("\"%s\" is not a domain", entry->name.GetIdentifierName());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+				                ERR_MSG("\"", entry->name.GetIdentifierName(), "\" is not a domain"));
 			}
 		}
 		// keep the entry's full (possibly nested) schema path so execution navigates the same schema
@@ -192,7 +197,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 	case CatalogType::DATABASE_ENTRY:
 		return BindDropCatalogLevel(info, object);
 	default:
-		throw BinderException("Unknown catalog type for drop statement: '%s'", CatalogTypeToString(info.type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown catalog type for drop statement: '", CatalogTypeToString(info.type), "'"));
 	}
 }
 

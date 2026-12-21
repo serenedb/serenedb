@@ -67,7 +67,7 @@ public:
 			}
 			i++;
 		}
-		throw InternalException("index out of bounds in ArenaLinkedList");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("index out of bounds in ArenaLinkedList"));
 	}
 
 	//! FIXME: eventually remove this.
@@ -79,7 +79,7 @@ public:
 			}
 			i++;
 		}
-		throw InternalException("index out of bounds in ArenaLinkedList");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("index out of bounds in ArenaLinkedList"));
 	}
 
 	struct Iterator;

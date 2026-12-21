@@ -18,7 +18,6 @@
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/multi_file/multi_file_data.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
@@ -389,7 +388,8 @@ TableFunction ParquetScanFunction::GetMultiFileFunction(Identifier name) {
 void ParquetScanFunction::ParseOption(ClientContext &context, const Identifier &key, const Value &val,
                                       ParquetOptions &options) {
 	if (val.IsNull()) {
-		throw BinderException("Cannot use NULL as argument to %s", key);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Cannot use NULL as argument to ", SQLQuotedIdentifier::ToString(key)));
 	}
 	if (key == "binary_as_string") {
 		options.binary_as_string = BooleanValue::Get(val);

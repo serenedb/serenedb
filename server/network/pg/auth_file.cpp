@@ -325,7 +325,8 @@ std::string WriteAuthConfig(std::string_view what, const std::string& path,
     Fs().CreateDirectoriesRecursive(
       duckdb::Path::FromString(path).Parent().ToString());
     SDB_IF_FAILURE("auth_config_write_fails") {
-      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("intentional debug error"));
     }
     irs::WriteWhole(Fs(), path, text, true);
   } catch (const std::exception& e) {

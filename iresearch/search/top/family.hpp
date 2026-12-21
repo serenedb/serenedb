@@ -95,7 +95,8 @@ struct Family : irs::detail::ScoredRootFamily<Context> {
                                     const irs::detail::ScoreRecipe& recipe) {
     SDB_IF_FAILURE("irs::PruningIterator") {
       if (irs::detail::BoundsOf(own)) {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
     }
     return irs::detail::WithTable(ctx.table, [&](auto table) -> Result {

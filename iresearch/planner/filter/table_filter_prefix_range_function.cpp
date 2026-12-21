@@ -480,14 +480,14 @@ std::unique_ptr<PrefixRangeFilter> PrefixRangeFilter::CreatePrefixRangeFilter(co
 		return std::make_unique<NumericPrefixRangeFilter<int64_t>>();
 	case PhysicalType::VARCHAR:
 #ifdef DUCKDB_DEBUG_NO_INLINE
-		throw NotImplementedException("Prefix range filter is not implemented for type %s", key_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Prefix range filter is not implemented for type ", key_type.ToString()));
 #else
 		return std::make_unique<StringPrefixRangeFilter>();
 #endif
 	case PhysicalType::INT128:
 	case PhysicalType::UINT128:
 	default:
-		throw NotImplementedException("Prefix range filter is not implemented for type %s", key_type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Prefix range filter is not implemented for type ", key_type.ToString()));
 	}
 }
 

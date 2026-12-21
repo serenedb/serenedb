@@ -37,7 +37,8 @@ void RegexpReplaceConstant::Execute(const Vector &strings, string_t replace, Reg
 		if (!rewrite_checked) {
 			std::string rewrite_error;
 			if (!re.CheckRewriteString(rewrite, &rewrite_error)) {
-				throw InvalidInputException("Invalid replacement string for regexp_replace: %s", rewrite_error);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_REGULAR_EXPRESSION),
+				                ERR_MSG("Invalid replacement string for regexp_replace: ", rewrite_error));
 			}
 			rewrite_checked = true;
 		}

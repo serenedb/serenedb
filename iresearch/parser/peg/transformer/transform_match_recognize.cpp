@@ -124,7 +124,8 @@ PEGTransformerFactory::TransformMatchRecognizeBody(PEGTransformer &transformer,
 	for (auto &clause : match_recognize_clause) {
 		auto index = static_cast<idx_t>(clause.kind);
 		if (seen[index]) {
-			throw ParserException("MATCH_RECOGNIZE has more than one %s clause", ClauseName(clause.kind));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("MATCH_RECOGNIZE has more than one ", ClauseName(clause.kind), " clause"));
 		}
 		seen[index] = true;
 		switch (clause.kind) {
@@ -157,7 +158,7 @@ PEGTransformerFactory::TransformMatchRecognizeBody(PEGTransformer &transformer,
 		}
 	}
 	if (!seen[static_cast<idx_t>(MatchRecognizeClauseKind::PATTERN)]) {
-		throw ParserException("MATCH_RECOGNIZE requires a PATTERN clause");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("MATCH_RECOGNIZE requires a PATTERN clause"));
 	}
 	// "DEFINE is a mandatory clause" (ISO/IEC 19075-5 4.16), even though a variable within it needs no
 	// condition of its own: one without is a predicate that is always true, so a pattern that only
@@ -174,10 +175,11 @@ PEGTransformerFactory::TransformMatchRecognizeBody(PEGTransformer &transformer,
 	// a pattern that declares no variable at all - the empty pattern, or an anchor on its own - has
 	// nothing to define, and an empty DEFINE is not something the syntax can say
 	if (!first_symbol.empty() && !seen[static_cast<idx_t>(MatchRecognizeClauseKind::DEFINE)]) {
-		throw ParserException("MATCH_RECOGNIZE requires a DEFINE clause. A variable left out of it matches any "
-		                      "row, but the clause itself has to be there: a pattern that constrains nothing "
-		                      "writes DEFINE %s AS true",
-		                      first_symbol);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("MATCH_RECOGNIZE requires a DEFINE clause. A variable left out of it matches any "
+		                        "row, but the clause itself has to be there: a pattern that constrains nothing "
+		                        "writes DEFINE ",
+		                        first_symbol, " AS true"));
 	}
 
 	// the input table is attached by TransformTableRef
@@ -361,8 +363,9 @@ PEGTransformerFactory::TransformRowPatternPermute(PEGTransformer &transformer,
 	// every arrangement is spelled out, so the program grows with the factorial of the list
 	static constexpr idx_t MAX_PERMUTE_PARTS = 6;
 	if (row_pattern.size() > MAX_PERMUTE_PARTS) {
-		throw ParserException("PERMUTE takes at most %llu parts, because it stands for every order of them",
-		                      MAX_PERMUTE_PARTS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("PERMUTE takes at most ", MAX_PERMUTE_PARTS,
+		                        " parts, because it stands for every order of them"));
 	}
 	std::vector<idx_t> order;
 	for (idx_t i = 0; i < row_pattern.size(); i++) {
@@ -424,11 +427,12 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformRowPatternLabe
 //===--------------------------------------------------------------------===//
 static idx_t QuantifierCount(const std::unique_ptr<ParsedExpression> &number_literal) {
 	if (number_literal->GetExpressionClass() != ExpressionClass::CONSTANT) {
-		throw ParserException("Pattern quantifier bounds must be integer constants");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Pattern quantifier bounds must be integer constants"));
 	}
 	auto value = number_literal->Cast<ConstantExpression>().GetLiteral().ToValue();
 	if (!value.DefaultTryCastAs(LogicalType::UBIGINT)) {
-		throw ParserException("Pattern quantifier bounds must be non-negative integers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Pattern quantifier bounds must be non-negative integers"));
 	}
 	return NumericCast<idx_t>(value.GetValue<uint64_t>());
 }
@@ -437,7 +441,7 @@ static idx_t QuantifierCount(const std::unique_ptr<ParsedExpression> &number_lit
 //! algebra has the empty pattern () for: {n} takes n > 0, {n,m} takes 0 < m, {,m} takes m > 0
 static void CheckQuantifierUpperBound(optional_idx max_count) {
 	if (max_count.IsValid() && max_count.GetIndex() == 0) {
-		throw ParserException("A pattern quantifier's upper bound must be at least 1");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("A pattern quantifier's upper bound must be at least 1"));
 	}
 }
 
@@ -482,7 +486,7 @@ PEGTransformerFactory::TransformQuantifierMinMax(PEGTransformer &transformer,
 	result.min_count = QuantifierCount(number_literal);
 	result.max_count = QuantifierCount(number_literal_1);
 	if (result.min_count.GetIndex() > result.max_count.GetIndex()) {
-		throw ParserException("Min count cannot be larger than max count");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Min count cannot be larger than max count"));
 	}
 	CheckQuantifierUpperBound(result.max_count);
 	return result;

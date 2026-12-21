@@ -202,20 +202,19 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		    Check<AclMode::Usage>(ActsAs(), PrivilegeTarget::Role(RoleCapability::ReadServerFiles))) {
 			auto &fs = FileSystem::GetFileSystem(context);
 			if (!fs.IsDisabledForPath(full_path) && fs.FileExists(full_path)) {
-				throw BinderException(
-				    "No reader can read the file \"%s\"\n* If this file is a supported file "
-				    "format you can explicitly use the reader functions, such as read_csv, read_json or read_parquet",
-				    full_path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("No reader can read the file \"", full_path,
+				                        "\"\n* If this file is a supported file format you can explicitly use the reader "
+				                        "functions, such as read_csv, read_json or read_parquet"));
 			}
 		}
 
 		// if we found a CTE that cannot be referenced that means that there is a circular reference
 		if (ctebinding) {
 			D_ASSERT(!ctebinding->CanBeReferenced());
-			throw BinderException(error_context,
-			                      "Circular reference to CTE %s, use WITH RECURSIVE to "
-			                      "use recursive CTEs.",
-			                      ref.Table());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+			                ERR_MSG("Circular reference to CTE ", SQLQuotedIdentifier::ToString(ref.Table()),
+			                        ", use WITH RECURSIVE to use recursive CTEs."),
+			                CURSOR_POS(error_context.query_location));
 		}
 		// could not find an alternative: bind again to get the error
 		// note: this will always throw when using DuckDB as a catalog, but a second look-up might succeed
@@ -333,7 +332,8 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		view_binder->AddBoundView(view_catalog_entry);
 		auto bound_child = view_binder->Bind(subquery);
 		if (!view_binder->correlated_columns.empty()) {
-			throw BinderException("Contents of view were altered - view bound correlated columns");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+			                ERR_MSG("Contents of view were altered - view bound correlated columns"));
 		}
 		// update the view binding with the bound view information
 		view_catalog_entry.UpdateBinding(bound_child.types, bound_child.names);
@@ -349,7 +349,7 @@ BoundStatement Binder::Bind(BaseTableRef &ref, TableRefUse use, AclMode target) 
 		return bound_child;
 	}
 	default:
-		throw InternalException("Catalog entry type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Catalog entry type"));
 	}
 }
 } // namespace duckdb

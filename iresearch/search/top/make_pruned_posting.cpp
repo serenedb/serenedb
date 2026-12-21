@@ -55,7 +55,8 @@ Root::ptr MakePrunedPosting(
     return {};
   }
   SDB_IF_FAILURE("irs::PruningIterator") {
-    THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("intentional debug error"));
   }
   const auto* const doc = irs::detail::DocOf(own);
   const auto args = posting.Args(&ctx.fetcher);

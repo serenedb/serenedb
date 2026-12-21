@@ -124,9 +124,9 @@ BindResult ExpressionBinder::BindExpression(std::unique_ptr<ParsedExpression> &e
 		// a binder that does not handle windows itself reports that they are unsupported here
 		return BindUnsupportedExpression(expr_ref, depth, UnsupportedWindowMessage());
 	default:
-		return BindResult(
-		    NotImplementedException("Unimplemented expression class in ExpressionBinder::BindExpression: %s",
-		                            magic_enum::enum_name(expr_ref.GetExpressionClass())));
+		return BindResult(ERROR_DATA(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                             ERR_MSG("Unimplemented expression class in ExpressionBinder::BindExpression: ",
+		                                     magic_enum::enum_name(expr_ref.GetExpressionClass()))));
 	}
 }
 

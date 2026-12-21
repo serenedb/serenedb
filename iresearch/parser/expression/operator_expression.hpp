@@ -112,7 +112,7 @@ public:
 		case ExpressionType::ARRAY_CONSTRUCTOR:
 			return absl::StrCat("(ARRAY[", absl::StrJoin(children, ", ", ToStringFormatter()), "])");
 		default:
-			throw InternalException("Unrecognized operator type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized operator type"));
 		}
 	}
 

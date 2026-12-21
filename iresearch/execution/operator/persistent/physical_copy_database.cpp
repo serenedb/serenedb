@@ -59,8 +59,9 @@ SourceResultType PhysicalCopyDatabase::GetDataInternal(ExecutionContext &context
 			break;
 		}
 		default:
-			throw NotImplementedException("Entry type %s not supported in PhysicalCopyDatabase",
-			                              CatalogTypeToString(create_info->type));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Entry type ", CatalogTypeToString(create_info->type),
+			                        " not supported in PhysicalCopyDatabase"));
 		}
 	}
 

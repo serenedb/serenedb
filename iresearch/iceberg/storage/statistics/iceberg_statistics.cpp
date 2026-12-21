@@ -17,7 +17,7 @@ double ParseBoundingBoxValue(const Value &value) {
 	                                                               fast_float::chars_format::allow_leading_plus |
 	                                                               fast_float::chars_format::skip_white_space})
 	        .ec != std::errc {}) {
-		throw InternalException("Could not parse '%s' as a double", text);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("Could not parse '", text, "' as a double"));
 	}
 	return result;
 }

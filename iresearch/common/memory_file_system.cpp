@@ -4,7 +4,6 @@
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/types/timestamp.hpp"
-#include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
 #include "iresearch/main/database.hpp"
@@ -13,7 +12,6 @@
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
-#include <cerrno>
 #include <cstring>
 
 namespace duckdb {
@@ -56,7 +54,8 @@ irs::containers::NodeHashMap<std::string, std::string> ErrnoInfo(int error) {
 
 void RequireClosed(const MemoryFile &file, const char *verb) {
 	if (!file.closed.load(std::memory_order_acquire)) {
-		throw IOException("Cannot %s file \"%s\": it is still open for writing", verb, file.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_IN_USE),
+		                ERR_MSG("Cannot ", verb, " file \"", file.path, "\": it is still open for writing"));
 	}
 }
 
@@ -273,7 +272,8 @@ void MemoryFileSystem::AddFile(const std::string &path, data_ptr_t data, idx_t s
 std::unique_ptr<FileHandle> MemoryFileSystem::OpenFile(const std::string &path, FileOpenFlags flags,
                                                   optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
-		throw NotImplementedException("Files under %s are written through OpenFileWriter: \"%s\"", PREFIX, path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Files under ", PREFIX, " are written through OpenFileWriter: \"", path, "\""));
 	}
 	auto file = FindExisting(path, "open", flags.ReturnNullIfNotExists());
 	if (!file) {
@@ -286,15 +286,17 @@ std::unique_ptr<MemoryMappedFile> MemoryFileSystem::MemoryMapFile(const OpenFile
                                                              const MMapOptions &options,
                                                              optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
-		throw NotImplementedException("Files under %s are mapped read-only", PREFIX);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Files under ", PREFIX, " are mapped read-only"));
 	}
 	auto file = FindExisting(path.path, "open", flags.ReturnNullIfNotExists());
 	if (!file) {
 		return nullptr;
 	}
 	if (file->blocks) {
-		throw NotImplementedException("\"%s\" is held in external file cache blocks, which are read with OpenBlockFile",
-		                              path.path);
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		    ERR_MSG("\"", path.path, "\" is held in external file cache blocks, which are read with OpenBlockFile"));
 	}
 	RequireClosed(*file, "map");
 	const auto size = file->size.load(std::memory_order_relaxed);
@@ -370,8 +372,9 @@ void MemoryFileSystem::Read(FileHandle &handle_p, void *buffer, int64_t nr_bytes
 	const auto size = file.size.load(std::memory_order_acquire);
 	const auto bytes = NumericCast<idx_t>(nr_bytes);
 	if (location + bytes > size) {
-		throw IOException("Could not read %llu bytes at %llu from \"%s\": it has %llu bytes", bytes, location,
-		                  handle.path, size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Could not read ", bytes, " bytes at ", location, " from \"", handle.path, "\": it has ",
+		                        size, " bytes"));
 	}
 	if (bytes == 0) {
 		return;

@@ -122,7 +122,7 @@ struct PrintfArgumentColumn {
 			break;
 		}
 		default:
-			throw InternalException("Unexpected type for printf format");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected type for printf format"));
 		}
 		return true;
 	}

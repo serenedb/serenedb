@@ -14,7 +14,8 @@ std::unique_ptr<BaseStatistics> BaseFileReader::GetVirtualColumnStatistics(Clien
 }
 
 std::shared_ptr<BaseUnionData> BaseFileReader::GetUnionData(idx_t file_idx) {
-	throw NotImplementedException("Union by name not supported for reader of type %s", GetReaderType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Union by name not supported for reader of type ", GetReaderType()));
 }
 
 void BaseFileReader::PrepareScan(ClientContext &, GlobalTableFunctionState &, LocalTableFunctionState &) {
@@ -32,7 +33,7 @@ void BaseFileReader::PrepareReadAhead(ClientContext &context, GlobalTableFunctio
 
 void BaseFileReader::Lookup(ClientContext &, GlobalTableFunctionState &, LocalTableFunctionState &,
                             std::span<const int64_t>, std::span<idx_t>, DataChunk &) {
-	throw InternalException("Reader %s does not support Lookup", GetReaderType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Reader ", GetReaderType(), " does not support Lookup"));
 }
 
 void BaseFileReader::FinishFile(ClientContext &context, GlobalTableFunctionState &gstate) {
@@ -51,7 +52,8 @@ bool BaseFileReader::ListPartitions(ClientContext &context, std::vector<Partitio
 }
 
 void BaseFileReader::SetPartitionsToScan(std::vector<idx_t> partitions, std::optional<ScanSamplingInfo> sampling) {
-	throw InternalException("Reader %s does not support SetPartitionsToScan", GetReaderType());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Reader ", GetReaderType(), " does not support SetPartitionsToScan"));
 }
 
 std::unique_ptr<BaseStatistics> BaseUnionData::GetStatistics(ClientContext &context, const Identifier &name) {

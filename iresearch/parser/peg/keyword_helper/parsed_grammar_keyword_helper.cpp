@@ -23,25 +23,25 @@ static void ExpressionToKeyword(const ParsedGrammar &grammar, const std::string 
 			ExpressionToKeyword(grammar, root_rule_name, rule_name, child, keyword_map, active_rules);
 		}
 	} else {
-		throw InvalidInputException("Keyword grammar rule '%s' contains unsupported token '%s' in rule '%s'",
-		                            root_rule_name, expression.text.AsView(), rule_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Keyword grammar rule '", root_rule_name, "' contains unsupported token '",
+		                        expression.text.AsView(), "' in rule '", rule_name, "'"));
 	}
 }
 
 static void PopulateKeywordMap(const ParsedGrammar &grammar, const std::string &root_rule_name, const std::string &rule_name,
                                case_insensitive_set_t &keyword_map, case_insensitive_set_t &active_rules) {
 	if (!active_rules.insert(rule_name).second) {
-		throw InvalidInputException("Keyword grammar rule '%s' contains a recursive reference to rule '%s'",
-		                            root_rule_name, rule_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Keyword grammar rule '", root_rule_name, "' contains a recursive reference to rule '",
+		                        rule_name, "'"));
 	}
 	auto rule_p = grammar.GetRule(rule_name);
 	if (!rule_p) {
-		throw InvalidInputException("No registered data exists for keyword rule '%s'", rule_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("No registered data exists for keyword rule '", rule_name, "'"));
 	}
 	auto &rule = *rule_p;
 	if (!rule.recipe.parameters.empty()) {
-		throw InvalidInputException("Keyword grammar rule '%s' references parameterized rule '%s'", root_rule_name,
-		                            rule_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Keyword grammar rule '", root_rule_name, "' references parameterized rule '",
+		                        rule_name, "'"));
 	}
 
 	ExpressionToKeyword(grammar, root_rule_name, rule_name, rule.recipe.expression, keyword_map, active_rules);

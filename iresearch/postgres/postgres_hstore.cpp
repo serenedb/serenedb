@@ -55,7 +55,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool
 				result += c;
 			}
 		}
-		throw InvalidInputException("syntax error in hstore: unexpected end of string");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("syntax error in hstore: unexpected end of string"));
 	}
 
 	// unquoted
@@ -68,7 +68,7 @@ std::unique_ptr<std::string> ReadToken(std::string_view input, size_t &pos, bool
 		if (c == '\\') {
 			++pos;
 			if (pos >= input.size()) {
-				throw InvalidInputException("syntax error in hstore: unexpected end of string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG("syntax error in hstore: unexpected end of string"));
 			}
 			result += input[pos];
 		} else {

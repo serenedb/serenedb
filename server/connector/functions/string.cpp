@@ -36,6 +36,7 @@
 #include <algorithm>
 #include <array>
 #include <iresearch/catalog/catalog_entry/scalar_function_catalog_entry.hpp>
+#include <iresearch/common/exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/blob.hpp>
 #include <iresearch/common/vector_operations/generic_executor.hpp>

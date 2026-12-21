@@ -56,11 +56,11 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 	auto &arguments = input.GetArguments();
 
 	if (arguments.empty()) {
-		throw BinderException("write_log takes at least one argument");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION), ERR_MSG("write_log takes at least one argument"));
 	}
 
 	if (arguments[0]->GetReturnType() != LogicalType::VARCHAR) {
-		throw InvalidTypeException("write_log first argument must be a VARCHAR");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("write_log first argument must be a VARCHAR"));
 	}
 
 	// Used to replace the actual log call with a nop: useful for benchmarking
@@ -77,22 +77,26 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 		}
 		if (names[i] == "disable_logging") {
 			if (arg->GetReturnType().id() != LogicalTypeId::BOOLEAN) {
-				throw BinderException("write_log: 'disable_logging' argument must be a boolean");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("write_log: 'disable_logging' argument must be a boolean"));
 			}
 			result->disable_logging = BooleanValue::Get(input.GetConstant(i));
 		} else if (names[i] == "scope") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-				throw BinderException("write_log: 'scope' argument must be a string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("write_log: 'scope' argument must be a string"));
 			}
 			result->scope = StringValue::Get(input.GetConstant(i));
 		} else if (names[i] == "level") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-				throw BinderException("write_log: 'level' argument must be a string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("write_log: 'level' argument must be a string"));
 			}
 			result->level = EnumFromString<LogLevel>(StringValue::Get(input.GetConstant(i)));
 		} else if (names[i] == "log_type") {
 			if (arg->GetReturnType().id() != LogicalTypeId::VARCHAR) {
-				throw BinderException("write_log: 'log_type' argument must be a string");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH),
+				                ERR_MSG("write_log: 'log_type' argument must be a string"));
 			}
 			result->type = StringValue::Get(input.GetConstant(i));
 		} else if (names[i] == "return_value") {
@@ -100,8 +104,8 @@ std::unique_ptr<FunctionData> WriteLogBind(BindScalarFunctionInput &input) {
 			result->output_col = i;
 			bound_function.SetReturnType(result->return_type);
 		} else {
-			throw BinderException(
-			    absl::StrCat("write_log: Unknown argument '", SQLQuotedIdentifier::ToString(names[i]), "'"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			                ERR_MSG("write_log: Unknown argument '", SQLQuotedIdentifier::ToString(names[i]), "'"));
 		}
 	}
 
@@ -141,9 +145,9 @@ void WriteLogFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 			WriteLogValues<const FileOpener>(*info.context->client_data->file_opener, info.level, input_data, idata.sel,
 			                                 args.size(), info.type);
 		} else {
-			throw InvalidInputException(
-			    "write_log: 'scope' argument unknown: '%s'. Valid values are [connection, database, file_opener]",
-			    info.scope);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("write_log: 'scope' argument unknown: '", info.scope,
+			                        "'. Valid values are [connection, database, file_opener]"));
 		}
 	}
 

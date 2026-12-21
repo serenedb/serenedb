@@ -39,7 +39,8 @@ public:
 	    : schemas(std::move(schemas_p)) {
 		for (auto &[_, schema] : schemas) {
 			if (!schema) {
-				throw InternalException("Can't create IcebergTableMetadataSchemas from NULL schema(s)");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Can't create IcebergTableMetadataSchemas from NULL schema(s)"));
 			}
 		}
 	}

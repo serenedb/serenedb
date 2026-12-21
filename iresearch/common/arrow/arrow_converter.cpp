@@ -246,7 +246,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 				bit_width = 128;
 				break;
 			default:
-				throw NotImplementedException("Unsupported internal type For DUCKDB Decimal -> Arrow ");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported internal type For DUCKDB Decimal -> Arrow "));
 			}
 		}
 
@@ -375,7 +375,7 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 			child.format = "I";
 			break;
 		default:
-			throw InternalException("Unsupported Enum Internal Type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported Enum Internal Type"));
 		}
 		root_holder.nested_children.emplace_back();
 		root_holder.nested_children.back().resize(1);
@@ -391,7 +391,8 @@ void SetArrowFormat(DuckDBArrowSchemaHolder &root_holder, ArrowSchema &child, co
 		// It is possible we can export this type as a registered extension
 		auto success = SetArrowExtension(root_holder, child, type, context);
 		if (!success) {
-			throw NotImplementedException("Unsupported Arrow type %s", type.ToString());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Unsupported Arrow type ", type.ToString()));
 		}
 	}
 	}

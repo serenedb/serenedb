@@ -51,8 +51,8 @@ constexpr idx_t kBlockBytes = 16 << 20;
 uint16_t ParsePort(std::string_view value) {
   uint32_t port = 0;
   if (!absl::SimpleAtoi(value, &port) || port == 0 || port > 65535) {
-    throw InvalidInputException("Invalid ClickHouse port: '%s'",
-                                std::string{value});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("Invalid ClickHouse port: '", value, "'"));
   }
   return static_cast<uint16_t>(port);
 }
@@ -126,9 +126,9 @@ void ParseOptions(std::string_view text, ClickHouseConnectionParams& result) {
     }
     const auto key = text.substr(key_start, i - key_start);
     if (i == text.size() || text[i] != '=') {
-      throw InvalidInputException(
-        "Invalid ClickHouse connection option \"%s\": expected key=value",
-        std::string{key});
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                      ERR_MSG("Invalid ClickHouse connection option \"", key,
+                              "\": expected key=value"));
     }
     ++i;
     std::string value;
@@ -140,10 +140,10 @@ void ParseOptions(std::string_view text, ClickHouseConnectionParams& result) {
         value += text[i];
       }
       if (i == text.size()) {
-        throw InvalidInputException(
-          "Invalid ClickHouse connection string: unterminated quoted value for "
-          "\"%s\"",
-          std::string{key});
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+                        ERR_MSG("Invalid ClickHouse connection string: "
+                                "unterminated quoted value for \"",
+                                key, "\""));
       }
       ++i;
     } else {
@@ -342,12 +342,14 @@ void ClickHouseConnectionParams::Set(std::string_view key,
     } else if (method == "zstd") {
       compression = ClickHouseCompression::Zstd;
     } else {
-      throw InvalidInputException(
-        "Unknown ClickHouse compression method \"%s\"", std::string{value});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Unknown ClickHouse compression method \"", value, "\""));
     }
   } else {
-    throw InvalidInputException(
-      "Unrecognized ClickHouse connection option \"%s\"", std::string{key});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FDW_INVALID_OPTION_NAME),
+      ERR_MSG("Unrecognized ClickHouse connection option \"", key, "\""));
   }
 }
 

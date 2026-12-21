@@ -332,7 +332,8 @@ std::vector<Identifier> CSVSniffer::DetectHeaderInternal(
 				detected_names.emplace_back(GenerateColumnName(dialect_options.num_cols, col));
 			}
 		} else if (best_header_row.size() < dialect_options.num_cols) {
-			throw InternalException("Detected header has number of columns inferior to dialect detection");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Detected header has number of columns inferior to dialect detection"));
 		}
 
 	} else {

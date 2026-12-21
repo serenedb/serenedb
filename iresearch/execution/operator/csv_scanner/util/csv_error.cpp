@@ -1,7 +1,7 @@
 #include "iresearch/execution/operator/csv_scanner/csv_error.hpp"
 
 #include "utf8proc_wrapper.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/function/table/read_csv.hpp"
 #include "iresearch/execution/operator/persistent/csv_rejects_table.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_file_scanner.hpp"
@@ -44,8 +44,9 @@ void CSVErrorHandler::ThrowOverRejectLimit() {
 		duckdb::ThrowCopyError("22P02", absl::StrCat("skipped more than REJECT_LIMIT (", reject_tolerance,
 		                                             ") rows due to data type incompatibility"));
 	}
-	throw InvalidInputException("skipped more than REJECT_LIMIT (%llu) rows due to data type incompatibility\n%s",
-	                            reject_tolerance, errors.back().error_message);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+	                ERR_MSG("skipped more than REJECT_LIMIT (", reject_tolerance,
+	                        ") rows due to data type incompatibility\n", errors.back().error_message));
 }
 
 static idx_t EarliestOf(const std::vector<CSVError> &list) {
@@ -118,9 +119,9 @@ void CSVErrorHandler::ThrowError(const CSVError &csv_error) {
 	    error_to_throw.full_error_message.empty() ? error_to_throw.error_message : error_to_throw.full_error_message);
 	switch (csv_error.type) {
 	case CAST_ERROR:
-		throw ConversionException(error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(error));
 	case COLUMN_NAME_TYPE_MISMATCH:
-		throw BinderException(error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG(error));
 	case NULLPADDED_QUOTED_NEW_VALUE:
 		throw ParameterNotAllowedException(error);
 	default:
@@ -188,7 +189,7 @@ void CSVErrorHandler::ErrorIfAny() {
 	}
 	auto &earliest = errors[EarliestError()];
 	if (!CanGetLine(earliest.error_info.boundary_idx)) {
-		throw InternalException("Failed to get error information for boundary index");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failed to get error information for boundary index"));
 	}
 	ThrowError(earliest);
 }
@@ -230,7 +231,8 @@ CSVError CSVErrorHandler::GetFirstError(CSVErrorType error_type) {
 			return er;
 		}
 	}
-	throw InternalException("CSVErrorHandler::GetFirstError was called without having an appropriate error type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("CSVErrorHandler::GetFirstError was called without having an appropriate error type"));
 }
 
 idx_t CSVErrorHandler::GetSize() {
@@ -269,7 +271,7 @@ std::string CSVErrorTypeToEnum(CSVErrorType type) {
 	case CSVErrorType::INVALID_STATE:
 		return "INVALID STATE";
 	default:
-		throw InternalException("CSV Error is not valid to be stored in a Rejects Table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CSV Error is not valid to be stored in a Rejects Table"));
 	}
 }
 

@@ -44,8 +44,9 @@ static void EnableProfiling(ClientContext &context, TableFunctionInput &data, Da
 		auto &file_system = FileSystem::GetFileSystem(context);
 		const auto file_type = file_system.ExtractExtension(bind_data.save_location.ToString());
 		if (file_type != "txt" && file_type != bind_data.format.ToString()) {
-			throw InvalidInputException(
-			    "EnableProfiling: the save_location must be a .txt file or match the specified format.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("EnableProfiling: the save_location must be a .txt file or match the specified "
+			                        "format."));
 		}
 
 		EnableProfilingSetting::ResetLocal(context);
@@ -94,7 +95,7 @@ static std::unique_ptr<FunctionData> BindEnableProfiling(ClientContext &context,
 			bind_data->save_location = named_param.second.ToString();
 			break;
 		case ProfilingParameterNames::METRICS:
-			throw InternalException("enable_profiling: metrics is placed by position");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("enable_profiling: metrics is placed by position"));
 		}
 	}
 

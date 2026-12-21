@@ -83,7 +83,7 @@ struct SkewnessOperation {
 		target = temp1 * temp *
 		         (state.sum_cub - 3 * state.sum_sqr * state.sum * temp + 2 * pow(state.sum, 3) * temp * temp) / div;
 		if (!Value::DoubleIsFinite(target)) {
-			throw OutOfRangeException("SKEW is out of range!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE), ERR_MSG("SKEW is out of range!"));
 		}
 	}
 

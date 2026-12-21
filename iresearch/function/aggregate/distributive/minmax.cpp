@@ -68,7 +68,7 @@ static AggregateFunction GetUnaryAggregate(const LogicalType &type) {
 	case PhysicalType::INTERVAL:
 		return AggregateFunction::UnaryAggregate<MinMaxState<interval_t>, interval_t, interval_t, OP>(type, type);
 	default:
-		throw InternalException("Unimplemented type for min/max aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for min/max aggregate"));
 	}
 }
 
@@ -345,10 +345,9 @@ std::shared_ptr<const AggregateFunction> GetCollatedMinMaxFunction(ClientContext
 	    context, QualifiedName(Identifier(), Identifier(), Identifier(function_name)), OnEntryNotFound::RETURN_NULL,
 	    error_context);
 	if (!func) {
-		throw NotImplementedException(
-		    "Failure while binding function %s using collations - arg_min/arg_max do not exist in the "
-		    "catalog - load the core_functions module to fix this issue",
-		    name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Failure while binding function ", SQLQuotedIdentifier::ToString(name),
+		                        " using collations - arg_min/arg_max do not exist in the catalog - load the "
+		                        "core_functions module to fix this issue"));
 	}
 
 	FunctionBinder function_binder(context);
@@ -503,14 +502,17 @@ void MinMaxNUpdate(Vector inputs[], AggregateInputData &aggr_input, idx_t input_
 		if (!state.is_initialized) {
 			const auto nidx = n_format.sel->get_index(i);
 			if (!n_format.validity.RowIsValid(nidx)) {
-				throw InvalidInputException("Invalid input for MIN/MAX: n value cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Invalid input for MIN/MAX: n value cannot be NULL"));
 			}
 			const auto nval = UnifiedVectorFormat::GetData<int64_t>(n_format)[nidx];
 			if (nval <= 0) {
-				throw InvalidInputException("Invalid input for MIN/MAX: n value must be > 0");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid input for MIN/MAX: n value must be > 0"));
 			}
 			if (nval >= MIN_MAX_N_MAX_VALUE) {
-				throw InvalidInputException("Invalid input for MIN/MAX: n value must be < %d", MIN_MAX_N_MAX_VALUE);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Invalid input for MIN/MAX: n value must be < ", MIN_MAX_N_MAX_VALUE));
 			}
 			state.Initialize(aggr_input.allocator, UnsafeNumericCast<idx_t>(nval));
 		}

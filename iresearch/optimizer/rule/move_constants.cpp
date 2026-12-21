@@ -325,7 +325,7 @@ std::unique_ptr<Expression> MoveUnaryMinusRule::Apply(LogicalOperator &op, std::
 			outer_constant.SetValue(Value::DECIMAL(negated_value, width, scale));
 			break;
 		default:
-			throw InternalException("Unknown DECIMAL physical type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown DECIMAL physical type"));
 		}
 	} else {
 		// integer path

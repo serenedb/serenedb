@@ -78,7 +78,8 @@ Route IvfRouteOf(const VectorQueryBase& query, const SegmentView& segment,
         return false;
       }
       SDB_IF_FAILURE("irs::IvfReadsColumns") {
-        THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("intentional debug error"));
       }
       return true;
     });

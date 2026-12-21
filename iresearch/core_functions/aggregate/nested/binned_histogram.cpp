@@ -46,7 +46,7 @@ struct HistogramBinState {
 		auto bin_counts = bin_vector.Values<list_entry_t>();
 		auto bin_entry = bin_counts[pos];
 		if (!bin_entry.IsValid()) {
-			throw BinderException("Histogram bin list cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Histogram bin list cannot be NULL"));
 		}
 		auto bin_list = bin_entry.GetValue();
 
@@ -59,7 +59,7 @@ struct HistogramBinState {
 		for (idx_t i = 0; i < bin_list.length; i++) {
 			auto bin_child_idx = bin_child_data.sel->get_index(bin_list.offset + i);
 			if (!bin_child_data.validity.RowIsValid(bin_child_idx)) {
-				throw BinderException("Histogram bin entry cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Histogram bin entry cannot be NULL"));
 			}
 			bin_boundaries->push_back(OP::template ExtractValue<T>(bin_child_data, bin_list.offset + i, aggr_input));
 		}
@@ -102,12 +102,13 @@ struct HistogramBinFunction {
 		} else {
 			// both source and target have bin boundaries
 			if (*target.bin_boundaries != *source.bin_boundaries) {
-				throw NotImplementedException(
-				    "Histogram - cannot combine histograms with different bin boundaries. "
-				    "Bin boundaries must be the same for all histograms within the same group");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Histogram - cannot combine histograms with different bin boundaries. "
+				                        "Bin boundaries must be the same for all histograms within the same group"));
 			}
 			if (target.counts->size() != source.counts->size()) {
-				throw InternalException("Histogram combine - bin boundaries are the same but counts are different");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Histogram combine - bin boundaries are the same but counts are different"));
 			}
 			D_ASSERT(target.counts->size() == source.counts->size());
 			for (idx_t bin_idx = 0; bin_idx < target.counts->size(); bin_idx++) {
@@ -245,7 +246,7 @@ Value OtherBucketValue(const LogicalType &type) {
 	case LogicalTypeId::LIST:
 		return Value::LIST(ListType::GetChildType(type), std::vector<Value>());
 	default:
-		throw InternalException("Unsupported type for other bucket");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for other bucket"));
 	}
 }
 

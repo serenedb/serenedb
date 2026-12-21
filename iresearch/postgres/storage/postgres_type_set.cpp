@@ -223,7 +223,7 @@ std::string GetCreateTypeSQL(CreateTypeInfo &info) {
 		                  }),
 		    ")");
 	default:
-		throw BinderException("Unsupported type for CREATE TYPE in Postgres");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unsupported type for CREATE TYPE in Postgres"));
 	}
 }
 

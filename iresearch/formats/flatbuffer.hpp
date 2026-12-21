@@ -20,7 +20,7 @@
 namespace duckdb {
 
 [[noreturn]] inline void ThrowFlatBufferError(const char *what) {
-	throw IOException("Invalid FlatBuffer: %s", what);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT), ERR_MSG("Invalid FlatBuffer: ", what));
 }
 
 class FlatBufferVector;

@@ -25,7 +25,6 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/index/field_meta.hpp>
-#include <span>
 #include <string>
 #include <vector>
 

@@ -48,9 +48,9 @@ ClickHouseSchemaEntry& ClickHouseCatalog::Schema(std::string_view name) {
 optional_ptr<CatalogEntry> ClickHouseCatalog::CreateSchema(
   CatalogTransaction transaction, CreateSchemaInfo& info) {
   if (info.on_conflict == OnCreateConflict::REPLACE_ON_CONFLICT) {
-    throw NotImplementedException(
-      "CREATE OR REPLACE SCHEMA is not supported for ClickHouse; DROP it "
-      "explicitly");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("CREATE OR REPLACE SCHEMA is not supported for "
+                            "ClickHouse; DROP it explicitly"));
   }
   const auto& name = info.GetQualifiedName().Schema().GetIdentifierName();
   const auto sql = absl::StrCat(
@@ -108,8 +108,9 @@ void ClickHouseCatalog::StoreDescribe(std::string key,
 std::unique_ptr<LogicalOperator> ClickHouseCatalog::BindCreateIndex(
   Binder&, CreateStatement&, TableCatalogEntry&,
   std::unique_ptr<LogicalOperator>) {
-  throw NotImplementedException(
-    "ClickHouse databases are read-only: CREATE INDEX not supported");
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("ClickHouse databases are read-only: CREATE INDEX not supported"));
 }
 
 void ClickHouseCatalog::ScanSchemas(
@@ -154,7 +155,8 @@ optional_ptr<SchemaCatalogEntry> ClickHouseCatalog::LookupSchema(
   if (if_not_found == OnEntryNotFound::RETURN_NULL) {
     return nullptr;
   }
-  throw BinderException("Schema with name \"%s\" not found", name);
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+                  ERR_MSG("Schema with name \"", name, "\" not found"));
 }
 
 DatabaseSize ClickHouseCatalog::GetDatabaseSize(ClientContext& context) {

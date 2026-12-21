@@ -27,7 +27,7 @@ public:
 ShellState &CopyShell() {
 	auto state = ShellState::GetReference();
 	if (!state) {
-		throw duckdb::IOException("COPY STDIN and STDOUT need a running shell");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("COPY STDIN and STDOUT need a running shell"));
 	}
 	return *state;
 }
@@ -56,33 +56,35 @@ public:
 	std::unique_ptr<duckdb::FileHandle> OpenFile(const std::string &path, duckdb::FileOpenFlags flags,
 	                                        optional_ptr<duckdb::FileOpener> opener) override {
 		if (!CanHandleFile(path)) {
-			throw duckdb::IOException("Cannot open \"%s\"", path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("Cannot open \"", path, "\""));
 		}
 		return std::make_unique<CopyStreamHandle>(*this, path, flags);
 	}
 
 	int64_t Read(duckdb::FileHandle &handle, void *buffer, int64_t nr_bytes) override {
 		if (!handle.Cast<CopyStreamHandle>().input) {
-			throw duckdb::IOException("Cannot read from \"%s\"", handle.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot read from \"", handle.path, "\""));
 		}
 		auto read = CopyShell().ReadCopyData(static_cast<char *>(buffer), duckdb::NumericCast<idx_t>(nr_bytes));
 		return duckdb::NumericCast<int64_t>(read);
 	}
 
 	void Read(duckdb::FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) override {
-		throw duckdb::IOException("Cannot read \"%s\" at a position", handle.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot read \"", handle.path, "\" at a position"));
 	}
 
 	int64_t Write(duckdb::FileHandle &handle, void *buffer, int64_t nr_bytes) override {
 		if (handle.Cast<CopyStreamHandle>().input) {
-			throw duckdb::IOException("Cannot write to \"%s\"", handle.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot write to \"", handle.path, "\""));
 		}
 		CopyShell().WriteCopyData(static_cast<const char *>(buffer), duckdb::NumericCast<idx_t>(nr_bytes));
 		return nr_bytes;
 	}
 
 	void Write(duckdb::FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) override {
-		throw duckdb::IOException("Cannot write \"%s\" at a position", handle.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot write \"", handle.path, "\" at a position"));
 	}
 
 	duckdb::FileExistence TryFileExists(const std::string &path, optional_ptr<duckdb::FileOpener> opener,
@@ -126,11 +128,11 @@ public:
 	}
 
 	void Seek(duckdb::FileHandle &handle, idx_t location) override {
-		throw duckdb::IOException("Cannot seek in \"%s\"", handle.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot seek in \"", handle.path, "\""));
 	}
 
 	void Reset(duckdb::FileHandle &handle) override {
-		throw duckdb::IOException("Cannot reset \"%s\"", handle.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Cannot reset \"", handle.path, "\""));
 	}
 
 	idx_t SeekPosition(duckdb::FileHandle &handle) override {

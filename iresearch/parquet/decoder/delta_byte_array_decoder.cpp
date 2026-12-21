@@ -1,7 +1,6 @@
 #include "iresearch/parquet/decoder/delta_byte_array_decoder.hpp"
 
 #include <string.h>
-#include <stdexcept>
 #include <utility>
 
 #include "iresearch/parquet/column_reader.hpp"
@@ -31,7 +30,8 @@ void DeltaByteArrayDecoder::ReadDbpData(Allocator &allocator, ResizeableBuffer &
 	// value_count is read from the file, so the buffer size can overflow on a corrupt input
 	idx_t result_size;
 	if (!TryMultiplyOperator::Operation<idx_t, idx_t, idx_t>(value_count, sizeof(uint32_t), result_size)) {
-		throw InvalidInputException("DELTA_BYTE_ARRAY value count is too large - corrupt file?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("DELTA_BYTE_ARRAY value count is too large - corrupt file?"));
 	}
 	result_buffer.resize(allocator, result_size);
 	decoder->GetBatch<uint32_t>(result_buffer.ptr, value_count);
@@ -48,7 +48,8 @@ void DeltaByteArrayDecoder::InitializePage() {
 	ReadDbpData(allocator, block, prefix_buffer, prefix_count);
 	ReadDbpData(allocator, block, suffix_buffer, suffix_count);
 	if (prefix_count != suffix_count) {
-		throw std::runtime_error("DELTA_BYTE_ARRAY - prefix and suffix counts are different - corrupt file?");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("DELTA_BYTE_ARRAY - prefix and suffix counts are different - corrupt file?"));
 	}
 
 	auto prefix_data = reinterpret_cast<uint32_t *>(prefix_buffer.ptr);
@@ -75,8 +76,9 @@ void DeltaByteArrayDecoder::InitializePage() {
 	for (idx_t i = 0; i < prefix_count; i++) {
 		idx_t len = prefix_data[i] + suffix_data[i];
 		if (is_fixed_len && len != fixed_len) {
-			throw std::runtime_error(
-			    "DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: decoded length does not match type length");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			    ERR_MSG("DELTA_BYTE_ARRAY on FIXED_LEN_BYTE_ARRAY: decoded length does not match type length"));
 		}
 		total_size += len;
 		max_len = MaxValue(max_len, len);
@@ -97,7 +99,8 @@ void DeltaByteArrayDecoder::InitializePage() {
 		auto value_len = prefix_len + suffix_len;
 
 		if (prefix_len > prev_len) {
-			throw std::runtime_error("DELTA_BYTE_ARRAY - prefix is out of range - corrupt file?");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("DELTA_BYTE_ARRAY - prefix is out of range - corrupt file?"));
 		}
 
 		if (!is_fixed_len) {

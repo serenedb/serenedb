@@ -5,7 +5,7 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/vector_operations/ternary_executor.hpp"
 #include "iresearch/common/vector_operations/variadic_executor.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <cmath>
 
@@ -41,7 +41,8 @@ date_t FromDateCast(T year, T month, T day) {
 	date_t result;
 	if (!Date::TryFromDate(Cast::Operation<T, int32_t>(year), Cast::Operation<T, int32_t>(month),
 	                       Cast::Operation<T, int32_t>(day), result)) {
-		throw ConversionException("Date out of range: %d-%d-%d", year, month, day);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+		                ERR_MSG("Date out of range: ", year, "-", month, "-", day));
 	}
 	return result;
 }
@@ -82,7 +83,8 @@ struct MakeTimeOperator {
 		auto micros = LossyNumericCast<int32_t>(std::round((ss - ss_32) * Interval::MICROS_PER_SEC));
 
 		if (!Time::IsValidTime(hh_32, mm_32, ss_32, micros)) {
-			throw ConversionException("Time out of range: %d:%d:%d.%d", hh_32, mm_32, ss_32, micros);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_FIELD_OVERFLOW),
+			                ERR_MSG("Time out of range: ", hh_32, ":", mm_32, ":", ss_32, ".", micros));
 		}
 		return Time::FromTime(hh_32, mm_32, ss_32, micros);
 	}
@@ -111,7 +113,8 @@ struct MakeTimestampOperator {
 	static RESULT_TYPE Operation(T value) {
 		const auto result = RESULT_TYPE(value);
 		if (!result.IsFinite()) {
-			throw ConversionException("Timestamp microseconds out of range: %ld", value);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+			                ERR_MSG("Timestamp microseconds out of range: ", value));
 		}
 		return RESULT_TYPE(value);
 	}

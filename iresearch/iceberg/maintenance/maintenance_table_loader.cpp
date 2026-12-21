@@ -19,8 +19,9 @@ static IcebergSchemaEntry &LoadIcebergSchema(ClientContext &context, const Quali
                                              const std::string &function_name) {
 	auto &catalog = Catalog::GetCatalog(context, table_name.Catalog());
 	if (catalog.GetCatalogType() != "iceberg") {
-		throw InvalidInputException("%s: catalog '%s' is not an Iceberg catalog (type='%s')", function_name,
-		                            table_name.Catalog().GetIdentifierName(), catalog.GetCatalogType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG(function_name, ": catalog '", table_name.Catalog().GetIdentifierName(),
+		                        "' is not an Iceberg catalog (type='", catalog.GetCatalogType(), "')"));
 	}
 	auto &iceberg_catalog = catalog.Cast<IcebergCatalog>();
 
@@ -29,8 +30,9 @@ static IcebergSchemaEntry &LoadIcebergSchema(ClientContext &context, const Quali
 	auto schema_entry_opt =
 	    schema_set.GetEntry(context, table_name.Schema().GetIdentifierName(), OnEntryNotFound::RETURN_NULL);
 	if (!schema_entry_opt) {
-		throw InvalidInputException("%s: schema '%s' not found in catalog '%s'", function_name,
-		                            table_name.Schema().GetIdentifierName(), table_name.Catalog().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+		                ERR_MSG(function_name, ": schema '", table_name.Schema().GetIdentifierName(),
+		                        "' not found in catalog '", table_name.Catalog().GetIdentifierName(), "'"));
 	}
 	return schema_entry_opt->Cast<IcebergSchemaEntry>();
 }
@@ -45,8 +47,10 @@ std::shared_ptr<IcebergTable> ReloadIcebergTableShared(ClientContext &context, c
 	auto table_info = IcebergTable::CreatePlaceholder(iceberg_schema.ParentCatalog().Cast<IcebergCatalog>(),
 	                                                  iceberg_schema, table_name_string);
 	if (!tables.FillEntry(context, *table_info)) {
-		throw InvalidInputException("%s: table '%s' not found in schema '%s.%s'", function_name, table_name_string,
-		                            table_name.Catalog().GetIdentifierName(), table_name.Schema().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+		                ERR_MSG(function_name, ": table '", table_name_string, "' not found in schema '",
+		                        table_name.Catalog().GetIdentifierName(), ".",
+		                        table_name.Schema().GetIdentifierName(), "'"));
 	}
 	return table_info;
 }

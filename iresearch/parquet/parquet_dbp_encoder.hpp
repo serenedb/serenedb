@@ -25,17 +25,18 @@ public:
 public:
 	template <class T>
 	void BeginWrite(WriteStream &writer, const T &first_value) {
-		throw InternalException("DbpEncoder should only be used with integers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DbpEncoder should only be used with integers"));
 	}
 
 	template <class T>
 	void WriteValue(WriteStream &writer, const T &value) {
-		throw InternalException("DbpEncoder should only be used with integers");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("DbpEncoder should only be used with integers"));
 	}
 
 	void FinishWrite(WriteStream &writer) {
 		if (count + block_count != total_value_count) {
-			throw InternalException("value count mismatch when writing DELTA_BINARY_PACKED");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("value count mismatch when writing DELTA_BINARY_PACKED"));
 		}
 		if (block_count != 0) {
 			WriteBlock(writer);

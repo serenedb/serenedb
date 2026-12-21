@@ -6,7 +6,6 @@
 #include <string>
 #include <string_view>
 
-#include "iresearch/database_connector/pool/pool_exception.hpp"
 #include "iresearch/common/exception.hpp"
 
 namespace dbconnector {
@@ -23,8 +22,8 @@ struct AcquireModeHelpers {
 		} else if (absl::EqualsIgnoreCase(mode_str, "try")) {
 			return AcquireMode::TRY;
 		} else {
-			throw duckdb::InvalidInputException("Invalid acquire mode '%s': expected 'force', 'wait' or 'try'",
-			                                    mode_str);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Invalid acquire mode '", mode_str, "': expected 'force', 'wait' or 'try'"));
 		}
 	}
 
@@ -37,7 +36,8 @@ struct AcquireModeHelpers {
 		case AcquireMode::TRY:
 			return "try";
 		default:
-			throw PoolException(absl::StrCat("Invalid unsupported acquire mode: ", static_cast<int>(mode)));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Invalid unsupported acquire mode: ", static_cast<int>(mode)));
 		}
 	}
 };

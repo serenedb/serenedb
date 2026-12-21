@@ -72,7 +72,7 @@ LogicalType GetAggregateType(const std::unique_ptr<LogicalOperator> &op) {
 		return logical_aggregate.types[aggregate_column_idx];
 	}
 	default: {
-		throw InternalException("Unnest or aggregate expected to extract aggregate type.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unnest or aggregate expected to extract aggregate type."));
 	}
 	}
 }
@@ -155,7 +155,7 @@ ColumnBinding GetRowNumberColumnBinding(const std::unique_ptr<LogicalOperator> &
 		return child_bindings[child_bindings.size() - 1];
 	}
 	default: {
-		throw InternalException("Operator type not supported.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Operator type not supported."));
 	}
 	}
 }
@@ -1214,7 +1214,8 @@ TopNWindowElimination::TryPrepareLateMaterialization(const LogicalWindow &window
 			break;
 		}
 		default:
-			throw InternalException("Unsupported operator in late materialization right-hand side.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Unsupported operator in late materialization right-hand side."));
 		}
 	}
 

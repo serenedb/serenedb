@@ -139,7 +139,7 @@ OperatorResultType PhysicalStreamingSample::Execute(ExecutionContext &context, D
 		}
 		break;
 	default:
-		throw InternalException("Unsupported sample method for streaming sample");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported sample method for streaming sample"));
 	}
 	return OperatorResultType::NEED_MORE_INPUT;
 }

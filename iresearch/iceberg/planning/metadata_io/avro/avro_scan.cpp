@@ -25,7 +25,7 @@ AvroScan::AvroScan(const std::string &path, ClientContext &context, std::shared_
 	auto avro_scan_entry =
 	    Catalog::GetBuiltinEntry<TableFunctionCatalogEntry>(DatabaseInstance::GetDatabase(context), "read_avro");
 	if (!avro_scan_entry) {
-		throw InvalidInputException("Function with name \"read_avro\" not found!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Function with name \"read_avro\" not found!"));
 	}
 	avro_scan = *avro_scan_entry->functions.functions[0];
 

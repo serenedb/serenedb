@@ -698,7 +698,7 @@ idx_t FindColorGroup(const std::vector<std::vector<std::string>> &groups, const 
 		}
 	}
 	if (!group_idx.IsValid()) {
-		throw InternalException("Color %s does not have a group", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Color ", name, " does not have a group"));
 	}
 	return group_idx.GetIndex();
 }
@@ -1061,10 +1061,9 @@ idx_t ShellState::PrintHelp(const char *pattern) {
 					} else {
 						// tab not right after newline move to second part
 						if (!first_part) {
-							throw duckdb::InternalException(
-							    "Failed to parse extra description for command \"%s\" - only one tab (switch from "
-							    "first -> second part) was expected",
-							    command.command);
+							THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+							                ERR_MSG("Failed to parse extra description for command \"", command.command,
+							                        "\" - only one tab (switch from first -> second part) was expected"));
 						}
 						first_part = false;
 					}

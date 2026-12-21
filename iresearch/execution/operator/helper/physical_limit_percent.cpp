@@ -4,7 +4,7 @@
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/execution/operator/helper/physical_limit.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
@@ -35,7 +35,7 @@ public:
 			this->is_limit_set = false;
 			break;
 		default:
-			throw InternalException("Unsupported type for limit value in PhysicalLimitPercent");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for limit value in PhysicalLimitPercent"));
 		}
 		switch (op.offset_val.Type()) {
 		case LimitNodeType::CONSTANT_VALUE:
@@ -47,7 +47,7 @@ public:
 		case LimitNodeType::EXPRESSION_VALUE:
 			break;
 		default:
-			throw InternalException("Unsupported type for offset value in PhysicalLimitPercent");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported type for offset value in PhysicalLimitPercent"));
 		}
 	}
 
@@ -77,7 +77,8 @@ SinkResultType PhysicalLimitPercent::Sink(ExecutionContext &context, DataChunk &
 			limit_percent = 100.0;
 		}
 		if (limit_percent < 0.0) {
-			throw BinderException("Percentage value(%f) can't be negative", limit_percent);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
+			                ERR_MSG("Percentage value(", std::to_string(limit_percent), ") can't be negative"));
 		}
 		state.is_limit_set = true;
 	}
@@ -161,7 +162,8 @@ SourceResultType PhysicalLimitPercent::GetDataInternal(ExecutionContext &context
 			count += offset.GetIndex();
 		}
 		if (Value::IsNan(percent_limit) || percent_limit < 0 || percent_limit > 100) {
-			throw OutOfRangeException("Limit percent out of range, should be between 0% and 100%");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_ROW_COUNT_IN_LIMIT_CLAUSE),
+			                ERR_MSG("Limit percent out of range, should be between 0% and 100%"));
 		}
 		auto limit_percentage = idx_t(percent_limit / 100.0 * double(count));
 		if (limit_percentage > count) {

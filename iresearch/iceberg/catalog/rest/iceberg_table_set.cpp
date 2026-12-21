@@ -6,7 +6,7 @@
 #include "iresearch/planner/parsed_data/bound_create_table_info.hpp"
 #include "iresearch/parser/parsed_data/drop_info.hpp"
 #include "iresearch/common/enums/http_status_code.hpp"
-#include "iresearch/common/exception/http_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/parser/parsed_data/create_table_info.hpp"
 #include "iresearch/parser/parsed_data/create_view_info.hpp"
 #include "iresearch/catalog/catalog_entry/view_catalog_entry.hpp"
@@ -88,9 +88,10 @@ bool IcebergTableSet::ApplyLoadResult(ClientContext &context, IcebergTable &tabl
 		}
 		// surface all other errror messages. Not found will be returned as a catalog exception
 		// User should not if they do not have permission or if they are not authorized (or 500)
-		throw HTTPException(absl::StrCat("GetTableInformation endpoint returned response code ",
-		                                 magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)),
-		                                 " with message \"", get_table_result.error_->_error.message, "\""));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(get_table_result.status_)),
+		                ERR_MSG("GetTableInformation endpoint returned response code ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(get_table_result.status_)), " with message \"",
+		                        get_table_result.error_->_error.message, "\""));
 	}
 	auto &load_table_result = *get_table_result.result_;
 	table.InitializeFromCatalogResponse(context, load_table_result);
@@ -206,7 +207,7 @@ IcebergTableSchemaVersion &IcebergTableSet::GetOrCreateDummy(IcebergTable &table
 	}
 	auto result = table_entry.get();
 	if (result->name.empty()) {
-		throw InternalException("IcebergTableSet::CreateEntry called with empty name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("IcebergTableSet::CreateEntry called with empty name"));
 	}
 	table_info.dummy_entry = std::move(table_entry);
 	return *table_info.dummy_entry;
@@ -243,10 +244,12 @@ void IcebergTableSet::DropEntry(ClientContext &context, DropInfo &info, bool del
 		if (info.if_not_found == OnEntryNotFound::RETURN_NULL) {
 			return;
 		}
-		throw CatalogException("Table %s does not exist", table_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE),
+		                ERR_MSG("Table ", SQLQuotedIdentifier::ToString(table_name), " does not exist"));
 	}
 	if (info.cascade) {
-		throw NotImplementedException("DROP TABLE <table_name> CASCADE is not supported for Iceberg tables currently");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("DROP TABLE <table_name> CASCADE is not supported for Iceberg tables currently"));
 	}
 	if (delete_entry) {
 		entries.erase(entry);
@@ -264,7 +267,7 @@ void IcebergTableSet::RenameEntry(const std::string &name, const std::string &ne
 	absl::MutexLock lock(entry_lock);
 	auto source = entries.find(name);
 	if (source == entries.end()) {
-		throw CatalogException("Table %s does not exist", name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_TABLE), ERR_MSG("Table ", name, " does not exist"));
 	}
 	entries.erase(source);
 	std::shared_ptr<IcebergTable> old_version;
@@ -326,12 +329,13 @@ static Value ParseTableProperty(TableFunctionBinder &binder, ClientContext &cont
 
 	auto val = ExpressionExecutor::EvaluateScalar(context, *bound_expr, true);
 	if (val.IsNull()) {
-		throw BinderException("NULL is not supported as a valid option for '%s'", property_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("NULL is not supported as a valid option for '", property_name, "'"));
 	}
 	auto casted_val = val.DefaultTryCastAs(type, nullptr, true);
 	if (!casted_val) {
-		throw InvalidInputException("Can't cast '%s' property (%s) to %s", property_name, val.ToString(),
-		                            type.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("Can't cast '", property_name, "' property (",
+		                                                        val.ToString(), ") to ", type.ToString()));
 	}
 	return std::move(*casted_val);
 }
@@ -364,10 +368,12 @@ IcebergTable &IcebergTableSet::CreateNewEntry(ClientContext &context, IcebergCat
 		                                     LogicalType::INTEGER)
 		                      .GetValue<int32_t>();
 		if (iceberg_version.GetIndex() < 1) {
-			throw InvalidInputException("The lowest supported iceberg version is 1!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("The lowest supported iceberg version is 1!"));
 		}
 		if (iceberg_version.GetIndex() > MAX_ICEBERG_FORMAT_VERSION) {
-			throw InvalidInputException("The highest supported iceberg version is %d!", MAX_ICEBERG_FORMAT_VERSION);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("The highest supported iceberg version is ", MAX_ICEBERG_FORMAT_VERSION, "!"));
 		}
 	} else {
 		Value default_version_value;
@@ -622,9 +628,10 @@ optional_ptr<CatalogEntry> IcebergTableSet::ApplyViewLoadResult(ClientContext &c
 			return nullptr;
 		}
 		// 401 / 403 / 500 / etc. — surface the real error rather than silently masking it as "not found".
-		throw HTTPException(absl::StrCat("GetView endpoint returned response code ",
-		                                 magic_enum::enum_name(ToHTTPStatusCode(get_view_result.status_)),
-		                                 " with message \"", get_view_result.error_->_error.message, "\""));
+		THROW_SQL_ERROR(ERR_CODE(irs::pg::ErrcodeForHttpStatus(get_view_result.status_)),
+		                ERR_MSG("GetView endpoint returned response code ",
+		                        magic_enum::enum_name(ToHTTPStatusCode(get_view_result.status_)), " with message \"",
+		                        get_view_result.error_->_error.message, "\""));
 	}
 	auto &load_result = *get_view_result.result_;
 

@@ -4,7 +4,7 @@ namespace duckdb {
 
 BoundStatement Binder::Bind(BoundRefWrapper &ref) {
 	if (!ref.binder || !ref.bound_ref.plan) {
-		throw InternalException("Rebinding bound ref that was already bound");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Rebinding bound ref that was already bound"));
 	}
 	bind_context.AddContext(std::move(ref.binder->bind_context));
 	return std::move(ref.bound_ref);

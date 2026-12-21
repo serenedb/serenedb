@@ -26,7 +26,8 @@ irs::http::Response APIUtils::Send(irs::http::Method method, ClientContext &cont
 	                                                       : std::span<const std::span<const char>> {&body, 1}},
 	                                 irs::http::ReadOptions(&opener, &info));
 	if (response.status == 0) {
-		throw IOException("%s error for HTTP %s to '%s'", response.error, std::string(irs::http::MethodName(method)), url);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONNECTION_FAILURE),
+		                ERR_MSG(response.error, " error for HTTP ", irs::http::MethodName(method), " to '", url, "'"));
 	}
 	return response;
 }

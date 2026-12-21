@@ -8,7 +8,6 @@
 #include "iresearch/common/types/time_zone_names.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/operator/multiply.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/match.h>
@@ -343,7 +342,8 @@ dtime_t Time::FromCString(const char *buf, idx_t len, bool strict, optional_ptr<
 	dtime_t result;
 	idx_t pos;
 	if (!Time::TryConvertTime(buf, len, pos, result, strict, nanos)) {
-		throw ConversionException(ConversionError(std::string_view(buf, len)));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_DATETIME_FORMAT),
+		                ERR_MSG(ConversionError(std::string_view(buf, len))));
 	}
 	return result;
 }
@@ -398,7 +398,8 @@ int64_t Time::ToNanoTime(int32_t hour, int32_t minute, int32_t second, int32_t n
 }
 
 void Time::ThrowOutsideDay(const char *source, int64_t value) {
-	throw InvalidInputException("%s time %lld is outside of a day", source, value);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE),
+	                ERR_MSG(source, " time ", value, " is outside of a day"));
 }
 
 bool Time::IsValidTime(int32_t hour, int32_t minute, int32_t second, int32_t microseconds) {
@@ -432,7 +433,7 @@ void Time::Convert(dtime_t dtime, int32_t &hour, int32_t &min, int32_t &sec, int
 dtime_t Time::FromTimeMs(int64_t time_ms) {
 	int64_t result;
 	if (!TryMultiplyOperator::Operation(time_ms, Interval::MICROS_PER_MSEC, result)) {
-		throw ConversionException("Could not convert Time(MS) to Time(US)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATETIME_VALUE_OUT_OF_RANGE), ERR_MSG("Could not convert Time(MS) to Time(US)"));
 	}
 	return dtime_t(result);
 }

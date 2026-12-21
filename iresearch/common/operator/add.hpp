@@ -95,15 +95,16 @@ struct AddOperatorOverflowCheck {
 
 	template <class TA, class TB>
 	[[noreturn, gnu::noinline]] static void ThrowOverflow(TA left, TB right) {
-		throw OutOfRangeException("Overflow in addition of %s (%s + %s)!", magic_enum::enum_name(GetTypeId<TA>()),
-		                          NumericHelper::ToString(left), NumericHelper::ToString(right));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("Overflow in addition of ", magic_enum::enum_name(GetTypeId<TA>()), " (",
+		                        NumericHelper::ToString(left), " + ", NumericHelper::ToString(right), ")!"));
 	}
 };
 
 struct TryDecimalAdd {
 	template <class TA, class TB, class TR>
 	static inline bool Operation(TA left, TB right, TR &result) {
-		throw InternalException("Unimplemented type for TryDecimalAdd");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for TryDecimalAdd"));
 	}
 };
 

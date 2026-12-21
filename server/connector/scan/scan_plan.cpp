@@ -933,14 +933,16 @@ duckdb::idx_t EmitReadyBatch(duckdb::ClientContext&, ScanGlobalState& g,
                              FetchLocalState& f, duckdb::DataChunk& output) {
   SDB_IF_FAILURE("SearchIncludeFetchFault") {
     if (!g.cs_projections.empty()) {
-      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("intentional debug error"));
     }
   }
   f.pk_column = nullptr;
   const auto batch = f.hit_batcher->Emit(output);
   if (batch.pk) {
     SDB_IF_FAILURE("SearchPkFetchFault") {
-      THROW_SQL_ERROR(ERR_MSG("intentional debug error"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                      ERR_MSG("intentional debug error"));
     }
     batch.pk->Flatten();
     f.pk_column = batch.pk;

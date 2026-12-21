@@ -294,7 +294,7 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(const Logi
 		case PhysicalType::INT128:
 			return GetTypedMedianAbsoluteDeviationAggregateFunction<hugeint_t, hugeint_t, hugeint_t>(type, type);
 		default:
-			throw NotImplementedException("Unimplemented Median Absolute Deviation DECIMAL aggregate");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented Median Absolute Deviation DECIMAL aggregate"));
 		}
 		break;
 
@@ -311,7 +311,7 @@ AggregateFunction GetMedianAbsoluteDeviationAggregateFunctionInternal(const Logi
 		                                                                                      LogicalType::INTERVAL);
 
 	default:
-		throw NotImplementedException("Unimplemented Median Absolute Deviation aggregate");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented Median Absolute Deviation aggregate"));
 	}
 }
 

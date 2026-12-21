@@ -82,11 +82,10 @@ public:
 			auto list_length = data[source_idx].length;
 			if (std::is_same<BUFTYPE, int32_t>::value == true &&
 			    (uint64_t)last_offset + list_length > NumericLimits<int32_t>::Maximum()) {
-				throw InvalidInputException(
-				    "Arrow Appender: The maximum combined list offset for regular list buffers is "
-				    "%u but the offset of %lu exceeds this.\n* SET arrow_large_buffer_size=true to use large list "
-				    "buffers",
-				    NumericLimits<int32_t>::Maximum(), last_offset);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				                ERR_MSG("Arrow Appender: The maximum combined list offset for regular list buffers is ",
+				                        NumericLimits<int32_t>::Maximum(), " but the offset of ", last_offset,
+				                        " exceeds this.\n* SET arrow_large_buffer_size=true to use large list buffers"));
 			}
 			last_offset += list_length;
 			offset_data[offset_idx] = last_offset;

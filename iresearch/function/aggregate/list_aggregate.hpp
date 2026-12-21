@@ -176,7 +176,8 @@ void ListCombineFunction(Vector &states_vector, Vector &combined, AggregateInput
 			}
 			const auto signed_multiplicity = multiplicity_data[multiplicity_idx];
 			if (signed_multiplicity < 0) {
-				throw InvalidInputException("combine_aggr multiplicity must be non-negative");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("combine_aggr multiplicity must be non-negative"));
 			}
 			multiplicity = static_cast<idx_t>(signed_multiplicity);
 		}

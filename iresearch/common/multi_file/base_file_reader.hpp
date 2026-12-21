@@ -90,7 +90,8 @@ public:
 	}
 	//! Adds a virtual column to be projected at the end
 	virtual void AddVirtualColumn(column_t virtual_column_id) {
-		throw InternalException("Reader %s does not support AddVirtualColumn", GetReaderType());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Reader ", GetReaderType(), " does not support AddVirtualColumn"));
 	}
 
 public:

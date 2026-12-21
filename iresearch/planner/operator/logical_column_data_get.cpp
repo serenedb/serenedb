@@ -48,8 +48,8 @@ LogicalColumnDataGet::LogicalColumnDataGet(TableIndex table_index, std::vector<L
 void LogicalColumnDataGet::SetColumnIds(std::vector<column_t> column_ids_p) {
 	for (auto column_id : column_ids_p) {
 		if (column_id >= chunk_types.size()) {
-			throw SerializationException("LogicalColumnDataGet column id %llu is out of bounds for %llu chunk types",
-			                             column_id, chunk_types.size());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("LogicalColumnDataGet column id ", column_id, " is out of bounds for ",
+			                        chunk_types.size(), " chunk types"));
 		}
 	}
 	column_ids = std::move(column_ids_p);

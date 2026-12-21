@@ -29,7 +29,7 @@ static bool FromDecimalCast(Vector &source, Vector &result, idx_t count, CastPar
 		return VectorCastHelpers::TemplatedDecimalCast<hugeint_t, T, TryCastFromDecimal>(source, result, count,
 		                                                                                 parameters, width, scale);
 	default:
-		throw InternalException("Unimplemented internal type for decimal");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented internal type for decimal"));
 	}
 }
 
@@ -186,7 +186,7 @@ static bool DecimalDecimalCastSwitch(Vector &source, Vector &result, idx_t count
 			return TemplatedDecimalScaleUp<SOURCE, hugeint_t, POWERS_SOURCE, Hugeint>(source, result, count,
 			                                                                          parameters);
 		default:
-			throw NotImplementedException("Unimplemented internal type for decimal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented internal type for decimal"));
 		}
 	} else {
 		// divide
@@ -200,7 +200,7 @@ static bool DecimalDecimalCastSwitch(Vector &source, Vector &result, idx_t count
 		case PhysicalType::INT128:
 			return TemplatedDecimalScaleDown<SOURCE, hugeint_t, POWERS_SOURCE>(source, result, count, parameters);
 		default:
-			throw NotImplementedException("Unimplemented internal type for decimal");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented internal type for decimal"));
 		}
 	}
 }
@@ -272,7 +272,7 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput &input, const Logica
 		case PhysicalType::INT128:
 			return DecimalDecimalCastSwitch<hugeint_t, Hugeint>;
 		default:
-			throw NotImplementedException("Unimplemented internal type for decimal in decimal_decimal cast");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented internal type for decimal in decimal_decimal cast"));
 		}
 	}
 	case LogicalTypeId::FLOAT:
@@ -290,7 +290,7 @@ BoundCastInfo DefaultCasts::DecimalCastSwitch(BindCastInput &input, const Logica
 		case PhysicalType::INT128:
 			return DecimalToStringCast<hugeint_t>;
 		default:
-			throw InternalException("Unimplemented internal decimal type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented internal decimal type"));
 		}
 	}
 	default:

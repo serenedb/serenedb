@@ -1,5 +1,6 @@
 #include "iresearch/function/scalar/generic_functions.hpp"
 
+#include <algorithm>
 #include <iostream>
 
 namespace duckdb {

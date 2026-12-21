@@ -933,7 +933,7 @@ static idx_t GetPartitioningSpaceRequirement(ClientContext &context, const std::
 	idx_t tuple_width = GetTupleWidth(types, all_constant);
 
 	if (tuple_width == 0) {
-		throw InternalException("GetPartitioningSpaceRequirement: tuple width should not be 0");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("GetPartitioningSpaceRequirement: tuple width should not be 0"));
 	}
 
 	auto tuples_per_block = MaxValue<idx_t>(buffer_manager.GetBlockSize() / tuple_width, 1);
@@ -1493,7 +1493,7 @@ static SelectivityOptionalFilterType GetSelectivityOptionalFilterType(DeferredRu
 	case DeferredRuntimeFilterType::PREFIX_RANGE:
 		return SelectivityOptionalFilterType::PRF;
 	default:
-		throw InternalException("Unknown deferred runtime filter type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown deferred runtime filter type"));
 	}
 }
 
@@ -1504,7 +1504,7 @@ static const char *GetRuntimeFilterTypeName(DeferredRuntimeFilterType type) {
 	case DeferredRuntimeFilterType::PREFIX_RANGE:
 		return "PREFIX_RANGE";
 	default:
-		throw InternalException("Unknown deferred runtime filter type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown deferred runtime filter type"));
 	}
 }
 
@@ -1515,7 +1515,7 @@ static const char *GetRuntimeFilterReconstructionModeName(JoinFilterPushdownMode
 	case JoinFilterPushdownMode::STORAGE_ONLY:
 		return "STORAGE_ONLY";
 	default:
-		throw InternalException("Unknown join filter pushdown mode");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown join filter pushdown mode"));
 	}
 }
 
@@ -1556,7 +1556,7 @@ static std::unique_ptr<Expression> CreateRuntimeFilterExpression(ClientContext &
 		break;
 	}
 	default:
-		throw InternalException("Unknown deferred runtime filter type");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown deferred runtime filter type"));
 	}
 	return filter_expr;
 }
@@ -2537,7 +2537,7 @@ bool HashJoinGlobalSourceState::AssignTask(HashJoinGlobalSinkState &sink, HashJo
 	case HashJoinSourceStage::DONE:
 		break;
 	default:
-		throw InternalException("Unexpected HashJoinSourceStage in AssignTask!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected HashJoinSourceStage in AssignTask!"));
 	}
 	return false;
 }
@@ -2575,7 +2575,7 @@ void HashJoinLocalSourceState::ExecuteTask(HashJoinGlobalSinkState &sink, HashJo
 		ExternalScanHT(sink, gstate, chunk);
 		break;
 	default:
-		throw InternalException("Unexpected HashJoinSourceStage in ExecuteTask!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected HashJoinSourceStage in ExecuteTask!"));
 	}
 }
 
@@ -2589,7 +2589,7 @@ bool HashJoinLocalSourceState::TaskFinished() const {
 	case HashJoinSourceStage::SCAN_HT:
 		return full_outer_scan_state == nullptr;
 	default:
-		throw InternalException("Unexpected HashJoinSourceStage in TaskFinished!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unexpected HashJoinSourceStage in TaskFinished!"));
 	}
 }
 

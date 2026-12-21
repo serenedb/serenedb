@@ -1,7 +1,5 @@
 #include "iresearch/parquet/decoder/byte_stream_split_decoder.hpp"
 
-#include <stdexcept>
-
 #include "iresearch/parquet/column_reader.hpp"
 #include "iresearch/parquet/parquet_reader.hpp"
 #include "iresearch/common/helper.hpp"
@@ -46,7 +44,8 @@ void ByteStreamSplitDecoder::Read(uint8_t *defines, idx_t read_count, Vector &re
 		bss_decoder->GetBatch<int64_t>(decoded_data_buffer.ptr, valid_count);
 		break;
 	default:
-		throw std::runtime_error("BYTE_STREAM_SPLIT encoding is only supported for FLOAT, DOUBLE, INT32 or INT64 data");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("BYTE_STREAM_SPLIT encoding is only supported for FLOAT, DOUBLE, INT32 or INT64 data"));
 	}
 
 	reader.Plain(decoded_data_buffer, defines, read_count, result_offset, result);
@@ -68,7 +67,8 @@ void ByteStreamSplitDecoder::Skip(uint8_t *defines, idx_t skip_count) {
 		bss_decoder->Skip<int64_t>(valid_count);
 		break;
 	default:
-		throw std::runtime_error("BYTE_STREAM_SPLIT encoding is only supported for FLOAT, DOUBLE, INT32 or INT64 data");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("BYTE_STREAM_SPLIT encoding is only supported for FLOAT, DOUBLE, INT32 or INT64 data"));
 	}
 }
 

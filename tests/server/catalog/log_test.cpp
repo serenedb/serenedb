@@ -79,7 +79,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   void Read(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
             duckdb::idx_t location) final {
     if (fail_reads) {
-      throw duckdb::IOException("the disk refused the read");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the read"));
     }
     LocalFileSystem::Read(handle, buffer, nr_bytes, location);
   }
@@ -87,7 +88,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   void Write(duckdb::FileHandle& handle, void* buffer, int64_t nr_bytes,
              duckdb::idx_t location) final {
     if (fail_writes) {
-      throw duckdb::IOException("the disk refused the write");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the write"));
     }
     LocalFileSystem::Write(handle, buffer, nr_bytes, location);
   }
@@ -95,7 +97,8 @@ class FailingFileSystem final : public duckdb::LocalFileSystem {
   bool TryRemoveFile(const std::string& filename,
                      duckdb::optional_ptr<duckdb::FileOpener> opener) final {
     if (fail_removal) {
-      throw duckdb::IOException("the disk refused the removal");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+                      ERR_MSG("the disk refused the removal"));
     }
     return LocalFileSystem::TryRemoveFile(filename, opener);
   }

@@ -55,15 +55,16 @@ TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context,
 	auto iceberg_scan_function_set =
 	    Catalog::GetBuiltinEntry<TableFunctionCatalogEntry>(DatabaseInstance::GetDatabase(context), "iceberg_scan");
 	if (!iceberg_scan_function_set) {
-		throw InvalidInputException("Function with name \"iceberg_scan\" not found!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Function with name \"iceberg_scan\" not found!"));
 	}
 	auto iceberg_scan_function =
 	    *iceberg_scan_function_set->functions.GetFunctionByArguments(context, {LogicalType::VARCHAR});
 	PrepareIcebergScanFromEntry(context);
 
 	if (!schema_id.IsValid()) {
-		throw InternalException(
-		    "GetScanFunction was called with a dummy IcebergTableSchemaVersion, this should never happen");
+		THROW_SQL_ERROR(
+		    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		    ERR_MSG("GetScanFunction was called with a dummy IcebergTableSchemaVersion, this should never happen"));
 	}
 	const auto schema_id = this->schema_id.GetIndex();
 	const auto &metadata = table_info.table_metadata;
@@ -109,7 +110,8 @@ TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context,
 }
 
 TableFunction IcebergTableSchemaVersion::GetScanFunction(ClientContext &context, std::unique_ptr<FunctionData> &bind_data) {
-	throw InternalException("IcebergTableSchemaVersion::GetScanFunction called without entry lookup info");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("IcebergTableSchemaVersion::GetScanFunction called without entry lookup info"));
 }
 
 virtual_column_map_t IcebergTableSchemaVersion::GetVirtualColumns() const {

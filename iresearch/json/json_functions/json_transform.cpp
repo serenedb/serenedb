@@ -57,7 +57,7 @@ static LogicalType StructureStringToType(const JSONNode &val, ClientContext &con
 
 static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext &context) {
 	if (arr.size != 1) {
-		throw BinderException("Too many values in array of JSON structure");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Too many values in array of JSON structure"));
 	}
 	return LogicalType::LIST(StructureStringToType(*arr.First(), context));
 }
@@ -69,7 +69,7 @@ static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &con
 		auto &val = *(&key + 1);
 		const auto key_str = key.GetString();
 		if (key_str.empty()) {
-			throw BinderException("Empty key in object in JSON structure");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Empty key in object in JSON structure"));
 		}
 		if (!names.insert(key_str).second) {
 			JSONCommon::ThrowValFormatError("Duplicate keys in object in JSON structure: ", val);
@@ -78,7 +78,7 @@ static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &con
 	}
 	D_ASSERT(obj.size == names.size());
 	if (child_types.empty()) {
-		throw BinderException("Empty object in JSON structure");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Empty object in JSON structure"));
 	}
 	return LogicalType::STRUCT(std::move(child_types));
 }
@@ -92,7 +92,7 @@ static LogicalType StructureStringToType(const JSONNode &val, ClientContext &con
 	case JSONValueType::STRING:
 		return TransformStringToLogicalType(val.GetString(), context);
 	default:
-		throw BinderException("invalid JSON structure");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("invalid JSON structure"));
 	}
 }
 
@@ -107,7 +107,7 @@ static std::unique_ptr<FunctionData> JSONTransformBind(BindScalarFunctionInput &
 	} else {
 		auto json_structure_val = structure_val.DefaultTryCastAs(LogicalType::JSON());
 		if (!json_structure_val) {
-			throw BinderException("Cannot cast JSON structure to string");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Cannot cast JSON structure to string"));
 		}
 		auto structure_string = json_structure_val->GetValueUnsafe<string_t>();
 		JSONTreeParser parser(JSONCommon::READ_FLAG);
@@ -387,7 +387,8 @@ bool TransformDecoded(const UnifiedVectorFormat &input_data, const string_t *inp
 			                               wrapped, wrapped + padding, i);
 			lstate.rewrites.push_back(std::move(rewrite));
 			if (status == JsonDecodeStatus::SYNTAX) {
-				throw InternalException("JSON that parses does not decode: %s", std::string_view(input, size));
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("JSON that parses does not decode: ", std::string_view(input, size)));
 			}
 		}
 		if (status == JsonDecodeStatus::CONVERSION) {
@@ -454,7 +455,7 @@ static void TransformFunction(DataChunk &args, ExpressionState &state, Vector &r
 	JSONTransformOptions options(strict, strict, strict, false);
 	options.parameters.context = &state.GetContext();
 	if (!TransformFunctionInternal(args.data[0], args.size(), result, lstate, options)) {
-		throw InvalidInputException(options.error_message);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION), ERR_MSG(options.error_message));
 	}
 }
 

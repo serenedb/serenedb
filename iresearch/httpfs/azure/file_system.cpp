@@ -177,8 +177,8 @@ std::shared_ptr<AzureStore> AzureFileSystem::Open(
   auto config = Resolve(opener, path, url, _service);
   auto block = Setting<uint64_t>(opener, "azure_write_block_size", kBlockSize);
   if (block > kMaxBlockSize) {
-    throw duckdb::InvalidInputException(
-      "azure_write_block_size must be at most 4000 MiB");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                    ERR_MSG("azure_write_block_size must be at most 4000 MiB"));
   }
   const Layout layout{
     .block_size = block == 0 ? kBlockSize : block,
@@ -195,13 +195,14 @@ std::unique_ptr<RemoteHandle> AzureFileSystem::CreateHandle(
   const std::string_view kind = _service == Service::Blob ? "blob" : "file";
   if (flags.OpenForReading() &&
       (flags.OpenForWriting() || flags.OpenForAppending())) {
-    throw duckdb::NotImplementedException(
-      "Unsupported: cannot open an Azure %s in read+write mode",
-      std::string{kind});
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("Unsupported: cannot open an Azure ", kind,
+                            " in read+write mode"));
   }
   if (flags.OpenForAppending()) {
-    throw duckdb::NotImplementedException(
-      "Unsupported: cannot open an Azure %s in append mode", std::string{kind});
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+      ERR_MSG("Unsupported: cannot open an Azure ", kind, " in append mode"));
   }
   auto store = Open(file.path, opener);
   auto key = store->Location().path;
@@ -373,7 +374,8 @@ bool AzureFileSystem::ListFilesExtended(
   duckdb::optional_ptr<duckdb::FileOpener> opener,
   const duckdb::ListFilesOptions& options) {
   if (directory.find('*') != std::string::npos) {
-    throw duckdb::InvalidInputException("ListFiles does not support globs");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                    ERR_MSG("ListFiles does not support globs"));
   }
   const auto path = DirectoryKey(directory) + "/";
   auto store = Open(path, opener);
@@ -385,8 +387,8 @@ std::unique_ptr<duckdb::MultiFileList> AzureFileSystem::GlobFilesExtended(
   const std::string& path, const duckdb::FileGlobInput&,
   duckdb::optional_ptr<duckdb::FileOpener> opener) {
   if (!opener) {
-    throw duckdb::InternalException(
-      "Cannot do Azure storage Glob without FileOpener");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                    ERR_MSG("Cannot do Azure storage Glob without FileOpener"));
   }
   auto url = Url::Parse(path);
   if (url.path.find_first_of("*[\\") == std::string::npos) {

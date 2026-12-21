@@ -110,7 +110,7 @@ void PatternProgram::Compile(const MatchRecognizePattern &node, idx_t limit, boo
 		break;
 	}
 	default:
-		throw InternalException("Unsupported MATCH_RECOGNIZE pattern node");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported MATCH_RECOGNIZE pattern node"));
 	}
 }
 
@@ -127,10 +127,10 @@ idx_t PatternProgram::Emit(PatternOp op) {
 
 void PatternProgram::Push(const PatternInstruction &instruction) {
 	if (code.size() >= MAX_INSTRUCTIONS) {
-		throw InvalidInputException(
-		    "The MATCH_RECOGNIZE pattern compiles to more than %llu instructions, which is more than can be "
-		    "matched. Repetition counts multiply, so nesting them is what usually gets here.",
-		    MAX_INSTRUCTIONS);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("The MATCH_RECOGNIZE pattern compiles to more than ", MAX_INSTRUCTIONS,
+		                        " instructions, which is more than can be matched. Repetition counts multiply, so "
+		                        "nesting them is what usually gets here."));
 	}
 	code.push_back(instruction);
 }
@@ -206,13 +206,13 @@ bool PatternMatcher::Match(idx_t start, idx_t partition_start, idx_t input_size)
 				context.InterruptCheck();
 			}
 			if (state_limit && ++states > state_limit) {
-				throw InvalidInputException(
-				    "MATCH_RECOGNIZE gave up on a match after exploring %llu states. A DEFINE condition here reads "
-				    "the match itself and not only the row it tests, so the matcher has to keep the different ways "
-				    "of matching the same row apart, and their number grows quickly with the size of the partition. "
-				    "Narrow the PATTERN or the DEFINE conditions so that fewer ways reach the same row, or raise "
-				    "match_recognize_max_states.",
-				    state_limit);
+				THROW_SQL_ERROR(
+				    ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				    ERR_MSG("MATCH_RECOGNIZE gave up on a match after exploring ", state_limit,
+				            " states. A DEFINE condition here reads the match itself and not only the row it tests, so "
+				            "the matcher has to keep the different ways of matching the same row apart, and their "
+				            "number grows quickly with the size of the partition. Narrow the PATTERN or the DEFINE "
+				            "conditions so that fewer ways reach the same row, or raise match_recognize_max_states."));
 			}
 			if (!Visit(pc, offset, walk)) {
 				break;

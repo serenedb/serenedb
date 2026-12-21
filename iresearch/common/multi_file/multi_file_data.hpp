@@ -8,7 +8,7 @@
 
 #pragma once
 
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/common/open_file_info.hpp"
@@ -200,7 +200,7 @@ public:
 	}
 	idx_t GetIndex() const {
 		if (!IsValid()) {
-			throw InternalException("MultiFileLocalIndex::GetIndex called on invalid index");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("MultiFileLocalIndex::GetIndex called on invalid index"));
 		}
 		return index;
 	}

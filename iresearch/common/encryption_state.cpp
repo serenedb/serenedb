@@ -11,7 +11,7 @@ idx_t CryptoHash::GetDigestSize(CryptoHashFunction function) {
 	case CryptoHashFunction::SHA256:
 		return 32;
 	default:
-		throw InternalException("Unsupported crypto hash function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported crypto hash function"));
 	}
 }
 
@@ -49,27 +49,27 @@ EncryptionState::~EncryptionState() {
 }
 
 void EncryptionState::InitializeEncryption(EncryptionNonce &nonce, const_data_ptr_t, const_data_ptr_t, idx_t) {
-	throw NotImplementedException("EncryptionState Abstract Class is called");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptionState Abstract Class is called"));
 }
 
 void EncryptionState::InitializeDecryption(EncryptionNonce &nonce, const_data_ptr_t, const_data_ptr_t, idx_t) {
-	throw NotImplementedException("EncryptionState Abstract Class is called");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptionState Abstract Class is called"));
 }
 
 size_t EncryptionState::Process(const_data_ptr_t, idx_t, data_ptr_t, idx_t) {
-	throw NotImplementedException("EncryptionState Abstract Class is called");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptionState Abstract Class is called"));
 }
 
 size_t EncryptionState::Finalize(data_ptr_t, idx_t, data_ptr_t, idx_t) {
-	throw NotImplementedException("EncryptionState Abstract Class is called");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptionState Abstract Class is called"));
 }
 
 void EncryptionState::GenerateRandomData(data_ptr_t, idx_t) {
-	throw NotImplementedException("EncryptionState Abstract Class is called");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("EncryptionState Abstract Class is called"));
 }
 
 void EncryptionUtil::Hash(CryptoHashFunction, const_data_ptr_t, idx_t, data_ptr_t) const {
-	throw NotImplementedException("EncryptionUtil does not implement hashing");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("EncryptionUtil does not implement hashing"));
 }
 
 void EncryptionUtil::HashHex(CryptoHashFunction function, const_data_ptr_t input, idx_t input_len, char *output) const {

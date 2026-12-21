@@ -30,8 +30,6 @@
 #include <openssl/md5.h>
 
 #include <iresearch/cloud/xml_reader.hpp>
-#include <iresearch/common/exception.hpp>
-#include <iresearch/common/exception/http_exception.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/uuid.hpp>
 #include <iresearch/httpfs/secrets.hpp>
@@ -39,6 +37,7 @@
 #include <iresearch/logging/logger.hpp>
 #include <iresearch/main/client_context_file_opener.hpp>
 #include <iresearch/main/database_file_opener.hpp>
+#include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iterator>
 #include <vector>
 
@@ -278,14 +277,15 @@ S3Store::S3Store(Config config, std::string bucket, http::Options options,
   for (size_t i = 0; i != _extra.size(); ++i) {
     const auto& name = _extra[i].first;
     if (i != 0 && absl::EqualsIgnoreCase(_extra[i - 1].first, name)) {
-      throw duckdb::InvalidInputException(
-        "Configured S3 headers \"%s\" and \"%s\" differ only by case",
-        _extra[i - 1].first, name);
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("Configured S3 headers \"", _extra[i - 1].first,
+                              "\" and \"", name, "\" differ only by case"));
     }
     if (auto owned = Owned(name, kind)) {
-      throw duckdb::InvalidInputException(
-        "Configured S3 header \"%s\" conflicts with HTTPFS-owned header \"%s\"",
-        name, std::string{*owned});
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+        ERR_MSG("Configured S3 header \"", name,
+                "\" conflicts with HTTPFS-owned header \"", *owned, "\""));
     }
   }
   if (_config->refresh) {
@@ -635,8 +635,9 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
   const auto kind = Settings()->route.kind;
   if (read.version && read.version->IsSet()) {
     if (read.version->kind == VersionKind::GcsGeneration && kind != Kind::Gcs) {
-      throw duckdb::InvalidInputException(
-        "GCS generation selection requires a GCS provider");
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+        ERR_MSG("GCS generation selection requires a GCS provider"));
     }
     call.query.emplace_back(read.version->kind == VersionKind::S3VersionId
                               ? "versionId"
@@ -647,8 +648,8 @@ void S3Store::Select(Call& call, const ReadOptions& read) const {
     call.headers.Set("If-Match", read.condition_value);
   } else if (read.condition == Condition::Generation) {
     if (kind != Kind::Gcs) {
-      throw duckdb::InvalidInputException(
-        "GCS generation checks require a GCS provider");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+                      ERR_MSG("GCS generation checks require a GCS provider"));
     }
     call.headers.Set("x-goog-if-generation-match", read.condition_value);
   }
@@ -664,13 +665,15 @@ Version S3Store::VersionOf(const http::Headers& headers) const {
       }
       uint64_t generation = 0;
       if (!absl::SimpleAtoi(header.value, &generation) || generation == 0) {
-        throw duckdb::InvalidInputException(
-          "gcs_generation must be a positive uint64 decimal");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+          ERR_MSG("gcs_generation must be a positive uint64 decimal"));
       }
       Version version{VersionKind::GcsGeneration, absl::StrCat(generation)};
       if (result.IsSet() && result != version) {
-        throw duckdb::IOException(
-          "Conflicting x-goog-generation response headers");
+        THROW_SQL_ERROR(
+          ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+          ERR_MSG("Conflicting x-goog-generation response headers"));
       }
       result = std::move(version);
     }
@@ -766,22 +769,25 @@ void S3Store::List(std::string_view prefix, bool delimited,
           result.token = text;
         } else if (entry == Entry::Contents) {
           if (!has_key || key.empty()) {
-            throw duckdb::IOException("Malformed S3 list response for \"%s\"",
-                                      Display(prefix));
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                            ERR_MSG("Malformed S3 list response for \"",
+                                    Display(prefix), "\""));
           }
           auto& object = result.objects.emplace_back();
           object.key = duckdb::StringUtil::URLDecode(key, true);
           object.etag = std::move(etag);
           if (!absl::SimpleAtoi(size, &object.size)) {
-            throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", key);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+              ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
           if (!modified.empty() &&
               duckdb::Timestamp::TryConvertTimestamp(
                 modified.data(), modified.size(), object.last_modified, true) !=
                 duckdb::TimestampCastResult::SUCCESS) {
-            throw duckdb::IOException(
-              "Malformed S3 list response for key \"%s\"", key);
+            THROW_SQL_ERROR(
+              ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+              ERR_MSG("Malformed S3 list response for key \"", key, "\""));
           }
         } else if (entry == Entry::Common && !common.empty()) {
           result.prefixes.push_back(
@@ -795,8 +801,9 @@ void S3Store::List(std::string_view prefix, bool delimited,
       return;
     }
     if (parsed >= _options.retries) {
-      throw duckdb::IOException("Malformed S3 list response for \"%s\"",
-                                Display(prefix));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed S3 list response for \"", Display(prefix), "\""));
     }
   }
 }
@@ -877,12 +884,14 @@ void S3Store::DeleteMany(std::span<const std::string> keys) {
         }
       });
     if (!parsed || !deleted) {
-      throw duckdb::IOException("Malformed S3 bulk delete response for \"%s\"",
-                                Display({}));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+        ERR_MSG("Malformed S3 bulk delete response for \"", Display({}), "\""));
     }
     if (!errors.empty()) {
-      throw duckdb::IOException("S3 bulk delete for \"%s\" failed: %s",
-                                Display({}), errors);
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_IO_ERROR),
+        ERR_MSG("S3 bulk delete for \"", Display({}), "\" failed: ", errors));
     }
   }
 }
@@ -1036,7 +1045,8 @@ UploadPart S3Store::Upload(std::string_view key, std::string_view upload,
     Throw(call, failure);
   }
   if (part.id.empty()) {
-    throw duckdb::IOException("Unexpected response when uploading to S3");
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROTOCOL_VIOLATION),
+                    ERR_MSG("Unexpected response when uploading to S3"));
   }
   return part;
 }
@@ -1086,11 +1096,13 @@ std::string S3Store::UploadComplete(std::string_view key,
       "\" returned malformed XML; the request was not retried or aborted"));
   }
   if (root->name == "Error") {
-    throw duckdb::HTTPException(absl::StrCat(
-      "S3 multipart upload completion for \"", Display(key), "\" failed: ",
-      root->code.empty() ? std::string{"S3 returned an embedded error"}
-                         : root->code,
-      root->message.empty() ? "" : ": ", root->message));
+    THROW_SQL_ERROR(
+      ERR_CODE(ERRCODE_CONNECTION_EXCEPTION),
+      ERR_MSG("S3 multipart upload completion for \"", Display(key),
+              "\" failed: ",
+              root->code.empty() ? std::string{"S3 returned an embedded error"}
+                                 : root->code,
+              root->message.empty() ? "" : ": ", root->message));
   }
   auto etag = root->name == "CompleteMultipartUploadResult"
                 ? std::optional<std::string>{std::move(root->value)}
@@ -1146,8 +1158,9 @@ std::string S3Store::Put(std::string_view key, Body body, uint32_t crc,
   Failure failure;
   if (!Execute(call, sink, failure)) {
     if (exclusive && failure.status == 412) {
-      throw duckdb::IOException("Cannot create file \"%s\": File exists",
-                                Display(key));
+      THROW_SQL_ERROR(
+        ERR_CODE(ERRCODE_DUPLICATE_FILE),
+        ERR_MSG("Cannot create file \"", Display(key), "\": File exists"));
     }
     Throw(call, failure);
   }

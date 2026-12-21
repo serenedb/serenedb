@@ -5033,7 +5033,7 @@ TEST_F(DirectoryHookTest, file_tracker_failures) {
     using ::tests::HookFileSystem::HookFileSystem;
 
     void OnCreate(std::string_view) final {
-      throw duckdb::IOException("injected");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
     }
   } fs{::tests::DatabaseFileSystem()};
 
@@ -5054,7 +5054,7 @@ TEST_F(DirectoryHookTest, remove_failures) {
 
     void OnRemove(std::string_view name) final {
       if (name == failing) {
-        throw duckdb::IOException("injected");
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
       }
     }
 
@@ -5101,7 +5101,7 @@ TEST_F(DirectoryHookTest, failed_close_aborts_the_write) {
     using ::tests::HookFileSystem::HookFileSystem;
 
     void OnClose(std::string_view) final {
-      throw duckdb::IOException("injected");
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR), ERR_MSG("injected"));
     }
 
     void OnAbort(std::string_view) noexcept final { ++aborted; }

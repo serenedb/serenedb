@@ -42,7 +42,7 @@ struct TestGeneratedValues {
 public:
 	void AddColumn(std::vector<Value> values) {
 		if (!column_values.empty() && column_values[0].size() != values.size()) {
-			throw InternalException("Size mismatch when adding a column to TestGeneratedValues");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Size mismatch when adding a column to TestGeneratedValues"));
 		}
 		column_values.push_back(std::move(values));
 	}
@@ -106,7 +106,8 @@ struct TestVectorFlat {
 		default: {
 			auto entry = info.test_type_map.find(type.id());
 			if (entry == info.test_type_map.end() || entry->second.type != type) {
-				throw NotImplementedException("Unimplemented type for test_vector_types %s", type.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Unimplemented type for test_vector_types ", type.ToString()));
 			}
 			result.push_back(entry->second.min_value);
 			result.push_back(entry->second.max_value);
@@ -200,7 +201,8 @@ struct TestVectorSequence {
 		default: {
 			auto entry = info.test_type_map.find(type.id());
 			if (entry == info.test_type_map.end()) {
-				throw NotImplementedException("Unimplemented type for test_vector_types %s", type.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG("Unimplemented type for test_vector_types ", type.ToString()));
 			}
 			result.Append(entry->second.min_value);
 			result.Append(entry->second.max_value);
@@ -271,7 +273,7 @@ static std::unique_ptr<FunctionData> TestVectorTypesBind(ClientContext &context,
 	for (idx_t i = 0; i < input.inputs.size(); i++) {
 		auto &input_val = input.inputs[i];
 		if (TypeVisitor::Contains(input_val.type(), LogicalTypeId::VARIANT)) {
-			throw NotImplementedException("Unimplemented type for test_vector_types");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Unimplemented type for test_vector_types"));
 		}
 
 		names.emplace_back(i > 0 ? absl::StrCat("test_vector", i + 1) : "test_vector");
@@ -281,11 +283,12 @@ static std::unique_ptr<FunctionData> TestVectorTypesBind(ClientContext &context,
 	for (auto &entry : input.named_parameters) {
 		if (entry.first == "all_flat") {
 			if (entry.second.IsNull()) {
-				throw InvalidInputException("Cannot use NULL as argument for all_flat");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("Cannot use NULL as argument for all_flat"));
 			}
 			result->all_flat = BooleanValue::Get(entry.second);
 		} else {
-			throw InternalException("Unrecognized named parameter for test_vector_types");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized named parameter for test_vector_types"));
 		}
 	}
 	return std::move(result);

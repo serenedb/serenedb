@@ -179,7 +179,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBind(BindScalarFunctionInput &inp
 		bound_function.SetFunctionCallback(ListLengthFunction);
 	} else {
 		// Unreachable
-		throw BinderException("length can only be used on arrays or lists");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("length can only be used on arrays or lists"));
 	}
 	bound_function.GetArguments()[0] = arguments[0]->GetReturnType();
 	return nullptr;
@@ -276,8 +276,9 @@ void ArrayLengthBinaryFunction(DataChunk &args, ExpressionState &state, Vector &
 
 	UnaryExecutor::Execute<int64_t, int64_t>(dimension, result, [&](int64_t dimension) {
 		if (dimension < 1 || dimension > max_dimension) {
-			throw OutOfRangeException(absl::StrCat("array_length dimension '", dimension,
-			                                       "' out of range (min: '1', max: '", max_dimension, "')"));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_ARRAY_SUBSCRIPT_ERROR),
+			                ERR_MSG("array_length dimension '", dimension, "' out of range (min: '1', max: '",
+			                        max_dimension, "')"));
 		}
 		return dimensions[UnsafeNumericCast<idx_t>(dimension - 1)];
 	});
@@ -314,7 +315,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInpu
 		return nullptr;
 	} else {
 		// Unreachable
-		throw BinderException("array_length can only be used on arrays or lists");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("array_length can only be used on arrays or lists"));
 	}
 }
 

@@ -8,7 +8,7 @@
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_search_path.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/common/vector/vector_writer.hpp"
@@ -83,7 +83,7 @@ void CurrentSettingDynamic(DataChunk &args, ExpressionState &state, Vector &resu
 		Identifier key(entry.GetValue().AsView());
 		Value val;
 		if (!FunctionSetting(function_path, key, val) && !context.TryGetCurrentSetting(role, key, val)) {
-			throw Catalog::UnrecognizedConfigurationError(context, key);
+			THROW_SQL_ERROR_FROM_DATA(Catalog::UnrecognizedConfigurationError(context, key));
 		}
 		val = Settings::FormatDisplayValue(context, val);
 		if (val.IsNull()) {
@@ -109,11 +109,11 @@ std::unique_ptr<FunctionData> CurrentSettingBind(BindScalarFunctionInput &input)
 	auto key_val = input.GetNonNullConstant(0);
 	auto key = key_val.GetValue<Identifier>();
 	if (key.empty()) {
-		throw ParserException("Key name for current_setting must not be empty");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT), ERR_MSG("Key name for current_setting must not be empty"));
 	}
 	Value val;
 	if (!FunctionSetting(function_path, key, val) && !context.TryGetCurrentSetting(input.Role(), key, val)) {
-		throw Catalog::UnrecognizedConfigurationError(context, key);
+		THROW_SQL_ERROR_FROM_DATA(Catalog::UnrecognizedConfigurationError(context, key));
 	}
 
 	val = Settings::FormatDisplayValue(context, val);

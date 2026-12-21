@@ -27,8 +27,9 @@ public:
 			return *transaction_table;
 		}
 		if (!catalog_table) {
-			throw InternalException("GetInfo called on IcebergTransactionTableState without a table, status: %d",
-			                        static_cast<uint8_t>(status));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("GetInfo called on IcebergTransactionTableState without a table, status: ",
+			                        static_cast<int>(status)));
 		}
 		return *catalog_table;
 	}

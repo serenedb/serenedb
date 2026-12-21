@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/csv_scanner/sniffer/csv_sniffer.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 void CSVSniffer::ReplaceTypes() {
@@ -32,8 +32,9 @@ void CSVSniffer::ReplaceTypes() {
 	}
 	// types supplied as list
 	if (names.size() < sniffing_state_machine.options.sql_type_list.size()) {
-		throw BinderException("read_csv: %d types were provided, but CSV file only has %d columns",
-		                      sniffing_state_machine.options.sql_type_list.size(), names.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("read_csv: ", sniffing_state_machine.options.sql_type_list.size(),
+		                        " types were provided, but CSV file only has ", names.size(), " columns"));
 	}
 	for (idx_t i = 0; i < sniffing_state_machine.options.sql_type_list.size(); i++) {
 		detected_types[i] = sniffing_state_machine.options.sql_type_list[i];

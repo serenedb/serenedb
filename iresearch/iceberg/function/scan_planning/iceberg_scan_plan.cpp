@@ -83,19 +83,22 @@ struct IcebergScanPlanGlobalState : public GlobalTableFunctionState {
 static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context, TableFunctionBindInput &input,
                                                     std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	if (input.inputs[0].IsNull()) {
-		throw InvalidInputException("Expected a table name (catalog.schema.table) "
-		                            "or a table location, got NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("Expected a table name (catalog.schema.table) or a table location, got NULL"));
 	}
 	auto input_string = input.inputs[0].ToString();
 	for (const auto &parameter : input.named_parameters) {
 		if (parameter.second.IsNull()) {
 			if (parameter.first == "row_filter") {
-				throw InvalidInputException("iceberg_scan_plan row_filter cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("iceberg_scan_plan row_filter cannot be NULL"));
 			}
 			if (parameter.first == "produce_sequence_number") {
-				throw InvalidInputException("iceberg_scan_plan produce_sequence_number cannot be NULL");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+				                ERR_MSG("iceberg_scan_plan produce_sequence_number cannot be NULL"));
 			}
-			throw InvalidInputException("iceberg_scan_plan snapshot arguments cannot be NULL");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+			                ERR_MSG("iceberg_scan_plan snapshot arguments cannot be NULL"));
 		}
 	}
 	IcebergOptions options(input.named_parameters);
@@ -115,11 +118,12 @@ static std::unique_ptr<FunctionData> IcebergScanPlanBind(ClientContext &context,
 	}
 	if (catalog_entry) {
 		if (catalog_entry->type != CatalogType::TABLE_ENTRY) {
-			throw InvalidInputException("'%s' is not a table", input_string);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("'", input_string, "' is not a table"));
 		}
 		auto &table = catalog_entry->Cast<TableCatalogEntry>();
 		if (table.catalog.GetCatalogType() != "iceberg") {
-			throw InvalidInputException("Table '%s' is not an Iceberg REST catalog table", input_string);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+			                ERR_MSG("Table '", input_string, "' is not an Iceberg REST catalog table"));
 		}
 		table_entry = &table.Cast<IcebergTableSchemaVersion>();
 		auto &metadata = table_entry->table_info.table_metadata;

@@ -17,7 +17,8 @@ CatalogTransaction::CatalogTransaction(DatabaseInstance &db, transaction_t trans
 
 ClientContext &CatalogTransaction::GetContext() {
 	if (!context) {
-		throw InternalException("Attempting to get a context in a CatalogTransaction without a context");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Attempting to get a context in a CatalogTransaction without a context"));
 	}
 	return *context;
 }

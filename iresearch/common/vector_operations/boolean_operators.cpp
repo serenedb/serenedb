@@ -170,8 +170,9 @@ void VectorOperations::And(const Vector &left, const Vector &right, Vector &resu
 	const bool left_is_const = left.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	const bool right_is_const = right.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	if (!left_is_const && !right_is_const && left.size() != right.size()) {
-		throw InternalException("Mismatch in input vector sizes for And - left has %d rows but right has %d",
-		                        left.size(), right.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Mismatch in input vector sizes for And - left has ", left.size(),
+		                        " rows but right has ", right.size()));
 	}
 	TemplatedBooleanNullmask<TernaryAnd>(left, right, result);
 }
@@ -180,8 +181,9 @@ void VectorOperations::Or(const Vector &left, const Vector &right, Vector &resul
 	const bool left_is_const = left.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	const bool right_is_const = right.GetVectorType() == VectorType::CONSTANT_VECTOR;
 	if (!left_is_const && !right_is_const && left.size() != right.size()) {
-		throw InternalException("Mismatch in input vector sizes for Or - left has %d rows but right has %d",
-		                        left.size(), right.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Mismatch in input vector sizes for Or - left has ", left.size(),
+		                        " rows but right has ", right.size()));
 	}
 	TemplatedBooleanNullmask<TernaryOr>(left, right, result);
 }

@@ -14,11 +14,11 @@ namespace {
 // Get database instance from file opener, throw InvalidInput exception.
 DatabaseInstance &GetDatabaseInstance(optional_ptr<FileOpener> file_opener) {
 	if (file_opener == nullptr) {
-		throw InvalidInputException("Cannot get database instance out of file opener, because file opener is nullptr.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot get database instance out of file opener, because file opener is nullptr."));
 	}
 	auto database_ptr = file_opener->TryGetDatabase();
 	if (database_ptr == nullptr) {
-		throw InvalidInputException("Cannot extract database instance out of file opener.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot extract database instance out of file opener."));
 	}
 	return *database_ptr;
 }
@@ -96,28 +96,33 @@ std::string CachingFileSystemWrapper::GetName() const {
 // Write Operations (Not Supported - Read-Only Filesystem)
 //===----------------------------------------------------------------------===//
 void CachingFileSystemWrapper::Write(FileHandle &handle, void *buffer, int64_t nr_bytes, idx_t location) {
-	throw NotImplementedException("CachingFileSystemWrapper: Write operations are not supported. "
-	                              "CachingFileSystemWrapper is a read-only caching filesystem.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CachingFileSystemWrapper: Write operations are not supported. "
+	                        "CachingFileSystemWrapper is a read-only caching filesystem."));
 }
 
 int64_t CachingFileSystemWrapper::Write(FileHandle &handle, void *buffer, int64_t nr_bytes) {
-	throw NotImplementedException("CachingFileSystemWrapper: Write operations are not supported. "
-	                              "CachingFileSystemWrapper is a read-only caching filesystem.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CachingFileSystemWrapper: Write operations are not supported. "
+	                        "CachingFileSystemWrapper is a read-only caching filesystem."));
 }
 
 bool CachingFileSystemWrapper::Trim(FileHandle &handle, idx_t offset_bytes, idx_t length_bytes) {
-	throw NotImplementedException("CachingFileSystemWrapper: Trim operations are not supported. "
-	                              "CachingFileSystemWrapper is a read-only caching filesystem.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CachingFileSystemWrapper: Trim operations are not supported. "
+	                        "CachingFileSystemWrapper is a read-only caching filesystem."));
 }
 
 void CachingFileSystemWrapper::Truncate(FileHandle &handle, int64_t new_size) {
-	throw NotImplementedException("CachingFileSystemWrapper: Truncate operations are not supported. "
-	                              "CachingFileSystemWrapper is a read-only caching filesystem.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CachingFileSystemWrapper: Truncate operations are not supported. "
+	                        "CachingFileSystemWrapper is a read-only caching filesystem."));
 }
 
 void CachingFileSystemWrapper::FileSync(FileHandle &handle) {
-	throw NotImplementedException("CachingFileSystemWrapper: FileSync operations are not supported. "
-	                              "CachingFileSystemWrapper is a read-only caching filesystem.");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CachingFileSystemWrapper: FileSync operations are not supported. "
+	                        "CachingFileSystemWrapper is a read-only caching filesystem."));
 }
 
 void CachingFileSystemWrapper::SyncDirectory(const std::string &directory, optional_ptr<FileOpener> opener) {
@@ -141,18 +146,21 @@ std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFile(const OpenFileInf
 	if (SupportsOpenFileExtended()) {
 		return OpenFileExtended(path, std::move(flags), opener);
 	}
-	throw NotImplementedException("CachingFileSystemWrapper: OpenFile is not implemented!");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("CachingFileSystemWrapper: OpenFile is not implemented!"));
 }
 
 std::unique_ptr<FileHandle> CachingFileSystemWrapper::OpenFileExtended(const OpenFileInfo &path, FileOpenFlags flags,
                                                                   optional_ptr<FileOpener> opener) {
 	if (flags.OpenForWriting()) {
-		throw NotImplementedException("CachingFileSystemWrapper: Cannot open file for writing. "
-		                              "CachingFileSystemWrapper is a read-only caching filesystem.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CachingFileSystemWrapper: Cannot open file for writing. "
+		                        "CachingFileSystemWrapper is a read-only caching filesystem."));
 	}
 	if (!flags.OpenForReading()) {
-		throw NotImplementedException("CachingFileSystemWrapper: File must be opened for reading. "
-		                              "CachingFileSystemWrapper is a read-only caching filesystem.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("CachingFileSystemWrapper: File must be opened for reading. "
+		                        "CachingFileSystemWrapper is a read-only caching filesystem."));
 	}
 
 	if (ShouldUseCache(path.path)) {

@@ -42,13 +42,17 @@ std::unique_ptr<QueryNode> Binder::BindTableMacro(FunctionExpression &function, 
 	auto &macro_def = *macro_func.macros[bind_result.function_idx.GetIndex()];
 	definition = macro_def;
 	if (macro_def.is_procedure && !allow_procedure_call) {
-		throw BinderException(function, "%s() is a procedure\nHINT: To call a procedure, use CALL.",
-		                      function.FunctionName().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG(function.FunctionName().GetIdentifierName(),
+		                        "() is a procedure\nHINT: To call a procedure, use CALL."),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	if (!macro_def.is_procedure && allow_procedure_call &&
 	    macro_func.ParentCatalog().Compatibility() == SqlCompatibility::POSTGRES) {
-		throw BinderException(function, "%s() is not a procedure\nHINT: To call a function, use SELECT.",
-		                      function.FunctionName().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG(function.FunctionName().GetIdentifierName(),
+		                        "() is not a procedure\nHINT: To call a function, use SELECT."),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	const bool owned = PermissionsOf(macro_func).owner != 0;
 	Execute(macro_func, macro_def);

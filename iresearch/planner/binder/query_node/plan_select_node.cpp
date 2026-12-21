@@ -87,7 +87,8 @@ bool Binder::DebugAggregateStateExportVerify(BoundSelectNode &statement, std::un
 		auto result =
 		    function_binder.BindScalarFunction(finalize_function, std::move(finalize_children), error, false, *this);
 		if (!result) {
-			throw InternalException("Failed to bind finalize during debug verification - %s", error.Message());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Failed to bind finalize during debug verification - ", error.Message()));
 		}
 
 		// create the "first" expression
@@ -234,7 +235,8 @@ std::unique_ptr<LogicalOperator> Binder::CreatePlan(BoundSelectNode &statement) 
 			auto unnest_depth = i - 1;
 			auto entry = unnests.find(unnest_depth);
 			if (entry == unnests.end()) {
-				throw InternalException("unnests specified at level %d but none were found", unnest_depth);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("unnests specified at level ", unnest_depth, " but none were found"));
 			}
 			auto &unnest_node = entry->second;
 			auto unnest = std::make_unique<LogicalUnnest>(unnest_node.index);

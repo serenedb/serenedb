@@ -77,7 +77,7 @@ struct IEJoinUnion {
 		case ExpressionType::COMPARE_GREATERTHANOREQUALTO:
 			return false;
 		default:
-			throw InternalException("Unimplemented comparison type for IEJoin!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented comparison type for IEJoin!"));
 		}
 	}
 

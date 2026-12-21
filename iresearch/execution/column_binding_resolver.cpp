@@ -148,7 +148,7 @@ void ColumnBindingResolver::VisitOperator(LogicalOperator &op) {
 		}
 		SetBindings(std::move(any_join_bindings), std::move(any_join_types));
 		if (any_join.join_type == JoinType::RIGHT_SEMI || any_join.join_type == JoinType::RIGHT_ANTI) {
-			throw InternalException("RIGHT SEMI/ANTI any join not supported yet");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("RIGHT SEMI/ANTI any join not supported yet"));
 		}
 		VisitOperatorExpressions(op);
 

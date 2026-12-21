@@ -19,7 +19,8 @@ LogicalCreateIndex::LogicalCreateIndex(std::unique_ptr<CreateIndexInfo> info_p, 
 	expressions = std::move(expressions_p);
 
 	if (info->column_ids.empty()) {
-		throw BinderException("CREATE INDEX does not refer to any columns in the base table!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_OBJECT_DEFINITION),
+		                ERR_MSG("CREATE INDEX does not refer to any columns in the base table!"));
 	}
 }
 

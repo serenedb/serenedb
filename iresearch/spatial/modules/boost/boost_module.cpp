@@ -114,7 +114,8 @@ void RequireValidAreas(const BoostGeometry &geom) {
 			    using G = std::decay_t<decltype(g)>;
 			    if constexpr (std::is_same_v<G, BoostPolygon> || std::is_same_v<G, BoostMultiPolygon>) {
 				    if (!bg::is_empty(g) && !bg::is_valid(g)) {
-					    throw InvalidInputException("Input polygon is not valid (ST_IsValid returns false)");
+					    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+					                    ERR_MSG("Input polygon is not valid (ST_IsValid returns false)"));
 				    }
 			    }
 		    },

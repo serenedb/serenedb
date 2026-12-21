@@ -80,7 +80,8 @@ struct ConfigurePool {
 		}
 
 		if (!bdata.catalog_name.second && pools.size() == 0) {
-			throw InvalidInputException("Catalog not found, name: '%s'", bdata.catalog_name.first);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_DATABASE),
+			                ERR_MSG("Catalog not found, name: '", bdata.catalog_name.first, "'"));
 		}
 
 		// configure the single pool if specified

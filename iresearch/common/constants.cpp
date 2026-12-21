@@ -46,7 +46,7 @@ uint64_t NextPowerOfTwo(uint64_t v) {
 	v |= v >> 32;
 	v++;
 	if (v == 0) {
-		throw OutOfRangeException("Can't find next power of 2 for %llu", v_in);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Can't find next power of 2 for ", v_in));
 	}
 	return v;
 }

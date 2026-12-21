@@ -45,11 +45,11 @@ public:
 	}
 
 	void Deschedule() override {
-		throw InternalException("Tasks scheduled on a TaskExecutor cannot be descheduled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Tasks scheduled on a TaskExecutor cannot be descheduled"));
 	}
 
 	void Reschedule() override {
-		throw InternalException("Tasks scheduled on a TaskExecutor cannot be rescheduled");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Tasks scheduled on a TaskExecutor cannot be rescheduled"));
 	}
 
 	std::string TaskType() const override {

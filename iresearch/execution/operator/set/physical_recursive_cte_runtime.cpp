@@ -173,7 +173,7 @@ static void ExecuteRecursivePipelineInline(PipelineExecutor &pipeline_executor) 
 		case PipelineExecuteResult::FINISHED:
 			return;
 		case PipelineExecuteResult::NOT_FINISHED:
-			throw InternalException("Execute without limit should not return NOT_FINISHED");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Execute without limit should not return NOT_FINISHED"));
 		case PipelineExecuteResult::INTERRUPTED:
 			signal_state->Await();
 			break;
@@ -225,7 +225,8 @@ public:
 		switch (result) {
 		case PipelineExecuteResult::NOT_FINISHED:
 			if (mode != TaskExecutionMode::PROCESS_PARTIAL) {
-				throw InternalException("Execute without limit should not return NOT_FINISHED");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Execute without limit should not return NOT_FINISHED"));
 			}
 			return TaskExecutionResult::TASK_NOT_FINISHED;
 		case PipelineExecuteResult::INTERRUPTED:
@@ -802,7 +803,7 @@ static void ScheduleRecursivePlan(const RecursiveCTEPipelineSchedulePlan &plan, 
 			events.push_back(std::make_shared<PipelineFinishEvent>(std::move(pipeline)));
 			break;
 		default:
-			throw InternalException("Unsupported recursive schedule stage");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported recursive schedule stage"));
 		}
 	}
 
@@ -885,20 +886,20 @@ static void ExecuteRecursiveInlinePlan(RecursiveCTEState &state, Executor &execu
 			ExecuteRecursivePipelineFinishInline(pipeline, executor);
 			break;
 		default:
-			throw InternalException("Unsupported recursive inline stage");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported recursive inline stage"));
 		}
 
 		state.GetScheduler().CompleteInlineStage(plan, stage_idx);
 	}
 
 	if (state.GetScheduler().ReadyStageCount() != plan.stages.size()) {
-		throw InternalException("Recursive inline plan did not schedule every stage");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Recursive inline plan did not schedule every stage"));
 	}
 }
 
 void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) const {
 	if (!recursive_meta_pipeline) {
-		throw InternalException("Missing meta pipeline for recursive CTE");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing meta pipeline for recursive CTE"));
 	}
 	D_ASSERT(recursive_meta_pipeline->HasRecursiveCTE());
 
@@ -926,7 +927,7 @@ void PhysicalRecursiveCTE::ExecuteRecursivePipelines(ExecutionContext &context) 
 	const auto &schedule_plan =
 	    gstate.HasMaterializedInvariantPipelines() ? invariant_recursive_schedule_plan : recursive_schedule_plan;
 	if (!schedule_plan) {
-		throw InternalException("Missing recursive pipeline schedule");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Missing recursive pipeline schedule"));
 	}
 
 	const auto configured_threads = TaskScheduler::QueryThreads(executor.context);

@@ -1,7 +1,6 @@
 #include "iresearch/execution/operator/helper/launch_external_resource.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/connection.hpp"
@@ -9,6 +8,7 @@
 #include "iresearch/main/external_resources_manager.hpp"
 #include "iresearch/main/attached_database.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
+#include "iresearch/utils/pg/error_mapping.hpp"
 
 #include <absl/strings/str_cat.h>
 
@@ -18,7 +18,7 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
                                            const irs::containers::NodeHashMap<std::string, Value> &params, const std::string &resource_name,
                                            const Value &adopt_handle) {
 	if (provider.empty()) {
-		throw BinderException("EXTERNAL RESOURCE: a resource type is required");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR), ERR_MSG("EXTERNAL RESOURCE: a resource type is required"));
 	}
 	std::vector<Value> param_keys, param_values;
 	for (auto &entry : params) {
@@ -47,7 +47,8 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 		throw IOException("EXTERNAL RESOURCE: provisioning '%s' failed: %s", provider, res->GetError());
 	}
 	if (res->RowCount() == 0) {
-		throw IOException("EXTERNAL RESOURCE: create_external_resource returned no rows for '%s'", provider);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("EXTERNAL RESOURCE: create_external_resource returned no rows for '", provider, "'"));
 	}
 	LaunchedResource out;
 	// Read the deleter binding first: the resource now exists but nothing owns it yet, so if it turns out
@@ -69,7 +70,8 @@ LaunchedResource ProvisionExternalResource(ClientContext &client, const std::str
 			                resource_name)
 			    .TryDelete();
 		}
-		throw IOException("EXTERNAL RESOURCE: provisioning '%s' returned a NULL uri", provider);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED),
+		                ERR_MSG("EXTERNAL RESOURCE: provisioning '", provider, "' returned a NULL uri"));
 	}
 	out.uri = uri_val.ToString();
 	auto type_val = rows.GetValue(1, 0);
@@ -85,9 +87,9 @@ static void RejectOptionCollision(const AttachInfo &info, const std::string &key
 	auto setting = AttachOptions::OptionSetting(key);
 	for (auto &entry : info.options) {
 		if (AttachOptions::OptionSetting(entry.first) == setting) {
-			throw InvalidInputException("EXTERNAL RESOURCE: the resource supplies \"%s\", so it cannot also be given "
-			                            "as an option on the statement",
-			                            key);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("EXTERNAL RESOURCE: the resource supplies \"", key,
+			                        "\", so it cannot also be given as an option on the statement"));
 		}
 	}
 }
@@ -111,9 +113,9 @@ void ApplyLaunchedResource(const LaunchedResource &launched, AttachInfo &info) {
 			// No option takes NULL: consumers cast and unwrap without checking, so it reads as a value
 			// (read_only would come out true). A recipe meaning "no value" omits the key.
 			if (kv[1].IsNull()) {
-				throw InvalidInputException("EXTERNAL RESOURCE: NULL is not supported as a valid option for \"%s\"; "
-				                            "omit the key rather than returning NULL",
-				                            key);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("EXTERNAL RESOURCE: NULL is not supported as a valid option for \"", key,
+				                        "\"; omit the key rather than returning NULL"));
 			}
 			info.options[key] = kv[1];
 		}

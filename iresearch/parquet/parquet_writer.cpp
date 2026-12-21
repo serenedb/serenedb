@@ -175,7 +175,7 @@ bool ParquetWriter::TryGetParquetType(const LogicalType &duckdb_type, optional_p
 			parquet_type = Type::FIXED_LEN_BYTE_ARRAY;
 			break;
 		default:
-			throw InternalException("Unsupported internal decimal type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported internal decimal type"));
 		}
 		break;
 	default:
@@ -193,7 +193,8 @@ Type::type ParquetWriter::DuckDBTypeToParquetType(const LogicalType &duckdb_type
 	if (TryGetParquetType(duckdb_type, &result, write_timestamp_as_int96)) {
 		return result;
 	}
-	throw NotImplementedException("Unimplemented type for Parquet \"%s\"", duckdb_type.ToString());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Unimplemented type for Parquet \"", duckdb_type.ToString(), "\""));
 }
 
 static bool GetTimestampIsAdjustedToUTC(const LogicalTypeId type_id, const TimeStampIsAdjustedToUTC setting) {
@@ -205,7 +206,7 @@ static bool GetTimestampIsAdjustedToUTC(const LogicalTypeId type_id, const TimeS
 	case TimeStampIsAdjustedToUTC::ALWAYS_FALSE:
 		return false;
 	default:
-		throw InternalException("Unhandled TimeStampIsAdjustedToUTC setting");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unhandled TimeStampIsAdjustedToUTC setting"));
 	}
 }
 
@@ -774,9 +775,9 @@ static void ValidateOffsetInFile(const std::string &filename, idx_t col_idx, idx
                                  const std::string &offset_name) {
 	if (offset >= file_length) {
 		// LCOV_EXCL_START
-		throw IOException("File '%s': metadata is corrupt. Column %d has invalid "
-		                  "%s (offset=%llu file_size=%llu).",
-		                  filename, col_idx, offset_name, offset, file_length);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("File '", filename, "': metadata is corrupt. Column ", col_idx, " has invalid ",
+		                        offset_name, " (offset=", offset, " file_size=", file_length, ")."));
 		// LCOV_EXCL_STOP
 	}
 }
@@ -792,9 +793,10 @@ static void ValidateColumnOffsets(const std::string &filename, idx_t file_length
 			                     "dictionary page offset");
 			if (NumericCast<idx_t>(col_chunk.meta_data.dictionary_page_offset) >= col_start) {
 				// LCOV_EXCL_START
-				throw IOException("Parquet file '%s': metadata is corrupt. Dictionary "
-				                  "page (offset=%llu) must come before any data pages (offset=%llu).",
-				                  filename, col_chunk.meta_data.dictionary_page_offset, col_start);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("Parquet file '", filename, "': metadata is corrupt. Dictionary page (offset=",
+				                        col_chunk.meta_data.dictionary_page_offset,
+				                        ") must come before any data pages (offset=", col_start, ")."));
 				// LCOV_EXCL_STOP
 			}
 			col_start = col_chunk.meta_data.dictionary_page_offset;
@@ -803,9 +805,10 @@ static void ValidateColumnOffsets(const std::string &filename, idx_t file_length
 		auto col_end = col_start + col_len;
 		if (col_end <= 0 || col_end > file_length) {
 			// LCOV_EXCL_START
-			throw IOException("Parquet file '%s': metadata is corrupt. Column %llu has "
-			                  "invalid column offsets (offset=%llu, size=%llu, file_size=%llu).",
-			                  filename, i, col_start, col_len, file_length);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Parquet file '", filename, "': metadata is corrupt. Column ", i,
+			                        " has invalid column offsets (offset=", col_start, ", size=", col_len,
+			                        ", file_size=", file_length, ")."));
 			// LCOV_EXCL_STOP
 		}
 	}
@@ -818,7 +821,7 @@ void ParquetWriter::FlushRowGroup(PreparedRowGroup &prepared) {
 		auto &row_group = prepared.row_group;
 		auto &states = prepared.states;
 		if (states.empty()) {
-			throw InternalException("Attempting to flush a row group with no rows");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempting to flush a row group with no rows"));
 		}
 		if (prepared.arena != arena) {
 			flushed_arenas.push_back(prepared.arena);
@@ -840,7 +843,8 @@ void ParquetWriter::FlushRowGroup(PreparedRowGroup &prepared) {
 		if (options.encryption_config) {
 			const auto row_group_ordinal = row_groups.size();
 			if (row_group_ordinal > std::numeric_limits<int16_t>::max()) {
-				throw InvalidInputException("RowGroup ordinal exceeds 32767 when encryption enabled");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+				                ERR_MSG("RowGroup ordinal exceeds 32767 when encryption enabled"));
 			}
 			row_group.ordinal = NumericCast<int16_t>(row_group_ordinal);
 			row_group.__isset.ordinal = true;
@@ -874,7 +878,7 @@ template <class T>
 struct BaseNumericStatsUnifier : public ColumnStatsUnifier {
 	void UnifyMinMax(std::string_view new_min, std::string_view new_max) override {
 		if (new_min.size() != sizeof(T) || new_max.size() != sizeof(T)) {
-			throw InternalException("Incorrect size for stats in UnifyMinMax");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Incorrect size for stats in UnifyMinMax"));
 		}
 		if (!min_is_set) {
 			global_min = new_min;
@@ -1381,7 +1385,7 @@ void ParquetWriter::InitializeSchemaFromPreparedRowGroup(const PreparedRowGroup 
 	auto &layout = prepared.layout;
 	if (schema.empty()) {
 		if (layout.schema.empty()) {
-			throw InternalException("Prepared Parquet row group is missing schema");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Prepared Parquet row group is missing schema"));
 		}
 		if (HasPreparedShreddingTypes(layout.shredding_types)) {
 			options.shredding_types = layout.shredding_types.Copy();

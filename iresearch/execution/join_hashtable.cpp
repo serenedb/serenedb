@@ -559,9 +559,10 @@ void JoinHashTable::PinDictSurvivingColumn(idx_t build_col_idx, const Vector &in
 	// the Cast<DictionaryBuffer> below is UB in release on a non-dict vector, scattering foreign bytes as indices.
 	if (incoming.GetVectorType() != VectorType::DICTIONARY_VECTOR || DictionaryVector::DictionaryId(incoming).empty() ||
 	    !DictionaryVector::IsGlobalDictionary(incoming)) {
-		throw InternalException("dict-surviving join: narrowed column %llu received a "
-		                        "non-global-dictionary chunk; build pipeline is not single-source",
-		                        static_cast<uint64_t>(build_col_idx));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("dict-surviving join: narrowed column ", build_col_idx,
+		                        " received a "
+		                        "non-global-dictionary chunk; build pipeline is not single-source"));
 	}
 	const auto &entry = incoming.Buffer().Cast<DictionaryBuffer>().GetEntry();
 	if (dict_registry[build_col_idx]) {
@@ -1057,7 +1058,7 @@ void JoinHashTable::AllocatePointerTable() {
 
 	constexpr uint64_t MAX_HASHTABLE_CAPACITY = (1ULL << 48) - 1;
 	if (capacity >= MAX_HASHTABLE_CAPACITY) {
-		throw InternalException("Hashtable capacity exceeds 48-bit limit (2^48 - 1)");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED), ERR_MSG("Hashtable capacity exceeds 48-bit limit (2^48 - 1)"));
 	}
 
 	if (should_build_bloom_filter && !bloom_filter.IsInitialized()) {
@@ -1280,9 +1281,11 @@ bool JoinHashTable::TryProbeDictionary(ScanStructure &scan_structure, DataChunk 
 			}
 		}
 	} else if (dict_size > dict_state.capacity) {
-		throw InternalException("JoinHashTable - using cached dictionary data but dictionary has changed (dictionary "
-		                        "id %s - dict size %d, current capacity %d)",
-		                        dict_state.dictionary_id, dict_size, dict_state.capacity);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("JoinHashTable - using cached dictionary data but dictionary has changed (dictionary "
+		                        "id ",
+		                        dict_state.dictionary_id, " - dict size ", dict_size, ", current capacity ",
+		                        dict_state.capacity, ")"));
 	}
 
 	// collect each dict slot once - skip the walk entirely once every slot is resolved
@@ -1518,7 +1521,7 @@ void ScanStructure::Next(DataChunk &keys, DataChunk &probe_data, DataChunk &resu
 		NextSingleJoin(keys, probe_data, result);
 		break;
 	default:
-		throw InternalException("Unhandled join type in JoinHashTable");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unhandled join type in JoinHashTable"));
 	}
 
 	if (PointersExhausted()) {
@@ -2234,9 +2237,9 @@ void ScanStructure::NextSingleJoin(DataChunk &keys, DataChunk &probe_data, DataC
 		idx_t match_count = ResolvePredicates(keys, probe_data, chain_match_sel_vector, nullptr);
 		if (match_count > 0) {
 			// we found at least one duplicate row - throw
-			throw InvalidInputException(
-			    "More than one row returned by a subquery used as an expression - scalar subqueries can only "
-			    "return a single row.");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CARDINALITY_VIOLATION),
+			                ERR_MSG("More than one row returned by a subquery used as an expression - scalar subqueries "
+			                        "can only return a single row."));
 		}
 
 		this->count = 0;

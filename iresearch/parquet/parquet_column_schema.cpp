@@ -25,8 +25,9 @@ optional_idx ParquetColumnSchema::GetChildIndexByName(const std::string &name) c
 
 const ParquetColumnSchema &ParquetColumnSchema::GetChildByIndex(idx_t index) const {
 	if (index >= children.size()) {
-		throw InternalException("ParquetColumnSchema::GetChildByIndex: index (%d) out of range (size: %d)", index,
-		                        children.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ParquetColumnSchema::GetChildByIndex: index (", index, ") out of range (size: ",
+		                        children.size(), ")"));
 	}
 	return children[index];
 }
@@ -44,21 +45,24 @@ void ParquetColumnSchema::ValidateColumnMetadata(const ColumnChunk &column, int6
 	auto &metadata = column.meta_data;
 	if (metadata.num_values < 0) {
 		if (file_name) {
-			throw InvalidInputException("Failed to read file \"%s\": metadata is corrupt. Column has invalid "
-			                            "number of values (%lld)",
-			                            file_name, metadata.num_values);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Failed to read file \"", file_name,
+			                        "\": metadata is corrupt. Column has invalid number of values (",
+			                        metadata.num_values, ")"));
 		}
-		throw InvalidInputException("Parquet metadata is corrupt. Column has invalid number of values (%lld)",
-		                            metadata.num_values);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Parquet metadata is corrupt. Column has invalid number of values (",
+		                        metadata.num_values, ")"));
 	}
 	if (validate_row_count && !type.IsNested() && max_repeat == 0 && metadata.num_values != row_group_num_rows) {
 		if (file_name) {
-			throw InvalidInputException(
-			    "Failed to read file \"%s\": metadata is corrupt. Column has %lld values but row group has %lld rows",
-			    file_name, metadata.num_values, row_group_num_rows);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Failed to read file \"", file_name, "\": metadata is corrupt. Column has ",
+			                        metadata.num_values, " values but row group has ", row_group_num_rows, " rows"));
 		}
-		throw InvalidInputException("Parquet metadata is corrupt. Column has %lld values but row group has %lld rows",
-		                            metadata.num_values, row_group_num_rows);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Parquet metadata is corrupt. Column has ", metadata.num_values,
+		                        " values but row group has ", row_group_num_rows, " rows"));
 	}
 }
 
@@ -162,8 +166,9 @@ std::unique_ptr<BaseStatistics> ParquetColumnSchema::Stats(const duckdb_parquet:
 	D_ASSERT(row_group_idx_p < file_meta_data.row_groups.size());
 	auto &row_group = file_meta_data.row_groups[row_group_idx_p];
 	if (row_group.num_rows < 0) {
-		throw InvalidInputException("Parquet metadata is corrupt. Row group has invalid number of rows (%lld)",
-		                            row_group.num_rows);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+		                ERR_MSG("Parquet metadata is corrupt. Row group has invalid number of rows (", row_group.num_rows,
+		                        ")"));
 	}
 	if (schema_type == ParquetColumnSchemaType::COLUMN && column_index < columns.size()) {
 		ValidateColumnMetadata(columns[column_index], row_group.num_rows, true);

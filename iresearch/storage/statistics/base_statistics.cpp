@@ -372,7 +372,8 @@ std::unique_ptr<BaseStatistics> BaseStatistics::PushdownExtract(const StorageInd
 	case StatisticsType::VARIANT_STATS:
 		return VariantStats::PushdownExtract(*this, index);
 	default:
-		throw InternalException("PushdownExtract not supported for StatisticsType::%s", magic_enum::enum_name(stats_type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PushdownExtract not supported for StatisticsType::", magic_enum::enum_name(stats_type)));
 	}
 }
 
@@ -413,7 +414,7 @@ void BaseStatistics::Set(StatsInfo info) {
 		SetHasNoNull();
 		break;
 	default:
-		throw InternalException("Unrecognized StatsInfo for BaseStatistics::Set");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized StatsInfo for BaseStatistics::Set"));
 	}
 }
 
@@ -612,14 +613,16 @@ void BaseStatistics::Verify(const Vector &vector, const SelectionVector &sel, id
 		auto idx = sel.get_index(i);
 		bool row_is_valid = validity_entries.IsValid(idx);
 		if (row_is_valid && !has_no_null) {
-			throw InternalException(
-			    "Statistics mismatch: vector labeled as having only NULL values, but vector contains valid values: %s",
-			    vector.ToString());
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("Statistics mismatch: vector labeled as having only NULL values, but vector contains valid values: ",
+			            vector.ToString()));
 		}
 		if (!row_is_valid && !has_null && !ignore_has_null) {
-			throw InternalException(
-			    "Statistics mismatch: vector labeled as not having NULL values, but vector contains null values: %s",
-			    vector.ToString());
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("Statistics mismatch: vector labeled as not having NULL values, but vector contains null values: ",
+			            vector.ToString()));
 		}
 	}
 }

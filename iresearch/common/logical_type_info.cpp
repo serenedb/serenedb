@@ -260,7 +260,8 @@ PhysicalType EnumTypeInfo::DictType(idx_t size) {
 	} else if (size <= NumericLimits<uint32_t>::Maximum()) {
 		return PhysicalType::UINT32;
 	} else {
-		throw InternalException(absl::StrCat("Enum size must be lower than ", NumericLimits<uint32_t>::Maximum()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_PROGRAM_LIMIT_EXCEEDED),
+		                ERR_MSG("Enum size must be lower than ", NumericLimits<uint32_t>::Maximum()));
 	}
 }
 
@@ -291,7 +292,7 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::CreateTypeInfo(const Vector &orde
 	case PhysicalType::UINT32:
 		return std::make_unique<EnumTypeInfoTemplated<uint32_t>>(ordered_data, size);
 	default:
-		throw InternalException("Invalid Physical Type for ENUMs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Physical Type for ENUMs"));
 	}
 }
 
@@ -318,7 +319,8 @@ int64_t EnumType::GetPos(const LogicalType &type, const string_t &key) {
 	case PhysicalType::UINT32:
 		return TemplatedGetPos(info.Cast<EnumTypeInfoTemplated<uint32_t>>().GetValues(), key);
 	default:
-		throw InternalException("ENUM can only have unsigned integers (except UINT64) as physical types");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("ENUM can only have unsigned integers (except UINT64) as physical types"));
 	}
 }
 
@@ -342,7 +344,7 @@ std::unique_ptr<LogicalTypeInfo> EnumTypeInfo::Deserialize(Deserializer &deseria
 	case PhysicalType::UINT32:
 		return EnumTypeInfoTemplated<uint32_t>::Deserialize(deserializer, NumericCast<uint32_t>(values_count));
 	default:
-		throw InternalException("Invalid Physical Type for ENUMs");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid Physical Type for ENUMs"));
 	}
 }
 
@@ -432,7 +434,7 @@ IntegerLiteralTypeInfo::IntegerLiteralTypeInfo() : LogicalTypeInfo(LogicalTypeIn
 IntegerLiteralTypeInfo::IntegerLiteralTypeInfo(Value constant_value_p)
     : LogicalTypeInfo(LogicalTypeInfoType::INTEGER_LITERAL_TYPE_INFO), constant_value(std::move(constant_value_p)) {
 	if (constant_value.IsNull()) {
-		throw InternalException("Integer literal cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Integer literal cannot be NULL"));
 	}
 }
 

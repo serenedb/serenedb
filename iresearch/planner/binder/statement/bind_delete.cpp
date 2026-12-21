@@ -67,7 +67,7 @@ BoundStatement Binder::BindNode(DeleteQueryNode &node) {
 	auto &get = root->Cast<LogicalGet>();
 	auto table_ptr = get.GetTable();
 	if (!table_ptr) {
-		throw BinderException("Can only delete from base table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Can only delete from base table"));
 	}
 	if (get.function.verify_dml_target) {
 		get.function.verify_dml_target(context, get.bind_data.get());

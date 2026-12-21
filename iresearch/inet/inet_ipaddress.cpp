@@ -5,7 +5,6 @@
 #include <string.h>
 #include <stdio.h>
 #include <stdlib.h>
-#include <stdexcept>
 #include <string>
 
 static const int32_t HEX_BITSIZE = 4;

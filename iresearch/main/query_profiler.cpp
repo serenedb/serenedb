@@ -418,7 +418,8 @@ void OperatorProfiler::StartOperator(optional_ptr<const PhysicalOperator> phys_o
 		return;
 	}
 	if (active_operator) {
-		throw InternalException("OperatorProfiler: Attempting to call StartOperator while another operator is active");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("OperatorProfiler: Attempting to call StartOperator while another operator is active"));
 	}
 	active_operator = phys_op;
 
@@ -482,7 +483,8 @@ void OperatorProfiler::EndOperator(optional_ptr<DataChunk> chunk) {
 		return;
 	}
 	if (!active_operator) {
-		throw InternalException("OperatorProfiler: Attempting to call EndOperator while no operator is active");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("OperatorProfiler: Attempting to call EndOperator while no operator is active"));
 	}
 
 	auto &info = GetOperatorMetrics(*active_operator);
@@ -496,7 +498,8 @@ void OperatorProfiler::FinishSource(GlobalSourceState &gstate, LocalSourceState 
 		return;
 	}
 	if (!active_operator) {
-		throw InternalException("OperatorProfiler: Attempting to call FinishSource while no operator is active");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("OperatorProfiler: Attempting to call FinishSource while no operator is active"));
 	}
 	FinishSource(*active_operator, gstate, lstate);
 }
@@ -804,7 +807,7 @@ static void QueryProfileResultToJSON(JSONStringWriter &writer, const QueryProfil
 		return;
 	}
 	default:
-		throw InternalException("Unknown QueryProfileResultKind");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown QueryProfileResultKind"));
 	}
 }
 
@@ -861,7 +864,8 @@ void QueryProfiler::WriteToFile(const char *path, std::string &info) const {
 	auto flags = FileOpenFlags::FILE_FLAGS_WRITE | FileOpenFlags::FILE_FLAGS_FILE_CREATE_NEW;
 	auto file = fs.OpenFile(path, flags);
 	if (!file) {
-		throw IOException("Could not open the profiling output file \"%s\" for writing", path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_IO_ERROR),
+		                ERR_MSG("Could not open the profiling output file \"", path, "\" for writing"));
 	}
 	file->Write((void *)info.c_str(), info.size());
 	file->Close();

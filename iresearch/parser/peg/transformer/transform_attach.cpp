@@ -12,7 +12,8 @@ std::unique_ptr<SQLStatement> PEGTransformerFactory::TransformAttachStatement(
 	auto info = std::make_unique<AttachInfo>();
 
 	if (or_replace && if_not_exists) {
-		throw ParserException("Cannot specify both OR REPLACE and IF NOT EXISTS at the same time");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Cannot specify both OR REPLACE and IF NOT EXISTS at the same time"));
 	}
 
 	if (or_replace) {

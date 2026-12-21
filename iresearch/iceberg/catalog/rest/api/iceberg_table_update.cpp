@@ -30,9 +30,9 @@ static void AssignManifestFirstRowIds(const IcebergTableMetadata &metadata,
 			continue;
 		}
 		if (current_snapshot && current_snapshot->first_row_id) {
-			throw InvalidConfigurationException(
-			    "Table is corrupted, snapshot has 'first-row-id' but not all 'manifest_file' "
-			    "entries have a 'first_row_id'");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Table is corrupted, snapshot has 'first-row-id' but not all 'manifest_file' "
+			                        "entries have a 'first_row_id'"));
 		}
 		D_ASSERT(manifest_file.counts && manifest_file.counts->added_rows_count &&
 		         manifest_file.counts->existing_rows_count);

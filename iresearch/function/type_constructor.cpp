@@ -1,6 +1,6 @@
 #include "iresearch/function/type_constructor.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/sql_identifier.hpp"
 #include "iresearch/function/function_binder.hpp"
 
@@ -137,7 +137,10 @@ Value CastArgument(const Identifier &type_name, const std::string &arg_name, con
 		return value;
 	}
 	if (value.IsNull()) {
-		throw BinderException(location, "Type parameter %s for type %s cannot be NULL", arg_name, type_name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("Type parameter ", arg_name, " for type ", SQLQuotedIdentifier::ToString(type_name),
+		                        " cannot be NULL"),
+		                CURSOR_POS(location));
 	}
 	if (value.type() == target) {
 		return value;
@@ -145,9 +148,11 @@ Value CastArgument(const Identifier &type_name, const std::string &arg_name, con
 	std::string error;
 	auto result = value.DefaultTryCastAs(target, &error);
 	if (!result) {
-		throw BinderException(location,
-		                      "Type parameter %s for type %s must be of type %s, but %s could not be converted: %s",
-		                      arg_name, type_name, target.ToString(), value.ToString(), error);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Type parameter ", arg_name, " for type ", SQLQuotedIdentifier::ToString(type_name),
+		                        " must be of type ", target.ToString(), ", but ", value.ToString(),
+		                        " could not be converted: ", error),
+		                CURSOR_POS(location));
 	}
 	return *result;
 }
@@ -187,8 +192,10 @@ std::vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const 
 		}
 		auto name = Identifier(arg.GetName());
 		if (seen_names.find(name) != seen_names.end()) {
-			throw BinderException(arg.GetQueryLocation(), "Duplicate type parameter %s for type %s", arg.GetName(),
-			                      type_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Duplicate type parameter ", arg.GetName(), " for type ",
+			                        SQLQuotedIdentifier::ToString(type_name)),
+			                CURSOR_POS(arg.GetQueryLocation()));
 		}
 		seen_names.insert(name);
 
@@ -200,9 +207,11 @@ std::vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const 
 		}
 		auto index = param_idx.GetIndex();
 		if (slots[index]) {
-			throw BinderException(arg.GetQueryLocation(),
-			                      "Type parameter %s for type %s was provided both by position and by name",
-			                      sig.GetParameter(index).GetName(), type_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Type parameter ", SQLQuotedIdentifier::ToString(sig.GetParameter(index).GetName()),
+			                        " for type ", SQLQuotedIdentifier::ToString(type_name),
+			                        " was provided both by position and by name"),
+			                CURSOR_POS(arg.GetQueryLocation()));
 		}
 		slots[index] = arg;
 	}
@@ -218,7 +227,10 @@ std::vector<TypeArgument> NormalizeArguments(const Identifier &type_name, const 
 		}
 		optional_ptr<const Value> value = supplied ? &supplied->GetValue() : param.GetDefaultValue().get();
 		if (!value) {
-			throw BinderException(type_location, "Missing type parameter %s for type %s", param.GetName(), type_name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Missing type parameter ", SQLQuotedIdentifier::ToString(param.GetName()),
+			                        " for type ", SQLQuotedIdentifier::ToString(type_name)),
+			                CURSOR_POS(type_location));
 		}
 		auto arg_name = ArgumentName(param.GetName(), i);
 		result.emplace_back(param.GetName().GetIdentifierName(),
@@ -254,7 +266,9 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const 
 		const auto &sig = functions[0]->GetSignature();
 		if (sig.GetParameterCount() == 0) {
 			if (!arguments.empty()) {
-				throw BinderException(query_location, "Type %s does not take any type parameters", name);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+				                ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name), " does not take any type parameters"),
+				                CURSOR_POS(query_location));
 			}
 			std::vector<TypeArgument> modifiers;
 			BindLogicalTypeInput input {context, base_type, modifiers, query_location};
@@ -270,9 +284,10 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const 
 		} else if (named.empty()) {
 			positional.push_back(MatchType(arg));
 		} else {
-			throw BinderException(arg.GetQueryLocation(),
-			                      "Type parameter %s for type %s cannot follow a named type parameter",
-			                      arg.GetValue().ToString(), name);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Type parameter ", arg.GetValue().ToString(), " for type ",
+			                        SQLQuotedIdentifier::ToString(name), " cannot follow a named type parameter"),
+			                CURSOR_POS(arg.GetQueryLocation()));
 		}
 	}
 
@@ -286,17 +301,23 @@ LogicalType TypeConstructorSet::Bind(optional_ptr<ClientContext> context, const 
 			all.push_back(i);
 		}
 		if (arguments.empty()) {
-			throw BinderException(query_location, "Type %s requires type parameters%s", name,
-			                      CandidateList(name, functions, all));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name), " requires type parameters",
+			                        CandidateList(name, functions, all)),
+			                CURSOR_POS(query_location));
 		}
-		throw BinderException(query_location, "Type %s does not accept type parameters %s%s", name,
-		                      ArgumentsToString(arguments), CandidateList(name, functions, all));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Type ", SQLQuotedIdentifier::ToString(name), " does not accept type parameters ",
+		                        ArgumentsToString(arguments), CandidateList(name, functions, all)),
+		                CURSOR_POS(query_location));
 	}
 	if (candidates.size() > 1) {
-		throw BinderException(query_location,
-		                      "Could not choose a definition of type %s for the type parameters %s. In order to "
-		                      "select one, please add explicit type casts.%s",
-		                      name, ArgumentsToString(arguments), CandidateList(name, functions, candidates));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_AMBIGUOUS_FUNCTION),
+		                ERR_MSG("Could not choose a definition of type ", SQLQuotedIdentifier::ToString(name),
+		                        " for the type parameters ", ArgumentsToString(arguments),
+		                        ". In order to select one, please add explicit type casts.",
+		                        CandidateList(name, functions, candidates)),
+		                CURSOR_POS(query_location));
 	}
 	auto &constructor = *GetFunctionByOffset(candidates[0]);
 

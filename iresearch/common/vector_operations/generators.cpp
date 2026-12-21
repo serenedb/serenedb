@@ -14,7 +14,7 @@ template <class T>
 static void TemplatedGenerateSequence(Vector &result, idx_t count, int64_t start, int64_t increment) {
 	D_ASSERT(result.GetType().IsNumeric());
 	if (start > NumericLimits<T>::Maximum() || increment > NumericLimits<T>::Maximum()) {
-		throw InternalException("Sequence start or increment out of type range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Sequence start or increment out of type range"));
 	}
 	result.SetVectorType(VectorType::FLAT_VECTOR);
 
@@ -33,7 +33,7 @@ void TemplatedGenerateSequence(Vector &result, idx_t count, const SelectionVecto
                                int64_t increment) {
 	D_ASSERT(result.GetType().IsNumeric());
 	if (start > NumericLimits<T>::Maximum() || increment > NumericLimits<T>::Maximum()) {
-		throw InternalException("Sequence start or increment out of type range");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Sequence start or increment out of type range"));
 	}
 	result.SetVectorType(VectorType::FLAT_VECTOR);
 	auto result_data = FlatVector::Writer<T>(result, count);
@@ -63,7 +63,7 @@ void VectorOperations::GenerateSequence(Vector &result, idx_t count, const Selec
 		TemplatedGenerateSequence<int64_t>(result, count, sel, start, increment);
 		break;
 	default:
-		throw NotImplementedException("Unimplemented type for generate sequence");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented type for generate sequence"));
 	}
 }
 

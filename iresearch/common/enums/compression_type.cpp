@@ -70,7 +70,7 @@ std::string_view CompressionTypeToString(CompressionType type) {
 	case CompressionType::COMPRESSION_COL_RLE_ZSTD:
 		return "RLE_ZSTD";
 	default:
-		throw InternalException("Unrecognized compression type!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized compression type!"));
 	}
 }
 // LCOV_EXCL_STOP

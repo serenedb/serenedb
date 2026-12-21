@@ -15,7 +15,6 @@
 #include "iresearch/main/database_manager.hpp"
 #include "iresearch/transaction/meta_transaction.hpp"
 
-#include "iresearch/common/exception/parser_exception.hpp"
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -87,7 +86,8 @@ normal:
 		if (input[idx] == '"') {
 			std::string quoted;
 			if (!StringUtil::TryParseQuotedString(input, idx, quoted)) {
-				throw ParserException("Unterminated quote in qualified name!");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+				                ERR_MSG("Unterminated quote in qualified name!"));
 			}
 			entry += quoted;
 			quoted_size = entry.size();
@@ -105,7 +105,7 @@ normal:
 separator:
 	entry.resize(quoted_size + absl::StripTrailingAsciiWhitespace(std::string_view(entry).substr(quoted_size)).size());
 	if (entry.empty()) {
-		throw ParserException("Unexpected dot - empty CatalogSearchEntry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Unexpected dot - empty CatalogSearchEntry"));
 	}
 	if (schema.empty()) {
 		// if we parse one entry it is the schema
@@ -115,7 +115,8 @@ separator:
 		catalog = std::move(schema);
 		schema = std::move(entry);
 	} else {
-		throw ParserException("Too many dots - expected [schema] or [catalog.schema] for CatalogSearchEntry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Too many dots - expected [schema] or [catalog.schema] for CatalogSearchEntry"));
 	}
 	entry = "";
 	quoted_size = 0;
@@ -126,7 +127,8 @@ separator:
 	goto normal;
 final:
 	if (schema.empty()) {
-		throw ParserException("Unexpected end of entry - empty CatalogSearchEntry");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Unexpected end of entry - empty CatalogSearchEntry"));
 	}
 	return CatalogSearchEntry(Identifier(std::move(catalog)), Identifier(std::move(schema)));
 }
@@ -135,7 +137,8 @@ CatalogSearchEntry CatalogSearchEntry::Parse(std::string_view input) {
 	idx_t pos = 0;
 	auto result = ParseInternal(input, pos);
 	if (pos < input.size()) {
-		throw ParserException("Failed to convert entry \"%s\" to CatalogSearchEntry - expected a single entry", input);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("Failed to convert entry \"", input, "\" to CatalogSearchEntry - expected a single entry"));
 	}
 	return result;
 }
@@ -197,7 +200,7 @@ void CatalogSearchPath::Reset() {
 void CatalogSearchPath::SetDefaultPaths(std::vector<CatalogSearchEntry> new_defaults) {
 	for (auto &entry : new_defaults) {
 		if (entry.GetSchema().empty()) {
-			throw InternalException("SetDefaultPaths requires a schema in every entry");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("SetDefaultPaths requires a schema in every entry"));
 		}
 	}
 	default_paths = std::move(new_defaults);
@@ -210,19 +213,21 @@ std::string CatalogSearchPath::GetSetName(CatalogSetPathType set_type) {
 	case CatalogSetPathType::SET_SCHEMAS:
 		return "SET search_path";
 	default:
-		throw InternalException("Unrecognized CatalogSetPathType");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unrecognized CatalogSetPathType"));
 	}
 }
 
 void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSetPathType set_type) {
 	if (set_type == CatalogSetPathType::SET_SCHEMA && new_paths.size() != 1) {
-		throw CatalogException("%s can set only 1 schema. This has %d", GetSetName(set_type), new_paths.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG(GetSetName(set_type), " can set only 1 schema. This has ", new_paths.size()));
 	}
 	CatalogEntryRetriever retriever(context);
 	for (auto &path : new_paths) {
 		if (set_type == CatalogSetPathType::SET_DIRECTLY) {
 			if (path.GetCatalog().empty() || path.GetSchema().empty()) {
-				throw InternalException("SET_WITHOUT_VERIFICATION requires a fully qualified set path");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("SET_WITHOUT_VERIFICATION requires a fully qualified set path"));
 			}
 			continue;
 		}
@@ -262,8 +267,9 @@ void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSe
 			// search-path resolution. SET schema / USE name a single target, which PostgreSQL has no
 			// equivalent of, so those keep DuckDB's check that the target exists.
 			if (set_type == CatalogSetPathType::SET_SCHEMA) {
-				throw CatalogException("%s: No catalog + schema named \"%s\" found.", GetSetName(set_type),
-				                       path.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+				                ERR_MSG(GetSetName(set_type), ": No catalog + schema named \"", path.ToString(),
+				                        "\" found."));
 			}
 			path.SetCatalog(GetDefault().GetCatalog());
 			continue;
@@ -281,18 +287,20 @@ void CatalogSearchPath::Set(std::vector<CatalogSearchEntry> new_paths, CatalogSe
 			// "a.b" can also name a nested schema - give a clearer error in that case
 			std::vector<Identifier> nested_path {path.GetCatalog(), path.GetSchema()};
 			if (Catalog::FindSchema(retriever, Identifier(), nested_path, OnEntryNotFound::RETURN_NULL).schema) {
-				throw NotImplementedException("%s: \"%s\" is a nested schema - nested schemas cannot be used in the "
-				                              "search path",
-				                              GetSetName(set_type), path.ToString());
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+				                ERR_MSG(GetSetName(set_type), ": \"", path.ToString(),
+				                        "\" is a nested schema - nested schemas cannot be used in the search path"));
 			}
 		}
-		throw CatalogException("%s: No catalog + schema named \"%s\" found.", GetSetName(set_type), path.ToString());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_SCHEMA),
+		                ERR_MSG(GetSetName(set_type), ": No catalog + schema named \"", path.ToString(), "\" found."));
 	}
 	if (set_type == CatalogSetPathType::SET_SCHEMA) {
 		auto &db_manager = DatabaseManager::Get(context);
 		if (db_manager.IsReservedName(new_paths[0].GetCatalog())) {
-			throw CatalogException("%s cannot be set to internal schema %s", GetSetName(set_type),
-			                       new_paths[0].GetCatalog());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+			                ERR_MSG(GetSetName(set_type), " cannot be set to internal schema ",
+			                        SQLQuotedIdentifier::ToString(new_paths[0].GetCatalog())));
 		}
 		auto has_system_schemas = [&](const Identifier &name) {
 			auto database = db_manager.GetDatabase(context, name);
@@ -546,7 +554,7 @@ const CatalogSearchEntry &CatalogSearchPath::GetDefault() const {
 			return paths[i];
 		}
 	}
-	throw InternalException("a search path has no default entry");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("a search path has no default entry"));
 }
 
 CatalogSearchEntry CatalogSearchPath::GetResolvedDefault() const {

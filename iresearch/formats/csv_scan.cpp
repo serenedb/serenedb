@@ -483,7 +483,7 @@ CsvScanGlobal::CsvScanGlobal(ClientContext &context_p, const CSVReaderOptions &o
 	const idx_t size = input->size;
 	num_columns = source.state_machine->dialect_options.num_cols;
 	if (num_columns == 0) {
-		throw InternalException("CSV scan of \"%s\" without columns", source.path);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CSV scan of \"", source.path, "\" without columns"));
 	}
 	RowSource *rows = &input->Rows();
 	if (!stream && !input->mapped && size <= manager.GetBufferSize()) {
@@ -936,13 +936,15 @@ idx_t CsvScan::Lookup(std::span<const int64_t> offsets, std::span<idx_t> result_
 			row_cursor.file_start = file_start;
 			row_cursor.after_cr = after_cr;
 			if (!lexer.Feed(row_cursor, arena, arena_base, stop, true, &fields)) {
-				throw InternalException("CSV row lexer refused the row at byte %llu of \"%s\"", offset, source.path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+				                ERR_MSG("CSV row lexer refused the row at byte ", offset, " of \"", source.path, "\""));
 			}
 		}
 		CsvRangeEntry entry;
 		if (!cut &&
 		    !lexer.Finish(row_cursor, arena, arena_base, stop, eof, &fields, CSVState::RECORD_SEPARATOR, entry)) {
-			throw InternalException("CSV row lexer refused the row at byte %llu of \"%s\"", offset, source.path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("CSV row lexer refused the row at byte ", offset, " of \"", source.path, "\""));
 		}
 		merged.quotes = merged.quotes || row_cursor.quotes;
 		merged.doubled = merged.doubled || row_cursor.doubled;
@@ -1339,7 +1341,7 @@ void CsvScan::ReportRow(idx_t row_idx, const CsvRow &row, std::vector<CsvRowErro
 			}
 			break;
 		default:
-			throw InvalidInputException("CSV Error not allowed when inserting row");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CSV Error not allowed when inserting row"));
 		}
 		const bool force = (error.from_lexer && error.type == CSVErrorType::INVALID_STATE) ||
 		                   (source.sniffing && error.type == CSVErrorType::INVALID_ENCODING);
@@ -1352,8 +1354,9 @@ void CsvScan::Report(idx_t row, CSVError &error, bool force) {
 		source.error_handler->Error(error, force);
 		return;
 	}
-	throw InvalidInputException("Could not read the CSV row at byte %llu of \"%s\": %s",
-	                            lookup_offsets[lookup_rows[row]], source.path, error.error_message);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+	                ERR_MSG("Could not read the CSV row at byte ", lookup_offsets[lookup_rows[row]], " of \"",
+	                        source.path, "\": ", error.error_message));
 }
 
 bool CsvScan::NeedsFlushCast(const CsvScanColumn &column) {

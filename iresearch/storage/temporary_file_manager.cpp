@@ -113,7 +113,8 @@ bool BlockIndexManager::RemoveIndex(idx_t index, const TemporaryBufferSize size)
 	// remove this block from the set of blocks
 	auto entry = indexes_in_use.find(index);
 	if (entry == indexes_in_use.end()) {
-		throw InternalException("RemoveIndex - index %llu not found in indexes_in_use", index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("RemoveIndex - index ", index, " not found in indexes_in_use"));
 	}
 	indexes_in_use.erase(entry);
 	free_indexes.insert(index);
@@ -240,18 +241,21 @@ std::unique_ptr<FileBuffer> TemporaryFileHandle::ReadTemporaryBuffer(QueryContex
 	// handing them to zstd: an oversized length would make ZSTD_decompress read past compressed_buffer.
 	const auto compressed_size = Load<idx_t>(compressed_buffer.get());
 	if (compressed_size > compressed_buffer.GetSize() - sizeof(idx_t)) {
-		throw IOException("Corrupt temporary file: compressed block claims %llu bytes but only %llu are available",
-		                  compressed_size, compressed_buffer.GetSize() - sizeof(idx_t));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file: compressed block claims ", compressed_size, " bytes but only ",
+		                        compressed_buffer.GetSize() - sizeof(idx_t), " are available"));
 	}
 	const auto decompressed_size = duckdb_zstd::ZSTD_decompress(
 	    buffer->InternalBuffer(), buffer->AllocSize(), compressed_buffer.get() + sizeof(idx_t), compressed_size);
 	if (duckdb_zstd::ZSTD_isError(decompressed_size)) {
-		throw IOException("Corrupt temporary file: failed to decompress block (%s)",
-		                  duckdb_zstd::ZSTD_getErrorName(decompressed_size));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file: failed to decompress block (",
+		                        duckdb_zstd::ZSTD_getErrorName(decompressed_size), ")"));
 	}
 	if (decompressed_size != stored_size) {
-		throw IOException("Corrupt temporary file: decompressed block is %llu bytes but expected %llu",
-		                  decompressed_size, stored_size);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+		                ERR_MSG("Corrupt temporary file: decompressed block is ", decompressed_size,
+		                        " bytes but expected ", stored_size));
 	}
 	return buffer;
 }
@@ -595,8 +599,7 @@ void TemporaryFileManager::SetMaxSwapSpace(optional_idx limit) {
 	if (current_size_on_disk > new_limit) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
 		auto max = StringUtil::BytesToHumanReadableString(new_limit);
-		throw OutOfMemoryException(
-		    R"(failed to adjust the 'max_temp_directory_size', currently used space (%s) exceeds the new limit (%s)
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), ERR_MSG(StringUtil::Format(R"(failed to adjust the 'max_temp_directory_size', currently used space (%s) exceeds the new limit (%s)
 Please increase the limit or destroy the buffers stored in the temp directory by e.g removing temporary tables.
 To get usage information of the temp_directory, use 'CALL sdb_temporary_files();'
 		)",
@@ -618,7 +621,7 @@ void TemporaryFileManager::ReserveSizeOnDisk(idx_t bytes) {
 		auto used = StringUtil::BytesToHumanReadableString(current_size_on_disk);
 		auto max = StringUtil::BytesToHumanReadableString(max_swap_space);
 		auto data_size = StringUtil::BytesToHumanReadableString(bytes);
-		throw OutOfMemoryException(R"(failed to offload data block of size %s (%s/%s used).
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIGURATION_LIMIT_EXCEEDED), ERR_MSG(StringUtil::Format(R"(failed to offload data block of size %s (%s/%s used).
 This limit was set by the 'max_temp_directory_size' setting.
 By default, this setting utilizes the available disk space on the drive where the 'temp_directory' is located.
 You can adjust this setting, by using (for example) PRAGMA max_temp_directory_size='10GiB')",
@@ -687,7 +690,8 @@ void TemporaryFileManager::EraseUsedBlock(TemporaryFileManagerLock &lock, block_
                                           TemporaryFileIndex index) {
 	auto entry = used_blocks.find(id);
 	if (entry == used_blocks.end()) {
-		throw InternalException("EraseUsedBlock - Block %llu not found in used blocks", id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("EraseUsedBlock - Block ", id, " not found in used blocks"));
 	}
 	used_blocks.erase(entry);
 	handle.EraseBlockIndex(NumericCast<block_id_t>(index.block_index.GetIndex()));

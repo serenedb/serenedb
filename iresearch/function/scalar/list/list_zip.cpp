@@ -145,13 +145,14 @@ static std::unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input)
 	// The last argument could be a flag to be set if we want a minimal list or a maximal list
 	idx_t size = arguments.size();
 	if (size == 0) {
-		throw BinderException(
-		    absl::StrCat("Provide at least one argument to ", bound_function.GetName().GetIdentifierName()));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+		                ERR_MSG("Provide at least one argument to ", bound_function.GetName().GetIdentifierName()));
 	}
 	if (arguments[size - 1]->GetReturnType().id() == LogicalTypeId::BOOLEAN) {
 		if (--size == 0) {
-			throw BinderException(
-			    absl::StrCat("Provide at least one list argument to ", bound_function.GetName().GetIdentifierName()));
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_UNDEFINED_FUNCTION),
+			    ERR_MSG("Provide at least one list argument to ", bound_function.GetName().GetIdentifierName()));
 		}
 	}
 
@@ -170,7 +171,7 @@ static std::unique_ptr<FunctionData> ListZipBind(BindScalarFunctionInput &input)
 		case LogicalTypeId::UNKNOWN:
 			throw ParameterNotResolvedException();
 		default:
-			throw BinderException("Parameter type needs to be List");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATATYPE_MISMATCH), ERR_MSG("Parameter type needs to be List"));
 		}
 	}
 	bound_function.SetReturnType(LogicalType::LIST(LogicalType::TUPLE(struct_children)));

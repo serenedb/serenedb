@@ -92,7 +92,8 @@ static Value NegatePercentileValue(const Value &v, const bool desc) {
 
 	const auto frac = v.GetValue<double>();
 	if (frac < 0 || frac > 1) {
-		throw BinderException("PERCENTILEs can only take parameters in the range [0, 1]");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NUMERIC_VALUE_OUT_OF_RANGE),
+		                ERR_MSG("PERCENTILEs can only take parameters in the range [0, 1]"));
 	}
 
 	if (!desc) {
@@ -122,7 +123,7 @@ static Value NegatePercentileValue(const Value &v, const bool desc) {
 		case PhysicalType::INT128:
 			return Value::DECIMAL(-integral, width, scale);
 		default:
-			throw InternalException("Unknown DECIMAL type");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unknown DECIMAL type"));
 		}
 	}
 	default:
@@ -143,7 +144,7 @@ static void NegatePercentileFractions(ClientContext &context, std::unique_ptr<Ex
 			values.push_back(NegatePercentileValue(element_val, desc));
 		}
 		if (values.empty()) {
-			throw BinderException("Empty list in percentile not allowed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE), ERR_MSG("Empty list in percentile not allowed"));
 		}
 		bound = std::make_unique<BoundConstantExpression>(Value::LIST(values));
 	} else {
@@ -157,17 +158,19 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		return BindAggregate(count_star->Cast<FunctionExpression>(), func, depth);
 	}
 	if (inside_try) {
-		throw BinderException("aggregates are not allowed inside the TRY expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregates are not allowed inside the TRY expression"));
 	}
 	// PG-compat: report "nested" before the FILTER-specific message. The
 	// canonical PG error for `COUNT(x) FILTER (WHERE SUM(y) > 5)` is
 	// "aggregate function calls cannot be nested", not the FILTER-specific
 	// variant DuckDB introduced.
 	if (inside_aggregate) {
-		throw BinderException(aggr, "aggregate function calls cannot be nested");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregate function calls cannot be nested"),
+		                CURSOR_POS(aggr.GetQueryLocation()));
 	}
 	if (inside_aggregate_filter) {
-		throw BinderException(aggr, "aggregate functions are not allowed in FILTER");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR), ERR_MSG("aggregate functions are not allowed in FILTER"),
+		                CURSOR_POS(aggr.GetQueryLocation()));
 	}
 	// first bind the child of the aggregate expression (if any)
 	this->bound_aggregate = true;
@@ -223,11 +226,12 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 				if (const_expr.GetLiteral().kind != LiteralKind::INTEGER) {
 					auto order_by_non_integer_literal = Settings::Get<OrderByNonIntegerLiteralSetting>(context);
 					if (!order_by_non_integer_literal) {
-						throw BinderException(
-						    *order.expression,
-						    "ORDER BY non-integer literal has no effect.\n* SET order_by_non_integer_literal=true to "
-						    "allow this behavior.\n\nPerhaps you misplaced ORDER BY; ORDER BY must appear "
-						    "after all regular arguments of the aggregate.");
+						THROW_SQL_ERROR(
+						    ERR_CODE(ERRCODE_SYNTAX_ERROR),
+						    ERR_MSG("ORDER BY non-integer literal has no effect.\n* SET order_by_non_integer_literal=true "
+						            "to allow this behavior.\n\nPerhaps you misplaced ORDER BY; ORDER BY must appear "
+						            "after all regular arguments of the aggregate."),
+						    CURSOR_POS(order.expression->GetQueryLocation()));
 					}
 				}
 			}
@@ -304,7 +308,8 @@ BindResult BaseSelectBinder::BindAggregate(FunctionExpression &aggr, AggregateFu
 		}
 
 		if (!in_args) {
-			throw BinderException("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE),
+			                ERR_MSG("In a DISTINCT aggregate, ORDER BY expressions must appear in the argument list"));
 		}
 	}
 

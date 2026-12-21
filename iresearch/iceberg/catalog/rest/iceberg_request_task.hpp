@@ -24,13 +24,13 @@ public:
 	RESULT TakeResult() {
 		absl::MutexLock guard(lock);
 		if (!ready) {
-			throw InternalException("Iceberg request result is not ready");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Iceberg request result is not ready"));
 		}
 		if (error.HasError()) {
 			error.Throw();
 		}
 		if (!result) {
-			throw InternalException("Iceberg request result was already consumed");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Iceberg request result was already consumed"));
 		}
 		auto value = std::move(*result);
 		result.reset();

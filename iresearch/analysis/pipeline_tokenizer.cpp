@@ -499,7 +499,8 @@ TokenizerOptions PipelineTokenizer::Bind(Options def,
   out.children.reserve(def.children.size());
   for (auto& child : def.children) {
     if (!child) {
-      THROW_SQL_ERROR(ERR_MSG("pipeline: null child analyzer config"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+                      ERR_MSG("pipeline: null child analyzer config"));
     }
     auto bound = BindConfig(std::move(*child), stage_input, ctx);
     stage_input = duckdb::LogicalType{bound.term_type};

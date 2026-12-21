@@ -143,7 +143,8 @@ void JoinOrderOptimizer::RemoveMaterializedCTEStats(TableIndex index) {
 RelationStats JoinOrderOptimizer::GetMaterializedCTEStats(TableIndex index) {
 	auto it = cte_scopes->materialized_cte_stats.find(index);
 	if (it == cte_scopes->materialized_cte_stats.end()) {
-		throw InternalException("Unable to find materialized CTE stats with index %llu", index.index);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Unable to find materialized CTE stats with index ", index.index));
 	}
 	return it->second;
 }
@@ -154,7 +155,7 @@ void JoinOrderOptimizer::AddDelimScanStats(RelationStats &stats) {
 
 RelationStats JoinOrderOptimizer::GetDelimScanStats() {
 	if (!delim_scan_stats) {
-		throw InternalException("Unable to find delim scan stats!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unable to find delim scan stats!"));
 	}
 	return *delim_scan_stats;
 }

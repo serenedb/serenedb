@@ -42,9 +42,11 @@ public:
 		std::string error;
 		if (!decoder->Decode(in, in_size, out, out_size, error)) {
 			if (require_stream && error == "incorrect header check") {
-				throw IOException("Input is not a %s stream: %s", name, file->path);
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+				                ERR_MSG("Input is not a ", name, " stream: ", file->path));
 			}
-			throw IOException("Failed to decode %s stream %s: %s", name, file->path, error);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Failed to decode ", name, " stream ", file->path, ": ", error));
 		}
 		sd.in_buff_start = const_cast<data_ptr_t>(in);
 		sd.out_buff_end = out;
@@ -52,10 +54,12 @@ public:
 	}
 	void FinalizeRead(StreamData &) override {
 		if (require_stream && !started) {
-			throw IOException("Input is not a %s stream: %s", name, file->path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Input is not a ", name, " stream: ", file->path));
 		}
 		if (decoder->InStream()) {
-			throw IOException("Unexpected end of %s stream: %s", name, file->path);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_BAD_COPY_FILE_FORMAT),
+			                ERR_MSG("Unexpected end of ", name, " stream: ", file->path));
 		}
 	}
 	void IgnoreChecksums() override {
@@ -152,7 +156,8 @@ void StreamWrapper::FinalizeRead(StreamData &) {
 }
 
 void StreamWrapper::Write(CompressedFile &file, StreamData &, data_ptr_t, int64_t) {
-	throw NotImplementedException("Writing is not supported for compressed file \"%s\"", file.path);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Writing is not supported for compressed file \"", file.path, "\""));
 }
 
 void StreamWrapper::AbortWrite() {

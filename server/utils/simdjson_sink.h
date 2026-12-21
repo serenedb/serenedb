@@ -114,7 +114,8 @@ class JsonSource {
   JsonType Type() {
     JsonType type;
     if (_curr.type().get(type) != simdjson::SUCCESS) [[unlikely]] {
-      THROW_SQL_ERROR(ERR_MSG("JSON: malformed value"));
+      THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                      ERR_MSG("JSON: malformed value"));
     }
     return type;
   }
@@ -195,7 +196,8 @@ class JsonSource {
     const std::string_view found = _curr.type().get(actual) == simdjson::SUCCESS
                                      ? magic_enum::enum_name(actual)
                                      : std::string_view{"invalid JSON"};
-    THROW_SQL_ERROR(ERR_MSG("JSON: expected ", magic_enum::enum_name(expected),
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                    ERR_MSG("JSON: expected ", magic_enum::enum_name(expected),
                             " but found ", found));
   }
 

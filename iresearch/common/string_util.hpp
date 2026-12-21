@@ -11,11 +11,11 @@
 #include "iresearch/common/constants.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/optional_idx.hpp"
 #include <utility>
 #include <set>
 #include <vector>
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 
 #include <absl/base/attributes.h>
 #include <absl/hash/internal/hash.h>
@@ -51,7 +51,8 @@ public:
 		if (c >= '0' && c <= '1') {
 			return UnsafeNumericCast<uint8_t>(c - '0');
 		}
-		throw InvalidInputException("Invalid input for binary digit: %s", std::string_view(&c, 1));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+		                ERR_MSG("Invalid input for binary digit: ", std::string_view(&c, 1)));
 	}
 
 	static bool CharacterIsNewline(char c) {

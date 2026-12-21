@@ -4,7 +4,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/planner/expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 
 namespace duckdb {
 
@@ -42,8 +42,10 @@ void ExpressionState::InterruptCheck() {
 
 ClientContext &ExpressionState::GetContext() {
 	if (!HasContext()) {
-		throw BinderException("Cannot use %s in this context",
-		                      (expr.Cast<BoundFunctionExpression>()).Function().GetName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot use ",
+		                        SQLQuotedIdentifier::ToString(expr.Cast<BoundFunctionExpression>().Function().GetName()),
+		                        " in this context"));
 	}
 	return root.executor->GetContext();
 }

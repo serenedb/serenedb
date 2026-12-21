@@ -16,7 +16,7 @@ bool BoundExpandedExpression::Equals(const BaseExpression &other_p) const {
 }
 
 std::unique_ptr<Expression> BoundExpandedExpression::Copy() const {
-	throw SerializationException("Cannot copy BoundExpandedExpression");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Cannot copy BoundExpandedExpression"));
 }
 
 } // namespace duckdb

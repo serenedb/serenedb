@@ -54,9 +54,9 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::GetEntry(ClientContext &context, 
 
 static std::string ComputeStalenessSignature(PostgresResult &result) {
 	if (result.ColumnCount() < 3) {
-		throw InvalidInputException(
-		    "pg_staleness_query must return at least 3 columns (identity, name, revision marker), got %llu",
-		    result.ColumnCount());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("pg_staleness_query must return at least 3 columns (identity, name, revision marker), got ",
+		                        result.ColumnCount()));
 	}
 	constexpr std::string_view field_separator("\0", 1);
 	std::string signature;
@@ -161,7 +161,7 @@ void PostgresCatalogSet::TryLoadEntries(ClientContext &context, PostgresTransact
 }
 
 optional_ptr<CatalogEntry> PostgresCatalogSet::ReloadEntry(PostgresTransaction &transaction, const std::string &name) {
-	throw InternalException("PostgresCatalogSet does not support ReloadEntry");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PostgresCatalogSet does not support ReloadEntry"));
 }
 
 void PostgresCatalogSet::DropEntry(PostgresTransaction &transaction, DropInfo &info) {
@@ -201,7 +201,7 @@ optional_ptr<CatalogEntry> PostgresCatalogSet::CreateEntry(PostgresTransaction &
                                                            std::shared_ptr<CatalogEntry> entry) {
 	absl::MutexLock l(entry_lock);
 	if (entry->name.empty()) {
-		throw InternalException("PostgresCatalogSet::CreateEntry called with empty name");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("PostgresCatalogSet::CreateEntry called with empty name"));
 	}
 	auto name = entry->name;
 	entry_map.emplace(name, name);

@@ -3,7 +3,7 @@
 #include <utility>
 #include <vector>
 
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/helper.hpp"
 
 namespace duckdb {
@@ -86,7 +86,8 @@ static ShreddingType ConvertShreddingTypeRecursive(const LogicalType &type) {
 	default:
 		break;
 	}
-	throw BinderException("VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type, not %s", type.ToString());
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("VARIANT can only be shredded on LIST/STRUCT/ANY/non-nested type, not ", type.ToString()));
 }
 
 void ShreddingType::AddChild(const Identifier &name, ShreddingType &&child) {
@@ -103,7 +104,8 @@ optional_ptr<const ShreddingType> ShreddingType::GetChild(const Identifier &name
 
 ShreddingType ShreddingType::GetShreddingTypes(const Value &val, ClientContext &context) {
 	if (val.type().id() != LogicalTypeId::VARCHAR) {
-		throw BinderException("SHREDDING value should be of type VARCHAR, a stringified type to use for the column");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+		                ERR_MSG("SHREDDING value should be of type VARCHAR, a stringified type to use for the column"));
 	}
 	auto type_str = val.GetValue<std::string>();
 	auto logical_type = TransformStringToLogicalType(type_str, context);

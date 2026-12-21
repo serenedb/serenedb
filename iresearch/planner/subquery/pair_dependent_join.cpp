@@ -23,7 +23,8 @@ std::unique_ptr<LogicalOperator> RecursiveDependentJoinPlanner::PlanPairDependen
 	right = std::move(filter);
 	auto correlated_columns = LateralBinder::InsertLateralScope(*right, left_bindings);
 	if (correlated_columns.empty()) {
-		throw InternalException("Pair-dependent join condition did not produce lateral correlations");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Pair-dependent join condition did not produce lateral correlations"));
 	}
 	return binder.PlanLateralJoin(std::move(left), std::move(right), correlated_columns, join_type, nullptr);
 }

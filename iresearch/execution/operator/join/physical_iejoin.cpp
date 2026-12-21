@@ -54,7 +54,7 @@ PhysicalIEJoin::PhysicalIEJoin(PhysicalPlan &physical_plan, LogicalComparisonJoi
 			sense = i ? OrderType::DESCENDING : OrderType::ASCENDING;
 			break;
 		default:
-			throw NotImplementedException("Unimplemented join type for IEJoin");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented join type for IEJoin"));
 		}
 		lhs_orders.emplace_back(sense, OrderByNullType::NULLS_LAST, std::move(left));
 		rhs_orders.emplace_back(sense, OrderByNullType::NULLS_LAST, std::move(right));
@@ -825,7 +825,7 @@ void IEJoinLocalSourceState::ResolveInnerJoin(ExecutionContext &context, DataChu
 		ResolveComplexJoin(context, result);
 		break;
 	default:
-		throw NotImplementedException("Unimplemented join type for IEJoin!");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented join type for IEJoin!"));
 	}
 
 	if (result.size() == 0) {
@@ -1608,7 +1608,8 @@ void IEJoinLocalSourceState::ExecuteMarkTask(ExecutionContext &context, DataChun
 void PhysicalIEJoin::BuildPipelines(Pipeline &current, MetaPipeline &meta_pipeline) {
 	D_ASSERT(children.size() == 2);
 	if (meta_pipeline.HasRecursiveCTE()) {
-		throw NotImplementedException("IEJoins are not supported in recursive CTEs yet");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("IEJoins are not supported in recursive CTEs yet"));
 	}
 
 	// becomes a source after both children fully sink their data

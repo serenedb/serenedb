@@ -1,7 +1,6 @@
 #include "iresearch/common/enums/optimizer_type.hpp"
 
 #include "iresearch/common/exception.hpp"
-#include "iresearch/common/exception/parser_exception.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
 
@@ -72,7 +71,7 @@ std::string_view OptimizerTypeToString(OptimizerType type) {
 			return internal_optimizer_types[i].name;
 		}
 	}
-	throw InternalException("Invalid optimizer type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid optimizer type"));
 }
 
 std::vector<std::string> ListAllOptimizers() {
@@ -94,8 +93,9 @@ OptimizerType OptimizerTypeFromString(std::string_view str) {
 	for (idx_t i = 0; internal_optimizer_types[i].name; i++) {
 		optimizer_names.emplace_back(internal_optimizer_types[i].name);
 	}
-	throw ParserException("Optimizer type \"%s\" not recognized\n%s", str,
-	                      StringUtil::CandidatesErrorMessage(optimizer_names, str, "Candidate optimizers"));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+	                ERR_MSG("Optimizer type \"", str, "\" not recognized\n",
+	                        StringUtil::CandidatesErrorMessage(optimizer_names, str, "Candidate optimizers")));
 }
 
 } // namespace duckdb

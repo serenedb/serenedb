@@ -554,7 +554,8 @@ static std::unique_ptr<Expression> PlanCorrelatedSubquery(Binder &binder, BoundS
 			// this contains code that is hard-coded for a single comparison
 			// -> (delim_types.size() + 1 == conditions.size())
 			// this needs to be generalized to get this to work
-			throw NotImplementedException("Correlated IN/ANY/ALL with multiple columns not yet supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Correlated IN/ANY/ALL with multiple columns not yet supported"));
 		}
 
 		auto plan_columns = dependent_join->GetColumnBindings();
@@ -597,8 +598,9 @@ static std::unique_ptr<LogicalOperator> &GetJoinSideRoot(LogicalJoin &join, Join
 	if (side == JoinSide::RIGHT) {
 		return join.children[1];
 	}
-	throw NotImplementedException("Correlated subquery in a non-inner join condition cannot reference both sides of "
-	                              "the join");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+	                ERR_MSG("Correlated subquery in a non-inner join condition cannot reference both sides of the "
+	                        "join"));
 }
 
 namespace {
@@ -922,7 +924,8 @@ std::unique_ptr<Expression> Binder::PlanSubquery(BoundSubqueryExpression &expr, 
 	// now we actually flatten the subquery
 	auto plan = std::move(subquery_root);
 	if (ModifiesData(*plan) && (expr.IsCorrelated() || !ReturnsOneRow(*root))) {
-		throw BinderException("A function whose body modifies data cannot be called for each row of a query");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("A function whose body modifies data cannot be called for each row of a query"));
 	}
 
 	std::unique_ptr<Expression> result_expression;
@@ -957,11 +960,14 @@ std::unique_ptr<LogicalOperator> Binder::PlanLateralJoin(std::unique_ptr<Logical
 	// correlated LATERAL JOIN
 	if (condition) {
 		if (condition->HasSubquery()) {
-			throw BinderException(*condition, "Subqueries are not supported in LATERAL join conditions");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("Subqueries are not supported in LATERAL join conditions"),
+			                CURSOR_POS(condition->GetQueryLocation()));
 		}
 	}
 	if (ModifiesData(*right)) {
-		throw BinderException("A function whose body modifies data cannot be called for each row of a query");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("A function whose body modifies data cannot be called for each row of a query"));
 	}
 
 	auto perform_delim = PerformDuplicateElimination(

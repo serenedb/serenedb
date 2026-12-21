@@ -61,7 +61,8 @@ static LogicalType BindRangeExpression(ClientContext &context, const std::string
 	D_ASSERT(bound);
 	QueryErrorContext error_context(bound->GetQueryLocation());
 	if (bound->GetReturnType() == LogicalType::SQLNULL) {
-		throw BinderException(error_context, "Window RANGE expressions cannot be NULL");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_NULL_VALUE_NOT_ALLOWED), ERR_MSG("Window RANGE expressions cannot be NULL"),
+		                CURSOR_POS(error_context.query_location));
 	}
 	children.emplace_back(std::move(bound));
 	optional_ptr<const Expression> order_input = children[0].get();
@@ -73,7 +74,8 @@ static LogicalType BindRangeExpression(ClientContext &context, const std::string
 	// +/- can be applied to non-scalar types,
 	// so we can't rely on function binding to catch all problems.
 	if (!IsRangeType(function->GetReturnType())) {
-		throw BinderException(error_context, "Invalid type for Window RANGE expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Invalid type for Window RANGE expression"),
+		                CURSOR_POS(error_context.query_location));
 	}
 	if (origin) {
 		*origin = WindowRangeBoundary::Capture(*function, order_input, offset_input);
@@ -132,16 +134,21 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	auto name = window.GetAlias();
 
 	if (inside_try) {
-		throw BinderException("window functions are not allowed in try");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("window functions are not allowed in try"));
 	}
 	if (inside_aggregate) {
-		throw BinderException(window, "aggregate function calls cannot contain window function calls");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_GROUPING_ERROR),
+		                ERR_MSG("aggregate function calls cannot contain window function calls"),
+		                CURSOR_POS(window.GetQueryLocation()));
 	}
 	if (inside_window) {
-		throw BinderException(window, "window function calls cannot be nested");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("window function calls cannot be nested"),
+		                CURSOR_POS(window.GetQueryLocation()));
 	}
 	if (depth > 0) {
-		throw BinderException(window, "correlated columns in window functions not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("correlated columns in window functions not supported"),
+		                CURSOR_POS(window.GetQueryLocation()));
 	}
 
 	//  Look up the aggregate function in the catalog
@@ -154,8 +161,10 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		                                              window.GetQualifiedName().Schema(), window.FunctionName()),
 		                                error_context),
 		                OnEntryNotFound::THROW_EXCEPTION);
-		throw CatalogException(error_context, "%s is not an %s", window.FunctionName().GetIdentifierName(),
-		                       AggregateFunctionCatalogEntry::Name);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG(window.FunctionName().GetIdentifierName(), " is not an ",
+		                        AggregateFunctionCatalogEntry::Name),
+		                CURSOR_POS(error_context.query_location));
 	}
 
 	// If we have range expressions, then only one order by clause is allowed.
@@ -164,7 +173,8 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	                       window.WindowEnd() == WindowBoundary::EXPR_PRECEDING_RANGE ||
 	                       window.WindowEnd() == WindowBoundary::EXPR_FOLLOWING_RANGE);
 	if (is_range && window.OrderBy().size() != 1) {
-		throw BinderException(error_context, "RANGE frames must have only one ORDER BY expression");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WINDOWING_ERROR), ERR_MSG("RANGE frames must have only one ORDER BY expression"),
+		                CURSOR_POS(error_context.query_location));
 	}
 	// bind inside the children of the window function
 	// we set the inside_window flag to true to prevent binding nested window functions
@@ -178,7 +188,9 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	for (auto &child : window.PartitionsMutable()) {
 		auto bound_partition = BindChild(child, depth, error);
 		if (!error.HasError() && bound_partition->IsVolatile()) {
-			throw BinderException(error_context, "PARTITION BY window expressions cannot be volatile");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("PARTITION BY window expressions cannot be volatile"),
+			                CURSOR_POS(error_context.query_location));
 		}
 		bound_partitions.push_back(std::move(bound_partition));
 	}
@@ -186,7 +198,9 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 	for (auto &order : window.OrderByMutable()) {
 		auto bound_order = BindChild(order.expression, depth, error);
 		if (!error.HasError() && bound_order->IsVolatile()) {
-			throw BinderException(error_context, "ORDER BY window expressions cannot be volatile");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ORDER BY window expressions cannot be volatile"),
+			                CURSOR_POS(error_context.query_location));
 		}
 
 		//	If the frame is a RANGE frame and the type is a time,
@@ -256,7 +270,9 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		auto &func = entry->Cast<AggregateFunctionCatalogEntry>();
 
 		if (window.HasIgnoreNulls()) {
-			throw BinderException(error_context, "RESPECT/IGNORE NULLS is not supported for windowed aggregates");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("RESPECT/IGNORE NULLS is not supported for windowed aggregates"),
+			                CURSOR_POS(error_context.query_location));
 		}
 
 		// bind the aggregate
@@ -298,25 +314,35 @@ BindResult BaseSelectBinder::BindWindowExpression(WindowExpression &window, idx_
 		// TODO: Move this into the binder
 		auto &bound_function = *window_bound_function->WindowFunction();
 		if (window.Distinct() && !bound_function.CanDistinct()) {
-			throw BinderException(error_context, "DISTINCT is not implemented for the window function %s",
-			                      window.FunctionName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("DISTINCT is not implemented for the window function ",
+			                        SQLQuotedIdentifier::ToString(window.FunctionName())),
+			                CURSOR_POS(error_context.query_location));
 		}
 		if (window.Filter() && !bound_function.CanFilter()) {
-			throw BinderException(error_context, "FILTER is not implemented for the window function %s",
-			                      window.FunctionName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("FILTER is not implemented for the window function ",
+			                        SQLQuotedIdentifier::ToString(window.FunctionName())),
+			                CURSOR_POS(error_context.query_location));
 		}
 		if (!window.ArgOrders().empty() && !bound_function.CanOrderBy()) {
-			throw BinderException(error_context, "ORDER BY is not supported for the window function %s",
-			                      window.FunctionName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("ORDER BY is not supported for the window function ",
+			                        SQLQuotedIdentifier::ToString(window.FunctionName())),
+			                CURSOR_POS(error_context.query_location));
 		}
 		if (window.WindowExclude() != WindowExcludeMode::NO_OTHER && !window.ArgOrders().empty() &&
 		    !bound_function.CanExclude()) {
-			throw BinderException(error_context, "EXCLUDE is not supported for the window function %s",
-			                      window.FunctionName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("EXCLUDE is not supported for the window function ",
+			                        SQLQuotedIdentifier::ToString(window.FunctionName())),
+			                CURSOR_POS(error_context.query_location));
 		}
 		if (window.HasIgnoreNulls() && !bound_function.CanIgnoreNulls()) {
-			throw BinderException(error_context, "RESPECT/IGNORE NULLS is not supported for the window function %s",
-			                      window.FunctionName());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("RESPECT/IGNORE NULLS is not supported for the window function ",
+			                        SQLQuotedIdentifier::ToString(window.FunctionName())),
+			                CURSOR_POS(error_context.query_location));
 		}
 
 		window_func = std::move(window_bound_function->WindowFunctionMutable());

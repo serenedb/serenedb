@@ -37,7 +37,7 @@ std::string SetColumnCommentInfo::ToString() const {
 //       to be resolved at bind time. If type is invalid here, the CommentOnColumnInfo was not properly resolved first
 CatalogType SetColumnCommentInfo::GetCatalogType() const {
 	if (catalog_entry_type == CatalogType::INVALID) {
-		throw InternalException("Attempted to access unresolved ");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Attempted to access unresolved "));
 	}
 	return catalog_entry_type;
 }

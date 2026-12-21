@@ -41,7 +41,8 @@ std::string ShreddedVectorBuffer::ToString(const LogicalType &type, idx_t count)
 }
 
 void ShreddedVectorBuffer::SetVectorType(VectorType new_vector_type) {
-	throw InternalException("ShreddedVectorBuffer::SetVectorType is not implemented and shouldn't be reached");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("ShreddedVectorBuffer::SetVectorType is not implemented and shouldn't be reached"));
 }
 
 bool ShreddedVectorBuffer::TrySerialize(Serializer &serializer, const LogicalType &type,

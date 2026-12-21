@@ -193,7 +193,8 @@ static void CheckParameterGaps(const SQLStatement &statement) {
 	while (parameters.contains(absl::StrCat(unused))) {
 		unused++;
 	}
-	throw ParameterNotAllowedException("could not determine data type of parameter $%d", unused);
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INDETERMINATE_DATATYPE),
+	                ERR_MSG("could not determine data type of parameter $", unused));
 }
 
 void Planner::CreatePlan(SQLStatement &statement) {
@@ -314,7 +315,8 @@ void Planner::CreatePlan(std::unique_ptr<SQLStatement> statement) {
 		CreatePlan(*statement);
 		break;
 	default:
-		throw NotImplementedException("Cannot plan statement of type %s!", StatementTypeToString(statement->type));
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+		                ERR_MSG("Cannot plan statement of type ", StatementTypeToString(statement->type), "!"));
 	}
 }
 

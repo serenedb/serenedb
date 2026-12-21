@@ -1,7 +1,7 @@
 #include "iresearch/core_functions/scalar/blob_functions.hpp"
 #include "utf8proc_wrapper.hpp"
 #include "iresearch/common/string_util.hpp"
-#include "iresearch/common/exception/conversion_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/formats/utf8_validation.hpp"
 
 #include <absl/strings/match.h>
@@ -32,7 +32,8 @@ DecodeErrorBehavior GetDecodeErrorBehavior(const string_t &specifier_p) {
 	} else if (absl::EqualsIgnoreCase(std::string_view(data, size), "ignore")) {
 		return DecodeErrorBehavior::IGNORE;
 	} else {
-		throw ConversionException("decode error behavior specifier \"%s\" not recognized", specifier_p.AsView());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
+		                ERR_MSG("decode error behavior specifier \"", specifier_p.AsView(), "\" not recognized"));
 	}
 }
 
@@ -87,7 +88,7 @@ void BinaryDecodeFunction(DataChunk &args, ExpressionState &state, Vector &resul
 			        "Specify decode(BLOB, 'ignore') to remove invalid characters when encountered.");
 
 		    default:
-			    throw InternalException("Unimplemented decode error behavior");
+			    THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unimplemented decode error behavior"));
 		    }
 	    });
 	StringVector::AddHeapReference(result, args.data[0]);

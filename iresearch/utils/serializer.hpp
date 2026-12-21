@@ -226,7 +226,8 @@ inline constexpr bool kIsSerializableArithmetic =
 
 template<typename T>
 [[noreturn]] void ThrowInvalidEnum(int64_t raw) {
-  THROW_SQL_ERROR(ERR_MSG("Invalid enum value ", raw, " for ",
+  THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                  ERR_MSG("Invalid enum value ", raw, " for ",
                           magic_enum::enum_type_name<T>()));
 }
 
@@ -462,7 +463,8 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
       const bool matched =
         detail::ReadVariantIndex(value, index, [&](auto& v) { self(v, src); });
       if (!matched) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("Variant index ", index, " out of range"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                        ERR_MSG("Variant index ", index, " out of range"));
       }
     } else if constexpr (kIsFieldObject<T>) {
       src.OnObjectBegin();
@@ -493,7 +495,8 @@ void ReadTuple(Source& src, U& out, const A& arg = {}) {
       absl::Cleanup end_list = [&] { src.OnListEnd(); };
       auto check_size = [&](size_t expected) {
         if (count != expected) {
-          THROW_SQL_ERROR(ERR_MSG("Failed to read: serialized data has ", count,
+          THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+                          ERR_MSG("Failed to read: serialized data has ", count,
                                   " element(s), expected ", expected));
         }
       };
@@ -678,7 +681,8 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       const std::string name = src.ReadString();
       auto cast = magic_enum::enum_cast<T>(name, magic_enum::case_insensitive);
       if (!cast) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("Invalid enum value '", name, "' for ",
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Invalid enum value '", name, "' for ",
                                 magic_enum::enum_type_name<T>()));
       }
       value = *cast;
@@ -711,16 +715,19 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
       }
     } else if constexpr (kIsVariant<T>) {
       if (!src.OnListBegin()) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("JSON: expected variant [index, value]"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("JSON: expected variant [index, value]"));
       }
       const size_t index = src.ReadUnsignedInt64();
       if (!src.NextListElement()) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("JSON: variant missing its value"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("JSON: variant missing its value"));
       }
       const bool matched =
         detail::ReadVariantIndex(value, index, [&](auto& v) { self(v); });
       if (!matched) [[unlikely]] {
-        THROW_SQL_ERROR(ERR_MSG("Variant index ", index, " out of range"));
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                        ERR_MSG("Variant index ", index, " out of range"));
       }
       src.OnScopeEnd();
     } else if constexpr (detail::IsMap<T>) {
@@ -738,7 +745,8 @@ void ReadObject(Source& src, U& out, const A& arg = {}) {
           auto cast =
             magic_enum::enum_cast<Key>(name, magic_enum::case_insensitive);
           if (!cast) [[unlikely]] {
-            THROW_SQL_ERROR(ERR_MSG("Invalid enum map key '", name, "' for ",
+            THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_TEXT_REPRESENTATION),
+                            ERR_MSG("Invalid enum map key '", name, "' for ",
                                     magic_enum::enum_type_name<Key>()));
           }
           key = *cast;

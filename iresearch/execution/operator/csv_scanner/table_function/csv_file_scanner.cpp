@@ -29,7 +29,7 @@ CSVFileScan::CSVFileScan(ClientContext &context, const OpenFileInfo &file_p, CSV
 			CSVSniffer sniffer(options, file_options, buffer_manager);
 			sniffer.SniffCSV();
 		} else if (file_schema.Empty()) {
-			throw InternalException("CSV File Scanner cannot be created without a schema");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("CSV File Scanner cannot be created without a schema"));
 		} else if (buffer_manager->file_handle->FileSize() > 0) {
 			options.file_path = file.path;
 			CSVSniffer sniffer(options, file_options, buffer_manager, false);
@@ -112,8 +112,9 @@ const std::vector<LogicalType> &CSVFileScan::GetTypes() {
 
 void CSVFileScan::AddVirtualColumn(column_t virtual_column_id) {
 	if (virtual_column_id != MultiFileReader::COLUMN_IDENTIFIER_FILE_ROW_NUMBER) {
-		throw InternalException("CSV reader only supports file_row_number as a virtual column (got id %d)",
-		                        virtual_column_id);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("CSV reader only supports file_row_number as a virtual column (got id ",
+		                        virtual_column_id, ")"));
 	}
 	file_row_number_idx = column_ids.size() - 1;
 }

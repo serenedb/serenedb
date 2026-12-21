@@ -767,7 +767,9 @@ std::unique_ptr<Expression> Optimizer::BindScalarFunction(const Identifier &name
 	ErrorData error;
 	auto expr = binder.BindScalarFunction(Identifier::DefaultSchema(), name, std::move(children), error);
 	if (error.HasError()) {
-		throw InternalException("Optimizer exception - failed to bind function %s: %s", name, error.Message());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("Optimizer exception - failed to bind function ", SQLQuotedIdentifier::ToString(name),
+		                        ": ", error.Message()));
 	}
 	return expr;
 }

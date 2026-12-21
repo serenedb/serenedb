@@ -68,7 +68,8 @@ struct EncodingUtil {
 	static idx_t DecodeUnsignedLEB128(const_data_ptr_t source, T &result) {
 		const auto size = TryDecodeUnsignedLEB128(source, MaxLEB128Size<T>(), result);
 		if (size == 0) {
-			throw IOException("Failed to decode LEB128 integer: data may be corrupt");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+			                ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
 		}
 		return size;
 	}
@@ -129,7 +130,8 @@ struct EncodingUtil {
 		do {
 			byte = source[offset++];
 			if (shift >= max_shift) {
-				throw IOException("Failed to decode LEB128 integer: data may be corrupt");
+				THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_CORRUPTED),
+				                ERR_MSG("Failed to decode LEB128 integer: data may be corrupt"));
 			}
 			result |= static_cast<unsigned_type>(byte & 0x7F) << shift;
 			shift += 7;

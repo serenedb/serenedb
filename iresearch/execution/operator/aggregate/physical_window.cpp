@@ -298,7 +298,8 @@ static std::unique_ptr<WindowExecutor> WindowExecutorFactory(BoundWindowExpressi
 		return std::make_unique<WindowAggregateExecutor>(wexpr, client, shared);
 	} else {
 		if (!wexpr.WindowFunction().get()) {
-			throw InternalException("Window expression type %s", ExpressionTypeToString(wexpr.GetExpressionType()));
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			                ERR_MSG("Window expression type ", ExpressionTypeToString(wexpr.GetExpressionType())));
 		}
 		return std::make_unique<WindowExecutor>(wexpr, shared);
 	}
@@ -511,8 +512,9 @@ void WindowGlobalSourceState::CreateTaskList() {
 	const auto aligned_count = WindowHashGroup::BinValue(max_block.first, aligned_scale);
 	const auto per_thread = aligned_scale * WindowHashGroup::BinValue(aligned_count, threads);
 	if (!per_thread) {
-		throw InternalException("No blocks per thread! %ld threads, %ld groups, %ld blocks, %ld hash group", threads,
-		                        partition_blocks.size(), max_block.first, max_block.second);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("No blocks per thread! ", threads, " threads, ", partition_blocks.size(), " groups, ",
+		                        max_block.first, " blocks, ", max_block.second, " hash group"));
 	}
 
 	for (const auto &b : partition_blocks) {
@@ -1040,7 +1042,7 @@ void WindowLocalSourceState::ExecuteTask(ExecutionContext &context, DataChunk &r
 		GetData(context, result, interrupt);
 		break;
 	case WindowGroupStage::DONE:
-		throw InternalException("Invalid window source state.");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Invalid window source state."));
 	}
 
 	// Count this task as finished.
@@ -1153,7 +1155,8 @@ OperatorPartitionData PhysicalWindow::GetPartitionData(ExecutionContext &context
                                                        GlobalSourceState &gstate_p, LocalSourceState &lstate_p,
                                                        const OperatorPartitionInfo &partition_info) const {
 	if (partition_info.RequiresPartitionColumns()) {
-		throw InternalException("PhysicalWindow::GetPartitionData: partition columns not supported");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+		                ERR_MSG("PhysicalWindow::GetPartitionData: partition columns not supported"));
 	}
 	auto &lstate = lstate_p.Cast<WindowLocalSourceState>();
 	return OperatorPartitionData(lstate.batch_index);

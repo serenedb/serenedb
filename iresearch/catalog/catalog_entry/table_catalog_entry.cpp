@@ -94,7 +94,9 @@ LogicalIndex TableCatalogEntry::GetColumnIndex(Identifier &column_name, bool if_
 		}
 		auto candidates =
 		    StringUtil::CandidatesErrorMessage(column_names, column_name.GetIdentifierName(), "Did you mean");
-		throw BinderException("Table %s does not have a column with name %s\n%s", name, column_name, candidates);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+		                ERR_MSG("Table ", SQLQuotedIdentifier::ToString(name), " does not have a column with name ",
+		                        SQLQuotedIdentifier::ToString(column_name), "\n", candidates));
 	}
 	return entry;
 }
@@ -241,7 +243,8 @@ const std::vector<std::unique_ptr<Constraint>> &TableCatalogEntry::GetConstraint
 
 // LCOV_EXCL_START
 std::unique_ptr<TableAppend> TableCatalogEntry::BeginAppend(ClientContext &context) {
-	throw InternalException("Calling BeginAppend on a TableCatalogEntry that does not support it");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR),
+	                ERR_MSG("Calling BeginAppend on a TableCatalogEntry that does not support it"));
 }
 // LCOV_EXCL_STOP
 
@@ -260,8 +263,9 @@ static void VerifyNotNullConstraint(const TableCatalogEntry &table, const Vector
 		return;
 	}
 
-	throw ConstraintException("NOT NULL constraint failed: %s.%s", SQLIdentifier::ToString(table.name),
-	                          SQLIdentifier::ToString(col_name));
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_NOT_NULL_VIOLATION),
+	                ERR_MSG("NOT NULL constraint failed: ", SQLIdentifier::ToString(table.name), ".",
+	                        SQLIdentifier::ToString(col_name)));
 }
 
 // To avoid throwing an error at SELECT, instead this moves the error detection to INSERT
@@ -295,12 +299,15 @@ static void VerifyCheckConstraint(ClientContext &context, const TableCatalogEntr
 		                          check_text, error.RawMessage());
 	} catch (...) {
 		// LCOV_EXCL_START
-		throw ConstraintException("CHECK constraint failed on table %s with expression %s (Unknown Error)", table.name,
-		                          check_text);
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
+		                ERR_MSG("CHECK constraint failed on table ", SQLQuotedIdentifier::ToString(table.name),
+		                        " with expression ", check_text, " (Unknown Error)"));
 	} // LCOV_EXCL_STOP
 	for (auto entry : result.Values<int32_t>()) {
 		if (entry.IsValid() && entry.GetValue() == 0) {
-			throw ConstraintException("CHECK constraint failed on table %s with expression %s", table.name, check_text);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_CHECK_VIOLATION),
+			                ERR_MSG("CHECK constraint failed on table ", SQLQuotedIdentifier::ToString(table.name),
+			                        " with expression ", check_text));
 		}
 	}
 }
@@ -366,7 +373,7 @@ void TableCatalogEntry::VerifyRowConstraint(ClientContext &context, const TableC
 		break;
 	}
 	default:
-		throw InternalException("VerifyRowConstraint: not a NOT NULL or CHECK constraint");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("VerifyRowConstraint: not a NOT NULL or CHECK constraint"));
 	}
 }
 
@@ -570,7 +577,7 @@ std::unique_ptr<RowIdSet> TableCatalogEntry::GetMatchedRowSet(ClientContext &con
 }
 
 optional_ptr<CatalogEntry> TableCatalogEntry::CreateTrigger(CatalogTransaction transaction, CreateTriggerInfo &info) {
-	throw NotImplementedException("Triggers are not supported for this table type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Triggers are not supported for this table type"));
 }
 
 void TableCatalogEntry::ScanTriggers(CatalogTransaction transaction,
@@ -582,7 +589,7 @@ optional_ptr<CatalogEntry> TableCatalogEntry::GetTrigger(CatalogTransaction tran
 }
 
 bool TableCatalogEntry::DropTrigger(CatalogTransaction transaction, const Identifier &name, bool cascade) {
-	throw NotImplementedException("Triggers are not supported for this table type");
+	THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Triggers are not supported for this table type"));
 }
 
 std::vector<std::reference_wrapper<TableCatalogEntry>> TableCatalogEntry::ReferencingTables(ClientContext &context) {
@@ -677,15 +684,15 @@ void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::uniqu
 			}
 			for (idx_t i = 0; i < fk_columns.size(); i++) {
 				if (same(fk_columns[i], info.old_name)) {
-					throw CatalogException(
-					    "Cannot rename column %s because this is involved in the foreign key constraint",
-					    info.old_name);
+					THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+					                ERR_MSG("Cannot rename column ", SQLQuotedIdentifier::ToString(info.old_name),
+					                        " because this is involved in the foreign key constraint"));
 				}
 			}
 			break;
 		}
 		default:
-			throw InternalException("Unsupported constraint for entry!");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_INTERNAL_ERROR), ERR_MSG("Unsupported constraint for entry!"));
 		}
 	}
 	columns = std::move(renamed);

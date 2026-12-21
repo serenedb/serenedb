@@ -1,7 +1,5 @@
 #include "iresearch/planner/expression_binder.hpp"
 
-#include "iresearch/common/exception/binder_exception.hpp"
-#include "iresearch/common/operator/cast_operators.hpp"
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/utils/containers/node_hash_set.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"

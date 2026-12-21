@@ -37,7 +37,8 @@ void GroupBinder::ThrowIfUnnestInLambda(const ColumnBinding &column_binding) {
 		auto &unnest_node = node_pair.second;
 		if (unnest_node.index == column_binding.table_index &&
 		    column_binding.column_index < unnest_node.expressions.size()) {
-			throw BinderException("UNNEST in lambda expressions is not supported");
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+			                ERR_MSG("UNNEST in lambda expressions is not supported"));
 		}
 	}
 }
@@ -76,7 +77,7 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 		break;
 	}
 	case ExpressionClass::PARAMETER:
-		throw ParameterNotAllowedException("Parameter not supported in GROUP BY clause");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED), ERR_MSG("Parameter not supported in GROUP BY clause"));
 	default:
 		return;
 	}
@@ -85,7 +86,7 @@ void GroupBinder::ReplaceSelectRef(SelectNode &node, SelectBindState &bind_state
 	// it will then instead refer to the group entry
 
 	if (select_list_idx >= node.select_list.size()) {
-		throw BinderException("GROUP BY term out of range - should be between 1 and %d", (int)node.select_list.size());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_INVALID_COLUMN_REFERENCE), ERR_MSG("GROUP BY term out of range - should be between 1 and ", node.select_list.size()));
 	}
 	// check if we already have a reference to this group
 	if (!bind_state.used_group_aliases.insert(select_list_idx).second) {
@@ -117,9 +118,10 @@ bool GroupBinder::TryResolveAliasReference(ColumnRefExpression &colref, idx_t de
 		// no matching alias found
 		return false;
 	}
-	result = BindResult(BinderException(
-	    colref, "Alias with name %s exists, but aliases cannot be used as part of an expression in the GROUP BY",
-	    alias_name));
+	result = BindResult(ERROR_DATA(ERR_CODE(ERRCODE_UNDEFINED_COLUMN),
+	                               ERR_MSG("Alias with name ", SQLQuotedIdentifier::ToString(alias_name),
+	                                       " exists, but aliases cannot be used as part of an expression in the GROUP BY"),
+	                               CURSOR_POS(colref.GetQueryLocation())));
 	return true;
 }
 

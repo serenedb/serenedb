@@ -11,7 +11,7 @@
 #include "iresearch/catalog/entry_lookup_info.hpp"
 #include "iresearch/common/enums/expression_type.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
-#include "iresearch/common/exception/binder_exception.hpp"
+#include "iresearch/common/exception.hpp"
 #include "iresearch/common/type_visitor.hpp"
 #include <memory>
 #include "iresearch/execution/expression_executor.hpp"
@@ -869,7 +869,8 @@ void ExpressionBinder::UnfoldWindowMacroExpression(std::unique_ptr<ParsedExpress
 
 	// Only allowed if the macro body has a single aggregate expression
 	if (aggregate_exprs.size() != 1) {
-		throw BinderException("Window function macro bodies must contain exactly one aggregate function");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG("Window function macro bodies must contain exactly one aggregate function"));
 	}
 
 	// The window spec is pushed down to the aggregate function target within the macro body
@@ -1563,8 +1564,10 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 	}
 	auto &macro_def = macro_func.macros[bind_result.function_idx.GetIndex()]->Cast<ScalarMacroFunction>();
 	if (macro_def.is_procedure) {
-		throw BinderException(function, "%s() is a procedure\nHINT: To call a procedure, use CALL.",
-		                      function.FunctionName().GetIdentifierName());
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                ERR_MSG(function.FunctionName().GetIdentifierName(),
+		                        "() is a procedure\nHINT: To call a procedure, use CALL."),
+		                CURSOR_POS(function.GetQueryLocation()));
 	}
 	const bool owned = PermissionsOf(macro_func).owner != 0;
 	binder.Execute(macro_func, macro_def);
@@ -1644,9 +1647,11 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 	const bool ordered = order_by && !order_by->orders.empty();
 	const bool call_modifiers = distinct || filter || ordered;
 	auto modifiers_error = [&]() {
-		return InvalidInputException("Function %s is a %s. \"DISTINCT\", \"FILTER\", and \"ORDER BY\" are only "
-		                             "applicable to window and aggregate functions.",
-		                             function_name, CatalogTypeToString(CatalogType::MACRO_ENTRY));
+		return SQL_ERROR_DATA(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE),
+		                      ERR_MSG("Function ", SQLQuotedIdentifier::ToString(function_name), " is a ",
+		                              CatalogTypeToString(CatalogType::MACRO_ENTRY),
+		                              ". \"DISTINCT\", \"FILTER\", and \"ORDER BY\" are only applicable to window and "
+		                              "aggregate functions."));
 	};
 
 	// qualify only the macro parameters with a new empty binder that only knows the macro binding
@@ -1656,14 +1661,14 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 
 	if ((owner.IsValid() || own_search_path) && call_modifiers) {
 		if (!use) {
-			throw modifiers_error();
+			THROW_SQL_ERROR_FROM_DATA(modifiers_error());
 		}
 		auto &names = new_macro_binding->GetColumnNames();
 		for (idx_t i = 0; i < positional_arguments.size(); i++) {
 			auto parameter = use->parameters.find(names[i]);
 			const bool aggregated = parameter != use->parameters.end() && parameter->second.caller_aggregated;
 			if (aggregated && parameter->second.caller_plain) {
-				throw modifiers_error();
+				THROW_SQL_ERROR_FROM_DATA(modifiers_error());
 			}
 			BindInCaller(positional_arguments[i], depth, aggregated);
 		}
@@ -1798,7 +1803,7 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 
 	if (macro_def.query_body && !is_window) {
 		if (call_modifiers) {
-			throw modifiers_error();
+			THROW_SQL_ERROR_FROM_DATA(modifiers_error());
 		}
 		D_ASSERT(shared_names.empty());
 		ExpandSqlFunctionBody(*new_macro_binding, positional_arguments, expr, this);
@@ -1814,7 +1819,7 @@ ScalarMacroFunction &ExpressionBinder::UnfoldMacroExpression(FunctionExpression 
 		std::vector<std::reference_wrapper<std::unique_ptr<ParsedExpression>>> aggregates;
 		FindAggregateExprs(expr, aggregates);
 		if (aggregates.empty() || (distinct && aggregates.size() != 1)) {
-			throw modifiers_error();
+			THROW_SQL_ERROR_FROM_DATA(modifiers_error());
 		}
 		for (auto &aggregate : aggregates) {
 			auto &target = aggregate.get()->Cast<FunctionExpression>();

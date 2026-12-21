@@ -117,15 +117,18 @@ void Binder::BindUpdateSet(TableIndex proj_index, std::unique_ptr<LogicalOperato
 			}
 			auto candidates =
 			    StringUtil::CandidatesErrorMessage(column_names, colname.GetIdentifierName(), "Did you mean");
-			throw BinderException("Referenced update column %s not found in table!\n%s", colname.GetIdentifierName(),
-			                      candidates);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_COLUMN), ERR_MSG("Referenced update column ", colname.GetIdentifierName(), " not found in table!\n",
+			                        candidates));
 		}
 		auto &column = table.GetColumn(colname);
 		if (column.Generated()) {
-			throw BinderException("Cant update column %s because it is a generated column!", column.Name());
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_GENERATED_ALWAYS),
+			                ERR_MSG("Cant update column ", SQLQuotedIdentifier::ToString(column.Name()),
+			                        " because it is a generated column!"));
 		}
 		if (absl::c_contains(columns, column.Physical())) {
-			throw BinderException("Multiple assignments to same column %s", colname);
+			THROW_SQL_ERROR(ERR_CODE(ERRCODE_SYNTAX_ERROR),
+			                ERR_MSG("Multiple assignments to same column ", SQLQuotedIdentifier::ToString(colname)));
 		}
 		append_assignment(column, expr);
 	}
@@ -197,8 +200,9 @@ void Binder::BindRowIdColumns(TableCatalogEntry &table, LogicalGet &get, std::ve
 	for (auto &row_id_column : row_id_columns) {
 		auto row_id_entry = virtual_columns.find(row_id_column);
 		if (row_id_entry == virtual_columns.end()) {
-			throw InternalException(
-			    "BindRowIdColumns could not find the row id column in the virtual columns list of the table");
+			THROW_SQL_ERROR(
+			    ERR_CODE(ERRCODE_INTERNAL_ERROR),
+			    ERR_MSG("BindRowIdColumns could not find the row id column in the virtual columns list of the table"));
 		}
 		// check if this column has already been projected
 		idx_t column_idx;
@@ -254,12 +258,12 @@ BoundStatement Binder::BindNode(UpdateQueryNode &node) {
 	// visit the table reference
 	auto bound_table = BindTarget(*node.table, TableRefUse::DML_TARGET);
 	if (bound_table.plan->type != LogicalOperatorType::LOGICAL_GET) {
-		throw BinderException("Can only update base table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE), ERR_MSG("Can only update base table"));
 	}
 	auto &bound_table_get = bound_table.plan->Cast<LogicalGet>();
 	auto table_ptr = bound_table_get.GetTable();
 	if (!table_ptr) {
-		throw BinderException("Can only update base table");
+		THROW_SQL_ERROR(ERR_CODE(ERRCODE_WRONG_OBJECT_TYPE), ERR_MSG("Can only update base table"));
 	}
 	if (bound_table_get.function.verify_dml_target) {
 		bound_table_get.function.verify_dml_target(context, bound_table_get.bind_data.get());

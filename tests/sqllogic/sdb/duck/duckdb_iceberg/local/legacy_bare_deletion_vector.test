@@ -19,9 +19,10 @@ ORDER BY ALL;
 DATA	DATA	1
 DELETE	POSITION_DELETES	1
 
+# Explicit global scope gives this test a private server. Other scans must still reject bare blobs.
 # Skipping only the Puffin container verification permits the valid DV blob to be read.
 statement ok
-SET iceberg_unsafe_skip_puffin_verification = true;
+SET GLOBAL iceberg_unsafe_skip_puffin_verification = true;
 
 query
 SELECT id, source
@@ -34,4 +35,4 @@ ORDER BY id;
 3	legacy
 
 statement ok
-RESET iceberg_unsafe_skip_puffin_verification;
+RESET GLOBAL iceberg_unsafe_skip_puffin_verification;

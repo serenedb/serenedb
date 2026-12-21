@@ -5,12 +5,13 @@ control substitution on
 
 # description: Missing or NULL manifest contains_nan must not prune NaN partitions
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
 # sdb_logs can read the in-memory log. SereneDB sends logs to stdout by default.
 statement ok
-CALL enable_logging('Iceberg', storage = 'memory');
+CALL enable_logging('Iceberg', storage='memory');
 
 foreach type FLOAT DOUBLE
 

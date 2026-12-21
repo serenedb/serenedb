@@ -1,3 +1,6 @@
+show-column-names false
+control comparemode duckdb
+
 control substitution on
 
 statement ok
@@ -45,14 +48,12 @@ select * from my_datalake.default_${__DATABASE__}.test_identity_and_year order b
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_identity_and_year;
 ----
-count
 40
 
 # Filter on identity partition column
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_identity_and_year where category = 'even';
 ----
-count
 20
 
 query nosort local_result
@@ -72,5 +73,4 @@ select * from my_datalake.default_${__DATABASE__}.test_identity_and_year where c
 query
 select count(*) from sdb_logs() where type ilike '%iceberg%' and message like '%skipped%data_file%';
 ----
-count
 3

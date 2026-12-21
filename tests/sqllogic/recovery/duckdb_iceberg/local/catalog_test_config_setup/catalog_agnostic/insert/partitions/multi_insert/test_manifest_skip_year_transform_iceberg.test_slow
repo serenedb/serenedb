@@ -1,3 +1,6 @@
+show-column-names false
+control comparemode duckdb
+
 control substitution on
 
 statement ok
@@ -48,14 +51,12 @@ query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip_year
 where ts >= '2020-01-01'::TIMESTAMP and ts < '2021-01-01'::TIMESTAMP;
 ----
-count
 50
 
 # 2 manifest files should be skipped (2018 and 2022)
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 2
 
 statement ok
@@ -66,13 +67,11 @@ query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip_year
 where ts >= '2022-01-01'::TIMESTAMP;
 ----
-count
 50
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 2
 
 statement ok
@@ -83,11 +82,9 @@ query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip_year
 where ts < '2019-01-01'::TIMESTAMP;
 ----
-count
 50
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 2

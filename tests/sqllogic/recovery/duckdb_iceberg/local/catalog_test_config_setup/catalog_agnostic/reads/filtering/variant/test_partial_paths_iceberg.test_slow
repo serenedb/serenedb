@@ -26,11 +26,11 @@ select
 from range(100);
 
 # filter on column with no stats works
-# SereneDB sends VARIANT objects as JSON, including field names and nested values.
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-select variant_col_2 from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_2.a.c.d.e::VARCHAR = '10';
+select variant_col_2::VARCHAR from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_2.a.c.d.e::VARCHAR = '10';
 ----
-{"a":{"c":{"d":{"e":10}}}}
+{'a': {'c': {'d': {'e': 10}}}}
 
 statement ok
 DROP TABLE my_datalake.default_${__DATABASE__}.variant_partial_tbl;

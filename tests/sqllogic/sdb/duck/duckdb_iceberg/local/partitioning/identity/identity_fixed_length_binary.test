@@ -11,9 +11,9 @@ SELECT snapshot_id FROM iceberg_snapshots('${TEST_RESOURCES}/duckdb_iceberg/data
 8035702046957338196
 
 # The wire protocol renders the bytes of 'fixed value' and 'hello world' as hexadecimal bytea.
-query
+query rowsort
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_fixed_length_binary/default.db/partition_fixed_length_binary',
-    version = '00001-b4b3d6d2-cac2-4480-952e-0e4b3b88b5d7', allow_moved_paths = true) order by all;
+    version = '00001-b4b3d6d2-cac2-4480-952e-0e4b3b88b5d7', allow_moved_paths = true);
 ----
 \\x66697865642076616c7565	67890	purchase
 \\x68656c6c6f20776f726c64	12345	click

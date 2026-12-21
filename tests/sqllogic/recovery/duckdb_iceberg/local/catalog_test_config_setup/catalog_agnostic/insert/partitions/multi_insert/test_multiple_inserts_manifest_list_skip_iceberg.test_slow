@@ -1,3 +1,6 @@
+show-column-names false
+control comparemode duckdb
+
 control substitution on
 
 statement ok
@@ -53,7 +56,6 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip where partition_key = 1;
 ----
-count
 100
 
 # Check that manifest files were skipped
@@ -61,7 +63,6 @@ count
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 3
 
 statement ok
@@ -71,23 +72,20 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip where partition_key = 2;
 ----
-count
 100
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 3
 
 statement ok
 CALL truncate_sdb_logs();
 
-# Check the original OR filter and the equivalent IN list. Iceberg can prune manifests for IN.
+# Query partition_key IN (1, 2) - should skip 2 manifest files
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip where partition_key = 1 or partition_key = 2;
 ----
-count
 200
 
 statement ok
@@ -96,13 +94,11 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip where partition_key IN (1, 2);
 ----
-count
 200
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 2
 
 statement ok
@@ -112,13 +108,11 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip where partition_key > 3;
 ----
-count
 100
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 3
 
 statement ok
@@ -128,11 +122,9 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_manifest_skip;
 ----
-count
 400
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 0

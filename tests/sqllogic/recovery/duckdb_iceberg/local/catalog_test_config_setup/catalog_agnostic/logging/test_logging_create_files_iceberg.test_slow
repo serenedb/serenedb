@@ -1,3 +1,6 @@
+show-column-names false
+control comparemode duckdb
+
 control substitution on
 
 statement ok
@@ -53,7 +56,6 @@ as select range a from range(10000);
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
-count
 1
 
 statement ok
@@ -61,14 +63,13 @@ call truncate_sdb_logs();
 
 # write multiple files in one insert
 statement ok
-create table my_datalake.default_${__DATABASE__}.test_logging_create_table_large WITH
-	('write.target-file-size-bytes'='1000000', 'write.parquet.compression-codec'='zstd')
+create table my_datalake.default_${__DATABASE__}.test_logging_create_table_large WITH 
+	('write.target-file-size-bytes'='1000000', 'write.parquet.compression-codec'='zstd') 
 as select range a from range(10000000);
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
-count
 11
 
 statement ok
@@ -79,12 +80,11 @@ drop table if exists my_datalake.default_${__DATABASE__}.test_logging_create_tab
 
 # write multiple files in one insert
 statement ok
-create table my_datalake.default_${__DATABASE__}.test_logging_create_table_large WITH
-	('write.target-file-size-bytes'='1000000', 'write.parquet.compression-codec'='zstd')
+create table my_datalake.default_${__DATABASE__}.test_logging_create_table_large WITH 
+	('write.target-file-size-bytes'='1000000', 'write.parquet.compression-codec'='zstd') 
 as select range a from range(100000000);
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
-count
 101

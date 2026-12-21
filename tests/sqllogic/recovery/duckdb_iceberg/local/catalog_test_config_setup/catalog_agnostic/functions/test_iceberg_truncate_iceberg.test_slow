@@ -170,7 +170,7 @@ SELECT iceberg_truncate(1, 'e' || chr(769));
 ----
 e
 
-# PostgreSQL bytea text uses a single hex prefix for the first L bytes.
+# ---- BLOB: first L bytes ----
 
 query
 SELECT iceberg_truncate(2, from_hex('01020304')::BLOB);

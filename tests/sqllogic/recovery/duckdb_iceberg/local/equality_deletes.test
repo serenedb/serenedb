@@ -69,6 +69,7 @@ SELECT name,bir FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persist
 d	2025-01-04
 e	2025-01-05
 
+# contain metadata
 # The resource root has variable length. Check the same directory in filename relative to data/persistent.
 query
 SELECT regexp_extract(filename, 'data/persistent/([^/]+)/', 1), name FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/equality_deletes/warehouse/mydb/mytable', allow_moved_paths = true) order by all;

@@ -20,7 +20,7 @@ SET iceberg_equality_delete_fast_filter = ${fast_filter};
 
 # sdb_logs can read the in-memory log. SereneDB sends logs to stdout by default.
 statement ok
-CALL enable_logging('Iceberg', storage = 'memory');
+CALL enable_logging('Iceberg', storage='memory');
 
 statement ok
 CALL truncate_sdb_logs();

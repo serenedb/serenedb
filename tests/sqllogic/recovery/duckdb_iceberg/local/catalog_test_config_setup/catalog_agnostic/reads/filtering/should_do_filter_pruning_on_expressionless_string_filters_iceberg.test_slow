@@ -125,7 +125,11 @@ item_id <= '20000000-0000-0000-0000-000000000002' order by all;
 10000000-0000-0000-0000-000000000001
 20000000-0000-0000-0000-000000000002
 
-# The second lower bound is a prefix of the constant, so only the last two files can be pruned.
+# Same as <: truncated lower_bound of file -2- is a prefix of the constant, can't be pruned.
+# Verify that the files with these bounds are skipped:
+# - 10000000-0000-00
+# - 30000000-0000-00
+# - 40000000-0000-00
 query
 WITH skipped AS (
     SELECT message FROM sdb_logs()

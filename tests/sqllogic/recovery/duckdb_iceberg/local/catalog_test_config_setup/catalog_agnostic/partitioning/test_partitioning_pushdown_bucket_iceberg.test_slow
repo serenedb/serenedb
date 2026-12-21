@@ -1,3 +1,6 @@
+show-column-names false
+control comparemode duckdb
+
 control substitution on
 
 statement ok
@@ -277,7 +280,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer;
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 4
 
 statement ok
@@ -288,13 +290,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value = 10;
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -304,13 +304,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value = 90;
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -321,23 +319,20 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value IN (10, 40);
 ----
-count
 4
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 2
 
 statement ok
 call truncate_sdb_logs();
 
 # Verify row contents for value=10
-query
-select id, value, name from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value = 10 order by id;
+query rowsort
+select id, value, name from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value = 10;
 ----
-id	value	name
 1	10	row_1
 11	10	row_11
 
@@ -360,7 +355,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_bigint;
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 6
 
 statement ok
@@ -370,13 +364,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_bigint where value = 1000000000000;
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -386,13 +378,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_bigint where value = 9000000000000;
 ----
-count
 1
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -412,7 +402,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_string;
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 3
 
 statement ok
@@ -422,13 +411,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_string where category = 'clothing';
 ----
-count
 4
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -438,13 +425,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_string where category = 'electronics';
 ----
-count
 4
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -467,7 +452,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_date;
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 4
 
 statement ok
@@ -477,13 +461,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_date where event_date = DATE '2023-01-01';
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -493,13 +475,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_date where event_date = DATE '2023-05-05';
 ----
-count
 1
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -519,7 +499,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_decimal;
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 5
 
 statement ok
@@ -529,13 +508,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_decimal where amount = 10.00;
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -545,13 +522,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_decimal where amount = 90.00;
 ----
-count
 1
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -571,7 +546,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_binary;
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 4
 
 statement ok
@@ -581,13 +555,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_binary where data = from_hex('05')::BLOB;
 ----
-count
 1
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -597,13 +569,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_binary where data = from_hex('01')::BLOB;
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -623,7 +593,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_timestamp;
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 5
 
 statement ok
@@ -633,13 +602,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_timestamp where ts_val = TIMESTAMP '2023-03-01 00:00:00';
 ----
-count
 1
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -649,13 +616,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_timestamp where ts_val = TIMESTAMP '2023-01-01 00:00:00';
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -671,13 +636,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_integer where value IN (10, 20, 40, 90);
 ----
-count
 8
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 3
 
 statement ok
@@ -700,7 +663,6 @@ select * from my_datalake.default_${__DATABASE__}.bucket_partitioned_sparse_inte
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 2
 
 statement ok
@@ -710,13 +672,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_sparse_integer where value = 1;
 ----
-count
 2
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -726,13 +686,11 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_sparse_integer where value = 2;
 ----
-count
 1
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 1
 
 statement ok
@@ -743,11 +701,9 @@ call truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.bucket_partitioned_sparse_integer where value IN (1, 42);
 ----
-count
 4
 
 query
 select count(distinct request.url) from sdb_logs_parsed('HTTP') where request.url like '%.parquet';
 ----
-count
 2

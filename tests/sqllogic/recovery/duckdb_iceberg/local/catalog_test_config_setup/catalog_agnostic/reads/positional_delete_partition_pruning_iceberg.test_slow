@@ -12,7 +12,7 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
 
-# A single-day scan must ignore positional delete files from all other days.
+# description: A single-partition scan materializes positional delete files that provably cannot apply (issue #341)
 
 statement ok
 create schema if not exists my_datalake.default_${__DATABASE__};
@@ -27,7 +27,8 @@ CREATE TABLE my_datalake.default_${__DATABASE__}.positional_delete_partition_pru
     id BIGINT, event VARCHAR, event_date DATE
 ) PARTITIONED BY (day(event_date)) WITH ('format-version' = 2);
 
-# Each daily insert creates one data file in its own partition.
+# One INSERT per day => one data file per day-partition (7 data files total), each landing in its own
+# .../event_date_day=YYYY-MM-DD/ directory.
 statement ok
 INSERT INTO my_datalake.default_${__DATABASE__}.positional_delete_partition_pruning SELECT range, 'e' || range::VARCHAR, DATE '2026-07-13' FROM range(0, 100);
 
@@ -93,7 +94,7 @@ statement ok
 CALL truncate_sdb_logs();
 
 # Scan a single day-partition. Only 2026-07-19's positional delete file can possibly affect this
-# result. The filter excludes the other six partitions.
+# result; the other 6 delete files reference data files in partitions that this filter excludes.
 query
 select count(*) from my_datalake.default_${__DATABASE__}.positional_delete_partition_pruning where event_date = DATE '2026-07-19';
 ----
@@ -101,7 +102,7 @@ select count(*) from my_datalake.default_${__DATABASE__}.positional_delete_parti
 
 # Every positional delete file that was opened and materialized during the single-day scan, together
 # with the data file it references. A v2 positional delete file records the full referenced data-file
-# path, which identifies the day by its offset from 1970-01-01.
+# path, which for a day-partitioned table contains .../event_date_day=YYYY-MM-DD/...
 statement ok
 CREATE TEMP TABLE single_day_reads AS
 SELECT DISTINCT
@@ -110,7 +111,7 @@ SELECT DISTINCT
 FROM sdb_logs
 WHERE type = 'Iceberg' AND message LIKE 'Iceberg Delete Scan, read ''positional_delete_file''%';
 
-# Only the selected day's positional delete file can affect the result.
+# All 7 positional delete files are read even though the query only touches one of the 7 partitions.
 query
 SELECT count(*) FROM single_day_reads;
 ----

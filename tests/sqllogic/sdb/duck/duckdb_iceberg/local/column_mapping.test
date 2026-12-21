@@ -3,14 +3,14 @@ control comparemode duckdb
 
 control substitution on
 
+# description: test combinations of create secret and attah
+
 # The manifest names a Parquet file outside its table. Give the relocated table both original paths.
 system ok
 ln -s "${TEST_RESOURCES}/duckdb_iceberg/data/persistent/column_mapping/warehouse/default.db/my_table/metadata" "$__TEST_DIR__/metadata"
 
 system ok
 ln -s "${TEST_RESOURCES}/duckdb_iceberg/data" "$__TEST_DIR__/data"
-
-# Iceberg must map the nested columns in a Parquet file written without field IDs.
 
 statement ok
 SET unsafe_enable_version_guessing = true;

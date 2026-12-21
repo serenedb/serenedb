@@ -37,11 +37,11 @@ from range(4096) t(i);
 statement ok
 call enable_logging('Iceberg', storage='memory');
 
-# SereneDB sends VARIANT objects as JSON, including field names and nested values.
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col.i = 1500;
+select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col.i = 1500;
 ----
-{"i":1500}
+{'i': 1500}
 
 statement ok
 select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col.i::VARCHAR = '1500';

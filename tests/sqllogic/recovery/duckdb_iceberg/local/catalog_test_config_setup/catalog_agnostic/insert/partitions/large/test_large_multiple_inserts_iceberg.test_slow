@@ -1,3 +1,6 @@
+show-column-names false
+control comparemode duckdb
+
 control substitution on
 
 statement ok
@@ -58,7 +61,6 @@ insert into my_datalake.default_${__DATABASE__}.test_large_multi_insert select 9
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_large_multi_insert;
 ----
-count
 10000
 
 # Now test manifest file skipping with logging
@@ -73,13 +75,11 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_large_multi_insert where bucket = 0;
 ----
-count
 1000
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 9
 
 statement ok
@@ -89,13 +89,11 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_large_multi_insert where bucket = 5;
 ----
-count
 1000
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 9
 
 statement ok
@@ -105,13 +103,11 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_large_multi_insert where bucket >= 8;
 ----
-count
 2000
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 8
 
 statement ok
@@ -121,11 +117,9 @@ CALL truncate_sdb_logs();
 query
 select count(*) from my_datalake.default_${__DATABASE__}.test_large_multi_insert;
 ----
-count
 10000
 
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%manifest_file%';
 ----
-count
 0

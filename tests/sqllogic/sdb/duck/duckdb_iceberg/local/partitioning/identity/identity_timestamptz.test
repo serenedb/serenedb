@@ -16,9 +16,9 @@ SELECT snapshot_id FROM iceberg_snapshots('${TEST_RESOURCES}/duckdb_iceberg/data
 ----
 1930660809162697972
 
-query
+query rowsort
 select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/partition_timestamptz/default.db/partition_timestamptz',
-    version = '00001-ffeadb58-2a9e-46ba-8b4f-f363f05de68c', allow_moved_paths = true) order by all;
+    version = '00001-ffeadb58-2a9e-46ba-8b4f-f363f05de68c', allow_moved_paths = true);
 ----
 2023-05-15 16:30:45+02	12345	click
 2023-08-22 11:15:20+02	67890	purchase

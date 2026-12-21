@@ -4,6 +4,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
+#include <algorithm>
 
 namespace duckdb {
 
@@ -25,7 +26,16 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(LogicalOperator &op, s
 	auto &probe_arg = expr.GetChildren()[1];
 
 	Value list_val;
-	if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), *list_arg, list_val)) {
+	if (list_arg->GetExpressionClass() == ExpressionClass::BOUND_CONSTANT &&
+	    list_arg->GetReturnType().id() == LogicalTypeId::LIST &&
+	    !ListType::GetChildType(list_arg->GetReturnType()).IsNested() &&
+	    list_arg->Cast<BoundConstantExpression>().GetValue().type() == list_arg->GetReturnType()) {
+		list_val = list_arg->Cast<BoundConstantExpression>().GetValue();
+		if (!list_val.IsNull() && ListValue::GetChildren(list_val).size() + 1 >
+		                              ExpressionExecutor::MAX_FOLDED_VALUE_SIZE / sizeof(Value)) {
+			return nullptr;
+		}
+	} else if (!ExpressionExecutor::TryEvaluateFoldable(GetContext(), *list_arg, list_val)) {
 		return nullptr;
 	}
 
@@ -40,17 +50,8 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(LogicalOperator &op, s
 		return nullptr;
 	}
 
-	// Collect non-NULL elements from the list.
-	const auto &child_type = ListType::GetChildType(list_val.type());
-	std::vector<Value> non_null_elements;
-	for (const auto &elem : ListValue::GetChildren(list_val)) {
-		if (!elem.IsNull()) {
-			non_null_elements.emplace_back(elem.DefaultCastAs(child_type));
-		}
-	}
-
-	// No non-NULL elements: never contains any value.
-	if (non_null_elements.empty()) {
+	const auto &elements = ListValue::GetChildren(list_val);
+	if (std::ranges::all_of(elements, &Value::IsNull)) {
 		changes_made = true;
 		return ExpressionRewriter::ConstantOrNull(GetContext(), probe_arg->Copy(), Value::BOOLEAN(false));
 	}
@@ -61,9 +62,15 @@ std::unique_ptr<Expression> ContainsToInClauseRule::Apply(LogicalOperator &op, s
 	}
 
 	auto in_expr = std::make_unique<BoundOperatorExpression>(ExpressionType::COMPARE_IN, LogicalType::BOOLEAN);
-	in_expr->GetChildrenMutable().push_back(probe_arg->Copy());
-	for (auto &v : non_null_elements) {
-		in_expr->GetChildrenMutable().push_back(std::make_unique<BoundConstantExpression>(std::move(v)));
+	auto &children = in_expr->GetChildrenMutable();
+	children.reserve(elements.size() + 1);
+	children.push_back(probe_arg->Copy());
+	const auto &child_type = ListType::GetChildType(list_val.type());
+	for (const auto &elem : elements) {
+		if (!elem.IsNull()) {
+			children.push_back(std::make_unique<BoundConstantExpression>(
+			    elem.type() == child_type ? elem : elem.DefaultCastAs(child_type)));
+		}
 	}
 	changes_made = true;
 	return std::move(in_expr);

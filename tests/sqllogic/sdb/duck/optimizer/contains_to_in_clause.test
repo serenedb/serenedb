@@ -92,3 +92,26 @@ query
 EXPLAIN SELECT * FROM t WHERE list_contains([1, NULL, 2], a)
 ----
 physical_plan	<!REGEX>:.*EMPTY_RESULT.*
+
+statement ok
+PREPARE contains_ids AS
+SELECT list_contains($1::VARCHAR[], id)
+FROM (VALUES ('a'), ('long string outside inline storage'), (NULL)) ids(id)
+ORDER BY id NULLS LAST;
+
+query
+EXECUTE contains_ids([NULL, 'long string outside inline storage', 'long string outside inline storage']);
+----
+f
+t
+NULL
+
+query
+EXECUTE contains_ids([NULL]);
+----
+f
+f
+NULL
+
+statement ok
+DEALLOCATE contains_ids;

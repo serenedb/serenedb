@@ -13,8 +13,8 @@
 #include "iresearch/shell/shell_renderer.hpp"
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
-#include "iresearch/shell/linenoise/shortcuts.hpp"
+#include "linenoise/linenoise.h"
+#include "linenoise/shortcuts.hpp"
 #endif
 
 namespace duckdb_shell {

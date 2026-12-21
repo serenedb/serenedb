@@ -320,31 +320,16 @@ struct MatcherFirstSet {
 		auto word = literal_id / 64;
 		return word < literals.size() && (literals[word] >> (literal_id % 64)) & 1;
 	}
-	bool MergeChanged(const MatcherFirstSet &other) {
-		bool changed = false;
-		if (other.any_token && !any_token) {
-			any_token = true;
-			changed = true;
-		}
-		if ((token_classes | other.token_classes) != token_classes) {
-			token_classes |= other.token_classes;
-			changed = true;
-		}
-		if ((word_categories | other.word_categories) != word_categories) {
-			word_categories |= other.word_categories;
-			changed = true;
-		}
+	void Merge(const MatcherFirstSet &other) {
+		any_token |= other.any_token;
+		token_classes |= other.token_classes;
+		word_categories |= other.word_categories;
 		if (other.literals.size() > literals.size()) {
 			literals.resize(other.literals.size(), 0);
 		}
 		for (idx_t i = 0; i < other.literals.size(); i++) {
-			auto merged = literals[i] | other.literals[i];
-			if (merged != literals[i]) {
-				literals[i] = merged;
-				changed = true;
-			}
+			literals[i] |= other.literals[i];
 		}
-		return changed;
 	}
 };
 
@@ -543,7 +528,9 @@ public:
 	}
 
 private:
-	void ComputeAfterWordSets(const std::vector<idx_t> &parent_begin, const std::vector<idx_t> &parents);
+	void ComputeFirstSet(Matcher &matcher, std::vector<bool> &visited,
+	                     std::vector<std::reference_wrapper<Matcher>> &children_first);
+	static void ComputeAfterWordSet(Matcher &matcher);
 	static optional_ptr<ListMatcher> NestedChainLevel(Matcher &core, ChainEdgeSet &other_alternatives);
 	optional_ptr<const ChainEdges> ComputeChainEdges(ListMatcher &list, const GrammarLiteralTable &table);
 

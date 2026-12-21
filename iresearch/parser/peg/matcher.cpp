@@ -75,140 +75,134 @@ void MatcherAllocator::SetPackratMemoized(Matcher &matcher) {
 	}
 }
 
-void MatcherAllocator::ComputeFirstSets(const GrammarLiteralTable &table) {
-	std::vector<std::reference_wrapper<Matcher>> composites;
-	for (auto &entry : matchers) {
-		auto &matcher = *entry;
-		auto &first_set = matcher.first_set;
-		first_set = MatcherFirstSet {false, false, {}};
-		switch (matcher.Type()) {
-		case MatcherType::KEYWORD: {
-			auto literal_id = matcher.Cast<KeywordMatcher>().GetLiteralId();
-			if (literal_id.IsValid()) {
-				first_set.AddLiteral(literal_id.GetIndex());
-			} else {
-				first_set.any_token = true;
-			}
-			break;
+void MatcherAllocator::ComputeFirstSet(Matcher &matcher, std::vector<bool> &visited,
+                                       std::vector<std::reference_wrapper<Matcher>> &children_first) {
+	if (visited[matcher.allocation_index]) {
+		return;
+	}
+	visited[matcher.allocation_index] = true;
+	MatcherFirstSet first_set {false, false};
+	auto add_child = [&](Matcher &child) {
+		ComputeFirstSet(child, visited, children_first);
+		first_set.Merge(child.first_set);
+		return child.first_set.nullable;
+	};
+	switch (matcher.Type()) {
+	case MatcherType::KEYWORD: {
+		auto literal_id = matcher.Cast<KeywordMatcher>().GetLiteralId();
+		if (literal_id.IsValid()) {
+			first_set.AddLiteral(literal_id.GetIndex());
+		} else {
+			first_set.any_token = true;
 		}
-		case MatcherType::LIST:
-		case MatcherType::CHOICE:
-		case MatcherType::OPTIONAL:
-		case MatcherType::REPEAT:
-			composites.push_back(matcher);
-			break;
-		default: {
-			auto token_classes =
-			    matcher.IsAtomic() ? static_cast<const AtomicMatcher &>(matcher).FirstTokenClasses() : uint8_t(0);
-			if (token_classes) {
-				first_set.token_classes = token_classes;
-				first_set.word_categories = static_cast<const AtomicMatcher &>(matcher).FirstWordCategories();
+		break;
+	}
+	case MatcherType::LIST:
+		first_set.nullable = true;
+		for (auto &child : matcher.Cast<ListMatcher>().matchers) {
+			if (!add_child(child)) {
+				first_set.nullable = false;
 				break;
 			}
+		}
+		break;
+	case MatcherType::CHOICE:
+		for (auto &child : matcher.Cast<ChoiceMatcher>().matchers) {
+			first_set.nullable |= add_child(child);
+		}
+		break;
+	case MatcherType::OPTIONAL:
+		add_child(matcher.Cast<OptionalMatcher>().GetChildMatcher());
+		first_set.nullable = true;
+		break;
+	case MatcherType::REPEAT:
+		first_set.nullable = add_child(matcher.Cast<RepeatMatcher>().GetChildMatcher());
+		break;
+	default: {
+		auto token_classes =
+		    matcher.IsAtomic() ? static_cast<const AtomicMatcher &>(matcher).FirstTokenClasses() : uint8_t(0);
+		if (token_classes) {
+			first_set.token_classes = token_classes;
+			first_set.word_categories = static_cast<const AtomicMatcher &>(matcher).FirstWordCategories();
+		} else {
 			first_set.nullable = true;
 			first_set.any_token = true;
-			break;
 		}
-		}
+		break;
 	}
-	auto for_each_child = [](const Matcher &matcher, auto &&func) {
-		switch (matcher.Type()) {
-		case MatcherType::LIST:
-			for (auto &child : matcher.Cast<ListMatcher>().matchers) {
-				func(child.get());
+	}
+	matcher.first_set = std::move(first_set);
+	children_first.push_back(matcher);
+}
+
+void MatcherAllocator::ComputeAfterWordSet(Matcher &matcher) {
+	auto &after_word_set = matcher.after_word_set;
+	after_word_set = MatcherFirstSet {false, false};
+	if (!matcher.first_set.any_token && !(matcher.first_set.token_classes & MatcherTokenClass::WORD)) {
+		return;
+	}
+	auto &can_end = matcher.can_end_after_word;
+	switch (matcher.Type()) {
+	case MatcherType::LIST: {
+		bool prefix_nullable = true;
+		bool prefix_one_word = false;
+		for (auto &entry : matcher.Cast<ListMatcher>().matchers) {
+			auto &child = entry.get();
+			if (prefix_nullable) {
+				after_word_set.Merge(child.after_word_set);
 			}
-			break;
-		case MatcherType::CHOICE:
-			for (auto &child : matcher.Cast<ChoiceMatcher>().matchers) {
-				func(child.get());
+			if (prefix_one_word) {
+				after_word_set.Merge(child.first_set);
 			}
-			break;
-		case MatcherType::OPTIONAL:
-			func(matcher.Cast<OptionalMatcher>().GetChildMatcher());
-			break;
-		default:
-			func(matcher.Cast<RepeatMatcher>().GetChildMatcher());
-			break;
-		}
-	};
-	std::vector<idx_t> parent_begin(matchers.size() + 1, 0);
-	for (auto &composite : composites) {
-		for_each_child(composite.get(), [&](const Matcher &child) { parent_begin[child.allocation_index + 1]++; });
-	}
-	for (idx_t i = 0; i < matchers.size(); i++) {
-		parent_begin[i + 1] += parent_begin[i];
-	}
-	std::vector<idx_t> parents(parent_begin.back());
-	std::vector<idx_t> parent_end(parent_begin.begin(), parent_begin.end() - 1);
-	for (auto &composite : composites) {
-		auto parent = composite.get().allocation_index;
-		for_each_child(composite.get(),
-		               [&](const Matcher &child) { parents[parent_end[child.allocation_index]++] = parent; });
-	}
-	auto update = [](Matcher &matcher) {
-		auto &first_set = matcher.first_set;
-		bool changed = false;
-		bool nullable;
-		switch (matcher.Type()) {
-		case MatcherType::LIST:
-			nullable = true;
-			for (auto &child : matcher.Cast<ListMatcher>().matchers) {
-				auto &child_set = child.get().first_set;
-				changed |= first_set.MergeChanged(child_set);
-				if (!child_set.nullable) {
-					nullable = false;
-					break;
-				}
-			}
-			break;
-		case MatcherType::CHOICE:
-			nullable = false;
-			for (auto &child : matcher.Cast<ChoiceMatcher>().matchers) {
-				auto &child_set = child.get().first_set;
-				changed |= first_set.MergeChanged(child_set);
-				nullable = nullable || child_set.nullable;
-			}
-			break;
-		case MatcherType::OPTIONAL:
-			changed |= first_set.MergeChanged(matcher.Cast<OptionalMatcher>().GetChildMatcher().first_set);
-			nullable = true;
-			break;
-		default: {
-			auto &child_set = matcher.Cast<RepeatMatcher>().GetChildMatcher().first_set;
-			changed |= first_set.MergeChanged(child_set);
-			nullable = child_set.nullable;
-			break;
-		}
-		}
-		if (nullable && !first_set.nullable) {
-			first_set.nullable = true;
-			changed = true;
-		}
-		return changed;
-	};
-	std::vector<idx_t> worklist;
-	worklist.reserve(composites.size());
-	std::vector<bool> queued(matchers.size(), false);
-	for (auto &composite : composites) {
-		worklist.push_back(composite.get().allocation_index);
-		queued[composite.get().allocation_index] = true;
-	}
-	while (!worklist.empty()) {
-		auto index = worklist.back();
-		worklist.pop_back();
-		queued[index] = false;
-		if (!update(*matchers[index])) {
-			continue;
-		}
-		for (idx_t i = parent_begin[index]; i < parent_begin[index + 1]; i++) {
-			auto parent = parents[i];
-			if (!queued[parent]) {
-				queued[parent] = true;
-				worklist.push_back(parent);
+			prefix_one_word =
+			    (prefix_nullable && child.can_end_after_word) || (prefix_one_word && child.first_set.nullable);
+			prefix_nullable = prefix_nullable && child.first_set.nullable;
+			if (!prefix_nullable && !prefix_one_word) {
+				break;
 			}
 		}
+		can_end = prefix_one_word;
+		break;
 	}
-	ComputeAfterWordSets(parent_begin, parents);
+	case MatcherType::CHOICE:
+		for (auto &entry : matcher.Cast<ChoiceMatcher>().matchers) {
+			auto &child = entry.get();
+			after_word_set.Merge(child.after_word_set);
+			can_end |= child.can_end_after_word;
+		}
+		break;
+	case MatcherType::OPTIONAL: {
+		auto &child = matcher.Cast<OptionalMatcher>().GetChildMatcher();
+		after_word_set.Merge(child.after_word_set);
+		can_end = child.can_end_after_word;
+		break;
+	}
+	case MatcherType::REPEAT: {
+		auto &child = matcher.Cast<RepeatMatcher>().GetChildMatcher();
+		after_word_set.Merge(child.after_word_set);
+		if (child.can_end_after_word) {
+			after_word_set.Merge(child.first_set);
+		}
+		can_end = child.can_end_after_word;
+		break;
+	}
+	default:
+		after_word_set.any_token = matcher.first_set.any_token;
+		can_end = true;
+		break;
+	}
+}
+
+void MatcherAllocator::ComputeFirstSets(const GrammarLiteralTable &table) {
+	std::vector<bool> visited(matchers.size(), false);
+	std::vector<std::reference_wrapper<Matcher>> children_first;
+	children_first.reserve(matchers.size());
+	for (auto &matcher : matchers) {
+		ComputeFirstSet(*matcher, visited, children_first);
+	}
+	for (auto &matcher : children_first) {
+		ComputeAfterWordSet(matcher);
+	}
 	for (auto &entry : matchers) {
 		auto &matcher = *entry;
 		if (matcher.first_set.nullable || matcher.first_set.any_token) {
@@ -277,7 +271,7 @@ optional_ptr<ListMatcher> MatcherAllocator::NestedChainLevel(Matcher &core, Chai
 	for (auto &entry : alternatives) {
 		if (&entry.get() != nested.get()) {
 			other_alternatives.empty = false;
-			other_alternatives.first.MergeChanged(entry.get().first_set);
+			other_alternatives.first.Merge(entry.get().first_set);
 		}
 	}
 	return nested;
@@ -305,7 +299,7 @@ optional_ptr<const ChainEdges> MatcherAllocator::ComputeChainEdges(ListMatcher &
 				edge_set.first.any_token = true;
 				continue;
 			}
-			edge_set.first.MergeChanged(edge.first_set);
+			edge_set.first.Merge(edge.first_set);
 			if (edge.first_set.token_classes & MatcherTokenClass::WORD) {
 				edge_set.words_check_follow = edge_set.words_check_follow && edge.checks_after_word;
 			}
@@ -314,7 +308,7 @@ optional_ptr<const ChainEdges> MatcherAllocator::ComputeChainEdges(ListMatcher &
 	};
 	auto merge_edges = [](ChainEdgeSet &edge_set, const ChainEdgeSet &nested_set) {
 		edge_set.empty = edge_set.empty && nested_set.empty;
-		edge_set.first.MergeChanged(nested_set.first);
+		edge_set.first.Merge(nested_set.first);
 		edge_set.words_check_follow = edge_set.words_check_follow && nested_set.words_check_follow;
 	};
 	auto nested_edges = ComputeChainEdges(*nested, table);
@@ -355,111 +349,6 @@ bool Matcher::CanFollowWord(MatchState &state) const {
 	}
 	state.context.max_token_index = std::max(state.context.max_token_index, next);
 	return false;
-}
-
-void MatcherAllocator::ComputeAfterWordSets(const std::vector<idx_t> &parent_begin, const std::vector<idx_t> &parents) {
-	std::vector<idx_t> worklist;
-	std::vector<bool> tracked(matchers.size(), false);
-	std::vector<bool> queued(matchers.size(), false);
-	for (auto &entry : matchers) {
-		auto &matcher = *entry;
-		matcher.after_word_set = MatcherFirstSet {false, false, {}};
-		matcher.can_end_after_word = false;
-		if (!matcher.first_set.any_token && !(matcher.first_set.token_classes & MatcherTokenClass::WORD)) {
-			continue;
-		}
-		switch (matcher.Type()) {
-		case MatcherType::LIST:
-		case MatcherType::CHOICE:
-		case MatcherType::OPTIONAL:
-		case MatcherType::REPEAT:
-			worklist.push_back(matcher.allocation_index);
-			tracked[matcher.allocation_index] = true;
-			queued[matcher.allocation_index] = true;
-			break;
-		default: {
-			auto token_classes =
-			    matcher.IsAtomic() ? static_cast<const AtomicMatcher &>(matcher).FirstTokenClasses() : uint8_t(0);
-			if (!token_classes) {
-				matcher.after_word_set.any_token = true;
-				matcher.can_end_after_word = true;
-			} else {
-				matcher.can_end_after_word = token_classes & MatcherTokenClass::WORD;
-			}
-			break;
-		}
-		}
-	}
-	auto update = [](Matcher &matcher) {
-		auto &after_word_set = matcher.after_word_set;
-		bool changed = false;
-		bool can_end = false;
-		switch (matcher.Type()) {
-		case MatcherType::LIST: {
-			bool prefix_nullable = true;
-			bool prefix_one_word = false;
-			for (auto &child_entry : matcher.Cast<ListMatcher>().matchers) {
-				auto &child = child_entry.get();
-				if (prefix_nullable) {
-					changed |= after_word_set.MergeChanged(child.after_word_set);
-				}
-				if (prefix_one_word) {
-					changed |= after_word_set.MergeChanged(child.first_set);
-				}
-				auto one_word =
-				    (prefix_nullable && child.can_end_after_word) || (prefix_one_word && child.first_set.nullable);
-				prefix_nullable = prefix_nullable && child.first_set.nullable;
-				prefix_one_word = one_word;
-				if (!prefix_nullable && !prefix_one_word) {
-					break;
-				}
-			}
-			can_end = prefix_one_word;
-			break;
-		}
-		case MatcherType::CHOICE:
-			for (auto &child : matcher.Cast<ChoiceMatcher>().matchers) {
-				changed |= after_word_set.MergeChanged(child.get().after_word_set);
-				can_end = can_end || child.get().can_end_after_word;
-			}
-			break;
-		case MatcherType::OPTIONAL: {
-			auto &child = matcher.Cast<OptionalMatcher>().GetChildMatcher();
-			changed |= after_word_set.MergeChanged(child.after_word_set);
-			can_end = child.can_end_after_word;
-			break;
-		}
-		default: {
-			auto &child = matcher.Cast<RepeatMatcher>().GetChildMatcher();
-			changed |= after_word_set.MergeChanged(child.after_word_set);
-			if (child.can_end_after_word) {
-				changed |= after_word_set.MergeChanged(child.first_set);
-			}
-			can_end = child.can_end_after_word;
-			break;
-		}
-		}
-		if (can_end && !matcher.can_end_after_word) {
-			matcher.can_end_after_word = true;
-			changed = true;
-		}
-		return changed;
-	};
-	while (!worklist.empty()) {
-		auto index = worklist.back();
-		worklist.pop_back();
-		queued[index] = false;
-		if (!update(*matchers[index])) {
-			continue;
-		}
-		for (idx_t i = parent_begin[index]; i < parent_begin[index + 1]; i++) {
-			auto parent = parents[i];
-			if (tracked[parent] && !queued[parent]) {
-				queued[parent] = true;
-				worklist.push_back(parent);
-			}
-		}
-	}
 }
 
 data_ptr_t MatchProcessArena::AllocateInNewChunk(idx_t size) {

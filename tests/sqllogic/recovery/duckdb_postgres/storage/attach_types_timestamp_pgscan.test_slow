@@ -34,6 +34,7 @@ INSERT INTO timestamps VALUES (NULL);
 statement ok
 INSERT INTO timestamps VALUES (TIMESTAMP '1980-01-01 23:59:59.123456');
 
+# Use chronological order for all timestamp precisions and keep NULL last.
 query
 SELECT * FROM timestamps ORDER BY t NULLS LAST
 ----
@@ -43,6 +44,7 @@ t
 NULL
 
 # postgres timestamp limits
+# Both write protocols must reject the out-of-range timestamp at the PostgreSQL boundary.
 statement error timestamp out of range
 INSERT INTO timestamps VALUES (TIMESTAMP '4714-11-22 (BC) 23:59:59');
 
@@ -58,6 +60,7 @@ INSERT INTO timestamps VALUES (TIMESTAMP 'infinity');
 statement ok
 INSERT INTO timestamps VALUES (TIMESTAMP '-infinity');
 
+# Both read protocols must preserve the BC timestamp and return lowercase infinities after either write protocol.
 foreach read_protocol FALSE TRUE
 
 statement ok
@@ -81,6 +84,7 @@ statement ok
 SET pg_use_text_protocol = ${plain}
 
 # timestamptz
+# A PostgreSQL table also names a composite type. A distinct table name keeps TIMESTAMPTZ literals unambiguous.
 statement ok
 CREATE OR REPLACE TABLE timestamps_tz(t TIMESTAMPTZ);
 

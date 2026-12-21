@@ -30,6 +30,7 @@ statement ok
 INSERT INTO Buy values(30, 300);
 
 # insert using merge into with a CTE
+# MERGE reports affected rows in the command tag, including zero when every row matches.
 statement count 2
 WITH initial_stocks(item_id, balance) AS (VALUES (10, 2200), (20, 1900))
 MERGE INTO Stock USING initial_stocks ON FALSE
@@ -89,6 +90,7 @@ item_id	balance
 30	300
 
 # abort - row does not exist
+# The error names the failing MERGE clause. The attempted deletion of item 10 must roll back with it.
 statement error
 MERGE INTO Stock USING Sale ON Stock.item_id = Sale.item_id
 WHEN MATCHED AND Sale.volume >= balance THEN DELETE

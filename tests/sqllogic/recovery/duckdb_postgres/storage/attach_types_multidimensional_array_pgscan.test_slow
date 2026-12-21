@@ -34,12 +34,14 @@ statement ok
 INSERT INTO two_dimensional_array VALUES ([[NULL], [42]]);
 
 # postgres requires multi-dimensional arrays to have matching dimensions
+# The binary array encoder rejects ragged rows before PostgreSQL can check their dimensions.
 statement error
 INSERT INTO two_dimensional_array VALUES ([[1, 2, 3], [4, 5]]);
 ----
 db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length
 
 
+# The wire format nests braces directly. Order by value or outer length to compare shapes across cache reloads.
 query
 SELECT * FROM two_dimensional_array ORDER BY i NULLS FIRST
 ----

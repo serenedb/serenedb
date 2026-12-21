@@ -39,6 +39,7 @@ SELECT COUNT(*) FROM s.tbl
 count
 400000
 
+# CREATE TABLE AS reports its row count in the command tag. Check the named aggregates on both tables too.
 statement count 400000
 CREATE TABLE duck_tbl AS FROM s.tbl
 

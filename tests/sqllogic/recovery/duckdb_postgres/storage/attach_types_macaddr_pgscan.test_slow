@@ -32,6 +32,7 @@ INSERT INTO pg_macaddr VALUES ('08:00:2b:01:02:03')
 statement ok
 INSERT INTO pg_macaddr VALUES (NULL)
 
+# Put the NULL row last on both protocols so the named MAC address column compares in the same order.
 query
 SELECT * FROM pg_macaddr ORDER BY macaddr_col NULLS LAST
 ----
@@ -48,6 +49,7 @@ RESET pg_use_text_protocol
 statement ok
 DELETE FROM pg_complex_types_mix
 
+# from_hex preserves both bytes under PostgreSQL bytea rules. The result escapes the embedded tab to keep five columns.
 statement ok
 INSERT INTO pg_complex_types_mix VALUES (0, ['08:00:2b:01:02:03'], 'hello	world', ['string', 'list', NULL], from_hex('00ff'))
 

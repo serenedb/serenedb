@@ -22,6 +22,7 @@ SET pg_use_text_protocol = ${plain}
 statement ok
 CREATE OR REPLACE TABLE s.blobs(b BLOB);
 
+# PostgreSQL bytea takes one hex prefix for a whole value and octal escapes for NULs embedded in text.
 statement ok
 INSERT INTO s.blobs VALUES ('\x000000');
 
@@ -31,6 +32,7 @@ INSERT INTO s.blobs VALUES (NULL);
 statement ok
 INSERT INTO s.blobs VALUES ('thisisalongstring\000\000withnullbytes');
 
+# Order by raw bytes and check the full hex output so embedded NULs cannot truncate the value.
 query
 SELECT * FROM s.blobs ORDER BY b NULLS FIRST
 ----

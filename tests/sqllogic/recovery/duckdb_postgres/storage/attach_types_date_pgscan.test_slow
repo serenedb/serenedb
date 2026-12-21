@@ -43,6 +43,7 @@ d
 NULL
 
 # postgres date limits
+# The same lower bound fails in binary COPY and in text INSERT. Each reports its own PostgreSQL context.
 onlyif plain=FALSE
 statement error
 INSERT INTO dates VALUES (DATE '4714-11-23 (BC)');
@@ -70,6 +71,7 @@ statement ok
 INSERT INTO dates VALUES (DATE '5874897-12-31');
 
 # duckdb date limits
+# This earlier date overflows the binary representation before COPY. Text INSERT reaches PostgreSQL.
 onlyif plain=FALSE
 statement error
 INSERT INTO dates VALUES (DATE '5877642-06-25 (BC)');
@@ -89,6 +91,7 @@ LINE 1: INSERT INTO "public"."dates"  VALUES ('5877642-06-25 (BC)')
 statement error date out of range
 INSERT INTO dates VALUES (DATE '5881580-07-10');
 
+# The wire format numbers 1 BC as year zero. Check both protocols in date order, including the earliest valid date.
 query
 SELECT * FROM dates ORDER BY d NULLS LAST
 ----
@@ -99,6 +102,7 @@ d
 5874897-12-31
 NULL
 
+# Cross the BC boundary in a nested value and in an UPDATE because both need PostgreSQL date input syntax.
 statement ok
 CREATE OR REPLACE TABLE date_arrays(d DATE, dates DATE[]);
 
@@ -142,6 +146,7 @@ DELETE FROM dates
 statement ok
 INSERT INTO dates VALUES ('infinity'), ('-infinity')
 
+# The wire format spells both infinities in lowercase. Sort by date so negative infinity comes first.
 query
 SELECT * FROM dates ORDER BY d NULLS LAST
 ----

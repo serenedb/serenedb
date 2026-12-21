@@ -44,6 +44,7 @@ INSERT INTO my_composite_tbl VALUES ({'id': 43, 'name': ')'});
 statement ok
 INSERT INTO my_composite_tbl VALUES (ROW(100, 'xxx'));
 
+# Order by numeric ID so the composite and its projected fields agree even for three-digit IDs.
 query
 SELECT * FROM my_composite_tbl ORDER BY c.id
 ----
@@ -61,6 +62,7 @@ id	name
 100	xxx
 
 # use an existing composite type
+# The scanner maps unconstrained NUMERIC to DECIMAL(38,10), including prices inside composites.
 query
 SELECT * FROM on_hand
 ----
@@ -92,6 +94,7 @@ name	supplier_id	price	count
 fuzzy dice	42	1.9900000000	1000
 
 # we cannot use an unnamed STRUCT as a table
+# The error must identify the unnamed type and explain how to declare a named one.
 statement error
 CREATE TABLE unsupported_tbl_def(
 	c STRUCT(id INT)
@@ -148,6 +151,7 @@ INSERT INTO my_composite_tbl VALUES (
 )
 ;
 
+# PostgreSQL composite and array text each add quoting. Child count breaks the tie between the two rows with ID 10.
 query
 SELECT * FROM my_composite_tbl ORDER BY c.id, length(c.children)
 ----

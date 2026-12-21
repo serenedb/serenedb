@@ -41,6 +41,7 @@ SET pg_statement_timeout_millis=0
 statement ok
 SET pg_idle_in_transaction_timeout_millis=0
 
+# Use memory storage so sdb_logs_parsed can see the timeout statements.
 statement ok
 CALL enable_logging('PostgresQueryLog', storage='memory')
 
@@ -50,6 +51,7 @@ SELECT COUNT(*) FROM s.large_connection_init
 count
 1000000
 
+# Repeated SETs alone could come from one connection. Check the pool too. True appears as t on the wire.
 query
 SELECT max_connections, total_connections > 1 AS parallel FROM postgres_configure_pool(catalog_name='s')
 ----

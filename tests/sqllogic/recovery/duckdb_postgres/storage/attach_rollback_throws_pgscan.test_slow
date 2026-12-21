@@ -26,6 +26,7 @@ catalog_name	total_connections
 s	1
 
 # kill Postgres backend of our connection, ROLLBACK is attempted and fails
+# The wire error includes the failing remote query and the libpq disconnect message.
 statement error
 CALL postgres_execute('s', 'SELECT pg_terminate_backend(pg_backend_pid())')
 ----
@@ -69,6 +70,7 @@ i
 statement ok
 SET pg_use_text_protocol=TRUE
 
+# Wait for backend exit so COMMIT cannot race the termination signal.
 statement ok
 CALL postgres_query('s1', 'SELECT pg_terminate_backend($1, 10000)', params=row(getvariable('target_pid')))
 
@@ -81,6 +83,7 @@ SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name
 catalog_name	total_connections
 s	1
 
+# A read-only transaction has no changes to lose. COMMIT can succeed but must discard the dead connection.
 statement ok
 COMMIT
 
@@ -90,6 +93,7 @@ SELECT catalog_name, total_connections FROM postgres_configure_pool(catalog_name
 catalog_name	total_connections
 s	0
 
+# With a pending write, COMMIT must report the disconnect and the row must disappear.
 statement ok
 CREATE TABLE pending_changes(i INTEGER)
 

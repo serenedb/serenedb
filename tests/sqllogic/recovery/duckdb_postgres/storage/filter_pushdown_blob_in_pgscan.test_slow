@@ -20,6 +20,7 @@ SET pg_experimental_filter_pushdown=true
 statement ok
 CREATE OR REPLACE TABLE s.blob_in(id INTEGER, b BLOB);
 
+# PostgreSQL bytea accepts a single hex prefix. Decode each pair with from_hex to keep the original two bytes.
 statement ok
 INSERT INTO s.blob_in VALUES (1, from_hex('0102')), (2, from_hex('0304')), (3, 'dpfkg'), (4, 'other'), (5, NULL);
 

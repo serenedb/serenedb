@@ -17,6 +17,7 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 statement ok
 USE s;
 
+# Each array has a distinct length. Use it to compare the same enum column before and after the rewrite.
 query
 SELECT * FROM pg_enumarraytypes ORDER BY length(enum_col) NULLS FIRST
 ----

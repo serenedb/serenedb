@@ -1,0 +1,2 @@
+size,base,trial,median,wins,low,high,cycles,instructions,base_n,base_p99_ms,base_docs_s,base_wall_ms,base_segments,base_wait_ms,base_cpu_ms,base_idle_min,base_idle_max,base_cycles,base_instructions,trial_n,trial_p99_ms,trial_docs_s,trial_wall_ms,trial_segments,trial_wait_ms,trial_cpu_ms,trial_idle_min,trial_idle_max,trial_cycles,trial_instructions
+random500,fields,hitbound,-1.52,2,-2.01,4.21,2.33,0.84,3072,3.362,335867.758,762.221,0.0,16.445,1371.346,98.66,100.0,21748.712,55203.262,3072,3.675,333610.706,767.368,0.0,29.32,1372.898,97.14,100.0,21855.429,55267.93

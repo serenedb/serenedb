@@ -15,7 +15,10 @@ builds = ['fields',tag]
 names = ['single', 'cycle','present','missing','partial','replace','conflict','groupgen',
          'feeder','g500','mix500','spaced','rotated','random500','mix16k','2.7m','19m',
          '96m','e256','tiny64k','tiny8m']
-if phase == 'enumnames':
+if phase == 'equalcheck':
+    names = ['random500', 'feeder', 'cycle', 'mix500', 'mix16k', 'tiny64k', 'g500']
+    builds = ['jsonmagic', 'twin', tag]
+elif phase == 'enumnames':
     names = ['present', 'missing', 'cycle', 'groupgen', 'replace', 'conflict', 'single', 'feeder']
     builds = ['rawkey', tag]
 elif phase == 'feedprofile':
@@ -38,6 +41,9 @@ elif phase == 'focus':
 elif phase == 'short':
     names = ['cycle','replace','missing']
     builds.insert(0,'worker')
+elif phase in ('idsa', 'idsb'):
+    builds.insert(0, 'worker')
+    names = ['mix500', 'random500']
 elif phase == 'matrix':
     builds.insert(0,'worker')
 else:
@@ -59,6 +65,9 @@ mapping = cases.bench.MAPPING
 small = {'mappings':{'properties':{'title':{'type':'keyword'},'year':{'type':'integer'}}}}
 orders = list(itertools.permutations(builds))
 rng = random.Random(3951 + (0 if phase == series else int(series[-1])))
+if phase in ('idsa', 'idsb'):
+    rng = random.Random(3952 if phase == 'idsa' else 3953)
+    rng.shuffle(orders)
 for block in range(2 if profile else 6):
     indices = list(range(len(names)))
     rng.shuffle(indices)

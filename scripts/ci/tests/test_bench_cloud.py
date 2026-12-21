@@ -75,6 +75,12 @@ def test_a_vectorbench_scale_is_a_size_of_its_published_dataset():
         bench_cloud.plan(reg, "vectorbench", "", "wiki-v3-1024-1m")
 
 
+def test_the_search_game_runs_its_whole_corpus():
+    reg = {**REG, "benchmarks": {"search-benchmark-game": ["a.small"]}}
+    assert bench_cloud.plan(reg, "search-benchmark-game", "", "ci 10") == [
+        {"machine": "a.small", "arch": "x64", "scale": "full", "storage": ""}]
+
+
 def test_dataset_scales_take_the_rows_they_take_on_our_box():
     found = {b.name: b for b in bench.discover(ROOT)}
     unit = {"k": 10**3, "m": 10**6, "b": 10**9}

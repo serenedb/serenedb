@@ -16,6 +16,7 @@ on:
           - clickbench
           - searchbench
           - vectorbench
+          - search-benchmark-game
           - tpch
           - tpcds
       MACHINES:
@@ -24,7 +25,7 @@ on:
         required: false
         default: ""
       SCALE:
-        description: "Scales, separated by spaces: ci or large; for tpch and tpcds also a scale factor such as 10, for searchbench and vectorbench a dataset by its rows such as 1b; clickbench runs all of its data"
+        description: "Scales, separated by spaces: ci or large; for tpch and tpcds also a scale factor such as 10, for searchbench and vectorbench a dataset by its rows such as 1b; clickbench and search-benchmark-game run all of their data"
         type: string
         required: false
         default: "ci"
@@ -34,10 +35,10 @@ on:
         required: false
         default: "serenedb"
       BENCH_REF:
-        description: "clickbench, searchbench and vectorbench: the branch of serenedb/ClickBench, serenedb/searchbench or serenedb/vectorbench"
+        description: "clickbench, searchbench, vectorbench and search-benchmark-game: the branch of the benchmark's repository in serenedb; blank: its default branch"
         type: string
         required: false
-        default: "main"
+        default: ""
 
 permissions:
   contents: read

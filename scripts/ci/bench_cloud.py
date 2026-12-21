@@ -11,6 +11,7 @@ PR = re.compile(r"^#(\d{1,6})$")
 DATASET_SCALES = {"searchbench": {"smoke": "10m", "ci": "100m", "large": "1b"},
                   "vectorbench": {"smoke": "100k", "ci": "1m", "large": "10m"}}
 DATASET = re.compile(r"\d+[kmb]")
+WHOLE_DATA = ("clickbench", "search-benchmark-game")
 
 
 def registry(path=REGISTRY):
@@ -43,8 +44,9 @@ def plan(reg, benchmark, machines, scales, storages=""):
     unknown = [m for m in picked if m not in allowed]
     if unknown:
         raise SystemExit(f"{benchmark} runs on {', '.join(allowed)}, or all of them, not {' '.join(unknown)}")
-    if benchmark == "clickbench":
+    if benchmark in WHOLE_DATA:
         scales = "full"
+    if benchmark == "clickbench":
         storages = storages or "serenedb"
         bad = [s for s in storages.split() if not s.startswith("serenedb")]
         if bad:

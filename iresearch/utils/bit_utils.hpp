@@ -94,6 +94,16 @@ IRS_FORCE_INLINE void ForEachSetBit(uint64_t word, Visit&& visit) {
   }
 }
 
+template<typename Visit>
+IRS_FORCE_INLINE bool AllSetBits(uint64_t word, Visit&& visit) {
+  for (; word != 0; word = PopBit(word)) {
+    if (!visit(static_cast<uint32_t>(std::countr_zero(word)))) [[unlikely]] {
+      return false;
+    }
+  }
+  return true;
+}
+
 inline constexpr size_t kHarleySealWords = 256;
 
 #ifdef __AVX2__

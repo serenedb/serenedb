@@ -21,6 +21,9 @@
 /// @author Vasiliy Nabatchikov
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/algorithm/container.h>
+
+#include <functional>
 #include <iresearch/analysis/delimited_tokenizer.hpp>
 #include <iresearch/analysis/keyword_tokenizer.hpp>
 #include <iresearch/analysis/numeric_terms.hpp>
@@ -28,7 +31,10 @@
 #include <iresearch/analysis/token_sinks.hpp>
 #include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
+#include <iterator>
+#include <random>
 #include <span>
+#include <vector>
 
 #include "mock_tokenizer.hpp"
 #include "test_resources.hpp"
@@ -294,7 +300,139 @@ class BulkMockTokenizer final
   }
 };
 
+constexpr uint32_t kMaskRows = 260;
+
+using RowEvents = std::vector<int64_t>;
+
+RowEvents PrefixOf(const RowEvents& events, size_t n) {
+  return {events.begin(), events.begin() + std::min(n, events.size())};
+}
+
+template<typename Visit>
+void CheckRowEvents(const RowEvents& expected, Visit&& visit) {
+  for (const auto stop :
+       {size_t{1}, size_t{2}, expected.size(), expected.size() + 1}) {
+    RowEvents seen;
+    const auto on_event = [&](int64_t event) {
+      seen.push_back(event);
+      return seen.size() != stop;
+    };
+    ASSERT_EQ(stop > expected.size() || stop == 0, visit(on_event));
+    ASSERT_EQ(PrefixOf(expected, stop == 0 ? expected.size() : stop), seen);
+  }
+}
+
+void CheckRowLoops(const duckdb::UnifiedVectorFormat& fmt, uint32_t base,
+                   uint32_t count) {
+  SCOPED_TRACE(testing::Message() << "base " << base << " count " << count);
+  RowEvents valid;
+  RowEvents all;
+  for (uint32_t i = 0; i != count; ++i) {
+    const auto idx = fmt.sel->get_index(base + i);
+    if (fmt.validity.RowIsValid(idx)) {
+      valid.push_back(int64_t{i} * kMaskRows + static_cast<int64_t>(idx));
+      all.push_back(valid.back());
+    } else {
+      all.push_back(-1 - int64_t{i});
+    }
+  }
+  const auto row = [](auto& on_event) {
+    return [&](uint32_t i, uint32_t idx) {
+      return on_event(int64_t{i} * kMaskRows + idx);
+    };
+  };
+  const auto null = [](auto& on_event) {
+    return [&](uint32_t i) { return on_event(-1 - int64_t{i}); };
+  };
+  CheckRowEvents(valid, [&](auto& on_event) {
+    return analysis::ForEachValidRow(fmt, duckdb::idx_t{base}, count,
+                                     row(on_event));
+  });
+  CheckRowEvents(all, [&](auto& on_event) {
+    return analysis::ForEachValidRow(fmt, duckdb::idx_t{base}, count,
+                                     row(on_event), null(on_event));
+  });
+  if (base != 0) {
+    return;
+  }
+  CheckRowEvents(valid, [&](auto& on_event) {
+    return analysis::ForEachValidRow(fmt, count, row(on_event));
+  });
+  CheckRowEvents(all, [&](auto& on_event) {
+    return analysis::ForEachValidRow(fmt, count, row(on_event), null(on_event));
+  });
+  RowEvents invalid;
+  absl::c_copy_if(all, std::back_inserter(invalid),
+                  [](int64_t event) { return event < 0; });
+  CheckRowEvents(invalid, [&](auto& on_event) {
+    return analysis::ForEachInvalidRow(fmt, count, null(on_event));
+  });
+  ASSERT_EQ(!invalid.empty(), analysis::HasInvalidRows(fmt, count));
+  RowEvents runs;
+  for (uint32_t i = 0; i != count; ++i) {
+    if (all[i] < 0) {
+      continue;
+    }
+    if (i == 0 || all[i - 1] < 0) {
+      runs.push_back(int64_t{i} * kMaskRows);
+    }
+    ++runs.back();
+  }
+  CheckRowEvents(runs, [&](auto& on_event) {
+    return analysis::ForEachValidRun(
+      fmt, count, [&](uint32_t first, uint32_t length) {
+        return on_event(int64_t{first} * kMaskRows + length);
+      });
+  });
+}
+
 }  // namespace
+
+TEST(validity_loop_tests, match_a_check_of_every_row) {
+  std::mt19937 random{42};
+  duckdb::SelectionVector reversed{kMaskRows};
+  duckdb::SelectionVector repeated{kMaskRows};
+  for (uint32_t i = 0; i != kMaskRows; ++i) {
+    reversed.set_index(i, kMaskRows - 1 - i);
+    repeated.set_index(i, i / 3);
+  }
+  const duckdb::SelectionVector* const selections[] = {
+    duckdb::FlatVector::IncrementalSelectionVector(), &reversed, &repeated};
+  const auto one_in = [&](uint32_t n) { return random() % n == 0; };
+  const std::function<bool(uint32_t)> patterns[] = {
+    [](uint32_t) { return true; },
+    [](uint32_t) { return false; },
+    [](uint32_t i) { return i % 2 == 0; },
+    [](uint32_t i) { return i / 64 % 2 == 0; },
+    [](uint32_t i) { return i == 63 || i == 64 || i == 128; },
+    [](uint32_t i) { return i != 0 && i != 63 && i != 64 && i != 191; },
+    [&](uint32_t) { return one_in(50); },
+    [&](uint32_t) { return one_in(2); },
+    [&](uint32_t) { return !one_in(50); },
+  };
+  for (const auto* sel : selections) {
+    duckdb::UnifiedVectorFormat fmt;
+    fmt.sel = sel;
+    ASSERT_TRUE(fmt.validity.CannotHaveNull());
+    for (const auto count : {0U, 1U, 64U, 200U}) {
+      CheckRowLoops(fmt, 0, count);
+    }
+    for (const auto& pattern : patterns) {
+      fmt.validity = duckdb::ValidityMask{kMaskRows};
+      fmt.validity.Initialize(kMaskRows);
+      for (uint32_t i = 0; i != kMaskRows; ++i) {
+        if (!pattern(i)) {
+          fmt.validity.SetInvalid(i);
+        }
+      }
+      for (const auto base : {0U, 70U}) {
+        for (const auto count : {0U, 1U, 2U, 57U, 63U, 64U, 65U, 128U, 190U}) {
+          CheckRowLoops(fmt, base, count);
+        }
+      }
+    }
+  }
+}
 
 TEST(token_sink_tests, next_bulk_and_flag_preservation) {
   constexpr auto kCap = irs::TokenBatch::kCapacity;

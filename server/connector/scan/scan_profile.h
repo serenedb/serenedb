@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <array>
 #include <atomic>
 #include <cstdint>
 #include <iresearch/common/explain_value.hpp>
@@ -27,6 +28,7 @@
 #include <iresearch/index/index_source.hpp>
 #include <iresearch/main/profiler/profiling_node.hpp>
 #include <iresearch/search/filters/query_profile.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <memory>
 #include <string>
 #include <vector>
@@ -43,6 +45,7 @@ struct ScanChecks {
   std::vector<duckdb::ExplainNode> nodes;
   std::vector<duckdb::ExplainNode> duals;
   bool duals_on_rows = false;
+  bool per_segment_duals = false;
 };
 
 class ScanProfile {
@@ -62,6 +65,12 @@ class ScanProfile {
 
   void AddStats(uint64_t ticks) noexcept {
     _stats_ticks.fetch_add(ticks, std::memory_order_relaxed);
+  }
+
+  void AddCheckedDuals(uint64_t duals) noexcept {
+    irs::ForEachSetBit(duals, [&](uint32_t d) {
+      _dual_segments[d].fetch_add(1, std::memory_order_relaxed);
+    });
   }
 
   void AddLookup(uint64_t ticks, uint64_t rows, uint64_t dropped) noexcept {
@@ -90,6 +99,7 @@ class ScanProfile {
   uint64_t _segments_kept = 0;
   uint64_t _segments_total = 0;
   std::atomic_uint64_t _stats_ticks = 0;
+  std::array<std::atomic_uint64_t, 64> _dual_segments{};
   std::atomic_uint64_t _lookup_ticks = 0;
   std::atomic_uint64_t _lookup_rows = 0;
   std::atomic_uint64_t _lookup_dropped = 0;

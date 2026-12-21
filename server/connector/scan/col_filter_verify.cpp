@@ -22,7 +22,9 @@
 
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
+#include <utility>
 
 #include "connector/scan/col_filter_share.h"
 #include "connector/scan/scan_state.h"
@@ -103,115 +105,145 @@ double ColFilterVerify::Share() const {
   return share;
 }
 
+namespace {
+
+bool AddSegmentColFilter(const irs::SegmentView& seg, ScanGlobalState& g,
+                         const ScanGlobalState::ColFilter& cf,
+                         irs::ColFilterStateCache& states,
+                         irs::ColFilterClassification& out) {
+  irs::ColFilterSpec spec{
+    .field = cf.field,
+    .filter = cf.filter,
+    .is_score = cf.is_score,
+    .is_dynamic = cf.is_dynamic,
+    .optional = cf.optional,
+    .null_check = cf.null_check,
+    .row_gather = cf.row_gather,
+    .not_null = cf.not_null.get(),
+    .extract_path = cf.extract_path,
+    .extract_type = &cf.type,
+    .row_fields = cf.row_fields,
+    .row_types = cf.row_types,
+    .row_leaves = cf.row_leaves,
+  };
+  if (spec.is_score || !spec.row_fields.empty()) {
+    out.active.push_back(spec);
+    return true;
+  }
+  const auto* column = seg.Column(spec.field);
+  if (spec.row_gather) {
+    if (!column) {
+      out.segment_dead = true;
+      out.active.clear();
+      return false;
+    }
+    out.active.push_back(spec);
+    return true;
+  }
+  const auto* reader =
+    column && !cf.extract_path.empty()
+      ? irs::DirectExtractLeaf(*column, cf.extract_path, cf.type)
+      : column;
+  if (column && !reader) {
+    out.active.push_back(spec);
+    return true;
+  }
+  if (!reader) {
+    if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
+      out.segment_dead = true;
+      out.active.clear();
+      return false;
+    }
+    return true;
+  }
+  const auto& stats = reader->MergedStatistics();
+  const auto verdict =
+    spec.filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
+      stats, states.State(*g.client_context, *spec.filter));
+  switch (verdict) {
+    case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:
+    case duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL:
+      out.segment_dead = true;
+      out.active.clear();
+      return false;
+    case duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE:
+      if (spec.is_dynamic) {
+        out.active.push_back(spec);
+      }
+      break;
+    case duckdb::FilterPropagateResult::FILTER_TRUE_OR_NULL:
+      if (!spec.optional && !spec.is_dynamic && spec.not_null) {
+        spec.filter = spec.not_null;
+        spec.null_check = irs::NullCheckKind::IsNotNull;
+      }
+      out.active.push_back(spec);
+      break;
+    case duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE:
+      spec.stats = &stats;
+      out.active.push_back(spec);
+      break;
+  }
+  return true;
+}
+
+}  // namespace
+
 void ClassifySegmentColFilters(
   const irs::SegmentView& seg, ScanGlobalState& g,
   std::span<const ScanGlobalState::ColFilter> filters,
   irs::ColFilterStateCache& states, irs::ColFilterClassification& out) {
   out.segment_dead = false;
   out.active.clear();
-  if (filters.empty()) {
-    return;
-  }
   for (const auto& cf : filters) {
-    irs::ColFilterSpec spec{
-      .field = cf.field,
-      .filter = cf.filter,
-      .is_score = cf.is_score,
-      .is_dynamic = cf.is_dynamic,
-      .optional = cf.optional,
-      .null_check = cf.null_check,
-      .row_gather = cf.row_gather,
-      .not_null = cf.not_null.get(),
-      .extract_path = cf.extract_path,
-      .extract_type = &cf.type,
-      .row_fields = cf.row_fields,
-      .row_types = cf.row_types,
-      .row_leaves = cf.row_leaves,
-    };
-    if (spec.is_score || !spec.row_fields.empty()) {
-      out.active.push_back(spec);
-      continue;
-    }
-    const auto* column = seg.Column(spec.field);
-    if (spec.row_gather) {
-      if (column == nullptr) {
-        out.segment_dead = true;
-        out.active.clear();
-        return;
-      }
-      out.active.push_back(spec);
-      continue;
-    }
-    const auto* reader =
-      column != nullptr && !cf.extract_path.empty()
-        ? irs::DirectExtractLeaf(*column, cf.extract_path, cf.type)
-        : column;
-    if (column != nullptr && reader == nullptr) {
-      out.active.push_back(spec);
-      continue;
-    }
-    if (reader == nullptr) {
-      if (!states.AdmitsNull(*g.client_context, *spec.filter, cf.type)) {
-        out.segment_dead = true;
-        out.active.clear();
-        return;
-      }
-      continue;
-    }
-    const auto& stats = reader->MergedStatistics();
-    const auto verdict =
-      spec.filter->Cast<duckdb::ExpressionFilter>().CheckStatistics(
-        stats, states.State(*g.client_context, *spec.filter));
-    switch (verdict) {
-      case duckdb::FilterPropagateResult::FILTER_ALWAYS_FALSE:
-      case duckdb::FilterPropagateResult::FILTER_FALSE_OR_NULL:
-        out.segment_dead = true;
-        out.active.clear();
-        return;
-      case duckdb::FilterPropagateResult::FILTER_ALWAYS_TRUE:
-        if (spec.is_dynamic) {
-          out.active.push_back(spec);
-        }
-        break;
-      case duckdb::FilterPropagateResult::FILTER_TRUE_OR_NULL:
-        if (!spec.optional && !spec.is_dynamic && spec.not_null) {
-          spec.filter = spec.not_null;
-          spec.null_check = irs::NullCheckKind::IsNotNull;
-        }
-        out.active.push_back(spec);
-        break;
-      case duckdb::FilterPropagateResult::NO_PRUNING_POSSIBLE:
-        spec.stats = &stats;
-        out.active.push_back(spec);
-        break;
+    if (!AddSegmentColFilter(seg, g, cf, states, out)) {
+      return;
     }
   }
 }
 
 bool UsesColumnForms(const ScanGlobalState& g, const irs::SegmentView& seg) {
-  return g.vector_scorer == nullptr && !g.dual_filters.empty() &&
-         RowsOnlySegment(seg);
+  return !g.vector_scorer && !g.dual_filters.empty() && RowsOnlySegment(seg);
 }
 
 void ScanLocalState::Classify(ScanGlobalState& g, uint32_t seg) {
-  if (classified_seg == seg) {
+  if (std::exchange(classified_seg, seg) == seg) {
     return;
   }
   const auto& segment = g.reader[seg];
-  ClassifySegmentColFilters(segment, g, g.col_filters, filter_states, seg_cls);
-  if (!seg_cls.segment_dead && UsesColumnForms(g, segment)) {
-    ClassifySegmentColFilters(segment, g, g.dual_filters, filter_states,
-                              column_form_cls);
-    if (column_form_cls.segment_dead) {
-      seg_cls.segment_dead = true;
-      seg_cls.active.clear();
-    } else {
-      seg_cls.active.insert(seg_cls.active.end(),
-                            column_form_cls.active.begin(),
-                            column_form_cls.active.end());
+  const auto add = [&](const ScanGlobalState::ColFilter& filter) {
+    return AddSegmentColFilter(segment, g, filter, filter_states, seg_cls);
+  };
+  seg_cls.segment_dead = false;
+  seg_cls.active.clear();
+  for (size_t i = 0; i != g.col_filters.size(); ++i) {
+    if (!g.column_checks.IsDeferred(i) && !add(g.col_filters[i])) {
+      return;
     }
   }
-  classified_seg = seg;
+  if (UsesColumnForms(g, segment)) {
+    for (const auto& filter : g.dual_filters) {
+      if (!add(filter)) {
+        return;
+      }
+    }
+    return;
+  }
+  if (!g.column_checks.Active()) {
+    return;
+  }
+  EnsureSegmentQuery(g, this, seg);
+  const auto checked = g.segments[seg].checked_duals;
+  for (const auto& deferred : g.column_checks.deferred) {
+    if ((checked & deferred.dual_mask) == 0 &&
+        !add(g.col_filters[deferred.col_filter])) {
+      return;
+    }
+  }
+  for (size_t i = 0; i != g.dual_filters.size(); ++i) {
+    if (irs::CheckBit(checked, i) && !add(g.dual_filters[i])) {
+      return;
+    }
+  }
 }
 
 irs::detail::TableFilter* BeginVerify(ColFilterVerify& verify,

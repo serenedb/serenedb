@@ -391,6 +391,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
   } else {
     state->filter = where ? where.get() : &MatchAllFilter();
   }
+  InitColumnChecks(*state);
   if (profiled) {
     StartProfile(*state, bind_data, snapshot_ticks);
   }

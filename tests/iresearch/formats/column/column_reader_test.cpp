@@ -5613,10 +5613,11 @@ TEST_F(ColumnReaderTest, ListEndsPastTheElementsAreRejected) {
                      "Corrupted list segment: end out of range");
 }
 
-void GatherCorruptedLists(duckdb::DatabaseInstance& db,
-                          std::string_view segment,
-                          std::span<const uint64_t> stored, size_t word,
-                          uint64_t value, std::string_view error) {
+void ReadCorruptedDistinctLists(duckdb::DatabaseInstance& db,
+                                std::string_view segment,
+                                std::span<const uint64_t> stored, size_t word,
+                                uint64_t value, bool gather,
+                                std::string_view error) {
   constexpr irs::field_id kId = 71;
   tests::IndexDir dir{db, TestEnv::MemoryRoot()};
   ASSERT_NO_FATAL_FAILURE(WriteCorruptedLists(
@@ -5634,8 +5635,12 @@ void GatherCorruptedLists(duckdb::DatabaseInstance& db,
   }
   duckdb::Vector result{col->Type(), STANDARD_VECTOR_SIZE};
   try {
-    col->GatherScatter(state, 0, sel, 10, result, 0);
-    ADD_FAILURE() << "the gather accepted corrupted list ends";
+    if (gather) {
+      col->GatherScatter(state, 0, sel, 10, result, 0);
+    } else {
+      col->Scan(state, result, STANDARD_VECTOR_SIZE);
+    }
+    ADD_FAILURE() << "the read accepted corrupted list ends";
   } catch (const irs::SqlException& e) {
     EXPECT_EQ(e.error().errcode, ERRCODE_INDEX_CORRUPTED) << e.what();
     EXPECT_EQ(e.message(), error);
@@ -5644,14 +5649,26 @@ void GatherCorruptedLists(duckdb::DatabaseInstance& db,
 
 TEST_F(ColumnReaderTest, GatheredListEndsOutOfOrderAreRejected) {
   constexpr uint64_t kEnds[] = {47920, 48000, 48080, 48160, 48240};
-  GatherCorruptedLists(Db(), "gseg", kEnds, 2, 1,
-                       "Corrupted list segment: ends out of order");
+  ReadCorruptedDistinctLists(Db(), "gseg", kEnds, 2, 1, true,
+                             "Corrupted list segment: ends out of order");
 }
 
 TEST_F(ColumnReaderTest, GatheredListEndPastTheElementsIsRejected) {
   constexpr uint64_t kEnds[] = {655040, 655120, 655200, 655280, 655360};
-  GatherCorruptedLists(Db(), "hseg", kEnds, 4, uint64_t{1} << 36,
-                       "Corrupted list segment: end out of range");
+  ReadCorruptedDistinctLists(Db(), "hseg", kEnds, 4, uint64_t{1} << 36, true,
+                             "Corrupted list segment: end out of range");
+}
+
+TEST_F(ColumnReaderTest, ScannedDistinctListEndsOutOfOrderAreRejected) {
+  constexpr uint64_t kEnds[] = {47920, 48000, 48080, 48160, 48240};
+  ReadCorruptedDistinctLists(Db(), "dseg", kEnds, 2, 1, false,
+                             "Corrupted list segment: ends out of order");
+}
+
+TEST_F(ColumnReaderTest, ScannedDistinctListEndPastTheElementsIsRejected) {
+  constexpr uint64_t kEnds[] = {163520, 163600, 163680, 163760, 163840};
+  ReadCorruptedDistinctLists(Db(), "oseg", kEnds, 4, uint64_t{1} << 36, false,
+                             "Corrupted list segment: end out of range");
 }
 
 TEST_F(ColumnReaderTest, ListEndingBeforeItsStartIsRejected) {

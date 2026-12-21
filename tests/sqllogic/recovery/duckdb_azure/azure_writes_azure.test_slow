@@ -1,12 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3054
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test azure extension writes
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -18,32 +13,35 @@ CREATE SECRET s1 (
 
 ## Basic write & read
 statement count 1
-COPY (SELECT id: 42) TO 'az://writes/${__DATABASE__}/write-id-42.csv';
+COPY (SELECT 42 AS id) TO 'az://writes/${__DATABASE__}/write-id-42.csv' (FORMAT csv, HEADER);
 
 query
 SELECT id FROM 'az://writes/${__DATABASE__}/write-id-42.csv';
 ----
+id
 42
 
 # load lineitem in memory for some copies
 statement ok
-CREATE TABLE lineitem AS FROM './data/l.parquet';
+CREATE TABLE lineitem AS FROM '${TEST_RESOURCES}/duckdb_azure/data/l.parquet';
 
 # check source query
 query
-SELECT sum(l_orderkey) FROM lineitem;
+SELECT sum(l_orderkey) AS total FROM lineitem;
 ----
+total
 1802759573
 
 # Copy to CSV
 statement ok
 COPY lineitem
-TO 'az://writes/${__DATABASE__}/lineitem-copied.csv';
+TO 'az://writes/${__DATABASE__}/lineitem-copied.csv' (FORMAT csv, HEADER);
 
 # ... and confirm result from copy
 query
-SELECT sum(l_orderkey) FROM 'az://writes/${__DATABASE__}/lineitem-copied.csv';
+SELECT sum(l_orderkey) AS total FROM 'az://writes/${__DATABASE__}/lineitem-copied.csv';
 ----
+total
 1802759573
 
 # Copy to parquet with a couple partitions
@@ -57,32 +55,37 @@ TO 'az://writes/${__DATABASE__}/lineitem-partitioned' (
 
 # and confirm result from copy
 query
-SELECT sum(l_orderkey), count(DISTINCT l_linestatus)
+SELECT sum(l_orderkey) AS total, count(DISTINCT l_linestatus) AS statuses
 FROM read_parquet(
-	'az://writes/${__DATABASE__}/lineitem-partitioned/*/*.parquet', 
+	'az://writes/${__DATABASE__}/lineitem-partitioned/*/*.parquet',
 	HIVE_PARTITIONING = true
 )
 ----
+total	statuses
 1802759573	2
 
 # Confirm failure to overwrite when disabled
-statement error is not empty
+statement error
 COPY lineitem
 TO 'az://writes/${__DATABASE__}/lineitem-partitioned' (
 	FORMAT 'parquet',
 	PARTITION_BY (l_linestatus),
 	OVERWRITE false
 );
+----
+db error: ERROR: Directory "az://writes/<slt:ignore>/lineitem-partitioned" is not empty! Enable OVERWRITE option to overwrite files
+
 
 # Confirm compressed write (see https://github.com/duckdb/duckdb-azure/issues/157)
-# Issue is in duckdb CompressedFile::Close but we verify here.
 statement ok
-COPY (SELECT 1 AS test) TO 'az://writes/${__DATABASE__}/compressed-1.csv.gz'; -- (COMPRESSION gzip);
+COPY (SELECT 1 AS test) TO 'az://writes/${__DATABASE__}/compressed-1.csv.gz'
+    (FORMAT csv, HEADER, COMPRESSION gzip);
 
 # Confirm compression worked
 query
 FROM 'az://writes/${__DATABASE__}/compressed-1.csv.gz';
 ----
+test
 1
 
 # -----------------------------------------------------------------------------
@@ -90,36 +93,38 @@ FROM 'az://writes/${__DATABASE__}/compressed-1.csv.gz';
 # using 1k blocks forces exercise of intermediate flush behaviors.
 #
 
-# staged_blocks_per_commit = 1: flush after every full block
 statement ok
 SET azure_write_block_size = 1024;
 
 statement ok
-SET azure_write_staged_blocks_per_commit = 1;
+CALL enable_logging('HTTP', storage='memory');
+
+foreach blocks 1 2
 
 statement ok
+SET azure_write_staged_blocks_per_commit = ${blocks};
+
+statement count 10
 COPY (SELECT repeat('x', 300) AS payload FROM range(10))
-TO 'az://writes/${__DATABASE__}/write-params-commit1.csv';
+TO 'az://writes/${__DATABASE__}/write-params-commit${blocks}.csv' (FORMAT csv, HEADER);
 
 query
-SELECT count(*), sum(length(payload))
-FROM 'az://writes/${__DATABASE__}/write-params-commit1.csv';
+SELECT count(*) AS rows, sum(length(payload)) AS bytes, bool_and(payload = repeat('x', 300)) AS intact
+FROM read_csv('az://writes/${__DATABASE__}/write-params-commit${blocks}.csv', header = true);
 ----
-10	3000
-
-# staged_blocks_per_commit = 2: flush every two blocks
-statement ok
-SET azure_write_staged_blocks_per_commit = 2;
-
-statement ok
-COPY (SELECT repeat('x', 300) AS payload FROM range(10))
-TO 'az://writes/${__DATABASE__}/write-params-commit2.csv';
+rows	bytes	intact
+10	3000	t
 
 query
-SELECT count(*), sum(length(payload))
-FROM 'az://writes/${__DATABASE__}/write-params-commit2.csv';
+SELECT count(*) FILTER (WHERE contains(request.url, 'comp=block&')) AS blocks,
+       count(*) FILTER (WHERE contains(request.url, 'comp=blocklist')) > 1 AS staged
+FROM sdb_logs_parsed('HTTP')
+WHERE request.type = 'PUT' AND contains(request.url, 'write-params-commit${blocks}.csv');
 ----
-10	3000
+blocks	staged
+3	t
+
+endloop
 
 statement ok
 RESET azure_write_block_size;

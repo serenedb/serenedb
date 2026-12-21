@@ -1,12 +1,7 @@
-mode skip https://github.com/serenedb/serenedb/issues/3054
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test azure extension writes
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -17,65 +12,61 @@ CREATE SECRET s1 (
 );
 
 ## Many small writes - 1k
-foreach i 0 1 2 3 4 5 6 7 8 9
+loop i 0 1000
 
-foreach j 0 1 2 3 4 5 6 7 8 9
-
-foreach k 0 1 2 3 4 5 6 7 8 9
-
-statement ok
-COPY (SELECT id: '${i}${j}${k}'::INT) 
-TO 'az://writes/${__DATABASE__}/many/write-sequential-${i}${j}${k}.csv';
+statement count 1
+COPY (SELECT ${i} AS id)
+TO 'az://writes/${__DATABASE__}/many/write-sequential-${i}.csv' (FORMAT csv, HEADER);
 
 endloop
 
-endloop
-
-endloop
-
-# Read it back as a sum: n*(n+1) / 2
 query
-SELECT sum(id) FROM 'az://writes/${__DATABASE__}/many/write-sequential-*.csv';
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, sum(id) AS total
+FROM 'az://writes/${__DATABASE__}/many/write-sequential-*.csv';
 ----
-499500
+rows	ids	total
+1000	1000	499500
 
 ## Some small writes - 10k, via 100 threads
 concurrentloop i 0 100
 
-statement ok
+statement count 100
 COPY (
-	SELECT id: ('${i}'::INT * 100) + generate_series
+	SELECT ${i} * 100 + generate_series AS id
 	FROM generate_series(0, 99)
 )
-TO 'az://writes/${__DATABASE__}/many/write-concurrent-${i}.csv';
+TO 'az://writes/${__DATABASE__}/many/write-concurrent-${i}.csv' (FORMAT csv, HEADER);
 
 endloop
 
-# Read it back as a sum: n*(n+1) / 2
 query
-SELECT sum(id) FROM 'az://writes/${__DATABASE__}/many/write-concurrent-*.csv';
+SELECT count(*) AS rows, count(DISTINCT id) AS ids, sum(id) AS total
+FROM 'az://writes/${__DATABASE__}/many/write-concurrent-*.csv';
 ----
-49995000
+rows	ids	total
+10000	10000	49995000
 
 ## Now go for some bigger files
 statement ok
-CREATE TABLE lineitem AS FROM './data/l.parquet';
+CREATE TABLE lineitem AS FROM '${TEST_RESOURCES}/duckdb_azure/data/l.parquet';
 
 # check source query
 query
-SELECT sum(l_orderkey) FROM lineitem;
+SELECT sum(l_orderkey) AS total FROM lineitem;
 ----
+total
 1802759573
 
 # Now the big copy, csv file
 statement ok
 COPY (FROM lineitem CROSS JOIN generate_series(1, 10))
-TO 'az://writes/${__DATABASE__}/big/lineitem.csv';
+TO 'az://writes/${__DATABASE__}/big/lineitem.csv' (FORMAT csv, HEADER);
 
 # and confirm result from copy
 query
-SELECT sum(l_orderkey) FROM 'az://writes/${__DATABASE__}/big/lineitem.csv';
+SELECT sum(l_orderkey) AS total FROM 'az://writes/${__DATABASE__}/big/lineitem.csv';
 ----
+total
 18027595730
 
 # Finale: Same but different -- csv -> parquet, and hive partitioned
@@ -89,10 +80,11 @@ TO 'az://writes/${__DATABASE__}/big/lineitem-partitioned' (
 
 # and confirm result from copy
 query
-SELECT sum(l_orderkey) 
+SELECT sum(l_orderkey) AS total
 FROM read_parquet(
-	'az://writes/${__DATABASE__}/big/lineitem-partitioned/*/*/*.parquet', 
+	'az://writes/${__DATABASE__}/big/lineitem-partitioned/*/*/*.parquet',
 	HIVE_PARTITIONING = true
 )
 ----
+total
 18027595730

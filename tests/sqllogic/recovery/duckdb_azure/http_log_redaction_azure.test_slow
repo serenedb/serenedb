@@ -1,129 +1,119 @@
-mode skip https://github.com/serenedb/serenedb/issues/3054
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: Test that sensitive query parameters and headers are redacted in HTTP logs by default
+statement ok
+SET GLOBAL enable_external_file_cache = false;
 
 statement ok
 SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
-statement ok
-SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
-
-# Verify that at least one HTTP log entry was recorded
 query
-SELECT count(*) > 0
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
+----
+total
+1802759573
+
+query
+SELECT count(*) > 0 AS logged,
+       count(*) FILTER (WHERE contains(request.url, 'sig=') AND NOT contains(request.url, 'sig=REDACTED')) AS exposed,
+       bool_and(request.headers['Authorization'] = 'REDACTED') AS auth
 FROM sdb_logs_parsed('HTTP');
 ----
-t
-
-# Verify that 'sig' query parameter is redacted by default:
-# If 'sig' appears in the URL it must be redacted; some auth types don't use 'sig' at all, which is also fine.
-query
-SELECT count(*) = 0
-FROM sdb_logs_parsed('HTTP')
-WHERE contains(request.url, 'sig=') AND NOT contains(request.url, 'sig=REDACTED');
-----
-t
-
-# Verify that 'Authorization' header is redacted by default:
-# If present in logs, its value must be REDACTED; some auth types don't send this header at all.
-query
-SELECT count(*) = 0
-FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['authorization'] IS NOT NULL
-  AND request.headers['authorization'] != 'REDACTED';
-----
-t
+logged	exposed	auth
+t	0	t
 
 statement ok
 CALL truncate_sdb_logs();
 
-# Test custom redaction: redact 'x-ms-date' header
 statement ok
-SET azure_http_logging_redact_headers = 'x-ms-date';
+SET VARIABLE azurite_endpoint = regexp_replace('${AZURITE_CONNECTION_STRING}', 'AccountKey=[^;]*;', '');
 
 statement ok
-SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+SET VARIABLE azurite_sas = getvariable('azurite_endpoint') ||
+    'SharedAccessSignature=sv=2022-11-02&ss=b&srt=co&sp=rl&se=2099-12-31T00:00:00Z' ||
+    '&sig=BwBVK97VERucqcNV8hssJ1MeaYn2QlEINPd5%2BNQp7C4%3D';
 
-# x-ms-date header should be redacted
+statement ok
+SET azure_storage_connection_string = getvariable('azurite_sas');
+
 query
-SELECT count(*) = 0
-FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['x-ms-date'] IS NOT NULL
-  AND request.headers['x-ms-date'] != 'REDACTED';
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
 ----
-t
+total
+1802759573
+
+query
+SELECT DISTINCT ends_with(request.url, '&sig=REDACTED') AS masked,
+       contains(request.url, split_part(getvariable('azurite_sas'), '&sig=', 2)) AS leaked,
+       request.headers['Authorization'] IS NULL AND request.headers['x-ms-date'] IS NULL AS sas_only
+FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
+----
+masked	leaked	sas_only
+t	f	t
 
 statement ok
 CALL truncate_sdb_logs();
 
-# Test multiple headers in config (semicolon-separated): redact both 'x-ms-date' and 'x-ms-version'
 statement ok
-SET azure_http_logging_redact_headers = 'x-ms-date;x-ms-version';
+SET azure_storage_connection_string = getvariable('azurite_sas') || '&SIG=test-signature';
 
-statement ok
-SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
-
-# x-ms-date must be redacted if present
 query
-SELECT count(*) = 0
-FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['x-ms-date'] IS NOT NULL
-  AND request.headers['x-ms-date'] != 'REDACTED';
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
 ----
-t
+total
+1802759573
 
-# x-ms-version must be redacted in request headers if present
 query
-SELECT count(*) = 0
-FROM sdb_logs_parsed('HTTP')
-WHERE request.headers['x-ms-version'] IS NOT NULL
-  AND request.headers['x-ms-version'] != 'REDACTED';
+SELECT DISTINCT ends_with(request.url, '&sig=REDACTED&SIG=REDACTED') AS masked,
+       contains(request.url, 'test-signature') AS leaked,
+       try_cast(request.headers['x-ms-version'] AS DATE) IS NOT NULL AS request_version,
+       try_cast(response.headers['x-ms-version'] AS DATE) IS NOT NULL AS response_version
+FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
 ----
-t
-
-# x-ms-version must also be redacted in response headers if present (redaction applies to both sides)
-query
-SELECT count(*) = 0
-FROM sdb_logs_parsed('HTTP')
-WHERE response.headers['x-ms-version'] IS NOT NULL
-  AND response.headers['x-ms-version'] != 'REDACTED';
-----
-t
+masked	leaked	request_version	response_version
+t	f	t	t
 
 statement ok
 CALL truncate_sdb_logs();
 
-# Test that redaction can be disabled by setting empty list
 statement ok
-SET azure_http_logging_redact_query_params = '';
+SET azure_storage_connection_string = getvariable('azurite_endpoint');
 
-statement ok
-SET azure_http_logging_redact_headers = '';
-
-statement ok
-SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
-
-# With no redaction, logs should still contain entries
 query
-SELECT count(*) > 0
-FROM sdb_logs_parsed('HTTP');
+SELECT sum(l_orderkey) AS total FROM 'az://testing-public/l.csv';
 ----
-t
+total
+1802759573
+
+query
+SELECT DISTINCT contains(request.url, 'REDACTED') AS masked,
+       request.headers['Authorization'] IS NULL AS anonymous
+FROM sdb_logs_parsed('HTTP') ORDER BY ALL;
+----
+masked	anonymous
+f	t
 
 statement ok
 CALL truncate_sdb_logs();
 
-# Reset to defaults
 statement ok
-SET azure_http_logging_redact_query_params = 'sig';
+SET azure_storage_connection_string = '${AZURITE_CONNECTION_STRING}';
 
-statement ok
-SET azure_http_logging_redact_headers = 'Authorization';
+query
+SELECT sum(l_orderkey) AS total FROM 'az://testing-private/l.csv';
+----
+total
+1802759573
+
+query
+SELECT DISTINCT request.headers['Authorization'] AS auth,
+       request.headers['x-ms-date'] <> 'REDACTED' AS dated,
+       try_cast(request.headers['x-ms-version'] AS DATE) IS NOT NULL AS request_version,
+       try_cast(response.headers['x-ms-version'] AS DATE) IS NOT NULL AS response_version
+FROM sdb_logs_parsed('HTTP')
+ORDER BY ALL;
+----
+auth	dated	request_version	response_version
+REDACTED	t	t	t

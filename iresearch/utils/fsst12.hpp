@@ -83,7 +83,7 @@ inline void Put(const Decoder& decoder, uint32_t code, uint8_t* out,
 
 IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
                                           const uint8_t* in, size_t in_size,
-                                          uint8_t* out,
+                                          uint8_t* IRS_RESTRICT out,
                                           size_t capacity) noexcept {
   size_t pos = 0;
   size_t size = 0;
@@ -117,12 +117,21 @@ IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
   return size;
 }
 
-inline size_t DecompressPrefix(const Decoder& decoder, const uint8_t* in,
-                               size_t in_size, uint8_t* out,
-                               size_t bytes) noexcept {
+IRS_FORCE_INLINE inline size_t DecompressPrefix(const Decoder& decoder,
+                                                const uint8_t* in,
+                                                size_t in_size,
+                                                uint8_t* IRS_RESTRICT out,
+                                                size_t bytes) noexcept {
   size_t pos = 0;
   size_t size = 0;
-  while (size < bytes && pos + 3 <= in_size) {
+  while (size < bytes && pos + 4 <= in_size) {
+    uint32_t code;
+    std::memcpy(&code, in + pos, sizeof(code));
+    pos += 3;
+    detail::Put(decoder, code & 4095, out, size);
+    detail::Put(decoder, (code >> 12) & 4095, out, size);
+  }
+  if (size < bytes && pos + 3 == in_size) {
     uint32_t code = 0;
     std::memcpy(&code, in + pos, 3);
     pos += 3;

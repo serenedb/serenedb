@@ -72,7 +72,7 @@ IRS_FORCE_INLINE inline uint64_t EscapeMask(uint64_t block) noexcept {
 }
 
 IRS_FORCE_INLINE inline void Put(const Decoder& decoder, uint8_t code,
-                                 uint8_t*& out) noexcept {
+                                 uint8_t* IRS_RESTRICT& out) noexcept {
   std::memcpy(out, &decoder.symbols[code], sizeof(uint64_t));
   out += decoder.lengths[code];
 }
@@ -85,7 +85,7 @@ size_t DecompressClipped(const Decoder& decoder, const uint8_t* in,
 
 IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
                                           const uint8_t* in, size_t in_size,
-                                          uint8_t* out,
+                                          uint8_t* IRS_RESTRICT out,
                                           size_t capacity) noexcept {
   const uint8_t* const end = in + in_size;
   uint8_t* const begin = out;
@@ -98,30 +98,30 @@ IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
       const uint64_t escapes = detail::EscapeMask(block);
       if (!escapes) [[likely]] {
         for (size_t k = 0; k < 8; ++k) {
-          detail::Put(decoder, static_cast<uint8_t>(block >> (8 * k)), out);
+          detail::Put(decoder, in[k], out);
         }
         in += 8;
         continue;
       }
       if ((static_cast<uint32_t>(block) & static_cast<uint32_t>(block >> 32) &
            0x00FF00FFU) == 0x00FF00FFU) {
-        out[0] = static_cast<uint8_t>(block >> 8);
-        out[1] = static_cast<uint8_t>(block >> 24);
-        out[2] = static_cast<uint8_t>(block >> 40);
-        out[3] = static_cast<uint8_t>(block >> 56);
+        out[0] = in[1];
+        out[1] = in[3];
+        out[2] = in[5];
+        out[3] = in[7];
         out += 4;
         in += 8;
         continue;
       }
       const auto first = static_cast<size_t>(std::countr_zero(escapes) >> 3);
       for (size_t k = 0; k < first; ++k) {
-        detail::Put(decoder, static_cast<uint8_t>(block >> (8 * k)), out);
+        detail::Put(decoder, in[k], out);
       }
       if (first == 7) {
         in += 7;
         continue;
       }
-      *out++ = static_cast<uint8_t>(block >> (8 * (first + 1)));
+      *out++ = in[first + 1];
       in += first + 2;
     }
   }
@@ -143,27 +143,30 @@ IRS_FORCE_INLINE inline size_t Decompress(const Decoder& decoder,
   return detail::DecompressClipped(decoder, in, end, begin, left(), capacity);
 }
 
-inline size_t DecompressPrefix(const Decoder& decoder, const uint8_t* in,
-                               size_t in_size, uint8_t* out,
-                               size_t bytes) noexcept {
+IRS_FORCE_INLINE inline size_t DecompressPrefix(const Decoder& decoder,
+                                                const uint8_t* in,
+                                                size_t in_size,
+                                                uint8_t* IRS_RESTRICT out,
+                                                size_t bytes) noexcept {
   const uint8_t* const end = in + in_size;
   uint8_t* const begin = out;
+  uint8_t* const limit = out + bytes;
   if (in_size >= 4) {
     const uint8_t* const block_end = end - 4;
-    while (static_cast<size_t>(out - begin) < bytes && in <= block_end) {
+    while (out < limit && in <= block_end) {
       uint32_t block;
       std::memcpy(&block, in, sizeof(block));
       const uint32_t escapes = static_cast<uint32_t>(detail::EscapeMask(block));
-      if (!escapes) {
+      if (!escapes) [[likely]] {
         for (size_t k = 0; k < 4; ++k) {
-          detail::Put(decoder, static_cast<uint8_t>(block >> (8 * k)), out);
+          detail::Put(decoder, in[k], out);
         }
         in += 4;
         continue;
       }
       const auto first = static_cast<size_t>(std::countr_zero(escapes) >> 3);
       for (size_t k = 0; k < first; ++k) {
-        detail::Put(decoder, static_cast<uint8_t>(block >> (8 * k)), out);
+        detail::Put(decoder, in[k], out);
       }
       in += first;
       if (in + 1 >= end) {
@@ -173,7 +176,7 @@ inline size_t DecompressPrefix(const Decoder& decoder, const uint8_t* in,
       in += 2;
     }
   }
-  while (static_cast<size_t>(out - begin) < bytes && in < end) {
+  while (out < limit && in < end) {
     const uint8_t code = *in++;
     if (code != kEscape) {
       detail::Put(decoder, code, out);

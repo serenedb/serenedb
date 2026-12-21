@@ -783,8 +783,7 @@ private:
 
 	std::unique_ptr<SelectNode> BindPivot(PivotRef &expr, std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	std::unique_ptr<SelectNode> BindUnpivot(Binder &child_binder, PivotRef &expr,
-	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns,
-	                                   std::unique_ptr<ParsedExpression> &where_clause);
+	                                   std::vector<std::unique_ptr<ParsedExpression>> all_columns);
 	BoundStatement BindBoundPivot(PivotRef &expr);
 	void ExtractUnpivotEntries(Binder &child_binder, PivotColumnEntry &entry, std::vector<UnpivotEntry> &unpivot_entries);
 	void ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identifier> &result);

@@ -811,8 +811,7 @@ void Binder::ExtractUnpivotColumnName(ParsedExpression &expr, std::vector<Identi
 }
 
 std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &ref,
-                                           std::vector<std::unique_ptr<ParsedExpression>> all_columns,
-                                           std::unique_ptr<ParsedExpression> &where_clause) {
+                                           std::vector<std::unique_ptr<ParsedExpression>> all_columns) {
 	D_ASSERT(ref.groups.empty());
 	D_ASSERT(ref.pivots.size() == 1);
 
@@ -950,6 +949,18 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 
 	result_node->from_table = std::move(subquery);
 
+	std::vector<Identifier> final_names;
+	std::vector<Identifier> unnest_names;
+	if (!ref.include_nulls) {
+		final_names.assign(select_names.begin(), select_names.begin() + column_count);
+		unnest_names = final_names;
+		unnest_names.emplace_back("__unpivot_name");
+		for (idx_t i = 0; i < unnest_count; i++) {
+			unnest_names.emplace_back(absl::StrCat("__unpivot_value_", i));
+		}
+		QueryResult::DeduplicateColumns(unnest_names);
+	}
+
 	// construct the final UNNEST calls which generate the final unpivot result
 	for (idx_t i = 0; i < column_count; i++) {
 		auto select_col = std::make_unique<ColumnRefExpression>(std::move(select_names[i]));
@@ -960,7 +971,12 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 	std::vector<std::unique_ptr<ParsedExpression>> unnest_name_children;
 	unnest_name_children.push_back(std::move(unpivot_name_list));
 	auto unnest_name_expr = std::make_unique<FunctionExpression>("unnest", std::move(unnest_name_children));
-	unnest_name_expr->SetAlias(unpivot.unpivot_names[0]);
+	if (ref.include_nulls) {
+		unnest_name_expr->SetAlias(unpivot.unpivot_names[0]);
+	} else {
+		unnest_name_expr->SetAlias(unnest_names[column_count]);
+		final_names.push_back(unpivot.unpivot_names[0]);
+	}
 	result_node->select_list.push_back(std::move(unnest_name_expr));
 
 	for (idx_t i = 0; i < unnest_count; i++) {
@@ -971,16 +987,37 @@ std::unique_ptr<SelectNode> Binder::BindUnpivot(Binder &child_binder, PivotRef &
 		unnest_val_children.push_back(std::move(unpivot_list_ref));
 		auto unnest_val_expr = std::make_unique<FunctionExpression>("unnest", std::move(unnest_val_children));
 		auto &unnest_name = i < ref.column_name_alias.size() ? ref.column_name_alias[i] : ref.unpivot_names[i];
-		unnest_val_expr->SetAlias(unnest_name);
-		result_node->select_list.push_back(std::move(unnest_val_expr));
-		if (!ref.include_nulls) {
-			// if we are running with EXCLUDE NULLS we need to add an IS NOT NULL filter
-			auto colref = std::make_unique<ColumnRefExpression>(unnest_name);
-			auto filter = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL, std::move(colref));
-			where_clause = ConjunctionExpression::Conjoin(std::move(where_clause), std::move(filter));
+		if (ref.include_nulls) {
+			unnest_val_expr->SetAlias(unnest_name);
+		} else {
+			unnest_val_expr->SetAlias(unnest_names[column_count + 1 + i]);
+			final_names.push_back(unnest_name);
 		}
+		result_node->select_list.push_back(std::move(unnest_val_expr));
 	}
-	return result_node;
+	if (ref.include_nulls) {
+		return result_node;
+	}
+
+	auto unnest_select = std::make_unique<SelectStatement>();
+	unnest_select->node = std::move(result_node);
+	auto unnest_subquery = std::make_unique<SubqueryRef>(std::move(unnest_select));
+	unnest_subquery->alias = "unpivot_unnested";
+
+	auto filter_node = std::make_unique<SelectNode>();
+	filter_node->from_table = std::move(unnest_subquery);
+	for (idx_t i = 0; i < unnest_names.size(); i++) {
+		if (i > column_count) {
+			auto filter = std::make_unique<OperatorExpression>(ExpressionType::OPERATOR_IS_NOT_NULL,
+			                                                   std::make_unique<ColumnRefExpression>(unnest_names[i]));
+			filter_node->where_clause =
+			    ConjunctionExpression::Conjoin(std::move(filter_node->where_clause), std::move(filter));
+		}
+		auto column = std::make_unique<ColumnRefExpression>(std::move(unnest_names[i]));
+		column->SetAlias(std::move(final_names[i]));
+		filter_node->select_list.push_back(std::move(column));
+	}
+	return filter_node;
 }
 
 BoundStatement Binder::Bind(PivotRef &ref) {
@@ -1006,11 +1043,10 @@ BoundStatement Binder::Bind(PivotRef &ref) {
 	star_binder->ExpandStarExpression(std::make_unique<StarExpression>(), all_columns);
 
 	std::unique_ptr<SelectNode> select_node;
-	std::unique_ptr<ParsedExpression> where_clause;
 	if (!ref.aggregates.empty()) {
 		select_node = BindPivot(ref, std::move(all_columns));
 	} else {
-		select_node = BindUnpivot(*star_binder, ref, std::move(all_columns), where_clause);
+		select_node = BindUnpivot(*star_binder, ref, std::move(all_columns));
 	}
 	auto child_binder = Binder::CreateBinder(context, this);
 	auto result = child_binder->BindNode(*select_node);
@@ -1020,17 +1056,6 @@ BoundStatement Binder::Bind(PivotRef &ref) {
 	Identifier subquery_alias = ref.alias.empty() ? Identifier("__unnamed_pivot") : ref.alias;
 	SubqueryRef subquery_ref(nullptr, subquery_alias);
 	subquery_ref.column_name_alias = std::move(ref.column_name_alias);
-	if (where_clause) {
-		// if a WHERE clause was provided - bind a subquery holding the WHERE clause
-		// we need to bind a new subquery here because the WHERE clause has to be applied AFTER the unnest
-		child_binder = Binder::CreateBinder(context, this);
-		child_binder->bind_context.AddSubquery(root_index, subquery_ref.alias, subquery_ref, result);
-		auto where_query = std::make_unique<SelectNode>();
-		where_query->select_list.push_back(std::make_unique<StarExpression>());
-		where_query->where_clause = std::move(where_clause);
-		result = child_binder->BindSelectNode(*where_query, std::move(result));
-		root_index = result.plan->GetRootIndex();
-	}
 	bind_context.AddSubquery(root_index, subquery_ref.alias, subquery_ref, result);
 	return result;
 }

@@ -6,35 +6,19 @@
 
 namespace duckdb {
 
-void MultiFileAdaptiveFilterCache::Prepare(const TableFilterSet &filters,
-                                           const std::vector<MultiFileGlobalIndex> &filter_global_indices,
-                                           const std::string &file_path_p) {
-	identities.clear();
-	for (const auto &global_index : filter_global_indices) {
-		identities.push_back(global_index.GetIndex());
-	}
-	file_path = file_path_p;
-	source = AdaptiveFilterSource::INITIAL;
-	if (filter && filter->Remap(filters, identities)) {
-		source = AdaptiveFilterSource::SEEDED;
-	} else {
-		filter = std::make_unique<AdaptiveFilter>(filters, identities);
-	}
-}
-
-void MultiFileAdaptiveFilterCache::Announce(std::shared_ptr<Logger> logger) {
-	filter->SetLogger(std::move(logger), file_path, source, identities);
-}
-
-AdaptiveFilter &MultiFileAdaptiveFilterCache::Prepare(const BaseFileReader &reader) {
-	Prepare(*reader.filters, reader.filter_global_indices, reader.GetFileName());
-	return *filter;
-}
-
 AdaptiveFilter &MultiFileAdaptiveFilterCache::InitializeAdaptiveFilter(ClientContext &context,
                                                                        const BaseFileReader &reader) {
-	Prepare(reader);
-	Announce(context.logger);
+	identities.clear();
+	identities.reserve(reader.filter_global_indices.size());
+	for (const auto &global_index : reader.filter_global_indices) {
+		identities.push_back(global_index.GetIndex());
+	}
+	const bool seeded = filter && filter->Remap(*reader.filters, identities);
+	if (!seeded) {
+		filter = std::make_unique<AdaptiveFilter>(*reader.filters, std::move(identities));
+	}
+	filter->SetLogger(context.logger, reader.GetFileName(),
+	                  seeded ? AdaptiveFilterSource::SEEDED : AdaptiveFilterSource::INITIAL);
 	return *filter;
 }
 

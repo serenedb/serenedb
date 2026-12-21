@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3792
 show-column-names false
 control comparemode duckdb
 
@@ -6,7 +5,7 @@ control substitution on
 
 # description: Learned AdaptiveFilter order carries across parquet files with matching filter shape
 
-skipif postgres
+# This recovery file uses SereneDB. Read files in the order listed.
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -28,8 +27,9 @@ COPY (SELECT i AS a, i%10 AS b, i%100 AS c FROM range(100000) t(i)) TO '${__TEST
 statement ok
 COPY (SELECT i AS a, i%10 AS b, i%100 AS c FROM range(100000) t(i)) TO '${__TEST_DIR__}/af_cross_3.parquet'
 
+# The SQL checks read the in-memory adaptive filter log.
 statement ok
-CALL enable_logging('AdaptiveFilter')
+CALL enable_logging('AdaptiveFilter', storage='memory')
 
 statement ok
 SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TEST_DIR__}/af_cross_2.parquet', '${__TEST_DIR__}/af_cross_3.parquet']) WHERE a > 100 AND b > 3 AND c < 50
@@ -144,11 +144,12 @@ WHERE event = 'INIT' AND file_path LIKE '%ord_cab.parquet' ORDER BY timestamp LI
 ----
 SEEDED
 
-# File 2's seeded ordering matches file 1's latest ordering by column identity
+# INIT only shows a file's starting order. A timed trial can still be active
+# when the next file inherits the current order, so compare the order at handoff.
 query
 SELECT first.columns = second.columns FROM
     (SELECT info['columns'] AS columns, timestamp FROM sdb_logs_parsed('AdaptiveFilter')
-     WHERE event = 'INIT' AND file_path LIKE '%ord_abc.parquet'
+     WHERE event = 'CARRY' AND file_path LIKE '%ord_abc.parquet'
      ORDER BY timestamp DESC LIMIT 1) AS first,
     (SELECT info['columns'] AS columns, timestamp FROM sdb_logs_parsed('AdaptiveFilter')
      WHERE event = 'INIT' AND file_path LIKE '%ord_cab.parquet' AND info['source'] = 'SEEDED'
@@ -168,7 +169,7 @@ SELECT count(*) FROM read_parquet(['${__TEST_DIR__}/af_cross_1.parquet', '${__TE
 ----
 89910
 
-# We shuold see to initial files and one seeded
+# At most two workers start with a fresh order. At least one reuses it.
 query
 SELECT
     (SELECT count(*) FROM sdb_logs_parsed('AdaptiveFilter')
@@ -178,13 +179,15 @@ SELECT
 ----
 t	t
 
-# A seeded file permutation must be equal to one of the initial sources
+# Each seeded order must come from an earlier file. A comparison against
+# all INIT events would let every seeded file match its own entry.
 query
-SELECT count(*) = 0 FROM sdb_logs_parsed('AdaptiveFilter') AS seeded
-WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet' AND info['source'] = 'SEEDED'
-  AND seeded.permutation NOT IN (
-    SELECT permutation FROM sdb_logs_parsed('AdaptiveFilter')
-    WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet'
-  )
+SELECT count(*) = 0 FROM (
+    SELECT permutation, info['columns'] FROM sdb_logs_parsed('AdaptiveFilter')
+    WHERE event = 'INIT' AND file_path LIKE '%af_cross_%.parquet' AND info['source'] = 'SEEDED'
+    EXCEPT ALL
+    SELECT permutation, info['columns'] FROM sdb_logs_parsed('AdaptiveFilter')
+    WHERE event = 'CARRY' AND file_path LIKE '%af_cross_%.parquet'
+);
 ----
 t

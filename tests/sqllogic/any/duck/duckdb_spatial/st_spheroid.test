@@ -1,0 +1,46 @@
+show-column-names false
+
+onlyif duckdb
+statement ok
+LOAD spatial
+
+# Test with always_xy setting
+statement ok
+SET geometry_always_xy = true;
+
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(-73.7797, 40.6446),
+    st_point(4.7725, 52.3130),
+    6000000.0
+);
+----
+t
+
+query
+SELECT ST_DWithin_Spheroid(
+    st_point(-73.7797, 40.6446),
+    st_point(4.7725, 52.3130),
+    5000000.0
+);
+----
+f
+
+statement ok
+SET geometry_always_xy = false;
+
+# Test with NULL inputs
+query
+SELECT ST_DWithin_Spheroid(NULL::POINT_2D, st_point(52.3130, 4.7725), 6000000.0);
+----
+NULL
+
+query
+SELECT ST_DWithin_Spheroid(st_point(40.6446, -73.7797), NULL::POINT_2D, 6000000.0);
+----
+NULL
+
+query
+SELECT ST_DWithin_Spheroid(st_point(40.6446, -73.7797), st_point(52.3130, 4.7725), NULL);
+----
+NULL

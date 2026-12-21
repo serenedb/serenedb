@@ -1,0 +1,84 @@
+show-column-names false
+
+# description: Issue 5390: Segmentation fault with ROWID and LEFT/RIGHT JOIN
+
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+CREATE TABLE t1(c0 INT);
+
+statement ok
+INSERT INTO t0 values (5);
+
+statement ok
+INSERT INTO t1 values (4);
+
+query
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+INTERSECT
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+    WHERE
+        1 BETWEEN -1 AND t1.rowid;
+----
+
+query
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+INTERSECT
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+    WHERE
+        1 BETWEEN -1 AND t1.c0;
+----
+4	5
+
+query
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+INTERSECT
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+    WHERE 1 BETWEEN +1 AND t1.rowid;
+----
+
+query
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+INTERSECT
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+    WHERE 1 BETWEEN 2 AND t1.rowid;
+----
+
+query
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+INTERSECT
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+    WHERE 1 = t1.rowid;
+----
+
+query
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+INTERSECT
+SELECT *
+    FROM t1
+    LEFT JOIN t0 ON t1.rowid = t0.rowid
+    WHERE -1 = t1.rowid;
+----

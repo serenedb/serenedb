@@ -1,0 +1,59 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Reset a table whose initial sort order is nonempty
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.reset_created_sorted_by;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.reset_created_sorted_by (a INTEGER) SORTED BY (a);
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.reset_created_sorted_by RESET SORTED BY;
+
+query
+SELECT metadata."default-sort-order-id", len(o.fields::VARIANT[])
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.reset_created_sorted_by'),
+unnest(metadata."sort-orders"::VARIANT[]) AS orders(o)
+WHERE o."order-id"::INTEGER = metadata."default-sort-order-id";
+----
+0	0
+
+# Resetting again must reuse the unsorted order.
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.reset_created_sorted_by RESET SORTED BY;
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.reset_created_sorted_by VALUES (3), (1), (2);
+
+query
+SELECT a FROM my_datalake.default_${__DATABASE__}.reset_created_sorted_by ORDER BY filename, file_row_number;
+----
+3
+1
+2
+
+# The original order remains usable after the reset.
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.reset_created_sorted_by SET SORTED BY (a);
+
+query
+SELECT metadata."default-sort-order-id"
+FROM iceberg_load_table_response('my_datalake.default_${__DATABASE__}.reset_created_sorted_by');
+----
+1
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.reset_created_sorted_by;

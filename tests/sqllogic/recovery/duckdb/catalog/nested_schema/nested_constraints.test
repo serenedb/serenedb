@@ -1,0 +1,58 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test constraints (PRIMARY KEY / UNIQUE / FOREIGN KEY) on tables in nested schemas
+
+statement ok
+CREATE SCHEMA s1;
+
+statement ok
+CREATE SCHEMA s1.s2;
+
+statement ok
+CREATE TABLE s1.s2.pk(i INTEGER PRIMARY KEY, s VARCHAR UNIQUE);
+
+statement ok
+INSERT INTO s1.s2.pk VALUES (1, 'a'), (2, 'b');
+
+# an unqualified foreign key resolves within the same nested schema
+
+statement ok
+CREATE TABLE s1.s2.fk(j INTEGER REFERENCES pk(i));
+
+statement ok
+INSERT INTO s1.s2.fk VALUES (1);
+
+statement ok
+DROP TABLE s1.s2.fk;
+
+# a fully qualified foreign key to a table in the same nested schema
+
+statement ok
+CREATE TABLE s1.s2.fk2(j INTEGER, FOREIGN KEY (j) REFERENCES s1.s2.pk(i));
+
+statement ok
+INSERT INTO s1.s2.fk2 VALUES (2);
+
+# a foreign key to a table in a different schema is not supported
+
+statement ok
+CREATE SCHEMA s1.s3;
+
+# CHECK constraints work on nested tables
+
+statement ok
+CREATE TABLE s1.s2.chk(i INTEGER CHECK (i > 0));
+
+statement ok
+INSERT INTO s1.s2.chk VALUES (1);
+
+# cascading drop removes the tables and their constraints
+
+statement ok
+DROP SCHEMA s1 CASCADE;
+
+query
+SELECT count(*) FROM sdb_tables() WHERE database_name = 'memory';
+----
+0

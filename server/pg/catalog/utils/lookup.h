@@ -22,14 +22,14 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <optional>
 #include <span>
 #include <string>
@@ -98,6 +98,8 @@ inline duckdb::optional_ptr<duckdb::CatalogEntry> FindMember(
   duckdb::CatalogType type, const duckdb::Identifier& name) {
   return schema.Cast<catalog::Schema>().Set(type).Get(transaction, name);
 }
+duckdb::optional_ptr<duckdb::CatalogEntry> ShownOwner(const Session& session,
+                                                      uint64_t oid);
 duckdb::optional_ptr<duckdb::TableCatalogEntry> OwnerTable(
   const Session& session, uint64_t oid);
 std::optional<ObjectName> TypeObject(const Session& session, uint64_t oid);
@@ -126,7 +128,7 @@ class ArrayTypeNames final {
 
  private:
   const SystemScan& _scan;
-  duckdb::idx_t _schema = kInvalidOid;
+  duckdb::idx_t _schema = irs::pg::kInvalidOid;
   bool _unprefixed = false;
 };
 
@@ -134,7 +136,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabase(
   duckdb::ClientContext& context, std::string_view name);
 duckdb::optional_ptr<duckdb::CatalogEntry> FindDatabaseById(
   duckdb::ClientContext& context, duckdb::idx_t id);
-std::vector<duckdb::reference<duckdb::CatalogEntry>> Databases(
+std::vector<std::reference_wrapper<duckdb::CatalogEntry>> Databases(
   duckdb::ClientContext& context);
 
 catalog::CatalogKey FindKeyIndex(const Session& session, uint64_t oid);

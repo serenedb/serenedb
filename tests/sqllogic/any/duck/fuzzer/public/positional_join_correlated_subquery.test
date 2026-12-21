@@ -1,0 +1,12 @@
+show-column-names false
+
+# description: Test positional join in correlated subqueries
+
+statement ok
+CREATE TABLE v00 (c01 INT, c02 STRING);
+
+statement error
+SELECT (SELECT 42 FROM (SELECT c01) POSITIONAL JOIN (SELECT c02))
+FROM v00;
+----
+<slt:ignore>not (yet) supported<slt:ignore>

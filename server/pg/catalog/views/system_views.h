@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/common/constants.hpp>
+#include <iresearch/common/constants.hpp>
 #include <string_view>
 
 #include "pg/catalog/oids.h"

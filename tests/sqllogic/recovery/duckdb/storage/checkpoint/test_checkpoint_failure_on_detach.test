@@ -1,0 +1,15 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test failing a CHECKPOINT on DETACH.
+
+# Alternative verification disables checkpointing on shutdown.
+statement ok
+CREATE DATABASE fail_detach;
+
+statement ok
+CREATE TABLE fail_detach.integers AS SELECT * FROM range(100) tbl(i);
+
+# serened's databases share one write-ahead log, as the docs of CHECKPOINT say, so dropping one writes no checkpoint and succeeds
+statement ok
+DROP DATABASE fail_detach;

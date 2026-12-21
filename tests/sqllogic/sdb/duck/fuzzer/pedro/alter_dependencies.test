@@ -1,0 +1,23 @@
+show-column-names false
+
+# description: Issue #4696: Alter table dependency conflict
+
+statement ok
+CREATE TABLE t1 (c2 INT, c1 INT);
+
+statement ok
+CREATE INDEX i1 ON t1 (c1);
+
+statement ok
+START TRANSACTION;
+
+# serened changes the type of a column that no index covers, as its ALTER TABLE docs say
+statement ok
+ALTER TABLE t1 ALTER c2 TYPE BOOLEAN;
+
+statement ok
+COMMIT;
+
+# serened sets NOT NULL on a column of a table that has an index, as PostgreSQL does
+statement ok
+ALTER TABLE t1 ALTER c2 SET NOT NULL;

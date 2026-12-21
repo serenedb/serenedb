@@ -46,7 +46,7 @@ void BlockStore::Bind(const TermsMeta& terms) {
   _first_page = terms.first_page;
   _blocks_end = terms.blocks_end;
   const auto blocks = _block_count;
-  SDB_ASSERT(_blocks_end <= _in->GetSize());
+  SDB_ASSERT(_in ? _blocks_end <= _in->GetSize() : _blocks_end == 0);
   if (terms.spans.size() > blocks) {
     Corrupted("block directory");
   }

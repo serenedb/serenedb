@@ -18,12 +18,14 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/local_file_system.hpp>
+#include <iresearch/common/local_file_system.hpp>
 #include <iresearch/formats/hnsw/hnsw_bases.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_directory.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <memory>
 
 #include "tests_shared.hpp"
@@ -32,6 +34,14 @@ namespace {
 
 constexpr uint64_t kPart = 7;
 constexpr uint8_t kKinds = irs::kColumnFiles;
+
+irs::SegmentEntry Entry(uint64_t part, uint8_t kinds) {
+  irs::SegmentEntry entry{.files = {.id = part}, .rows = 1};
+  irs::ForEachSetBit(kinds, [&](uint32_t bit) {
+    entry.files.Add(static_cast<uint8_t>(1U << bit), part, 1, {});
+  });
+  return entry;
+}
 
 struct Stores {
   duckdb::LocalFileSystem fs;
@@ -46,15 +56,15 @@ struct Stores {
     const std::shared_ptr<irs::ReleasedSegments>& released,
     std::shared_ptr<irs::SegmentRegistry> shared) {
     return std::make_shared<const irs::SegmentDirectory>(
-      irs::DuckDBEngine::Instance().instance(), fs, "root", released,
+      irs::Runtime::Get().Db(), fs, "root", released,
       std::make_shared<irs::HnswBases>(), false, std::move(shared));
   }
 
-  std::unique_ptr<irs::SegmentFileHold> Hold(
+  std::shared_ptr<const irs::Segment> Hold(
     const std::shared_ptr<irs::ReleasedSegments>& released,
-    uint64_t part = kPart) {
-    return std::make_unique<irs::SegmentFileHold>(Directory(released, registry),
-                                                  part, kKinds);
+    uint64_t part = kPart, uint8_t kinds = kKinds) {
+    return std::make_shared<const irs::Segment>(Directory(released, registry),
+                                                Entry(part, kinds));
   }
 };
 
@@ -77,11 +87,8 @@ TEST(segment_registry_tests, stores_share_one_part) {
 
 TEST(segment_registry_tests, parts_of_one_number_are_released_apart) {
   Stores stores;
-  const auto directory = stores.Directory(stores.a, stores.registry);
-  auto columns =
-    std::make_unique<irs::SegmentFileHold>(directory, kPart, irs::kColumnFiles);
-  auto index =
-    std::make_unique<irs::SegmentFileHold>(directory, kPart, irs::kIndexFiles);
+  auto columns = stores.Hold(stores.a, kPart, irs::kColumnFiles);
+  auto index = stores.Hold(stores.a, kPart, irs::kIndexFiles);
   columns.reset();
   auto released = stores.registry->Take();
   ASSERT_EQ(1, released.size());
@@ -142,33 +149,33 @@ TEST(segment_registry_tests, holding_a_queued_part_again_cancels_its_removal) {
 
 TEST(segment_registry_tests, stores_read_a_part_under_its_first_cache_id) {
   Stores stores;
-  auto first = stores.Hold(stores.a);
-  auto second = stores.Hold(stores.b);
+  auto first = stores.registry->Acquire(kPart, kKinds);
+  auto second = stores.registry->Acquire(kPart, kKinds);
   ASSERT_EQ(10, first->CacheId(10));
   ASSERT_EQ(10, second->CacheId(11));
   ASSERT_EQ(10, first->CacheId(12));
-  ASSERT_EQ(13, stores.Hold(stores.a, kPart + 1)->CacheId(13));
+  ASSERT_EQ(13, stores.registry->Acquire(kPart + 1, kKinds)->CacheId(13));
 }
 
 TEST(segment_registry_tests, a_part_held_again_takes_a_new_cache_id) {
   Stores stores;
-  auto first = stores.Hold(stores.a);
+  auto first = stores.registry->Acquire(kPart, kKinds);
   ASSERT_EQ(20, first->CacheId(20));
   first.reset();
-  ASSERT_EQ(21, stores.Hold(stores.b)->CacheId(21));
+  ASSERT_EQ(21, stores.registry->Acquire(kPart, kKinds)->CacheId(21));
 }
 
 TEST(segment_registry_tests, without_a_registry_each_reader_has_its_cache_id) {
-  Stores stores;
-  const irs::SegmentFileHold hold{stores.Directory(stores.a, nullptr), kPart,
-                                  kKinds};
-  ASSERT_EQ(30, hold.CacheId(30));
-  ASSERT_EQ(31, hold.CacheId(31));
+  constexpr size_t kColumnsPart = 1;
+  auto* refs = new irs::SegmentPartRefs{1U << kColumnsPart};
+  ASSERT_EQ(30, refs->CacheId(kColumnsPart, 30));
+  ASSERT_EQ(31, refs->CacheId(kColumnsPart, 31));
+  ASSERT_TRUE(refs->Release(kColumnsPart).last);
 }
 
 TEST(segment_registry_tests, without_a_registry_the_store_takes_the_files) {
   Stores stores;
-  irs::SegmentFileHold{stores.Directory(stores.a, nullptr), kPart, kKinds};
+  irs::Segment{stores.Directory(stores.a, nullptr), Entry(kPart, kKinds)};
   ASSERT_TRUE(stores.registry->Empty());
   const auto released = stores.a->Take();
   ASSERT_EQ(1, released.size());

@@ -23,7 +23,7 @@ target_sources(
         column/codecs/uncompressed.cpp
         column/codecs/validity/empty_validity.cpp
         column/codecs/validity/roaring.cpp
-        column/segment_columns.cpp
+        column/col_file_writer.cpp
         column/col_writer.cpp
         column/column_meta.cpp
         column/column_patch.cpp
@@ -31,6 +31,7 @@ target_sources(
         column/column_reader_point.cpp
         column/column_writer.cpp
         column/hot_column_reader.cpp
+        column/immutable_payloads.cpp
         column/list_ingest.cpp
         column/merge.cpp
         column/norm_column_reader.cpp
@@ -42,10 +43,10 @@ target_sources(
         format_utils.cpp
         index/field_writer.cpp
         index/index_writer.cpp
-        index/segment_index.cpp
         index/term_dict_block_writer.cpp
         index/term_dict_index.cpp
         index/term_dict_meta.cpp
+        index/term_dict_part.cpp
         index/term_dict_prefixes.cpp
         index/term_dict_ranges.cpp
         index/term_dict_reader.cpp
@@ -55,6 +56,47 @@ target_sources(
         index/term_dict_walk.cpp
         piece_fields.cpp
         posting/block_codec.cpp
+)
+
+add_library_unity(
+    duckdb_formats
+    OBJECT
+    arrow_ipc.cpp
+    block_codecs.cpp
+    byte_escaper.cpp
+    column/filter_selection.cpp
+    copy_encoding.cpp
+    copy_fields.cpp
+    copy_file_writer.cpp
+    copy_from.cpp
+    copy_options.cpp
+    copy_rows_writer.cpp
+    csv_encoder.cpp
+    csv_grammar.cpp
+    csv_scan.cpp
+    csv_sniff.cpp
+    field_ids.cpp
+    json_ranges.cpp
+    nested_text.cpp
+    pushed_filters.cpp
+    range_lines.cpp
+    raw_predicates.cpp
+    row_input.cpp
+    row_lexer.cpp
+    row_ranges.cpp
+    row_remote.cpp
+    text_rows.cpp
+    utf8_validation.cpp
+    value_codecs.cpp
+    value_parsers.cpp
+    value_text.cpp
+)
+add_library(duckdb_formats_avx512 OBJECT row_lexer_avx512.cpp)
+set(ALL_OBJECT_FILES
+    ${ALL_OBJECT_FILES}
+    $<TARGET_OBJECTS:duckdb_formats>
+    $<TARGET_OBJECTS:duckdb_formats_avx512>
+    PARENT_SCOPE
 )
 
 if(IRESEARCH_BENCH)

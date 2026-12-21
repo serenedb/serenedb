@@ -109,11 +109,11 @@ DROP SCHEMA tn_one CASCADE
 # A type of another database, or of a nested schema, keeps its whole path.
 
 statement ok
-ATTACH ':memory:' AS tn_db_${__DATABASE__}
+CREATE DATABASE tn_db_${__DATABASE__}
 
 
 statement ok
-CREATE TYPE tn_db_${__DATABASE__}.main.mood AS ENUM ('calm')
+CREATE TYPE tn_db_${__DATABASE__}.public.mood AS ENUM ('calm')
 
 
 statement ok
@@ -129,7 +129,7 @@ CREATE TYPE tn_db_${__DATABASE__}.tn_outer.tn_inner.mood AS ENUM ('deep')
 
 
 query
-SELECT ts_lexize((lambda x: (x::tn_db_${__DATABASE__}.main.mood)::TEXT), 'calm') AS mood;
+SELECT ts_lexize((lambda x: (x::tn_db_${__DATABASE__}.public.mood)::TEXT), 'calm') AS mood;
 ----
 mood
 {calm}
@@ -151,7 +151,7 @@ USE ${__DATABASE__}
 
 
 statement ok
-DETACH tn_db_${__DATABASE__}
+DROP DATABASE tn_db_${__DATABASE__}
 
 
 statement error
@@ -179,7 +179,7 @@ CREATE TEXT SEARCH DICTIONARY public.tn_deep AS
 
 
 statement ok
-ATTACH ':memory:' AS tn_nest_${__DATABASE__}
+CREATE DATABASE tn_nest_${__DATABASE__}
 
 
 query
@@ -190,7 +190,7 @@ mood
 
 
 statement ok
-DETACH tn_nest_${__DATABASE__}
+DROP DATABASE tn_nest_${__DATABASE__}
 
 
 statement ok

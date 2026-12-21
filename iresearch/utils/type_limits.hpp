@@ -40,15 +40,15 @@ constexpr bool valid(uint64_t addr) noexcept { return invalid() != addr; }
 }  // namespace address_limits
 namespace doc_limits {
 
-constexpr doc_id_t eof() noexcept {
-  return std::numeric_limits<int32_t>::max();
-}
-constexpr bool eof(doc_id_t id) noexcept { return eof() == id; }
-constexpr doc_id_t invalid() noexcept { return 0; }
-constexpr doc_id_t min() noexcept { return 1; }
-constexpr bool valid(doc_id_t id) noexcept { return invalid() != id; }
+inline constexpr doc_id_t kInvalid = -1;
+inline constexpr doc_id_t kMin = 0;
+inline constexpr doc_id_t kEOF = std::numeric_limits<doc_id_t>::max();
 
-inline constexpr doc_id_t kMaxDocs = eof() - min();
+constexpr bool valid(doc_id_t id) noexcept { return id >= 0; }
+constexpr bool eof(doc_id_t id) noexcept { return id == kEOF; }
+
+inline constexpr doc_id_t kHeadroom = doc_id_t{1} << 16;
+inline constexpr doc_id_t kMaxDocs = kEOF - kHeadroom + 1;
 
 inline constexpr uint32_t kBlockSize = 256;
 inline constexpr uint32_t kDocsSlack = 16;
@@ -58,8 +58,8 @@ inline constexpr uint32_t kMinCapacity = kBlockSize;
 }  // namespace doc_limits
 
 struct DocRange {
-  doc_id_t begin = doc_limits::min();
-  doc_id_t end = doc_limits::eof();
+  doc_id_t begin = doc_limits::kMin;
+  doc_id_t end = doc_limits::kEOF;
 
   constexpr bool Contains(doc_id_t doc) const noexcept {
     return begin <= doc && doc < end;
@@ -105,8 +105,15 @@ constexpr uint32_t eof() noexcept {
 }
 constexpr bool eof(uint32_t pos) noexcept { return eof() == pos; }
 constexpr uint32_t min() noexcept { return 1; }
+constexpr uint32_t max() noexcept {
+  return std::numeric_limits<int32_t>::max();
+}
 
 inline constexpr uint32_t kBlockSize = 256;
+inline constexpr uint32_t kOpenGap = std::numeric_limits<uint32_t>::max();
+constexpr bool IsOpenGap(uint32_t offs_max) noexcept {
+  return kOpenGap == offs_max;
+}
 
 }  // namespace pos_limits
 }  // namespace irs

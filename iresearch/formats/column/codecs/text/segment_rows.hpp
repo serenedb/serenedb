@@ -26,11 +26,11 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/bitpacking.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/stats_writer.hpp>
+#include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/stats_writer.hpp>
 #include <optional>
 #include <span>
 #include <string>

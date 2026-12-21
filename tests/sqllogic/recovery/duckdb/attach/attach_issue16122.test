@@ -1,0 +1,24 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Issue #16122 - Attach binding to incorrect table
+
+statement ok
+create table mytable (C1 VARCHAR(10));
+
+statement ok
+insert into mytable values ('a');
+
+statement ok
+CREATE DATABASE TOMERGE;
+
+statement ok
+create table TOMERGE.mytable (C1 VARCHAR(10));
+
+statement count 1
+insert into TOMERGE.mytable SELECT * FROM mytable;
+
+query
+select * from TOMERGE.mytable;
+----
+a

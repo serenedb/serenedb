@@ -1,0 +1,55 @@
+control substitution on
+
+# description: Test ART index with a random deletion
+
+statement ok
+CREATE TABLE integers(i INTEGER);
+
+statement ok
+CREATE INDEX i_index ON integers(i);
+
+loop i 0 2048
+
+statement ok
+INSERT INTO integers VALUES (${i} * ${i});
+
+query
+select COUNT(*) - ${i} - 1 FROM integers WHERE i >= 0;
+----
+?column?
+0
+
+endloop
+
+# test that the insertions worked
+
+query
+select COUNT(*) FROM integers WHERE i >= 0;
+----
+count
+2048
+
+# delete data in a random order
+
+loop i 0 2048
+
+# delete one integer, randomly selected
+
+statement ok
+DELETE FROM integers WHERE i=(SELECT i FROM integers ORDER BY RANDOM() LIMIT 1);
+
+# verify the table count
+
+query
+SELECT COUNT(*) + ${i} + 1 FROM integers
+----
+?column?
+2048
+
+query
+SELECT COUNT(*) + ${i} + 1 FROM integers WHERE i>= 0
+----
+?column?
+2048
+
+endloop

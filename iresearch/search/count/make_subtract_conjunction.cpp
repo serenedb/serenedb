@@ -18,6 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
 #include <span>
 #include <utility>
 #include <vector>
@@ -46,7 +47,7 @@ Root::ptr MakeSubtractConjunction(std::span<const detail::PostingClause> terms,
   if (!disjunction) {
     return {};
   }
-  return memory::make_managed<Subtract>(
+  return std::make_unique<Subtract>(
     MakeSum(MakeTermCount(terms.front(), ctx.partial),
             MakeTermCount(terms.back(), ctx.partial)),
     std::move(disjunction), ctx.partial);

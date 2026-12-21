@@ -55,7 +55,7 @@ class Approx {
  private:
   irs::doc_id_t Current() const {
     return static_cast<size_t>(_pos) < _docs.size() ? _docs[_pos]
-                                                    : irs::doc_limits::eof();
+                                                    : irs::doc_limits::kEOF;
   }
 
   std::vector<irs::doc_id_t> _docs;
@@ -99,7 +99,7 @@ struct PlainSlots {
 
 std::vector<irs::doc_id_t> Candidates(std::mt19937_64& rng, size_t count) {
   std::vector<irs::doc_id_t> docs;
-  irs::doc_id_t doc = irs::doc_limits::min();
+  irs::doc_id_t doc = irs::doc_limits::kMin;
   for (size_t i = 0; i < count; ++i) {
     doc += 1 + static_cast<irs::doc_id_t>(rng() % 9);
     docs.push_back(doc);
@@ -127,7 +127,7 @@ TEST(VerifiedBatchTest, SeeksAndNextsReturnWhatOneByOneChecksReturn) {
     const auto docs = Candidates(rng, 2000);
     irs::lead::TwoPhaseDocs<BatchedSlots> batched{Approx{docs}};
     irs::lead::TwoPhaseDocs<PlainSlots> plain{Approx{docs}};
-    irs::doc_id_t target = irs::doc_limits::min();
+    irs::doc_id_t target = irs::doc_limits::kMin;
     for (;;) {
       irs::doc_id_t want;
       irs::doc_id_t got;

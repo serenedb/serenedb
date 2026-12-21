@@ -21,14 +21,14 @@
 #pragma once
 
 #include <array>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/common/types/vector_cache.hpp>
-#include <duckdb/execution/adaptive_filter.hpp>
-#include <duckdb/planner/filter/expression_filter.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/common/types/vector_cache.hpp>
+#include <iresearch/execution/adaptive_filter.hpp>
+#include <iresearch/planner/filter/expression_filter.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
 #include <limits>
 #include <memory>
 #include <optional>
@@ -38,9 +38,9 @@
 
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
 #include "iresearch/index/iterators.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/lazy_bitset.hpp"
 #include "iresearch/search/detail/table_filter.hpp"
@@ -57,11 +57,16 @@ namespace irs {
 
 class ColFilterLeaf {
  public:
-  ColFilterLeaf(const Filter& filter, const SegmentView& segment);
+  ColFilterLeaf(const Filter& filter, const SegmentView& segment) noexcept
+    : _filter{&filter}, _segment{&segment} {}
 
   bool Contains(doc_id_t doc);
 
  private:
+  void Prepare();
+
+  const Filter* _filter;
+  const SegmentView* _segment;
   QueryBuilder::ptr _query;
   std::unique_ptr<detail::LazyBitset> _set;
 };
@@ -91,7 +96,7 @@ struct ColFilterSpec {
   const duckdb::LogicalType* extract_type = nullptr;
   std::span<const irs::field_id> row_fields;
   std::span<const duckdb::LogicalType> row_types;
-  std::span<ColFilterLeaf> row_leaves;
+  std::span<const std::shared_ptr<const Filter>> row_leaves;
   const duckdb::BaseStatistics* stats = nullptr;
 };
 
@@ -114,17 +119,13 @@ class ColFilterStateCache {
   duckdb::DataChunk& Chunk(duckdb::ClientContext& context,
                            const duckdb::TableFilter& filter,
                            std::span<const duckdb::LogicalType> types);
-  std::span<ColFilterLeaf> Leaves(
-    const duckdb::TableFilter& filter, const SegmentView& segment,
-    std::span<const std::shared_ptr<const Filter>> leaves);
 
  private:
   struct Entry {
     const duckdb::TableFilter* filter = nullptr;
-    duckdb::unique_ptr<duckdb::TableFilterState> state;
+    std::unique_ptr<duckdb::TableFilterState> state;
     std::unique_ptr<irs::ColumnReader::VectorScratch> scratch;
     std::unique_ptr<duckdb::DataChunk> chunk;
-    std::vector<ColFilterLeaf> leaves;
     std::optional<bool> admits_null;
   };
 
@@ -303,13 +304,12 @@ class ColFilterChain {
  private:
   duckdb::ClientContext* _context = nullptr;
   ColFilterStateCache* _states = nullptr;
-  const irs::SegmentColumns* _col_reader = nullptr;
+  const irs::SegmentReader* _col_reader = nullptr;
   // The one walk behind `FilterMask` and `CountMask`: `Keep` writes the
   // survivors to `out`, otherwise the words are left zeroed.
   template<bool Keep>
   duckdb::idx_t WalkMask(
-    irs::doc_id_t base,
-    std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
+    uint32_t base, std::conditional_t<Keep, const uint64_t*, uint64_t*> mask,
     duckdb::idx_t words, utils::Need<Keep, uint64_t*> out);
 
   template<bool Keep>
@@ -324,7 +324,7 @@ class ColFilterChain {
     std::vector<const irs::ColumnReader*> readers;
     std::vector<irs::ColumnReader::ScanState> scans;
     std::vector<std::unique_ptr<irs::ColumnReader::PointReader>> points;
-    std::span<ColFilterLeaf> leaves;
+    std::vector<ColFilterLeaf> leaves;
   };
 
   duckdb::idx_t EvaluateRow(Row& row, duckdb::idx_t count, const auto& doc_of);
@@ -347,7 +347,7 @@ class ColFilterChain {
   // Adaptive execution order over `_cols` (duckdb ScanFilterInfo): cheaper /
   // more selective filters drift to the front by measured runtime. Kept
   // across segments while the filter count is stable.
-  duckdb::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
+  std::unique_ptr<duckdb::AdaptiveFilter> _adaptive;
 };
 
 // Whole-segment classification of a scan's pushed `.col` filters (see

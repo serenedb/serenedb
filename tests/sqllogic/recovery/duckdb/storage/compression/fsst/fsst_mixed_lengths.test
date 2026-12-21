@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: FSST round trip of empty strings, strings around 511 bytes and longer ones mixed in every vector
+
+statement ok
+CREATE DATABASE db WITH (BLOCK_SIZE = 262144);
+
+statement ok
+CREATE TABLE db.t AS SELECT i, left(repeat('https://example.org/' || (i % 97)::VARCHAR || '/item/' || ((i * 31) % 1000)::VARCHAR || '?q=', 120), CASE WHEN i % 11 = 0 THEN 0 WHEN i % 7 = 0 THEN 510 + (i % 4) ELSE (i * 7919) % 1300 END) AS s FROM range(20000) tbl(i);
+
+statement ok
+CHECKPOINT db;
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT count(DISTINCT length(s)) FILTER (WHERE length(s) BETWEEN 509 AND 514) FROM db.t;
+----
+6
+
+query
+SELECT count(*), count(*) FILTER (WHERE s IS DISTINCT FROM left(repeat('https://example.org/' || (i % 97)::VARCHAR || '/item/' || ((i * 31) % 1000)::VARCHAR || '?q=', 120), CASE WHEN i % 11 = 0 THEN 0 WHEN i % 7 = 0 THEN 510 + (i % 4) ELSE (i * 7919) % 1300 END)) FROM db.t;
+----
+20000	0

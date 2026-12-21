@@ -1,0 +1,676 @@
+control substitution on
+
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# DOCS_TEST: example_001
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_001_dir_csv_1.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (3, 'gamma', 30)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_001_dir_csv_2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM 'dir/*.csv';
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_001_dir_csv_*.csv';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+3	gamma	30
+
+# DOCS_TEST: example_002
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_002_1_csv_1.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_002_1_csv_2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM '*/*/*.csv';
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_002_1_csv_*.csv';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_003
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_003_1_csv_1.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_003_1_csv_2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM 'dir/**/*.csv';
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_003_1_csv_*.csv';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_004
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_004_1_flights1_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_004_2_flights2_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv(['flights1.csv', 'flights2.csv']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_csv(['${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_004_1_flights1_csv.csv', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_004_2_flights2_csv.csv']);
+----
+FlightDate	UniqueCarrier	OriginCityName	DestCityName	Distance
+2024-02-01	DL	Boston, MA	Chicago, IL	867
+2024-02-01	DL	Boston, MA	Chicago, IL	867
+
+# DOCS_TEST: example_005
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_005_1_flights1_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_005_2_flights2_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv(['flights1.csv', 'flights2.csv'], union_by_name = true, filename = true);
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    flightdate,
+    uniquecarrier,
+    origincityname,
+    destcityname,
+    distance,
+    replace(
+        replace(
+            filename,
+            '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_005_1_flights1_csv.csv',
+            'flights1.csv'
+        ),
+        '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_005_2_flights2_csv.csv',
+        'flights2.csv'
+    ) AS filename
+FROM read_csv(['${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_005_1_flights1_csv.csv', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_005_2_flights2_csv.csv'], union_by_name = true, filename = true);
+----
+FlightDate	UniqueCarrier	OriginCityName	DestCityName	Distance	filename
+2024-02-01	DL	Boston, MA	Chicago, IL	867	flights1.csv
+2024-02-01	DL	Boston, MA	Chicago, IL	867	flights2.csv
+
+# DOCS_TEST: example_006
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_006_1_parquet_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_006_1_parquet_2.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM 'test/*.parquet';
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_006_1_parquet_*.parquet';
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_007
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_007_1_file1_parquet.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_007_2_file2_parquet.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_007_3_file3_parquet.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet(['file1.parquet', 'file2.parquet', 'file3.parquet']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet(['${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_007_1_file1_parquet.parquet', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_007_2_file2_parquet.parquet', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_007_3_file3_parquet.parquet']);
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_008
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_008_1_parquet_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_008_1_parquet_2.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_008_2_parquet_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_008_2_parquet_2.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet(['folder1/*.parquet', 'folder2/*.parquet']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet(['${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_008_1_parquet_*.parquet', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_008_2_parquet_*.parquet']);
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_009
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_009_1_parquet_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_009_1_parquet_2.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet('dir/**/*.parquet');
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_009_1_parquet_*.parquet');
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_010
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_010_1_file1_parquet.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_010_2_file2_parquet.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_010_3_file3_parquet.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet(['file1.parquet', 'file2.parquet', 'file3.parquet']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet(['${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_010_1_file1_parquet.parquet', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_010_2_file2_parquet.parquet', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_010_3_file3_parquet.parquet']);
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_011
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_011_1_parquet_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_011_1_parquet_2.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet('test/*.parquet');
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_011_1_parquet_*.parquet');
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_012
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_012_1_parquet_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_012_1_parquet_2.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_012_2_parquet_1.parquet' (FORMAT parquet);
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_012_2_parquet_2.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet(['folder1/*.parquet', 'folder2/*.parquet']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet(['${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_012_1_parquet_*.parquet', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_012_2_parquet_*.parquet']);
+----
+id	name	value
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_013
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_013_1_flights1_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_013_2_flights2_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv(['flights1.csv', 'flights2.csv'], union_by_name = true, filename = true);
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    flightdate,
+    uniquecarrier,
+    origincityname,
+    destcityname,
+    distance,
+    replace(
+        replace(
+            filename,
+            '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_013_1_flights1_csv.csv',
+            'flights1.csv'
+        ),
+        '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_013_2_flights2_csv.csv',
+        'flights2.csv'
+    ) AS filename
+FROM read_csv(['${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_013_1_flights1_csv.csv', '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_013_2_flights2_csv.csv'], union_by_name = true, filename = true);
+----
+FlightDate	UniqueCarrier	OriginCityName	DestCityName	Distance	filename
+2024-02-01	DL	Boston, MA	Chicago, IL	867	flights1.csv
+2024-02-01	DL	Boston, MA	Chicago, IL	867	flights2.csv
+
+# DOCS_TEST: example_014
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_014_flights1.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-02', 'UA', 'Seattle, WA', 'Denver, CO', 1024)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_014_flights2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT 'SereneDB docs fixture' AS content) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_014_notes.txt';
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM glob('*');
+
+# DOCS_TEST_BODY
+
+query
+SELECT replace(
+    file,
+    '${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_014_',
+    ''
+) AS file
+FROM glob('${__TEST_DIR__}/data_import_and_export_multiple_files_overview_example_014_*')
+ORDER BY file;
+----
+file
+flights1.csv
+flights2.csv
+notes.txt
+
+
+# DOCS_TEST: schemas_extra_column
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-01-01', 'AA', 'New York, NY', 'Los Angeles, CA'),
+    (DATE '2024-01-02', 'UA', 'San Francisco, CA', 'Seattle, WA')
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_001_flights_1.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-02-01', 'DL', 'Boston, MA', 'Chicago, IL', 867)
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName", "Distance")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_001_flights_2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv('flights*.csv');
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_001_flights_*.csv');
+----
+FlightDate	UniqueCarrier	OriginCityName	DestCityName
+2024-01-01	AA	New York, NY	Los Angeles, CA
+2024-01-02	UA	San Francisco, CA	Seattle, WA
+2024-02-01	DL	Boston, MA	Chicago, IL
+
+# DOCS_TEST: schemas_by_name_same
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-01-01', 'AA', 'New York, NY', 'Los Angeles, CA'),
+    (DATE '2024-01-02', 'UA', 'San Francisco, CA', 'Seattle, WA')
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_002_1_flights_csv_1.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '2024-01-01', 'AA', 'New York, NY', 'Los Angeles, CA'),
+    (DATE '2024-01-02', 'UA', 'San Francisco, CA', 'Seattle, WA')
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_002_1_flights_csv_2.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv('flights*.csv', union_by_name = true);
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv('${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_002_1_flights_csv_*.csv', union_by_name = true);
+----
+FlightDate	UniqueCarrier	OriginCityName	DestCityName
+2024-01-01	AA	New York, NY	Los Angeles, CA
+2024-01-02	UA	San Francisco, CA	Seattle, WA
+2024-01-01	AA	New York, NY	Los Angeles, CA
+2024-01-02	UA	San Francisco, CA	Seattle, WA
+
+# DOCS_TEST: union_by_name
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '1988-01-01', 'New York, NY', 'Los Angeles, CA'),
+    (DATE '1988-01-02', 'New York, NY', 'Los Angeles, CA')
+) AS t("FlightDate", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_1_flights3_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '1988-01-03', 'AA', 'New York, NY', 'Los Angeles, CA')
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_2_flights4_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv(['flights3.csv', 'flights4.csv'], union_by_name = true);
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv(['${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_1_flights3_csv.csv', '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_2_flights4_csv.csv'], union_by_name = true);
+----
+FlightDate	OriginCityName	DestCityName	UniqueCarrier
+1988-01-01	New York, NY	Los Angeles, CA	NULL
+1988-01-02	New York, NY	Los Angeles, CA	NULL
+1988-01-03	New York, NY	Los Angeles, CA	AA
+
+# DOCS_TEST: schemas_same
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '1988-01-01', 'AA', 'New York, NY', 'Los Angeles, CA'),
+    (DATE '1988-01-02', 'AA', 'New York, NY', 'Los Angeles, CA')
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_004_1_flights1_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (DATE '1988-01-03', 'AA', 'New York, NY', 'Los Angeles, CA')
+) AS t("FlightDate", "UniqueCarrier", "OriginCityName", "DestCityName")) TO '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_004_2_flights2_csv.csv' (FORMAT CSV, HEADER true, DELIMITER ',');
+
+# DOCS_TEST_RAW
+#| SELECT * FROM read_csv(['flights1.csv', 'flights2.csv']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT * FROM read_csv(['${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_004_1_flights1_csv.csv', '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_004_2_flights2_csv.csv']);
+----
+FlightDate	UniqueCarrier	OriginCityName	DestCityName
+1988-01-01	AA	New York, NY	Los Angeles, CA
+1988-01-02	AA	New York, NY	Los Angeles, CA
+1988-01-03	AA	New York, NY	Los Angeles, CA
+
+# DOCS_TEST: schemas_missing_column
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv(['flights4.csv', 'flights3.csv']);
+#| ----
+#| db error: ERROR: Schema mismatch between globbed files.
+#| Main file schema: flights4.csv
+#| Current file: flights3.csv
+#| Column with name: "UniqueCarrier" is missing
+#| Potential Fixes
+#| * Consider setting union_by_name=true.
+#| * Consider setting files_to_sniff to a higher value (e.g., files_to_sniff = -1)
+
+# DOCS_TEST_BODY
+
+statement error
+SELECT *
+FROM read_csv(['${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_2_flights4_csv.csv', '${__TEST_DIR__}/data_import_and_export_multiple_files_combining_schemas_example_003_1_flights3_csv.csv']);
+----
+db error: ERROR: Schema mismatch between globbed files.
+Main file schema: <slt:ignore>/data_import_and_export_multiple_files_combining_schemas_example_003_2_flights4_csv.csv
+Current file: <slt:ignore>/data_import_and_export_multiple_files_combining_schemas_example_003_1_flights3_csv.csv
+Column with name: "UniqueCarrier" is missing
+Potential Fixes 
+* Consider setting union_by_name=true.
+* Consider setting files_to_sniff to a higher value (e.g., files_to_sniff = -1)
+
+
+# DOCS_TEST: schemas_column_order
+
+statement ok
+COPY (
+    SELECT
+        1 AS id,
+        'Ana' AS customer
+) TO '${__TEST_DIR__}/many_files_orders_a.csv' (FORMAT csv, HEADER true);
+
+statement ok
+COPY (
+    SELECT
+        'Ben' AS customer,
+        2 AS id
+) TO '${__TEST_DIR__}/many_files_orders_b.csv' (FORMAT csv, HEADER true);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv(['orders_a.csv', 'orders_b.csv']);
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_csv(['${__TEST_DIR__}/many_files_orders_a.csv', '${__TEST_DIR__}/many_files_orders_b.csv']);
+----
+id	customer
+1	Ana
+2	Ben
+
+# DOCS_TEST: filename_column_name
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_csv(['orders_a.csv', 'orders_b.csv'], filename = 'source_file');
+
+# DOCS_TEST_BODY
+
+query
+SELECT
+    id,
+    customer,
+    replace(source_file, '${__TEST_DIR__}/many_files_', '') AS source_file
+FROM read_csv(['${__TEST_DIR__}/many_files_orders_a.csv', '${__TEST_DIR__}/many_files_orders_b.csv'], filename = 'source_file');
+----
+id	customer	source_file
+1	Ana	orders_a.csv
+2	Ben	orders_b.csv

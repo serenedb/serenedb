@@ -1,0 +1,106 @@
+control substitution on
+
+statement ok
+CREATE TABLE squares(i INTEGER, sq INTEGER)
+
+loop i 0 5
+statement ok
+INSERT INTO squares VALUES (${i}, ${i} * ${i})
+
+endloop
+
+query
+SELECT count(*) AS n, sum(sq) AS total FROM squares
+----
+n	total
+5	30
+
+loop i 0 5
+query
+SELECT sq = ${i} * ${i} AS same FROM squares WHERE i = ${i}
+----
+same
+t
+
+endloop
+
+loop i 0 5
+onlyif i>=3
+query
+SELECT count(*) AS n FROM squares WHERE i >= 3 AND i <= ${i}
+----
+n
+<REGEX>:[12]
+
+skipif i<>0
+query
+SELECT min(sq) AS low FROM squares
+----
+low
+0
+
+endloop
+
+statement ok
+CREATE TABLE grid(i INTEGER, j INTEGER)
+
+loop i 0 3
+loop j 0 2
+statement ok
+INSERT INTO grid VALUES (${i}, ${j})
+
+endloop
+endloop
+
+query
+SELECT count(*) AS n, sum(i * 10 + j) AS s FROM grid
+----
+n	s
+6	63
+
+statement ok
+CREATE TABLE pairs(name VARCHAR, value INTEGER)
+
+foreach name,value a,1 b,2 c,3
+statement ok
+INSERT INTO pairs VALUES ('${name}', ${value})
+
+endloop
+
+foreach table squares grid pairs
+query
+SELECT count(*) > 0 AS filled FROM ${table}
+----
+filled
+t
+
+endloop
+
+query
+SELECT string_agg(name || '=' || value, ',' ORDER BY name) AS pairs FROM pairs
+----
+pairs
+a=1,b=2,c=3
+
+mode skip
+statement ok
+THIS IS NOT SQL
+mode unskip
+
+statement ok
+CREATE TABLE keys(k INTEGER PRIMARY KEY)
+
+loop i 0 4
+statement maybe
+INSERT INTO keys VALUES (${i} % 2)
+----
+<REGEX>:.*[Dd]uplicate key.*
+
+
+endloop
+
+query
+SELECT count(*) AS n FROM keys
+----
+n
+2

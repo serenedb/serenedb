@@ -20,100 +20,29 @@
 
 #pragma once
 
-#include <functional>
+#include <absl/functional/function_ref.h>
+
+#include <iresearch/pg/client.hpp>
+#include <iresearch/pg/conninfo.hpp>
 #include <iresearch/utils/pg/sql_error.hpp>
-#include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
-#include <yaclib/async/promise.hpp>
-#include <yaclib/coro/task.hpp>
-
-#include "network/pg/pg_wire_session.h"
-#include "replication/conninfo.h"
-#include "server/utils/asio_ns.h"
 
 namespace sdb::replication {
 
-using PublisherRow = std::vector<std::optional<std::string>>;
-
-struct PublisherTls {
-  PublisherTls(const ConnInfo& conninfo, size_t host_index);
-
-  asio_ns::ssl::context tls{asio_ns::ssl::context::tls_client};
-  std::string tls_error;
-};
-
-class PublisherSession
-  : private PublisherTls,
-    public network::pg::PgWireSession<network::SocketKind::Client> {
- public:
-  PublisherSession(network::IoExecutor& exec, ConnInfo conninfo,
-                   size_t host_index, size_t encryption,
-                   std::string application_name, bool require_password);
-
-  int ServerVersion() const noexcept { return _server_version; }
-  const irs::pg::SqlErrorData& Error() const noexcept { return _error; }
-  size_t EncryptionAttempt() const noexcept { return _encryption; }
-  bool RetryEncryption() const noexcept { return _retry_encryption; }
-
- protected:
-  yaclib::Task<bool> Guarded(yaclib::Task<bool> task);
-  yaclib::Task<bool> Connect();
-  yaclib::Task<bool> Query(std::string_view sql,
-                           std::vector<PublisherRow>* rows = nullptr);
-  yaclib::Task<bool> ReadUntilReady(std::vector<PublisherRow>* rows);
-  void SendQuery(std::string_view sql);
-  void Fail(irs::pg::SqlErrorData error);
-  void Fail(int errcode, std::string message);
-
-  ConnInfo _conninfo;
-  ConnHost _host;
-  std::string _application_name;
-
- private:
-  yaclib::Task<bool> OpenSocket();
-  yaclib::Task<bool> NegotiateTls();
-  yaclib::Task<bool> Authenticate();
-  yaclib::Task<bool> CheckSessionAttrs();
-  std::string SocketPath() const;
-  std::string ServerName() const;
-  void SetupFailed();
-
-  size_t _encryption;
-  bool _plain_fallback = false;
-  bool _retry_encryption = false;
-  bool _require_password;
-  std::string _password;
-  std::string _hot_standby;
-  std::string _read_only;
-  int _server_version = 0;
-  irs::pg::SqlErrorData _error;
-};
+bool ConnectPublisher(irs::pg::Connection& connection,
+                      const irs::pg::ConnInfo& conninfo,
+                      std::string_view application_name, bool require_password);
 
 struct PublisherResult {
   bool connected = false;
   bool ok = false;
-  bool retry_encryption = false;
   int server_version = 0;
   irs::pg::SqlErrorData error;
 };
 
-class PublisherCall final : public PublisherSession {
- public:
-  using Body = std::function<yaclib::Task<bool>(PublisherCall&)>;
-
-  using PublisherSession::PublisherSession;
-  using PublisherSession::Query;
-
-  void Start(Body body, yaclib::Promise<PublisherResult> promise);
-
- private:
-  yaclib::Task<> Run(Body body, yaclib::Promise<PublisherResult> promise);
-};
-
-PublisherResult CallPublisher(const ConnInfo& conninfo,
-                              std::string_view application_name,
-                              bool require_password, PublisherCall::Body body);
+PublisherResult CallPublisher(
+  const irs::pg::ConnInfo& conninfo, std::string_view application_name,
+  bool require_password, absl::FunctionRef<bool(irs::pg::Connection&)> body);
 
 }  // namespace sdb::replication

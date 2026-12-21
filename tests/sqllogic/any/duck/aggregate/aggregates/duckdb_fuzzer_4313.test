@@ -1,0 +1,9 @@
+show-column-names false
+
+# description: Test is_histogram_other_bin with NULL values
+
+query rowsort
+SELECT is_histogram_other_bin(x::BIGINT) FROM(VALUES(1), (NULL)) t(x);
+----
+NULL
+f

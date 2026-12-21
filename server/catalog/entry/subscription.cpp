@@ -20,10 +20,11 @@
 
 #include "catalog/entry/subscription.h"
 
-#include <duckdb/parser/parsed_data/alter_table_info.hpp>
+#include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <utility>
 
 #include "catalog/transaction.h"
+#include "iresearch/utils/down_cast.hpp"
 
 namespace sdb::catalog {
 
@@ -38,24 +39,22 @@ SubscriptionCatalogEntry::SubscriptionCatalogEntry(
   : ReplicationLsnEntry{duckdb::CatalogType::SUBSCRIPTION_ENTRY, catalog,
                         info.GetQualifiedName().Name(), info.oid,
                         std::move(lsn_state)},
-    _info{
-      duckdb::unique_ptr_cast<duckdb::CreateInfo,
-                              duckdb::CreateSubscriptionInfo>(info.Copy())} {
+    _info{irs::utils::downCast<duckdb::CreateSubscriptionInfo>(info.Copy())} {
   RaiseRemoteLsn(info.remote_lsn);
   comment = info.comment;
   tags = info.tags;
   permissions = info.permissions;
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> SubscriptionCatalogEntry::AlterEntry(
+std::unique_ptr<duckdb::CatalogEntry> SubscriptionCatalogEntry::AlterEntry(
   duckdb::ClientContext& context, duckdb::AlterInfo& info) {
   if (info.type != duckdb::AlterType::REPLACE_DEFINITION) {
     return ReplicationLsnEntry::AlterEntry(context, info);
   }
   auto& definition = info.Cast<duckdb::ReplaceDefinitionInfo>()
                        .definition->Cast<duckdb::CreateSubscriptionInfo>();
-  return duckdb::make_uniq<SubscriptionCatalogEntry>(catalog, definition,
-                                                     LsnState());
+  return std::make_unique<SubscriptionCatalogEntry>(catalog, definition,
+                                                    LsnState());
 }
 
 void SubscriptionCatalogEntry::FoldSynced(
@@ -80,8 +79,7 @@ std::vector<duckdb::SubscriptionRelation> SubscriptionCatalogEntry::Relations(
   return relations;
 }
 
-duckdb::unique_ptr<duckdb::CreateInfo> SubscriptionCatalogEntry::GetInfo()
-  const {
+std::unique_ptr<duckdb::CreateInfo> SubscriptionCatalogEntry::GetInfo() const {
   auto info = _info->Copy();
   auto& subscription = info->Cast<duckdb::CreateSubscriptionInfo>();
   subscription.SetName(name);
@@ -93,10 +91,10 @@ duckdb::unique_ptr<duckdb::CreateInfo> SubscriptionCatalogEntry::GetInfo()
   return info;
 }
 
-duckdb::unique_ptr<duckdb::CatalogEntry> SubscriptionCatalogEntry::Copy(
+std::unique_ptr<duckdb::CatalogEntry> SubscriptionCatalogEntry::Copy(
   duckdb::ClientContext& context) const {
   auto info = GetInfo();
-  return duckdb::make_uniq<SubscriptionCatalogEntry>(
+  return std::make_unique<SubscriptionCatalogEntry>(
     catalog, info->Cast<duckdb::CreateSubscriptionInfo>(), LsnState());
 }
 

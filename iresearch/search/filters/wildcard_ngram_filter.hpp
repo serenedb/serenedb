@@ -31,7 +31,7 @@
 #include <vector>
 
 #include "iresearch/formats/column/column_reader.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/filters/filter.hpp"
 #include "iresearch/search/filters/phrase_filter.hpp"
@@ -51,14 +51,16 @@ class WildcardTokenizer;
 
 bool MatchStoredTerms(const re2::RE2& matcher, bytes_view terms);
 
+std::unique_ptr<const re2::RE2> OwnedFullMatcher(const re2::RE2& shared);
+
 class WildcardNGramVerifier {
  public:
   WildcardNGramVerifier(std::shared_ptr<const re2::RE2> matcher,
                         const ColumnReader& stored_field,
-                        const SegmentColumns& col_reader) noexcept
-    : _matcher{std::move(matcher)}, _cursor{col_reader, stored_field} {
-    SDB_ASSERT(_matcher);
-  }
+                        const SegmentReader& col_reader)
+    : _matcher{std::move(matcher)},
+      _owned{OwnedFullMatcher(*_matcher)},
+      _cursor{col_reader, stored_field} {}
 
   bool Check(doc_id_t doc) { return Matches(_cursor.FetchDoc(doc)); }
 
@@ -71,10 +73,11 @@ class WildcardNGramVerifier {
 
  private:
   bool Matches(bytes_view terms) const {
-    return MatchStoredTerms(*_matcher, terms);
+    return MatchStoredTerms(_owned ? *_owned : *_matcher, terms);
   }
 
   std::shared_ptr<const re2::RE2> _matcher;
+  std::unique_ptr<const re2::RE2> _owned;
   ColumnReader::BlobPointReader _cursor;
 };
 
@@ -97,7 +100,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
   struct Recipe {
     std::shared_ptr<const re2::RE2> matcher;
     const ColumnReader* column = nullptr;
-    const SegmentColumns* col_reader = nullptr;
+    const SegmentReader* col_reader = nullptr;
 
     WildcardNGramVerifier Make() const {
       return WildcardNGramVerifier{matcher, *column, *col_reader};
@@ -110,7 +113,7 @@ class WildcardNGramQuery : public QueryBuilderImpl<WildcardNGramQuery> {
     SDB_ASSERT(irs::field_limits::valid(_store_field_id));
     const auto* column = _segment.Column(_store_field_id);
     SDB_ASSERT(column != nullptr);
-    return Recipe{_matcher, column, &_segment.Base().Columns()};
+    return Recipe{_matcher, column, &_segment.Base().Reader()};
   }
 
   void Visit(PreparedStateVisitor&, score_t) const final {}

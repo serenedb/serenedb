@@ -22,13 +22,12 @@
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_split.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
-#include <duckdb/storage/data_table.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/shared.hpp>
 #include <optional>
@@ -61,8 +60,10 @@ constexpr SystemIndex kIndexes[] = {
 
 std::optional<std::vector<std::string>> Reloptions(
   const catalog::SearchTableEntry& table) {
+  const auto options = table.ExplicitOptions();
   std::vector<std::string> result;
-  for (const auto& option : table.ExplicitOptions()) {
+  result.reserve(options.size());
+  for (const auto& option : options) {
     result.emplace_back(
       absl::StrCat(option.name, "=", option.value.ToString()));
   }
@@ -208,9 +209,6 @@ class PgClass final : public SystemTableScan<kPgClassSql> {
              scan.Triggered(row.table);
     }),
     Col<"reltuples">([](const auto& row) {
-      if (row.table.IsDuckTable()) {
-        return static_cast<float>(row.table.GetStorage().GetTotalRows());
-      }
       if (row.search && row.search->Storage()->HasVersions()) {
         return static_cast<float>(row.search->Storage()->LiveDocs());
       }

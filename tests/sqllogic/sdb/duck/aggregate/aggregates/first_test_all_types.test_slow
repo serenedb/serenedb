@@ -1,0 +1,39 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test the first aggregate on all types
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# verify that first produces the same result as limit 1 for all types
+statement ok
+CREATE TABLE all_types AS FROM test_all_types();
+
+# test_all_types() has a BIGNUM column, and a BIGNUM can't be sent to a client yet: https://github.com/serenedb/serenedb/issues/2960
+statement error
+SELECT * FROM all_types LIMIT 1
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+# as above
+statement error
+SELECT FIRST(COLUMNS(*)) FROM all_types
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+# as above
+statement error
+SELECT * FROM all_types LIMIT 1 OFFSET 2
+----
+db error: ERROR: Type 'BIGNUM' is not supported
+
+
+# as above
+statement error
+SELECT LAST(COLUMNS(*)) FROM all_types
+----
+db error: ERROR: Type 'BIGNUM' is not supported

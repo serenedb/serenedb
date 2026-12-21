@@ -1,0 +1,15 @@
+show-column-names false
+
+control substitution on
+
+# description: Read a file created by Google BigQuery with a BIGDECIMAL column (i.e. DECIMAL(77,38))
+
+query rowsort
+FROM '${TEST_RESOURCES}/duckdb/data/parquet-testing/bigdecimal.parquet'
+----
+-0.5
+-1.2345678912345679e+26
+-5.7896044618658096e+38
+0.5
+1.2345678912345679e+26
+5.7896044618658096e+38

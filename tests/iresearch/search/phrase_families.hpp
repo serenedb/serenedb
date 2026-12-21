@@ -27,6 +27,7 @@
 #include <functional>
 #include <iresearch/index/iterators.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/root.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/window.hpp>
@@ -37,7 +38,6 @@
 #include <iresearch/search/scorers/bm25.hpp>
 #include <iresearch/search/top/root.hpp>
 #include <iresearch/utils/bit_utils.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <limits>
 #include <map>
 #include <span>
@@ -137,8 +137,7 @@ class FamilyIndex {
 
   std::map<irs::doc_id_t, irs::score_t> ScoresBy(
     const irs::Scorer& scorer, const irs::Filter& filter) const {
-    MaxMemoryCounter counter;
-    PreparedFilter prepared{filter, _reader, &scorer, counter};
+    PreparedFilter prepared{filter, _reader, &scorer};
     std::map<irs::doc_id_t, irs::score_t> out;
     for (size_t i = 0; i != prepared.size(); ++i) {
       irs::ColumnArgsFetcher fetcher;
@@ -170,14 +169,14 @@ class FamilyIndex {
           continue;
         }
         const auto end = End(i);
-        out.count += query->PlanCount({})->Run(irs::doc_limits::min(), end);
+        out.count += query->PlanCount({})->Run(irs::doc_limits::kMin, end);
 
         auto docs = query->PlanDocs({});
         std::vector<irs::doc_id_t> buf(irs::detail::kWindowDocs +
                                        irs::doc_limits::kDocsSlack);
         auto fill = query->PlanFill({}, irs::ScoreMergeType::Noop);
         std::vector<uint64_t> mask(irs::detail::kWindowWords);
-        for (auto min = irs::doc_limits::min(); min < end;
+        for (auto min = irs::doc_limits::kMin; min < end;
              min += irs::detail::kWindowDocs) {
           const auto max = std::min(min + irs::detail::kWindowDocs, end);
           const auto n = docs->Run(min, max, buf.data());
@@ -191,8 +190,8 @@ class FamilyIndex {
           });
         }
 
-        auto probe = query->PlanProbe({}, end - irs::doc_limits::min());
-        for (auto doc = irs::doc_limits::min(); doc < end; ++doc) {
+        auto probe = query->PlanProbe({}, end);
+        for (auto doc = irs::doc_limits::kMin; doc < end; ++doc) {
           if (probe->Probe(doc) == doc) {
             out.probe.push_back(Global(i, doc));
           }
@@ -200,8 +199,7 @@ class FamilyIndex {
       }
     }
 
-    MaxMemoryCounter counter;
-    PreparedFilter prepared{filter, _reader, &scorer, counter};
+    PreparedFilter prepared{filter, _reader, &scorer};
     for (size_t i = 0; i != prepared.size(); ++i) {
       const auto* query = prepared.Query(i);
       if (!query || irs::QueryBuilder::IsEmpty(*query)) {
@@ -215,7 +213,7 @@ class FamilyIndex {
                                         irs::doc_limits::kDocsSlack);
         std::vector<irs::score_t> scores(irs::detail::kWindowDocs +
                                          irs::doc_limits::kScoresSlack);
-        for (auto min = irs::doc_limits::min(); min < end;
+        for (auto min = irs::doc_limits::kMin; min < end;
              min += irs::detail::kWindowDocs) {
           const auto max = std::min(min + irs::detail::kWindowDocs, end);
           const auto n = hits->Run(min, max, docs.data(), scores.data());
@@ -230,7 +228,7 @@ class FamilyIndex {
                                     irs::ScoreMergeType::Sum);
         std::vector<uint64_t> mask(irs::detail::kWindowWords);
         std::vector<irs::score_t> scores(irs::detail::kWindowDocs);
-        for (auto min = irs::doc_limits::min(); min < end;
+        for (auto min = irs::doc_limits::kMin; min < end;
              min += irs::detail::kWindowDocs) {
           const auto max = std::min(min + irs::detail::kWindowDocs, end);
           absl::c_fill(mask, 0);
@@ -243,10 +241,10 @@ class FamilyIndex {
       }
       {
         irs::ColumnArgsFetcher fetcher;
-        auto probe = query->PlanProbe({.scorer = &scorer, .fetcher = &fetcher},
-                                      end - irs::doc_limits::min());
+        auto probe =
+          query->PlanProbe({.scorer = &scorer, .fetcher = &fetcher}, end);
         auto score = probe->PrepareScore();
-        for (auto doc = irs::doc_limits::min(); doc < end; ++doc) {
+        for (auto doc = irs::doc_limits::kMin; doc < end; ++doc) {
           if (probe->Probe(doc) != doc) {
             continue;
           }
@@ -265,7 +263,7 @@ class FamilyIndex {
         std::atomic<irs::score_t> threshold{
           std::numeric_limits<irs::score_t>::lowest()};
         irs::LoserScoreCollector collector{threshold, hits};
-        top->Run(irs::doc_limits::min(), end, collector);
+        top->Run(irs::doc_limits::kMin, end, collector);
         out.top_total += collector.TotalMatches();
         for (size_t j = 0; j != collector.AcceptedCount(); ++j) {
           out.top.push_back(hits[j].score);
@@ -279,13 +277,11 @@ class FamilyIndex {
  protected:
   void Open() { _reader = _dir.Read(); }
 
-  IndexDir _dir{irs::DuckDBEngine::Instance().instance(),
-                TestEnv::MemoryRoot()};
+  IndexDir _dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
 
  private:
   irs::doc_id_t End(size_t segment) const {
-    return static_cast<irs::doc_id_t>(irs::doc_limits::min() +
-                                      (_reader)[segment].Docs());
+    return static_cast<irs::doc_id_t>((_reader)[segment].Docs());
   }
 
   irs::doc_id_t Global(size_t segment, irs::doc_id_t doc) const {
@@ -293,7 +289,7 @@ class FamilyIndex {
     for (size_t i = 0; i != segment; ++i) {
       base += static_cast<irs::doc_id_t>((_reader)[i].Docs());
     }
-    return base + doc - irs::doc_limits::min();
+    return base + doc;
   }
 
   template<typename Visit>

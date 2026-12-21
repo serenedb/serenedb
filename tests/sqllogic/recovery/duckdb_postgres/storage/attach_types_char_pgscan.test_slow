@@ -1,0 +1,97 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test inserting/querying chars
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
+
+statement ok
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
+
+statement ok
+DETACH pg_admin_${__DATABASE__};
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s (TYPE POSTGRES)
+
+statement ok
+USE s;
+
+query rowsort
+SELECT c, LENGTH(c) FROM chars
+----
+(empty)	0
+NULL	NULL
+hello	5
+hello	5
+maxlength1	10
+world	5
+
+foreach plain FALSE TRUE
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement error value too long
+INSERT INTO chars VALUES ('this string is too long')
+
+statement ok
+BEGIN
+
+statement ok
+DELETE FROM chars
+
+statement ok
+INSERT INTO chars VALUES ('hello'), ('world'), ('maxlength1'), ('hello     '), ('     '), (NULL);
+
+statement ok
+COMMIT
+
+statement ok
+SET pg_use_text_protocol = FALSE
+
+query rowsort
+SELECT c, LENGTH(c) FROM chars
+----
+(empty)	0
+NULL	NULL
+hello	5
+hello	5
+maxlength1	10
+world	5
+
+# char array
+query rowsort
+SELECT UNNEST(c), LENGTH(UNNEST(c)) FROM chars_array
+----
+(empty)	0
+NULL	NULL
+hello	5
+hello	5
+maxlength1	10
+world	5
+
+# fixed length varchars
+query rowsort
+SELECT c, LENGTH(c) FROM varchars_fixed_len
+----
+     	5
+NULL	NULL
+hello	5
+hello     	10
+maxlength1	10
+world	5
+
+statement ok
+SET pg_use_text_protocol = ${plain}
+
+statement error value too long
+INSERT INTO varchars_fixed_len VALUES ('this string is too long')
+
+endloop
+
+statement ok
+RESET pg_use_text_protocol 

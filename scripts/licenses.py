@@ -46,9 +46,6 @@ def load():
         for path in component["files"] + component.get("paths", []):
             if not plain(path):
                 problems.append(f"{name}: '{path}' is not a plain relative path")
-    for path in manifest.get("own", []):
-        if not plain(path) or not under(path, "third_party"):
-            problems.append(f"own: '{path}' is not a directory under third_party")
     return manifest, problems
 
 
@@ -200,14 +197,13 @@ def build(args):
         linked = [line.strip() for line in f if line.strip()]
     for directory in linked:
         rel = relative(os.path.normpath(directory), roots)
-        if (rel is None or rel == "third_party" or not under(rel, "third_party")
-                or any(under(rel, own) for own in manifest.get("own", []))):
+        if rel is None:
             continue
         name = next((name for path, name in covers if under(rel, path)), None)
-        if name is None:
-            missing.add(rel)
-        else:
+        if name is not None:
             used.add(name)
+        elif rel != "third_party" and under(rel, "third_party"):
+            missing.add(rel)
     if missing:
         print(f"{MANIFEST} has no component for these directories serened is "
               "built from; add theirs:", file=sys.stderr)

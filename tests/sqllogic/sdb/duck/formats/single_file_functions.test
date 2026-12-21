@@ -1,0 +1,91 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: every multi-file reader registers the single-file function it is built on as read_single_<name>_file
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+onlyif duckdb
+statement ok
+LOAD arrow
+
+onlyif duckdb
+statement ok
+LOAD markdown
+
+query
+SELECT (SELECT count(*) FROM read_single_arrow_file('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow')) = (SELECT count(*) FROM read_arrow('${TEST_RESOURCES}/duckdb/data/arrow/units/units.arrow'))
+----
+t
+
+query
+SELECT (SELECT count(*) FROM read_single_avro_file('${TEST_RESOURCES}/duckdb/data/avro/avro.avro')) = (SELECT count(*) FROM read_avro('${TEST_RESOURCES}/duckdb/data/avro/avro.avro'))
+----
+t
+
+query
+SELECT (SELECT count(*) FROM read_single_markdown_file('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md')) = (SELECT count(*) FROM read_markdown('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md'))
+----
+t
+
+query
+SELECT (SELECT count(*) FROM read_single_markdown_sections_file('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md')) = (SELECT count(*) FROM read_markdown_sections('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md'))
+----
+t
+
+query
+SELECT (SELECT count(*) FROM read_single_markdown_blocks_file('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md')) = (SELECT count(*) FROM read_markdown_blocks('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md'))
+----
+t
+
+# a single-file function scanned on its own produces file_row_number as its multi-file reader does
+
+statement ok
+COPY (SELECT i, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/row_numbers.csv' (FORMAT csv, HEADER)
+
+statement ok
+COPY (SELECT i, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/row_numbers.json' (FORMAT json)
+
+statement ok
+COPY (SELECT i, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/row_numbers.parquet' (FORMAT parquet)
+
+statement ok
+COPY (SELECT i, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/row_numbers.avro' (FORMAT avro)
+
+statement ok
+COPY (SELECT i, i * 2 AS j FROM range(5) t(i)) TO '${__TEST_DIR__}/row_numbers.arrow' (FORMAT arrow)
+
+foreach format csv json parquet avro arrow
+
+query
+SELECT count(*), count(DISTINCT file_row_number) FROM (
+    SELECT file_row_number, i FROM read_single_${format}_file('${__TEST_DIR__}/row_numbers.${format}')
+    EXCEPT
+    SELECT file_row_number, i FROM read_${format}('${__TEST_DIR__}/row_numbers.${format}')
+)
+----
+0	0
+
+query
+SELECT count(DISTINCT file_row_number) FROM read_single_${format}_file('${__TEST_DIR__}/row_numbers.${format}')
+----
+5
+
+endloop
+
+foreach function markdown markdown_sections markdown_blocks
+
+query
+SELECT count(*) FROM (
+    SELECT file_row_number FROM read_single_${function}_file('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md')
+    EXCEPT
+    SELECT file_row_number FROM read_${function}('${TEST_RESOURCES}/duckdb/data/markdown/markdown/simple.md')
+)
+----
+0
+
+endloop

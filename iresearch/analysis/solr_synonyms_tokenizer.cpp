@@ -27,6 +27,7 @@
 #include <utility>
 
 #include "iresearch/analysis/token_batch.hpp"
+#include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::analysis {
@@ -115,14 +116,14 @@ SolrSynonymsTokenizer::SynonymsMap SolrSynonymsTokenizer::Parse(
 }
 
 SolrSynonymsTokenizer::SolrSynonymsTokenizer(
-  duckdb::shared_ptr<const State> state) noexcept
+  std::shared_ptr<const State> state) noexcept
   : TypedTokenizer{kTraits}, _state(std::move(state)) {
   SDB_ASSERT(_state);
 }
 
-duckdb::unique_ptr<SolrSynonymsTokenizer::State>
-SolrSynonymsTokenizer::MakeState(std::string text) {
-  auto state = duckdb::make_uniq<State>();
+std::unique_ptr<SolrSynonymsTokenizer::State> SolrSynonymsTokenizer::MakeState(
+  std::string text) {
+  auto state = std::make_unique<State>();
 
   state->text = std::move(text);
   state->lines = ParseSynonymsLines(state->text);

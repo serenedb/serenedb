@@ -1,0 +1,14 @@
+# description: Test UNION in subquery with aliases
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+statement ok
+INSERT INTO t VALUES (42)
+
+query rowsort
+select i, j from (select i, 1 as j from t group by i union all select i, 2 as j from t group by i) sq1
+----
+i	j
+42	1
+42	2

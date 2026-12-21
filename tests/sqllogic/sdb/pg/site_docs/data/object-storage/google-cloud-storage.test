@@ -1,0 +1,145 @@
+control substitution on
+
+# DOCS_TEST: example_001
+
+# DOCS_TEST_RAW
+#| CREATE SECRET (
+#|     TYPE gcs,
+#|     KEY_ID '⟨AKIAIOSFODNN7EXAMPLE⟩',
+#|     SECRET '⟨wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE OR REPLACE SECRET gcs_import_${__DATABASE__} (
+    TYPE gcs,
+    SCOPE 'gs://docs-example-gcs-import',
+    KEY_ID 'AKIAIOSFODNN7EXAMPLE',
+    SECRET 'wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY'
+);
+
+# DOCS_TEST: example_002
+
+statement ok
+COPY (SELECT * FROM (VALUES
+    (1, 'alpha', 10),
+    (2, 'beta', 20)
+) AS t("id", "name", "value")) TO '${__TEST_DIR__}/cookbook_network_cloud_storage_gcs_import_example_002_1_file_parquet.parquet' (FORMAT parquet);
+
+# DOCS_TEST_RAW
+#| SELECT *
+#| FROM read_parquet('gs://⟨gcs_bucket⟩/⟨file.parquet⟩');
+
+# DOCS_TEST_BODY
+
+query
+SELECT *
+FROM read_parquet('${__TEST_DIR__}/cookbook_network_cloud_storage_gcs_import_example_002_1_file_parquet.parquet');
+----
+id	name	value
+1	alpha	10
+2	beta	20
+
+# DOCS_TEST: example_secret_sa
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcp (
+#|     TYPE ICEBERG,
+#|     PROVIDER google,
+#|     CLIENT_EMAIL '⟨engine@my-project.iam.gserviceaccount.com⟩',
+#|     PRIVATE_KEY '⟨-----BEGIN PRIVATE KEY-----\nMIIE...\n-----END PRIVATE KEY-----\n⟩',
+#|     PRIVATE_KEY_ID '⟨a1b2c3d4...⟩',
+#|     EXTRA_HTTP_HEADERS MAP {'x-goog-user-project': '⟨my-project⟩'}
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_gcs_001 (i INTEGER);
+
+# DOCS_TEST: example_secret_vm
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcp (
+#|     TYPE ICEBERG,
+#|     PROVIDER google,
+#|     EXTRA_HTTP_HEADERS MAP {'x-goog-user-project': '⟨my-project⟩'}
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_gcs_002 (i INTEGER);
+
+# DOCS_TEST: example_secret_adc
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcp (
+#|     TYPE ICEBERG,
+#|     OAUTH2_GRANT_TYPE 'refresh_token',
+#|     OAUTH2_SERVER_URI 'https://oauth2.googleapis.com/token',
+#|     CLIENT_ID '⟨client_id from the ADC file⟩',
+#|     CLIENT_SECRET '⟨client_secret from the ADC file⟩',
+#|     REFRESH_TOKEN '⟨refresh_token from the ADC file⟩',
+#|     EXTRA_HTTP_HEADERS MAP {'x-goog-user-project': '⟨my-project⟩'}
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_gcs_003 (i INTEGER);
+
+# DOCS_TEST: example_secret_hmac
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcs_data (
+#|     TYPE GCS,
+#|     KEY_ID '⟨GOOG1E...⟩',
+#|     SECRET '⟨hmac secret⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE __docs_noop_gcs_004 (i INTEGER);
+
+# DOCS_TEST: example_gcp
+
+# DOCS_TEST_RAW
+#| CREATE PERSISTENT SECRET gcp_adc (
+#|     TYPE gcp,
+#|     PROVIDER credential_chain
+#| );
+#|
+#| CREATE PERSISTENT SECRET gcp_engine (
+#|     TYPE gcp,
+#|     PROVIDER service_account,
+#|     SERVICE_ACCOUNT_KEY_PATH '⟨/etc/serenedb/key.json⟩',
+#|     SCOPE 'gs://⟨my-bucket⟩'
+#| );
+#|
+#| CREATE SECRET gcp_token (
+#|     TYPE gcp,
+#|     PROVIDER access_token,
+#|     ACCESS_TOKEN '⟨ya29....⟩'
+#| );
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE SECRET __docs_gcp_token (
+    TYPE gcp,
+    PROVIDER access_token,
+    ACCESS_TOKEN 'ya29.docs',
+    SCOPE 'gs://docs-bucket'
+);
+
+query
+SELECT name, type, provider, scope FROM sdb_secrets() WHERE name = '__docs_gcp_token';
+----
+name	type	provider	scope
+__docs_gcp_token	gcp	access_token	{gs://docs-bucket}
+
+statement ok
+DROP SECRET __docs_gcp_token;

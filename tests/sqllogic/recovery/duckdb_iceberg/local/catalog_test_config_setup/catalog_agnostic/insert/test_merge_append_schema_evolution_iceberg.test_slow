@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Manifest merge only groups manifests written under the same schema id
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.merge_schema_evo;
+
+# Aggressive min-count so a merge is observable after only a couple of commits.
+statement ok
+create table my_datalake.default_${__DATABASE__}.merge_schema_evo (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'commit.manifest.min-count-to-merge' = '2',
+	'commit.manifest.target-size-bytes' = '8388608'
+);
+
+# Two commits under the original schema (schema id 0) -> two data manifests.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo values (1, 'a'), (2, 'b');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo values (3, 'c'), (4, 'd');
+
+# Evolve the schema: ADD COLUMN bumps the current schema id. Manifests written after this point
+# describe a different data_file.partition/stats layout and must not be merged with the earlier ones.
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.merge_schema_evo ADD COLUMN extra INTEGER;
+
+# Two more commits under the new schema.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo values (5, 'e', 50), (6, 'f', 60);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_schema_evo values (7, 'g', 70), (8, 'h', 80);
+
+# Data equivalence: rows from the old schema read back with NULL for the new column; new rows keep
+# their values. No row may be lost or duplicated regardless of how manifests were packed.
+query
+select id, data, extra from my_datalake.default_${__DATABASE__}.merge_schema_evo order by id;
+----
+1	a	NULL
+2	b	NULL
+3	c	NULL
+4	d	NULL
+5	e	50
+6	f	60
+7	g	70
+8	h	80
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.merge_schema_evo;
+----
+8
+
+# Merge groups by (schema id, partition spec id): the two old-schema manifests merge into one, and
+# the two new-schema manifests merge into another. They are NEVER folded together across the schema
+# boundary.
+query
+select count(*) from (
+	select distinct manifest_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_schema_evo')
+);
+----
+3
+
+# Merge correctness: the cross-schema-safe merge still demotes carried-over entries to EXISTING.
+query
+select count(*) > 0 from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_schema_evo') where status = 'EXISTING';
+----
+t
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.merge_schema_evo;

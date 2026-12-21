@@ -20,11 +20,10 @@
 
 #pragma once
 
-#include <duckdb/execution/physical_operator.hpp>
-#include <duckdb/execution/physical_plan_generator.hpp>
-#include <duckdb/main/database.hpp>
-#include <duckdb/planner/operator/logical_create_table.hpp>
-#include <duckdb/planner/parsed_data/bound_create_table_info.hpp>
+#include <iresearch/execution/physical_operator.hpp>
+#include <iresearch/execution/physical_plan_generator.hpp>
+#include <iresearch/planner/operator/logical_create_table.hpp>
+#include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
 #include <string>
 
 #include "catalog/catalog.h"
@@ -35,7 +34,7 @@ namespace sdb::connector {
 class SereneDBSharedCopy final : public duckdb::PhysicalOperator {
  public:
   SereneDBSharedCopy(duckdb::PhysicalPlan& plan,
-                     duckdb::unique_ptr<duckdb::BoundCreateTableInfo> info,
+                     std::unique_ptr<duckdb::BoundCreateTableInfo> info,
                      const catalog::SearchTableEntry& source,
                      duckdb::idx_t estimated_cardinality);
 
@@ -48,11 +47,9 @@ class SereneDBSharedCopy final : public duckdb::PhysicalOperator {
     duckdb::OperatorSourceInput& input) const final;
 
  private:
-  duckdb::unique_ptr<duckdb::BoundCreateTableInfo> _info;
+  std::unique_ptr<duckdb::BoundCreateTableInfo> _info;
   const catalog::SearchTableEntry& _source;
 };
-
-void RegisterSharedCopy(duckdb::DatabaseInstance& db);
 
 duckdb::optional_ptr<duckdb::PhysicalOperator> PlanSharedCopy(
   duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,

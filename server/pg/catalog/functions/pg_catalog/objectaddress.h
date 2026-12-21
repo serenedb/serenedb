@@ -21,8 +21,8 @@
 #pragma once
 
 #include <cstdint>
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <string>
 
 namespace sdb::pg {

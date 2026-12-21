@@ -1,0 +1,129 @@
+statement ok
+CREATE TABLE jcs_a (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO jcs_a VALUES (0, 1), (1, 1), (1, 2), (2, 0), (3, NULL), (NULL, 2);
+
+
+statement ok
+CREATE TABLE jcs_b (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO jcs_b VALUES (0, 0), (1, 3), (2, 2), (2, 2), (4, 1), (NULL, NULL);
+
+
+statement ok
+CREATE TABLE jcs_c (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO jcs_c VALUES (1, 0), (1, 1), (2, 3), (3, 3), (0, NULL);
+
+
+statement ok
+CREATE TABLE jcs_d (x INTEGER, y INTEGER);
+
+
+statement ok
+INSERT INTO jcs_d VALUES (0, 2), (1, 0), (2, 1), (3, 2), (4, 4);
+
+
+query
+SELECT q1.x, q3.y, q7.x AS z
+FROM jcs_d AS q1
+LEFT JOIN jcs_b AS q3 ON (SELECT 3) > 0 AND q3.x IN (SELECT q6.x FROM jcs_d AS q6 WHERE q6.y = q1.x)
+JOIN jcs_a AS q7 ON q1.x > q7.x
+WHERE q7.y = 1
+ORDER BY 1, 2, 3;
+----
+x	y	z
+1	2	0
+1	2	0
+2	0	0
+2	0	1
+3	NULL	0
+3	NULL	1
+4	1	0
+4	1	1
+
+
+query
+SELECT DISTINCT q1.y, q3.x, q7.y AS z
+FROM jcs_b AS q1
+LEFT JOIN (jcs_d AS q3 CROSS JOIN jcs_c AS q4) ON q3.y = (SELECT max(q5.x) - 1 FROM jcs_c AS q5) AND q3.x IN (SELECT 0)
+JOIN jcs_a AS q7 ON q3.y > 0 AND q7.x <> q3.y
+WHERE q1.y < 2
+ORDER BY 1, 2, 3;
+----
+y	x	z
+0	0	1
+0	0	2
+0	0	NULL
+1	0	1
+1	0	2
+1	0	NULL
+
+
+query
+SELECT q2.y, q6.y AS z, count(*) AS n
+FROM jcs_d AS q1
+LEFT JOIN (jcs_a AS q2 CROSS JOIN jcs_a AS q3 LEFT JOIN jcs_b AS q6 ON q2.x = (SELECT q6.x)) ON q3.y > 0
+WHERE q3.y IN (SELECT q10.x FROM jcs_c AS q10)
+GROUP BY q2.y, q6.y
+ORDER BY 1, 2;
+----
+y	z	n
+0	2	40
+1	0	20
+1	3	20
+2	3	20
+2	NULL	20
+NULL	NULL	20
+
+
+query
+SELECT q2.y, q6.y AS z
+FROM jcs_d AS q1
+LEFT JOIN (jcs_a AS q2 CROSS JOIN jcs_a AS q3 LEFT JOIN jcs_b AS q6 ON q2.x = (SELECT q6.x)) ON q3.y > 1
+WHERE q3.y IN (SELECT q10.x FROM jcs_c AS q10) AND q1.x = 0 AND q2.x > 1
+ORDER BY 1, 2;
+----
+y	z
+0	2
+0	2
+0	2
+0	2
+NULL	NULL
+NULL	NULL
+
+
+query
+SELECT q1.x, q2.y
+FROM jcs_d AS q1 JOIN jcs_b AS q2 ON q1.x = q2.x
+WHERE NOT EXISTS (SELECT 1 FROM jcs_c AS q3 WHERE q3.x = q1.x + 100)
+ORDER BY 1, 2;
+----
+x	y
+0	0
+1	3
+2	2
+2	2
+4	1
+
+
+statement ok
+DROP TABLE jcs_a;
+
+
+statement ok
+DROP TABLE jcs_b;
+
+
+statement ok
+DROP TABLE jcs_c;
+
+
+statement ok
+DROP TABLE jcs_d;

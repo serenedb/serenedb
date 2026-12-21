@@ -1,0 +1,50 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE DATABASE wal_replay;
+
+statement ok
+USE wal_replay;
+
+statement ok
+CREATE TABLE t AS SELECT range::INT AS id FROM range(10);
+
+statement ok
+ALTER TABLE t ADD COLUMN d TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP;
+
+statement ok
+CREATE TABLE original AS SELECT d FROM t;
+
+# stop using wal_replay to be able to detach it
+statement ok
+USE ${__DATABASE__};
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+USE wal_replay;
+
+# there is a result
+query
+select COUNT(d) != 0 from t;
+----
+t
+
+# result is consistent
+query rowsort r1
+select d from t;
+----
+
+query rowsort r1
+select d from original;
+----

@@ -1,0 +1,29 @@
+show-column-names false
+
+# description: RESET LOCAL is implemented, and rejected outside a transaction block
+
+statement ok
+BEGIN
+
+statement ok
+COMMIT
+
+# a global-only option cannot be reset for the transaction alone
+statement ok
+BEGIN
+
+onlyif duckdb
+statement error
+RESET LOCAL allowed_paths
+----
+Not implemented Error: RESET LOCAL is not implemented.
+
+
+# DUCKDB_ERROR: Not implemented Error: RESET LOCAL is not implemented.
+skipif duckdb
+statement error
+RESET LOCAL allowed_paths
+
+
+statement ok
+ROLLBACK

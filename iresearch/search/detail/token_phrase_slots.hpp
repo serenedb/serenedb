@@ -32,8 +32,8 @@
 #include "iresearch/formats/column/column_reader.hpp"
 #include "iresearch/formats/column/internal/gather_arms.hpp"
 #include "iresearch/formats/column/read_context.hpp"
-#include "iresearch/formats/column/segment_columns.hpp"
 #include "iresearch/index/column_extract.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/detail/token_phrase.hpp"
 #include "iresearch/search/probe/posting_scored.hpp"
@@ -81,7 +81,7 @@ inline std::unique_ptr<AnchorFreqs> MakeAnchorFreqs(
 class PhraseRows {
  public:
   PhraseRows(const TokenPhraseQuery& query, bool count)
-    : _col_reader{&query.Segment().Base().Columns()},
+    : _col_reader{&query.Segment().Base().Reader()},
       _ctx{*_col_reader},
       _column{&query.Column()},
       _state{_column->InitScan(_ctx)},
@@ -93,14 +93,15 @@ class PhraseRows {
 
   size_t Gather(std::span<const doc_id_t> hits) {
     auto n = hits.size();
-    while (n != 0 && hits[n - 1] - doc_limits::min() >= _column->RowCount()) {
+    while (n != 0 &&
+           static_cast<uint32_t>(hits[n - 1]) >= _column->RowCount()) {
       --n;
     }
     if (n == 0) {
       return 0;
     }
     auto& out = _out.Reset();
-    const auto span = hits[n - 1] - hits[0] + 1;
+    const uint32_t span = hits[n - 1] - hits[0] + 1;
     if (!column_internal::FetchSparse(_point, *_col_reader, *_column,
                                       hits.first(n), span, out, 0)) {
       column_internal::GatherRows(*_column, _state, DocRows{hits.first(n)}, out,
@@ -115,7 +116,7 @@ class PhraseRows {
   }
 
  private:
-  const SegmentColumns* _col_reader;
+  const SegmentReader* _col_reader;
   ReadContext _ctx;
   const ColumnReader* _column;
   ColumnReader::ScanState _state;
@@ -124,7 +125,7 @@ class PhraseRows {
   std::unique_ptr<ColumnReader::PointReader> _point;
 };
 
-template<typename Approx, bool Sloppy, bool Lead>
+template<typename Approx, bool Scaled, bool Lead>
 class TokenPhraseSlots {
  public:
   static constexpr size_t kMaxBatch = 512;
@@ -147,7 +148,7 @@ class TokenPhraseSlots {
       return *it;
     }
     _batch = 1;
-    return Fill(_end ? doc_limits::eof() : _approx.Seek(target));
+    return Fill(_end ? doc_limits::kEOF : _approx.Seek(target));
   }
 
   doc_id_t Next(doc_id_t) {
@@ -155,7 +156,7 @@ class TokenPhraseSlots {
       return _hits[_pos];
     }
     _batch = std::min(_batch * 2, kMaxBatch);
-    return Fill(_end ? doc_limits::eof() : _approx.Next());
+    return Fill(_end ? doc_limits::kEOF : _approx.Next());
   }
 
   doc_id_t Probe(doc_id_t target) { return _approx.Probe(target); }
@@ -176,7 +177,7 @@ class TokenPhraseSlots {
   uint32_t Freq() const noexcept { return _verdict.freq; }
 
   score_t Scale() const noexcept
-    requires(Sloppy)
+    requires(Scaled)
   {
     return _verdict.scale;
   }

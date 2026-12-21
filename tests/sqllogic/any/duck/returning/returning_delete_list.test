@@ -1,0 +1,36 @@
+show-column-names false
+
+# description: Test returning with a nested integer list
+
+statement ok
+CREATE TABLE all_types("varchar" VARCHAR, nested_int_array INTEGER[][]);;
+
+statement ok
+INSERT INTO all_types VALUES('🦆🦆🦆🦆🦆🦆',[]);
+
+statement ok
+INSERT INTO all_types VALUES('goo'||chr(0) || 'se' ,[[], [42, 999, NULL, NULL, -42], NULL, [], [42, 999, NULL, NULL, -42]]);
+
+statement ok
+INSERT INTO all_types VALUES(NULL,NULL);
+
+skipif pg-wire-extended
+statement ok
+DELETE
+FROM all_types
+WHERE EXISTS
+    (SELECT all_types."varchar" AS c2
+     FROM all_types AS ref_0)
+RETURNING all_types.nested_int_array
+
+# PostgreSQL's binary array format, which the extended protocol sends here, needs inner lists of one length
+onlyif pg-wire-extended
+statement error
+DELETE
+FROM all_types
+WHERE EXISTS
+    (SELECT all_types."varchar" AS c2
+     FROM all_types AS ref_0)
+RETURNING all_types.nested_int_array
+----
+db error: ERROR: cannot represent a ragged array in the binary format; inner dimensions must all have the same length

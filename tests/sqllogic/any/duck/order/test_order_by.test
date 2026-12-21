@@ -1,0 +1,192 @@
+show-column-names false
+
+# description: Test ORDER BY keyword
+
+statement ok
+CREATE TABLE test (a INTEGER, b INTEGER);
+
+statement ok
+INSERT INTO test VALUES (11, 22), (12, 21), (13, 22);
+
+query
+select b from test where a = 12;
+----
+21
+
+# simple ORDER BY
+query
+SELECT b FROM test ORDER BY a DESC;
+----
+22
+21
+22
+
+query
+SELECT a, b FROM test ORDER BY a;
+----
+11	22
+12	21
+13	22
+
+query
+SELECT a, b FROM test ORDER BY a DESC;
+----
+13	22
+12	21
+11	22
+
+# ORDER BY on multiple columns
+query
+SELECT a, b FROM test ORDER BY b, a;
+----
+12	21
+11	22
+13	22
+
+# ORDER BY using select indices
+query
+SELECT a, b FROM test ORDER BY 2, 1;
+----
+12	21
+11	22
+13	22
+
+query
+SELECT a, b FROM test ORDER BY b DESC, a;
+----
+11	22
+13	22
+12	21
+
+query
+SELECT a, b FROM test ORDER BY b, a DESC;
+----
+12	21
+13	22
+11	22
+
+# TOP N queries
+query
+SELECT a, b FROM test ORDER BY b, a DESC LIMIT 1;
+----
+12	21
+
+# Offset
+query
+SELECT a, b FROM test ORDER BY b, a DESC LIMIT 1 OFFSET 1;
+----
+13	22
+
+# Offset without limit
+query
+SELECT a, b FROM test ORDER BY b, a DESC OFFSET 1;
+----
+13	22
+11	22
+
+query
+SELECT a, b FROM test WHERE a < 13 ORDER BY b;
+----
+12	21
+11	22
+
+query
+SELECT a, b FROM test WHERE a < 13 ORDER BY 2;
+----
+12	21
+11	22
+
+query
+SELECT a, b FROM test WHERE a < 13 ORDER BY b DESC;
+----
+11	22
+12	21
+
+query
+SELECT b, a FROM test WHERE a < 13 ORDER BY b DESC;
+----
+22	11
+21	12
+
+# order by expression
+query
+SELECT b % 2 AS f, SUM(a) FROM test GROUP BY f ORDER BY b % 2;
+----
+0	24
+1	12
+
+# order by expression that is not in SELECT
+query
+SELECT b % 2 AS f, a FROM test ORDER BY b % 2, a;
+----
+0	11
+0	13
+1	12
+
+# ORDER BY alias
+query
+SELECT b % 2 AS f, SUM(a) FROM test GROUP BY f ORDER BY f;
+----
+0	24
+1	12
+
+query
+SELECT b % 2 AS f, SUM(a) FROM test GROUP BY f ORDER BY 1;
+----
+0	24
+1	12
+
+# ORDER BY after union
+query
+SELECT a-10 AS k FROM test UNION SELECT a-10 AS l FROM test ORDER BY k;
+----
+1
+2
+3
+
+# ORDER BY on alias in right-most query
+# CONTROVERSIAL: SQLite allows both "k" and "l" to be referenced here, Postgres and MonetDB give an error.
+query
+SELECT a-10 AS k FROM test UNION SELECT a-10 AS l FROM test ORDER BY l;
+----
+1
+2
+3
+
+# computations over the result columns are evaluated over the set operation result
+query
+SELECT a-10 AS k FROM test UNION SELECT a-10 AS l FROM test ORDER BY 1-k;
+----
+3
+2
+1
+
+# but ordering on computation elements should work
+query
+SELECT a-10 AS k FROM test UNION SELECT a-10 AS l FROM test ORDER BY a-10;
+----
+1
+2
+3
+
+query
+SELECT a-10 AS k FROM test UNION SELECT a-11 AS l FROM test ORDER BY a-11;
+----
+0
+1
+2
+3
+
+# order by non-integer literal
+statement error ORDER BY non-integer literal has no effect
+SELECT a FROM test ORDER BY 'hello world', a
+
+statement ok
+SET order_by_non_integer_literal=true
+
+query
+SELECT a FROM test ORDER BY 'hello world', a
+----
+11
+12
+13

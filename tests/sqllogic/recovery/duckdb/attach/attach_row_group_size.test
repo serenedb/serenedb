@@ -1,0 +1,32 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Tests attaching database files and using new compression methods
+
+# serened has no storage versions, and a row group size that is a multiple of 2048 is valid, as the docs of CREATE DATABASE say
+statement ok
+CREATE DATABASE db1 WITH (ROW_GROUP_SIZE = 245760);
+
+# the statement above created db1
+statement error
+CREATE DATABASE db1;
+----
+db error: ERROR: database "db1" already exists
+
+
+statement ok
+CREATE TABLE db1.tbl AS FROM range(10000) t(i)
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+INSERT INTO db1.tbl FROM range(10000)

@@ -24,16 +24,16 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/enums/scan_vector_type.hpp>
-#include <duckdb/common/insertion_order_preserving_map.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/types/vector.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/buffer/buffer_handle.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/storage_info.hpp>
+#include <iresearch/common/enums/scan_vector_type.hpp>
+#include <iresearch/common/insertion_order_preserving_map.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/types/vector.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/buffer/buffer_handle.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/storage_info.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -73,7 +73,7 @@ struct SegmentScanState {
 };
 
 struct SharedScanState {
-  uint64_t file_id = 0;
+  uint64_t cache_id = 0;
   uint64_t offset = 0;
   uint64_t size = 0;
   std::shared_ptr<const SegmentScanState> decoded;
@@ -86,7 +86,7 @@ struct ColumnSegment {
   const duckdb::LogicalType& type;
   const duckdb::BaseStatistics& stats;
   ReadContext& ctx;
-  duckdb::shared_ptr<duckdb::BlockHandle> block;
+  std::shared_ptr<duckdb::BlockHandle> block;
   ReadContext::CacheSlot cache_slot;
   uint64_t count = 0;
   uint64_t size = 0;

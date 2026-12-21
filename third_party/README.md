@@ -7,48 +7,71 @@ org and add it as a submodule. Our changes live on `vYYYY.MM.DD` branches on top
 of an upstream commit, never on `main`, so what we changed stays visible and a
 newer upstream can be rebased instead of hand-merged. The gitlink must be
 reachable from such a branch and not older than the one on `main`;
-`scripts/check_submodule_pointers.py` enforces it. `yaclib` is the exception --
-it tracks its upstream remote and carries no serenedb branches.
+`scripts/check_submodule_pointers.py` enforces it. `cmocka` and `yaclib` are the
+exceptions -- they track their upstream remotes and carry no serenedb branches.
 
-**2. DuckDB extensions are separate submodules.** The `duckdb_*` directories sit
-alongside `duckdb` rather than inside it, and are wired in through
-`BUILD_EXTENSIONS` and `DUCKDB_EXTENSION_CONFIGS`. `duckdb_clickhouse` is the
-reverse case: our own code, here only to sit with the extensions. So is
-`duckdb_versions`, the storage version list DuckDB is built with: a new SereneDB
-storage version changes it, never the fork.
-
-**3. Awkward upstream builds get a `<name>-cmake` directory.** When upstream's
+**2. Awkward upstream builds get a `<name>-cmake` directory.** When upstream's
 build system is unusable for us, the submodule stays pristine and our CMakeLists
 lives beside it. Nothing in the submodule is patched for build reasons, so an
 update is a plain pointer bump.
 
-**4. No submodule inside a submodule.** A recursive `git submodule update` must
+**3. No submodule inside a submodule.** A recursive `git submodule update` must
 produce the same tree as a non-recursive one, or the build depends on how the
 checkout was made and CI stops matching a developer's tree. Remove any that a
 fork introduces, on our version branch.
 
 # Layout
 
-48 submodules, all serenedb forks except `yaclib`.
+32 submodules, all serenedb forks except `cmocka` and `yaclib`.
 
-5 wrappers: `azure-cmake`, `jemalloc-cmake`, `libstemmer_c-cmake`,
-`libxml2-cmake`, `openssl-cmake`. Three of them carry
-generated per-arch config headers: `jemalloc-cmake`, `libxml2-cmake`,
-`openssl-cmake`.
+4 wrappers: `jemalloc-cmake`, `libstemmer_c-cmake`, `libxml2-cmake`,
+`openssl-cmake`. Three of them carry generated per-arch config headers:
+`jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
 
-5 directories in-tree rather than submodules -- mostly historical, to be fixed:
-`fastText`, `llhttp`, `magic_enum`, plus our own `duckdb_clickhouse` and
-`duckdb_versions`.
+3 directories in-tree rather than submodules -- historical, to be fixed:
+`fastText`, `llhttp`, `magic_enum`.
+
+11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
+`fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,
+`tdigest`, `utf8proc`, `vergesort`.
+
+3 directories in-tree as DuckDB itself keeps them, in its layout, include
+spellings and formatting, so that DuckDB's newer changes diff cleanly: `dbgen`
+(TPC-H, DuckDB's `extension/tpch/dbgen`), `dsdgen` (TPC-DS,
+`extension/tpcds/dsdgen`) and `linenoise` (the shell's line editor,
+`tools/shell/linenoise`).
 
 Anything non-obvious about a specific library is commented where it happens in
 `CMakeLists.txt` -- the OpenSSL pre-seeding and its drift guard, the header-only
-ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle, why
-clickhouse-cpp is compiled by us instead of `add_subdirectory`, curl's
-pre-answered `HAVE_*` probes.
+ICU target that avoids a `re2 -> ICU::uc -> duckdb_static -> re2` cycle.
 
 # Updating
 
-Bump the submodule pointer onto a newer version branch. Two need more.
+Bump the submodule pointer onto a newer version branch. Three need more, and the
+directories kept as DuckDB keeps them are ported change by change.
+
+## dbgen, dsdgen and linenoise
+
+Port DuckDB's newer changes to these directories, as the other upstream changes
+are, through the upstream triage issues. The directories keep DuckDB's layout
+and include spellings, so a change is compared file by file with DuckDB's
+`extension/tpch/dbgen`, `extension/tpcds/dsdgen` and `tools/shell/linenoise`.
+One difference: the headers DuckDB keeps directly in `dsdgen`'s and `linenoise`'s
+`include/` sit in `include/dsdgen/` and `include/linenoise/`, as `dbgen`'s sit in
+`include/dbgen/`, so our code includes them by the library's name and none of
+their bare names reach its include paths. Their own files reach them by DuckDB's
+spellings, through a private include path.
+`linenoise` is formatted as DuckDB formats it, by clang-format 11.0.1 with DuckDB's
+`.clang-format`, which it keeps; DuckDB leaves `dbgen` and `dsdgen` unformatted,
+and so do we.
+
+## OpenSSL
+
+`openssl-cmake` carries what OpenSSL's build generates: the public headers and provider sources `Configure` makes, each platform's build information and the assembly. Run `scripts/update_openssl.py` after every bump of `third_party/openssl`: it regenerates all of them from the submodule's tree, the way the checked-in ones were made (`Configure <platform> no-zlib no-ktls`, no FIPS provider), and lists the sources `openssl-cmake/CMakeLists.txt` lacks or has beyond what OpenSSL itself builds there. Fix those lists until it reports nothing: only then does it record the commit it generated from, and pre-commit fails while that record and the submodule disagree. Engines and SRP stay out: `openssl-cmake` compiles them out for every consumer too.
+
+ppc64le, s390x, riscv64 and loongarch64 build part of OpenSSL's assembly, so the script checks only the sources they share with the other platforms.
+
+The generated `x86_64cpuid.s` and `s390xcpuid.S` lose their `.init` call of `OPENSSL_cpuid_setup`: musl runs `.init` before `.init_array`, where a sanitizer runtime initializes, so the instrumented call would crash every sanitizer build of a static musl binary at startup, and OpenSSL's initialization makes that call anyway. Low-level calls such as `SHA256_Init` never initialize OpenSSL, so until something else has, they run without the CPU's SHA and AVX instructions: hash through `iresearch/utils/crypto_hash.hpp`, whose classes initialize it.
 
 ## libstemmer_c
 

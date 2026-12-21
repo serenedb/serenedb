@@ -1,0 +1,110 @@
+show-column-names false
+control comparemode duckdb
+
+# description: blob tests
+
+statement ok
+CREATE DATABASE db_v13;
+
+statement ok
+CREATE DATABASE db_v1;
+
+foreach compression fsst dictionary dict_fsst
+
+statement ok
+USE db_v1
+
+onlyif compression=dict_fsst
+statement ok
+USE db_v13
+
+statement ok
+CREATE TABLE blobs (b BYTEA);
+
+# Insert valid hex strings
+# serened reads a BYTEA string as PostgreSQL does, with one \x before all its hex digits
+statement ok
+INSERT INTO blobs VALUES('\xaaffaa'), ('\xAAFFAAAAFFAA'), ('\xAAFFAAAAFFAAAAFFAA')
+
+query rowsort
+SELECT * FROM blobs
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+# Insert valid hex strings, lower case
+statement ok
+DELETE FROM blobs
+
+# as above
+statement ok
+INSERT INTO blobs VALUES('\xaaffaa'), ('\xaaffaaaaffaa'), ('\xaaffaaaaffaaaaffaa')
+
+query rowsort
+SELECT * FROM blobs
+----
+\\xaaffaa
+\\xaaffaaaaffaa
+\\xaaffaaaaffaaaaffaa
+
+statement ok
+checkpoint
+
+# Insert valid hex strings with number and letters
+statement ok
+DELETE FROM blobs
+
+statement ok
+INSERT INTO blobs VALUES('\xaa1199'), ('\xaa1199aa1199'), ('\xaa1199aa1199aa1199')
+
+# serened reads these strings as PostgreSQL reads a hex bytea, so every two digits are a byte
+query rowsort
+SELECT * FROM blobs
+----
+\\xaa1199
+\\xaa1199aa1199
+\\xaa1199aa1199aa1199
+
+# Insert invalid hex strings (invalid hex chars: G, H, I)
+statement error
+INSERT INTO blobs VALUES('\xGA\xFF\xAA')
+
+# Insert invalid hex strings (odd # of chars)
+statement error
+INSERT INTO blobs VALUES('\xA')
+
+statement error
+INSERT INTO blobs VALUES('\xAA\xA')
+
+statement error
+INSERT INTO blobs VALUES('blablabla\x')
+
+statement ok
+checkpoint
+
+statement ok
+CREATE TABLE blob_empty (b BYTEA);
+
+statement ok
+INSERT INTO blob_empty VALUES(''), (''::BLOB)
+
+statement ok
+INSERT INTO blob_empty VALUES(NULL), (NULL::BLOB)
+
+# serened's BLOB is PostgreSQL's bytea, so an empty one prints as \x, its hex text
+query rowsort
+SELECT * FROM blob_empty
+----
+NULL
+NULL
+\\x
+\\x
+
+statement ok
+DROP TABLE blobs;
+
+statement ok
+DROP TABLE blob_empty;
+
+endloop

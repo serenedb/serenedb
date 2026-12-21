@@ -23,7 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/fault_points.hpp>
+#include <iresearch/common/fault_points.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <iresearch/utils/system_compiler.hpp>
@@ -117,6 +117,7 @@ std::optional<Replacement> PrepareAdoption(
   if (replaced.empty()) {
     return std::nullopt;
   }
+  absl::c_sort(maps, irs::kBySourceRank);
   return PrepareReplacement(state, replaced, folded, std::move(added),
                             std::move(maps), pieces ? version.boundary : 0,
                             oldest);

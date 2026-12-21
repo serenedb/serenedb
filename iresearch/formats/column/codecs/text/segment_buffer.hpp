@@ -21,7 +21,7 @@
 #pragma once
 
 #include <cstddef>
-#include <duckdb/storage/buffer_manager.hpp>
+#include <iresearch/storage/buffer_manager.hpp>
 #include <memory>
 #include <string_view>
 #include <type_traits>

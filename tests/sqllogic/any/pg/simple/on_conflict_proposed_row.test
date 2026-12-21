@@ -1,0 +1,156 @@
+statement ok
+CREATE TABLE ocp (k INT PRIMARY KEY, v INT, d NUMERIC(6,2), t TEXT);
+
+
+statement ok
+INSERT INTO ocp VALUES (1, 0, 0, 'a'), (2, 0, 0, 'b');
+
+
+query
+INSERT INTO ocp SELECT 1, 1.6, 1.239, 5 ON CONFLICT (k)
+DO UPDATE SET v = excluded.v * 2, d = excluded.d * 10, t = ocp.t || excluded.t RETURNING *;
+----
+k	v	d	t
+1	4	12.40	a5
+
+
+query
+INSERT INTO ocp SELECT 1, 2.5, 0, 'x' ON CONFLICT (k)
+DO UPDATE SET v = ocp.v + excluded.v WHERE excluded.v = 3 RETURNING *;
+----
+k	v	d	t
+1	7	12.40	a5
+
+
+query
+INSERT INTO ocp SELECT 1, 3.2, 0, 'x' ON CONFLICT (k)
+DO UPDATE SET v = 0 WHERE excluded.v > 3 RETURNING *;
+----
+k	v	d	t
+
+
+query
+INSERT INTO ocp AS cur (k, v) SELECT 2.2, 8.7 ON CONFLICT (k)
+DO UPDATE SET (v, t) = (cur.v + excluded.k + excluded.v, coalesce(excluded.t, 'none')) RETURNING cur.*;
+----
+k	v	d	t
+2	11	0.00	none
+
+
+query
+SELECT * FROM ocp ORDER BY k;
+----
+k	v	d	t
+1	7	12.40	a5
+2	11	0.00	none
+
+
+statement ok
+CREATE TABLE ocp_money (k MONEY PRIMARY KEY, m MONEY);
+
+
+statement ok
+INSERT INTO ocp_money VALUES (1.24, 0);
+
+
+query
+INSERT INTO ocp_money SELECT 1.239, 1.239 ON CONFLICT (k) DO UPDATE SET m = excluded.m * 10 RETURNING *;
+----
+k	m
+$1.24	$12.40
+
+
+statement ok
+DROP TABLE ocp_money;
+
+
+statement ok
+CREATE TYPE ocp_mood AS ENUM ('sad', 'ok');
+
+
+statement ok
+CREATE TABLE ocp_enum (k INT PRIMARY KEY, e ocp_mood);
+
+
+statement ok
+INSERT INTO ocp_enum VALUES (1, 'sad');
+
+
+query
+INSERT INTO ocp_enum SELECT 1, 'ok' ON CONFLICT (k) DO UPDATE SET e = excluded.e WHERE excluded.e > 'sad' RETURNING *;
+----
+k	e
+1	ok
+
+
+statement ok
+DROP TABLE ocp_enum;
+
+
+statement ok
+DROP TYPE ocp_mood;
+
+
+statement ok
+CREATE TABLE excluded (k INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO excluded VALUES (1, 1);
+
+
+statement ok
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = 3;
+
+
+query
+SELECT * FROM excluded;
+----
+k	v
+1	3
+
+
+statement error (?i)ambiguous
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = excluded.v;
+
+
+statement error (?i)ambiguous|inference specification
+INSERT INTO excluded VALUES (1, 2) ON CONFLICT DO UPDATE SET v = 3;
+
+
+statement ok
+DROP TABLE excluded;
+
+
+statement ok
+CREATE TABLE "EXCLUDED" (k INT PRIMARY KEY, v INT);
+
+
+statement ok
+INSERT INTO "EXCLUDED" VALUES (1, 1);
+
+
+statement ok
+INSERT INTO "EXCLUDED" VALUES (1, 2) ON CONFLICT (k) DO UPDATE SET v = 3;
+
+
+query
+SELECT * FROM "EXCLUDED";
+----
+k	v
+1	3
+
+
+statement ok
+DROP TABLE "EXCLUDED";
+
+
+query
+INSERT INTO ocp AS "Excluded" (k, v) VALUES (2, 0) ON CONFLICT (k) DO UPDATE SET v = 12 RETURNING k, v;
+----
+k	v
+2	12
+
+
+statement ok
+DROP TABLE ocp;

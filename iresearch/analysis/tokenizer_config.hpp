@@ -142,18 +142,8 @@ BoundTokenizerOptions Clone(const BoundTokenizerOptions& bound);
 
 bool RunsSql(const TokenizerOptions& options);
 
-inline Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
-                                      duckdb::SharedObjectCache& cache) {
-  SDB_ENSURE(bound.term_type != duckdb::LogicalTypeId::INVALID);
-  const MakeContext ctx{.input = bound.input, .cache = cache};
-  return std::visit(
-    [&]<typename Options>(const Options& options) -> Tokenizer::ptr {
-      auto tokenizer = Options::Owner::Make(options, ctx);
-      SDB_ASSERT(!tokenizer || tokenizer->Traits() == ResolveTraits(options));
-      return tokenizer;
-    },
-    bound.config);
-}
+Tokenizer::ptr CreateTokenizer(const TokenizerOptions& bound,
+                               duckdb::SharedObjectCache& cache);
 
 inline Tokenizer::ptr CreateTokenizer(
   const std::unique_ptr<TokenizerOptions>& bound,

@@ -1,0 +1,45 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test basic logging functionality
+
+# serened logs to stdout by default, which sdb_logs can't read: keep the log in memory, as DuckDB does
+statement ok
+SET logging_storage = 'memory';
+
+statement ok
+CALL enable_logging('HTTP')
+
+statement ok
+SET http_retries=2
+
+statement error
+FROM "http://localhost:2338/test.csv"
+
+# Confirm that our request timing returns something reasonable
+query rowsort
+SELECT 
+	request.type, 
+	request.duration_ms >= 0,
+	request.duration_ms <= 1000 * 1000,
+	request.request_body_length
+FROM 
+	sdb_logs_parsed('HTTP')
+WHERE 
+	request.type='HEAD'
+----
+HEAD	t	t	NULL
+HEAD	t	t	NULL
+HEAD	t	t	NULL
+
+# serened's HTTP client logs no status for a request that got no response, and the error as its reason
+query
+SELECT DISTINCT
+	response.status,
+	response.reason IS NOT NULL
+FROM
+	sdb_logs_parsed('HTTP')
+WHERE
+	request.type='HEAD'
+----
+NULL	t

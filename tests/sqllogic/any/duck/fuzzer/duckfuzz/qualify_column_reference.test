@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Qualify column reference
+
+statement ok
+create table tbl(c1 int, c2 int);
+
+statement error column "c2" must appear in the GROUP BY clause
+SELECT c1 FROM tbl GROUP BY c1 QUALIFY cume_dist() OVER (ROWS BETWEEN c2 PRECEDING AND CURRENT ROW);
+
+query
+SELECT c1 FROM tbl GROUP BY c1 QUALIFY cume_dist() OVER (ROWS BETWEEN c1 PRECEDING AND CURRENT ROW);
+----

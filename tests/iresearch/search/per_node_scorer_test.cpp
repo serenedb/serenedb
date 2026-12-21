@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/common/allocator.hpp>
+#include <iresearch/common/allocator.hpp>
 #include <iresearch/index/index_features.hpp>
 #include <iresearch/search/filters/all_filter.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
@@ -127,8 +127,7 @@ std::map<irs::doc_id_t, irs::score_t> PerNodeScorerTest::Score(
   auto index = open_reader();
   EXPECT_EQ(1, index.size());
 
-  MaxMemoryCounter counter;
-  tests::PreparedFilter prepared{filter, index, &root, counter};
+  tests::PreparedFilter prepared{filter, index, &root};
 
   irs::ColumnArgsFetcher fetcher;
   auto docs = prepared.ExecuteScored(0, fetcher);

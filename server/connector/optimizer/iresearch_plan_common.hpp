@@ -23,8 +23,8 @@
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
 #include <optional>
 #include <utility>
@@ -40,8 +40,7 @@ std::optional<duckdb::TableIndex> SingleReferencedTableIndex(
   const duckdb::Expression& expr);
 
 bool TryClaimIResearchConjunct(
-  irs::BooleanFilter& root,
-  const duckdb::unique_ptr<duckdb::Expression>& conjunct,
+  irs::BooleanFilter& root, const std::unique_ptr<duckdb::Expression>& conjunct,
   const connector::ColumnGetter& getter,
   const connector::ExpressionGetter& expr_getter,
   duckdb::ClientContext& context, connector::FilterScorers* scorers = nullptr);

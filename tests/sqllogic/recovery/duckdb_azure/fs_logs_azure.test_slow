@@ -1,0 +1,78 @@
+mode skip https://github.com/serenedb/serenedb/issues/3054
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: This test triggers the http prefetch mechanism.
+
+statement ok
+CALL enable_logging('FileSystem', level='trace');
+
+# Set connection string from env var
+statement ok
+CREATE SECRET s1 (
+    TYPE AZURE,
+    CONNECTION_STRING '${AZURITE_CONNECTION_STRING}'
+)
+
+# Read a column from a csv file
+query
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.csv';
+----
+1802759573
+
+# Read a column from a parquet file
+query
+SELECT sum(l_orderkey) FROM 'az://testing-private/l.parquet';
+----
+1802759573
+
+# check that all IO in 1 client/connect, and 2 x-actions/queries
+query rowsort
+SELECT
+	count(DISTINCT connection_id), 
+	count(DISTINCT transaction_id),
+	count(DISTINCT query_id)
+FROM sdb_logs_parsed('FileSystem') 
+WHERE path LIKE 'az://testing-private/l.%';
+----
+1	2	2
+
+##
+# NOTE: work to do here, for later.
+#
+# D SELECT query_id, parse_path(path)[-1] AS path_tail, op, pos, bytes FROM duckdb_logs_parsed('FileSystem');
+# ┌──────────┬───────────┬─────────┬─────────┬─────────┐
+# │ query_id │ path_tail │   op    │   pos   │  bytes  │
+# │  uint64  │  varchar  │ varchar │  int64  │  int64  │
+# ├──────────┼───────────┼─────────┼─────────┼─────────┤
+# │        7 │ l.parquet │ OPEN    │    NULL │    NULL │
+# │        7 │ l.parquet │ OPEN    │    NULL │    NULL │
+# │        7 │ l.parquet │ READ    │ 2509605 │   16384 │
+# │        7 │ l.parquet │ OPEN    │    NULL │    NULL │
+# │        7 │ l.parquet │ READ    │       4 │   90945 │
+# │        9 │ l.csv     │ OPEN    │    NULL │    NULL │
+# │        9 │ l.csv     │ OPEN    │    NULL │    NULL │
+# │        9 │ l.csv     │ READ    │       0 │ 7396070 │
+# │        9 │ l.csv     │ READ    │ 7396070 │       0 │
+# └──────────┴───────────┴─────────┴─────────┴─────────┘
+#
+# In both cases it appears we appear to needlessly re-read the metadata so we re-open.
+# I have heard that we can steal some code from HTTPFS which will cache this properly
+# in Client Context, but that's for another day to fix.
+#
+
+# validate ops -- needs to be fuzzy, but...
+# in reality: reads should be 4 (csv) and 2 (parquet), opens are 2 and 3 respectively.
+query rowsort
+SELECT path_tail: parse_path(path)[-1], op, in_range: count(op) >= 2 AND count(op) <= 4
+FROM sdb_logs_parsed('FileSystem') 
+WHERE path LIKE 'az://testing-private/l.%'
+GROUP BY path, op;
+----
+l.csv	OPEN	t
+l.csv	READ	t
+l.parquet	OPEN	t
+l.parquet	READ	t

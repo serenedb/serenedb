@@ -1,0 +1,77 @@
+# description: Test time parsing
+
+# cast to TEXT: serened's VARCHAR is text, so a cast to VARCHAR names its column text, where PostgreSQL names it varchar
+query
+SELECT '14:42:04'::TIME::TEXT
+----
+text
+14:42:04
+
+# microseconds
+# as above
+query
+SELECT '14:42:04.35'::TIME::TEXT
+----
+text
+14:42:04.35
+
+# we support up until microsecond precision (max 0-999999)
+# as above
+query
+SELECT '14:42:04.999999'::TIME::TEXT
+----
+text
+14:42:04.999999
+
+# trailing zeros get truncated
+# as above
+query
+SELECT '14:42:04.000000'::TIME::TEXT
+----
+text
+14:42:04
+
+# as above
+query
+SELECT '14:42:04.500'::TIME::TEXT
+----
+text
+14:42:04.5
+
+# out of range
+statement error
+SELECT '50:42:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '100:42:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '14:70:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '14:100:04.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+statement error
+SELECT '14:42:70.500'::TIME::VARCHAR
+----
+<REGEX>:.*time field value out of range.*
+
+
+# invalid separator
+# serened words this error as DuckDB does
+statement error
+SELECT '14-42-04'::TIME::VARCHAR
+----
+<REGEX>:.*(time zone displacement out of range|time field value out of range): "14-42-04".*

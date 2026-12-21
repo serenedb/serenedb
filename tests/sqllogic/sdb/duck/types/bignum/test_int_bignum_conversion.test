@@ -1,0 +1,150 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Test basics of bignum type
+
+foreach int_type tinyint utinyint smallint usmallint integer uinteger bigint ubigint hugeint uhugeint double float
+
+query
+select distinct i::${int_type}::bignum = i::bignum from range(0, 100) t(i);
+----
+t
+
+endloop
+
+foreach int_type tinyint smallint integer bigint double float hugeint
+
+query
+select distinct i::${int_type}::bignum = i::bignum from range(-100, 0) t(i);
+----
+t
+
+endloop
+
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
+query
+select (-1)::bignum::TEXT
+----
+-1
+
+# as above
+query
+select 0::bignum::TEXT
+----
+0
+
+# as above
+query
+select 1::bignum::TEXT
+----
+1
+
+statement ok
+CREATE TABLE integers(a bignum);
+
+statement ok
+insert into integers values (0), (1), (-1);
+
+# as above
+query rowsort
+SELECT a::TEXT FROM integers;
+----
+-1
+0
+1
+
+# as above
+query rowsort
+select a::TEXT from integers where a >= 0::BIGNUM
+----
+0
+1
+
+# as above
+query
+select a::TEXT from integers where a < 0::BIGNUM
+----
+-1
+
+statement ok
+insert into integers values (300), (-300), (-10);
+
+# as above
+query
+select (300)::BIGNUM::TEXT
+----
+300
+
+# as above
+query
+select (-300)::BIGNUM::TEXT
+----
+-300
+
+# as above
+query rowsort
+SELECT a::TEXT FROM integers;
+----
+-1
+-10
+-300
+0
+1
+300
+
+# as above
+query rowsort
+select a::TEXT from integers where a >= 0::BIGNUM
+----
+0
+1
+300
+
+# as above
+query rowsort
+select a::TEXT from integers where a < 0::BIGNUM
+----
+-1
+-10
+-300
+
+# as above
+query rowsort
+select a::TEXT from integers where a >= (-10)::BIGNUM
+----
+-1
+-10
+0
+1
+300
+
+# as above
+query
+select a::TEXT from integers where a = 1::BIGNUM
+----
+1
+
+query
+select count(*) from integers where a = 0::BIGNUM
+----
+1
+
+query
+select count(*) from integers where a < 0::BIGNUM
+----
+3
+
+# Check Border values
+# as above
+query
+select 2147483647::bignum::TEXT
+----
+2147483647
+
+# as above
+query
+select (-2147483647)::bignum::TEXT
+----
+-2147483647

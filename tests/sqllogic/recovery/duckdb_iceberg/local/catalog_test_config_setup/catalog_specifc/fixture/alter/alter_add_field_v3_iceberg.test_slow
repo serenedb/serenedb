@@ -1,0 +1,256 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+# The rows are inserted before the ALTER, so any default visible afterward must come from the read path.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_field_root_struct;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_field_root_struct (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(
+			x VARCHAR
+		)
+	)
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_field_root_struct VALUES
+	(1, {'a': 'alpha', 'nested': {'x': 'one'}}),
+	(2, {'a': 'beta', 'nested': {'x': 'two'}});
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_root_struct ADD COLUMN payload.b INTEGER DEFAULT 42;
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_root_struct order by id;
+----
+1	(alpha,"(one)",42)
+2	(beta,"(two)",42)
+
+# Add a field one level down inside an existing nested STRUCT.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(
+			x VARCHAR
+		)
+	)
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct VALUES
+	(1, {'a': 'alpha', 'nested': {'x': 'one'}}),
+	(2, {'a': 'beta', 'nested': {'x': 'two'}});
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct ADD COLUMN payload.nested.y VARCHAR DEFAULT 'child-default';
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct order by id;
+----
+1	(alpha,"(one,child-default)")
+2	(beta,"(two,child-default)")
+
+# Add a field two levels down inside a nested STRUCT of a nested STRUCT.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_field_grandchild_struct;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_field_grandchild_struct (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(
+			x STRUCT(
+				z VARCHAR
+			)
+		)
+	)
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_field_grandchild_struct VALUES
+	(1, {'a': 'alpha', 'nested': {'x': {'z': 'one'}}}),
+	(2, {'a': 'beta', 'nested': {'x': {'z': 'two'}}});
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_grandchild_struct ADD COLUMN payload.nested.x.y VARCHAR DEFAULT 'grandchild-default';
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_grandchild_struct order by id;
+----
+1	(alpha,"(""(one,grandchild-default)"")")
+2	(beta,"(""(two,grandchild-default)"")")
+
+# Add a field of type STRUCT, then rename and delete nested fields inside it.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_field_struct;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_field_struct (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(
+			x VARCHAR
+		)
+	)
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_field_struct VALUES
+	(1, {'a': 'alpha', 'nested': {'x': 'one'}}),
+	(2, {'a': 'beta', 'nested': {'x': 'two'}});
+
+statement ok
+SET GLOBAL __iceberg_unsafe_struct_null_default_interp = '{}';
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_struct ADD COLUMN payload.extra STRUCT(
+	flag BOOLEAN,
+	"inner" STRUCT(
+		z VARCHAR,
+		w INTEGER
+	),
+	flag2 BOOLEAN
+) DEFAULT {
+	'flag': true,
+	'inner': {
+		'z': 'alpha-default',
+		'w': 7
+	}
+};
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_struct order by id;
+----
+1	(alpha,"(one)","(t,""(alpha-default,7)"",)")
+2	(beta,"(two)","(t,""(alpha-default,7)"",)")
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_struct RENAME COLUMN payload.extra."inner".z TO renamed_z;
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_struct order by id;
+----
+1	(alpha,"(one)","(t,""(alpha-default,7)"",)")
+2	(beta,"(two)","(t,""(alpha-default,7)"",)")
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_struct DROP COLUMN payload.extra."inner".w;
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_struct order by id;
+----
+1	(alpha,"(one)","(t,""(alpha-default)"",)")
+2	(beta,"(two)","(t,""(alpha-default)"",)")
+
+statement ok
+RESET __iceberg_unsafe_struct_null_default_interp;
+
+# Add a field of type STRUCT with DEFAULT NULL. Existing rows read it back as NULL.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_field_struct_default_null;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_field_struct_default_null (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(
+			x VARCHAR
+		)
+	)
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_field_struct_default_null VALUES
+	(1, {'a': 'alpha', 'nested': {'x': 'one'}}),
+	(2, {'a': 'beta', 'nested': {'x': 'two'}});
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_struct_default_null ADD COLUMN payload.extra STRUCT(
+	flag BOOLEAN,
+	"inner" STRUCT(
+		z VARCHAR
+	),
+	flag2 BOOLEAN
+) DEFAULT NULL;
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_struct_default_null order by id;
+----
+1	(alpha,"(one)",)
+2	(beta,"(two)",)
+
+# Add a nested field of type STRUCT with DEFAULT NULL. Existing rows read it back as NULL.
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct_default_null;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct_default_null (
+	id INTEGER,
+	payload STRUCT(
+		a VARCHAR,
+		nested STRUCT(
+			x VARCHAR
+		)
+	)
+) WITH (
+	'format-version' = 3
+);
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct_default_null VALUES
+	(1, {'a': 'alpha', 'nested': {'x': 'one'}}),
+	(2, {'a': 'beta', 'nested': {'x': 'two'}});
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct_default_null ADD COLUMN payload.nested.extra STRUCT(
+	y VARCHAR,
+	z INTEGER
+) DEFAULT NULL;
+
+query
+select id, payload from my_datalake.default_${__DATABASE__}.alter_add_field_nested_struct_default_null order by id;
+----
+1	(alpha,"(one,)")
+2	(beta,"(two,)")

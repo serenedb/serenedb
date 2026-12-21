@@ -23,12 +23,12 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/common/vector/array_vector.hpp>
-#include <duckdb/common/vector/dictionary_vector.hpp>
-#include <duckdb/common/vector/immutable_strings.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/common/vector/struct_vector.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/array_vector.hpp>
+#include <iresearch/common/vector/dictionary_vector.hpp>
+#include <iresearch/common/vector/immutable_strings.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/common/vector/struct_vector.hpp>
 #include <ranges>
 #include <utility>
 
@@ -158,6 +158,19 @@ ListParts ListIngest::Take() {
   Forget();
   Reset(_next_code, _running);
   return out;
+}
+
+uint64_t ListIngest::Bytes() const noexcept {
+  uint64_t bytes =
+    (_codes.capacity() + _ends.capacity() + _source_codes.capacity()) *
+      sizeof(uint64_t) +
+    _reps.capacity() * sizeof(ListRep) + _fresh.capacity() * sizeof(Fresh) +
+    _picked.capacity() * sizeof(duckdb::sel_t) +
+    _heads.capacity() * (sizeof(decltype(_heads)::value_type) + 1);
+  if (_tail) {
+    bytes += _tail->GetAllocationSize();
+  }
+  return bytes;
 }
 
 void ListIngest::Reset(uint64_t code_base, uint64_t running) {

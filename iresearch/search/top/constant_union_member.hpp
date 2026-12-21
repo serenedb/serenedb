@@ -40,7 +40,7 @@ class ConstantUnionMember : public UnionMember {
 
   doc_id_t Seek(doc_id_t target) final { return _doc = _docs.Seek(target); }
 
-  doc_id_t AdvanceBlock(doc_id_t) final { return doc_limits::eof(); }
+  doc_id_t AdvanceBlock(doc_id_t) final { return doc_limits::kEOF; }
 
   score_t MaxScore(doc_id_t) final { return _score; }
 

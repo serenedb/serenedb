@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <duckdb/main/extension/extension_loader.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <string_view>
 
 namespace sdb::connector {
 
-void RegisterScalarAlias(duckdb::ExtensionLoader& loader,
+void RegisterScalarAlias(duckdb::BuiltinFunctions& loader,
                          std::string_view source_name, std::string_view alias);
 
 }  // namespace sdb::connector

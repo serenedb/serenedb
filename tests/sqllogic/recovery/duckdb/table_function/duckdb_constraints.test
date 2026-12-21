@@ -1,0 +1,65 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test duckdb_constraints function
+
+statement ok
+create table integers(i int primary key, check (i < 10));
+
+statement ok
+create table test(i varchar unique, k varchar, check(len(i || k) < 10));
+
+statement ok
+create table fk_integers(j int, foreign key (j) references integers(i));
+
+statement ok
+create table fk_integers_2(k int, foreign key (k) references integers(i));
+
+connection nosort
+statement ok
+SELECT * FROM sdb_constraints();
+
+connection nosort
+statement ok
+SELECT * FROM sdb_constraints;
+
+# This file's tables only; constraint_index only orders the rows, as it counts serened's internal constraints too.
+query
+SELECT table_name, constraint_type, UNNEST(constraint_column_names) col_name FROM sdb_constraints WHERE database_name = current_database() AND schema_name = 'public' ORDER BY table_name, constraint_index, col_name
+----
+fk_integers	FOREIGN KEY	j
+fk_integers_2	FOREIGN KEY	k
+integers	PRIMARY KEY	i
+integers	CHECK	i
+integers	NOT NULL	i
+test	UNIQUE	i
+test	CHECK	i
+test	CHECK	k
+
+# information_schema names the constraints as PostgreSQL does.
+query
+SELECT constraint_name, unique_constraint_name FROM information_schema.referential_constraints ORDER BY constraint_name
+----
+fk_integers_2_k_fkey	integers_pkey
+fk_integers_j_fkey	integers_pkey
+
+# information_schema names the constraints as PostgreSQL does.
+query
+SELECT column_name, constraint_name, table_name, position_in_unique_constraint FROM information_schema.key_column_usage ORDER BY constraint_name
+----
+k	fk_integers_2_k_fkey	fk_integers_2	1
+j	fk_integers_j_fkey	fk_integers	1
+i	integers_pkey	integers	NULL
+i	test_i_key	test	NULL
+
+# information_schema names the constraints as PostgreSQL does.
+query
+SELECT constraint_name, table_name, constraint_type FROM information_schema.table_constraints ORDER BY constraint_name;
+----
+fk_integers_2_k_fkey	fk_integers_2	FOREIGN KEY
+fk_integers_j_fkey	fk_integers	FOREIGN KEY
+integers_i_check	integers	CHECK
+integers_i_not_null	integers	CHECK
+integers_pkey	integers	PRIMARY KEY
+test_check	test	CHECK
+test_i_key	test	UNIQUE

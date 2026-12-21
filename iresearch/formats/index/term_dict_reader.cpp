@@ -24,14 +24,14 @@
 
 #include <array>
 #include <cstring>
-#include <limits>
 #include <span>
 #include <string_view>
 #include <utility>
 
-#include "iresearch/formats/index/segment_index.hpp"
 #include "iresearch/formats/index/term_dict_cursor.hpp"
 #include "iresearch/formats/posting/common.hpp"
+#include "iresearch/formats/posting/reader.hpp"
+#include "iresearch/index/segment_reader.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/small_vector.hpp"
 
@@ -102,15 +102,7 @@ class TermIteratorImpl : public SeekTermIterator {
 
   const PostingMeta& cookie() const final { return _cursor.Meta(); }
 
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return ReusePostings(features, {});
-  }
-
-  TermPostings::ptr ReusePostings(IndexFeatures features,
-                                  TermPostings::ptr reuse) const final {
-    return _cursor.Field().PostingsOf(features, _cursor.Meta(),
-                                      std::move(reuse));
-  }
+  PostingPositions positions() const final { return _cursor.Positions(); }
 
  private:
   SeekResult Seek(bytes_view term) {
@@ -137,22 +129,24 @@ class TermIteratorImpl : public SeekTermIterator {
 
 }  // namespace
 
-TermReaderImpl::TermReaderImpl(SegmentIndex& owner, const FieldHead& head,
-                               bytes_view prefix, duckdb::ReadStream& in,
+TermReaderImpl::TermReaderImpl(SegmentReader& owner, FieldHead&& head,
+                               bytes_view prefix,
                                std::span<const TermReaderImpl> levels)
   : _owner{&owner},
     _meta{head.id, head.features},
     _terms{head.term_count},
     _docs{head.doc_count},
-    _index{head, prefix, BlocksOf(owner.Store(), head), in},
+    _index{prefix,
+           std::move(head.min),
+           std::move(head.max),
+           BlocksOf(owner.Store(), head),
+           GatesTerms(head.member, head.width),
+           std::move(head.index)},
+    _total_term_freq{head.text.total_freq},
     _has_score_bounds{head.text.has_score_bounds},
     _range_levels{levels} {
   _meta.norm = head.text.norm;
   _meta.dict = {.layout = head.layout, .member = head.member};
-  SDB_ENSURE(head.text.total_freq <= std::numeric_limits<uint32_t>::max(),
-             "term dictionary: total frequency ", head.text.total_freq,
-             " exceeds uint32_t::max");
-  _freq.value = static_cast<uint32_t>(head.text.total_freq);
 
   auto& store = owner.Store();
   const auto corrupted = [&] { Corrupted("record", head.id); };
@@ -208,6 +202,62 @@ void TermReaderImpl::SampleTerms(
   }
 }
 
+void TermReaderImpl::SampleKeys(
+  uint64_t step, uint64_t offset,
+  absl::FunctionRef<void(bytes_view, bytes_view, uint64_t)> visit) const {
+  SDB_ASSERT(step != 0);
+  const uint32_t blocks = Blocks();
+  PinnedRange pinned;
+  const auto entries_of = [&](uint32_t block) -> uint64_t {
+    const uint64_t first = block == 0 ? FirstEntry() : 0;
+    const uint64_t stop = BlockEntries(Block(block, pinned));
+    if (stop <= first) {
+      Corrupted("block entry count", _meta.id);
+    }
+    return stop - first;
+  };
+  uint32_t block = 0;
+  uint64_t block_start = 0;
+  uint64_t block_entries = entries_of(0);
+  Cursor cursor{*this};
+  bool started = false;
+  uint64_t at = 0;
+  const auto move_to = [&](uint64_t rank) {
+    while (block_start + block_entries <= rank) {
+      block_start += block_entries;
+      if (++block == blocks) {
+        Corrupted("block entry count", _meta.id);
+      }
+      block_entries = entries_of(block);
+    }
+    if (!started || cursor.BlockIndex() != block) {
+      cursor.Start(block);
+      started = true;
+      at = block_start;
+    }
+    for (; at != rank; ++at) {
+      cursor.Advance();
+    }
+  };
+  bstring before;
+  for (uint64_t rank = 0, next = offset; rank < size();) {
+    while (next <= rank) {
+      next += step;
+    }
+    const uint64_t end = std::min<uint64_t>(next, size());
+    if (rank == 0) {
+      move_to(0);
+    } else {
+      move_to(rank - 1);
+      before.assign(cursor.Term());
+      cursor.Advance();
+      ++at;
+    }
+    visit(before, cursor.Term(), end - rank);
+    rank = end;
+  }
+}
+
 void TermReaderImpl::HintBlock(uint32_t block) const noexcept {
   if (!Store().Mapped()) {
     return;
@@ -251,11 +301,11 @@ const byte_type* TermReaderImpl::PinBlock(size_t block,
 }
 
 SeekTermIterator::ptr TermReaderImpl::iterator() const {
-  return memory::make_managed<TermIteratorImpl>(*this);
+  return std::make_unique<TermIteratorImpl>(*this);
 }
 
 SeekTermIterator::ptr TermReaderImpl::IteratorUntil(bytes_view upper) const {
-  auto it = memory::make_managed<TermIteratorImpl>(*this);
+  auto it = std::make_unique<TermIteratorImpl>(*this);
   if (!upper.empty() && !OneBlock()) {
     it->ReadaheadUntil(_index.BlockEnd(upper));
   }
@@ -382,22 +432,25 @@ void TermReaderImpl::LookupBatch(size_t count, TermAt term,
     const auto entry =
       Find(view, Probe{keys.data() + probe.key, probe.size}, Fsst(), from);
     if (entry != kNoEntry) {
-      found(probe.index, records.Holds(entry)
+      const auto& meta = records.Holds(entry)
                            ? records.Meta()
-                           : records.Read(*this, view, parsed, entry));
+                           : records.Read(*this, view, parsed, entry);
+      found(probe.index, meta, [&] { return records.Positions(); });
     }
   }
 }
 
-PostingsHandles TermReaderImpl::Handles() const noexcept {
-  return _owner->Postings().Handles();
+void TermReaderImpl::ReadDocs(bytes_view term, Acceptor acceptor) const {
+  ReadPostingDocs(*this, Lookup(term), acceptor);
 }
 
-Attribute* TermReaderImpl::GetMutable(TypeInfo::type_id type) noexcept {
-  return type == irs::Type<FreqAttr>::id() &&
-             _meta.dict.member == DictMember::Strings
-           ? &_freq
-           : nullptr;
+void TermReaderImpl::ReadDocs(const PostingMeta& meta,
+                              Acceptor acceptor) const {
+  ReadPostingDocs(*this, meta, acceptor);
+}
+
+PostingsHandles TermReaderImpl::Handles() const noexcept {
+  return _owner->Postings().Handles();
 }
 
 }  // namespace irs::term_dict

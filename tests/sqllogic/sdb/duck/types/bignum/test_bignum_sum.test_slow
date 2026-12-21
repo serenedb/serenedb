@@ -1,0 +1,34 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test TPC-H Bignum Sum
+
+mode skip unsupported
+query
+select sum((case when hits.UserId%2=0 then -hits.UserId else hits.UserId end)::BIGNUM) AS res from '/Users/holanda/Desktop/hits.parquet';
+----
+401709002105338393903791
+
+query
+select sum(res + res2 + res2 + res2) from (
+  select sum((case when hits.UserId%7=0 then -hits.UserId else hits.UserId end)::BIGNUM) AS res, sum((case when hits.UserId%7=0 then hits.UserId else -hits.UserId end)::BIGNUM) AS res2 from '/Users/holanda/Desktop/hits.parquet'
+  ), range(10000);
+----
+-3606109359585005662547309500000
+
+mode unskip
+
+statement ok
+CALL dbgen(sf=1)
+
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text
+query
+select sum(l_orderkey::bignum)::TEXT as l_orderkey from lineitem
+----
+18005322964949
+
+# as above
+query
+select sum((select sum(l_orderkey::bignum) from lineitem))::TEXT from lineitem;
+----
+108053814257096413035

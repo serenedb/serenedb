@@ -30,25 +30,27 @@
 #include <bit>
 #include <cstdlib>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/radix.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/radix.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/index/segment.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/detail/bitset_of.hpp>
 #include <iresearch/search/queries/multiterm_state.hpp>
 #include <iresearch/store/storage.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
 #include <random>
 #include <span>
 #include <string>
 #include <system_error>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -196,7 +198,7 @@ Terms MakeTerms(const Shape& shape, std::span<const uint32_t> shifts,
   for (const uint32_t shift : shifts) {
     for (uint64_t row = 0; row != rows; ++row) {
       pairs[row] = {(shape.value(row, rows) ^ kSign) >> shift << shift,
-                    static_cast<irs::doc_id_t>(row + irs::doc_limits::min())};
+                    static_cast<irs::doc_id_t>(row)};
     }
     absl::c_sort(pairs);
     for (size_t i = 0; i != pairs.size(); ++i) {
@@ -218,9 +220,6 @@ class TermsIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _terms->keys[_next - 1]; }
   bool next() final { return _next++ < _terms->keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -249,16 +248,13 @@ class TermsIterator : public irs::TermOnlyIterator {
 class TermsReader final : public irs::BasicTermReader {
  public:
   TermsReader(const Terms& terms, Ladder ladder, bool ranges) noexcept
-    : _terms{&terms}, _ranges{ranges} {
+    : _it{terms}, _ranges{ranges} {
     key_width = ladder == Ladder::Adaptive
                   ? static_cast<uint32_t>(terms.keys.front().size())
                   : 0;
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, TermsIterator>(
-      *_terms);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
     return {.index_features =
@@ -266,15 +262,22 @@ class TermsReader final : public irs::BasicTermReader {
   }
 
  private:
-  const Terms* _terms;
+  mutable TermsIterator _it;
   bool _ranges;
 };
 
-irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
-                            Ladder ladder, bool ranges, uint64_t rows) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+constexpr uint64_t kSegment = 1;
+
+struct WrittenIndex {
+  irs::SegmentFiles files;
+  irs::SegmentMeta index;
+};
+
+WrittenIndex Write(std::string_view root, const Terms& terms, Ladder ladder,
+                   bool ranges, uint32_t rows) {
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::FileTracker tracker{fs, root, "segment"};
+  irs::FileTracker tracker{fs, root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = rows,
@@ -286,8 +289,11 @@ irs::SegmentFileSizes Write(std::string_view root, const Terms& terms,
   writer.write(irs::NumericLayout::kNumbers,
                TermsReader{terms, ladder, ranges});
   writer.end();
-  idx.Commit({}, {});
-  return tracker.Files();
+  auto index = idx.Commit({}, {});
+  return {
+    .files = tracker.Written(kSegment),
+    .index = std::move(index.meta),
+  };
 }
 
 std::string MemoryRoot() {
@@ -304,7 +310,7 @@ struct Bytes {
 };
 
 Bytes BytesOf(std::string_view root) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   Bytes bytes;
   fs.ListFiles(std::string{root},
@@ -409,9 +415,8 @@ struct Data {
   std::vector<uint32_t> shifts;
   Terms terms;
   std::string root;
-  irs::SegmentFileSizes files{};
   irs::HnswBases hnsw;
-  std::unique_ptr<irs::SegmentIndex> fields;
+  std::unique_ptr<irs::SegmentReader> fields;
   const irs::TermReader* field = nullptr;
   std::vector<QuerySet> sets;
   std::string error;
@@ -439,9 +444,9 @@ double Levels(const Data& data) {
 
 irs::TermPostings::ptr OpenDocs(const Data& data,
                                 const irs::PostingMeta& meta) {
-  return data.fields->Postings().Postings(data.field->meta().index_features,
-                                          irs::IndexFeatures::None, meta,
-                                          data.field->HasScoreBounds());
+  auto docs = irs::OpenPostings(*data.field, irs::IndexFeatures::None);
+  docs->Reset(meta, {});
+  return docs;
 }
 
 uint64_t ReadDocs(const Data& data, const irs::PostingMeta& meta,
@@ -518,11 +523,18 @@ void Prepare(Data& data, const Shape& shape,
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  data.files = Write(data.root, data.terms, data.ladder, true, data.rows);
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  const auto written =
+    Write(data.root, data.terms, data.ladder, true, data.rows);
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+  auto meta = irs::ParseSegmentBody(
+    db, written.files,
+    irs::format_utils::View(
+      irs::format_utils::Serialized([&](duckdb::BinarySerializer& out) {
+        irs::WriteSegmentIndex(out, written.index);
+      })));
+  data.fields = std::make_unique<irs::SegmentReader>(
+    db, fs, data.root, written.files, std::move(meta), data.hnsw);
   data.field = data.fields->Fields(1).front();
   data.error = Validate(data);
 }
@@ -614,8 +626,7 @@ void Build(benchmark::State& state, const Shape& shape, Ladder ladder) {
     state.SkipWithError(data.error);
     return;
   }
-  auto& fs =
-    duckdb::FileSystem::GetFileSystem(irs::DuckDBEngine::Instance().instance());
+  auto& fs = duckdb::FileSystem::GetFileSystem(irs::Runtime::Get().Db());
   for (auto _ : state) {
     auto root = MemoryRoot();
     Write(root, data.terms, ladder, true, data.rows);
@@ -685,7 +696,7 @@ constexpr std::string_view kPhases[]{"collect", "open", "docs", "fold"};
 void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
           size_t kind, Phase phase) {
   const auto rows = WideRows();
-  if (rows < 10 || rows >= irs::doc_limits::eof()) {
+  if (rows < 10 || rows >= irs::doc_limits::kEOF) {
     state.SkipWithError(
       "NUMERIC_RANGES_WIDE_ROWS must be a row count from 10 up to 2^32");
     return;
@@ -746,7 +757,7 @@ void Wide(benchmark::State& state, const Shape& shape, Ladder ladder,
 }
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
 
   for (const auto& shape : kShapes) {
     for (size_t l = 0; l != std::size(kLadders); ++l) {

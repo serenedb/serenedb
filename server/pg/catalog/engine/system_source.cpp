@@ -22,10 +22,7 @@
 #include <absl/container/inlined_vector.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry/duck_schema_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_set.hpp>
-#include <duckdb/catalog/duck_catalog.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <limits>
 
@@ -36,6 +33,8 @@
 #include "pg/catalog/engine/system_table.h"
 #include "pg/catalog/oids.h"
 #include "pg/catalog/utils/lookup.h"
+
+using irs::pg::kSystemNamespaces;
 
 namespace sdb::pg {
 namespace {
@@ -138,7 +137,8 @@ SystemEntries SystemScan::Resolve(const CatalogSource& source) const {
     }
     switch (index.lookup) {
       case SystemLookup::Kind: {
-        const bool chars = _table.Sql().columns[index.column].type == kChar;
+        const bool chars =
+          _table.Sql().columns[index.column].type == irs::pg::kChar;
         for (const auto type : source.types) {
           if (absl::c_none_of(index.kinds, [&](const SystemKindTypes& kind) {
                 return absl::c_linear_search(kind.types, type) &&
@@ -457,7 +457,7 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SystemScan::FindOwned(
   }
   auto owner = FindOwner(oid);
   if (!owner) {
-    const auto element = TypeElementOid(oid);
+    const auto element = irs::pg::TypeElementOid(oid);
     owner = FindOwner(element);
     if (owner && owner->type != duckdb::CatalogType::TYPE_ENTRY &&
         RowTypeOid(*owner) != element) {

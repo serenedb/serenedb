@@ -1,0 +1,41 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test COPY DATABASE with indexes
+
+statement ok
+CREATE DATABASE db1;
+
+statement ok
+USE db1
+
+statement ok
+CREATE TABLE test(a INTEGER, b INTEGER, c VARCHAR(10));
+
+statement ok
+CREATE INDEX i_index ON test(a);
+
+statement ok
+INSERT INTO test SELECT range, 88, 'hello' FROM range(10000);
+
+query
+SELECT a, b, c FROM db1.test WHERE a = 42;
+----
+42	88	hello
+
+statement ok
+CREATE DATABASE db2;
+
+statement ok
+COPY FROM DATABASE db1 TO db2
+
+statement ok
+USE db2
+
+query
+SELECT * FROM test WHERE a = 42;
+----
+42	88	hello
+
+statement ok
+DROP INDEX i_index;

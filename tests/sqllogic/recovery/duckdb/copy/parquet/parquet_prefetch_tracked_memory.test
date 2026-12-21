@@ -1,0 +1,57 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: Parquet prefetch must materialize into buffer tracked memory
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# this test calibrates memory-fit boundaries (the prefetch span must not fit, the synchronous
+# reads must fit). The file is large enough that both sides have ample margin: with a 256MB row
+# group span, prefetching needs well over 450MB while the synchronous reads need less than 120MB.
+# Alternative-verify builds and small vectors shift the margins, so they are excluded.
+statement ok
+set threads=1;
+
+statement ok
+copy (select range i from range(64000000)) to '${__TEST_DIR__}/prefetch_tracked_big.parquet' (ROW_GROUP_SIZE 64000000, COMPRESSION snappy);
+
+statement ok
+set memory_limit='360mb';
+
+# a local file is scanned in place through a mapping, which takes none of the memory limit
+query
+select count(*), sum(i) from '${__TEST_DIR__}/prefetch_tracked_big.parquet';
+----
+64000000	2047999968000000
+
+# read through the external file cache, prefetch pins the full ~256MB row group span on top of the decode memory,
+# so it OOMs where sync reads fit
+statement ok
+set cache_local_files=true;
+
+# DUCKDB_ERROR: Out of Memory
+statement error
+select count(*), sum(i) from '${__TEST_DIR__}/prefetch_tracked_big.parquet';
+
+# start from a clean buffer pool so nothing the failed query still holds is counted against the sync reads
+statement ok
+set threads=1;
+
+statement ok
+set memory_limit='360mb';
+
+statement ok
+set cache_local_files=true;
+
+# disabling prefetching reads the file in small synchronous chunks, which fits comfortably in the memory limit
+statement ok
+set disable_parquet_prefetching=true;
+
+query
+select count(*), sum(i) from '${__TEST_DIR__}/prefetch_tracked_big.parquet';
+----
+64000000	2047999968000000

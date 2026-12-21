@@ -1,0 +1,56 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set logging_level='debug'
+
+statement ok
+DROP TABLE if EXISTS my_datalake."default_${__DATABASE__}".test_filter_deletes;
+
+statement ok
+create table my_datalake."default_${__DATABASE__}".test_filter_deletes as
+from values (NULL::INTEGER, 'b') t(a, b);
+
+statement ok
+insert into my_datalake."default_${__DATABASE__}".test_filter_deletes values (NULL, 'b');
+
+query rowsort
+select * from my_datalake."default_${__DATABASE__}".test_filter_deletes;
+----
+NULL	b
+NULL	b
+
+query rowsort
+select * from my_datalake."default_${__DATABASE__}".test_filter_deletes where a is null;
+----
+NULL	b
+NULL	b
+
+query
+select * from my_datalake."default_${__DATABASE__}".test_filter_deletes where a is not null;
+----
+
+statement ok
+DELETE FROM my_datalake."default_${__DATABASE__}".test_filter_deletes WHERE b = 'b';
+
+# rows are empty
+query
+select * from my_datalake."default_${__DATABASE__}".test_filter_deletes;
+----
+
+# but it currently returns 2, because we skip the delete files because of the filter
+query
+select count(*) from my_datalake."default_${__DATABASE__}".test_filter_deletes where a is null;
+----
+0

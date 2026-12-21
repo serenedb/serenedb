@@ -1,0 +1,145 @@
+# description: Test fractional interval try cast
+
+query
+select interval '0.00005 MILLENNIUM';
+----
+interval
+1 mon
+
+query
+select interval '0.00004 MILLENNIUM';
+----
+interval
+00:00:00
+
+query
+select interval '0.0005 CENTURY';
+----
+interval
+1 mon
+
+query
+select interval '0.0004 CENTURY';
+----
+interval
+00:00:00
+
+query
+select interval '0.005 DECADE';
+----
+interval
+1 mon
+
+query
+select interval '0.004 DECADE';
+----
+interval
+00:00:00
+
+query
+select interval '0.05 YEAR';
+----
+interval
+1 mon
+
+query
+select interval '0.04 YEAR';
+----
+interval
+00:00:00
+
+query
+select interval '0.05 MONTH';
+----
+interval
+1 day 12:00:00
+
+query
+select interval '0.04 MONTH';
+----
+interval
+1 day 04:48:00
+
+query
+select interval '0.05 WEEK';
+----
+interval
+08:24:00
+
+query
+select interval '0.04 WEEK';
+----
+interval
+06:43:12
+
+query
+select interval '0.0000000005 DAY';
+----
+interval
+00:00:00.000043
+
+query
+select interval '0.0000000004 DAY';
+----
+interval
+00:00:00.000035
+
+query
+select interval '0.0000000005 HOUR';
+----
+interval
+00:00:00.000002
+
+query
+select interval '0.0000000004 HOUR';
+----
+interval
+00:00:00.000001
+
+query
+select interval '0.00000005 MINUTE';
+----
+interval
+00:00:00.000003
+
+query
+select interval '0.00000004 MINUTE';
+----
+interval
+00:00:00.000002
+
+query
+select interval '0.000005 SECOND';
+----
+interval
+00:00:00.000005
+
+query
+select interval '0.000004 SECOND';
+----
+interval
+00:00:00.000004
+
+query
+select interval '0.005 MILLISECONDS';
+----
+interval
+00:00:00.000005
+
+query
+select interval '0.004 MILLISECONDS';
+----
+interval
+00:00:00.000004
+
+query
+select interval '0.5 MICROSECONDS';
+----
+interval
+00:00:00
+
+query
+select interval '0.4 MICROSECONDS';
+----
+interval
+00:00:00

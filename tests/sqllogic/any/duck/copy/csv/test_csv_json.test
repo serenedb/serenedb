@@ -1,0 +1,60 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read CSV function with json type
+
+onlyif duckdb
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/error/json.csv', columns={'a':'JSON'})
+----
+<slt:ignore>Error when converting column "a". Could not convert string "[not a json]" to 'JSON'
+
+Column a is being converted as type VARCHAR
+This type was either manually set or derived from an existing table. Select a different type to correctly parse this column.
+* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')
+
+  file = <slt:ignore>data/csv/error/json.csv
+  delimiter = | (Auto-Detected)
+  quote = (empty) (Auto-Detected)
+  escape = (empty) (Auto-Detected)
+  new_line = \n (Auto-Detected)
+  header = false (Auto-Detected)
+  skip_rows = 0 (Auto-Detected)
+  comment = (empty) (Auto-Detected)
+  strict_mode = true (Auto-Detected)
+  date_format =  (Auto-Detected)
+  timestamp_format =  (Auto-Detected)
+  null_padding = 0
+  sample_size = 20480
+  ignore_errors = false
+  all_varchar = 0
+The Column types set by the user do not match the ones found by the sniffer. 
+Column at position: 0 Set type: JSON<slt:ignore>
+
+
+# DUCKDB_ERROR: <slt:ignore>Error when converting column "a". Could not convert string "[not a json]" to 'JSON'\n\nColumn a is being converted as type VARCHAR\nThis type was either manually set or derived from an existing table. Select a different type to correctly parse this column.\n* Check whether the null string value is set correctly (e.g., nullstr = 'N/A')\n\n  file = <slt:ignore>data/csv/error/json.csv\n  delimiter = | (Auto-Detected)\n  quote = (empty) (Auto-Detected)\n  escape = (empty) (Auto-Detected)\n  new_line = \n (Auto-Detected)\n  header = false (Auto-Detected)\n  skip_rows = 0 (Auto-Detected)\n  comment = (empty) (Auto-Detected)\n  strict_mode = true (Auto-Detected)\n  date_format =  (Auto-Detected)\n  timestamp_format =  (Auto-Detected)\n  null_padding = 0\n  sample_size = 20480\n  ignore_errors = false\n  all_varchar = 0\nThe Column types set by the user do not match the ones found by the sniffer. \nColumn at position: 0 Set type: JSON<slt:ignore>
+skipif duckdb
+statement error
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/error/json.csv', columns={'a':'JSON'})
+
+
+query rowsort
+FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/error/json.csv', columns={'a':'JSON'}, ignore_errors = true)
+----
+{"col_a":0,"col_b":0}
+{"col_a":1,"col_b":2, "col_c":3}
+{"col_a":1,"col_b":2}
+
+statement ok
+create table t (a json);
+
+statement ok
+insert into t  FROM read_csv('${TEST_RESOURCES}/duckdb/data/csv/error/json.csv', columns={'a':'JSON'}, ignore_errors = true)
+
+query rowsort
+FROM t
+----
+{"col_a":0,"col_b":0}
+{"col_a":1,"col_b":2, "col_c":3}
+{"col_a":1,"col_b":2}

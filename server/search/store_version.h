@@ -20,12 +20,13 @@
 
 #pragma once
 
-#include <duckdb/storage/statistics/base_statistics.hpp>
-#include <duckdb/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/merge/key_merge.hpp>
 #include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
+#include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
 #include <iresearch/utils/lazy.hpp>
@@ -58,7 +59,7 @@ struct StoreEntry {
     return {*segment, deleted.get(), patches.get(), first};
   }
   uint64_t Id() const noexcept { return segment->Id(); }
-  irs::doc_id_t Docs() const noexcept { return segment->Docs(); }
+  uint32_t Docs() const noexcept { return segment->Docs(); }
   bool Piece() const noexcept { return piece; }
 
   std::shared_ptr<const irs::Segment> segment;
@@ -69,6 +70,7 @@ struct StoreEntry {
   uint64_t deleted_bytes = 0;
   bool piece = false;
   bool inherited = false;
+  irs::SortFootprint sort_footprint;
 };
 
 struct MovedSegment {
@@ -100,9 +102,7 @@ class StoreVersion {
   uint64_t LiveDocs() const noexcept { return _live; }
   uint64_t PatchedDocs() const noexcept { return _patched; }
 
-  void Open(bool columns, bool index) const;
-  void OpenColumns() const { Open(true, false); }
-  void OpenIndex() const { Open(false, true); }
+  void Open() const;
   void LoadStats() const;
   void LoadColumnStats() const { LoadedColumns(); }
   void LoadTermStats() const { LoadedTerms(); }
@@ -119,9 +119,9 @@ class StoreVersion {
 
  private:
   struct ColumnStatsEntry {
-    duckdb::unique_ptr<duckdb::BaseStatistics> merged;
-    duckdb::unique_ptr<duckdb::DistinctStatistics> distinct;
-    duckdb::unique_ptr<duckdb::BaseStatistics> published;
+    std::unique_ptr<duckdb::BaseStatistics> merged;
+    std::unique_ptr<duckdb::DistinctStatistics> distinct;
+    std::unique_ptr<duckdb::BaseStatistics> published;
     uint64_t docs = 0;
   };
   struct SegmentTerms {

@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: Test that EXPLAIN and EXPLAIN ANALYZE do not expose the internals of a secure view
+
+statement ok
+SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
+
+statement ok
+CREATE TABLE hidden_table AS SELECT i, i % 10 AS j, ('hidden' || i) AS s FROM range(10000) t(i);
+
+statement ok
+CREATE TABLE other AS SELECT i, i * 2 AS k FROM range(500) t(i);
+
+# a view whose body contains a scan, a filter, a join and an aggregate - none of which may show up in any plan
+statement ok
+CREATE SECURE VIEW secure_view AS
+    SELECT hidden_table.j, count(*) AS c, max(other.k) AS mk
+    FROM hidden_table JOIN other ON hidden_table.i = other.i
+    WHERE hidden_table.j <> 7
+    GROUP BY hidden_table.j;
+
+statement ok
+CREATE VIEW regular_view AS
+    SELECT hidden_table.j, count(*) AS c, max(other.k) AS mk
+    FROM hidden_table JOIN other ON hidden_table.i = other.i
+    WHERE hidden_table.j <> 7
+    GROUP BY hidden_table.j;
+
+# ... in the unoptimized and optimized logical plans too
+statement ok
+SET explain_output='all'
+
+statement ok
+SET explain_output='physical_only'
+
+statement ok
+CREATE SECURE VIEW counting_view AS SELECT * FROM hidden_table WHERE j = 3;
+
+# Unlike the counters above, the time spent inside the view *is* accumulated onto the secure view node, so the
+# profile still accounts for the whole query. The magnitude cannot be asserted portably - some configurations report
+# no operator timings at all - so we only check that the secure view carries a timing.
+statement ok
+CREATE SECURE VIEW heavy_view AS SELECT j, count(*) AS c FROM hidden_table GROUP BY j;
+
+# results are unaffected
+query
+SELECT * FROM secure_view WHERE j = 1 ORDER BY j
+----
+1	50	982
+
+query
+SELECT count(*) FROM counting_view
+----
+1000

@@ -1,4 +1,8 @@
 statement ok
+DROP DATABASE IF EXISTS prc_hidden;
+
+
+statement ok
 DROP ROLE IF EXISTS prc_monitor;
 
 
@@ -60,7 +64,7 @@ connection c_monitor user=prc_monitor password=prc_pw
 query
 SELECT count(*) > 0 AS sees_others, bool_and(query <> '<insufficient privilege>') AS shown
 FROM sdb_progress
-WHERE usename <> current_user AND usename IN (SELECT rolname FROM pg_roles WHERE NOT rolsuper);
+WHERE usename = 'prc_settings';
 ----
 sees_others	shown
 t	t
@@ -74,6 +78,52 @@ WHERE usename IN (SELECT rolname FROM pg_roles WHERE rolsuper);
 ----
 superuser_sessions	hidden
 t	t
+
+
+# A session in a database without CONNECT stays hidden: pg_monitor does not
+# reveal the database.
+statement ok
+CREATE DATABASE prc_hidden;
+
+
+statement ok
+REVOKE CONNECT ON DATABASE prc_hidden FROM PUBLIC;
+
+
+statement ok
+GRANT CONNECT ON DATABASE prc_hidden TO prc_settings;
+
+
+connection c_hidden user=prc_settings password=prc_pw database=prc_hidden
+query
+SELECT current_database() AS db;
+----
+db
+prc_hidden
+
+
+connection c_monitor user=prc_monitor password=prc_pw
+query
+SELECT datname IS NULL AS database_hidden, query = '<insufficient privilege>' AS query_hidden
+FROM sdb_progress
+WHERE usename = 'prc_settings'
+ORDER BY database_hidden;
+----
+database_hidden	query_hidden
+f	f
+t	t
+
+
+connection default
+query
+SELECT pg_terminate_backend(pid) AS terminated FROM pg_stat_activity WHERE datname = 'prc_hidden';
+----
+terminated
+t
+
+
+statement ok retry 40 backoff 250ms
+DROP DATABASE prc_hidden;
 
 
 statement ok

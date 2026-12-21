@@ -1,0 +1,51 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Filters whose column side is not a direct column reference (e.g. pk % 8 = 2) must not be used for stats-based file pruning (duckdb/duckdb-iceberg#1052)
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.non_monotone_pruning;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.non_monotone_pruning AS
+SELECT r.range::INT AS pk FROM range(50) r;
+
+# The single data file has pk bounds [0, 49]. Evaluating the column-side
+# expression at the bounds gives [0 % 8, 49 % 8] = [0, 1] — using that as the
+# expression's range over the file is only valid for monotone expressions, so
+# it must not prune: residues 2..7 each have 6 matching rows in the file.
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.non_monotone_pruning WHERE pk % 8 = 2;
+----
+6
+
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.non_monotone_pruning WHERE pk % 8 = 7;
+----
+6
+
+# Residues that happen to "pass" the bounds-folded check must of course also work.
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.non_monotone_pruning WHERE pk % 8 = 0;
+----
+7
+
+# Direct-reference comparisons keep pruning soundly.
+query
+SELECT count(*) FROM my_datalake.default_${__DATABASE__}.non_monotone_pruning WHERE pk = 4;
+----
+1
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.non_monotone_pruning;

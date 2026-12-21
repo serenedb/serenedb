@@ -23,21 +23,22 @@
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
 
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/execution/expression_executor_state.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/expression/bound_constant_expression.hpp>
-#include <duckdb/planner/expression/bound_function_expression.hpp>
 #include <iresearch/analysis/sparse_ngram_tokenizer.hpp>
 #include <iresearch/analysis/token_attributes.hpp>
 #include <iresearch/analysis/token_batch.hpp>
 #include <iresearch/analysis/token_sinks.hpp>
+#include <iresearch/analysis/typed_tokenizer_impl.hpp>
 #include <iresearch/analysis/union_tokenizer.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/execution/expression_executor_state.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_function_expression.hpp>
 #include <iresearch/search/filters/boolean_filter.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -183,10 +184,10 @@ auto& EnsureField(duckdb::ClientContext& context,
 
 }  // namespace
 
-duckdb::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
+std::unique_ptr<duckdb::FunctionLocalState> InitOffsetsLocalState(
   duckdb::ExpressionState&, const duckdb::BoundFunctionExpression&,
   duckdb::FunctionData*) {
-  return duckdb::make_uniq<OffsetsLocalState>();
+  return std::make_unique<OffsetsLocalState>();
 }
 
 void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
@@ -259,8 +260,7 @@ void OffsetsScalarFn(duckdb::DataChunk& args, duckdb::ExpressionState& state,
 
   std::vector<highlight::HitRange> offsets;
   for (duckdb::idx_t r = 0; r < count; ++r) {
-    const auto target = static_cast<irs::doc_id_t>(irs::doc_limits::min() + r);
-    FillRowOffsets(entry.state, target, bind.limit, offsets);
+    FillRowOffsets(entry.state, r, bind.limit, offsets);
     WriteRowOffsets(result, r, offsets);
   }
 }
@@ -307,17 +307,17 @@ int64_t EvalOptionalLimit(const duckdb::BindScalarFunctionInput& input,
 std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   duckdb::ClientContext& context, const duckdb::Expression& tsquery_expr,
   ColumnId column_id,
-  const duckdb::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
+  const std::shared_ptr<irs::analysis::TokenizerPool>& dict_tokenizer,
   duckdb::optional_ptr<duckdb::Binder> binder) {
   static constexpr duckdb::idx_t kSyntheticTableIdx = 0;
   static constexpr duckdb::idx_t kSyntheticColumnIdx = 0;
 
-  auto body_ref = duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
+  auto body_ref = std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{"synthetic_body"}, duckdb::LogicalType::VARCHAR,
     duckdb::ColumnBinding{duckdb::TableIndex{kSyntheticTableIdx},
                           duckdb::ProjectionIndex{kSyntheticColumnIdx}});
 
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> at_at_children;
+  std::vector<std::unique_ptr<duckdb::Expression>> at_at_children;
   at_at_children.push_back(std::move(body_ref));
   at_at_children.push_back(tsquery_expr.Copy());
 
@@ -325,7 +325,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
                                duckdb::LogicalType::BOOLEAN, nullptr);
   duckdb::BoundScalarFunction bound_at_at(at_at);
   bound_at_at.SetName(duckdb::Identifier{kTSQueryMatch});
-  auto match_expr = duckdb::make_uniq<duckdb::BoundFunctionExpression>(
+  auto match_expr = std::make_unique<duckdb::BoundFunctionExpression>(
     std::move(bound_at_at), std::move(at_at_children), nullptr);
   if (binder) {
     match_expr->BoundRoleMutable() = binder->BoundRole();
@@ -353,9 +353,9 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   };
 
   auto root = std::make_unique<irs::BooleanFilter>();
-  duckdb::unique_ptr<duckdb::Expression> match_owner = std::move(match_expr);
-  std::span<const duckdb::unique_ptr<duckdb::Expression>> conjuncts{
-    &match_owner, 1};
+  std::unique_ptr<duckdb::Expression> match_owner = std::move(match_expr);
+  std::span<const std::unique_ptr<duckdb::Expression>> conjuncts{&match_owner,
+                                                                 1};
   if (auto s =
         MakeSearchFilter(*root, conjuncts, column_getter, context, {}, nullptr);
       !s.ok()) {
@@ -368,7 +368,7 @@ std::shared_ptr<irs::Filter> BuildFilterFromTSQuery(
   return filter;
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
+std::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
   duckdb::BindScalarFunctionInput& input) {
   auto& context = input.GetClientContext();
   auto& arguments = input.GetArguments();
@@ -387,7 +387,7 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
       ERR_MSG("ts_offsets(): text search dictionary not found: ", dict_name));
   }
 
-  auto bind = duckdb::make_uniq<OffsetsBindData>();
+  auto bind = std::make_unique<OffsetsBindData>();
   bind->dict_tokenizer = BindDictionaryForCall(
     context, input.GetBoundFunction(), *dict, duckdb::LogicalType::VARCHAR);
   bind->filter = BuildFilterFromTSQuery(
@@ -401,7 +401,7 @@ duckdb::unique_ptr<duckdb::FunctionData> OffsetsStandaloneBind(
       raw_limit > 0 ? raw_limit : std::numeric_limits<size_t>::max();
   }
 
-  arguments[2] = duckdb::make_uniq<duckdb::BoundConstantExpression>(
+  arguments[2] = std::make_unique<duckdb::BoundConstantExpression>(
     duckdb::Value{MakeTSQueryType()});
   return bind;
 }

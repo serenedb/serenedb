@@ -838,6 +838,7 @@ sif_nosuch	f
 
 # pg_tablespace_databases
 
+skipif postgres
 query
 SELECT EXISTS (SELECT 1 FROM pg_tablespace_databases(1663) AS t(o)
                JOIN pg_database AS d ON d.oid = t.o
@@ -1163,6 +1164,17 @@ SELECT pg_char_to_encoding('Latin1') AS latin1, pg_encoding_to_char(8) AS name, 
 ----
 latin1	name	unknown_name	ascii	utf8	single	unknown_length
 8	LATIN1	t	1	4	1	t
+
+
+query
+SELECT pg_char_to_encoding('') AS empty, pg_char_to_encoding('-_ ') AS punctuation,
+       pg_char_to_encoding(repeat('x', 70)) AS long, pg_char_to_encoding('Shift-JIS 2004') AS sjis2004,
+       pg_char_to_encoding('windows-1252') AS win1252, pg_char_to_encoding('zzz') AS after_last,
+       pg_encoding_to_char(-1) = '' AS negative, pg_encoding_to_char(41) AS last,
+       pg_encoding_max_length(-1) IS NULL AS negative_length, pg_encoding_max_length(41) AS last_length;
+----
+empty	punctuation	long	sjis2004	win1252	after_last	negative	last	negative_length	last_length
+-1	-1	-1	41	24	-1	t	SHIFT_JIS_2004	t	2
 
 
 query

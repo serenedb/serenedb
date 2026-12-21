@@ -22,6 +22,8 @@
 
 #include <absl/algorithm/container.h>
 
+#include <iresearch/utils/type_limits.hpp>
+
 namespace sdb::search {
 
 auto CompactionClaims::Claim::operator=(Claim&& other) noexcept -> Claim& {
@@ -112,8 +114,8 @@ void CompactionClaims::Unpin(std::span<const uint64_t> ids) noexcept {
 }
 
 auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
-                              std::span<const irs::SegmentView> segments)
-  -> Claim {
+                              std::span<const irs::SegmentView> segments,
+                              size_t inputs_max) -> Claim {
   absl::MutexLock lock{&_mutex};
   irs::CompactingSegments blocked;
   for (const auto& segment : segments) {
@@ -136,6 +138,9 @@ auto CompactionClaims::Select(const irs::CompactionPolicy& policy,
                                      return docs > irs::doc_limits::kMaxDocs;
                                    }),
                    candidates.end());
+  if (candidates.size() > inputs_max) {
+    candidates.resize(inputs_max);
+  }
   if (candidates.empty() ||
       (candidates.size() == 1 && !candidates.front()->HasDeletes() &&
        candidates.front()->PatchedDocs() == 0)) {

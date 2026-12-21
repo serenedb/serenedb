@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <algorithm>
+#include <memory>
 
 #include "iresearch/search/detail/exact_scan.hpp"
 #include "iresearch/search/hits/family.hpp"
@@ -83,7 +84,7 @@ Root::ptr Family::Make(const ExactVectorQuery& query, const Context& ctx) {
                                     .stats = record.stats,
                                     .fetcher = &ctx.fetcher,
                                     .boost = query.Boost()};
-  return memory::make_managed<ExactHits>(query, ctx, args);
+  return std::make_unique<ExactHits>(query, ctx, args);
 }
 
 }  // namespace irs::hits

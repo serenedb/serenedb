@@ -1,0 +1,122 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Lowering commit.manifest.min-count-to-merge causes manifests to be merged on commit
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.merge_tbl;
+
+# An aggressive min-count-to-merge so a merge is observable after only a couple of commits.
+statement ok
+create table my_datalake.default_${__DATABASE__}.merge_tbl (
+	id INTEGER,
+	data VARCHAR
+) WITH (
+	'commit.manifest.min-count-to-merge' = '2',
+	'commit.manifest.target-size-bytes' = '8388608'
+);
+
+# Three separate commits -> three data manifests before any merge.
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_tbl values (1, 'a'), (2, 'b');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_tbl values (3, 'c'), (4, 'd');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_tbl values (5, 'e'), (6, 'f');
+
+# Data equivalence: the merge is a pure physical reorganization, so all rows must still be readable
+# and correct regardless of how manifests were packed.
+query
+select id, data from my_datalake.default_${__DATABASE__}.merge_tbl order by id;
+----
+1	a
+2	b
+3	c
+4	d
+5	e
+6	f
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.merge_tbl;
+----
+6
+
+# After commits with a low min-count (=2), the three per-commit data manifests are bin-packed into a
+# single merged manifest. Assert the EXACT distinct manifest count (not just a <= bound, which would
+# also pass for degenerate 0/1-manifest states), so a regression that under- or over-merges is caught.
+# This does not account for the added manifests by the last transaction (simple INSERT without transaction means 1 added manifest is left unmerged)
+query
+select count(*) from (
+	select distinct manifest_path
+	from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_tbl')
+);
+----
+2
+
+statement ok
+set variable latest_merge_snapshot_id = (
+	select snapshot_id::BIGINT
+	from iceberg_snapshots('my_datalake.default_${__DATABASE__}.merge_tbl')
+	order by sequence_number desc
+	limit 1
+);
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+statement ok
+set variable latest_merge_manifest_list = (
+	select manifest_list
+	from iceberg_snapshots('my_datalake.default_${__DATABASE__}.merge_tbl')
+	order by sequence_number desc
+	limit 1
+);
+
+# The merged replacement manifest is written before the new snapshot id exists, so it must be stamped
+# when the final manifest list is assembled. Verify the published manifest list contains no placeholder
+# snapshot ids and that every manifest in the latest list is attributed to the latest snapshot.
+query
+select
+	count(*) filter (where added_snapshot_id = getvariable('latest_merge_snapshot_id')),
+	count(*) filter (where added_snapshot_id < 0)
+from read_avro(getvariable('latest_merge_manifest_list'));
+----
+2	0
+
+statement ok
+commit
+
+# Merge correctness: entries pulled in from already-committed manifests are written with status
+# EXISTING (Java's ManifestWriter.existing), while genuinely-new entries stay ADDED. After the merge
+# above, the merged manifest must contain EXISTING entries (proof the status demotion happened) and
+# no row may be lost. Assert both statuses are present and the live row set is intact.
+query
+select count(*) > 0 from iceberg_metadata('my_datalake.default_${__DATABASE__}.merge_tbl') where status = 'EXISTING';
+----
+t
+
+# A further insert + read still returns everything (multi-round merge does not lose/duplicate data).
+statement ok
+insert into my_datalake.default_${__DATABASE__}.merge_tbl values (7, 'g'), (8, 'h');
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.merge_tbl;
+----
+8
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.merge_tbl;

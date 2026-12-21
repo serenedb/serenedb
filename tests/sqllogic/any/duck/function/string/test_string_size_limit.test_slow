@@ -1,0 +1,20 @@
+show-column-names false
+
+# description: A string result over the maximum string size fails with an object size error from any function
+
+statement error
+SELECT length(r || r) FROM (SELECT repeat('x', 2147483648) AS r) t
+----
+<REGEX>:.*maximum supported string size.*
+
+
+statement error
+SELECT length(concat(r, r)) FROM (SELECT repeat('x', 2147483648) AS r) t
+----
+<REGEX>:.*maximum supported string size.*
+
+
+statement error
+SELECT length(replace(r, 'x', 'xx')) FROM (SELECT repeat('x', 2147483648) AS r) t
+----
+<REGEX>:.*maximum supported string size.*

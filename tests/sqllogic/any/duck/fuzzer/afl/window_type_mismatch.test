@@ -1,0 +1,13 @@
+show-column-names false
+
+# description: Window functions typing issue
+
+query
+SELECT rank() OVER (), lag(NULL) OVER ();
+----
+1	NULL
+
+query
+SELECT rank() OVER (), lag(NULL) OVER (ORDER BY x) FROM (VALUES (1)) tbl(x);
+----
+1	NULL

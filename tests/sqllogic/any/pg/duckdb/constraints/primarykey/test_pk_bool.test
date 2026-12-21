@@ -1,0 +1,23 @@
+# description: Multi-column boolean PRIMARY KEY constraint
+
+statement ok
+CREATE TABLE integers(i INTEGER, j BOOLEAN, PRIMARY KEY(i, j))
+
+statement ok
+INSERT INTO integers VALUES (1, false), (1, true), (2, false)
+
+# duplicate value!
+statement error
+INSERT INTO integers VALUES (1, false)
+
+statement ok
+INSERT INTO integers VALUES (2, true)
+
+query
+SELECT * FROM integers ORDER BY 1, 2
+----
+i	j
+1	f
+1	t
+2	f
+2	t

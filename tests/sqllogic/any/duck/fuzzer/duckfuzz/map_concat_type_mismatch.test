@@ -1,0 +1,14 @@
+show-column-names false
+
+# description: Type mismatch in map concat
+
+statement error only takes map arguments
+SELECT map_concat(42, 42);
+
+statement error only takes map arguments
+SELECT map_concat(map { 'a': 42 }, 42);
+
+query
+SELECT map_concat(map { 'a': 42 }, NULL);
+----
+{"(a,42)"}

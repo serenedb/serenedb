@@ -1,0 +1,400 @@
+control substitution on
+
+# description: Test the ICU TimeZone interface
+
+statement ok
+SET TimeZone = 'America/Los_Angeles';
+
+#
+# AT TIME ZONE
+#
+
+# Single row
+query
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Denver';
+----
+timezone
+2001-02-16 19:38:40-08
+
+# case insensitive
+query
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'america/denver';
+----
+timezone
+2001-02-16 19:38:40-08
+
+# recommendation
+# serened words this error as DuckDB does
+statement error
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'America/Donver';
+----
+<REGEX>:.*(time zone "America/Donver" not recognized|Unknown TimeZone 'America/Donver'!).*
+
+
+query
+SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'America/Denver';
+----
+timezone
+2001-02-16 18:38:40
+
+# Invalid time zone
+# serened words this error as DuckDB does
+statement error
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE 'Europe/Duck';
+----
+<REGEX>:.*(time zone "Europe/Duck" not recognized|Unknown TimeZone 'Europe/Duck'!).*
+
+
+# as above
+statement error
+SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE 'Europe/Duck';
+----
+<REGEX>:.*(time zone "Europe/Duck" not recognized|Unknown TimeZone 'Europe/Duck'!).*
+
+
+# Infinities
+foreach datatype TIMESTAMP TIMESTAMPTZ
+
+endloop
+
+# NULLs
+query
+SELECT  NULL::TIMESTAMP AT TIME ZONE 'America/Denver';
+----
+timezone
+NULL
+
+query
+SELECT NULL::TIMESTAMPTZ AT TIME ZONE 'America/Denver';
+----
+timezone
+NULL
+
+query
+SELECT  '2001-02-16 20:38:40'::TIMESTAMP AT TIME ZONE NULL;
+----
+timezone
+NULL
+
+query
+SELECT '2001-02-16 20:38:40-05'::TIMESTAMPTZ AT TIME ZONE NULL;
+----
+timezone
+NULL
+
+# Normalise to TZ, add interval, then set offset
+query
+select '12:15:37.123456-08'::TIMETZ AT TIME ZONE 'America/Phoenix';
+----
+timezone
+13:15:37.123456-07
+
+query
+select timezone('America/Phoenix', '12:15:37.123456-08'::TIMETZ);
+----
+timezone
+13:15:37.123456-07
+
+# Date => TIMESTAMPTZ
+query
+SELECT '2020-01-01'::DATE::TIMESTAMPTZ AS dttz;
+----
+dttz
+2020-01-01 00:00:00-08
+
+query
+SELECT 'infinity'::DATE::TIMESTAMPTZ AS dttz;
+----
+dttz
+infinity
+
+query
+SELECT '-infinity'::DATE::TIMESTAMPTZ AS dttz;
+----
+dttz
+-infinity
+
+statement error
+select '5877642-06-25 (BC)'::DATE::TIMESTAMPTZ AS dttz;
+
+statement error
+select '5881580-07-10'::DATE::TIMESTAMPTZ AS dttz;
+
+# Table
+statement ok
+CREATE TABLE attimezone (ts TIMESTAMP, tstz TIMESTAMPTZ, ttz TIMETZ, tz VARCHAR);
+
+# By Row
+query rowsort
+SELECT ts AT TIME ZONE tz, tstz AT TIME ZONE tz, ttz AT TIME ZONE tz
+FROM attimezone
+----
+timezone	timezone	timezone
+
+# Filtered
+query rowsort
+SELECT ts AT TIME ZONE tz, tstz AT TIME ZONE tz, ttz AT TIME ZONE tz
+FROM attimezone
+WHERE ts > '2001-02-16 18:38:40'::TIMESTAMP
+----
+timezone	timezone	timezone
+
+#
+# Verify UTC±NNNN translation
+# Note sign inversion (see https://en.wikipedia.org/wiki/Tz_database#Area)
+#
+foreach utc UTC-0800 UTC-08 UTC-8 UTC-08:00
+
+endloop
+
+foreach utc UTC+0500 UTC+05 UTC+5 UTC+05:00
+
+endloop
+
+foreach utc UTC+1400 UTC+14 UTC+14:00
+
+endloop
+
+foreach utc UTC+1000 UTC+10 UTC+10:00
+
+endloop
+
+foreach utc UTC-0 UTC-00 UTC-000 UTC-0000 UTC+0 UTC+00 UTC+000 UTC+0000
+
+statement ok
+set TimeZone = '${utc}';
+
+endloop
+
+#
+# Verify local time functions are implemented.
+#
+statement ok
+select localtimestamp;
+
+statement ok
+select localtime;
+
+#
+# Time Zone Rule updates
+#
+# These are conventionally named YYYYx, where x is a lower case letter.
+#
+
+# 2022e
+# Jordan and Syria are abandoning the DST regime and are changing to
+# permanent +03, so they will not fall back from +03 to +02 on
+# 2022-10-28.  
+statement ok
+SET TimeZone = 'Asia/Amman';
+
+query
+SELECT '2022-10-29 00:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2022-10-29 03:00:00+03
+
+# 2022f
+# Chihuahua moves to year-round -06 on 2022-10-30.  
+statement ok
+SET TimeZone = 'America/Chihuahua';
+
+query
+SELECT '2022-11-01 00:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2022-10-31 18:00:00-06
+
+# 2022g
+# The northern edge of Chihuahua changes to US timekeeping (DST).
+statement ok
+SET TimeZone = 'America/Ciudad_Juarez';
+
+query
+SELECT '2023-05-01 12:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2023-05-01 06:00:00-06
+
+# 2023a
+# Egypt now uses DST again, from April through October
+# Africa/Cairo, which Egypt is an old alias of: PostgreSQL knows the old aliases only where the system has them
+# (tzdata-legacy), and CI's image doesn't
+statement ok
+SET TimeZone = 'Africa/Cairo';
+
+query
+SELECT '2023-05-15 12:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+2023-05-15 15:00:00+03
+
+# 2023b
+# This year Lebanon springs forward April 20/21 not March 25/26.
+# 2023c
+# This release's code and data are identical to 2023a.  
+# In other words, this release reverts all changes made in 2023b other than commentary, 
+# as that appears to be the best of a bad set of short-notice choices for modeling 
+# this week's daylight saving chaos in Lebanon.
+
+statement ok
+SET TimeZone = 'Asia/Beirut';
+
+query
+SELECT '2023-03-26 12:00:00+00'::TIMESTAMPTZ, '2023-04-21 12:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2023-03-26 15:00:00+03	2023-04-21 15:00:00+03
+
+# Greenland 2023 time zone change
+statement ok
+SET TimeZone = 'America/Nuuk';
+
+query
+SELECT '2022-10-30 03:00:00-07'::TIMESTAMPTZ, '2023-10-30 02:00:00-07'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2022-10-30 07:00:00-03	2023-10-30 07:00:00-02
+
+# 2023d
+# Ittoqqortoormiit, Greenland changes time zones on 2024-03-31
+# from -01/+00 to -02/-01 at the same moment as the spring-forward transition.
+statement ok
+SET TimeZone = 'America/Scoresbysund';
+
+query
+SELECT '2024-03-31 00:59:00-01'::TIMESTAMPTZ, '2024-03-31 01:00:00-01'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2024-03-31 00:59:00-01	2024-03-31 01:00:00-01
+
+# 2024a
+# Kazakhstan unifies on UTC+5 beginning 2024-03-01.
+statement ok
+SET TimeZone = 'Asia/Almaty';
+
+query
+select '2024-02-29 00:00:00+06'::TIMESTAMPTZ, '2024-03-01 01:00:00+06'::TIMESTAMPTZ;
+----
+timestamptz	timestamptz
+2024-02-29 00:00:00+06	2024-03-01 00:00:00+05
+
+# 2024b
+# In particular, the Azores and Madeira did not observe DST from 1977 to 1981.
+statement ok
+SET TimeZone = 'Atlantic/Azores';
+
+# Last DST error
+query
+select '1981-09-27 01:00:00+00'::TIMESTAMPTZ;
+----
+timestamptz
+1981-09-27 00:00:00-01
+
+# 2025a
+# Paraguay will stop changing its clocks after the spring-forward
+# transition on 2024-10-06, so it is now permanently at -03.
+statement ok
+set timezone='America/Asuncion';
+
+query
+select '2025-03-23'::timestamptz;
+----
+timestamptz
+2025-03-23 00:00:00-03
+
+query
+select utc_offset, is_dst
+from pg_timezone_names() 
+where name = 'America/Asuncion'
+----
+utc_offset	is_dst
+-03:00:00	f
+
+# 2025b
+#  Chile's Aysén Region moves from -04/-03 to -03 year-round, joining
+#  Magallanes Region.  The region will not change its clocks on
+#  2025-04-05 at 24:00, diverging from America/Santiago and creating a
+#  new zone America/Coyhaique
+statement ok
+set timezone='America/Coyhaique';
+
+query
+select '2025-04-05'::timestamptz;
+----
+timestamptz
+2025-04-05 00:00:00-03
+
+query
+select utc_offset, is_dst
+from pg_timezone_names() 
+where name = 'America/Coyhaique'
+----
+utc_offset	is_dst
+-03:00:00	f
+
+# 2025c
+# Baja California agreed with California’s DST rules in 1953 and in
+# 1961 through 1975, instead of observing standard time all year.
+# America/Tijuana, which Mexico/BajaNorte is an old alias of, as above
+statement ok
+set timezone='America/Tijuana';
+
+query
+select '1962-07-31'::timestamptz;
+----
+timestamptz
+1962-07-31 00:00:00-07
+
+# 2026a
+# Since 2022 Moldova has observed EU transition times, that is, it
+# has sprung forward at 03:00, not 02:00, and has fallen back at
+# 04:00, not 03:00.  (Thanks to Heitor David Pinto.)
+statement ok
+set timezone='Europe/Chisinau';
+
+# 2026b
+# British Columbia moved to permanent -07 on 2026-03-09.
+statement ok
+set timezone='America/Vancouver';
+
+query
+select '2026-11-10'::timestamptz
+----
+timestamptz
+2026-11-10 00:00:00-07
+
+# 2026c
+# Alberta moved to permanent -07 on 2026-03-09.
+statement ok
+set TimeZone = 'America/Edmonton';
+
+query
+select '2026-12-01'::TIMESTAMPTZ;
+----
+timestamptz
+2026-12-01 00:00:00-06
+
+# 2026d
+# Canada’s Northwest Territories moved to permanent -06 on 2026-08-21.
+# America/Edmonton, which America/Yellowknife is an old alias of, as above
+statement ok
+set timezone='America/Edmonton';
+
+query
+select '2026-11-02'::TIMESTAMPTZ;
+----
+timestamptz
+2026-11-02 00:00:00-06
+
+# 2026e
+# Manitoba’s 2026-03-08 spring forward was its last foreseeable clockchange, 
+# as it moved to permanent -05 thereafter.  
+statement ok
+set timezone='America/Winnipeg';
+
+query
+select '2026-11-02'::timestamptz
+----
+timestamptz
+2026-11-02 00:00:00-05

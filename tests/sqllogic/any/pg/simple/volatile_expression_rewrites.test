@@ -1,0 +1,345 @@
+statement ok
+CREATE SEQUENCE vr_date;
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT (DATE '2024-01-01' + nextval('vr_date')::int) IS DISTINCT FROM TIMESTAMP '2024-01-01 12:00:00';
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: (CAST(('2024-01-01'::DATE + CAST(nextval('vr_date') AS INTEGER)) AS TIMESTAMP) IS DISTINCT FROM '2024-01-01 12:00:00'::TIMESTAMP)
+  DUMMY_SCAN
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT (DATE '2024-01-01' + i) IS DISTINCT FROM TIMESTAMP '2024-01-01 12:00:00' FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: true
+  GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT (DATE '2024-01-01' + nextval('vr_date')::int) IS DISTINCT FROM TIMESTAMP '2024-01-01 12:00:00' AS d, TIMESTAMP '2024-01-01 12:00:00' IS NOT DISTINCT FROM (DATE '2024-01-01' + nextval('vr_date')::int) AS nd FROM generate_series(1, 3) t(i) ORDER BY i;
+----
+d	nd
+t	f
+t	f
+t	f
+
+
+query
+SELECT nextval('vr_date') - 1 AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE TYPE vr_mood AS ENUM ('sad', 'happy');
+
+
+statement ok
+CREATE SEQUENCE vr_enum;
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT (CASE WHEN nextval('vr_enum') > 0 THEN 'happy'::vr_mood END)::text IS DISTINCT FROM 'zzz';
+----
+QUERY PLAN
+PROJECTION (est=1) Projections: (CAST(CASE  WHEN ((nextval('vr_enum') > 0)) THEN ('happy') ELSE NULL::vr_mood END AS VARCHAR) IS DISTINCT FROM 'zzz')
+  DUMMY_SCAN
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT (CASE WHEN i > 0 THEN 'happy'::vr_mood END)::text IS DISTINCT FROM 'zzz' FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: true
+  GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT (CASE WHEN nextval('vr_enum') > 0 THEN 'happy'::vr_mood END)::text IS DISTINCT FROM 'zzz' AS d, 'zzz' IS NOT DISTINCT FROM (CASE WHEN nextval('vr_enum') > 0 THEN 'sad'::vr_mood END)::text AS nd FROM generate_series(1, 3) t(i) ORDER BY i;
+----
+d	nd
+t	f
+t	f
+t	f
+
+
+query
+SELECT nextval('vr_enum') - 1 AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vr_agg;
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT sum(i ORDER BY nextval('vr_agg')) FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0, #1)
+  PROJECTION (est=3) Projections: i, nextval('vr_agg')
+    GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT sum(i ORDER BY -i) FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+UNGROUPED_AGGREGATE (est=1) Aggregates: sum(#0)
+  GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT sum(i ORDER BY nextval('vr_agg')) AS s, count(i ORDER BY nextval('vr_agg') DESC) AS c, min(i ORDER BY i, nextval('vr_agg')) AS m FROM generate_series(1, 3) t(i);
+----
+s	c	m
+6	3	1
+
+
+query
+SELECT nextval('vr_agg') - 1 AS calls;
+----
+calls
+9
+
+
+statement ok
+CREATE SEQUENCE vr_agg_group;
+
+
+query
+SELECT i % 2 AS g, sum(i ORDER BY i % 2, nextval('vr_agg_group')) AS s FROM generate_series(1, 6) t(i) GROUP BY i % 2 ORDER BY g;
+----
+g	s
+0	12
+1	9
+
+
+query
+SELECT nextval('vr_agg_group') - 1 AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vr_agg_shared;
+
+
+query
+SELECT sum(i ORDER BY nextval('vr_agg_shared') * 0, nextval('vr_agg_shared') * 0) AS s FROM generate_series(1, 3) t(i);
+----
+s
+6
+
+
+query
+SELECT sum(i ORDER BY nextval('vr_agg_shared') % 1) AS s FROM generate_series(1, 3) t(i) GROUP BY nextval('vr_agg_shared') % 1;
+----
+s
+6
+
+
+query
+SELECT nextval('vr_agg_shared') - 1 AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vr_or;
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT (CASE WHEN i > 100 THEN i END > 5) OR ((CASE WHEN i > 100 THEN i END > 5) AND nextval('vr_or') > 0) FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: (#0 OR (#0 AND (nextval('vr_or') > 0)))
+  PROJECTION (est=3) Projections: (CASE  WHEN ((i > 100)) THEN (i) ELSE NULL::INTEGER END > 5)
+    GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT (CASE WHEN i > 100 THEN i END > 5) OR ((CASE WHEN i > 100 THEN i END > 5) AND i > 0) FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: (CASE  WHEN ((i > 100)) THEN (i) ELSE NULL::INTEGER END > 5)
+  GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT (CASE WHEN i > 100 THEN i END > 5) OR ((CASE WHEN i > 100 THEN i END > 5) AND nextval('vr_or') > 0) AS o, ((CASE WHEN i > 100 THEN i END > 5) AND nextval('vr_or') > 0) OR (CASE WHEN i > 100 THEN i END > 5) AS r FROM generate_series(1, 3) t(i) ORDER BY i;
+----
+o	r
+NULL	NULL
+NULL	NULL
+NULL	NULL
+
+
+query
+SELECT nextval('vr_or') - 1 AS calls;
+----
+calls
+6
+
+
+statement ok
+CREATE SEQUENCE vr_or_decided;
+
+
+query
+SELECT md5(i::text) = 'x' OR (md5(i::text) = 'x' AND nextval('vr_or_decided') > 0) AS o FROM generate_series(1, 3) t(i) ORDER BY i;
+----
+o
+f
+f
+f
+
+
+onlyif postgres
+query
+SELECT nextval('vr_or_decided') - 1 AS calls;
+----
+calls
+0
+
+
+skipif postgres
+query
+SELECT nextval('vr_or_decided') - 1 AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vr_or_decided', 1, false);
+
+
+query
+SELECT md5(i::text) <> 'x' OR (md5(i::text) <> 'x' AND nextval('vr_or_decided') > 0) AS o FROM generate_series(1, 3) t(i) ORDER BY i;
+----
+o
+t
+t
+t
+
+
+onlyif postgres
+query
+SELECT nextval('vr_or_decided') - 1 AS calls;
+----
+calls
+0
+
+
+skipif postgres
+query
+SELECT nextval('vr_or_decided') - 1 AS calls;
+----
+calls
+3
+
+
+statement ok
+SELECT setval('vr_or_decided', 1, false);
+
+
+statement ok
+CREATE SEQUENCE vr_or_where;
+
+
+query
+SELECT count(*) AS n FROM generate_series(1, 3) t(i) WHERE (CASE WHEN i > 100 THEN i END > 5) OR ((CASE WHEN i > 100 THEN i END > 5) AND nextval('vr_or_where') > 0);
+----
+n
+0
+
+
+query
+SELECT nextval('vr_or_where') - 1 AS calls;
+----
+calls
+0
+
+
+statement ok
+CREATE FUNCTION vr_g(x int) RETURNS int[] LANGUAGE sql RETURN ARRAY[x, x, 5];
+
+
+statement ok
+CREATE FUNCTION vr_f(p int[], q bigint) RETURNS bigint LANGUAGE sql RETURN p[3] + p[3] + q + q;
+
+
+statement ok
+CREATE SEQUENCE vr_fn;
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT vr_f(vr_g((i + 1)::int), nextval('vr_fn')) FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: invoke(lambda 0_macro_argument_0_0: ((10 + #1) + #1), (i + 1), nextval('vr_fn'))
+  GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+skipif postgres
+query
+EXPLAIN (FORMAT compact) SELECT vr_f(vr_g((i + 1)::int), i) FROM generate_series(1, 3) t(i);
+----
+QUERY PLAN
+PROJECTION (est=3) Projections: ((10 + #0) + #0)
+  PROJECTION (est=3) Projections: CAST(i AS BIGINT)
+    GENERATE_SERIES (est=3) Function: GENERATE_SERIES
+
+
+query
+SELECT sum(vr_f(vr_g((i + 1)::int), nextval('vr_fn'))) AS total FROM generate_series(1, 3) t(i);
+----
+total
+42
+
+
+query
+SELECT nextval('vr_fn') - 1 AS calls;
+----
+calls
+3
+
+
+statement ok
+CREATE FUNCTION vr_f_unused(p int[], q bigint) RETURNS bigint LANGUAGE sql RETURN p[3] + p[3] + CASE WHEN false THEN q + q ELSE 0 END;
+
+
+statement ok
+CREATE SEQUENCE vr_fn_unused;
+
+
+query
+SELECT sum(vr_f_unused(vr_g((i + 1)::int), nextval('vr_fn_unused'))) AS total FROM generate_series(1, 3) t(i);
+----
+total
+30
+
+
+query
+SELECT nextval('vr_fn_unused') - 1 AS calls;
+----
+calls
+3

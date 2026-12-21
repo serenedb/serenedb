@@ -23,10 +23,11 @@
 #include <absl/container/btree_map.h>
 
 #include <cstdint>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
+#include <iresearch/index/segment.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>

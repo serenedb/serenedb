@@ -1,0 +1,40 @@
+show-column-names false
+
+control substitution on
+
+statement ok
+pragma disable_optimizer;
+
+# Create the data for the columns
+statement ok
+create table temp_table as select random()::DOUBLE * 100 as col, j from range(10240) tbl(j);
+
+statement ok
+checkpoint
+
+foreach compression ALPRD Uncompressed
+
+# Ensure the correct compression is used
+# Setup
+statement ok
+create table tbl_${compression} as select * from temp_table;
+
+statement ok
+checkpoint
+
+# compression
+endloop
+
+loop i 1 1024
+
+query
+select x as x_${i}, y as y_${i} from (
+	select
+		(select col from tbl_alprd where (j > (${i} * 1024)) except select col from tbl_uncompressed where (j > (${i} * 1024))) as x,
+		(select col from tbl_uncompressed where (j > (${i} * 1024)) except select col from tbl_alprd where (j > (${i} * 1024))) as y
+);
+----
+NULL	NULL
+
+# i
+endloop

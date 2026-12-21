@@ -1,0 +1,54 @@
+show-column-names false
+
+# description: Test TRY_CAST to BIGNUM
+
+# a BIGNUM can't be sent to a client yet (https://github.com/serenedb/serenedb/issues/2960), so the query reads it as text, as the other records here do
+query
+SELECT TRY_CAST('hello' AS BIGNUM)::VARCHAR
+----
+NULL
+
+# as above
+query
+SELECT TRY_CAST('1e+24' AS BIGNUM)::VARCHAR
+----
+NULL
+
+query
+SELECT TRY_CAST('123456789012345678901234567890' AS BIGNUM)::VARCHAR
+----
+123456789012345678901234567890
+
+query
+SELECT TRY_CAST('0.5' AS BIGNUM)::VARCHAR
+----
+1
+
+query
+SELECT TRY_CAST('-0.5' AS BIGNUM)::VARCHAR
+----
+-1
+
+query
+SELECT TRY_CAST('+0.5' AS BIGNUM)::VARCHAR
+----
+1
+
+query
+SELECT TRY_CAST('.5' AS BIGNUM)::VARCHAR
+----
+1
+
+query
+SELECT TRY_CAST('-.5' AS BIGNUM)::VARCHAR
+----
+-1
+
+# as above
+query
+SELECT TRY_CAST('.' AS BIGNUM)::VARCHAR
+----
+NULL
+
+statement error Could not convert
+SELECT CAST('hello' AS BIGNUM)

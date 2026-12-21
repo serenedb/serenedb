@@ -1,0 +1,208 @@
+show-column-names false
+
+control substitution on
+
+# description: cast strings into (nested) types
+
+# These are some slow tests in addition to the string_to_list/struct casting tests
+
+#               All types to List cast
+# ---------------------------------------------------
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+# the list is read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold a ragged list
+query
+SELECT CAST('[[True,False], [true], [FALSE], [false, true]]' AS BOOL[][])::VARCHAR;
+----
+[[true, false], [true], [false], [false, true]]
+
+foreach type INT TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT
+
+query
+SELECT CAST('[1,2,3]' AS ${type}[]);
+----
+{1,2,3}
+
+endloop
+
+foreach type DOUBLE[] FLOAT[]
+
+# compared with a list of the same type: the extended protocol's binary format can't hold the ragged list, and as text serened prints 1 where DuckDB 2.0.1 prints 1.0
+query
+SELECT CAST('[[1,2,3], [3.333, 2.2, 1.1], [0]]' AS ${type}[]) = [[1,2,3], [3.333, 2.2, 1.1], [0]]::${type}[];
+----
+t
+
+endloop
+
+statement ok
+CREATE TYPE mood AS ENUM('ok', 'sad', 'happy');
+
+query
+SELECT '[ok,happy]'::MOOD[]
+----
+{ok,happy}
+
+statement error
+SELECT '[nothappy]'::MOOD[]
+
+# the lists are read as text: PostgreSQL's binary DATE, which the extended protocol sends, can't hold these dates
+query
+SELECT a::VARCHAR, b::VARCHAR, a IS NOT DISTINCT FROM b FROM (SELECT CAST(LIST(date)::VARCHAR AS DATE[]) a, a::VARCHAR::DATE[] b FROM test_all_types());
+----
+['5877642-06-25 (BC)', 5881580-07-10, NULL]	['5877642-06-25 (BC)', 5881580-07-10, NULL]	t
+
+query
+SELECT CAST(LIST(time)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,24:00:00,NULL}
+
+query
+SELECT CAST(LIST(timestamp)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,04:00:54.775806,NULL}
+
+query
+SELECT CAST(LIST(timestamp_s)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,04:00:54,NULL}
+
+query
+SELECT CAST(LIST(timestamp_ms)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,04:00:54.775,NULL}
+
+query
+SELECT CAST(LIST(timestamp_ns)::VARCHAR AS TIME[]) FROM test_all_types();
+----
+{00:00:00,23:47:16.854775,NULL}
+
+query
+SELECT CAST(LIST(blob)::VARCHAR AS BLOB[]) FROM test_all_types();
+----
+{"\\\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573","\\\\x00000061",NULL}
+
+query
+SELECT CAST(LIST(interval)::VARCHAR AS INTERVAL[]) FROM test_all_types();
+----
+{00:00:00,"83 years 3 mons 999 days 00:16:39.999999",NULL}
+
+#               Larger input to List cast
+# ---------------------------------------------------
+
+statement ok
+CREATE TABLE big_list(col INT[]);
+
+statement ok
+COPY (SELECT [i, NULL]::VARCHAR FROM range(0, 2000) tbl(i)) TO '${__TEST_DIR__}/big_list.csv' (HEADER 0);
+
+statement ok
+COPY big_list FROM '${__TEST_DIR__}/big_list.csv';
+
+query
+SELECT COUNT(col) FROM big_list;
+----
+2000
+
+#               All types to Struct cast:
+# ---------------------------------------------------
+
+query
+SELECT CAST('{a: True, b: False, c:[true]}' AS STRUCT(a BOOL, b BOOL, c BOOL[], d STRUCT(a BOOL, b BOOL)));
+----
+(t,f,{t},)
+
+foreach type INT TINYINT SMALLINT INTEGER BIGINT HUGEINT UTINYINT USMALLINT UINTEGER UBIGINT UHUGEINT
+
+query
+SELECT CAST('{a:1, b:{a:2, b: 3}}' AS STRUCT(a ${type}, b STRUCT(a ${type}, b ${type})));
+----
+(1,"(2,3)")
+
+endloop
+
+foreach type DOUBLE FLOAT
+
+query
+SELECT CAST('{a:1, b:{a:2}, c: 0.00002}' AS STRUCT(a ${type}, b STRUCT(a ${type}), c ${type}));
+----
+(1,"(2)",2e-05)
+
+endloop
+
+query
+SELECT '{a: ok, b: happy}'::STRUCT(a MOOD, b MOOD)
+----
+(ok,happy)
+
+statement error
+SELECT '{a: nothappy}'::STRUCT(a MOOD)
+
+# read as text: PostgreSQL's binary DATE, which the extended protocol sends, can't hold these dates
+# the field name A is quoted: serened folds an unquoted name to lower case, as PostgreSQL does, and the text shows the name
+query rowsort
+SELECT CAST(struct_pack("A"=>date)::VARCHAR AS STRUCT("A" DATE))::VARCHAR FROM test_all_types();
+----
+{'A': '5877642-06-25 (BC)'}
+{'A': 5881580-07-10}
+{'A': NULL}
+
+query rowsort
+SELECT CAST(struct_pack(A=>time)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(24:00:00)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54.775806)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_s)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_ms)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54.775)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_ms)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(04:00:54.775)
+
+query rowsort
+SELECT CAST(struct_pack(A=>timestamp_ns)::VARCHAR AS STRUCT(A TIME)) FROM test_all_types();
+----
+()
+(00:00:00)
+(23:47:16.854775)
+
+query rowsort
+SELECT CAST(struct_pack(A=>blob)::VARCHAR AS STRUCT(A BLOB)) FROM test_all_types();
+----
+("\\\\x00000061")
+("\\\\x746869736973616c6f6e67626c6f6200776974686e756c6c6279746573")
+()
+
+# compared with the struct it came from: over the extended protocol the runner prints this interval as 83 year, and as text serened prints 3 mons where DuckDB prints 3 months
+query rowsort
+SELECT CAST(struct_pack(A=>interval)::VARCHAR AS STRUCT(A INTERVAL)) IS NOT DISTINCT FROM struct_pack(A=>interval) FROM test_all_types();
+----
+t
+t
+t

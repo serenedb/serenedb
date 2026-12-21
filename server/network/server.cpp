@@ -23,17 +23,20 @@
 #include <absl/flags/declare.h>
 #include <absl/flags/flag.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
+#include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <memory>
 #include <utility>
@@ -44,7 +47,8 @@
 #include "catalog/cluster.h"
 #include "network/credentials.h"
 #include "network/listen_protocol.h"
-#include "network/pg/hba.h"
+#include "network/pg/login.h"
+#include "network/pg/oauth.h"
 #include "network/tls_context.h"
 
 ABSL_FLAG(
@@ -101,14 +105,14 @@ class CatalogCredentialProvider final : public network::CredentialProvider {
     if (auto verifier = network::ParseScramVerifier(stored)) {
       credential.scram = std::move(*verifier);
     } else if (network::IsMd5Verifier(stored)) {
-      credential.md5.emplace(stored);
+      credential.md5 = std::move(stored);
     } else {
       return std::nullopt;
     }
     return credential;
   }
 
-  network::ScramVerifier MockScram(std::string_view username) const final {
+  irs::pg::ScramVerifier MockScram(std::string_view username) const final {
     return network::MockScramVerifier(
       username, backup::PositionSource::Instance().GetMockNonce());
   }
@@ -144,7 +148,7 @@ ServerConfig ReadServerConfig() {
   return config;
 }
 
-Server::Server(network::IoThreadPool& pool, ServerConfig config)
+Server::Server(irs::network::IoThreadPool& pool, ServerConfig config)
   : _pool{pool}, _config{std::move(config)} {
   StartListeners();
 }
@@ -156,6 +160,7 @@ Server::~Server() {
   _cancel.TerminateAll();
   _sessions.Done();
   _sessions.Wait();
+  network::pg::StopKeySetRefreshes();
   backup::BackupSession::Instance().End();
 }
 
@@ -166,9 +171,9 @@ void Server::SetupAuth() {
   _credentials = std::make_unique<CatalogCredentialProvider>();
   SDB_DEBUG(GENERAL, "network auth using per-role catalog passwords");
 
-  if (auto text = network::pg::hba::LoadPersistedHba(); !text.empty()) {
-    duckdb::DBConfig::GetConfig(irs::DuckDBEngine::Instance().instance())
-      .SetOptionByName("hba", duckdb::Value{std::move(text)});
+  if (const auto errors = network::pg::ReloadAuthConfig(); !errors.empty()) {
+    THROW_SQL_ERROR(ERR_CODE(ERRCODE_CONFIG_FILE_ERROR),
+                    ERR_MSG(absl::StrJoin(errors, "; ")));
   }
 }
 
@@ -183,6 +188,7 @@ void Server::StartListeners() {
     .tls = _config.tls,
     .max_connections = _config.max_connections,
   };
+  irs::containers::ReserveMore(_listeners, _config.listeners.size());
   for (const auto& spec : _config.listeners) {
     _listeners.push_back(spec.protocol->listen(context, spec));
   }

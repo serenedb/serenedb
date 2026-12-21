@@ -30,6 +30,7 @@
 #include "iresearch/search/detail/make.hpp"
 #include "iresearch/search/detail/make_query.hpp"
 #include "iresearch/search/detail/phrase_match.hpp"
+#include "iresearch/search/detail/phrase_open_gap_matcher.hpp"
 #include "iresearch/search/detail/phrase_slop_matcher.hpp"
 #include "iresearch/search/detail/phrase_slots.hpp"
 #include "iresearch/search/detail/plan.hpp"
@@ -49,6 +50,9 @@ auto ResolveSlotMatcherOf(const Query& query, F&& f) {
     return f.template
     operator()<PhraseSlopMatcher<Slot, Offs, HasFreq, 0, HasBoost>, Leaf>(
       query.slop);
+  } else if constexpr (M == PhraseMatch::OpenGap) {
+    return f.template
+    operator()<PhraseOpenGapMatcher<Slot, Offs, HasFreq, 0, HasBoost>, Leaf>();
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
     return f.template operator()<
@@ -62,6 +66,9 @@ auto ResolveMatcherOf(const Query& query, F&& f) {
   if constexpr (M == PhraseMatch::Slop) {
     return f.template
     operator()<FixedPhraseSlopMatcher<Input, Offs, HasFreq, N>>(query.slop);
+  } else if constexpr (M == PhraseMatch::OpenGap) {
+    return f.template
+    operator()<FixedPhraseOpenGapMatcher<Input, Offs, HasFreq, N>>();
   } else {
     static constexpr bool kIntervals = M == PhraseMatch::Intervals;
     return f.template
@@ -75,7 +82,9 @@ auto BuildPhrase(const FixedPhraseQuery& query, F&& f) {
   const auto& state = query.state;
   const auto& h = state.handles;
   const std::span<const TermInterval> intervals{query.positions};
-  const PhraseTerms terms{{state.metas.data(), state.metas.size()}, intervals};
+  const PhraseTerms terms{{state.metas.data(), state.metas.size()},
+                          {state.positions.data(), state.positions.size()},
+                          intervals};
   return Resolve<BoundsAxis>(h.bounds, [&]<bool Bounds> {
     return Resolve(h.doc, [&]<typename Input> {
       using Leaf = PostingPos<Input, Bounds, Offs>;
@@ -105,6 +114,8 @@ auto BuildPhrase(const VariadicPhraseQuery& query, F&& f) {
   const auto& h = state.handles;
   const std::span<const PostingMeta> metas{state.metas.data(),
                                            state.metas.size()};
+  const std::span<const PostingPositions> positions{state.positions.data(),
+                                                    state.positions.size()};
   const std::span offsets{state.offsets.data(), state.offsets.size()};
   const std::span<const TermInterval> intervals{query.positions};
   SDB_ASSERT(!state.Fixed());
@@ -118,8 +129,8 @@ auto BuildPhrase(const VariadicPhraseQuery& query, F&& f) {
                        : std::span<const score_t>{};
             return f.template operator()<
               PhraseSlots<Matcher, Leaf, 0, PhraseVariadicPos<Leaf, HasBoost>>>(
-              metas, offsets, boosts, intervals, h.doc, h.Layout(), *h.pos,
-              h.pay, std::forward<decltype(args)>(args)...);
+              metas, positions, offsets, boosts, intervals, h.doc, h.Layout(),
+              *h.pos, h.pay, std::forward<decltype(args)>(args)...);
           });
       };
       if constexpr (Boosts) {
@@ -141,7 +152,7 @@ template<PhraseMatch M, typename Query>
 std::optional<score_t> ConstantOf(PhraseKind<M>, const Query& query,
                                   const ScoreArgs& args) {
   return ConstantOf(query.Segment(), *query.state.reader, args,
-                    M == PhraseMatch::Slop || !query.state.boosts.empty());
+                    IsScaled(M) || !query.state.boosts.empty());
 }
 
 template<PhraseMatch M, typename Query>

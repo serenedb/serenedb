@@ -1,0 +1,219 @@
+show-column-names false
+
+# description: Tinyint try cast
+
+# tinyint casts
+statement ok
+CREATE TABLE tinyints AS SELECT i::TINYINT i FROM (VALUES (-128), (0), (127)) tbl(i)
+
+# tinyint -> unsigned
+statement error
+SELECT i::UTINYINT FROM tinyints
+
+statement error
+SELECT i::USMALLINT FROM tinyints
+
+statement error
+SELECT i::UINTEGER FROM tinyints
+
+statement error
+SELECT i::UBIGINT FROM tinyints
+
+query
+SELECT i::UTINYINT::TINYINT FROM tinyints WHERE i>=0 ORDER BY i
+----
+0
+127
+
+query
+SELECT i::USMALLINT::TINYINT FROM tinyints WHERE i>=0 ORDER BY i
+----
+0
+127
+
+query
+SELECT i::UINTEGER::TINYINT FROM tinyints WHERE i>=0 ORDER BY i
+----
+0
+127
+
+query
+SELECT i::UBIGINT::TINYINT FROM tinyints WHERE i>=0 ORDER BY i
+----
+0
+127
+
+query
+SELECT TRY_CAST(i AS UTINYINT) FROM tinyints ORDER BY i
+----
+NULL
+0
+127
+
+query
+SELECT TRY_CAST(i AS USMALLINT) FROM tinyints ORDER BY i
+----
+NULL
+0
+127
+
+query
+SELECT TRY_CAST(i AS UINTEGER) FROM tinyints ORDER BY i
+----
+NULL
+0
+127
+
+query
+SELECT TRY_CAST(i AS UBIGINT) FROM tinyints ORDER BY i
+----
+NULL
+0
+127
+
+# tinyint -> signed
+query
+SELECT i::SMALLINT::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+query
+SELECT i::INTEGER::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+query
+SELECT i::BIGINT::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+query
+SELECT i::HUGEINT::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+# tinyint -> float
+query
+SELECT i::FLOAT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+query
+SELECT i::DOUBLE FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+# tinyint -> bool
+query
+SELECT i::BOOL FROM tinyints ORDER BY i
+----
+t
+f
+t
+
+# tinyint -> varchar
+query
+SELECT i::VARCHAR::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+# from string casts
+statement ok
+CREATE TABLE strings AS SELECT * FROM (VALUES ('   '), ('blablabla'), ('-1000'), ('-128'), ('0'), ('127'), ('1000')) tbl(s)
+
+statement error
+SELECT s::TINYINT FROM strings
+
+query rowsort
+SELECT TRY_CAST(s AS TINYINT) FROM strings
+----
+-128
+0
+127
+NULL
+NULL
+NULL
+NULL
+
+# -> decimal casts
+query
+SELECT i::DECIMAL(3,0)::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+query
+SELECT i::DECIMAL(9,0)::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+query
+SELECT i::DECIMAL(18,0)::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+query
+SELECT i::DECIMAL(38,0)::TINYINT FROM tinyints ORDER BY i
+----
+-128
+0
+127
+
+statement error
+SELECT i::DECIMAL(3,1)::TINYINT FROM tinyints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(9,7)::TINYINT FROM tinyints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(18,16)::TINYINT FROM tinyints ORDER BY i
+
+statement error
+SELECT i::DECIMAL(38,36)::TINYINT FROM tinyints ORDER BY i
+
+query
+SELECT TRY_CAST(i AS DECIMAL(3,1))::TINYINT FROM tinyints ORDER BY i
+----
+NULL
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(9,7))::TINYINT FROM tinyints ORDER BY i
+----
+NULL
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(18,16))::TINYINT FROM tinyints ORDER BY i
+----
+NULL
+0
+NULL
+
+query
+SELECT TRY_CAST(i AS DECIMAL(38,36))::TINYINT FROM tinyints ORDER BY i
+----
+NULL
+0
+NULL

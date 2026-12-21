@@ -1,0 +1,112 @@
+show-column-names false
+
+# description: Test the SWTICH case as an alternative for CASE WHEN/THEN
+
+statement ok
+CREATE TABLE tbl AS FROM values(1), (4), (8), (0) i(x);
+
+query rowsort
+SELECT SWITCH(x, MAP { 1: 'yes', 0: 'no'}, 'maybe') FROM tbl;
+----
+maybe
+maybe
+no
+yes
+
+statement ok
+CREATE TABLE nums AS FROM range(5) tbl(i);
+
+query
+SELECT SWITCH(i % 2, MAP { 0 : 'even', 1 : 'odd'}, 'error') FROM nums ORDER BY i;
+----
+even
+odd
+even
+odd
+even
+
+query
+SELECT
+    CASE (i % 2)
+        WHEN 0 THEN 'even'
+        WHEN 1 THEN 'odd'
+        ELSE 'error'
+    END
+FROM nums
+ORDER BY i;
+----
+even
+odd
+even
+odd
+even
+
+query
+SELECT switch(i, MAP {1 : 100, 3 : 300}) FROM nums ORDER BY i;
+----
+NULL
+100
+NULL
+300
+NULL
+
+query
+SELECT
+    CASE i
+        WHEN 1 THEN 100
+        WHEN 3 THEN 300
+    END
+FROM nums
+ORDER BY i;
+----
+NULL
+100
+NULL
+300
+NULL
+
+statement ok
+CREATE TABLE null_test AS FROM VALUES (1), (NULL), (2) i(val);
+
+statement ok
+CREATE TABLE map_expr(i map(integer, integer));
+
+statement ok
+INSERT INTO map_expr VALUES (MAP {1 : 2});
+
+statement error SWITCH expected a constant map for the cases
+SELECT SWITCH (1, i) FROM map_expr;
+
+statement error SWITCH expected a constant map for the cases
+SELECT switch(i, MAP {i : 1}) FROM (SELECT 1 i);
+
+# all four overloads still resolve to the right argument
+
+query
+SELECT switch(2, map([1,2,3],['a','b','c']));
+----
+b
+
+query
+SELECT switch(9, map([1,2],['a','b']), 'dflt');
+----
+dflt
+
+query
+SELECT switch(map([true],[10]), 99);
+----
+10
+
+query
+SELECT switch(map([true],[10]));
+----
+10
+
+# a MAP-typed key is only well-typed when the cases map's key type matches it, and building such a
+# cases map needs map() calls as keys, which SWITCH does not accept - so the shape above is the only
+# reachable one. Guard that the key type is still checked rather than silently ignored.
+
+statement error
+SELECT switch(map([1],[2]), map([true],[7]), 55);
+----
+<REGEX>:.*Cannot deduce template type 'K'.*

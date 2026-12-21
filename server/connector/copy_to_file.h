@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/formats/copy_rows_writer.hpp>
-#include <duckdb/formats/value_codecs.hpp>
-#include <duckdb/function/copy_function.hpp>
+#include <iresearch/formats/copy_rows_writer.hpp>
+#include <iresearch/formats/value_codecs.hpp>
+#include <iresearch/function/copy_function.hpp>
 #include <string_view>
 
 namespace sdb::connector {
@@ -34,7 +34,7 @@ class PgCopyRowsBindData : public duckdb::CopyRowsBindData {
   }
 };
 
-duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> CopyToSelect(
+std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
   duckdb::CopyToSelectInput& input, std::string_view date_format,
   std::string_view timestamp_format, duckdb::ValueRendering rendering);
 

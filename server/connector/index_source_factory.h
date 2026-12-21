@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/common/types.hpp>
-#include <duckdb/planner/table_filter_set.hpp>
+#include <iresearch/common/types.hpp>
 #include <iresearch/index/index_source.hpp>
+#include <iresearch/planner/table_filter_set.hpp>
 #include <memory>
 #include <span>
 

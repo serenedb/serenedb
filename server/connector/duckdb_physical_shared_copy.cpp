@@ -20,17 +20,18 @@
 
 #include "connector/duckdb_physical_shared_copy.h"
 
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/execution/operator/scan/physical_table_scan.hpp>
-#include <duckdb/main/client_config.hpp>
-#include <duckdb/main/config.hpp>
-#include <duckdb/optimizer/optimizer.hpp>
-#include <duckdb/optimizer/optimizer_extension.hpp>
-#include <duckdb/planner/binder.hpp>
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/operator/logical_get.hpp>
-#include <duckdb/planner/operator/logical_projection.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/execution/operator/scan/physical_table_scan.hpp>
 #include <iresearch/formats/column/column_writer.hpp>
+#include <iresearch/main/builtins.hpp>
+#include <iresearch/main/client_config.hpp>
+#include <iresearch/main/config.hpp>
+#include <iresearch/optimizer/optimizer.hpp>
+#include <iresearch/optimizer/optimizer_pass.hpp>
+#include <iresearch/planner/binder.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/operator/logical_get.hpp>
+#include <iresearch/planner/operator/logical_projection.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -82,8 +83,8 @@ const ScanBindData* WholeTableScan(const duckdb::LogicalGet& get) {
   return &bind;
 }
 
-void MarkSharedCopy(duckdb::OptimizerExtensionInput& input,
-                    duckdb::unique_ptr<duckdb::LogicalOperator>& plan) {
+void MarkSharedCopy(duckdb::OptimizerPassInput& input,
+                    std::unique_ptr<duckdb::LogicalOperator>& plan) {
   const auto create = CreateTableAs(*plan);
   if (!create || !catalog::IsSereneDB(create->info->schema.ParentCatalog())) {
     return;
@@ -197,7 +198,7 @@ bool SharesStorage(duckdb::ClientContext& context,
 
 SereneDBSharedCopy::SereneDBSharedCopy(
   duckdb::PhysicalPlan& plan,
-  duckdb::unique_ptr<duckdb::BoundCreateTableInfo> info,
+  std::unique_ptr<duckdb::BoundCreateTableInfo> info,
   const catalog::SearchTableEntry& source, duckdb::idx_t estimated_cardinality)
   : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                              {duckdb::LogicalType::BIGINT},
@@ -236,15 +237,9 @@ duckdb::SourceResultType SereneDBSharedCopy::GetDataInternal(
     progress(rows, 0);
   }
   client.InterruptCheck();
-  chunk.SetCardinality(1);
-  chunk.SetValue(0, 0, duckdb::Value::BIGINT(static_cast<int64_t>(rows)));
+  chunk.SetCardinalityUnsafe(1);
+  chunk.data[0].SetValue(0, duckdb::Value::BIGINT(static_cast<int64_t>(rows)));
   return duckdb::SourceResultType::FINISHED;
-}
-
-void RegisterSharedCopy(duckdb::DatabaseInstance& db) {
-  duckdb::OptimizerExtension::Register(
-    duckdb::DBConfig::GetConfig(db),
-    duckdb::OptimizerExtension{.optimize_function = &MarkSharedCopy});
 }
 
 duckdb::optional_ptr<duckdb::PhysicalOperator> PlanSharedCopy(
@@ -276,3 +271,8 @@ duckdb::optional_ptr<duckdb::PhysicalOperator> PlanSharedCopy(
 }
 
 }  // namespace sdb::connector
+
+void duckdb::MarkSharedCopy(duckdb::OptimizerPassInput& input,
+                            std::unique_ptr<duckdb::LogicalOperator>& plan) {
+  sdb::connector::MarkSharedCopy(input, plan);
+}

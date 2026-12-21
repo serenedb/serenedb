@@ -20,7 +20,7 @@
 
 #pragma once
 
-#include <duckdb/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
 #include <memory>
 #include <tuple>

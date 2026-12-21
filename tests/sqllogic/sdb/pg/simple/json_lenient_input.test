@@ -117,7 +117,7 @@ query
 SELECT json_strip_nulls('{"a":null,"b":[1,null,],"c":{"d":null,"e":nan,},"f":NaN,}') AS a, json_strip_nulls('[null,{"a":null,"b":1,},]') AS b, json_strip_nulls('[1 ,null ,]') AS c;
 ----
 a	b	c
-{"b":[1,null],"c":{"e":nan},"f":NaN}	[null,{"b":1}]	[1 ,null ]
+{"b":[1,null],"c":{"e":nan},"f":NaN}	[null,{"b":1}]	[1,null]
 
 
 statement ok

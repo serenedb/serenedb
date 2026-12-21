@@ -21,12 +21,12 @@
 #include "connector/copy_to_file.h"
 
 #include <cstdint>
-#include <duckdb/common/compressed_file_system.hpp>
-#include <duckdb/common/types/column/column_data_collection.hpp>
-#include <duckdb/formats/copy_encoding.hpp>
-#include <duckdb/formats/copy_file_writer.hpp>
-#include <duckdb/formats/copy_options.hpp>
-#include <duckdb/planner/expression/bound_cast_expression.hpp>
+#include <iresearch/common/compressed_file_system.hpp>
+#include <iresearch/common/types/column/column_data_collection.hpp>
+#include <iresearch/formats/copy_encoding.hpp>
+#include <iresearch/formats/copy_file_writer.hpp>
+#include <iresearch/formats/copy_options.hpp>
+#include <iresearch/planner/expression/bound_cast_expression.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <span>
 #include <string>
@@ -36,11 +36,11 @@
 
 namespace sdb::connector {
 
-duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> CopyToSelect(
+std::vector<std::unique_ptr<duckdb::Expression>> CopyToSelect(
   duckdb::CopyToSelectInput& input, std::string_view date_format,
   std::string_view timestamp_format, duckdb::ValueRendering rendering) {
   bool changed = false;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> result;
+  std::vector<std::unique_ptr<duckdb::Expression>> result;
   result.reserve(input.select_list.size());
   for (auto& expr : input.select_list) {
     const auto type = expr->GetReturnType();

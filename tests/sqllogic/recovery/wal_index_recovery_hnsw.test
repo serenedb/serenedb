@@ -3,8 +3,8 @@ control substitution on
 # WAL recovery for HNSW vector columns.
 #
 # HNSW vectors live in the cs (ARRAY<FLOAT,N> typed column) for exact
-# rerank, with the per-segment graph and its quantized codes in .idx
-# footer slot 102. There are no postings. On a crash before the iresearch
+# rerank, with the per-segment graph and its quantized codes in .idx,
+# described by the index metadata in .seg. There are no postings. On a crash before the iresearch
 # commit, the vectors only exist in the storage WAL slice; WAL recovery
 # must re-feed the cs writer so the next commit produces a segment whose
 # .cs has the vectors AND an auto-rebuilt graph.

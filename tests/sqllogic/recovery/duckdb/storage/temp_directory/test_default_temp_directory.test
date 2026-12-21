@@ -1,0 +1,15 @@
+show-column-names false
+control comparemode duckdb
+
+statement ok
+SET memory_limit='2MB';
+
+# serened's range produces its rows in parallel (docs/reference/sql/select/joins.md), and more threads loading them pin more blocks than 2MB holds
+statement ok
+SET threads=1;
+
+statement ok
+RESET temp_directory
+
+statement ok
+CREATE TEMPORARY TABLE t AS FROM range(1_000_000);

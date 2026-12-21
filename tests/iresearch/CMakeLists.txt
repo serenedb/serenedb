@@ -23,11 +23,20 @@ target_include_directories(
 )
 target_link_libraries(
     iresearch-test-support
-    PUBLIC iresearch iresearch-test-object-store gtest simdjson simdutf
+    PUBLIC
+        sereneserver
+        iresearch
+        iresearch-test-object-store
+        iresearch-test-engine
+        serenedb-gtest-command
+        gtest
+        simdjson
+        simdutf
 )
 
-add_executable(
+add_library(
     iresearch-tests
+    OBJECT
     analysis/analyzer_test.cpp
     analysis/classification_tokenizer_test.cpp
     analysis/collation_tokenizer_test.cpp
@@ -78,14 +87,29 @@ add_executable(
     analysis/tokenizer_tests.cpp
     analysis/union_tokenizer_tests.cpp
     analysis/wildcard_tokenizer_tests.cpp
+    cloud/aws_credentials_test.cpp
+    cloud/azure_test.cpp
+    cloud/gcp_credentials_test.cpp
+    cloud/httpfs_test.cpp
+    cloud/sigv4_test.cpp
     analysis/wordnet_synonyms_tokenizer_tests.cpp
+    duckdb/adaptive_filter_tests.cpp
+    duckdb/bitpacking_tests.cpp
+    duckdb/catalog_less_instance_tests.cpp
+    duckdb/checked_arithmetic_tests.cpp
     duckdb/immutable_strings_tests.cpp
+    duckdb/parquet_decoder_tests.cpp
+    duckdb/row_lexer_tests.cpp
+    duckdb/table_function_tests.cpp
+    duckdb/tuple_data_collection_tests.cpp
     duckdb/validity_mask_tests.cpp
+    duckdb/wire_format_tests.cpp
     formats/column/col_codec_corruption_test.cpp
     formats/column/col_codec_paths_test.cpp
     formats/column/col_byte_codecs_test.cpp
     formats/column/col_codecs_test.cpp
     formats/column/col_compression_function_test.cpp
+    formats/column/col_file_writer_test.cpp
     formats/column/col_numeric_codec_test.cpp
     formats/column/column_reader_test.cpp
     formats/columnstore2_test.cpp
@@ -115,6 +139,19 @@ add_executable(
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
+    index/merge/merge_ann_tests.cpp
+    index/merge/merge_characterization_tests.cpp
+    index/merge/merge_executor_tests.cpp
+    index/merge/merge_oracle_tests.cpp
+    index/merge/merge_plan_tests.cpp
+    index/merge/merge_work_tests.cpp
+    index/merge/merged_postings_tests.cpp
+    index/merge/merged_terms_tests.cpp
+    index/merge/norms_unit_tests.cpp
+    index/merge/sorted_merge_tests.cpp
+    index/merge/support/segment_dump.cpp
+    index/merge/support/segment_gen.cpp
+    index/merge/term_split_tests.cpp
     index/merge_writer_tests.cpp
     index/norm_column_test.cpp
     index/norm_test.cpp
@@ -122,6 +159,7 @@ add_executable(
     index/piece_tests.cpp
     index/segment_writer_tests.cpp
     index/sorted_index_tests.cpp
+    parser/literal_tests.cpp
     parser/lucene_parser_test.cpp
     search/all_filter_tests.cpp
     search/bitset_docs_test.cpp
@@ -149,6 +187,7 @@ add_executable(
     search/idf_test.cpp
     search/index_reader_test.cpp
     search/indri_dirichlet_test.cpp
+    search/inline_posting_test.cpp
     search/levenshtein_filter_test.cpp
     search/lm_test.cpp
     search/masked_leaf_test.cpp
@@ -159,6 +198,8 @@ add_executable(
     search/pattern_cache_test.cpp
     search/per_node_scorer_test.cpp
     search/phrase_filter_tests.cpp
+    search/phrase_open_gap_matcher_test.cpp
+    search/phrase_open_gap_index_test.cpp
     search/phrase_positions_test.cpp
     search/phrase_slop_matcher_fuzz.cpp
     search/phrase_slop_matcher_tests.cpp
@@ -169,6 +210,7 @@ add_executable(
     search/raw_tf_test.cpp
     search/regexp_filter_test.cpp
     search/score_constant_test.cpp
+    search/score_filter_test.cpp
     search/score_prune_norm_merge_test.cpp
     search/score_prune_scoring_test.cpp
     search/score_prune_test.cpp
@@ -191,10 +233,12 @@ add_executable(
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
     utils/bit_utils_tests.cpp
+    utils/bitpack_test.cpp
     utils/bitset_tests.cpp
     utils/blocking_once_test.cpp
     utils/lazy_test.cpp
     utils/compression_test.cpp
+    utils/crypto_hash_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
     utils/json_leaf_test.cpp
@@ -206,40 +250,51 @@ add_executable(
     utils/numeric_utils_test.cpp
     utils/object_pool_tests.cpp
     utils/pg_errcodes_test.cpp
+    utils/ranked_multiset_test.cpp
     utils/re2_literal_finder_test.cpp
     utils/re2_owned_dfa_test.cpp
     utils/re2_required_literal_test.cpp
     utils/re2_segment_plan_test.cpp
     utils/regexp_ngram_test.cpp
     utils/regexp_utils_test.cpp
+    network/http_client_test.cpp
+    network/io_thread_pool_test.cpp
+    network/stream_test.cpp
+    network/stream_tls_test.cpp
+    parallel/shared_steps_test.cpp
+    pg/client_test.cpp
+    pg/conninfo_test.cpp
+    pg/frame_reader_test.cpp
+    pg/handshake_test.cpp
+    pg/scram_test.cpp
+    pg/wire_test.cpp
+    utils/number_of_cores_test.cpp
+    utils/registry_test.cpp
+    utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
     utils/string_tests.cpp
     utils/utf8_utils_test.cpp
+    utils/wavelet_matrix_test.cpp
     utils/wildcard_utils_test.cpp
     utils/wkb_parser_test.cpp
     utils/write_helpers.cpp
 )
 target_link_libraries(
     iresearch-tests
-    PRIVATE iresearch-test-support iresearch-test-writer search-benchmark-common
+    PUBLIC
+        iresearch-test-support
+        iresearch-merge-support
+        iresearch-test-writer
+        search-benchmark-common
 )
-target_include_directories(
-    iresearch-tests
-    SYSTEM
-    PRIVATE
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fastpforlib
-        ${CMAKE_SOURCE_DIR}/third_party/duckdb/third_party/fsst
-)
-sdb_link_duckdb_extensions(iresearch-tests)
 
-add_executable(iresearch-load-tests search/load_test.cpp)
+add_library(iresearch-load-tests OBJECT search/load_test.cpp)
 target_link_libraries(
     iresearch-load-tests
-    PRIVATE
+    PUBLIC
         iresearch-test-support
         iresearch-test-writer
         search-benchmark-common
         serene
 )
-sdb_link_duckdb_extensions(iresearch-load-tests)

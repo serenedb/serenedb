@@ -27,18 +27,19 @@
 #include <unistd.h>
 
 #include <array>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/page_residency.hpp>
 #include <filesystem>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/page_residency.hpp>
 #include <iresearch/formats/flush_state.hpp>
 #include <iresearch/formats/index/field_writer.hpp>
-#include <iresearch/formats/index/idx_footer.hpp>
+#include <iresearch/formats/index/index_meta.hpp>
 #include <iresearch/formats/index/index_writer.hpp>
-#include <iresearch/formats/index/segment_index.hpp>
 #include <iresearch/formats/index/term_dict_cursor.hpp>
 #include <iresearch/formats/index/term_dict_reader.hpp>
 #include <iresearch/index/segment.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/index/segment_meta.hpp>
+#include <iresearch/index/segment_reader.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/numeric_utils.hpp>
 #include <memory>
 #include <numeric>
@@ -46,6 +47,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -144,9 +146,6 @@ class ValuesIterator : public irs::TermOnlyIterator {
 
   bytes_view value() const noexcept final { return _keys[_next - 1]; }
   bool next() final { return _next++ < _keys.size(); }
-  irs::TermPostings::ptr postings(irs::IndexFeatures) const final {
-    return irs::TermPostings::empty();
-  }
   irs::Attribute* GetMutable(irs::TypeInfo::type_id) noexcept final {
     return nullptr;
   }
@@ -176,22 +175,18 @@ class ValuesIterator : public irs::TermOnlyIterator {
 class ValuesReader final : public irs::BasicTermReader {
  public:
   ValuesReader(std::span<const bstring> keys, Postings postings) noexcept
-    : _keys{keys}, _postings{postings} {
+    : _it{keys, postings} {
     key_width = static_cast<uint32_t>(keys.front().size());
   }
 
-  irs::TermOnlyIterator::ptr iterator() const final {
-    return irs::memory::make_managed<irs::TermOnlyIterator, ValuesIterator>(
-      _keys, _postings);
-  }
+  irs::TermOnlyIterator& iterator() const noexcept final { return _it; }
   irs::field_id id() const final { return 1; }
   irs::FieldProperties properties() const final {
     return {.index_features = irs::IndexFeatures::Ranges};
   }
 
  private:
-  std::span<const bstring> _keys;
-  Postings _postings;
+  mutable ValuesIterator _it;
 };
 
 struct Data {
@@ -199,16 +194,19 @@ struct Data {
   std::vector<bstring> keys;
   std::vector<irs::doc_id_t> docs;
   std::vector<uint32_t> starts;
-  irs::doc_id_t doc_count = 0;
+  uint32_t doc_count = 0;
   std::vector<bstring> hits;
   std::vector<bstring> misses;
   std::vector<std::vector<bstring>> batches;
   std::string root;
-  irs::SegmentFileSizes files{};
+  duckdb::MemoryStream meta;
+  irs::SegmentFiles files;
   irs::HnswBases hnsw;
-  std::unique_ptr<irs::SegmentIndex> fields;
+  std::unique_ptr<irs::SegmentReader> fields;
   const irs::term_dict::TermReaderImpl* field = nullptr;
 };
+
+constexpr uint64_t kSegment = 1;
 
 std::filesystem::path BenchPath() {
   return std::filesystem::temp_directory_path() /
@@ -220,9 +218,9 @@ void Write(Data& data) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  irs::FileTracker tracker{fs, data.root, "segment"};
+  irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
   irs::FlushState state{
     .tracker = tracker,
     .doc_count = data.doc_count,
@@ -235,15 +233,20 @@ void Write(Data& data) {
     irs::NumericLayout::kNumbers,
     ValuesReader{data.keys, {.docs = data.docs, .starts = data.starts}});
   writer.end();
-  idx.Commit({}, {});
-  data.files = tracker.Files();
+  const auto index = idx.Commit({}, {});
+  data.meta = irs::WriteSegment(tracker, [&](duckdb::BinarySerializer& out) {
+    irs::WriteSegmentIndex(out, index.meta);
+  });
+  data.files = tracker.Written(kSegment);
 }
 
 void Open(Data& data) {
-  auto& db = irs::DuckDBEngine::Instance().instance();
+  auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
-  data.fields = std::make_unique<irs::SegmentIndex>(
-    db, fs, data.root, "segment", data.files, data.hnsw);
+  auto meta =
+    irs::ParseSegmentBody(db, data.files, irs::format_utils::View(data.meta));
+  data.fields = std::make_unique<irs::SegmentReader>(
+    db, fs, data.root, data.files, std::move(meta), data.hnsw);
   data.field = &static_cast<const irs::term_dict::TermReaderImpl&>(
     *data.fields->Fields(1).front());
 }
@@ -251,14 +254,14 @@ void Open(Data& data) {
 void SingleDocs(Data& data, std::mt19937_64& rng) {
   const size_t terms = data.keys.size();
   data.docs.resize(terms);
-  std::iota(data.docs.begin(), data.docs.end(), irs::doc_limits::min());
+  std::iota(data.docs.begin(), data.docs.end(), irs::doc_limits::kMin);
   const auto shape = data.variant.shape;
   if (shape == Shape::Random || shape == Shape::TimestampsShuffled) {
     absl::c_shuffle(data.docs, rng);
   }
   data.starts.resize(terms + 1);
   std::iota(data.starts.begin(), data.starts.end(), uint32_t{0});
-  data.doc_count = static_cast<irs::doc_id_t>(terms);
+  data.doc_count = terms;
 }
 
 void ListDocs(Data& data, std::mt19937_64& rng) {
@@ -277,7 +280,7 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
   while (next != terms && active.size() != kListWindow) {
     active.push_back(next++);
   }
-  irs::doc_id_t doc = irs::doc_limits::min();
+  irs::doc_id_t doc = irs::doc_limits::kMin;
   for (; !active.empty(); ++doc) {
     const size_t slot = rng() % active.size();
     const uint32_t term = active[slot];
@@ -292,7 +295,7 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
       active.pop_back();
     }
   }
-  data.doc_count = doc - 1;
+  data.doc_count = doc;
 }
 
 const Data& Load(Variant variant) {
@@ -395,7 +398,7 @@ void Probes(benchmark::State& state, size_t count, Probe&& probe) {
 uint64_t SumDocs(const Data& data, const irs::PostingMeta& meta) {
   uint64_t sum = 0;
   data.field->ReadDocs(meta, [&](irs::doc_id_t doc) {
-    sum += doc;
+    sum += static_cast<uint32_t>(doc);
     return true;
   });
   return sum;
@@ -465,7 +468,9 @@ void LookupBatch(benchmark::State& state, Variant variant) {
     uint64_t sum = 0;
     data.field->LookupBatch(
       batch.size(), [&](size_t i) { return bytes_view{batch[i]}; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+        sum += meta.docs_count;
+      });
     return sum;
   });
   state.counters["ns_per_item"] = benchmark::Counter(
@@ -652,7 +657,7 @@ void Register(Variant v) {
 }
 
 int Main(int argc, char** argv) {
-  irs::DuckDBEngine::Instance().Initialize();
+  sdb::bench::InitEngine();
 
   for (const auto lists : {Lists::Singles, Lists::Clustered}) {
     for (size_t s = 0; s != std::size(kShapeNames); ++s) {

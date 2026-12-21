@@ -30,33 +30,34 @@
 #include <bitset>
 #include <compare>
 #include <cstddef>
-#include <duckdb/catalog/catalog_entry/database_entry.hpp>
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/macro_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/role_entry.hpp>
-#include <duckdb/catalog/catalog_entry/schema_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/sequence_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/trigger_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/type_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry_retriever.hpp>
-#include <duckdb/catalog/catalog_transaction.hpp>
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/string_type.hpp>
-#include <duckdb/common/types/timestamp.hpp>
-#include <duckdb/common/types/value.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector/list_vector.hpp>
-#include <duckdb/function/table_function.hpp>
-#include <duckdb/parser/column_list.hpp>
-#include <duckdb/planner/expression.hpp>
-#include <duckdb/planner/table_filter.hpp>
-#include <duckdb/planner/table_filter_state.hpp>
-#include <duckdb/storage/statistics/base_statistics.hpp>
 #include <functional>
+#include <iresearch/catalog/catalog_entry/database_entry.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/macro_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/role_entry.hpp>
+#include <iresearch/catalog/catalog_entry/schema_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/sequence_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/trigger_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/type_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry_retriever.hpp>
+#include <iresearch/catalog/catalog_transaction.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/string_type.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/common/types/value.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/list_vector.hpp>
+#include <iresearch/function/table_function.hpp>
+#include <iresearch/parser/column_list.hpp>
+#include <iresearch/pg/types/mapping.hpp>
+#include <iresearch/planner/expression.hpp>
+#include <iresearch/planner/table_filter.hpp>
+#include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/storage/statistics/base_statistics.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/serializer.hpp>
@@ -82,7 +83,6 @@
 #include "catalog/entry/tokenizer.h"
 #include "catalog/snapshot.h"
 #include "pg/catalog/utils/session.h"
-#include "pg/types/mapping.h"
 
 namespace sdb::pg {
 
@@ -99,12 +99,13 @@ struct SystemSqlColumn {
     : name{name},
       type{type},
       physical{element_type != 0 ? duckdb::PhysicalType::LIST
-                                 : StorageOf(type).physical},
+                                 : irs::pg::StorageOf(type).physical},
       element{composite           ? duckdb::PhysicalType::STRUCT
-              : element_type != 0 ? StorageOf(element_type).physical
+              : element_type != 0 ? irs::pg::StorageOf(element_type).physical
                                   : duckdb::PhysicalType::INVALID},
       not_null{not_null},
-      zero_default{not_null && element_type == 0 && StorageOf(type).zero},
+      zero_default{not_null && element_type == 0 &&
+                   irs::pg::StorageOf(type).zero},
       collation{collation},
       ndims{ndims},
       key{key} {}
@@ -504,8 +505,8 @@ struct SystemFilter {
 struct SystemPrune {
   uint32_t column;
   const duckdb::TableFilter* filter;
-  duckdb::unique_ptr<duckdb::TableFilterState> state;
-  duckdb::unique_ptr<duckdb::BaseStatistics> stats;
+  std::unique_ptr<duckdb::TableFilterState> state;
+  std::unique_ptr<duckdb::BaseStatistics> stats;
 };
 
 struct SystemVector {
@@ -821,7 +822,7 @@ class SystemScan {
     constexpr bool kNullDefault = !kMeta.zero_default;
     const auto put = [&](const auto& value) {
       using V = std::remove_cvref_t<decltype(value)>;
-      static_assert(!std::is_same_v<V, char> || kMeta.type == kChar,
+      static_assert(!std::is_same_v<V, char> || kMeta.type == irs::pg::kChar,
                     "a char getter feeds a \"char\" column");
       if constexpr (Checked) {
         if (!scan.Passes(kColumn, value)) {
@@ -909,7 +910,7 @@ class SystemScan {
   IRS_FORCE_INLINE bool Passes(uint32_t column, const V& value) const {
     const auto& filter = _filters[_filter_index[column]];
     if constexpr (std::is_same_v<V, char>) {
-      SDB_ASSERT(_table.Sql().columns[column].type == kChar);
+      SDB_ASSERT(_table.Sql().columns[column].type == irs::pg::kChar);
       return filter.chars[static_cast<unsigned char>(value)];
     } else if constexpr (std::is_same_v<V, SystemStableText>) {
       return filter.texts.Passes(value.text);
@@ -1057,7 +1058,7 @@ class SystemScan {
   uint64_t _viewer = 0;
   const duckdb::CatalogEntry* _columns_of = nullptr;
   bool _all_columns = false;
-  duckdb::shared_ptr<const duckdb::SecuritySnapshot> _roles;
+  std::shared_ptr<const duckdb::SecuritySnapshot> _roles;
   std::vector<SystemFilter> _filters;
   std::array<uint32_t, 64> _slots{};
   std::vector<SystemConstant> _constants;
@@ -1453,9 +1454,9 @@ class SystemScanState final : public duckdb::GlobalTableFunctionState {
 };
 
 template<typename T>
-duckdb::unique_ptr<duckdb::GlobalTableFunctionState> SystemScanInit(
+std::unique_ptr<duckdb::GlobalTableFunctionState> SystemScanInit(
   duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
-  return duckdb::make_uniq<SystemScanState<T>>(context, input);
+  return std::make_unique<SystemScanState<T>>(context, input);
 }
 
 template<typename T>

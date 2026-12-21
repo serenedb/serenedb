@@ -1,0 +1,17 @@
+show-column-names false
+
+# description: Test Issue 14276 - Table function binder does not search other active binders
+
+statement ok
+CREATE OR REPLACE MACRO extract_many(x, y) AS (SELECT struct_pack(*COLUMNS(z -> z in y)) FROM (SELECT unnest(x)));
+
+statement error Deprecated lambda arrow
+SELECT ['foo', 'baz'] AS k, extract_many(x, k) FROM (SELECT {'foo': 1, 'bar': 2, 'baz': 3} AS x);
+
+statement ok
+CREATE OR REPLACE MACRO extract_many(x, y) AS (SELECT struct_pack(*COLUMNS(lambda z: z in y)) FROM (SELECT unnest(x)));
+
+query
+SELECT ['foo', 'baz'] AS k, extract_many(x, k) FROM (SELECT {'foo': 1, 'bar': 2, 'baz': 3} AS x);
+----
+{foo,baz}	(1,3)

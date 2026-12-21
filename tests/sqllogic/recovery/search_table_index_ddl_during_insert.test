@@ -16,9 +16,6 @@ statement ok
 INSERT INTO sti VALUES (1, 'fox before');
 
 statement ok
-SET GLOBAL checkpoint_threshold = '64KB';
-
-statement ok
 SET sdb_faults = 'search_insert_sink_before_config';
 
 connection writer
@@ -127,10 +124,6 @@ SELECT count(*) AS n FROM sti_body WHERE body @@ 'fox';
 ----
 n
 301
-
-connection default
-statement ok
-SET GLOBAL checkpoint_threshold = '16MB';
 
 connection default
 statement ok

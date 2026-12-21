@@ -30,17 +30,17 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <duckdb/common/box_renderer.hpp>
-#include <duckdb/common/vector/flat_vector.hpp>
-#include <duckdb/common/vector_operations/variadic_executor.hpp>
-#include <duckdb/formats/byte_escaper.hpp>
-#include <duckdb/function/scalar_function.hpp>
-#include <duckdb/main/extension/extension_loader.hpp>
-#include <duckdb/parser/parser.hpp>
-#include <duckdb/parser/simplified_token.hpp>
+#include <iresearch/common/box_renderer.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector_operations/variadic_executor.hpp>
+#include <iresearch/formats/byte_escaper.hpp>
+#include <iresearch/function/built_in_functions.hpp>
+#include <iresearch/function/scalar_function.hpp>
+#include <iresearch/markdown/markdown_utils.hpp>
+#include <iresearch/parser/parser.hpp>
+#include <iresearch/parser/simplified_token.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
-#include <markdown_utils.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -908,7 +908,7 @@ void MarkdownToAnsiFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
     });
 }
 
-duckdb::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
+std::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
   duckdb::BindScalarFunctionInput& input) {
   const auto width = input.TryGetConstant(1);
   if (!width || (!width->IsNull() && width->GetValue<int32_t>() < 0)) {
@@ -920,7 +920,7 @@ duckdb::unique_ptr<duckdb::FunctionData> BindMarkdownToAnsi(
 }  // namespace
 
 void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   duckdb::ScalarFunction render{"sdb_md_to_ansi",
                                 {},
                                 duckdb::LogicalType::VARCHAR,
@@ -932,7 +932,7 @@ void RegisterMarkdownRenderFunctions(duckdb::DatabaseInstance& db) {
     .AddParameter("color", duckdb::LogicalType::BOOLEAN)
     .AddParameter("base_path", duckdb::LogicalType::VARCHAR);
   render.SetNullHandling(duckdb::FunctionNullHandling::SPECIAL_HANDLING);
-  loader.RegisterFunction(std::move(render));
+  loader.AddFunction(std::move(render));
 }
 
 }  // namespace sdb::connector

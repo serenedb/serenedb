@@ -1,0 +1,34 @@
+show-column-names false
+
+# description: Test JSON exists
+
+query
+SELECT json_exists('{"duck": null}', '$.duck')
+----
+t
+
+query
+with path AS (
+    SELECT '$.duck' p
+)
+SELECT json_exists('{"duck": null}', p) FROM path
+----
+t
+
+query
+SELECT json_exists('{"duck": null}', '$.goose')
+----
+f
+
+query
+with path AS (
+    SELECT '$.goose' p
+)
+SELECT json_exists('{"duck": null}', p) FROM path
+----
+f
+
+query
+SELECT json_exists('{"duck": null}', ['$.duck', '$.goose'])
+----
+{t,f}

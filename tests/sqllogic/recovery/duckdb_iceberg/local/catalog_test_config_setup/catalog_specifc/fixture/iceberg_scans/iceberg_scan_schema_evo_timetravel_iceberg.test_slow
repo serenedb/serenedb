@@ -1,0 +1,82 @@
+mode skip https://github.com/serenedb/serenedb/issues/3007
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+query
+select count(snapshot_id::BIGINT) from iceberg_snapshots(
+	'my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2'
+)
+----
+8
+
+statement ok
+set variable last_snapshot = (
+	select snapshot_id::BIGINT from iceberg_snapshots(
+		'my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2'
+	) order by timestamp_ms
+	offset 7 limit 1
+)
+
+# Spark seemingly messed something up here,
+# because they removed DEFAULT support.
+# So in our tests DEFAULT has been replaced by ALTER + UPDATE and somehow the count is all messed up because of this.
+mode skip
+query
+select
+	count(schema_evol_added_col_1)
+from
+	my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2 AT (VERSION => getvariable('last_snapshot')) WHERE schema_evol_added_col_1 IS NOT NULL;
+----
+685
+
+query
+select
+	count(schema_evol_added_col_1)
+from
+	my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2 AT (TIMESTAMP => now()::TIMESTAMP) WHERE schema_evol_added_col_1 IS NOT NULL;
+----
+685
+
+query
+select
+	count(schema_evol_added_col_1)
+from
+	my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2 AT (TIMESTAMP => now()) WHERE schema_evol_added_col_1 IS NOT NULL;
+----
+685
+
+statement error Failed to cast value
+select
+	count(schema_evol_added_col_1)
+from
+	my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2 AT (TIMESTAMP => 'hi there') WHERE schema_evol_added_col_1 IS NOT NULL;
+
+statement error Failed to cast value
+select
+	count(schema_evol_added_col_1)
+from
+	my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2 AT (VERSION => 'hi there') WHERE schema_evol_added_col_1 IS NOT NULL;
+
+statement error Could not find snapshot with id 1
+select
+	count(schema_evol_added_col_1)
+from
+	my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2 AT (VERSION => 1) WHERE schema_evol_added_col_1 IS NOT NULL;
+
+statement error Could not find snapshot with id 1
+select
+	count(schema_evol_added_col_1)
+from
+	my_datalake.default_${__DATABASE__}.pyspark_iceberg_table_v2 AT (VERSION => 1.0) WHERE schema_evol_added_col_1 IS NOT NULL;

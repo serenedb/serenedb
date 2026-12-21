@@ -1,0 +1,16 @@
+show-column-names false
+
+control substitution on
+
+# description: CREATE TABLE from parquet crashes latest bleeding edge
+
+query rowsort query
+select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/leftdate3_192_loop_1.parquet'
+----
+
+statement ok
+create table test as select * from '${TEST_RESOURCES}/duckdb/data/parquet-testing/leftdate3_192_loop_1.parquet'
+
+query rowsort query
+select * from test
+----

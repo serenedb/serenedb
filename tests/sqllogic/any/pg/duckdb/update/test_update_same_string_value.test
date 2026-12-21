@@ -1,0 +1,41 @@
+# description: Test repeated update of string in same transaction
+
+# create a table
+statement ok
+CREATE TABLE test (a VARCHAR);
+
+statement ok
+INSERT INTO test VALUES ('hello'), ('world')
+
+statement ok
+BEGIN TRANSACTION;
+
+statement ok
+UPDATE test SET a='test' WHERE a='hello';
+
+query
+SELECT * FROM test ORDER BY a
+----
+a
+test
+world
+
+statement ok
+UPDATE test SET a='test2' WHERE a='world';
+
+query
+SELECT * FROM test ORDER BY a
+----
+a
+test
+test2
+
+statement ok
+COMMIT;
+
+query
+SELECT * FROM test ORDER BY a
+----
+a
+test
+test2

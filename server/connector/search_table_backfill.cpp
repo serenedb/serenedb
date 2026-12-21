@@ -26,24 +26,30 @@
 
 #include <algorithm>
 #include <array>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/fault_points.hpp>
-#include <duckdb/common/types.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
-#include <duckdb/common/types/selection_vector.hpp>
-#include <duckdb/execution/expression_executor.hpp>
-#include <duckdb/main/client_context.hpp>
-#include <duckdb/parallel/task_executor.hpp>
-#include <duckdb/parallel/task_scheduler.hpp>
-#include <duckdb/planner/expression/bound_reference_expression.hpp>
-#include <duckdb/planner/expression_iterator.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/types.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/selection_vector.hpp>
+#include <iresearch/common/vector/vector_writer.hpp>
+#include <iresearch/execution/expression_executor.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/docs_mask/docs_mask.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/index/storage_versions.hpp>
+#include <iresearch/main/client_context.hpp>
+#include <iresearch/parallel/task_executor.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
+#include <iresearch/planner/expression/bound_case_expression.hpp>
+#include <iresearch/planner/expression/bound_constant_expression.hpp>
+#include <iresearch/planner/expression/bound_reference_expression.hpp>
+#include <iresearch/planner/expression_iterator.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/bit_utils.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
@@ -82,8 +88,10 @@ struct RowSource {
                                irs::doc_limits::kDocsSlack};
   std::vector<ColumnId> write_ids;
   std::vector<irs::field_id> copied;
-  duckdb::vector<duckdb::unique_ptr<duckdb::Expression>> expressions;
+  std::vector<std::unique_ptr<duckdb::Expression>> expressions;
   std::optional<duckdb::ExpressionExecutor> executor;
+  duckdb::DataChunk input;
+  duckdb::Vector visible{duckdb::LogicalType::BOOLEAN};
   duckdb::DataChunk added;
   duckdb::DataChunk written;
   duckdb::DataChunk run;
@@ -178,7 +186,7 @@ ColumnPlan PlanColumns(const SearchSinkInsertBaseImpl& sink,
 void InitRowSource(duckdb::ClientContext& context,
                    const SearchBackfillTarget& target, RowSource& source,
                    const ColumnPlan* plan = nullptr) {
-  duckdb::vector<duckdb::LogicalType> types;
+  std::vector<duckdb::LogicalType> types;
   std::vector<duckdb::idx_t> slots(target.column_ids.size(),
                                    duckdb::DConstants::INVALID_INDEX);
   for (size_t i = 0; i < target.column_ids.size(); ++i) {
@@ -206,10 +214,16 @@ void InitRowSource(duckdb::ClientContext& context,
   }
   source.write_ids.insert(source.write_ids.end(), target.added_ids.begin(),
                           target.added_ids.end());
+  const auto visible = types.size();
+  auto input_types = types;
+  input_types.push_back(duckdb::LogicalType::BOOLEAN);
+  source.input.InitializeEmpty(input_types);
   source.executor.emplace(context);
-  duckdb::vector<duckdb::LogicalType> added_types;
+  std::vector<duckdb::LogicalType> added_types;
+  added_types.reserve(target.added.size());
+  irs::containers::ReserveMore(types, target.added.size());
   for (const auto& added : target.added) {
-    auto& expression = source.expressions.emplace_back(added->Copy());
+    auto expression = added->Copy();
     duckdb::ExpressionIterator::VisitExpressionMutable<
       duckdb::BoundReferenceExpression>(
       expression, [&](duckdb::BoundReferenceExpression& reference, auto&) {
@@ -217,9 +231,17 @@ void InitRowSource(duckdb::ClientContext& context,
                    duckdb::DConstants::INVALID_INDEX);
         reference.IndexMutable() = slots[reference.Index()];
       });
-    source.executor->AddExpression(*expression);
-    added_types.push_back(expression->GetReturnType());
-    types.push_back(expression->GetReturnType());
+    const auto type = expression->GetReturnType();
+    auto& guarded = source.expressions.emplace_back(
+      std::make_unique<duckdb::BoundCaseExpression>(
+        std::make_unique<duckdb::BoundReferenceExpression>(
+          duckdb::LogicalType::BOOLEAN, visible),
+        std::move(expression),
+        std::make_unique<duckdb::BoundConstantExpression>(
+          duckdb::Value{type})));
+    source.executor->AddExpression(*guarded);
+    added_types.push_back(type);
+    types.push_back(type);
   }
   source.added.Initialize(allocator, added_types);
   source.written.InitializeEmpty(types);
@@ -246,16 +268,21 @@ duckdb::DataChunk& Rewritten(RowSource& source, duckdb::DataChunk& chunk) {
   if (!source.executor) {
     return chunk;
   }
-  source.added.Reset();
-  source.executor->Execute(chunk, source.added);
   const auto read = chunk.ColumnCount();
+  for (duckdb::idx_t i = 0; i < read; ++i) {
+    source.input.data[i].Reference(chunk.data[i]);
+  }
+  source.input.data[read].Reference(source.visible);
+  source.input.SetCardinalityUnsafe(chunk.size());
+  source.added.Reset();
+  source.executor->Execute(source.input, source.added);
   for (duckdb::idx_t i = 0; i < read; ++i) {
     source.written.data[i].Reference(chunk.data[i]);
   }
   for (duckdb::idx_t i = 0; i < source.added.ColumnCount(); ++i) {
     source.written.data[read + i].Reference(source.added.data[i]);
   }
-  source.written.SetCardinality(chunk.size());
+  source.written.SetCardinalityUnsafe(chunk.size());
   return source.written;
 }
 
@@ -266,13 +293,27 @@ uint64_t FeedSegment(duckdb::ClientContext& context,
                      const irs::SegmentView& sub, uint64_t begin, uint64_t end,
                      RowSource& source, SearchSinkInsertBaseImpl& sink,
                      const SearchBackfillTarget& target,
-                     irs::SegmentSession* trx = nullptr, bool index = true) {
+                     irs::SegmentSession* trx = nullptr, bool index = true,
+                     const irs::DocumentMask* deleted = nullptr) {
+  std::optional<irs::DocsMask<irs::MaskKind::Mixed>> mask;
+  if (deleted && source.executor) {
+    mask.emplace(irs::MakeGenericDocsMask(deleted));
+  }
   uint64_t fed = 0;
   ScanLiveRows(
     context, sub, begin, end, source.projections, source.filter_states,
     source.live, source.chunk,
     [&](duckdb::DataChunk& chunk, uint64_t row,
         std::span<const duckdb::sel_t> live) {
+      if (source.executor) {
+        const uint32_t first = row;
+        auto flags =
+          duckdb::FlatVector::Writer<bool>(source.visible, chunk.size());
+        for (duckdb::idx_t i = 0; i < chunk.size(); ++i) {
+          flags.WriteValue(!mask ||
+                           !mask->Test(first + (live.empty() ? i : live[i])));
+        }
+      }
       WriteChunkToSearchSink(sink, Rewritten(source, chunk), source.write_ids,
                              target.table_id, context, source.copied, index);
       if (!source.copied.empty()) {
@@ -332,6 +373,7 @@ struct Member {
 
   const irs::SegmentView* segment = nullptr;
   const search::StoreEntry* entry = nullptr;
+  const irs::DocumentMask* hidden = nullptr;
   bool keep = false;
   uint64_t kept = 1;
   uint64_t full = 1;
@@ -347,11 +389,7 @@ uint64_t ColumnBytes(const irs::ColumnReader& column) noexcept {
 
 uint64_t PartBytes(const irs::SegmentFiles& files, uint8_t kinds) noexcept {
   uint64_t bytes = 0;
-  for (size_t kind = 0; kind != irs::kFileKinds; ++kind) {
-    if ((kinds & (1U << kind)) != 0) {
-      bytes += files.sizes[kind].file;
-    }
-  }
+  irs::ForEachSetBit(kinds, [&](uint32_t bit) { bytes += files.sizes[bit]; });
   return bytes;
 }
 
@@ -370,7 +408,7 @@ void PriceMembers(std::span<Member> group, irs::SegmentPart part,
       uint64_t input = 0;
       if (member.keep) {
         for (const auto id : inverted) {
-          if (const auto* column = segment.Columns().Column(id)) {
+          if (const auto* column = segment.Reader().Column(id)) {
             input += ColumnBytes(*column);
           }
         }
@@ -422,7 +460,8 @@ std::vector<irs::field_id> DistinctColumns(
 bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
   SDB_IF_FAILURE("search_backfill_rewrites_all") { return false; }
   const auto& segment = view.Base();
-  if (segment.InMemory()) {
+  if (segment.InMemory() ||
+      segment.Entry().version != irs::BuildVersions().written) {
     return false;
   }
   const auto kinds = segment.Files().kinds;
@@ -435,7 +474,7 @@ bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
   if (plan.stored.empty() && plan.distinct.empty()) {
     return true;
   }
-  const auto& columns = segment.Columns();
+  const auto& columns = segment.Reader();
   return absl::c_all_of(
            plan.stored,
            [&](irs::field_id id) { return columns.HasColumn(id); }) &&
@@ -448,6 +487,7 @@ bool Keeps(const KeepPlan& plan, const irs::SegmentView& view) {
 struct Piece {
   const irs::SegmentView* segment = nullptr;
   const search::StoreEntry* entry = nullptr;
+  const irs::DocumentMask* hidden = nullptr;
   uint64_t begin = 0;
   uint64_t end = 0;
 };
@@ -471,6 +511,7 @@ void AppendReplacements(const Slice& slice,
                         std::vector<search::SegmentReplacement>& out) {
   const auto rewritten = slice.flushed.first(slice.rewritten);
   const auto first = out.size();
+  irs::containers::ReserveMore(out, rewritten.size());
   for (const auto& flushed : rewritten) {
     out.push_back({.written = flushed});
   }
@@ -480,10 +521,7 @@ void AppendReplacements(const Slice& slice,
     const auto& segment = *piece.segment;
     const auto* mask = piece.segment->Deleted();
     const auto removed = [&](uint64_t from, uint64_t to) -> uint64_t {
-      return mask ? mask->CountInRange(
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + from),
-                      static_cast<irs::doc_id_t>(irs::doc_limits::min() + to))
-                  : 0;
+      return mask ? mask->CountInRange(from, to) : 0;
     };
     const uint64_t begin = piece.begin - removed(0, piece.begin);
     const uint64_t live =
@@ -491,15 +529,23 @@ void AppendReplacements(const Slice& slice,
     for (uint64_t rank = begin; rank < live;) {
       SDB_ENSURE(i < rewritten.size(),
                  "index build: fed more rows than its segments hold");
-      const uint64_t docs = rewritten[i].segment->Docs();
+      const auto& flushed = rewritten[i];
+      const uint64_t docs = flushed.segment->Docs();
       const auto take = std::min(live - rank, docs - used);
-      out[first + i].absorbed.push_back({
-        .source = segment.Id(),
-        .mask = piece.entry->deleted,
-        .rank_begin = static_cast<irs::doc_id_t>(rank),
-        .rank_end = static_cast<irs::doc_id_t>(rank + take),
-        .base = static_cast<irs::doc_id_t>(irs::doc_limits::min() + used),
-      });
+      const std::span<const irs::doc_id_t> fed_docs = flushed.fed_docs;
+      const uint32_t rank_begin = rank;
+      const uint32_t rank_end = rank + take;
+      const uint32_t base = used;
+      irs::AppendDocMaps(
+        {
+          .source = segment.Id(),
+          .mask = piece.entry->deleted,
+          .rank_begin = rank_begin,
+          .rank_end = rank_end,
+          .base = base,
+        },
+        fed_docs.empty() ? fed_docs : fed_docs.subspan(used, take),
+        out[first + i].absorbed);
       rank += take;
       used += take;
       if (used == docs) {
@@ -513,6 +559,7 @@ void AppendReplacements(const Slice& slice,
   const auto kept = slice.flushed.subspan(slice.rewritten);
   SDB_ENSURE(kept.size() == slice.work.kept.size(),
              "index build: a kept segment was not rebuilt");
+  irs::containers::ReserveMore(out, kept.size());
   for (size_t k = 0; k != kept.size(); ++k) {
     const auto& segment = *slice.work.kept[k].segment;
     out.push_back({
@@ -624,6 +671,7 @@ std::vector<Assignment> CutPieces(std::span<const Member> group, size_t slices,
         out[slice].pieces.push_back({
           .segment = member.segment,
           .entry = member.entry,
+          .hidden = member.hidden,
           .begin = row,
           .end = end,
         });
@@ -652,13 +700,14 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
     if (next < work.pieces.size()) {
       const auto& piece = work.pieces[next++];
       fed = FeedSegment(context, *piece.segment, piece.begin, piece.end,
-                        slice.source, *slice.sink, target, &slice.trx);
+                        slice.source, *slice.sink, target, &slice.trx, true,
+                        piece.hidden);
     } else if (const auto k = next - work.pieces.size(); k < work.kept.size()) {
       ++next;
       if (k == 0) {
         slice.rewritten = slice.trx.Flush(false).size();
       }
-      fed = Rebuild(*work.kept[k].segment);
+      fed = Rebuild(work.kept[k]);
     } else {
       SDB_WAIT_ON_FAILURE("pause_search_backfill_fed");
       // On the worker, like SereneDBSearchInsert::Combine: serialising this
@@ -679,7 +728,8 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
 
   std::string TaskType() const final { return "SearchBackfillSlice"; }
 
-  uint64_t Rebuild(const irs::SegmentView& sub) {
+  uint64_t Rebuild(const Member& member) {
+    const auto& sub = *member.segment;
     slice.trx.Keep(sub.Base(), kept);
     if (kept == irs::SegmentPart::Columns) {
       return FeedInPlace(context, sub, slice.kept_source, *slice.sink, target,
@@ -688,7 +738,7 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
     const irs::SegmentView all{sub.Base(), nullptr, sub.Patches(),
                                sub.FirstRow()};
     FeedSegment(context, all, 0, all.Docs(), slice.kept_source, *slice.sink,
-                target, &slice.trx, false);
+                target, &slice.trx, false, member.hidden);
     return sub.LiveDocs();
   }
 
@@ -710,10 +760,14 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   for (const auto& member : group) {
     rows += member.segment->Docs();
   }
+  const bool parallel_unsafe = absl::c_any_of(
+    target.added, [](const auto& added) { return added->IsParallelUnsafe(); });
   const uint64_t slice_rows = std::max<uint64_t>(1, shard.RowGroupSize());
-  const auto slice_count = static_cast<size_t>(
-    std::clamp<uint64_t>((rows + slice_rows - 1) / slice_rows, 1,
-                         duckdb::TaskScheduler::QueryThreads(context)));
+  const auto slice_count = parallel_unsafe
+                             ? size_t{1}
+                             : static_cast<size_t>(std::clamp<uint64_t>(
+                                 (rows + slice_rows - 1) / slice_rows, 1,
+                                 duckdb::TaskScheduler::QueryThreads(context)));
 
   // Built here, never on a worker: the sink factory reads the catalog and
   // InitRowSource takes the context allocator.
@@ -774,13 +828,16 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
   absl::Cleanup abort_slices = abort_all;
 
   {
-    duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(context),
-                                  context.GetSchedulerAccount()};
+    auto& scheduler = duckdb::TaskScheduler::GetScheduler(context);
+    duckdb::TaskExecutor executor{
+      scheduler, parallel_unsafe
+                   ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)
+                   : context.GetSchedulerAccount()};
     for (auto& slice : slices) {
       if (slice->work.pieces.empty() && slice->work.kept.empty()) {
         continue;
       }
-      executor.ScheduleTask(duckdb::make_uniq<FeedSliceTask>(
+      executor.ScheduleTask(std::make_unique<FeedSliceTask>(
         executor, context, target, *slice, keep.part, progress));
     }
     executor.WorkOnTasks();
@@ -814,10 +871,7 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
 void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
                  uint64_t count, std::span<const duckdb::sel_t> live) {
   const auto add = [&](uint64_t first, uint64_t end) {
-    positions.AddRange(
-      static_cast<uint32_t>(index),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + first),
-      static_cast<irs::doc_id_t>(irs::doc_limits::min() + end));
+    positions.AddRange(index, first, end);
   };
   if (live.empty()) {
     add(row, row + count);
@@ -833,8 +887,9 @@ void AddLiveRows(irs::DocRemovalBuilder& positions, size_t index, uint64_t row,
   }
 }
 
-void RewriteIndexedPatches(duckdb::ClientContext& context,
-                           const SearchBackfillTarget& target) {
+void RewritePatches(duckdb::ClientContext& context,
+                    const SearchBackfillTarget& target,
+                    absl::FunctionRef<bool(const search::SegmentPatch&)> take) {
   auto& writes = ConnectionContext::Get(context).Transaction().SearchTxn();
   SearchSinkTable table{.store = target.shard,
                         .catalog = target.catalog,
@@ -845,8 +900,8 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
   SearchSinkRows rows;
   irs::DocRemovalBuilder positions;
   std::optional<RowSource> source;
-  writes.TakeIndexedPatches(
-    context, *target.shard,
+  writes.TakePatches(
+    context, *target.shard, take,
     [&](const search::StoreVersion& reader, size_t index,
         const irs::DocumentMask& docs) {
       if (!source) {
@@ -856,16 +911,15 @@ void RewriteIndexedPatches(duckdb::ClientContext& context,
       std::array<irs::MaskRun, 64> runs;
       while (const auto count = cursor.ReadRuns(runs)) {
         for (const auto& run : std::span{runs}.first(count)) {
-          ScanLiveRows(
-            context, reader.Segments()[index], run.min - irs::doc_limits::min(),
-            run.max + 1 - irs::doc_limits::min(), source->projections,
-            source->filter_states, source->live, source->chunk,
-            [&](duckdb::DataChunk& chunk, uint64_t row,
-                std::span<const duckdb::sel_t> live) {
-              rows.Append(context, table, chunk);
-              AddLiveRows(positions, index, row, chunk.size(), live);
-              return true;
-            });
+          ScanLiveRows(context, reader.Segments()[index], run.min, run.max + 1,
+                       source->projections, source->filter_states, source->live,
+                       source->chunk,
+                       [&](duckdb::DataChunk& chunk, uint64_t row,
+                           std::span<const duckdb::sel_t> live) {
+                         rows.Append(context, table, chunk);
+                         AddLiveRows(positions, index, row, chunk.size(), live);
+                         return true;
+                       });
         }
       }
     });
@@ -895,9 +949,21 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   SDB_ASSERT(target.shard);
   auto& shard = *target.shard;
 
-  if (target.added.empty()) {
-    RewriteIndexedPatches(context, target);
+  irs::containers::FlatHashSet<ColumnId> read;
+  for (const auto& expression : target.added) {
+    duckdb::ExpressionIterator::VisitExpression<
+      duckdb::BoundReferenceExpression>(
+      *expression, [&](const duckdb::BoundReferenceExpression& reference) {
+        read.insert(target.column_ids[reference.Index()]);
+      });
   }
+  const auto config = target.added.empty() ? shard.Config() : nullptr;
+  RewritePatches(context, target, [&](const search::SegmentPatch& patch) {
+    return absl::c_any_of(patch.fields, [&](const irs::FieldPatch& field) {
+      return config ? config->ReadsColumn(field.field)
+                    : read.contains(field.field);
+    });
+  });
   shard.WriteOut();
   const auto floor = shard.ArmCompactionFloor(context);
 
@@ -913,6 +979,17 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
            shard.LastWrite() > transaction.Snapshot();
   };
   const bool adopt = !target.added.empty() || !newer();
+  irs::containers::FlatHashMap<uint64_t,
+                               std::shared_ptr<const irs::DocumentMask>>
+    hidden;
+  if (!target.added.empty()) {
+    const auto visible = transaction.SearchTxn().LatestView(context, shard);
+    for (const auto& entry : visible.Version().entries) {
+      if (entry->deleted) {
+        hidden.try_emplace(entry->Id(), entry->deleted);
+      }
+    }
+  }
   KeepPlan keep{
     .part = target.added.empty() ? irs::SegmentPart::Columns
                                  : irs::SegmentPart::Index,
@@ -931,7 +1008,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
   for (;;) {
     const auto reader = shard.BuildSnapshot();
     if (keep.part == irs::SegmentPart::Columns) {
-      reader->OpenColumns();
+      reader->Open();
     }
     std::vector<Member> group;
     uint64_t live = 0;
@@ -944,9 +1021,12 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
       }
       live += sub.LiveDocs();
       if (unlimited || bytes < target.group_bytes) {
+        const auto masked = hidden.find(sub.Id());
         group.push_back({
           .segment = &sub,
           .entry = reader->entries[i].get(),
+          .hidden =
+            masked != hidden.end() ? masked->second.get() : sub.Deleted(),
           .keep = Keeps(keep, sub),
         });
         bytes += sub.Base().Bytes();

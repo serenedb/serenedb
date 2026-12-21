@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Test appending to a checkpointed table from itself
+
+# load the DB from disk
+statement ok
+CREATE TABLE vals(i INTEGER)
+
+statement ok
+INSERT INTO vals SELECT CASE WHEN i % 2 = 0 THEN NULL ELSE i END FROM range(200000) tbl(i)
+
+query
+SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM vals
+----
+1	199999	100000	200000
+
+statement ok
+CHECKPOINT
+
+query
+SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM vals
+----
+1	199999	100000	200000
+
+statement ok
+INSERT INTO vals SELECT * FROM vals;
+
+query
+SELECT MIN(i), MAX(i), COUNT(i), COUNT(*) FROM vals
+----
+1	199999	200000	400000

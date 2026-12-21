@@ -1,0 +1,233 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test the TABLE_RESOLUTION attach option
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug';
+
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement error
+ATTACH '' AS bad_resolution (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    TABLE_RESOLUTION 'sometimes'
+);
+----
+<REGEX>:.*Unrecognized 'table_resolution' \(sometimes\), accepted options are: lazy, eager.*
+
+
+# Write the descired tables for later tests
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.table_resolution_${__DATABASE__}.tr_alpha;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.table_resolution_${__DATABASE__}.tr_beta;
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.table_resolution_${__DATABASE__}.tr_gamma;
+
+statement ok
+DROP SCHEMA IF EXISTS my_datalake.table_resolution_${__DATABASE__};
+
+statement ok
+CREATE SCHEMA my_datalake.table_resolution_${__DATABASE__};
+
+statement ok
+CREATE TABLE my_datalake.table_resolution_${__DATABASE__}.tr_alpha (id BIGINT, name VARCHAR);
+
+statement ok
+CREATE TABLE my_datalake.table_resolution_${__DATABASE__}.tr_beta (a INTEGER, b DOUBLE, c BOOLEAN);
+
+statement ok
+CREATE TABLE my_datalake.table_resolution_${__DATABASE__}.tr_gamma (x VARCHAR);
+
+statement ok
+INSERT INTO my_datalake.table_resolution_${__DATABASE__}.tr_alpha SELECT range, 'v' || range::VARCHAR FROM range(10);
+
+statement ok
+DETACH my_datalake;
+
+# ---------------------------------------------------------------------------
+# lazy (the default): listing a schema never loads its tables
+# ---------------------------------------------------------------------------
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}'
+);
+
+statement ok
+CALL enable_logging('HTTP');
+
+# drop the requests the setup above made, so the counts below only cover the listing
+statement ok
+CALL truncate_sdb_logs();
+
+# the tables are listed, but with no columns resolved they only carry the placeholder
+query
+SELECT table_name, column_name FROM information_schema.columns
+WHERE table_catalog = 'my_datalake' AND table_schema = 'table_resolution'
+ORDER BY table_name;
+----
+tr_alpha	__
+tr_beta	__
+tr_gamma	__
+
+# the namespaces were listed, but no table metadata was requested at all
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%/tables/%';
+----
+0
+
+query
+SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%/namespaces/table_resolution/tables';
+----
+1
+
+statement ok
+DETACH my_datalake;
+
+statement ok
+CALL truncate_sdb_logs();
+
+# ---------------------------------------------------------------------------
+# eager: listing a schema resolves the columns of every table it lists
+# ---------------------------------------------------------------------------
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    TABLE_RESOLUTION 'eager'
+);
+
+statement ok
+CALL enable_logging('HTTP');
+
+# the real columns are reported, not the '__' placeholder
+query
+SELECT table_name, column_name, data_type FROM information_schema.columns
+WHERE table_catalog = 'my_datalake' AND table_schema = 'table_resolution'
+ORDER BY table_name, ordinal_position;
+----
+tr_alpha	id	BIGINT
+tr_alpha	name	VARCHAR
+tr_beta	a	INTEGER
+tr_beta	b	DOUBLE
+tr_beta	c	BOOLEAN
+tr_gamma	x	VARCHAR
+
+# each of the three tables was loaded exactly once
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution/tables/tr_%';
+----
+3
+
+statement ok
+CALL truncate_sdb_logs();
+
+# a listing load is not cached as if it were a complete one: actually reading the table still
+# issues a full LoadTable request, with credential vending and the complete snapshot log
+query
+SELECT count(*) FROM my_datalake.table_resolution_${__DATABASE__}.tr_alpha;
+----
+10
+
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP')
+WHERE request.url LIKE '%/namespaces/table_resolution/tables/tr_alpha'
+  AND contains(map_keys(request.headers), 'X-Iceberg-Access-Delegation');
+----
+1
+
+# ---------------------------------------------------------------------------
+# eager: a table is resolved once per transaction, however many listings run
+# ---------------------------------------------------------------------------
+
+# re-attach so that nothing has been resolved yet
+statement ok
+DETACH my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    TABLE_RESOLUTION 'eager'
+);
+
+statement ok
+CALL truncate_sdb_logs();
+
+statement ok
+BEGIN;
+
+statement ok
+SELECT * FROM information_schema.columns WHERE table_catalog = 'my_datalake';
+
+# SHOW ALL TABLES scans every schema twice more (duckdb_tables joined with duckdb_columns)
+statement ok
+SELECT count(*) FROM (SHOW ALL TABLES);
+
+statement ok
+COMMIT;
+
+query
+SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution/tables/tr_%';
+----
+3
+
+# ---------------------------------------------------------------------------
+# cleanup
+# ---------------------------------------------------------------------------
+
+statement ok
+DROP TABLE my_datalake.table_resolution_${__DATABASE__}.tr_alpha;
+
+statement ok
+DROP TABLE my_datalake.table_resolution_${__DATABASE__}.tr_beta;
+
+statement ok
+DROP TABLE my_datalake.table_resolution_${__DATABASE__}.tr_gamma;
+
+statement ok
+DROP SCHEMA my_datalake.table_resolution_${__DATABASE__};
+
+statement ok
+DETACH my_datalake;

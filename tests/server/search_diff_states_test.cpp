@@ -22,7 +22,7 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb/common/vector/flat_vector.hpp>
+#include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/formats/column/column_patch.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_patches.hpp>

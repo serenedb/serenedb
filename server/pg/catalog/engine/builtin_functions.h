@@ -20,10 +20,10 @@
 
 #pragma once
 
-#include <duckdb/catalog/permissions.hpp>
-#include <duckdb/common/constants.hpp>
-#include <duckdb/common/enums/role_capability.hpp>
-#include <duckdb/main/client_context.hpp>
+#include <iresearch/catalog/permissions.hpp>
+#include <iresearch/common/constants.hpp>
+#include <iresearch/common/enums/role_capability.hpp>
+#include <iresearch/main/client_context.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <memory>
 #include <span>
@@ -57,7 +57,7 @@ class BuiltinFunctions {
   duckdb::idx_t Version() const noexcept { return _version; }
   std::span<const BuiltinFunction> All() const noexcept { return _functions; }
   const BuiltinFunction* Find(duckdb::idx_t oid) const {
-    return FindByOid(_functions, oid);
+    return irs::pg::FindByOid(_functions, oid);
   }
   std::span<const uint32_t> Named(std::string_view name) const {
     const auto it = _by_name.find(name);

@@ -1,0 +1,36 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Test timestamp limits
+
+# timestamp micros
+# min date for timestamp micros is 290309-12-22 (BC) 00:00:00
+# read as text: a binary timestamp, which the extended protocol sends, counts from 2000 and reaches back only to about 290278 BC
+query
+select '290309-12-22 (BC) 00:00:00'::timestamp::VARCHAR
+----
+290309-12-22 (BC) 00:00:00
+
+statement error timestamp field value out of range
+select '290309-12-21 (BC) 12:59:59.999999'::timestamp
+
+# as above
+query
+select ('290309-12-22 (BC) 00:00:00'::timestamp + interval (1) day)::VARCHAR
+----
+290309-12-23 (BC) 00:00:00
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) microsecond
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) second
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) day
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) month
+
+statement error Date and time not in timestamp range
+select '290309-12-22 (BC) 00:00:00'::timestamp - interval (1) year

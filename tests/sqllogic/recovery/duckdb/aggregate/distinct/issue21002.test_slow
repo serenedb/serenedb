@@ -1,0 +1,19 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Issue #21002: Out Of Memory Error for "select distinct .. limit"
+
+skipif postgres
+statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
+PRAGMA memory_limit='1GB'
+
+statement ok
+CREATE TABLE abc AS SELECT md5(random()::VARCHAR) AS n FROM range(100000000)
+
+query
+SELECT COUNT(*) FROM (SELECT DISTINCT n FROM abc LIMIT 10)
+----
+10

@@ -1,0 +1,39 @@
+show-column-names false
+
+# description: Test simple round usage
+
+statement ok
+create table test (col1 double);
+
+statement ok
+insert into test values (2.887);
+
+query
+select round(col1, -1) from test;
+----
+0
+
+query
+select round(col1, 0) from test;
+----
+3
+
+query
+select round(col1, 1) from test;
+----
+2.9
+
+query
+select round(col1, 2) from test;
+----
+2.89
+
+query
+select round(col1, 3) from test;
+----
+2.887
+
+query
+select round(col1, 4) from test;
+----
+2.887

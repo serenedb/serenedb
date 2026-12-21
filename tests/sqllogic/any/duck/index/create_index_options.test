@@ -1,0 +1,57 @@
+show-column-names false
+
+statement ok
+CREATE TABlE t1 (foo INT)
+
+onlyif duckdb
+statement error
+CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = 2, is_cool);
+----
+<REGEX>:.*Unknown index type.*
+
+
+# DUCKDB_ERROR: <REGEX>:.*Unknown index type.*
+skipif duckdb
+statement error
+CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = 2, is_cool);
+
+
+statement error
+CREATE INDEX i3 ON t1 USING random_index_method (foo) WITH (my_option = getenv('some_env_variable'), is_cool);
+----
+<REGEX>:.*Create index option must be a constant value.*
+
+
+# other statements sharing the option grammar treat keyword names like any other name
+# serened's tables take options and refuse an unknown one, as PostgreSQL does
+statement error
+ALTER TABLE t1 SET (default = 1);
+----
+<REGEX>:.*(SET \(<options>\) is not supported|unrecognized parameter "default").*
+
+
+# serened's tables take options and refuse an unknown one, as PostgreSQL does
+statement error
+ALTER TABLE t1 RESET (where);
+----
+<REGEX>:.*(RESET \(<options>\) is not supported|unrecognized parameter "where").*
+
+
+statement error
+CREATE SCHEMA s WITH (order = 1);
+----
+<REGEX>:.*WITH clause is not supported for schemas.*
+
+
+# serened's tables take options and refuse an unknown one, as PostgreSQL does
+statement error
+CREATE TABLE t3 (a INT) WITH (default = 1);
+----
+<REGEX>:.*(WITH clause is not supported for tables|unrecognized parameter "default").*
+
+
+# serened's views also take SECURITY_INVOKER, and its message names it
+statement error
+CREATE VIEW v WITH (default) AS SELECT 1;
+----
+<REGEX>:.*(Only DEFER_BINDING is currently supported as option for CREATE VIEW|Only DEFER_BINDING and SECURITY_INVOKER are currently supported as options for CREATE VIEW).*

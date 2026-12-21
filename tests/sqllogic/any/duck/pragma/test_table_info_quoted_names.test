@@ -1,0 +1,133 @@
+show-column-names false
+
+# description: Test quoted identifier handling when parsing qualified names, e.g. in pragma_table_info
+
+statement ok
+CREATE SCHEMA "my.schema"
+
+statement ok
+CREATE TABLE "my.schema"."dotted.name"(i INTEGER)
+
+# a dot inside quotes is part of the name, not a separator
+onlyif duckdb
+query
+SELECT count(*) FROM pragma_table_info('"my.schema"."dotted.name"')
+----
+1
+
+skipif duckdb
+query
+DESCRIBE "my.schema"."dotted.name"
+----
+i	INTEGER	YES	NULL	NULL	NULL
+
+# a doubled quote inside a quoted identifier is a literal quote
+statement ok
+CREATE TABLE "quo""ted"(i INTEGER, j INTEGER)
+
+onlyif duckdb
+query
+SELECT count(*) FROM pragma_table_info('"quo""ted"')
+----
+2
+
+skipif duckdb
+query
+DESCRIBE "quo""ted"
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+# ...and does not silently match a table without the quote in its name
+statement ok
+CREATE TABLE quoted(i INTEGER)
+
+onlyif duckdb
+query
+SELECT count(*) FROM pragma_table_info('"quo""ted"')
+----
+2
+
+skipif duckdb
+query
+DESCRIBE "quo""ted"
+----
+i	INTEGER	YES	NULL	NULL	NULL
+j	INTEGER	YES	NULL	NULL	NULL
+
+# a table whose name is a single quote character
+statement ok
+CREATE TABLE """"(i INTEGER)
+
+onlyif duckdb
+query
+SELECT count(*) FROM pragma_table_info('""""')
+----
+1
+
+skipif duckdb
+query
+DESCRIBE """"
+----
+i	INTEGER	YES	NULL	NULL	NULL
+
+# an unterminated quote is a parser error
+onlyif duckdb
+statement error Unterminated quote
+SELECT * FROM pragma_table_info('"unterminated')
+
+skipif duckdb
+statement error
+DESCRIBE "unterminated
+----
+db error: ERROR: unterminated quoted identifier
+
+
+# a quote in the middle of a component is a parser error, like in the SQL parser
+onlyif duckdb
+statement error Unexpected quote in the middle
+SELECT * FROM pragma_table_info('abc"xyz"')
+
+skipif duckdb
+statement error
+DESCRIBE abc"xyz"
+----
+db error: ERROR: syntax error at or near ""xyz""
+
+
+# text directly after a closing quote is a parser error, like in the SQL parser
+onlyif duckdb
+statement error Unexpected character after a quoted identifier
+SELECT * FROM pragma_table_info('"abc"xyz')
+
+skipif duckdb
+statement error
+DESCRIBE "abc"xyz
+----
+db error: ERROR: syntax error at or near "xyz"
+
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+# an empty quoted component is a parser error, not an absent schema
+onlyif duckdb
+statement error Zero-length delimited identifier
+SELECT * FROM pragma_table_info('""."t"')
+
+skipif duckdb
+statement error
+DESCRIBE ""."t"
+----
+db error: ERROR: zero-length delimited identifier
+
+
+onlyif duckdb
+statement error Zero-length delimited identifier
+SELECT * FROM pragma_table_info('""')
+
+skipif duckdb
+statement error
+DESCRIBE ""
+----
+db error: ERROR: zero-length delimited identifier

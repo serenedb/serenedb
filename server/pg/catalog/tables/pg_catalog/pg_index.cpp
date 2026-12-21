@@ -21,9 +21,10 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
-#include <duckdb/catalog/catalog_entry/index_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/parser/constraints/unique_constraint.hpp>
+#include <iresearch/catalog/catalog_entry/index_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/parser/constraints/unique_constraint.hpp>
+#include <iresearch/pg/types/mapping.hpp>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -34,7 +35,7 @@
 #include "pg/catalog/tables/tables.h"
 #include "pg/catalog/utils/columns.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/mapping.h"
+#include "pg/catalog/utils/types.h"
 
 namespace sdb::pg {
 namespace {
@@ -159,15 +160,15 @@ class PgIndex final : public SystemTableScan<kPgIndexSql> {
       for (size_t i = 0; i < attnums.size(); ++i) {
         if (attnums[i] == 0) {
           absl::StrAppend(&texts, texts.empty() ? "" : ", ",
-                          ExpressionText(*expressions[i]));
+                          ExpressionText(row.relation, *expressions[i]));
         }
       }
       return texts;
     }),
     Col<"indpred">([](const auto& row) {
-      return row.index.where_clause
-               ? std::optional{ExpressionText(*row.index.where_clause)}
-               : std::nullopt;
+      return row.index.where_clause ? std::optional{ExpressionText(
+                                        row.relation, *row.index.where_clause)}
+                                    : std::nullopt;
     }));
 
   void Row(const duckdb::TableCatalogEntry& table) {

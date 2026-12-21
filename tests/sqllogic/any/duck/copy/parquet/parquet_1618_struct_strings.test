@@ -1,0 +1,23 @@
+show-column-names false
+
+control substitution on
+
+# description: Unclear what went wrong here in the past, but its fixed, and let's make sure it never happens again
+
+query rowsort
+SELECT "inner"['str_field'] FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1618_struct_strings.parquet')
+----
+NULL
+hello
+
+query rowsort
+SELECT "inner"['f64_field'] FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1618_struct_strings.parquet')
+----
+1.23
+NULL
+
+query rowsort
+SELECT "inner" FROM parquet_scan('${TEST_RESOURCES}/duckdb/data/parquet-testing/bug1618_struct_strings.parquet')
+----
+(,1.23)
+(hello,)

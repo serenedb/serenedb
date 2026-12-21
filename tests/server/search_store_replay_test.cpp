@@ -22,12 +22,13 @@
 
 #include <array>
 #include <cstdint>
-#include <duckdb.hpp>
-#include <duckdb/catalog/catalog.hpp>
-#include <duckdb/common/allocator.hpp>
-#include <duckdb/common/types/data_chunk.hpp>
+#include <iresearch/catalog/catalog.hpp>
+#include <iresearch/common/allocator.hpp>
+#include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/file_names.hpp>
+#include <iresearch/main/connection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <memory>
 #include <span>
 #include <vector>
@@ -42,27 +43,24 @@ irs::DocumentMask Mask(std::span<const irs::doc_id_t> docs) {
   return std::move(builder).Finish();
 }
 
-duckdb::unique_ptr<duckdb::DataChunk> Rows(duckdb::idx_t count) {
-  auto chunk = duckdb::make_uniq<duckdb::DataChunk>();
+std::unique_ptr<duckdb::DataChunk> Rows(duckdb::idx_t count) {
+  auto chunk = std::make_unique<duckdb::DataChunk>();
   chunk->Initialize(duckdb::Allocator::DefaultAllocator(),
                     {duckdb::LogicalType::BIGINT}, count);
   for (duckdb::idx_t row = 0; row != count; ++row) {
-    chunk->SetValue(0, row, duckdb::Value::BIGINT(static_cast<int64_t>(row)));
+    chunk->data[0].SetValue(row,
+                            duckdb::Value::BIGINT(static_cast<int64_t>(row)));
   }
-  chunk->SetCardinality(count);
+  chunk->SetCardinalityUnsafe(count);
   return chunk;
 }
 
-sdb::search::LoggedSegment Segment(uint64_t id, irs::doc_id_t rows) {
-  return {
-    .files = {.columns = id, .index = id, .kinds = irs::kColumnFiles},
-    .rows = rows,
-  };
+sdb::search::LoggedSegment Segment(uint64_t id, uint32_t rows) {
+  return {.entry = {.files = {.id = id}, .rows = rows}};
 }
 
 struct Replays {
-  duckdb::DuckDB db{nullptr};
-  duckdb::Connection connection{db};
+  duckdb::Connection connection{irs::Runtime::Get().Db()};
   duckdb::Catalog& catalog =
     duckdb::Catalog::GetSystemCatalog(*connection.context);
   std::shared_ptr<const std::vector<sdb::connector::ColumnId>> columns =
@@ -107,7 +105,7 @@ TEST(SearchStoreReplay, AForkSharesTheRowsItHolds) {
   auto& source = replays.source;
   source.Append(replays.catalog, 0, replays.columns, Rows(4));
   auto fork = replays.Fork();
-  constexpr std::array<irs::doc_id_t, 1> kFirst{irs::doc_limits::min()};
+  constexpr std::array<irs::doc_id_t, 1> kFirst{0};
   source.DeleteMemory(0, Mask(kFirst));
   ASSERT_EQ(source.MemoryEnd(), fork.MemoryEnd());
 
@@ -154,7 +152,7 @@ TEST(SearchStoreReplay, ACutAtTheSharedEndKeepsTheRowsBothSidesShare) {
   source.Append(replays.catalog, 4, replays.columns, Rows(4));
   auto fork = replays.Fork();
   source.Append(replays.catalog, 8, replays.columns, Rows(4));
-  constexpr std::array<irs::doc_id_t, 4> kFirstChunk{1, 2, 3, 4};
+  constexpr std::array<irs::doc_id_t, 4> kFirstChunk{0, 1, 2, 3};
   source.DeleteMemory(0, Mask(kFirstChunk));
 
   const auto* end = fork.SharedEnd();

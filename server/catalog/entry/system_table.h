@@ -20,9 +20,9 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <duckdb/catalog/catalog_entry/view_catalog_entry.hpp>
-#include <duckdb/storage/table_storage_info.hpp>
+#include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
+#include <iresearch/catalog/catalog_entry/view_catalog_entry.hpp>
+#include <iresearch/storage/table_storage_info.hpp>
 
 #include "pg/catalog/engine/registry.h"
 
@@ -42,14 +42,14 @@ class SystemTableEntry final : public duckdb::TableCatalogEntry {
 
   const duckdb::ColumnList& GetColumns() const final;
 
-  duckdb::unique_ptr<duckdb::BaseStatistics> GetStatistics(
+  std::unique_ptr<duckdb::BaseStatistics> GetStatistics(
     duckdb::ClientContext&, duckdb::column_t) final {
     return nullptr;
   }
 
   duckdb::TableFunction GetScanFunction(
     duckdb::ClientContext& context,
-    duckdb::unique_ptr<duckdb::FunctionData>& bind_data) final;
+    std::unique_ptr<duckdb::FunctionData>& bind_data) final;
 
   duckdb::TableStorageInfo GetStorageInfo(duckdb::ClientContext&) final {
     return {};
@@ -70,13 +70,12 @@ class SystemViewEntry final : public duckdb::ViewCatalogEntry {
   SystemViewEntry(duckdb::Catalog& catalog, duckdb::SchemaCatalogEntry& schema,
                   duckdb::CreateViewInfo& info, const pg::StaticView& view);
 
-  duckdb::shared_ptr<duckdb::ViewColumnInfo> GetColumnInfo() const final;
+  std::shared_ptr<duckdb::ViewColumnInfo> GetColumnInfo() const final;
 
-  void BindView(duckdb::ClientContext& context,
-                duckdb::BindViewAction action) final;
+  void BindView(duckdb::ClientContext& context) final;
 
-  void UpdateBinding(const duckdb::vector<duckdb::LogicalType>& types,
-                     const duckdb::vector<duckdb::Identifier>& names) final;
+  void UpdateBinding(const std::vector<duckdb::LogicalType>& types,
+                     const std::vector<duckdb::Identifier>& names) final;
 
  private:
   const pg::StaticView& _view;

@@ -18,7 +18,7 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <duckdb/main/attached_database.hpp>
+#include <iresearch/main/attached_database.hpp>
 
 #include "catalog/entry/subscription.h"
 #include "pg/catalog/tables/tables.h"

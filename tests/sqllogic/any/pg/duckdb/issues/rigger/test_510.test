@@ -1,0 +1,32 @@
+# description: Issue 510
+
+# SIMILAR TO results in an incorrect result
+statement ok
+CREATE TABLE t0(c0 INT);
+
+statement ok
+INSERT INTO t0(c0) VALUES (-10);
+
+query
+SELECT '-10' SIMILAR TO '0';
+----
+?column?
+f
+
+query
+SELECT cast(t0.c0 as varchar) SIMILAR TO cast(0 as varchar) FROM t0;
+----
+?column?
+f
+
+query
+SELECT t0.c0::VARCHAR NOT SIMILAR TO 0::VARCHAR FROM t0;
+----
+?column?
+t
+
+query
+SELECT * FROM t0 WHERE t0.c0::VARCHAR NOT SIMILAR TO 0::VARCHAR;
+----
+c0
+-10

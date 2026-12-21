@@ -1,0 +1,31 @@
+show-column-names false
+
+# description: Verify scalar and aggregate function NULL handling
+
+query rowsort
+SELECT abs(i)
+FROM (VALUES (1), (NULL), (-2)) t(i)
+----
+1
+2
+NULL
+
+query rowsort
+SELECT abs(a + b), greatest(a, b)
+FROM (VALUES (1, 2), (NULL, 3), (4, NULL)) t(a, b)
+----
+3	2
+NULL	3
+NULL	4
+
+query
+SELECT count(*), sum(i), min(i)
+FROM range(0) t(i)
+----
+0	NULL	NULL
+
+query
+SELECT count(DISTINCT i), sum(DISTINCT i)
+FROM (VALUES (1), (1), (2), (NULL)) t(i)
+----
+2	3

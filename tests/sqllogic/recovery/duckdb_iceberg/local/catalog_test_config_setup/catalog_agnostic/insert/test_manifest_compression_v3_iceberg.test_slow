@@ -1,0 +1,59 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: write.manifest.compression-codec on a format-version 3 table (split out; not every catalog supports v3)
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.compress_v3;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.compress_v3 (id INTEGER, data VARCHAR) WITH ('format-version' = 3, 'write.manifest.compression-codec' = 'deflate');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.compress_v3 select i, 'v' from range(300) t(i);
+
+query
+select count(*) from my_datalake.default_${__DATABASE__}.compress_v3;
+----
+300
+
+# Start transaction to keep necessary credentials in scope
+statement ok
+begin
+
+# The v3 manifest is deflate-compressed: its Avro header records avro.codec -> deflate.
+statement ok
+SET VARIABLE manifest_v3 = (
+	SELECT manifest_path FROM iceberg_metadata('my_datalake.default_${__DATABASE__}.compress_v3')
+	ORDER BY manifest_sequence_number DESC LIMIT 1
+);
+
+query
+SELECT position('deflate' IN (content[1:60]::VARCHAR)) > 0 FROM read_blob(getvariable('manifest_v3'));
+----
+t
+
+# And read_avro can decompress and read the v3 manifest back.
+query
+SELECT count(*) > 0 FROM read_avro(getvariable('manifest_v3'));
+----
+t
+
+statement ok
+drop table my_datalake.default_${__DATABASE__}.compress_v3;
+
+statement ok
+commit

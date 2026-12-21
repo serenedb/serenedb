@@ -20,12 +20,12 @@
 
 #pragma once
 
-#include <duckdb/catalog/catalog_entry.hpp>
-#include <duckdb/catalog/role_graph.hpp>
-#include <duckdb/common/case_insensitive_map.hpp>
-#include <duckdb/common/enums/on_create_conflict.hpp>
-#include <duckdb/parser/parsed_data/create_foreign_server_info.hpp>
-#include <duckdb/storage/storage_extension.hpp>
+#include <iresearch/catalog/catalog_entry.hpp>
+#include <iresearch/catalog/role_graph.hpp>
+#include <iresearch/common/case_insensitive_map.hpp>
+#include <iresearch/common/enums/on_create_conflict.hpp>
+#include <iresearch/parser/parsed_data/create_foreign_server_info.hpp>
+#include <iresearch/storage/storage_extension.hpp>
 #include <string>
 
 namespace sdb::catalog {
@@ -51,9 +51,9 @@ class ForeignServerCatalogEntry final : public duckdb::InCatalogEntry {
                    duckdb::idx_t previous_owner) const;
   void OnDrop() final;
 
-  duckdb::unique_ptr<duckdb::CatalogEntry> Copy(
+  std::unique_ptr<duckdb::CatalogEntry> Copy(
     duckdb::ClientContext& context) const final;
-  duckdb::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
+  std::unique_ptr<duckdb::CreateInfo> GetInfo() const final;
   std::string ToSQL() const final { return GetInfo()->ToString(); }
 
  private:

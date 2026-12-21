@@ -1,0 +1,122 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: rewrite_data_files preserves primitive test_all_types columns
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_all_types;
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.rewrite_all_types as select
+    row_number() over () as row_id,
+    bool,
+    int,
+    bigint,
+    date,
+    time,
+    timestamp,
+    timestamp_tz,
+    float,
+    double,
+    dec_4_1,
+    dec_9_4,
+    dec_18_6,
+    dec38_10,
+    uuid,
+    varchar,
+    blob
+from test_all_types();
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_all_types
+select
+    1000 + row_number() over () as row_id,
+    bool,
+    int,
+    bigint,
+    date,
+    time,
+    timestamp,
+    timestamp_tz,
+    float,
+    double,
+    dec_4_1,
+    dec_9_4,
+    dec_18_6,
+    dec38_10,
+    uuid,
+    varchar,
+    blob
+from test_all_types();
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.rewrite_all_types
+select
+    2000 + row_number() over () as row_id,
+    bool,
+    int,
+    bigint,
+    date,
+    time,
+    timestamp,
+    timestamp_tz,
+    float,
+    double,
+    dec_4_1,
+    dec_9_4,
+    dec_18_6,
+    dec38_10,
+    uuid,
+    varchar,
+    blob
+from test_all_types();
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_all_types')
+where content = 'DATA' and status <> 'DELETED';
+----
+3
+
+query nosort all_types_before
+select * from my_datalake.default_${__DATABASE__}.rewrite_all_types order by row_id;
+----
+
+query
+call iceberg_rewrite_data_files(
+    'my_datalake.default_${__DATABASE__}.rewrite_all_types',
+    min_input_files => 3
+);
+----
+3	1	<REGEX>:[1-9][0-9]*
+
+query nosort all_types_before
+select * from my_datalake.default_${__DATABASE__}.rewrite_all_types order by row_id;
+----
+
+query
+select count(*) = 3 * (select count(*) from test_all_types())
+from my_datalake.default_${__DATABASE__}.rewrite_all_types;
+----
+t
+
+query
+select count(*)
+from iceberg_metadata('my_datalake.default_${__DATABASE__}.rewrite_all_types')
+where content = 'DATA' and status <> 'DELETED';
+----
+1
+
+statement ok
+drop table if exists my_datalake.default_${__DATABASE__}.rewrite_all_types;

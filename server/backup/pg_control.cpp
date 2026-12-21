@@ -29,8 +29,8 @@
 #include <array>
 #include <cstddef>
 #include <cstring>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/query_context.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/query_context.hpp>
 #include <iresearch/store/storage.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
@@ -136,9 +136,10 @@ std::optional<ControlState> ReadPgControl(const std::string& directory) {
 void WritePgControl(const std::string& directory, const ControlState& state) {
   auto& fs = catalog::StorageFileSystem();
   const auto path = fs.JoinPath(directory, kPgControlFile);
-  fs.CreateDirectoryExtended(
-    fs.JoinPath(path, ".."),
-    {.mode = duckdb::CreateDirectoryMode::RECURSIVE, .sync = true});
+  fs.CreateDirectoryExtended(fs.JoinPath(path, ".."),
+                             {.mode = duckdb::CreateDirectoryMode::RECURSIVE,
+                              .sync = true,
+                              .owner_only = true});
   std::string buffer(kPgControlFileSize, '\0');
   const auto data = MakeControl(state);
   std::memcpy(buffer.data(), &data, sizeof(data));

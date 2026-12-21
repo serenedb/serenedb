@@ -1,0 +1,43 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+statement ok
+set enable_logging=true
+
+statement ok
+set logging_level='debug'
+
+statement ok
+CREATE SCHEMA IF NOT EXISTS my_datalake.default_${__DATABASE__};
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.tbl_types;
+
+# Test BOOLEAN default
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.tbl_types(
+	id int,
+	boolean_col BOOLEAN DEFAULT true
+) WITH ('format-version'='3');
+
+statement ok
+INSERT INTO my_datalake.default_${__DATABASE__}.tbl_types VALUES(1, DEFAULT);
+
+query
+SELECT * FROM my_datalake.default_${__DATABASE__}.tbl_types;
+----
+1	t
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.tbl_types;

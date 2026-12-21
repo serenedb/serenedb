@@ -1,10 +1,6 @@
 control substitution on
 
 statement ok
-DROP SERVER IF EXISTS efw_srv;
-
-
-statement ok
 DROP ROLE IF EXISTS efw_alice;
 
 
@@ -14,10 +10,6 @@ DROP ROLE IF EXISTS efw_bob;
 
 statement ok
 DROP ROLE IF EXISTS efw_carol;
-
-
-statement ok
-DROP ROLE IF EXISTS efw_dave;
 
 
 statement ok
@@ -60,7 +52,6 @@ SELECT fdwname, fdwacl FROM pg_foreign_data_wrapper ORDER BY fdwname;
 ----
 fdwname	fdwacl
 clickhouse_fdw	NULL
-duckdb_fdw	NULL
 iceberg_fdw	NULL
 postgres_fdw	NULL
 serenedb_fdw	NULL
@@ -181,89 +172,14 @@ clickhouse_fdw	{postgres=U/postgres}
 postgres_fdw	{postgres=U/postgres}
 
 
-statement ok
-CREATE SERVER efw_srv FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path '${__TEST_DIR__}/efw_srv.db');
-
-
-query
-SELECT s.srvowner::regrole::text AS owner, w.fdwname
-FROM pg_foreign_server s JOIN pg_foreign_data_wrapper w ON w.oid = s.srvfdw
-WHERE s.srvname = 'efw_srv';
-----
-owner	fdwname
-postgres	duckdb_fdw
-
-
-statement error
-ALTER SERVER efw_srv OWNER TO efw_alice;
-----
-db error: ERROR: permission denied for foreign-data wrapper duckdb_fdw
-DETAIL: Only roles with the SUPERUSER attribute may own a duckdb_fdw server.
-
-
 statement error
 ALTER SERVER efw_nosuch OWNER TO efw_carol;
 ----
 db error: ERROR: server "efw_nosuch" does not exist
 
 
-connection c_carol user=efw_carol password=efw_pw
-statement error
-ALTER SERVER efw_srv OWNER TO efw_carol;
-----
-db error: ERROR: server "efw_srv" does not exist<slt:ignore>
-
-
-statement ok
-CREATE ROLE efw_dave SUPERUSER;
-
-
-statement ok
-ALTER SERVER efw_srv OWNER TO efw_dave;
-
-
-statement error
-ALTER ROLE efw_dave NOSUPERUSER;
-----
-db error: ERROR: permission denied for foreign-data wrapper duckdb_fdw
-DETAIL: Only roles with the SUPERUSER attribute may own a duckdb_fdw server.
-
-
-query
-SELECT s.srvowner::regrole::text AS owner, r.rolsuper
-FROM pg_foreign_server s JOIN pg_roles r ON r.oid = s.srvowner
-WHERE s.srvname = 'efw_srv';
-----
-owner	rolsuper
-efw_dave	t
-
-
-statement ok
-DROP SERVER efw_srv;
-
-
-statement ok
-ALTER ROLE efw_dave NOSUPERUSER;
-
-
-statement ok
-DROP ROLE efw_dave;
-
-
-statement ok
-GRANT USAGE ON FOREIGN DATA WRAPPER duckdb_fdw TO efw_bob;
-
-
 statement ok
 GRANT USAGE ON FOREIGN DATA WRAPPER postgres_fdw TO efw_bob;
-
-
-connection c_bob user=efw_bob password=efw_pw
-statement error
-CREATE SERVER efw_bob_srv FOREIGN DATA WRAPPER duckdb_fdw OPTIONS (path '${__TEST_DIR__}/efw_bob.db');
-----
-db error: ERROR: permission denied for foreign-data wrapper duckdb_fdw
-DETAIL: Only roles with the SUPERUSER attribute may own a duckdb_fdw server.
 
 
 connection c_bob user=efw_bob password=efw_pw
@@ -295,10 +211,6 @@ SELECT count(*) AS servers FROM pg_foreign_server WHERE srvname = 'efw_bob_srv';
 ----
 servers
 0
-
-
-statement ok
-REVOKE USAGE ON FOREIGN DATA WRAPPER duckdb_fdw FROM efw_bob;
 
 
 statement ok

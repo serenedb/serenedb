@@ -23,13 +23,14 @@
 #include <absl/strings/match.h>
 
 #include <cstdint>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
 
 #include "network/http/header.h"
-#include "server/utils/message_sequence_view.h"
+#include "server/utils/message_buffer.h"
 
 namespace sdb::network {
 
@@ -43,18 +44,33 @@ enum class HttpMethod : uint8_t {
   Other,
 };
 
+struct HttpParam {
+  std::string_view name;
+  std::string_view value;
+};
+
+inline std::string_view FindParam(std::span<const HttpParam> params,
+                                  std::string_view name) {
+  for (const auto& param : params) {
+    if (param.name == name) {
+      return param.value;
+    }
+  }
+  return "";
+}
+
 struct HttpRequest {
   struct Field {
     HttpHeader name = HttpHeader::Unknown;
-    std::string raw;
-    std::string value;
+    std::string_view raw;
+    std::string_view value;
   };
 
   HttpMethod method = HttpMethod::Other;
-  std::string target;
-  std::vector<Field> headers;
-  std::vector<std::pair<std::string, std::string>> params;
-  std::vector<std::pair<std::string, std::string>> query;
+  std::string_view target;
+  std::span<const Field> headers;
+  std::span<const HttpParam> params;
+  std::span<const HttpParam> query;
   message::SequenceView body;
   bool keep_alive = true;
 
@@ -64,7 +80,7 @@ struct HttpRequest {
         return field.value;
       }
     }
-    return {};
+    return "";
   }
 
   std::string_view Header(std::string_view name) const {
@@ -78,27 +94,17 @@ struct HttpRequest {
         return field.value;
       }
     }
-    return {};
+    return "";
   }
 
   std::string_view Param(std::string_view name) const {
-    for (const auto& [key, value] : params) {
-      if (key == name) {
-        return value;
-      }
-    }
-    return {};
+    return FindParam(params, name);
   }
 
-  // Query-string parameters (percent-decoded). Returns the first match, like
-  // Param; repeated keys keep wire order.
+  // Query-string parameters (percent-decoded). Returns the first match;
+  // repeated keys keep wire order.
   std::string_view Query(std::string_view name) const {
-    for (const auto& [key, value] : query) {
-      if (key == name) {
-        return value;
-      }
-    }
-    return {};
+    return FindParam(query, name);
   }
 };
 

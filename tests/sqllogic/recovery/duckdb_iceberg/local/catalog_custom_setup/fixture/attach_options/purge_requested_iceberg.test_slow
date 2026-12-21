@@ -1,0 +1,73 @@
+mode skip https://github.com/serenedb/serenedb/issues/3056
+
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+# description: test purge requested attach option
+
+# Do not ignore 'HTTP' error messages!
+statement ok
+CREATE SECRET (
+    TYPE S3,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL 0
+);
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    purge_requested True
+);
+
+statement ok
+call enable_logging('http');
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_purge_table as select range a from range(100);
+
+statement ok
+CALL truncate_sdb_logs()
+
+# purgeRequested = true from attach option.
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_purge_table;
+
+query
+SELECT request.url FROM sdb_logs_parsed('HTTP') where request.type = 'DELETE';
+----
+http://127.0.0.1:8181/v1/namespaces/default/tables/test_purge_table?purgeRequested=true
+
+statement ok
+DETACH my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (
+    TYPE ICEBERG,
+    CLIENT_ID 'admin',
+    CLIENT_SECRET 'password',
+    URI '${ICEBERG_REST_URL}',
+    purge_requested false
+);
+
+statement ok
+create table my_datalake.default_${__DATABASE__}.test_purge_table as select range a from range(100);
+
+statement ok
+CALL truncate_sdb_logs()
+
+# purgeRequested = false from attach option.
+statement ok
+drop table my_datalake.default_${__DATABASE__}.test_purge_table;
+
+query
+SELECT request.url FROM sdb_logs_parsed('HTTP') where request.type = 'DELETE';
+----
+http://127.0.0.1:8181/v1/namespaces/default/tables/test_purge_table?purgeRequested=false

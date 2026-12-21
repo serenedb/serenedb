@@ -1,0 +1,85 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# Reset this small fixture for each test.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.test_null_filtering;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.test_null_filtering (a int, b VARCHAR(20)) WITH ('format-version' = '2');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_filtering values
+	(0, 'hello'),
+	(1, 'world'),
+	(null, 'duck'),
+	(3, null);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_filtering values
+	(5, 'wonderful'),
+	(6, 'ducks');
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_filtering values
+	(null, null);
+
+statement ok
+insert into my_datalake.default_${__DATABASE__}.test_null_filtering values
+    (10, 'no nulls');
+
+statement ok
+SET default_transaction_invalidation_policy='SYNTACTIC_ERRORS_DO_NOT_INVALIDATE';
+
+statement ok
+set enable_logging=true
+
+statement ok
+SET TimeZone = 'UTC';
+
+statement ok
+set logging_level='debug'
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_null_filtering where a is null order by all NULLS FIRST;
+----
+NULL	NULL
+NULL	duck
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_null_filtering where a is not null order by all;
+----
+0	hello
+1	world
+3	NULL
+5	wonderful
+6	ducks
+10	no nulls
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_null_filtering where a is distinct from null order by a;
+----
+0	hello
+1	world
+3	NULL
+5	wonderful
+6	ducks
+10	no nulls
+
+query
+select * from my_datalake.default_${__DATABASE__}.test_null_filtering where a is not distinct from null order by all NULLS FIRST;
+----
+NULL	NULL
+NULL	duck

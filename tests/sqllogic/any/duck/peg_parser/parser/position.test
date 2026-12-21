@@ -1,0 +1,15 @@
+show-column-names false
+
+# description: Test POSITION syntax in peg parser
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$SELECT POSITION('a' || 'b' IN 'xab')$TEST_PEG_PARSER$);
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$SELECT POSITION('a' IN 'x' || 'ab')$TEST_PEG_PARSER$);
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$SELECT POSITION(lower('A') IN 'xab')$TEST_PEG_PARSER$);
+
+statement ok
+CALL check_peg_parser($TEST_PEG_PARSER$SELECT POSITION(lower('A') || 'b' IN 'xab')$TEST_PEG_PARSER$);

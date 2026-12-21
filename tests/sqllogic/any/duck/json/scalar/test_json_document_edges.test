@@ -1,0 +1,96 @@
+show-column-names false
+
+# description: JSON documents: byte order marks, numbers past the double range and very deep nesting
+
+query
+SELECT json_valid(chr(65279) || '{}'), json_valid(' {}');
+----
+f	t
+
+statement error
+SELECT (chr(65279) || '{}')::JSON;
+----
+<REGEX>:.*byte order mark.*
+
+
+query
+SELECT json_extract('{"a": 1e400}', '$.a')::DOUBLE, json_extract('{"a": -1e400}', '$.a')::DOUBLE;
+----
+Infinity	-Infinity
+
+query
+SELECT json_type('[1e400]', '$[0]');
+----
+DOUBLE
+
+query
+SELECT json(' [' || repeat('[ ', 100000) || repeat(' ]', 100000) || '] ') = '[' || repeat('[', 100000) || repeat(']', 100000) || ']';
+----
+t
+
+query
+SELECT json_valid(repeat('{"a":', 200000) || '[]' || repeat('}', 200000));
+----
+t
+
+query
+SELECT json_array_length(repeat('[', 200000) || repeat(']', 200000));
+----
+1
+
+query
+SELECT length(json_array((repeat('[', 200000) || repeat(']', 200000))::JSON));
+----
+400002
+
+query
+SELECT length(json_object('k', (repeat('{"a":', 200000) || '1' || repeat('}', 200000))::JSON));
+----
+1200007
+
+onlyif duckdb
+statement error
+SELECT '{"a": tru}'::JSON;
+----
+Conversion Error: Malformed JSON at byte 6 of input: invalid literal.  Input: "{"a": tru}"
+
+LINE 1: SELECT '{"a": tru}'::JSON;
+                           ^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 6 of input: invalid literal.  Input: "{"a": tru}"\n\nLINE 1: SELECT '{"a": tru}'::JSON;\n                           ^^^^^^
+skipif duckdb
+statement error
+SELECT '{"a": tru}'::JSON;
+
+
+onlyif duckdb
+statement error
+SELECT '[fals]'::JSON;
+----
+Conversion Error: Malformed JSON at byte 1 of input: invalid literal.  Input: "[fals]"
+
+LINE 1: SELECT '[fals]'::JSON;
+                       ^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 1 of input: invalid literal.  Input: "[fals]"\n\nLINE 1: SELECT '[fals]'::JSON;\n                       ^^^^^^
+skipif duckdb
+statement error
+SELECT '[fals]'::JSON;
+
+
+onlyif duckdb
+statement error
+SELECT '{"a": [1, nul]}'::JSON;
+----
+Conversion Error: Malformed JSON at byte 10 of input: invalid literal.  Input: "{"a": [1, nul]}"
+
+LINE 1: SELECT '{"a": [1, nul]}'::JSON;
+                                ^^^^^^
+
+
+# DUCKDB_ERROR: Conversion Error: Malformed JSON at byte 10 of input: invalid literal.  Input: "{"a": [1, nul]}"\n\nLINE 1: SELECT '{"a": [1, nul]}'::JSON;\n                                ^^^^^^
+skipif duckdb
+statement error
+SELECT '{"a": [1, nul]}'::JSON;

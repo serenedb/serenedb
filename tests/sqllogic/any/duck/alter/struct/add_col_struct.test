@@ -1,0 +1,73 @@
+show-column-names false
+
+# description: Test ALTER TABLE ADD COLUMN: add column to a struct
+
+statement ok
+CREATE TABLE test(s STRUCT(i INTEGER, j INTEGER))
+
+statement ok
+INSERT INTO test VALUES (ROW(1, 1)), (ROW(2, 2))
+
+# add a column to a struct
+statement ok
+ALTER TABLE test ADD COLUMN s.k INTEGER
+
+query rowsort
+SELECT * FROM test
+----
+(1,1,)
+(2,2,)
+
+# defaults
+statement ok
+ALTER TABLE test ADD COLUMN s.l INTEGER DEFAULT 42
+
+query rowsort
+SELECT * FROM test
+----
+(1,1,,42)
+(2,2,,42)
+
+# this is transactional
+statement ok
+BEGIN
+
+statement ok
+ALTER TABLE test ADD COLUMN s.m INTEGER DEFAULT 42
+
+query rowsort
+SELECT * FROM test
+----
+(1,1,,42,42)
+(2,2,,42,42)
+
+statement ok
+ROLLBACK
+
+query rowsort
+SELECT * FROM test
+----
+(1,1,,42)
+(2,2,,42)
+
+# already exists
+statement error field already exists in struct "s"
+ALTER TABLE test ADD COLUMN s.i VARCHAR
+
+# this just gets ignored
+statement ok
+ALTER TABLE test ADD COLUMN IF NOT EXISTS s.i VARCHAR
+
+query rowsort
+SELECT * FROM test
+----
+(1,1,,42)
+(2,2,,42)
+
+# not a struct
+statement error Column "i" is not a nested type, ADD COLUMN can only be used on nested types
+ALTER TABLE test ADD COLUMN s.i.a INTEGER
+
+# nested column does not exist
+statement error does not exist
+ALTER TABLE test ADD COLUMN s.x.a INTEGER

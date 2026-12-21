@@ -26,9 +26,9 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
-#include <duckdb/common/file_system.hpp>
-#include <duckdb/common/open_file_info.hpp>
-#include <duckdb/common/types/timestamp.hpp>
+#include <iresearch/common/file_system.hpp>
+#include <iresearch/common/open_file_info.hpp>
+#include <iresearch/common/types/timestamp.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -105,7 +105,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
     const std::string& directory,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
   void RemoveFiles(
-    const duckdb::vector<std::string>& filenames,
+    const std::vector<std::string>& filenames,
     duckdb::optional_ptr<duckdb::FileOpener> opener = nullptr) final;
   void MoveFile(
     const std::string& source, const std::string& target,
@@ -125,7 +125,7 @@ class SimulatedObjectStore final : public duckdb::FileSystem {
   std::string GetName() const final { return "SimulatedObjectStore"; }
 
  protected:
-  duckdb::unique_ptr<duckdb::FileHandle> OpenFileExtended(
+  std::unique_ptr<duckdb::FileHandle> OpenFileExtended(
     const duckdb::OpenFileInfo& file, duckdb::FileOpenFlags flags,
     duckdb::optional_ptr<duckdb::FileOpener> opener) final;
   bool SupportsOpenFileExtended() const final { return true; }

@@ -26,9 +26,9 @@
 #include <absl/strings/str_split.h>
 
 #include <algorithm>
-#include <duckdb/common/named_parameter_map.hpp>
-#include <duckdb/common/types/value.hpp>
 #include <functional>
+#include <iresearch/common/named_parameter_map.hpp>
+#include <iresearch/common/types/value.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/node_hash_map.hpp>
@@ -186,7 +186,7 @@ class OptionsParser {
           .GetValue<std::string>();
       } else if constexpr (std::is_same_v<T, bool>) {
         if (v.type().id() == duckdb::LogicalTypeId::VARCHAR) {
-          auto s = duckdb::StringUtil::Lower(v.GetValue<std::string>());
+          auto s = absl::AsciiStrToLower(v.GetValue<std::string>());
           if (s == "true" || s == "t" || s == "on" || s == "1") {
             return true;
           }

@@ -1,0 +1,17 @@
+show-column-names false
+
+control substitution on
+
+# description: Read V1 metadata using deprecated schema, partition-spec, and snapshot.manifests fields
+
+# There is no manifest list path when the snapshot embeds manifests directly.
+query
+select manifest_list is null
+from iceberg_snapshots('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1')
+----
+t
+
+# When only some fields of a spec have a field-id, the missing ones can't be assigned by position
+statement error Cannot parse partition spec 0 with missing field IDs: 1 missing of 2 fields
+select *
+from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_deprecated/default/legacy_v1/metadata/some-partition-field-ids.metadata.json')

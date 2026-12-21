@@ -1,0 +1,10 @@
+show-column-names false
+
+# description: Hashing constants should yield a constant vector (duckdb-fuzzer #290)
+
+statement ok
+create table all_types as select * exclude(small_enum, medium_enum, large_enum) from test_all_types();
+
+# the query calls list_value without a schema: serened's functions are in pg_catalog, as PostgreSQL's are, and DuckDB's in main
+statement ok
+SELECT hash(list_value(list_value(), list_value(42, 999, NULL, NULL, -42), NULL, list_value(), list_value(42, 999, NULL, NULL, -42))) FROM all_types;

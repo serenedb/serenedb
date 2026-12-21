@@ -1,0 +1,140 @@
+statement ok
+CREATE TABLE try_rows AS SELECT i AS v, i % 3 AS w FROM generate_series(0, 999) r(i);
+
+
+# TRY turns the errors of its own expression into NULL, not those of a column a subquery computes
+statement error
+SELECT w, sum(TRY(a + 1)) FROM (SELECT try_rows.w, ('x' || try_rows.v)::INTEGER AS a FROM try_rows JOIN try_rows AS o ON try_rows.v = o.v) s GROUP BY w;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT w, sum(b) FROM (SELECT w, TRY(a + 1) AS b FROM (SELECT try_rows.w, ('x' || try_rows.v)::INTEGER AS a FROM try_rows JOIN try_rows AS o ON try_rows.v = o.v) s) t GROUP BY w;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT TRY(a + 1), v FROM (SELECT ('x' || v)::INTEGER AS a, v FROM try_rows) s WHERE v > 5;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT TRY(invoke(lambda x: x + 1, a)) FROM (SELECT ('x' || v)::INTEGER AS a, v FROM try_rows) s WHERE v > 5;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT invoke(lambda x: TRY(x + 1), a) FROM (SELECT ('x' || v)::INTEGER AS a, v FROM try_rows) s WHERE v > 5;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT count(*) FROM (SELECT ('x' || v)::INTEGER AS a FROM try_rows) s WHERE TRY(a) IS NOT NULL;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT count(*) FROM (SELECT ('x' || v)::INTEGER AS g FROM try_rows GROUP BY 1) s WHERE TRY(g) IS NOT NULL;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT count(*) FROM (SELECT ('x' || v)::INTEGER AS g, row_number() OVER (PARTITION BY ('x' || v)::INTEGER) FROM try_rows) s WHERE TRY(g) IS NOT NULL;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+# nor when a correlated subquery is flattened
+statement error
+SELECT v, (SELECT TRY(s.y) FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s JOIN try_rows AS o ON o.v = s.k) FROM try_rows AS r;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT r.v, l.y FROM try_rows AS r, LATERAL (SELECT TRY(s.y) AS y FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s JOIN try_rows AS o ON o.v = s.k) l;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT v, (SELECT z FROM (SELECT TRY(y) AS z, k FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s) s2 JOIN try_rows AS o ON o.v = s2.k) FROM try_rows AS r;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT v, (SELECT count(*) FROM (SELECT * FROM (SELECT ('x' || r.v)::INTEGER AS y, r.v AS k) s WHERE TRY(y) IS NULL) s2 JOIN try_rows AS o ON o.v = s2.k) FROM try_rows AS r;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+# nor the elements of a list a lambda under TRY transforms
+statement error
+SELECT list_transform([('x' || v)::INTEGER], lambda x: TRY(x)) FROM try_rows;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+statement error
+SELECT count(*) FROM (SELECT list_transform([('x' || v)::INTEGER], lambda x: TRY(x)) AS l FROM try_rows) s WHERE l[1] IS NOT NULL;
+----
+db error: ERROR: Could not convert string 'x<slt:ignore>
+
+
+# TRY still turns the errors of its own expression into NULL
+query
+SELECT w, sum(TRY(('x' || v)::INTEGER + 1)) AS s FROM try_rows GROUP BY w ORDER BY w;
+----
+w	s
+0	NULL
+1	NULL
+2	NULL
+
+
+query
+SELECT count(*) FROM (SELECT v FROM try_rows) s WHERE TRY(('x' || v)::INTEGER) IS NULL;
+----
+count
+1000
+
+
+query
+SELECT v, (SELECT TRY(('x' || s.k)::INTEGER) FROM (SELECT r.v AS k) s JOIN try_rows AS o ON o.v = s.k) AS y FROM try_rows AS r ORDER BY v LIMIT 2;
+----
+v	y
+0	NULL
+1	NULL
+
+
+query
+SELECT list_transform([v], lambda x: TRY(('x' || x)::INTEGER)) AS l FROM try_rows ORDER BY v LIMIT 2;
+----
+l
+{NULL}
+{NULL}
+
+
+# a column that can't fail is still read under TRY
+query
+SELECT w, sum(TRY(a + 1)) AS s FROM (SELECT try_rows.w, try_rows.v AS a FROM try_rows JOIN try_rows AS o ON try_rows.v = o.v) s GROUP BY w ORDER BY w;
+----
+w	s
+0	167167
+1	166500
+2	166833
+
+
+query
+SELECT v, (SELECT TRY(s.y) FROM (SELECT r.v + 1 AS y, r.v AS k) s JOIN try_rows AS o ON o.v = s.k) AS y FROM try_rows AS r ORDER BY v LIMIT 2;
+----
+v	y
+0	1
+1	2

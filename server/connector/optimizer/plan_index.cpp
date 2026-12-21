@@ -20,11 +20,11 @@
 
 #include "connector/optimizer/plan_index.h"
 
-#include <duckdb/planner/expression/bound_columnref_expression.hpp>
-#include <duckdb/planner/operator/logical_cteref.hpp>
-#include <duckdb/planner/operator/logical_empty_result.hpp>
-#include <duckdb/planner/operator/logical_join.hpp>
-#include <duckdb/planner/operator/logical_materialized_cte.hpp>
+#include <iresearch/planner/expression/bound_columnref_expression.hpp>
+#include <iresearch/planner/operator/logical_cteref.hpp>
+#include <iresearch/planner/operator/logical_empty_result.hpp>
+#include <iresearch/planner/operator/logical_join.hpp>
+#include <iresearch/planner/operator/logical_materialized_cte.hpp>
 
 namespace sdb::optimizer {
 namespace {
@@ -272,7 +272,7 @@ duckdb::ColumnBinding PlanIndex::Expose(duckdb::TableIndex anchor,
       return {anchor, duckdb::ProjectionIndex{i}};
     }
   }
-  expressions.push_back(duckdb::make_uniq<duckdb::BoundColumnRefExpression>(
+  expressions.push_back(std::make_unique<duckdb::BoundColumnRefExpression>(
     duckdb::Identifier{name}, type,
     duckdb::ColumnBinding{target, duckdb::ProjectionIndex{get_column}}));
   if (!projection->types.empty()) {

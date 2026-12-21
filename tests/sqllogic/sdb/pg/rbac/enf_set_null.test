@@ -48,11 +48,11 @@ db error: ERROR: sdb_stack_trace_timeout setting cannot be NULL
 
 
 statement ok
-ATTACH ':memory:' AS esn_mem_${__DATABASE__};
+CREATE DATABASE esn_other_${__DATABASE__};
 
 
 statement ok
-USE esn_mem_${__DATABASE__};
+USE esn_other_${__DATABASE__};
 
 
 statement error
@@ -66,7 +66,7 @@ USE ${__DATABASE__};
 
 
 statement ok
-DETACH esn_mem_${__DATABASE__};
+DROP DATABASE esn_other_${__DATABASE__};
 
 
 query

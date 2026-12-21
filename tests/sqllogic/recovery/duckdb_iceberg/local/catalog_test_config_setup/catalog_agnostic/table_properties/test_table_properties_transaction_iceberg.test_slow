@@ -1,0 +1,110 @@
+show-column-names false
+control comparemode duckdb
+
+control substitution on
+
+statement ok
+CREATE SECRET (TYPE S3,KEY_ID '${MINIO_ACCESS_KEY}',SECRET '${MINIO_SECRET_KEY}',ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',URL_STYLE 'path',USE_SSL 0);
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
+statement ok
+Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# description: Test that table property updates are only reflected after a commit.
+
+statement ok
+DROP TABLE IF EXISTS my_datalake.default_${__DATABASE__}.table_properties_in_transaction;
+
+statement ok
+CREATE TABLE my_datalake.default_${__DATABASE__}.table_properties_in_transaction AS (SELECT range AS a FROM range(5));
+
+# --- Abort: property changes must not survive a rollback ---
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.table_properties_in_transaction SET ('my.key' = 'txn-value');
+
+# Within the transaction the new value is visible locally
+query
+SELECT key, value FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties_in_transaction') WHERE key = 'my.key';
+----
+my.key	txn-value
+
+statement ok
+ABORT;
+
+# After abort the property must not exist
+query
+SELECT count(*) FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties_in_transaction') WHERE key = 'my.key';
+----
+0
+
+# --- Commit: property changes must be visible after commit ---
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.table_properties_in_transaction SET ('my.key' = 'committed-value');
+
+# Visible inside the transaction
+query
+SELECT key, value FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties_in_transaction') WHERE key = 'my.key';
+----
+my.key	committed-value
+
+statement ok
+COMMIT;
+
+# Visible after commit
+query
+SELECT key, value FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties_in_transaction') WHERE key = 'my.key';
+----
+my.key	committed-value
+
+# --- Abort: RESET must not survive a rollback ---
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.table_properties_in_transaction RESET ('my.key');
+
+# Removed inside the transaction
+query
+SELECT count(*) FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties_in_transaction') WHERE key = 'my.key';
+----
+0
+
+statement ok
+ABORT;
+
+# After abort the property is still present
+query
+SELECT key, value FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties_in_transaction') WHERE key = 'my.key';
+----
+my.key	committed-value
+
+# --- Commit: RESET is persisted after commit ---
+
+statement ok
+BEGIN;
+
+statement ok
+ALTER TABLE my_datalake.default_${__DATABASE__}.table_properties_in_transaction RESET ('my.key');
+
+statement ok
+COMMIT;
+
+# Property is gone after committed RESET
+query
+SELECT count(*) FROM iceberg_table_properties('my_datalake.default_${__DATABASE__}.table_properties_in_transaction') WHERE key = 'my.key';
+----
+0
+
+statement ok
+DROP TABLE my_datalake.default_${__DATABASE__}.table_properties_in_transaction;

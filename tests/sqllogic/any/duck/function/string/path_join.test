@@ -1,0 +1,140 @@
+show-column-names false
+
+# NOTE: far more complete tests available under test/common/test_file_system.cpp ; these largely test SQL specifics
+
+query
+SELECT path_join('dir//subdir/', './file');
+----
+dir/subdir/file
+
+query
+SELECT path_join('dir/subdir', '../sibling');
+----
+dir/sibling
+
+statement error incompatible paths
+SELECT path_join('dir', '/abs/path');
+
+query
+SELECT path_join('dir///', 'nested///child');
+----
+dir/nested/child
+
+query
+SELECT path_join('dir', 'subdir', 'file.txt');
+----
+dir/subdir/file.txt
+
+query
+SELECT path_join('dir/..', '../..');
+----
+../..
+
+query
+SELECT path_join('/usr/local', '../..');
+----
+/
+
+query
+SELECT path_join('/', 'usr/local');
+----
+/usr/local
+
+query
+SELECT path_join('file:/usr/local', '../bin');
+----
+file:/usr/bin
+
+query
+SELECT path_join('s3://foo', 'bar/baz');
+----
+s3://foo/bar/baz
+
+query
+SELECT path_join('s3://foo', '..');
+----
+s3://foo/
+
+query
+SELECT path_join('s3://foo', '../..');
+----
+s3://foo/
+
+statement error incompatible paths
+SELECT path_join('s3://foo', '/foo');
+
+statement error incompatible paths
+SELECT path_join('/foo', 's3://foo');
+
+statement error incompatible paths
+SELECT path_join('s3://foo', 'az://foo');
+
+statement error incompatible paths
+SELECT path_join('dir', '/abs/path');
+
+# empty and NULL checks
+
+statement error No function matches
+SELECT path_join();
+
+# base relative path normalized to '.'
+query
+SELECT path_join('');
+----
+.
+
+query
+SELECT path_join('', '');
+----
+.
+
+query
+SELECT path_join(NULL);
+----
+NULL
+
+query
+SELECT path_join(NULL, NULL);
+----
+NULL
+
+query
+SELECT path_join(NULL, 'dir');
+----
+NULL
+
+query
+SELECT path_join('dir', NULL);
+----
+NULL
+
+query
+SELECT path_join('base', NULL, 'dir');
+----
+NULL
+
+# Other misc tests
+query
+SELECT path_join('asdfoijasdofijasdofijasüîø✅xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-/QQQQ/', 
+	'IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII');
+----
+asdfoijasdofijasdofijasüîø✅xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyyy-/QQQQ/IIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIIII
+
+query
+SELECT path_join(A, B, C, B, A) FROM (SELECT A:'a', B: 'b', C: 'c');
+----
+a/b/c/b/a
+
+# file:// URI with an authority but no trailing path
+query
+SELECT path_join('file://localhost');
+----
+file://localhost/
+
+query
+SELECT path_join('file://localhost', 'a/b');
+----
+file://localhost/a/b
+
+statement error only supports localhost authority
+SELECT path_join('file://otherhost');

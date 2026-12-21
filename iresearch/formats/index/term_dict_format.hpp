@@ -26,8 +26,8 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <duckdb/common/serializer/read_stream.hpp>
-#include <duckdb/common/serializer/write_stream.hpp>
+#include <iresearch/common/serializer/read_stream.hpp>
+#include <iresearch/common/serializer/write_stream.hpp>
 #include <iterator>
 #include <limits>
 #include <string_view>
@@ -104,14 +104,20 @@ inline constexpr uint32_t kNoBlock = std::numeric_limits<uint32_t>::max();
 
 inline constexpr size_t kMaxRecordBytes = 128;
 
+struct TermRecord {
+  std::array<byte_type, kMaxRecordBytes> bytes{};
+  uint32_t size = 0;
+};
+
 class RecordOutput final : public duckdb::WriteStream {
  public:
-  RecordOutput() noexcept { Clear(); }
+  explicit RecordOutput(TermRecord& record) noexcept {
+    SetWindow(record.bytes.data(), record.bytes.size());
+  }
   RecordOutput(const RecordOutput&) = delete;
   RecordOutput& operator=(const RecordOutput&) = delete;
 
-  bytes_view View() const noexcept { return {_bytes.data(), WindowSize()}; }
-  void Clear() noexcept { SetWindow(_bytes.data(), _bytes.size()); }
+  uint32_t Size() const noexcept { return static_cast<uint32_t>(WindowSize()); }
 
  private:
   void Overflow(duckdb::const_data_ptr_t, duckdb::idx_t) final {
@@ -119,8 +125,6 @@ class RecordOutput final : public duckdb::WriteStream {
                     ERR_MSG("term dictionary: posting record exceeds ",
                             kMaxRecordBytes, " bytes"));
   }
-
-  std::array<byte_type, kMaxRecordBytes> _bytes;
 };
 
 inline constexpr size_t kMaxRangeLevels = 8;

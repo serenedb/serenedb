@@ -1,0 +1,18 @@
+show-column-names false
+
+# ---------- round-trip through VARIANT -> JSON ----------
+
+query
+with t as (
+	select variant_to_parquet_variant('{"a": 1, "b": [1,2,3]}'::JSON::VARIANT)::STRUCT(metadata BLOB, value BLOB) as pv
+)
+select variant_bytes_to_variant(pv.metadata || pv.value)::JSON from t;
+----
+{"a":1,"b":[1,2,3]}
+
+# ---------- NULL handling ----------
+
+query
+select variant_bytes_to_variant(NULL::BLOB);
+----
+NULL

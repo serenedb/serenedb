@@ -25,8 +25,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <duckdb/common/types/string_type.hpp>
 #include <initializer_list>
+#include <iresearch/common/types/string_type.hpp>
 #include <limits>
 #include <utility>
 

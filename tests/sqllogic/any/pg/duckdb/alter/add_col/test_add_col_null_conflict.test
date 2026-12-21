@@ -1,0 +1,28 @@
+# description: ADD COLUMN rejects NULL together with NOT NULL or PRIMARY KEY
+
+statement ok
+CREATE TABLE t(i INTEGER)
+
+statement error conflicting NULL/NOT NULL declarations for column "a" of table "t"
+ALTER TABLE t ADD COLUMN a INTEGER NOT NULL NULL
+
+statement error conflicting NULL/NOT NULL declarations for column "b" of table "t"
+ALTER TABLE t ADD COLUMN b INTEGER NULL NOT NULL
+
+statement error conflicting NULL/NOT NULL declarations for column "c" of table "t"
+ALTER TABLE t ADD COLUMN c INTEGER NULL PRIMARY KEY
+
+statement ok
+ALTER TABLE t ADD COLUMN d INTEGER NULL UNIQUE
+
+statement ok
+ALTER TABLE t ADD COLUMN e INTEGER NULL NULL
+
+statement ok
+INSERT INTO t VALUES (1, NULL, NULL)
+
+query
+SELECT i, d, e FROM t
+----
+i	d	e
+1	NULL	NULL

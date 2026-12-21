@@ -1,0 +1,63 @@
+show-column-names false
+control comparemode duckdb
+
+# description: Preserve original UTF-8 byte offsets after normalizing Unicode whitespace
+
+statement ok
+SET errors_as_json=true;
+
+# ASCII space.
+statement error "position":"7"
+SELECT );
+
+statement error "position":"20"
+PREPARE p AS SELECT );
+
+# ASCII space, following a multibyte comment.
+statement error "position":"16"
+/* é */ SELECT );
+
+statement error "position":"29"
+PREPARE p AS /* é */ SELECT );
+
+# U+00A0 non-breaking space (two bytes).
+statement error "position":"8"
+SELECT );
+
+statement error "position":"21"
+PREPARE p AS SELECT );
+
+# U+00A0 non-breaking space (two bytes), following a multibyte comment.
+statement error "position":"17"
+/* é */ SELECT );
+
+statement error "position":"30"
+PREPARE p AS /* é */ SELECT );
+
+# U+2003 em space (three bytes).
+statement error "position":"9"
+SELECT );
+
+statement error "position":"22"
+PREPARE p AS SELECT );
+
+# U+2003 em space (three bytes), following a multibyte comment.
+statement error "position":"18"
+/* é */ SELECT );
+
+statement error "position":"31"
+PREPARE p AS /* é */ SELECT );
+
+# Consecutive U+00A0 and U+2003 spaces (five bytes).
+statement error "position":"11"
+SELECT  );
+
+statement error "position":"24"
+PREPARE p AS SELECT  );
+
+# Consecutive U+00A0 and U+2003 spaces (five bytes), following a multibyte comment.
+statement error "position":"20"
+/* é */ SELECT  );
+
+statement error "position":"33"
+PREPARE p AS /* é */ SELECT  );

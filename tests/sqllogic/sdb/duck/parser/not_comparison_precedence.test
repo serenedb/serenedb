@@ -1,0 +1,86 @@
+show-column-names false
+control comparemode duckdb
+
+# description: NOT after a comparison operator binds up to the IS level, like Postgres
+
+# a < NOT b IS NULL is a < (NOT (b IS NULL))
+query
+SELECT false < NOT true IS NULL
+----
+true
+
+query
+SELECT NOT NULL IS NULL
+----
+false
+
+# a < NOT b = c is a < (NOT (b = c))
+query
+SELECT 1 < NOT 2 = 2
+----
+false
+
+query
+SELECT (1 < NOT 2) = 2
+----
+false
+
+query
+SELECT true = NOT false
+----
+true
+
+query
+SELECT true = NOT NOT true
+----
+true
+
+query
+SELECT true = NOT 3 IN (1, 2)
+----
+true
+
+query
+SELECT false = NOT 1 BETWEEN 0 AND 2
+----
+true
+
+query
+SELECT true <> NOT 'a' LIKE 'b'
+----
+false
+
+query
+SELECT true = NOT false IS DISTINCT FROM NULL
+----
+false
+
+# NOT does not swallow AND / OR
+query
+SELECT 1 < NOT 2 = 2 AND true
+----
+false
+
+query
+SELECT 1 < NOT 2 = 2 OR false
+----
+false
+
+query
+SELECT NOT 1 < 2 IS NULL
+----
+true
+
+query
+SELECT false < NOT true IS NULL = true
+----
+true
+
+statement ok
+CREATE TABLE t AS SELECT * FROM (VALUES (1, NULL), (2, 2)) v(a, b);
+
+query
+SELECT a, a < NOT b IS NULL FROM t ORDER BY a
+----
+1	false
+2	false

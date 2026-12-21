@@ -5544,6 +5544,12 @@ def test_xact_start_is_the_start_of_each_statements_transaction(conn):
     assert all_fields(msgs) == [b"active", b"t"]
 
 
+def test_a_statement_of_a_simple_query_parses_with_the_settings_the_statements_before_it_set(conn):
+    msgs = _simple(conn, "SET integer_division = true; SELECT 2 / 4")
+    assert not errors(msgs), errors(msgs)
+    assert all_fields(msgs) == [b"0"]
+
+
 def test_text_parameters_take_postgres_input_forms(conn):
     conn.parse(
         "input_forms",

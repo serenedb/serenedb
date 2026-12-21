@@ -1861,9 +1861,10 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExpressionAsCo
 }
 
 std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformExpressionOptIdentifier(
-    PEGTransformer &transformer, std::unique_ptr<ParsedExpression> expression, const std::optional<Identifier> &identifier) {
-	if (identifier) {
-		expression->SetAlias(*identifier);
+    PEGTransformer &transformer, std::unique_ptr<ParsedExpression> expression,
+    const std::optional<Identifier> &bare_col_label) {
+	if (bare_col_label) {
+		expression->SetAlias(*bare_col_label);
 	}
 	return expression;
 }

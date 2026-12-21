@@ -254,8 +254,6 @@ void ScanIvfClusters(
   std::vector<QuantizerReader*> readers;
   std::vector<score_t> floors;
   std::vector<score_t> scores;
-  std::vector<uint8_t> marks;
-  std::vector<uint8_t> fine;
   Resolve(doc_in, [&]<typename InputType>() {
     for (size_t c = 0; c < clusters.size(); ++c) {
       readahead.Before(c);
@@ -293,22 +291,8 @@ void ScanIvfClusters(
             std::min(layout.records, (lane + len + gs - 1) / gs * gs);
           const uint32_t window = end - first;
           scores.resize(group.size() * size_t{window});
-          marks.resize(group.size() * size_t{window});
           const auto block = pay.Read(first, window, window);
-          if (readers.front()->ComputeBlocks(readers, block, floors,
-                                             scores.data(), marks.data())) {
-            fine.assign(marks.begin(), marks.begin() + window);
-            for (size_t i = window; i < marks.size(); i += window) {
-              for (size_t j = 0; j < window; ++j) {
-                fine[j] |= marks[i + j];
-              }
-            }
-            pay.HintFine(first, fine);
-            for (size_t i = 0; i < group.size(); ++i) {
-              readers[i]->ComputeFine(block, marks.data() + i * window,
-                                      scores.data() + i * window);
-            }
-          }
+          readers.front()->ComputeBlocks(readers, block, floors, scores.data());
           for (size_t i = 0; i < group.size(); ++i) {
             const auto q = group[i].query;
             scans[q].CollectScored(block, collectors[q], docs, admitted,

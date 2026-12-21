@@ -321,14 +321,6 @@ TEST_P(AnnBatchTest, RemovalsMatchSingleQueries) {
   }
 }
 
-constexpr irs::PayloadBlockSetting kSplit{
-  .group_size = 32,
-  .record_size = 400,
-  .alignment = 4,
-  .fine_bytes = 32 * 300,
-  .fine_record_size = 300,
-};
-
 irs::PostingRecord ClusterMeta(uint64_t doc_start, uint64_t pay_start,
                                uint16_t lane, uint32_t docs) {
   return {.meta = {.docs_count = docs,
@@ -337,22 +329,13 @@ irs::PostingRecord ClusterMeta(uint64_t doc_start, uint64_t pay_start,
           .pos = {.pay_start = pay_start, .pos_offset = lane}};
 }
 
-TEST(ClusterExtentsTest, CountsOnlyCoarseSpans) {
-  const uint64_t group = kSplit.GroupBytes();
-  const uint64_t coarse = kSplit.CoarseBytes();
-  irs::detail::ClusterExtents extents{kSplit};
-  EXPECT_EQ(2 * coarse, extents.Add(ClusterMeta(100, group, 8, 30)));
-  EXPECT_EQ(2 * coarse, extents.Add(ClusterMeta(0, 0, 0, 40)));
-}
-
-TEST(ClusterExtentsTest, CountsWholeExtentsWithoutAFinePart) {
-  auto setting = kSplit;
-  setting.fine_bytes = 0;
-  setting.fine_record_size = 0;
-  const uint64_t group = setting.GroupBytes();
-  irs::detail::ClusterExtents extents{setting};
-  EXPECT_EQ(group, extents.Add(ClusterMeta(0, 0, 0, 1)));
-  EXPECT_EQ(2 * group, extents.Add(ClusterMeta(64, group, 8, 30)));
+TEST(ClusterExtentsTest, CountsWholeGroupsAcrossClusterBoundaries) {
+  constexpr irs::PayloadBlockSetting kSetting{
+    .group_size = 32, .record_size = 400, .alignment = 4};
+  constexpr uint64_t kGroup = kSetting.group_size * kSetting.record_size;
+  irs::detail::ClusterExtents extents{kSetting};
+  EXPECT_EQ(kGroup, extents.Add(ClusterMeta(0, 0, 0, 1)));
+  EXPECT_EQ(2 * kGroup, extents.Add(ClusterMeta(64, kGroup, 8, 30)));
 }
 
 using enum irs::VectorQuantization;

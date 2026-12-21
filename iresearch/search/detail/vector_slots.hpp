@@ -101,35 +101,6 @@ class VectorBlockReader {
     return static_cast<uint32_t>(block.size() / _setting.record_size);
   }
 
-  void HintFine(size_t first, std::span<const uint8_t> marks) const noexcept {
-    const auto file = _in.File();
-    if (!file) {
-      return;
-    }
-    const size_t gs = _setting.group_size;
-    SDB_ASSERT(first % gs == 0);
-    SDB_ASSERT(marks.size() % gs == 0);
-    const uint64_t record = _setting.fine_record_size;
-    SDB_ASSERT(record != 0);
-    for (size_t g = 0; g < marks.size(); g += gs) {
-      const uint64_t fine = _base +
-                            (first + g) * uint64_t{_setting.record_size} +
-                            _setting.CoarseBytes();
-      const auto group = marks.subspan(g, gs);
-      for (size_t i = 0; i < gs;) {
-        if (group[i] == 0) {
-          ++i;
-          continue;
-        }
-        const size_t from = i;
-        while (i < gs && group[i] != 0) {
-          ++i;
-        }
-        file->Hint(fine + from * record, (i - from) * record);
-      }
-    }
-  }
-
  private:
   duckdb::InputFileReader _in;
   duckdb::FilePin _pin;
@@ -149,16 +120,9 @@ class ClusterExtents {
     }
     const uint64_t records =
       _setting.RecordCount(size_t{pos.pos_offset} + meta.docs_count);
-    const uint64_t end = pos.pay_start + records * _setting.record_size;
-    if (_setting.fine_bytes == 0) {
-      _pays.push_back({.offset = pos.pay_start, .size = end - pos.pay_start});
-      return end - pos.pay_start;
-    }
-    const uint64_t group = _setting.GroupBytes();
-    for (uint64_t at = pos.pay_start; at < end; at += group) {
-      _pays.push_back({.offset = at, .size = _setting.CoarseBytes()});
-    }
-    return records / _setting.group_size * _setting.CoarseBytes();
+    const uint64_t bytes = records * _setting.record_size;
+    _pays.push_back({.offset = pos.pay_start, .size = bytes});
+    return bytes;
   }
 
   void Hint(const duckdb::InputFile* doc_in, const duckdb::InputFile& payload) {
@@ -530,7 +494,7 @@ class ClusterScorer {
     for (uint32_t full = len / gs * gs; full != 0;) {
       const auto block = pay.Read(lane, full, gs);
       const uint32_t records = pay.Records(block);
-      ScoreBlock(pay, block, lane, records, out, err);
+      ScoreBlock(block, records, out, err);
       lane += records;
       out += records;
       err += records;
@@ -541,21 +505,16 @@ class ClusterScorer {
       return;
     }
     if (const uint32_t records = layout.GroupRecords(lane); records == len) {
-      ScoreBlock(pay, pay.Read(lane, records, gs), lane, records, out, err);
+      ScoreBlock(pay.Read(lane, records, gs), records, out, err);
       return;
     }
     ServeGroup(pay, lane, len, out, err);
   }
 
  private:
-  void ScoreBlock(VectorBlockReader& pay, std::span<const byte_type> block,
-                  uint32_t first, uint32_t records, score_t* out,
-                  score_t* err) {
-    _marks.resize(records);
-    if (_reader->ComputeCoarse(block, _threshold, out, _marks.data())) {
-      pay.HintFine(first, _marks);
-      _reader->ComputeFine(block, _marks.data(), out);
-    }
+  void ScoreBlock(std::span<const byte_type> block, uint32_t records,
+                  score_t* out, score_t* err) {
+    _reader->ComputeBlock(block, _threshold, out);
     if (_errors) {
       _reader->BlockErrors(block, {out, records}, err);
     }
@@ -568,8 +527,8 @@ class ClusterScorer {
     if (lane < _cached_first || lane >= _cached_end) {
       const uint32_t first = lane / gs * gs;
       const uint32_t records = layout.GroupRecords(first);
-      ScoreBlock(pay, pay.Read(first, records, gs), first, records,
-                 _cache.data(), _cache.data() + gs);
+      ScoreBlock(pay.Read(first, records, gs), records, _cache.data(),
+                 _cache.data() + gs);
       _cached_first = first;
       _cached_end = first + std::min<uint32_t>(records, layout.end - first);
     }
@@ -585,7 +544,6 @@ class ClusterScorer {
   QuantizerReader* _reader;
   const ClusterLayout* _layout = nullptr;
   std::vector<score_t> _cache;
-  std::vector<uint8_t> _marks;
   score_t _threshold = std::numeric_limits<score_t>::lowest();
   uint32_t _cached_first = 0;
   uint32_t _cached_end = 0;

@@ -1126,10 +1126,9 @@ class ScalarQuantizerReader final : public QuantizerReader {
 
   void StartCluster(const float* /*centroid*/) final {}
 
-  bool ComputeBlocks(std::span<QuantizerReader* const> readers,
+  void ComputeBlocks(std::span<QuantizerReader* const> readers,
                      std::span<const byte_type> block,
-                     std::span<const score_t> thresholds, score_t* out,
-                     uint8_t* marks) final {
+                     std::span<const score_t> thresholds, score_t* out) final {
     const size_t cs = _cb->Sq().code_size;
     SDB_ASSERT(block.size() % cs == 0);
     if (_joint) {
@@ -1145,11 +1144,10 @@ class ScalarQuantizerReader final : public QuantizerReader {
                .ids = nullptr,
                .n = block.size() / cs},
               _cb->Sq().d, out);
-      return false;
+      return;
     }
     if (!_fast) {
-      return QuantizerReader::ComputeBlocks(readers, block, thresholds, out,
-                                            marks);
+      return QuantizerReader::ComputeBlocks(readers, block, thresholds, out);
     }
     _peers.clear();
     for (auto* reader : readers) {
@@ -1161,7 +1159,6 @@ class ScalarQuantizerReader final : public QuantizerReader {
     const byte_type* c = block.data();
     Sq8Score(
       _peers, [&](size_t j) { return c + j * cs; }, block.size() / cs, out);
-    return false;
   }
 
   void ComputeBlock(std::span<const byte_type> block, score_t /*threshold*/,

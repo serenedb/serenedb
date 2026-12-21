@@ -136,7 +136,7 @@ USE db2.s2.'x'
 statement error
 USE ''
 ----
-db error: ERROR: Empty schema name in ""
+db error: ERROR: Empty schema name in """"
 
 
 statement error SET schema cannot be set to internal schema "temp"

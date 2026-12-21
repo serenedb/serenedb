@@ -155,7 +155,13 @@ IRS_FORCE_INLINE inline bool IsAsciiShort(const char* data,
 bool IsAsciiLong(const char* s, size_t len) noexcept;
 
 IRS_FORCE_INLINE inline bool IsAscii(const char* s, size_t len) noexcept {
-  return len <= 16 ? IsAsciiShort(s, len) : IsAsciiLong(s, len);
+  if (len <= 16) {
+    return IsAsciiShort(s, len);
+  }
+  if (len >= kSimdAsciiCheckBytes) {
+    return simdutf::validate_ascii(s, len);
+  }
+  return IsAsciiLong(s, len);
 }
 
 inline bool IsValid(const char* s, size_t len) noexcept {

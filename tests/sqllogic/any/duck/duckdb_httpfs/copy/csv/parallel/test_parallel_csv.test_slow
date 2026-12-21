@@ -1,0 +1,23 @@
+show-column-names false
+control substitution on
+
+# read_csv_auto is shared with DuckDB. The original bucket returns HTTP 403,
+# so serve both copies from the generated HTTP fixture.
+include ../fixture.inc
+
+query rowsort
+select * from read_csv_auto(getvariable('fixture_url') || '/test.csv', header = 0, parallel = true);
+----
+foo	bar
+foo	bar
+
+query rowsort
+from read_csv_auto(getvariable('fixture_url') || '/test.csv.gz', header = 0, parallel = true);
+----
+foo	bar
+foo	bar
+
+system ok
+rm '$__TEST_DIR__/fixture.url'
+
+wait

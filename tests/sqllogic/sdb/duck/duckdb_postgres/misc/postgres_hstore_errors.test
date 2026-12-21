@@ -1,0 +1,16 @@
+statement error
+SELECT postgres_hstore_get(' =>null', 'x');
+----
+db error: ERROR: syntax error in hstore, near "=" at position 1
+
+
+statement error
+SELECT postgres_hstore_get('a=b', 'x');
+----
+db error: ERROR: syntax error in hstore, near "=" at position 1
+
+
+statement error
+SELECT postgres_hstore_get('aa=>"', 'x');
+----
+db error: ERROR: syntax error in hstore: unexpected end of string

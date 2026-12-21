@@ -61,6 +61,9 @@ size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
                 const uint8_t* const* strings, size_t capacity, uint8_t* out,
                 size_t* out_lengths, uint8_t** out_strings);
 
+size_t CompressOne(const Encoder& encoder, const uint8_t* in, size_t length,
+                   uint8_t* out) noexcept;
+
 uint32_t Import(Decoder& decoder, const uint8_t* table, size_t size) noexcept;
 
 namespace detail {

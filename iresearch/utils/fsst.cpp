@@ -497,6 +497,15 @@ size_t Export(const Encoder& encoder, uint8_t* out) noexcept {
 
 namespace {
 
+IRS_FORCE_INLINE void PadTail(const uint8_t* in, size_t size,
+                              uint8_t terminator, uint8_t* buf) noexcept {
+  SDB_ASSERT(size <= sizeof(uint64_t));
+  const auto padded = static_cast<unsigned __int128>(LoadPartial64(in, size)) |
+                      static_cast<unsigned __int128>(terminator) << (8 * size);
+  simd::Store(buf, simd::U64x2{static_cast<uint64_t>(padded),
+                               static_cast<uint64_t>(padded >> 64)});
+}
+
 template<bool kNoSuffixOpt, bool kAvoidBranch>
 IRS_FORCE_INLINE const uint8_t* CompressRun(const Encoder& encoder,
                                             const uint8_t* cur,
@@ -536,26 +545,46 @@ IRS_FORCE_INLINE const uint8_t* CompressRun(const Encoder& encoder,
 }
 
 template<bool kNoSuffixOpt, bool kAvoidBranch>
+IRS_FORCE_INLINE uint8_t* CompressString(const Encoder& encoder,
+                                         const uint8_t* begin, size_t length,
+                                         uint8_t* out) noexcept {
+  const uint8_t* const stop = CompressRun<kNoSuffixOpt, kAvoidBranch>(
+    encoder, begin, begin + (length > 8 ? length - 8 : 0), out);
+  const auto tail = static_cast<size_t>(begin + length - stop);
+  alignas(16) uint8_t buf[16];
+  PadTail(stop, tail, static_cast<uint8_t>(encoder.table.terminator), buf);
+  CompressRun<kNoSuffixOpt, kAvoidBranch>(encoder, buf, buf + tail, out);
+  return out;
+}
+
+template<typename F>
+IRS_FORCE_INLINE decltype(auto) ResolveCompress(const Encoder& encoder, F&& f) {
+  return Resolve<BoolAxis>(
+    encoder.no_suffix_opt, [&]<bool kNoSuffixOpt> IRS_FORCE_INLINE {
+      if constexpr (kNoSuffixOpt) {
+        return f.template operator()<true, false>();
+      } else {
+        return Resolve<BoolAxis>(
+          encoder.avoid_branch, [&]<bool kAvoidBranch> IRS_FORCE_INLINE {
+            return f.template operator()<false, kAvoidBranch>();
+          });
+      }
+    });
+}
+
+template<bool kNoSuffixOpt, bool kAvoidBranch>
 size_t CompressAll(const Encoder& encoder, size_t n, const size_t* lengths,
                    const uint8_t* const* strings, size_t capacity, uint8_t* out,
                    size_t* out_lengths, uint8_t** out_strings) noexcept {
   const uint8_t* const lim = out + capacity;
-  uint8_t buf[8 + 1 + 8] = {};
-  const auto terminator = static_cast<uint8_t>(encoder.table.terminator);
   for (size_t i = 0; i < n; ++i) {
     out_strings[i] = out;
     const size_t length = lengths[i];
     if (2 * length + 7 > static_cast<size_t>(lim - out)) {
       return i;
     }
-    const uint8_t* const begin = strings[i];
-    const uint8_t* const stop = CompressRun<kNoSuffixOpt, kAvoidBranch>(
-      encoder, begin, begin + (length > 8 ? length - 8 : 0), out);
-    const auto tail = static_cast<size_t>(begin + length - stop);
-    const uint64_t head = LoadPartial64(stop, tail);
-    std::memcpy(buf, &head, sizeof(head));
-    buf[tail] = terminator;
-    CompressRun<kNoSuffixOpt, kAvoidBranch>(encoder, buf, buf + tail, out);
+    out = CompressString<kNoSuffixOpt, kAvoidBranch>(encoder, strings[i],
+                                                     length, out);
     out_lengths[i] = static_cast<size_t>(out - out_strings[i]);
   }
   return n;
@@ -575,6 +604,7 @@ IRS_FORCE_INLINE void Step(const Table& table, const uint8_t*& cur,
 
 constexpr size_t kLanes = 4;
 constexpr size_t kLaneMinLength = 12;
+constexpr size_t kShortRow = 16;
 
 class Lanes {
  public:
@@ -588,7 +618,7 @@ class Lanes {
       _out_strings{out_strings},
       _terminator{static_cast<uint8_t>(encoder.table.terminator)} {}
 
-  void Run(size_t n, uint8_t* out) noexcept {
+  IRS_NO_INLINE void Run(size_t n, uint8_t* out) noexcept {
     uint8_t* base = out;
     for (size_t j = 0; j < kLanes; ++j) {
       Lane& lane = _lanes[j];
@@ -613,7 +643,7 @@ class Lanes {
         }
         lane.cur = cur;
         lane.out = out;
-        Finish(lane);
+        Advance(lane);
       }
     }
     uint8_t* dst = _lanes[0].out;
@@ -638,6 +668,8 @@ class Lanes {
     size_t row = 0;
     size_t first = 0;
     size_t end = 0;
+    bool tail = false;
+    alignas(16) uint8_t buf[16];
   };
 
   IRS_FORCE_INLINE void Start(Lane& lane, size_t row) noexcept {
@@ -645,24 +677,30 @@ class Lanes {
     _out_strings[row] = lane.out;
     lane.cur = _strings[row];
     lane.stop = lane.cur + (_lengths[row] > 8 ? _lengths[row] - 8 : 0);
+    lane.tail = false;
   }
 
-  void Finish(Lane& lane) noexcept {
-    const Table& table = _table;
+  void Advance(Lane& lane) noexcept {
     const size_t row = lane.row;
-    uint8_t buf[8 + 1 + 8] = {};
-    const auto tail =
-      static_cast<size_t>(_strings[row] + _lengths[row] - lane.cur);
-    const uint64_t head = LoadPartial64(lane.cur, tail);
-    std::memcpy(buf, &head, sizeof(head));
-    buf[tail] = _terminator;
-    const uint8_t* cur = buf;
-    uint8_t* out = lane.out;
-    while (cur < buf + tail) {
-      Step(table, cur, out);
+    if (!lane.tail) {
+      const auto tail =
+        static_cast<size_t>(_strings[row] + _lengths[row] - lane.cur);
+      PadTail(lane.cur, tail, _terminator, lane.buf);
+      lane.cur = lane.buf;
+      lane.stop = lane.buf + tail;
+      lane.tail = true;
+      if (_lengths[row] <= kShortRow) {
+        return;
+      }
+      const Table& table = _table;
+      const uint8_t* cur = lane.cur;
+      uint8_t* out = lane.out;
+      while (cur < lane.stop) {
+        Step(table, cur, out);
+      }
+      lane.out = out;
     }
-    lane.out = out;
-    _out_lengths[row] = static_cast<size_t>(out - _out_strings[row]);
+    _out_lengths[row] = static_cast<size_t>(lane.out - _out_strings[row]);
     if (++lane.row < lane.end) {
       Start(lane, lane.row);
     }
@@ -686,7 +724,7 @@ class Lanes {
           Lane& lane = _lanes[j];
           lane.cur = cur[j];
           lane.out = out[j];
-          Finish(lane);
+          Advance(lane);
           if (lane.row == lane.end) {
             for (size_t k = 0; k < kLanes; ++k) {
               if (k != j) {
@@ -729,24 +767,16 @@ size_t CompressScalar(const Encoder& encoder, size_t n, const size_t* lengths,
     for (size_t i = 0; i < n; ++i) {
       total += lengths[i];
     }
-    if (total >= kLaneMinLength * n && 2 * total + 7 * n <= capacity) {
+    if ((encoder.avoid_branch || total >= kLaneMinLength * n) &&
+        2 * total + 7 * n <= capacity) {
       Lanes{encoder, lengths, strings, out_lengths, out_strings}.Run(n, out);
       return n;
     }
   }
-  return Resolve<BoolAxis>(
-    encoder.no_suffix_opt, [&]<bool kNoSuffixOpt> IRS_FORCE_INLINE {
-      if constexpr (kNoSuffixOpt) {
-        return CompressAll<true, false>(encoder, n, lengths, strings, capacity,
-                                        out, out_lengths, out_strings);
-      } else {
-        return Resolve<BoolAxis>(
-          encoder.avoid_branch, [&]<bool kAvoidBranch> IRS_FORCE_INLINE {
-            return CompressAll<false, kAvoidBranch>(encoder, n, lengths,
-                                                    strings, capacity, out,
-                                                    out_lengths, out_strings);
-          });
-      }
+  return ResolveCompress(
+    encoder, [&]<bool kNoSuffixOpt, bool kAvoidBranch> IRS_FORCE_INLINE {
+      return CompressAll<kNoSuffixOpt, kAvoidBranch>(
+        encoder, n, lengths, strings, capacity, out, out_lengths, out_strings);
     });
 }
 
@@ -1015,6 +1045,16 @@ size_t Compress512(const Encoder& encoder, size_t n, const size_t* lengths,
 #endif
 
 }  // namespace
+
+size_t CompressOne(const Encoder& encoder, const uint8_t* in, size_t length,
+                   uint8_t* out) noexcept {
+  return ResolveCompress(
+    encoder, [&]<bool kNoSuffixOpt, bool kAvoidBranch> IRS_FORCE_INLINE {
+      return static_cast<size_t>(
+        CompressString<kNoSuffixOpt, kAvoidBranch>(encoder, in, length, out) -
+        out);
+    });
+}
 
 size_t Compress(const Encoder& encoder, size_t n, const size_t* lengths,
                 const uint8_t* const* strings, size_t capacity, uint8_t* out,

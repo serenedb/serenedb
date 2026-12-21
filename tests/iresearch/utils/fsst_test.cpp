@@ -117,6 +117,11 @@ void RoundTrip8(const std::vector<std::string>& values,
   for (size_t i = 0; i < c.done; ++i) {
     ASSERT_EQ(tight.lengths[i], c.lengths[i]);
     ASSERT_EQ(std::memcmp(tight.starts[i], c.starts[i], c.lengths[i]), 0);
+    std::vector<uint8_t> one(7 + 2 * rows.lengths[i]);
+    ASSERT_EQ(irs::fsst::CompressOne(*encoder, rows.starts[i], rows.lengths[i],
+                                     one.data()),
+              c.lengths[i]);
+    ASSERT_EQ(std::memcmp(one.data(), c.starts[i], c.lengths[i]), 0);
   }
   std::vector<uint8_t> out(1 << 16);
   for (size_t i = 0; i < c.done; ++i) {

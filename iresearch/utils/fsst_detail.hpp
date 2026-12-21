@@ -161,7 +161,7 @@ class Candidates {
     for (const auto& [symbol, gain] : _gains) {
       _heap.push_back({.symbol = symbol, .gain = gain});
     }
-    _gains.clear();
+    _gains.erase(_gains.begin(), _gains.end());
     absl::c_make_heap(_heap, Lower);
     table.Clear();
     while (table.count < limit && !_heap.empty()) {

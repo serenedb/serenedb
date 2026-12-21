@@ -622,17 +622,11 @@ void BlockEncoder::EncodeDeferred() {
 bytes_view BlockEncoder::EncodeSuffix(bytes_view suffix) {
   SDB_ASSERT(!suffix.empty());
   const size_t length = suffix.size();
-  const byte_type* input = suffix.data();
-  size_t out_length = 0;
-  unsigned char* out = nullptr;
   _scratch.coded.resize_and_overwrite(
-    7 + 2 * length, [&](byte_type* coded, size_t size) {
-      const size_t done = fsst::Compress(*_fsst.encoder, 1, &length, &input,
-                                         size, coded, &out_length, &out);
-      SDB_ASSERT(done == 1);
-      return size;
+    7 + 2 * length, [&](byte_type* coded, size_t) {
+      return fsst::CompressOne(*_fsst.encoder, suffix.data(), length, coded);
     });
-  return {out, out_length};
+  return _scratch.coded;
 }
 
 void BlockEncoder::StartField(const BasicTermReader& reader,

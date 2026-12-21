@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/cookbook/search/fuzzy-search
-title: Fuzzy Search
+title: "Fuzzy search in SQL: typo-tolerant matching with examples"
+sidebar_label: Fuzzy Search
 description: "Fuzzy search in SQL that tolerates typos: match terms within a Levenshtein edit distance with ts_levenshtein, or by n-gram similarity with ts_ngram."
 sidebar_position: 8
 split: page
@@ -9,9 +10,15 @@ split: page
 
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
-# Fuzzy Search
+# Fuzzy search in SQL: typo-tolerant matching with examples
 
-Fuzzy search finds approximate matches despite typos, spelling variations or alternative forms. SereneDB supports two approaches, each suited to different use cases.
+Fuzzy search finds approximate matches despite typos, spelling variations or alternative forms. In SereneDB it is a predicate on an indexed column, so a misspelled search still finds its rows:
+
+<SqlLogicTest id="search/recipes/matching/fuzzy-search/typo_tolerant" />
+
+`serach` is one transposition away from `search`, so both titles that contain `search` match. `searching` and `research` are four and three edits from `serach`, more than the two edits `ts_levenshtein` allows a six-letter term, so those rows stay out.
+
+SereneDB supports two approaches, each suited to different use cases. For how the algorithms work and what they cost, see [Fuzzy search algorithms, explained by the people who built one](https://serenedb.com/blog/fuzzy-search-algorithms).
 
 ## Similarity measures
 
@@ -121,6 +128,22 @@ Finds terms by n-gram similarity. Requires an index built with a `generate_ngram
 | *term* | string | | Search term |
 | *threshold* | float | `0.7` | Minimum n-gram similarity (0.0–1.0) |
 
+## Coming from PostgreSQL (pg_trgm) or Elasticsearch (fuzzy query)
+
+| You use | In SereneDB |
+|---|---|
+| PostgreSQL `pg_trgm`: `similarity(a, b)` and `a % b` | `column @@ ts_ngram('term', threshold)` on a `generate_ngrams` index. The threshold is the share of the term's n-grams a value contains (default `0.7`); `pg_trgm` computes similarity in another way, so choose it again |
+| PostgreSQL `pg_trgm`: `LIKE`, `ILIKE` and regular expressions | A `generate_wildcard_ngrams` index, see [Replace `pg_trgm`](../../../get-started/migration/postgresql-full-text-search.md#replace-pg_trgm) |
+| PostgreSQL `fuzzystrmatch`: `levenshtein(a, b) <= n` | `column @@ ts_levenshtein('term', n, false)` to search an index; [`levenshtein`](../../../reference/sql/functions/text.md#levenshteins1-s2) and [`damerau_levenshtein`](../../../reference/sql/functions/text.md#damerau_levenshteins1-s2) compare two values |
+| Elasticsearch [`fuzzy`](https://www.elastic.co/guide/en/elasticsearch/reference/current/query-dsl-fuzzy-query.html) query | `column @@ ts_levenshtein('term')` |
+| `fuzziness: AUTO` | The automatic distance of `ts_levenshtein('term')`: `0` up to two characters, `1` for three to five, `2` from six |
+| `fuzziness: N` | `ts_levenshtein('term', N)` |
+| `transpositions` | `transpositions`, `true` by default in both |
+| `prefix_length: N` | `ts_levenshtein('rest', distance, prefix := 'first N characters')` |
+| `max_expansions` | The `sdb_levenshtein_max_terms` session setting, `50` by default |
+
+[Migrating from Elasticsearch](../../../get-started/migration/elasticsearch.md) and [Migrating from PostgreSQL full-text search](../../../get-started/migration/postgresql-full-text-search.md) cover the rest of the query languages.
+
 ## Combining with other filters
 
 Both fuzzy functions work with `AND`, `OR` and other search predicates:
@@ -128,6 +151,8 @@ Both fuzzy functions work with `AND`, `OR` and other search predicates:
 <SqlLogicTest id="search/recipes/matching/fuzzy-search/example_007" />
 
 ## See also
+
+- [Fuzzy search algorithms, explained by the people who built one](https://serenedb.com/blog/fuzzy-search-algorithms): edit distance, automata and n-grams in depth
 
 - [CREATE INDEX](../../../reference/sql/statements/create-index.md)
 - [CREATE TEXT SEARCH DICTIONARY](../../../reference/sql/statements/create-text-search-dictionary/index.md)

@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -51,11 +49,12 @@ insert into my_datalake.default_${__DATABASE__}.tbl values
 	(3, {'a': 'seed', 'b': 0, 'c': '\x03'}, NULL);
 
 # explicit default
+# PostgreSQL bytea uses one hex prefix for all bytes. A nested value also escapes that prefix in the struct.
 statement count 2
 MERGE INTO my_datalake.default_${__DATABASE__}.tbl AS t USING (
 	VALUES
-		(1, {'a': 'test'}, '\xaa\xff\xaa'),
-		(4, {'a': 'test'}, '\xAA\xFF\xAA\xAA\xFF\xAA')
+		(1, {'a': 'test'}, '\xaaffaa'),
+		(4, {'a': 'test'}, '\xaaffaaaaffaa')
 ) AS s(id, col, col2) ON t.id = s.id
 WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
 WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
@@ -63,12 +62,12 @@ WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 1;
 ----
-1	(test,42,)	\\xAA\\xFF\\xAA
+1	(test,42,)	\\xaaffaa
 
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 4;
 ----
-4	(test,42,)	\\xAA\\xFF\\xAA\\xAA\\xFF\\xAA
+4	(test,42,)	\\xaaffaaaaffaa
 
 # column list
 statement count 2
@@ -94,8 +93,8 @@ select * from my_datalake.default_${__DATABASE__}.tbl where id = 5;
 statement count 2
 MERGE INTO my_datalake.default_${__DATABASE__}.tbl AS t USING (
 	VALUES
-		(3, {'c': '\xaa\xff\xaa'}, NULL),
-		(6, {'c': '\xaa\xff\xaa'}, NULL)
+		(3, {'c': '\xaaffaa'}, NULL),
+		(6, {'c': '\xaaffaa'}, NULL)
 ) AS s(id, col, col2) ON t.id = s.id
 WHEN MATCHED THEN UPDATE SET col = s.col, col2 = s.col2
 WHEN NOT MATCHED THEN INSERT (id, col, col2) VALUES (s.id, s.col, s.col2)
@@ -103,12 +102,12 @@ WHEN NOT MATCHED THEN INSERT (id, col, col2) VALUES (s.id, s.col, s.col2)
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 3;
 ----
-3	(hello,42,"\\\\xAA\\\\xFF\\\\xAA")	NULL
+3	(hello,42,"\\\\xaaffaa")	NULL
 
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 6;
 ----
-6	(hello,42,"\\\\xAA\\\\xFF\\\\xAA")	NULL
+6	(hello,42,"\\\\xaaffaa")	NULL
 
 statement ok
 RESET __iceberg_unsafe_struct_null_default_interp;

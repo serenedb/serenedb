@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -25,8 +23,9 @@ create table if not exists my_datalake.default_${__DATABASE__}.my_variant_tbl(a 
 statement ok
 insert into my_datalake.default_${__DATABASE__}.my_variant_tbl VALUES ('test', 42)
 
+# A VARIANT reaches the client as JSON. The cast prints it as DuckDB does.
 query
-select a from my_datalake.default_${__DATABASE__}.my_variant_tbl;
+select a::VARCHAR from my_datalake.default_${__DATABASE__}.my_variant_tbl;
 ----
 test
 
@@ -36,8 +35,8 @@ insert into my_datalake.default_${__DATABASE__}.my_variant_tbl VALUES ({'a': 133
 query
 select a from my_datalake.default_${__DATABASE__}.my_variant_tbl order by b;
 ----
-test
-(1337,"{1,""hello world"",(41)}")
+"test"
+{"a":1337,"b":[1,"hello world",{"d":41}]}
 
 query
 select variant_typeof(a) from my_datalake.default_${__DATABASE__}.my_variant_tbl order by b;

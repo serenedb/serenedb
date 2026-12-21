@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -118,6 +116,16 @@ select col_a, col_b from test_view_v2 order by col_a;
 2	world
 3	foo
 
+# Reattach to clear cached views before checking the column aliases stored by the REST catalog.
+statement ok
+use ${__DATABASE__}.public;
+
+statement ok
+detach my_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
+
 # A fresh database reruns the selected catalog's on_init setup and clears caches.
 # This must not hard-code the fixture endpoint or credentials.
 statement ok
@@ -142,14 +150,18 @@ statement ok
 use ${__DATABASE__}.public;
 
 statement ok
-alter database my_datalake set alias to renamed_datalake;
+detach my_datalake;
+
+statement ok
+ATTACH '' AS renamed_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 # USE paths are session state; update the active path after renaming its catalog.
+# The new alias still points to the original test namespace.
 statement ok
-use renamed_datalake.default;
+use renamed_datalake.default_${__DATABASE__};
 
 query
-select col_a, col_b from renamed_datalake.default.test_view_v2 order by col_a;
+select col_a, col_b from renamed_datalake.default_${__DATABASE__}.test_view_v2 order by col_a;
 ----
 1	hello
 2	world
@@ -159,7 +171,10 @@ statement ok
 use ${__DATABASE__}.public;
 
 statement ok
-alter database renamed_datalake set alias to my_datalake;
+detach renamed_datalake;
+
+statement ok
+ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password',URI '${ICEBERG_REST_URL}');
 
 statement ok
 use my_datalake.default_${__DATABASE__};

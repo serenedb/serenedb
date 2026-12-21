@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -43,9 +41,10 @@ select n from my_datalake.view_txn_a_${__DATABASE__}.v;
 ----
 11
 
+# Look up the exact test namespaces so empty results can distinguish hidden views from unrelated schemas.
 connection writer
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a_${__DATABASE__}' and view_name = 'v';
 ----
 1
 
@@ -58,7 +57,7 @@ select * from my_datalake.view_txn_a_${__DATABASE__}.v;
 
 connection reader
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a_${__DATABASE__}' and view_name = 'v';
 ----
 0
 
@@ -75,7 +74,7 @@ select * from my_datalake.view_txn_a_${__DATABASE__}.v;
 
 
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a' and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name = 'view_txn_a_${__DATABASE__}' and view_name = 'v';
 ----
 0
 
@@ -197,9 +196,10 @@ connection writer
 statement ok
 create view my_datalake.view_txn_b_${__DATABASE__}.v as select 66 as n;
 
+# Group by the full names before stripping the database suffix from the two result labels.
 connection writer
 query
-select schema_name, count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a', 'view_txn_b') and view_name = 'v' group by schema_name order by schema_name;
+select left(schema_name, length('view_txn_a')) as schema_name, count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a_${__DATABASE__}', 'view_txn_b_${__DATABASE__}') and view_name = 'v' group by schema_name order by schema_name;
 ----
 view_txn_a	1
 view_txn_b	1
@@ -217,7 +217,7 @@ commit;
 
 connection reader
 query
-select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a', 'view_txn_b') and view_name = 'v';
+select count(*) from sdb_views() where database_name = 'my_datalake' and schema_name in ('view_txn_a_${__DATABASE__}', 'view_txn_b_${__DATABASE__}') and view_name = 'v';
 ----
 0
 
@@ -327,6 +327,6 @@ commit;
 
 connection reader
 query
-select count(*) from sdb_schemas() where database_name = 'my_datalake' and schema_name = 'view_txn_uncommitted';
+select count(*) from sdb_schemas() where database_name = 'my_datalake' and schema_name = 'view_txn_uncommitted_${__DATABASE__}';
 ----
 0

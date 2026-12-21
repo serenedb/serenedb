@@ -81,7 +81,7 @@
 #include "iresearch/common/local_file_system.hpp"
 #include "iresearch/shell/shell_progress_bar.hpp"
 #include "iresearch/shell/shell_prompt.hpp"
-#include "iresearch/shell/linenoise/highlighting.hpp"
+#include "linenoise/highlighting.hpp"
 #include "iresearch/shell/shell_extension.hpp"
 #include <ctype.h>
 #include <algorithm>
@@ -109,9 +109,9 @@
 #include <sys/stat.h>
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
+#include "linenoise/linenoise.h"
 #endif
-#include "iresearch/shell/linenoise/terminal.hpp"
+#include "linenoise/terminal.hpp"
 
 #include "iresearch/duckdb.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
@@ -1625,6 +1625,9 @@ std::string ShellState::GetSystemPager() {
 }
 
 bool ShellState::ShouldUsePager() {
+	if (safe_mode) {
+		return false;
+	}
 	if (out != stdout || !stdout_is_console || !outfile.empty() || !stdin_is_interactive) {
 		// if we have an outfile specified, or we are in non-interactive/batch mode, don't use the pager
 		return false;
@@ -1745,22 +1748,24 @@ void ShellState::ResetOutput() {
 		CloseOutputFile(out);
 #ifndef SQLITE_NOHAVE_SYSTEM
 		if (doXdgOpen) {
-			const char *zXdgOpenCmd =
+			if (!safe_mode) {
+				const char *zXdgOpenCmd =
 #if defined(_WIN32)
-			    "start";
+				    "start";
 #elif defined(__APPLE__)
-			    "open";
+				    "open";
 #else
-			    "xdg-open";
+				    "xdg-open";
 #endif
-			auto zCmd = absl::StrCat(zXdgOpenCmd, " ", zTempFile);
-			if (system(zCmd.c_str())) {
-				Print(PrintOutput::STDERR, absl::StrCat("Failed: [", zCmd, "]\n"));
-			} else {
-				/* Give the start/open/xdg-open command some time to get
-				** going before we continue, and potentially delete the
-				** zTempFile data file out from under it */
-				Sleep(2000);
+				auto zCmd = absl::StrCat(zXdgOpenCmd, " ", zTempFile);
+				if (system(zCmd.c_str())) {
+					Print(PrintOutput::STDERR, absl::StrCat("Failed: [", zCmd, "]\n"));
+				} else {
+					/* Give the start/open/xdg-open command some time to get
+					** going before we continue, and potentially delete the
+					** zTempFile data file out from under it */
+					Sleep(2000);
+				}
 			}
 			PopOutputMode();
 			doXdgOpen = 0;
@@ -1907,6 +1912,9 @@ void ShellState::NewTempFile(const char *zSuffix) {
 
 MetadataResult ShellState::EnableSafeMode(ShellState &state, const std::vector<std::string> &args) {
 	state.safe_mode = true;
+	if (state.doXdgOpen) {
+		state.ResetOutput();
+	}
 	if (state.db) {
 		// db has been opened - disable external access
 		state.ExecuteQuery("SET enable_external_access=false");
@@ -2839,11 +2847,7 @@ int ShellState::DoMetaCommand(const std::string &zLine) {
 		auto &command = *metadata_command;
 		MetadataResult result = MetadataResult::PRINT_USAGE;
 		try {
-			if (!command.callback) {
-				Print(PrintOutput::STDERR, absl::StrCat("Command \"", command.command,
-				                                        "\" is unsupported in the current version of the CLI\n"));
-				result = MetadataResult::FAIL;
-			} else if (command.argument_count == 0 || command.argument_count == args.size()) {
+			if (command.argument_count == 0 || command.argument_count == args.size()) {
 				result = command.callback(*this, args);
 			}
 			if (result == MetadataResult::PRINT_USAGE) {

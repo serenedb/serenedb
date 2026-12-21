@@ -1,6 +1,7 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/planner/logical_plan_sql_exporter.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/statement/select_statement.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
@@ -247,7 +248,7 @@ void LogicalPlanSQLExportHelpers::SetChildScope(SelectNode &select, LogicalPlanS
 	}
 	auto &source = child.relation.query->Cast<SelectNode>();
 	select.from_table = std::move(source.from_table);
-	select.where_clause = SQLExportHelpers::Conjoin(std::move(source.where_clause), std::move(select.where_clause));
+	select.where_clause = ConjunctionExpression::Conjoin(std::move(source.where_clause), std::move(select.where_clause));
 }
 
 bool LogicalPlanSQLExportHelpers::IsIdentityProjection(const LogicalProjection &projection,

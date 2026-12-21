@@ -170,27 +170,29 @@ function(sdb_add_codegen)
         file(
             GLOB_RECURSE tpch_data
             CONFIGURE_DEPENDS
-            ${irs}/tpch/dbgen/queries/*
-            ${irs}/tpch/dbgen/answers/*
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen/queries/*
+            ${CMAKE_SOURCE_DIR}/third_party/dbgen/answers/*
         )
         sdb_codegen(
             generate_csv_header.py
-            OUTPUT ${SDB_GENERATED}/tpch/dbgen/tpch_constants.hpp
+            OUTPUT ${CMAKE_BINARY_DIR}/third_party/dbgen/include/tpch_constants.hpp
             DEPENDS ${tpch_data}
             ARGS --tpch
         )
         file(
             GLOB_RECURSE tpcds_data
             CONFIGURE_DEPENDS
-            ${irs}/tpcds/dsdgen/queries/*
-            ${irs}/tpcds/dsdgen/answers/*
+            ${CMAKE_SOURCE_DIR}/third_party/dsdgen/queries/*
+            ${CMAKE_SOURCE_DIR}/third_party/dsdgen/answers/*
         )
         sdb_codegen(
             generate_csv_header.py
             OUTPUT
-                ${SDB_GENERATED}/tpcds/dsdgen/tpcds_constants.hpp
-                ${SDB_GENERATED}/tpcds/dsdgen/tpcds_idx.hpp
-            DEPENDS ${tpcds_data} ${irs}/tpcds/dsdgen/tpcds.idx
+                ${CMAKE_BINARY_DIR}/third_party/dsdgen/include/tpcds_constants.hpp
+                ${CMAKE_BINARY_DIR}/third_party/dsdgen/include/tpcds_idx.hpp
+            DEPENDS
+                ${tpcds_data}
+                ${CMAKE_SOURCE_DIR}/third_party/dsdgen/tpcds.idx
             ARGS --tpcds
         )
     endif()

@@ -354,7 +354,6 @@ def load_all_rules(grammar_dir):
             if filepath.name == "type_name_keyword.list":
                 keyword_sets["TYPE_NAME_KEYWORD"].add(kw)
 
-    # the bare-label classification is orthogonal: every entry must also be an unreserved or column-name keyword
     bare_label_candidates = keyword_sets["UNRESERVED_KEYWORD"] | keyword_sets["COL_NAME_KEYWORD"]
     invalid_bare_labels = sorted(keyword_sets["BARE_LABEL_KEYWORD"] - bare_label_candidates)
     for kw in invalid_bare_labels:

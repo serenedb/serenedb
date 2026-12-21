@@ -661,8 +661,6 @@ std::string SQLFormatter::FormatMultiline(const std::string &sql, const std::vec
 			continue;
 		}
 
-		// A parameter is one lexical unit for formatting. In particular, a keyword
-		// used as its name must not become a clause or have its case changed.
 		if (tok.type == TokenType::OPERATOR && tok.text == "$" && i + 1 < tokens.size() &&
 		    (tokens[i + 1].type == TokenType::IDENTIFIER || tokens[i + 1].type == TokenType::KEYWORD ||
 		     tokens[i + 1].type == TokenType::NUMBER_LITERAL)) {

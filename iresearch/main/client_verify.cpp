@@ -27,7 +27,6 @@
 namespace duckdb {
 namespace {
 
-//! The offset of a MATCH_RECOGNIZE navigation (FIRST, LAST, PREV or NEXT), which must stay a constant
 std::unique_ptr<ParsedExpression> *MatchRecognizeNavigationOffset(FunctionExpression &function) {
 	if (function.GetArguments().size() != 2 || function.GetQualifiedName().Path().size() > 1) {
 		return nullptr;

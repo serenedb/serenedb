@@ -174,7 +174,6 @@ PEGTransformerFactory::TransformSetStatement(PEGTransformer &transformer,
 	return std::move(set_assignment_or_time_zone);
 }
 
-// SetSchema <- SettingScope? 'SCHEMA' StringLiteral
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetSchema(PEGTransformer &transformer,
                                                                    const std::optional<SetScope> &setting_scope,
                                                                    const std::string &string_literal) {
@@ -205,7 +204,6 @@ std::unique_ptr<ParsedExpression> PEGTransformerFactory::TransformZoneIdentifier
 	return ConstantExpression::String(identifier.GetIdentifierName());
 }
 
-// SetTimeZone <- SettingScope? 'TIME' 'ZONE' ZoneValue
 std::unique_ptr<SetStatement> PEGTransformerFactory::TransformSetTimeZone(PEGTransformer &transformer,
                                                                      const std::optional<SetScope> &setting_scope,
                                                                      std::unique_ptr<ParsedExpression> zone_value) {

@@ -203,7 +203,6 @@ IsDistinctFromOp <- 'IS' 'NOT'? 'DISTINCT' 'FROM'
 ComparisonExpression <- BetweenInLikeExpression ComparisonExpressionTail*
 ComparisonExpressionTail <- ComparisonOperator ComparisonOperand
 ComparisonOperand <- NotComparisonOperand / BetweenInLikeExpression
-# NOT after a comparison operator binds everything up to the IS level: a < NOT b IS NULL is a < (NOT (b IS NULL))
 NotComparisonOperand <- NotExpression IsExpression
 ComparisonOperator <-
     OperatorEqual /
@@ -257,8 +256,6 @@ AnyAllOperand <- AnyAllSubquery / AnyAllList
 AnyAllSubquery <- SubqueryReference
 AnyAllList <- BitwiseExpression
 OtherOperatorExpressionTail <- OtherOperator BitwiseExpression
-# '->' is the lambda arrow or the JSON extract operator. Its operand extends as far as possible (the lambda body),
-# unless another arrow follows directly: then the arrows chain to the left, like in PostgreSQL.
 SingleArrowTail <- '->' SingleArrowBody
 SingleArrowBody <- ArrowChainBody / ArrowFullBody
 ArrowChainBody <- BitwiseExpression ArrowChainTail+
@@ -304,7 +301,6 @@ AtTimeZoneOperator <- 'AT' 'TIME' 'ZONE'
 # LEVEL 15
 UnaryExpression <- PrefixExpression / PrefixedCustomExpression
 PrefixExpression <- PrefixOperator* BaseExpression
-# A custom or '~' operator takes the rest of the additive expression as its operand: - @ 1 + 2 is -(@(1 + 2))
 PrefixedCustomExpression <- PrefixOperator* CustomPrefixExpression
 CustomPrefixExpression <- CustomPrefixOperator TildeExpression
 CustomPrefixOperator <- OperatorLiteral / TildePrefixOperator

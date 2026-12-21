@@ -360,8 +360,8 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 				last_pos = i + 1;
 				break;
 			}
-			// '.' starts a number only as a leading decimal (.5); otherwise it is the qualifier (t.a, t.*)
 			if (CharacterIsInitialNumber(c) && (c != '.' || (i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1])))) {
+				// parse a numeric literal
 				state = TokenizeState::NUMERIC;
 				last_pos = i;
 				break;
@@ -458,7 +458,7 @@ bool Tokenizer::TokenizeInputInternal(TokenizerBehavior &behavior) const {
 			if (CharacterIsInitialNumber(c)) {
 				break; // Continue tokenizing
 			}
-			// A digit separator must sit between two digits
+			// Allow underscore only when immediately followed by a digit (no consecutive underscores)
 			if (c == '_' && absl::ascii_isdigit(sql[i - 1]) && i + 1 < sql.size() && absl::ascii_isdigit(sql[i + 1])) {
 				break;
 			}

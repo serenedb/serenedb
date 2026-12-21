@@ -3,7 +3,7 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Test the legacy COPY ... [USING] DELIMITERS syntax
+# description: COPY ... [USING] DELIMITERS, the form from before PostgreSQL 7.3, is a syntax error: the DELIMITER option sets the delimiter
 
 skipif postgres
 statement ok
@@ -12,8 +12,11 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE t (a INT, b INT, c INT);
 
-statement ok
+statement error syntax error at or near "USING"
 COPY t FROM '${TEST_RESOURCES}/duckdb/data/csv/unguessed_delimiters.csv' USING DELIMITERS '+';
+
+statement ok
+COPY t FROM '${TEST_RESOURCES}/duckdb/data/csv/unguessed_delimiters.csv' (DELIMITER '+');
 
 query rowsort
 SELECT * FROM t
@@ -21,8 +24,11 @@ SELECT * FROM t
 1	2	3
 1	2	3
 
-statement ok
+statement error syntax error at or near "DELIMITERS"
 COPY t TO '${__TEST_DIR__}/out.csv' DELIMITERS '^';
+
+statement ok
+COPY t TO '${__TEST_DIR__}/out.csv' (DELIMITER '^');
 
 # Read back as a single column to check which delimiter was written
 query rowsort
@@ -34,8 +40,11 @@ SELECT * FROM read_csv('${__TEST_DIR__}/out.csv', delim = '|', header = true, co
 statement ok
 TRUNCATE t;
 
-statement ok
+statement error syntax error at or near "DELIMITERS"
 COPY t FROM '${__TEST_DIR__}/out.csv' DELIMITERS '^' (HEADER true);
+
+statement ok
+COPY t FROM '${__TEST_DIR__}/out.csv' (DELIMITER '^', HEADER true);
 
 query rowsort
 SELECT * FROM t
@@ -43,9 +52,8 @@ SELECT * FROM t
 1	2	3
 1	2	3
 
-statement error Unexpected duplicate option "delimiter"
+statement error syntax error at or near "DELIMITERS"
 COPY t FROM '${__TEST_DIR__}/out.csv' DELIMITERS '^' WITH (DELIMITER ';');
 
-# Only supported for COPY of a table, not of a query
-statement error
+statement error syntax error at or near "DELIMITERS"
 COPY (SELECT 42) TO '${__TEST_DIR__}/out2.csv' DELIMITERS '^';

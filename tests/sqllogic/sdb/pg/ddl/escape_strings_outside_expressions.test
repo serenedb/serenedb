@@ -1,5 +1,5 @@
 # An escape string (E'...') is decoded wherever a string literal appears, not only where it is an expression:
-# a comment, a role's expiry and a typed literal see the decoded text.
+# a comment, a role's expiry, a typed literal and a string that names a column or a table see the decoded text.
 
 statement ok
 CREATE TABLE esc_t (a INTEGER);
@@ -40,5 +40,20 @@ t
 statement ok
 DROP ROLE esc_valid;
 
+query
+SELECT 1 AS E'col\x41';
+----
+colA
+1
+
 statement ok
-DROP TABLE esc_t;
+ALTER TABLE esc_t RENAME TO E'esc_\x75';
+
+query
+SELECT count(*) AS n FROM esc_u;
+----
+n
+0
+
+statement ok
+DROP TABLE esc_u;

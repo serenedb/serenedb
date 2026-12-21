@@ -952,9 +952,7 @@ void SearchSinkInsertBaseImpl::RejectJsonComposites(const duckdb::Vector& vec,
     duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
   irs::analysis::ForEachValidRow(
     fmt, static_cast<uint32_t>(count), [&](uint32_t, uint32_t idx) {
-      const auto json = data[idx].AsView();
-      if (StartsComposite(json) &&
-          _json_reader.Read(json).kind == irs::JsonLeafKind::Composite) {
+      if (StartsComposite(data[idx].AsView())) {
         ThrowJsonComposite();
       }
       return true;

@@ -28,6 +28,7 @@
 #include <absl/strings/str_cat.h>
 #include <simdjson.h>
 
+#include <array>
 #include <chrono>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
@@ -36,6 +37,7 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
+#include <magic_enum/magic_enum.hpp>
 #include <memory>
 #include <optional>
 #include <string_view>
@@ -151,10 +153,17 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
     } else if (item.result == EsResult::NotFound) {
       status = HttpStatus::NotFound;
     }
-    sb.AppendRaw(R"(,"_version":1,"result":")");
-    sb.AppendRaw(irs::SnakeCaseName(item.result));
-    sb.AppendRaw(R"(","_shards":{"total":1,"successful":1,"failed":0},)"
-                 R"("_seq_no":0,"_primary_term":1)");
+    static const auto kResults = [] {
+      std::array<std::string, magic_enum::enum_count<EsResult>()> results;
+      for (const auto result : magic_enum::enum_values<EsResult>()) {
+        results[std::to_underlying(result)] = absl::StrCat(
+          R"(,"_version":1,"result":")", irs::SnakeCaseName(result),
+          R"(","_shards":{"total":1,"successful":1,"failed":0},)"
+          R"("_seq_no":0,"_primary_term":1)");
+      }
+      return results;
+    }();
+    sb.AppendRaw(kResults[std::to_underlying(item.result)]);
   }
   if (bulk) {
     sb.AppendRaw(R"(,"status":)");
@@ -208,9 +217,9 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
     if (&item != &batch.items.front()) {
       sb.Comma();
     }
-    sb.StartObject();
-    sb.AppendQuoted(irs::SnakeCaseName(item.action));
-    sb.Colon();
+    sb.AppendRaw(R"({")");
+    sb.AppendRaw(irs::SnakeCaseName(item.action));
+    sb.AppendRaw(R"(":)");
     AppendWriteResult(sb, item, true);
     sb.EndObject();
     if (sb.Size() >= kBulkResponseFlushBytes) {

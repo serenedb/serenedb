@@ -20,12 +20,11 @@
 
 #pragma once
 
-#include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
 
+#include <algorithm>
 #include <array>
 #include <magic_enum/magic_enum.hpp>
-#include <string>
 #include <string_view>
 
 #include "iresearch/utils/assert.hpp"
@@ -33,25 +32,34 @@
 namespace irs {
 
 template<typename E>
-std::string_view SnakeCaseName(E value) {
-  static const auto kNames = [] {
-    std::array<std::string, magic_enum::enum_count<E>()> names;
-    absl::c_transform(magic_enum::enum_names<E>(), names.begin(),
-                      [](std::string_view name) {
-                        std::string snake;
-                        for (const auto c : name) {
-                          if (absl::ascii_isupper(c) && !snake.empty()) {
-                            snake += '_';
-                          }
-                          snake += absl::ascii_tolower(c);
-                        }
-                        return snake;
-                      });
-    return names;
+constexpr std::string_view SnakeCaseName(E value) {
+  static constexpr auto kNames = [] {
+    constexpr auto names = magic_enum::enum_names<E>();
+    constexpr auto width =
+      2 * std::ranges::max(names, {}, &std::string_view::size).size();
+    struct Name {
+      size_t size = 0;
+      std::array<char, width> data{};
+    };
+    std::array<Name, names.size()> result{};
+    for (size_t i = 0; i != names.size(); ++i) {
+      auto& [size, data] = result[i];
+      for (char c : names[i]) {
+        if (absl::ascii_isupper(c)) {
+          if (size != 0) {
+            data[size++] = '_';
+          }
+          c += 'a' - 'A';
+        }
+        data[size++] = c;
+      }
+    }
+    return result;
   }();
   const auto index = magic_enum::enum_index(value);
   SDB_ASSERT(index);
-  return kNames[*index];
+  const auto& [size, data] = kNames[*index];
+  return {data.data(), size};
 }
 
 }  // namespace irs

@@ -210,7 +210,7 @@ class PathFilterTest : public ::testing::Test {
       Keyword(rows, kNameKeys, "apricot", row + 1);
       Keyword(rows, kNickKeys, "apple", row + 2);
       Number(rows, kNameKeys, 7, row + 2);
-      Present(rows, kNameKeys, row, 3);
+      Present(rows, kNameKeys, row, 2);
     });
     Commit([](const irs::SegmentWriter::Batch& rows, irs::doc_id_t row) {
       Keyword(rows, kNickKeys, "apple", row);
@@ -398,7 +398,7 @@ TEST_F(PathFilterTest, TheRowsOfAPathMeetItsValues) {
     return found;
   };
   EXPECT_EQ((Docs{0}), rows(irs::Occur::Must));
-  EXPECT_EQ((Docs{0, 1, 2}), rows(irs::Occur::Should));
+  EXPECT_EQ((Docs{0, 1}), rows(irs::Occur::Should));
 }
 
 TEST_F(PathFilterTest, NumbersOfAPathStayApartFromItsStrings) {
@@ -464,6 +464,10 @@ TEST(PathFilterRulesTest, ARequiredPathDropsThePresenceOfThePathsAboveIt) {
   EXPECT_EQ(1, required_with(Term(kName, "a"), kName));
   EXPECT_EQ(1, required_with(Term(kName, "a"), Path({"user"})));
   EXPECT_EQ(1, required_with(Prefix(kName, "a"), Path({"user"})));
+  auto phrase = Over<irs::ByPhrase>(kName);
+  phrase->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("a");
+  phrase->mutable_options()->push_back<irs::ByTermOptions>().term = Bytes("b");
+  EXPECT_EQ(1, required_with(std::move(phrase), Path({"user"})));
   EXPECT_EQ(1, required_with(Any(Term(kName, "a"), Term(kName, "b")), kName));
   EXPECT_EQ(2, required_with(Term(kName, "a"), kNick));
   EXPECT_EQ(2, required_with(Term(kName, "a"), Path({"use"})));

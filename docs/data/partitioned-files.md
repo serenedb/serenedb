@@ -119,6 +119,7 @@ The names in `hive_types` must match the folder names, including their letter ca
 | --- | --- |
 | `NULL` | `city=__HIVE_DEFAULT_PARTITION__` |
 | Empty text | `city=` |
+| The text `NULL`, in any letter case | The first letter is percent-encoded, such as `city=%4EULL` |
 | Text with spaces, slashes or other special characters | Percent-encoded, such as `city=New%20York` |
 
 <SqlLogicTest id="data/partitioned-files/special_values" />

@@ -95,7 +95,7 @@ std::string HivePartitioning::EscapeValue(std::string_view input) {
 	auto result = Escape(input);
 	// the comparison is case-insensitive because on a case-insensitive file system a value that differs only in
 	// case still lands in the directory that is reserved for NULL values
-	if (!absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
+	if (!IsNull(result) && !absl::EqualsIgnoreCase(result, DEFAULT_PARTITION_NAME)) {
 		return result;
 	}
 	// percent-encode the first character so the value gets its own directory while still unescaping back to the
@@ -159,8 +159,9 @@ Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, s
 		// for string values we can directly return the type
 		return Value(Unescape(str_val));
 	}
+	auto unescaped = Unescape(str_val);
 	// Handle Hive NULL markers for non-string partition types
-	if (absl::EqualsIgnoreCase(str_val, "NULL")) {
+	if (absl::EqualsIgnoreCase(unescaped, "NULL")) {
 		return Value(type);
 	}
 	if (str_val.empty()) {
@@ -169,7 +170,7 @@ Value HivePartitioning::GetValue(ClientContext &context, std::string_view key, s
 	}
 
 	// cast to the target type
-	Value value(Unescape(str_val));
+	Value value(std::move(unescaped));
 	auto cast = value.TryCastAs(context, type);
 	if (!cast) {
 		throw InvalidInputException("Unable to cast '%s' (from hive partition column '%s') to: '%s'", value.ToString(),

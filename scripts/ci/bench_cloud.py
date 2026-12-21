@@ -8,8 +8,9 @@ from pathlib import Path
 
 REGISTRY = Path(__file__).resolve().parent / "bench_machines.json"
 PR = re.compile(r"^#(\d{1,6})$")
-SEARCHBENCH_SCALES = {"smoke": "10m", "ci": "100m", "large": "1b"}
-SEARCHBENCH_DATASET = re.compile(r"\d+[kmb]")
+DATASET_SCALES = {"searchbench": {"smoke": "10m", "ci": "100m", "large": "1b"},
+                  "vectorbench": {"smoke": "100k", "ci": "1m", "large": "10m"}}
+DATASET = re.compile(r"\d+[kmb]")
 
 
 def registry(path=REGISTRY):
@@ -50,12 +51,13 @@ def plan(reg, benchmark, machines, scales, storages=""):
             raise SystemExit(f"a storage of clickbench is a SereneDB entry of serenedb/ClickBench, not {' '.join(bad)}")
     elif storages.split():
         raise SystemExit(f"{benchmark} has one storage")
-    if benchmark == "searchbench":
-        scales = " ".join(SEARCHBENCH_SCALES.get(s, s) for s in scales.split())
-        bad = [s for s in scales.split() if not SEARCHBENCH_DATASET.fullmatch(s)]
+    if benchmark in DATASET_SCALES:
+        named = DATASET_SCALES[benchmark]
+        scales = " ".join(named.get(s, s) for s in scales.split())
+        bad = [s for s in scales.split() if not DATASET.fullmatch(s)]
         if bad:
-            raise SystemExit(f"a scale of searchbench is smoke, ci, large or a dataset of serenedb/searchbench "
-                             f"by its rows, such as 1b, not {' '.join(bad)}")
+            raise SystemExit(f"a scale of {benchmark} is smoke, ci, large or a dataset of serenedb/{benchmark} "
+                             f"by its rows, such as {named['large']}, not {' '.join(bad)}")
     if not scales.split():
         raise SystemExit("no scale: give ci, large, or a scale factor")
     return [{"machine": m, "arch": reg["machines"][m]["arch"], "scale": s, "storage": st}
@@ -70,7 +72,7 @@ def main(argv=None):
     ap.add_argument("--benchmark", required=True)
     ap.add_argument("--machines", default="", help="machine types of the benchmark, or all; none: its first one")
     ap.add_argument("--scale", default="ci", help="ci, large, a scale factor of tpch and tpcds, "
-                    "or a dataset of searchbench such as 1b")
+                    "or a dataset of searchbench or vectorbench by its rows such as 1b")
     ap.add_argument("--storage", default="", help="clickbench: entries of serenedb/ClickBench, serenedb by default")
     args = ap.parse_args(argv)
     runs = plan(registry(), args.benchmark, args.machines, args.scale, args.storage)

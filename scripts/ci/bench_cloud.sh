@@ -15,8 +15,8 @@ clickbench)
 	repo=ClickBench
 	key="$storage-$machine"
 	;;
-searchbench)
-	repo=searchbench
+searchbench | vectorbench)
+	repo="$benchmark"
 	key="$scale-$machine"
 	;;
 *)
@@ -40,7 +40,8 @@ name="$benchmark-$key"
 log="out/bench-cloud/$name.log"
 result="$WORKSPACE/out/bench-cloud/$name.json"
 
-if [[ "$benchmark" == clickbench ]]; then
+case "$benchmark" in
+clickbench)
 	sudo fallocate -l 16G /swapfile && sudo chmod 600 /swapfile && sudo mkswap /swapfile >/dev/null &&
 		sudo swapon /swapfile &&
 		sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 -qq install -y earlyoom >/dev/null &&
@@ -51,7 +52,8 @@ if [[ "$benchmark" == clickbench ]]; then
 	rc=${PIPESTATUS[0]}
 	python3 scripts/ci/clickbench_result.py --log "$log" --entry "$checkout/$storage" \
 		--machine "$machine" --out "$result" || rc=1
-else
+	;;
+searchbench)
 	git -C "$checkout" sparse-checkout set lib serenedb || exit 1
 	python3 -m venv out/searchbench-venv &&
 		out/searchbench-venv/bin/pip install -q -r "$checkout/lib/requirements.txt" ||
@@ -60,10 +62,23 @@ else
 		SEARCHBENCH_DATA_DIR="$WORKSPACE/out/searchbench-data" SEARCHBENCH_RESULTS="$result" \
 		SEARCHBENCH_PYTHON="$WORKSPACE/out/searchbench-venv/bin/python" ./benchmark.sh --index) 2>&1 | tee "$log"
 	rc=${PIPESTATUS[0]}
-	if [[ -f "$result" ]]; then
-		jq --arg machine "$machine" '. + {machine: $machine}' "$result" >"$result.tmp" &&
-			mv "$result.tmp" "$result" || rc=1
-	fi
+	measured="$result"
+	;;
+vectorbench)
+	git -C "$checkout" sparse-checkout set lib datasets serenedb-hnsw-quant || exit 1
+	python3 -m venv "$checkout/.venv" && "$checkout/.venv/bin/pip" install -q -e "$checkout" || exit 1
+	dataset="wiki-v3-1024-$scale"
+	export VECTORBENCH_DATA_DIR="$WORKSPACE/out/vectorbench-data"
+	(cd "$checkout" && PYTHONPATH=lib .venv/bin/python -m vectorbench.cli prepare --dataset "$dataset" --workers 8 &&
+		cd serenedb-hnsw-quant && VB_BINARY="$bundle/bin/serened" VECTORBENCH_DATASET="$dataset" \
+		./benchmark.sh --index) 2>&1 | tee "$log"
+	rc=${PIPESTATUS[0]}
+	measured="$checkout/serenedb-hnsw-quant/results/serenedb-hnsw-quant_$dataset.json"
+	;;
+esac
+if [[ -n "${measured:-}" && -f "$measured" ]]; then
+	jq --arg machine "$machine" '. + {machine: $machine}' "$measured" >"$result.tmp" &&
+		mv "$result.tmp" "$result" || rc=1
 fi
 if ((rc == 0)) && [[ "${GITHUB_ACTIONS:-false}" == true && -n "${SDB_STORE_S3:-${SDB_STORE_HOST:-}}" ]]; then
 	python3 scripts/ci/ci.py upload "$result" \

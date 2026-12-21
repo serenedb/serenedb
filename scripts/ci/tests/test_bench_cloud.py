@@ -67,14 +67,26 @@ def test_a_searchbench_scale_is_a_dataset_of_serenedb_searchbench():
         bench_cloud.plan(REG, "searchbench", "all", "ci", "view")
 
 
-def test_searchbench_scales_take_the_rows_they_take_on_our_box():
-    ours = {b.name: b for b in bench.discover(ROOT)}["searchbench"]
+def test_a_vectorbench_scale_is_a_size_of_its_published_dataset():
+    reg = {**REG, "benchmarks": {"vectorbench": ["b.large"]}}
+    assert [r["scale"] for r in bench_cloud.plan(reg, "vectorbench", "", "smoke ci large 247m")] == [
+        "100k", "1m", "10m", "247m"]
+    with pytest.raises(SystemExit, match="a scale of vectorbench is .* such as 10m, not wiki-v3-1024-1m"):
+        bench_cloud.plan(reg, "vectorbench", "", "wiki-v3-1024-1m")
+
+
+def test_dataset_scales_take_the_rows_they_take_on_our_box():
+    found = {b.name: b for b in bench.discover(ROOT)}
     unit = {"k": 10**3, "m": 10**6, "b": 10**9}
-    for scale, dataset in bench_cloud.SEARCHBENCH_SCALES.items():
-        if scale == "large":
-            assert dataset == ours.large_scale
-        else:
-            assert ours.scales[scale] == int(dataset[:-1]) * unit[dataset[-1]], scale
+    for name, scales in bench_cloud.DATASET_SCALES.items():
+        ours = found[name]
+        for scale, dataset in scales.items():
+            if scale == "large":
+                assert dataset == ours.large_scale, name
+                continue
+            rows = ours.scales[scale]
+            rows = rows[0] if isinstance(rows, tuple) else rows
+            assert rows == int(dataset[:-1]) * unit[dataset[-1]], (name, scale)
 
 
 def test_clickbench_runs_all_of_its_data_once_per_storage():

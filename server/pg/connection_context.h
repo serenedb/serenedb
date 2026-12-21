@@ -273,6 +273,10 @@ class ConnectionContext final : public duckdb::ClientContext {
   void OnQueryBegin() final;
   void OnQueryEnd() final;
   void OnTransactionPreCommit(duckdb::MetaTransaction& meta) final;
+  bool CommitNeedsPlan() final {
+    auto* transaction = CurrentTransaction();
+    return transaction && transaction->SearchTxn().HasPendingChecks();
+  }
   void OnTransactionPreRollback(duckdb::MetaTransaction& meta) final;
   void OnTransactionCommit(duckdb::MetaTransaction& meta) final;
   void OnTransactionRollback(duckdb::MetaTransaction& meta) final;

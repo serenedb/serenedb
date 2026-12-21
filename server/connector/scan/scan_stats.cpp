@@ -381,7 +381,7 @@ std::vector<duckdb::PartitionStatistics> IResearchScanPartitionStats(
     return result;
   }
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  if (!bind.ReadsEveryRow()) {
+  if (!bind.ReadsEveryRow() || bind.commit_check) {
     return result;
   }
   const auto& reader = *bind.Read(context).version;
@@ -482,7 +482,8 @@ std::unique_ptr<duckdb::BaseStatistics> IResearchScanStatistics(
     return nullptr;
   }
   const auto& bind = input.bind_data->Cast<ScanBindData>();
-  if (!input.column_index.HasPrimaryIndex() || bind.IsPointRead()) {
+  if (!input.column_index.HasPrimaryIndex() || bind.IsPointRead() ||
+      bind.commit_check) {
     return nullptr;
   }
   const auto column_index = input.column_index.GetPrimaryIndex();

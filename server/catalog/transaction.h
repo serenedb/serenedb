@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/base/thread_annotations.h>
+#include <absl/container/btree_map.h>
 #include <absl/functional/any_invocable.h>
 #include <absl/functional/function_ref.h>
 #include <absl/status/status.h>
@@ -30,6 +31,7 @@
 #include <atomic>
 #include <cstdint>
 #include <deque>
+#include <exception>
 #include <iresearch/common/enums/checkpoint_abort.hpp>
 #include <iresearch/common/error_data.hpp>
 #include <iresearch/common/optional_ptr.hpp>
@@ -42,6 +44,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "catalog/entry/replication_lsn.h"
@@ -156,12 +159,27 @@ class SessionTransaction final {
 
   SessionState State() const noexcept { return _state; }
 
+  // The COMMIT's checks found `error`: the commit fails with it.
+  void FailCommit(std::exception_ptr error) noexcept {
+    _commit_error = std::move(error);
+  }
+  // The tables whose rows the planned COMMIT checks.
+  void SetTablesToClose(std::vector<std::shared_ptr<search::Store>> tables);
+  // The rows of `store` the COMMIT's checks read: the first read closes the
+  // commit gates of every checked table, then the latest version of `store`
+  // is taken once, without the segments its pending checks have checked.
+  search::ReadView CommitCheckRead(duckdb::ClientContext& context,
+                                   search::Store& store);
   void PrepareCommit(duckdb::ClientContext& context);
   void Commit(duckdb::ClientContext& context);
   void Rollback(duckdb::optional_ptr<duckdb::ClientContext> context) noexcept;
 
  private:
   void Release() noexcept;
+  // Closes the commit gates of `to_close` and enters those of the tables this
+  // transaction writes, in store id order, and holds them until it ends.
+  void PassTableGates(duckdb::ClientContext& context,
+                      std::span<const std::shared_ptr<search::Store>> to_close);
 
   duckdb::transaction_t _id;
   SessionSlot* _slot;
@@ -178,6 +196,15 @@ class SessionTransaction final {
   search::Writes _search;
   std::vector<absl::AnyInvocable<void()>> _on_commit;
   std::vector<std::shared_ptr<search::Store>> _layout_claims;
+  absl::btree_map<duckdb::idx_t, std::variant<utils::DrainGate::Closed,
+                                              utils::DrainGate::Pass>>
+    _table_gates;
+  absl::Mutex _commit_check_reads_mutex;
+  std::vector<std::shared_ptr<search::Store>> _tables_to_close
+    ABSL_GUARDED_BY(_commit_check_reads_mutex);
+  absl::btree_map<duckdb::idx_t, search::StoreRead> _commit_check_reads
+    ABSL_GUARDED_BY(_commit_check_reads_mutex);
+  std::exception_ptr _commit_error;
   bool _released_versions = false;
   SessionState _state = SessionState::Active;
 };

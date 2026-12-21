@@ -72,6 +72,7 @@
 #include "catalog/record.h"
 #include "catalog/transaction.h"
 #include "connector/column_id.h"
+#include "connector/duckdb_physical_search_alter.h"
 #include "connector/duckdb_physical_search_delete.h"
 #include "connector/duckdb_physical_search_insert.h"
 #include "connector/duckdb_physical_search_truncate.h"
@@ -1030,6 +1031,25 @@ std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterAddIndex(
   std::unique_ptr<duckdb::AlterTableInfo> alter_info) {
   return std::make_unique<duckdb::LogicalAlter>(
     std::unique_ptr<duckdb::AlterInfo>{std::move(alter_info)});
+}
+
+std::unique_ptr<duckdb::LogicalOperator> SereneDBCatalog::BindAlterConstraint(
+  duckdb::Binder& binder, duckdb::TableCatalogEntry& table,
+  std::unique_ptr<duckdb::AlterTableInfo> info) {
+  if (!IsSearchTable(table) || !connector::ChecksInAlterPlan(*info)) {
+    return BaseCatalog::BindAlterConstraint(binder, table, std::move(info));
+  }
+  return connector::BindConstraintAlter(binder, table.Cast<SearchTableEntry>(),
+                                        std::move(info));
+}
+
+duckdb::PhysicalOperator& SereneDBCatalog::PlanAlter(
+  duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner,
+  duckdb::LogicalAlter& op, duckdb::PhysicalOperator& plan) {
+  auto& alter = planner.Make<connector::SereneDBSearchAlter>(
+    *this, std::move(op.info), op.estimated_cardinality);
+  alter.children.emplace_back(plan);
+  return alter;
 }
 
 duckdb::ErrorData SereneDBCatalog::SupportsCreateTable(

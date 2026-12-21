@@ -73,6 +73,7 @@
 #include "search/store_stats.h"
 #include "search/version_chain.h"
 #include "server/utils/metrics.h"
+#include "utils/drain_gate.h"
 
 namespace duckdb {
 
@@ -93,6 +94,14 @@ struct ReadView {
   const StoreVersion* state = nullptr;
   const FileManifest* manifest = nullptr;
 };
+
+inline ReadView ReadViewOf(const StoreRead& read) noexcept {
+  return {
+    .version = &read.Version(),
+    .state = read.state.get(),
+    .manifest = read.state->manifest.get(),
+  };
+}
 
 struct StoreSnapshots {
   duckdb::idx_t store = 0;
@@ -238,6 +247,11 @@ class Store final : public std::enable_shared_from_this<Store>,
   absl::Mutex& CommitMutex() const noexcept ABSL_LOCK_RETURNED(_commit_mutex) {
     return _commit_mutex;
   }
+
+  // A writer passes it from its prepared commit until its transaction ends; a
+  // COMMIT that checks the table's rows closes it, so the version it reads
+  // stays the latest one until it ends.
+  utils::DrainGate& TableCommitGate() noexcept { return _table_commit_gate; }
 
   bool Unsettled() const;
 
@@ -433,6 +447,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   std::atomic<Tick> _last_write{0};
   std::atomic<Tick> _last_rewrite{0};
   mutable absl::Mutex _commit_mutex;
+  utils::DrainGate _table_commit_gate;
   std::atomic<uint64_t> _piece_bytes{0};
   std::atomic<uint64_t> _dirty_bytes{0};
   std::atomic<bool> _merge_run{false};

@@ -53,6 +53,7 @@
 #include "connector/constraint_keys.h"
 #include "connector/search_sink_writer.hpp"
 #include "search/hot_keys.h"
+#include "search/row_constraints.h"
 #include "search/search_table_changes.h"
 #include "search/store.h"
 #include "search/store_commit.h"
@@ -115,6 +116,13 @@ struct StoreWrites {
     const catalog::SearchTableEntry* table = nullptr;
   };
   std::vector<VerifiedKey> verified_keys;
+  struct PendingConstraintCheck {
+    RowConstraint constraint;
+    const catalog::SearchTableEntry* table = nullptr;
+    std::shared_ptr<const StoreVersion> checked_version;
+  };
+  std::vector<PendingConstraintCheck> pending_constraint_checks;
+  const catalog::SearchTableEntry* checked_constraints_entry = nullptr;
   // The unique keys of the rows this transaction removed, for every unique
   // key a foreign key references, and how many of them were checked; a key
   // first referenced after the transaction removed rows misses theirs until
@@ -308,7 +316,10 @@ class Writes {
   const StoreVersion& PinnedVersion(duckdb::ClientContext& context,
                                     Store& store);
   void ResetPins(bool all) noexcept;
-  StoreRead LatestView(duckdb::ClientContext& context, Store& store);
+  // A COMMIT's checks read it with the table closed to other commits, so a
+  // rebuild that met newer writes does not make it stale for them.
+  StoreRead LatestView(duckdb::ClientContext& context, Store& store,
+                       bool allow_rebuilt_newer = false);
 
   bool Empty() const noexcept { return _writes.empty(); }
 
@@ -333,8 +344,29 @@ class Writes {
                        const catalog::SearchTableEntry& table,
                        const KeySpec& spec);
 
+  void AddPendingCheck(const catalog::SearchTableEntry& table,
+                       RowConstraint constraint);
+
+  bool HasPendingChecks() const;
+  void ForEachPendingCheck(
+    absl::FunctionRef<void(const StoreWrites::PendingConstraintCheck&)> visit)
+    const;
+  // The segments of `read`, the latest version of `store`, that some pending
+  // check of the table has not checked yet.
+  std::unique_ptr<const StoreVersion> UncheckedPart(
+    const Store& store, const StoreRead& read) const;
+  // The COMMIT's checks of `store` read `version`.
+  void MarkCheckedUpTo(const Store& store,
+                       std::shared_ptr<const StoreVersion> version);
+
   void PrepareCommit(duckdb::ClientContext& context);
+  // Checks the rows of every prepared table against the row constraints
+  // committed since: a writer that waited at a table's commit gate sees them
+  // only once it passes.
+  void CatchUpRows(duckdb::ClientContext& context);
   std::vector<LogSection> TakeLog(duckdb::ClientContext& context);
+  // The tables whose rows this transaction's commit changes.
+  std::vector<Store*> CommittingStores() const;
   bool CrossTable() const;
   std::vector<absl::Mutex*> CommitMutexes(
     std::span<const std::shared_ptr<Store>> layouts) const;
@@ -351,6 +383,8 @@ class Writes {
   bool HasOwnWrites(const Store& store);
   const StoreWrites::Pin& EnsurePin(duckdb::ClientContext& context,
                                     StoreWrites& w);
+  const std::shared_ptr<const StoreVersion>& SnapshotState(
+    const StoreWrites& w);
   Tick Snapshot() const noexcept {
     return _snapshot.load(std::memory_order_acquire);
   }
@@ -379,6 +413,11 @@ class Writes {
                         const duckdb::RoleAccess& role, StoreWrites& w,
                         bool commit);
   void CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w);
+  void CatchUpRows(duckdb::ClientContext& context, StoreWrites& w);
+  const catalog::SearchTableEntry* UncheckedConstraintsEntry(
+    const StoreWrites& w) const;
+  bool StillDeclared(const StoreWrites::PendingConstraintCheck& check) const;
+  void RequireNoWritesSinceChecks(const StoreWrites& w) const;
   std::shared_ptr<const StoreVersion> VerifyAllReferences(
     duckdb::ClientContext& context, const duckdb::RoleAccess& role,
     const catalog::SearchTableEntry& table, const KeySpec& spec);

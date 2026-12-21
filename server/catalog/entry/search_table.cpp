@@ -99,6 +99,7 @@
 #include "pg/connection_context.h"
 #include "query/config.h"
 #include "query/config_variable_names.h"
+#include "search/row_constraints.h"
 #include "search/scorer_options.h"
 #include "search/store.h"
 #include "search/store_version.h"
@@ -1292,22 +1293,13 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::ChangeColumns(
   return altered;
 }
 
-std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraint(
-  duckdb::ClientContext& context, duckdb::AlterInfo& info,
-  const duckdb::Constraint& constraint) {
+std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AddVerifiedConstraints(
+  duckdb::ClientContext& context, duckdb::AlterTableInfo& info) {
   auto definition = Definition();
-  definition->constraints.push_back(constraint.Copy());
-  auto altered = Altered(context, info, std::move(definition));
-  if (!IsReplay(info)) {
-    altered->BeginSchemaChange(context);
-    altered->VerifyExistingRows(
-      context,
-      *duckdb::Binder::CreateTableBinder(context, ParentSchema(context))
-         ->BindConstraint(*altered->GetConstraints().back(), name,
-                          altered->_columns));
-    altered->AdoptAsWritten(context);
+  for (auto& added : search::RowConstraintsAddedBy(*this, info)) {
+    definition->constraints.push_back(std::move(added));
   }
-  return altered;
+  return Altered(context, info, std::move(definition));
 }
 
 std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterEntry(
@@ -1427,11 +1419,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterSetNotNull(
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
                     ERR_MSG("Unsupported constraint for generated column!"));
   }
-  if (HasNotNull(GetConstraints(), column)) {
-    return Altered(context, info, Definition());
-  }
-  return AddVerifiedConstraint(context, info,
-                               duckdb::NotNullConstraint{column});
+  return AddVerifiedConstraints(context, info);
 }
 
 std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterDropNotNull(
@@ -1468,7 +1456,7 @@ std::unique_ptr<duckdb::CatalogEntry> SearchTableEntry::AlterAddConstraint(
   }
   switch (constraint.type) {
     case duckdb::ConstraintType::CHECK:
-      return AddVerifiedConstraint(context, info, *info.constraint);
+      return AddVerifiedConstraints(context, info);
     case duckdb::ConstraintType::UNIQUE:
     case duckdb::ConstraintType::FOREIGN_KEY:
       return AddKeyConstraint(context, info);

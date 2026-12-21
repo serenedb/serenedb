@@ -1,0 +1,74 @@
+control substitution on
+
+# A crash before ALTER TABLE ADD CONSTRAINT or SET NOT NULL commits leaves no
+# constraint and the rows intact, and the ALTER runs again after the restart.
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+CREATE TABLE acc (a int, b int) WITH (compaction_interval = 0);
+
+statement ok
+RESET sdb_faults;
+
+statement ok
+INSERT INTO acc SELECT g, g FROM generate_series(1, 3000) g;
+
+statement ok
+VACUUM (FLUSH_TABLE) acc;
+
+# ADD CHECK, crash before the catalog commit.
+statement ok
+SET sdb_faults = 'crash_before_catalog_commit';
+
+statement error connection closed
+ALTER TABLE acc ADD CONSTRAINT acc_b_pos CHECK (b > 0);
+
+connection after_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) FROM pg_constraint WHERE conname = 'acc_b_pos';
+----
+count
+0
+
+connection after_crash
+statement ok
+INSERT INTO acc VALUES (3001, -1);
+
+connection after_crash
+statement ok
+DELETE FROM acc WHERE a = 3001;
+
+connection after_crash
+statement ok
+ALTER TABLE acc ADD CONSTRAINT acc_b_pos CHECK (b > 0);
+
+connection after_crash
+statement error
+INSERT INTO acc VALUES (3002, -2);
+
+# SET NOT NULL, crash before the catalog commit.
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_before_catalog_commit';
+
+connection after_crash
+statement error connection closed
+ALTER TABLE acc ALTER COLUMN b SET NOT NULL;
+
+connection after_second_crash
+query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT count(*) FROM acc;
+----
+count
+3000
+
+connection after_second_crash
+statement ok
+INSERT INTO acc VALUES (3003, NULL);
+
+connection after_second_crash
+statement ok
+DELETE FROM acc WHERE a = 3003;
+
+connection after_second_crash
+statement ok
+VACUUM (FLUSH_TABLE) acc;

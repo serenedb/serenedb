@@ -1414,9 +1414,12 @@ bool ClaimSearchConjuncts(
   irs::OptimizeContext optimize{.scored = static_cast<bool>(scan.score.text),
                                 .analyzed_fields = std::move(analyzed_fields),
                                 .scorer = scorer.get()};
-  irs::Deferral deferral{.segments = scan.Read(context).version->Segments()};
-  if (scan.DefersChecks()) {
-    optimize.deferral = &deferral;
+  irs::Deferral deferral;
+  if (!scan.commit_check) {
+    deferral.segments = scan.Read(context).version->Segments();
+    if (scan.DefersChecks()) {
+      optimize.deferral = &deferral;
+    }
   }
   if (has_clauses) {
     irs::Optimize(root, optimize);

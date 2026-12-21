@@ -2,7 +2,7 @@ show-column-names false
 
 # description: Test Set/Drop NOT NULL in multiple transactions
 
-# Scenario #1, tran1 set not null, tran2 not able to insert
+# Scenario #1, tran1 set not null, tran2 still inserts
 connection con1
 statement ok
 CREATE TABLE t(i INTEGER, j INTEGER)
@@ -20,7 +20,7 @@ statement ok
 BEGIN TRANSACTION
 
 connection con2
-statement error
+statement ok
 INSERT INTO t VALUES(7777, NULL)
 
 connection con1
@@ -84,7 +84,7 @@ SELECT COUNT(*) FROM  t
 ----
 0
 
-# Scenario #3, cannot insert if one connection alter column
+# Scenario #3, can insert while another connection alters the column
 connection con1
 statement ok
 DROP TABLE IF EXISTS t
@@ -106,7 +106,7 @@ statement ok
 BEGIN TRANSACTION
 
 connection con2
-statement error
+statement ok
 INSERT INTO t VALUES(1, 1)
 
 connection con1
@@ -218,8 +218,7 @@ SELECT count(*) from t
 0
 
 # Scenario #6, i2+a1+c2+c1
-# c2 failed with following error
-# Transaction conflict: adding entries to a table that has been altered!
+# c2 commits, c1 fails: the ALTER finds the NULL c2 committed
 connection con1
 statement ok
 DROP TABLE IF EXISTS t
@@ -244,25 +243,27 @@ connection con1
 statement ok
 ALTER TABLE t ALTER COLUMN j SET NOT NULL
 
-# Failed to commit
 connection con2
-statement error
-COMMIT
-
-connection con1
 statement ok
 COMMIT
 
-# Failed to insert null
-connection con2
+# The ALTER checks the row con2 committed while it ran
+connection con1
 statement error
+COMMIT
+----
+db error: ERROR: column "j" of relation "t" contains null values
+
+
+connection con2
+statement ok
 INSERT INTO t VALUES(2, NULL)
 
 connection con1
 query
 SELECT count(*) from t
 ----
-0
+2
 
 # Scenario #7, i2+c2+a1+c1
 # a1 should failed!

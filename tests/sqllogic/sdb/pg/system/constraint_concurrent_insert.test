@@ -16,22 +16,43 @@ statement ok
 ALTER TABLE cci ALTER COLUMN b SET NOT NULL
 
 
+# The writer is not refused while the ALTER's transaction is open: whoever
+# commits first wins, and here the writer does.
 connection s2
-statement error
+statement ok
 INSERT INTO cci VALUES (2, NULL)
+
+
+connection s1
+statement error
+COMMIT
 ----
-db error: ERROR: table "cci" was altered by a concurrent transaction
-HINT: Retry the transaction.
+db error: ERROR: column "b" of relation "cci" contains null values
+
+
+connection s2
+statement ok
+DELETE FROM cci WHERE b IS NULL
 
 
 connection s1
 statement ok
-COMMIT
+BEGIN
+
+
+connection s1
+statement ok
+ALTER TABLE cci ALTER COLUMN b SET NOT NULL
 
 
 connection s2
 statement ok
 INSERT INTO cci VALUES (2, 2)
+
+
+connection s1
+statement ok
+COMMIT
 
 
 connection s2
@@ -58,12 +79,21 @@ statement ok
 ALTER TABLE cci ADD CONSTRAINT cci_a_pos CHECK (a > 0)
 
 
+# The rows of a transaction bound before the CHECK committed are checked at
+# its commit.
 connection s1
-statement error
+statement ok
 COMMIT
+
+
+connection s2
+query
+SELECT a, b FROM cci ORDER BY a
 ----
-db error: ERROR: table "cci" was altered by a concurrent transaction
-HINT: Retry the transaction.
+a	b
+1	1
+2	2
+3	3
 
 
 connection s2

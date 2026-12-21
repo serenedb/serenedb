@@ -272,6 +272,10 @@ struct ScanBindData final : duckdb::FunctionData {
   PlanCacheSpec plan_cache;
   LookupSpec lookup;
   std::optional<ViewSpec> view;
+  // The scan reads the rows a COMMIT's checks have not checked yet, taken
+  // once it runs with the table closed to other commits; while planning,
+  // none of them is known.
+  bool commit_check = false;
   bool share_payloads = false;
 
   std::unique_ptr<duckdb::FunctionData> Copy() const final {

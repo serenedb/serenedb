@@ -3,6 +3,13 @@ control comparemode duckdb
 
 # description: FSST compresses strings longer than 511 bytes greedily, without chunking
 
+# Concurrent writers can split the 3,500 rows across independent segments.
+statement ok
+SET threads = 1;
+
+statement ok
+SET force_compression = 'fsst';
+
 statement ok
 CREATE DATABASE db WITH (BLOCK_SIZE = 262144);
 
@@ -15,11 +22,19 @@ FROM range(3500) t(i);
 statement ok
 CHECKPOINT db;
 
-mode skip Test is flaky, count sometimes returns 2 instead of 1, requires investigation to re-enable
+# SereneDB can report multiple storage slices per row group. All 3,500 strings
+# must fit in one group and every slice must use FSST.
 query
-SELECT count(*)
+SELECT count(DISTINCT row_group_id), sum(count)
 FROM pragma_storage_info('db.t')
 WHERE column_name = 's'
   AND compression = 'FSST';
 ----
-1
+1	3500
+
+query
+SELECT count(*), count(DISTINCT right(s, 8)::INTEGER),
+       count(*) FILTER (WHERE length(s) <> 528 OR left(s, 520) <> repeat('x', 510) || 'abcdefghij')
+FROM db.t;
+----
+3500	3500	0

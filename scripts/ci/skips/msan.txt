@@ -23,7 +23,7 @@ recovery:recovery/duckdb/json/test_json_copy_tpch.test_slow	issue	temporary file
 recovery:recovery/duckdb/logging/file_system_logging_attach_deadlock.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/match_recognize/test_match_recognize_limits.test	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/outofcore/block_file_evicted_bytes_accounting.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
-recovery:recovery/duckdb/outofcore/buffer_managed_query_result.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
+recovery:recovery/shell_buffer_managed_query_result.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/outofcore/out_of_core_aggregation.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/outofcore/out_of_core_asof_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/outofcore/out_of_core_hash_join.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)

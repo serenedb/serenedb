@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -43,6 +41,10 @@ create schema if not exists my_datalake.default_${__DATABASE__};
 
 statement ok
 SET unsafe_enable_version_guessing = true;
+
+# Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
+statement ok
+SET logging_storage = 'memory';
 
 statement ok
 SET enable_logging=true;
@@ -123,11 +125,7 @@ item_id <= '20000000-0000-0000-0000-000000000002' order by all;
 10000000-0000-0000-0000-000000000001
 20000000-0000-0000-0000-000000000002
 
-# Same as <: truncated lower_bound of file -2- is a prefix of the constant, can't be pruned.
-# Verify that the files with these bounds are skipped:
-# - 10000000-0000-00
-# - 30000000-0000-00
-# - 40000000-0000-00
+# The second lower bound is a prefix of the constant, so only the last two files can be pruned.
 query
 WITH skipped AS (
     SELECT message FROM sdb_logs()

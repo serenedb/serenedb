@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -43,8 +41,9 @@ FROM my_datalake.default_${__DATABASE__}.test ORDER BY ALL;
 9
 NULL
 
+# sdb_logs only sees stored events. Keep them in memory instead of sending them to stdout.
 statement ok
-call enable_logging(level='debug');
+call enable_logging(level='debug', storage='memory');
 
 statement ok
 DELETE FROM my_datalake.default_${__DATABASE__}.test WHERE id=NULL;

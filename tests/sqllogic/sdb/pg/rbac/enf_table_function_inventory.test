@@ -158,6 +158,8 @@ sdb_constraints
 sdb_coordinate_systems
 sdb_databases
 sdb_deferred_catalog
+sdb_es_apply_bulk
+sdb_es_bulk_actions
 sdb_eviction_queues
 sdb_external_file_cache
 sdb_external_resource_types

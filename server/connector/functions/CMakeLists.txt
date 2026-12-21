@@ -6,6 +6,7 @@ target_sources(
         catalog_introspect.cpp
         encode_key.cpp
         es.cpp
+        es_write.cpp
         formatting.cpp
         function_alias.cpp
         hash.cpp

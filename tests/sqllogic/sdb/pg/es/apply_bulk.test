@@ -1,0 +1,355 @@
+statement ok
+CALL es_create_index('slt_apply', '{"mappings":{"properties":{"n":{"type":"integer"}}}}');
+
+statement ok
+CALL es_create_index('slt_apply_b', '{}');
+
+query
+SELECT *
+FROM sdb_es_apply_bulk('slt_apply', '{"index":{"_id":"a"}}
+{"n":1}
+{"create":{"_id":"b"}}
+{"n":2}
+{"create":{"_id":"a"}}
+{"n":3}
+{"index":{"_id":"b"}}
+{"n":4}
+{"index":{"_index":"slt_apply_b","_id":"a"}}
+{"n":5}
+{"delete":{"_id":"a"}}
+{"delete":{"_id":"a"}}
+{"create":{"_id":"a"}}
+{"n":6}
+')
+ORDER BY ordinal;
+----
+ordinal	action	_index	_id	result	error
+1	index	slt_apply	a	created	NULL
+2	create	slt_apply	b	created	NULL
+3	create	slt_apply	a	NULL	document already exists
+4	index	slt_apply	b	updated	NULL
+5	index	slt_apply_b	a	created	NULL
+6	delete	slt_apply	a	deleted	NULL
+7	delete	slt_apply	a	not_found	NULL
+8	create	slt_apply	a	created	NULL
+
+query
+SELECT _id, n, _source FROM es.slt_apply ORDER BY _id;
+----
+_id	n	_source
+a	6	{"n":6}
+b	4	{"n":4}
+
+query
+SELECT _id, _source FROM es.slt_apply_b;
+----
+_id	_source
+a	{"n":5}
+
+query
+SELECT ordinal, result, error IS NOT NULL AS failed
+FROM sdb_es_apply_bulk('slt_apply', '{"index":{"_id":"a"}}
+{"n":7}
+{"index":{"_id":"bad"}}
+{"n":"bad"}
+{"index":{"_id":"d"}}
+{"n":8}
+{"create":{"_id":""}}
+{}
+{"delete":{"_id":"x","_index":"slt_no_such_index"}}
+{"delete":{"_id":"b"}}
+{"delete":{"_id":"c"}}
+')
+ORDER BY ordinal;
+----
+ordinal	result	failed
+1	updated	f
+2	NULL	t
+3	created	f
+4	NULL	t
+5	NULL	t
+6	deleted	f
+7	not_found	f
+
+query
+SELECT _id, n FROM es.slt_apply ORDER BY _id;
+----
+_id	n
+a	7
+d	8
+
+statement ok
+BEGIN;
+
+query
+CALL sdb_es_apply_bulk('', '{"delete":{"_index":"slt_apply","_id":"a"}}
+');
+----
+ordinal	action	_index	_id	result	error
+1	delete	slt_apply	a	deleted	NULL
+
+query
+SELECT count(*) FROM es.slt_apply;
+----
+count
+1
+
+query
+SELECT _index, _id, result
+FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_index":"slt_apply\u005fb","_id":"x"}}
+{"delete":{"_index":"slt_apply\u005fb","_id":"a"}}
+{"delete":{"_index":"slt_apply\u005fb","_id":"\u0061"}}
+{"delete":{"_index":"slt_apply","_id":"\u0064"}}
+{"delete":{"_index":"slt_apply","_id":"d"}}
+')
+ORDER BY ordinal;
+----
+_index	_id	result
+slt_apply_b	x	not_found
+slt_apply_b	a	deleted
+slt_apply_b	a	not_found
+slt_apply	d	deleted
+slt_apply	d	not_found
+
+statement ok
+ROLLBACK;
+
+query
+SELECT count(*) FROM es.slt_apply;
+----
+count
+2
+
+statement ok
+PREPARE slt_apply_ids AS SELECT count(*), count(DISTINCT _id), count(error), max(ordinal)
+FROM sdb_es_apply_bulk('slt_apply_b', repeat('{"create":{}}' || chr(10) || '{}' || chr(10), 2049));
+
+query
+EXECUTE slt_apply_ids;
+----
+count	count	count	max
+2049	2049	0	2049
+
+query
+EXECUTE slt_apply_ids;
+----
+count	count	count	max
+2049	2049	0	2049
+
+statement ok
+DEALLOCATE slt_apply_ids;
+
+query
+SELECT count(*) FROM es.slt_apply_b;
+----
+count
+4099
+
+query
+SELECT result, count(*)
+FROM sdb_es_apply_bulk('slt_apply', array_to_string(list_transform(range(2049),
+  lambda i: '{"create":{"_id":"very-long-id-' || i || '"}}' || chr(10) || '{}' || chr(10)), ''))
+GROUP BY result;
+----
+result	count
+created	2049
+
+query
+SELECT result, count(*)
+FROM sdb_es_apply_bulk('slt_apply', array_to_string(list_transform(range(2050),
+  lambda i: '{"delete":{"_id":"very-long-id-' || i || '"}}' || chr(10)), ''))
+GROUP BY result ORDER BY result;
+----
+result	count
+deleted	2049
+not_found	1
+
+statement error
+SELECT * FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_id":"a"}}
+{"delete":{}}
+');
+----
+db error: ERROR: id is missing
+
+
+query
+SELECT _id, n FROM es.slt_apply ORDER BY _id;
+----
+_id	n
+a	7
+d	8
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+statement ok
+INSERT INTO es.slt_apply SELECT * FROM es_doc('slt_apply', 'new', '{"n":1}');
+
+query
+SELECT count(*) FROM es.slt_apply;
+----
+count
+3
+
+query
+SELECT t._id, changes.result
+FROM es.slt_apply AS t
+JOIN sdb_es_apply_bulk('slt_apply', '{"index":{"_id":"new"}}
+{"n":2}
+') AS changes ON changes._id = t._id;
+----
+_id	result
+new	updated
+
+query
+SELECT n FROM es.slt_apply WHERE _id = 'new';
+----
+n
+2
+
+statement ok
+ROLLBACK;
+
+query
+SELECT ordinal, result, error IS NOT NULL AS failed
+FROM sdb_es_apply_bulk('slt_apply_b', '{"create":{"_id":"a"}}
+{}
+{"create":{}}
+{"generated":true}
+{"create":{"_id":"c"}}
+{}
+')
+ORDER BY ordinal;
+----
+ordinal	result	failed
+1	NULL	t
+2	created	f
+3	created	f
+
+query
+SELECT count(*) FROM es.slt_apply_b WHERE _source = '{"generated":true}';
+----
+count
+1
+
+statement ok
+BEGIN READ ONLY;
+
+statement error
+SELECT * FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_id":"a"}}
+');
+----
+db error: ERROR: Cannot write to database "<slt:ignore>" - transaction is launched in read-only mode
+
+
+statement ok
+ROLLBACK;
+
+statement ok
+CREATE ROLE slt_apply_reader;
+
+statement ok
+GRANT USAGE ON SCHEMA es TO slt_apply_reader;
+
+statement ok
+GRANT SELECT ON es.slt_apply TO slt_apply_reader;
+
+statement ok
+PREPARE slt_apply_restricted AS
+SELECT ordinal, result, error
+FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_id":"a"}}
+{"index":{"_id":"e"}}
+{}
+')
+ORDER BY ordinal;
+
+statement ok
+SET ROLE slt_apply_reader;
+
+query
+EXECUTE slt_apply_restricted;
+----
+ordinal	result	error
+1	NULL	permission denied for table slt_apply
+2	NULL	permission denied for table slt_apply
+
+statement ok
+RESET ROLE;
+
+statement ok
+DEALLOCATE slt_apply_restricted;
+
+statement ok
+GRANT INSERT ON es.slt_apply_b TO slt_apply_reader;
+
+statement ok
+SET ROLE slt_apply_reader;
+
+query
+SELECT result, error
+FROM sdb_es_apply_bulk('slt_apply_b', '{"create":{"_id":"limited"}}
+{}
+');
+----
+result	error
+NULL	permission denied for table slt_apply_b
+
+statement ok
+RESET ROLE;
+
+statement ok
+GRANT SELECT (_id) ON es.slt_apply_b TO slt_apply_reader;
+
+statement ok
+SET ROLE slt_apply_reader;
+
+query
+SELECT result, error
+FROM sdb_es_apply_bulk('slt_apply_b', '{"create":{"_id":"limited"}}
+{}
+{"index":{"_id":"limited"}}
+{}
+')
+ORDER BY ordinal;
+----
+result	error
+created	NULL
+NULL	permission denied for table slt_apply_b
+
+statement ok
+RESET ROLE;
+
+statement ok
+REVOKE USAGE ON SCHEMA es FROM slt_apply_reader;
+
+statement ok
+EXPLAIN SELECT * FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_id":"a"}}
+');
+
+query
+SELECT _id, n FROM es.slt_apply ORDER BY _id;
+----
+_id	n
+a	7
+d	8
+
+statement ok
+EXPLAIN ANALYZE SELECT * FROM sdb_es_apply_bulk('slt_apply', '{"delete":{"_id":"a"}}
+{"index":{"_id":"d"}}
+{"n":9}
+');
+
+query
+SELECT _id, n FROM es.slt_apply ORDER BY _id;
+----
+_id	n
+d	9
+
+statement ok
+CALL es_drop_index('slt_apply_b');
+
+statement ok
+CALL es_drop_index('slt_apply');
+
+statement ok
+DROP ROLE slt_apply_reader;

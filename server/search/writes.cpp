@@ -848,6 +848,32 @@ const StoreVersion& Writes::PinnedVersion(duckdb::ClientContext& context,
   return EnsurePin(context, *w).Version();
 }
 
+void Writes::WithNestedStatements(absl::FunctionRef<void()> execute) {
+  struct Saved {
+    StoreWrites& store;
+    StoreWrites::Pin pin;
+  };
+  std::vector<Saved> saved;
+  const absl::Cleanup restore = [&] {
+    absl::MutexLock lock{&_mutex};
+    for (auto& [store, pin] : saved) {
+      store.pin.emplace(std::move(pin));
+      store.pinned.store(&*store.pin, std::memory_order_release);
+    }
+  };
+  {
+    absl::MutexLock lock{&_mutex};
+    for (auto& [id, store] : _writes) {
+      if (store.pin) {
+        saved.emplace_back(store, std::move(*store.pin));
+        store.pinned.store(nullptr, std::memory_order_relaxed);
+        store.pin.reset();
+      }
+    }
+  }
+  execute();
+}
+
 void Writes::ResetPins(bool all) noexcept {
   absl::MutexLock lock{&_mutex};
   for (auto& [store_id, w] : _writes) {

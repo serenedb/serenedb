@@ -228,6 +228,16 @@ Within each index, repeating an ID starts another batch so that writes to that I
 
 The function reads the action metadata and returns document lines as supplied. It does not check document mappings, index privileges or conflicts with stored documents. An omitted ID produces a fresh ID on every execution, including a later HTTP write.
 
+### Applying bulk requests in SQL
+
+Use `sdb_es_apply_bulk(default_index, ndjson)` to write documents to existing indices. The arguments follow the same rules as `sdb_es_bulk_actions`. The following example uses an index named `articles_bulk` with a `title` field.
+
+<SqlLogicTest id="integrations/elasticsearch-api/apply_bulk" />
+
+Each row gives the request ordinal, action, index, document ID, result and error. The result is `created`, `updated`, `deleted` or `not_found`. A failed item has a NULL result and an error message. A malformed action fails the whole statement before any writes.
+
+The function runs with your privileges and requires `SELECT` on `_id` in addition to the write privileges listed above. The writes participate in the SQL transaction. Use `ROLLBACK` to undo successful actions. Filtering the output or limiting the rows you read can hide action results. Use the inspection function to preview a request.
+
 ### Refresh and request bodies
 
 - `?refresh=true`, `?refresh=wait_for` or a bare `?refresh` on a write, `POST /<index>/_refresh` and `POST /_refresh` are accepted and change nothing: a document is searchable as soon as its write returns. See [Visibility](#visibility).

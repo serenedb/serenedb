@@ -1,3 +1,4 @@
+#include "iresearch/common/path.hpp"
 #include "iresearch/iceberg/common/iceberg_utils.hpp"
 
 #include "iresearch/duckdb.hpp"
@@ -270,6 +271,12 @@ IcebergResolvedMetadata IcebergUtils::ResolveTableMetadata(CatalogEntryRetriever
 	auto caching_fs = std::make_shared<CachingFileSystemWrapper>(fs, *context.db);
 	auto metadata_path = IcebergTableMetadata::GetMetaDataPath(context, table_location, fs, options);
 	auto table_metadata = IcebergTableMetadata::Parse(metadata_path, *caching_fs, options.metadata_compression_codec);
+	if (options.allow_moved_paths && table_location == metadata_path) {
+		const auto path = Path::FromString(metadata_path);
+		const auto& parts = path.GetPathSegments();
+		const bool in_metadata = parts.size() >= 2 && parts[parts.size() - 2] == "metadata";
+		table_location = path.Parent(in_metadata ? 2 : 1).ToString();
+	}
 	return IcebergResolvedMetadata(std::move(table_location), IcebergTableMetadata::FromTableMetadata(table_metadata));
 }
 

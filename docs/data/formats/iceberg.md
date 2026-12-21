@@ -34,6 +34,8 @@ Then pass the path of the table's metadata file to `iceberg_scan`:
 
 <SqlLogicTest id="data/formats/iceberg/iceberg_scan_s3" />
 
+If you copy a table and keep its `metadata/` and `data/` directories together, pass `allow_moved_paths = true` to `iceberg_scan`. A file such as `orders/metadata/v2.metadata.json` selects that snapshot and resolves its files under `orders/`. For a metadata file placed directly in `orders/`, the base is the same.
+
 Give the path of a `.metadata.json` file. A path to the table's folder fails when the folder has no `metadata/version-hint.text` file:
 
 ```console

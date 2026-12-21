@@ -4,6 +4,7 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/str_cat.h>
 
 #include <functional>
@@ -20,6 +21,7 @@
 #include "iresearch/common/serializer/memory_stream.hpp"
 #include "iresearch/common/serializer/write_stream.hpp"
 #include "iresearch/common/string_util.hpp"
+#include "iresearch/common/types/uuid.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
@@ -29,7 +31,6 @@
 #include "iresearch/parquet/writer/variant_column_writer.hpp"
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/case_insensitive_map.hpp"
-#include "iresearch/common/encryption_state.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/file_open_flags.hpp"
 #include "iresearch/common/helper.hpp"
@@ -377,8 +378,7 @@ void ParquetWriter::SetSchemaProperties(const LogicalType &duckdb_type, duckdb_p
 
 uint32_t ParquetWriter::WriteData(const const_data_ptr_t buffer, const uint32_t buffer_size) {
 	if (options.encryption_config) {
-		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey(),
-		                                *encryption_util);
+		return ParquetCrypto::WriteData(*batch, buffer, buffer_size, options.encryption_config->GetFooterKey());
 	}
 	batch->WriteData(buffer, buffer_size);
 	return buffer_size;
@@ -401,8 +401,7 @@ std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareWriteData(std::unique_pt
 std::unique_ptr<AsyncWriteBuffer> ParquetWriter::PrepareEncrypted(const_data_ptr_t data, idx_t size) {
 	auto required_capacity = size + ParquetCrypto::LENGTH_BYTES + ParquetCrypto::NONCE_BYTES + ParquetCrypto::TAG_BYTES;
 	auto stream = std::make_unique<MemoryStream>(BufferAllocator::Get(context), NextPowerOfTwo(required_capacity));
-	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey(),
-	                         *encryption_util);
+	ParquetCrypto::WriteData(*stream, data, NumericCast<uint32_t>(size), options.encryption_config->GetFooterKey());
 	return std::make_unique<ParquetPreparedWriteBuffer>(std::move(stream));
 }
 
@@ -503,8 +502,6 @@ ParquetWriter::ParquetWriter(ClientContext &context, FileSystem &fs, ParquetWrit
 	file = std::make_unique<CopyFileWriter>(context, fs, options.file_name, FileCompressionType::UNCOMPRESSED, "", std::nullopt,
 	                                 true);
 	if (options.encryption_config) {
-		// Get the encryption util
-		encryption_util = context.db->GetEncryptionUtil(false);
 		// encrypted parquet files start with the string "PARE"
 		file->WriteFrame(const_data_ptr_cast("PARE"), 4);
 		// we only support this one for now, not "AES_GCM_CTR_V1"
@@ -1004,18 +1001,7 @@ struct StringStatsUnifier : public BaseStringStatsUnifier {
 
 struct BlobStatsUnifier : public BaseStringStatsUnifier {
 	std::string StatsToString(const std::string &stats) override {
-		// convert blobs to hexadecimal
-		auto data = const_data_ptr_cast(stats.c_str());
-		auto len = stats.size();
-		std::string result;
-		result.reserve(len * 2);
-		for (idx_t i = 0; i < len; i++) {
-			auto byte_a = data[i] >> 4;
-			auto byte_b = data[i] & 0x0F;
-			result += Blob::HEX_TABLE[byte_a];
-			result += Blob::HEX_TABLE[byte_b];
-		}
-		return result;
+		return absl::BytesToHexString<true>(stats);
 	}
 };
 
@@ -1068,18 +1054,11 @@ struct UUIDStatsUnifier : public BaseStringStatsUnifier {
 		if (stats.size() != 16) {
 			return {};
 		}
-		auto data_ptr = const_data_ptr_cast(stats.c_str());
-		static char const UUID_DIGITS[] = "0123456789abcdef";
 		std::string result;
-		// UUID format is XXXXXXXX-XXXX-XXXX-XXXX-XXXXXXXX
-		// i.e. dashes are at bytes 4, 6, 8, 10
-		for (idx_t i = 0; i < 16; i++) {
-			if (i == 4 || i == 6 || i == 8 || i == 10) {
-				result += "-";
-			}
-			result += UUID_DIGITS[data_ptr[i] >> 4];
-			result += UUID_DIGITS[data_ptr[i] & 0xf];
-		}
+		result.resize_and_overwrite(UUID::STRING_SIZE, [&](char *buf, size_t size) {
+			UUID::BytesToString(const_data_ptr_cast(stats.c_str()), buf);
+			return size;
+		});
 		return result;
 	}
 };

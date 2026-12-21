@@ -45,7 +45,9 @@ inline constexpr irs::field_id kUnique = 2;
 inline constexpr irs::field_id kMulti = 3;
 inline constexpr irs::field_id kParity = 4;
 inline constexpr irs::field_id kHead = 5;
+inline constexpr irs::field_id kBlock = 6;
 inline constexpr doc_id_t kRows = 30000;
+inline constexpr doc_id_t kBlockRows = 200;
 inline constexpr doc_id_t kHeadRows = 1000;
 inline constexpr int64_t kValues = 9001;
 inline constexpr int64_t kMultiValues = 3000;
@@ -103,6 +105,7 @@ class CountSingleValuedTest : public tests::IndexTestBase {
       add(kUnique, "unique", row);
       add(kParity, "parity", row % 2);
       add(kHead, "head", row < kHeadRows ? 0 : 1);
+      add(kBlock, "block", row / kBlockRows);
       for (const auto value : MultiOf(row)) {
         add(kMulti, "multi", value);
       }
@@ -164,13 +167,13 @@ class CountSingleValuedTest : public tests::IndexTestBase {
     auto whole = query->PlanCount({});
     ASSERT_NE(nullptr, whole);
     ASSERT_EQ(expected,
-              whole->Run(irs::doc_limits::min(), irs::doc_limits::eof()) +
+              whole->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF) +
                 whole->Finish());
 
     auto split = query->PlanCount({.partial = true});
     ASSERT_NE(nullptr, split);
-    constexpr doc_id_t kBounds[]{
-      irs::doc_limits::min(), 777, 9001, 16384, 20001, irs::doc_limits::eof()};
+    constexpr doc_id_t kBounds[]{irs::doc_limits::kMin, 777, 9001, 16384, 20001,
+                                 irs::doc_limits::kEOF};
     uint64_t parts = 0;
     for (size_t i = 1; i != std::size(kBounds); ++i) {
       parts += split->Run(kBounds[i - 1], kBounds[i]);
@@ -422,14 +425,31 @@ TEST_P(CountSingleValuedTest, split_counts_fill_their_range_of_many_terms) {
     ASSERT_EQ(irs::QueryKind::Terms, query->Kind());
     auto count = irs::count::MakeRoot(*query, {.span = 10000, .partial = true});
     ASSERT_NE(nullptr, count);
-    constexpr doc_id_t kBounds[]{
-      irs::doc_limits::min(), 777, 9001, 16384, 20001, irs::doc_limits::eof()};
+    constexpr doc_id_t kBounds[]{irs::doc_limits::kMin, 777, 9001, 16384, 20001,
+                                 irs::doc_limits::kEOF};
     uint64_t parts = 0;
     for (size_t i = 1; i != std::size(kBounds); ++i) {
       parts += count->Run(kBounds[i - 1], kBounds[i]);
     }
     EXPECT_EQ(MultiIn(lo, hi), parts + count->Finish());
   }
+}
+
+TEST_P(CountSingleValuedTest, split_counts_cut_through_runs_of_rows) {
+  auto writer = open_writer(tests::kOmCreate);
+  Build(writer);
+  auto reader = open_reader();
+  ASSERT_EQ(1, reader.size());
+  irs::BooleanFilter filter;
+  filter.Add(Term(kBlock, 3), irs::Occur::Must);
+  auto query = irs::PrepareMasked(filter, reader[0], {});
+  ASSERT_NE(nullptr, query);
+  ASSERT_EQ(irs::QueryKind::Term, query->Kind());
+  auto split = query->PlanCount({.partial = true});
+  ASSERT_NE(nullptr, split);
+  uint64_t parts = split->Run(irs::doc_limits::kMin, 700);
+  parts += split->Run(750, 9001);
+  EXPECT_EQ(100 + 50, parts + split->Finish());
 }
 
 INSTANTIATE_TEST_SUITE_P(

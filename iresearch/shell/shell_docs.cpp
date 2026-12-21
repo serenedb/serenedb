@@ -1,11 +1,11 @@
 #include "iresearch/shell/shell_docs.hpp"
 
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/shell/linenoise/terminal.hpp"
+#include "linenoise/terminal.hpp"
 #include "iresearch/shell/shell_highlight.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.hpp"
+#include "linenoise/linenoise.hpp"
 #include <unistd.h>
 #endif
 

@@ -106,7 +106,7 @@ class KeysIterator : public irs::TermOnlyIterator {
     const size_t n = std::min(
       {terms.size(), postings.size(), _docs.size(), _keys.size() - _next});
     for (size_t i = 0; i != n; ++i, ++_next) {
-      _docs[i] = static_cast<uint32_t>(_next + irs::doc_limits::min());
+      _docs[i] = static_cast<irs::doc_id_t>(_next);
       terms[i] = _keys[_next];
       postings[i] = {.span = {.docs = &_docs[i], .count = 1}};
     }
@@ -115,7 +115,7 @@ class KeysIterator : public irs::TermOnlyIterator {
 
  private:
   std::span<const bstring> _keys;
-  std::array<uint32_t, 128> _docs{};
+  std::array<irs::doc_id_t, 128> _docs{};
   size_t _next = 0;
 };
 
@@ -195,9 +195,10 @@ void Write(Data& data) {
   auto& db = irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(db);
   irs::FileTracker tracker{fs, data.root, irs::FileName(kSegment)};
+  const uint32_t docs = data.keys.size();
   irs::FlushState state{
     .tracker = tracker,
-    .doc_count = data.keys.size(),
+    .doc_count = docs,
   };
   irs::IndexWriter idx{tracker};
   irs::term_dict::FieldWriter writer{false};
@@ -333,7 +334,9 @@ void LookupBatch(benchmark::State& state, const std::string& base, size_t kind,
     uint64_t sum = 0;
     data.field->LookupBatch(
       views.size(), [&](size_t i) { return views[i]; },
-      [&](size_t, const irs::PostingMeta& meta) { sum += meta.docs_count; });
+      [&](size_t, const irs::PostingMeta& meta, irs::TermReader::PositionsOf) {
+        sum += meta.docs_count;
+      });
     benchmark::DoNotOptimize(sum);
   }
   state.SetItemsProcessed(
@@ -717,9 +720,8 @@ void LookupCheck(benchmark::State& state, const std::string& base) {
         std::vector<uint64_t> got(views.size());
         field.LookupBatch(
           views.size(), [&](size_t i) { return views[i]; },
-          [&](size_t i, const irs::PostingMeta& meta) {
-            got[i] = meta.docs_count;
-          });
+          [&](size_t i, const irs::PostingMeta& meta,
+              irs::TermReader::PositionsOf) { got[i] = meta.docs_count; });
         for (size_t i = 0; i != views.size(); ++i) {
           ++checked;
           if (got[i] != field.Lookup(views[i]).docs_count) {

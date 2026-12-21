@@ -11,6 +11,7 @@ CHECKS = (
     ("iresearch/storage/versions/generate.py", "--check"),
     ("scripts/licenses.py", "--check"),
     ("scripts/contributors.py", "--check"),
+    ("scripts/update_openssl.py", "--check"),
 )
 
 

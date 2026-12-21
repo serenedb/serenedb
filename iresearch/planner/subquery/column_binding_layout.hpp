@@ -8,6 +8,7 @@
 #pragma once
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/optional_idx.hpp"
 #include <string>
 #include <vector>
 #include "iresearch/planner/column_binding_map.hpp"
@@ -22,12 +23,17 @@ struct ColumnBindingLayout {
 		}
 	}
 
+	optional_idx TryGetPosition(const ColumnBinding &binding) const {
+		const auto entry = positions.find(binding);
+		return entry == positions.end() ? optional_idx() : optional_idx(entry->second);
+	}
+
 	idx_t GetPosition(const ColumnBinding &binding) const {
-		auto entry = positions.find(binding);
-		if (entry == positions.end()) {
+		const auto position = TryGetPosition(binding);
+		if (!position.IsValid()) {
 			throw InternalException("Could not find binding %s in %s", binding.ToString(), error_context);
 		}
-		return entry->second;
+		return position.GetIndex();
 	}
 
 	ProjectionIndex GetProjectionIndex(const ColumnBinding &binding) const {

@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <optional>
+
 #include "iresearch/common/printer.hpp"
 #include "iresearch/common/file_system.hpp"
 #include "iresearch/catalog/catalog_entry_retriever.hpp"
@@ -38,6 +40,8 @@ public:
 	//! used for the allow_moved_paths debug option which allows us to test with iceberg tables that
 	//! were moved without their paths updated
 	static std::string GetFullPath(const std::string &iceberg_path, const std::string &relative_file_path, FileSystem &fs);
+	//! The name if the input is "catalog.schema.name", nothing if it is something else, such as a path
+	static std::optional<QualifiedName> ParseFullName(const std::string &input);
 	static std::string GetStorageLocation(CatalogEntryRetriever &retriever, const std::string &input);
 	static IcebergResolvedMetadata ResolveTableMetadata(CatalogEntryRetriever &retriever, const std::string &input,
 	                                                    const IcebergOptions &options);

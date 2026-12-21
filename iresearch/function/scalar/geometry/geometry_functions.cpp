@@ -9,6 +9,7 @@
 #include "iresearch/storage/statistics/geometry_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 
+#include <absl/base/internal/endian.h>
 #include <absl/strings/ascii.h>
 
 namespace duckdb {
@@ -44,13 +45,8 @@ static auto FromWKBStats(ClientContext &context, FunctionStatisticsInput &input)
 	}
 
 	// Now parse the 5-byte WKB header (byte order + type meta) into a geometry/vertex type.
-	const auto header = const_data_ptr_cast(min_blob.data());
-	const auto le = Load<uint8_t>(header);
-
-	auto meta = Load<uint32_t>(header + sizeof(uint8_t));
-	if (!le) {
-		meta = BSwap(meta);
-	}
+	const auto *header = min_blob.data();
+	const auto meta = header[0] == 1 ? absl::little_endian::Load32(header + 1) : absl::big_endian::Load32(header + 1);
 
 	const auto type_id = (meta & 0x0000FFFF) % 1000;
 	const auto flag_id = (meta & 0x0000FFFF) / 1000;
@@ -417,51 +413,25 @@ static auto VertexExtractFunction(DataChunk &input, ExpressionState &state, Vect
 	UnaryExecutor::Execute<string_t, double>(input.data[0], result, [&](const string_t &geom_str) {
 		const auto data = const_data_ptr_cast(geom_str.GetData());
 		const auto size = geom_str.GetSize();
-		const auto meta = Load<uint32_t>(data + sizeof(uint8_t));
+		const auto meta = LoadLE<uint32_t>(data + sizeof(uint8_t));
 
 		const auto type_id = (meta & 0x0000FFFF) % 1000;
 		const auto flag_id = (meta & 0x0000FFFF) / 1000;
 		const auto has_z = ((flag_id & 0x01) != 0);
 		const auto has_m = ((flag_id & 0x02) != 0);
 
-		if (type_id != 1) {
+		const auto index = bind_data.vertex_index;
+		if (type_id != 1 || (index == 2 && !has_z) || (index == 3 && !has_m)) {
 			return std::optional<double>();
 		}
 
-		auto value = std::numeric_limits<double>::quiet_NaN();
-
-		if (bind_data.vertex_index == 0) { // X
-			constexpr auto offset = sizeof(uint8_t) + sizeof(uint32_t);
-			if (size < offset + sizeof(double)) {
-				return std::optional<double>();
-			}
-			value = Load<double>(data + offset);
-		} else if (bind_data.vertex_index == 1) { // Y
-			constexpr auto offset = sizeof(uint8_t) + sizeof(uint32_t) + sizeof(double);
-			if (size < offset + sizeof(double)) {
-				return std::optional<double>();
-			}
-			value = Load<double>(data + offset);
-		} else if (bind_data.vertex_index == 2) { // Z
-			if (!has_z) {
-				return std::optional<double>();
-			}
-			constexpr auto offset = sizeof(uint8_t) + sizeof(uint32_t) + 2 * sizeof(double);
-			if (size < offset + sizeof(double)) {
-				return std::optional<double>();
-			}
-			value = Load<double>(data + offset);
-		} else if (bind_data.vertex_index == 3) { // M
-			if (!has_m) {
-				return std::optional<double>();
-			}
-			const auto offset = sizeof(uint8_t) + sizeof(uint32_t) + (2 + has_z) * sizeof(double);
-			if (size < offset + sizeof(double)) {
-				return std::optional<double>();
-			}
-			value = Load<double>(data + offset);
+		const auto coordinate = index == 3 && !has_z ? 2 : index;
+		const auto offset = sizeof(uint8_t) + sizeof(uint32_t) + coordinate * sizeof(double);
+		if (size < offset + sizeof(double)) {
+			return std::optional<double>();
 		}
 
+		const auto value = LoadLE<double>(data + offset);
 		if (std::isnan(value)) {
 			return std::optional<double>();
 		}

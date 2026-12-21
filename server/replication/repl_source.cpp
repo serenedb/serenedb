@@ -180,11 +180,7 @@ std::unique_ptr<duckdb::ParsedExpression> Match(
     terms.push_back(std::make_unique<duckdb::ComparisonExpression>(
       cmp, Column(keys[i], target), Column(sources[i], "src")));
   }
-  if (terms.size() == 1) {
-    return std::move(terms.front());
-  }
-  return std::make_unique<duckdb::ConjunctionExpression>(
-    duckdb::ExpressionType::CONJUNCTION_AND, std::move(terms));
+  return duckdb::ConjunctionExpression::Conjoin(std::move(terms));
 }
 
 std::unique_ptr<duckdb::TableRef> FirstMatches(
@@ -627,10 +623,7 @@ std::unique_ptr<duckdb::SQLStatement> BuildUniqueConflictProbe(
       duckdb::Literal::Integer(1)));
     probe->from_table = TargetTable(relation.schema, relation.table);
     probe->where_clause =
-      terms.size() == 1
-        ? std::move(terms.front())
-        : std::make_unique<duckdb::ConjunctionExpression>(
-            duckdb::ExpressionType::CONJUNCTION_AND, std::move(terms));
+      duckdb::ConjunctionExpression::Conjoin(std::move(terms));
     auto exists = std::make_unique<duckdb::SubqueryExpression>();
     exists->GetSubqueryTypeMutable() = duckdb::SubqueryType::EXISTS;
     exists->SubqueryMutable() = std::make_unique<duckdb::SelectStatement>();

@@ -1,6 +1,7 @@
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/strings/ascii.h>
+#include <absl/strings/escaping.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
 
@@ -116,9 +117,9 @@ private:
 			} else if (c == 'f') {
 				argument += '\f';
 			} else if (c == 'x' && position < line.size() && absl::ascii_isxdigit(line[position])) {
-				int value = duckdb::StringUtil::GetHexValue(line[position++]);
+				int value = absl::HexDigitValue(line[position++]);
 				if (position < line.size() && absl::ascii_isxdigit(line[position])) {
-					value = value * 16 + duckdb::StringUtil::GetHexValue(line[position++]);
+					value = value * 16 + absl::HexDigitValue(line[position++]);
 				}
 				argument += static_cast<char>(value);
 			} else if (IsOctalDigit(c)) {
@@ -423,6 +424,10 @@ MetadataResult RunBackslashCommand(ShellState &state, const std::string &command
 		}
 		PrintInfo(text);
 		return MetadataResult::SUCCESS;
+	}
+	if (command == "e" && state.safe_mode) {
+		state.Print(PrintOutput::STDERR, "\\e cannot be used in -safe mode\n");
+		return MetadataResult::FAIL;
 	}
 	if (command == "i" || command == "include") {
 		if (!line.NextArgument(argument)) {

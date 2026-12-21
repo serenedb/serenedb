@@ -56,11 +56,10 @@ select a, rowid, row_number() over() from foo order by a desc limit 1;
 statement ok
 SET explain_output_format = 'CLI'
 
-# serened's tables have no row_number virtual column, so ROW_NUMBER() OVER () stays a window: https://github.com/serenedb/serenedb/issues/3743
 query
 explain select a,rowid, row_number() over() as x from foo order by a desc limit 1;
 ----
-physical_plan	<REGEX>:.*WINDOW.*
+physical_plan	<!REGEX>:.*WINDOW.*
 
 statement ok
 select setseed(0.1);
@@ -73,7 +72,7 @@ create or replace table test2 as select (random()*100)::INT c, (random()*5)::INT
 
 # Try with a window function and a Join
 
-# as above
+# serened keeps the window where the rows reach the client in the order of their numbers: https://github.com/serenedb/serenedb/issues/3743
 query
 explain SELECT t.row_num, t.a, t2.c FROM ( SELECT a, b, ROW_NUMBER() OVER () AS row_num FROM test) t JOIN test2 t2 ON t.b = t2.b limit 10;
 ----

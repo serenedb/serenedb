@@ -11,6 +11,7 @@
 #include <array>
 #include "iresearch/common/enums/optimizer_type.hpp"
 #include "iresearch/common/vector_operations/aggregate_executor.hpp"
+#include "iresearch/function/aggregate_frame_kernels.hpp"
 #include "iresearch/function/aggregate_state.hpp"
 #include "iresearch/function/aggregate_state_layout.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
@@ -202,7 +203,7 @@ public:
 
 	bool HasStateInitCallback() const { return initialize != nullptr; }
 	aggregate_initialize_t GetStateInitCallback() const { return initialize; }
-	void SetStateInitCallback(aggregate_initialize_t callback) { initialize = callback; }
+	void SetStateInitCallback(aggregate_initialize_t callback) { initialize = callback; frame_kernels = nullptr; }
 
 	bool HasStateSizeCallback() const { return state_size != nullptr; }
 	aggregate_size_t GetStateSizeCallback() const { return state_size; }
@@ -214,17 +215,17 @@ public:
 
 	bool HasStateUpdateCallback() const { return update != nullptr; }
 	aggregate_update_t GetStateUpdateCallback() const { return update; }
-	void SetStateUpdateCallback(aggregate_update_t callback) { update = callback; }
+	void SetStateUpdateCallback(aggregate_update_t callback) { update = callback; frame_kernels = nullptr; }
 
 	bool HasStateClusterUpdateCallback() const { return cluster_update != nullptr; }
 	aggregate_cluster_update_t GetStateClusterUpdateCallback() const { return cluster_update; }
 	void SetStateClusterUpdateCallback(aggregate_cluster_update_t callback) { cluster_update = callback; }
 
-	void SetStateCombineCallback(aggregate_combine_t callback) { combine = callback; }
+	void SetStateCombineCallback(aggregate_combine_t callback) { combine = callback; frame_kernels = nullptr; }
 	aggregate_combine_t GetStateCombineCallback() const { return combine; }
 	bool HasStateCombineCallback() const { return combine != nullptr; }
 
-	void SetStateFinalizeCallback(aggregate_finalize_t callback) { finalize = callback; }
+	void SetStateFinalizeCallback(aggregate_finalize_t callback) { finalize = callback; frame_kernels = nullptr; }
 	aggregate_finalize_t GetStateFinalizeCallback() const { return finalize; }
 	bool HasStateFinalizeCallback() const { return finalize != nullptr; }
 
@@ -245,6 +246,9 @@ public:
 	bool HasWindowBatchCallback() const { return window_batch != nullptr; }
 	aggregate_window_batch_t GetWindowBatchCallback() const { return window_batch; }
 	void SetWindowBatchCallback(aggregate_window_batch_t callback) { window_batch = callback; }
+
+	optional_ptr<const AggregateFrameKernels> GetFrameKernels() const { return frame_kernels; }
+	void SetFrameKernels(const AggregateFrameKernels &kernels) { frame_kernels = &kernels; }
 
 	bool HasStatisticsCallback() const { return statistics != nullptr; }
 	aggregate_statistics_t GetStatisticsCallback() const { return statistics; }
@@ -298,6 +302,7 @@ public:
 	aggregate_wininit_t window_init = nullptr;
 	//! Batched windowed aggregate function (may be null; preferred when set)
 	aggregate_window_batch_t window_batch = nullptr;
+	const AggregateFrameKernels *frame_kernels = nullptr;
 
 	//! The bind function (may be null)
 	bind_aggregate_function_t bind = nullptr;
@@ -410,7 +415,7 @@ public: // Callbacks
 
 	auto HasStateInitCallback() const -> bool { return callbacks.initialize != nullptr; }
 	auto GetStateInitCallback() const -> aggregate_initialize_t { return callbacks.initialize; }
-	auto SetStateInitCallback(aggregate_initialize_t callback) -> void { callbacks.initialize = callback; }
+	auto SetStateInitCallback(aggregate_initialize_t callback) -> void { callbacks.SetStateInitCallback(callback); }
 
 	auto HasStateSizeCallback() const -> bool { return callbacks.state_size != nullptr; }
 	auto GetStateSizeCallback() const -> aggregate_size_t { return callbacks.state_size; }
@@ -422,7 +427,7 @@ public: // Callbacks
 
 	auto HasStateUpdateCallback() const -> bool { return callbacks.update != nullptr; }
 	auto GetStateUpdateCallback() const -> aggregate_update_t { return callbacks.update; }
-	auto SetStateUpdateCallback(aggregate_update_t callback) -> void { callbacks.update = callback; }
+	auto SetStateUpdateCallback(aggregate_update_t callback) -> void { callbacks.SetStateUpdateCallback(callback); }
 
 	auto HasStateClusterUpdateCallback() const -> bool { return callbacks.cluster_update != nullptr; }
 	auto GetStateClusterUpdateCallback() const -> aggregate_cluster_update_t { return callbacks.cluster_update; }
@@ -430,11 +435,11 @@ public: // Callbacks
 
 	auto HasStateCombineCallback() const -> bool { return callbacks.combine != nullptr; }
 	auto GetStateCombineCallback() const -> aggregate_combine_t { return callbacks.combine; }
-	auto SetStateCombineCallback(aggregate_combine_t callback) -> void { callbacks.combine = callback; }
+	auto SetStateCombineCallback(aggregate_combine_t callback) -> void { callbacks.SetStateCombineCallback(callback); }
 
 	auto HasStateFinalizeCallback() const -> bool { return callbacks.finalize != nullptr; }
 	auto GetStateFinalizeCallback() const -> aggregate_finalize_t { return callbacks.finalize; }
-	auto SetStateFinalizeCallback(aggregate_finalize_t callback) -> void { callbacks.finalize = callback; }
+	auto SetStateFinalizeCallback(aggregate_finalize_t callback) -> void { callbacks.SetStateFinalizeCallback(callback); }
 
 	auto HasInitLocalStateFinalizeCallback() const -> bool { return callbacks.init_local_state_finalize != nullptr; }
 	auto GetInitLocalStateFinalizeCallback() const -> aggregate_init_local_state_finalize_t { return callbacks.init_local_state_finalize; }
@@ -451,6 +456,9 @@ public: // Callbacks
 	auto HasWindowBatchCallback() const -> bool { return callbacks.window_batch != nullptr; }
 	auto GetWindowBatchCallback() const -> aggregate_window_batch_t { return callbacks.window_batch; }
 	auto SetWindowBatchCallback(aggregate_window_batch_t callback) -> void { callbacks.window_batch = callback; }
+
+	auto GetFrameKernels() const -> optional_ptr<const AggregateFrameKernels> { return callbacks.GetFrameKernels(); }
+	auto SetFrameKernels(const AggregateFrameKernels &kernels) -> void { callbacks.SetFrameKernels(kernels); }
 
 	auto HasStatisticsCallback() const -> bool { return callbacks.statistics != nullptr; }
 	auto GetStatisticsCallback() const -> aggregate_statistics_t { return callbacks.statistics; }
@@ -665,6 +673,7 @@ public:
 		if constexpr (OperationHasDestroy<STATE, OP>::value) {
 			result.callbacks.destructor = AggregateFunction::StateDestroy<STATE, OP>;
 		}
+		WireFrameKernels<AggregateUnaryFrameReader<STATE, INPUT_TYPE, OP>, STATE, RESULT_TYPE, OP>(result);
 		WireStructStateType<STATE>(result);
 		return result;
 	}
@@ -678,8 +687,16 @@ public:
 		                         AggregateFunction::BinaryScatterUpdate<STATE, A_TYPE, B_TYPE, OP>,
 		                         AggregateFunction::StateCombine<STATE, OP>,
 		                         AggregateFunction::StateFinalize<STATE, RESULT_TYPE, OP>, nullptr);
+		WireFrameKernels<AggregateBinaryFrameReader<STATE, A_TYPE, B_TYPE, OP>, STATE, RESULT_TYPE, OP>(result);
 		WireStructStateType<STATE>(result);
 		return result;
+	}
+
+	template <typename READER, typename STATE, typename RESULT_TYPE, typename OP>
+	static void WireFrameKernels(AggregateFunction &result) {
+		if constexpr (AggregateHasPlainState<OP>) {
+			result.SetFrameKernels(AggregateFrameKernel<STATE, RESULT_TYPE, OP, READER>::KERNELS);
+		}
 	}
 
 public:

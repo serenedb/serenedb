@@ -15,8 +15,6 @@
 #include "iresearch/formats/protobuf.hpp"
 #include "iresearch/spatial/spatial_types.hpp"
 
-#include <absl/strings/ascii.h>
-#include <absl/strings/match.h>
 #include <iresearch/spatial/util/function_builder.hpp>
 
 namespace duckdb {
@@ -847,15 +845,14 @@ OperatorPartitionData GetPartitionData(ClientContext &context, TableFunctionGetP
 }
 
 std::unique_ptr<TableRef> ReadOsmPBFReplacementScan(ClientContext &context, ReplacementScanInput &input) {
-	auto &table_name = input.table_name;
-	// Check if the table name ends with .osm.pbf
-	if (!absl::EndsWith(absl::AsciiStrToLower(table_name), ".osm.pbf")) {
+	const auto &table_name = input.name.Name();
+	if (!table_name.EndsWith(".osm.pbf")) {
 		return nullptr;
 	}
 
 	auto table_function = std::make_unique<TableFunctionRef>();
 	std::vector<std::unique_ptr<ParsedExpression>> children;
-	children.push_back(ConstantExpression::FromValue(Value(table_name)));
+	children.push_back(ConstantExpression::FromValue(Value(table_name.GetIdentifierName())));
 	table_function->function = std::make_unique<FunctionExpression>("ST_ReadOSM", std::move(children));
 	return std::move(table_function);
 }

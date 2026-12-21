@@ -74,6 +74,7 @@ public:
 	//! Used to prevent inlining or elimination of side-effecting CTEs.
 	bool HasSideEffects() const;
 	bool HasOwnSideEffects() const;
+	bool HasOwnVolatileExpressions() const;
 	//! Returns true if this operator or any of its descendants contains a volatile expression
 	bool HasVolatileExpressions() const;
 

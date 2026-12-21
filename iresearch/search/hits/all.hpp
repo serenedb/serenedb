@@ -36,9 +36,7 @@ namespace irs::hits {
 class All : public Root {
  public:
   All(ColumnArgsFetcher& fetcher, doc_id_t count, score_t score = 0) noexcept
-    : _end{doc_limits::min() + count},
-      _score{ScoreFunction::Constant(score)},
-      _fetcher{fetcher} {}
+    : _end{count}, _score{ScoreFunction::Constant(score)}, _fetcher{fetcher} {}
 
   uint32_t Run(doc_id_t min, doc_id_t max, doc_id_t* IRS_RESTRICT out,
                score_t* IRS_RESTRICT scores) final {
@@ -51,7 +49,7 @@ class All : public Root {
     uint32_t offset = 0;
     for (; offset + kPostingBlock <= n; offset += kPostingBlock) {
       FetchAndScorePostingBlock(_fetcher, _score, out + offset, scores + offset,
-                                doc_limits::invalid());
+                                doc_limits::kInvalid);
     }
     if (offset != n) {
       FetchAndScore(_fetcher, _score, out + offset, scores + offset,

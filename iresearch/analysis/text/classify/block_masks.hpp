@@ -32,6 +32,7 @@
 #include <type_traits>
 #include <vector>
 
+#include "iresearch/common/read_within_page.hpp"
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
@@ -190,20 +191,6 @@ IRS_FORCE_INLINE void VisitSetBits(uint32_t mask, Visitor&& visit) {
   }
 }
 
-#if defined(__has_feature)
-#if __has_feature(address_sanitizer) || __has_feature(memory_sanitizer)
-inline constexpr bool kPageOverRead = false;
-#else
-inline constexpr bool kPageOverRead = true;
-#endif
-#elif defined(__SANITIZE_ADDRESS__)
-inline constexpr bool kPageOverRead = false;
-#else
-inline constexpr bool kPageOverRead = true;
-#endif
-
-inline constexpr uintptr_t kOverReadPage = 4096;
-
 inline constexpr Block kLaneIndex = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
                                      11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21,
                                      22, 23, 24, 25, 26, 27, 28, 29, 30, 31};
@@ -211,10 +198,10 @@ inline constexpr Block kLaneIndex = {0,  1,  2,  3,  4,  5,  6,  7,  8,  9,  10,
 IRS_FORCE_INLINE inline Block LoadPadded(const byte_type* data,
                                          size_t size) noexcept {
   SDB_ASSERT(size < kClassifyBlock);
-  if constexpr (kPageOverRead) {
-    if (size > 16 && (reinterpret_cast<uintptr_t>(data) &
-                      (kOverReadPage - 1)) <= kOverReadPage - kClassifyBlock) {
-      return Load(data) &
+  if (size > 16) {
+    if (const char* readable = duckdb::ReadableWithinPage(
+          reinterpret_cast<const char*>(data), kClassifyBlock)) {
+      return Load(reinterpret_cast<const byte_type*>(readable)) &
              std::bit_cast<Block>(kLaneIndex < static_cast<uint8_t>(size));
     }
   }

@@ -1,0 +1,19 @@
+show-column-names false
+
+# description: a GROUP BY inside a recursive CTE on many threads reuses its hash tables across iterations and keeps every group
+
+statement ok
+SET threads = 16
+
+query
+WITH RECURSIVE q(i, x) AS (
+  SELECT 0, range * 1000003 FROM range(200000)
+  UNION ALL
+  SELECT i + 1, x FROM (SELECT i, x, count(*) AS c FROM q GROUP BY i, x) t WHERE i < 3
+)
+SELECT i, count(*), count(DISTINCT x) FROM q GROUP BY i ORDER BY i
+----
+0	200000	200000
+1	200000	200000
+2	200000	200000
+3	200000	200000

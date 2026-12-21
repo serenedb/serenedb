@@ -40,8 +40,7 @@ namespace irs {
 namespace {
 
 bool SamePosting(const PostingMeta& l, const PostingMeta& r) noexcept {
-  return l.doc_start == r.doc_start && l.docs_count > 1 && r.docs_count > 1 &&
-         l.pos_start == r.pos_start && l.pos_offset == r.pos_offset;
+  return l.doc_start == r.doc_start && !IsInline(l) && !IsInline(r);
 }
 
 bool SameStats(const detail::StatsRecord& lhs,
@@ -178,9 +177,10 @@ Expected AnyOf(const BooleanQuery::PreparedBucket& bucket, uint32_t docs) {
 void BooleanBuilder::Push(BooleanQuery::PreparedBucket& bucket,
                           const TermReader* reader, const PostingMeta& meta,
                           score_t boost, detail::StatsRecord stats,
-                          uint32_t group) {
+                          uint32_t group, const PostingPositions& positions) {
   SDB_ASSERT(meta.docs_count != 0);
-  bucket.postings.emplace_back(TermState{reader, meta}, boost, group, stats);
+  bucket.postings.emplace_back(TermState{reader, meta, positions}, boost, group,
+                               stats);
 }
 
 bool BooleanBuilder::Absorb(QueryKind kind, Occur occur) {
@@ -198,12 +198,13 @@ bool BooleanBuilder::Absorb(QueryKind kind, Occur occur) {
 
 void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
                              score_t boost, Occur occur,
-                             detail::StatsRecord stats) {
+                             detail::StatsRecord stats,
+                             const PostingPositions& positions) {
   if (_empty) {
     return;
   }
   auto& bucket = _clauses[OccurIndex(occur)];
-  const auto docs = _segment.Docs();
+  const uint32_t docs = _segment.Docs();
   const auto keeps = KeepsTerms();
   const auto kind = meta.docs_count == 0                ? QueryKind::Empty
                     : meta.docs_count == docs && !keeps ? QueryKind::All
@@ -214,7 +215,7 @@ void BooleanBuilder::AddTerm(const TermReader* reader, const PostingMeta& meta,
     }
     return;
   }
-  Push(bucket, reader, meta, boost, stats, 0);
+  Push(bucket, reader, meta, boost, stats, 0, positions);
 }
 
 void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
@@ -233,7 +234,7 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     const auto& term = irs::utils::downCast<TermQuery>(*query);
     const auto& state = term.State();
     Push(bucket, state.reader, state.cookie, query->Boost(), term.Stats(),
-         term.RangePosting() ? ++_groups : 0);
+         term.RangePosting() ? ++_groups : 0, state.positions);
     return;
   }
   if (kind == QueryKind::Terms && SplicesTerms(occur)) {
@@ -245,17 +246,22 @@ void BooleanBuilder::Add(QueryBuilder::ptr query, Occur occur) {
     const auto& state = multi.State();
     const auto boost = multi.Boost();
     const uint32_t group = state.HasRangePostings() ? ++_groups : 0;
+    const auto positions_at = [&](size_t i) {
+      const auto* positions = state.PositionsAt(i);
+      return positions ? *positions : PostingPositions{};
+    };
     if (occur == Occur::MustNot) {
-      for (const auto& entry : state.Terms()) {
-        Push(bucket, state.Reader(), entry.cookie, kNoBoost, {}, group);
+      for (size_t i = 0; const auto& entry : state.Terms()) {
+        Push(bucket, state.Reader(), entry.cookie, kNoBoost, {}, group,
+             positions_at(i++));
       }
       return;
     }
     const auto* const scorer = multi.Stats().scorer;
-    for (const auto& entry : state.Terms()) {
+    for (size_t i = 0; const auto& entry : state.Terms()) {
       Push(bucket, state.Reader(), entry.cookie, boost * entry.boost,
            detail::StatsRecord{entry.stats, entry.stats ? scorer : nullptr},
-           group);
+           group, positions_at(i++));
     }
     return;
   }
@@ -464,7 +470,8 @@ QueryBuilder::ptr BooleanBuilder::Finish() {
       if (bucket.filters.empty() && bucket.postings.size() == 1) {
         const auto& clause = bucket.postings.front();
         return MakeTermQuery(_segment, clause.state.reader, clause.state.cookie,
-                             clause.boost, clause.stats, clause.group != 0);
+                             clause.boost, clause.stats, clause.group != 0,
+                             clause.state.positions);
       }
       return nullptr;
     };

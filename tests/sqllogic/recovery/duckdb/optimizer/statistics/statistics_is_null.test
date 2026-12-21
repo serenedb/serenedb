@@ -46,10 +46,14 @@ EXPLAIN SELECT i IS NULL FROM integers2 WHERE i>0;
 ----
 logical_opt	<!REGEX>:.*IS NULL.*
 
-# left/right outer joins with false condition can convert to cross product with constant NULL value, 
-# so we don't need to check IS NULL here, since it's always NULL
+# An outer join that never matches produces only NULL values on its pruned side.
 query
 EXPLAIN SELECT i2.i IS NULL FROM integers i1 LEFT JOIN integers i2 ON (false);
+----
+logical_opt	<!REGEX>:.*IS NULL.*
+
+query
+EXPLAIN SELECT i1.i IS NULL FROM integers i1 RIGHT JOIN integers2 i2 ON (false);
 ----
 logical_opt	<!REGEX>:.*IS NULL.*
 
@@ -100,6 +104,13 @@ SELECT i2.i IS NULL FROM integers i1 LEFT JOIN integers i2 ON (false);
 t
 t
 t
+
+query
+SELECT i1.i IS NULL, i2.i FROM integers i1 RIGHT JOIN integers2 i2 ON (false) ORDER BY i2.i;
+----
+t	NULL
+t	4
+t	5
 
 query
 SELECT i1.i IS NULL FROM integers i1 FULL OUTER JOIN integers i2 ON (false) ORDER BY i1.i;

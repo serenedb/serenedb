@@ -1,0 +1,50 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE ten AS SELECT i, i + 1 AS j, i + 2 AS k, -i AS l FROM range(10) t(i);
+
+
+statement ok
+SET debug_verify_column_bindings = true;
+
+
+foreach lookup_rows 10000 0
+
+
+statement ok
+SET late_materialization_lookup_max_rows = ${lookup_rows};
+
+
+query
+SELECT l FROM (SELECT * FROM ten ORDER BY j DESC LIMIT 2) q WHERE k = 10;
+----
+l
+-8
+
+
+query
+SELECT l, i FROM (SELECT * FROM ten ORDER BY j DESC LIMIT 4) q WHERE k > 8 AND j < 10;
+----
+l	i
+-8	8
+-7	7
+
+
+query
+SELECT q.l, t.k FROM (SELECT * FROM ten ORDER BY j DESC LIMIT 3) q JOIN ten t ON q.k = t.j ORDER BY q.l;
+----
+l	k
+-8	11
+-7	10
+
+
+query
+SELECT q.l FROM (SELECT * FROM ten ORDER BY j LIMIT 3) q WHERE EXISTS (SELECT 1 FROM ten t WHERE t.i = q.k AND t.l < -2) ORDER BY q.l;
+----
+l
+-2
+-1
+
+
+endloop

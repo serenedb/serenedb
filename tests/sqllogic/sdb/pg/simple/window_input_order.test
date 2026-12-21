@@ -1,0 +1,163 @@
+control substitution on
+
+
+statement ok
+CREATE TABLE single_rows (a INTEGER, b INTEGER);
+
+
+statement ok
+INSERT INTO single_rows VALUES (11, 22);
+
+
+statement ok
+INSERT INTO single_rows VALUES (12, 21);
+
+
+statement ok
+INSERT INTO single_rows VALUES (13, 22);
+
+
+statement ok
+CREATE TABLE crossing (i INTEGER, p INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO crossing VALUES (1, 3), (2, 3), (3, 2);
+
+
+statement ok
+INSERT INTO crossing VALUES (4, 2), (5, 1), (6, 1), (7, 1);
+
+
+statement ok
+CREATE TABLE placed (i INTEGER, few INTEGER, many INTEGER, rising INTEGER, falling INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO placed SELECT i, i % 50, i % 5003, i // 10000, -(i // 10000) FROM range(300000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) placed;
+
+
+statement ok
+INSERT INTO placed SELECT i, i % 50, i % 5003, i // 10000, -(i // 10000) FROM range(295000, 330000) t(i);
+
+
+statement ok
+DELETE FROM placed WHERE i % 11 = 3;
+
+
+foreach threads 1 8
+
+
+statement ok
+SET threads = ${threads};
+
+
+query
+SELECT o.a, (SELECT s.b FROM single_rows s WHERE s.b + o.a > 0 LIMIT 1) AS first_b FROM single_rows o ORDER BY a;
+----
+a	first_b
+11	22
+12	22
+13	22
+
+
+foreach source,key crossing,p placed,few placed,many placed,rising placed,falling
+
+
+query
+WITH places AS MATERIALIZED (SELECT *, row_number() OVER () AS place FROM ${source}),
+  actual AS (
+    SELECT i, row_number() OVER w AS number, first_value(i) OVER w AS first, last_value(i) OVER w AS last, lag(i) OVER w AS previous,
+      lead(i) OVER w AS next, ntile(7) OVER w AS tile
+    FROM ${source} WINDOW w AS (PARTITION BY ${key})
+  ),
+  expected AS (
+    SELECT i, row_number() OVER w AS number, first_value(i) OVER w AS first, last_value(i) OVER (w ROWS BETWEEN UNBOUNDED PRECEDING AND UNBOUNDED FOLLOWING) AS last,
+      lag(i) OVER w AS previous, lead(i) OVER w AS next, ntile(7) OVER w AS tile
+    FROM places WINDOW w AS (PARTITION BY ${key} ORDER BY place)
+  )
+SELECT (SELECT count(*) FROM (FROM actual EXCEPT ALL FROM expected)) AS unexpected,
+  (SELECT count(*) FROM (FROM expected EXCEPT ALL FROM actual)) AS missing,
+  (SELECT count(*) = count(number) AND count(*) > 0 FROM actual) AS complete;
+----
+unexpected	missing	complete
+0	0	t
+
+
+endloop
+
+
+endloop
+
+
+statement ok
+COPY (SELECT i % 1000 AS g FROM range(1000) t(i)) TO '${__TEST_DIR__}/window_input_order_1.parquet' (FORMAT parquet);
+
+
+statement ok
+COPY (SELECT i % 1000 AS g FROM range(3000000) t(i)) TO '${__TEST_DIR__}/window_input_order_2.parquet' (FORMAT parquet);
+
+
+query
+WITH placed_rows AS (
+  SELECT g, file_row_number + 1000 * (filename LIKE '%order_2%')::INTEGER AS place
+  FROM read_parquet(['${__TEST_DIR__}/window_input_order_1.parquet', '${__TEST_DIR__}/window_input_order_2.parquet'], filename = true, file_row_number = true)
+)
+SELECT count(*) AS rows, count(*) FILTER (WHERE previous > place) AS out_of_order
+FROM (SELECT place, lag(place) OVER (PARTITION BY g) AS previous FROM placed_rows) q;
+----
+rows	out_of_order
+3001000	0
+
+
+statement ok
+SET threads = 1;
+
+
+statement ok
+CREATE TABLE late_break (i INTEGER, p INTEGER) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO late_break SELECT i, (i < 245760 OR i >= 368000)::INTEGER FROM range(368640) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) late_break;
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE i <> place - 1) AS moved FROM (SELECT i, row_number() OVER () AS place FROM late_break) q;
+----
+rows	moved
+368640	0
+
+
+statement ok
+SET threads = 2;
+
+
+loop run 0 10
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE previous > i) AS out_of_order
+FROM (SELECT i, lag(i) OVER (PARTITION BY p) AS previous FROM late_break) q;
+----
+rows	out_of_order
+368640	0
+
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE previous > i) AS out_of_order
+FROM (SELECT i, lag(i) OVER (PARTITION BY p ORDER BY i) AS previous FROM late_break) q;
+----
+rows	out_of_order
+368640	0
+
+
+endloop

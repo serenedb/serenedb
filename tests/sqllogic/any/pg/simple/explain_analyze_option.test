@@ -1,0 +1,103 @@
+# EXPLAIN runs its statement only when its ANALYZE option is on: with ANALYZE
+# false, off, 0 or 'off' it shows the plan and leaves the table as it was.
+# The option takes what PostgreSQL's Boolean options take: no value, true,
+# false, 0, 1, on and off, and the strings true, false, on and off.
+
+statement ok
+CREATE TABLE explain_analyze_option (a INT);
+
+
+statement ok
+INSERT INTO explain_analyze_option VALUES (1), (2);
+
+
+statement ok
+EXPLAIN (ANALYZE false) DELETE FROM explain_analyze_option;
+
+
+statement ok
+EXPLAIN (ANALYZE off) UPDATE explain_analyze_option SET a = a + 100;
+
+
+statement ok
+EXPLAIN (ANALYZE 0) INSERT INTO explain_analyze_option VALUES (30);
+
+
+statement ok
+EXPLAIN (ANALYZE 'OFF') INSERT INTO explain_analyze_option VALUES (40);
+
+
+statement ok
+EXPLAIN (ANALYZE 'false') INSERT INTO explain_analyze_option VALUES (50);
+
+
+query
+SELECT count(*) AS n, sum(a) AS total FROM explain_analyze_option;
+----
+n	total
+2	3
+
+
+statement ok
+EXPLAIN (ANALYZE) INSERT INTO explain_analyze_option VALUES (10);
+
+
+statement ok
+EXPLAIN (ANALYZE true) INSERT INTO explain_analyze_option VALUES (20);
+
+
+statement ok
+EXPLAIN (ANALYZE 1) INSERT INTO explain_analyze_option VALUES (30);
+
+
+statement ok
+EXPLAIN (ANALYZE 'on') INSERT INTO explain_analyze_option VALUES (40);
+
+
+statement ok
+EXPLAIN (ANALYZE 'TRUE') INSERT INTO explain_analyze_option VALUES (50);
+
+
+statement ok
+EXPLAIN (ANALYZE on) INSERT INTO explain_analyze_option VALUES (60);
+
+
+statement ok
+EXPLAIN (ANALYZE ON) INSERT INTO explain_analyze_option VALUES (70);
+
+
+query
+SELECT count(*) AS n, sum(a) AS total FROM explain_analyze_option;
+----
+n	total
+9	283
+
+
+statement error
+EXPLAIN (ANALYZE 'yes') SELECT 1;
+----
+db error: ERROR: analyze requires a Boolean value
+
+
+statement error
+EXPLAIN (ANALYZE 2) SELECT 1;
+----
+db error: ERROR: analyze requires a Boolean value
+
+
+statement error (analyze requires a Boolean value|syntax error at or near "NULL")
+EXPLAIN (ANALYZE NULL) SELECT 1;
+
+
+statement error
+EXPLAIN (ANALYZE 1.5) SELECT 1;
+----
+db error: ERROR: analyze requires a Boolean value
+
+
+statement error (analyze requires a Boolean value|syntax error at or near "\+")
+EXPLAIN (ANALYZE 1 + 1) SELECT 1;
+
+
+statement ok
+DROP TABLE explain_analyze_option;

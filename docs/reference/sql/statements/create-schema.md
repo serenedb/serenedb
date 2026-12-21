@@ -39,6 +39,8 @@ CREATE OR REPLACE SCHEMA name [ AUTHORIZATION role ]
 
 ## Query tables of several schemas
 
+`main` is an ordinary schema in SereneDB. An explicit `main.orders` keeps its schema in job bodies, trigger definitions and calls to `query_table('main.orders')`, even when `public.orders` also exists.
+
 Tables in different schemas can have the same name, such as `sales.orders` and `archive.orders`, and one query can read from all of them. This example adds a schema for the product catalog and joins its table with the orders:
 
 <SqlLogicTest id="reference/sql/statements/create-schema/join_schemas" />

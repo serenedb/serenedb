@@ -1540,6 +1540,11 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   WriteDocRow(data, local.doc_json.Document(), id, doc_line, output, row);
 
   if (auto* items = local.items) {
+    if (items->empty()) {
+      const auto bytes = local.pos - action_pos;
+      const auto rows = 1 + (local.end - action_pos - 1) / bytes;
+      items->reserve(std::min<size_t>(rows, STANDARD_VECTOR_SIZE));
+    }
     auto& item = items->emplace_back();
     item.create = local.action.create;
     if (generated) {
@@ -1773,6 +1778,12 @@ std::string_view EsActionName(EsAction action) {
   SDB_UNREACHABLE();
 }
 
+EsWriteGroups::EsWriteGroups(std::span<EsWriteItem> items) : _items{items} {
+  if (!items.empty() && !items.front().generated) {
+    _first.ids.reserve(std::min<size_t>(items.size(), STANDARD_VECTOR_SIZE));
+  }
+}
+
 EsWriteGroup* EsWriteGroups::Next() {
   if (_next) {
     return *_next == _other.end() ? nullptr : (*_next)++->second.get();
@@ -1824,7 +1835,7 @@ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
       ERR_CODE(ERRCODE_INVALID_PARAMETER_VALUE),
       ERR_MSG("The bulk request must be terminated by a newline"));
   }
-  items.reserve(static_cast<size_t>(absl::c_count(body, '\n')) / 2);
+  items.reserve((static_cast<size_t>(absl::c_count(body, '\n')) + 1) / 2);
   auto& arena = storage.emplace(duckdb::BufferAllocator::Get(context));
   utils::JsonParser json;
   BulkIds generated;

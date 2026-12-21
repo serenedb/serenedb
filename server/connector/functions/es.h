@@ -109,7 +109,7 @@ struct EsWriteGroup {
 
 class EsWriteGroups {
  public:
-  explicit EsWriteGroups(std::span<EsWriteItem> items) : _items{items} {}
+  explicit EsWriteGroups(std::span<EsWriteItem> items);
 
   EsWriteGroup* Next();
 

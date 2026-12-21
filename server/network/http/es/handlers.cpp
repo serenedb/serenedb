@@ -287,6 +287,12 @@ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
     FailGroup(items, result->GetErrorObject());
     co_return {};
   }
+  if (result->RowCount() == 0) {
+    for (auto* item : items) {
+      item->result = EsResult::NotFound;
+    }
+    co_return {};
+  }
   const ColumnTexts ids{*result, 0, CellText::kSqlText};
   irs::containers::FlatHashSet<std::string_view> found;
   found.reserve(ids.size());

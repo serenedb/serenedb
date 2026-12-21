@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -13,6 +11,10 @@ ATTACH '' AS my_datalake (TYPE ICEBERG,CLIENT_ID 'admin',CLIENT_SECRET 'password
 
 statement ok
 Create schema if not exists my_datalake.default_${__DATABASE__};
+
+# Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
+statement ok
+SET logging_storage = 'memory';
 
 statement ok
 set enable_logging=true

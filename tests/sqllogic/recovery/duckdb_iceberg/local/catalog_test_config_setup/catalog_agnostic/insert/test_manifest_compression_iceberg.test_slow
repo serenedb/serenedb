@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -37,6 +32,7 @@ from range(500) t(i);
 query
 select count(*), sum(id) from my_datalake.default_${__DATABASE__}.compress_default;
 ----
+count	sum
 500	124750
 
 # More inserts (more manifests) still read back correctly under the default compressing codec.
@@ -49,6 +45,7 @@ from range(500, 1000) t(i);
 query
 select count(*), sum(id) from my_datalake.default_${__DATABASE__}.compress_default;
 ----
+count	sum
 1000	499500
 
 # Start transaction to keep necessary credentials in scope
@@ -65,15 +62,18 @@ SET VARIABLE manifest_default = (
 	ORDER BY manifest_sequence_number DESC LIMIT 1
 );
 
+# A BLOB cast to VARCHAR yields hex. Search for the codec bytes in the original 60-byte Avro header.
 query
-SELECT position('deflate' IN (content[1:60]::VARCHAR)) > 0, position('null' IN (content[1:60]::VARCHAR)) = 0
+SELECT position('deflate'::BLOB IN content[1:60]) > 0 AS deflate_present, position('null'::BLOB IN content[1:60]) = 0 AS null_absent
 FROM read_blob(getvariable('manifest_default'));
 ----
+deflate_present	null_absent
 t	t
 
 query
-SELECT count(*) > 0 FROM read_avro(getvariable('manifest_default'));
+SELECT count(*) > 0 AS readable FROM read_avro(getvariable('manifest_default'));
 ----
+readable
 t
 
 statement ok
@@ -103,6 +103,7 @@ from range(300) t(i);
 query
 select count(*) from my_datalake.default_${__DATABASE__}.compress_deflate;
 ----
+count
 300
 
 statement ok
@@ -129,6 +130,7 @@ from range(300) t(i);
 query
 select count(*) from my_datalake.default_${__DATABASE__}.compress_none;
 ----
+count
 300
 
 # Start transaction to keep necessary credentials in scope
@@ -144,9 +146,10 @@ SET VARIABLE manifest_none = (
 );
 
 query
-SELECT position('deflate' IN (content[1:60]::VARCHAR)) = 0, position('null' IN (content[1:60]::VARCHAR)) > 0
+SELECT position('deflate'::BLOB IN content[1:60]) = 0 AS deflate_absent, position('null'::BLOB IN content[1:60]) > 0 AS null_present
 FROM read_blob(getvariable('manifest_none'));
 ----
+deflate_absent	null_present
 t	t
 
 statement ok
@@ -174,6 +177,7 @@ from range(300) t(i);
 query
 select count(*) from my_datalake.default_${__DATABASE__}.compress_gzip;
 ----
+count
 300
 
 statement ok
@@ -190,12 +194,13 @@ create table my_datalake.default_${__DATABASE__}.compress_bad (
 	'write.manifest.compression-codec' = 'bogus'
 );
 
+# The writer validates the codec when the insert commits its manifest.
 statement error
 insert into my_datalake.default_${__DATABASE__}.compress_bad select
 	i
 from range(10) t(i);
 ----
-<slt:ignore>Unsupported value 'bogus' for 'write.manifest.compression-codec'<slt:ignore>
+db error: ERROR: Failed to commit: Failed to commit Iceberg transaction: Unsupported value 'bogus' for 'write.manifest.compression-codec'; supported: 'gzip'/'deflate' and 'none'/'uncompressed'
 
 
 statement ok
@@ -236,15 +241,17 @@ SET VARIABLE manifest_bounds = (
 # manifest (two columns -> two bound entries each).
 query
 SELECT
-  (SELECT count(*) FROM (SELECT unnest(map_keys(lower_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds'))))),
-  (SELECT count(*) FROM (SELECT unnest(map_keys(upper_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds')))));
+  (SELECT count(*) FROM (SELECT unnest(map_keys(lower_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds'))))) AS lower_count,
+  (SELECT count(*) FROM (SELECT unnest(map_keys(upper_bounds)) FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds'))))) AS upper_count;
 ----
+lower_count	upper_count
 2	2
 
 # Record counts survive too.
 query
 SELECT record_count FROM (SELECT unnest(data_file) FROM read_avro(getvariable('manifest_bounds')));
 ----
+record_count
 200
 
 statement ok

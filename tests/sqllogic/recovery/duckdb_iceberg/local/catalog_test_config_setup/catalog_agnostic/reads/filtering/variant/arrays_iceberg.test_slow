@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -85,8 +83,9 @@ insert into my_datalake.default_${__DATABASE__}.variant_array_prune_tbl values
 ({'id': 11, 'scores': [30]}::VARIANT),
 ({'id': 12, 'scores': [25, 15]}::VARIANT);
 
+# The default stdout log is invisible to sdb_logs(). Keep these events in memory.
 statement ok
-call enable_logging('Iceberg');
+call enable_logging('Iceberg', storage='memory');
 
 # filter on the scalar 'id' field prunes data file 1 (max id = 3)
 statement ok

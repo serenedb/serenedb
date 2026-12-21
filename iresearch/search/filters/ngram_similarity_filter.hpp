@@ -51,8 +51,8 @@ class ByNGramSimilarity : public FilterWithField<ByNGramSimilarityOptions> {
 
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final {
-    return PrepareSegment(segment, ctx, field_id(), dict(), options().ngrams,
-                          options().threshold, GetBoost());
+    return PrepareSegment(segment, ctx, ResolveField(segment), dict(),
+                          options().ngrams, options().threshold, GetBoost());
   }
 
   PrepareCollector::ptr MakeCollectorImpl(const Scorer* scorer,

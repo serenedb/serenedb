@@ -12,6 +12,7 @@ target_sources(
         inverter/columnar_flush.cpp
         inverter/fields_inverter.cpp
         iterators.cpp
+        json_paths.cpp
         merge/key_merge.cpp
         merge/merge_admission.cpp
         merge/merge_executor.cpp

@@ -68,7 +68,7 @@ QueryBuilder::ptr ByTerm::PrepareSegment(const SegmentView& segment,
 }
 
 bool ByTerm::Prefetch(const SegmentView& segment) const {
-  const auto* reader = segment.Field(field_id());
+  const auto* reader = segment.Field(ResolveField(segment), dict());
   return reader && reader->Prefetch(options().term);
 }
 
@@ -82,7 +82,7 @@ void ByTerm::ExplainStats(const PrepareCollector* collector,
                           explain::StatsIndex& out) const {
   SDB_ASSERT(collector);
   const bytes_view term = options().term;
-  collector->Describe(field_id(), [&](size_t) { return term; }, out);
+  collector->Describe(field().id, [&](size_t) { return term; }, out);
 }
 
 TermPredicate::ptr ByTerm::CompileTermPredicate() const {

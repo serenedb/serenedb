@@ -126,8 +126,8 @@ QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
                                            const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
-                        options());
+  return PrepareSegment(
+    segment, sub_ctx, segment.Field(ResolveField(segment), dict()), options());
 }
 
 QueryBuilder::ptr ByPrefix::PrepareSegment(const SegmentView& segment,
@@ -175,7 +175,7 @@ TermIterator::ptr ByPrefix::CompileTermIterator(
 
 QueryBuilder::ptr ByPrefixes::PrepareSegment(const SegmentView& segment,
                                              const PrepareContext& ctx) const {
-  const auto* reader = segment.Field(field_id(), dict());
+  const auto* reader = segment.Field(ResolveField(segment), dict());
   if (!reader) {
     return QueryBuilder::Empty();
   }

@@ -139,6 +139,7 @@ add_library(
     index/index_tests.cpp
     index/inverter_oracle_test.cpp
     index/inverter_tests.cpp
+    index/json_paths_test.cpp
     index/merge/merge_ann_tests.cpp
     index/merge/merge_characterization_tests.cpp
     index/merge/merge_executor_tests.cpp

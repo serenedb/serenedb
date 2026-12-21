@@ -1,0 +1,433 @@
+# A JSON column indexed with a dictionary indexes every path inside its
+# documents, through objects and arrays, and conditions on those paths use the
+# index.
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY jp_kw AS keyword() WITH (frequency);
+
+statement ok
+CREATE TABLE jp_docs (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jp_docs_kw ON jp_docs USING inverted(id, doc jp_kw);
+
+statement ok
+INSERT INTO jp_docs VALUES
+  (1, '{"user": {"name": "ann", "bio": "likes red shirts"}, "price": 12.5, "active": true, "tags": ["red", "blue"]}'),
+  (2, '{"user": {"name": "bob"}, "price": 7, "active": false, "tags": "solo"}'),
+  (3, '"just a string"'),
+  (4, '{"items": [{"name": "kiwi", "qty": 2}, {"name": "fig"}], "label": "cheap"}'),
+  (5, NULL),
+  (6, '{"k": "first", "k": "second", "a.b": "dotted", "": "empty key", "q\"uote": "quoted"}'),
+  (7, '{}'),
+  (8, '[1, 2, {"deep": {"er": true}}]');
+
+query
+SELECT DISTINCT column_name, path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jp_docs_kw'
+ORDER BY path;
+----
+column_name	path
+doc	$.""
+doc	$."a.b"
+doc	$."q\"uote"
+doc	$.active
+doc	$.items[*].name
+doc	$.items[*].qty
+doc	$.k
+doc	$.label
+doc	$.price
+doc	$.tags
+doc	$.tags[*]
+doc	$.user.bio
+doc	$.user.name
+doc	$[*]
+doc	$[*].deep.er
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('ann');
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.user.name; Value: ann}
+
+# The same path through the PostgreSQL path operator.
+query
+SELECT id FROM jp_docs_kw WHERE doc #> '{user,name}' @@ ts_like('bob') ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jp_docs_kw WHERE (doc->>'price')::DOUBLE > 10 ORDER BY id;
+----
+id
+1
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw WHERE (doc->>'price')::DOUBLE > 10;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
+  Index Filter:
+    Range {Field: doc$.price(numeric); Range: (10, +inf)}
+
+query
+SELECT id FROM jp_docs_kw WHERE (doc->'price')::DOUBLE = 7 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jp_docs_kw WHERE (doc #>> '{price}')::DOUBLE = 7 ORDER BY id;
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw WHERE (doc #>> '{price}')::DOUBLE = 7;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jp_docs_kw; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: doc$.price(numeric); Value: 7}
+
+# A key that reads as a number may index into an array, so it is checked row
+# by row.
+query
+SELECT id FROM jp_docs_kw WHERE (doc #>> '{items,0,qty}')::DOUBLE = 2 ORDER BY id;
+----
+id
+4
+
+query
+SELECT id FROM jp_docs_kw WHERE (doc->'active')::BOOLEAN = true ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jp_docs_kw WHERE (doc->'active')::BOOLEAN = false ORDER BY id;
+----
+id
+2
+
+# A key holding a scalar in one document and an array in another is two paths.
+query
+SELECT id FROM jp_docs_kw WHERE doc->'tags' @@ ts_like('solo') ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'tags' @@ ts_like('red') ORDER BY id;
+----
+id
+
+query
+SELECT id FROM jp_docs_kw
+WHERE json_extract(doc::VARCHAR, '$.tags[*]') @@ ts_like('red')
+ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jp_docs_kw
+WHERE json_extract(doc::VARCHAR, '$.items[*].name') @@ ts_like('kiwi')
+ORDER BY id;
+----
+id
+4
+
+# Keys holding a dot, a quote, or nothing at all.
+query
+SELECT id FROM jp_docs_kw WHERE doc->'a.b' @@ ts_like('dotted') ORDER BY id;
+----
+id
+6
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'' @@ ts_like('empty key') ORDER BY id;
+----
+id
+6
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'q"uote' @@ ts_like('quoted') ORDER BY id;
+----
+id
+6
+
+# Of two equal keys the index keeps the one the -> operator returns.
+query
+SELECT doc->>'k' AS k FROM jp_docs WHERE id = 6;
+----
+k
+first
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'k' @@ ts_like('first') ORDER BY id;
+----
+id
+6
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'k' @@ ts_like('second') ORDER BY id;
+----
+id
+
+# A path no document has.
+query
+SELECT id FROM jp_docs_kw WHERE doc->'nope' @@ ts_like('x') ORDER BY id;
+----
+id
+
+# A document that is one scalar is indexed under the column, as before.
+query
+SELECT id FROM jp_docs_kw WHERE doc @@ ts_like('just a string') ORDER BY id;
+----
+id
+3
+
+# Negations and IS NULL on a path are checked row by row.
+query
+SELECT id FROM jp_docs_kw WHERE NOT ((doc->>'price')::DOUBLE > 10) ORDER BY id;
+----
+id
+2
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jp_docs_kw WHERE NOT ((doc->>'price')::DOUBLE > 10);
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=8) Index: jp_docs_kw; Lookup: search; Projections: id
+  Column Filter: (NOT (CAST((doc ->> 'price') AS DOUBLE) > 10.0))
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'user' IS NULL ORDER BY id;
+----
+id
+3
+4
+5
+6
+7
+8
+
+query
+SELECT id FROM jp_docs_kw WHERE (doc->'price')::DOUBLE <> 7 ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jp_docs_kw WHERE (doc->'active')::BOOLEAN <> true ORDER BY id;
+----
+id
+2
+
+# The index has no record of the rows without a path, so a negation in a @@
+# condition on a path raises an error.
+statement error
+SELECT id FROM jp_docs_kw WHERE NOT (doc->'user'->'name' @@ ts_like('ann'));
+----
+db error: ERROR: negations are not supported in @@ conditions on a path of a JSON column
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
+
+
+statement error
+SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ !!'ann'::tsquery;
+----
+db error: ERROR: negations are not supported in @@ conditions on a path of a JSON column
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
+
+
+statement error
+SELECT id FROM jp_docs_kw
+WHERE NOT (doc->'user'->'name' @@ ts_like('ann') OR doc->'tags' @@ ts_like('solo'));
+----
+db error: ERROR: negations are not supported in @@ conditions on a path of a JSON column
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
+
+
+# Text comparisons on a path are checked row by row too.
+query
+SELECT id FROM jp_docs_kw WHERE doc->>'label' = 'cheap' ORDER BY id;
+----
+id
+4
+
+# A path that appears in a later segment, then a merge of both.
+statement ok
+INSERT INTO jp_docs VALUES (9, '{"user": {"name": "cy"}, "zip": "0150"}');
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'zip' @@ ts_like('0150') ORDER BY id;
+----
+id
+9
+
+statement ok
+VACUUM (COMPACT_INDEX) jp_docs_kw;
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('cy') ORDER BY id;
+----
+id
+9
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'zip' @@ ts_like('0150') ORDER BY id;
+----
+id
+9
+
+# A merge drops the paths whose documents are all deleted.
+statement ok
+DELETE FROM jp_docs WHERE id = 1;
+
+statement ok
+VACUUM (COMPACT_INDEX) jp_docs_kw;
+
+query
+SELECT DISTINCT path FROM sdb_index_paths()
+WHERE database_name = current_database() AND index_name = 'jp_docs_kw'
+ORDER BY path;
+----
+path
+$.""
+$."a.b"
+$."q\"uote"
+$.active
+$.items[*].name
+$.items[*].qty
+$.k
+$.label
+$.price
+$.tags
+$.user.name
+$.zip
+$[*]
+$[*].deep.er
+
+query
+SELECT id FROM jp_docs_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+----
+id
+
+# An update indexes the paths of the new row, also when it writes only another
+# column.
+statement ok
+CREATE TABLE jp_upd (id INTEGER PRIMARY KEY, tag VARCHAR, doc JSON);
+
+statement ok
+CREATE INDEX jp_upd_kw ON jp_upd USING inverted(id, tag jp_kw, doc jp_kw);
+
+statement ok
+INSERT INTO jp_upd VALUES (1, 'old', '{"user": {"name": "ann"}}');
+
+statement ok
+UPDATE jp_upd SET tag = 'new' WHERE id = 1;
+
+query
+SELECT id FROM jp_upd_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+----
+id
+1
+
+statement ok
+UPDATE jp_upd SET doc = '{"user": {"name": "dee"}}' WHERE id = 1;
+
+query
+SELECT id FROM jp_upd_kw WHERE doc->'user'->'name' @@ ts_like('ann') ORDER BY id;
+----
+id
+
+query
+SELECT id FROM jp_upd_kw WHERE doc->'user'->'name' @@ ts_like('dee') ORDER BY id;
+----
+id
+1
+
+# Text search through an analyzing dictionary.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jp_en AS
+    split_text() | normalize_tokens('en_US.UTF-8', accent := false)
+    WITH (frequency, position);
+
+statement ok
+CREATE TABLE jp_text (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jp_text_en ON jp_text USING inverted(id, doc jp_en);
+
+statement ok
+INSERT INTO jp_text VALUES
+  (1, '{"title": "Red Shirts", "body": {"text": "a quick brown fox"}}'),
+  (2, '{"title": "Blue Hats", "body": {"text": "a lazy dog"}}');
+
+query
+SELECT id FROM jp_text_en WHERE doc->'body'->'text' @@ 'fox' ORDER BY id;
+----
+id
+1
+
+query
+SELECT id FROM jp_text_en WHERE doc->'title' @@ 'hats' ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jp_text_en
+WHERE doc->'body'->'text' @@ ts_phrase('quick brown') ORDER BY id;
+----
+id
+1
+
+# A path of a column with a dictionary of wildcard n-grams takes no LIKE
+# patterns or regular expressions.
+statement ok
+CREATE TEXT SEARCH DICTIONARY jp_wild AS generate_wildcard_ngrams(keyword(), 3);
+
+statement ok
+CREATE TABLE jp_wild_docs (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jp_wild_docs_idx ON jp_wild_docs USING inverted(id, doc jp_wild);
+
+statement ok
+INSERT INTO jp_wild_docs VALUES
+  (1, '"alphabet"'),
+  (2, '{"name": "alphabet"}');
+
+query
+SELECT id FROM jp_wild_docs_idx WHERE doc @@ ts_like('alpha%') ORDER BY id;
+----
+id
+1
+
+statement error
+SELECT id FROM jp_wild_docs_idx WHERE doc->'name' @@ ts_like('alpha%');
+----
+db error: ERROR: ts_like is not supported on a path of a JSON column with a wildcard dictionary
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).
+
+
+statement error
+SELECT id FROM jp_wild_docs_idx WHERE doc->'name' @@ ts_regexp('alpha.*');
+----
+db error: ERROR: ts_regexp is not supported on a path of a JSON column with a wildcard dictionary
+HINT: Index the path as an expression, as in USING inverted ((doc -> 'key') dict).

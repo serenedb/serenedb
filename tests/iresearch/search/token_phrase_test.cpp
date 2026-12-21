@@ -1263,9 +1263,9 @@ irs::Filter::ptr LoweredAnd(irs::ByPhrase phrase, std::string_view term) {
   auto root = std::make_unique<irs::BooleanFilter>();
   root->Add(std::make_unique<irs::ByPhrase>(std::move(phrase)),
             irs::Occur::Must);
-  root->Add(
-    irs::TermClause{.field = kPlainId, .term = irs::bstring{Bytes(term)}},
-    irs::Occur::Must);
+  root->Add(irs::TermClause{.field = {.id = kPlainId},
+                            .term = irs::bstring{Bytes(term)}},
+            irs::Occur::Must);
   irs::Filter::ptr out = std::move(root);
   irs::Optimize(out);
   return out;
@@ -1839,7 +1839,7 @@ TEST(TokenPhraseFilterTest, parts_conjunction_has_one_filter_per_part) {
 
   ASSERT_EQ(irs::Type<irs::ByPrefix>::id(), filters[1]->type());
   const auto& prefix = irs::utils::downCast<irs::ByPrefix>(*filters[1]);
-  EXPECT_EQ(kPlainId, prefix.field_id());
+  EXPECT_EQ(kPlainId, prefix.field().id);
   EXPECT_EQ(Bytes("fo"), prefix.options().term);
 }
 
@@ -1861,7 +1861,7 @@ TEST(TokenPhraseFilterTest, parts_conjunction_keeps_one_clause_per_word) {
 
 TEST(TokenPhraseFilterTest, part_filter_of_every_kind) {
   const auto term = irs::PartFilter(
-    kPlainId, irs::StringLayout::kStrings,
+    {.id = kPlainId}, irs::StringLayout::kStrings,
     irs::ByTermOptions{.term = irs::bstring{Bytes("fox")}}, false);
   ASSERT_EQ(irs::Type<irs::ByTerm>::id(), term->type());
   EXPECT_EQ(Bytes("fox"),
@@ -1871,21 +1871,22 @@ TEST(TokenPhraseFilterTest, part_filter_of_every_kind) {
   set.terms.emplace(Bytes("fox"));
   set.terms.emplace(Bytes("box"));
   const auto any =
-    irs::PartFilter(kPlainId, irs::StringLayout::kStrings, set, true);
+    irs::PartFilter({.id = kPlainId}, irs::StringLayout::kStrings, set, true);
   ASSERT_EQ(irs::Type<irs::BooleanFilter>::id(), any->type());
   const auto& boolean = irs::utils::downCast<irs::BooleanFilter>(*any);
   EXPECT_EQ(2U, boolean.Terms(irs::Occur::Should).size());
   EXPECT_EQ(irs::ScoreMergeType::Max, boolean.MergeType());
 
-  const auto none = irs::PartFilter(kPlainId, irs::StringLayout::kStrings,
-                                    irs::TermSetOptions{}, false);
+  const auto none =
+    irs::PartFilter({.id = kPlainId}, irs::StringLayout::kStrings,
+                    irs::TermSetOptions{}, false);
   EXPECT_EQ(irs::Type<irs::Empty>::id(), none->type());
 
   irs::ByRangeOptions range;
   range.range.min = irs::bstring{Bytes("b")};
   range.range.max = irs::bstring{Bytes("d")};
-  const auto between =
-    irs::PartFilter(kPlainId, irs::StringLayout::kStrings, range, false);
+  const auto between = irs::PartFilter(
+    {.id = kPlainId}, irs::StringLayout::kStrings, range, false);
   ASSERT_EQ(irs::Type<irs::ByRange>::id(), between->type());
   EXPECT_EQ(range, irs::utils::downCast<irs::ByRange>(*between).options());
 }
@@ -2410,8 +2411,9 @@ irs::Filter::ptr Shaped(irs::ByPhrase phrase, irs::field_id field,
   auto root = std::make_unique<irs::BooleanFilter>();
   const auto occur = shape == 1 ? irs::Occur::Must : irs::Occur::Should;
   root->Add(std::make_unique<irs::ByPhrase>(std::move(phrase)), occur);
-  root->Add(irs::TermClause{.field = field, .term = irs::bstring{Bytes("d")}},
-            occur);
+  root->Add(
+    irs::TermClause{.field = {.id = field}, .term = irs::bstring{Bytes("d")}},
+    occur);
   if (occur == irs::Occur::Should) {
     root->SetMinShouldMatch(1);
   }
@@ -2475,15 +2477,15 @@ TEST(TokenPhraseIndexTest, nested_boosted_conjunction_scores_like_positions) {
     inner->Add(std::make_unique<irs::ByPhrase>(
                  PhraseOn(field, Phrase("quick brown"), std::move(text))),
                irs::Occur::Must);
-    inner->Add(
-      irs::TermClause{.field = field, .term = irs::bstring{Bytes("fox")}},
-      irs::Occur::Must);
+    inner->Add(irs::TermClause{.field = {.id = field},
+                               .term = irs::bstring{Bytes("fox")}},
+               irs::Occur::Must);
     inner->SetBoost(2.f);
     auto root = std::make_unique<irs::BooleanFilter>();
     root->Add(std::move(inner), irs::Occur::Must);
-    root->Add(
-      irs::TermClause{.field = field, .term = irs::bstring{Bytes("quick")}},
-      irs::Occur::Must);
+    root->Add(irs::TermClause{.field = {.id = field},
+                              .term = irs::bstring{Bytes("quick")}},
+              irs::Occur::Must);
     return root;
   };
   ExpectFamilies(index.Run(*nested(kPositionalId, std::nullopt)),

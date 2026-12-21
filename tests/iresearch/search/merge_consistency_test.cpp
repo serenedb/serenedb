@@ -73,7 +73,8 @@ void FillPrefix(irs::ByPrefix& q, std::string_view field,
 }
 
 irs::TermClause MakeTermClause(std::string_view field, std::string_view term) {
-  return {.field = tests::FieldIdFor(field), .term = irs::bstring{Bytes(term)}};
+  return {.field = {.id = tests::FieldIdFor(field)},
+          .term = irs::bstring{Bytes(term)}};
 }
 
 irs::Filter::ptr MakePrefixPtr(std::string_view field, std::string_view term) {
@@ -88,7 +89,7 @@ irs::BooleanFilter MakeTerms(
   size_t min_match) {
   irs::BooleanFilter q;
   for (const auto& [term, boost] : terms) {
-    q.Add(irs::TermClause{.field = tests::FieldIdFor(field),
+    q.Add(irs::TermClause{.field = {.id = tests::FieldIdFor(field)},
                           .term = irs::bstring{Bytes(term)},
                           .boost = boost},
           irs::Occur::Should);

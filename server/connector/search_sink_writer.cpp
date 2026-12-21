@@ -152,6 +152,23 @@ class InetTermWriter {
             "object or array"));
 }
 
+bool StartsComposite(std::string_view json) noexcept {
+  const auto first = json.find_first_not_of(" \t\n\r");
+  return first != std::string_view::npos &&
+         (json[first] == '{' || json[first] == '[');
+}
+
+constexpr uint8_t KindBit(irs::JsonLeafKind kind) noexcept {
+  return uint8_t{1} << static_cast<uint8_t>(kind);
+}
+
+constexpr uint8_t kStringLeaves = KindBit(irs::JsonLeafKind::String);
+constexpr uint8_t kNumberLeaves = KindBit(irs::JsonLeafKind::Number);
+constexpr uint8_t kMemberLeaves =
+  KindBit(irs::JsonLeafKind::Bool) | KindBit(irs::JsonLeafKind::Null);
+
+constexpr uint32_t kNoGroup = std::numeric_limits<uint32_t>::max();
+
 }  // namespace
 
 std::optional<SearchSinkInsertBaseImpl::DictionaryValues>
@@ -574,6 +591,22 @@ bool SearchSinkInsertBaseImpl::DispatchListBatch(
     });
 }
 
+bool SearchSinkInsertBaseImpl::EmitJsonString(const Field& field,
+                                              irs::TokenSink& sink,
+                                              irs::TokenLayout layout,
+                                              irs::doc_id_t doc,
+                                              std::string_view value) {
+  const auto size = static_cast<uint32_t>(value.size());
+  if (field.keyword) {
+    sink.BeginValue(doc, size);
+    sink.Emit<irs::TokenLayout::Terms>(value.data(), size);
+    sink.EndValue();
+    return true;
+  }
+  return field.string_analyzer->Fill(duckdb::string_t{value.data(), size}, doc,
+                                     sink, {layout});
+}
+
 bool SearchSinkInsertBaseImpl::InvertJsonLeaf(
   irs::MemberDocs& members, irs::TokenSink& sink, irs::TokenLayout layout,
   irs::doc_id_t doc, std::string_view json, irs::ColumnWriter* store_writer) {
@@ -582,20 +615,16 @@ bool SearchSinkInsertBaseImpl::InvertJsonLeaf(
   switch (leaf.kind) {
     case irs::JsonLeafKind::String: {
       const std::string_view value = leaf.string;
-      const auto size = static_cast<uint32_t>(value.size());
+      const bool ok = EmitJsonString(strings, sink, layout, doc, value);
       if (strings.keyword) {
-        sink.BeginValue(doc, size);
-        sink.Emit<irs::TokenLayout::Terms>(value.data(), size);
-        sink.EndValue();
         if (store_writer) {
           AppendBlobAt(*store_writer, doc,
-                       duckdb::string_t{value.data(), size});
+                       duckdb::string_t{value.data(),
+                                        static_cast<uint32_t>(value.size())});
           return true;
         }
         return false;
       }
-      const bool ok = strings.string_analyzer->Fill(
-        duckdb::string_t{value.data(), size}, doc, sink, {layout});
       // Store-producing analyzers delivered through OnStore above; everyone
       // else falls through to the empty-blob backfill.
       return store_writer && ok && strings.string_analyzer->Traits().store;
@@ -635,12 +664,16 @@ void SearchSinkInsertBaseImpl::InvertJsonNumbers() {
 }
 
 void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
-                                              duckdb::idx_t count) {
+                                              duckdb::idx_t count, bool paths) {
   SDB_ASSERT(_document);
   _document->NextFieldBatch();
   _json_strings.Reset();
   _json_nums.clear();
   _json_num_docs.clear();
+  _path_leaves.clear();
+  const auto root = _id;
+  const auto root_node =
+    paths ? _json_paths.Root(root) : irs::JsonPaths::kNoNode;
 
   auto& fmt = _vec_fmt.unified;
   vec.ToUnifiedFormat(fmt);
@@ -668,8 +701,16 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
           fmt, static_cast<uint32_t>(count),
           [&](uint32_t i, uint32_t idx) {
             const irs::doc_id_t doc = first_doc + i;
-            if (!InvertJsonLeaf(members, w, layout, doc, data[idx].AsView(),
-                                store_writer) &&
+            const auto json = data[idx].AsView();
+            if (paths && StartsComposite(json)) {
+              _json_paths.Walk(root_node, doc, json, _json_strings,
+                               _path_leaves);
+              if (store_writer) {
+                AppendBlobAt(*store_writer, doc, duckdb::string_t{});
+              }
+              return true;
+            }
+            if (!InvertJsonLeaf(members, w, layout, doc, json, store_writer) &&
                 store_writer) {
               AppendBlobAt(*store_writer, doc, duckdb::string_t{});
             }
@@ -685,6 +726,100 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
       });
   });
   InvertJsonNumbers();
+  if (!_path_leaves.empty()) {
+    WritePathFields(root);
+  }
+}
+
+void SearchSinkInsertBaseImpl::WritePathFields(irs::field_id root) {
+  if (_node_groups.size() < _json_paths.Nodes()) {
+    _node_groups.resize(_json_paths.Nodes(), kNoGroup);
+  }
+  _group_nodes.clear();
+  _group_starts.clear();
+  _group_kinds.clear();
+  for (const auto& leaf : _path_leaves) {
+    auto& group = _node_groups[leaf.node];
+    if (group == kNoGroup) {
+      group = static_cast<uint32_t>(_group_nodes.size());
+      _group_nodes.emplace_back(leaf.node);
+      _group_starts.emplace_back(0);
+      _group_kinds.emplace_back(0);
+    }
+    ++_group_starts[group];
+    _group_kinds[group] |= KindBit(leaf.value.kind);
+  }
+  uint32_t start = 0;
+  for (auto& size : _group_starts) {
+    start += std::exchange(size, start);
+  }
+  _leaf_order.resize(_path_leaves.size());
+  {
+    auto* const IRS_RESTRICT order = _leaf_order.data();
+    for (uint32_t i = 0; i != _path_leaves.size(); ++i) {
+      order[_group_starts[_node_groups[_path_leaves[i].node]]++] = i;
+    }
+  }
+  for (uint32_t group = 0, begin = 0; group != _group_nodes.size(); ++group) {
+    const auto end = _group_starts[group];
+    WritePathField(
+      root, _group_nodes[group],
+      std::span<const uint32_t>{_leaf_order.data() + begin, end - begin},
+      _group_kinds[group]);
+    begin = end;
+  }
+  for (const auto node : _group_nodes) {
+    _node_groups[node] = kNoGroup;
+  }
+}
+
+void SearchSinkInsertBaseImpl::WritePathField(irs::field_id root, uint32_t node,
+                                              std::span<const uint32_t> leaves,
+                                              uint8_t kinds) {
+  _id = _document->PathField(root, _json_paths.Path(node));
+  _layout = _json_paths.ThroughArray(node) ? irs::DictLayout::JsonList
+                                           : irs::DictLayout::Json;
+  if (kinds & kStringLeaves) {
+    auto strings = _field;
+    strings.dict.layout = _layout;
+    auto traits = strings.GetTokens().Traits();
+    traits.unique = traits.unique && _layout == irs::DictLayout::Json;
+    InvertTokens(
+      strings, nullptr, [&](irs::FieldInverter& fld, irs::TokenSink& w) {
+        fld.Configure(traits);
+        const auto layout = fld.Layout();
+        for (const auto i : leaves) {
+          const auto& leaf = _path_leaves[i];
+          if (leaf.value.kind == irs::JsonLeafKind::String) {
+            EmitJsonString(strings, w, layout, leaf.doc, leaf.value.string);
+          }
+        }
+      });
+  }
+  if (kinds & kMemberLeaves) {
+    InvertDocs([&](irs::MemberDocs& members) {
+      for (const auto i : leaves) {
+        const auto& leaf = _path_leaves[i];
+        if (leaf.value.kind == irs::JsonLeafKind::Bool) {
+          members.Push(irs::BoolMember(leaf.value.boolean), leaf.doc);
+        } else if (leaf.value.kind == irs::JsonLeafKind::Null) {
+          members.Push(irs::DictMember::JsonNulls, leaf.doc);
+        }
+      }
+    });
+  }
+  if (kinds & kNumberLeaves) {
+    _json_nums.clear();
+    _json_num_docs.clear();
+    for (const auto i : leaves) {
+      const auto& leaf = _path_leaves[i];
+      if (leaf.value.kind == irs::JsonLeafKind::Number) {
+        _json_nums.emplace_back(leaf.value.number);
+        _json_num_docs.emplace_back(leaf.doc);
+      }
+    }
+    InvertJsonNumbers();
+  }
 }
 
 void SearchSinkInsertBaseImpl::WriteJsonListBatch(duckdb::idx_t count,
@@ -752,9 +887,7 @@ void SearchSinkInsertBaseImpl::RejectJsonComposites(const duckdb::Vector& vec,
   irs::analysis::ForEachValidRow(
     fmt, static_cast<uint32_t>(count), [&](uint32_t, uint32_t idx) {
       const auto json = data[idx].AsView();
-      const auto first = json.find_first_not_of(" \t\n\r");
-      if (first != std::string_view::npos &&
-          (json[first] == '{' || json[first] == '[') &&
+      if (StartsComposite(json) &&
           _json_reader.Read(json).kind == irs::JsonLeafKind::Composite) {
         ThrowJsonComposite();
       }
@@ -771,7 +904,7 @@ void SearchSinkInsertBaseImpl::SwitchExpressionImpl(
       RejectJsonComposites(vec, count);
     }
   }
-  SwitchFieldImpl(field_id, type, vec, count);
+  SwitchFieldImpl(field_id, type, vec, count, false);
 }
 
 // Emits term postings for one field; stores the value inline only when the
@@ -780,7 +913,8 @@ void SearchSinkInsertBaseImpl::SwitchExpressionImpl(
 void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
                                                const duckdb::LogicalType& type,
                                                const duckdb::Vector& vec,
-                                               duckdb::idx_t count) {
+                                               duckdb::idx_t count,
+                                               bool paths) {
   SDB_ASSERT(irs::field_limits::valid(field_id));
   const auto* entry = _entry_info_provider(field_id);
   const bool is_term_dict = !entry || entry->IsTermDict();
@@ -805,7 +939,7 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       EnsureBlobColumnWriter(_field.store_column);
     }
     append_stored();
-    WriteJsonBatch(vec, count);
+    WriteJsonBatch(vec, count, paths);
     return;
   }
 
@@ -1072,7 +1206,7 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
       continue;
     }
     for (const auto term_field : sink.TermFieldsForColumn(column_ids[col])) {
-      sink.SwitchFieldImpl(term_field, type, vec, num_rows);
+      sink.SwitchFieldImpl(term_field, type, vec, num_rows, true);
     }
   }
   if (!index) {
@@ -1089,7 +1223,7 @@ void WriteChunkToSearchSink(SearchSinkInsertBaseImpl& sink,
   for (auto& key : sink.ConstraintKeys()) {
     const auto& keys = key.Encode(chunk, column_ids);
     sink.SwitchFieldImpl(key.Key().field, duckdb::LogicalType::BLOB, keys,
-                         num_rows);
+                         num_rows, false);
   }
   sink.FinishImpl();
 }

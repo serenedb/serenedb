@@ -725,7 +725,7 @@ TEST(ObjectStoreIndexTest, posting_heads_prefetch_every_clause) {
 
   const auto clause = [](std::string_view term) {
     return irs::TermClause{
-      .field = kWords,
+      .field = {.id = kWords},
       .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}};
   };
   irs::BooleanFilter only;

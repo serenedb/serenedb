@@ -593,7 +593,7 @@ TEST_P(DocCollectorTestCase, test_count_split_single_doc_term) {
   for (const std::string_view term : {"b", "c"}) {
     filter.Add(
       irs::TermClause{
-        .field = kNameFieldId,
+        .field = {.id = kNameFieldId},
         .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)}},
       irs::Occur::Should);
   }
@@ -642,12 +642,12 @@ TEST_P(DocCollectorTestCase, test_execute_topk_disjunction) {
   {
     irs::BooleanFilter filter;
     filter.Add(
-      irs::TermClause{.field = kPrefixFieldId,
+      irs::TermClause{.field = {.id = kPrefixFieldId},
                       .term = irs::bstring{irs::ViewCast<irs::byte_type>(
                         std::string_view("abcd"))}},
       irs::Occur::Should);
     filter.Add(
-      irs::TermClause{.field = kPrefixFieldId,
+      irs::TermClause{.field = {.id = kPrefixFieldId},
                       .term = irs::bstring{irs::ViewCast<irs::byte_type>(
                         std::string_view("abcde"))}},
       irs::Occur::Should);

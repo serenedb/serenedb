@@ -51,7 +51,8 @@ class ByTerm : public FilterWithField<ByTermOptions> {
                                    const PrepareContext& ctx) const final {
     auto sub_ctx = ctx;
     sub_ctx.boost *= GetBoost();
-    return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
+    return PrepareSegment(segment, sub_ctx,
+                          segment.Field(ResolveField(segment), dict()),
                           options().term);
   }
   static QueryBuilder::ptr PrepareSegment(const SegmentView& segment,

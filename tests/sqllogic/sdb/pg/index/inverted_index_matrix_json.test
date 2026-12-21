@@ -35,9 +35,9 @@ CREATE INDEX m_j_col_src_st  ON m_j USING inverted(pk, j geo_src_dict) INCLUDE (
 statement ok
 CREATE INDEX m_j_expr_type_ns ON m_j USING inverted(pk, (j->>'type') kw_dict);
 
-# JSON column with a text tokenizer takes the same primitive-only dispatch
-# path as JSON expressions (catalog synthesizes bool/numeric sub-fields and
-# the sink routes through WriteJsonBatch).
+# JSON column with a text tokenizer takes the same leaf dispatch as JSON
+# expressions for a document that is one scalar (catalog synthesizes
+# bool/numeric sub-fields and the sink routes through WriteJsonBatch).
 statement ok
 CREATE TABLE m_j_prim(pk INTEGER PRIMARY KEY, j JSON);
 
@@ -53,13 +53,15 @@ SELECT pk FROM m_j_prim_col_kw WHERE j @@ ts_like('alpha') ORDER BY pk;
 pk
 1
 
-# Storing a JSON object via a text tokenizer is rejected at insert time
-# (no per-leaf path exists for objects/arrays under the text dispatch).
-statement error
+# A JSON object in such a column indexes each of its paths.
+statement ok
 INSERT INTO m_j_prim VALUES (99, '{"obj":1}');
-----
-db error: ERROR: JSON expression indexed by an inverted index must point to a primitive (string/number/boolean/null) leaf; got an object or array
 
+query
+SELECT pk FROM m_j_prim_col_kw WHERE (j->'obj')::DOUBLE = 1 ORDER BY pk;
+----
+pk
+99
 
 # JSON column under a wildcard dictionary: LIKE patterns match its string
 # leaves, also the ones after numbers, booleans, JSON nulls and SQL NULLs.

@@ -63,6 +63,11 @@ void AppendPathKey(Bytes& key, field_id root, bytes_view path) {
 field_id PathKeyRoot(bytes_view key);
 field_id ReadPathField(field_id root, const PostingMeta& record);
 
+inline bytes_view PathKeyPath(bytes_view key) noexcept {
+  SDB_ASSERT(key.size() >= sizeof(field_id));
+  return key.substr(sizeof(field_id));
+}
+
 struct PathEntry {
   bytes_view key;
   uint32_t number = 0;

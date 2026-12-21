@@ -13,7 +13,7 @@ import DocCallout from "@site/src/components/DocCallout";
 
 # Search JSON
 
-Semi-structured JSON documents are indexed and searched the same way as relational columns — by putting their sub-fields into an [inverted index](./index.md). You list the extraction expression of each JSON field you want to search in the index and cast it to a concrete type. The cast decides the behavior: a text cast is analyzed for full-text, a number cast gets range matching, a plain string is an exact keyword and an array casts to match any element. Your query repeats the same extraction expression to hit that indexed path. The only real decision is the storage type: keep the data as raw `JSON` text, or convert it to the shredded [`VARIANT`](../reference/sql/types/variant.md) type.
+Semi-structured JSON documents are indexed and searched the same way as relational columns — by putting their sub-fields into an [inverted index](./index.md). You list the extraction expression of each JSON field you want to search in the index and cast it to a concrete type. The cast decides the behavior: a text cast is analyzed for full-text, a number cast gets range matching, a plain string is an exact keyword and an array casts to match any element. Your query repeats the same extraction expression to hit that indexed path. A `JSON` column that has a dictionary in the index [indexes every path](#indexing-every-path-of-a-json-column) of its documents instead. The only real decision is the storage type: keep the data as raw `JSON` text, or convert it to the shredded [`VARIANT`](../reference/sql/types/variant.md) type.
 
 <DocCallout type="tip">
 
@@ -142,6 +142,14 @@ A JSON `null` value is not SQL `NULL`. `(doc -> 'k') IS NULL` matches only rows 
 With a dictionary, an index on a `->` extraction keeps each value as the JSON kind it has: a number, a string, a boolean or `null`. It answers a cast of the extraction to `DOUBLE` or `BOOLEAN` directly: `(doc -> 'k')::DOUBLE` compares number values and `(doc -> 'k')::BOOLEAN` compares `true` and `false`, while a value of another kind matches neither, even where the cast on the table converts it, as it does the string `"42"`. A comparison of any other cast, such as `::INTEGER`, `::REAL`, `::DATE` or `::VARCHAR`, and of the extraction itself, is checked on each row with the cast's own rules, so it gives the table's answer but does not narrow the search; `@@` still searches the string values through the index. To search such a cast through the index, index the cast expression itself, `((doc -> 'k')::INTEGER)`:
 
 <SqlLogicTest id="search/json/example_008" />
+
+## Indexing every path of a `JSON` column
+
+Give a `JSON` column a dictionary in the index, `USING inverted (doc dict)`, and the index keeps every path inside each document, through nested objects and arrays, without listing the paths in the index. A condition on a chain of `->` with constant keys, such as `doc -> 'user' -> 'plan'`, or on a `#>` path, uses the index for that path the way it uses an indexed `->` extraction: `@@` searches its string values through the dictionary, and a cast to `DOUBLE` or `BOOLEAN`, also of a `->>` or `#>>` extraction, compares its numbers or its booleans. A value of another JSON kind matches neither cast, even where the cast on the table converts it, as it does the string `"42"`. A path through an array is written as a JSONPath wildcard over the text, `json_extract(doc::VARCHAR, '$.tags[*]')`, and matches a row when any element matches: `doc -> 'tags'` reaches only the documents where `tags` is not an array. A document that is one scalar is searched through the column itself, `doc @@ 'pro'`.
+
+<SqlLogicTest id="search/json/example_009" />
+
+`NOT`, `<>` and `IS NULL` on a path, a comparison of its text and a comparison of a cast to any type but `DOUBLE` or `BOOLEAN` are checked on each row and give the table's answer, and so are a path that indexes into an array, such as `doc -> 'tags' -> 0`, and a `#>` path with a key that reads as a number. A negation in a `@@` condition on a path, such as `NOT (doc -> 's' @@ 'x')` or `doc -> 's' @@ !!'x'::tsquery`, raises an error, and so do `ts_like` and `ts_regexp` on a path of a column whose dictionary generates wildcard n-grams: index the path as an expression to use them. Of two equal keys in one object, the index keeps the first, the one `->` returns. [`sdb_index_paths()`](../reference/system-catalogs/sdb-functions.md#sdb_index_paths) lists the paths an index holds.
 
 ## Indexing a `JSON` column as `VARIANT`
 

@@ -25,6 +25,7 @@
 #include <iresearch/common/constants.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/parser/column_definition.hpp>
+#include <iresearch/parser/column_list.hpp>
 #include <iresearch/planner/column_binding.hpp>
 #include <iresearch/types.hpp>
 #include <iresearch/utils/assert.hpp>
@@ -44,6 +45,16 @@ inline constexpr ColumnId kInvalidColumnId = irs::field_limits::invalid();
 inline ColumnId TableColumnId(const duckdb::ColumnDefinition& column) {
   SDB_ASSERT(column.CatalogOid() != 0);
   return ColumnId{column.CatalogOid()};
+}
+
+inline const duckdb::ColumnDefinition* FindColumnById(
+  const duckdb::ColumnList& columns, ColumnId col_id) {
+  for (const auto& column : columns.Logical()) {
+    if (TableColumnId(column) == col_id) {
+      return &column;
+    }
+  }
+  return nullptr;
 }
 
 struct BindingKey {

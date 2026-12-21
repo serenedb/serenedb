@@ -162,7 +162,7 @@ class LevenshteinAutomatonFilter final
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 };
 
-Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
+Filter::ptr LowerLevenshtein(const FieldRef& field, DictRef dict,
                              const ByEditDistanceOptions& opts, score_t boost);
 
 Filter::ptr LowerExactLevenshtein(const FieldTarget& target,

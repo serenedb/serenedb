@@ -94,18 +94,18 @@ Filter MakeFilter(std::string_view field, std::string_view value,
 }
 
 irs::Filter::ptr MakeRegexp(std::string_view field, std::string_view value) {
-  auto filter =
-    irs::CreateByRegexp(tests::FieldIdFor(field), irs::StringLayout::kStrings,
-                        irs::ViewCast<irs::byte_type>(value));
+  auto filter = irs::CreateByRegexp({.id = tests::FieldIdFor(field)},
+                                    irs::StringLayout::kStrings,
+                                    irs::ViewCast<irs::byte_type>(value));
   irs::Optimize(filter);
   return filter;
 }
 
 irs::Filter::ptr MakeRegexp(std::string_view field, std::string_view value,
                             const irs::Scorer* scorer) {
-  auto filter =
-    irs::CreateByRegexp(tests::FieldIdFor(field), irs::StringLayout::kStrings,
-                        irs::ViewCast<irs::byte_type>(value));
+  auto filter = irs::CreateByRegexp({.id = tests::FieldIdFor(field)},
+                                    irs::StringLayout::kStrings,
+                                    irs::ViewCast<irs::byte_type>(value));
   filter->SetScorer(scorer);
   irs::Optimize(filter, {.scored = true});
   return filter;
@@ -143,7 +143,7 @@ TEST(by_regexp_test, ctor) {
   irs::ByRegexp q;
   ASSERT_EQ(irs::Type<irs::ByRegexp>::id(), q.type());
   ASSERT_EQ(irs::ByRegexpOptions{}, q.options());
-  ASSERT_FALSE(irs::field_limits::valid(q.field_id()));
+  ASSERT_FALSE(irs::field_limits::valid(q.field().id));
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
 }
 
@@ -966,7 +966,7 @@ TEST_P(RegexpFilterTestCase, by_regexp_boolean_queries) {
   {
     irs::BooleanFilter d;
     d.Add(MakeRegexpPtr(kTermId, "foobar"), irs::Occur::Should);
-    d.Add(irs::TermClause{.field = kTermId,
+    d.Add(irs::TermClause{.field = {.id = kTermId},
                           .term = irs::bstring{irs::ViewCast<irs::byte_type>(
                             std::string_view("bar"))}},
           irs::Occur::Should);

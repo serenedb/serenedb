@@ -60,6 +60,7 @@ namespace sdb::connector {
 
 struct ExprCacheKey {
   irs::field_id field;
+  irs::bstring path;
   duckdb::LogicalTypeId type;
 
   bool operator==(const ExprCacheKey&) const = default;
@@ -67,7 +68,8 @@ struct ExprCacheKey {
 
 template<typename H>
 H AbslHashValue(H h, const ExprCacheKey& key) {
-  return H::combine(std::move(h), key.field, key.type);
+  return H::combine(std::move(h), key.field,
+                    irs::ViewCast<char>(irs::bytes_view{key.path}), key.type);
 }
 
 using ExprCache = irs::containers::NodeHashMap<ExprCacheKey, SearchColumnInfo>;
@@ -257,9 +259,9 @@ using TokenGroups = std::vector<std::vector<irs::bstring>>;
 
 void AppendTokenGroups(std::span<const duckdb::string_t> terms,
                        std::span<const uint32_t> pos, TokenGroups& groups);
-void AddTokenGroups(BoolTarget parent, irs::field_id field, irs::DictRef dict,
-                    TokenGroups& groups, size_t min_match, irs::score_t boost,
-                    const irs::Scorer* scorer = nullptr);
+void AddTokenGroups(BoolTarget parent, const irs::FieldRef& field,
+                    irs::DictRef dict, TokenGroups& groups, size_t min_match,
+                    irs::score_t boost, const irs::Scorer* scorer = nullptr);
 
 const SearchColumnInfo* FindColumnInfoForExpr(const FilterContext& ctx,
                                               const duckdb::Expression& expr);

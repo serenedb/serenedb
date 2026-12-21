@@ -87,7 +87,7 @@ std::unique_ptr<irs::BooleanFilter> AnyOf(
   std::initializer_list<std::string_view> terms) {
   auto filter = std::make_unique<irs::BooleanFilter>();
   for (const auto term : terms) {
-    filter->Add(irs::TermClause{.field = kBodyId, .term = Bytes(term)},
+    filter->Add(irs::TermClause{.field = {.id = kBodyId}, .term = Bytes(term)},
                 irs::Occur::Should);
   }
   filter->SetMinShouldMatch(1);
@@ -319,11 +319,12 @@ TEST_P(ExplainTest, boolean_lists_matched_clauses_and_adds_them_up) {
   }
   {
     irs::BooleanFilter filter;
-    filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("fox")},
+    filter.Add(irs::TermClause{.field = {.id = kBodyId}, .term = Bytes("fox")},
                irs::Occur::Must);
-    filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("quick")},
-               irs::Occur::Must);
-    filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("dog")},
+    filter.Add(
+      irs::TermClause{.field = {.id = kBodyId}, .term = Bytes("quick")},
+      irs::Occur::Must);
+    filter.Add(irs::TermClause{.field = {.id = kBodyId}, .term = Bytes("dog")},
                irs::Occur::MustNot);
     const auto rows = Explain(filter, bm25, 1e-5f);
     ASSERT_EQ(2u, rows.size());
@@ -409,7 +410,7 @@ TEST_P(ExplainTest, an_unscored_clause_names_its_terms) {
   irs::BM25 bm25;
   irs::Unscored unscored;
   irs::BooleanFilter filter;
-  filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("cat")},
+  filter.Add(irs::TermClause{.field = {.id = kBodyId}, .term = Bytes("cat")},
              irs::Occur::Should);
   auto lazy = Term("lazy");
   lazy->SetScorer(&unscored);
@@ -458,8 +459,8 @@ TEST_P(ExplainTest, a_fuzzy_match_names_the_term_it_matched) {
   irs::ByEditDistanceOptions options;
   options.term = Bytes("quik");
   options.max_distance = 1;
-  const auto filter =
-    irs::LowerLevenshtein(kBodyId, irs::DictRef{}, options, irs::kNoBoost);
+  const auto filter = irs::LowerLevenshtein({.id = kBodyId}, irs::DictRef{},
+                                            options, irs::kNoBoost);
   ASSERT_NE(nullptr, filter);
   const auto rows = Explain(*filter, bm25, 1e-5f);
   ASSERT_EQ(3u, rows.size());
@@ -515,7 +516,7 @@ TEST_P(ExplainTest, a_branch_keeps_its_own_scorer_or_none) {
   irs::RawBoost raw_boost;
   irs::Unscored unscored;
   irs::BooleanFilter filter;
-  filter.Add(irs::TermClause{.field = kBodyId, .term = Bytes("fox")},
+  filter.Add(irs::TermClause{.field = {.id = kBodyId}, .term = Bytes("fox")},
              irs::Occur::Should);
   auto dog = Term("dog");
   dog->SetScorer(&raw_boost);

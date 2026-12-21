@@ -162,7 +162,7 @@ bool PhraseSimplifyRule::Apply(Filter::ptr& slot, const OptimizeContext& ctx) {
     return false;
   }
   auto lowered =
-    PartFilter(phrase.field_id(), phrase.dict(), std::move(part), constant);
+    PartFilter(phrase.field(), phrase.dict(), std::move(part), constant);
   lowered->SetBoost(phrase.GetBoost());
   lowered->SetScorer(phrase.GetScorer());
   slot = std::move(lowered);
@@ -184,7 +184,7 @@ bool NGramSimilarityLowerRule::Apply(Filter::ptr& slot,
     size_t{1}, terms_count);
   if (terms_count == 1) {
     auto by_term = std::make_unique<ByTerm>();
-    *by_term->mutable_field_id() = node.field_id();
+    *by_term->mutable_field() = node.field();
     *by_term->mutable_dict() = node.dict();
     by_term->mutable_options()->term = ngrams.front();
     by_term->SetBoost(node.GetBoost());
@@ -196,8 +196,7 @@ bool NGramSimilarityLowerRule::Apply(Filter::ptr& slot,
     auto disjunction_node = std::make_unique<BooleanFilter>();
     for (const auto& ngram : ngrams) {
       disjunction_node->Add(
-        TermClause{
-          .field = node.field_id(), .dict = node.dict(), .term = ngram},
+        TermClause{.field = node.field(), .dict = node.dict(), .term = ngram},
         Occur::Should);
     }
     disjunction_node->SetMinShouldMatch(1);
@@ -227,19 +226,19 @@ void LowerNode(Filter::ptr& slot) {
   const auto type = slot->type();
   if (type == Type<ByWildcard>::id()) {
     auto& node = irs::utils::downCast<ByWildcard>(*slot);
-    slot = LowerWildcard(node.field_id(), node.dict(), node.options(),
-                         node.GetBoost());
+    slot =
+      LowerWildcard(node.field(), node.dict(), node.options(), node.GetBoost());
   } else if (type == Type<ByRegexp>::id()) {
     auto& node = irs::utils::downCast<ByRegexp>(*slot);
-    slot = LowerRegexp(node.field_id(), node.dict(), node.options(),
-                       node.GetBoost());
+    slot =
+      LowerRegexp(node.field(), node.dict(), node.options(), node.GetBoost());
   } else if (type == Type<ByEditDistance>::id()) {
     auto& node = irs::utils::downCast<ByEditDistance>(*slot);
     const auto& opts = node.options();
     slot =
       opts.max_distance == 0
         ? LowerScoredExactLevenshtein(TargetOf(node), opts)
-        : LowerLevenshtein(node.field_id(), node.dict(), opts, node.GetBoost());
+        : LowerLevenshtein(node.field(), node.dict(), opts, node.GetBoost());
   }
 }
 

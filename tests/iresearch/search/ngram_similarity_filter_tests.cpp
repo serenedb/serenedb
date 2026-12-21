@@ -105,7 +105,7 @@ TEST(ngram_similarity_base_test, ctor) {
   ASSERT_EQ(irs::Type<irs::ByNGramSimilarity>::id(), q.type());
   ASSERT_EQ(irs::ByNGramSimilarityOptions{}, q.options());
   ASSERT_EQ(irs::kNoBoost, q.GetBoost());
-  ASSERT_EQ(irs::field_limits::invalid(), q.field_id());
+  ASSERT_EQ(irs::field_limits::invalid(), q.field().id);
 
   static_assert((irs::IndexFeatures::Freq | irs::IndexFeatures::Pos) ==
                 irs::NGramSimilarityQuery::kRequiredFeatures);

@@ -365,10 +365,11 @@ const irs::Scorer* ExpectedScorer() noexcept {
 
 template<typename T, typename Filter>
 TermRef AddTermFilter(Filter&& root, uint64_t column, const T& value) {
-  return {ToTarget(root), irs::TermClause{.field = ExpectedFieldId(column),
-                                          .dict = ExpectedDict(value),
-                                          .scorer = ExpectedScorer<T>(),
-                                          .term = ExpectedTerm(value)}};
+  return {ToTarget(root),
+          irs::TermClause{.field = {.id = ExpectedFieldId(column)},
+                          .dict = ExpectedDict(value),
+                          .scorer = ExpectedScorer<T>(),
+                          .term = ExpectedTerm(value)}};
 }
 
 template<typename T, typename Filter>
@@ -428,9 +429,10 @@ irs::Filter& AddRangeFilter(Filter&& root, uint64_t column,
 template<typename Filter>
 TermRef AddNullFilter(Filter&& root, uint64_t column,
                       irs::DictRef nulls = irs::NumericLayout::kNulls) {
-  return {ToTarget(root), irs::TermClause{.field = ExpectedFieldId(column),
-                                          .dict = nulls,
-                                          .scorer = &irs::ForceConstScore()}};
+  return {ToTarget(root),
+          irs::TermClause{.field = {.id = ExpectedFieldId(column)},
+                          .dict = nulls,
+                          .scorer = &irs::ForceConstScore()}};
 }
 
 template<typename Filter>
@@ -863,13 +865,13 @@ class SearchFilterBuilderTest : public ::testing::Test {
           }
           if (type == irs::Type<irs::ByRange>::id()) {
             return absl::StrCat(
-              "ByRange(f=", irs::utils::downCast<irs::ByRange>(f).field_id(),
+              "ByRange(f=", irs::utils::downCast<irs::ByRange>(f).field().id,
               ")");
           }
           if (type == irs::Type<irs::ByGranularRange>::id()) {
             return absl::StrCat(
               "ByGranularRange(f=",
-              irs::utils::downCast<irs::ByGranularRange>(f).field_id(), ")");
+              irs::utils::downCast<irs::ByGranularRange>(f).field().id, ")");
           }
           return std::string{f.type()().name()};
         }();
@@ -4542,7 +4544,7 @@ TEST_F(SearchFilterBuilderTest, test_TSQueryMatch_RegexpUnderNot) {
     {.id = 1, .type = duckdb::LogicalType::VARCHAR, .name = "b"}};
   irs::BooleanFilter expected;
   expected.Add(irs::CreateByRegexp(
-                 ExpectedFieldId(1), irs::StringLayout::kStrings,
+                 {.id = ExpectedFieldId(1)}, irs::StringLayout::kStrings,
                  irs::ViewCast<irs::byte_type>(std::string_view{"foo.*"})),
                irs::Occur::MustNot);
   AssertFilter(expected, "SELECT * FROM foo WHERE b @@ !!ts_regexp('foo.*')",

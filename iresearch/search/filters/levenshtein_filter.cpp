@@ -402,7 +402,7 @@ field_visitor LevenshteinAutomatonFilter::visitor(
 
 QueryBuilder::ptr LevenshteinAutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
-  return PrepareSegment(segment, ctx, field_id(), dict(), options(),
+  return PrepareSegment(segment, ctx, ResolveField(segment), dict(), options(),
                         GetBoost());
 }
 
@@ -429,10 +429,10 @@ LevenshteinAutomatonOptions::LevenshteinAutomatonOptions(
   target += term;
 }
 
-Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,
+Filter::ptr LowerLevenshtein(const FieldRef& field, DictRef dict,
                              const ByEditDistanceOptions& opts, score_t boost) {
   const FieldTarget target{
-    .id = id, .dict = dict, .boost = boost, .merge = opts.merge};
+    .field = field, .dict = dict, .boost = boost, .merge = opts.merge};
   return ExecuteLevenshtein(
     opts.max_distance, opts.provider, opts.with_transpositions, opts.prefix,
     opts.term, [] -> Filter::ptr { return std::make_unique<Empty>(); },
@@ -473,7 +473,7 @@ TermPredicate::ptr LevenshteinAutomatonFilter::CompileTermPredicate() const {
 }
 
 TermPredicate::ptr ByEditDistance::CompileTermPredicate() const {
-  auto lowered = LowerLevenshtein(field_id(), dict(), options(), kNoBoost);
+  auto lowered = LowerLevenshtein(field(), dict(), options(), kNoBoost);
   if (!lowered) {
     return nullptr;
   }

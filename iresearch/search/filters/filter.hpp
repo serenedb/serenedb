@@ -42,6 +42,7 @@
 #include "iresearch/search/explain/names.hpp"
 #include "iresearch/search/explain/stats.hpp"
 #include "iresearch/search/fill/node.hpp"
+#include "iresearch/search/filters/field_ref.hpp"
 #include "iresearch/search/hits/root.hpp"
 #include "iresearch/search/lead/node.hpp"
 #include "iresearch/search/probe/node.hpp"
@@ -325,21 +326,26 @@ class FilterWithField : public FilterWithOptions<Options> {
   using options_type = typename FilterWithOptions<Options>::options_type;
   using FilterType = typename options_type::FilterType;
 
-  irs::field_id field_id() const noexcept { return _field_id; }
-  irs::field_id* mutable_field_id() noexcept { return &_field_id; }
+  const FieldRef& field() const noexcept { return _field; }
+  FieldRef* mutable_field() noexcept { return &_field; }
+  irs::field_id* mutable_field_id() noexcept { return &_field.id; }
   DictRef dict() const noexcept { return _dict; }
   DictRef* mutable_dict() noexcept { return &_dict; }
+
+  irs::field_id ResolveField(const SegmentView& segment) const {
+    return irs::ResolveField(segment, _field);
+  }
 
   void ExplainStats(const PrepareCollector* collector,
                     explain::StatsIndex& out) const override {
     if (collector) {
-      collector->Describe(_field_id, [](size_t) { return bytes_view{}; }, out);
+      collector->Describe(_field.id, [](size_t) { return bytes_view{}; }, out);
     }
   }
 
   void ExplainTerms(const SegmentView& segment,
                     explain::TermNames& out) const override {
-    const auto* reader = segment.Field(_field_id, _dict);
+    const auto* reader = segment.Field(ResolveField(segment), _dict);
     if (!reader) {
       return;
     }
@@ -354,11 +360,11 @@ class FilterWithField : public FilterWithOptions<Options> {
       return false;
     }
     const auto& r = irs::utils::downCast<FilterType>(rhs);
-    return _field_id == r._field_id && _dict == r._dict;
+    return _field == r._field && _dict == r._dict;
   }
 
  private:
-  irs::field_id _field_id{irs::field_limits::invalid()};
+  FieldRef _field;
   DictRef _dict;
 };
 

@@ -146,7 +146,8 @@ irs::Filter::ptr Beside(irs::ByPhraseOptions options, std::string_view word,
   auto filter = std::make_unique<irs::BooleanFilter>();
   filter->Add(PhraseOf(std::move(options)), occur);
   filter->Add(
-    irs::TermClause{.field = kField, .term = irs::bstring{Bytes(word)}}, occur);
+    irs::TermClause{.field = {.id = kField}, .term = irs::bstring{Bytes(word)}},
+    occur);
   if (occur == irs::Occur::Should) {
     filter->SetMinShouldMatch(1);
   }

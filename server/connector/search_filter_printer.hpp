@@ -34,7 +34,7 @@
 namespace irs {
 
 using FieldNameResolver =
-  std::function<std::string(sdb::connector::ColumnId, DictRef)>;
+  std::function<std::string(sdb::connector::ColumnId, bytes_view, DictRef)>;
 using FieldTypeResolver =
   std::function<duckdb::LogicalType(sdb::connector::ColumnId, DictRef)>;
 using FieldKeyResolver = std::function<bool(sdb::connector::ColumnId)>;

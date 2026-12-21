@@ -460,6 +460,9 @@ void StoreVersion::LoadStats() const {
 void StoreVersion::AddTerms(Terms& terms, const irs::SegmentView& segment,
                             bool keep_sorted) {
   for (const auto id : segment.FieldIds()) {
+    if (id >= irs::field_limits::kFirstPath) {
+      continue;
+    }
     for (const auto* field : segment.Fields(id)) {
       if (field->size() == 0) {
         continue;
@@ -483,6 +486,9 @@ void StoreVersion::AddTerms(Terms& terms, const irs::SegmentView& segment,
 
 void StoreVersion::RemoveTerms(Terms& terms, const irs::SegmentView& segment) {
   for (const auto id : segment.FieldIds()) {
+    if (id >= irs::field_limits::kFirstPath) {
+      continue;
+    }
     for (const auto* field : segment.Fields(id)) {
       if (field->size() == 0) {
         continue;

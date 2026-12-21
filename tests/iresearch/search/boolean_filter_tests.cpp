@@ -104,7 +104,7 @@ void AddTerm(irs::BooleanFilter& root, irs::Occur occur, irs::field_id field,
              std::string_view term, irs::score_t boost = irs::kNoBoost,
              const irs::Scorer* scorer = nullptr) {
   root.Add(
-    irs::TermClause{.field = field,
+    irs::TermClause{.field = {.id = field},
                     .scorer = scorer,
                     .term = irs::bstring{irs::ViewCast<irs::byte_type>(term)},
                     .boost = boost},
@@ -2296,7 +2296,7 @@ TEST(BooleanFilter_test, optimize_single_node) {
   auto expect_lone_term = [](const irs::Filter& filter) {
     ASSERT_EQ(irs::Type<irs::ByTerm>::id(), filter.type());
     const auto& term = irs::utils::downCast<irs::ByTerm>(filter);
-    EXPECT_EQ(kFieldTestField, term.field_id());
+    EXPECT_EQ(kFieldTestField, term.field().id);
     EXPECT_EQ(irs::ViewCast<irs::byte_type>(std::string_view("test_term")),
               term.options().term);
   };
@@ -2622,7 +2622,7 @@ TEST(AndRangeMerge_test, merges_complementary_bounds) {
 
   ASSERT_EQ(irs::Type<irs::ByRange>::id(), filter->type());
   const auto& merged = irs::utils::downCast<irs::ByRange>(*filter);
-  EXPECT_EQ(kFieldTestField, merged.field_id());
+  EXPECT_EQ(kFieldTestField, merged.field().id);
   EXPECT_EQ(irs::bstring{B("b")}, merged.options().range.min);
   EXPECT_EQ(irs::BoundType::Inclusive, merged.options().range.min_type);
   EXPECT_EQ(irs::bstring{B("m")}, merged.options().range.max);
@@ -3502,7 +3502,7 @@ TEST(AndRangeMerge_test, equal_bounds_inclusive_become_term) {
 
   ASSERT_EQ(irs::Type<irs::ByTerm>::id(), filter->type());
   const auto& term = irs::utils::downCast<irs::ByTerm>(*filter);
-  EXPECT_EQ(kFieldTestField, term.field_id());
+  EXPECT_EQ(kFieldTestField, term.field().id);
   EXPECT_EQ(irs::bstring{B("b")}, term.options().term);
 }
 
@@ -3642,7 +3642,7 @@ TEST(RangeDegenerate_test, equal_inclusive_bounds_become_term) {
 
   ASSERT_EQ(irs::Type<irs::ByTerm>::id(), filter->type());
   const auto& term = irs::utils::downCast<irs::ByTerm>(*filter);
-  EXPECT_EQ(kFieldTestField, term.field_id());
+  EXPECT_EQ(kFieldTestField, term.field().id);
   EXPECT_EQ(irs::bstring{B("b")}, term.options().term);
   EXPECT_EQ(2.f, term.GetBoost());
 }
@@ -3680,7 +3680,7 @@ TEST(OrAcceptorFusion_test, fuses_mixed_acceptors) {
 
   const auto* fused = FusedOf(filter);
   ASSERT_NE(nullptr, fused);
-  EXPECT_EQ(kFieldTestField, fused->field_id());
+  EXPECT_EQ(kFieldTestField, fused->field().id);
   EXPECT_TRUE(FusedAccepts(*fused, "kiwi"));
   EXPECT_TRUE(FusedAccepts(*fused, "axle"));
   EXPECT_TRUE(FusedAccepts(*fused, "banana"));
@@ -4041,7 +4041,7 @@ TEST(AndAcceptorFusion_test, fuses_same_field_acceptors) {
 
   const auto* fused = FusedOf(filter);
   ASSERT_NE(nullptr, fused);
-  EXPECT_EQ(kFieldTestField, fused->field_id());
+  EXPECT_EQ(kFieldTestField, fused->field().id);
   EXPECT_EQ(irs::bstring{B("%le&ax%")}, fused->options().pattern);
   EXPECT_TRUE(FusedAccepts(*fused, "axle"));
   EXPECT_TRUE(FusedAccepts(*fused, "axolotle"));
@@ -5328,7 +5328,7 @@ TEST_P(BooleanFilterTestCase, lowered_wildcard_dedups_against_a_literal_term) {
   auto optimized = tests::Optimized(std::move(root));
   ASSERT_EQ(irs::Type<irs::ByTerm>::id(), optimized->type());
   const auto& term = irs::utils::downCast<irs::ByTerm>(*optimized);
-  EXPECT_EQ(kFieldName, term.field_id());
+  EXPECT_EQ(kFieldName, term.field().id);
   EXPECT_EQ(irs::ViewCast<irs::byte_type>(std::string_view{"fox"}),
             irs::bytes_view{term.options().term});
 }

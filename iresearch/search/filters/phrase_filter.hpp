@@ -223,7 +223,7 @@ class ByPhrase : public FilterWithField<ByPhraseOptions> {
                     explain::TermNames& out) const final;
 };
 
-Filter::ptr PartFilter(field_id field, DictRef dict,
+Filter::ptr PartFilter(const FieldRef& field, DictRef dict,
                        ByPhraseOptions::PhrasePart part, bool max_synonyms);
 
 }  // namespace irs

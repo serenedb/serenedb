@@ -62,6 +62,7 @@ The following metadata functions are available:
 | [`sdb_databases()`](#sdb_databases) | Databases accessible from the current process |
 | [`sdb_external_file_cache()`](#sdb_external_file_cache) | Cached blocks of external files |
 | [`sdb_functions()`](#sdb_functions) | Functions and macros |
+| [`sdb_index_paths()`](#sdb_index_paths) | Paths of the `JSON` documents each index segment holds |
 | [`sdb_indexes()`](#sdb_indexes) | Secondary indexes |
 | [`sdb_job_runs()`](#sdb_job_runs) | Most recent runs of scheduled jobs |
 | [`sdb_jobs()`](#sdb_jobs) | Scheduled jobs and their run state |
@@ -239,6 +240,19 @@ The `sdb_functions()` function provides metadata about the functions (including 
 | `examples`         | Examples of using the function.                                                                                                                                                       | `VARCHAR[]`             |
 | `stability`        | The stability of the function (`CONSISTENT`, `VOLATILE`, `CONSISTENT_WITHIN_QUERY` or `NULL`)                                                                                         | `VARCHAR`               |
 | `categories`       | The categories of the function, such as `string` or `date`. The list is empty for a function without a category.                                                                      | `VARCHAR[]`             |
+
+## `sdb_index_paths`
+
+The `sdb_index_paths()` function returns the paths that each segment of an inverted index holds for the `JSON` columns it [indexes with a dictionary](../../search/json.md#indexing-every-path-of-a-json-column), one row per path and segment, for the indexes the current role can see. A segment lists only the paths its documents have.
+
+| Column          | Description                                                                 | Type      |
+| :-------------- | :-------------------------------------------------------------------------- | :-------- |
+| `database_name` | The name of the database that contains the index.                           | `VARCHAR` |
+| `schema_name`   | The SQL name of the schema that contains the index.                         | `VARCHAR` |
+| `index_name`    | The SQL name of the index.                                                  | `VARCHAR` |
+| `segment`       | The segment that holds the path.                                            | `BIGINT`  |
+| `column_name`   | The `JSON` column whose documents have the path.                            | `VARCHAR` |
+| `path`          | The path as a JSONPath, such as `$.user.name` or `$.items[*].name`.         | `VARCHAR` |
 
 ## `sdb_indexes`
 

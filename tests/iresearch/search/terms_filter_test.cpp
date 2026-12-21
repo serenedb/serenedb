@@ -83,7 +83,7 @@ irs::BooleanFilter MakeFilter(irs::field_id field, const TermsSpec& options) {
     }
     q.Add(
       irs::TermClause{
-        .field = field,
+        .field = {.id = field},
         .term = irs::bstring{irs::ViewCast<irs::byte_type>(term.first)},
         .boost = term.second},
       irs::Occur::Should);
@@ -691,7 +691,7 @@ TEST_P(TermsFilterTestCase, levenshtein_iterator_boosts) {
   options.term = irs::bstring{B("abcd")};
   options.max_distance = 1;
   const auto lowered = irs::LowerLevenshtein(
-    kDuplicatedId, irs::StringLayout::kStrings, options, 2.f);
+    {.id = kDuplicatedId}, irs::StringLayout::kStrings, options, 2.f);
   ASSERT_NE(nullptr, lowered);
 
   const auto pred = lowered->CompileTermPredicate();

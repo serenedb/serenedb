@@ -101,8 +101,8 @@ QueryBuilder::ptr ByGranularRange::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   auto sub_ctx = ctx;
   sub_ctx.boost *= GetBoost();
-  return PrepareSegment(segment, sub_ctx, segment.Field(field_id(), dict()),
-                        options());
+  return PrepareSegment(
+    segment, sub_ctx, segment.Field(ResolveField(segment), dict()), options());
 }
 
 QueryBuilder::ptr ByGranularRange::PrepareSegment(const SegmentView& segment,

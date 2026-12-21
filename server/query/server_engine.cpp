@@ -52,6 +52,7 @@
 #include "connector/functions/es.h"
 #include "connector/functions/formatting.h"
 #include "connector/functions/hash.h"
+#include "connector/functions/index_paths.h"
 #include "connector/functions/jobs.h"
 #include "connector/functions/json.h"
 #include "connector/functions/markdown_render.h"
@@ -200,6 +201,8 @@ void RegisterServerExtensions(duckdb::DatabaseInstance& db) {
   connector::RegisterCatalogIntrospectFunctions(db);
 
   connector::RegisterJobFunctions(db);
+
+  connector::RegisterIndexPathsFunction(db);
 
   connector::RegisterStackTraceFunction(db);
 

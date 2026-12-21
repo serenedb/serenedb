@@ -111,7 +111,7 @@ PrepareCollector::ptr ByNGramSimilarity::MakeCollectorImpl(
   const Scorer* scorer, StatsArena& stats, uint32_t threads) const {
   const auto& ngrams = options().ngrams;
   const auto terms_count = ngrams.size();
-  SDB_ASSERT(irs::field_limits::valid(field_id()));
+  SDB_ASSERT(irs::field_limits::valid(field().id));
   if (terms_count == 1) {
     return std::make_unique<ByTermsCollector>(scorer, 1, stats, threads);
   }
@@ -125,7 +125,7 @@ void ByNGramSimilarity::ExplainStats(const PrepareCollector* collector,
   }
   const auto& ngrams = options().ngrams;
   collector->Describe(
-    field_id(), [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
+    field().id, [&](size_t i) { return bytes_view{ngrams[i]}; }, out);
 }
 
 }  // namespace irs

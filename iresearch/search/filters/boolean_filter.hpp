@@ -63,7 +63,7 @@ inline void MergeBoost(score_t& boost, score_t other,
 }
 
 struct TermClause {
-  field_id field = field_limits::invalid();
+  FieldRef field;
   DictRef dict;
   const Scorer* scorer = nullptr;
   bstring term;

@@ -54,7 +54,7 @@ field_visitor AutomatonFilter::visitor(TermAcceptorSource::ptr source) {
 QueryBuilder::ptr AutomatonFilter::PrepareSegment(
   const SegmentView& segment, const PrepareContext& ctx) const {
   SDB_ASSERT(options().source);
-  const auto* reader = segment.Field(field_id(), dict());
+  const auto* reader = segment.Field(ResolveField(segment), dict());
   if (!reader) {
     return QueryBuilder::Empty();
   }

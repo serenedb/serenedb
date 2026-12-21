@@ -135,7 +135,8 @@ std::optional<uint64_t> KeyValueCount(const duckdb::Expression& filter) {
 std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
                                       const FieldSet& unique) {
   if (filter.type() == irs::Type<irs::ByTerm>::id()) {
-    if (unique.contains(irs::utils::downCast<irs::ByTerm>(filter).field_id())) {
+    if (const auto& field = irs::utils::downCast<irs::ByTerm>(filter).field();
+        field.path.empty() && unique.contains(field.id)) {
       return 1;
     }
     return std::nullopt;
@@ -149,7 +150,7 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
     bound = bound ? std::min(*bound, rows) : rows;
   };
   for (const auto& term : node.Terms(irs::Occur::Must)) {
-    if (unique.contains(term.field)) {
+    if (term.field.path.empty() && unique.contains(term.field.id)) {
       tighten(1);
     }
   }
@@ -164,7 +165,7 @@ std::optional<uint64_t> UniqueMatches(const irs::Filter& filter,
   }
   uint64_t rows = 0;
   for (const auto& term : node.Terms(irs::Occur::Should)) {
-    if (!unique.contains(term.field)) {
+    if (!term.field.path.empty() || !unique.contains(term.field.id)) {
       return std::nullopt;
     }
     ++rows;
@@ -282,16 +283,6 @@ std::unique_ptr<duckdb::NodeStatistics> TsDictEstimation(
                   : rows;
   }
   return std::make_unique<duckdb::NodeStatistics>(estimate);
-}
-
-const duckdb::ColumnDefinition* FindColumnById(
-  const duckdb::TableCatalogEntry& entry, ColumnId col_id) {
-  for (const auto& column : entry.GetColumns().Logical()) {
-    if (TableColumnId(column) == col_id) {
-      return &column;
-    }
-  }
-  return nullptr;
 }
 
 std::unique_ptr<ScanBindData> MakeTableScanBindData(
@@ -566,7 +557,8 @@ std::string_view ScanBindData::ColumnNameById(ColumnId col_id) const {
     return idx < names.size() ? std::string_view{names[idx]}
                               : std::string_view{};
   }
-  const auto* column = FindColumnById(*relation.table_entry, col_id);
+  const auto* column =
+    FindColumnById(relation.table_entry->GetColumns(), col_id);
   return column ? column->Name().GetIdentifierName() : std::string_view{};
 }
 
@@ -576,9 +568,10 @@ duckdb::LogicalType ScanBindData::ColumnTypeById(ColumnId col_id) const {
     return idx < columns.types.size() ? columns.types[idx]
                                       : duckdb::LogicalType::INVALID;
   }
-  const auto* column = FindColumnById(*relation.table_entry, col_id);
+  const auto* column =
+    FindColumnById(relation.table_entry->GetColumns(), col_id);
   if (!column && relation.inverted_config) {
-    column = FindColumnById(*relation.table_entry,
+    column = FindColumnById(relation.table_entry->GetColumns(),
                             relation.inverted_config->ColumnOf(col_id));
   }
   return column ? column->Type() : duckdb::LogicalType::INVALID;
@@ -603,7 +596,8 @@ bool ScanBindData::IsColumnNotNull(ColumnId col_id) const {
   if (view) {
     return false;
   }
-  const auto* column = FindColumnById(*relation.table_entry, col_id);
+  const auto* column =
+    FindColumnById(relation.table_entry->GetColumns(), col_id);
   if (!column) {
     return false;
   }

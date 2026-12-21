@@ -24,6 +24,7 @@
 
 #include <iresearch/common/multi_file/multi_file_reader.hpp>
 #include <iresearch/common/string_util.hpp>
+#include <iresearch/index/json_paths.hpp>
 #include <iresearch/pg/types/logical.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -103,7 +104,12 @@ const catalog::ConstraintKey* KeyOfField(const ScanBindData& bind_data,
 }
 
 auto MakeFieldNameResolver(const ScanBindData& bind_data) {
-  return [&bind_data](ColumnId col_id, irs::DictRef dict) -> std::string {
+  return [&bind_data](ColumnId col_id, irs::bytes_view path,
+                      irs::DictRef dict) -> std::string {
+    if (!path.empty()) {
+      return absl::StrCat(bind_data.DisplayColumnName(col_id),
+                          irs::PathText(path), DictSuffix(dict));
+    }
     if (const auto* key = KeyOfField(bind_data, col_id)) {
       return absl::StrCat(bind_data.DisplayColumnName(key->columns.front()),
                           "(key)");
@@ -484,8 +490,8 @@ void ScanBindData::AppendSummary(
     }
     out.insert("Score",
                absl::StrCat(VectorMetricFunctionName(vector->metric), "(",
-                            name_of(col_id, irs::StringLayout::kStrings), ", ",
-                            ctype.ToString(), ")"));
+                            name_of(col_id, {}, irs::StringLayout::kStrings),
+                            ", ", ctype.ToString(), ")"));
     if (vector->exact || !score.HasTopK()) {
       out.insert("Exact", "brute force over the stored vectors");
     }

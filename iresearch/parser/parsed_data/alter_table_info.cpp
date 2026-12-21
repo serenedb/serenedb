@@ -25,9 +25,13 @@ static std::string DottedNameToSQL(std::string_view name) {
 	return absl::StrJoin(absl::StrSplit(absl::StripSuffix(name, "."), '.'), ".", SQLIdentifierFormatter());
 }
 
-static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures) {
+static std::string_view TargetKeywordToSQL(CatalogType type, bool include_functions, bool include_procedures,
+                                           bool is_domain) {
 	if (type == CatalogType::MACRO_ENTRY) {
 		return ParseInfo::RoutineKeyword(include_functions, include_procedures);
+	}
+	if (is_domain) {
+		return "DOMAIN";
 	}
 	return ParseInfo::TypeToString(type);
 }
@@ -132,9 +136,8 @@ std::unique_ptr<AlterInfo> SetCommentInfo::Copy() const {
 std::string SetCommentInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
 	return absl::StrCat("COMMENT ON ",
-	                    is_domain ? std::string_view {"DOMAIN"}
-	                              : TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
-	                    " ", GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
+	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
+	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " IS ", comment_value.ToSQLString(),
 	                    ";");
 }
@@ -164,9 +167,7 @@ std::unique_ptr<AlterInfo> SetSchemaInfo::Copy() const {
 std::string SetSchemaInfo::ToString() const {
 	const auto args = has_func_args ? MacroFunction::ParameterTypesToString(func_parameters) : std::string();
 	return absl::StrCat("ALTER ",
-	                    is_domain ? std::string_view {"DOMAIN"}
-	                              : TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
-	                    " ",
+	                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain), " ",
 	                    if_not_found == OnEntryNotFound::RETURN_NULL ? "IF EXISTS " : "",
 	                    GetQualifiedName().ToString(QualifiedNameToStringMode::HIDE_DEFAULT_SCHEMA),
 	                    has_func_args ? "(" : "", args, has_func_args ? ")" : "", " SET SCHEMA ",
@@ -231,7 +232,8 @@ static std::string_view GrantTargetToSQL(const AlterPermissionsInfo &info) {
 	case CatalogType::FOREIGN_SERVER_ENTRY:
 		return "FOREIGN SERVER";
 	default:
-		return TargetKeywordToSQL(info.entry_catalog_type, info.include_functions, info.include_procedures);
+		return TargetKeywordToSQL(info.entry_catalog_type, info.include_functions, info.include_procedures,
+		                          info.is_domain);
 	}
 }
 
@@ -255,7 +257,8 @@ std::string AlterPermissionsInfo::ToString() const {
 		                                                                  object.has_func_args));
 	                      });
 	if (!new_owner.empty()) {
-		return absl::StrCat("ALTER ", TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures),
+		return absl::StrCat("ALTER ",
+		                    TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain),
 		                    if_not_found == OnEntryNotFound::RETURN_NULL ? " IF EXISTS " : " ", targets, " OWNER TO ",
 		                    new_owner.ToString(), ";");
 	}
@@ -274,11 +277,11 @@ std::string AlterPermissionsInfo::ToString() const {
 	std::string_view object_suffix;
 	std::string_view object_targets;
 	if (default_privileges) {
-		object_keyword = TargetKeywordToSQL(default_objtype, true, false);
+		object_keyword = TargetKeywordToSQL(default_objtype, true, false, false);
 		object_suffix = "S";
 	} else if (all_in_schema) {
 		all = "ALL ";
-		object_keyword = TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures);
+		object_keyword = TargetKeywordToSQL(entry_catalog_type, include_functions, include_procedures, is_domain);
 		object_suffix = "S IN SCHEMA ";
 		object_targets = targets;
 	} else {

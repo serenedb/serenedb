@@ -5,6 +5,8 @@ control substitution on
 
 # description: A Top-N over a CSV file read over HTTP looks the rows it keeps up by their byte offset
 
+# The runner supplies no Python HTTP server. The _s3 suffix starts MinIO so the same CSV bytes
+# can be uploaded locally and read back over HTTP by byte offset.
 statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -77,6 +79,7 @@ SELECT id, s FROM read_csv('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-publi
 97	w97
 96	w96
 
+# A real tab delimiter leaves the embedded commas unquoted so short rows still need NULL padding.
 statement ok
 COPY (SELECT CASE WHEN i % 3 = 0 THEN i::VARCHAR ELSE i || ',p' || i END FROM range(60) r(i) ORDER BY i) TO 's3://test-bucket-public/${__DATABASE__}/lookup_padded.csv' (HEADER false, DELIMITER E'\t');
 

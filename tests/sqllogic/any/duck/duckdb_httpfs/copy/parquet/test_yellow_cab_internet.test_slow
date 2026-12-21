@@ -4,9 +4,12 @@ control substitution on
 
 # description: Test yellow cab parquet file
 
+# The internet suite can fetch the original yellow cab Parquet file from GitHub Releases.
 statement ok
 CREATE TABLE yellow_cab AS SELECT * FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/yellowcab.parquet'
 
+# SereneDB folds unquoted names to lowercase. The file preserves VendorID and RatecodeID.
+# The engines render the maximum extra charge as 2 or 2.0, so compare it at one decimal place.
 query
 SELECT min("VendorID"::VARCHAR), max("VendorID"::VARCHAR),
        min(tpep_pickup_datetime::VARCHAR), max(tpep_pickup_datetime::VARCHAR),
@@ -35,6 +38,8 @@ FROM yellow_cab;
 statement ok
 COPY yellow_cab TO '${__TEST_DIR__}/yellowcab.parquet' (FORMAT PARQUET);
 
+# Neither the extrema nor the round trip needs insertion order. Both differences must
+# be empty, including duplicate rows.
 query
 WITH roundtrip AS (FROM '${__TEST_DIR__}/yellowcab.parquet')
 (SELECT * FROM yellow_cab EXCEPT ALL SELECT * FROM roundtrip)

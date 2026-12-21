@@ -23,6 +23,8 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
+# Each URL spelling must reach MinIO. Global settings give this test a private server
+# so its proxy and legacy URL parsing cannot affect other files.
 statement ok
 SET GLOBAL enable_external_file_cache=false;
 
@@ -42,9 +44,11 @@ CREATE TABLE test_3 as (SELECT 3 FROM range(0,5));
 statement ok
 CREATE TABLE test_4 as (SELECT 4 FROM range(0,5));
 
+# Malformed URLs and the closed port below fail consistently on the first attempt.
 statement ok
 SET http_retries=0;
 
+# Keep the keys under the test database so parallel runs cannot overwrite each other's objects.
 foreach prefix s3:// r2:// s3a:// s3n://
 
 statement ok
@@ -74,11 +78,14 @@ SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/should:avo
 ----
 3
 
+# The proxy routes both hostnames to local MinIO, which expects the bucket in the path.
 statement ok
 SET GLOBAL http_proxy='${MINIO_HOST}:${MINIO_PORT}';
 
 foreach host ${MINIO_HOST} test-bucket-public.${MINIO_HOST}
 
+# SereneDB sends literal spaces in HTTP paths, causing a 400 (#4036). The same key
+# must remain readable when the caller supplies %20.
 statement error
 SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet" LIMIT 1;
 ----
@@ -96,6 +103,7 @@ SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/u
 ----
 2
 
+# MinIO treats a raw plus in the path as a literal plus, just like %2B.
 query
 SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just+dont+use+plus+or+spaces+please.parquet" LIMIT 1;
 ----
@@ -153,7 +161,8 @@ RESET GLOBAL s3_enable_deprecated_url_parameters;
 statement ok
 SET GLOBAL http_proxy='';
 
-# Check that the generated urls are correct
+# A closed loopback port avoids external DNS. The error must identify the HEAD URL
+# for every scheme even when the connection timing differs.
 statement ok
 set s3_endpoint='127.0.0.1:1';
 

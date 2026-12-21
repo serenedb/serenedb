@@ -68,6 +68,8 @@ PRAGMA tpcds(${i})
 
 endloop
 
+# The SF 0.01 answer files omit Q9. Its default and scaled thresholds choose opposite
+# branches for all five buckets.
 query
 PRAGMA tpcds(9)
 ----
@@ -78,6 +80,7 @@ PRAGMA tpcds(9, sf=0.01)
 ----
 39.36634514925373	104.90828900874094	199.25563233376792	250.3250544581872	345.94857590272665
 
+# Queries 64 and 85 fit the slow test on local MinIO. The exclusive bound of 100 includes Q99.
 loop i 10 100
 
 query

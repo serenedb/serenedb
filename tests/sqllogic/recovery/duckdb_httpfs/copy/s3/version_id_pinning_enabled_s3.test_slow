@@ -39,6 +39,7 @@ set s3_version_id_pinning=true;
 statement ok
 CREATE TABLE T1 AS SELECT i FROM range(100) tbl(i);
 
+# Keep the Parquet schema identical across versions so only the values distinguish them.
 statement ok
 CREATE TABLE T2 AS SELECT i*i AS i FROM range(200) tbl(i);
 
@@ -46,6 +47,7 @@ CREATE TABLE T2 AS SELECT i*i AS i FROM range(200) tbl(i);
 statement ok
 COPY T1 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 
+# The version checks need response headers from the in-memory HTTP log.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -67,6 +69,7 @@ HEAD
 statement ok
 COPY T2 TO 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet';
 
+# The overwrite invalidates the old pin. Order numerically before LIMIT so 16 follows 9.
 query
 SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' ORDER BY 1 LIMIT 5;
 ----
@@ -76,6 +79,7 @@ SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.pa
 9
 16
 
+# Two GETs could both read the stale version. Each overwrite must supply a distinct version ID.
 query
 SELECT request.type, count(*), count(DISTINCT http_header(response.headers, 'x-amz-version-id'))
 FROM sdb_logs_parsed('HTTP')
@@ -84,6 +88,7 @@ GROUP BY 1 ORDER BY 1;
 ----
 GET	2	2
 
+# The external file cache can serve the same squares again without another GET.
 query
 SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' ORDER BY 1 LIMIT 5;
 ----

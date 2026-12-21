@@ -127,6 +127,7 @@ PRAGMA tpch(${i}, sf=0.01)
 
 endloop
 
+# The SF 0.01 answer files omit Q9. Use the precomputed answer from tpch_answers().
 statement count 1
 COPY (SELECT encode(answer) FROM tpch_answers() WHERE scale_factor = 0.01 AND query_nr = 9)
 TO '${__TEST_DIR__}/q09.csv' (FORMAT BLOB);

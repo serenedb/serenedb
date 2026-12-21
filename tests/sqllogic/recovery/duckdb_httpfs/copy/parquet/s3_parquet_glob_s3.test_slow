@@ -56,6 +56,7 @@ CREATE TABLE vals (i INTEGER, j BLOB)
 statement ok
 COPY vals FROM 's3://test-bucket/${__DATABASE__}/parquet_glob_s3/glob/t[0-9].parquet' (FORMAT PARQUET);
 
+# SereneDB displays BLOBs in hexadecimal. Compare the decoded letters from the two files.
 query
 SELECT i, decode(j) FROM vals ORDER BY 1, 2
 ----
@@ -184,6 +185,7 @@ RESET s3_enable_deprecated_url_parameters;
 
 endloop
 
+# The plan counts three file GETs. The in-memory log also counts the S3 listing, whose metadata saves three HEADs.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 

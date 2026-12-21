@@ -41,6 +41,7 @@ statement ok
 COPY test2 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/simple/key_!-_.*()=zisiswurking2/test.parquet';
 
 # test parsing hive partitioning scheme, with some common special characters
+# Partition scans can finish in either order. Compare both keys in ID order.
 query
 select id, value, "key_!-_.*()" from parquet_scan('s3://test-bucket/${__DATABASE__}/hive-partitioning/simple/*/test.parquet', HIVE_PARTITIONING=1) ORDER BY id
 ----
@@ -60,6 +61,8 @@ COPY test3 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/
 statement ok
 COPY test4 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/part2=2/test.parquet';
 
+# SereneDB omits CSV headers by default. The partition scans need the original names
+# for id and for the filter on a.
 statement ok
 COPY test3 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/part2=1/test.csv' (HEADER);
 

@@ -27,9 +27,12 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The public AWS object can return 403. A public MinIO file below 50 MB keeps the same
+# choice between two range requests and one full download.
 statement ok
 COPY (SELECT i, md5(i::VARCHAR) AS v FROM range(100000) t(i)) TO 's3://test-bucket-public/${__DATABASE__}/threshold.parquet';
 
+# Keep reads anonymous after the authenticated upload.
 statement ok
 SET enable_global_s3_configuration = false;
 

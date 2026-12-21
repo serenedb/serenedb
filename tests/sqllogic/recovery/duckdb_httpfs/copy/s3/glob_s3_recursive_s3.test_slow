@@ -5,6 +5,8 @@ control substitution on
 
 # description: Test globbing of a large number of parquet files to test the paging mechanism
 
+# The _s3 suffix starts MinIO. Its public bucket keeps the listing sizes fixed even if the AWS dataset changes.
+# The private recovery server isolates the scoped secret and HTTP log from other tests.
 statement ok
 CREATE SECRET coiled (
     TYPE S3,
@@ -25,6 +27,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET async_threads = 2;
 
+# A single thread per COPY keeps the file count per prefix predictable.
 statement ok
 SET threads = 1;
 
@@ -43,6 +46,7 @@ COPY (SELECT 1 AS i FROM range(512 * 2048)) TO 's3://test-bucket-public/${__DATA
 statement ok
 COPY (SELECT 1 AS i FROM range(1097 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/2000s/parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
 
+# The archive brings the flat listing to 45,132 keys, or 46 pages, without matching the decade prefixes.
 concurrentloop writer 0 10
 
 statement ok
@@ -50,6 +54,7 @@ COPY (SELECT 1 AS i FROM range(4300 * 2048)) TO 's3://test-bucket-public/${__DAT
 
 endloop
 
+# Only setup needs credentials. The original glob requests read a public bucket anonymously.
 statement ok
 CREATE OR REPLACE SECRET coiled (
     TYPE S3,

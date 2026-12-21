@@ -45,6 +45,7 @@ COPY (SELECT i%2::INT32 as part_col, i::INT32 AS i FROM range(0,25000000) tbl(i)
 statement ok
 pragma memory_limit='-1'
 
+# A successful COPY alone would miss lost or misplaced rows after spilling to disk.
 query
 SELECT part_col, count(*), min(i), max(i), sum(i), count(*) FILTER (WHERE i % 2 <> part_col)
 FROM parquet_scan('s3://test-bucket/${__DATABASE__}/partitioned_memory_spill/*/*.parquet', HIVE_PARTITIONING=1)
@@ -66,6 +67,7 @@ DROP TABLE lineitem;
 statement ok
 CREATE VIEW lineitem as SELECT * FROM parquet_scan('s3://test-bucket/${__DATABASE__}/lineitem_sf1_partitioned/*/*/*.parquet', HIVE_PARTITIONING=1);
 
+# The loop bound is exclusive, so 10 includes query 9.
 loop i 1 10
 
 query

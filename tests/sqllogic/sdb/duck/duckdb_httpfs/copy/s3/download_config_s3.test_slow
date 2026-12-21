@@ -23,9 +23,12 @@ SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
 statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
+# Each URL style and the anonymous read must reach MinIO. The global options also give
+# this test a private server so the proxy cannot redirect other tests.
 statement ok
 SET GLOBAL enable_external_file_cache = false;
 
+# Send bucket hostnames straight to MinIO without requiring wildcard DNS.
 statement ok
 SET GLOBAL http_proxy = '${MINIO_HOST}:${MINIO_PORT}';
 
@@ -36,6 +39,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE test as SELECT * FROM range(0,10) tbl(i);
 
+# Inspect each PUT in the in-memory log because a successful read alone could hide a path-style fallback.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -48,6 +52,8 @@ SET s3_secret_access_key='${MINIO_SECRET_KEY}';
 statement ok
 SET s3_access_key_id='${MINIO_ACCESS_KEY}';
 
+# An IP endpoint forces path style. A hostname exercises virtual hosts, while the local
+# MinIO server still needs the bucket in the path.
 statement ok
 SET s3_endpoint = CASE WHEN '${url_style}' = 'path' THEN '${MINIO_HOST}:${MINIO_PORT}'
                        ELSE 'localhost:${MINIO_PORT}/test-bucket-public' END;
@@ -85,6 +91,8 @@ FROM sdb_logs_parsed('HTTP') WHERE request.type = 'PUT';
 ----
 t
 
+# Read the uploaded key through S3 and both HTTP forms. Order before LIMIT so each
+# lookup checks the same three rows.
 query
 SELECT i FROM "s3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" ORDER BY i LIMIT 3
 ----
@@ -142,6 +150,7 @@ SET s3_endpoint='localhost:${MINIO_PORT}/test-bucket-public';
 statement ok
 SET s3_use_ssl=false;
 
+# The loop leaves virtual selected. An empty value must exercise the default independently.
 statement ok
 SET s3_url_style='';
 
@@ -172,7 +181,8 @@ SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket
 statement ok
 SET GLOBAL http_proxy = '';
 
-# Connection error
+# Bypass the proxy and use a closed local port for a deterministic HEAD failure.
+# The connection timing in the error varies by run.
 statement error
 SELECT i FROM "http://127.0.0.1:1/root-dir/non-existent-file-ljaslkjdas.parquet" ORDER BY i LIMIT 3
 ----

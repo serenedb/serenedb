@@ -35,6 +35,8 @@ CREATE TABLE mytable AS SELECT i as a, (i*2) as b, power(i,2) as c from range(0,
 statement ok
 COPY (SELECT * FROM mytable LIMIT 0) TO 's3://test-bucket/${__DATABASE__}/glob_ss' (FORMAT PARQUET, PARTITION_BY (a), OVERWRITE);
 
+# The database directory isolates concurrent runs and varies each time. Remove only
+# that prefix and compare all matching paths in a fixed order.
 statement ok
 CREATE MACRO files(pattern) AS TABLE
 SELECT replace(file, '/${__DATABASE__}/', '/') AS file FROM glob(pattern);

@@ -39,6 +39,7 @@ SET enable_external_file_cache=false;
 statement ok
 CREATE TABLE T1 AS SELECT i FROM range(100) tbl(i);
 
+# Keep the Parquet schema identical across versions so only the values distinguish them.
 statement ok
 CREATE TABLE T2 AS SELECT i*i AS i FROM range(200) tbl(i);
 
@@ -54,6 +55,7 @@ SET s3_version_id_pinning=true;
 statement ok
 SET enable_http_metadata_cache=true;
 
+# The version checks need response headers from the in-memory HTTP log.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 
@@ -107,6 +109,8 @@ SET enable_http_metadata_cache=false;
 statement ok
 SET s3_version_id_pinning=false;
 
+# With the file cache off, COUNT needs one GET and the ordered scan needs three.
+# All four responses must carry the original version ID.
 query
 SELECT request.type, count(*), count(DISTINCT http_header(response.headers, 'x-amz-version-id'))
 FROM sdb_logs_parsed('HTTP')
@@ -115,6 +119,7 @@ GROUP BY 1 ORDER BY 1;
 ----
 GET	4	1
 
+# Clearing the pin exposes the squares from V2. Numeric ordering puts 16 after 9.
 query
 SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.parquet' ORDER BY 1 LIMIT 5;
 ----
@@ -124,6 +129,7 @@ SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.pa
 9
 16
 
+# The unpinned scan adds three GETs with response version headers but no versionId in the URL.
 query
 SELECT request.type FROM sdb_logs_parsed('HTTP') WHERE http_header(response.headers, 'x-amz-version-id') IS NOT NULL ORDER BY 1;
 ----
@@ -162,6 +168,7 @@ SELECT * FROM 's3://test-bucket/${__DATABASE__}/root-dir/version_pinning/test.pa
 3
 4
 
+# Rewriting T1 creates a new version, so the three new pinned GETs must add a second ID.
 query
 SELECT request.type, count(*), count(DISTINCT http_header(response.headers, 'x-amz-version-id'))
 FROM sdb_logs_parsed('HTTP')

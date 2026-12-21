@@ -27,6 +27,7 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The requester-pays secret needs MinIO's endpoint and path style even when session defaults differ.
 statement ok
 CREATE SECRET s1 (
     TYPE S3,
@@ -39,6 +40,7 @@ CREATE SECRET s1 (
     REQUESTER_PAYS true
 )
 
+# Enabling logging alone sends records to stdout, where the HEAD counts cannot see them.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 

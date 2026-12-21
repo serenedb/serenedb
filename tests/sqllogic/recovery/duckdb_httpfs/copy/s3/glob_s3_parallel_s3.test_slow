@@ -63,6 +63,7 @@ SELECT 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/d' || d || '/f' ||
 FROM range(14) dirs(d), range(${key_count}) files(i)
 UNION ALL SELECT 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/z.parquet';
 
+# Both glob patterns need the in-memory HTTP log to check prefix pruning and request counts.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 

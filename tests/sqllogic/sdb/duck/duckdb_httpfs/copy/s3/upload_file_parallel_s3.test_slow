@@ -52,6 +52,7 @@ WHERE
 123141078.2283
 
 # We do this in parallel to also test synchronization of s3fs between 2 connections
+# Each worker in both loops opens its own session and needs its own MinIO credentials and URL settings.
 concurrentloop threadid 0 2
 
 statement ok

@@ -34,7 +34,8 @@ CREATE TABLE bigdata AS SELECT i AS col_a, i AS col_b FROM range(0,10000) tbl(i)
 statement ok
 set threads=1
 
-# parameter in bytes
+# The default row group can hold all 10,000 rows. Smaller groups let COPY check the byte
+# limit between writes and split the CSV.
 statement ok
 COPY (FROM bigdata) TO 's3://test-bucket/${__DATABASE__}/file_size_bytes_csv1' (FORMAT CSV, FILE_SIZE_BYTES 1000, ROW_GROUP_SIZE 2048);
 

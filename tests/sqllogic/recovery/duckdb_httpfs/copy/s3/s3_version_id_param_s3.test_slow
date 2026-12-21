@@ -51,6 +51,7 @@ CREATE TABLE T1 AS SELECT i FROM range(100) tbl(i);
 statement ok
 CREATE TABLE T2 AS SELECT i*i AS i FROM range(200) tbl(i);
 
+# The PUT version IDs must be available to SQL. The default stdout log cannot supply them.
 statement ok
 CALL enable_logging('HTTP', storage='memory');
 

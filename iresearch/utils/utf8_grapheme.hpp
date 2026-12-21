@@ -341,8 +341,8 @@ IRS_FORCE_INLINE void Scan(const byte_type* b, size_t n, OnStarts&& on_starts,
   }
   while (pos < n) {
     uint32_t simple = 0;
-    do {
-      const bool complex = kComplexLead[b[pos]];
+    bool complex = kComplexLead[b[pos]];
+    for (;;) {
       const auto unit = DecodeUnit(b, n, pos);
       const uint8_t t =
         kTransitions[std::to_underlying(state)][unit.props & kGcClassMask];
@@ -352,8 +352,14 @@ IRS_FORCE_INLINE void Scan(const byte_type* b, size_t n, OnStarts&& on_starts,
       state = static_cast<State>(t & kStateMask);
       pos += unit.length;
       simple = complex ? 0 : simple + 1;
-    } while (pos < n && (!IsSimpleState(state) || kComplexLead[b[pos]] ||
-                         simple < kSimpleRun));
+      if (pos >= n) {
+        break;
+      }
+      complex = kComplexLead[b[pos]];
+      if (!complex && simple >= kSimpleRun && IsSimpleState(state)) {
+        break;
+      }
+    }
     if (pos < n) {
       pos = ScanSimple(b, n, pos, state, on_starts, on_break);
     }

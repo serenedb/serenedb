@@ -1,0 +1,29 @@
+# Only DuckDB still exposes the optimizer sample lookup and its catalog errors.
+show-column-names false
+
+# description: Reject a view and a missing table as sources of stored samples
+
+statement ok
+create table t1 as select range a from range(204800);
+
+statement ok
+create view v1 as select * from t1;
+
+# DuckDB 2.0.1 rejects the view during catalog lookup.
+statement error
+select * from duckdb_table_sample('v1');
+----
+Catalog Error: v1 is not an table
+
+LINE 1: select * from duckdb_table_sample('v1');
+                      ^^^^^^^^^^^^^^^^^^^^^^^^^
+
+
+statement error
+select * from duckdb_table_sample('a');
+----
+Catalog Error: Table with name a does not exist!
+Did you mean "<slt:ignore>"?
+
+LINE 1: select * from duckdb_table_sample('a');
+                      ^^^^^^^^^^^^^^^^^^^^^^^^

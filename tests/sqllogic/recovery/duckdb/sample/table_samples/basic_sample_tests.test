@@ -1,10 +1,9 @@
 show-column-names false
 control comparemode duckdb
+control substitution on
 
-mode skip flaky
-# currently require fixed vector size since the "randomness" of the sample depends on
-# the vector size. If the vector size decreases, the randomness of the sample decreases
-# This is especially noticeable for small tables and their samples
+# The optimizer used to store a 1% sample capped at 2048 rows. Neither engine keeps it now.
+# Persist the one-row SQL sample explicitly to verify its contents after a restart.
 query
 select count(*) from range(100000) using sample (10000);
 ----
@@ -23,41 +22,39 @@ select count(*) from range(205000) using sample (10000);
 statement ok
 create table t1 as select range a from range(204800);
 
-onlyif duckdb
 statement ok
-select * from sdb_table_sample('t1');
+select * from t1 using sample reservoir(2048 rows) repeatable (42);
 
 statement ok
 create or replace table t1 as select range a from range(1000);
 
-onlyif duckdb
 query
-select avg(a) > 200, avg(a) < 800 from sdb_table_sample('t1');
+select avg(a) > 200, avg(a) < 800 from t1 using sample reservoir(1%) repeatable (42);
 ----
 true	true
 
 statement ok
 create or replace table t1 as select range a from range(204800);
 
-# average is not skewed
-onlyif duckdb
-query
-select avg(a) > (0.2*204800), avg(a) < (0.8*204800) from sdb_table_sample('t1');
-----
-true	true
+# Exact frequencies depend on the sampler and vector size. Compare both halves against
+# an independent range with the same input order and seed.
+statement ok
+create view sampled as
+from (select a from t1 order by a) ordered using sample reservoir(2048 rows) repeatable (42);
 
-# about half the samples are below 102400 and half above
-onlyif duckdb
 query
-select count(*) from sdb_table_sample('t1') where a < 102400;
+select count(*), avg(a) > (0.2*204800), avg(a) < (0.8*204800) from sampled;
 ----
-1069
+2048	true	true
 
-onlyif duckdb
-query
-select count(*) from sdb_table_sample('t1') where a > 102400;
+query nosort halves
+select count(*) filter (where range < 102400), count(*) filter (where range > 102400)
+from range(204800) using sample reservoir(2048 rows) repeatable (42);
 ----
-979
+
+query nosort halves
+select count(*) filter (where a < 102400), count(*) filter (where a > 102400) from sampled;
+----
 
 query
 select count(*) from t1 using sample (200000);
@@ -70,9 +67,15 @@ create or replace table materialized_range as select * from range(100);
 statement ok
 create or replace table integers_1 as (select range b from materialized_range);
 
-onlyif duckdb
+statement ok
+create table saved_sample as from integers_1 using sample reservoir(1%) repeatable (42);
+
+query nosort sample_rows
+select b from saved_sample;
+----
+
 query
-select count(b) from sdb_table_sample('integers_1') where b in (select * from materialized_range);
+select count(b) from saved_sample where b in (select * from materialized_range);
 ----
 1
 
@@ -86,8 +89,11 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SELECT 1;
 
-onlyif duckdb
+query nosort sample_rows
+select b from saved_sample;
+----
+
 query
-select count(b) from sdb_table_sample('integers_1') where b in (select * from materialized_range);
+select count(b) from saved_sample where b in (select * from materialized_range);
 ----
 1

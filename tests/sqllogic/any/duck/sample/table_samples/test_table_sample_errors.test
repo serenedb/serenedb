@@ -1,23 +1,18 @@
 show-column-names false
 
-# description: test table sampl[e errors
-
-mode skip flaky
+# SQL sampling accepts views on both engines. DuckDB's private sample lookup still rejects them.
 statement ok
-create table t1 as select range a from range(204800);
+CREATE TABLE t1 AS SELECT range a FROM range(204800);
 
 statement ok
-create view v1 as select * from t1;
+CREATE VIEW v1 AS SELECT * FROM t1;
 
-onlyif duckdb
-statement error
-select * from sdb_table_sample('v1');
+query
+SELECT count(*), count(DISTINCT a) FROM v1 USING SAMPLE reservoir(2048 ROWS) REPEATABLE (42);
 ----
-<REGEX>:.*Invalid Catalog type.*
+2048	2048
 
-
-onlyif duckdb
 statement error
-select * from sdb_table_sample('a');
+SELECT * FROM a USING SAMPLE reservoir(2048 ROWS);
 ----
 <REGEX>:.*Table.*does not exist.*

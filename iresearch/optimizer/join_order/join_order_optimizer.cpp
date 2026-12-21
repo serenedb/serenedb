@@ -62,11 +62,15 @@ JoinOrderOptimizer::JoinOrderOptimizer(ClientContext &context, std::shared_ptr<C
 JoinOrderOptimizer JoinOrderOptimizer::CreateChildOptimizer() {
 	JoinOrderOptimizer child_optimizer(context, cte_scopes);
 	child_optimizer.delim_scan_stats = delim_scan_stats;
+	child_optimizer.depth = depth + 1;
 	return child_optimizer;
 }
 
 std::unique_ptr<LogicalOperator> JoinOrderOptimizer::Optimize(std::unique_ptr<LogicalOperator> plan,
                                                          optional_ptr<RelationStats> stats) {
+	if (depth > kMaxRecursionDepth) {
+		return plan;
+	}
 	StackDepth::Check();
 
 	// make sure query graph manager has not extracted a relation graph already

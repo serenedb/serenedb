@@ -8,6 +8,8 @@ target_sources(
         cpu_features.cpp
         crash_handler.cpp
         crypto_hash.cpp
+        fsst.cpp
+        fsst12.cpp
         huge_page_allocator.cpp
         index_utils.cpp
         jaro_winkler.cpp

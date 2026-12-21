@@ -314,8 +314,7 @@
       "name": "FSST",
       "url": "https://github.com/cwida/fsst",
       "license": "MIT",
-      "files": ["third_party/fsst/LICENSE"],
-      "paths": ["third_party/fsst"]
+      "files": ["iresearch/utils/LICENSE.fsst"]
     },
     {
       "name": "GeographicLib",

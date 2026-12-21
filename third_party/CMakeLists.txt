@@ -453,12 +453,6 @@ target_include_directories(
     INTERFACE ${CMAKE_CURRENT_SOURCE_DIR}/cmark-gfm/extensions
 )
 
-################################################################################
-## libraries bundled with the DuckDB-derived code in iresearch/
-################################################################################
-
-add_subdirectory(fsst)
-
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at
 # a system copy via find_package / CACHE FORCE / etc. The pre-seeded cache

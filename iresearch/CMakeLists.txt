@@ -36,7 +36,6 @@ target_include_directories(
     SYSTEM
     INTERFACE
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
-        ${CMAKE_SOURCE_DIR}/third_party/fsst
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
         ${CMAKE_SOURCE_DIR}/third_party/ska_sort
@@ -122,7 +121,6 @@ target_link_libraries(
         absl::failure_signal_handler
         absl::stacktrace
         absl::symbolize
-        duckdb_fsst
         lz4_static
 )
 
@@ -139,12 +137,7 @@ add_subdirectory(parallel)
 add_subdirectory(storage)
 add_subdirectory(transaction)
 
-add_library(
-    duckdb_static
-    STATIC
-    ${ALL_OBJECT_FILES}
-    $<TARGET_OBJECTS:duckdb_fsst>
-)
+add_library(duckdb_static STATIC ${ALL_OBJECT_FILES})
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)
 unset(ALL_OBJECT_FILES)
 

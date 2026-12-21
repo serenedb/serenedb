@@ -18,8 +18,6 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
-#include <fsst12.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -54,6 +52,7 @@
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
+#include "iresearch/utils/fsst12.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -65,37 +64,33 @@ struct Fsst12 {
   static constexpr ByteCodec kCodec = ByteCodec::Fsst12;
   static constexpr bool kSharedTable = true;
 
-  using Encoding = duckdb_fsst12_encoder_t;
-  using Table = duckdb_fsst12_decoder_t;
+  using EncoderPtr = irs::fsst12::EncoderPtr;
   using Exported = std::vector<unsigned char>;
 
-  static Encoding* Create(size_t n, size_t* lengths,
-                          const unsigned char** strings) {
-    return duckdb_fsst12_create(n, lengths, strings, 0);
+  static EncoderPtr Create(size_t n, const size_t* lengths,
+                           const unsigned char* const* strings) {
+    return irs::fsst12::Train(n, lengths, strings);
   }
 
-  static void Destroy(Encoding* encoder) noexcept {
-    duckdb_fsst12_destroy(encoder);
+  static size_t Export(const irs::fsst12::Encoder& encoder, Exported& table) {
+    table.resize(irs::fsst12::kMaxTableSize);
+    return irs::fsst12::Export(encoder, table.data());
   }
 
-  static size_t Export(Encoding* encoder, Exported& table) {
-    table.resize(sizeof(Table));
-    return duckdb_fsst12_export(encoder, table.data());
-  }
-
-  static size_t Compress(Encoding* encoder, size_t n, size_t* lengths,
-                         const unsigned char** strings, size_t capacity,
+  static size_t Compress(const irs::fsst12::Encoder& encoder, size_t n,
+                         const size_t* lengths,
+                         const unsigned char* const* strings, size_t capacity,
                          unsigned char* out, size_t* out_lengths,
-                         unsigned char** out_strings) {
-    return duckdb_fsst12_compress(encoder, n, lengths, strings, capacity, out,
-                                  out_lengths, out_strings);
+                         unsigned char** out_strings) noexcept {
+    return irs::fsst12::Compress(encoder, n, lengths, strings, capacity, out,
+                                 out_lengths, out_strings);
   }
 
   struct ImportedTable final : SegmentScanState {
-    duckdb_fsst12_decoder_t decoder;
+    irs::fsst12::Decoder decoder;
   };
 
-  using Imported = std::shared_ptr<const duckdb_fsst12_decoder_t>;
+  using Imported = std::shared_ptr<const irs::fsst12::Decoder>;
 
   static bool Import(Imported& imported, std::string_view table,
                      const ColumnSegment& segment, bool shared) {
@@ -109,9 +104,9 @@ struct Fsst12 {
       return true;
     }
     auto fresh = std::make_shared<ImportedTable>();
-    if (duckdb_fsst12_import(
-          &fresh->decoder, reinterpret_cast<const unsigned char*>(table.data()),
-          table.size()) != table.size()) {
+    if (irs::fsst12::Import(fresh->decoder,
+                            reinterpret_cast<const uint8_t*>(table.data()),
+                            table.size()) != table.size()) {
       return false;
     }
     imported = Imported{fresh, &fresh->decoder};
@@ -130,16 +125,16 @@ struct Fsst12 {
                            size_t size, unsigned char* out,
                            size_t capacity) noexcept {
     return imported
-             ? duckdb_fsst12_decompress(imported.get(), size, in, capacity, out)
-             : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
+             ? irs::fsst12::Decompress(*imported, in, size, out, capacity)
+             : irs::fsst12::kCorrupt;
   }
 
   static size_t DecompressPrefix(const Imported& imported,
                                  const unsigned char* in, size_t size,
                                  unsigned char* out, size_t bytes) noexcept {
-    return imported ? duckdb_fsst12_decompress_prefix(imported.get(), size, in,
-                                                      bytes, out)
-                    : DUCKDB_FSST12_DECOMPRESS_INVALID_INPUT;
+    return imported
+             ? irs::fsst12::DecompressPrefix(*imported, in, size, out, bytes)
+             : irs::fsst12::kCorrupt;
   }
 };
 
@@ -231,9 +226,8 @@ ChainEnd WalkChain(const fsst::Decoder<Impl>& fsst, const char* in,
     size_t dec = 0;
     if (enc * fsst::kMaxExpansion + kCopyChunk <= room) {
       CopyChunks(out + off, out + prev_off, lcp);
-      if (enc != 0) {
-        dec = fsst.DecodePrefix(in + enc_off, enc, out + off + lcp, room);
-      }
+      dec = fsst.Decode(in + enc_off, enc, out + off + lcp,
+                        enc * fsst::kMaxExpansion);
     } else {
       if (lcp != 0) {
         std::memcpy(out + off, out + prev_off, lcp);

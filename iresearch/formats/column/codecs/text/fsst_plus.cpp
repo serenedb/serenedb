@@ -338,7 +338,7 @@ constexpr uint64_t kGroupCost = sizeof(uint32_t);
 
 size_t SharedCodes(std::string_view a, std::string_view b) noexcept {
   auto n = absl::FindLongestCommonPrefix(a, b).size();
-  while (n != 0 && static_cast<uint8_t>(a[n - 1]) == FSST_ESC) {
+  while (n != 0 && static_cast<uint8_t>(a[n - 1]) == irs::fsst::kEscape) {
     --n;
   }
   return n;

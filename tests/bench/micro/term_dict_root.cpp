@@ -186,9 +186,8 @@ std::filesystem::path KeysDir() {
   return dir ? std::filesystem::path{dir} : std::filesystem::path{};
 }
 
-void Write(Data& data) {
-  const auto path =
-    std::filesystem::temp_directory_path() / "serenedb-bench-term-dict-root";
+void Write(Data& data, std::string_view dir) {
+  const auto path = std::filesystem::temp_directory_path() / dir;
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   data.root = path.string();
@@ -223,8 +222,9 @@ void Open(Data& data) {
   data.field = data.fields->Fields(1).front();
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(const std::string& base) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->base == base) {
     return *gData;
   }
@@ -247,11 +247,31 @@ const Data& Load(const std::string& base) {
   if (data->keys.empty()) {
     data->error = absl::StrCat("no keys for ", base);
   } else {
-    Write(*data);
+    Write(*data, "serenedb-bench-term-dict-root");
     Open(*data);
   }
   gData = std::move(data);
   return *gData;
+}
+
+void WriteField(benchmark::State& state, const std::string& base) {
+  const auto& data = Load(base);
+  if (!data.error.empty()) {
+    state.SkipWithError(data.error);
+    return;
+  }
+  Data written;
+  written.keys = data.keys;
+  uint64_t bytes = 0;
+  for (const auto& key : written.keys) {
+    bytes += key.size();
+  }
+  for (auto _ : state) {
+    Write(written, "serenedb-bench-term-dict-write");
+  }
+  state.SetItemsProcessed(
+    static_cast<int64_t>(state.iterations() * written.keys.size()));
+  state.SetBytesProcessed(static_cast<int64_t>(state.iterations() * bytes));
 }
 
 void OpenSegment(benchmark::State& state, const std::string& base) {
@@ -788,6 +808,10 @@ int Main(int argc, char** argv) {
       absl::StrCat("open/", base),
       [base](benchmark::State& state) { OpenSegment(state, base); });
     benchmark::RegisterBenchmark(
+      absl::StrCat("write/", base),
+      [base](benchmark::State& state) { WriteField(state, base); })
+      ->Unit(benchmark::kMillisecond);
+    benchmark::RegisterBenchmark(
       absl::StrCat("typo1/", base),
       [base](benchmark::State& state) { Fuzzy(state, base, 1, true); });
     benchmark::RegisterBenchmark(
@@ -820,6 +844,8 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gData.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

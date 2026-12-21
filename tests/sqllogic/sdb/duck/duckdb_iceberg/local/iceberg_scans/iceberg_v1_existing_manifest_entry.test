@@ -7,9 +7,8 @@ control substitution on
 
 # description: V1 Manifest with entry of type EXISTING, without a sequence number
 
-query
+query rowsort
 select * from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg_v1_repro/repro/merch_v1/metadata/00003-8d01e4aa-d143-49c9-898e-b5e477577b70.metadata.json', allow_moved_paths = true)
-order by id
 ----
 2	nba	20
 3	mlb	30

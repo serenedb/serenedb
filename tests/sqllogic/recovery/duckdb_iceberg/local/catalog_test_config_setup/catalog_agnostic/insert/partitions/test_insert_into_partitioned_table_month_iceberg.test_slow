@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -46,6 +43,7 @@ query
 select count(distinct file_path) from iceberg_metadata('my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_month')
 where manifest_content = 'DATA' and status = 'ADDED';
 ----
+count
 97
 
 statement ok
@@ -75,9 +73,11 @@ call enable_logging(level='debug', storage='memory');
 query
 select * from my_datalake.default_${__DATABASE__}.test_insert_into_partitioned_table_month where a = '1993-04-20 13:34:27.123456'::TIMESTAMP;
 ----
+a	b
 1993-04-20 13:34:27.123456	15
 
 query
 select count(*) from sdb_logs() where type ilike '%iceberg%' and message.contains('data_file');
 ----
+count
 96

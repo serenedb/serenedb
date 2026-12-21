@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -56,6 +53,7 @@ as select range a from range(10000);
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
+count
 1
 
 statement ok
@@ -70,6 +68,7 @@ as select range a from range(10000000);
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
+count
 11
 
 statement ok
@@ -87,4 +86,5 @@ as select range a from range(100000000);
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and regexp_matches(message, 'Iceberg INSERT, wrote data_file.*record_count=.*');
 ----
+count
 101

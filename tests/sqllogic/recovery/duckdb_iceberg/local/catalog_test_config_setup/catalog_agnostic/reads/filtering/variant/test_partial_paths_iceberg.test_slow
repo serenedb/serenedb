@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -30,6 +27,7 @@ from range(100);
 query
 select variant_col_2::VARCHAR from my_datalake.default_${__DATABASE__}.variant_partial_tbl where variant_col_2.a.c.d.e::VARCHAR = '10';
 ----
+variant_col_2
 {'a': {'c': {'d': {'e': 10}}}}
 
 statement ok
@@ -60,4 +58,5 @@ select * from my_datalake.default_${__DATABASE__}.variant_partial_tbl where vari
 query
 select count(*) from sdb_logs() where type like 'Iceberg' and message like '%skipped%';
 ----
+count
 1

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 skipif postgres
@@ -80,6 +77,7 @@ select
 		getvariable('added_file_size'),
 	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
 ----
+?column?	?column?	?column?
 t	t	t
 
 # A second append carries the parent total forward and adds only the new data file size.
@@ -145,6 +143,7 @@ select
 		getvariable('parent_total_file_size') + getvariable('added_file_size'),
 	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
 ----
+?column?	?column?	?column?
 t	t	t
 
 # A V2 positional delete adds a delete file but does not remove its referenced data file.
@@ -210,6 +209,7 @@ select
 		getvariable('parent_total_file_size') + getvariable('added_file_size'),
 	json_extract_string(getvariable('latest_summary'), '$.summary."removed-files-size"') is null
 ----
+?column?	?column?	?column?
 t	t	t
 
 statement ok

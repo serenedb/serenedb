@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # The metadata records paths under data/persistent. Resolve them relative to the table in TEST_RESOURCES.
@@ -32,6 +29,7 @@ select count(*) from (
   (select id from oracle_desc)
 );
 ----
+count
 0
 
 query
@@ -41,6 +39,7 @@ select count(*) from (
   (select id from iceberg_scan('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/is_null_is_not_null', allow_moved_paths = true) order by id desc limit 5)
 );
 ----
+count
 0
 
 query
@@ -50,6 +49,7 @@ select count(*) from (
   (select id from oracle_asc)
 );
 ----
+count
 0
 
 # Files whose bounds cannot contain a top-N row are skipped before scanning.
@@ -69,6 +69,7 @@ SELECT count(*) >= 1
 FROM sdb_logs()
 WHERE type = 'Iceberg' AND message LIKE '%Scan Order Pushdown, kept%';
 ----
+?column?
 t
 
 # Adversarial case: overlapping per-file bounds must NOT lead to pruning.
@@ -84,6 +85,7 @@ COPY (select (hash(range) % 1000000)::BIGINT a from range(250000000)) TO '${__TE
 query
 SELECT count(*) > 1 FROM iceberg_metadata('${__TEST_DIR__}/scan_order_overlap');
 ----
+?column?
 t
 
 statement ok
@@ -102,6 +104,7 @@ select count(*) from (
   (select a from overlap_oracle)
 );
 ----
+count
 0
 
 query
@@ -111,6 +114,7 @@ select count(*) from (
   (select a from iceberg_scan('${__TEST_DIR__}/scan_order_overlap') order by a asc limit 10)
 );
 ----
+count
 0
 
 statement ok
@@ -125,6 +129,7 @@ SELECT count(*)
 FROM sdb_logs()
 WHERE type = 'Iceberg' AND message LIKE '%Scan Order Pushdown, kept%';
 ----
+count
 0
 
 # Graceful degradation: small per-file overlap still prunes most files.
@@ -138,6 +143,7 @@ COPY (select (range + (hash(range) % 1000))::BIGINT a from range(250000000)) TO 
 query
 SELECT count(*) > 1 FROM iceberg_metadata('${__TEST_DIR__}/scan_order_jitter');
 ----
+?column?
 t
 
 statement ok
@@ -156,6 +162,7 @@ select count(*) from (
   (select a from jitter_oracle)
 );
 ----
+count
 0
 
 query
@@ -165,6 +172,7 @@ select count(*) from (
   (select a from iceberg_scan('${__TEST_DIR__}/scan_order_jitter') order by a desc limit 10)
 );
 ----
+count
 0
 
 statement ok
@@ -179,4 +187,5 @@ SELECT count(*) >= 1
 FROM sdb_logs()
 WHERE type = 'Iceberg' AND message LIKE '%Scan Order Pushdown, kept%';
 ----
+?column?
 t

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -40,6 +37,7 @@ call enable_logging('Iceberg', storage='memory');
 query rowsort
 select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip > 1500;
 ----
+variant_col
 {'person': {'address': {'city': ATX, 'zip': 2000}, 'name': Dylan}}
 {'person': {'address': {'city': BOS, 'zip': 2200}, 'name': Frank}}
 {'person': {'address': {'city': SEA, 'zip': 2100}, 'name': Eric}}
@@ -47,6 +45,7 @@ select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_nes
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -56,6 +55,7 @@ CALL truncate_sdb_logs();
 query rowsort
 select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_nested_tbl where variant_col.person.address.zip < 1500;
 ----
+variant_col
 {'person': {'address': {'city': LA, 'zip': 1100}, 'name': Bob}}
 {'person': {'address': {'city': NYC, 'zip': 1000}, 'name': Alice}}
 {'person': {'address': {'city': SF, 'zip': 1200}, 'name': Chad}}
@@ -63,4 +63,5 @@ select variant_col::VARCHAR from my_datalake.default_${__DATABASE__}.variant_nes
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1

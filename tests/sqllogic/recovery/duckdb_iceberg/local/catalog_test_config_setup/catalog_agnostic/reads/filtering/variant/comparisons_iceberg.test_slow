@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -42,6 +39,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -54,6 +52,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 50 < var
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -66,6 +65,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -78,6 +78,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 70 <= va
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -90,6 +91,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -102,6 +104,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 50 > var
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -114,6 +117,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -126,6 +130,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 30 >= va
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -138,6 +143,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -150,6 +156,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where 20 = var
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 1
 
 statement ok
@@ -162,6 +169,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 2
 
 statement ok
@@ -174,6 +182,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 0
 
 statement ok
@@ -186,6 +195,7 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 0
 
 statement ok
@@ -198,4 +208,5 @@ select * from my_datalake.default_${__DATABASE__}.variant_cmp_tbl where variant_
 query
 select count(*) from sdb_logs() where type = 'Iceberg' and message like '%skipped%';
 ----
+count
 0

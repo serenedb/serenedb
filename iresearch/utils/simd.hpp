@@ -705,6 +705,13 @@ IRS_FORCE_INLINE inline void InclusiveScan(U32x16& v) noexcept {
                                20, 21, 22, 23);
 }
 
+IRS_FORCE_INLINE inline void InclusiveScan(U64x8& v) noexcept {
+  const U64x8 zero{};
+  v += __builtin_shufflevector(zero, v, 0, 8, 9, 10, 11, 12, 13, 14);
+  v += __builtin_shufflevector(zero, v, 0, 1, 8, 9, 10, 11, 12, 13);
+  v += __builtin_shufflevector(zero, v, 0, 1, 2, 3, 8, 9, 10, 11);
+}
+
 IRS_FORCE_INLINE inline void InclusiveScanByQuarters(U32x16& v) noexcept {
   const U32x16 zero{};
   v += __builtin_shufflevector(zero, v, 0, 16, 17, 18, 0, 20, 21, 22, 0, 24, 25,

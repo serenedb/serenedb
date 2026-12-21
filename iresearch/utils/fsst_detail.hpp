@@ -28,10 +28,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <span>
 #include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/flat_hash_map.hpp"
+#include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs::fsst::detail {
@@ -179,5 +181,28 @@ class Candidates {
   containers::FlatHashMap<Symbol, uint32_t, SymbolHash, SymbolEq> _gains;
   std::vector<Priority> _heap;
 };
+
+template<typename Decompress>
+IRS_FORCE_INLINE size_t DecompressEach(const uint8_t* in,
+                                       std::span<const uint32_t> sizes,
+                                       const uint32_t* gaps, uint8_t* out,
+                                       size_t capacity, uint32_t* ends,
+                                       Decompress&& decompress) noexcept {
+  size_t at = 0;
+  for (size_t i = 0; i < sizes.size(); ++i) {
+    if (gaps[i] > capacity - at) {
+      return kCorrupt;
+    }
+    at += gaps[i];
+    const size_t size = decompress(in, sizes[i], out + at, capacity - at);
+    if (size > capacity - at) {
+      return kCorrupt;
+    }
+    at += size;
+    in += sizes[i];
+    ends[i] = static_cast<uint32_t>(at);
+  }
+  return at;
+}
 
 }  // namespace irs::fsst::detail

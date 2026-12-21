@@ -35,7 +35,8 @@ INSERT INTO orders VALUES
 
 query
 SELECT id, customer, product
-FROM orders, unnest(products) AS product
+FROM orders
+CROSS JOIN unnest(products) AS product
 ORDER BY id, product;
 ----
 id	customer	product

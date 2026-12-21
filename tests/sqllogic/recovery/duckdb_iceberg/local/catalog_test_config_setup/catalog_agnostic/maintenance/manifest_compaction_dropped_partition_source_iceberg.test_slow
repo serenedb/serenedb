@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
 show-column-names false
 control comparemode duckdb
 
@@ -78,10 +76,11 @@ SET VARIABLE partition_manifest_path = (
     SELECT manifest_path FROM read_avro(getvariable('partition_manifest_list')) WHERE partition_spec_id = 0
 );
 
+# PostgreSQL JSON operators expect one field name or array index at each step.
 query
 SELECT
     (SELECT decode(value)::INTEGER FROM avro_metadata(getvariable('partition_manifest_path')) WHERE key = 'schema-id'),
-    (SELECT (decode(value)::JSON)->>'$.fields[0].type' FROM avro_metadata(getvariable('partition_manifest_path')) WHERE key = 'schema');
+    (SELECT (decode(value)::JSON)->'fields'->0->>'type' FROM avro_metadata(getvariable('partition_manifest_path')) WHERE key = 'schema');
 ----
 1	long
 

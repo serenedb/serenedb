@@ -1056,7 +1056,6 @@ GenericCopyOption:
   by_value: false
   rules:
     - GenericCopyOption
-    - CopyLegacyOption
     - CopyGenericOption
     - OrderByCopyOption
     - PartitionedByCopyOption

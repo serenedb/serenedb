@@ -19,15 +19,16 @@ Questions that come up when working with the integration, each with the cause an
 | Search is slow even though the index exists | [Build the index through the store](#index-routing) |
 | `reindex()` raises `NotImplementedError` | [Drop and re-apply the index instead](#reindex) |
 | A metadata filter is not using the index | [Pass `metadata_index` in both places](#metadata-index-config) |
-| A metadata column was left out of the index | [Its type is not inverted-indexable](#unindexable-types) |
+| A metadata column was left out of the index | [Its type is not in the default type set](#unindexable-types) |
+| A search raises `ValueError` naming `IVFQueryOptions` or `HNSWQueryOptions` | [Pass query options for the index's type](#query-options-type) |
 | Hybrid search raises instead of scanning | [Build the combined index first](#hybrid-index) |
 | `similarity_search_with_score()` ignores the hybrid config | [Scored search is dense by design](#hybrid-scores) |
 | `fts_query` on a scored search raises | [Use `similarity_search()` for hybrid](#scored-hybrid) |
 | MMR results ignore the keyword half | [MMR is always dense](#mmr) |
-| Creating the engine raises `UnsupportedServerVersionError` | [Upgrade the server to 26.11.3 or later](#server-version) |
+| Creating the engine raises `UnsupportedServerVersionError` | [Upgrade the server to 26.12.1 or later](#server-version) |
 | `from_texts()` raises `NotImplementedError` | [Create the table, then `create_sync()`](#from-texts) |
 | `await store.aadd_texts(...)` is slower than expected | [Use `AsyncSereneDBVectorStore`](#async) |
-| An `IVFIndex` changed after being passed to the store | [It is mutated in place](#mutation) |
+| An `IVFIndex` or `HNSWIndex` changed after being passed to the store | [It is mutated in place](#mutation) |
 | `concurrently=True` has no effect | [The flag is ignored](#concurrently) |
 
 ## Writes {#writes}
@@ -117,15 +118,25 @@ Hybrid search has no equivalent trap: its build-time and query-time settings are
 
 ### Why was one of my metadata columns left out of the index? {#unindexable-types}
 
-When the index column set is auto-derived — `metadata_index` unset, or its `columns` left as `None` — a column whose declared type the inverted index cannot accept verbatim is silently skipped, so the automatic build can never fail at `CREATE INDEX`. The notable unindexable types are `NUMERIC` / `DECIMAL` / `HUGEINT`, `UUID`, `INTERVAL` and `VARIANT`.
+When the index column set is auto-derived — `metadata_index` unset, or its `columns` left as `None` — a column whose declared type is outside the default type set is silently skipped, so the automatic build can never fail at `CREATE INDEX`. SereneDB rejects `INTERVAL` and `VARIANT` columns in an inverted index. `NUMERIC` / `DECIMAL`, `HUGEINT` and `UUID` are skipped as well, although SereneDB accepts them.
 
-Filters on such a column still return correct results; they run as a post-filter rather than in the index scan. A column you list explicitly in `columns` is never skipped — there the database decides, and an unindexable entry surfaces its DDL error.
+Filters on such a column still return correct results; they run as a post-filter rather than in the index scan. A column you list explicitly in `columns` is never skipped, so list a `DECIMAL`, `HUGEINT` or `UUID` column there to index it. For an explicit column the database decides, and an unindexable entry surfaces its DDL error.
 
 See [Metadata index configuration](./indexes.md#metadata-index).
 
 ### Can I choose the index name? {#index-naming}
 
 No. There is one index per collection and its name is always `<table_name>langchainvectorindex`, derived so the store always knows it without tracking user input. See [One index per collection](./indexes.md#one-index).
+
+### Why does a search raise `ValueError` about query options? {#query-options-type}
+
+The store's `index_query_options` tune the other index type: [`IVFQueryOptions`](./indexes.md#ivfqueryoptions) on a collection with an HNSW index, or [`HNSWQueryOptions`](./indexes.md#hnswqueryoptions) with an IVF one. SereneDB would ignore such settings without an error, so the store raises instead of searching untuned:
+
+```text
+ValueError: IVFQueryOptions tunes IVF indexes, but the index of collection 'my_docs' (my_docslangchainvectorindex) is HNSW. Pass query options for HNSW indexes as index_query_options.
+```
+
+Create the store with the options class that matches the index. See [Query options and the index type](./indexes.md#query-options-index-type).
 
 ## Hybrid search {#hybrid}
 
@@ -145,7 +156,7 @@ or afterwards, from the store:
 store.apply_hybrid_search_index()
 ```
 
-Note that [`apply_vector_index()`](./indexes.md#apply_vector_index) will not do it — that always builds a plain vector index.
+Note that [`apply_vector_index()`](./indexes.md#apply_vector_index) will not do it — that always builds a plain vector index. And if the collection already has a vector-only index, drop it first with [`drop_vector_index()`](./indexes.md#drop_vector_index): `apply_hybrid_search_index()` keeps an existing index and builds nothing, without an error.
 
 And pass the same `cfg` to the store factory as well — with the config on only one side, searches silently run the plain dense path instead. See [Setting it up](./hybrid-search.md#setup).
 
@@ -177,10 +188,10 @@ If you need hybrid retrieval, use [`similarity_search()`](./vector-store.md#simi
 
 ### Why does creating the engine raise `UnsupportedServerVersionError`? {#server-version}
 
-The integration supports SereneDB 26.11.3 and later, and every engine checks the server's release before it is used. The message names the release the server reported:
+The integration supports SereneDB 26.12.1 and later, and every engine checks the server's release before it is used. The message names the release the server reported:
 
 ```text
-version 26.10.0 is not supported. Minimum supported version is 26.11.3. To disable version check use ignore_db_version=True
+version 26.10.0 is not supported. Minimum supported version is 26.12.1. To disable version check use ignore_db_version=True
 ```
 
 Upgrade the server. If you cannot — or you are running a development build, which always reports patch level `0` — pass `ignore_db_version=True` to [`from_connection_string()`](./engine.md#from_connection_string) or [`from_pool()`](./engine.md#from_pool), accepting that some queries may be rejected or misbehave. See [Server version check](./engine.md#version-check).
@@ -209,7 +220,7 @@ Use [`AsyncSereneDBVectorStore`](./async.md) for async work; it is the native im
 
 In the other direction, three synchronous methods on `AsyncSereneDBVectorStore` exist only to satisfy LangChain's interface and raise if called: `add_texts()`, `similarity_search()` and `from_texts()`.
 
-### Why did the `IVFIndex` I passed change? {#mutation}
+### Why did the index I passed change? {#mutation}
 
 [`apply_vector_index()`](./indexes.md#apply_vector_index) overwrites `index.distance_strategy` with the store's strategy, so that the index metric always matches the query operator. The change persists on your object:
 
@@ -219,7 +230,7 @@ store_cosine.apply_vector_index(index)
 index.distance_strategy  # now DistanceStrategy.COSINE_DISTANCE
 ```
 
-Build a fresh `IVFIndex` per store rather than sharing one instance.
+Build a fresh index object per store rather than sharing one instance.
 
 [`init_vectorstore_table()`](./engine.md#init_vectorstore_table) likewise replaces the `name` of each `Column` (or `ColumnDict`) you pass with its SQL-escaped form. Escaping changes only names containing a double quote, so this is invisible in practice — but reusing the same `Column` object across two calls does double-escape such a name.
 
@@ -227,8 +238,8 @@ Build a fresh `IVFIndex` per store rather than sharing one instance.
 
 | Question | Answer |
 | :--- | :--- |
-| Can I create a partial index? | No. `partial_indexes` on `IVFIndex` raises. |
-| Why does `IVFQueryOptions.to_string()` warn? | It is deprecated. Use [`to_parameter()`](./indexes.md#ivfqueryoptions). |
+| Can I create a partial index? | No. `partial_indexes` on `IVFIndex` or `HNSWIndex` raises. |
+| Why does `to_string()` on query options warn? | It is deprecated on both `IVFQueryOptions` and `HNSWQueryOptions`. Use [`to_parameter()`](./indexes.md#ivfqueryoptions). |
 | Can I have a metadata column named `distance`? | Yes. The computed score column is renamed to `distance_1` (or the next free name) so it does not shadow yours. |
 | Why does a text search dictionary survive `drop_table()`? | [`drop_table()`](./engine.md#drop_table) drops the table and its index, not the dictionary. It is created `IF NOT EXISTS`, so a recreated table reuses the existing dictionary — drop it by hand if you change `dictionary_expression`. |
 

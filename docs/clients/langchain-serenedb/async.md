@@ -68,20 +68,20 @@ store = await AsyncSereneDBVectorStore.create(
 | `content_column` | `str` | `"content"` | Column holding page content. |
 | `embedding_column` | `str` | `"embedding"` | Column holding the vector. |
 | `metadata_columns` | `Optional[list[str]]` | `None` | Typed metadata columns to read and write. |
-| `ignore_metadata_columns` | `Optional[list[str]]` | `None` | Treat every other column as metadata. Mutually exclusive with `metadata_columns`. |
+| `ignore_metadata_columns` | `Optional[list[str]]` | `None` | Treat every column except these and the id, content, embedding and JSON metadata columns as metadata. Mutually exclusive with `metadata_columns`. |
 | `id_column` | `str` | `"langchain_id"` | Primary key column. |
 | `metadata_json_column` | `Optional[str]` | `"langchain_metadata"` | JSON metadata column; set to `None` if absent from the table. |
 | `distance_strategy` | `DistanceStrategy` | `COSINE_DISTANCE` | Distance measure. See [`DistanceStrategy`](./indexes.md#distancestrategy). |
 | `k` | `int` | `4` | Default number of results. |
 | `fetch_k` | `int` | `20` | Default MMR candidate pool. |
 | `lambda_mult` | `float` | `0.5` | Default MMR diversity weight. |
-| `index_query_options` | `Optional[QueryOptions]` | `None` | See [`IVFQueryOptions`](./indexes.md#ivfqueryoptions). |
+| `index_query_options` | `Optional[QueryOptions]` | `None` | [`IVFQueryOptions`](./indexes.md#ivfqueryoptions) or [`HNSWQueryOptions`](./indexes.md#hnswqueryoptions), matching the collection's index type. |
 | `hybrid_search_config` | `Optional[HybridSearchConfig]` | `None` | Query-time fusion settings; the combined index must already exist. See [Hybrid Search](./hybrid-search.md). |
 | `metadata_index` | `Optional[MetadataIndexConfig]` | `None` | See [Metadata index configuration](./indexes.md#metadata-index). |
 
 The column validation and its error messages are the same as for the synchronous factory — see [Creating a store](./vector-store.md#creating).
 
-`ignore_metadata_columns` is the inverse of `metadata_columns`: the metadata set becomes every column in the table except the ignored ones and the id, content and embedding columns. Giving both raises `ValueError("Can not use both metadata_columns and ignore_metadata_columns.")`.
+`ignore_metadata_columns` is the inverse of `metadata_columns`: the metadata set becomes every column in the table except the ignored ones and the id, content, embedding and JSON metadata columns. Giving both raises `ValueError("Can not use both metadata_columns and ignore_metadata_columns.")`, and naming a column the table does not have raises `ValueError("Ignored metadata column, <name>, does not exist.")`. See [Ignoring metadata columns](./vector-store.md#create_sync) for what the store does with the ignored columns.
 
 Calling `AsyncSereneDBVectorStore(...)` directly raises — always go through `create()`.
 
@@ -89,7 +89,7 @@ Calling `AsyncSereneDBVectorStore(...)` directly raises — always go through `c
 
 | Synchronous | Asynchronous | Notes |
 | :--- | :--- | :--- |
-| [`create_sync()`](./vector-store.md#create_sync) | [`create()`](#create) | The async form adds `ignore_metadata_columns`. |
+| [`create_sync()`](./vector-store.md#create_sync) | [`create()`](#create) | |
 | [`add_texts()`](./vector-store.md#add_texts) | `aadd_texts()` | |
 | [`add_documents()`](./vector-store.md#add_documents) | `aadd_documents()` | |
 | — | [`aadd_embeddings()`](#aadd_embeddings) | Async only. |

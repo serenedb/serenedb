@@ -30,7 +30,7 @@ A store binds to a table that already exists. Create the table with [`init_vecto
 SereneDBVectorStore.create_sync(engine, embedding_service, table_name, **kwargs)
 ```
 
-The synchronous factory. `engine`, `embedding_service` and `table_name` are positional; every remaining keyword is forwarded to [`AsyncSereneDBVectorStore.create()`](./async.md#create), so the full option set is available here — including `ignore_metadata_columns`, which is the one keyword missing from [`create()`](#create)'s explicit signature.
+The synchronous factory. `engine`, `embedding_service` and `table_name` are positional; every remaining keyword is forwarded to [`AsyncSereneDBVectorStore.create()`](./async.md#create), so it takes the same options as [`create()`](#create).
 
 | Parameter | Type | Default | Meaning |
 | :--- | :--- | :--- | :--- |
@@ -41,16 +41,18 @@ The synchronous factory. `engine`, `embedding_service` and `table_name` are posi
 | `content_column` | `str` | `"content"` | Column holding page content. |
 | `embedding_column` | `str` | `"embedding"` | Column holding the vector. |
 | `metadata_columns` | `Optional[list[str]]` | `None` | Typed metadata columns to read and write. Mutually exclusive with `ignore_metadata_columns`. |
-| `ignore_metadata_columns` | `Optional[list[str]]` | `None` | Treat every column except these (and id/content/embedding) as a metadata column. |
+| `ignore_metadata_columns` | `Optional[list[str]]` | `None` | Treat every column except these and the id, content, embedding and JSON metadata columns as a metadata column. |
 | `id_column` | `str` | `"langchain_id"` | Primary key column. |
 | `metadata_json_column` | `Optional[str]` | `"langchain_metadata"` | JSON metadata column. Downgraded to `None` if the table has no such column. |
 | `distance_strategy` | `DistanceStrategy` | `COSINE_DISTANCE` | Distance measure for search. See [`DistanceStrategy`](./indexes.md#distancestrategy). |
 | `k` | `int` | `4` | Default number of results. |
 | `fetch_k` | `int` | `20` | Default candidate pool for MMR. |
 | `lambda_mult` | `float` | `0.5` | Default MMR diversity weight (`0` = maximal diversity, `1` = pure relevance). |
-| `index_query_options` | `Optional[QueryOptions]` | `None` | Per-query index tuning. See [`IVFQueryOptions`](./indexes.md#ivfqueryoptions). |
+| `index_query_options` | `Optional[QueryOptions]` | `None` | Per-query index tuning: [`IVFQueryOptions`](./indexes.md#ivfqueryoptions) or [`HNSWQueryOptions`](./indexes.md#hnswqueryoptions), matching the collection's index type. |
 | `hybrid_search_config` | `Optional[HybridSearchConfig]` | `None` | Query-time fusion settings. The combined index must already exist — see [Hybrid Search](./hybrid-search.md). |
 | `metadata_index` | `Optional[MetadataIndexConfig]` | `None` | Which indexed metadata this store filters on. May be a subset of what the index covers, but each declared field must use the type the index was built with. |
+
+**Ignoring metadata columns.** `ignore_metadata_columns` suits a table with many columns, where listing the ones to skip is shorter than listing the rest. Every other column, except the id, content, embedding and JSON metadata columns, is read into `Document.metadata`, written from the metadata key of the same name, and filtered on directly. The store never reads or writes an ignored column: a metadata key with its name goes to the JSON metadata column, like any other key without a column of its own. An empty list counts as not given, so it leaves the metadata columns empty rather than selecting every column.
 
 **Validation.** The factory queries `information_schema.columns` and fails fast if the table does not match:
 
@@ -63,6 +65,7 @@ The synchronous factory. `engine`, `embedding_service` and `table_name` are posi
 | `embedding_column` absent | `Embedding column, <name>, does not exist.` |
 | `embedding_column` is not an array | `Embedding column, <name>, is type <type>. It must be a FLOAT[N] array.` |
 | A name in `metadata_columns` is absent | `Metadata column, <name>, does not exist.` |
+| A name in `ignore_metadata_columns` is absent | `Ignored metadata column, <name>, does not exist.` |
 | Both `metadata_columns` and `ignore_metadata_columns` given | `Can not use both metadata_columns and ignore_metadata_columns.` |
 
 SereneDB reports a `FLOAT[N]` column as `data_type = 'ARRAY'`; the check also accepts `USER-DEFINED` and `vector`.
@@ -77,7 +80,7 @@ A missing `metadata_json_column` is **not** an error — it is silently set to `
 store = await SereneDBVectorStore.create(engine, embedding_service, table_name, ...)
 ```
 
-An `async` factory that returns the same **synchronous** store. Use it when your setup code is already `async` but the store will be consumed synchronously. It takes the parameters listed above with the sole exception of `ignore_metadata_columns`. For an actual async store, use [`AsyncSereneDBVectorStore.create()`](./async.md#create).
+An `async` factory that returns the same **synchronous** store. Use it when your setup code is already `async` but the store will be consumed synchronously. It takes the parameters listed above. For an actual async store, use [`AsyncSereneDBVectorStore.create()`](./async.md#create).
 
 ## Adding documents {#adding}
 

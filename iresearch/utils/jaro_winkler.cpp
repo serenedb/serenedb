@@ -22,17 +22,33 @@
 
 #include <absl/algorithm/container.h>
 #include <absl/container/inlined_vector.h>
+#include <simdutf.h>
 
 #include <algorithm>
 #include <array>
 #include <bit>
+#include <type_traits>
+
+#include "iresearch/utils/dispatch.hpp"
+#include "iresearch/utils/simd.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs {
 namespace {
 
 constexpr double kPrefixWeight = 0.1;
+constexpr double kCutoffSlack = 1e-12;
 constexpr int64_t kWordBits = 64;
 constexpr size_t kAlphabet = 256;
+constexpr size_t kInlineCodePoints = 256;
+constexpr size_t kSimdDecodeBytes = 64;
+constexpr char32_t kNoCodePoint = 0xFFFFFFFF;
+
+struct LanesAxis : Axis<size_t{8}, size_t{16}, size_t{32}, size_t{64}> {
+  static constexpr size_t Of(size_t size) noexcept {
+    return std::bit_ceil(std::max(size, size_t{8}));
+  }
+};
 
 int64_t Words(int64_t size) noexcept {
   return (size + kWordBits - 1) / kWordBits;
@@ -44,6 +60,65 @@ void SetMasks(std::string_view text, uint64_t* masks) noexcept {
       uint64_t{1} << (i % kWordBits);
   }
 }
+
+struct ByteMasks {
+  const uint64_t* table;
+
+  IRS_FORCE_INLINE uint64_t operator()(int64_t word, char unit) const noexcept {
+    return table[word * kAlphabet + static_cast<uint8_t>(unit)];
+  }
+};
+
+template<size_t kLanes>
+struct CodePointMasks {
+  const char32_t* lanes;
+
+  IRS_FORCE_INLINE uint64_t operator()(int64_t word,
+                                       char32_t unit) const noexcept {
+    return simd::MoveMask(
+      simd::Load<simd::Vec<uint32_t, kLanes>>(lanes + word * kWordBits) ==
+      static_cast<uint32_t>(unit));
+  }
+};
+
+size_t DecodePadded(std::string_view text, char32_t* out,
+                    size_t padding) noexcept {
+  size_t size = 0;
+  if (text.size() >= kSimdDecodeBytes) {
+    size = simdutf::convert_utf8_to_utf32(text.data(), text.size(), out);
+  }
+  if (size == 0) {
+    const auto* data = reinterpret_cast<const byte_type*>(text.data());
+    for (size_t position = 0; position < text.size();) {
+      out[size++] = utf8_utils::DecodeReplacing(data, text.size(), position);
+    }
+  }
+  std::fill_n(out + size, padding, kNoCodePoint);
+  return size;
+}
+
+template<size_t kPadding>
+class CodePoints {
+ public:
+  explicit CodePoints(std::string_view text) {
+    char32_t* out = _inline.data();
+    if (text.size() > kInlineCodePoints) {
+      _heap.resize(text.size() + kPadding);
+      out = _heap.data();
+    }
+    _view = {out, DecodePadded(text, out, kPadding)};
+  }
+
+  CodePoints(const CodePoints&) = delete;
+  CodePoints& operator=(const CodePoints&) = delete;
+
+  std::u32string_view View() const noexcept { return _view; }
+
+ private:
+  std::array<char32_t, kInlineCodePoints + kPadding> _inline;
+  ScratchVector<char32_t> _heap;
+  std::u32string_view _view;
+};
 
 bool LengthFilter(int64_t p_len, int64_t t_len, double score_cutoff) noexcept {
   if (p_len == 0 || t_len == 0) {
@@ -84,7 +159,9 @@ double Cutoff(double sim, double score_cutoff) noexcept {
   return sim >= score_cutoff ? sim : 0;
 }
 
-int64_t TrimToBound(std::string_view& p, std::string_view& t) noexcept {
+template<typename Unit>
+int64_t TrimToBound(std::basic_string_view<Unit>& p,
+                    std::basic_string_view<Unit>& t) noexcept {
   const auto p_len = static_cast<int64_t>(p.size());
   const auto t_len = static_cast<int64_t>(t.size());
   if (t_len > p_len) {
@@ -106,9 +183,10 @@ struct Matches {
   int64_t transpositions;
 };
 
-Matches MatchWord(const uint64_t* masks, std::string_view p, std::string_view t,
-                  int64_t bound, int64_t p_len, int64_t t_len,
-                  double score_cutoff, int64_t prefix,
+template<typename Unit, typename Masks>
+Matches MatchWord(const Masks& masks, std::basic_string_view<Unit> p,
+                  std::basic_string_view<Unit> t, int64_t bound, int64_t p_len,
+                  int64_t t_len, double score_cutoff, int64_t prefix,
                   bool& rejected) noexcept {
   uint64_t p_flag = 0;
   uint64_t t_flag = 0;
@@ -116,7 +194,7 @@ Matches MatchWord(const uint64_t* masks, std::string_view p, std::string_view t,
     bound + 1 >= kWordBits ? ~uint64_t{0} : (uint64_t{1} << (bound + 1)) - 1;
   const auto size = static_cast<int64_t>(t.size());
   for (int64_t j = 0; j < size; ++j) {
-    const uint64_t match = masks[static_cast<uint8_t>(t[j])] & window & ~p_flag;
+    const uint64_t match = masks(0, t[j]) & window & ~p_flag;
     p_flag |= match & (0 - match);
     t_flag |= static_cast<uint64_t>(match != 0) << j;
     window = j < bound ? (window << 1) | 1 : window << 1;
@@ -134,8 +212,9 @@ Matches MatchWord(const uint64_t* masks, std::string_view p, std::string_view t,
   return {.common = common, .transpositions = transpositions};
 }
 
-Matches MatchBlock(const uint64_t* masks, std::string_view p,
-                   std::string_view t, int64_t bound, int64_t p_len,
+template<typename Unit, typename Masks>
+Matches MatchBlock(const Masks& masks, std::basic_string_view<Unit> p,
+                   std::basic_string_view<Unit> t, int64_t bound, int64_t p_len,
                    int64_t t_len, double score_cutoff, int64_t prefix,
                    bool& rejected) {
   const auto p_size = static_cast<int64_t>(p.size());
@@ -145,9 +224,8 @@ Matches MatchBlock(const uint64_t* masks, std::string_view p,
   for (int64_t j = 0; j < t_size; ++j) {
     const int64_t lo = std::max<int64_t>(0, j - bound);
     const int64_t hi = std::min<int64_t>(p_size - 1, j + bound);
-    const auto byte = static_cast<uint8_t>(t[j]);
     for (int64_t w = lo / kWordBits; w <= hi / kWordBits; ++w) {
-      uint64_t match = masks[w * kAlphabet + byte] & ~p_flag[w];
+      uint64_t match = masks(w, t[j]) & ~p_flag[w];
       if (w == lo / kWordBits) {
         match &= ~uint64_t{0} << (lo % kWordBits);
       }
@@ -185,8 +263,49 @@ Matches MatchBlock(const uint64_t* masks, std::string_view p,
   return {.common = common, .transpositions = transpositions};
 }
 
-double Jaro(std::string_view p, std::string_view t, double score_cutoff,
-            const uint64_t* pattern_masks) {
+template<typename Unit>
+Matches MatchTrimmed(std::basic_string_view<Unit> p,
+                     std::basic_string_view<Unit> t, int64_t bound,
+                     int64_t p_len, int64_t t_len, double score_cutoff,
+                     int64_t prefix, const uint64_t* pattern_masks,
+                     bool& rejected) {
+  const bool word = p.size() <= kWordBits && t.size() <= kWordBits;
+  if constexpr (std::is_same_v<Unit, char32_t>) {
+    if (word) {
+      return Resolve<LanesAxis>(p.size(), [&]<size_t kLanes> IRS_FORCE_INLINE {
+        return MatchWord(CodePointMasks<kLanes>{p.data()}, p, t, bound, p_len,
+                         t_len, score_cutoff, prefix, rejected);
+      });
+    }
+    return MatchBlock(CodePointMasks<kWordBits>{p.data()}, p, t, bound, p_len,
+                      t_len, score_cutoff, prefix, rejected);
+  } else {
+    std::array<uint64_t, kAlphabet> word_masks;
+    std::vector<uint64_t> block_masks;
+    if (!pattern_masks) {
+      if (word) {
+        word_masks.fill(0);
+        SetMasks(p, word_masks.data());
+        pattern_masks = word_masks.data();
+      } else {
+        block_masks.resize(static_cast<size_t>(Words(p.size())) * kAlphabet);
+        SetMasks(p, block_masks.data());
+        pattern_masks = block_masks.data();
+      }
+    }
+    const ByteMasks masks{pattern_masks};
+    if (word) {
+      return MatchWord(masks, p, t, bound, p_len, t_len, score_cutoff, prefix,
+                       rejected);
+    }
+    return MatchBlock(masks, p, t, bound, p_len, t_len, score_cutoff, prefix,
+                      rejected);
+  }
+}
+
+template<typename Unit>
+double Jaro(std::basic_string_view<Unit> p, std::basic_string_view<Unit> t,
+            double score_cutoff, bool cached, const uint64_t* pattern_masks) {
   const auto p_len = static_cast<int64_t>(p.size());
   const auto t_len = static_cast<int64_t>(t.size());
   if (!LengthFilter(p_len, t_len, score_cutoff)) {
@@ -197,7 +316,7 @@ double Jaro(std::string_view p, std::string_view t, double score_cutoff,
   }
   const int64_t bound = TrimToBound(p, t);
   int64_t prefix = 0;
-  if (!pattern_masks) {
+  if (!cached) {
     prefix = absl::c_mismatch(p, t).first - p.begin();
     p.remove_prefix(static_cast<size_t>(prefix));
     t.remove_prefix(static_cast<size_t>(prefix));
@@ -205,27 +324,8 @@ double Jaro(std::string_view p, std::string_view t, double score_cutoff,
   Matches matches{.common = prefix, .transpositions = 0};
   if (!p.empty() && !t.empty()) {
     bool rejected = false;
-    if (p.size() <= kWordBits && t.size() <= kWordBits) {
-      std::array<uint64_t, kAlphabet> local;
-      const uint64_t* masks = pattern_masks;
-      if (!masks) {
-        local.fill(0);
-        SetMasks(p, local.data());
-        masks = local.data();
-      }
-      matches = MatchWord(masks, p, t, bound, p_len, t_len, score_cutoff,
-                          prefix, rejected);
-    } else {
-      std::vector<uint64_t> local;
-      const uint64_t* masks = pattern_masks;
-      if (!masks) {
-        local.resize(static_cast<size_t>(Words(p.size())) * kAlphabet);
-        SetMasks(p, local.data());
-        masks = local.data();
-      }
-      matches = MatchBlock(masks, p, t, bound, p_len, t_len, score_cutoff,
-                           prefix, rejected);
-    }
+    matches = MatchTrimmed(p, t, bound, p_len, t_len, score_cutoff, prefix,
+                           pattern_masks, rejected);
     if (rejected) {
       return 0.0;
     }
@@ -235,8 +335,10 @@ double Jaro(std::string_view p, std::string_view t, double score_cutoff,
     score_cutoff);
 }
 
-double JaroWinkler(std::string_view p, std::string_view t, double score_cutoff,
-                   const uint64_t* pattern_masks) {
+template<typename Unit>
+double JaroWinkler(std::basic_string_view<Unit> p,
+                   std::basic_string_view<Unit> t, double score_cutoff,
+                   bool cached, const uint64_t* pattern_masks) {
   const auto max_prefix = std::min<size_t>({p.size(), t.size(), 4});
   size_t prefix = 0;
   while (prefix < max_prefix && t[prefix] == p[prefix]) {
@@ -248,42 +350,79 @@ double JaroWinkler(std::string_view p, std::string_view t, double score_cutoff,
     jaro_cutoff =
       prefix_sim >= 1.0
         ? 0.7
-        : std::max(0.7, (prefix_sim - jaro_cutoff) / (prefix_sim - 1.0));
+        : std::max(0.7, (prefix_sim - jaro_cutoff) / (prefix_sim - 1.0) -
+                          kCutoffSlack);
   }
-  double sim = Jaro(p, t, jaro_cutoff, pattern_masks);
+  double sim = Jaro(p, t, jaro_cutoff, cached, pattern_masks);
   if (sim > 0.7) {
     sim += static_cast<double>(prefix) * kPrefixWeight * (1.0 - sim);
   }
   return Cutoff(sim, score_cutoff);
 }
 
+bool AllAscii(std::string_view a, std::string_view b) noexcept {
+  return utf8_utils::IsAscii(a.data(), a.size()) &&
+         utf8_utils::IsAscii(b.data(), b.size());
+}
+
 }  // namespace
 
 double JaroSimilarity(std::string_view s1, std::string_view s2,
                       double score_cutoff) {
-  return Jaro(s1, s2, score_cutoff, nullptr);
+  if (AllAscii(s1, s2)) {
+    return Jaro(s1, s2, score_cutoff, false, nullptr);
+  }
+  const CodePoints<kWordBits> p{s1};
+  const CodePoints<0> t{s2};
+  return Jaro(p.View(), t.View(), score_cutoff, false, nullptr);
 }
 
 double JaroWinklerSimilarity(std::string_view s1, std::string_view s2,
                              double score_cutoff) {
-  return JaroWinkler(s1, s2, score_cutoff, nullptr);
+  if (AllAscii(s1, s2)) {
+    return JaroWinkler(s1, s2, score_cutoff, false, nullptr);
+  }
+  const CodePoints<kWordBits> p{s1};
+  const CodePoints<0> t{s2};
+  return JaroWinkler(p.View(), t.View(), score_cutoff, false, nullptr);
 }
 
 JaroPattern::JaroPattern(std::string pattern)
   : _pattern{std::move(pattern)},
-    _masks(static_cast<size_t>(std::max<int64_t>(
-             1, Words(static_cast<int64_t>(_pattern.size())))) *
-           kAlphabet) {
-  SetMasks(_pattern, _masks.data());
+    _ascii{utf8_utils::IsAscii(_pattern.data(), _pattern.size())} {
+  if (_ascii) {
+    _masks.resize(static_cast<size_t>(std::max<int64_t>(
+                    1, Words(static_cast<int64_t>(_pattern.size())))) *
+                  kAlphabet);
+    SetMasks(_pattern, _masks.data());
+  }
+  _code_points.resize(_pattern.size() + kWordBits);
+  _code_points.resize(DecodePadded(_pattern, _code_points.data(), kWordBits) +
+                      kWordBits);
+}
+
+std::u32string_view JaroPattern::CodePointView() const noexcept {
+  return {_code_points.data(), _code_points.size() - kWordBits};
 }
 
 double JaroPattern::Jaro(std::string_view text, double score_cutoff) const {
-  return irs::Jaro(_pattern, text, score_cutoff, _masks.data());
+  if (_ascii && utf8_utils::IsAscii(text.data(), text.size())) {
+    return irs::Jaro(std::string_view{_pattern}, text, score_cutoff, true,
+                     _masks.data());
+  }
+  const CodePoints<0> t{text};
+  return irs::Jaro(CodePointView(), t.View(), score_cutoff, true, nullptr);
 }
 
 double JaroPattern::JaroWinkler(std::string_view text,
                                 double score_cutoff) const {
-  return irs::JaroWinkler(_pattern, text, score_cutoff, _masks.data());
+  if (_ascii && utf8_utils::IsAscii(text.data(), text.size())) {
+    return irs::JaroWinkler(std::string_view{_pattern}, text, score_cutoff,
+                            true, _masks.data());
+  }
+  const CodePoints<0> t{text};
+  return irs::JaroWinkler(CodePointView(), t.View(), score_cutoff, true,
+                          nullptr);
 }
 
 }  // namespace irs

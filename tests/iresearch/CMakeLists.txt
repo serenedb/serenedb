@@ -250,6 +250,7 @@ add_library(
     utils/fsst_test.cpp
     utils/group_commit_test.cpp
     utils/huge_page_allocator_test.cpp
+    utils/jaro_winkler_test.cpp
     utils/json_leaf_test.cpp
     utils/levenshtein_utils_test.cpp
     utils/lower_bound_test.cpp

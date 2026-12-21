@@ -25,6 +25,8 @@
 #include <string_view>
 #include <vector>
 
+#include "iresearch/utils/default_init_allocator.hpp"
+
 namespace irs {
 
 double JaroSimilarity(std::string_view s1, std::string_view s2,
@@ -42,8 +44,12 @@ class JaroPattern {
   double JaroWinkler(std::string_view text, double score_cutoff) const;
 
  private:
+  std::u32string_view CodePointView() const noexcept;
+
   std::string _pattern;
   std::vector<uint64_t> _masks;
+  ScratchVector<char32_t> _code_points;
+  bool _ascii;
 };
 
 }  // namespace irs

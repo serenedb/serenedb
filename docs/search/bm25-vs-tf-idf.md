@@ -18,6 +18,29 @@ SereneDB has both as SQL functions: [`BM25`](../reference/sql/functions/search/s
 
 See [Setup](./recipes/index.md#setup) for the shared dataset used in all examples.
 
+## What is BM25
+
+Okapi BM25 is a ranking function that scores a row for a text query by term frequency with saturation, inverse document frequency and length normalization: each query word adds more when it is rare in the column, adds less with every repeat, and counts for less in a long value than in a short one.
+
+It is a sparse, lexical method: it scores the words a row and a query share, not their meaning, and needs no model or embeddings. For each query word that occurs `tf` times in a row of length `dl`, in a column whose average length is `avgdl`, SereneDB's `BM25` adds:
+
+```
+score = idf × tf / (tf + k1 × (1 - b + b × dl / avgdl))
+```
+
+- `k1` (default `1.2`) sets how quickly repeats of a word stop adding to the score.
+- `b` (default `0.75`) sets how strongly the row's length scales the score, from `0` (off) to `1` (full).
+
+[How IDF is calculated](#how-idf-is-calculated) and [how TF and IDF combine](#how-tf-idf-and-bm25-combine-tf-and-idf) work through both parts, and [Custom parameters](#custom-parameters) shows how to tune `k1` and `b`.
+
+### BM25 in one SQL query
+
+Filter with `@@` and order by `BM25` of the index's `tableoid`. The description that holds all three words ranks above the one that holds two:
+
+<SqlLogicTest id="search/bm25-vs-tf-idf/what_is_bm25" />
+
+[BM25 search in SQL](./relevance.md#scoring-with-bm25) covers boosts, the other scorers and fast top-k queries.
+
 ## How ranking works
 
 Both algorithms rely on two statistical measures:

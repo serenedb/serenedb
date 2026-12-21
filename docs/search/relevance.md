@@ -1,7 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/indexes/inverted/ranking
-title: Ranking
+title: "BM25 search in SQL: scoring, boosts and top-k"
+sidebar_label: Ranking
 description: "Order full-text matches by relevance with BM25, TF-IDF or other scorers in ORDER BY. Boost clauses with ^ and enable WAND pruning with optimize_top_k."
 sidebar_position: 5
 split: headings
@@ -20,7 +21,7 @@ Most scorers weigh how often the query's terms occur in each row, which the inde
 
 ## Scoring with BM25
 
-Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer. Use it in `ORDER BY`, highest score first:
+Okapi [`BM25`](../reference/sql/functions/search/scoring.md) is the standard relevance scorer: [What is BM25](./bm25-vs-tf-idf.md#what-is-bm25) explains its formula and its `k1` and `b` parameters. Use it in `ORDER BY`, highest score first:
 
 <SqlLogicTest id="search/relevance/example_001" />
 

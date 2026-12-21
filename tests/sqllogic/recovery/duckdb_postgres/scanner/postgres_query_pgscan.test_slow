@@ -17,6 +17,7 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
+# Check the remote column names after projection and order each multi-row result by its returned values.
 query
 SELECT * FROM postgres_query('s1', 'SELECT * FROM cars') ORDER BY brand;
 ----
@@ -57,6 +58,7 @@ count
 1
 
 # types
+# Unconstrained NUMERIC maps to DECIMAL(38,10). JSON keeps its type for both scalar and array columns.
 query
 SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_numtypes') LIMIT 1
 ----
@@ -76,6 +78,7 @@ date_col	time_col	timetz_col	timestamp_col	timestamptz_col
 DATE	TIME	TIME WITH TIME ZONE	TIMESTAMP	TIMESTAMP WITH TIME ZONE
 
 # arrays
+# The scanner preserves PostgreSQL's internal char and bytea element types as char and BLOB.
 query
 SELECT TYPEOF(COLUMNS(*)) FROM postgres_query('s1', 'SELECT * FROM pg_numarraytypes') LIMIT 1
 ----
@@ -116,6 +119,7 @@ statement error Failed to find attached database
 select * from postgres_query('xx', 'SELECT * FROM cars');
 
 # empty statements
+# Empty commands expose only rowcount. Filtering on color must fail, while reading the count returns -1.
 statement error
 SELECT * FROM postgres_query('s1', '') WHERE color='red';
 ----
@@ -218,6 +222,7 @@ CALL postgres_query('s1', 'CREATE TABLE dml_output_test (col1 INT)')
 statement ok
 CALL postgres_query('s1', 'INSERT INTO dml_output_test values(41),(42)')
 
+# CALL suppresses its result on the wire. Check the updated rows and the table function's affected count separately.
 query
 CALL postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE)
 ----

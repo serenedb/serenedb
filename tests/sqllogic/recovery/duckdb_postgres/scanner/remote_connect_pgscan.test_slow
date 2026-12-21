@@ -2,6 +2,7 @@ control substitution on
 
 # description: Test CONNECT statement
 
+# Recovery isolates the hidden catalog counts. CONNECT on the extended protocol is tracked in #4035.
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
 
@@ -11,6 +12,7 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE remote_${__DA
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# Distinct local and remote database names make both context switches observable.
 query
 SELECT current_database() = '${__DATABASE__}' AS local_db;
 ----
@@ -43,6 +45,7 @@ CREATE TABLE connect_test(col1 INT);
 statement ok
 INSERT INTO connect_test VALUES (41), (42);
 
+# PostgreSQL must reject the FROM shorthand, proving that CONNECT forwards the original SQL.
 statement error
 FROM connect_test
 ----
@@ -58,6 +61,7 @@ col1
 41
 42
 
+# CONNECT suppresses DML output. Check both changed rows on the remote table.
 query
 UPDATE connect_test SET col1 = 43;
 ----

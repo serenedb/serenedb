@@ -1,3 +1,4 @@
+# PostgreSQL lacks postgres_hstore_get. The SereneDB suite can check the specific hstore syntax errors.
 statement error
 SELECT postgres_hstore_get(' =>null', 'x');
 ----

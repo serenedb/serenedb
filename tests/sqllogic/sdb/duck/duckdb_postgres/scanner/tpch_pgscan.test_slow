@@ -14,6 +14,7 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# The PostgreSQL fixture lacks the TPC-H schema. Populate it at the scale of the reference answers.
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pg_tpch_${__DATABASE__} (TYPE POSTGRES);
 
@@ -36,9 +37,11 @@ endloop
 statement ok
 DETACH pg_tpch_${__DATABASE__};
 
+# The views belong in this database so the queries read PostgreSQL through the scanner.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', source_schema='tpch', sink_schema='${__DATABASE__}', filter_pushdown=true);
 
+# The upper bound is exclusive. Include query 9 and use the answer files shipped with dbgen.
 loop i 1 10
 
 query

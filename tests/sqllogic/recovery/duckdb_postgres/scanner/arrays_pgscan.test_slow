@@ -11,6 +11,7 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# Target the test database so the attached table and its local view must expose the same array columns.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
 
@@ -20,6 +21,7 @@ ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS 
 statement ok
 USE s;
 
+# Order the NULL row first on both paths. Unconstrained numerics use ten decimal places.
 loop i 0 2
 
 query
@@ -37,6 +39,7 @@ f	d
 -4.2	-4.2
 4.2	4.2
 
+# The fixture stores the strings x00 and xff as bytes. The wire format escapes their hex values inside arrays.
 query
 SELECT * FROM pg_bytearraytypes ORDER BY char_col NULLS FIRST;
 ----

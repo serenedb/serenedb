@@ -11,12 +11,14 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# Put every decimal view in the test database so each precision and scale is queried through postgres_attach.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
 
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS pg_dec_${__DATABASE__} (TYPE POSTGRES);
 
+# PostgreSQL's sorted text values cover all 360 types without duplicating 131,040 cells here. Keep duplicate rows and verify scale and cardinality independently.
 statement ok
 CREATE MACRO check_decimals(whole, frac) AS TABLE
 WITH scanned AS (

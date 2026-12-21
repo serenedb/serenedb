@@ -1,5 +1,6 @@
 # description: test postgres hstore scalar functions
 
+# SereneDB includes the PostgreSQL scanner. Check its function names and values without loading an extension.
 # --- postgres_hstore_get: basic lookups ---
 
 query
@@ -160,6 +161,7 @@ postgres_hstore_to_json
 
 # --- postgres_hstore_to_json: empty hstore ---
 
+# An empty hstore has no key-value pairs, so its JSON form is an empty object.
 query
 SELECT postgres_hstore_to_json('');
 ----

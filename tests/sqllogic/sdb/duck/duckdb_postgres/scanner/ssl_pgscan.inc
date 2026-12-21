@@ -2,6 +2,7 @@ control substitution on
 
 # description: Connection with SSL
 
+# The subscription test enables TLS on the PostgreSQL service. The scanner needs a separate copy of the cars fixture.
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
 
@@ -14,6 +15,7 @@ DETACH pg_admin_${__DATABASE__};
 statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=ssl_${__DATABASE__} sslmode=require' AS ssl_${__DATABASE__} (TYPE POSTGRES);
 
+# Check encryption on the scanner connection itself before comparing the named columns in brand order.
 query
 SELECT * FROM postgres_query('ssl_${__DATABASE__}', 'SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()');
 ----

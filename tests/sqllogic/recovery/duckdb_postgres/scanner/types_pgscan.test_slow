@@ -11,6 +11,7 @@ CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE ${__DATABASE_
 statement ok
 DETACH pg_admin_${__DATABASE__};
 
+# Target this database so both scans must agree on source column names and values in SQL order.
 statement ok
 CALL postgres_attach('host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}', sink_schema='${__DATABASE__}');
 
@@ -22,6 +23,7 @@ USE s;
 
 loop i 0 2
 
+# The wire format uses short float spellings and ten decimal places for unconstrained NUMERIC.
 query
 SELECT * FROM pg_numtypes ORDER BY integer_col NULLS FIRST;
 ----
@@ -31,6 +33,7 @@ f	-42	-42	-42	-42.01	-42.01	-42.0	-42.0100000000
 f	0	0	0	0	0	0.0	0.0000000000
 t	42	42	42	42.01	42.01	42.0	42.0100000000
 
+# The wire format renders bytea as hex, including the empty value.
 query
 SELECT * FROM pg_bytetypes ORDER BY char_default NULLS FIRST, varchar_9_col;
 ----

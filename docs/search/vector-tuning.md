@@ -99,39 +99,11 @@ The default keeps recall about the same for a larger `LIMIT`: at `LIMIT 100` it 
 
 ## Shrink the index with quantization {#quantization}
 
-By default an index stores each vector as 8-bit codes (`sq8`) and reads the full vectors of its best candidates to put them in exact order. The `quant` option of the index chooses another code; [Quantization](./vector-search.md#quantization) describes each one. Sizes and recall of `hnsw` indexes on the test data, with the default options otherwise:
-
-| `quant` | Size, 384 dimensions | Recall@10 | Size, 1,024 dimensions | Recall@10 |
-|---|---|---|---|---|
-| `none` | 170 MB | 0.999 | 422 MB | 0.997 |
-| `fp16` | 89 MB | 0.999 | 212 MB | 0.997 |
-| `sq8`, the default | 51 MB | 0.999 | 117 MB | 0.997 |
-| `osq` with `nb_bits = 4` | 31 MB | 0.999 | 60 MB | 0.998 |
-| `sq4` | 29 MB | 0.999 | 59 MB | 0.998 |
-| `tq` | 25 MB | 0.999 | 46 MB | 0.997 |
-| `bq` with `nb_bits = 2` | 21 MB | 0.921 | 35 MB | 0.880 |
-| `pq` | 20 MB | 0.974 | 34 MB | 0.985 |
-| `rabitq` | 21 MB | 0.998 | 25 MB | 0.996 |
-| `bq` | 17 MB | 0.838 | 23 MB | 0.770 |
-| `osq` | 16 MB | 0.995 | 22 MB | 0.956 |
-
-- `sq4`, `tq` and `osq` with `nb_bits = 4` took 40% to 60% of the default size and kept its recall.
-- `rabitq` reached the same recall at a quarter of the default size at 1,024 dimensions, and its `CREATE INDEX` took seven to eight times as long. It was measured with `metric = 'ip'`, which orders these unit-length vectors as the cosine distance does.
-- `bq` and `osq` give the smallest indexes. Their recall depends most on re-scoring, below.
+By default an index stores each vector as 8-bit codes (`sq8`) and reads the full vectors of its best candidates to put them in exact order. The `quant` option of the index chooses another code. [Vector Quantization](./vector-quantization.md#measured) lists the size and recall of every code on the test data: `sq4`, `tq` and `osq` with `nb_bits = 4` kept the default's recall at 40% to 60% of its size, `rabitq` at a quarter of it at 1,024 dimensions, and `bq` and `osq` built the smallest indexes.
 
 ### Re-scoring {#rescoring}
 
-A code gives an estimate of the distance. [`sdb_ann_rescore_width`](./visibility-and-maintenance.md#session-settings) sets how many candidates have their full vectors read to get the exact distance before the final rows are chosen. The default `-1` uses a width chosen for each quantizer. A larger width recovers the recall of a coarse code:
-
-| `quant` | Recall@10 at the default width, 384 / 1,024 dimensions | At `sdb_ann_rescore_width = 10` |
-|---|---|---|
-| `bq` | 0.838 / 0.771 | 0.983 / 0.979 |
-| `bq` with `nb_bits = 2` | 0.921 / 0.880 | 0.996 / 0.994 |
-| `osq` | 0.995 / 0.956 | 0.998 / 0.995 |
-
-With a width of 10 these queries took up to twice as long. A larger `sdb_hnsw_ef_search` alone did not help `bq`: at 400 its recall stayed at 0.839 and 0.767.
-
-On an `ivf` index, re-scoring reads candidates from every cluster the query reads. A width of 10 raised the recall of `bq` and `pq` there, and made queries on `rabitq` and `osq` 20 to 40 times slower without finding more rows. For those two, raise `sdb_ivf_search_nprobe` instead.
+A code gives an estimate of the distance. [`sdb_ann_rescore_width`](./visibility-and-maintenance.md#session-settings) sets how many candidates have their full vectors read to get the exact distance before the final rows are chosen. On the test data a width of 10 raised the recall@10 of `bq` from 0.838 and 0.771 to 0.983 and 0.979; [Re-scoring](./vector-quantization.md#rescoring) has the other codes and the `ivf` index.
 
 ### Compare two codes on your data {#compare-codes}
 
@@ -158,6 +130,7 @@ A query vector that comes from a subquery computes the distance of every row too
 ## See also
 
 - [Vector Search](./vector-search.md): the index options, the distance operators and filtered search
+- [Vector Quantization](./vector-quantization.md): every quantization code with its measured size and recall, and how to choose one
 - [RAG Evaluation](./recipes/ranking/rag-evaluation.md): score retrieval with recall@k, MRR and nDCG
 - [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf): both indexes measured on one million vectors
 - [Inverted index maintenance](./visibility-and-maintenance.md#session-settings): every session setting of the index

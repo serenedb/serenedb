@@ -111,6 +111,8 @@ An `l2`, `ip` or `cosine` index stores its codes quantized with `sq8` unless `qu
 
 Quantization applies to `l2`, `ip` and `cosine` indexes; `l1` indexes are always unquantized.
 
+To choose a code, see [Vector Quantization](./vector-quantization.md#choosing): the size and recall@10 of each code measured on two sets of embeddings, with the SQL to measure them on yours.
+
 `fp16` holds components up to ±65504: a larger component is stored as infinity, and its row is left out of k-nearest answers. A vector with a `NaN` or infinite component, or with components so large that a squared distance overflows a float (beyond about 10^19), can be stored and indexed, but a k-nearest query on an index segment that holds one can return fewer rows than its `LIMIT`, or none.
 
 Quantization makes queries faster as well as the index smaller: a quantized `ivf` index scans its clusters faster, so [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) can probe more of them at the same latency.
@@ -121,7 +123,7 @@ A quantized score is an *estimate*. [`sdb_ann_rescore_width`](./visibility-and-m
 
 - `-1` (the default) uses a width per quantizer, larger where the error estimate is looser: `2` for `sq8` and 1-bit `rabitq`, `3` for `tq` and multi-bit `rabitq`, `4` for `usq8`, `5` for `sq4`, `6` for `usq4`, and `7` for `osq` at 4 or more bits. `pq` uses `2` on an `ivf` index and `3` on an `hnsw` index, `bq` `1` and `3`, and `osq` at 1 or 2 bits `3` and `2`. `fp16` and `bf16` answer from their codes, which are close to exact already.
 - `0` answers from the codes, which is faster and caps recall at whatever the codes can tell apart.
-- A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-tuning.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
+- A larger value re-scores more candidates and misses fewer: a neighbour sitting exactly at the `k`-th score is missed with the probability that a normal error exceeds that many standard deviations, about 2% at `2` and 0.1% at `3`. Neighbours further above the `k`-th score are missed less often. These rates hold where a code's error estimate is close; for `bq` it is loose, and its default width found 0.84 and 0.77 of the 10 nearest rows on the [test data](./vector-quantization.md#rescoring) of an `hnsw` index, 0.98 at a width of `10`.
 - It does not widen the search: [`sdb_hnsw_ef_search`](./visibility-and-maintenance.md#session-settings) and [`sdb_ivf_search_nprobe`](./visibility-and-maintenance.md#session-settings) decide which candidates there are to re-score.
 
 ## HNSW {#hnsw}
@@ -189,6 +191,7 @@ A vector column must be a fixed-size `FLOAT[N]` array -- all rows share dimensio
 ## See also
 
 - [Tune Vector Search](./vector-tuning.md) -- choose HNSW or IVF, raise recall and shrink the index, with measured numbers
+- [Vector Quantization](./vector-quantization.md) -- scalar, product, binary and RaBitQ codes with their measured size and recall
 - [HNSW vs IVF: recall, speed and memory measured in one engine](https://serenedb.com/blog/hnsw-vs-ivf) -- both indexes measured on one million vectors, from top-10 to a 1% filter
 - [Hybrid Search](./hybrid-search.md) -- combine vector ranking with full-text or structured filters
 - [Inverted Index](./index.md) · [Full-Text Search](./full-text-search.md)

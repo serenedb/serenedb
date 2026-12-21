@@ -185,7 +185,7 @@ Your numbers depend on your vectors, so measure on a sample of your own embeddin
 - `sdb_hnsw_ef_search`: the HNSW search beam;
 - `sdb_ivf_search_nprobe`: the IVF clusters scanned per query;
 - `sdb_ann_rescore_width`: how many candidates of a quantized index are re-scored at full precision (see [Re-scoring](../../vector-search.md#rescoring));
-- the index's `quant` option: build a second index with another quantizer (see [Quantization](../../vector-search.md#quantization)) and run the same comparison.
+- the index's `quant` option: build a second index with another quantizer (see [Quantization](../../vector-search.md#quantization) and the measured codes in [Vector Quantization](../../vector-quantization.md#measured)) and run the same comparison.
 
 [Tune Vector Search](../../vector-tuning.md) shows what each of them gave on two sets of embeddings, with the time per query and the index size.
 

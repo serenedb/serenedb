@@ -291,7 +291,7 @@ void StatementPreprocessor::ResolveAddColumn(MultiStatement &multi_statement) co
 
 void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLStatement>> &statements) const {
 	std::vector<std::unique_ptr<SQLStatement>> expanded;
-	std::vector<std::unique_ptr<SQLStatement>> post_data;
+	std::vector<std::unique_ptr<SQLStatement>> not_valid_constraint_alters;
 	for (auto &statement : statements) {
 		expanded.push_back(std::move(statement));
 		if (expanded.back()->type != StatementType::COPY_DATABASE_STATEMENT) {
@@ -335,7 +335,7 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 					auto alter = std::make_unique<AlterStatement>();
 					alter->info = std::move(alter_info);
 					alter->query = alter->ToString();
-					post_data.push_back(std::move(alter));
+					not_valid_constraint_alters.push_back(std::move(alter));
 				}
 				continue;
 			}
@@ -351,7 +351,7 @@ void StatementPreprocessor::ExpandCopyDatabase(std::vector<std::unique_ptr<SQLSt
 			}
 		}
 	}
-	absl::c_move(post_data, std::back_inserter(expanded));
+	absl::c_move(not_valid_constraint_alters, std::back_inserter(expanded));
 	statements = std::move(expanded);
 }
 

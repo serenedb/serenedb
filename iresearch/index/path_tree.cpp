@@ -173,8 +173,8 @@ uint32_t PathTree::AddNode(uint32_t parent, std::string_view key, size_t step,
   _nodes.push_back({
     .key = key,
     .parent = parent,
-    .depth = root ? 0 : _nodes[parent].depth + 1,
-    .bytes = static_cast<uint32_t>(size),
+    .depth = static_cast<uint16_t>(root ? 0 : _nodes[parent].depth + 1),
+    .bytes = static_cast<uint16_t>(size),
     .through_array = elements || (!root && _nodes[parent].through_array),
   });
   return node;

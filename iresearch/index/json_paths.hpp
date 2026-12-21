@@ -27,7 +27,6 @@
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/index/path_tree.hpp"
 #include "iresearch/storage/arena_allocator.hpp"
-#include "iresearch/utils/json_leaf.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -35,7 +34,7 @@ namespace irs {
 struct JsonPathLeaf {
   uint32_t node;
   doc_id_t doc;
-  JsonLeaf value;
+  duckdb::JSONNode value;
 };
 
 class JsonPaths {
@@ -51,6 +50,7 @@ class JsonPaths {
     uint64_t object;
     uint32_t remaining;
     uint32_t node;
+    uint32_t member = PathTree::kNoNode;
   };
 
   duckdb::JSONTreeParser _parser;

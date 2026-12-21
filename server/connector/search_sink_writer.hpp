@@ -233,8 +233,8 @@ class SearchSinkInsertBaseImpl {
   template<typename ForEach>
   void InvertNumbers(ForEach&& for_each);
   void InvertJsonNumbers();
-  void WriteJsonBatch(const duckdb::Vector& vec, duckdb::idx_t count,
-                      bool paths);
+  template<bool Paths>
+  void WriteJsonBatch(const duckdb::Vector& vec, duckdb::idx_t count);
 
   struct PathDocument {
     irs::doc_id_t doc;

@@ -36,33 +36,38 @@ bool PointsInto(std::string_view string, std::string_view source) noexcept {
          source.size();
 }
 
-JsonLeaf LeafOf(const duckdb::JSONNode& value, std::string_view json,
-                duckdb::ArenaAllocator& strings) {
+void MakeNumber(duckdb::JSONNode& leaf, double number) noexcept {
+  leaf.type = duckdb::JSONValueType::DOUBLE;
+  leaf.real = number;
+}
+
+void KeepLeaf(const duckdb::JSONNode& value, std::string_view json,
+              duckdb::ArenaAllocator& strings, duckdb::JSONNode& leaf) {
   switch (value.type) {
     using enum duckdb::JSONValueType;
     case STRING: {
-      auto string = value.GetString();
+      const auto string = value.GetString();
       if (!PointsInto(string, json)) {
         auto* const copy = strings.Allocate(string.size());
         std::memcpy(copy, string.data(), string.size());
-        string = {reinterpret_cast<const char*>(copy), string.size()};
+        leaf.str = reinterpret_cast<const char*>(copy);
       }
-      return {.kind = JsonLeafKind::String, .string = string};
+      return;
     }
     case UNSIGNED_INTEGER:
+      return MakeNumber(leaf, static_cast<double>(value.unsigned_integer));
     case SIGNED_INTEGER:
-    case DOUBLE:
-      return {.kind = JsonLeafKind::Number, .number = value.GetNumber()};
+      return MakeNumber(leaf, static_cast<double>(value.signed_integer));
     case RAW: {
       const auto token = value.GetString();
       double number = 0;
       fast_float::from_chars(token.data(), token.data() + token.size(), number);
-      return {.kind = JsonLeafKind::Number, .number = number};
+      return MakeNumber(leaf, number);
     }
+    case DOUBLE:
     case BOOLEAN:
-      return {.kind = JsonLeafKind::Bool, .boolean = value.boolean};
     case JSON_NULL:
-      return {.kind = JsonLeafKind::Null};
+      return;
     case INVALID:
     case ARRAY:
     case OBJECT:
@@ -87,7 +92,8 @@ void JsonPaths::Walk(PathTree& tree, uint32_t root, doc_id_t doc,
   auto node = root;
   while (true) {
     if (!value->IsContainer()) {
-      leaves.emplace_back(node, doc, LeafOf(*value, json, strings));
+      auto& leaf = leaves.emplace_back(node, doc, *value);
+      KeepLeaf(*value, json, strings, leaf.value);
     } else if (value->size != 0) {
       const bool object = value->type == duckdb::JSONValueType::OBJECT;
       _frames.emplace_back(value->First(), object ? tree.NextObject() : 0,
@@ -106,7 +112,8 @@ void JsonPaths::Walk(PathTree& tree, uint32_t root, doc_id_t doc,
       value = frame.next;
       node = frame.node;
       if (frame.object != 0) {
-        node = tree.Member(node, value->GetString());
+        node = tree.MemberAfter(node, frame.member, value->GetString());
+        frame.member = node;
         ++value;
       }
       frame.next = value->Next();

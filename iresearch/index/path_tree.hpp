@@ -73,6 +73,17 @@ class PathTree {
 
   uint32_t Root(field_id root);
   uint32_t Member(uint32_t object, std::string_view key);
+  uint32_t MemberAfter(uint32_t object, uint32_t previous,
+                       std::string_view key) {
+    const bool first = previous == kNoNode;
+    const auto guess = first ? _nodes[object].first : _nodes[previous].next;
+    if (guess != kNoNode && _nodes[guess].key == key) [[likely]] {
+      return guess;
+    }
+    const auto member = Member(object, key);
+    (first ? _nodes[object].first : _nodes[previous].next) = member;
+    return member;
+  }
   uint32_t Elements(uint32_t array);
 
   uint64_t NextObject() noexcept { return ++_objects; }
@@ -97,10 +108,14 @@ class PathTree {
     uint64_t object = 0;
     uint32_t parent;
     uint32_t elements = kNoNode;
-    uint32_t depth;
-    uint32_t bytes;
+    uint32_t first = kNoNode;
+    uint32_t next = kNoNode;
+    uint16_t depth;
+    uint16_t bytes;
     bool through_array;
   };
+  static_assert(sizeof(field_id) + kMaxPathBytes <=
+                std::numeric_limits<uint16_t>::max());
 
   bool IsElements(uint32_t node) const noexcept {
     const auto parent = _nodes[node].parent;

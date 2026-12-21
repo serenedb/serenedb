@@ -53,14 +53,14 @@ irs::bstring PathOf(const irs::PathTree& tree, uint32_t node) {
 
 std::string LeafText(const irs::PathTree& tree, const irs::JsonPathLeaf& leaf) {
   const auto value = [&] -> std::string {
-    switch (leaf.value.kind) {
-      case irs::JsonLeafKind::String:
-        return absl::StrCat("'", leaf.value.string, "'");
-      case irs::JsonLeafKind::Number:
-        return absl::StrCat(leaf.value.number);
-      case irs::JsonLeafKind::Bool:
+    switch (leaf.value.type) {
+      case duckdb::JSONValueType::STRING:
+        return absl::StrCat("'", leaf.value.GetString(), "'");
+      case duckdb::JSONValueType::DOUBLE:
+        return absl::StrCat(leaf.value.real);
+      case duckdb::JSONValueType::BOOLEAN:
         return leaf.value.boolean ? "true" : "false";
-      case irs::JsonLeafKind::Null:
+      case duckdb::JSONValueType::JSON_NULL:
         return "null";
       default:
         return "?";
@@ -237,15 +237,15 @@ TEST(JsonPathsTest, ReadsWhatTheJsonTypeAccepts) {
                      "uint": 18446744073709551615, "neg": -0.0})");
   ASSERT_EQ(6, walked.leaves.size());
   for (const auto& leaf : walked.leaves) {
-    ASSERT_EQ(irs::JsonLeafKind::Number, leaf.value.kind);
+    ASSERT_EQ(duckdb::JSONValueType::DOUBLE, leaf.value.type);
   }
   constexpr auto kInfinity = std::numeric_limits<double>::infinity();
-  EXPECT_TRUE(std::isnan(walked.leaves[0].value.number));
-  EXPECT_EQ(-kInfinity, walked.leaves[1].value.number);
-  EXPECT_EQ(kInfinity, walked.leaves[2].value.number);
-  EXPECT_EQ(123456789012345678901234567890., walked.leaves[3].value.number);
-  EXPECT_EQ(18446744073709551615., walked.leaves[4].value.number);
-  EXPECT_EQ(0, walked.leaves[5].value.number);
+  EXPECT_TRUE(std::isnan(walked.leaves[0].value.real));
+  EXPECT_EQ(-kInfinity, walked.leaves[1].value.real);
+  EXPECT_EQ(kInfinity, walked.leaves[2].value.real);
+  EXPECT_EQ(123456789012345678901234567890., walked.leaves[3].value.real);
+  EXPECT_EQ(18446744073709551615., walked.leaves[4].value.real);
+  EXPECT_EQ(0, walked.leaves[5].value.real);
 }
 
 TEST(JsonPathsTest, BorrowsStringsAndCopiesOnlyEscapedOnes) {
@@ -255,11 +255,11 @@ TEST(JsonPathsTest, BorrowsStringsAndCopiesOnlyEscapedOnes) {
   walked.Walk(1, json);
   const auto leaves = walked.leaves;
   ASSERT_EQ(2, leaves.size());
-  const auto plain = leaves[0].value.string;
+  const auto plain = leaves[0].value.GetString();
   EXPECT_EQ(json.data() + json.find("a string"), plain.data());
   walked.Walk(2, R"({"tab": "overwrites\tthe parser's\nown buffer"})");
   EXPECT_EQ("a string longer than twelve bytes", plain);
-  EXPECT_EQ("a\tb", leaves[1].value.string);
+  EXPECT_EQ("a\tb", leaves[1].value.GetString());
 }
 
 TEST(JsonPathsTest, UnescapesKeysAndKeepsTheirBytes) {

@@ -31,6 +31,7 @@
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/struct_vector.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/dispatch.hpp>
 #include <iresearch/utils/down_cast.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -158,14 +159,14 @@ bool StartsComposite(std::string_view json) noexcept {
          (json[first] == '{' || json[first] == '[');
 }
 
-constexpr uint8_t KindBit(irs::JsonLeafKind kind) noexcept {
+constexpr uint8_t KindBit(duckdb::JSONValueType kind) noexcept {
   return uint8_t{1} << static_cast<uint8_t>(kind);
 }
 
-constexpr uint8_t kStringLeaves = KindBit(irs::JsonLeafKind::String);
-constexpr uint8_t kNumberLeaves = KindBit(irs::JsonLeafKind::Number);
-constexpr uint8_t kMemberLeaves =
-  KindBit(irs::JsonLeafKind::Bool) | KindBit(irs::JsonLeafKind::Null);
+constexpr uint8_t kStringLeaves = KindBit(duckdb::JSONValueType::STRING);
+constexpr uint8_t kNumberLeaves = KindBit(duckdb::JSONValueType::DOUBLE);
+constexpr uint8_t kMemberLeaves = KindBit(duckdb::JSONValueType::BOOLEAN) |
+                                  KindBit(duckdb::JSONValueType::JSON_NULL);
 
 constexpr uint32_t kNoGroup = std::numeric_limits<uint32_t>::max();
 constexpr size_t kPathLeavesPerFeed = 64 * 1024;
@@ -657,8 +658,9 @@ void SearchSinkInsertBaseImpl::InvertJsonNumbers() {
   });
 }
 
+template<bool Paths>
 void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
-                                              duckdb::idx_t count, bool paths) {
+                                              duckdb::idx_t count) {
   SDB_ASSERT(_document);
   _document->NextFieldBatch();
   _json_strings.Reset();
@@ -667,8 +669,6 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
 
   auto& fmt = _vec_fmt.unified;
   vec.ToUnifiedFormat(fmt);
-  const auto* data =
-    duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
 
   const auto& strings = _field;
   auto* store_writer = irs::field_limits::valid(strings.store_column)
@@ -681,26 +681,27 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
     leaf_store = &_store_appender;
   }
 
-  const irs::doc_id_t first_doc = _document->DocId();
   InvertDocs([&](irs::MemberDocs& members) {
     InvertTokens(
       strings, leaf_store, [&](irs::FieldInverter& fld, irs::TokenSink& w) {
         fld.Configure(strings.GetTokens().Traits());
         const auto layout = fld.Layout();
+        const irs::doc_id_t first_doc = _document->DocId();
+        const auto* data =
+          duckdb::UnifiedVectorFormat::GetData<duckdb::string_t>(fmt);
         irs::analysis::ForEachValidRow(
           fmt, static_cast<uint32_t>(count),
           [&](uint32_t i, uint32_t idx) {
             const irs::doc_id_t doc = first_doc + i;
             const auto json = data[idx].AsView();
-            if (paths && StartsComposite(json)) {
-              if (!_paths) {
-                _paths = std::make_unique<PathBatch>();
+            if constexpr (Paths) {
+              if (StartsComposite(json)) {
+                _paths->documents.emplace_back(doc, json);
+                if (store_writer) {
+                  AppendBlobAt(*store_writer, doc, duckdb::string_t{});
+                }
+                return true;
               }
-              _paths->documents.emplace_back(doc, json);
-              if (store_writer) {
-                AppendBlobAt(*store_writer, doc, duckdb::string_t{});
-              }
-              return true;
             }
             if (!InvertJsonLeaf(members, w, layout, doc, json, store_writer) &&
                 store_writer) {
@@ -718,8 +719,10 @@ void SearchSinkInsertBaseImpl::WriteJsonBatch(const duckdb::Vector& vec,
       });
   });
   InvertJsonNumbers();
-  if (_paths && !_paths->documents.empty()) {
-    WritePaths(count);
+  if constexpr (Paths) {
+    if (!_paths->documents.empty()) {
+      WritePaths(count);
+    }
   }
 }
 
@@ -765,7 +768,7 @@ void SearchSinkInsertBaseImpl::GroupPathLeaves(const irs::PathTree& tree) {
       groups.emplace_back(leaf.node);
     }
     ++groups[group].end;
-    groups[group].kinds |= KindBit(leaf.value.kind);
+    groups[group].kinds |= KindBit(leaf.value.type);
   }
   uint32_t start = 0;
   for (auto& group : groups) {
@@ -788,8 +791,8 @@ void SearchSinkInsertBaseImpl::WritePathField(const PathGroup& group,
     const auto each = [&](auto&& emit) {
       for (const auto i : order) {
         const auto& leaf = leaves[i];
-        if (leaf.value.kind == irs::JsonLeafKind::String) {
-          emit(duckdb::string_t{leaf.value.string}, leaf.doc);
+        if (leaf.value.type == duckdb::JSONValueType::STRING) {
+          emit(duckdb::string_t{leaf.value.GetString()}, leaf.doc);
         }
       }
     };
@@ -807,9 +810,9 @@ void SearchSinkInsertBaseImpl::WritePathField(const PathGroup& group,
     InvertDocs([&](irs::MemberDocs& members) {
       for (const auto i : order) {
         const auto& leaf = leaves[i];
-        if (leaf.value.kind == irs::JsonLeafKind::Bool) {
+        if (leaf.value.type == duckdb::JSONValueType::BOOLEAN) {
           members.Push(irs::BoolMember(leaf.value.boolean), leaf.doc);
-        } else if (leaf.value.kind == irs::JsonLeafKind::Null) {
+        } else if (leaf.value.type == duckdb::JSONValueType::JSON_NULL) {
           members.Push(irs::DictMember::JsonNulls, leaf.doc);
         }
       }
@@ -819,8 +822,8 @@ void SearchSinkInsertBaseImpl::WritePathField(const PathGroup& group,
     InvertNumbers([&](auto&& emit) {
       for (const auto i : order) {
         const auto& leaf = leaves[i];
-        if (leaf.value.kind == irs::JsonLeafKind::Number) {
-          emit(leaf.value.number, leaf.doc);
+        if (leaf.value.type == duckdb::JSONValueType::DOUBLE) {
+          emit(leaf.value.real, leaf.doc);
         }
       }
     });
@@ -985,7 +988,10 @@ void SearchSinkInsertBaseImpl::SwitchFieldImpl(irs::field_id field_id,
       EnsureBlobColumnWriter(_field.store_column);
     }
     append_stored();
-    WriteJsonBatch(vec, count, paths);
+    if (paths && !_paths) {
+      _paths = std::make_unique<PathBatch>();
+    }
+    irs::Resolve(paths, [&]<bool Paths> { WriteJsonBatch<Paths>(vec, count); });
     return;
   }
 

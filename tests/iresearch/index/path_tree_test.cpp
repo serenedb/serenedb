@@ -89,6 +89,25 @@ TEST(PathTreeTest, FindsANodeAgain) {
   EXPECT_TRUE(tree.ThroughArray(tree.Member(elements, "b")));
 }
 
+TEST(PathTreeTest, FindsAMemberAfterAnyOther) {
+  std::mt19937 rng{11};
+  auto tree = MakeTree();
+  const auto root = tree.Root(1);
+  const uint32_t objects[] = {root, tree.Root(2), tree.Elements(root),
+                              tree.Member(root, "a")};
+  const std::string_view names[] = {"", "a", "b", "ab", "abc", "c"};
+  for (int i = 0; i != 5000; ++i) {
+    const auto object = objects[rng() % std::size(objects)];
+    auto previous = irs::PathTree::kNoNode;
+    for (auto keys = rng() % 6; keys != 0; --keys) {
+      const auto key = names[rng() % std::size(names)];
+      previous = tree.MemberAfter(object, previous, key);
+      ASSERT_EQ(tree.Member(object, key), previous);
+    }
+  }
+  EXPECT_EQ(3 + std::size(objects) * std::size(names), tree.Size());
+}
+
 TEST(PathTreeTest, TellsTheFirstOfEqualKeysOfAnObject) {
   auto tree = MakeTree();
   const auto member = tree.Member(tree.Root(1), "a");

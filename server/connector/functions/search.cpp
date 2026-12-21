@@ -327,9 +327,11 @@ duckdb::optional_ptr<catalog::TokenizerCatalogEntry> FindTokenizer(
   }
   auto dict = retriever.GetEntry(
     duckdb::AclMode::NoRights,
-    duckdb::EntryLookupInfo{duckdb::CatalogType::TOKENIZER_ENTRY,
-                            duckdb::QualifiedName::Parse(
-                              name, duckdb::IdentifierCaseMode::LOWERCASE)},
+    duckdb::EntryLookupInfo{
+      duckdb::CatalogType::TOKENIZER_ENTRY,
+      duckdb::QualifiedName::Parse(
+        name,
+        duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(context))},
     duckdb::OnEntryNotFound::RETURN_NULL);
   if (!dict) {
     return nullptr;
@@ -354,7 +356,9 @@ duckdb::optional_ptr<catalog::TokenizerCatalogEntry> BindDictionary(
   duckdb::BindScalarFunctionInput& input, std::string_view name) {
   const duckdb::EntryLookupInfo lookup{
     duckdb::CatalogType::TOKENIZER_ENTRY,
-    duckdb::QualifiedName::Parse(name, duckdb::IdentifierCaseMode::LOWERCASE)};
+    duckdb::QualifiedName::Parse(
+      name, duckdb::Settings::Get<duckdb::PreserveIdentifierCaseSetting>(
+              input.GetClientContext()))};
   auto entry =
     input.HasBinder()
       ? input.GetBinder().EntryRetriever().GetEntry(

@@ -428,6 +428,7 @@ perfect_ht_threshold
 pivot_filter_threshold
 pivot_limit
 prefer_range_joins
+preserve_identifier_case
 preserve_insertion_order
 profiling_coverage
 profiling_renderer_settings

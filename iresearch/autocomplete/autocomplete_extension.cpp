@@ -493,8 +493,9 @@ static std::unique_ptr<SQLTokenizeFunctionData> GenerateTokens(ClientContext &co
 	ParseResultAllocator parse_allocator;
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(tokens);
+	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
 	MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY,
-	                           IdentifierCaseMode::LOWERCASE);
+	                           identifier_case_mode);
 	match_context.annotate_tokens = true;
 	MatchState state(token_iterator, match_context);
 
@@ -584,8 +585,9 @@ static std::unique_ptr<FunctionData> CheckPEGParserBind(ClientContext &context, 
 	ParseResultAllocator parse_allocator;
 	idx_t max_token_index = 0;
 	TokenIterator token_iterator(root_tokens);
+	auto identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(context);
 	MatchContext match_context(suggestions, parse_allocator, max_token_index, MatchMode::RECOGNIZE_ONLY,
-	                           IdentifierCaseMode::LOWERCASE);
+	                           identifier_case_mode);
 	MatchState state(token_iterator, match_context);
 
 	auto match_result = compiled_grammar.ProgramMatcher().MatchParseResult(state);

@@ -79,6 +79,8 @@ std::vector<Identifier> QualifiedName::ParseComponents(std::string_view input, I
 			}
 			if (mode == IdentifierCaseMode::LOWERCASE) {
 				entry = absl::AsciiStrToLower(entry);
+			} else if (mode == IdentifierCaseMode::UPPERCASE) {
+				entry = absl::AsciiStrToUpper(entry);
 			}
 		}
 		result.emplace_back(std::move(entry));

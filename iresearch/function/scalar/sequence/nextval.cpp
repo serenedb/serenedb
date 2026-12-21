@@ -58,7 +58,8 @@ SequenceCatalogEntry &BindSequenceFromContext(ClientContext &context, const Qual
 }
 
 SequenceCatalogEntry &BindSequence(Binder &binder, const Identifier &name) {
-	return BindSequence(binder, QualifiedName::Parse(name.GetIdentifierName(), IdentifierCaseMode::LOWERCASE));
+	return BindSequence(binder, QualifiedName::Parse(name.GetIdentifierName(),
+	                                                 Settings::Get<PreserveIdentifierCaseSetting>(binder.context)));
 }
 
 struct NextValLocalState : public FunctionLocalState {

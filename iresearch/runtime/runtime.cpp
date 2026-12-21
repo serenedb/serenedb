@@ -71,6 +71,8 @@ duckdb::LogLevel ParseLogLevel(std::string_view raw) {
 }
 
 void ConfigureDefaults(duckdb::DBConfig& config) {
+  config.SetOptionByName("preserve_identifier_case",
+                         duckdb::Value{"lowercase"});
   config.SetOptionByName("disable_database_invalidation", duckdb::Value{true});
   config.SetOptionByName("explain_output_format", duckdb::Value{"SERVER"});
   // Dependency edges are built from what the binder resolved

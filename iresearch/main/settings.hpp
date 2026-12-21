@@ -22,6 +22,7 @@
 #include "iresearch/common/enums/debug_vector_verification.hpp"
 #include "iresearch/common/enums/file_sync_mode.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"
+#include "iresearch/common/enums/identifier_case_mode.hpp"
 #include "iresearch/common/enums/integer_overflow_mode.hpp"
 #include "iresearch/common/enums/order_type.hpp"
 #include "iresearch/common/enums/output_type.hpp"

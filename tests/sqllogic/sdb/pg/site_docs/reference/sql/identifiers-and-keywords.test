@@ -317,3 +317,45 @@ statement error
 SELECT {'a': 1, 'A': 2};
 ----
 db error: ERROR: Duplicate named argument "A" in function call to "struct_pack"
+
+
+# DOCS_TEST: preserve_case
+
+# DOCS_TEST_BODY
+
+statement ok
+SET preserve_identifier_case = 'preserve_case';
+
+statement ok
+CREATE TABLE Invoices (InvoiceId INTEGER);
+
+query
+SELECT table_name, column_name
+FROM information_schema.columns
+WHERE table_name = 'Invoices';
+----
+table_name	column_name
+Invoices	InvoiceId
+
+statement error
+SELECT invoiceid
+FROM Invoices;
+----
+db error: ERROR: Referenced column "invoiceid" not found in FROM clause!
+Candidate bindings: "InvoiceId"
+
+
+# DOCS_TEST_END
+
+statement ok
+RESET preserve_identifier_case;
+
+# DOCS_TEST: show_setting
+
+# DOCS_TEST_BODY
+
+query
+SHOW preserve_identifier_case;
+----
+preserve_identifier_case
+lowercase

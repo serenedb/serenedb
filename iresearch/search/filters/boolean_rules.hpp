@@ -37,6 +37,9 @@ void InitOrAcceptorFusion();
 
 size_t AcceptorRank(const Filter& filter) noexcept;
 
+bool CountsFromTerms(const Filter& filter, const SegmentView& segment,
+                     bool prefer_parallel);
+
 bool NormalizeTerms(BooleanFilter& node, bool scored);
 
 void FuseConjunctions(Filter::ptr& root, const OptimizeContext& ctx);

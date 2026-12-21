@@ -160,10 +160,6 @@ class LevenshteinAutomatonFilter final
   TermPredicate::ptr CompileTermPredicate() const final;
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
-
-  bool CountsFromTerms(const SegmentView& segment) const final {
-    return SingleValued(segment, field_id(), dict());
-  }
 };
 
 Filter::ptr LowerLevenshtein(irs::field_id id, DictRef dict,

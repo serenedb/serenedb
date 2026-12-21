@@ -180,8 +180,6 @@ class BooleanFilter final : public FilterWithType<BooleanFilter> {
 
   TermIterator::ptr CompileTermIterator(const TermReader& reader) const final;
 
-  bool CountsFromTerms(const SegmentView& segment) const final;
-
   QueryBuilder::ptr PrepareSegment(const SegmentView& segment,
                                    const PrepareContext& ctx) const final;
 

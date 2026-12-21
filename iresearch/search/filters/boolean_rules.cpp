@@ -34,6 +34,7 @@
 #include <utility>
 #include <vector>
 
+#include "iresearch/formats/term_reader.hpp"
 #include "iresearch/search/detail/pattern_cache.hpp"
 #include "iresearch/search/detail/term_acceptor.hpp"
 #include "iresearch/search/detail/term_iterator.hpp"
@@ -1177,6 +1178,63 @@ bool AndAcceptorFusionRule::Apply(Filter::ptr& slot,
   }
   node.Add(Filter::ptr{std::move(fused_filter)}, Occur::Must);
   return true;
+}
+
+bool CountsFromTerms(const Filter& filter, const SegmentView& segment,
+                     bool prefer_parallel) {
+  const auto type = filter.type();
+  if (type == Type<ByTerm>::id() || IsEmptyFilter(filter)) {
+    return true;
+  }
+  if (IsAllDocs(filter)) {
+    return !prefer_parallel;
+  }
+  const auto disjoint = [&](field_id field, DictRef dict) {
+    const auto* reader = segment.Field(field, dict);
+    return !reader || reader->single_valued;
+  };
+  if (type == Type<BooleanFilter>::id()) {
+    const auto& node = irs::utils::downCast<BooleanFilter>(filter);
+    const auto counts = [&](const Clauses& clauses) {
+      if (!clauses.filters.empty()) {
+        return clauses.size() == 1 && CountsFromTerms(*clauses.filters.front(),
+                                                      segment, prefer_parallel);
+      }
+      const auto& terms = clauses.terms;
+      SDB_ASSERT(!terms.empty());
+      const auto& first = terms.front();
+      return terms.size() == 1 || (SameField(first, terms.back()) &&
+                                   disjoint(first.field, first.dict));
+    };
+    if (IsDisjunction(node)) {
+      const auto& should = node.Bucket(Occur::Should);
+      return (!prefer_parallel || should.size() == 1) && counts(should);
+    }
+    if (!IsConjunction(node)) {
+      return false;
+    }
+    const auto& must = node.Bucket(Occur::Must);
+    const auto& excluded = node.Bucket(Occur::MustNot);
+    if (excluded.empty()) {
+      return counts(must);
+    }
+    return !prefer_parallel && must.size() == 1 && !must.filters.empty() &&
+           IsAllDocs(*must.filters.front()) && counts(excluded);
+  }
+  if (type == Type<LevenshteinAutomatonFilter>::id()) {
+    const auto& options =
+      irs::utils::downCast<LevenshteinAutomatonFilter>(filter).options();
+    if (options.max_terms == 1 && !options.with_ties) {
+      return true;
+    }
+  }
+  if (prefer_parallel && type == Type<ByGranularRange>::id()) {
+    return false;
+  }
+  const auto leaf =
+    AnyFieldOf<ByPrefix, ByPrefixes, ByRange, ByGranularRange, AutomatonFilter,
+               LevenshteinAutomatonFilter>(filter);
+  return field_limits::valid(leaf.field) && disjoint(leaf.field, leaf.dict);
 }
 
 size_t AcceptorRank(const Filter& filter) noexcept {

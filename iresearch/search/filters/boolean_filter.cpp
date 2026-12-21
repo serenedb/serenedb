@@ -325,14 +325,6 @@ TermIterator::ptr BooleanFilter::CompileTermIterator(
                                                 std::move(predicate));
 }
 
-bool BooleanFilter::CountsFromTerms(const SegmentView& segment) const {
-  if (!_must_not.empty() || _must.size() + _should.size() != 1) {
-    return false;
-  }
-  const auto& filters = _must.empty() ? _should.filters : _must.filters;
-  return filters.empty() || filters.front()->CountsFromTerms(segment);
-}
-
 bool BooleanFilter::Valid() const noexcept {
   if (_must.empty() && _should.empty() && _must_not.empty()) {
     return false;

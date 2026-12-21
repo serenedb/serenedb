@@ -30,6 +30,7 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
+#include <iresearch/search/filters/boolean_rules.hpp>
 #include <iresearch/storage/table/row_group_reorderer.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <numeric>
@@ -490,6 +491,7 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     g.shape == ScanShape::Count && g.col_filters.empty() && where;
   const auto unique = UniqueBound(g, where.get());
   const bool single = unique && *unique <= STANDARD_VECTOR_SIZE;
+  const bool prefer_parallel = !single && g.segment_order.size() < threads;
   irs::ColFilterStateCache states;
   irs::ColFilterClassification cls;
   std::vector<duckdb::RowGroupOrderKey> keys;
@@ -509,10 +511,11 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
     rows += sub.LiveDocs();
     const auto& groups = segment.groups;
     const auto count = groups.Count();
-    const bool one_count = counts_where && !segment.skips &&
-                           sub.LiveDocs() == sub.Docs() &&
-                           where->CountsFromTerms(sub);
-    const bool split = g.splittable && count > 1 && !one_count;
+    const bool split =
+      g.splittable && count > 1 &&
+      !(counts_where && !segment.skips && !sub.HasDeletes() &&
+        !UsesColumnForms(g, sub) &&
+        irs::optimizer::CountsFromTerms(*where, sub, prefer_parallel));
     SDB_ASSERT(split || !segment.skips || !bind.partitions_to_scan);
     if (split && !ordered && !g.col_filters.empty() && threads > 1) {
       ClassifySegmentColFilters(sub, g, g.col_filters, states, cls);

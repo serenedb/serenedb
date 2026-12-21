@@ -100,9 +100,6 @@ narrow	dense	full_range	in_list	in_null	negated	range_term	two_ranges	keywords
 108	21546	27000	24	3018	3240	16200	21600	900
 
 
-# A pattern or a range on a keyword column, one value per row, counts from term
-# statistics: each segment stays one unit, so a matched term is counted once
-# per segment, not once per unit. NOT is counted from postings.
 query
 SELECT
   (SELECT count(*) FROM csv_t WHERE s LIKE 'k1%') AS prefix,
@@ -348,7 +345,7 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
           Granular Range {Field: v(numeric); Range: >=10, <=4000; Posting Lists: 132; Estimated Matches: 21,546; Postings: 8,454; Time: 0µs}
         Index Filter Execute: Total: 0µs; Rows: 17,955
           count::BooleanWindow {Plans: 1; Calls: 21; Plan: 0µs; Time: 0µs; Rows: 10,773}
-          count::Subtract {Plans: 1; Calls: 11; Plan: 0µs; Time: 0µs; Rows: 7,182}
+          count::Subtract {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 7,182}
 
 
 # A prepared count runs its physical plan again.
@@ -410,3 +407,66 @@ SELECT
 ----
 ranges	negated	repeated
 12	288	15
+
+
+statement ok
+CREATE TEXT SEARCH DICTIONARY csv_tokens AS split_text()
+
+
+statement ok
+CREATE TABLE csv_words (id INT PRIMARY KEY, body VARCHAR)
+  WITH (compaction_interval = 0, row_group_size = 2048)
+
+
+statement ok
+CREATE INDEX csv_words_idx ON csv_words USING inverted (id, body csv_tokens)
+
+
+statement ok
+INSERT INTO csv_words
+SELECT i, CASE i % 3 WHEN 0 THEN 'cat cats' WHEN 1 THEN 'cat' ELSE 'dog' END
+FROM range(6144) g(i)
+
+
+statement ok
+VACUUM (FLUSH_TABLE) csv_words
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM csv_words_idx
+WHERE body @@ ts_starts_with('cat')
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=1228, rows=4096, time=0.000000s) Index: csv_words_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Starts With {Field: body(string); Prefix: cat; Posting Lists: 2; Estimated Matches: 6,144; Postings: 6,144; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 4,096
+          count::BooleanBitset {Plans: 1; Calls: 7; Plan: 0µs; Time: 0µs; Rows: 4,096}
+
+
+statement ok
+SET sdb_levenshtein_max_terms = 1
+
+
+query
+EXPLAIN (ANALYZE, FORMAT compact) SELECT count(*) FROM csv_words_idx
+WHERE body @@ ts_levenshtein('cat', 1)
+----
+QUERY PLAN
+QUERY (time=0.0000s)
+RESULT_COLLECTOR (rows=0, time=0.000000s)
+  EXPLAIN_ANALYZE (rows=0, time=0.000000s)
+    UNGROUPED_AGGREGATE (est=1, rows=1, time=0.000000s) Aggregates: count_star()
+      TABLE_SCAN (est=1228, rows=4096, time=0.000000s) Index: csv_words_idx; Lookup: search; Output: row-count only
+        Index Filter Prepare: Total: 0µs; Snapshot: 0µs; Segments: 1 of 1
+          Levenshtein {Field: body(string); Target: cat; Max Terms: 1; Posting Lists: 1; Estimated Matches: 4,096; Postings: 4,096; Time: 0µs}
+        Index Filter Execute: Total: 0µs; Rows: 4,096
+          count::TermCount {Plans: 1; Calls: 3; Plan: 0µs; Time: 0µs; Rows: 4,096}
+
+
+statement ok
+RESET sdb_levenshtein_max_terms

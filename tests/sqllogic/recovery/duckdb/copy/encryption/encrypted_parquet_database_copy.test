@@ -1,0 +1,131 @@
+control substitution on
+
+# SereneDB databases have no DuckDB file versions or database encryption.
+# Use the two Parquet writer versions for the encrypted files between copies.
+foreach version v1 v2
+
+statement ok
+CREATE DATABASE source_${version};
+
+statement ok
+CREATE OR REPLACE TABLE source_${version}.tbl AS SELECT * FROM range(10) t(i);
+
+query
+SELECT sum(i) AS total FROM source_${version}.tbl;
+----
+total
+45
+
+endloop
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+PRAGMA add_parquet_key('copy_key', '0123456789112345');
+
+foreach version v1 v2
+
+statement ok
+CREATE DATABASE stage_${version};
+
+statement ok
+COPY FROM DATABASE source_${version} TO stage_${version};
+
+statement ok
+COPY stage_${version}.tbl TO '${__TEST_DIR__}/encrypted_${version}.parquet'
+    (PARQUET_VERSION '${version}', ENCRYPTION_CONFIG {footer_key: 'copy_key'});
+
+# The return copy must use the encrypted file even if the original table survives.
+statement ok
+DROP DATABASE stage_${version};
+
+endloop
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+statement ok
+PRAGMA add_parquet_key('copy_key', '0123456789112345');
+
+# Use a native layout option on one destination and the default on the other.
+statement ok
+CREATE DATABASE plain_v1;
+
+statement ok
+CREATE DATABASE plain_v2 WITH (BLOCK_SIZE = 16384);
+
+foreach version v1 v2
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted_${version}.parquet');
+----
+db error: ERROR: File '<slt:ignore>.parquet' is encrypted, but 'encryption_config' was not set
+
+
+statement ok
+CREATE DATABASE stage_${version};
+
+statement ok
+CREATE TABLE stage_${version}.tbl AS
+SELECT * FROM read_parquet('${__TEST_DIR__}/encrypted_${version}.parquet', encryption_config = {footer_key: 'copy_key'});
+
+query
+SELECT sum(i) AS total FROM stage_${version}.tbl;
+----
+total
+45
+
+statement ok
+COPY FROM DATABASE stage_${version} TO plain_${version};
+
+endloop
+
+# An encryption configuration must still be rejected for an unencrypted file.
+statement ok
+COPY plain_v2.tbl TO '${__TEST_DIR__}/plain.parquet';
+
+statement error
+SELECT * FROM read_parquet('${__TEST_DIR__}/plain.parquet', encryption_config = {footer_key: 'copy_key'});
+----
+db error: ERROR: File '<slt:ignore>/plain.parquet' is not encrypted, but 'encryption_config' was set
+
+
+statement ok
+SET sdb_faults = 'shutdown_on_packet';
+
+statement error connection closed
+SELECT 1;
+
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+query
+SELECT database_name, block_size FROM pragma_database_size()
+WHERE database_name IN ('plain_v1', 'plain_v2') ORDER BY 1;
+----
+database_name	block_size
+plain_v1	262144
+plain_v2	16384
+
+foreach version v1 v2
+
+query
+SELECT sum(i) AS total FROM plain_${version}.tbl;
+----
+total
+45
+
+endloop

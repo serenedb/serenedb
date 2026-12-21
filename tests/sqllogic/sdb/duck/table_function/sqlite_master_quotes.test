@@ -5,9 +5,11 @@ statement ok
 CREATE TABLE "a b c"("d e" INTEGER, f INTEGER);
 
 query
-SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+SELECT c.relkind, t.table_name, c.relname, c.relfilenode, t.sql
+FROM sdb_tables t JOIN pg_class c ON c.oid = t.table_oid
+WHERE t.database_name = current_database();
 ----
-a b c	CREATE TABLE public."a b c"("d e" INTEGER, f INTEGER);
+r	a b c	a b c	0	CREATE TABLE public."a b c"("d e" INTEGER, f INTEGER);
 
 statement ok
 DROP TABLE "a b c";
@@ -17,9 +19,11 @@ statement ok
 CREATE TABLE "inte""gers"(i INTEGER);
 
 query
-SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+SELECT c.relkind, t.table_name, c.relname, c.relfilenode, t.sql
+FROM sdb_tables t JOIN pg_class c ON c.oid = t.table_oid
+WHERE t.database_name = current_database();
 ----
-inte"gers	CREATE TABLE public."inte""gers"(i INTEGER);
+r	inte"gers	inte"gers	0	CREATE TABLE public."inte""gers"(i INTEGER);
 
 statement ok
 DROP TABLE "inte""gers"
@@ -29,9 +33,11 @@ statement ok
 CREATE TABLE integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"))
 
 query
-SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+SELECT c.relkind, t.table_name, c.relname, c.relfilenode, t.sql
+FROM sdb_tables t JOIN pg_class c ON c.oid = t.table_oid
+WHERE t.database_name = current_database();
 ----
-integers	CREATE TABLE public.integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"));
+r	integers	integers	0	CREATE TABLE public.integers("a b" INTEGER, "c d" INTEGER, PRIMARY KEY("a b", "c d"));
 
 statement ok
 DROP TABLE integers
@@ -41,6 +47,8 @@ statement ok
 CREATE TABLE "1a"(a1 INTEGER, a2 INTEGER);
 
 query
-SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
+SELECT c.relkind, t.table_name, c.relname, c.relfilenode, t.sql
+FROM sdb_tables t JOIN pg_class c ON c.oid = t.table_oid
+WHERE t.database_name = current_database();
 ----
-1a	CREATE TABLE public."1a"(a1 INTEGER, a2 INTEGER);
+r	1a	1a	0	CREATE TABLE public."1a"(a1 INTEGER, a2 INTEGER);

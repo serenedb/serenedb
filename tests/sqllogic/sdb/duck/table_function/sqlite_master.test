@@ -3,13 +3,16 @@ show-column-names false
 statement ok
 CREATE TABLE integers(i INTEGER);
 
-query
-SELECT table_name, sql FROM sdb_tables WHERE database_name = current_database();
-----
-integers	CREATE TABLE public.integers(i INTEGER);
-
 statement ok
-CREATE TEMP VIEW catalog_tables AS SELECT table_name AS name, sql FROM sdb_tables WHERE database_name = current_database();
+CREATE TEMP VIEW catalog_tables AS
+SELECT c.relkind, t.table_name AS name, c.relname, c.relfilenode, t.sql
+FROM sdb_tables t JOIN pg_class c ON c.oid = t.table_oid
+WHERE t.database_name = current_database();
+
+query
+SELECT * FROM catalog_tables;
+----
+r	integers	integers	0	CREATE TABLE public.integers(i INTEGER);
 
 query
 SELECT EXISTS(SELECT * FROM catalog_tables)
@@ -35,30 +38,34 @@ statement ok
 create table tconstraint1(i integer primary key default(3), j blob not null);
 
 query
-SELECT name, sql FROM catalog_tables WHERE name = 'tconstraint1';
+SELECT * FROM catalog_tables WHERE name = 'tconstraint1';
 ----
-tconstraint1	CREATE TABLE public.tconstraint1(i INTEGER DEFAULT(3) PRIMARY KEY, j BLOB NOT NULL);
+r	tconstraint1	tconstraint1	0	CREATE TABLE public.tconstraint1(i INTEGER DEFAULT(3) PRIMARY KEY, j BLOB NOT NULL);
 
 statement ok
 create table tconstraint2(i integer, j integer, k integer, l integer unique, primary key(i, j, k));
 
 query
-SELECT name, sql FROM catalog_tables WHERE name = 'tconstraint2';
+SELECT * FROM catalog_tables WHERE name = 'tconstraint2';
 ----
-tconstraint2	CREATE TABLE public.tconstraint2(i INTEGER, j INTEGER, k INTEGER, l INTEGER UNIQUE, PRIMARY KEY(i, j, k));
+r	tconstraint2	tconstraint2	0	CREATE TABLE public.tconstraint2(i INTEGER, j INTEGER, k INTEGER, l INTEGER UNIQUE, PRIMARY KEY(i, j, k));
 
 statement ok
 CREATE INDEX i_index ON integers(i);
 
 query
-SELECT index_name, table_name, sql FROM sdb_indexes WHERE database_name = current_database() AND index_name = 'i_index';
+SELECT c.relkind, i.index_name, i.table_name, c.relfilenode, i.sql
+FROM sdb_indexes i JOIN pg_class c ON c.oid = i.index_oid
+WHERE i.database_name = current_database() AND i.index_name = 'i_index';
 ----
-i_index	integers	CREATE INDEX i_index ON public.integers USING inverted (i);
+i	i_index	integers	0	CREATE INDEX i_index ON public.integers USING inverted (i);
 
 statement ok
 CREATE VIEW v1 AS SELECT 42
 
 query
-SELECT view_name FROM sdb_views WHERE database_name = current_database() AND view_name = 'v1';
+SELECT c.relkind, v.view_name, c.relname, c.relfilenode
+FROM sdb_views v JOIN pg_class c ON c.oid = v.view_oid
+WHERE v.database_name = current_database() AND v.view_name = 'v1';
 ----
-v1
+v	v1	v1	0

@@ -1,7 +1,4 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
 show-column-names false
-control comparemode duckdb
 
 # description: INET orders like PostgreSQL in every ordering path
 
@@ -114,8 +111,8 @@ SELECT CAST(NULL::STRUCT(ip_type UTINYINT, address HUGEINT, mask USMALLINT) AS I
 ----
 NULL
 
-query rowsort
-SELECT TRY_CAST(s AS INET) FROM (VALUES ({'ip_type': 1, 'address': 5, 'mask': 32}), ({'ip_type': 9, 'address': 5, 'mask': 32}), (NULL)) t(s)
+query
+SELECT TRY_CAST(s AS INET) FROM (VALUES ({'ip_type': 1, 'address': 5, 'mask': 32}), ({'ip_type': 9, 'address': 5, 'mask': 32}), (NULL)) t(s) ORDER BY 1 NULLS LAST
 ----
 0.0.0.5
 NULL
@@ -154,7 +151,7 @@ SELECT arg_max(id, [ip]) FROM ips WHERE family(ip) = 4
 query
 SELECT max([ip], 2) FROM ips WHERE family(ip) = 4
 ----
-{"{10.0.0.1}","{10.0.0.0/16}"}
+{{10.0.0.1},{10.0.0.0/16}}
 
 query
 SELECT {'a': '10.0.0.0/16'::INET} > ANY (SELECT {'a': ip} FROM ips WHERE family(ip) = 4)

@@ -1,7 +1,4 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
 show-column-names false
-control comparemode duckdb
 
 # description: INET and CIDR become JSON strings of their text, and JSON and VARIANT strings convert back
 
@@ -23,7 +20,7 @@ SELECT to_json(list(ip ORDER BY ip)) FROM (VALUES ('2001:db8::1/64'::INET), ('10
 query
 SELECT json_group_array(ip) FROM (VALUES ('2001:db8::/64'::CIDR)) t(ip)
 ----
-{"\\"2001:db8::/64\\""}
+["2001:db8::/64"]
 
 query
 SELECT bool_and(to_json(ip)::INET = ip AND to_json(network(ip))::CIDR = network(ip)) FROM (VALUES ('10.0.0.1'::INET), ('10.1.2.3/24'), ('::1'), ('2001:db8::1/64'), ('ffff::1'), ('0.0.0.0/0')) t(ip)

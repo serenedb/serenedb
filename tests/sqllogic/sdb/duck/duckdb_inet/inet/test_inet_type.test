@@ -1,14 +1,11 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
 show-column-names false
-control comparemode duckdb
 
 # description: Test inet type
 
 query
 SELECT '127.0.0.1'::INET::VARCHAR
 ----
-127.0.0.1
+127.0.0.1/32
 
 query
 SELECT '127.0.0.1/17'::INET::VARCHAR
@@ -74,8 +71,8 @@ CREATE TABLE inet(ip VARCHAR);
 statement ok
 INSERT INTO inet VALUES ('127.0.0.1'), ('999.999.999.999/24'), ('127.0.0.1/33333333333333333333'), ('255.255.255.255/31')
 
-query rowsort
-SELECT TRY_CAST(ip AS INET) FROM inet;
+query
+SELECT TRY_CAST(ip AS INET) FROM inet ORDER BY 1 NULLS LAST;
 ----
 127.0.0.1
 255.255.255.255/31

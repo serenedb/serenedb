@@ -1,5 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
-
 # description: Test IPv6 inet type
 
 # host
@@ -129,23 +127,17 @@ SELECT INET '::ffff:127.0.0.31' + 32;
 ::ffff:127.0.0.63
 
 # underflow
-statement error
+statement error (22003)
 SELECT INET '::' - 32;
-----
-db error: ERROR: result is out of range
-
 
 # overflow
-statement error
+statement error (22003)
 SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
-----
-db error: ERROR: result is out of range
 
-
-query rowsort
-SELECT * FROM (VALUES (netmask('2001:db8:3c4d::/48')), (broadcast('2001:db8:3c4d::/48')), (network('2001:db8:3c4d::/32')));
+query
+SELECT * FROM (VALUES (netmask('2001:db8:3c4d::/48')), (broadcast('2001:db8:3c4d::/48')), (network('2001:db8:3c4d::/32'))) t(ip) ORDER BY ip;
 ----
-column1
-2001:db8:3c4d:ffff:ffff:ffff:ffff:ffff/48
+ip
 2001:db8::/32
+2001:db8:3c4d:ffff:ffff:ffff:ffff:ffff/48
 ffff:ffff:ffff::

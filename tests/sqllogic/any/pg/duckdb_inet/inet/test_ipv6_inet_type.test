@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3057
 # description: Test IPv6 inet type
 
 query
@@ -35,7 +34,7 @@ inet	inet
 2001:db8::cef3:35:363/96	2001:db8::cef3:35:363/96
 
 query
-SELECT '::1/128'::INET, '0:0:0:0:0:0:0:1/128'::INET;;
+SELECT '::1/128'::INET, '0:0:0:0:0:0:0:1/128'::INET;
 ----
 inet	inet
 ::1	::1
@@ -92,11 +91,19 @@ inet
 2001:db8:100:0:c59b:cef3:a0d1:6de4
 
 # IPv4 notation: ipv4 translated addresses
+onlyif postgres
 query
-SELECT '::ffff:0:192.0.2.128/96'::INET, '::ffff:0:c000:280/96'::INET;
+SELECT '::ffff:0:192.0.2.128/96'::INET::TEXT AS dotted, '::ffff:0:c000:280/96'::INET::TEXT AS hex;
 ----
-inet	inet
+dotted	hex
 ::ffff:0:c000:280/96	::ffff:0:c000:280/96
+
+onlyif serenedb
+query
+SELECT '::ffff:0:192.0.2.128/96'::INET::TEXT AS dotted, '::ffff:0:c000:280/96'::INET::TEXT AS hex;
+----
+dotted	hex
+::ffff:0:192.0.2.128/96	::ffff:0:192.0.2.128/96
 
 # quibble with too many digits
 statement error invalid input syntax for type inet

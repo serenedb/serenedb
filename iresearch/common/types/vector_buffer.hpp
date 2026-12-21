@@ -95,6 +95,14 @@ private:
 	T data;
 };
 
+class ArenaDataHolder final : public AuxiliaryDataHolder {
+public:
+	explicit ArenaDataHolder(Allocator &allocator) : arena(allocator) {
+	}
+
+	ArenaAllocator arena;
+};
+
 //! The VectorBuffer is a class used by the vector to hold its data
 class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
 public:

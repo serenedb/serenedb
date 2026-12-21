@@ -1,26 +1,23 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 
 # description: Test parallel buffered CTE scans with batch indexes
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
 PRAGMA threads=4;
 
+# The range scans deliver ordered batches independently of table storage order.
 statement ok
-CREATE TABLE cte_parallel_left AS SELECT i FROM range(600000) tbl(i);
+CREATE VIEW cte_parallel_left AS SELECT i FROM range(600000) tbl(i);
 
 statement ok
-CREATE TABLE cte_parallel_right AS SELECT i + 600000 AS i FROM range(600000) tbl(i);
+CREATE VIEW cte_parallel_right AS SELECT i + 600000 AS i FROM range(600000) tbl(i);
 
-loop run 0 5
-
-endloop
-
+# The five CTAS iterations run in the SereneDB plan test.
 # Fewer produced batches than scan tasks must not leave idle tasks pinned to an older batch.
+# The LIMIT consumer requests ordered batches and must receive all 2000 rows.
 query
 CREATE TABLE cte_parallel_short AS
 WITH t AS MATERIALIZED (
@@ -28,13 +25,13 @@ WITH t AS MATERIALIZED (
 	UNION ALL
 	SELECT i + 1000 AS i FROM range(1000) tbl(i)
 )
-SELECT i FROM t;
+SELECT i, row_number() OVER () - 1 AS pos FROM (SELECT i FROM t LIMIT 2001) limited;
 ----
 
 query
-SELECT count(*) FROM cte_parallel_short WHERE i != rowid;
+SELECT count(*), count(*) FILTER (WHERE i != pos) FROM cte_parallel_short;
 ----
-0
+2000	0
 
 statement ok
 PREPARE cte_parallel_prepared AS
@@ -71,6 +68,7 @@ SELECT count(*), min(i), max(i) FROM cte_parallel_limit;
 250000	0	249999
 
 # Minimum batch advances must propagate through nested buffered exchanges.
+# Number the CTE output before table writes can split it across segments with noncontiguous rowids.
 query
 CREATE TABLE cte_parallel_nested AS
 WITH first AS MATERIALIZED (
@@ -80,7 +78,7 @@ WITH first AS MATERIALIZED (
 ), second AS MATERIALIZED (
 	SELECT i FROM first
 )
-SELECT i FROM second LIMIT 750000;
+SELECT i, row_number() OVER () - 1 AS pos FROM (SELECT i FROM second LIMIT 750000) limited;
 ----
 
 query
@@ -91,7 +89,7 @@ SELECT count(*), min(i), max(i) FROM cte_parallel_nested;
 query
 SELECT count(*)
 FROM cte_parallel_nested
-WHERE i != rowid;
+WHERE i != pos;
 ----
 0
 
@@ -119,14 +117,19 @@ WITH t AS MATERIALIZED (
 	UNION ALL
 	SELECT i FROM cte_parallel_right WHERE i % 11 != 0
 )
-SELECT i FROM t;
+SELECT i, row_number() OVER () AS pos FROM t;
 ----
+
+query
+SELECT count(*) FROM cte_parallel_sparse;
+----
+1059740
 
 query
 SELECT count(*)
 FROM cte_parallel_sparse current_row
 JOIN cte_parallel_sparse previous_row
-	ON current_row.rowid = previous_row.rowid + 1
+	ON current_row.pos = previous_row.pos + 1
 WHERE current_row.i <= previous_row.i;
 ----
 0

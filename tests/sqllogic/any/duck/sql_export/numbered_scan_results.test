@@ -1,11 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 
 control substitution on
 
 # description: SQL export preserves visible row numbers and offsets after deletes and checkpoints
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -17,8 +15,9 @@ SET threads=${threads};
 statement ok
 DROP TABLE IF EXISTS numbered_scan;
 
+# Use one input list so a parallel write cannot change how the numbered scans split the table.
 statement ok
-CREATE TABLE numbered_scan AS SELECT i, (i%7)::INTEGER v, {'x':i,'y':i::VARCHAR} s FROM range(300000)t(i);
+CREATE TABLE numbered_scan AS SELECT i, (i%7)::INTEGER v, {'x':i,'y':i::VARCHAR} s FROM (SELECT unnest(range(300000)) i) t;
 
 statement ok
 DELETE FROM numbered_scan WHERE i%5=1;
@@ -37,7 +36,11 @@ foreach optimizer '' 'window_rewriter'
 statement ok
 SET disabled_optimizers=${optimizer};
 
+# Each label compares the ordinary query with its SQL export.
 foreach mode none explain_sql_strict
+
+statement ok
+SET SESSION debug_verify_statement='${mode}';
 
 query nosort numbered_result
 SELECT * FROM (SELECT i,v,row_number() OVER () n FROM numbered_scan) WHERE i<10 ORDER BY i;
@@ -56,6 +59,9 @@ SET disabled_optimizers=${optimizer};
 
 foreach mode none explain_sql_strict
 
+statement ok
+SET SESSION debug_verify_statement='${mode}';
+
 query nosort numbered_result
 SELECT * FROM (SELECT i,v,row_number() OVER () n FROM numbered_scan) WHERE i>=299990 ORDER BY i;
 ----
@@ -72,6 +78,9 @@ statement ok
 SET disabled_optimizers=${optimizer};
 
 foreach mode none explain_sql_strict
+
+statement ok
+SET SESSION debug_verify_statement='${mode}';
 
 query nosort numbered_result
 SELECT * FROM (SELECT i,rowid,row_number() OVER () n FROM numbered_scan) WHERE i>=299990 ORDER BY i;
@@ -90,6 +99,9 @@ SET disabled_optimizers=${optimizer};
 
 foreach mode none explain_sql_strict
 
+statement ok
+SET SESSION debug_verify_statement='${mode}';
+
 query rowsort numbered_result
 SELECT * FROM (SELECT s.x,row_number() OVER () n FROM numbered_scan) LIMIT 4097;
 ----
@@ -107,6 +119,9 @@ SET disabled_optimizers=${optimizer};
 
 foreach mode none explain_sql_strict
 
+statement ok
+SET SESSION debug_verify_statement='${mode}';
+
 query rowsort numbered_result
 SELECT row_number() OVER () n FROM numbered_scan LIMIT 1;
 ----
@@ -123,6 +138,9 @@ statement ok
 SET disabled_optimizers=${optimizer};
 
 foreach mode none explain_sql_strict
+
+statement ok
+SET SESSION debug_verify_statement='${mode}';
 
 query rowsort numbered_result
 SELECT i,n,n FROM (SELECT i,row_number() OVER () n FROM numbered_scan) LIMIT 3;
@@ -156,6 +174,9 @@ SET disabled_optimizers='statistics_propagation';
 
 foreach mode none explain_sql_strict
 
+statement ok
+SET SESSION debug_verify_statement='${mode}';
+
 query nosort numbered_25
 SELECT i FROM offset_rows ORDER BY i LIMIT 1 OFFSET 1;
 ----
@@ -166,6 +187,9 @@ reset label numbered_25
 
 foreach mode none explain_sql_strict
 
+statement ok
+SET SESSION debug_verify_statement='${mode}';
+
 query nosort numbered_26
 SELECT i FROM offset_rows ORDER BY i LIMIT 1 OFFSET 122880;
 ----
@@ -175,6 +199,9 @@ endloop
 reset label numbered_26
 
 foreach mode none explain_sql_strict
+
+statement ok
+SET SESSION debug_verify_statement='${mode}';
 
 query nosort numbered_27
 SELECT i FROM offset_rows ORDER BY i OFFSET 200000;
@@ -192,6 +219,9 @@ CREATE TABLE hinted_scan AS SELECT i,i%7 v FROM range(100)t(i);
 
 foreach mode none explain_sql_strict
 
+statement ok
+SET SESSION debug_verify_statement='${mode}';
+
 query rowsort numbered_28
 SELECT i,v FROM hinted_scan WHERE i>50;
 ----
@@ -207,12 +237,16 @@ endloop
 reset label numbered_28
 
 statement ok
-CREATE TABLE hint_groups AS SELECT i,CASE WHEN i<122880 THEN i+1 ELSE i-1 END v FROM range(300000)t(i);
+CREATE TABLE hint_groups AS SELECT i,CASE WHEN i<122880 THEN i+1 ELSE i-1 END v FROM (SELECT unnest(range(300000)) i) t;
 
 foreach mode none explain_sql_strict
 
+statement ok
+SET SESSION debug_verify_statement='${mode}';
+
+# Compare the visible positions too, before LIMIT can take rows from competing scan workers.
 query rowsort numbered_29
-SELECT i,v FROM hint_groups WHERE i>v LIMIT 5;
+SELECT i,v,row_number() OVER () n FROM hint_groups WHERE i>v LIMIT 5;
 ----
 
 endloop

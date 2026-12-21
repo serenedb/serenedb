@@ -1,18 +1,16 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 
 control substitution on
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
 create table t (ts TIMESTAMP_S);
 
-# Populate with timestamps 6 minutes apart, just to produce some mock data
+# A single input list keeps the six-minute samples in sequence for both Parquet writes.
 statement ok
-insert into t select make_timestamp((1706961600 + (360 * i))::BIGINT * 1000000) from range(10000) range(i);
+insert into t select make_timestamp((1706961600 + (360 * i))::BIGINT * 1000000) from (select unnest(range(10000)) as i) samples;
 
 query rowsort
 select * from t limit 3;

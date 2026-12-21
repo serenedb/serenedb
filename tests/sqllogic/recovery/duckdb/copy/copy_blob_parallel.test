@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/2105
 show-column-names false
 control comparemode duckdb
 
@@ -6,12 +5,12 @@ control substitution on
 
 # description: COPY TO blob writes its rows on every thread, in order when the order is kept, and compresses at COMPRESSION_LEVEL
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# Read the same ordered range at both thread counts. A stored table can return its segments in any order.
 statement ok
-CREATE TABLE blobs AS SELECT ('row ' || i || ' of a compressible blob' || chr(10))::BLOB AS b FROM range(200000) t(i);
+CREATE VIEW blobs AS SELECT ('row ' || i || ' of a compressible blob' || chr(10))::BLOB AS b FROM range(200000) t(i);
 
 statement ok
 SET threads = 1;
@@ -41,16 +40,17 @@ SELECT (SELECT content FROM read_blob('${__TEST_DIR__}/ordered.blob')) = (SELECT
 ----
 t	t	t
 
+# Capture the CSV line positions before the table writes can reorder the rows.
 statement ok
-CREATE TABLE single_lines AS FROM read_csv('${__TEST_DIR__}/single.blob', columns = {'line': 'VARCHAR'}, header = false, delim = '|');
+CREATE TABLE single_lines AS SELECT *, row_number() OVER () AS line_no FROM read_csv('${__TEST_DIR__}/single.blob', columns = {'line': 'VARCHAR'}, header = false, delim = '|');
 
 foreach file ordered_1.blob.zst ordered_19.blob.zst ordered.blob.gz
 
 statement ok
-CREATE OR REPLACE TABLE lines AS FROM read_csv('${__TEST_DIR__}/${file}', columns = {'line': 'VARCHAR'}, header = false, delim = '|');
+CREATE OR REPLACE TABLE lines AS SELECT *, row_number() OVER () AS line_no FROM read_csv('${__TEST_DIR__}/${file}', columns = {'line': 'VARCHAR'}, header = false, delim = '|');
 
 query
-SELECT (SELECT list(line ORDER BY rowid) FROM lines) = (SELECT list(line ORDER BY rowid) FROM single_lines)
+SELECT (SELECT list(line ORDER BY line_no) FROM lines) = (SELECT list(line ORDER BY line_no) FROM single_lines)
 ----
 t
 

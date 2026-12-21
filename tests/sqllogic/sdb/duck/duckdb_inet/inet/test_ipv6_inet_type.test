@@ -1,6 +1,7 @@
 # description: Test IPv6 inet type
 
 # IPv4 notation: deprecated (but supported) IPv4 compatible IPv6 Address
+# The client can render binary INET in hex. The text cast checks SereneDB's dotted spelling.
 query
 SELECT '::192.0.2.128/96'::INET, '::c000:280/96'::INET;
 ----

@@ -111,6 +111,7 @@ SELECT CAST(NULL::STRUCT(ip_type UTINYINT, address HUGEINT, mask USMALLINT) AS I
 ----
 NULL
 
+# Sort valid addresses before the NULLs from invalid and missing inputs.
 query
 SELECT TRY_CAST(s AS INET) FROM (VALUES ({'ip_type': 1, 'address': 5, 'mask': 32}), ({'ip_type': 9, 'address': 5, 'mask': 32}), (NULL)) t(s) ORDER BY 1 NULLS LAST
 ----
@@ -148,6 +149,7 @@ SELECT arg_max(id, [ip]) FROM ips WHERE family(ip) = 4
 ----
 1
 
+# Taking two maxima of one-element arrays gives a two-dimensional array on the wire.
 query
 SELECT max([ip], 2) FROM ips WHERE family(ip) = 4
 ----

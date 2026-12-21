@@ -91,6 +91,7 @@ inet
 2001:db8:100:0:c59b:cef3:a0d1:6de4
 
 # IPv4 notation: ipv4 translated addresses
+# The client can render binary INET in hex. Casting to text pins each server's spelling.
 query
 SELECT '::ffff:0:192.0.2.128/96'::INET, '::ffff:0:c000:280/96'::INET;
 ----

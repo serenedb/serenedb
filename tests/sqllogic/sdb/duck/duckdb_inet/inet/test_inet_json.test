@@ -17,6 +17,7 @@ SELECT to_json(list(ip ORDER BY ip)) FROM (VALUES ('2001:db8::1/64'::INET), ('10
 ----
 ["10.0.0.1","2001:db8::1/64",null]
 
+# json_group_array returns a JSON array with a single CIDR string.
 query
 SELECT json_group_array(ip) FROM (VALUES ('2001:db8::/64'::CIDR)) t(ip)
 ----

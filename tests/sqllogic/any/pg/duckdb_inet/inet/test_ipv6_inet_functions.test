@@ -126,6 +126,7 @@ SELECT INET '::ffff:127.0.0.31' + 32;
 ?column?
 ::ffff:127.0.0.63
 
+# Both servers report SQLSTATE 22003. SereneDB also identifies the arithmetic that failed.
 # underflow
 statement error (22003)
 SELECT INET '::' - 32;
@@ -162,6 +163,7 @@ SELECT INET 'ffff:ffff:ffff:ffff:ffff:ffff:ffff:ffff' - -32;
 db error: ERROR: Overflow in UHUGEINT addition: 340282366920938463463374607431768211455 + 32
 
 
+# A shared column name lets both servers order the addresses by network prefix and host bits.
 query
 SELECT * FROM (VALUES (netmask('2001:db8:3c4d::/48')), (broadcast('2001:db8:3c4d::/48')), (network('2001:db8:3c4d::/32'))) t(ip) ORDER BY ip;
 ----

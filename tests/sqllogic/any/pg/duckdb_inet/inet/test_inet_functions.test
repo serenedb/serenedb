@@ -127,6 +127,7 @@ SELECT INET '127.0.0.31' - -32;
 ?column?
 127.0.0.63
 
+# Both servers report SQLSTATE 22003. SereneDB also identifies the arithmetic that failed.
 statement error (22003)
 SELECT INET '0.0.0.0' - 32;
 
@@ -173,6 +174,7 @@ SELECT INET '255.255.255.255' + 1;
 db error: ERROR: Cannot add to IPv4 Address: result out of range
 
 
+# A shared column name lets both servers order the addresses by network prefix and host bits.
 query
 SELECT * FROM (VALUES (netmask('10.10.10.1/12')), (broadcast('10.10.10.2/8')), (network('10.10.10.3'))) t(ip) ORDER BY ip;
 ----

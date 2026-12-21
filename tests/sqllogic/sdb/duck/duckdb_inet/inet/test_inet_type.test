@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Test inet type
 
+# An explicit text cast includes the full /32 mask even when native INET output omits it.
 query
 SELECT '127.0.0.1'::INET::VARCHAR
 ----
@@ -71,6 +72,7 @@ CREATE TABLE inet(ip VARCHAR);
 statement ok
 INSERT INTO inet VALUES ('127.0.0.1'), ('999.999.999.999/24'), ('127.0.0.1/33333333333333333333'), ('255.255.255.255/31')
 
+# Order the converted addresses so the two failed casts appear last.
 query
 SELECT TRY_CAST(ip AS INET) FROM inet ORDER BY 1 NULLS LAST;
 ----

@@ -11,8 +11,8 @@ g	ab_c	a_bc	empty_first
 3	NULL	NULL	30
 
 query
-SELECT * FROM (VALUES (1, 'a\', '_b', 10), (2, 'a\_', 'b', 20)) t(g, k1, k2, v)
-PIVOT (sum(v) FOR (k1, k2) IN (('a\', '_b') AS slash_first, ('a\_', 'b') AS slash_second)) ORDER BY g;
+SELECT * FROM (VALUES (1, 'p\', 'q_vs', 10), (2, 'p_vq\', 's', 20)) t(g, k1, k2, v)
+PIVOT (sum(v) FOR (k1, k2) IN (('p\', 'q_vs') AS slash_first, ('p_vq\', 's') AS slash_second)) ORDER BY g;
 ----
 g	slash_first	slash_second
 1	10	NULL

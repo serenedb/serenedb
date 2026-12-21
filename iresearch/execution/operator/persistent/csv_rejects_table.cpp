@@ -39,6 +39,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 	auto upper_scan = absl::AsciiStrToUpper(rejects_scan);
 	const auto key = absl::StrCat(upper_scan.size(), "_", upper_scan, "_", absl::AsciiStrToUpper(rejects_error));
 	auto &cache = GlobalObjectCache::Get();
+	const GlobalObjectCache::Handle instance {*context.db};
 	auto &catalog = Catalog::GetCatalog(context, Identifier::TempCatalog());
 	auto rejects_scan_exist =
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_scan),
@@ -47,7 +48,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 	    catalog.GetEntry<TableCatalogEntry>(context, *catalog.GetDefaultSchema(), Identifier(rejects_error),
 	                                        OnEntryNotFound::RETURN_NULL) != nullptr;
 	if (rejects_scan_exist || rejects_error_exist) {
-		if (auto existing = cache.Get<CSVRejectsTable>(context, key)) {
+		if (auto existing = cache.Get<CSVRejectsTable>(instance, key)) {
 			return existing;
 		}
 		throw BinderException(absl::StrCat(
@@ -60,7 +61,7 @@ std::shared_ptr<CSVRejectsTable> CSVRejectsTable::GetOrCreate(ClientContext &con
 		    "Either drop the used name(s), or give other name options in the CSV Reader function.\n"));
 	}
 
-	return cache.GetOrCreate<CSVRejectsTable>(context, key, rejects_scan, rejects_error);
+	return cache.GetOrCreate<CSVRejectsTable>(instance, key, rejects_scan, rejects_error);
 }
 
 idx_t CSVRejectsTable::GetFileIndexBase(idx_t query_id, const void *scan_key, idx_t file_count) {

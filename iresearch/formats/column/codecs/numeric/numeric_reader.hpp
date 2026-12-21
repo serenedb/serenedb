@@ -318,7 +318,7 @@ class FrameReader {
         held = std::move(hit);
         return held->Bytes().data();
       }
-      if (cache.CanAdmit(m.frame.raw_len, _scan)) {
+      if (cache.CanAdmit(_slot.cache, m.frame.raw_len, _scan)) {
         admitted.resize(m.frame.raw_len);
         dst = admitted.data();
       }

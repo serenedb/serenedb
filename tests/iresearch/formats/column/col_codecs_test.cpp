@@ -1700,8 +1700,8 @@ TEST_F(ColCodecsTest, PointReadsUseTheCachedDictionary) {
   auto& cache = duckdb::GlobalObjectCache::Get();
   const auto keys = CacheKeys(r, *col);
   for (size_t b = 0; b < keys.size(); ++b) {
-    const auto cached =
-      cache.Get<irs::codecs::DecodedDictionary>(Db(), keys[b]);
+    const auto cached = cache.Get<irs::codecs::DecodedDictionary>(
+      duckdb::GlobalObjectCache::Handle{Db()}, keys[b]);
     ASSERT_NE(cached, nullptr) << "block " << b;
     auto& data = cached->Dictionary()->data;
     auto* values = duckdb::FlatVector::GetDataMutable<duckdb::string_t>(data);
@@ -2398,7 +2398,8 @@ TEST_F(ColCodecsTest, CachedDictionaryKeepsNoScanContext) {
   ASSERT_NE(col, nullptr);
   const auto keys = CacheKeys(r, *col);
   for (const auto& key : keys) {
-    cache.Delete<irs::codecs::DecodedDictionary>(Db(), key);
+    cache.Delete<irs::codecs::DecodedDictionary>(
+      duckdb::GlobalObjectCache::Handle{Db()}, key);
   }
   const auto certified = [](const duckdb::Vector& out) {
     const auto& payload =
@@ -2427,7 +2428,9 @@ TEST_F(ColCodecsTest, CachedDictionaryKeepsNoScanContext) {
   EXPECT_TRUE(scan_all().expired());
   EXPECT_TRUE(scan_all().expired());
   for (const auto& key : keys) {
-    EXPECT_NE(cache.Get<irs::codecs::DecodedDictionary>(Db(), key), nullptr)
+    EXPECT_NE(cache.Get<irs::codecs::DecodedDictionary>(
+                duckdb::GlobalObjectCache::Handle{Db()}, key),
+              nullptr)
       << key;
   }
   EXPECT_TRUE(scan_all().expired());
@@ -2462,7 +2465,8 @@ TEST_F(ColCodecsTest, FetchedStringsOutliveTheReader) {
     }
     auto& cache = duckdb::GlobalObjectCache::Get();
     for (const auto& key : CacheKeys(r, *col)) {
-      cache.Delete<irs::codecs::DecodedDictionary>(Db(), key);
+      cache.Delete<irs::codecs::DecodedDictionary>(
+        duckdb::GlobalObjectCache::Handle{Db()}, key);
     }
   }
   for (size_t i = 0; i < rows.size(); i += STANDARD_VECTOR_SIZE) {
@@ -2484,7 +2488,8 @@ TEST_F(ColCodecsTest, DecodedDictionaryIsCachedAcrossScans) {
               duckdb::DBConfig::GetConfig(Db()).options.maximum_memory));
   std::vector<std::string> keys;
   const auto cached = [&](const std::string& key) {
-    return cache.Get<irs::codecs::DecodedDictionary>(Db(), key) != nullptr;
+    return cache.Get<irs::codecs::DecodedDictionary>(
+             duckdb::GlobalObjectCache::Handle{Db()}, key) != nullptr;
   };
   const auto scan_all = [&](irs::SegmentReader& r,
                             const irs::ColumnReader& col) {
@@ -2524,7 +2529,8 @@ TEST_F(ColCodecsTest, DecodedDictionaryIsCachedAcrossScans) {
       duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
       col->Scan(state, out, STANDARD_VECTOR_SIZE);
       for (const auto& key : keys) {
-        cache.Delete<irs::codecs::DecodedDictionary>(Db(), key);
+        cache.Delete<irs::codecs::DecodedDictionary>(
+          duckdb::GlobalObjectCache::Handle{Db()}, key);
       }
       irs::SegmentReader other = irs::tests::OpenColReader(dir, kSeg);
       scan_all(other, *other.Column(kField));
@@ -2627,6 +2633,55 @@ TEST_F(ColCodecsTest, MergeReadsCacheInTheMergesOwnCache) {
   EXPECT_EQ(before, global.GetCurrentMemory());
 }
 
+TEST_F(ColCodecsTest, MergeCachesAfterQueriesFilledTheCache) {
+  struct Filler final : duckdb::ObjectCacheEntry {
+    explicit Filler(duckdb::idx_t bytes) : bytes{bytes} {}
+    duckdb::idx_t GetEstimatedCacheMemory() const final { return bytes; }
+    duckdb::idx_t bytes;
+  };
+  const auto& value = kLowCardinalityWithNulls;
+  constexpr uint64_t kRows = 20000;
+  tests::IndexDir dir{Db(), TestEnv::MemoryRoot()};
+  Write(dir, COMPRESSION_DICT_LZ4, {}, kRows, 8192, value);
+  auto& global = duckdb::GlobalObjectCache::Get();
+  const absl::Cleanup restore = [&global, limit = global.ExplicitMaxMemory()] {
+    global.SetMaxMemory(limit);
+  };
+  global.SetMaxMemory(duckdb::idx_t{64} << 20);
+  const duckdb::GlobalObjectCache::Handle queries{Db()};
+  ASSERT_LT(global.GetCurrentMemory(), global.GetMaxMemory());
+  global.Put(queries, "filler",
+             std::make_shared<Filler>(global.GetMaxMemory() -
+                                      global.GetCurrentMemory()));
+  ASSERT_TRUE(global.Get<Filler>(queries, "filler"));
+  irs::SegmentReader r = irs::tests::OpenColReader(dir, kSeg);
+  const auto* col = r.Column(kField);
+  ASSERT_NE(col, nullptr);
+  const auto keys = CacheKeys(r, *col);
+  ASSERT_GT(keys.size(), 1u);
+  const duckdb::GlobalObjectCache::Scope merge;
+  for (int i = 0; i != 2; ++i) {
+    auto state = col->InitScan(irs::MergeReadContext(r, &merge));
+    for (uint64_t pos = 0; pos < kRows;) {
+      const auto take = std::min<uint64_t>(kRows - pos, STANDARD_VECTOR_SIZE);
+      duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
+      col->Scan(state, out, take);
+      out.Flatten();
+      for (duckdb::idx_t k = 0; k < take; ++k) {
+        ExpectRow(out, k, pos + k, value);
+      }
+      pos += take;
+    }
+  }
+  for (const auto& key : keys) {
+    EXPECT_TRUE(global.Get<irs::codecs::DecodedDictionary>(
+      duckdb::GlobalObjectCache::Handle{merge}, key))
+      << key;
+  }
+  EXPECT_FALSE(global.Get<Filler>(queries, "filler"));
+  EXPECT_LE(global.GetCurrentMemory(), global.GetMaxMemory());
+}
+
 TEST_F(ColCodecsTest, ScanAdoptsTheDictionaryCachedAfterItOpenedTheBlock) {
   const auto& value = kLowCardinalityWithNulls;
   constexpr uint64_t kRows = 20000;
@@ -2657,13 +2712,16 @@ TEST_F(ColCodecsTest, ScanAdoptsTheDictionaryCachedAfterItOpenedTheBlock) {
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     scan(late, 0, 1, out);
   }
-  ASSERT_EQ(cache.Get<irs::codecs::DecodedDictionary>(Db(), key), nullptr);
+  ASSERT_EQ(cache.Get<irs::codecs::DecodedDictionary>(
+              duckdb::GlobalObjectCache::Handle{Db()}, key),
+            nullptr);
   {
     auto second = col->InitScan(r.Ctx());
     duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
     scan(second, 0, STANDARD_VECTOR_SIZE, out);
   }
-  const auto cached = cache.Get<irs::codecs::DecodedDictionary>(Db(), key);
+  const auto cached = cache.Get<irs::codecs::DecodedDictionary>(
+    duckdb::GlobalObjectCache::Handle{Db()}, key);
   ASSERT_NE(cached, nullptr);
   duckdb::Vector out{duckdb::LogicalType::VARCHAR, STANDARD_VECTOR_SIZE};
   scan(late, 1, STANDARD_VECTOR_SIZE, out);
@@ -2686,7 +2744,8 @@ TEST_F(ColCodecsTest, DictionaryCompletedByPartialScansIsCached) {
   ASSERT_GT(col->DataBlocks().size(), 1u);
   const auto keys = CacheKeys(r, *col);
   const auto cached = [&](const std::string& key) {
-    return cache.Get<irs::codecs::DecodedDictionary>(Db(), key) != nullptr;
+    return cache.Get<irs::codecs::DecodedDictionary>(
+             duckdb::GlobalObjectCache::Handle{Db()}, key) != nullptr;
   };
   const auto scan_partial = [&] {
     auto state = col->InitScan(r.Ctx());
@@ -3596,7 +3655,8 @@ TEST_F(ColCodecsTest,
       SCOPED_TRACE(absl::StrCat(kind.name, ", ", pass.room ? "room" : "no room",
                                 ", every ", pass.stride, " rows"));
       for (const auto& cached : CacheKeys(r, *col)) {
-        cache.Delete<irs::codecs::DecodedDictionary>(Db(), cached);
+        cache.Delete<irs::codecs::DecodedDictionary>(
+          duckdb::GlobalObjectCache::Handle{Db()}, cached);
       }
       cache.SetMaxMemory(pass.room ? room : cache.GetCurrentMemory());
       auto filter_state =
@@ -4118,7 +4178,8 @@ TEST_F(ColCodecsTest, CachedDictionariesUnderConcurrentReadersAndEviction) {
   std::thread evictor{[&] {
     while (!stop.load()) {
       for (const auto& key : keys) {
-        cache.Delete<irs::codecs::DecodedDictionary>(Db(), key);
+        cache.Delete<irs::codecs::DecodedDictionary>(
+          duckdb::GlobalObjectCache::Handle{Db()}, key);
       }
       std::this_thread::yield();
     }
@@ -6651,7 +6712,8 @@ TEST_F(ColCodecsTest, LazyFiltersOfEveryDictionaryCodecMatchTheValues) {
     for (const bool with_room : {true, false}) {
       SCOPED_TRACE(with_room ? "cache with room" : "cache without room");
       for (const auto& key : CacheKeys(r, *col)) {
-        cache.Delete<irs::codecs::DecodedDictionary>(Db(), key);
+        cache.Delete<irs::codecs::DecodedDictionary>(
+          duckdb::GlobalObjectCache::Handle{Db()}, key);
       }
       cache.SetMaxMemory(with_room ? room : cache.GetCurrentMemory());
       ExpectFilterKeeps(r, *col, *con.context, contains, kRows, offered, value,
@@ -6703,7 +6765,8 @@ TEST_F(ColCodecsTest, RangeFiltersAfterAPartialScanMatchTheValues) {
                                     magic_enum::enum_name(cmp), " '", key,
                                     "'"));
           for (const auto& cached : CacheKeys(r, *col)) {
-            cache.Delete<irs::codecs::DecodedDictionary>(Db(), cached);
+            cache.Delete<irs::codecs::DecodedDictionary>(
+              duckdb::GlobalObjectCache::Handle{Db()}, cached);
           }
           auto state = col->InitScan(r.Ctx());
           duckdb::Vector lead{duckdb::LogicalType::VARCHAR,

@@ -134,7 +134,8 @@ TEST_F(SharedResourcesTest, pool_recycles_released_instances) {
   first.reset();
   second.reset();
   EXPECT_EQ(2u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount(*db.instance));
+  EXPECT_EQ(1u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   const auto second_again = TokenizerPool::Acquire(pool_a, nullptr);
   const auto first_again = TokenizerPool::Acquire(pool_a, nullptr);
   EXPECT_EQ(second_raw, second_again.get());
@@ -157,13 +158,16 @@ TEST_F(SharedResourcesTest, idle_instances_yield_to_memory_pressure) {
   auto pool_a = GetPool(*db.instance, "42");
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount(*db.instance));
+  EXPECT_EQ(1u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   object_cache.EvictToReduceMemory(size_t{1} << 40);
   EXPECT_EQ(0u, pool_a->IdleCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount(*db.instance));
+  EXPECT_EQ(0u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   Recycle(pool_a);
   EXPECT_EQ(1u, pool_a->IdleCount());
-  EXPECT_EQ(1u, object_cache.GetEntryCount(*db.instance));
+  EXPECT_EQ(1u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
 }
 
 TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
@@ -175,7 +179,8 @@ TEST_F(SharedResourcesTest, idle_pool_outlives_holders_until_evicted) {
   EXPECT_EQ(1u, cache.GetEntryCount());
   object_cache.EvictToReduceMemory(size_t{1} << 40);
   EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount(*db.instance));
+  EXPECT_EQ(0u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 
@@ -186,7 +191,8 @@ TEST_F(SharedResourcesTest, pool_without_idle_instances_dies_with_last_holder) {
   pool_a.reset();
   pool_b.reset();
   EXPECT_EQ(0u, cache.GetEntryCount());
-  EXPECT_EQ(0u, object_cache.GetEntryCount(*db.instance));
+  EXPECT_EQ(0u, object_cache.GetEntryCount(
+                  duckdb::GlobalObjectCache::Handle{*db.instance}));
   EXPECT_EQ(before, pool.GetUsedMemory());
 }
 

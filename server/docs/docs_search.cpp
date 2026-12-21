@@ -274,7 +274,8 @@ std::shared_ptr<DocsIndex> AcquireIndex(duckdb::DatabaseInstance& db) {
   if (GetDocsIndex().empty()) {
     return nullptr;
   }
-  return duckdb::GlobalObjectCache::Get().GetOrCreate<DocsIndex>(db, {}, db);
+  return duckdb::GlobalObjectCache::Get().GetOrCreate<DocsIndex>(
+    duckdb::GlobalObjectCache::Handle{db}, {}, db);
 }
 
 template<typename Body>

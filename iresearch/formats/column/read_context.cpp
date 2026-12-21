@@ -213,7 +213,7 @@ std::shared_ptr<ReadContext> MergeReadContext(
   auto ctx = std::make_shared<ReadContext>(reader);
   ctx->SetMergeRead(true);
   if (cache) {
-    ctx->SetCache(*cache);
+    ctx->SetCache(duckdb::GlobalObjectCache::Handle{*cache});
   }
   ctx->SetStreams(streams);
   return ctx;

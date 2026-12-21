@@ -104,6 +104,9 @@ public:
 	void Put(Key key, std::shared_ptr<ObjectCacheEntry> value, const GlobalObjectCache::Handle &self);
 	void Delete(KeyView key);
 	size_t GetEntryCount() const;
+	idx_t Occupancy() const noexcept {
+		return occupancy.load(std::memory_order_relaxed);
+	}
 	void Clear();
 	bool Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &freed);
 
@@ -117,7 +120,7 @@ private:
 	std::once_flag init;
 	std::unique_ptr<PersistentObjects> persistent;
 	Lru lru;
-	idx_t occupancy = 0;
+	std::atomic<idx_t> occupancy {0};
 	idx_t evicting ABSL_GUARDED_BY(mutex) = 0;
 	std::atomic<bool> closed {false};
 };
@@ -163,7 +166,7 @@ void ObjectCache::Put(Key key, std::shared_ptr<ObjectCacheEntry> value, const Gl
 			return;
 		}
 		const auto replaced = lru.Put(pending);
-		Resize(occupancy - replaced + bytes);
+		Resize(Occupancy() - replaced + bytes);
 		const auto excess = cache.Excess();
 		if (!excess) {
 			return;
@@ -201,7 +204,7 @@ bool ObjectCache::Evict(std::optional<idx_t> target_bytes, bool wait, idx_t &fre
 idx_t ObjectCache::EvictOldest(idx_t bytes, Lru::Entries &removed, size_t keep, bool skip_used) {
 	const auto freed = lru.EvictOldest(bytes, removed, keep, skip_used);
 	if (freed) {
-		Resize(occupancy - freed);
+		Resize(Occupancy() - freed);
 	}
 	return freed;
 }
@@ -210,7 +213,7 @@ void ObjectCache::Delete(KeyView key) {
 	Lru::Entries removed;
 	const absl::MutexLock lock(mutex);
 	if (const auto bytes = lru.Delete(key, removed)) {
-		Resize(occupancy - bytes);
+		Resize(Occupancy() - bytes);
 	}
 }
 
@@ -236,7 +239,7 @@ size_t ObjectCache::GetEntryCount() const {
 
 void ObjectCache::Resize(idx_t bytes) {
 	auto &total = GlobalObjectCache::Get().current_memory;
-	const auto old = std::exchange(occupancy, bytes);
+	const auto old = occupancy.exchange(bytes, std::memory_order_relaxed);
 	if (bytes > old) {
 		total.fetch_add(bytes - old);
 	} else if (bytes < old) {
@@ -291,7 +294,7 @@ GlobalObjectCache::Handle::Handle(ClientContext &context) : Handle(ClientData::G
 	const auto &data = ClientData::Get(context);
 	const auto &name = data.catalog_search_path->GetDefault().GetCatalog();
 	if (!IsInvalidCatalog(name) && name != data.default_database) {
-		if (auto attached = context.db->GetDatabaseManager().GetDatabase(name)) {
+		if (auto attached = context.db->GetDatabaseManager().GetDatabase(name); attached && attached->object_cache.cache) {
 			cache = attached->object_cache.cache;
 		}
 	}
@@ -325,6 +328,12 @@ void GlobalObjectCache::DeleteObject(const Handle &target, object_cache::KeyView
 
 size_t GlobalObjectCache::GetEntryCount(const Handle &target) const {
 	return target.cache->GetEntryCount();
+}
+
+bool GlobalObjectCache::CanAdmit(const Handle &target, idx_t bytes, bool scan) const {
+	const auto limit = GetMaxMemory();
+	const auto room = scan ? limit / 2 : limit;
+	return bytes && bytes <= room && target && target.cache->Occupancy() <= room - bytes;
 }
 
 std::optional<idx_t> GlobalObjectCache::ExplicitMaxMemory() const {

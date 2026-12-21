@@ -8,6 +8,8 @@
 
 #pragma once
 
+#include <absl/cleanup/cleanup.h>
+
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/helper.hpp"
 #include <memory>
@@ -131,12 +133,10 @@ template <typename T, typename... ARGS>
 T *AllocateObject(ARGS &&... args) {
 	auto &allocator = Allocator::DefaultAllocator();
 	auto data = allocator.AllocateData(sizeof(T));
-	try {
-		return new (data) T(std::forward<ARGS>(args)...);
-	} catch (...) {
-		allocator.FreeData(data, sizeof(T));
-		throw;
-	}
+	absl::Cleanup release = [&] { allocator.FreeData(data, sizeof(T)); };
+	auto *object = new (data) T(std::forward<ARGS>(args)...);
+	std::move(release).Cancel();
+	return object;
 }
 
 template <typename T>

@@ -82,7 +82,8 @@ ValidChecker &ValidChecker::Get(AttachedDatabase &db) {
 AttachedDatabase::AttachedDatabase(DatabaseInstance &db, AttachedDatabaseType type)
     : CatalogEntry(CatalogType::DATABASE_ENTRY,
                    Identifier(type == AttachedDatabaseType::SYSTEM_DATABASE ? SYSTEM_CATALOG : TEMP_CATALOG), 0),
-      db(db), validity(db, ValidChecker::Scope::DATABASE), type(type), opened_read_only(false) {
+      object_cache(nullptr), db(db), validity(db, ValidChecker::Scope::DATABASE), type(type),
+      opened_read_only(false) {
 	D_ASSERT(type == AttachedDatabaseType::TEMP_DATABASE || type == AttachedDatabaseType::SYSTEM_DATABASE);
 	internal = true;
 	auto &create_internal_catalog = DBConfig::GetConfig(db).create_internal_catalog;

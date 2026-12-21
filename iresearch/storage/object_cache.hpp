@@ -91,6 +91,8 @@ public:
 		Scope &operator=(const Scope &) = delete;
 
 	private:
+		explicit Scope(std::nullptr_t) noexcept {
+		}
 		void Close();
 		std::shared_ptr<ObjectCache> cache;
 	};
@@ -100,10 +102,10 @@ public:
 
 	public:
 		Handle() = default;
-		Handle(const DatabaseInstance &db);
-		Handle(const AttachedDatabase &db);
-		Handle(ClientContext &context);
-		Handle(const Scope &scope) : cache(scope.cache) {
+		explicit Handle(const DatabaseInstance &db);
+		explicit Handle(const AttachedDatabase &db);
+		explicit Handle(ClientContext &context);
+		explicit Handle(const Scope &scope) : cache(scope.cache) {
 		}
 
 		explicit operator bool() const {
@@ -144,11 +146,7 @@ public:
 		DeleteObject(target, {irs::Type<T>::id(), key});
 	}
 
-	bool CanAdmit(idx_t bytes, bool scan = false) const {
-		const auto limit = GetMaxMemory();
-		const auto room = scan ? limit / 2 : limit;
-		return bytes && bytes <= room && GetCurrentMemory() <= room - bytes;
-	}
+	bool CanAdmit(const Handle &target, idx_t bytes, bool scan = false) const;
 
 	idx_t EvictToReduceMemory(idx_t target_bytes, const Handle &requester = {});
 	size_t GetEntryCount(const Handle &target) const;

@@ -56,7 +56,6 @@ void ColFilterVerify::Begin(const irs::SegmentView& seg,
   } else {
     _ctx = std::make_unique<irs::ReadContext>(columns);
   }
-  _ctx->SetCache(context);
   _chain.Bind(seg, *_ctx, active, context, states);
   _chain.FinishBind();
 }

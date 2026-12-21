@@ -1,0 +1,49 @@
+statement ok
+CREATE TABLE sst_t (col1 INT, col2 INT, k INT);
+
+
+statement ok
+INSERT INTO sst_t VALUES (1, 2, 3);
+
+
+query
+SELECT * SIMILAR TO 'col' FROM sst_t;
+----
+col1	col2
+1	2
+
+query
+SELECT * NOT SIMILAR TO 'col' FROM sst_t;
+----
+k
+3
+
+query
+SELECT * EXCLUDE (k) SIMILAR TO 'col' FROM sst_t;
+----
+col1	col2
+1	2
+
+query
+SELECT * EXCLUDE (col1) NOT SIMILAR TO '2$' FROM sst_t;
+----
+k
+3
+
+query
+SELECT * NOT SIMILAR TO '^col[12]$' FROM sst_t;
+----
+k
+3
+
+query
+SELECT * ~ 'col' FROM sst_t;
+----
+col1	col2
+1	2
+
+query
+SELECT * !~ 'col' FROM sst_t;
+----
+k
+3

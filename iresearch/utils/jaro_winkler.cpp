@@ -43,7 +43,7 @@ constexpr double kCutoffSlack = 1e-12;
 constexpr int64_t kWordBits = 64;
 constexpr size_t kAlphabet = 256;
 constexpr size_t kInlineCodePoints = 256;
-constexpr size_t kSimdDecodeBytes = 64;
+constexpr size_t kSimdDecodeBytes = 16;
 constexpr char32_t kNoCodePoint = 0xFFFFFFFF;
 constexpr uint32_t kNonAscii = 0x80;
 

@@ -39,3 +39,43 @@ SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/moved/${table}');
 
 
 endloop
+
+# A path under the recorded location is read relative to it, and only when a directory boundary
+# follows the location. Other paths are read from their last data or metadata directory, which
+# may start a path recorded relative to the table; a path with neither is refused.
+statement count 1
+COPY (SELECT 42::BIGINT AS a, 'x' AS b) TO '${__TEST_DIR__}/edge/t_old' (FORMAT ICEBERG);
+
+system ok
+mkdir -p "$__TEST_DIR__/edge_moved" && for c in prefix metadata data unplaced; do cp -R "$__TEST_DIR__/edge/t_old" "$__TEST_DIR__/edge_moved/$c"; done
+
+# The metadata records the location .../t, a prefix of the directory .../t_old its files are in.
+system ok
+sed -i.bak -e 's#/edge/t_old"#/edge/t"#' "$__TEST_DIR__"/edge_moved/prefix/metadata/*.metadata.json
+
+system ok
+sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"metadata/\1"#' "$__TEST_DIR__"/edge_moved/metadata/metadata/*.metadata.json
+
+system ok
+cp "$__TEST_DIR__"/edge_moved/data/metadata/snap-*.avro "$__TEST_DIR__/edge_moved/data/data/" && sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"data/\1"#' "$__TEST_DIR__"/edge_moved/data/metadata/*.metadata.json
+
+system ok
+sed -i.bak -E -e 's#"[^"]*/edge/t_old/metadata/(snap-[^"]*)"#"/elsewhere/\1"#' "$__TEST_DIR__"/edge_moved/unplaced/metadata/*.metadata.json
+
+system ok
+mv "$__TEST_DIR__/edge" "$__TEST_DIR__/edge_gone"
+
+foreach case prefix metadata data
+
+query
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/edge_moved/${case}', allow_moved_paths = true);
+----
+a	b
+42	x
+
+endloop
+
+statement error
+SELECT a, b FROM iceberg_scan('${__TEST_DIR__}/edge_moved/unplaced', allow_moved_paths = true);
+----
+<REGEX>:.*Could not create full path from Iceberg Path \(.*/edge_moved/unplaced\) and the relative path \(/elsewhere/snap-.*

@@ -1,0 +1,38 @@
+# A metadata file named directly at the root of a bucket makes the bucket's root the table's
+# location under allow_moved_paths, so the table's files are looked for there.
+control substitution on
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+statement count 1
+COPY (SELECT 42::BIGINT AS a) TO 's3://${MINIO_BUCKET}/bucket_root/t' (FORMAT ICEBERG);
+
+statement ok
+COPY (SELECT content FROM read_blob('s3://${MINIO_BUCKET}/bucket_root/t/metadata/*.metadata.json') ORDER BY filename DESC LIMIT 1) TO 's3://${MINIO_BUCKET}/bucket_root.metadata.json' (FORMAT blob);
+
+query
+SELECT a FROM iceberg_scan('s3://${MINIO_BUCKET}/bucket_root/t', allow_moved_paths = true);
+----
+a
+42
+
+statement error
+SELECT a FROM iceberg_scan('s3://${MINIO_BUCKET}/bucket_root.metadata.json', allow_moved_paths = true);
+----
+<REGEX>:.*HTTP GET error reading 's3://[^/]+/metadata/snap-[^/']+\.avro' \(HTTP 404.*

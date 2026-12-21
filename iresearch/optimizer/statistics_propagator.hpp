@@ -122,7 +122,7 @@ private:
 	std::unique_ptr<NodeStatistics> JoinCardinalities(JoinType join_type, std::unique_ptr<NodeStatistics> left,
 	                                             std::unique_ptr<NodeStatistics> right);
 	//! Creates and pushes down a filter based on join statistics
-	void CreateFilterFromJoinStats(LogicalOperator &join, idx_t child_index, std::unique_ptr<Expression> &expr,
+	void CreateFilterFromJoinStats(std::unique_ptr<LogicalOperator> &child, std::unique_ptr<Expression> &expr,
 	                               const BaseStatistics &stats_before, const BaseStatistics &stats_after);
 
 	std::unique_ptr<BaseStatistics> PropagateExpression(std::unique_ptr<Expression> &expr);

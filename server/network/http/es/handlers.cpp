@@ -32,6 +32,7 @@
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/query_result.hpp>
 #include <iresearch/pg/types/float.hpp>
+#include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -145,24 +146,14 @@ HttpStatus AppendWriteResult(sdb::utils::JsonBuilder& sb,
     sb.AppendQuoted(error.reason);
     sb.EndObject();
   } else {
-    sb.AppendRaw(R"(,"_version":1,"result":)");
-    switch (item.result) {
-      case EsResult::Created:
-        status = HttpStatus::Created;
-        sb.AppendRaw(R"("created")");
-        break;
-      case EsResult::Updated:
-        sb.AppendRaw(R"("updated")");
-        break;
-      case EsResult::Deleted:
-        sb.AppendRaw(R"("deleted")");
-        break;
-      case EsResult::NotFound:
-        status = HttpStatus::NotFound;
-        sb.AppendRaw(R"("not_found")");
-        break;
+    if (item.result == EsResult::Created) {
+      status = HttpStatus::Created;
+    } else if (item.result == EsResult::NotFound) {
+      status = HttpStatus::NotFound;
     }
-    sb.AppendRaw(R"(,"_shards":{"total":1,"successful":1,"failed":0},)"
+    sb.AppendRaw(R"(,"_version":1,"result":")");
+    sb.AppendRaw(irs::SnakeCaseName(item.result));
+    sb.AppendRaw(R"(","_shards":{"total":1,"successful":1,"failed":0},)"
                  R"("_seq_no":0,"_primary_term":1)");
   }
   if (bulk) {
@@ -218,7 +209,7 @@ yaclib::Task<> WriteGroupedBulk(http::HttpResponseWriter& writer,
       sb.Comma();
     }
     sb.StartObject();
-    sb.AppendQuoted(connector::EsActionName(item.action));
+    sb.AppendQuoted(irs::SnakeCaseName(item.action));
     sb.Colon();
     AppendWriteResult(sb, item, true);
     sb.EndObject();

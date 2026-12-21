@@ -70,8 +70,6 @@ struct EsBatch {
              std::string_view body, size_t capacity);
 };
 
-std::string_view EsActionName(EsAction action);
-
 struct EsBulkItem {
   std::string_view id;
   std::array<char, kEsDocIdSize> generated{};

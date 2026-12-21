@@ -27,7 +27,7 @@
 #include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/main/database_manager.hpp>
 #include <iresearch/planner/binder.hpp>
-#include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/enum_name.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/error_mapping.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
@@ -123,20 +123,6 @@ std::unique_ptr<duckdb::FunctionData> EsActionsBind(
   return data;
 }
 
-std::string_view ResultName(EsResult result) {
-  switch (result) {
-    case EsResult::Created:
-      return "created";
-    case EsResult::Updated:
-      return "updated";
-    case EsResult::Deleted:
-      return "deleted";
-    case EsResult::NotFound:
-      return "not_found";
-  }
-  SDB_UNREACHABLE();
-}
-
 template<bool Apply>
 void EsActionsExecute(duckdb::ClientContext& context,
                       duckdb::TableFunctionInput& input,
@@ -155,14 +141,14 @@ void EsActionsExecute(duckdb::ClientContext& context,
   for (size_t row = 0; row < count; ++row, ++state.position) {
     const auto& item = items[state.position];
     ordinal[row] = static_cast<int64_t>(state.position + 1);
-    SetString(output.data[1], row, EsActionName(item.action));
+    SetString(output.data[1], row, irs::SnakeCaseName(item.action));
     SetString(output.data[2], row, item.index);
     SetString(output.data[3], row, item.id);
     if constexpr (Apply) {
       if (item.error) {
         duckdb::FlatVector::ValidityMutable(output.data[4]).SetInvalid(row);
       } else {
-        SetString(output.data[4], row, ResultName(item.result));
+        SetString(output.data[4], row, irs::SnakeCaseName(item.result));
       }
     } else if (item.action == EsAction::Delete) {
       duckdb::FlatVector::ValidityMutable(output.data[4]).SetInvalid(row);
@@ -186,18 +172,6 @@ void EsActionsExecute(duckdb::ClientContext& context,
 }
 
 }  // namespace
-
-std::string_view EsActionName(EsAction action) {
-  switch (action) {
-    case EsAction::Index:
-      return "index";
-    case EsAction::Create:
-      return "create";
-    case EsAction::Delete:
-      return "delete";
-  }
-  SDB_UNREACHABLE();
-}
 
 bool EsWriteGroup::AddId(EsWriteItem& item, size_t capacity) {
   if (ids.empty()) {

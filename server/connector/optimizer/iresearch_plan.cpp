@@ -365,7 +365,8 @@ bool WithSearchGetters(PlannedScan& scan, duckdb::ClientContext& context,
         return column_info;
       }
       column_info->column_stored = bind_data.relation.IsSearchTable();
-      if (column && table_backed && column_not_null(*column)) {
+      if (column && table_backed && !irs::IsList(column_info->layout) &&
+          column_not_null(*column)) {
         column_info->nullable = false;
       }
       if (column_info->tokenizer.analyzer->type() !=
@@ -2324,7 +2325,7 @@ std::optional<connector::SearchColumnInfo> ResolveSearchColumnById(
     return std::nullopt;
   }
   if (!scan.relation.StoresExpression(col_id) && !scan.IsViewBacked() &&
-      scan.IsColumnNotNull(col_id)) {
+      !irs::IsList(column_info->layout) && scan.IsColumnNotNull(col_id)) {
     column_info->nullable = false;
   }
   column_info->column_stored = column_stored;

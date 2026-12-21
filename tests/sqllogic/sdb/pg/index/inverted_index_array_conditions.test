@@ -153,3 +153,62 @@ ORDER BY id;
 id
 1
 2
+
+# A NULL element leaves a negation unknown where no other element matches, also
+# on a column that is itself never NULL.
+statement ok
+CREATE TABLE iac_full (
+  id INTEGER PRIMARY KEY,
+  tags VARCHAR[] NOT NULL,
+  nums DOUBLE[] NOT NULL
+);
+
+statement ok
+CREATE INDEX iac_full_idx ON iac_full USING inverted (id, tags iac_kw, nums);
+
+statement ok
+INSERT INTO iac_full VALUES
+  (1, ['x'], [1]), (2, ['y', NULL], [2, NULL]), (3, ['y'], [2]), (4, [], []),
+  (5, ['x', NULL], [1, NULL]);
+
+query
+SELECT id FROM iac_full WHERE NOT ('x' = ANY(tags)) ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (tags @@ 'x') ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM iac_full_idx WHERE tags @@ !!'x'::TSQUERY ORDER BY id;
+----
+id
+3
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (nums @@ ts_ge(2)) ORDER BY id;
+----
+id
+1
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (tags @@ 'x' OR id = 3) ORDER BY id;
+----
+id
+4
+
+query
+SELECT id FROM iac_full_idx WHERE NOT (tags @@ 'x' AND id < 3) ORDER BY id;
+----
+id
+3
+4
+5

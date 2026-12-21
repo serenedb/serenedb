@@ -51,7 +51,7 @@ class CaseRuns {
     const Offs offs{static_cast<uint32_t>(begin), static_cast<uint32_t>(end)};
     const uint32_t n = offs.end - offs.start;
     if constexpr (KeepNonAscii) {
-      if (!classify::IsAsciiValue(_base + offs.start, n)) {
+      if (!utf8_utils::IsAscii(_base + offs.start, n)) {
         _sink.EmitCaseConvertedUtf8<Layout, C == Case::Lower>(
           std::string_view{_base + offs.start, n}, offs);
         return;
@@ -172,7 +172,7 @@ void SplitByNonAlnumFill(duckdb::string_t raw, TokenSink& sink,
       const uint32_t n = offs.end - offs.start;
       if constexpr (C == Case::None) {
         sink.EmitSlice<Layout>(base, limit, offs);
-      } else if (KnownAscii || classify::IsAsciiValue(base + offs.start, n)) {
+      } else if (KnownAscii || utf8_utils::IsAscii(base + offs.start, n)) {
         sink.EmitSliceCaseConverted<Layout, C == Case::Lower>(base, limit,
                                                               offs);
       } else {

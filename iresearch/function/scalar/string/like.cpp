@@ -577,7 +577,7 @@ struct ILikeLocalState : public FunctionLocalState {
 			escape_char = '\\';
 		}
 		auto lowered = pattern.Lower(input);
-		auto ascii = irs::utf8_utils::AsciiPrefix(lowered.GetData(), lowered.GetSize()) == lowered.GetSize();
+		auto ascii = irs::utf8_utils::IsAscii(lowered.GetData(), lowered.GetSize());
 		return {lowered, has_escape, escape_char, ascii};
 	}
 

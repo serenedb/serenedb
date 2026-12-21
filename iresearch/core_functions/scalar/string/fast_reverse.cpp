@@ -45,7 +45,7 @@ void ReverseBytes(const char *input, idx_t size, char *output) {
 } // namespace
 
 void FastReverse::Reverse(const char *input, idx_t size, char *output) {
-	if (irs::utf8_utils::AsciiPrefix(input, size) == size) {
+	if (irs::utf8_utils::IsAscii(input, size)) {
 		ReverseBytes(input, size, output);
 		return;
 	}

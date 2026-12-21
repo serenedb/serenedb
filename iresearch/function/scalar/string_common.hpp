@@ -85,7 +85,7 @@ template <class TA, class TR>
 static inline TR GraphemeCount(TA input) {
 	auto input_data = input.GetData();
 	auto input_length = input.GetSize();
-	if (irs::utf8_utils::AsciiPrefix(input_data, input_length) == input_length) {
+	if (irs::utf8_utils::IsAscii(input_data, input_length)) {
 		// ASCII: every byte is a grapheme cluster
 		return UnsafeNumericCast<TR>(input_length);
 	}

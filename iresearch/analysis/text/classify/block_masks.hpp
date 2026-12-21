@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <simdutf.h>
-
 #include <algorithm>
 #include <array>
 #include <bit>
@@ -213,36 +211,6 @@ IRS_FORCE_INLINE inline uint32_t ClassifyNibbleClassesBlock(
   SDB_ASSERT(set.Blockable());
   const auto hits = LookupNibbles(set.lo, set.hi, block) & set.masks[0];
   return simd::AnyLane(hits) ? MoveMask(hits != 0) : 0;
-}
-
-IRS_FORCE_INLINE inline bool IsAsciiValue(const char* data,
-                                          size_t size) noexcept {
-  if (size <= 16) {
-    return utf8_utils::IsAsciiShort(data, size);
-  }
-  return simdutf::validate_ascii(data, size);
-}
-
-IRS_FORCE_INLINE inline bool IsAsciiEarlyOut(const char* data,
-                                             size_t size) noexcept {
-  if (size <= 16) {
-    return utf8_utils::IsAsciiShort(data, size);
-  }
-  if (size < kClassifyBlock) {
-    return utf8_utils::IsAsciiShort(data, 16) &&
-           utf8_utils::IsAsciiShort(data + size - 16, 16);
-  }
-  const auto* bytes = reinterpret_cast<const byte_type*>(data);
-  const auto non_ascii = [&](size_t at) IRS_FORCE_INLINE {
-    return simd::AnyHighBit(Load(bytes + at));
-  };
-  size_t i = 0;
-  for (; i + kClassifyBlock <= size; i += kClassifyBlock) {
-    if (non_ascii(i)) {
-      return false;
-    }
-  }
-  return i == size || !non_ascii(size - kClassifyBlock);
 }
 
 template<typename Visitor>

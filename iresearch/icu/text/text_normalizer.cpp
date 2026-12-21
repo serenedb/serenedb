@@ -19,9 +19,20 @@
 namespace duckdb {
 namespace text {
 
-namespace {
-
 namespace classify = irs::analysis::classify;
+
+constexpr std::array<classify::NibbleClasses, STRIP_MODE + 1> UNSAFE_LEAD_CLASSES = [] {
+	static_assert(std::size(normalization_unsafe_leads) == STRIP_MODE + 1);
+	std::array<classify::NibbleClasses, STRIP_MODE + 1> result;
+	for (size_t mode = 0; mode < result.size(); mode++) {
+		result[mode] = classify::NibbleClasses::FromBits(normalization_unsafe_leads[mode]);
+	}
+	return result;
+}();
+static_assert(absl::c_all_of(UNSAFE_LEAD_CLASSES,
+                             [](const classify::NibbleClasses &leads) { return leads.Blockable(); }));
+
+namespace {
 
 constexpr uint32_t HANGUL_S_BASE = 0xAC00;
 constexpr uint32_t HANGUL_L_BASE = 0x1100;
@@ -39,9 +50,6 @@ constexpr uint32_t HAS_CASEFOLD = 4;
 constexpr uint32_t PASSES_SHIFT = 16;
 
 constexpr uint32_t NORMALIZATION_ARRAY_COUNT = 7;
-
-constexpr size_t STRIP_MODE = 5;
-constexpr size_t MODE_COUNT = 6;
 
 struct NormalizationEntry {
 	uint32_t canonical;
@@ -68,15 +76,6 @@ template <size_t N>
 constexpr bool HasBit(const uint64_t (&bits)[N], uint32_t c) {
 	return (bits[c / 64] >> (c % 64)) & 1;
 }
-
-constexpr auto UNSAFE_LEADS = [] {
-	std::array<classify::NibbleClasses, MODE_COUNT> result;
-	for (size_t mode = 0; mode < MODE_COUNT; mode++) {
-		result[mode] = classify::NibbleClasses::FromBits(normalization_unsafe_leads[mode]);
-	}
-	return result;
-}();
-static_assert(absl::c_all_of(UNSAFE_LEADS, [](const classify::NibbleClasses &leads) { return leads.Blockable(); }));
 
 bool IsHangulSyllable(uint32_t c) {
 	return c >= HANGUL_S_BASE && c < HANGUL_S_BASE + HANGUL_S_COUNT;
@@ -289,45 +288,48 @@ void AppendSegment(const NormalizationData &data, NormalizationForm form, const 
 	}
 }
 
-IRS_FORCE_INLINE inline size_t PassingLength(size_t mode, const uint8_t *bytes, size_t size, size_t position) {
-	const auto lead = bytes[position];
-	const auto remaining = size - position;
-	if (lead < 0xE0) {
-		if (lead < 0xC2 || remaining < 2 || !irs::utf8_utils::IsContinuation(bytes[position + 1])) {
-			return 0;
-		}
-		const auto c = (lead & 0x1Fu) << 6 | (bytes[position + 1] & 0x3Fu);
-		return HasBit(normalization_bmp_passes[mode], c) ? 2 : 0;
-	}
-	if (lead < 0xF0) {
-		if (remaining < 3 || !irs::utf8_utils::IsContinuation(bytes[position + 1]) ||
-		    !irs::utf8_utils::IsContinuation(bytes[position + 2])) {
-			return 0;
-		}
-		const auto c = (lead & 0x0Fu) << 12 | (bytes[position + 1] & 0x3Fu) << 6 | (bytes[position + 2] & 0x3Fu);
-		return HasBit(normalization_bmp_passes[mode], c) ? 3 : 0;
-	}
-	if (remaining < 4 || !irs::utf8_utils::IsContinuation(bytes[position + 1]) ||
-	    !irs::utf8_utils::IsContinuation(bytes[position + 2]) ||
-	    !irs::utf8_utils::IsContinuation(bytes[position + 3])) {
-		return 0;
-	}
-	return (normalization_four_byte_unsafe[mode][lead & 0x07] >> (bytes[position + 1] & 0x3F)) & 1 ? 0 : 4;
-}
+constexpr uint8_t FIRST_LEAD = 0xC0;
+static_assert(absl::c_all_of(normalization_unsafe_leads, [](const uint64_t (&bits)[4]) {
+	return bits[0] == 0 && bits[1] == 0 && bits[2] == 0 && (bits[3] & 0b11) == 0 &&
+	       (bits[3] >> (0xF5 - FIRST_LEAD)) == 0;
+}));
 
 IRS_FORCE_INLINE inline size_t SkipPassing(classify::ByteFinder<true> &finder, size_t mode, const uint8_t *bytes,
                                            size_t size, size_t position) {
+	using irs::utf8_utils::IsContinuation;
+	const auto unsafe_leads = normalization_unsafe_leads[mode][FIRST_LEAD / 64];
 	while ((position = finder.Next(position)) < size) {
-		auto length = PassingLength(mode, bytes, size, position);
-		while (length != 0) {
-			position += length;
-			if (position == size || !HasBit(normalization_unsafe_leads[mode], bytes[position])) {
+		auto lead = bytes[position];
+		for (;;) {
+			const auto remaining = size - position;
+			if (lead < 0xE0) {
+				if (remaining < 2 || !IsContinuation(bytes[position + 1]) ||
+				    !HasBit(normalization_bmp_passes[mode], (lead & 0x1Fu) << 6 | (bytes[position + 1] & 0x3Fu))) {
+					return position;
+				}
+				position += 2;
+			} else if (lead < 0xF0) {
+				if (remaining < 3 || !IsContinuation(bytes[position + 1]) || !IsContinuation(bytes[position + 2]) ||
+				    !HasBit(normalization_bmp_passes[mode], (lead & 0x0Fu) << 12 | (bytes[position + 1] & 0x3Fu) << 6 |
+				                                                (bytes[position + 2] & 0x3Fu))) {
+					return position;
+				}
+				position += 3;
+			} else {
+				if (remaining < 4 || !IsContinuation(bytes[position + 1]) || !IsContinuation(bytes[position + 2]) ||
+				    !IsContinuation(bytes[position + 3]) ||
+				    ((normalization_four_byte_unsafe[mode][lead & 0x07] >> (bytes[position + 1] & 0x3F)) & 1)) {
+					return position;
+				}
+				position += 4;
+			}
+			if (position == size) {
+				return size;
+			}
+			lead = bytes[position];
+			if (lead < FIRST_LEAD || ((unsafe_leads >> (lead % 64)) & 1) == 0) {
 				break;
 			}
-			length = PassingLength(mode, bytes, size, position);
-		}
-		if (length == 0) {
-			return position;
 		}
 	}
 	return size;
@@ -354,7 +356,7 @@ Normality ScanSegments(const NormalizationData &data, NormalizationForm form, st
 	size_t marks_begin = 0;
 	size_t marks_end = ~size_t {0};
 	uint32_t marks_class = 0;
-	classify::ByteFinder<true> finder {bytes, size, UNSAFE_LEADS[mode]};
+	classify::ByteFinder<true> finder {bytes, size, UNSAFE_LEAD_CLASSES[mode]};
 	while ((position = SkipPassing(finder, mode, bytes, size, position)) < size) {
 		auto next = position;
 		auto c = DecodeReplacing(bytes, size, next);
@@ -524,14 +526,14 @@ size_t Normalizer::Normalize(NormalizationForm form, std::string_view input, cha
 	return NormalizeUtf8<false>(form, input, output);
 }
 
-Normality Normalizer::GetNormality(NormalizationForm form, std::string_view input) {
+Normality Normalizer::GetNormalityFrom(NormalizationForm form, std::string_view input, size_t first) {
 	if (form == NormalizationForm::NFKC_CF && absl::c_any_of(input, absl::ascii_isupper)) {
 		return Normality::DENORMALIZED;
 	}
 	const auto mode = static_cast<size_t>(form);
 	const auto bytes = reinterpret_cast<const uint8_t *>(input.data());
-	classify::ByteFinder<true> finder {bytes, input.size(), UNSAFE_LEADS[mode]};
-	const auto first = SkipPassing(finder, mode, bytes, input.size(), 0);
+	classify::ByteFinder<true> finder {bytes, input.size(), UNSAFE_LEAD_CLASSES[mode]};
+	first = SkipPassing(finder, mode, bytes, input.size(), first);
 	return first == input.size() ? Normality::CLEAN : CheckSegments(form, input, first);
 }
 

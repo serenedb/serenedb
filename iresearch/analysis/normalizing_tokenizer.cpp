@@ -25,6 +25,7 @@
 #include "iresearch/analysis/tokenizer.hpp"
 #include "iresearch/analysis/typed_tokenizer_impl.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::analysis {
 namespace {
@@ -279,7 +280,7 @@ template<TokenLayout Layout, Case C, bool Accent, bool KnownAscii,
 bool NormalizingTokenizer::DoFill(const duckdb::string_t& raw, Sink& sink) {
   if constexpr (!KnownAscii) {
     if (_case_path == CasePath::Icu ||
-        !classify::IsAsciiEarlyOut(raw.GetData(), raw.GetSize())) {
+        !utf8_utils::IsAscii(raw.GetData(), raw.GetSize())) {
       if constexpr (!Accent) {
         return UnicodeEmit<Layout>(raw, sink);
       } else {

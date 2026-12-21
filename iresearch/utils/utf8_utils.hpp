@@ -151,8 +151,30 @@ IRS_FORCE_INLINE inline bool IsAsciiShort(const char* data,
   return (acc & UINT64_C(0x8080808080808080)) == 0;
 }
 
-inline bool IsAscii(const char* s, size_t len) noexcept {
-  return len <= 16 ? IsAsciiShort(s, len) : AsciiPrefix(s, len) == len;
+IRS_FORCE_INLINE inline bool IsAscii(const char* s, size_t len) noexcept {
+  if (len <= 16) {
+    return IsAsciiShort(s, len);
+  }
+  if (len < 32) {
+    if constexpr (simd::kNativeMoveMask) {
+      return !simd::AnyHighBit(simd::Load<simd::U8x16>(s) |
+                               simd::Load<simd::U8x16>(s + len - 16));
+    } else {
+      uint64_t words[4];
+      std::memcpy(words, s, 16);
+      std::memcpy(words + 2, s + len - 16, 16);
+      return ((words[0] | words[1] | words[2] | words[3]) &
+              UINT64_C(0x8080808080808080)) == 0;
+    }
+  }
+  if (len >= kSimdAsciiBytes) {
+    return simdutf::validate_ascii(s, len);
+  }
+  auto bytes = simd::Load<simd::U8x32>(s + len - sizeof(simd::U8x32));
+  for (size_t i = 0; i + sizeof(simd::U8x32) < len; i += sizeof(simd::U8x32)) {
+    bytes |= simd::Load<simd::U8x32>(s + i);
+  }
+  return !simd::AnyHighBit(bytes);
 }
 
 inline bool IsValid(const char* s, size_t len) noexcept {

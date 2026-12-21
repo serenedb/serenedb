@@ -6,13 +6,15 @@ import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from icu_data import BreakRules, Dictionary, Normalization, ResourceBundle  # noqa: E402
-from unicode_inputs import (
+from generator import Stamp, from_root  # noqa: E402
+from unicode_inputs import (  # noqa: E402
     CODE_POINT_LIMIT,
+    HELPERS,
     ICU_VERSION,
     UNICODE_VERSION,
     UCD,
     TwoStageTable,
-    Unit,  # noqa: E402
+    Unit,
     format_array,
     format_ranges,
     format_units,
@@ -21,8 +23,15 @@ from unicode_inputs import (
     ranges_of,
 )
 
-OUTPUT = os.path.join("iresearch", "icu", "text", "generated", "text_data.cpp")
-TABLES = os.path.join("iresearch", "icu", "text", "generated", "text_tables.hpp")
+OUTPUT = from_root("iresearch", "icu", "text", "generated", "text_data.cpp")
+TABLES = from_root("iresearch", "icu", "text", "generated", "text_tables.hpp")
+COLLATION_DATA = from_root("iresearch", "icu", "collation", "generated", "collation_data.cpp")
+STAMP = Stamp(
+    __file__,
+    [*HELPERS, COLLATION_DATA],
+    [OUTPUT, TABLES],
+    [("ICU_VERSION", ICU_VERSION), ("UNICODE_VERSION", UNICODE_VERSION)],
+)
 
 RULE_SETS = [
     ("word", "brkitr/word.brk"),
@@ -800,11 +809,6 @@ def generate_locales():
     return out
 
 
-COLLATION_DATA = os.environ.get(
-    "TEXT_COLLATION_DATA", os.path.join("iresearch", "icu", "collation", "generated", "collation_data.cpp")
-)
-
-
 def read_collation_names():
     source = open(COLLATION_DATA, encoding="utf-8").read()
     start = source.index("const CollationInfo collation_infos[] = {")
@@ -936,6 +940,8 @@ namespace text {
 
 
 def main():
+    if sys.argv[1:] == ["--check"]:
+        return STAMP.check()
     package = load_icu_package()
     ucd = UCD()
     units = []
@@ -972,12 +978,13 @@ def main():
     tables.append("")
     tables.append("} // namespace text")
     tables.append("} // namespace duckdb")
-    os.makedirs(os.path.dirname(OUTPUT), exist_ok=True)
     for path, lines in ((OUTPUT, out), (TABLES, tables)):
         with open(path, "w", encoding="utf-8") as handle:
             handle.write("\n".join(lines) + "\n")
         print("wrote %s" % path)
+    STAMP.write()
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

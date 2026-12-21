@@ -8,8 +8,11 @@
 
 #pragma once
 
+#include "iresearch/analysis/text/classify/block_masks.hpp"
 #include "iresearch/utils/utf8_utils.hpp"
 
+#include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -23,6 +26,10 @@ enum class NormalizationForm : uint8_t { NFC, NFD, NFKC, NFKD, NFKC_CF };
 
 enum class Normality : uint8_t { CLEAN, NORMALIZED, DENORMALIZED };
 
+inline constexpr size_t STRIP_MODE = static_cast<size_t>(NormalizationForm::NFKC_CF) + 1;
+
+extern const std::array<irs::analysis::classify::NibbleClasses, STRIP_MODE + 1> UNSAFE_LEAD_CLASSES;
+
 class Normalizer {
 public:
 	static void Normalize(NormalizationForm form, const uint32_t *input, size_t size, std::vector<uint32_t> &output);
@@ -35,10 +42,24 @@ public:
 	}
 	static size_t Normalize(NormalizationForm form, std::string_view input, char *output);
 	IRS_FORCE_INLINE static bool IsNormalized(NormalizationForm form, std::string_view input) {
-		return (form != NormalizationForm::NFKC_CF && irs::utf8_utils::IsAscii(input.data(), input.size())) ||
-		       GetNormality(form, input) != Normality::DENORMALIZED;
+		return GetNormality(form, input) != Normality::DENORMALIZED;
 	}
-	static Normality GetNormality(NormalizationForm form, std::string_view input);
+	IRS_FORCE_INLINE static Normality GetNormality(NormalizationForm form, std::string_view input) {
+		namespace classify = irs::analysis::classify;
+		if (form == NormalizationForm::NFKC_CF) {
+			return GetNormalityFrom(form, input, 0);
+		}
+		if (input.size() >= classify::kClassifyBlock) {
+			const auto first = irs::utf8_utils::AsciiPrefix(input.data(), input.size());
+			return first == input.size() ? Normality::CLEAN : GetNormalityFrom(form, input, first);
+		}
+		const auto block = classify::LoadPadded(reinterpret_cast<const irs::byte_type *>(input.data()), input.size());
+		if (!irs::simd::AnyHighBit(block)) {
+			return Normality::CLEAN;
+		}
+		const auto unsafe = classify::ClassifyNibbleClassesBlock(block, UNSAFE_LEAD_CLASSES[static_cast<size_t>(form)]);
+		return unsafe == 0 ? Normality::CLEAN : GetNormalityFrom(form, input, std::countr_zero(unsafe));
+	}
 
 	static constexpr size_t StripMarksBound(size_t size) {
 		return 2 * size;
@@ -50,6 +71,9 @@ public:
 
 	static bool HasNfkcBoundaryBefore(uint32_t c);
 	static uint8_t CombiningClass(uint32_t c);
+
+private:
+	static Normality GetNormalityFrom(NormalizationForm form, std::string_view input, size_t first);
 };
 
 } // namespace text

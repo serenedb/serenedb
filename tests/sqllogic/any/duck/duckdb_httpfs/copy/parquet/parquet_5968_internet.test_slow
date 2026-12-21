@@ -1,12 +1,8 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 
 # description: Issue #5968: Segmentation fault on reading parquet file
 
-skipif postgres
-statement ok
-SET SESSION preserve_insertion_order = true;
-
+# The regression needs the original GitHub release file, so it runs in the internet suite.
 statement ok
 CREATE TABLE issue_5968 AS FROM 'https://github.com/duckdb/duckdb-data/releases/download/v1.0/issue_5968.parquet';
 
@@ -15,8 +11,10 @@ SELECT COUNT(*) FROM issue_5968
 ----
 2028587
 
-query rowsort
-SELECT * FROM issue_5968 LIMIT 5
+# Choose the sample independently of the insertion order setting. Take the five lowest row IDs
+# before sorting their values.
+query
+SELECT * FROM (SELECT * FROM issue_5968 ORDER BY rowid LIMIT 5) ORDER BY 1
 ----
 B00001
 B00001

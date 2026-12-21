@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
@@ -64,8 +63,9 @@ SELECT 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/d' || d || '/f' ||
 FROM range(14) dirs(d), range(${key_count}) files(i)
 UNION ALL SELECT 's3://test-bucket/${__DATABASE__}/glob_parallel/sparse/z.parquet';
 
+# Both glob patterns need the in-memory HTTP log to check prefix pruning and request counts.
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 foreach async_threads 0 2 16
 
@@ -142,7 +142,7 @@ FROM (
 );
 
 statement ok
-CALL enable_logging('HTTP');
+CALL enable_logging('HTTP', storage='memory');
 
 foreach async_threads 0 2 16
 

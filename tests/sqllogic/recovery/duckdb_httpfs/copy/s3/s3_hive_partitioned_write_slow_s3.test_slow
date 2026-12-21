@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
@@ -41,10 +40,19 @@ set http_retries=6;
 
 # around 200MB worth of data, will require the PartitionedColumnData to spill to disk
 statement ok
-COPY (SELECT i%2::INT32 as part_col, i::INT32 FROM range(0,25000000) tbl(i)) TO 's3://test-bucket/${__DATABASE__}/partitioned_memory_spill' (FORMAT parquet, PARTITION_BY part_col, overwrite_or_ignore TRUE);
+COPY (SELECT i%2::INT32 as part_col, i::INT32 AS i FROM range(0,25000000) tbl(i)) TO 's3://test-bucket/${__DATABASE__}/partitioned_memory_spill' (FORMAT parquet, PARTITION_BY part_col, overwrite_or_ignore TRUE);
 
 statement ok
 pragma memory_limit='-1'
+
+# A successful COPY alone would miss lost or misplaced rows after spilling to disk.
+query
+SELECT part_col, count(*), min(i), max(i), sum(i), count(*) FILTER (WHERE i % 2 <> part_col)
+FROM parquet_scan('s3://test-bucket/${__DATABASE__}/partitioned_memory_spill/*/*.parquet', HIVE_PARTITIONING=1)
+GROUP BY part_col ORDER BY part_col;
+----
+0	12500000	0	24999998	156249987500000	0
+1	12500000	1	24999999	156250000000000	0
 
 statement ok
 call dbgen(sf=1);
@@ -59,7 +67,8 @@ DROP TABLE lineitem;
 statement ok
 CREATE VIEW lineitem as SELECT * FROM parquet_scan('s3://test-bucket/${__DATABASE__}/lineitem_sf1_partitioned/*/*/*.parquet', HIVE_PARTITIONING=1);
 
-loop i 1 9
+# The loop bound is exclusive, so 10 includes query 9.
+loop i 1 10
 
 query
 PRAGMA tpch(${i})

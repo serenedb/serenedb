@@ -1,10 +1,23 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
 control substitution on
 
 # description: Test globbing of a large number of parquet files to test the paging mechanism
+
+# The _s3 suffix starts MinIO. Its public bucket keeps the listing sizes fixed even if the AWS dataset changes.
+# The private recovery server isolates the scoped secret and HTTP log from other tests.
+statement ok
+CREATE SECRET coiled (
+    TYPE S3,
+    SCOPE 's3://test-bucket-public/${__DATABASE__}/timeseries/',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    KEY_ID '${MINIO_ACCESS_KEY}',
+    SECRET '${MINIO_SECRET_KEY}',
+    REGION 'eu-west-1'
+);
 
 skipif postgres
 statement ok
@@ -14,11 +27,48 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET async_threads = 2;
 
+# A single thread per COPY keeps the file count per prefix predictable.
 statement ok
-CREATE SECRET coiled (TYPE s3, SCOPE 's3://coiled-datasets', endpoint 's3.amazonaws.com', key_id '', secret '', region 'us-east-2');
+SET threads = 1;
 
 statement ok
-CALL enable_logging('HTTP');
+COPY (SELECT 1 AS i FROM range(521 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+statement ok
+COPY (SELECT 1 AS i) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet/_metadata' (FORMAT CSV);
+
+statement ok
+COPY (SELECT 1 AS i) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet/_common_metadata' (FORMAT CSV);
+
+statement ok
+COPY (SELECT 1 AS i FROM range(512 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/1990s/csv' (FORMAT CSV, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+statement ok
+COPY (SELECT 1 AS i FROM range(1097 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/2000s/parquet' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+# The archive brings the flat listing to 45,132 keys, or 46 pages, without matching the decade prefixes.
+concurrentloop writer 0 10
+
+statement ok
+COPY (SELECT 1 AS i FROM range(4300 * 2048)) TO 's3://test-bucket-public/${__DATABASE__}/timeseries/archive/${writer}' (FORMAT PARQUET, ROW_GROUP_SIZE 2048, ROW_GROUPS_PER_FILE 1);
+
+endloop
+
+# Only setup needs credentials. The original glob requests read a public bucket anonymously.
+statement ok
+CREATE OR REPLACE SECRET coiled (
+    TYPE S3,
+    SCOPE 's3://test-bucket-public/${__DATABASE__}/timeseries/',
+    ENDPOINT '${MINIO_HOST}:${MINIO_PORT}',
+    URL_STYLE 'path',
+    USE_SSL false,
+    KEY_ID '',
+    SECRET '',
+    REGION 'eu-west-1'
+);
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
 
 #
 # Querying non existent path (after a glob), should be fail fast
@@ -33,7 +83,7 @@ statement ok
 SET s3_allow_recursive_globbing = ${allow_globbing};
 
 query
-SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/*s/non-existing-folder/*');
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/*s/non-existing-folder/*');
 ----
 0
 
@@ -58,7 +108,7 @@ statement ok
 SET s3_allow_recursive_globbing = ${allow_globbing};
 
 query
-SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/*s/parquet/*');
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/*s/parquet/*');
 ----
 1620
 
@@ -83,7 +133,7 @@ statement ok
 SET s3_allow_recursive_globbing = ${allow_globbing};
 
 query
-SELECT count(*) FROM (FROM glob('s3://coiled-datasets/timeseries/*s/parquet/*.parquet') LIMIT 100);
+SELECT count(*) FROM (FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/*s/parquet/*.parquet') LIMIT 100);
 ----
 100
 
@@ -108,7 +158,7 @@ statement ok
 SET s3_allow_recursive_globbing = ${allow_globbing};
 
 query
-SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/1990s/parquet/*');
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/1990s/parquet/*');
 ----
 523
 
@@ -131,7 +181,7 @@ statement ok
 SET s3_allow_recursive_globbing = ${allow_globbing};
 
 query
-SELECT count(*) FROM glob('s3://coiled-datasets/timeseries/1990s/**/*.parquet');
+SELECT count(*) FROM glob('s3://test-bucket-public/${__DATABASE__}/timeseries/1990s/**/*.parquet');
 ----
 521
 

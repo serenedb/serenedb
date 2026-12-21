@@ -11,7 +11,7 @@ split: headings
 
 `serenedb psql` is a PostgreSQL-compatible command-line client built into the `serenedb` binary — no separate installation required. It connects to a running SereneDB server over the PostgreSQL wire protocol and behaves like the standard [`psql`](../../integrations/sql-clients/psql.md) client: on startup it attaches to the server and switches to the requested database, so you can run queries interactively or in batch.
 
-To run SQL locally, without a running server, use [`serenedb shell`](./serenedb-shell.md) instead. Both speak the same [SQL dialect](./serenedb-shell.md#sql-dialect).
+The server it connects to is [`serened`](./serened.mdx), which `serened ./data` starts. To run SQL locally, without a running server, use [`serenedb shell`](./serenedb-shell.md) instead. Both speak the same [SQL dialect](./serenedb-shell.md#sql-dialect).
 
 ## Connect
 

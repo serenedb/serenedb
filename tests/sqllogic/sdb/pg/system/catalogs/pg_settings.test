@@ -52,7 +52,7 @@ DateStyle	ISO, MDY
 extra_float_digits	1
 IntervalStyle	postgres
 max_identifier_length	63
-server_version_num	180006
+server_version_num	180007
 standard_conforming_strings	on
 statement_timeout	0
 
@@ -65,7 +65,7 @@ WHERE name IN ('lc_messages', 'lc_monetary', 'lc_numeric', 'lc_time',
 ORDER BY name;
 ----
 name	setting	boot_val	vartype
-server_version	18.6	18.6	string
+server_version	18.7	18.7	string
 
 
 query
@@ -81,7 +81,7 @@ in_hot_standby	off
 integer_datetimes	on
 max_identifier_length	63
 server_encoding	UTF8
-server_version_num	180006
+server_version_num	180007
 
 
 query

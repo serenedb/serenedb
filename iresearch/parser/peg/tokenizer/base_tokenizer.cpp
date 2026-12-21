@@ -12,6 +12,9 @@
 namespace duckdb {
 
 uint8_t MatcherToken::ComputeClasses() const {
+	if (text.empty()) {
+		return 0;
+	}
 	uint8_t result = 0;
 	bool operator_text = true;
 	for (auto c : text) {
@@ -22,9 +25,6 @@ uint8_t MatcherToken::ComputeClasses() const {
 	}
 	if (operator_text) {
 		result |= MatcherTokenClass::OPERATOR;
-	}
-	if (text.empty()) {
-		return result;
 	}
 	auto initial_number = Tokenizer::CharacterIsInitialNumber(text.front());
 	if (initial_number && text != ".") {

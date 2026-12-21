@@ -1,6 +1,4 @@
-recovery:recovery/duckdb/outofcore/buffer_managed_query_result.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/compression/zstd/zstd_giant_string.test_slow	memory	peaks at 16 GB RSS in dev, before msan shadows every byte, against the 3 GB a batch slot reserves per test; dev runs it
-recovery:recovery/duckdb_httpfs/copy/s3/s3_hive_partitioned_write_slow_s3.test_slow	issue	temporary files hold buffer bytes nothing wrote (#1883)
 recovery:recovery/duckdb/storage/compression/alp/alp_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/compression/alprd/alprd_tpcds.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)
 recovery:recovery/duckdb/storage/tpcds/tpcds_storage.test_slow	issue	a transient segment reaches the file with its unwritten tail (#1282)

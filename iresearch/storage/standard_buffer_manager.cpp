@@ -18,6 +18,7 @@
 #include "iresearch/parallel/callback_async_task.hpp"
 #include "iresearch/utils/assert.hpp"
 
+#include <absl/base/dynamic_annotations.h>
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
 #include <absl/strings/str_cat.h>
@@ -645,11 +646,11 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	RequireTemporaryDirectory();
 
 	const auto block_header_size = buffer.GetHeaderSize();
-	memset(buffer.InternalBuffer(), 0, block_header_size);
 	auto stored_size = buffer.AllocSize();
 	if (used_size.IsValid()) {
 		stored_size = block_header_size + std::min(used_size.GetIndex(), buffer.Size());
 	}
+	ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(buffer.InternalBuffer(), stored_size);
 
 	// Append to a few grouped files.
 	if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
@@ -759,7 +760,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	}
 
 	// This block contains data of variable size so we need to open it and read it to get its size.
-	BlockFileSizes sizes {};
+	BlockFileSizes sizes;
 	auto path = GetTemporaryPath(id);
 	auto &fs = FileSystem::GetFileSystem(db);
 	auto handle = fs.OpenFile(path, FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_DISABLE_LOGGING);

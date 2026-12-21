@@ -225,8 +225,6 @@ public:
 			sort_key.data.u.ptr = heap_ptr;
 			memcpy(sort_key.data.u.ptr, val.GetData(), sort_key.size);
 			heap_ptr += sort_key.size;
-		} else {
-			sort_key.data.u.ptr = nullptr;
 		}
 	}
 
@@ -235,8 +233,6 @@ public:
 		ConstructInlined(val);
 		if (sort_key.size != 0) {
 			sort_key.data.u.ptr = data_ptr_cast(val.GetDataWriteable());
-		} else {
-			sort_key.data.u.ptr = nullptr;
 		}
 	}
 

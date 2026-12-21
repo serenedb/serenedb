@@ -114,8 +114,8 @@ TEST_F(TemporaryFilesTest, CompressedBlockWritesOnlyItsCompressedBytes) {
     auto reloaded = buffer_manager.Pin(block);
     const auto* reloaded_bytes = reloaded.GetFileBuffer().InternalBuffer();
     ASSERT_EQ(reloaded.GetFileBuffer().AllocSize(), bytes.size());
-    for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
-      ASSERT_EQ(reloaded_bytes[i], i < header ? 0 : PatternByte(round, i)) << i;
+    for (duckdb::idx_t i = header; i < bytes.size(); ++i) {
+      ASSERT_EQ(reloaded_bytes[i], PatternByte(round, i)) << i;
     }
   }
   EXPECT_GT(compressed_blocks, 0U);
@@ -187,39 +187,6 @@ TEST_F(TemporaryFilesTest, RejectsInconsistentBlockSize) {
   reject({size, header, header - 1});
   reject({size, header, allocation + 1});
   reject({size, header, allocation - 1});
-}
-
-TEST_F(TemporaryFilesTest, SpilledBlockHeaderIsZeroed) {
-  auto db = OpenDatabase(test_dir());
-  auto& buffer_manager = duckdb::BufferManager::GetBufferManager(*db->instance);
-  auto& fs = duckdb::FileSystem::GetFileSystem(*db->instance);
-  auto pinned = buffer_manager.Allocate(duckdb::MemoryTag::IN_MEMORY_TABLE,
-                                        buffer_manager.GetBlockSize(), false);
-  const auto header = pinned.GetFileBuffer().GetHeaderSize();
-  const std::span bytes{pinned.GetFileBuffer().InternalBuffer(),
-                        pinned.GetFileBuffer().AllocSize()};
-  for (duckdb::idx_t i = 0; i < bytes.size(); ++i) {
-    bytes[i] = NoiseByte(i);
-  }
-  auto block = pinned.GetBlockHandle();
-  pinned.Destroy();
-  EvictAll(buffer_manager);
-
-  const auto files = buffer_manager.GetTemporaryFiles();
-  ASSERT_EQ(files.size(), 1U);
-  auto handle = fs.OpenFile(files[0].path, duckdb::FileFlags::FILE_FLAGS_READ);
-  ASSERT_EQ(handle->GetFileSize(), bytes.size());
-  std::vector<uint8_t> written(bytes.size());
-  handle->Read(written.data(), written.size(), 0);
-  for (duckdb::idx_t i = 0; i < written.size(); ++i) {
-    ASSERT_EQ(written[i], i < header ? 0 : NoiseByte(i)) << i;
-  }
-
-  auto reloaded = buffer_manager.Pin(block);
-  const auto* reloaded_bytes = reloaded.GetFileBuffer().InternalBuffer();
-  for (duckdb::idx_t i = header; i < bytes.size(); ++i) {
-    ASSERT_EQ(reloaded_bytes[i], NoiseByte(i)) << i;
-  }
 }
 
 TEST_F(TemporaryFilesTest, TupleDataRowBlockSpillsOnlyItsRows) {

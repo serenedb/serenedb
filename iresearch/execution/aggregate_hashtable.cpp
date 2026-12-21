@@ -120,12 +120,6 @@ void GroupedAggregateHashTable::InitializePartitionedData() {
 
 void GroupedAggregateHashTable::AppendGroups(const SelectionVector &sel, const idx_t count) {
 	partitioned_data->AppendUnified(partitioned_append, state.group_chunk, sel, count);
-	const auto rows = FlatVector::GetData<data_ptr_t>(partitioned_append.chunk_state.row_locations);
-	const auto columns_end = layout_ptr->GetColumnsEnd();
-	const auto tail = layout_ptr->GetRowWidth() - columns_end;
-	for (idx_t i = 0; i < count; i++) {
-		memset(rows[i] + columns_end, 0, tail);
-	}
 	RowOperations::InitializeStates(*layout_ptr, partitioned_append.chunk_state.row_locations,
 	                                *FlatVector::IncrementalSelectionVector(), count);
 }

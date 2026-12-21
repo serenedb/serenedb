@@ -13,6 +13,7 @@ on:
         description: "The benchmark of tests/bench"
         type: choice
         options:
+          - clickbench
           - tpch
           - tpcds
       MACHINES:
@@ -21,10 +22,20 @@ on:
         required: false
         default: "c6a.4xlarge"
       SCALE:
-        description: "Scales, separated by spaces: ci, large, or a scale factor such as 10"
+        description: "tpch and tpcds: scales, separated by spaces: ci, large, or a scale factor such as 10"
         type: string
         required: false
         default: "ci"
+      STORAGE:
+        description: "clickbench: entries of serenedb/ClickBench, separated by spaces: serenedb, serenedb-search, serenedb-parquet, serenedb-parquet-partitioned, serenedb-duckdb"
+        type: string
+        required: false
+        default: "serenedb"
+      CLICKBENCH_REF:
+        description: "clickbench: the branch of serenedb/ClickBench"
+        type: string
+        required: false
+        default: "main"
 
 permissions:
   contents: read
@@ -38,4 +49,6 @@ jobs:
       BENCHMARK: ${{ inputs.BENCHMARK }}
       MACHINES: ${{ inputs.MACHINES }}
       SCALE: ${{ inputs.SCALE }}
+      STORAGE: ${{ inputs.BENCHMARK == 'clickbench' && inputs.STORAGE || '' }}
+      CLICKBENCH_REF: ${{ inputs.CLICKBENCH_REF }}
     secrets: inherit

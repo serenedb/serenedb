@@ -32,7 +32,7 @@ def resolve(target, repo, api=None):
     return api(f"repos/{repo}/commits/{target}")["sha"], ""
 
 
-def plan(reg, benchmark, machines, scales):
+def plan(reg, benchmark, machines, scales, storages=""):
     if benchmark not in reg["benchmarks"]:
         raise SystemExit(f"{benchmark} has no machines in {REGISTRY.name}: {', '.join(reg['benchmarks'])}")
     allowed = reg["benchmarks"][benchmark]
@@ -40,10 +40,19 @@ def plan(reg, benchmark, machines, scales):
     unknown = [m for m in picked if m not in allowed]
     if unknown or not picked:
         raise SystemExit(f"{benchmark} runs on {', '.join(allowed)}, or all of them, not {' '.join(unknown) or 'none'}")
+    if benchmark == "clickbench":
+        scales = "full"
+        storages = storages or "serenedb"
+        bad = [s for s in storages.split() if not s.startswith("serenedb")]
+        if bad:
+            raise SystemExit(f"a storage of clickbench is a SereneDB entry of serenedb/ClickBench, not {' '.join(bad)}")
+    elif storages.split():
+        raise SystemExit(f"{benchmark} has one storage")
     if not scales.split():
         raise SystemExit("no scale: give ci, large, or a scale factor")
-    return [{"machine": m, "arch": reg["machines"][m]["arch"], "scale": s}
-            for m in dict.fromkeys(picked) for s in dict.fromkeys(scales.split())]
+    return [{"machine": m, "arch": reg["machines"][m]["arch"], "scale": s, "storage": st}
+            for m in dict.fromkeys(picked) for s in dict.fromkeys(scales.split())
+            for st in (dict.fromkeys(storages.split()) or [""])]
 
 
 def main(argv=None):
@@ -53,8 +62,9 @@ def main(argv=None):
     ap.add_argument("--benchmark", required=True)
     ap.add_argument("--machines", default="all")
     ap.add_argument("--scale", default="ci")
+    ap.add_argument("--storage", default="", help="clickbench: entries of serenedb/ClickBench, serenedb by default")
     args = ap.parse_args(argv)
-    runs = plan(registry(), args.benchmark, args.machines, args.scale)
+    runs = plan(registry(), args.benchmark, args.machines, args.scale, args.storage)
     sha, pr = resolve(args.target, args.repo)
     print(f"sha={sha}")
     print(f"pr={pr}")

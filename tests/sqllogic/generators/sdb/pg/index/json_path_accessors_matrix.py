@@ -91,6 +91,7 @@ NULLABLE = [
     "TRY_CAST(doc->'a' AS DOUBLE)",
     "TRY_CAST(doc->'a' AS BOOLEAN)",
     "TRY_CAST(doc->'a' AS JSON[])",
+    "TRY_CAST(TRY_CAST(doc->'a' AS JSON[]) AS DOUBLE[])",
 ]
 NULL_CONDITIONS = [
     "{} IS NULL",

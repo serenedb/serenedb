@@ -2739,10 +2739,10 @@ UnwrappedField UnwrapFieldCast(const duckdb::Expression& expr) {
 
 namespace {
 
-bool IsTryCast(const duckdb::Expression& expr) {
-  return duckdb::BoundCastExpression::IsCast(expr) &&
-         duckdb::BoundCastExpression::IsTryCast(
-           expr.Cast<duckdb::BoundFunctionExpression>());
+bool IsTryCast(const duckdb::Expression& cast) {
+  SDB_ASSERT(duckdb::BoundCastExpression::IsCast(cast));
+  return duckdb::BoundCastExpression::IsTryCast(
+    cast.Cast<duckdb::BoundFunctionExpression>());
 }
 
 struct IntegerKind {

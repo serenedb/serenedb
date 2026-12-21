@@ -64,16 +64,9 @@ static std::unique_ptr<FunctionData> IcebergRollbackToSnapshotBind(ClientContext
 
 	auto input_string = input.inputs[0].ToString();
 	VerifyInputIsNotAFile(context, input_string);
-	auto parts = QualifiedName::ParseComponents(input_string);
-	if (parts.size() != 3) {
+	if (!IcebergUtils::ParseFullName(input_string)) {
 		throw InvalidInputException(
 		    "iceberg_rollback_to_snapshot: table identifier must be 'catalog.schema.table', got '%s'", input_string);
-	}
-	for (auto &part : parts) {
-		if (part.empty()) {
-			throw InvalidInputException("iceberg_rollback_to_snapshot: table identifier '%s' has an empty component",
-			                            input_string);
-		}
 	}
 
 	CatalogEntryRetriever own_retriever(context);

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3019
 show-column-names false
 
 # description: Power test
@@ -37,6 +36,10 @@ query
 select power(b, a) from powerme
 ----
 10.04510856630514
+
+# ieee_floating_point_ops = true is DuckDB's default; serened's default fails a zero raised to a negative power, as PostgreSQL does
+statement ok
+SET ieee_floating_point_ops = true;
 
 query
 SELECT power(0.0::float8, -2.0::float8);

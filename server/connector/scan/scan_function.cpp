@@ -412,7 +412,7 @@ std::unique_ptr<duckdb::GlobalTableFunctionState> IResearchScanInitGlobal(
     return state;
   }
 
-  state->needs_terms = !ss.offsets.requests.empty();
+  state->needs_terms = !ss.offsets.requests.empty() || state->ScanExplain();
   BuildOffsetsOutputs(*state);
 
   if (state->shape == ScanShape::TopK || state->shape == ScanShape::Ann ||
@@ -513,9 +513,15 @@ std::unique_ptr<duckdb::LocalTableFunctionState> IResearchScanInitLocal(
       break;
     }
     case ScanShape::Stream: {
-      auto l = std::make_unique<StreamLocalState>();
-      l->BindOffsets(g);
-      result = std::move(l);
+      if (g.ScanScore()) {
+        auto l = std::make_unique<StreamLocalState<true>>();
+        l->BindOffsets(g);
+        result = std::move(l);
+      } else {
+        auto l = std::make_unique<StreamLocalState<false>>();
+        l->BindOffsets(g);
+        result = std::move(l);
+      }
       break;
     }
   }
@@ -570,8 +576,15 @@ void IResearchScanFunction(duckdb::ClientContext& context,
                  out);
       break;
     case ScanShape::Stream:
-      RunStreamScan(context, data, g,
-                    data.local_state->Cast<StreamLocalState>(), out);
+      if (g.ScanScore()) {
+        RunStreamScan<true>(context, data, g,
+                            data.local_state->Cast<StreamLocalState<true>>(),
+                            out);
+      } else {
+        RunStreamScan<false>(context, data, g,
+                             data.local_state->Cast<StreamLocalState<false>>(),
+                             out);
+      }
       break;
   }
   base.produced_rows += out.size();
@@ -590,6 +603,12 @@ void IResearchScanGetMetrics(duckdb::TableFunctionGetMetricsInput& input) {
   }
   l.ReleasePlans();
   g.profile->Report(input.operator_metrics);
+}
+
+duckdb::OperatorPartitionData IResearchGetPartitionData(
+  duckdb::ClientContext&, duckdb::TableFunctionGetPartitionInput& input) {
+  return duckdb::OperatorPartitionData{
+    input.local_state->Cast<ScanLocalState>().batch};
 }
 
 double IResearchScanProgress(duckdb::ClientContext&,
@@ -761,6 +780,12 @@ duckdb::virtual_column_map_t ScanGetVirtualColumns(
      duckdb::TableColumn("iresearch_pk", duckdb::LogicalType::BIGINT)});
   result.insert({kColumnIdentifierTableOid,
                  duckdb::TableColumn("tableoid", duckdb::LogicalType::BIGINT)});
+  if (bind.relation.kind == ScanEntryKind::SearchTable &&
+      !bind.HasPushdowns()) {
+    result.insert(
+      {duckdb::COLUMN_IDENTIFIER_ROW_NUMBER,
+       duckdb::TableColumn("row_number", duckdb::LogicalType::BIGINT)});
+  }
   result.insert({duckdb::COLUMN_IDENTIFIER_EMPTY,
                  duckdb::TableColumn("", duckdb::LogicalType::BOOLEAN)});
   return result;
@@ -824,6 +849,7 @@ duckdb::TableFunction CreateIResearchScanFunction() {
   func.get_metrics = IResearchScanGetMetrics;
   func.to_string_value = ScanToStringValue;
   func.table_scan_progress = IResearchScanProgress;
+  func.get_partition_data = &IResearchGetPartitionData;
   func.get_bind_info = ScanGetBindInfo;
   func.get_virtual_columns = ScanGetVirtualColumns;
   func.get_row_id_columns = IResearchGetRowIdColumns;

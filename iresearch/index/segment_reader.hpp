@@ -55,6 +55,8 @@ inline constexpr std::string_view kFormatExt = "col";
 class CentroidsTree;
 class HnswIndex;
 
+uint64_t NullRowBytes(const duckdb::LogicalType& type);
+
 class SegmentReader final {
  public:
   SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
@@ -86,6 +88,8 @@ class SegmentReader final {
   std::span<const ColumnMeta> ColumnMetas() const noexcept {
     return _column_metas;
   }
+
+  uint64_t DecodedBytes(field_id id) const noexcept;
 
   std::span<const field_id> FieldIds() const noexcept { return _ids; }
   std::span<const TermReader* const> Fields(field_id field) const;
@@ -144,13 +148,6 @@ void WriteSegmentColumns(duckdb::BinarySerializer& out,
                          const SegmentReader& columns);
 
 namespace term_dict {
-
-inline TermPostings::ptr TermReaderImpl::PostingsOf(
-  IndexFeatures features, const PostingMeta& meta,
-  TermPostings::ptr reuse) const {
-  return _owner->Postings().Postings(_meta.index_features, features, meta,
-                                     _has_score_bounds, std::move(reuse));
-}
 
 inline const BlockStore& TermReaderImpl::Store() const noexcept {
   return _owner->Store();

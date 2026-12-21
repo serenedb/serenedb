@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/multi_file/multi_file_list.hpp"
 #include "iresearch/common/multi_file/multi_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
@@ -187,6 +188,7 @@ static std::unique_ptr<GlobalTableFunctionState> ReadSingleJSONFileInitGlobal(Cl
 	}
 	gstate.filter_set = input.filters.get();
 	if (input.filters) {
+		irs::containers::ReserveMore(gstate.filters, input.filters->FilterCount());
 		for (auto &entry : *input.filters) {
 			JsonScanFilter filter {entry.GetIndex(), optional_idx(), entry.Filter()};
 			for (idx_t i = 0; i < gstate.column_ids.size(); i++) {
@@ -243,10 +245,13 @@ static void ReadSingleJSONFileFunction(ClientContext &context, TableFunctionInpu
 			return;
 		}
 		lstate.scan.UseFilterOrder(input.filter_order);
-		if (lstate.scan.Scan(target) != 0) {
+		if (lstate.scan.Scan(target, input) != 0) {
 			if (projected) {
 				output.ReferenceColumns(target, gstate.projection_ids);
 			}
+			return;
+		}
+		if (input.async_result.GetResultType() == AsyncResultType::BLOCKED) {
 			return;
 		}
 		lstate.scan.Release();

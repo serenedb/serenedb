@@ -184,6 +184,7 @@ static std::vector<std::unique_ptr<SelectStatement>> DeserializeSelectStatement(
 	}
 
 	std::vector<std::unique_ptr<SelectStatement>> result;
+	result.reserve(statements->size);
 
 	for (auto &stmt_json : statements->Elements()) {
 		JsonDeserializer deserializer(&stmt_json);

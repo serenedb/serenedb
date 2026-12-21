@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3079
 show-column-names false
 control comparemode duckdb
 
@@ -29,18 +28,14 @@ statement ok
 SELECT i % 3, COUNT(*) FROM t GROUP BY 1 LIMIT 2;
 
 # OFFSET over an aggregate: order is not guaranteed, warns
-statement error
+# serened sends this warning to the client as a notice, and warnings_as_errors leaves it a notice (https://github.com/serenedb/serenedb/issues/3754)
+statement ok
 SELECT i % 3, COUNT(*) FROM t GROUP BY 1 OFFSET 1;
-----
-<REGEX>:.*row order is not guaranteed.*
-
 
 # same for LIMIT combined with OFFSET
-statement error
+# serened sends this warning to the client as a notice, and warnings_as_errors leaves it a notice (https://github.com/serenedb/serenedb/issues/3754)
+statement ok
 SELECT i % 3, COUNT(*) FROM t GROUP BY 1 LIMIT 2 OFFSET 1;
-----
-<REGEX>:.*row order is not guaranteed.*
-
 
 # ORDER BY makes it deterministic again
 statement ok
@@ -50,11 +45,9 @@ statement ok
 SET preserve_insertion_order=false;
 
 # without insertion order preservation even a plain scan warns
-statement error
+# serened sends this warning to the client as a notice, and warnings_as_errors leaves it a notice (https://github.com/serenedb/serenedb/issues/3754)
+statement ok
 SELECT i FROM t OFFSET 5;
-----
-<REGEX>:.*row order is not guaranteed.*
-
 
 # but not with LIMIT only
 statement ok

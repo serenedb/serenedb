@@ -10,6 +10,7 @@
 
 #include "iresearch/common/assert.hpp"
 #include "iresearch/common/typedefs.hpp"
+#include "iresearch/utils/shared.hpp"
 
 namespace duckdb {
 
@@ -95,6 +96,25 @@ public:
 private:
 	hash_t value;
 };
+
+inline constexpr idx_t PREFETCH_MIN_COUNT = 128;
+inline constexpr idx_t PREFETCH_MIN_BYTES = 1024 * 1024;
+
+//! Visits all rows in order. With prefetch, the entry of a later row is requested before each one.
+template <class GET_ENTRY, class VISIT>
+IRS_FORCE_INLINE inline void VisitPrefetched(const idx_t count, const bool prefetch, GET_ENTRY &&get_entry,
+                                             VISIT &&visit) {
+	constexpr idx_t DISTANCE = 64;
+	const idx_t prefetched = prefetch && count > DISTANCE ? count - DISTANCE : 0;
+	idx_t i = 0;
+	for (; i < prefetched; i++) {
+		__builtin_prefetch(get_entry(i + DISTANCE), 0, 3);
+		visit(i);
+	}
+	for (; i < count; i++) {
+		visit(i);
+	}
+}
 
 // uses an AND operation to apply the modulo operation instead of an if condition that could be branch mispredicted
 inline void IncrementAndWrap(idx_t &offset, const uint64_t &capacity_mask) {

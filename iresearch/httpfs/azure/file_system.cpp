@@ -38,6 +38,8 @@
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 
+#include "iresearch/utils/containers/reserve.hpp"
+
 namespace irs::httpfs::azure {
 namespace {
 
@@ -315,6 +317,7 @@ void AzureFileSystem::RemoveDirectory(
   std::string token;
   do {
     store->List(prefix, false, token, 0, page);
+    irs::containers::ReserveMore(keys, page.objects.size());
     for (auto& object : page.objects) {
       keys.push_back(std::move(object.key));
     }

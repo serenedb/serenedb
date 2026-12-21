@@ -1,0 +1,103 @@
+show-column-names false
+control comparemode duckdb
+
+# description: A constant NOT IN list containing NULL cannot pass a filter
+
+statement ok
+CREATE TABLE not_in_null AS
+SELECT i::INTEGER AS k FROM range(100) t(i) UNION ALL SELECT NULL;
+
+statement ok
+ANALYZE not_in_null;
+
+query
+SELECT count(*) FROM not_in_null WHERE k NOT IN (42, 84, NULL, 23, 57);
+----
+0
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT * FROM not_in_null WHERE k NOT IN (42, 84, NULL, 23, 57);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# The location of NULL and duplicate constants do not change the proof.
+query
+EXPLAIN SELECT * FROM not_in_null WHERE k NOT IN (NULL, 42, 42);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+EXPLAIN SELECT * FROM not_in_null WHERE NOT (k IN (42, 84, NULL));
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+# Inclusion still admits matching values; exclusion without NULL admits non-matches.
+query
+SELECT k FROM not_in_null WHERE k IN (42, 84, NULL) ORDER BY k;
+----
+42
+84
+
+query
+SELECT count(*) FROM not_in_null WHERE k NOT IN (42, 84);
+----
+98
+
+# Filter pruning must not replace a projected NULL with false.
+query
+SELECT k, k NOT IN (42, 84, NULL, 23, 57) FROM not_in_null
+WHERE k IS NULL OR k IN (1, 42, 84) ORDER BY k NULLS FIRST;
+----
+NULL	NULL
+1	NULL
+42	false
+84	false
+
+# serened keeps a list of constants as an IN expression, where DuckDB plans a MARK join.
+query
+EXPLAIN SELECT k NOT IN (42, 84, NULL, 23, 57) FROM not_in_null;
+----
+physical_plan	<REGEX>:.*NOT \(k IN \(42, 84, NULL::INTEGER, 23, 57\)\).*
+
+query
+SELECT k FROM not_in_null WHERE k NOT IN (42, 84, NULL) OR k = 1;
+----
+1
+
+# Equality ANTI joins keep non-matches, including a NULL probe value.
+query
+SELECT count(*) FROM not_in_null ANTI JOIN (VALUES (42), (84), (NULL)) rhs(k) USING (k);
+----
+99
+
+statement ok
+CREATE TABLE not_in_null_strings AS SELECT * FROM (VALUES ('a'), ('b'), ('z'), (NULL)) t(s);
+
+query
+EXPLAIN SELECT * FROM not_in_null_strings WHERE s NOT IN ('a', 'z', NULL);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT s, s NOT IN ('a', 'z', NULL) FROM not_in_null_strings ORDER BY s NULLS FIRST;
+----
+NULL	NULL
+a	false
+b	NULL
+z	false
+
+query
+EXPLAIN SELECT * FROM not_in_null_strings WHERE length(s) NOT IN (2, NULL, 3);
+----
+physical_plan	<REGEX>:.*EMPTY_RESULT.*
+
+query
+SELECT count(*) FROM not_in_null_strings WHERE length(s) NOT IN (2, NULL, 3);
+----
+0
+
+statement error Could not convert string
+SELECT count(*) FROM not_in_null_strings WHERE s::INTEGER NOT IN (2, NULL, 3);

@@ -46,6 +46,12 @@
 
 namespace irs::tests {
 
+inline NormColumnIdProvider MakeNormColumnIdProvider() {
+  return [next = std::make_shared<std::atomic<field_id>>(0)](field_id) {
+    return next->fetch_add(1, std::memory_order_relaxed);
+  };
+}
+
 // Convenience: construct a new-cs Writer over `dir`/`segment_name`, wired
 // to the process-wide irs::Runtime.
 std::unique_ptr<ColWriter> MakeCsWriter(const ::tests::IndexDir& dir,
@@ -72,7 +78,7 @@ inline bool NullsInData(const ColumnReader& column) {
 // doc -- BLOB matches that shape exactly.
 ColumnWriter& OpenBlobColumn(ColWriter& w, field_id id);
 
-// Append one BLOB row at `doc - doc_limits::min()`. Wraps the
+// Append one BLOB row at `doc`. Wraps the
 // per-row-at-a-time append pattern legacy tests use (one Insert per
 // doc). For tests that already have a typed Vector available, call
 // ColumnWriter::Append directly.

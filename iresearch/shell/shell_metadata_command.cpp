@@ -1,3 +1,4 @@
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/shell/shell_state.hpp"
 
 #include <absl/algorithm/container.h>
@@ -12,8 +13,8 @@
 #include "iresearch/shell/shell_renderer.hpp"
 
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/linenoise.h"
-#include "iresearch/shell/linenoise/shortcuts.hpp"
+#include "linenoise/linenoise.h"
+#include "linenoise/shortcuts.hpp"
 #endif
 
 namespace duckdb_shell {
@@ -517,6 +518,15 @@ MetadataResult DisplaySchemas(ShellState &state, const std::vector<std::string> 
 	return MetadataResult::SUCCESS;
 }
 
+MetadataResult EditQuery(ShellState &state, const std::vector<std::string> &args) {
+	if (state.safe_mode) {
+		state.Print(PrintOutput::STDERR, ".edit cannot be used in -safe mode\n");
+		return MetadataResult::FAIL;
+	}
+	state.Print(PrintOutput::STDERR, "Command \"edit\" is unsupported in the current version of the CLI\n");
+	return MetadataResult::FAIL;
+}
+
 MetadataResult RunShellCommand(ShellState &state, const std::vector<std::string> &args) {
 	if (state.safe_mode) {
 		state.Print(PrintOutput::STDERR, ".sh/.system cannot be used in -safe mode\n");
@@ -584,6 +594,7 @@ MetadataResult ShowVersion(ShellState &state, const std::vector<std::string> &ar
 
 MetadataResult SetWidths(ShellState &state, const std::vector<std::string> &args) {
 	state.colWidth.clear();
+	irs::containers::ReserveMore(state.colWidth, args.size() - 1);
 	for (idx_t j = 1; j < args.size(); j++) {
 		state.colWidth.push_back((int)ShellState::StringToInt(args[j]));
 	}
@@ -725,6 +736,7 @@ MetadataResult DisplayColors(ShellState &state, const std::vector<std::string> &
 	}
 	ShellHighlight highlighter(state);
 	std::vector<std::reference_wrapper<const HighlightColorInfo>> color_list;
+	color_list.reserve(static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT));
 	for (idx_t i = 0; i < static_cast<idx_t>(PrintColor::EXTENDED_COLOR_COUNT); i++) {
 		auto color = static_cast<PrintColor>(i);
 		color_list.push_back(*ShellHighlight::GetColorInfo(color));
@@ -837,6 +849,10 @@ MetadataResult SetPager(ShellState &state, const std::vector<std::string> &args)
 	} else if (args[1] == "automatic") {
 		state.pager_mode = PagerMode::PAGER_AUTOMATIC;
 	} else {
+		if (state.safe_mode) {
+			state.Print(PrintOutput::STDERR, ".pager cannot be used in -safe mode\n");
+			return MetadataResult::FAIL;
+		}
 		state.pager_command = args[1];
 	}
 	return MetadataResult::SUCCESS;
@@ -876,7 +892,7 @@ static const MetadataCommand metadata_commands[] = {
     },
     {"display_colors", 0, DisplayColors, "[bold|underline]", "Display all terminal colors and their names", 0, ""},
     {"echo", 2, ToggleEcho, "on|off", "Turn command echo on or off", 3, ""},
-    {"edit", 0, nullptr, "", "Opens an external text editor to edit a query.", 0,
+    {"edit", 0, EditQuery, "", "Opens an external text editor to edit a query.", 0,
      "Notes:\n\t* The editor is read from the environment variables\n\t  {ENV}EDITOR, EDITOR, VISUAL in-order\n\t* "
      "If "
      "none of these are set, the default editor is vi\n\t* \\e can be used as an alias for .edit"},

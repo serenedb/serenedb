@@ -1,0 +1,268 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under ORDER BY max(x) DESC or min(x) ASC with a LIMIT returns the same groups with and without skipping the rows that cannot reach the limit: for integers of every width, unsigned values above the range of int64, decimals, doubles with NaN and infinities, dates, timestamps and booleans, with NULL extremes ranked first and last, with a count or a key as a second order, ranked the other way round, under a FILTER, and when a sum meets a negative value only after its floor rose, at one, two and four threads
+
+statement ok
+SET threads = 1
+
+statement ok
+CREATE TABLE extremes AS
+SELECT k, v, -v AS neg, (v % 100)::TINYINT AS tiny, v::SMALLINT AS small, v::BIGINT AS wide,
+	v::UBIGINT + 9223372036854775000::UBIGINT AS unsigned, (v * 1.25)::DECIMAL(12, 2) AS dec,
+	CASE WHEN k = 7 THEN 'NaN'::DOUBLE WHEN k = 8 THEN '-Infinity'::DOUBLE ELSE v * 0.5 END AS d,
+	DATE '2000-01-01' + v AS day, TIMESTAMP '2000-01-01' + to_seconds(v) AS ts, v % 2 = 0 AS even,
+	CASE WHEN k % 3 != 0 THEN v END AS n, v::HUGEINT AS huge
+FROM (
+	SELECT j AS k, x::INTEGER AS v FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+	UNION ALL
+	SELECT 1000 + i AS k, (i % 1000)::INTEGER AS v FROM range(300000) r(i)
+)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort max_integer
+SELECT k, max(v) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_integer
+SELECT k, min(neg) AS m FROM extremes GROUP BY k ORDER BY m LIMIT 10
+----
+
+query nosort max_widths
+SELECT k, max(tiny), max(small) AS m, max(wide) FROM extremes GROUP BY k ORDER BY m DESC, k LIMIT 10
+----
+
+query nosort max_unsigned
+SELECT k, max(unsigned) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort max_decimal
+SELECT k, max(dec) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort max_double
+SELECT k, max(d) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_double
+SELECT k, min(d) AS m FROM extremes GROUP BY k ORDER BY m, k LIMIT 10
+----
+
+query nosort max_date
+SELECT k, max(day) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_timestamp
+SELECT k, min(ts) AS m FROM extremes GROUP BY k ORDER BY m, k LIMIT 10
+----
+
+query nosort max_boolean
+SELECT k, max(even) AS m FROM extremes GROUP BY k ORDER BY m DESC, k LIMIT 10
+----
+
+query nosort max_null_first
+SELECT m, count(*) FROM (SELECT k, max(n) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS FIRST LIMIT 10) GROUP BY m ORDER BY m
+----
+
+query nosort max_null_last
+SELECT k, max(n) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS LAST LIMIT 10
+----
+
+query nosort min_null_first
+SELECT m, count(*) FROM (SELECT k, min(n) AS m FROM extremes GROUP BY k ORDER BY m NULLS FIRST LIMIT 10) GROUP BY m ORDER BY m
+----
+
+query nosort count_then_max
+SELECT k, count(*) AS c, max(v) AS m FROM extremes GROUP BY k ORDER BY c DESC, m DESC LIMIT 12
+----
+
+query nosort max_then_count
+SELECT k, max(v) AS m, count(*) AS c FROM extremes GROUP BY k ORDER BY m DESC, c DESC LIMIT 12
+----
+
+query nosort max_ascending
+SELECT k, max(v) AS m FROM extremes GROUP BY k ORDER BY m, k LIMIT 10
+----
+
+query nosort min_descending
+SELECT k, min(v) AS m FROM extremes GROUP BY k ORDER BY m DESC, k LIMIT 10
+----
+
+query nosort max_filter
+SELECT k, max(v) FILTER (WHERE v % 2 = 1) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS LAST LIMIT 10
+----
+
+query nosort max_huge
+SELECT k, max(huge) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort max_integer
+SELECT k, max(v) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_integer
+SELECT k, min(neg) AS m FROM extremes GROUP BY k ORDER BY m LIMIT 10
+----
+
+query nosort max_widths
+SELECT k, max(tiny), max(small) AS m, max(wide) FROM extremes GROUP BY k ORDER BY m DESC, k LIMIT 10
+----
+
+query nosort max_unsigned
+SELECT k, max(unsigned) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort max_decimal
+SELECT k, max(dec) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort max_double
+SELECT k, max(d) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_double
+SELECT k, min(d) AS m FROM extremes GROUP BY k ORDER BY m, k LIMIT 10
+----
+
+query nosort max_date
+SELECT k, max(day) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_timestamp
+SELECT k, min(ts) AS m FROM extremes GROUP BY k ORDER BY m, k LIMIT 10
+----
+
+query nosort max_boolean
+SELECT k, max(even) AS m FROM extremes GROUP BY k ORDER BY m DESC, k LIMIT 10
+----
+
+query nosort max_null_first
+SELECT m, count(*) FROM (SELECT k, max(n) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS FIRST LIMIT 10) GROUP BY m ORDER BY m
+----
+
+query nosort max_null_last
+SELECT k, max(n) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS LAST LIMIT 10
+----
+
+query nosort min_null_first
+SELECT m, count(*) FROM (SELECT k, min(n) AS m FROM extremes GROUP BY k ORDER BY m NULLS FIRST LIMIT 10) GROUP BY m ORDER BY m
+----
+
+query nosort count_then_max
+SELECT k, count(*) AS c, max(v) AS m FROM extremes GROUP BY k ORDER BY c DESC, m DESC LIMIT 12
+----
+
+query nosort max_then_count
+SELECT k, max(v) AS m, count(*) AS c FROM extremes GROUP BY k ORDER BY m DESC, c DESC LIMIT 12
+----
+
+query nosort max_ascending
+SELECT k, max(v) AS m FROM extremes GROUP BY k ORDER BY m, k LIMIT 10
+----
+
+query nosort min_descending
+SELECT k, min(v) AS m FROM extremes GROUP BY k ORDER BY m DESC, k LIMIT 10
+----
+
+query nosort max_filter
+SELECT k, max(v) FILTER (WHERE v % 2 = 1) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS LAST LIMIT 10
+----
+
+query nosort max_huge
+SELECT k, max(huge) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+control substitution on
+
+foreach threads 2 4
+
+statement ok
+SET threads = ${threads}
+
+query nosort max_integer
+SELECT k, max(v) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_integer
+SELECT k, min(neg) AS m FROM extremes GROUP BY k ORDER BY m LIMIT 10
+----
+
+query nosort max_unsigned
+SELECT k, max(unsigned) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort max_double
+SELECT k, max(d) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 10
+----
+
+query nosort min_timestamp
+SELECT k, min(ts) AS m FROM extremes GROUP BY k ORDER BY m, k LIMIT 10
+----
+
+query nosort max_null_first
+SELECT m, count(*) FROM (SELECT k, max(n) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS FIRST LIMIT 10) GROUP BY m ORDER BY m
+----
+
+query nosort max_null_last
+SELECT k, max(n) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS LAST LIMIT 10
+----
+
+query nosort count_then_max
+SELECT k, count(*) AS c, max(v) AS m FROM extremes GROUP BY k ORDER BY c DESC, m DESC LIMIT 12
+----
+
+query nosort max_filter
+SELECT k, max(v) FILTER (WHERE v % 2 = 1) AS m FROM extremes GROUP BY k ORDER BY m DESC NULLS LAST LIMIT 10
+----
+
+endloop
+
+control substitution off
+
+query
+SELECT k, max(v) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 3
+----
+39	23899
+38	23799
+37	23699
+
+query
+SELECT k, isinf(m)::INTEGER, (m < 0)::INTEGER FROM (SELECT k, min(d) AS m FROM extremes GROUP BY k ORDER BY m LIMIT 1)
+----
+8	1	1
+
+query
+SELECT k, isnan(m)::INTEGER FROM (SELECT k, max(d) AS m FROM extremes GROUP BY k ORDER BY m DESC LIMIT 2) ORDER BY k DESC
+----
+39	0
+7	1
+
+statement ok
+CREATE TABLE late_negative AS
+SELECT j AS k, 1 AS v FROM range(40) h(j), range(24000) r(x) WHERE x < 20000 + j * 100
+UNION ALL
+SELECT 1000 + i AS k, 1 AS v FROM range(300000) r(i)
+
+statement ok
+INSERT INTO late_negative SELECT 39 - j, -23000 FROM range(20) r(j)
+
+statement ok
+SET threads = 1
+
+query
+SELECT k, sum(v) AS s FROM late_negative GROUP BY k ORDER BY s DESC LIMIT 1
+----
+19	21900
+
+statement ok
+SET threads = 4
+
+query
+SELECT k, sum(v) AS s FROM late_negative GROUP BY k ORDER BY s DESC LIMIT 1
+----
+19	21900

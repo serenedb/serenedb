@@ -370,6 +370,68 @@ def test_copy_from_stdin_resumes_after_the_client_stalls(
         _drop(conn, table_name)
 
 
+def _await_parked(control: psycopg.Connection, point: str) -> None:
+    deadline = time.time() + 30
+    while True:
+        try:
+            control.execute(f"SET sdb_faults = '-{point}:parked'")
+            return
+        except psycopg.Error:
+            assert time.time() < deadline, f"{point} was never reached"
+            time.sleep(0.05)
+
+
+_CUT_ROWS = {"csv": 100_000, "json": 70_000, "avro": 400_000, "binary": 200_000}
+
+
+@pytest.mark.faults
+@pytest.mark.parametrize("fmt", list(_CUT_ROWS))
+def test_copy_from_stdin_range_waiting_for_its_cut_parks_its_task(
+        own_server, conn: psycopg.Connection, table_name: str,
+        fmt: str) -> None:
+    rows = _CUT_ROWS[fmt]
+    _create_int_varchar(conn, table_name)
+    with conn.cursor() as cur:
+        if fmt == "binary":
+            payload = _binary_rows(cur, rows)
+        elif fmt == "avro":
+            payload = _avro_header() + b"".join(
+                _avro_block(list(range(i, min(i + 10_000, rows))))
+                for i in range(0, rows, 10_000))
+        else:
+            payload = _split_payload(fmt, _split_rows(rows), False)
+    options = {"binary": "FORMAT BINARY", "avro": "FORMAT avro"}.get(fmt) or _SPLIT_OPTIONS[fmt]
+    failures = []
+
+    def load() -> None:
+        try:
+            with conn.cursor() as cur:
+                with cur.copy(f'COPY public."{table_name}" FROM STDIN '
+                              f"({options})") as cp:
+                    cp.write(payload)
+        except Exception as e:
+            failures.append(e)
+
+    control = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        control.execute("SET sdb_faults = 'hold_intake_cut'")
+        control.execute("SET sdb_faults = 'intake_cut_parked'")
+        loader = threading.Thread(target=load, daemon=True)
+        loader.start()
+        _await_parked(control, "hold_intake_cut")
+        _await_parked(control, "intake_cut_parked")
+        control.execute("SET sdb_faults = 'intake_cut_parked:release'")
+        control.execute("SET sdb_faults = 'hold_intake_cut:release'")
+        loader.join(timeout=60)
+        assert not loader.is_alive() and not failures, failures
+        assert conn.execute(f'SELECT count(*), sum(x) FROM public."{table_name}"'
+                            ).fetchone() == (rows, rows * (rows - 1) // 2)
+    finally:
+        control.execute("RESET sdb_faults")
+        control.close()
+        _drop(conn, table_name)
+
+
 @pytest.mark.parametrize("chunk", [13, 8191, 65539])
 def test_copy_avro_from_stdin_reads_blocks_split_across_messages(
         conn: psycopg.Connection, table_name: str, chunk: int) -> None:

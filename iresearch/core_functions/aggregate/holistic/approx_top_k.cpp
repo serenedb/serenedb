@@ -5,6 +5,9 @@
 #include "iresearch/core_functions/aggregate/histogram_helpers.hpp"
 #include "iresearch/core_functions/aggregate/holistic_functions.hpp"
 
+#include <absl/algorithm/container.h>
+#include <span>
+
 namespace duckdb {
 
 namespace {
@@ -239,7 +242,7 @@ struct ApproxTopKOperation {
 			return;
 		}
 		source.Verify();
-		auto min_source = source.values.back().get().count;
+		auto min_source = source.values.size() < source.capacity ? 0 : source.values.back().get().count;
 		idx_t min_target;
 		if (target.values.empty()) {
 			min_target = 0;
@@ -249,7 +252,7 @@ struct ApproxTopKOperation {
 				throw NotImplementedException("Approx Top K - cannot combine approx_top_K with different k values. "
 				                              "K values must be the same for all entries within the same group");
 			}
-			min_target = target.values.back().get().count;
+			min_target = target.values.size() < target.capacity ? 0 : target.values.back().get().count;
 		}
 		// for all entries in target
 		// check if they are tracked in source
@@ -546,9 +549,12 @@ void ApproxTopKImportState(AggregateImportInputData &input) {
 				    "Invalid approx_top_k state - the state values must be ordered by descending count");
 			}
 		}
-		for (idx_t filter_idx = 0; filter_idx < filter_entries[i].length; filter_idx++) {
-			target.filter[filter_idx] = filter_data[filter_entries[i].offset + filter_idx];
+		const std::span filter(filter_data + filter_entries[i].offset, filter_entries[i].length);
+		if (target.values.size() < target.capacity && absl::c_any_of(filter, [](const auto value) { return value != 0; })) {
+			throw InvalidInputException(
+			    "Invalid approx_top_k state - the filter must be empty unless the state holds 3 * k values");
 		}
+		absl::c_copy(filter, target.filter.begin());
 		target.Verify();
 		state.state = internal_state.release();
 	}

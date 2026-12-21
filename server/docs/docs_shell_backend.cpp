@@ -383,6 +383,7 @@ std::vector<duckdb_shell::DocsCompletion> KindItems(
     }
   }
   std::vector<duckdb_shell::DocsCompletion> items;
+  items.reserve(kinds.size());
   for (const auto& kind : kinds) {
     items.push_back(
       {.text = absl::StrCat(flags, "--kind ", kind, " "), .label = kind});
@@ -648,8 +649,10 @@ class Session {
   }
 
   std::string RenderIndex(const duckdb_shell::DocsRequest& request) {
+    const auto sections = TopSections(*request.instance);
     std::vector<Choice> choices;
-    for (const auto& [name, count] : TopSections(*request.instance)) {
+    choices.reserve(sections.size());
+    for (const auto& [name, count] : sections) {
       choices.push_back({.title = absl::StrCat(name, " (", count, ")"),
                          .path = name,
                          .directory = !LooksLikePath(name)});

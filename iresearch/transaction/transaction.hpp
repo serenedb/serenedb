@@ -48,9 +48,9 @@ public:
 	//! Whether or not the transaction has made any modifications to the database so far
 	DUCKDB_API bool IsReadOnly();
 	//! Promotes the transaction to a read-write transaction
-	DUCKDB_API virtual void SetReadWrite();
+	DUCKDB_API void SetReadWrite();
 	//! Sets the database modifications that are planned to be performed in this transaction
-	DUCKDB_API virtual void SetModifications(DatabaseModificationType type);
+	DUCKDB_API void SetModifications(DatabaseModificationType type);
 
 	//! What this transaction sees. A transaction without MVCC state of its own sees everything.
 	virtual SnapshotView GetSnapshotView() const {

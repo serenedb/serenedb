@@ -1,0 +1,326 @@
+show-column-names false
+control comparemode duckdb
+
+# description: a GROUP BY under an ORDER BY of its aggregates with a LIMIT returns only the groups of each partition that can reach the limit
+
+statement ok
+SET threads = 8
+
+statement ok
+CREATE TABLE t AS
+SELECT b * 1000003 AS k, 'key-' || b AS ks, j % 7 AS m, CASE WHEN b % 11 = 0 THEN NULL ELSE (j * 31 + b) % 1000 END AS v,
+       CASE WHEN b % 1000 = 0 THEN NULL ELSE b * 1000003 END AS n, (j % 7) * 1000000007 AS w,
+       'a long key that stays a string ' || (b % 500) AS ls
+FROM (SELECT b, unnest(range((b * 7919) % 97 + 1)) AS j FROM range(60000) r(b))
+
+statement ok
+SET explain_output_format = 'CLI'
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k LIMIT 10
+----
+physical_plan	<REGEX>:.*Group Limit: 10.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC LIMIT 10 OFFSET 5
+----
+physical_plan	<REGEX>:.*Group Limit: 15.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k HAVING count(*) > 1 ORDER BY c DESC LIMIT 10
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+query
+EXPLAIN SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c * 2 DESC LIMIT 10
+----
+physical_plan	<!REGEX>:.*Group Limit.*
+
+query
+EXPLAIN SELECT m, k, count(*) AS c, sum(v) AS s, avg(w) AS a FROM t GROUP BY m, k ORDER BY c DESC LIMIT 10
+----
+physical_plan	<REGEX>:.*TOP_N.*PROJECTION.*HASH_GROUP_BY.*Group Limit: 10.*
+
+query
+EXPLAIN SELECT m, k, count(*) AS c, sum(v) AS s, avg(w) AS a FROM t GROUP BY m, k ORDER BY c DESC LIMIT 10
+----
+physical_plan	<!REGEX>:.*TOP_N.*PROJECTION.*PROJECTION.*HASH_GROUP_BY.*
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort count_desc
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k LIMIT 10
+----
+
+query nosort count_asc_offset
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c ASC, k DESC LIMIT 10 OFFSET 5
+----
+
+query nosort sum_nulls_first
+SELECT k, sum(v) AS s, count(*) AS c FROM t GROUP BY k ORDER BY s DESC NULLS FIRST, k LIMIT 12
+----
+
+query nosort sum_nulls_last
+SELECT k, sum(v) AS s FROM t GROUP BY k ORDER BY s ASC NULLS LAST, k LIMIT 12
+----
+
+query nosort string_tie
+SELECT ks, count(*) AS c, max(repeat(ks, 3)) AS r FROM t GROUP BY ks ORDER BY c DESC, ks LIMIT 10
+----
+
+query nosort two_aggregates
+SELECT m, k, sum(v) AS s, count(*) AS c FROM t GROUP BY m, k ORDER BY c DESC, s DESC NULLS LAST, k, m LIMIT 15
+----
+
+query nosort null_group
+SELECT n, count(*) AS c FROM t GROUP BY n ORDER BY c DESC, n NULLS FIRST LIMIT 10
+----
+
+query nosort large_limit
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k LIMIT 3000 OFFSET 100
+----
+
+query nosort count_ties
+SELECT c FROM (SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC LIMIT 25) ORDER BY c
+----
+
+query nosort projection
+SELECT c, k FROM (SELECT k, count(*) AS c, sum(v) AS s FROM t GROUP BY k) ORDER BY c DESC, k LIMIT 10
+----
+
+query nosort average
+SELECT k, avg(v) AS a FROM t GROUP BY k ORDER BY a DESC NULLS LAST, k LIMIT 10
+----
+
+query nosort key_then_count
+SELECT w, k, count(*) AS c FROM t GROUP BY w, k ORDER BY w, c DESC, k LIMIT 15
+----
+
+query nosort key_desc_then_count
+SELECT n, w, count(*) AS c FROM t GROUP BY n, w ORDER BY n DESC NULLS FIRST, c DESC, w LIMIT 7
+----
+
+query nosort string_key_then_count
+SELECT ls, w, count(*) AS c FROM t GROUP BY ls, w ORDER BY ls, c DESC, w LIMIT 9
+----
+
+query nosort small_key_then_count
+SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m, c DESC, k LIMIT 15
+----
+
+query nosort count_then_small_key
+SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY c DESC, m DESC, k LIMIT 5
+----
+
+query nosort projections_above
+SELECT m, k, count(*) AS c, sum(v) AS s, avg(w) AS a FROM t GROUP BY m, k ORDER BY c DESC, m, k LIMIT 10
+----
+
+query nosort few_groups_per_partition
+SELECT ls, count(*) AS c FROM t GROUP BY ls ORDER BY c DESC, ls LIMIT 40
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort count_desc
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k LIMIT 10
+----
+
+query nosort count_asc_offset
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c ASC, k DESC LIMIT 10 OFFSET 5
+----
+
+query nosort sum_nulls_first
+SELECT k, sum(v) AS s, count(*) AS c FROM t GROUP BY k ORDER BY s DESC NULLS FIRST, k LIMIT 12
+----
+
+query nosort sum_nulls_last
+SELECT k, sum(v) AS s FROM t GROUP BY k ORDER BY s ASC NULLS LAST, k LIMIT 12
+----
+
+query nosort string_tie
+SELECT ks, count(*) AS c, max(repeat(ks, 3)) AS r FROM t GROUP BY ks ORDER BY c DESC, ks LIMIT 10
+----
+
+query nosort two_aggregates
+SELECT m, k, sum(v) AS s, count(*) AS c FROM t GROUP BY m, k ORDER BY c DESC, s DESC NULLS LAST, k, m LIMIT 15
+----
+
+query nosort null_group
+SELECT n, count(*) AS c FROM t GROUP BY n ORDER BY c DESC, n NULLS FIRST LIMIT 10
+----
+
+query nosort large_limit
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k LIMIT 3000 OFFSET 100
+----
+
+query nosort count_ties
+SELECT c FROM (SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC LIMIT 25) ORDER BY c
+----
+
+query nosort projection
+SELECT c, k FROM (SELECT k, count(*) AS c, sum(v) AS s FROM t GROUP BY k) ORDER BY c DESC, k LIMIT 10
+----
+
+query nosort average
+SELECT k, avg(v) AS a FROM t GROUP BY k ORDER BY a DESC NULLS LAST, k LIMIT 10
+----
+
+query nosort key_then_count
+SELECT w, k, count(*) AS c FROM t GROUP BY w, k ORDER BY w, c DESC, k LIMIT 15
+----
+
+query nosort key_desc_then_count
+SELECT n, w, count(*) AS c FROM t GROUP BY n, w ORDER BY n DESC NULLS FIRST, c DESC, w LIMIT 7
+----
+
+query nosort string_key_then_count
+SELECT ls, w, count(*) AS c FROM t GROUP BY ls, w ORDER BY ls, c DESC, w LIMIT 9
+----
+
+query
+EXPLAIN SELECT w, k, count(*) AS c FROM t GROUP BY w, k ORDER BY w, c DESC, k LIMIT 15
+----
+physical_plan	<REGEX>:.*Group Limit: 15.*Dynamic Filter.*
+
+query nosort small_key_then_count
+SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m, c DESC, k LIMIT 15
+----
+
+query nosort count_then_small_key
+SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY c DESC, m DESC, k LIMIT 5
+----
+
+query nosort projections_above
+SELECT m, k, count(*) AS c, sum(v) AS s, avg(w) AS a FROM t GROUP BY m, k ORDER BY c DESC, m, k LIMIT 10
+----
+
+query nosort few_groups_per_partition
+SELECT ls, count(*) AS c FROM t GROUP BY ls ORDER BY c DESC, ls LIMIT 40
+----
+
+query
+EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY m, c DESC, k LIMIT 15
+----
+physical_plan	<REGEX>:.*Group Limit: 15.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT m, k, count(*) AS c FROM t GROUP BY m, k ORDER BY c DESC, m DESC, k LIMIT 5
+----
+physical_plan	<REGEX>:.*Group Limit: 5.*
+
+statement ok
+CREATE TABLE u AS SELECT i * 1000003 AS k FROM range(2000000) r(i)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort equal_counts_tie
+SELECT k, count(*) AS c FROM u GROUP BY k ORDER BY c DESC, k LIMIT 10
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort equal_counts_tie
+SELECT k, count(*) AS c FROM u GROUP BY k ORDER BY c DESC, k LIMIT 10
+----
+
+query
+SELECT count(*), min(c), max(c) FROM (SELECT k, count(*) AS c FROM u GROUP BY k ORDER BY c DESC LIMIT 10)
+----
+10	1	1
+
+statement ok
+SET threads = 4
+
+statement ok
+CREATE TABLE tied AS
+SELECT k FROM (
+	SELECT (i // 60) * 1000003 AS k FROM range(2400000) r(i)
+	UNION ALL
+	SELECT i * 1000003 + 1 AS k FROM range(1000000) r(i)
+)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort tied_2000
+SELECT k, count(*) AS c FROM tied GROUP BY k ORDER BY c DESC, k LIMIT 2000
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort tied_2000
+SELECT k, count(*) AS c FROM tied GROUP BY k ORDER BY c DESC, k LIMIT 2000
+----
+
+statement ok
+CREATE TABLE arrays AS SELECT [i % 1000, i % 7]::INTEGER[2] AS a, i % 13 AS v FROM range(200000) r(i)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort array_key
+SELECT a, count(*) AS c, sum(v) AS s FROM arrays GROUP BY a ORDER BY c DESC, s DESC, a LIMIT 7
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+query nosort array_key
+SELECT a, count(*) AS c, sum(v) AS s FROM arrays GROUP BY a ORDER BY c DESC, s DESC, a LIMIT 7
+----
+
+statement ok
+CREATE TABLE spilled AS SELECT (i * 7919) % 3000017 AS k, i % 97 AS v FROM range(6000000) r(i)
+
+statement ok
+SET disabled_optimizers TO 'top_n'
+
+query nosort spilled_count_key
+SELECT k, count(*) AS c FROM spilled GROUP BY k ORDER BY c DESC, k LIMIT 9
+----
+
+query nosort spilled_count
+SELECT k, count(*) AS c, sum(v) AS s FROM spilled GROUP BY k ORDER BY c DESC, s DESC, k LIMIT 9
+----
+
+query nosort spilled_sum
+SELECT k, sum(v) AS s, count(*) AS c FROM spilled GROUP BY k ORDER BY s DESC, k LIMIT 9
+----
+
+statement ok
+SET disabled_optimizers TO ''
+
+statement ok
+SET memory_limit = '80MB'
+
+query nosort spilled_count_key
+SELECT k, count(*) AS c FROM spilled GROUP BY k ORDER BY c DESC, k LIMIT 9
+----
+
+query nosort spilled_count
+SELECT k, count(*) AS c, sum(v) AS s FROM spilled GROUP BY k ORDER BY c DESC, s DESC, k LIMIT 9
+----
+
+query nosort spilled_sum
+SELECT k, sum(v) AS s, count(*) AS c FROM spilled GROUP BY k ORDER BY s DESC, k LIMIT 9
+----
+
+statement ok
+RESET memory_limit
+
+statement ok
+SET threads = 1
+
+query nosort count_desc
+SELECT k, count(*) AS c FROM t GROUP BY k ORDER BY c DESC, k LIMIT 10
+----
+
+query nosort string_tie
+SELECT ks, count(*) AS c, max(repeat(ks, 3)) AS r FROM t GROUP BY ks ORDER BY c DESC, ks LIMIT 10
+----

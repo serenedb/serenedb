@@ -30,6 +30,7 @@
 #include <iresearch/duckdb.hpp>
 #include <iresearch/formats/column/column_reader.hpp>
 #include <iresearch/formats/column/internal/gather_arms.hpp>
+#include <iresearch/formats/posting/reader.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
@@ -62,7 +63,7 @@ class DocCursor {
         _size = _postings->NextDocs(_docs, nullptr);
         _at = 0;
         if (_size == 0) {
-          return _doc = irs::doc_limits::eof();
+          return _doc = irs::doc_limits::kEOF;
         }
       }
       _doc = _docs[_at++];
@@ -80,7 +81,7 @@ class DocCursor {
   irs::doc_id_t _docs[irs::doc_limits::kBlockSize];
   uint32_t _at = 0;
   uint32_t _size = 0;
-  irs::doc_id_t _doc = irs::doc_limits::invalid();
+  irs::doc_id_t _doc = irs::doc_limits::kInvalid;
 };
 
 irs::doc_id_t SeekPostings(DocCursor& postings, irs::doc_id_t target) {
@@ -91,13 +92,19 @@ irs::doc_id_t SeekPostings(DocCursor& postings, irs::doc_id_t target) {
   return doc;
 }
 
-std::unique_ptr<DocCursor> Docs(irs::TermPostings::ptr postings) {
-  return std::make_unique<DocCursor>(std::move(postings), nullptr);
+std::unique_ptr<DocCursor> Docs(const irs::TermReader& field,
+                                const irs::PostingMeta& meta) {
+  auto cursor = irs::OpenPostings(field, irs::IndexFeatures::None);
+  cursor->Reset(meta, {});
+  return std::make_unique<DocCursor>(std::move(cursor), nullptr);
 }
 
 std::unique_ptr<DocCursor> MaskPostings(const irs::SegmentView& segment,
-                                        irs::TermPostings::ptr postings) {
-  return std::make_unique<DocCursor>(std::move(postings), segment.Deleted());
+                                        const irs::TermReader& field,
+                                        const irs::PostingMeta& meta) {
+  auto cursor = irs::OpenPostings(field, irs::IndexFeatures::None);
+  cursor->Reset(meta, {});
+  return std::make_unique<DocCursor>(std::move(cursor), segment.Deleted());
 }
 
 constexpr irs::field_id kPKFieldId = connector::kGeneratedPKId;
@@ -333,10 +340,10 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     const auto* pk_column = cs_reader->Column(kPKFieldId);
     ASSERT_NE(nullptr, pk_column);
     irs::ReadContext pk_ctx{*cs_reader};
-    auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
+    auto read_pk_at = [&](uint64_t row) -> int64_t {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{row};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       return duckdb::FlatVector::GetData<int64_t>(out)[0];
     };
@@ -358,27 +365,27 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     SCOPED_TRACE(absl::StrCat("validating pk=", pk));
     auto varchar_term_itr = varchar_terms->iterator();
     ASSERT_TRUE(varchar_term_itr->seek(irs::ViewCast<irs::byte_type>(col2)));
-    auto varchar_postings = MaskPostings(
-      segment, varchar_term_itr->postings(irs::IndexFeatures::None));
+    auto varchar_postings =
+      MaskPostings(segment, *varchar_terms, varchar_term_itr->cookie());
     auto int32_term_itr = int32_terms->iterator();
     ASSERT_TRUE(int32_term_itr->seek(
       irs::numeric_utils::EncodeNumericTerm(num_buf, col1)));
     auto int32_postings =
-      MaskPostings(segment, int32_term_itr->postings(irs::IndexFeatures::None));
+      MaskPostings(segment, *int32_terms, int32_term_itr->cookie());
     auto real_term_itr = real_terms->iterator();
     ASSERT_TRUE(real_term_itr->seek(
       irs::numeric_utils::EncodeNumericTerm(num_buf, col4)));
     auto real_postings =
-      MaskPostings(segment, real_term_itr->postings(irs::IndexFeatures::None));
+      MaskPostings(segment, *real_terms, real_term_itr->cookie());
     auto big_term_itr = big_terms->iterator();
     ASSERT_TRUE(
       big_term_itr->seek(irs::numeric_utils::EncodeNumericTerm(num_buf, col5)));
     auto big_postings =
-      MaskPostings(segment, big_term_itr->postings(irs::IndexFeatures::None));
+      MaskPostings(segment, *big_terms, big_term_itr->cookie());
     auto bool_term_itr = bool_terms->iterator();
     ASSERT_TRUE(bool_term_itr->seek(irs::kSlotTerm));
     auto bool_postings =
-      MaskPostings(segment, bool_term_itr->postings(irs::IndexFeatures::None));
+      MaskPostings(segment, *bool_terms, bool_term_itr->cookie());
     ASSERT_TRUE(!irs::doc_limits::eof(int32_postings->Next()));
     ASSERT_TRUE(!irs::doc_limits::eof(varchar_postings->Next()));
     ASSERT_TRUE(!irs::doc_limits::eof(real_postings->Next()));
@@ -417,8 +424,8 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertDeleteMultipleColumns) {
     const auto snapshot = _dir.Read();
     ASSERT_EQ(1, snapshot.size());
     irs::DocRemovalBuilder removal;
-    removal.Add(0, 2);
-    removal.Add(0, 4);
+    removal.Add(0, 1);
+    removal.Add(0, 3);
     _dir.Remove(*std::move(removal).Finish(snapshot));
   }
 
@@ -491,22 +498,22 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
   irs::ReadContext pk_ctx{*cs_reader};
-  auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
+  auto read_pk_at = [&](uint64_t row) -> int64_t {
     auto pk_state = pk_column->InitScan(pk_ctx);
     duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-    const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+    const std::array<uint64_t, 1> rows{row};
     irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
   auto find_doc_for_pk = [&](int64_t target) -> irs::doc_id_t {
     const uint64_t rows = pk_column->RowCount();
     for (uint64_t row = 0; row < rows; ++row) {
-      const auto doc = static_cast<irs::doc_id_t>(row + irs::doc_limits::min());
+      const irs::doc_id_t doc = row;
       if (read_pk_at(doc) == target) {
         return doc;
       }
     }
-    return irs::doc_limits::invalid();
+    return irs::doc_limits::kInvalid;
   };
   auto varchar_terms = segment.Field(connector::ColumnId{1});
   ASSERT_NE(nullptr, varchar_terms);
@@ -527,20 +534,18 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     // We have some nulls so term should be present
     auto varchar_nulls_itr = varchar_nulls->iterator();
     ASSERT_TRUE(varchar_nulls_itr->next());
-    auto varchar_postings =
-      Docs(varchar_terms_itr->postings(irs::IndexFeatures::None));
+    auto varchar_postings = Docs(*varchar_terms, varchar_terms_itr->cookie());
     ASSERT_TRUE(!irs::doc_limits::eof(varchar_postings->Next()));
     ASSERT_EQ(1, read_pk_at(varchar_postings->Value()));
     auto varchar_nulls_postings =
-      Docs(varchar_nulls_itr->postings(irs::IndexFeatures::None));
+      Docs(*varchar_nulls, varchar_nulls_itr->cookie());
     ASSERT_TRUE(irs::doc_limits::valid(
       SeekPostings(*varchar_nulls_postings, varchar_postings->Value())));
     // NULL is not in this row
     ASSERT_NE(varchar_nulls_postings->Value(), varchar_postings->Value());
     auto unknown_terms_itr = unknown_terms->iterator();
     ASSERT_TRUE(unknown_terms_itr->next());
-    auto unknown_postings =
-      Docs(unknown_terms_itr->postings(irs::IndexFeatures::None));
+    auto unknown_postings = Docs(*unknown_terms, unknown_terms_itr->cookie());
     ASSERT_TRUE(irs::doc_limits::valid(
       SeekPostings(*unknown_postings, varchar_postings->Value())));
     ASSERT_EQ(varchar_postings->Value(), unknown_postings->Value());
@@ -555,14 +560,13 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     auto varchar_nulls_itr = varchar_nulls->iterator();
     ASSERT_TRUE(varchar_nulls_itr->next());
     auto varchar_nulls_postings =
-      Docs(varchar_nulls_itr->postings(irs::IndexFeatures::None));
+      Docs(*varchar_nulls, varchar_nulls_itr->cookie());
     ASSERT_TRUE(irs::doc_limits::valid(
       SeekPostings(*varchar_nulls_postings, row_doc_id)));
     ASSERT_EQ(varchar_nulls_postings->Value(), row_doc_id);
     auto unknown_terms_itr = unknown_terms->iterator();
     ASSERT_TRUE(unknown_terms_itr->next());
-    auto unknown_postings =
-      Docs(unknown_terms_itr->postings(irs::IndexFeatures::None));
+    auto unknown_postings = Docs(*unknown_terms, unknown_terms_itr->cookie());
     ASSERT_TRUE(
       irs::doc_limits::valid(SeekPostings(*unknown_postings, row_doc_id)));
     ASSERT_EQ(unknown_postings->Value(), row_doc_id);
@@ -576,20 +580,18 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     // We have some nulls so term should be present
     auto varchar_nulls_itr = varchar_nulls->iterator();
     ASSERT_TRUE(varchar_nulls_itr->next());
-    auto varchar_postings =
-      Docs(varchar_terms_itr->postings(irs::IndexFeatures::None));
+    auto varchar_postings = Docs(*varchar_terms, varchar_terms_itr->cookie());
     ASSERT_TRUE(!irs::doc_limits::eof(varchar_postings->Next()));
     ASSERT_EQ(3, read_pk_at(varchar_postings->Value()));
     auto varchar_nulls_postings =
-      Docs(varchar_nulls_itr->postings(irs::IndexFeatures::None));
+      Docs(*varchar_nulls, varchar_nulls_itr->cookie());
     ASSERT_TRUE(irs::doc_limits::valid(
       SeekPostings(*varchar_nulls_postings, varchar_postings->Value())));
     // NULL is not in this row
     ASSERT_NE(varchar_nulls_postings->Value(), varchar_postings->Value());
     auto unknown_terms_itr = unknown_terms->iterator();
     ASSERT_TRUE(unknown_terms_itr->next());
-    auto unknown_postings =
-      Docs(unknown_terms_itr->postings(irs::IndexFeatures::None));
+    auto unknown_postings = Docs(*unknown_terms, unknown_terms_itr->cookie());
     ASSERT_TRUE(irs::doc_limits::valid(
       SeekPostings(*unknown_postings, varchar_postings->Value())));
     ASSERT_EQ(varchar_postings->Value(), unknown_postings->Value());
@@ -604,14 +606,13 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertNullsColumns) {
     auto varchar_nulls_itr = varchar_nulls->iterator();
     ASSERT_TRUE(varchar_nulls_itr->next());
     auto varchar_nulls_postings =
-      Docs(varchar_nulls_itr->postings(irs::IndexFeatures::None));
+      Docs(*varchar_nulls, varchar_nulls_itr->cookie());
     ASSERT_TRUE(irs::doc_limits::valid(
       SeekPostings(*varchar_nulls_postings, row_doc_id)));
     ASSERT_EQ(varchar_nulls_postings->Value(), row_doc_id);
     auto unknown_terms_itr = unknown_terms->iterator();
     ASSERT_TRUE(unknown_terms_itr->next());
-    auto unknown_postings =
-      Docs(unknown_terms_itr->postings(irs::IndexFeatures::None));
+    auto unknown_postings = Docs(*unknown_terms, unknown_terms_itr->cookie());
     ASSERT_TRUE(
       irs::doc_limits::valid(SeekPostings(*unknown_postings, row_doc_id)));
     ASSERT_EQ(unknown_postings->Value(), row_doc_id);
@@ -665,12 +666,12 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertListNullRowsApartFromNullElements) {
                      : !it->seek(irs::ViewCast<irs::byte_type>(term))) {
       return pks;
     }
-    auto docs = Docs(it->postings(irs::IndexFeatures::None));
+    auto docs = Docs(*dict, it->cookie());
     for (auto doc = docs->Next(); !irs::doc_limits::eof(doc);
          doc = docs->Next()) {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{static_cast<uint32_t>(doc)};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       pks.push_back(duckdb::FlatVector::GetData<int64_t>(out)[0]);
     }
@@ -739,12 +740,12 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertJsonListLeavesInTheirMembers) {
     if (term.empty() ? !it->next() : !it->seek(term)) {
       return pks;
     }
-    auto docs = Docs(it->postings(irs::IndexFeatures::None));
+    auto docs = Docs(*dict, it->cookie());
     for (auto doc = docs->Next(); !irs::doc_limits::eof(doc);
          doc = docs->Next()) {
       auto pk_state = pk_column->InitScan(pk_ctx);
       duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-      const std::array<uint64_t, 1> rows{doc - irs::doc_limits::min()};
+      const std::array<uint64_t, 1> rows{static_cast<uint32_t>(doc)};
       irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
       pks.push_back(duckdb::FlatVector::GetData<int64_t>(out)[0]);
     }
@@ -804,10 +805,10 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   const auto* pk_column = cs_reader->Column(kPKFieldId);
   ASSERT_NE(nullptr, pk_column);
   irs::ReadContext pk_ctx{*cs_reader};
-  auto read_pk_at = [&](irs::doc_id_t doc_id) -> int64_t {
+  auto read_pk_at = [&](uint64_t row) -> int64_t {
     auto pk_state = pk_column->InitScan(pk_ctx);
     duckdb::Vector out(duckdb::LogicalType::BIGINT, 1);
-    const std::array<uint64_t, 1> rows{doc_id - irs::doc_limits::min()};
+    const std::array<uint64_t, 1> rows{row};
     irs::column_internal::GatherRows(*pk_column, pk_state, rows, out, 0);
     return duckdb::FlatVector::GetData<int64_t>(out)[0];
   };
@@ -819,8 +820,7 @@ TEST_F(DuckDBSearchSinkWriterTest, InsertStringPrefix) {
   ASSERT_TRUE(varchar_terms_itr->seek(
     irs::ViewCast<irs::byte_type>(std::string_view{"\x0foo", 4})));
 
-  auto varchar_postings =
-    Docs(varchar_terms_itr->postings(irs::IndexFeatures::None));
+  auto varchar_postings = Docs(*varchar_terms, varchar_terms_itr->cookie());
   ASSERT_TRUE(!irs::doc_limits::eof(varchar_postings->Next()));
   ASSERT_EQ(1, read_pk_at(varchar_postings->Value()));
 }

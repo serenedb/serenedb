@@ -401,7 +401,7 @@ TEST(WildcardNGramFilterTest, query) {
   static constexpr std::string_view kValues[] = {
     "foobar", "foobaz", "xyz123", "hello", "world",
   };
-  static constexpr irs::doc_id_t kBase = irs::doc_limits::min();
+  static constexpr irs::doc_id_t kBase = irs::doc_limits::kMin;
 
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
 
@@ -428,12 +428,9 @@ TEST(WildcardNGramFilterTest, query) {
   auto reader = dir.Read();
   ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
-  MaxMemoryCounter counter;
-
   // Execute a filter and return matched doc_ids across all segments.
   auto execute = [&](const irs::ByWildcardNGram& q) {
-    tests::PreparedFilter prepared{q, reader, nullptr, counter};
-    counter.Reset();
+    tests::PreparedFilter prepared{q, reader};
 
     std::vector<irs::doc_id_t> result;
     std::vector<irs::doc_id_t> probed;
@@ -446,13 +443,13 @@ TEST(WildcardNGramFilterTest, query) {
       if (!query || irs::QueryBuilder::IsEmpty(*query)) {
         continue;
       }
-      const auto end =
-        static_cast<irs::doc_id_t>(irs::doc_limits::min() + reader[i].Docs());
-      auto probe = query->PlanProbe({}, end - irs::doc_limits::min());
+      const auto docs_count = reader[i].Docs();
+      auto probe = query->PlanProbe({}, docs_count);
       if (!probe) {
         continue;
       }
-      for (auto doc = irs::doc_limits::min(); doc < end; ++doc) {
+      const irs::doc_id_t end = docs_count;
+      for (auto doc = irs::doc_limits::kMin; doc < end; ++doc) {
         if (probe->Probe(doc) == doc) {
           probed.push_back(doc);
         }
@@ -513,8 +510,7 @@ TEST(WildcardNGramFilterTest, query) {
   {
     tests::sort::Boost sort;
     const auto scored = [&](const irs::ByWildcardNGram& q) {
-      tests::PreparedFilter prepared{q, reader, &sort, counter};
-      counter.Reset();
+      tests::PreparedFilter prepared{q, reader, &sort};
       std::vector<irs::doc_id_t> result;
       for (size_t i = 0, n = prepared.size(); i < n; ++i) {
         auto docs = prepared.Execute(i);
@@ -537,7 +533,7 @@ TEST(WildcardNGramFilterTest, query) {
 
 TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
   static constexpr std::string_view kValues[]{"foobaz", "bazfoo", "hello"};
-  static constexpr irs::doc_id_t kBase = irs::doc_limits::min();
+  static constexpr irs::doc_id_t kBase = irs::doc_limits::kMin;
 
   irs::analysis::WildcardTokenizer analyzer{nullptr, 3};
   tests::IndexDir dir{irs::Runtime::Get().Db(), TestEnv::MemoryRoot()};
@@ -559,9 +555,8 @@ TEST(WildcardNGramFilterTest, without_matcher_returns_candidates) {
   }
   auto reader = dir.Read();
 
-  MaxMemoryCounter counter;
   const auto execute = [&](const irs::Filter& q) {
-    tests::PreparedFilter prepared{q, reader, nullptr, counter};
+    tests::PreparedFilter prepared{q, reader};
     std::vector<irs::doc_id_t> result;
     for (size_t i = 0, n = prepared.size(); i < n; ++i) {
       auto docs = prepared.Execute(i);
@@ -853,7 +848,7 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
     "(",
     "zzz",
   };
-  static constexpr irs::doc_id_t kBase = irs::doc_limits::min();
+  static constexpr irs::doc_id_t kBase = irs::doc_limits::kMin;
 
   for (const auto n : {size_t{2}, size_t{3}}) {
     irs::analysis::WildcardTokenizer analyzer{nullptr, n};
@@ -884,10 +879,8 @@ TEST(WildcardNGramFilterTest, query_matches_re2) {
     ASSERT_EQ(2U, reader.size());
     ASSERT_EQ(std::size(kValues), reader.LiveDocs());
 
-    MaxMemoryCounter counter;
     const auto execute = [&](const irs::Filter& q, const irs::Scorer* sort) {
-      tests::PreparedFilter prepared{q, reader, sort, counter};
-      counter.Reset();
+      tests::PreparedFilter prepared{q, reader, sort};
       std::vector<irs::doc_id_t> result;
       irs::doc_id_t offset = 0;
       for (size_t i = 0, size = prepared.size(); i < size; ++i) {

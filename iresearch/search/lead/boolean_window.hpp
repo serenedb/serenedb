@@ -80,7 +80,12 @@ class BooleanWindow
               std::forward<OptionalArgs>(optional),
               std::forward<ExcludesArgs>(excludes)} {}
 
-  doc_id_t Next() { return Seek(_doc + 1); }
+  doc_id_t Next() {
+    if (doc_limits::eof(_doc)) [[unlikely]] {
+      return _doc;
+    }
+    return Seek(_doc + 1);
+  }
 
   doc_id_t Seek(doc_id_t target) {
     if (target <= _doc) {
@@ -93,7 +98,8 @@ class BooleanWindow
     requires kScored
   {
     SDB_ASSERT(slot < kScoreBlock);
-    _gathered[slot] = _filled ? _window[_doc - _min] : score_t{0};
+    const uint32_t offset = _doc - _min;
+    _gathered[slot] = _filled ? _window[offset] : score_t{0};
   }
 
   doc_id_t FillWindow(doc_id_t min, doc_id_t max, uint64_t* words) {

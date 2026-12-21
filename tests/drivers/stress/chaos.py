@@ -1,7 +1,12 @@
+import os
 import threading
 import time
 
 import faults as faults_mod
+
+# A restart replays the catalog WAL written since the previous start, which a
+# sanitizer build does several times slower: msan needs more than two minutes.
+RESTART_TIMEOUT_S = 120.0 * float(os.environ.get("SDB_SLOWDOWN", "1"))
 
 CATALOG_WINDOW_FAULTS = (
     faults_mod.CRASH_BEFORE_CATALOG_COMMIT_FAULT,
@@ -262,7 +267,7 @@ class Chaos:
                 return False
             self.broker.forget_all()
             try:
-                self.server.start()
+                self.server.start(timeout=RESTART_TIMEOUT_S)
                 self.result.restarts_ok += 1
                 self.result.timeline.append({
                     "fault": None, "outcome": "graceful_restart",
@@ -354,7 +359,7 @@ class Chaos:
             self.broker.forget_all()
 
             try:
-                self.server.start()
+                self.server.start(timeout=RESTART_TIMEOUT_S)
                 self.result.restarts_ok += 1
                 self.result.timeline.append({
                     "fault": name, "outcome": "crashed_and_restarted",

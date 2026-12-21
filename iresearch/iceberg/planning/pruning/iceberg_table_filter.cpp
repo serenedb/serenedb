@@ -6,6 +6,7 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 
 namespace duckdb {
 
@@ -16,6 +17,7 @@ static std::unique_ptr<Expression> CreateReferenceExpression(const LogicalType &
 }
 
 static void AppendColumnPath(const ColumnIndex &column_index, std::vector<idx_t> &path) {
+	irs::containers::ReserveMore(path, column_index.GetChildIndexes().size());
 	for (auto &child_index : column_index.GetChildIndexes()) {
 		path.push_back(child_index.GetPrimaryIndex());
 		AppendColumnPath(child_index, path);

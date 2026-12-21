@@ -81,9 +81,9 @@ TEST(RowPositionDeduplicatorTest, KeepsTheFirstSightOfEachPosition) {
   const uint64_t first_kept[] = {MakeRowPosition(0, 3), MakeRowPosition(1, 3),
                                  MakeRowPosition(0, 1)};
   EXPECT_EQ(Kept(seen, first), Ints(first_kept));
-  const uint64_t second[] = {MakeRowPosition(1, 3), MakeRowPosition(1, 10),
+  const uint64_t second[] = {MakeRowPosition(1, 3), MakeRowPosition(1, 9),
                              MakeRowPosition(0, 1)};
-  const uint64_t second_kept[] = {MakeRowPosition(1, 10)};
+  const uint64_t second_kept[] = {MakeRowPosition(1, 9)};
   EXPECT_EQ(Kept(seen, second), Ints(second_kept));
   EXPECT_TRUE(Kept(seen, second).empty());
 }
@@ -106,10 +106,11 @@ TEST(RowPositionDeduplicatorTest, RunsAcrossWordsAndPages) {
     }
   }
   EXPECT_EQ(Kept(seen, wider), Ints(wider_kept));
-  const uint64_t edges[] = {MakeRowPosition(0, 1), MakeRowPosition(0, kDocs),
-                            MakeRowPosition(0, 1), MakeRowPosition(0, kDocs)};
-  const uint64_t edges_kept[] = {MakeRowPosition(0, 1),
-                                 MakeRowPosition(0, kDocs)};
+  const uint64_t edges[] = {
+    MakeRowPosition(0, 0), MakeRowPosition(0, kDocs - 1), MakeRowPosition(0, 0),
+    MakeRowPosition(0, kDocs - 1)};
+  const uint64_t edges_kept[] = {MakeRowPosition(0, 0),
+                                 MakeRowPosition(0, kDocs - 1)};
   EXPECT_EQ(Kept(seen, edges), Ints(edges_kept));
 }
 
@@ -120,7 +121,7 @@ TEST(RowPositionDeduplicatorTest, ThreadsKeepEachPositionOnce) {
   RowPositionDeduplicator seen{view};
   std::vector<uint64_t> all;
   for (uint32_t segment = 0; segment != std::size(docs); ++segment) {
-    for (irs::doc_id_t doc = 1; doc <= docs[segment]; ++doc) {
+    for (irs::doc_id_t doc = 0; doc < docs[segment]; ++doc) {
       all.push_back(MakeRowPosition(segment, doc));
     }
   }
@@ -188,8 +189,8 @@ TEST(RowPositionDeduplicatorTest, ThreadsRaceToAllocateTheSamePages) {
 
 TEST(RowPositionDeduplicatorTest, PositionsHoldEachKeptPositionOnce) {
   const uint32_t segments[] = {0, 1, 5, 9};
-  const irs::doc_id_t docs[] = {1,     2,     63,    64,     65535,
-                                65536, 65537, 70000, 200000, 4000000};
+  const irs::doc_id_t docs[] = {0,     1,     63,    64,     65535,
+                                65536, 65537, 70000, 200000, 3999999};
   const View view{std::vector<irs::doc_id_t>(10, 4000000)};
   RowPositionDeduplicator seen{view};
   std::vector<uint64_t> positions;

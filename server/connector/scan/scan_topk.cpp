@@ -26,6 +26,7 @@
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/parallel/task_executor.hpp>
 #include <iresearch/search/top/make.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <numeric>
 
@@ -202,7 +203,7 @@ void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
         }
         break;
       }
-      const auto row = hits[at].doc - irs::doc_limits::min();
+      const uint32_t row = hits[at].doc;
       const auto span = batcher.OpenWindow(row);
       if (span == 0) {
         break;
@@ -211,7 +212,7 @@ void AppendHits(duckdb::ClientContext& ctx, ScanGlobalState& g,
       auto* out_scores = scored ? batcher.ScoreHead() : nullptr;
       duckdb::idx_t n = 0;
       while (at != hits.size() &&
-             (hits[at].doc - irs::doc_limits::min()) < row + span) {
+             static_cast<uint32_t>(hits[at].doc) < row + span) {
         out_docs[n] = hits[at].doc;
         if (out_scores != nullptr) {
           out_scores[n] = hits[at].score;
@@ -308,6 +309,7 @@ void MaterializeHits(duckdb::ClientContext& ctx, const ScanGlobalState& g,
   CopyFetched(g, fetched, batch, hits.size(), 0);
   const auto rows = l.index_source->Materialize(ctx, pk, hits.size(), batch);
   const auto survivors = l.index_source->Survivors();
+  irs::containers::ReserveMore(row_hits, rows);
   for (duckdb::idx_t i = 0; i < rows; ++i) {
     row_hits.push_back(hits[survivors[i]]);
   }
@@ -395,12 +397,11 @@ std::vector<ScanGlobalState::TopKState::FetchUnit> FetchUnitsOf(
   for (uint32_t i = 0; i < hits.size();) {
     const auto seg = hits[i].segment_idx;
     const SegmentRowGroups groups{g.reader[seg], g.rg_size};
-    const auto end =
-      groups.End(groups.Of(hits[i].doc - irs::doc_limits::min()));
+    const auto end = groups.End(groups.Of(static_cast<uint32_t>(hits[i].doc)));
     uint32_t j = i + 1;
     while (j < hits.size() && j - i < STANDARD_VECTOR_SIZE &&
            hits[j].segment_idx == seg &&
-           hits[j].doc - irs::doc_limits::min() < end) {
+           static_cast<uint32_t>(hits[j].doc) < end) {
       ++j;
     }
     units.push_back({.seg = seg, .first = i, .count = j - i});
@@ -426,9 +427,8 @@ void PrefetchColumns(
     for (; u < units.size() && units[u].seg == seg; ++u) {
       const auto& unit = units[u];
       batcher.CollectBlocks(
-        columns, hits[unit.first].doc - irs::doc_limits::min(),
-        hits[unit.first + unit.count - 1].doc - irs::doc_limits::min(),
-        extents);
+        columns, static_cast<uint32_t>(hits[unit.first].doc),
+        static_cast<uint32_t>(hits[unit.first + unit.count - 1].doc), extents);
     }
     if (!extents.empty()) {
       columns.File()->Prefetch(extents);

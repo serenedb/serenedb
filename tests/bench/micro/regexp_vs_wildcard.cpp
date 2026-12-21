@@ -425,9 +425,8 @@ irs::ByRegexp MakeRegexp(std::string_view pattern) {
 //                    items_per_second column.
 //
 // Both helpers pass only the required field of PrepareContext /
-// ExecutionContext (index / segment) and rely on defaults for memory,
-// scorer, ctx, boost. Default memory tracking is IResourceManager::
-// gNoop
+// ExecutionContext (index / segment) and rely on defaults for scorer, ctx,
+// boost.
 
 template<typename MakeFn>
 void BenchPrepare(benchmark::State& state, const tests::Reader& rdr,
@@ -484,7 +483,7 @@ void BenchExecuteOnly(benchmark::State& state, const tests::Reader& rdr,
       if (!plan) {
         continue;
       }
-      per_iter += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      per_iter += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
     benchmark::DoNotOptimize(per_iter);
   }

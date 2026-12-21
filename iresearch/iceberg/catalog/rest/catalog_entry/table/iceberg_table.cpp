@@ -1,4 +1,5 @@
 #include "iresearch/iceberg/catalog/rest/catalog_entry/table/iceberg_table.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include "iresearch/common/case_insensitive_map.hpp"
@@ -404,6 +405,7 @@ IcebergPartitionSpec IcebergTable::BuildPartitionSpec(const std::vector<std::uni
                                                       idx_t base_partition_field_id) {
 	IcebergPartitionSpec new_spec(spec_id);
 
+	irs::containers::ReserveMore(new_spec.fields, partition_keys.size());
 	for (auto &key : partition_keys) {
 		std::vector<std::reference_wrapper<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*key, schema, source_columns);
@@ -430,6 +432,7 @@ IcebergSortOrder IcebergTable::BuildSortOrder(ClientContext &context, const std:
 	IcebergSortOrder new_sort_order(sort_order_id);
 	auto &config = DBConfig::GetConfig(context);
 
+	irs::containers::ReserveMore(new_sort_order.fields, orders.size());
 	for (auto &order : orders) {
 		std::vector<std::reference_wrapper<const IcebergColumnDefinition>> source_columns;
 		auto transform = IcebergTransform::FromExpression(*order.expression, schema, source_columns);
@@ -734,6 +737,7 @@ IcebergTable IcebergTable::Copy() const {
 	auto clone = IcebergTable(catalog, schema, name, table_metadata.Copy());
 	clone.config = config;
 	clone.initialization_source = initialization_source;
+	irs::containers::ReserveMore(clone.storage_credentials, storage_credentials.size());
 	for (auto &credential : storage_credentials) {
 		clone.storage_credentials.push_back(credential.Copy());
 	}
@@ -887,6 +891,7 @@ void IcebergTable::SetLoadTableResult(const rest_api_objects::LoadTableResult &l
 	storage_credentials.clear();
 
 	if (auto &credentials = load_table_result.storage_credentials) {
+		irs::containers::ReserveMore(storage_credentials, credentials->size());
 		for (auto &credential : *credentials) {
 			storage_credentials.push_back(credential.Copy());
 		}

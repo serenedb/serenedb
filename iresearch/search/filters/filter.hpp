@@ -52,7 +52,6 @@
 #include "iresearch/search/top/root.hpp"
 #include "iresearch/utils/down_cast.hpp"
 #include "iresearch/utils/parallel_for.hpp"
-#include "iresearch/utils/resource_manager.hpp"
 #include "iresearch/utils/string.hpp"
 
 namespace irs {
@@ -62,7 +61,6 @@ class QueryProfile;
 
 struct PrepareContext {
   PrepareCollector* collector = nullptr;
-  IResourceManager& memory = IResourceManager::gNoop;
   const AttributeProvider* ctx = nullptr;
   score_t boost = kNoBoost;
   uint32_t thread = 0;
@@ -94,9 +92,25 @@ enum class QueryKind : uint32_t {
   Ann,
 };
 
-class QueryBuilder : public memory::Managed {
+class QueryBuilder {
  public:
-  using ptr = memory::managed_ptr<const QueryBuilder>;
+  // TODO(codeworse) Allocate queries, the empty one included, in the arena of
+  // the query: then no pointer refers to a shared object, and this goes away.
+  struct Deleter {
+    Deleter() = default;
+    template<typename T>
+    explicit(false) Deleter(std::default_delete<T>) noexcept {}
+
+    void operator()(const QueryBuilder* query) const noexcept {
+      if (query->Kind() != QueryKind::Empty) {
+        delete query;
+      }
+    }
+  };
+
+  using ptr = std::unique_ptr<const QueryBuilder, Deleter>;
+
+  virtual ~QueryBuilder() = default;
 
   QueryBuilder(const SegmentView& segment) noexcept
     : _segment{segment},
@@ -145,8 +159,6 @@ class QueryBuilder : public memory::Managed {
   QueryProfile* Profile() const noexcept { return _profile; }
 
   uint32_t ProfileNode() const noexcept { return _profile_node; }
-
-  ~QueryBuilder() override = default;
 
   static QueryBuilder::ptr Empty();
 

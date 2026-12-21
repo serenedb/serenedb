@@ -42,7 +42,7 @@ void GeometryPointDecompress(const uhugeint_t &input, const data_ptr_t output) {
 
 	// Reconstruct the fixed POINT-XY WKB header: little-endian byte order (1) + WKB type POINT (1)
 	Store<uint8_t>(1, output);
-	Store<uint32_t>(1, output + sizeof(uint8_t));
+	Store(BSwapIfBE(uint32_t{1}), output + sizeof(uint8_t));
 
 	// Restore the coordinate bytes (inverse of the byte reversal in GeometryPointCompress)
 	const auto coords = output + POINT_XY_HEADER_SIZE;

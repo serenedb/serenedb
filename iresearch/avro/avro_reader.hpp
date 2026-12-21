@@ -180,13 +180,13 @@ public:
 	void Release() {
 		claimed = false;
 	}
-	idx_t Scan(DataChunk &output);
+	idx_t Scan(DataChunk &output, optional_ptr<TableFunctionInput> input = nullptr);
 	idx_t Lookup(std::span<const int64_t> rows, std::span<idx_t> survivors, DataChunk &output);
 
 private:
-	idx_t ScanBlocks(DataChunk &output);
-	void Load();
-	void LoadIntake();
+	idx_t ScanBlocks(DataChunk &output, optional_ptr<TableFunctionInput> input);
+	void Load(optional_ptr<TableFunctionInput> input);
+	void LoadIntake(optional_ptr<TableFunctionInput> input);
 	idx_t CutBlocks(idx_t begin) const;
 	bool NextBlock();
 	bool FindSync(idx_t &position);
@@ -223,6 +223,7 @@ private:
 	idx_t sync_from = 0;
 	bool claimed = false;
 	bool loaded = false;
+	std::optional<RowIntake> intake;
 	bool searching = false;
 	idx_t block_offset = 0;
 	idx_t first_block = DConstants::INVALID_INDEX;

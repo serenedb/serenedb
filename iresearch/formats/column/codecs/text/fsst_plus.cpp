@@ -47,6 +47,7 @@
 #include "iresearch/formats/column/codecs/text/string_tuning.hpp"
 #include "iresearch/formats/column/codecs/tuning.hpp"
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::codecs::text::fsst_plus {
@@ -193,8 +194,8 @@ struct Scan : EntryScan {
                  prefix_ends[id - 1], prefix_ends[id] - prefix_ends[id - 1]);
   }
 
-  template<typename Frames>
-  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+  template<typename Frames, typename Visit>
+  void WalkFrame(Frames& s, uint32_t f, char* out, Visit&& visit) {
     const auto& m = s.frames[f];
     const auto end = s.FrameEnd(f);
     const uint64_t enc_end = CompEnd(m);
@@ -222,13 +223,25 @@ struct Scan : EntryScan {
         ThrowCorrupted("text", "entry is inconsistent");
       }
       const std::string_view v{out + off, prefix.size() + dec};
-      s.Keep(e, v);
+      visit(e, v);
       off += v.size();
       enc_off += enc;
     }
     if (off != m.raw_len || enc_off != enc_end) [[unlikely]] {
       ThrowCorrupted("text", "frame is inconsistent");
     }
+  }
+
+  template<typename Frames>
+  void DecodeFrame(Frames& s, uint32_t f, char* out) {
+    WalkFrame(s, f, out, [&](uint32_t e, std::string_view v) { s.Keep(e, v); });
+  }
+
+  template<typename Frames>
+  void Stream(Frames& s, uint32_t f, char* out, uint32_t* ends) {
+    WalkFrame(s, f, out, [&](uint32_t, std::string_view v) {
+      *ends++ = static_cast<uint32_t>(v.data() + v.size() - out);
+    });
   }
 
   template<typename Frames, typename Out>
@@ -439,6 +452,7 @@ void CompressionState<Rows>::Cleave(uint32_t first_entry) {
   _tree.assign(m, {kNoNode, kNoNode});
   _order.clear();
   uint32_t root = 0;
+  irs::containers::ReserveMore(_order, m);
   for (uint32_t i = 0; i < m; ++i) {
     uint32_t last = kNoNode;
     while (!_order.empty() && _lcp[_order.back()] > _lcp[i]) {

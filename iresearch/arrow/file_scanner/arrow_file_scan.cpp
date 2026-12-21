@@ -1,6 +1,7 @@
 #include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/function/table/arrow.hpp"
 #include "iresearch/main/query_result.hpp"
@@ -22,6 +23,7 @@ constexpr idx_t kRemoteMinClaimBodyBytes = 16 * 1024 * 1024;
 //! Names children as DuckDB names columns, which the multi file reader maps by name
 void DeduplicateChildNames(ArrowSchema &schema) {
 	std::vector<std::string> names;
+	names.reserve(schema.n_children);
 	for (int64_t i = 0; i < schema.n_children; i++) {
 		const auto name = schema.children[i]->name;
 		names.push_back(name && name[0] ? name : absl::StrCat("v", i));
@@ -64,6 +66,7 @@ void SliceBatch(std::shared_ptr<ArrowArrayWrapper> batch, idx_t begin, idx_t end
 	const auto &source = batch->arrow_array;
 	auto slice = std::make_unique<BatchSlice>();
 	slice->children.resize(static_cast<idx_t>(source.n_children));
+	irs::containers::ReserveMore(slice->child_pointers, slice->children.size());
 	for (idx_t i = 0; i < slice->children.size(); i++) {
 		auto &child = slice->children[i];
 		child = *source.children[i];
@@ -175,6 +178,7 @@ void ArrowFile::PlanClaims(IPCFileStreamReader &reader, idx_t min_claim_bytes, i
 			continue;
 		}
 		auto shared = std::make_shared<SharedBatch>();
+		irs::containers::ReserveMore(split, parts);
 		for (idx_t part = 0; part < parts; part++) {
 			split.push_back(BlockRange {claim.begin, claim.end, part, parts, shared});
 		}

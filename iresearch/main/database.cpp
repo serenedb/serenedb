@@ -36,7 +36,6 @@
 #include "iresearch/storage/standard_buffer_manager.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
-#include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -325,9 +324,10 @@ void DatabaseFileSystem::ForgetRemoteFile(const std::string &path) {
 	}
 }
 
-std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path,
+                                                        optional_ptr<const WrittenFile> written) {
 	if (!IsRemote(path)) {
-		return OpenerFileSystem::OpenBlockFile(path);
+		return OpenerFileSystem::OpenBlockFile(path, written);
 	}
 	auto &cache = ExternalFileCache::Get(db);
 	const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
@@ -336,7 +336,18 @@ std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &
 	auto &options = file.extended_info->options;
 	options.emplace("validate_external_file_cache", Value::BOOLEAN(false));
 	ExternalFileCacheFileInfo known;
-	if (cache.TryGetFile(path, known) && !known.validation.version_tag.empty()) {
+	bool versioned = cache.TryGetFile(path, known) && !known.validation.version_tag.empty();
+	if (!versioned && written && !written->version_tag.empty()) {
+		known = ExternalFileCacheFileInfo();
+		known.validation.file_size = written->size;
+		known.validation.version_tag = written->version_tag;
+		known.recorded = written->recorded;
+		versioned = true;
+	}
+	if (versioned) {
+		if (known.recorded) {
+			options.emplace("recorded_version", Value::BOOLEAN(true));
+		}
 		file.extended_info->file_size = known.validation.file_size;
 		file.extended_info->etag = known.validation.version_tag;
 		file.extended_info->last_modified = known.validation.last_modified;
@@ -427,21 +438,23 @@ public:
 		return true;
 	}
 
-	void Close() override {
+	std::string Close() override {
 		if (!handle) {
-			return;
+			return {};
 		}
 		handle->Close();
+		auto &fs = handle->file_system;
+		auto version_tag = fs.GetVersionTag(*handle);
 		if (appender) {
-			auto &fs = handle->file_system;
 			try {
-				appender->Finish(fs.GetVersionTag(*handle), fs.GetLastModifiedTime(*handle));
+				appender->Finish(version_tag, fs.GetLastModifiedTime(*handle));
 			} catch (std::exception &) {
 				appender->Abandon();
 			}
 			appender.reset();
 		}
 		Finished();
+		return version_tag;
 	}
 
 	void Abort() noexcept override {
@@ -707,38 +720,6 @@ SettingLookupResult DatabaseInstance::TryGetCurrentSetting(const Identifier &key
 	// check the session values
 	auto &db_config = DBConfig::GetConfig(*this);
 	return db_config.TryGetCurrentSetting(key, result);
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetMbedTLSUtil(bool force_mbedtls) const {
-	auto encryption_util = std::make_shared<duckdb_mbedtls::MbedTlsWrapper::AESStateMBEDTLSFactory>();
-
-	if (force_mbedtls) {
-		encryption_util->ForceMbedTLSUnsafe();
-	}
-
-	return encryption_util;
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
-	auto force_mbedtls = config.options.force_mbedtls;
-
-	if (force_mbedtls) {
-		// return mbedtls if setting is enabled
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	if (config.encryption_util) {
-		return config.encryption_util;
-	}
-
-	if (read_only) {
-		// return mbedtls if only reading and OpenSSL is not set
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded. To write an "
-	                                    "encrypted parquet file that is NOT securely encrypted, one can "
-	                                    "use SET debug_force_mbedtls_unsafe = 'true'.");
 }
 
 ValidChecker &DatabaseInstance::GetValidChecker() {

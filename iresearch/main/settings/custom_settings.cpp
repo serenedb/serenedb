@@ -50,8 +50,6 @@
 #include <absl/strings/str_join.h>
 #include <absl/strings/str_split.h>
 
-#include "mbedtls_wrapper.hpp"
-
 namespace duckdb {
 
 constexpr const char *LoggingMode::Name;
@@ -1010,10 +1008,6 @@ void ForceCompressionSetting::OnSet(SettingCallbackInfo &info, Value &input) {
 		    compression_type == CompressionType::COMPRESSION_EMPTY) {
 			throw ParserException("auto / constant cannot be used for force_compression");
 		}
-		if (CompressionTypeIsDeprecated(compression_type)) {
-			throw ParserException("Attempted to force a deprecated compression type (%s)",
-			                      CompressionTypeToString(compression_type));
-		}
 	}
 }
 
@@ -1035,23 +1029,6 @@ void HomeDirectorySetting::OnSet(SettingCallbackInfo &info, Value &input) {
 			throw InvalidInputException("Cannot set the home directory to a remote path");
 		}
 	}
-}
-
-//===----------------------------------------------------------------------===//
-// Enable Mbedtls
-//===----------------------------------------------------------------------===//
-
-void ForceMbedtlsUnsafeSetting::SetGlobal(DatabaseInstance *db, DBConfig &config, const Value &input) {
-	config.options.force_mbedtls = input.GetValue<bool>();
-}
-
-void ForceMbedtlsUnsafeSetting::ResetGlobal(DatabaseInstance *db, DBConfig &config) {
-	SetGlobal(db, config, false);
-}
-
-Value ForceMbedtlsUnsafeSetting::GetSetting(const ClientContext &context) {
-	auto &config = DBConfig::GetConfig(context);
-	return Value::BOOLEAN(config.options.force_mbedtls);
 }
 
 //===----------------------------------------------------------------------===//

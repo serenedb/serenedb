@@ -11,7 +11,7 @@ import SqlLogicTest from "@site/src/components/SqlLogicTest";
 
 # Match Several Terms
 
-Find rows that contain at least N of a set of M values, with the floor as a knob you turn. Reach for this "N of M" filter when a candidate needs most of a required skill set, a product needs most of a feature list or a document needs most of a keyword set. If you come from Elastic it is the [`terms_set`](../../../get-started/migration/elasticsearch.md) query, and [`ts_any`](../../../reference/sql/functions/search/full-text.md#ts_any) is the function underneath.
+Find rows that contain at least N of a set of M values, with the floor as a knob you turn. Reach for this "N of M" filter when a candidate needs most of a required skill set, a product needs most of a feature list or a document needs most of a keyword set. If you come from Elastic it is the [`terms_set`](../../../get-started/migration/elasticsearch/index.md) query, and [`ts_any`](../../../reference/sql/functions/search/full-text.md#ts_any) is the function underneath.
 
 Six candidates each list a handful of `skills` in a `VARCHAR[]` array. An array column indexes every element as an exact keyword on its own, so there is no dictionary to declare.
 
@@ -45,4 +45,4 @@ Lower the second argument to demand fewer of the alternatives. Dropping the floo
 - [Full-text functions](../../../reference/sql/functions/search/full-text.md): `ts_any`, `ts_all` and `has_any_tokens` in full
 - [Exact Value Matching](./exact-values.md): single-term and any-of filters on keyword columns
 - [Faceted Search](../../facets.md): count and group the rows a terms filter returns
-- [Migrating from Elasticsearch](../../../get-started/migration/elasticsearch.md): the `terms_set` and `minimum_should_match` mapping
+- [Migrating from Elasticsearch](../../../get-started/migration/elasticsearch/index.md): the `terms_set` and `minimum_should_match` mapping

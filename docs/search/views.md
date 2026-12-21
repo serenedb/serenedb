@@ -58,7 +58,7 @@ Build the index on the view with `CREATE INDEX ... ON v_docs USING inverted(...)
 
 ### A reusable saved search
 
-Wrap a search in a view and it becomes a named query you point applications at. Callers add their own predicates on top and they fuse into the same index scan, so `recent_hits` filtered by category stays a single indexed lookup, not a scan over the results. Re-point it with `CREATE OR REPLACE VIEW` when you want the name to follow a new search, which is how you stand in for an index alias ([Migrating from Elasticsearch](../get-started/migration/elasticsearch.md) maps index aliases to views).
+Wrap a search in a view and it becomes a named query you point applications at. Callers add their own predicates on top and they fuse into the same index scan, so `recent_hits` filtered by category stays a single indexed lookup, not a scan over the results. Re-point it with `CREATE OR REPLACE VIEW` when you want the name to follow a new search, which is how you stand in for an index alias ([Migrating from Elasticsearch](../get-started/migration/elasticsearch/index.md) maps index aliases to views).
 
 <SqlLogicTest id="search/views-examples/example_003" />
 

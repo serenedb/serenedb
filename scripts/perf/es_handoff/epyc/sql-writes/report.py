@@ -72,13 +72,13 @@ def export_fixed(directory, tag):
     save("fixed", rows)
 
 
-def export_profiles(directory, tag, extra_symbols=()):
+def export_profiles(directory, tag, extra_symbols=(), series_names=("profile", "largeprofile"), prefix=""):
     entries = []
     profiles = []
     symbols = ("EsBatch::Parse", "ParseAction", "EsWriteGroups::Next", "Planner::Optimize",
                "EsWriter::ApplyDeletes", "EsWriter::ApplyInserts", "WriteBulkPair", "WriteDocRow")
     reports = []
-    for series in ("profile", "largeprofile"):
+    for series in series_names:
         profiles.extend(read(directory / "results" / (tag + series + ".csv")))
         reports.extend(sorted((directory / "harness" / (tag + series)).glob("*.report")))
     for path in reports:
@@ -92,8 +92,8 @@ def export_profiles(directory, tag, extra_symbols=()):
                 entries.append(dict(size=r["size"], build=r["build"], block=r["block"],
                                     symbol=name, inclusive_pct=parts[0].rstrip("%"),
                                     self_pct=parts[2].rstrip("%")))
-    save("symbols", entries)
-    save("profiles", profiles)
+    save(prefix + "symbols", entries)
+    save(prefix + "profiles", profiles)
 
 
 def verify_http(series):
@@ -135,17 +135,17 @@ def verify_micro():
               f"({wins}/{4 * len(deltas)} faster)")
 
 
-def verify_profiles():
+def verify_profiles(prefix="", expected=40):
     ids = set()
-    for r in read(root / "profiles.csv"):
+    for r in read(root / (prefix + "profiles.csv")):
         key = (r["size"], r["build"], r["block"])
         assert key not in ids and int(r["samples"]) > 0
         ids.add(key)
         assert abs(sum(float(x) for k, x in r.items() if k.endswith("_pct")) - 100) < 0.05
-    for r in read(root / "symbols.csv"):
+    for r in read(root / (prefix + "symbols.csv")):
         assert (r["size"], r["build"], r["block"]) in ids
         assert 0 <= float(r["self_pct"]) <= float(r["inclusive_pct"]) <= 100
-    assert len(ids) == 40
+    assert len(ids) == expected
     print(len(ids), "profiles verified")
 
 

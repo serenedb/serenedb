@@ -15,7 +15,13 @@ builds = ['fields',tag]
 names = ['single', 'cycle','present','missing','partial','replace','conflict','groupgen',
          'feeder','g500','mix500','spaced','rotated','random500','mix16k','2.7m','19m',
          '96m','e256','tiny64k','tiny8m']
-if phase == 'keycheck':
+if phase == 'feedprofile':
+    names = ['feeder', 'conflict', 'present', 'missing']
+    builds = ['apply7', tag]
+elif phase == 'matching':
+    names = ['present', 'partial', 'missing', 'cycle', 'groupgen', 'replace', 'conflict', 'random500', 'feeder']
+    builds = ['apply7', tag]
+elif phase == 'keycheck':
     names = ['random500', 'feeder', 'cycle', 'mix16k', 'replace', 'mix500']
     builds = ['apply7', tag]
 elif phase == 'profile':

@@ -1,8 +1,20 @@
 control substitution on
 
 
+# used_blocks is always zero in SereneDB. Isolate the segment files so their
+# total includes dropped tables even after they disappear from the catalog.
 statement ok
-CREATE TABLE rsp_kept (id INT PRIMARY KEY, v INT);
+CREATE TABLESPACE rsp LOCATION '${__TEST_DIR__}/rsp';
+
+
+statement ok
+CREATE MACRO rsp_sizes() AS TABLE
+SELECT sum(size) AS bytes, sum(size) FILTER (WHERE ends_with(filename, '.idx')) AS index_bytes
+FROM read_blob('${__TEST_DIR__}/rsp/segments/*');
+
+
+statement ok
+CREATE TABLE rsp_kept (id INT PRIMARY KEY, v INT) TABLESPACE rsp;
 
 
 statement ok
@@ -14,16 +26,58 @@ CREATE INDEX rsp_kept_v ON rsp_kept (v);
 
 
 statement ok
+VACUUM (FLUSH_TABLE) rsp_kept;
+
+
+statement ok
 FORCE CHECKPOINT;
+
+
+# Take the baseline with both surviving tables in place, before adding the
+# index that will be dropped. Disable automatic merging for the compaction check.
+statement ok
+CREATE TABLE rsp_unindexed (id INT PRIMARY KEY, v INT) WITH (compaction_interval = 0) TABLESPACE rsp;
+
+
+statement ok
+INSERT INTO rsp_unindexed VALUES (1, 1), (2, 2);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rsp_unindexed;
+
+
+# Exclude files still awaiting cleanup from the baseline.
+query ok retry 40 backoff 250ms
+SELECT bytes = pg_relation_size('rsp_kept'::regclass) + pg_relation_size('rsp_unindexed'::regclass) AS ready
+FROM rsp_sizes();
+----
+ready
+t
 
 
 statement ok
 CREATE TABLE rsp_baseline AS
-SELECT used_blocks FROM pragma_database_size() WHERE database_name = current_database();
+SELECT pg_relation_size('rsp_kept'::regclass) AS kept_bytes, index_bytes FROM rsp_sizes();
 
 
 statement ok
-CREATE TABLE rsp_gone_1 (id INT PRIMARY KEY, v INT);
+CREATE INDEX rsp_unindexed_v ON rsp_unindexed (v);
+
+
+# Index creation rewrites the table's segments. Wait for old files to retire
+# and prove the index added bytes to the files we measure.
+query ok retry 40 backoff 250ms
+SELECT b.kept_bytes > 0 AND b.index_bytes > 0 AND d.index_bytes > b.index_bytes
+       AND d.bytes = b.kept_bytes + pg_relation_size('rsp_unindexed'::regclass) AS indexed
+FROM rsp_sizes() d, rsp_baseline b;
+----
+indexed
+t
+
+
+statement ok
+CREATE TABLE rsp_gone_1 (id INT PRIMARY KEY, v INT) TABLESPACE rsp;
 
 
 statement ok
@@ -35,11 +89,7 @@ CREATE INDEX rsp_gone_1_v ON rsp_gone_1 (v);
 
 
 statement ok
-DROP TABLE rsp_gone_1;
-
-
-statement ok
-CREATE TABLE rsp_gone_2 (id INT PRIMARY KEY, v INT);
+CREATE TABLE rsp_gone_2 (id INT PRIMARY KEY, v INT) TABLESPACE rsp;
 
 
 statement ok
@@ -51,23 +101,52 @@ CREATE INDEX rsp_gone_2_v ON rsp_gone_2 (v);
 
 
 statement ok
+VACUUM (FLUSH_ALL);
+
+
+statement ok
+SET VARIABLE dropped_bytes = pg_relation_size('rsp_gone_1'::regclass) + pg_relation_size('rsp_gone_2'::regclass);
+
+
+# Drop both tables under one older snapshot so their files survive until the crash.
+connection reader
+statement ok
+BEGIN;
+
+
+connection reader
+query
+SELECT count(*) AS pairs FROM rsp_gone_1 CROSS JOIN rsp_gone_2;
+----
+pairs
+4
+
+
+statement ok
+DROP TABLE rsp_gone_1;
+
+
+statement ok
 DROP TABLE rsp_gone_2;
 
 
 statement ok
-CREATE TABLE rsp_unindexed (id INT PRIMARY KEY, v INT);
-
-
-statement ok
-INSERT INTO rsp_unindexed VALUES (1, 1), (2, 2);
-
-
-statement ok
-CREATE INDEX rsp_unindexed_v ON rsp_unindexed (v);
-
-
-statement ok
 DROP INDEX rsp_unindexed_v;
+
+
+# Only rsp_kept and rsp_unindexed own live segments. The reader still holds
+# the dropped tables' bytes, which replay must release.
+statement ok
+CREATE MACRO rsp_added() AS (
+  SELECT d.bytes - b.kept_bytes - pg_relation_size('rsp_unindexed'::regclass)
+  FROM rsp_sizes() d, rsp_baseline b);
+
+
+query
+SELECT getvariable('dropped_bytes') > 0 AND rsp_added() = getvariable('dropped_bytes') AS held;
+----
+held
+t
 
 
 statement ok
@@ -80,9 +159,7 @@ SELECT 1;
 
 connection after_crash
 query ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
-SELECT d.used_blocks - b.used_blocks AS added
-FROM pragma_database_size() d, rsp_baseline b
-WHERE d.database_name = current_database();
+SELECT rsp_added() AS added;
 ----
 added
 0
@@ -95,6 +172,38 @@ SELECT id, v FROM rsp_unindexed ORDER BY id;
 id	v
 1	1
 2	2
+
+
+# An index on a live table shares its segments. Only a merge removes retired
+# postings. Reinsert the same row to give compaction two segments to merge.
+connection after_crash
+statement ok
+DELETE FROM rsp_unindexed WHERE id = 2;
+
+
+connection after_crash
+statement ok
+INSERT INTO rsp_unindexed VALUES (2, 2);
+
+
+connection after_crash
+statement ok
+VACUUM (FLUSH_TABLE) rsp_unindexed;
+
+
+connection after_crash
+statement ok
+VACUUM (COMPACT_TABLE) rsp_unindexed;
+
+
+# Segment metadata can change across a rewrite. Compare the index files themselves.
+connection after_crash
+query ok retry 40 backoff 250ms
+SELECT d.index_bytes - b.index_bytes AS added
+FROM rsp_sizes() d, rsp_baseline b;
+----
+added
+0
 
 
 connection after_crash
@@ -144,3 +253,12 @@ SELECT id FROM rsp_kept WHERE v = 20;
 ----
 id
 2
+
+
+connection after_second_crash
+query
+SELECT id, v FROM rsp_unindexed ORDER BY id;
+----
+id	v
+1	1
+2	2

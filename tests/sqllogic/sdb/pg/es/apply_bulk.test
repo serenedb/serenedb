@@ -224,6 +224,7 @@ SELECT _id, result
 FROM sdb_es_apply_bulk('slt_apply_numbers', '{"delete":{"_id":"1"}}
 {"delete":{"_id":"2"}}
 {"delete":{"_id":"3"}}
+{"delete":{"_id":"1"}}
 ')
 ORDER BY ordinal;
 ----
@@ -231,6 +232,7 @@ _id	result
 1	deleted
 2	not_found
 3	deleted
+1	not_found
 
 statement ok
 DROP TABLE es.slt_apply_numbers;

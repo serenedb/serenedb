@@ -35,7 +35,7 @@ static std::string OperationTypeToString(IcebergSnapshotOperationType type) {
 	}
 }
 
-rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject(const IcebergTableMetadata &table_metadata) const {
+rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject() const {
 	rest_api_objects::Snapshot res;
 
 	if (!snapshot_id) {
@@ -65,8 +65,6 @@ rest_api_objects::Snapshot IcebergSnapshot::ToRESTObject(const IcebergTableMetad
 
 	if (first_row_id) {
 		res.first_row_id = *first_row_id;
-	} else if (table_metadata.iceberg_version >= 3) {
-		throw InvalidConfigurationException("first-row-id required for V3 tables!");
 	}
 
 	return res;

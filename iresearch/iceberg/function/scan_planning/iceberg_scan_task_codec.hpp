@@ -23,12 +23,14 @@ struct IcebergScanTaskCodec {
 		METADATA,
 		SCHEMA,
 		ROW_FILTER,
+		ORIGINAL_FILE_PATH,
 		COLUMN_COUNT
 	};
 
 	static LogicalType DeleteFileType();
 	static LogicalType SchemaType(const IcebergTableSchema &schema);
-	static child_list_t<LogicalType> Columns(const LogicalType &partition_type, const LogicalType &schema_type);
+	static child_list_t<LogicalType> Columns(const LogicalType& partition_type, const LogicalType& schema_type,
+	                                        bool include_original_path = true);
 	static IcebergDeleteFile ReadDeleteFile(const Value &descriptor);
 	static Value WriteDeleteFile(const IcebergDeleteFile &file);
 

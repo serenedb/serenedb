@@ -18,7 +18,7 @@ public:
 	}
 	static int64_t NewSnapshotId();
 	static IcebergSnapshot ParseSnapshot(const rest_api_objects::Snapshot &snapshot, IcebergTableMetadata &metadata);
-	rest_api_objects::Snapshot ToRESTObject(const IcebergTableMetadata &table_metadata) const;
+	rest_api_objects::Snapshot ToRESTObject() const;
 
 public:
 	int32_t GetSchemaId() const;

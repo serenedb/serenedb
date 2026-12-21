@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -271,6 +272,13 @@ IRS_FORCE_INLINE inline Unit DecodeUnit(const byte_type* b, size_t n,
 
 inline constexpr size_t kStopped = ~size_t{0};
 inline constexpr uint32_t kSimpleRun = 2;
+inline constexpr uint32_t kDenseJoins = 4;
+inline constexpr size_t kWindow = 64;
+
+IRS_FORCE_INLINE inline uint64_t NextUnits(uint64_t units,
+                                           uint64_t of) noexcept {
+  return (~units + (of << 1)) & units;
+}
 
 template<typename OnStarts, typename OnBreak>
 IRS_FORCE_INLINE size_t ScanSimple(const byte_type* b, size_t n, size_t pos,
@@ -283,8 +291,9 @@ IRS_FORCE_INLINE size_t ScanSimple(const byte_type* b, size_t n, size_t pos,
   for (; pos < n; pos += kBlock) {
     const size_t remaining = n - pos;
     const bool full = remaining >= kBlock;
+    const byte_type* const bytes = b + pos;
     const auto block =
-      full ? classify::Load(b + pos) : classify::LoadPadded(b + pos, remaining);
+      full ? classify::Load(bytes) : classify::LoadPadded(bytes, remaining);
     uint32_t starts =
       classify::MoveMask((block & uint8_t{0xC0}) != uint8_t{0x80}) &
       (full ? ~uint32_t{0} : classify::LowBits(remaining));
@@ -305,7 +314,7 @@ IRS_FORCE_INLINE size_t ScanSimple(const byte_type* b, size_t n, size_t pos,
         moved = true;
       }
       const size_t at = pos + k;
-      const uint8_t cls = DecodeUnit(b, n, at).props & kGcClassMask;
+      const uint8_t cls = DecodeUnit(bytes, remaining, k).props & kGcClassMask;
       if (!IsSimpleClass(cls)) {
         if (moved) {
           state = Base(DecodeUnit(b, n, prev).props & kGcClassMask);
@@ -331,6 +340,68 @@ IRS_FORCE_INLINE size_t ScanSimple(const byte_type* b, size_t n, size_t pos,
   return n;
 }
 
+template<typename OnStarts>
+IRS_FORCE_INLINE size_t ScanDrain(const byte_type* b, size_t n, size_t pos,
+                                  State& state, uint32_t simple,
+                                  OnStarts& on_starts) {
+  namespace classify = analysis::classify;
+  constexpr size_t kBlock = classify::kClassifyBlock;
+  SDB_ASSERT(pos != 0);
+  while (pos < n) {
+    const size_t avail = n - pos;
+    const size_t size = std::min(kWindow, avail);
+    const byte_type* const window = b + pos;
+    const auto lo = size >= kBlock ? classify::Load(window)
+                                   : classify::LoadPadded(window, size);
+    const auto hi = size >= kWindow ? classify::Load(window + kBlock)
+                    : size > kBlock
+                      ? classify::LoadPadded(window + kBlock, size - kBlock)
+                      : classify::Block{};
+    const uint64_t units =
+      (classify::MoveMask((lo & uint8_t{0xC0}) != uint8_t{0x80}) |
+       uint64_t{classify::MoveMask((hi & uint8_t{0xC0}) != uint8_t{0x80})}
+         << kBlock) &
+      (~uint64_t{0} >> (kWindow - size));
+    const uint64_t lone =
+      units &
+      ~(classify::ClassifyNibbleClassesBlock(lo, kComplexLeads) |
+        uint64_t{classify::ClassifyNibbleClassesBlock(hi, kComplexLeads)}
+          << kBlock);
+    const uint64_t first = units & (0 - units);
+    const uint64_t pair =
+      lone & (NextUnits(units, lone) | (simple != 0 ? first : 0));
+    const uint64_t exits =
+      lone & (NextUnits(units, pair) | (simple >= kSimpleRun ? first : 0));
+    auto current = state;
+    size_t at = 0;
+    uint64_t breaks = 0;
+    bool leave = false;
+    do {
+      if ((exits >> at) & 1 && IsSimpleState(current)) {
+        leave = true;
+        break;
+      }
+      const auto unit = DecodeUnit(window, avail, at);
+      const uint8_t t =
+        kTransitions[std::to_underlying(current)][unit.props & kGcClassMask];
+      breaks |= uint64_t{t} >> 7 << at;
+      current = static_cast<State>(t & kStateMask);
+      at += unit.length;
+    } while (at < size);
+    state = current;
+    if (breaks != 0 && !on_starts(pos, breaks)) {
+      return kStopped;
+    }
+    pos += at;
+    if (leave) {
+      break;
+    }
+    const uint64_t last = uint64_t{1} << (63 - std::countl_zero(units));
+    simple = (pair & last) != 0 ? kSimpleRun : (lone & last) != 0;
+  }
+  return pos;
+}
+
 template<typename OnStarts, typename OnBreak>
 IRS_FORCE_INLINE void Scan(const byte_type* b, size_t n, OnStarts&& on_starts,
                            OnBreak&& on_break) {
@@ -341,17 +412,25 @@ IRS_FORCE_INLINE void Scan(const byte_type* b, size_t n, OnStarts&& on_starts,
   }
   while (pos < n) {
     uint32_t simple = 0;
+    uint32_t joins = 0;
     bool complex = kComplexLead[b[pos]];
+    bool dense = false;
     for (;;) {
-      const auto unit = DecodeUnit(b, n, pos);
+      const size_t at = pos;
+      const auto unit = DecodeUnit(b, n, at);
       const uint8_t t =
         kTransitions[std::to_underlying(state)][unit.props & kGcClassMask];
-      if ((t & kBreak) != 0 && pos != 0 && !on_break(pos)) {
-        return;
-      }
       state = static_cast<State>(t & kStateMask);
       pos += unit.length;
       simple = complex ? 0 : simple + 1;
+      if ((t & kBreak) != 0) {
+        if (at != 0 && !on_break(at)) {
+          return;
+        }
+      } else if (++joins == kDenseJoins) {
+        dense = true;
+        break;
+      }
       if (pos >= n) {
         break;
       }
@@ -359,6 +438,9 @@ IRS_FORCE_INLINE void Scan(const byte_type* b, size_t n, OnStarts&& on_starts,
       if (!complex && simple >= kSimpleRun && IsSimpleState(state)) {
         break;
       }
+    }
+    if (dense && pos < n) {
+      pos = ScanDrain(b, n, pos, state, simple, on_starts);
     }
     if (pos < n) {
       pos = ScanSimple(b, n, pos, state, on_starts, on_break);
@@ -394,7 +476,7 @@ IRS_FORCE_INLINE void ForEachGrapheme(const char* data, size_t size, Fn&& fn) {
   };
   grapheme::Scan(
     reinterpret_cast<const byte_type*>(data), size,
-    [&](size_t base, uint32_t starts) IRS_FORCE_INLINE {
+    [&](size_t base, auto starts) IRS_FORCE_INLINE {
       do {
         if (!close(base + std::countr_zero(starts))) {
           return false;

@@ -142,6 +142,57 @@ TEST(utf8_grapheme_test, fast_path_matches_stepping) {
   EXPECT_EQ(0u, failures);
 }
 
+TEST(utf8_grapheme_test, dense_runs_match_stepping) {
+  std::vector<std::string> dense;
+  for (const uint32_t cp :
+       {0x915u, 0x924u, 0x93Cu, 0x93Fu, 0x941u, 0x94Du, 0xAC00u, 0x1161u,
+        0x11A8u, 0x1F468u, 0x200Du, 0x1F3FBu, 0x1F1E6u, 0x301u}) {
+    dense.push_back(Cp(cp));
+  }
+  const std::vector<std::string> simple = {"a", " ", "\n", Cp(0x416)};
+  std::mt19937_64 rng{7};
+  size_t failures = 0;
+  for (size_t round = 0; round < 20000 && failures <= 20; ++round) {
+    std::string text;
+    const size_t pieces = rng() % 400;
+    for (size_t k = 0; k < pieces; ++k) {
+      if (rng() % 8 != 0) {
+        text += dense[rng() % dense.size()];
+        continue;
+      }
+      for (size_t run = 1 + rng() % 4; run != 0; --run) {
+        text += simple[rng() % simple.size()];
+      }
+    }
+    const auto expected = SteppedBoundaries(text);
+    if (Boundaries(text) != expected ||
+        CountGraphemes(text.data(), text.size()) != expected.size() - 1) {
+      ++failures;
+      ADD_FAILURE() << "round " << round;
+    }
+  }
+  EXPECT_EQ(0u, failures);
+}
+
+TEST(utf8_grapheme_test, early_stop_in_dense_run) {
+  std::string text;
+  for (size_t k = 0; k < 60; ++k) {
+    text += Cp(0x915) + Cp(0x93F) + Cp(0x924) + Cp(0x94D) + Cp(0x915) + " ";
+  }
+  const auto boundaries = Boundaries(text);
+  for (size_t stop = 1; stop < boundaries.size(); ++stop) {
+    std::vector<uint32_t> seen;
+    ForEachGrapheme(text.data(), text.size(), [&](size_t begin, size_t) {
+      seen.push_back(static_cast<uint32_t>(begin));
+      return seen.size() < stop;
+    });
+    ASSERT_EQ(
+      std::vector<uint32_t>(boundaries.begin(), boundaries.begin() + stop),
+      seen)
+      << stop;
+  }
+}
+
 TEST(utf8_grapheme_test, previous_boundary) {
   const std::string text =
     "a" + Cp(0x1F468) + Cp(0x200D) + Cp(0x1F469) + "e" + Cp(0x301) + "\r\nz";

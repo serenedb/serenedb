@@ -28,7 +28,7 @@ size_t CountGraphemes(const char* data, size_t size) noexcept {
   size_t count = size != 0 ? 1 : 0;
   grapheme::Scan(
     reinterpret_cast<const byte_type*>(data), size,
-    [&](size_t, uint32_t starts) IRS_FORCE_INLINE {
+    [&](size_t, auto starts) IRS_FORCE_INLINE {
       count += std::popcount(starts);
       return true;
     },

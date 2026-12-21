@@ -328,7 +328,7 @@ Each option that takes a column list, as `FORCE_NULL (body)`, fails the `COPY` w
 
 ### Delimiter
 
-In the `text` format `DELIMITER` is one character other than a backslash, a period, a lowercase letter, a digit, a newline or a carriage return, and it must not appear in the `NULL` string. `COPY ... TO` writes a backslash before every character of a value that equals the delimiter, whatever the column's type, so the file reads back with the same `DELIMITER`. The older form `COPY table FROM 'file' [USING] DELIMITERS 'c'`, written before the options, sets `DELIMITER` too.
+In the `text` format `DELIMITER` is one character other than a backslash, a period, a lowercase letter, a digit, a newline or a carriage return, and it must not appear in the `NULL` string. `COPY ... TO` writes a backslash before every character of a value that equals the delimiter, whatever the column's type, so the file reads back with the same `DELIMITER`.
 
 In the `csv` format `DELIMITER` and `QUOTE` must differ, and neither may appear in the `NULL` string. `COPY ... TO` quotes a value that holds the delimiter, the quote character or a line break, and an empty string, which would otherwise read back as `NULL`.
 

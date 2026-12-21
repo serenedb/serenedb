@@ -27,7 +27,7 @@ statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
 statement ok
-SET enable_external_file_cache=false;
+SET GLOBAL enable_external_file_cache=false;
 
 skipif postgres
 statement ok
@@ -93,9 +93,46 @@ SELECT CURRENT_SETTING('s3_secret_access_key');
 ----
 false_pw
 
-#setting up a second s3 file with different credentials
 statement ok
 CREATE TABLE test_2 as SELECT * FROM range(100,110) tbl(j);
+
+system ok
+curl --disable --noproxy '*' --fail --silent --show-error --aws-sigv4 'aws:amz:us-east-1:sts' \
+    --user "${MINIO_ACCESS_KEY}:${MINIO_SECRET_KEY}" --data 'Action=AssumeRole&Version=2011-06-15&DurationSeconds=900' \
+    "http://${MINIO_HOST}:${MINIO_PORT}/" --output "$__TEST_DIR__/sts.xml"
+
+statement ok
+SET VARIABLE private_csv = (
+    SELECT 's3://test-bucket/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=' ||
+           url_encode(regexp_extract(content, '<AccessKeyId>([^<]+)', 1)) ||
+           '&s3_secret_access_key=' || url_encode(regexp_extract(content, '<SecretAccessKey>([^<]+)', 1)) ||
+           '&s3_session_token=' || url_encode(regexp_extract(content, '<SessionToken>([^<]+)', 1))
+    FROM read_text('${__TEST_DIR__}/sts.xml')
+);
+
+query
+SELECT regexp_extract(getvariable('private_csv'), 's3_access_key_id=([^&]+)', 1) NOT IN ('', '${MINIO_ACCESS_KEY}');
+----
+t
+
+statement ok
+COPY test_2 TO (getvariable('private_csv')) (FORMAT CSV, HEADER);
+
+query
+SELECT j FROM read_csv(getvariable('private_csv')) ORDER BY 1 LIMIT 3;
+----
+100
+101
+102
+
+query
+SELECT T1.i, T2.j FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" T1
+    INNER JOIN read_csv(getvariable('private_csv')) T2
+    ON T1.i+100=T2.j ORDER BY 1 LIMIT 3;
+----
+0	100
+1	101
+2	102
 
 statement ok
 COPY test_2 TO 's3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}' (FORMAT CSV, HEADER);
@@ -107,7 +144,6 @@ SELECT j FROM "s3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.cs
 101
 102
 
-#test a joining of two tables with different credentials
 query
 SELECT T1.i, T2.j FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_access_key_id=${MINIO_ACCESS_KEY}&s3_secret_access_key=${MINIO_SECRET_KEY}" T1
     INNER JOIN "s3://test-bucket-public/${__DATABASE__}/s3_query_params/test_2.csv?s3_access_key_id=&s3_secret_access_key=" T2
@@ -205,29 +241,49 @@ SELECT i FROM "s3://test-bucket/${__DATABASE__}/s3_query_params/test.parquet?s3_
 
 # test endpoint valid path
 statement ok
-SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}/test-bucket';
+SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}/test-bucket/${__DATABASE__}';
 
 statement ok
 SET s3_url_style='path';
 
 statement ok
-SELECT i FROM "s3://${__DATABASE__}/s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
 
 statement ok
 SET s3_url_style='vhost';
 
 query
-SELECT i FROM "s3://${__DATABASE__}/s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
 ----
 0
 1
 2
 
 statement error
-SELECT i FROM "s3://${__DATABASE__}/s3_query_params/test.parquet?s3_url_style=invalid" ORDER BY 1 LIMIT 3
+SELECT i FROM "s3://s3_query_params/test.parquet?s3_url_style=invalid" ORDER BY 1 LIMIT 3
 ----
 db error: ERROR: Invalid S3 URL style 'invalid': expected 'vhost', 'virtual', 'path', or an empty string
 
+
+statement ok
+SET GLOBAL http_proxy='${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_endpoint='localhost:${MINIO_PORT}/test-bucket/${__DATABASE__}';
+
+statement error
+SELECT i FROM "s3://s3_query_params/test.parquet" ORDER BY 1 LIMIT 3
+----
+db error: ERROR: HTTP GET error reading 's3://s3_query_params/test.parquet' (HTTP 400 Bad Request)
+
+InvalidRequest: Invalid Request (invalid hostname)
+
+Bad Request - this can be caused by the S3 region being set incorrectly.
+* Provided region is: "eu-west-1"
+
+
+statement ok
+SET GLOBAL http_proxy='';
 
 # test endpoint invalid path
 statement ok

@@ -28,7 +28,16 @@ statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
-COPY (SELECT i, md5(i::VARCHAR) AS v FROM range(100000) t(i)) TO 's3://test-bucket/${__DATABASE__}/threshold.parquet';
+COPY (SELECT i, md5(i::VARCHAR) AS v FROM range(100000) t(i)) TO 's3://test-bucket-public/${__DATABASE__}/threshold.parquet';
+
+statement ok
+SET enable_global_s3_configuration = false;
+
+statement ok
+SET s3_access_key_id = '';
+
+statement ok
+SET s3_secret_access_key = '';
 
 # we query the same file multiple times, so we have to disable the cache to verify the GET request count
 statement ok
@@ -38,7 +47,7 @@ statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://test-bucket/${__DATABASE__}/threshold.parquet') LIMIT 5;
+EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://test-bucket-public/${__DATABASE__}/threshold.parquet') LIMIT 5;
 ----
 analyzed_plan	<REGEX>:.*GET: 2.*
 
@@ -47,7 +56,7 @@ statement ok
 set force_download_threshold=50_000_000;
 
 query
-EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://test-bucket/${__DATABASE__}/threshold.parquet') LIMIT 5;
+EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://test-bucket-public/${__DATABASE__}/threshold.parquet') LIMIT 5;
 ----
 analyzed_plan	<REGEX>:.*GET: 1.*
 
@@ -56,6 +65,6 @@ statement ok
 set force_download_threshold=0;
 
 query
-EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://test-bucket/${__DATABASE__}/threshold.parquet') LIMIT 5;
+EXPLAIN ANALYZE SELECT * FROM read_parquet('s3://test-bucket-public/${__DATABASE__}/threshold.parquet') LIMIT 5;
 ----
 analyzed_plan	<REGEX>:.*GET: 2.*

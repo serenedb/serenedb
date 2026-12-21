@@ -118,7 +118,6 @@ CREATE VIEW customer as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0
 statement ok
 CREATE VIEW orders as SELECT * FROM 's3://test-bucket/${__DATABASE__}/tpch-sf0_01/orders.parquet';
 
-# Run TPCH SF1
 loop i 1 9
 
 query
@@ -127,6 +126,15 @@ PRAGMA tpch(${i}, sf=0.01)
 <FILE>:${TEST_RESOURCES}/duckdb/extension/tpch/dbgen/answers/sf0.01/q0${i}.csv
 
 endloop
+
+statement count 1
+COPY (SELECT encode(answer) FROM tpch_answers() WHERE scale_factor = 0.01 AND query_nr = 9)
+TO '${__TEST_DIR__}/q09.csv' (FORMAT BLOB);
+
+query
+PRAGMA tpch(9, sf=0.01)
+----
+<FILE>:${__TEST_DIR__}/q09.csv
 
 loop i 10 23
 

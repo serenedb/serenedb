@@ -24,7 +24,7 @@ statement ok
 SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 
 statement ok
-SET enable_external_file_cache=false;
+SET GLOBAL enable_external_file_cache=false;
 
 skipif postgres
 statement ok
@@ -74,27 +74,34 @@ SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/should:avo
 ----
 3
 
+statement ok
+SET GLOBAL http_proxy='${MINIO_HOST}:${MINIO_PORT}';
+
+foreach host ${MINIO_HOST} test-bucket-public.${MINIO_HOST}
+
 statement error
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet" LIMIT 1;
+SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just because you can doesnt mean you should.parquet" LIMIT 1;
 ----
 db error: ERROR: HTTP GET error on '<slt:ignore>just because you can doesnt mean you should.parquet' (HTTP 400 Bad Request)
 
 
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%20because%20you%20can%20doesnt%20mean%20you%20should.parquet" LIMIT 1;
+SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%20because%20you%20can%20doesnt%20mean%20you%20should.parquet" LIMIT 1;
 ----
 1
 
 # For HTTP urls from AWS with + symbols, encoding them with %2B is required
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%2Bdont%2Buse%2Bplus%2Bor%2Bspaces%2Bplease.parquet" LIMIT 1;
+SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just%2Bdont%2Buse%2Bplus%2Bor%2Bspaces%2Bplease.parquet" LIMIT 1;
 ----
 2
 
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just+dont+use+plus+or+spaces+please.parquet" LIMIT 1;
+SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/just+dont+use+plus+or+spaces+please.parquet" LIMIT 1;
 ----
 2
+
+endloop
 
 # Question marks are literal object-key characters by default
 statement ok
@@ -128,17 +135,23 @@ SELECT * FROM "${prefix}test-bucket-public/${__DATABASE__}/url_encode/question?m
 ----
 4
 
-# HTTP urls will be encoded here
+foreach host ${MINIO_HOST} test-bucket-public.${MINIO_HOST}
+
 query
-SELECT * FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/question%3Fmarks%3Fand%2Astars%5Band%5Dbrackets.parquet" LIMIT 1;
+SELECT * FROM "http://${host}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/url_encode/question%3Fmarks%3Fand%2Astars%5Band%5Dbrackets.parquet" LIMIT 1;
 ----
 4
+
+endloop
 
 statement ok
 SET s3_url_compatibility_mode=false;
 
 statement ok
 RESET GLOBAL s3_enable_deprecated_url_parameters;
+
+statement ok
+SET GLOBAL http_proxy='';
 
 # Check that the generated urls are correct
 statement ok

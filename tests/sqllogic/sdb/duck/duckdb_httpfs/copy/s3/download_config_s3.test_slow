@@ -26,12 +26,18 @@ SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
 statement ok
 SET GLOBAL enable_external_file_cache = false;
 
+statement ok
+SET GLOBAL http_proxy = '${MINIO_HOST}:${MINIO_PORT}';
+
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
 statement ok
 CREATE TABLE test as SELECT * FROM range(0,10) tbl(i);
+
+statement ok
+CALL enable_logging('HTTP', storage='memory');
 
 foreach url_style path vhost virtual
 
@@ -43,7 +49,8 @@ statement ok
 SET s3_access_key_id='${MINIO_ACCESS_KEY}';
 
 statement ok
-SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
+SET s3_endpoint = CASE WHEN '${url_style}' = 'path' THEN '${MINIO_HOST}:${MINIO_PORT}'
+                       ELSE 'localhost:${MINIO_PORT}/test-bucket-public' END;
 
 statement ok
 SET http_retries=2;
@@ -65,10 +72,28 @@ statement ok
 SET s3_url_style='${url_style}';
 
 statement ok
+CALL truncate_sdb_logs();
+
+statement ok
 COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet';
 
 query
+SELECT DISTINCT request.url = CASE WHEN '${url_style}' = 'path' THEN 'http://${MINIO_HOST}'
+                                  ELSE 'http://test-bucket-public.localhost' END ||
+    ':${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet'
+FROM sdb_logs_parsed('HTTP') WHERE request.type = 'PUT';
+----
+t
+
+query
 SELECT i FROM "s3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" ORDER BY i LIMIT 3
+----
+0
+1
+2
+
+query
+SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_${url_style}_url_style.parquet" ORDER BY i LIMIT 3
 ----
 0
 1
@@ -98,6 +123,9 @@ SELECT i FROM "s3://test-bucket-public/${__DATABASE__}/root-dir/test_${url_style
 
 endloop
 
+statement ok
+CALL disable_logging();
+
 # empty url style is also allowed to select the default
 statement ok
 SET s3_secret_access_key='${MINIO_SECRET_KEY}';
@@ -109,7 +137,7 @@ statement ok
 SET s3_region='eu-west-1';
 
 statement ok
-SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
+SET s3_endpoint='localhost:${MINIO_PORT}/test-bucket-public';
 
 statement ok
 SET s3_use_ssl=false;
@@ -121,7 +149,7 @@ statement ok
 COPY test TO 's3://test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet';
 
 query
-SELECT i FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet" ORDER BY i LIMIT 3
+SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/test_default_url_style.parquet" ORDER BY i LIMIT 3
 ----
 0
 1
@@ -134,9 +162,15 @@ SET s3_url_style='handwritten';
 statement ok
 SET s3_url_style='path';
 
+statement ok
+SET s3_endpoint='${MINIO_HOST}:${MINIO_PORT}';
+
 # 404
 statement error 404 Not Found
-SELECT i FROM "http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/non-existent-file-ljaslkjdas.parquet" ORDER BY i LIMIT 3
+SELECT i FROM "http://test-bucket-public.${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}/root-dir/non-existent-file-ljaslkjdas.parquet" ORDER BY i LIMIT 3
+
+statement ok
+SET GLOBAL http_proxy = '';
 
 # Connection error
 statement error

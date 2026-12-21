@@ -90,9 +90,6 @@ StandardBufferManager::StandardBufferManager(DatabaseInstance &db, std::string t
 	if (swap_limit != DConstants::INVALID_INDEX) {
 		temporary_directory.maximum_swap_space = swap_limit;
 	}
-	for (idx_t i = 0; i < MEMORY_TAG_COUNT; i++) {
-		evicted_data_per_tag[i] = 0;
-	}
 }
 
 StandardBufferManager::~StandardBufferManager() {
@@ -765,7 +762,7 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 		    context, id, std::move(reusable_buffer), &eviction_size, keep);
 		temporary_reads_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (!keep) {
-			evicted_data_per_tag[uint8_t(tag)] -= eviction_size;
+			SubtractEvictedData(tag, eviction_size);
 		}
 		return buffer;
 	}
@@ -811,6 +808,13 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	return buffer;
 }
 
+void StandardBufferManager::SubtractEvictedData(MemoryTag tag, idx_t size) {
+	const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(size);
+	if (evicted < size) {
+		throw InternalException("Released %llu evicted bytes, but only %llu were evicted", size, evicted);
+	}
+}
+
 void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	if (!memory.IsUnloaded() && !memory.KeepsCopy()) {
 		return;
@@ -836,7 +840,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	// check if we should delete the file from the shared pool of files, or from the general file system
 	if (temporary_directory.handle->GetTempFile().HasTemporaryBuffer(id)) {
 		idx_t eviction_size = temporary_directory.handle->GetTempFile().DeleteTemporaryBuffer(id);
-		evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= eviction_size;
+		SubtractEvictedData(memory.GetMemoryTag(), eviction_size);
 		if (memory.KeepsCopy()) {
 			copy_bytes.fetch_sub(memory.GetMemoryUsage(), std::memory_order_relaxed);
 		}
@@ -848,7 +852,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 	auto path = GetTemporaryPath(id);
 	auto metadata = fs.GetStatsIfExists(path);
 	if (metadata) {
-		evicted_data_per_tag[uint8_t(memory.GetMemoryTag())] -= memory.GetMemoryUsage();
+		SubtractEvictedData(memory.GetMemoryTag(), memory.GetMemoryUsage());
 		fs.RemoveFile(path);
 		temporary_directory.handle->GetTempFile().DecreaseSizeOnDisk(NumericCast<idx_t>(metadata->file_size));
 	}

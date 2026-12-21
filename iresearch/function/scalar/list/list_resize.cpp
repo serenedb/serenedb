@@ -1,4 +1,4 @@
-#include "iresearch/common/checked_integer.hpp"
+#include "iresearch/common/operator/add.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/function/scalar/list_functions.hpp"
@@ -24,22 +24,23 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 	D_ASSERT(new_sizes.GetType().id() == LogicalTypeId::UBIGINT);
 
 	auto list_entries = lists.Values<list_entry_t>();
-	auto new_size_entries = new_sizes.Values<ubigint_t>();
+	auto new_size_entries = new_sizes.Values<uint64_t>();
 	auto &child_vector = ListVector::GetChild(lists);
 
 	// Sum up the total child capacity
-	ubigint_t total_child_size(0);
+	idx_t total_child_size = 0;
 	for (idx_t row_idx = 0; row_idx < row_count; row_idx++) {
 		auto list_entry = list_entries[row_idx];
 		auto new_size_entry = new_size_entries[row_idx];
 		if (list_entry.IsValid() && new_size_entry.IsValid()) {
-			total_child_size += new_size_entry.GetValue();
+			total_child_size = AddOperatorOverflowCheck::Operation<idx_t, idx_t, idx_t>(total_child_size,
+			                                                                            new_size_entry.GetValue());
 		}
 	}
 
 	bool has_default_vector = args.ColumnCount() == 3 && args.data[2].GetType().id() != LogicalTypeId::SQLNULL;
 
-	ListVector::Reserve(result, total_child_size.GetValue());
+	ListVector::Reserve(result, total_child_size);
 	auto result_entries = FlatVector::Writer<list_entry_t>(result, row_count);
 
 	idx_t unchecked = 0;
@@ -60,24 +61,22 @@ static void ListResizeFunction(DataChunk &args, ExpressionState &state, Vector &
 		}
 
 		auto new_size_entry = new_size_entries[row_idx];
-		ubigint_t new_size = new_size_entry.IsValid() ? new_size_entry.GetValue() : ubigint_t(0);
+		const idx_t new_size = new_size_entry.IsValid() ? new_size_entry.GetValue() : 0;
 
 		// If new_size >= length, then we copy [0, length) values.
 		// If new_size < length, then we copy [0, new_size) values.
 		const auto &source_list = list_entry.GetValue();
-		auto copy_count = MinValue<ubigint_t>(source_list.length, new_size);
+		const auto copy_count = MinValue<idx_t>(source_list.length, new_size);
 
 		auto list = result_entries.WriteDynamicList();
-		ubigint_t source_offset = source_list.offset;
-		ubigint_t source_count = source_offset + copy_count;
-		list.Append(child_vector, *FlatVector::IncrementalSelectionVector(), source_count.GetValue(),
-		            source_offset.GetValue(), copy_count.GetValue());
-		check_interrupt(copy_count.GetValue());
+		list.Append(child_vector, *FlatVector::IncrementalSelectionVector(), source_list.offset + copy_count,
+		            source_list.offset, copy_count);
+		check_interrupt(copy_count);
 
 		if (copy_count >= new_size) {
 			continue;
 		}
-		idx_t remaining = (new_size - copy_count).GetValue();
+		idx_t remaining = new_size - copy_count;
 
 		// if a default value is provided fill the list with the default value
 		if (has_default_vector) {

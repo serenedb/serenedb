@@ -13,7 +13,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/main/config.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/common/checked_integer.hpp"
 #include "iresearch/common/enums/on_entry_not_found.hpp"
 
 namespace duckdb {
@@ -167,7 +166,7 @@ private:
 	//! The current transaction number
 	std::atomic<transaction_t> current_transaction_id;
 	//! Count of remote catalogs currently attached; used to skip the remote pushdown optimizer when zero
-	std::atomic<CheckedInteger<idx_t, InternalException>> remote_catalog_count;
+	std::atomic<idx_t> remote_catalog_count;
 	//! Lock for pending_teardowns
 	absl::Mutex pending_teardowns_lock;
 	//! External-resource teardowns queued from contexts that cannot run SQL (see AddPendingTeardown);
@@ -175,6 +174,7 @@ private:
 	std::vector<std::unique_ptr<ResourceDeleter>> pending_teardowns;
 
 private:
+	void RemoveRemoteCatalog();
 	//! Rename an existing database
 	void RenameDatabase(ClientContext &context, const Identifier &old_name, const Identifier &new_name,
 	                    OnEntryNotFound if_not_found);

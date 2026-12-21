@@ -172,7 +172,7 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::FinalizeAttach(ClientContext 
 	auto &meta_transaction = MetaTransaction::Get(context);
 	if (detached_db) {
 		if (detached_db->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
-			--remote_catalog_count;
+			RemoveRemoteCatalog();
 		}
 		meta_transaction.DetachDatabase(*detached_db);
 		attached_db->SetReplaced(std::move(detached_db));
@@ -322,9 +322,15 @@ std::shared_ptr<AttachedDatabase> DatabaseManager::DetachInternal(const Identifi
 		}
 	}
 	if (attached_db && attached_db->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
-		--remote_catalog_count;
+		RemoveRemoteCatalog();
 	}
 	return attached_db;
+}
+
+void DatabaseManager::RemoveRemoteCatalog() {
+	if (remote_catalog_count.fetch_sub(1) == 0) {
+		throw InternalException("Removed more remote catalogs than were attached");
+	}
 }
 
 static void DetachAtTransactionEnd(DatabaseManager &manager, optional_ptr<ClientContext> context,
@@ -355,7 +361,7 @@ void DatabaseManager::RollbackAttach(optional_ptr<ClientContext> context, Attach
 			reverted = std::exchange(databases[replaced->GetName()], replaced);
 		}
 		if (reverted && reverted->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
-			--remote_catalog_count;
+			RemoveRemoteCatalog();
 		}
 		if (replaced->GetCatalog().Supports(RemoteCapability::IS_REMOTE)) {
 			++remote_catalog_count;

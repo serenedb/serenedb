@@ -18,7 +18,7 @@ SET enable_external_file_cache=false
 
 # the synchronous strategy waits for read-ahead I/O by spinning without draining it inline
 statement ok
-SET debug_physical_table_scan_execution_strategy='SYNCHRONOUS'
+SET sdb_faults = 'synchronous_table_scan'
 
 loop i 0 8
 

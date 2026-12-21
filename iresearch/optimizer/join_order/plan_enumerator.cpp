@@ -3,6 +3,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/optimizer/join_order/join_node.hpp"
 #include "iresearch/optimizer/join_order/query_graph_manager.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 
 #include <absl/algorithm/container.h>
@@ -585,7 +586,7 @@ void PlanEnumerator::InitLeafPlans() {
 // Moerkotte and Thomas Neumannn, see that paper for additional info/documentation bonus slides:
 // https://db.in.tum.de/teaching/ws1415/queryopt/chapter3.pdf?lang=de
 bool PlanEnumerator::SolveJoinOrder() {
-	bool force_no_cross_product = Settings::Get<DebugForceNoCrossProductSetting>(query_graph_manager.context);
+	const bool force_no_cross_product = SDB_FAILURE_ARMED("force_no_cross_product");
 	auto swap_to_approximate_threshold =
 	    Settings::Get<ApproximateJoinOrderThresholdSetting>(query_graph_manager.context);
 
@@ -616,20 +617,18 @@ bool PlanEnumerator::SolveJoinOrder() {
 	auto final_plan = plans.find(total_relation);
 	if (!solved) {
 		if (force_no_cross_product && query_graph_manager.RequiresCrossProduct()) {
-			throw InvalidInputException(
-			    "Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
+			throw InvalidInputException("Query requires a cross-product, but 'force_no_cross_product' is armed");
 		}
 		return false;
 	}
 	if (final_plan == plans.end()) {
 		if (force_no_cross_product) {
-			throw InvalidInputException(
-			    "Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
+			throw InvalidInputException("Query requires a cross-product, but 'force_no_cross_product' is armed");
 		}
 		return false;
 	}
 	if (force_no_cross_product && PlanUsesCrossProduct(*final_plan->second)) {
-		throw InvalidInputException("Query requires a cross-product, but 'force_no_cross_product' PRAGMA is enabled");
+		throw InvalidInputException("Query requires a cross-product, but 'force_no_cross_product' is armed");
 	}
 	return true;
 }

@@ -25,10 +25,10 @@ SET search_path = shadow, main;
 
 foreach serializer false true
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT s LIKE 'a%' FROM (VALUES ('abc'),('cab'),(NULL)) v(s);
@@ -64,10 +64,10 @@ NULL
 f
 t
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT s LIKE '%a' FROM (VALUES ('bca'),('abc'),(NULL)) v(s);
@@ -100,10 +100,10 @@ NULL
 f
 t
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT s LIKE '%a%' FROM (VALUES ('abc'),('bbb'),(NULL)) v(s);
@@ -136,10 +136,10 @@ NULL
 f
 t
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT avg(i) FROM (VALUES (1),(2),(NULL)) v(i);
@@ -171,10 +171,10 @@ endloop
 statement ok
 SET search_path='main';
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT avg(i) FROM (VALUES (1),(2),(NULL)) t(i);
@@ -201,10 +201,10 @@ EXPLAIN (SQL) SELECT avg(i) FROM (VALUES (1),(2),(NULL)) t(i);
 ----
 sql	<REGEX>:.*[ (]"/"[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT sum(i + 1) FROM (VALUES (1),(2),(NULL)) t(i);
@@ -225,10 +225,10 @@ EXPLAIN (SQL) SELECT sum(i + 1) FROM (VALUES (1),(2),(NULL)) t(i);
 ----
 sql	<REGEX>:.*[ (]count[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT count(i) FROM (VALUES (1),(2),(NULL)) t(i);
@@ -243,10 +243,10 @@ EXPLAIN (SQL) SELECT count(i) FROM (VALUES (1),(2),(NULL)) t(i);
 ----
 sql	<REGEX>:.*[ (]count[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT count(*) FROM (VALUES (1),(2)) t(i);
@@ -261,10 +261,10 @@ EXPLAIN (SQL) SELECT count(*) FROM (VALUES (1),(2)) t(i);
 ----
 sql	<REGEX>:.*[ (]count_star[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT sum(i), avg(i), count(DISTINCT i) FROM (VALUES (1),(2),(2),(NULL)) t(i);
@@ -291,10 +291,10 @@ EXPLAIN (SQL) SELECT sum(i), avg(i), count(DISTINCT i) FROM (VALUES (1),(2),(2),
 ----
 sql	<REGEX>:.*[ (]"/"[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE 'a%';
@@ -309,10 +309,10 @@ EXPLAIN (SQL) SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s
 ----
 sql	<REGEX>:.*[ (]prefix[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE '%a';
@@ -327,10 +327,10 @@ EXPLAIN (SQL) SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s
 ----
 sql	<REGEX>:.*[ (]suffix[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s LIKE '%a%';
@@ -347,10 +347,10 @@ EXPLAIN (SQL) SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s
 ----
 sql	<REGEX>:.*[ (]contains[(].*
 
-foreach disable_optimizer true false
+foreach optimizer disable_optimizer enable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable_optimizer};
+PRAGMA ${optimizer};
 
 query rowsort
 SELECT s FROM (VALUES ('abc'),('cab'),('bca'),(NULL)) t(s) WHERE s NOT LIKE 'a%';

@@ -273,7 +273,6 @@ struct ParquetOptions {
 	explicit ParquetOptions(ClientContext &context);
 
 	bool binary_as_string = false;
-	bool variant_legacy_encoding = false;
 	std::shared_ptr<ParquetEncryptionConfig> encryption_config;
 
 	idx_t explicit_cardinality = 0;

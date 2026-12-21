@@ -150,7 +150,6 @@ public:
 		return completed_pipelines.load();
 	}
 
-	//! The progress verifier of this query (if debug_verify_progress is enabled)
 	optional_ptr<ProgressVerifier> GetProgressVerifier() {
 		return progress_verifier.get();
 	}
@@ -224,7 +223,6 @@ private:
 	std::shared_ptr<QueryProfiler> profiler;
 	//! Task error manager
 	TaskErrorManager error_manager;
-	//! Verifies the progress reported by the pipelines (debug setting)
 	std::unique_ptr<ProgressVerifier> progress_verifier;
 
 	//! The amount of completed pipelines of the query

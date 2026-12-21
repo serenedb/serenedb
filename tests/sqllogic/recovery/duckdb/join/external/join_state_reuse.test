@@ -20,8 +20,9 @@ FROM range(12291) t(i)
 
 foreach external false true
 
+onlyif external=true
 statement ok
-SET debug_force_external = ${external}
+SET sdb_faults = 'force_external'
 
 query
 SELECT count(*) FROM join_left JOIN join_right USING (k)
@@ -53,10 +54,11 @@ WHERE b.i IS DISTINCT FROM CASE WHEN a.i % 2 = 0 THEN a.i ELSE NULL END
 ----
 0
 
-endloop
-
+onlyif external=true
 statement ok
-SET debug_force_external = false
+SET sdb_faults = '-force_external'
+
+endloop
 
 statement ok
 DROP TABLE join_left

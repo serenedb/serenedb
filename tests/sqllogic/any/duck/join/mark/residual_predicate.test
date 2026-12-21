@@ -7,10 +7,10 @@ control substitution on
 statement ok
 SET nested_loop_join_threshold=10000;
 
-foreach disable false true
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 statement ok
 CREATE OR REPLACE TABLE residual_probe(a INTEGER);
@@ -52,7 +52,7 @@ SELECT count(*) FROM residual_probe JOIN BY (TYPE ANTI) residual_build ON a<b AN
 endloop
 
 statement ok
-RESET debug_disable_optimizer;
+PRAGMA enable_optimizer;
 
 statement ok
 RESET nested_loop_join_threshold;

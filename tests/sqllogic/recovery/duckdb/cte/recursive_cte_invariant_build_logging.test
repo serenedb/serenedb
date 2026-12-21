@@ -12,9 +12,6 @@ SET logging_storage = 'memory';
 statement ok
 SET threads=8
 
-statement ok
-SET debug_enable_caching_operators=true
-
 # Unseeded sampling is non-repeatable and cannot be frozen in an invariant build.
 statement ok
 CALL enable_logging('PhysicalOperator');

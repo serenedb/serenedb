@@ -25,6 +25,8 @@
 #include <algorithm>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/bitpacking.hpp>
+#include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/type_visitor.hpp>
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/vector/array_vector.hpp>
 #include <iresearch/common/vector/immutable_strings.hpp>
@@ -37,6 +39,7 @@
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/settings.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
+#include <iresearch/storage/statistics/variant_stats.hpp>
 #include <limits>
 #include <memory>
 #include <span>
@@ -99,6 +102,74 @@ duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
   const auto type =
     duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
   return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
+}
+
+duckdb::LogicalType ForcedShredding() {
+  const auto armed = SDB_FAILURE_VALUE("force_variant_shredding");
+  if (!armed) {
+    return duckdb::LogicalType::INVALID;
+  }
+  const auto logical_type = duckdb::UnboundType::TryParseAndDefaultBind(*armed);
+  if (logical_type.id() == duckdb::LogicalTypeId::INVALID) {
+    throw duckdb::InvalidInputException(
+      "Could not parse the type '%s' of the force_variant_shredding fault "
+      "point as a built in type",
+      *armed);
+  }
+  duckdb::TypeVisitor::Contains(
+    logical_type, [](const duckdb::LogicalType& type) {
+      if (type.IsNested()) {
+        if (type.id() != duckdb::LogicalTypeId::STRUCT &&
+            type.id() != duckdb::LogicalTypeId::LIST) {
+          throw duckdb::InvalidInputException(
+            "Shredding can consist of the nested types LIST (for ARRAY "
+            "Variant values) or STRUCT (for OBJECT Variant values), not %s",
+            type.ToString());
+        }
+        return false;
+      }
+      switch (type.id()) {
+        case duckdb::LogicalTypeId::BOOLEAN:
+        case duckdb::LogicalTypeId::TINYINT:
+        case duckdb::LogicalTypeId::SMALLINT:
+        case duckdb::LogicalTypeId::INTEGER:
+        case duckdb::LogicalTypeId::BIGINT:
+        case duckdb::LogicalTypeId::HUGEINT:
+        case duckdb::LogicalTypeId::UTINYINT:
+        case duckdb::LogicalTypeId::USMALLINT:
+        case duckdb::LogicalTypeId::UINTEGER:
+        case duckdb::LogicalTypeId::UBIGINT:
+        case duckdb::LogicalTypeId::UHUGEINT:
+        case duckdb::LogicalTypeId::FLOAT:
+        case duckdb::LogicalTypeId::DOUBLE:
+        case duckdb::LogicalTypeId::DECIMAL:
+        case duckdb::LogicalTypeId::DATE:
+        case duckdb::LogicalTypeId::TIME:
+        case duckdb::LogicalTypeId::TIME_TZ:
+        case duckdb::LogicalTypeId::TIMESTAMP_TZ:
+        case duckdb::LogicalTypeId::TIMESTAMP_TZ_NS:
+        case duckdb::LogicalTypeId::TIMESTAMP:
+        case duckdb::LogicalTypeId::TIMESTAMP_SEC:
+        case duckdb::LogicalTypeId::TIMESTAMP_MS:
+        case duckdb::LogicalTypeId::TIMESTAMP_NS:
+        case duckdb::LogicalTypeId::BLOB:
+        case duckdb::LogicalTypeId::VARCHAR:
+        case duckdb::LogicalTypeId::UUID:
+        case duckdb::LogicalTypeId::BIGNUM:
+        case duckdb::LogicalTypeId::TIME_NS:
+        case duckdb::LogicalTypeId::INTERVAL:
+        case duckdb::LogicalTypeId::BIT:
+        case duckdb::LogicalTypeId::GEOMETRY:
+          break;
+        default:
+          throw duckdb::InvalidInputException(
+            "Variants can not be shredded on type: %s", type.ToString());
+      }
+      return false;
+    });
+  return duckdb::LogicalType::STRUCT(
+    {{"unshredded", duckdb::VariantShredding::GetUnshreddedType()},
+     {"shredded", duckdb::VariantStats::GetShreddingType(logical_type)}});
 }
 
 struct SharedBlock {
@@ -577,7 +648,7 @@ ColumnWriter::ColumnWriter(ColWriter& owner, field_id id,
     const auto& config = duckdb::DBConfig::GetConfig(_owner->Database());
     _variant_min_shred_size =
       duckdb::Settings::Get<duckdb::VariantMinimumShreddingSizeSetting>(config);
-    _force_variant_shredding = config.options.force_variant_shredding;
+    _force_variant_shredding = ForcedShredding();
   }
   _meta.id = _id;
   _meta.type = _type;

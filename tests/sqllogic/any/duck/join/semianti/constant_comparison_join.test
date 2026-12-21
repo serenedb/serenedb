@@ -4,10 +4,10 @@ control substitution on
 
 # description: Right semi/anti joins retain separable comparisons with scalar operands
 
-foreach disable false true
+foreach optimizer enable_optimizer disable_optimizer
 
 statement ok
-SET debug_disable_optimizer=${disable};
+PRAGMA ${optimizer};
 
 statement ok
 CREATE OR REPLACE TABLE left_input(i INTEGER);
@@ -98,4 +98,4 @@ SELECT r.i FROM left_input l JOIN BY (TYPE RIGHT_ANTI) right_input r ON l.i=1;
 endloop
 
 statement ok
-SET debug_disable_optimizer=false;
+PRAGMA enable_optimizer;

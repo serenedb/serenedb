@@ -13,9 +13,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# DuckDB's force_variant_shredding, which serened names debug_force_variant_shredding
 statement ok
-SET debug_force_variant_shredding = 'INTEGER';
+SET sdb_faults = 'force_variant_shredding=INTEGER';
 
 statement ok
 create table shredded_integer (col VARIANT)
@@ -88,9 +87,8 @@ select s.partially_shredded.stats.min from (select stats(col) s from partial_pri
 
 # ------------------------------ Fully shredded OBJECT ------------------------------
 
-# DuckDB's force_variant_shredding, as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a INTEGER, b BOOLEAN)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
 
 statement ok
 create table fully_shredded_object(col VARIANT);
@@ -165,7 +163,7 @@ SET variant_minimum_shredding_size = 0;
 
 # as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a INTEGER, b BOOLEAN)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
 
 statement ok
 insert into partially_shredded_object select {
@@ -206,7 +204,7 @@ SET variant_minimum_shredding_size = 0;
 
 # as above
 statement ok
-SET debug_force_variant_shredding = 'STRUCT(a INTEGER, b BOOLEAN)';
+SET sdb_faults = 'force_variant_shredding=STRUCT(a INTEGER, b BOOLEAN)';
 
 statement ok
 insert into partially_shredded_object select {
@@ -247,9 +245,8 @@ NULL	true
 statement ok
 SET variant_minimum_shredding_size = 0;
 
-# DuckDB's force_variant_shredding, as above
 statement ok
-SET debug_force_variant_shredding = 'VARCHAR[]';
+SET sdb_faults = 'force_variant_shredding=VARCHAR[]';
 
 statement ok
 create table fully_shredded_array(col VARIANT);

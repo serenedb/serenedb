@@ -146,9 +146,6 @@ statement ok
 SET threads = 1
 
 statement ok
-SET debug_enable_caching_operators = true
-
-statement ok
 CREATE TABLE nation2 AS SELECT i AS nk FROM range(2) t(i)
 
 statement ok

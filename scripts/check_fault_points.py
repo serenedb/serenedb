@@ -49,7 +49,7 @@ SET_FAULT_HEAD = re.compile(r"SET\s+(?:(?:LOCAL|SESSION)\s+)?sdb_faults\b", re.I
 # Source-side definitions: SDB_IF_FAILURE("NAME") / SDB_WAIT_ON_FAILURE("NAME")
 # / FaultPoints::WaitWhileArmed("NAME").
 SOURCE_DEF = re.compile(
-    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|'
+    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
     r'FaultPoints::WaitWhileArmed|FaultPoints::ParkOnce)'
     r'\s*\(\s*"([^"]+)"'
 )
@@ -62,8 +62,8 @@ PARK_SUFFIXES = (":parked", ":release")
 # Names referenced by C++/python tests (string literal in any of these calls,
 # or a SET sdb_faults activation).
 TESTNET_LITERAL = re.compile(
-    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|'
-    r'FaultPoints::Arm|FaultPoints::Armed|'
+    r'(?:SDB_IF_FAILURE|SDB_WAIT_ON_FAILURE|SDB_PARK_ONCE_ON_FAILURE|SDB_FAILURE_ARMED|SDB_FAILURE_VALUE|'
+    r'FaultPoints::Arm|FaultPoints::Armed|FaultPoints::ArmedValue|'
     r'FaultPoints::WaitWhileArmed|FaultPoints::ParkOnce)'
     r'\s*\(\s*"([^"]+)"'
 )
@@ -176,7 +176,7 @@ def main():
                         "(move this test to the recovery folder)"
                     )
             for m in SET_FAULT.finditer(text):
-                name = m.group(2)
+                name = m.group(2).split("=", 1)[0]
                 if not name:  # RESET-like empty activation
                     continue
                 exercised.add(name)

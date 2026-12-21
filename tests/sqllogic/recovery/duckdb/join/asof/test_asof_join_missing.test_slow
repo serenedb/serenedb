@@ -18,8 +18,9 @@ PRAGMA asof_loop_join_threshold=0;
 # Check results against IEJoin
 foreach debug False True
 
+onlyif debug=True
 statement ok
-PRAGMA debug_asof_iejoin=${debug}
+SET sdb_faults = 'asof_iejoin'
 
 # 10 dates, 5 keys
 query
@@ -160,5 +161,9 @@ SELECT SUM(v)
 FROM probe ASOF JOIN build USING(k, t);
 ----
 1249625025
+
+onlyif debug=True
+statement ok
+SET sdb_faults = '-asof_iejoin'
 
 endloop

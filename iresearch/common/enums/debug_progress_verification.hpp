@@ -13,7 +13,6 @@
 
 namespace duckdb {
 
-//! How operator progress reporting is verified (debug setting)
 enum class DebugProgressVerification : uint8_t {
 	//! No verification (default)
 	NONE = 0,

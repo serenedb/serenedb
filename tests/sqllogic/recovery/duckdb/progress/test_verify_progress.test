@@ -3,8 +3,6 @@ control comparemode duckdb
 
 control substitution on
 
-# description: Test the debug_verify_progress setting
-
 skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
@@ -12,20 +10,11 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET threads=1
 
-statement error
-SET debug_verify_progress='unknown'
-----
-<REGEX>:.*unrecognized value "unknown" for enum "DebugProgressVerification".*
-
-
 statement ok
 CREATE TABLE integers AS SELECT i FROM range(500000) t(i)
 
 statement ok
-SET debug_verify_progress='error'
-
-statement ok
-SET debug_verify_progress_ignore=''
+SET sdb_faults = 'verify_progress'
 
 # a sequential scan feeding an ungrouped aggregate reports correct progress
 # serened's table scan on one thread counts no progress until it ends: https://github.com/serenedb/serenedb/issues/3567
@@ -34,7 +23,7 @@ SELECT sum(i) FROM integers
 ----
 db error: ERROR: Progress verification failed:
 - STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 0.0% for 245 chunks
-Ignore with SET debug_verify_progress_ignore='STALLED:IRESEARCH_SCAN'
+Ignore with SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN'
 
 
 # range and generate_series report progress
@@ -121,7 +110,7 @@ SELECT count(*), sum(c) FROM (SELECT g, count(*) c FROM groups GROUP BY g)
 ----
 db error: ERROR: Progress verification failed:
 - STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> PERFECT_HASH_GROUP_BY: source progress stuck at 0.0% for 49 chunks
-Ignore with SET debug_verify_progress_ignore='STALLED:IRESEARCH_SCAN'
+Ignore with SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN'
 
 
 statement ok
@@ -137,7 +126,7 @@ WITH u AS (UPDATE modified SET i = i + 1 RETURNING i) SELECT count(*) FROM u
 ----
 db error: ERROR: Progress verification failed:
 - UNSUPPORTED_SOURCE [EXTENSION] in pipeline EXTENSION -> CTE: invalid progress after 1 of 5 chunks
-Ignore with SET debug_verify_progress_ignore='UNSUPPORTED_SOURCE:EXTENSION'
+Ignore with SET sdb_faults = 'verify_progress_ignore=UNSUPPORTED_SOURCE:EXTENSION'
 
 
 # serened's DELETE in a CTE reports no progress: https://github.com/serenedb/serenedb/issues/3567
@@ -146,7 +135,7 @@ WITH d AS (DELETE FROM modified RETURNING i) SELECT count(*), sum(i) FROM d
 ----
 db error: ERROR: Progress verification failed:
 - UNSUPPORTED_SOURCE [EXTENSION] in pipeline EXTENSION -> CTE: invalid progress after 1 of 5 chunks
-Ignore with SET debug_verify_progress_ignore='UNSUPPORTED_SOURCE:EXTENSION'
+Ignore with SET sdb_faults = 'verify_progress_ignore=UNSUPPORTED_SOURCE:EXTENSION'
 
 
 # reservoir samples report progress
@@ -173,7 +162,7 @@ SELECT sum(i) FROM (SELECT i FROM integers LIMIT 100000 OFFSET 10)
 ----
 db error: ERROR: Progress verification failed:
 - STALLED [IRESEARCH_SCAN] in pipeline IRESEARCH_SCAN -> UNGROUPED_AGGREGATE: source progress stuck at 0.0% for 49 chunks
-Ignore with SET debug_verify_progress_ignore='STALLED:IRESEARCH_SCAN'
+Ignore with SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN'
 
 
 statement ok
@@ -242,14 +231,14 @@ WITH RECURSIVE t(k, v) USING KEY (k) AS (SELECT i, 0 FROM range(10000) t(i) UNIO
 statement error
 SELECT sum(i) FROM unnest(range(500000)) t(i)
 ----
-<REGEX>:.*Progress verification failed:.*UNSUPPORTED_SOURCE \[UNNEST\] in pipeline UNNEST -> UNGROUPED_AGGREGATE.*debug_verify_progress_ignore='UNSUPPORTED_SOURCE:UNNEST'.*
+<REGEX>:.*Progress verification failed:.*UNSUPPORTED_SOURCE \[UNNEST\] in pipeline UNNEST -> UNGROUPED_AGGREGATE.*verify_progress_ignore=UNSUPPORTED_SOURCE:UNNEST'.*
 
 
 # violations can be ignored per invariant and operator, per operator, or per invariant
 foreach ignore UNSUPPORTED_SOURCE:UNNEST unsupported_source:unnest *:UNNEST UNSUPPORTED_SOURCE STALLED,UNSUPPORTED_SOURCE:UNNEST
 
 statement ok
-SET debug_verify_progress_ignore='${ignore}'
+SET sdb_faults = 'verify_progress_ignore=${ignore}'
 
 query
 SELECT sum(i) FROM unnest(range(500000)) t(i)
@@ -262,7 +251,7 @@ endloop
 foreach ignore UNSUPPORTED_SINK:UNNEST UNSUPPORTED_SOURCE:SEQ_SCAN STALLED
 
 statement ok
-SET debug_verify_progress_ignore='${ignore}'
+SET sdb_faults = 'verify_progress_ignore=${ignore}'
 
 statement error
 SELECT sum(i) FROM unnest(range(500000)) t(i)
@@ -273,7 +262,7 @@ SELECT sum(i) FROM unnest(range(500000)) t(i)
 endloop
 
 statement ok
-SET debug_verify_progress_ignore=''
+SET sdb_faults = '-verify_progress_ignore'
 
 # single-chunk pipelines are not checked
 query
@@ -289,7 +278,10 @@ SELECT max(i) FROM (SELECT i FROM integers WHERE i % 2 = 0 LIMIT 5000)
 
 # in log mode, violations are logged instead of failing the query
 statement ok
-SET debug_verify_progress='log'
+SET sdb_faults = '-verify_progress'
+
+statement ok
+SET sdb_faults = 'verify_progress_log'
 
 # serened logs to stdout by default, which sdb_logs can't read
 statement ok
@@ -306,7 +298,7 @@ SELECT invariant, operator, pipeline FROM sdb_logs_parsed('ProgressVerification'
 UNSUPPORTED_SOURCE	UNNEST	UNNEST -> UNGROUPED_AGGREGATE
 
 statement ok
-SET debug_verify_progress='none'
+SET sdb_faults = '-verify_progress_log'
 
 statement ok
 CALL truncate_sdb_logs()

@@ -887,8 +887,12 @@ TEST_CONFIGS = re.compile(
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
-    r"variant_minimum_shredding_size|force_variant_shredding|immediate_transaction_mode|"
-    r"(?:debug_)?force_mbedtls_unsafe)\b[^;]*;?\s*$",
+    r"variant_minimum_shredding_size|(?:debug_)?force_variant_shredding|(?:debug_)?force_update_to_del_and_insert|"
+    r"(?:__|debug_)?delta_only_variant_encoding_enabled|(?:debug_)?enable_caching_operators|"
+    r"(?:debug_)?force_mbedtls_unsafe|debug_verify_vector|debug_window_mode|debug_asof_iejoin|"
+    r"debug_disable_optimizer|debug_verify_column_bindings|debug_verification_projection|debug_verify_stats|"
+    r"debug_physical_table_scan_execution_strategy|debug_verify_progress(?:_ignore)?|debug_order_verification|"
+    r"debug_verify_aggregate_state_export|immediate_transaction_mode)\b[^;]*;?\s*$",
     re.I | re.S)
 SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
@@ -939,9 +943,6 @@ SYSTEM_FUNCTIONS = re.compile(
     r"secret_type_parameters|secret_types|secrets|sequences|settings|stack_trace|table_sample|tables|"
     r"temporary_files|triggers|types|variables|views)\b")
 EXTENSION_OPTIMIZERS = re.compile(r"(disabled_optimizers\s*=?\s*)'extension'", re.I)
-OLD_DEBUG_SETTINGS = re.compile(
-    r"\b(?:__)?(delta_only_variant_encoding_enabled|enable_caching_operators|"
-    r"force_update_to_del_and_insert|force_variant_shredding)\b", re.I)
 STORAGE_MARKERS = re.compile(
     r"\b(?:pragma_)?(?:storage_info|database_size|(?:duckdb|sdb)_(?:blocks|segments|memory|temporary_files)|"
     r"force_checkpoint|"
@@ -2121,10 +2122,6 @@ class Converter:
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
-        debug = OLD_DEBUG_SETTINGS.sub(r"debug_\1", renamed)
-        if debug != renamed:
-            self.change(line, "a testing setting goes by its debug_ name: serened has no old names")
-        renamed = debug
         named = EXTENSION_OPTIMIZERS.sub(r"\1'spatial_join'", renamed)
         if named != renamed:
             self.change(line, "the spatial join is serened's spatial_join optimizer rule: it has no 'extension' rules")

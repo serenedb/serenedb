@@ -9,10 +9,10 @@
 #pragma once
 
 #include "iresearch/common/constants.hpp"
+#include "iresearch/common/fault_points.hpp"
 
 namespace duckdb {
 
-//! How ORDER BY results should be verified (debug setting)
 enum class DebugOrderVerification : uint8_t {
 	//! No verification (default) - ORDER BY is evaluated normally
 	NONE = 0,
@@ -23,5 +23,15 @@ enum class DebugOrderVerification : uint8_t {
 	//! the VARIANT comparator produces the same ordering as the regular comparison
 	VARIANT = 2
 };
+
+inline DebugOrderVerification ArmedDebugOrderVerification() {
+	SDB_IF_FAILURE("verify_order_create_sort_key") {
+		return DebugOrderVerification::CREATE_SORT_KEY;
+	}
+	SDB_IF_FAILURE("verify_order_variant") {
+		return DebugOrderVerification::VARIANT;
+	}
+	return DebugOrderVerification::NONE;
+}
 
 } // namespace duckdb

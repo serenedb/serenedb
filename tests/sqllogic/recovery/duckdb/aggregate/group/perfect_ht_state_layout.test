@@ -3,10 +3,6 @@ control comparemode duckdb
 
 # description: Perfect hash eligibility depends on every bound aggregate state
 
-# Some of the native implementations below cannot export their state.
-statement ok
-SET debug_verify_aggregate_state_export=false
-
 statement ok
 SET explain_output='physical_only'
 

@@ -11,10 +11,6 @@ SET threads=4;
 statement ok
 SET disabled_optimizers='join_order,join_filter_pushdown,statistics_propagation,compressed_materialization';
 
-statement ok
-SET VARIABLE check_activation = NOT current_setting('debug_force_external')
-    AND NOT current_setting('debug_disable_optimizer');
-
 foreach key_type BIGINT HUGEINT VARCHAR
 
 statement ok
@@ -67,8 +63,7 @@ statement ok
 CALL disable_logging();
 
 query
-SELECT NOT getvariable('check_activation') OR
-       list_sort(list(info['backend'])) = CASE WHEN '${key_type}'='VARCHAR'
+SELECT list_sort(list(info['backend'])) = CASE WHEN '${key_type}'='VARCHAR'
        THEN ['hash','hash','hash','hash','hash'] ELSE ['bitmap','bitmap','bitmap','bitmap','direct'] END
 FROM sdb_logs_parsed('PhysicalOperator') WHERE class='PhysicalHashJoin' AND event='Lookup';
 ----

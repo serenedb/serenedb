@@ -7,7 +7,7 @@ control substitution on
 
 # The optimizer caches cardinality estimates that hide the bug, so run with it disabled.
 statement ok
-SET debug_disable_optimizer=true;
+PRAGMA disable_optimizer;
 
 statement ok
 CREATE TABLE a_t AS SELECT (range % 3)::INTEGER AS k, ['sad', 'ok', 'happy'][1 + range % 3] AS m, range::INTEGER AS t FROM range(12);

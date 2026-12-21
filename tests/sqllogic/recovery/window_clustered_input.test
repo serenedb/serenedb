@@ -292,11 +292,11 @@ SET threads = 1;
 
 
 statement ok
-SET debug_verify_progress = 'error';
+SET sdb_faults = 'verify_progress';
 
 
 statement ok
-SET debug_verify_progress_ignore = 'STALLED:IRESEARCH_SCAN';
+SET sdb_faults = 'verify_progress_ignore=STALLED:IRESEARCH_SCAN';
 
 
 query
@@ -313,11 +313,11 @@ one	few	together	many
 
 
 statement ok
-RESET debug_verify_progress;
+SET sdb_faults = '-verify_progress';
 
 
 statement ok
-RESET debug_verify_progress_ignore;
+SET sdb_faults = '-verify_progress_ignore';
 
 
 statement ok
@@ -342,7 +342,7 @@ RESET operator_memory_limit;
 
 
 statement ok
-SET debug_force_external = true;
+SET sdb_faults = 'force_external';
 
 
 query
@@ -354,7 +354,7 @@ rows	mismatches
 
 
 statement ok
-SET debug_force_external = false;
+SET sdb_faults = '-force_external';
 
 
 statement ok

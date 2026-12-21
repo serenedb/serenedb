@@ -4,7 +4,7 @@
 #include <absl/synchronization/mutex.h>
 #include "iresearch/main/client_context.hpp"
 
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/progress_verifier.hpp"
 
 #ifdef DUCKDB_DEBUG_ASYNC_SINK_SOURCE
@@ -89,7 +89,7 @@ void PipelineExecutor::InitializeOperators() {
 }
 
 void PipelineExecutor::Reset() {
-	auto allow_reuse = Settings::Get<EnableCachingOperatorsSetting>(context.client);
+	const auto allow_reuse = !SDB_FAILURE_ARMED("disable_caching_operators");
 
 	// Reset execution flags
 	exhausted_pipeline = false;

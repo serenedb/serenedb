@@ -10,7 +10,7 @@ statement ok
 INSERT INTO t0 VALUES ([1]);
 
 statement ok
-SET debug_verify_column_bindings = true;
+SET sdb_faults = 'verify_column_bindings';
 
 # Projecting the outer list through lateral UNNEST must raise Conversion Error, not INTERNAL.
 statement error Could not convert string 'x' to BOOL

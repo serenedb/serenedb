@@ -41,7 +41,7 @@ CREATE TABLE dict_select(
 );
 
 statement ok
-PRAGMA debug_verify_vector='dictionary_expression'
+SET sdb_faults = 'verify_vector_dictionary_expression'
 
 statement ok
 INSERT INTO dict_select VALUES
@@ -97,7 +97,7 @@ EXECUTE dict_between('duck', 'goose')
 6
 
 statement ok
-PRAGMA debug_verify_vector='none'
+SET sdb_faults = '-verify_vector_dictionary_expression'
 
 statement ok
 PRAGMA enable_optimizer

@@ -107,8 +107,9 @@ UPDATE t SET u = s.u, v = s.v FROM s WHERE t.id = s.id;
 # same transaction can take them, also when every row is deleted and inserted
 foreach force false true
 
+onlyif force=true
 statement ok
-SET debug_force_update_to_del_and_insert = ${force};
+SET sdb_faults = 'force_update_to_del_and_insert';
 
 statement ok
 CREATE TABLE w_${force} (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, v INTEGER);
@@ -131,6 +132,13 @@ INSERT INTO w_${force} VALUES (3, 20, 5);
 statement ok
 COMMIT;
 
+query
+SELECT * FROM w_${force} ORDER BY id;
+----
+1	30	3
+2	10	4
+3	20	5
+
 statement ok
 CREATE TABLE l_${force} (id INTEGER PRIMARY KEY, u INTEGER UNIQUE, xs INTEGER[]);
 
@@ -152,6 +160,13 @@ INSERT INTO l_${force} VALUES (3, 10, []);
 statement ok
 COMMIT;
 
+query
+SELECT * FROM l_${force} ORDER BY id;
+----
+1	11	{0}
+2	20	{2,3}
+3	10	{}
+
 statement ok
 CREATE TABLE g_${force} (id INTEGER PRIMARY KEY, a INTEGER, v INTEGER);
 
@@ -163,6 +178,23 @@ INSERT INTO g_${force} SELECT i, i % 7, i FROM range(1, 3001) r(i);
 
 statement ok
 UPDATE g_${force} SET a = CASE WHEN id % 3 = 0 THEN a + 100 ELSE a END, v = -v;
+
+query
+SELECT count(*), sum(v) FROM g_${force} WHERE a >= 100;
+----
+1000	-1501500
+
+query
+SELECT count(*) FROM g_${force} WHERE a = 3;
+----
+286
+
+# serened words this error as PostgreSQL does: duplicate key value violates unique constraint
+statement error
+INSERT INTO g_${force} VALUES (3000, 0, 0);
+----
+<REGEX>:.*[Dd]uplicate key.*
+
 
 # an UPDATE ... FROM that matches each row twice updates it once, with the previous values of that row
 statement ok
@@ -184,6 +216,18 @@ INSERT INTO f_${force} SELECT i + 2000, i * 10, 0 FROM range(2, 1001, 2) r(i);
 statement ok
 COMMIT;
 
+query
+SELECT count(*) FILTER (WHERE id <= 1000 AND u = CASE WHEN id % 2 = 0 THEN -id * 10 ELSE id * 10 END AND v = id), count(*) FILTER (WHERE id > 2000 AND u = (id - 2000) * 10), count(*) FROM f_${force};
+----
+1000	500	1500
+
+# as above
+statement error
+INSERT INTO f_${force} VALUES (5000, 10, 0);
+----
+<REGEX>:.*[Dd]uplicate key.*
+
+
 # the same when the UPDATE does not read the column it sets, so it fetches the previous values by row id
 statement ok
 BEGIN;
@@ -198,10 +242,23 @@ INSERT INTO f_${force} SELECT i + 4000, i * 10, 0 FROM range(1, 1001, 2) r(i);
 statement ok
 COMMIT;
 
-endloop
+query
+SELECT count(*) FILTER (WHERE id <= 1000 AND u = -id * 10 AND v = -id), count(*) FILTER (WHERE id BETWEEN 2001 AND 3000 AND u = (id - 2000) * 10), count(*) FILTER (WHERE id > 4000 AND u = (id - 4000) * 10), count(*) FROM f_${force};
+----
+1000	500	500	2000
 
+# as above
+statement error
+INSERT INTO f_${force} VALUES (6000, 30, 0);
+----
+<REGEX>:.*[Dd]uplicate key.*
+
+
+onlyif force=true
 statement ok
-RESET debug_force_update_to_del_and_insert;
+SET sdb_faults = '-force_update_to_del_and_insert';
+
+endloop
 
 # MERGE updates in place the rows that keep their indexed values
 statement ok

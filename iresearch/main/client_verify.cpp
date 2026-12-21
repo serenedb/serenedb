@@ -3,7 +3,6 @@
 #include "iresearch/parser/statement/explain_statement.hpp"
 #include "iresearch/main/database.hpp"
 #include "iresearch/common/enums/debug_statement_verification.hpp"
-#include "iresearch/main/settings.hpp"
 #include "iresearch/parser/parser.hpp"
 #include "iresearch/parser/statement/delete_statement.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
@@ -79,7 +78,7 @@ static void ReplaceStatement(std::unique_ptr<SQLStatement> &statement, std::uniq
 
 void ClientContext::StatementVerification(ClientContextLock &lock, std::unique_ptr<SQLStatement> &statement,
                                           QueryParameters query_parameters) {
-	auto verification = Settings::Get<DebugVerifyStatementSetting>(*this);
+	const auto verification = ArmedDebugStatementVerification();
 	auto run_internal = [&](std::unique_ptr<SQLStatement> internal, bool verify) {
 		auto &client_config = ClientConfig::GetConfig(*this);
 		auto collector = client_config.get_result_collector;

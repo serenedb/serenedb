@@ -251,7 +251,7 @@ CREATE TABLE cpar_ints (v INTEGER);
 
 
 statement ok
-SET SESSION debug_physical_table_scan_execution_strategy = 'SYNCHRONOUS';
+SET sdb_faults = 'synchronous_table_scan';
 
 
 statement error invalid input syntax for type integer: "x[12]"
@@ -259,7 +259,7 @@ COPY cpar_ints FROM '${__TEST_DIR__}/cpar_two_errors.csv' (FORMAT csv);
 
 
 statement ok
-SET SESSION debug_physical_table_scan_execution_strategy = 'DEFAULT';
+SET sdb_faults = '-synchronous_table_scan';
 
 
 statement ok

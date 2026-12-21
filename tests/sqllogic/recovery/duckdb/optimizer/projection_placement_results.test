@@ -79,7 +79,7 @@ JOIN placement_result_dimension f USING (i);
 
 # Verification projections preserve IEJoin payload types
 statement ok
-SET debug_verification_projection = true;
+SET sdb_faults = 'verification_projection';
 
 statement ok
 SET merge_join_threshold = 0;

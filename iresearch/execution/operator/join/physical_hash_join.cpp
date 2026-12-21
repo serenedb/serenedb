@@ -16,7 +16,7 @@
 #include "iresearch/function/function_binder.hpp"
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/main/query_profiler.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
 #include "iresearch/parallel/executor_task.hpp"
 #include "iresearch/parallel/interrupt.hpp"
@@ -424,7 +424,7 @@ public:
 	//! Establishes the per-execution decisions, both at construction and at a recursive iteration reset:
 	//! filter-pushdown participation and the sink bloom filter.
 	void InitializePerExecutionState(ClientContext &context, std::shared_ptr<BloomFilter> recycled_filter = nullptr) {
-		external = Settings::Get<DebugForceExternalSetting>(context);
+		external = SDB_FAILURE_ARMED("force_external");
 		global_filter_state.reset();
 		if (op.filter_pushdown) {
 			global_filter_state = op.filter_pushdown->GetGlobalState(context, op);

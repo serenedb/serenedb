@@ -845,10 +845,8 @@ duckdb::ConflictReplace SereneDBCatalog::GetConflictReplace(
   const std::vector<duckdb::PhysicalIndex>& columns) {
   const auto& definitions = table.GetColumns();
   return {
-    .in_place =
-      !duckdb::Settings::Get<duckdb::ForceUpdateToDelAndInsertSetting>(
-        context) &&
-      SearchTable(table).PatchesColumns(columns),
+    .in_place = !SDB_FAILURE_ARMED("force_update_to_del_and_insert") &&
+                SearchTable(table).PatchesColumns(columns),
     .exact_key = absl::c_all_of(
       key,
       [&](duckdb::column_t index) {

@@ -174,7 +174,6 @@ private:
 	optional_ptr<ExpressionExecutor> parent;
 	//! The states of the expression executor; this holds any intermediates and temporary states of expressions
 	std::vector<std::unique_ptr<ExpressionExecutorState>> states;
-	//! The vector verification (debug setting)
 	DebugVectorVerification debug_vector_verification = DebugVectorVerification::NONE;
 
 private:

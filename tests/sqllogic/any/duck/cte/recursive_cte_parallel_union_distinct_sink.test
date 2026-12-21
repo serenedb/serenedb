@@ -73,6 +73,7 @@ SELECT sum(i) FROM t;
 statement ok
 SET threads=8;
 
+onlyif duckdb
 statement ok
 SET debug_enable_caching_operators=false;
 
@@ -86,5 +87,6 @@ SELECT count(*), max(level) FROM t;
 ----
 20480	4
 
+onlyif duckdb
 statement ok
 RESET debug_enable_caching_operators;

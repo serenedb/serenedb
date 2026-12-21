@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Joins that always match are replaced by cross products that keep the columns the join emitted
 
 statement ok
-SET debug_verify_column_bindings=true
+SET sdb_faults = 'verify_column_bindings'
 
 statement ok
 CREATE TABLE a(x INTEGER);

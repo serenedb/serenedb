@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Preserve projected columns when reordering joins below a non-reorderable join
 
 statement ok
-SET debug_verify_column_bindings = true;
+SET sdb_faults = 'verify_column_bindings';
 
 statement ok
 CREATE TABLE tbl(i INTEGER, s VARCHAR, d DOUBLE);

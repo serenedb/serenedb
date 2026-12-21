@@ -4,7 +4,7 @@ control comparemode duckdb
 # description: Binding and statement-root regressions for non-inner join condition subqueries
 
 statement ok
-SET debug_verify_column_bindings=true;
+SET sdb_faults = 'verify_column_bindings';
 
 # The two join inputs share one lexical scope even when pair-dependent
 # decorrelation represents one input as a lateral correlation.
@@ -269,4 +269,4 @@ SELECT count(*) FROM delete_target;
 0
 
 statement ok
-SET debug_verify_column_bindings=false;
+SET sdb_faults = '-verify_column_bindings';

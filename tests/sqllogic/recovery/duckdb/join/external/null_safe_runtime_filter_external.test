@@ -26,7 +26,7 @@ statement ok
 SET threads=${threads};
 
 statement ok
-SET debug_force_external=true;
+SET sdb_faults = 'force_external';
 
 # Keep the query and its in-memory log in one transaction.
 statement ok
@@ -70,7 +70,7 @@ SELECT count(*) FROM probe p SEMI JOIN build b ON TRY_CAST(p.a AS INTEGER) IS NO
 1926732
 
 statement ok
-SET debug_force_external=false;
+SET sdb_faults = '-force_external';
 
 endloop
 

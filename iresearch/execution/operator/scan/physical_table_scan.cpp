@@ -8,8 +8,8 @@
 #include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/transaction/transaction.hpp"
 #include "iresearch/main/database.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/execution/physical_table_scan_enum.hpp"
-#include "iresearch/main/settings.hpp"
 
 #include <absl/strings/ascii.h>
 #include <absl/strings/str_cat.h>
@@ -42,7 +42,9 @@ public:
 	TableScanGlobalSourceState(ClientContext &context, const PhysicalTableScan &op_p,
 	                           const OperatorPartitionInfo &partition_info_p)
 	    : op(op_p), partition_info(partition_info_p) {
-		physical_table_scan_execution_strategy = Settings::Get<DebugPhysicalTableScanExecutionStrategySetting>(context);
+		physical_table_scan_execution_strategy = SDB_FAILURE_ARMED("synchronous_table_scan")
+		                                             ? PhysicalTableScanExecutionStrategy::SYNCHRONOUS
+		                                             : PhysicalTableScanExecutionStrategy::DEFAULT;
 		InitializeFunction(context);
 		if (op.function.in_out_function) {
 			// this is an in-out function, we need to setup the input chunk
@@ -189,8 +191,6 @@ static void ValidateAsyncStrategyResult(const PhysicalTableScanExecutionStrategy
 		                        magic_enum::enum_name(result_pre));
 	}
 	switch (strategy) {
-	case PhysicalTableScanExecutionStrategy::TASK_EXECUTOR_BUT_FORCE_SYNC_CHECKS:
-		// This is a funny one, expected to throw on non-trivial workflows in this function
 	case PhysicalTableScanExecutionStrategy::SYNCHRONOUS:
 		switch (result_post) {
 		case AsyncResultType::INVALID:

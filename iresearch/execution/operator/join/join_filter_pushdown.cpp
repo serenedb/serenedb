@@ -6,6 +6,7 @@
 #include "iresearch/execution/operator/aggregate/ungrouped_aggregate_state.hpp"
 #include "iresearch/execution/operator/join/physical_comparison_join.hpp"
 #include "iresearch/logging/log_manager.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/main/settings.hpp"
 #include "iresearch/optimizer/filter_combiner.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -50,7 +51,7 @@ idx_t JoinFilterPushdownInfo::GetMemoryBudget(ClientContext &context) {
 
 //! Whether the build side is expected to exceed the memory budget and spill
 static bool JoinIsLikelyExternal(ClientContext &context, const PhysicalComparisonJoin &op) {
-	if (Settings::Get<DebugForceExternalSetting>(context)) {
+	SDB_IF_FAILURE("force_external") {
 		return true;
 	}
 	idx_t row_width = sizeof(data_ptr_t) + sizeof(hash_t); // per-row pointer table and hash overhead

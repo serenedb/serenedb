@@ -11,7 +11,19 @@ SET nested_loop_join_threshold=1000000;
 foreach mode none dictionary_expression dictionary_operator constant_operator
 
 statement ok
-SET debug_verify_vector='${mode}';
+RESET sdb_faults;
+
+onlyif mode=dictionary_expression
+statement ok
+SET sdb_faults = 'verify_vector_dictionary_expression';
+
+onlyif mode=dictionary_operator
+statement ok
+SET sdb_faults = 'verify_vector_dictionary_operator';
+
+onlyif mode=constant_operator
+statement ok
+SET sdb_faults = 'verify_vector_constant_operator';
 
 foreach type INTEGER[] INTEGER[2]
 
@@ -35,7 +47,7 @@ endloop
 endloop
 
 statement ok
-RESET debug_verify_vector;
+RESET sdb_faults;
 
 statement ok
 RESET nested_loop_join_threshold;

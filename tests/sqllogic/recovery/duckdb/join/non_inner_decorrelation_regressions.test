@@ -296,7 +296,7 @@ ORDER BY o.x;
 # Correlation rewriting can turn one side of a comparison into a both-child
 # expression. It must then be represented as an arbitrary join predicate.
 statement ok
-SET debug_verify_column_bindings=true;
+SET sdb_faults = 'verify_column_bindings';
 
 query
 SELECT o.x, EXISTS (
@@ -369,7 +369,7 @@ ORDER BY o.x;
 1	f
 
 statement ok
-SET debug_verify_column_bindings=false;
+SET sdb_faults = '-verify_column_bindings';
 
 # The CTE-delim path reaches the same ANTI planning and join-ordering path.
 query

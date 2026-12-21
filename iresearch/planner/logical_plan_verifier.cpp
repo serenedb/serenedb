@@ -2,7 +2,7 @@
 
 #include "iresearch/common/reference_map.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/main/settings.hpp"
+#include "iresearch/common/fault_points.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression_iterator.hpp"
 #include "iresearch/planner/operator/logical_extension_operator.hpp"
@@ -318,8 +318,8 @@ std::unique_ptr<Expression> LogicalPlanVerifier::VisitReplace(BoundColumnRefExpr
 	return nullptr;
 }
 
-void LogicalPlanVerifier::Verify(ClientContext &context, LogicalOperator &op) {
-	if (!Settings::Get<DebugVerifyColumnBindingsSetting>(context)) {
+void LogicalPlanVerifier::Verify(LogicalOperator &op) {
+	if (!SDB_FAILURE_ARMED("verify_column_bindings")) {
 		return;
 	}
 	std::string first_error;

@@ -286,7 +286,7 @@ mismatches
 
 
 statement ok
-SET debug_force_external = true;
+SET sdb_faults = 'force_external';
 
 
 query
@@ -299,7 +299,7 @@ mismatches
 
 
 statement ok
-SET debug_force_external = false;
+SET sdb_faults = '-force_external';
 
 
 statement ok

@@ -11,10 +11,23 @@ CREATE TABLE verified(a INTEGER, b INTEGER);
 statement ok
 INSERT INTO verified VALUES (1, 10), (2, 20), (3, 30);
 
-foreach mode explain_statement explain_sql explain_sql_strict prepared_statement
+foreach mode explain explain_sql explain_sql_strict prepared
 
+onlyif mode=explain
 statement ok
-SET SESSION debug_verify_statement = '${mode}';
+SET sdb_faults = 'verify_statement_explain';
+
+onlyif mode=explain_sql
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql';
+
+onlyif mode=explain_sql_strict
+statement ok
+SET sdb_faults = 'verify_statement_explain_sql_strict';
+
+onlyif mode=prepared
+statement ok
+SET sdb_faults = 'verify_statement_prepared';
 
 query
 SELECT a, b FROM verified WHERE b > 10 ORDER BY a;
@@ -28,6 +41,6 @@ SELECT count(*) FROM verified;
 3
 
 statement ok
-RESET debug_verify_statement;
+RESET sdb_faults;
 
 endloop

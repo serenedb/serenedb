@@ -225,7 +225,7 @@ WHERE o.ok < 10
 # external is supported: the in-memory dictionary and the narrow index column survive the spill/repartition,
 # so results must match the in-memory path
 statement ok
-SET debug_force_external=true
+SET sdb_faults = 'force_external'
 
 query
 SELECT n.n_name, COUNT(*) AS cnt
@@ -280,7 +280,7 @@ FROM nation n JOIN customer c ON n.nk = c.nk JOIN orders o ON o.ck = c.ck
 ----
 
 statement ok
-SET debug_force_external=false
+SET sdb_faults = '-force_external'
 
 # a column read by a residual predicate keeps native width (the predicate spans both sides to stay a residual)
 query
@@ -485,8 +485,9 @@ SET threads=${threads}
 
 foreach external false true
 
+onlyif external=true
 statement ok
-SET debug_force_external=${external}
+SET sdb_faults = 'force_external'
 
 query
 SELECT count(*), count(d.d_label), count(*) FILTER (
@@ -496,12 +497,13 @@ FROM dim d JOIN fact1 f1 ON d.d_key = f1.f1_dkey JOIN fact2 f2 ON f1.f1_ckey = f
 ----
 524400	519156	0
 
-endloop
-
-endloop
-
+onlyif external=true
 statement ok
-RESET debug_force_external
+SET sdb_faults = '-force_external'
+
+endloop
+
+endloop
 
 statement ok
 SET disabled_optimizers='join_order,build_side_probe_side'

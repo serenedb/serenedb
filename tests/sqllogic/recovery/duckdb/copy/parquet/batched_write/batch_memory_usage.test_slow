@@ -5,7 +5,17 @@ control substitution on
 
 # description: Batched Parquet write memory usage
 
-mode skip "Test is failing at random depending on threads / available memory in the specific machine that run this job"
+# Two writers and a fixed setup budget make memory pressure independent of the host.
+statement ok
+SET threads=2;
+
+statement ok
+SET memory_limit='2GB';
+
+# The row numbers in an ordered Parquet copy must follow the input rows.
+statement ok
+SET preserve_insertion_order=true;
+
 statement ok
 SELECT setseed(0.72);
 
@@ -29,3 +39,8 @@ SELECT *, row_number() OVER () as rownum FROM '${__TEST_DIR__}/random_uuids.parq
 EXCEPT
 SELECT *, row_number() OVER () as rownum FROM '${__TEST_DIR__}/random_uuids_copy.parquet';
 ----
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/random_uuids_copy.parquet';
+----
+10000000

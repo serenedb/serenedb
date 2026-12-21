@@ -8,6 +8,10 @@ control substitution on
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
+# Give the four groups consecutive, deterministic bounds for precomputation.
+statement ok
+SET threads=1;
+
 statement ok
 CREATE DATABASE db WITH (ROW_GROUP_SIZE = 2048);
 
@@ -16,7 +20,7 @@ USE db
 
 # 4 row groups: [0-2047], [2048-4095], [4096-6143], [6144-8191], j = i * 2
 statement ok
-CREATE TABLE t AS (SELECT * FROM range(8192) _(i), LATERAL (SELECT (i * 2) AS j));
+CREATE TABLE t AS (SELECT * FROM range(8192) _(i), LATERAL (SELECT (i * 2) AS j) ORDER BY i);
 
 # Reopen to clear version info
 statement ok
@@ -54,14 +58,12 @@ SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048
 ----
 6144	2048	8191
 
-mode skip "This optimization is currently disabled due to issues with rowgroup reordering"
 # Partial precompute: PROJECTION merges precomputed constants with aggregate results
 query
 EXPLAIN SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048 AND j > 5000
 ----
 physical_plan	<REGEX>:.*COALESCE.*least.*UNGROUPED_AGGREGATE.*
 
-mode unskip
 
 query
 SELECT count(*), min(i), max(i) FROM t WHERE i >= 2048 AND j > 5000
@@ -102,34 +104,40 @@ SELECT count(*), min(i), max(i) FROM t WHERE i > 99999
 ----
 0	NULL	NULL
 
-# Index scan disabled during partial precompute
-onlyif duckdb
-statement ok
-SET index_scan_percentage = 1.0
-
+# SereneDB uses an inverted index without an ART scan threshold.
 statement ok
 CREATE INDEX idx_j ON t(j)
 
-# Without statistics propagation, aggregate query uses index scan (single filter on indexed column)
 statement ok
 SET disabled_optimizers='statistics_propagation'
 
-# With statistics propagation, partial precompute disables index scan
+query
+EXPLAIN ANALYZE SELECT count(*), min(i), max(i) FROM t WHERE j > 5000
+----
+analyzed_plan	<REGEX>:.*UNGROUPED_AGGREGATE.*Index Filter Prepare.*Field: j.*Range: >5000.*Index Filter Execute.*5,691 rows.*
+
+# The inverted index still handles the range after restoring statistics.
+# Check the actual row count in both plans, then the precomputation without the index.
 statement ok
 RESET disabled_optimizers
 
-mode skip "This optimization is currently disabled due to issues with rowgroup reordering"
-
-mode unskip
+query
+EXPLAIN ANALYZE SELECT count(*), min(i), max(i) FROM t WHERE j > 5000
+----
+analyzed_plan	<REGEX>:.*UNGROUPED_AGGREGATE.*Index Filter Prepare.*Field: j.*Range: >5000.*Index Filter Execute.*5,691 rows.*
 
 query
 SELECT count(*), min(i), max(i) FROM t WHERE j > 5000
 ----
 5691	2501	8191
 
-onlyif duckdb
 statement ok
-SET index_scan_percentage = 0.001
+DROP INDEX idx_j;
+
+query
+EXPLAIN ANALYZE SELECT count(*), min(i), max(i) FROM t WHERE j > 5000
+----
+analyzed_plan	<REGEX>:.*COALESCE.*least.*UNGROUPED_AGGREGATE.*TABLE_SCAN.*
 
 # Grouped aggregate should not trigger precompute
 query

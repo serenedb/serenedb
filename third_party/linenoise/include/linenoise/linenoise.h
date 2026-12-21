@@ -82,7 +82,7 @@ void linenoiseSetCompletionRendering(int enabled);
 size_t linenoiseComputeRenderWidth(const char *buf, size_t len);
 void linenoiseSetPrompt(const char *continuation, const char *continuationSelected, const char *scrollUp,
                         const char *scrollDown);
-int linenoiseGetTerminalColorMode();
+int linenoiseGetTerminalColorMode(int allow_probe);
 
 #ifdef __cplusplus
 }

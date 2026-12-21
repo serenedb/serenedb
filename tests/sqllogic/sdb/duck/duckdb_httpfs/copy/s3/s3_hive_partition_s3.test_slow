@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
@@ -28,8 +27,6 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-## Require that these environment variables are also set
-# override the default behaviour of skipping HTTP errors and connection failures: this test fails on connection issues
 # Parquet filename name conflict
 statement ok
 CREATE TABLE test AS SELECT 1 as id, 'value1' as value;
@@ -44,8 +41,8 @@ statement ok
 COPY test2 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/simple/key_!-_.*()=zisiswurking2/test.parquet';
 
 # test parsing hive partitioning scheme, with some common special characters
-query rowsort
-select id, value, "key_!-_.*()" from parquet_scan('s3://test-bucket/${__DATABASE__}/hive-partitioning/simple/*/test.parquet', HIVE_PARTITIONING=1)
+query
+select id, value, "key_!-_.*()" from parquet_scan('s3://test-bucket/${__DATABASE__}/hive-partitioning/simple/*/test.parquet', HIVE_PARTITIONING=1) ORDER BY id
 ----
 1	value1	zisiswurking1
 2	value2	zisiswurking2
@@ -64,10 +61,10 @@ statement ok
 COPY test4 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/part2=2/test.parquet';
 
 statement ok
-COPY test3 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/part2=1/test.csv';
+COPY test3 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/part2=1/test.csv' (HEADER);
 
 statement ok
-COPY test4 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/part2=2/test.csv';
+COPY test4 TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/medium/part=1/part2=2/test.csv' (HEADER);
 
 query
 select min(id), max(id) from parquet_scan('s3://test-bucket/${__DATABASE__}/hive-partitioning/medium/*/*/test.parquet', HIVE_PARTITIONING=1) where part2=2
@@ -104,7 +101,7 @@ statement ok
 COPY (SELECT * FROM t1) TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/filter-test-parquet' (FORMAT PARQUET, PARTITION_BY c, OVERWRITE_OR_IGNORE);
 
 statement ok
-COPY (SELECT * FROM t1) TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/filter-test-csv' (FORMAT CSV, PARTITION_BY c, OVERWRITE_OR_IGNORE);
+COPY (SELECT * FROM t1) TO 's3://test-bucket/${__DATABASE__}/hive-partitioning/filter-test-csv' (FORMAT CSV, HEADER, PARTITION_BY c, OVERWRITE_OR_IGNORE);
 
 # There should be Table Filters (id < 50) and file filters (c = 500)
 statement ok

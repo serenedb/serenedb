@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 control comparemode duckdb
 
@@ -92,7 +91,7 @@ PRAGMA tpcds(${i})
 
 endloop
 
-loop i 86 99
+loop i 86 100
 
 query
 PRAGMA tpcds(${i})

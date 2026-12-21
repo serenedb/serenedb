@@ -17,7 +17,7 @@ statement ok
 CREATE MACRO s.tm() AS TABLE SELECT 1 AS x;
 
 statement ok
-CREATE MACRO main.tm() AS TABLE SELECT 2 AS x;
+CREATE MACRO public.tm() AS TABLE SELECT 2 AS x;
 
 statement ok
 DROP MACRO TABLE s.tm;
@@ -34,7 +34,7 @@ statement ok
 DROP MACRO TABLE db2.s2.tm;
 
 statement ok
-DROP MACRO TABLE "main"."tm";
+DROP MACRO TABLE "public"."tm";
 
 query
 SELECT count(*) FROM sdb_functions() WHERE function_name = 'tm';

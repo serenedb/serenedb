@@ -15,7 +15,7 @@ SELECT v._1099_amount FROM _1099_vendors v;
 12.50
 
 query
-SELECT * FROM main._1099_vendors;
+SELECT * FROM public._1099_vendors;
 ----
 1	12.50
 
@@ -31,7 +31,7 @@ SELECT * FROM _0_db.public._1099_vendors;
 1	12.50
 
 query
-SELECT _1099_vendors._1099_amount, main._1099_vendors.id FROM main._1099_vendors;
+SELECT _1099_vendors._1099_amount, public._1099_vendors.id FROM public._1099_vendors;
 ----
 12.50	1
 

@@ -85,6 +85,7 @@ add_library_unity(
     row_lexer.cpp
     row_ranges.cpp
     row_remote.cpp
+    shapefile.cpp
     text_rows.cpp
     utf8_validation.cpp
     value_codecs.cpp

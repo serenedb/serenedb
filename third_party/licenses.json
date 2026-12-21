@@ -466,13 +466,6 @@
       "files": ["LICENSE", "NOTICE.md"]
     },
     {
-      "name": "shapelib",
-      "url": "https://github.com/OSGeo/shapelib",
-      "license": "MIT",
-      "files": ["third_party/shapelib/LICENSE-MIT"],
-      "paths": ["third_party/shapelib"]
-    },
-    {
       "name": "simdjson",
       "url": "https://simdjson.org",
       "license": "Apache-2.0 OR MIT",

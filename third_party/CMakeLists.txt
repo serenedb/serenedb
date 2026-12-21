@@ -458,7 +458,6 @@ target_include_directories(
 ################################################################################
 
 add_subdirectory(fsst)
-add_subdirectory(shapelib)
 
 # !!! KEEP THIS LAST !!!
 # Guard against a future add_subdirectory() in this file re-pointing OpenSSL at

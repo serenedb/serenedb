@@ -131,6 +131,7 @@ add_library(
     formats/ivf/scalar_codec_test.cpp
     formats/posting/block_codec_test.cpp
     formats/posting_alloc_test.cpp
+    formats/shapefile_test.cpp
     formats/sparse_bitmap_test.cpp
     formats/term_dict_test.cpp
     index/assert_format.cpp

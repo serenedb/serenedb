@@ -6,5 +6,4 @@ add_subdirectory(sgl)
 
 build_extension_library(spatial ${EXTENSION_SOURCES} spatial_extension.cpp
                         spatial_types.cpp spatial_settings.cpp)
-target_link_libraries(spatial_extension PRIVATE boost_boost geographiclib
-                                                shapelib)
+target_link_libraries(spatial_extension PRIVATE boost_boost geographiclib)

@@ -118,6 +118,7 @@ class RowMerge {
     std::vector<Border> Borders() const;
     Item Least(size_t input) const;
     void Expect(size_t input, size_t begin, size_t count) const;
+    void Prefetch(size_t input, const Item* items, size_t count) const;
     void Recycle();
 
     size_t RowsFrom(size_t input, size_t begin, size_t count, Item* to) const;

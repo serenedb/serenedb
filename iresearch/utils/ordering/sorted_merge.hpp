@@ -240,6 +240,12 @@ class SortedMerge {
     }
   }
 
+  void Prefetch(const Cursor& cursor, const Item* items, size_t count) const {
+    if constexpr (requires { _source.Prefetch(cursor.input, items, count); }) {
+      _source.Prefetch(cursor.input, items, count);
+    }
+  }
+
   void FindHead(Cursor& cursor) {
     if constexpr (requires { _source.Least(cursor.input); }) {
       if (_source.Known(cursor.input) == 0 && !_source.Ended(cursor.input)) {
@@ -400,6 +406,7 @@ class SortedMerge {
       finished += cursor.is_finished;
       from += share.rows;
       if (taken != 0) {
+        Prefetch(cursor, _taken.data() + size, taken);
         size += taken;
         _largest_share = std::max(_largest_share, taken);
         _ends.push_back(size);

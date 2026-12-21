@@ -130,12 +130,7 @@ void RowMerge::LoadWords(const SortedPiece* piece, size_t at, size_t count,
     _plan.LoadPacked(to, count, [&](const RowValues::Source& source, auto use) {
       piece->WithWords(source, at, use);
     });
-  } else if (piece->HasTextWords(_plan.SharedStart())) {
-    for (size_t i = 0; i < count; ++i) {
-      __builtin_prefetch(RowAt(to[i].row));
-    }
-    _plan.PrefetchWords(to, count, 0);
-  } else {
+  } else if (!piece->HasTextWords(_plan.SharedStart())) {
     _plan.LoadFromMemory(to, count);
   }
 }
@@ -484,6 +479,19 @@ void RowMerge::PartSource::Expect(size_t input, size_t begin,
   for (size_t at = 0; at < bytes; at += kLine) {
     __builtin_prefetch(first + at);
   }
+}
+
+void RowMerge::PartSource::Prefetch(size_t input, const Item* items,
+                                    size_t count) const {
+  const Input& from = _inputs[input];
+  if (from.reader || !from.piece->items || _merge._plan.StartsPacked() ||
+      !from.piece->HasTextWords(_merge._plan.SharedStart())) {
+    return;
+  }
+  for (size_t i = 0; i < count; ++i) {
+    __builtin_prefetch(RowAt(items[i].row));
+  }
+  _merge._plan.PrefetchWords(items, count, 0);
 }
 
 void RowMerge::PartSource::Recycle() {

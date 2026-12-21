@@ -23,6 +23,7 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
+#include <iresearch/common/fault_points.hpp>
 #include <limits>
 #include <typeinfo>
 
@@ -349,6 +350,7 @@ QueryProfile::Executed& QueryProfile::Plan(uint32_t node,
     entry->type = &type;
   }
   if (ticks) {
+    SDB_IF_FAILURE("profile_zero_ticks") { ticks = 0; }
     const auto previous = entry->plan_ticks.load(std::memory_order_relaxed);
     entry->plan_ticks.store(previous == kNotTimed ? *ticks : previous + *ticks,
                             std::memory_order_relaxed);

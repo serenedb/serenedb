@@ -69,6 +69,7 @@ struct ViewAttribute : Attribute {
 char Generated(const duckdb::ColumnDefinition& column) {
   switch (column.Category()) {
     case duckdb::TableColumnType::STANDARD:
+    case duckdb::TableColumnType::REMOTE_DEFAULT:
       return '\0';
     case duckdb::TableColumnType::GENERATED_VIRTUAL:
       return 'v';

@@ -1,6 +1,6 @@
 control substitution on
+# DuckDB's answers write 37734107 for 37734107.00 and round averages differently in the last digit.
 control comparemode duckdb
-show-column-names false
 
 statement ok retry 20 backoff 250ms
 ${ICEBERG_BOOTSTRAP}
@@ -38,6 +38,7 @@ query
 SELECT count(*) FROM sdb_tables()
 WHERE database_name = 'my_datalake' AND schema_name = '${__DATABASE__}' AND ends_with(table_name, '_tpch_sf1');
 ----
+count
 8
 
 # The upper bound is exclusive, so 10 includes the ninth reference answer.

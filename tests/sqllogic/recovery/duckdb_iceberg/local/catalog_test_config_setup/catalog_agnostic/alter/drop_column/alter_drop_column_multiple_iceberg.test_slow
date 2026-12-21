@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -46,6 +43,7 @@ insert into my_datalake.default_${__DATABASE__}.many_column_tbl VALUES
 query
 select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
 ----
+c
 1983-05-21
 
 statement ok
@@ -54,6 +52,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN c;
 query
 select * from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+a	b	d
 test	t	2324
 
 statement error Referenced column "c" not found in FROM clause!
@@ -79,11 +78,13 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN b;
 query
 select d from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+d
 2324
 
 query
 select * from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+a	d
 test	2324
 
 statement error Referenced column "b" not found in FROM clause!
@@ -97,6 +98,7 @@ abort
 query
 select d from my_datalake.default_${__DATABASE__}.many_column_tbl;
 ----
+d
 
 # Perform the same DROP in a transaction, but COMMIT this time
 
@@ -110,6 +112,7 @@ insert into my_datalake.default_${__DATABASE__}.many_column_tbl VALUES
 query
 select c from my_datalake.default_${__DATABASE__}.many_column_tbl;
 ----
+c
 1983-05-21
 
 statement ok
@@ -118,6 +121,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN c;
 query
 select * from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+a	b	d
 test	t	2324
 
 statement ok
@@ -126,11 +130,13 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.many_column_tbl DROP COLUMN b;
 query
 select d from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+d
 2324
 
 query
 select * from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+a	d
 test	2324
 
 statement ok
@@ -145,6 +151,7 @@ select b from my_datalake.default_${__DATABASE__}.many_column_tbl;
 query
 select * from my_datalake.default_${__DATABASE__}.many_column_tbl
 ----
+a	d
 test	2324
 
 statement ok

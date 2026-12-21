@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Test that OAuth2 token expiry is tracked from the token response
@@ -39,6 +36,7 @@ SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.type = 'POST'
   AND request.url LIKE '%oauth/tokens%';
 ----
+count
 1
 
 # Query should work with valid token
@@ -54,6 +52,7 @@ SELECT range AS s_suppkey FROM range(1, 10001);
 query
 SELECT count(*) FROM expiry_lake.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 statement ok

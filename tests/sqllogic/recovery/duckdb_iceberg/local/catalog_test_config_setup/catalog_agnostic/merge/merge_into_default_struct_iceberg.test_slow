@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -62,11 +59,13 @@ WHEN NOT MATCHED THEN INSERT VALUES (s.id, s.col, s.col2)
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 1;
 ----
+id	col	col2
 1	(test,42,)	\\xaaffaa
 
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 4;
 ----
+id	col	col2
 4	(test,42,)	\\xaaffaaaaffaa
 
 # column list
@@ -82,11 +81,13 @@ WHEN NOT MATCHED THEN INSERT (id, col, col2) VALUES (s.id, s.col, s.col2)
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 2;
 ----
+id	col	col2
 2	(hello,21,)	NULL
 
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 5;
 ----
+id	col	col2
 5	(hello,21,)	NULL
 
 # default values
@@ -102,11 +103,13 @@ WHEN NOT MATCHED THEN INSERT (id, col, col2) VALUES (s.id, s.col, s.col2)
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 3;
 ----
+id	col	col2
 3	(hello,42,"\\\\xaaffaa")	NULL
 
 query
 select * from my_datalake.default_${__DATABASE__}.tbl where id = 6;
 ----
+id	col	col2
 6	(hello,42,"\\\\xaaffaa")	NULL
 
 statement ok
@@ -149,9 +152,11 @@ WHEN NOT MATCHED THEN INSERT VALUES (s.id, DEFAULT, s.col2)
 query
 select * from my_datalake.default_${__DATABASE__}.tbl_default_null_struct where id = 1;
 ----
+id	col	col2
 1	NULL	100
 
 query
 select * from my_datalake.default_${__DATABASE__}.tbl_default_null_struct where id = 3;
 ----
+id	col	col2
 3	NULL	300

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -55,6 +52,7 @@ connection con1
 query
 select * from my_datalake.default_${__DATABASE__}.multi_transaction_read order by all;
 ----
+a	b
 0	0
 
 connection con1
@@ -65,5 +63,6 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.multi_transaction_read order by all;
 ----
+a	b
 0	0
 2	2

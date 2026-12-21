@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test purge requested attach option
@@ -47,6 +44,7 @@ query
 SELECT request.url = '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/test_purge_table?purgeRequested=true'
 FROM sdb_logs_parsed('HTTP') WHERE request.type = 'DELETE';
 ----
+?column?
 t
 
 statement ok
@@ -75,4 +73,5 @@ query
 SELECT request.url = '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/test_purge_table?purgeRequested=false'
 FROM sdb_logs_parsed('HTTP') WHERE request.type = 'DELETE';
 ----
+?column?
 t

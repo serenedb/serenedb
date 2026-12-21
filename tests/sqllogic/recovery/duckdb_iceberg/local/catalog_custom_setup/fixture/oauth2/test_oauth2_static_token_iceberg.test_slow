@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Ensure static tokens without expiry info continue to work
@@ -48,6 +45,7 @@ SELECT range AS s_suppkey FROM range(1, 10001);
 query
 SELECT count(*) FROM static_lake.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 # Verify the attachment was logged before checking for an absent refresh.
@@ -55,12 +53,14 @@ query
 SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.type = 'GET' AND request.url LIKE '%/v1/config%';
 ----
+count
 1
 
 query
 SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.type = 'POST' AND request.url LIKE '%oauth/tokens%';
 ----
+count
 0
 
 statement ok

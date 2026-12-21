@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -50,6 +47,7 @@ alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
@@ -73,6 +71,7 @@ alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
@@ -83,6 +82,7 @@ commit
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
@@ -104,6 +104,7 @@ alter table my_datalake.default_${__DATABASE__}.renamed_table2 rename to renamed
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 ----
+i
 1
 2
 3
@@ -114,6 +115,7 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
@@ -140,6 +142,7 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 1
 2
 3
@@ -204,6 +207,7 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values ('new');
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 ----
+i
 1
 2
 3
@@ -211,6 +215,7 @@ select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+j
 new
 
 statement ok
@@ -219,6 +224,7 @@ commit
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 ----
+i
 1
 2
 3
@@ -226,6 +232,7 @@ select * from my_datalake.default_${__DATABASE__}.renamed_table3 order by i
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+j
 new
 
 # Test 6: Scan, insert, rename, scan, insert, scan
@@ -244,6 +251,7 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values (10);
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+i
 10
 
 statement ok
@@ -255,6 +263,7 @@ insert into my_datalake.default_${__DATABASE__}.renamed_table1 values (20);
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 10
 20
 
@@ -273,6 +282,7 @@ alter table my_datalake.default_${__DATABASE__}.renamed_table1 rename to renamed
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 10
 
 statement error Iceberg REST Catalog cannot commit this transaction atomically because it mixes table updates with rename/drop requests
@@ -284,6 +294,7 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 10
 
 # Test 7: Two concurrent transactions - isolation
@@ -315,6 +326,7 @@ connection con1
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
+i
 100
 
 connection con1
@@ -328,6 +340,7 @@ connection con2
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+i
 100
 
 connection con2
@@ -363,12 +376,14 @@ connection con1
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
+i
 100
 
 connection con2
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1
 ----
+i
 100
 
 connection con1
@@ -383,12 +398,14 @@ connection con1
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
+i
 100
 
 connection con2
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2
 ----
+i
 100
 
 # Test 8: Rename after drop in same transaction
@@ -422,17 +439,20 @@ rollback
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 1
 2
 
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table2 order by i
 ----
+i
 a
 b
 
 query
 select * from my_datalake.default_${__DATABASE__}.renamed_table1 order by i
 ----
+i
 1
 2

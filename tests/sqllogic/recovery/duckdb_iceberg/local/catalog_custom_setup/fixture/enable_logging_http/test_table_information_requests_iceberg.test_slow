@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test integration with iceberg catalog read
@@ -76,7 +73,8 @@ query
 SELECT count(*) > 10 FROM (SHOW ALL TABLES)
 WHERE database = 'my_datalake' AND schema IN ('default_${__DATABASE__}', 'level1_${__DATABASE__}');
 ----
-1
+?column?
+t
 
 # Other tests can share this REST service. Keep global requests and both
 # private namespaces, removing only the per-run suffix for comparison.
@@ -90,6 +88,7 @@ WHERE NOT starts_with(path, '/namespaces/')
    OR starts_with(path, '/namespaces/level1_${__DATABASE__}/')
 ORDER BY 1;
 ----
+path
 /config
 /namespaces
 /namespaces/default/tables
@@ -104,6 +103,7 @@ call truncate_sdb_logs();
 query rowsort
 select column_name, column_type from (describe my_datalake.default_${__DATABASE__}.supplier);
 ----
+column_name	column_type
 s_acctbal	DECIMAL(15,2)
 s_address	VARCHAR
 s_comment	VARCHAR
@@ -119,6 +119,7 @@ with cte as (
 )
 select CASE WHEN contains(val, '.') THEN (split(val, '.')[2]) ELSE NULL END FROM CTE ORDER BY ALL
 ----
+case
 NULL
 
 statement ok
@@ -131,7 +132,8 @@ query
 SELECT count(*) > 30 FROM (SHOW ALL TABLES)
 WHERE database = 'my_datalake' AND schema IN ('default_${__DATABASE__}', 'level1_${__DATABASE__}');
 ----
-1
+?column?
+t
 
 statement ok
 commit;
@@ -145,6 +147,7 @@ WHERE NOT starts_with(path, '/namespaces/')
    OR starts_with(path, '/namespaces/default_${__DATABASE__}/')
    OR starts_with(path, '/namespaces/level1_${__DATABASE__}/');
 ----
+count
 5
 
 statement ok
@@ -156,6 +159,7 @@ begin;
 query
 select distinct(s_nationkey) from my_datalake.default_${__DATABASE__}.supplier order by all limit 5;
 ----
+s_nationkey
 0
 1
 2
@@ -172,6 +176,7 @@ with cte as (
 )
 select CASE WHEN contains(val, '.') THEN (split(val, '.')[2]) ELSE NULL END FROM CTE ORDER BY ALL
 ----
+case
 avro
 avro
 parquet
@@ -214,6 +219,7 @@ ATTACH '' AS my_datalake_empty (
 query
 SELECT count(*) FROM my_datalake_empty.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 # Require a logged table request before checking the absence of custom headers.
@@ -221,6 +227,7 @@ query
 SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.url = '${ICEBERG_REST_URL}/v1/namespaces/default_${__DATABASE__}/tables/supplier';
 ----
+count
 1
 
 # Verify that no custom headers starting with X- are present (baseline test)
@@ -228,6 +235,7 @@ query
 SELECT count(*) FROM sdb_logs_parsed('HTTP') 
 WHERE list_has_any(map_keys(request.headers), ['X-Test-Header', 'X-None-Header', 'X-Custom-1', 'X-Custom-2', 'X-Custom-3']);
 ----
+count
 0
 
 statement ok
@@ -259,6 +267,7 @@ ATTACH '' AS my_datalake_header (
 query
 SELECT count(*) FROM my_datalake_header.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 # Verify the custom header value is correct in API requests
@@ -268,6 +277,7 @@ FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%v1/namespaces%'
 LIMIT 1;
 ----
+headers
 test-value
 
 # Verify the Authorization header is still present (standard header not affected)
@@ -277,7 +287,8 @@ FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%v1/namespaces%' 
   AND contains(map_keys(request.headers), 'Authorization');
 ----
-1
+?column?
+t
 
 statement ok
 DETACH my_datalake_header;
@@ -300,6 +311,7 @@ ATTACH '' AS my_datalake_none (
 query
 SELECT count(*) FROM my_datalake_none.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 # Verify the custom header value is correct
@@ -308,6 +320,7 @@ SELECT request.headers['X-None-Header']
 FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%v1/config%';
 ----
+headers
 none-value
 
 statement ok
@@ -340,6 +353,7 @@ ATTACH '' AS my_datalake_multi (
 query
 SELECT count(*) FROM my_datalake_multi.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 # Verify each custom header has the correct value
@@ -352,6 +366,7 @@ FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%v1/namespaces%'
 LIMIT 1;
 ----
+headers	headers	headers
 value1	value2	value3
 
 statement ok
@@ -437,6 +452,7 @@ ATTACH '' AS my_datalake_standard (
 query
 SELECT count(*) FROM my_datalake_standard.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 # Verify Authorization header exists in API requests with Bearer token alongside custom headers
@@ -448,7 +464,8 @@ WHERE request.url LIKE '%v1/namespaces%'
   AND contains(map_keys(request.headers), 'X-Custom-Header')
   AND request.headers['Authorization'] IS NOT NULL;
 ----
-1
+?column?
+t
 
 statement ok
 DETACH my_datalake_standard;
@@ -480,6 +497,7 @@ ATTACH '' AS my_datalake_override (
 query
 SELECT count(*) FROM my_datalake_override.default_${__DATABASE__}.supplier;
 ----
+count
 10000
 
 # Verify DuckDB's Bearer token is present (overrides custom Authorization)
@@ -490,7 +508,8 @@ FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%v1/namespaces%'
   AND request.headers['Authorization'] IS NOT NULL;
 ----
-1
+?column?
+t
 
 # Verify the custom Authorization is NOT present (was overridden)
 query
@@ -499,7 +518,8 @@ FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%v1/namespaces%'
   AND request.headers['Authorization'] = 'CustomAuth token123';
 ----
-1
+?column?
+t
 
 statement ok
 DETACH my_datalake_override;

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test the TABLE_RESOLUTION attach option
@@ -102,6 +99,7 @@ SELECT table_name, column_name FROM sdb_columns()
 WHERE database_name = 'my_datalake' AND schema_name = 'table_resolution_${__DATABASE__}'
 ORDER BY table_name;
 ----
+table_name	column_name
 tr_alpha	__
 tr_beta	__
 tr_gamma	__
@@ -110,13 +108,15 @@ tr_gamma	__
 query
 SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%/tables/%';
 ----
+count
 0
 
 query
 SELECT count(*) > 0 FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%/namespaces/table_resolution_${__DATABASE__}/tables';
 ----
-1
+?column?
+t
 
 statement ok
 DETACH my_datalake;
@@ -146,6 +146,7 @@ SELECT table_name, column_name, data_type FROM sdb_columns()
 WHERE database_name = 'my_datalake' AND schema_name = 'table_resolution_${__DATABASE__}'
 ORDER BY table_name, column_index;
 ----
+table_name	column_name	data_type
 tr_alpha	id	BIGINT
 tr_alpha	name	VARCHAR
 tr_beta	a	INTEGER
@@ -157,6 +158,7 @@ tr_gamma	x	VARCHAR
 query
 SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution_${__DATABASE__}/tables/tr_%';
 ----
+count
 3
 
 statement ok
@@ -167,6 +169,7 @@ CALL truncate_sdb_logs();
 query
 SELECT count(*) FROM my_datalake.table_resolution_${__DATABASE__}.tr_alpha;
 ----
+count
 10
 
 query
@@ -174,6 +177,7 @@ SELECT count(*) FROM sdb_logs_parsed('HTTP')
 WHERE request.url LIKE '%/namespaces/table_resolution_${__DATABASE__}/tables/tr_alpha'
   AND contains(map_keys(request.headers), 'X-Iceberg-Access-Delegation');
 ----
+count
 1
 
 # ---------------------------------------------------------------------------
@@ -208,6 +212,7 @@ query
 SELECT count(*) FROM (SHOW ALL TABLES)
 WHERE database = 'my_datalake' AND schema = 'table_resolution_${__DATABASE__}';
 ----
+count
 3
 
 statement ok
@@ -216,6 +221,7 @@ COMMIT;
 query
 SELECT count(*) FROM sdb_logs_parsed('HTTP') WHERE request.url LIKE '%table_resolution_${__DATABASE__}/tables/tr_%';
 ----
+count
 3
 
 # ---------------------------------------------------------------------------

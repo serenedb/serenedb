@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: test azure extension with a simple proxy
@@ -22,6 +19,7 @@ SET azure_http_proxy = getvariable('proxy_url');
 query
 SELECT count(*) FROM '${prefix}testing-private/l.csv';
 ----
+count
 60175
 
 endloop

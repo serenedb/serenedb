@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 skipif postgres
@@ -39,11 +36,13 @@ unnest(o.fields::VARIANT[]) AS fields(f)
 WHERE o."order-id"::INTEGER = metadata."default-sort-order-id"
 ORDER BY f."source-id"::INTEGER ASC;
 ----
+direction	null-order
 desc	nulls-last
 
 query
 SELECT a FROM my_datalake.default_${__DATABASE__}.sort_defaults ORDER BY filename ASC, file_row_number ASC;
 ----
+a
 3
 2
 1
@@ -61,6 +60,7 @@ unnest(o.fields::VARIANT[]) AS fields(f)
 WHERE o."order-id"::INTEGER = metadata."default-sort-order-id"
 ORDER BY f."source-id"::INTEGER ASC;
 ----
+direction	null-order
 asc	nulls-first
 
 statement ok
@@ -78,6 +78,7 @@ unnest(o.fields::VARIANT[]) AS fields(f)
 WHERE o."order-id"::INTEGER = metadata."default-sort-order-id"
 ORDER BY f."source-id"::INTEGER ASC;
 ----
+direction	null-order
 desc	nulls-first
 
 # Explicit directives override both settings.
@@ -93,6 +94,7 @@ unnest(o.fields::VARIANT[]) AS fields(f)
 WHERE o."order-id"::INTEGER = metadata."default-sort-order-id"
 ORDER BY f."source-id"::INTEGER ASC;
 ----
+direction	null-order
 asc	nulls-last
 
 statement ok
@@ -113,6 +115,7 @@ unnest(o.fields::VARIANT[]) AS fields(f)
 WHERE o."order-id"::INTEGER = metadata."default-sort-order-id"
 ORDER BY f."source-id"::INTEGER ASC;
 ----
+direction	null-order
 desc	nulls-first
 
 statement ok
@@ -133,6 +136,7 @@ unnest(o.fields::VARIANT[]) AS fields(f)
 WHERE o."order-id"::INTEGER = metadata."default-sort-order-id"
 ORDER BY f."source-id"::INTEGER ASC;
 ----
+direction	null-order
 desc	nulls-last
 
 statement ok
@@ -161,6 +165,7 @@ query
 SELECT count(*) > 0 AND count(data_file.sort_order_id) = 0
 FROM read_avro(getvariable('manifest_path'));
 ----
+?column?
 t
 
 statement ok

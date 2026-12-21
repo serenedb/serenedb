@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -46,6 +43,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'missing_schema_${__DATABASE__}';
 ----
+count
 1
 
 # Create the table again, passes now
@@ -59,6 +57,7 @@ CREATE TABLE my_datalake.missing_schema_${__DATABASE__}.target (
 query
 SELECT count(*) FROM my_datalake.missing_schema_${__DATABASE__}.target;
 ----
+count
 0
 
 # Drop the table
@@ -85,6 +84,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'committed_schema_${__DATABASE__}';
 ----
+count
 1
 
 statement ok
@@ -95,6 +95,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'committed_schema_${__DATABASE__}';
 ----
+count
 1
 
 statement ok
@@ -115,6 +116,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'rolled_back_schema_${__DATABASE__}';
 ----
+count
 1
 
 statement ok
@@ -125,6 +127,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'rolled_back_schema_${__DATABASE__}';
 ----
+count
 0
 
 # Uncommitted schemas must not leak to another connection, but the commit must
@@ -145,6 +148,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'connection_schema_${__DATABASE__}';
 ----
+count
 0
 
 connection con1
@@ -153,6 +157,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'connection_schema_${__DATABASE__}';
 ----
+count
 1
 
 connection con1
@@ -164,6 +169,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'connection_schema_${__DATABASE__}';
 ----
+count
 1
 
 statement ok
@@ -192,6 +198,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'pinned_missing_schema_${__DATABASE__}';
 ----
+count
 0
 
 connection con1
@@ -204,6 +211,7 @@ SELECT count(*)
 FROM sdb_schemas()
 WHERE database_name = 'my_datalake' AND schema_name = 'pinned_missing_schema_${__DATABASE__}';
 ----
+count
 1
 
 statement ok

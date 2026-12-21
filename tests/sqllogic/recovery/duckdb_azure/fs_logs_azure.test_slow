@@ -31,6 +31,7 @@ SELECT parse_path(path)[-1] AS file, op, count(*) AS requests,
        min(pos) AS start_pos, max(pos + bytes) AS end_pos, sum(bytes) AS total
 FROM sdb_logs_parsed('FileSystem')
 WHERE path LIKE 'az://testing-private/l.%'
+  AND op IN ('OPEN', 'READ')
 GROUP BY path, op ORDER BY file, op;
 ----
 file	op	requests	start_pos	end_pos	total

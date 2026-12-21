@@ -1,3 +1,6 @@
+# The SereneDB wire format pairs geometry bytes with PostgreSQL array paths for every part.
+# Ordering by path keeps nested parts in traversal order regardless of the geometry bytes.
+
 show-column-names false
 
 # Basic test
@@ -25,6 +28,8 @@ SELECT ST_Dump(ST_GeomFromText('GEOMETRYCOLLECTION EMPTY'));
 ----
 {}
 
+# The extended protocol loses the nested geometry representation (serenedb/serenedb#4029).
+# For the two nested results, compare each geometry as hex WKB alongside its original path.
 # Test collection with one point
 skipif pg-wire-extended
 query

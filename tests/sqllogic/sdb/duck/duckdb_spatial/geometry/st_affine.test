@@ -1,3 +1,6 @@
+# SereneDB treats missing Z as zero and preserves M through affine transforms
+# (serenedb/serenedb#1226). The original DuckDB bytes encode different coordinates.
+
 show-column-names false
 
 # Move a point by (2, 3)
@@ -31,6 +34,7 @@ SELECT ST_Scale(ST_GeomFromText('POINT Z(1 2 3)'), 2, 2, 2);
 ----
 01E9030000000000000000004000000000000010400000000000001840
 
+# A quarter turn about X or Y moves the unit offset onto Z. The 2D result keeps only X and Y.
 query
 SELECT round(ST_X(g), 9), round(ST_Y(g), 9) FROM (SELECT ST_RotateX(ST_Point(0, 1), pi() / 2) AS g);
 ----

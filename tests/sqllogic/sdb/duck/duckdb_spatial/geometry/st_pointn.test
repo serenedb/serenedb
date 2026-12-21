@@ -1,3 +1,6 @@
+# Cast each input so the boundary cases reach both overloads. WKT preserves the point's
+# coordinates across the different wire formats of GEOMETRY and POINT_2D.
+
 show-column-names false
 
 control substitution on

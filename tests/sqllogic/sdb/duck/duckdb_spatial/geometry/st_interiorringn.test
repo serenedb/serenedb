@@ -1,3 +1,6 @@
+# GEOMETRY and POLYGON_2D have different wire formats. WKT makes the selected hole's
+# coordinates comparable while a missing hole still has to return NULL.
+
 show-column-names false
 
 control substitution on

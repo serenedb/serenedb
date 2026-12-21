@@ -1,3 +1,6 @@
+# GEOS versions can choose different starting vertices for the same ring. The exact text
+# belongs to SereneDB's build. ST_Equals also checks the original DuckDB geometry.
+
 show-column-names false
 
 # Standard test

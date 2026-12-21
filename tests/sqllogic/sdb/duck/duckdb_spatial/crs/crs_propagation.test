@@ -1,3 +1,6 @@
+# SereneDB links spatial directly, while DuckDB needs LOAD spatial. The DuckDB qualifier
+# main in main.list_value is parsed as a column here, so use the built-in name.
+
 show-column-names false
 
 # CRS is propagated through constructive functions
@@ -24,6 +27,7 @@ SELECT st_crs(st_intersection(CAST('POINT(0 1)' AS "GEOMETRY"('OGC:CRS84')), CAS
 ----
 OGC:CRS84
 
+# A mixed-CRS error must identify both systems so an unrelated cast error cannot pass.
 # But can't be mixed
 statement error
 SELECT st_crs(st_intersection('POINT(0 1)'::GEOMETRY('OGC:CRS84'), 'POINT(0 1)'::GEOMETRY('OGC:CRS83')));

@@ -1,3 +1,6 @@
+# SereneDB reads the node ID as a signed protobuf integer. DuckDB's 20 is the encoded
+# value for ID 10, which matches the relation's member. The size error precedes tag parsing.
+
 show-column-names false
 
 control substitution on

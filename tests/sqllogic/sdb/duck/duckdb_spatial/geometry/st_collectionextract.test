@@ -1,3 +1,6 @@
+# In SereneDB, ST_Collect([]) returns NULL. An explicit empty collection still exercises
+# ST_CollectionExtract on the empty geometry that DuckDB produces from the empty list.
+
 show-column-names false
 
 # Test empty collection

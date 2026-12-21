@@ -30,6 +30,7 @@
 #include <iresearch/common/json_document.hpp>
 #include <iresearch/common/json_parser_buffers.hpp>
 #include <iresearch/common/json_raw_reader.hpp>
+#include <iresearch/common/stack_depth.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/list_vector.hpp>
@@ -464,6 +465,7 @@ template<typename Value>
 simdjson::error_code StripNulls(duckdb::JSONStringWriter& out,
                                 const duckdb::JSONSource& source,
                                 Value& value) {
+  duckdb::StackDepth::Check();
   ondemand::json_type type;
   if (const auto error = TypeOf(value, type)) {
     return error;

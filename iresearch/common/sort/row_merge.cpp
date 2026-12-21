@@ -144,7 +144,12 @@ void RowMerge::LoadWords(const SortedPiece* piece, size_t at, size_t count,
     _plan.LoadPacked(to, count, [&](const RowValues::Source& source, auto use) {
       piece->WithWords(source, at, use);
     });
-  } else if (!piece->HasTextWords(_plan.SharedStart())) {
+  } else if (piece->HasTextWords(_plan.SharedStart())) {
+    for (size_t i = 0; i < count; ++i) {
+      __builtin_prefetch(RowAt(to[i].row));
+    }
+    _plan.PrefetchWords(to, count, 0);
+  } else {
     _plan.LoadFromMemory(to, count);
   }
 }

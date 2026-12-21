@@ -61,5 +61,15 @@ CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}',
 ----
 3
 
+# A single removal request must apply every key, leaving only the catalog location.
+query
+CALL remove_iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}', ['myprop1', 'myprop3']);
+----
+1
+
+query
+FROM iceberg_schema_properties('my_datalake.myschema123_${__DATABASE__}') WHERE key != 'location' ORDER BY ALL;
+----
+
 statement ok
 DROP SCHEMA my_datalake.myschema123_${__DATABASE__};

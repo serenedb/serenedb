@@ -835,6 +835,21 @@ def test_the_large_scale_is_each_benchmarks_own():
         bench.scale_for(SimpleNamespace(bench_scale=["huge"]), found["clickbench"])
 
 
+def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can_take():
+    machines = json.loads((ROOT / "scripts" / "ci" / "bench_machines.json").read_text())
+    clickbench = {"t3a.small", "c6a.large", "c6a.xlarge", "c6a.2xlarge", "c6a.4xlarge", "c6a.metal",
+                  "c7a.metal-48xl", "c8g.4xlarge", "c8g.metal-48xl"}
+    assert clickbench <= machines.keys()
+    for name, machine in machines.items():
+        assert machine["arch"] == ("arm64" if name.startswith("c8g.") else "x64"), name
+        assert machine["volume_type"] in ("gp2", "gp3") and machine["disk_gb"] > 0, name
+        assert machine["volume_type"] == "gp3" or not {"iops", "throughput"} & machine.keys(), name
+        if name in clickbench:
+            assert (machine["volume_type"], machine["disk_gb"]) == ("gp2", 500), name
+    runners = (ROOT / "scripts" / "ci" / "aws" / "runners.tf").read_text()
+    assert 'jsondecode(file("${path.module}/../bench_machines.json"))' in runners
+
+
 def test_the_trigger_offers_a_box_per_benchmark():
     workflow = (ROOT / ".github" / "workflows" / "pr-build-trigger.yml").read_text()
     listed = next(line.split(":", 1)[1].split() for line in workflow.splitlines()

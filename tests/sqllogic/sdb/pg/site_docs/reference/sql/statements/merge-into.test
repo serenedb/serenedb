@@ -49,6 +49,24 @@ sku	item	qty
 102	wrench	60
 103	pliers	25
 
+# DOCS_TEST: example_006
+
+# DOCS_TEST_BODY
+
+query rowsort
+MERGE INTO stock
+    USING (VALUES (102, 0), (101, 30), (104, 12)) AS recount (sku, qty)
+    USING (sku)
+    WHEN MATCHED AND recount.qty = 0 THEN DELETE
+    WHEN MATCHED THEN UPDATE SET qty = recount.qty
+    WHEN NOT MATCHED THEN INSERT BY NAME
+    RETURNING merge_action, *;
+----
+merge_action	sku	item	qty
+DELETE	102	wrench	60
+INSERT	104	NULL	12
+UPDATE	101	hammer	30
+
 # DOCS_TEST: example_004
 
 # DOCS_TEST_BODY
@@ -65,8 +83,8 @@ FROM stock
 ORDER BY sku;
 ----
 sku	item	qty
-102	wrench	60
 103	pliers	25
+104	NULL	12
 
 # DOCS_TEST: example_005
 
@@ -74,9 +92,9 @@ sku	item	qty
 
 statement ok
 MERGE INTO stock
-    USING (VALUES (102), (103)) AS retired (sku)
+    USING (VALUES (103), (104)) AS retired (sku)
     USING (sku)
-    WHEN MATCHED AND stock.qty < 50 THEN DELETE;
+    WHEN MATCHED AND stock.qty < 20 THEN DELETE;
 
 query
 SELECT *
@@ -84,28 +102,7 @@ FROM stock
 ORDER BY sku;
 ----
 sku	item	qty
-102	wrench	60
-
-# DOCS_TEST: example_006
-
-# DOCS_TEST_BODY
-
-statement ok
-INSERT INTO stock VALUES (101, 'hammer', 55);
-
-query rowsort
-MERGE INTO stock
-    USING (VALUES (102, 0), (101, 30), (104, 12)) AS recount (sku, qty)
-    USING (sku)
-    WHEN MATCHED AND recount.qty = 0 THEN DELETE
-    WHEN MATCHED THEN UPDATE SET qty = recount.qty
-    WHEN NOT MATCHED THEN INSERT BY NAME
-    RETURNING merge_action, *;
-----
-merge_action	sku	item	qty
-DELETE	102	wrench	60
-INSERT	104	NULL	12
-UPDATE	101	hammer	30
+103	pliers	25
 
 # DOCS_TEST: example_007
 
@@ -128,3 +125,72 @@ MERGE INTO shelf
 merge_action	slot
 DELETE	2
 UPDATE	1
+
+# DOCS_TEST: example_008
+
+# DOCS_TEST_BODY
+
+statement error
+INSERT INTO stock VALUES (103, 'pliers', 30)
+    ON CONFLICT (sku) DO UPDATE SET qty = excluded.qty;
+----
+db error: ERROR: The specified columns as conflict target are not referenced by a UNIQUE/PRIMARY KEY CONSTRAINT or INDEX
+
+
+# DOCS_TEST: example_009
+
+# DOCS_TEST_BODY
+
+statement ok
+CREATE TABLE price (sku INTEGER PRIMARY KEY, amount DECIMAL(8, 2));
+
+statement ok
+INSERT INTO price VALUES (101, 12.50), (102, 8.00);
+
+statement ok
+INSERT INTO price VALUES (102, 8.50), (103, 6.00)
+    ON CONFLICT (sku) DO UPDATE SET amount = excluded.amount;
+
+query
+SELECT *
+FROM price
+ORDER BY sku;
+----
+sku	amount
+101	12.50
+102	8.50
+103	6.00
+
+# DOCS_TEST: example_010
+
+# DOCS_TEST_BODY
+
+statement ok
+MERGE INTO price
+    USING (VALUES (103, 6.25), (104, 3.00)) AS new_price (sku, amount)
+    USING (sku)
+    WHEN MATCHED THEN UPDATE SET amount = new_price.amount
+    WHEN NOT MATCHED THEN INSERT VALUES (new_price.sku, new_price.amount);
+
+query
+SELECT *
+FROM price
+ORDER BY sku;
+----
+sku	amount
+101	12.50
+102	8.50
+103	6.25
+104	3.00
+
+# DOCS_TEST: example_011
+
+# DOCS_TEST_BODY
+
+statement error
+MERGE INTO price
+    USING (VALUES (101, 1.00), (101, 2.00)) AS correction (sku, amount)
+    USING (sku)
+    WHEN MATCHED THEN UPDATE SET amount = correction.amount;
+----
+db error: ERROR: MERGE INTO command cannot affect the same target row more than once. A target row matched more than one source row; ensure the source rows are deduplicated or the ON condition is unique.

@@ -6,12 +6,15 @@ import subprocess
 import sys
 from pathlib import Path
 
+from testlib.bench.scale import scale_factor
+
 REGISTRY = Path(__file__).resolve().parent / "bench_machines.json"
 PR = re.compile(r"^#(\d{1,6})$")
 DATASET_SCALES = {"searchbench": {"smoke": "10m", "ci": "100m", "large": "1b"},
                   "vectorbench": {"smoke": "100k", "ci": "1m", "large": "10m"}}
 DATASET = re.compile(r"\d+[kmb]")
 WHOLE_DATA = ("clickbench", "search-benchmark-game")
+NAMED_SCALES = ("smoke", "ci", "large")
 
 
 def registry(path=REGISTRY):
@@ -46,11 +49,12 @@ def plan(reg, benchmark, machines, scales, storages=""):
         raise SystemExit(f"{benchmark} runs on {', '.join(allowed)}, or all of them, not {' '.join(unknown)}")
     if benchmark in WHOLE_DATA:
         scales = "full"
-    if benchmark == "clickbench":
-        storages = storages or "serenedb"
-        bad = [s for s in storages.split() if not s.startswith("serenedb")]
+    offered = reg.get("storages", {}).get(benchmark)
+    if offered:
+        storages = storages or next(iter(offered))
+        bad = [s for s in storages.split() if s not in offered]
         if bad:
-            raise SystemExit(f"a storage of clickbench is a SereneDB entry of serenedb/ClickBench, not {' '.join(bad)}")
+            raise SystemExit(f"{benchmark} stores its data as {', '.join(offered)}, not {' '.join(bad)}")
     elif storages.split():
         raise SystemExit(f"{benchmark} has one storage")
     if benchmark in DATASET_SCALES:
@@ -60,9 +64,14 @@ def plan(reg, benchmark, machines, scales, storages=""):
         if bad:
             raise SystemExit(f"a scale of {benchmark} is smoke, ci, large or a dataset of serenedb/{benchmark} "
                              f"by its rows, such as {named['large']}, not {' '.join(bad)}")
+    elif benchmark not in WHOLE_DATA:
+        bad = [s for s in scales.split() if s not in NAMED_SCALES and scale_factor(s) is None]
+        if bad:
+            raise SystemExit(f"a scale of {benchmark} is smoke, ci, large or a scale factor such as 10, "
+                             f"not {' '.join(bad)}")
     if not scales.split():
         raise SystemExit("no scale: give ci, large, or a scale factor")
-    return [{"machine": m, "arch": reg["machines"][m]["arch"], "scale": s, "storage": st}
+    return [{"benchmark": benchmark, "machine": m, "arch": reg["machines"][m]["arch"], "scale": s, "storage": st}
             for m in dict.fromkeys(picked) for s in dict.fromkeys(scales.split())
             for st in (dict.fromkeys(storages.split()) or [""])]
 
@@ -71,16 +80,24 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description="plan a benchmark run on the AWS machines of bench_machines.json")
     ap.add_argument("--target", required=True, help="a branch, tag or commit of the repository, or a PR as #N")
     ap.add_argument("--repo", required=True, help="owner/name of the repository")
-    ap.add_argument("--benchmark", required=True)
+    ap.add_argument("--benchmark", default="")
     ap.add_argument("--machines", default="", help="machine types of the benchmark, or all; none: its first one")
     ap.add_argument("--scale", default="ci", help="ci, large, a scale factor of tpch and tpcds, "
                     "or a dataset of searchbench or vectorbench by its rows such as 1b")
-    ap.add_argument("--storage", default="", help="clickbench: entries of serenedb/ClickBench, serenedb by default")
+    ap.add_argument("--storage", default="", help="the storages of the benchmark in bench_machines.json, its first by default")
+    ap.add_argument("--runs", default="", help="instead of one benchmark, a JSON list of runs, each with a benchmark "
+                    "and its machines, scale and storage, measured on one build")
     args = ap.parse_args(argv)
-    runs = plan(registry(), args.benchmark, args.machines, args.scale, args.storage)
+    asked = json.loads(args.runs) if args.runs.strip() else [
+        {"benchmark": args.benchmark, "machines": args.machines, "scale": args.scale, "storage": args.storage}]
+    reg = registry()
+    runs = [r for a in asked for r in plan(reg, a["benchmark"], a.get("machines", ""), a.get("scale", "ci"),
+                                           a.get("storage", ""))]
     sha, pr = resolve(args.target, args.repo)
     print(f"sha={sha}")
     print(f"pr={pr}")
+    target = args.target.strip()
+    print(f"branch={'' if pr or sha.startswith(target.lower()) else target}")
     print(f"matrix={json.dumps(runs, separators=(',', ':'))}")
     for arch in ("arm64", "x64"):
         print(f"{arch}={json.dumps([r for r in runs if r['arch'] == arch], separators=(',', ':'))}")

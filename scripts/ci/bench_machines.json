@@ -21,5 +21,9 @@
     "search-benchmark-game": ["c7i.2xlarge"],
     "tpch": ["c6a.4xlarge", "c6a.metal"],
     "tpcds": ["c6a.4xlarge", "c6a.metal"]
+  },
+  "storages": {
+    "clickbench": {"serenedb": "table", "serenedb-parquet": "Parquet, one file",
+                   "serenedb-parquet-partitioned": "Parquet, 100 files"}
   }
 }

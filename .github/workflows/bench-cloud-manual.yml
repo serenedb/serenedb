@@ -1,5 +1,5 @@
 name: serenedb | benchmarks on AWS
-run-name: "serenedb | benchmarks on AWS: ${{ inputs.BENCHMARK }} ${{ inputs.SCALE }} of ${{ inputs.TARGET }} on ${{ inputs.MACHINES || 'its first machine' }}"
+run-name: "serenedb | benchmarks on AWS: ${{ inputs.RUNS && format('the CI Triggers boxes of #{0}', inputs.PR_NUMBER) || format('{0} {1} of {2} on {3}', inputs.BENCHMARK, inputs.SCALE, inputs.TARGET, inputs.MACHINES || 'its first machine') }}"
 
 on:
   workflow_dispatch:
@@ -30,12 +30,22 @@ on:
         required: false
         default: "ci"
       STORAGE:
-        description: "clickbench: entries of serenedb/ClickBench, separated by spaces: serenedb, serenedb-search, serenedb-parquet, serenedb-parquet-partitioned, serenedb-duckdb"
+        description: "clickbench: entries of serenedb/ClickBench, separated by spaces, of the storages scripts/ci/bench_machines.json offers: serenedb, serenedb-parquet, serenedb-parquet-partitioned"
         type: string
         required: false
         default: "serenedb"
       BENCH_REF:
         description: "clickbench, searchbench, vectorbench and search-benchmark-game: the branch of the benchmark's repository in serenedb; blank: its default branch"
+        type: string
+        required: false
+        default: ""
+      RUNS:
+        description: "Internal (set by the CI Triggers comment): instead of BENCHMARK, MACHINES, SCALE and STORAGE, a JSON list of runs measured on one build"
+        type: string
+        required: false
+        default: ""
+      PR_NUMBER:
+        description: "Internal (set by the CI Triggers comment): the PR of TARGET"
         type: string
         required: false
         default: ""
@@ -54,4 +64,6 @@ jobs:
       SCALE: ${{ inputs.SCALE }}
       STORAGE: ${{ inputs.BENCHMARK == 'clickbench' && inputs.STORAGE || '' }}
       BENCH_REF: ${{ inputs.BENCH_REF }}
+      RUNS: ${{ inputs.RUNS }}
+      PR_NUMBER: ${{ inputs.PR_NUMBER }}
     secrets: inherit

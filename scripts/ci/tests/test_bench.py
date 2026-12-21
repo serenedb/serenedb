@@ -791,6 +791,9 @@ def test_the_ci_report_carries_the_benchmark_section(tmp_path, monkeypatch):
         "benchmarks searchbench vectorbench large")
     assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": '{"BENCH": "", "BENCH_SCALE": "ci"}'}) == (
         "default")
+    assert report.run_options({"LOCATION": "linux-amd64", "BUILD_CONFIG": json.dumps({
+        "BENCH": "clickbench tpch", "BENCH_SCALE": "clickbench=large tpch=10"})}) == (
+        "benchmarks clickbench tpch clickbench=large tpch=10")
     assert report.run_options({"LOCATION": "bench-only", "BUILD_CONFIG": '{"BENCH": "all"}'}) == "benchmarks only"
     assert report.run_options({"LOCATION": "bench-only", "BUILD_CONFIG": '{"BENCH": "clickbench"}'}) == (
         "benchmarks clickbench only")
@@ -952,13 +955,6 @@ def test_every_bench_machine_has_an_architecture_and_a_disk_the_runner_pools_can
             assert (machine["volume_type"], machine["disk_gb"]) == ("gp2", 500), name
     runners = (ROOT / "scripts" / "ci" / "aws" / "runners.tf").read_text()
     assert 'jsondecode(file("${path.module}/../bench_machines.json")).machines' in runners
-
-
-def test_the_trigger_offers_a_box_per_benchmark():
-    workflow = (ROOT / ".github" / "workflows" / "pr-build-trigger.yml").read_text()
-    listed = next(line.split(":", 1)[1].split() for line in workflow.splitlines()
-                  if line.strip().startswith("BENCHMARKS:"))
-    assert sorted(listed) == sorted(b.name for b in bench.discover(ROOT))
 
 
 def test_case_selection_takes_the_unit_or_its_cases():

@@ -15,6 +15,7 @@ REG = {
     "machines": {"a.small": {"arch": "x64"}, "b.large": {"arch": "x64"}, "g.arm": {"arch": "arm64"}},
     "benchmarks": {"tpch": ["a.small", "g.arm"], "clickbench": ["a.small", "b.large", "g.arm"],
                    "searchbench": ["b.large"]},
+    "storages": {"clickbench": {"serenedb": "table", "serenedb-parquet": "Parquet, one file"}},
 }
 
 
@@ -38,10 +39,10 @@ def test_a_target_is_a_pr_or_any_ref_of_the_repository():
 
 def test_the_runs_are_the_benchmarks_machines_times_its_scales():
     runs = bench_cloud.plan(REG, "tpch", "all", "ci 10 ci")
-    assert runs == [{"machine": "a.small", "arch": "x64", "scale": "ci", "storage": ""},
-                    {"machine": "a.small", "arch": "x64", "scale": "10", "storage": ""},
-                    {"machine": "g.arm", "arch": "arm64", "scale": "ci", "storage": ""},
-                    {"machine": "g.arm", "arch": "arm64", "scale": "10", "storage": ""}]
+    assert runs == [{"benchmark": "tpch", "machine": "a.small", "arch": "x64", "scale": "ci", "storage": ""},
+                    {"benchmark": "tpch", "machine": "a.small", "arch": "x64", "scale": "10", "storage": ""},
+                    {"benchmark": "tpch", "machine": "g.arm", "arch": "arm64", "scale": "ci", "storage": ""},
+                    {"benchmark": "tpch", "machine": "g.arm", "arch": "arm64", "scale": "10", "storage": ""}]
     with pytest.raises(SystemExit, match="tpch runs on a.small, g.arm, or all of them, not b.large"):
         bench_cloud.plan(REG, "tpch", "a.small b.large", "ci")
     assert bench_cloud.plan(REG, "tpch", "ALL a.small", "ci") == bench_cloud.plan(REG, "tpch", "all", "ci")
@@ -51,6 +52,13 @@ def test_the_runs_are_the_benchmarks_machines_times_its_scales():
         bench_cloud.plan(REG, "tpch", "all", " ")
     with pytest.raises(SystemExit, match="tpch has one storage"):
         bench_cloud.plan(REG, "tpch", "all", "ci", "serenedb")
+
+
+def test_a_scale_factor_is_checked_before_anything_is_built():
+    assert [r["scale"] for r in bench_cloud.plan(REG, "tpch", "a.small", "smoke ci large 0.5 .25 10")] == [
+        "smoke", "ci", "large", "0.5", ".25", "10"]
+    with pytest.raises(SystemExit, match="a scale of tpch is smoke, ci, large or a scale factor .* not abc 0 1/2 -1 1e3"):
+        bench_cloud.plan(REG, "tpch", "a.small", "10 abc 0 1/2 -1 1e3")
 
 
 def test_a_run_without_machines_takes_the_benchmarks_first_one():
@@ -78,7 +86,7 @@ def test_a_vectorbench_scale_is_a_size_of_its_published_dataset():
 def test_the_search_game_runs_its_whole_corpus():
     reg = {**REG, "benchmarks": {"search-benchmark-game": ["a.small"]}}
     assert bench_cloud.plan(reg, "search-benchmark-game", "", "ci 10") == [
-        {"machine": "a.small", "arch": "x64", "scale": "full", "storage": ""}]
+        {"benchmark": "search-benchmark-game", "machine": "a.small", "arch": "x64", "scale": "full", "storage": ""}]
 
 
 def test_dataset_scales_take_the_rows_they_take_on_our_box():
@@ -97,11 +105,11 @@ def test_dataset_scales_take_the_rows_they_take_on_our_box():
 
 def test_clickbench_runs_all_of_its_data_once_per_storage():
     assert bench_cloud.plan(REG, "clickbench", "b.large b.large", "ci 10") == [
-        {"machine": "b.large", "arch": "x64", "scale": "full", "storage": "serenedb"}]
+        {"benchmark": "clickbench", "machine": "b.large", "arch": "x64", "scale": "full", "storage": "serenedb"}]
     runs = bench_cloud.plan(REG, "clickbench", "a.small g.arm", "", "serenedb serenedb-parquet serenedb")
     assert [(r["machine"], r["storage"]) for r in runs] == [
         ("a.small", "serenedb"), ("a.small", "serenedb-parquet"), ("g.arm", "serenedb"), ("g.arm", "serenedb-parquet")]
-    with pytest.raises(SystemExit, match="SereneDB entry of serenedb/ClickBench, not duckdb"):
+    with pytest.raises(SystemExit, match="clickbench stores its data as serenedb, serenedb-parquet, not duckdb"):
         bench_cloud.plan(REG, "clickbench", "all", "", "serenedb duckdb")
 
 
@@ -110,8 +118,32 @@ def test_the_plan_prints_the_outputs_of_the_workflow(monkeypatch, capsys):
     monkeypatch.setattr(bench_cloud, "gh_api", lambda path: {"head": {"sha": "abc"}})
     assert bench_cloud.main(["--target", "#7", "--repo", "o/r", "--benchmark", "tpch", "--machines", "g.arm"]) == 0
     out = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
-    run = '[{"machine":"g.arm","arch":"arm64","scale":"ci","storage":""}]'
-    assert out == {"sha": "abc", "pr": "7", "matrix": run, "arm64": run, "x64": "[]"}
+    run = '[{"benchmark":"tpch","machine":"g.arm","arch":"arm64","scale":"ci","storage":""}]'
+    assert out == {"sha": "abc", "pr": "7", "branch": "", "matrix": run, "arm64": run, "x64": "[]"}
+
+
+@pytest.mark.parametrize("target,branch", [("main", "main"), ("v26.12.1", "v26.12.1"), ("DEF012", ""), ("def0123", "")])
+def test_the_results_name_a_branch_only_when_the_target_is_one(monkeypatch, capsys, target, branch):
+    monkeypatch.setattr(bench_cloud, "registry", lambda: REG)
+    monkeypatch.setattr(bench_cloud, "gh_api", lambda path: {"sha": "def0123456789"})
+    assert bench_cloud.main(["--target", target, "--repo", "o/r", "--benchmark", "tpch"]) == 0
+    assert dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())["branch"] == branch
+
+
+def test_runs_of_several_benchmarks_take_one_plan_and_one_build(monkeypatch, capsys):
+    monkeypatch.setattr(bench_cloud, "registry", lambda: REG)
+    monkeypatch.setattr(bench_cloud, "gh_api", lambda path: {"sha": "def"})
+    runs = [{"benchmark": "clickbench", "machines": "b.large", "scale": "ci", "storage": "serenedb-parquet"},
+            {"benchmark": "tpch", "machines": "all", "scale": "1 10", "storage": ""}]
+    assert bench_cloud.main(["--target", "main", "--repo", "o/r", "--runs", json.dumps(runs)]) == 0
+    out = dict(line.split("=", 1) for line in capsys.readouterr().out.splitlines())
+    assert [(r["benchmark"], r["machine"], r["scale"], r["storage"]) for r in json.loads(out["matrix"])] == [
+        ("clickbench", "b.large", "full", "serenedb-parquet"), ("tpch", "a.small", "1", ""), ("tpch", "a.small", "10", ""),
+        ("tpch", "g.arm", "1", ""), ("tpch", "g.arm", "10", "")]
+    assert [[r["machine"] for r in json.loads(out[arch])] for arch in ("x64", "arm64")] == [
+        ["b.large", "a.small", "a.small"], ["g.arm", "g.arm"]]
+    with pytest.raises(SystemExit, match="vectorbench has no machines"):
+        bench_cloud.main(["--target", "main", "--repo", "o/r", "--runs", '[{"benchmark": "vectorbench"}]'])
 
 
 def test_every_benchmark_machine_list_is_in_the_registry_the_workflow_reads():

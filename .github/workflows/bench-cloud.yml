@@ -10,7 +10,13 @@ on:
       BENCHMARK:
         description: "A benchmark of tests/bench that scripts/ci/bench_machines.json gives machines"
         type: string
-        required: true
+        required: false
+        default: ""
+      RUNS:
+        description: "Instead of BENCHMARK, MACHINES, SCALE and STORAGE: a JSON list of runs, each with a benchmark and its machines, scale and storage, all measured on one build"
+        type: string
+        required: false
+        default: ""
       MACHINES:
         description: "Machine types of the benchmark in scripts/ci/bench_machines.json, separated by spaces, or all; blank: its first one"
         type: string
@@ -48,6 +54,7 @@ jobs:
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
       pr: ${{ inputs.PR_NUMBER || steps.plan.outputs.pr }}
+      branch: ${{ steps.plan.outputs.branch }}
       matrix: ${{ steps.plan.outputs.matrix }}
       arm64: ${{ steps.plan.outputs.arm64 }}
       x64: ${{ steps.plan.outputs.x64 }}
@@ -60,6 +67,7 @@ jobs:
 
       - name: Plan the runs
         id: plan
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           TARGET: ${{ inputs.TARGET }}
@@ -67,9 +75,10 @@ jobs:
           MACHINES: ${{ inputs.MACHINES }}
           SCALE: ${{ inputs.SCALE }}
           STORAGE: ${{ inputs.STORAGE }}
+          RUNS: ${{ inputs.RUNS }}
         run: |
-          python3 scripts/ci/bench_cloud.py --target "$TARGET" --repo "$GITHUB_REPOSITORY" \
-            --benchmark "$BENCHMARK" --machines "$MACHINES" --scale "$SCALE" --storage "$STORAGE" | tee -a "$GITHUB_OUTPUT"
+          python3 scripts/ci/bench_cloud.py --target "$TARGET" --repo "$GITHUB_REPOSITORY" --benchmark "$BENCHMARK" \
+            --machines "$MACHINES" --scale "$SCALE" --storage "$STORAGE" --runs "$RUNS" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -95,7 +104,7 @@ jobs:
     secrets: inherit
 
   bench:
-    name: ${{ inputs.BENCHMARK }} ${{ matrix.storage || matrix.scale }} on ${{ matrix.machine }}
+    name: ${{ matrix.benchmark }} ${{ matrix.storage || matrix.scale }} on ${{ matrix.machine }}
     needs: [plan, build, build-arm64]
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build-arm64.result == 'success') }}
     strategy:
@@ -109,7 +118,7 @@ jobs:
     env:
       SDB_SHA: ${{ needs.plan.outputs.sha }}
       SDB_PR: ${{ needs.plan.outputs.pr }}
-      SDB_BRANCH: ${{ needs.plan.outputs.pr == '' && inputs.TARGET || '' }}
+      SDB_BRANCH: ${{ needs.plan.outputs.pr == '' && needs.plan.outputs.branch || '' }}
     steps:
       - name: AWS credentials for the store
         if: env.SDB_STORE_S3 != ''
@@ -128,7 +137,7 @@ jobs:
       - name: Benchmark the build on this machine
         env:
           DIGEST: ${{ matrix.arch == 'arm64' && needs.build-arm64.outputs.digest || needs.build.outputs.digest }}
-          BENCHMARK: ${{ inputs.BENCHMARK }}
+          BENCHMARK: ${{ matrix.benchmark }}
           SCALE: ${{ matrix.scale }}
           STORAGE: ${{ matrix.storage }}
           MACHINE: ${{ matrix.machine }}
@@ -162,7 +171,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: results-${{ inputs.BENCHMARK }}-${{ matrix.storage || matrix.scale }}-${{ matrix.machine }}
+          name: bench-cloud-${{ matrix.benchmark }}-${{ matrix.storage || matrix.scale }}-${{ matrix.machine }}
           path: |
             out/test-*/summary.txt
             out/test-*/meta.json

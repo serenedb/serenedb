@@ -6,7 +6,7 @@ statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=postgres' AS pg_admin_${__DATABASE__} (TYPE POSTGRES);
 
 statement ok
-CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE remote_${__DATABASE__}', use_transaction = false);
+CALL postgres_execute('pg_admin_${__DATABASE__}', 'CREATE DATABASE remote_${__DATABASE__} TEMPLATE postgresscanner', use_transaction = false);
 
 statement ok
 DETACH pg_admin_${__DATABASE__};
@@ -58,8 +58,9 @@ col1
 41
 42
 
-statement ok
+query
 UPDATE connect_test SET col1 = 43;
+----
 
 query
 SELECT count(*) AS updated FROM connect_test WHERE col1 = 43;

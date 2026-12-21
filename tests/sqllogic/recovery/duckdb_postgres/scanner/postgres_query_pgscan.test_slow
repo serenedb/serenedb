@@ -12,6 +12,9 @@ statement ok
 DETACH pg_admin_${__DATABASE__};
 
 statement ok
+SET SESSION preserve_insertion_order = true;
+
+statement ok
 ATTACH 'host=${PGHOST} port=${PGPORT} user=${PGUSER} dbname=${__DATABASE__}' AS s1 (TYPE POSTGRES)
 
 query
@@ -113,6 +116,20 @@ statement error Failed to find attached database
 select * from postgres_query('xx', 'SELECT * FROM cars');
 
 # empty statements
+statement error
+SELECT * FROM postgres_query('s1', '') WHERE color='red';
+----
+db error: ERROR: Referenced column "color" not found in FROM clause!
+Candidate bindings: "rowcount"
+
+
+statement error
+SELECT * FROM postgres_query('s1', ';;') WHERE color='red';
+----
+db error: ERROR: Referenced column "color" not found in FROM clause!
+Candidate bindings: "rowcount"
+
+
 query
 SELECT rowcount FROM postgres_query('s1', '');
 ----
@@ -201,14 +218,22 @@ CALL postgres_query('s1', 'CREATE TABLE dml_output_test (col1 INT)')
 statement ok
 CALL postgres_query('s1', 'INSERT INTO dml_output_test values(41),(42)')
 
-statement ok
+query
 CALL postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE)
+----
 
 query
 SELECT * FROM postgres_query('s1', 'SELECT count(*) FROM dml_output_test WHERE col1 = 43');
 ----
 count
 2
+
+query
+SELECT count(*) AS commands, sum(rowcount) AS affected
+FROM postgres_query('s1', 'UPDATE dml_output_test SET col1 = 43', suppress_dml_output=TRUE);
+----
+commands	affected
+1	2
 
 statement ok
 CALL postgres_query('s1', 'DROP TABLE dml_output_test')

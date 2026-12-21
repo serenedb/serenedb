@@ -161,6 +161,17 @@ SELECT comment FROM sdb_sequences() WHERE sequence_name = 'seq';
 ----
 nested sequence
 
+statement ok
+CREATE DOMAIN s1.s2.d AS INT;
+
+statement ok
+COMMENT ON DOMAIN s1.s2.d IS 'nested domain';
+
+query
+SELECT comment FROM sdb_types() WHERE type_name = 'd';
+----
+nested domain
+
 # altering an entry in a nested schema that does not exist
 
 statement error

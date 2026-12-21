@@ -11,6 +11,7 @@ SELECT 3 / 2, weighted_avg(x, w) FROM (VALUES (1, 1), (2, 1)) t(x, w);
 ----
 1	1.5
 
+onlyif duckdb
 statement ok
 SET preserve_identifier_case = 'uppercase';
 

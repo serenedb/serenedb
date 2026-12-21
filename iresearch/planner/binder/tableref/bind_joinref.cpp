@@ -123,7 +123,7 @@ BindingAlias Binder::RetrieveUsingBinding(Binder &current_binder, optional_ptr<U
 
 static std::vector<Identifier> RemoveDuplicateUsingColumns(const std::vector<Identifier> &using_columns) {
 	std::vector<Identifier> result;
-	identifier_set_t handled_columns;
+	identifier_set_t handled_columns(0, IdentifierHashFunction(true), IdentifierEquality(true));
 	for (auto &using_column : using_columns) {
 		if (handled_columns.find(using_column) == handled_columns.end()) {
 			handled_columns.insert(using_column);
@@ -249,7 +249,7 @@ BoundStatement Binder::Bind(JoinRef &ref) {
 		// natural join, figure out which column names are present in both sides of the join
 		// first bind the left hand side and get a list of all the tables and column names
 		// Use a vector to preserve left-table column order (PG convention)
-		identifier_set_t lhs_columns_seen;
+		identifier_set_t lhs_columns_seen(0, IdentifierHashFunction(true), IdentifierEquality(true));
 		std::vector<Identifier> lhs_columns;
 		auto &lhs_binding_list = left_binder.bind_context.GetBindingsList();
 		for (auto &binding : lhs_binding_list) {

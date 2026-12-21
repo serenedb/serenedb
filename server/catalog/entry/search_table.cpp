@@ -391,10 +391,10 @@ SearchTableEntry::SearchTableEntry(
   : duckdb::TableCatalogEntry{catalog, schema, info.Base()},
     _columns{std::move(info.Base().columns)},
     _storage{std::move(inherited_storage)},
-    _triggers{triggers ? std::move(triggers)
-                       : std::make_shared<EntrySet>(
-                           catalog.IsCaseSensitive(),
-                           catalog.Cast<BaseCatalog>().Oids(), oid, true)},
+    _triggers{triggers
+                ? std::move(triggers)
+                : std::make_shared<EntrySet>(
+                    true, catalog.Cast<BaseCatalog>().Oids(), oid, true)},
     _tablespace{info.Base().tablespace_oid} {
   auto& oids = catalog.GetDatabase().GetDatabaseManager();
   for (duckdb::idx_t i = 0; i < _columns.LogicalColumnCount(); ++i) {
@@ -1000,7 +1000,7 @@ bool DependsOn(const duckdb::ColumnList& columns,
   if (!generated.Generated() || generated.Logical() == column.Logical()) {
     return false;
   }
-  const duckdb::IdentifierEquality same_name{columns.IsCaseSensitive()};
+  const duckdb::IdentifierEquality same_name{true};
   std::vector<std::string> dependencies;
   generated.GetListOfDependencies(dependencies);
   return absl::c_any_of(dependencies, [&](const std::string& dependency) {
@@ -1054,8 +1054,7 @@ void ForEachIndexOn(
   duckdb::ClientContext& context, const duckdb::TableCatalogEntry& table,
   const duckdb::ColumnDefinition& column,
   absl::FunctionRef<void(const duckdb::IndexCatalogEntry&)> visit) {
-  const duckdb::IdentifierEquality same_name{
-    table.GetColumns().IsCaseSensitive()};
+  const duckdb::IdentifierEquality same_name{true};
   const auto uses_column = [&](const auto& expression) {
     return ReferencesColumn(table, *expression, column.Name(), same_name);
   };
@@ -1134,7 +1133,7 @@ void RequireRetypable(duckdb::ClientContext& context,
 duckdb::ColumnList ColumnsWithout(
   const duckdb::ColumnList& columns,
   std::span<const duckdb::LogicalIndex> dropped) {
-  duckdb::ColumnList result{false, columns.IsCaseSensitive()};
+  duckdb::ColumnList result{false};
   for (const auto& column : columns.Logical()) {
     if (!absl::c_linear_search(dropped, column.Logical())) {
       result.AddColumn(column.Copy());

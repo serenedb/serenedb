@@ -892,13 +892,12 @@
         "id": 16485,
         "name": "case_sensitive",
         "type": "bool",
-        "version": "sdb_v1"
+        "status": "deleted"
       }
     ],
     "constructor": [
       "columns",
-      "allow_duplicate_names",
-      "case_sensitive"
+      "allow_duplicate_names"
     ],
     "pointer_type": "none"
   },

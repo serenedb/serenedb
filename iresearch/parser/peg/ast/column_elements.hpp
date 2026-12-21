@@ -7,7 +7,7 @@
 
 namespace duckdb {
 struct ColumnElements {
-	ColumnList columns {false, true};
+	ColumnList columns;
 	std::vector<std::unique_ptr<Constraint>> constraints;
 	std::vector<std::unique_ptr<ParsedExpression>> partition_keys;
 	std::vector<std::unique_ptr<ParsedExpression>> sort_keys;

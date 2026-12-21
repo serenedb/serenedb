@@ -242,11 +242,6 @@ optional_ptr<CatalogEntry> IcebergSchemaEntry::CreateView(CatalogTransaction tra
 		throw NotImplementedException("This Iceberg REST catalog server does not support creating views");
 	}
 
-	// IF NOT EXISTS also skips binding when the view exists, so handle conflicts first.
-	if (info.binding_mode == CreateViewBindingMode::SKIP_BINDING) {
-		throw NotImplementedException("DEFER_BINDING is not supported for Iceberg views: an output schema is required");
-	}
-
 	// Generate default column names if the caller gave us types but no names.
 	if (info.names.empty() && !info.types.empty()) {
 		for (idx_t i = 0; i < info.types.size(); i++) {

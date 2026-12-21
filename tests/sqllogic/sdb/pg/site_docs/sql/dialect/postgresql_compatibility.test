@@ -103,9 +103,6 @@ x
 
 # DOCS_TEST: example_005
 
-statement ok
-SET preserve_identifier_case = 'lowercase';
-
 # DOCS_TEST_BODY
 
 statement ok
@@ -141,16 +138,11 @@ statement ok
 DROP TABLE IF EXISTS mytable;
 
 # DOCS_TEST_RAW
-#| SET preserve_identifier_case = 'lowercase';
-#|
 #| CREATE TABLE MyTaBLe (x INTEGER);
 #|
 #| SELECT tbl FROM sdb_tables();
 
 # DOCS_TEST_BODY
-
-statement ok
-SET preserve_identifier_case = 'lowercase';
 
 statement ok
 CREATE TABLE MyTaBLe (x INTEGER);

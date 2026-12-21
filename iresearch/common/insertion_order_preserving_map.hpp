@@ -51,6 +51,12 @@ public:
 	using reverse_iterator = typename std::vector<value_type>::reverse_iterator;             // NOLINT: match stl API
 	using const_reverse_iterator = typename std::vector<value_type>::const_reverse_iterator; // NOLINT: match stl API
 
+	InsertionOrderPreservingMap() = default;
+	explicit InsertionOrderPreservingMap(typename InsertionOrderPreservingMapKey<KEY>::hasher hasher_p,
+	                                     typename InsertionOrderPreservingMapKey<KEY>::key_equal equal_p)
+	    : hasher(hasher_p), equal(equal_p) {
+	}
+
 public:
 	iterator begin() { // NOLINT: match stl API
 		return entries.begin();

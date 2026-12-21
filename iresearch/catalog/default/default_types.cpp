@@ -48,10 +48,7 @@ void RegisterFloatConstructors(TypeConstructorSet &set) {
 // DECIMAL Type
 //----------------------------------------------------------------------------------------------------------------------
 LogicalType BindDefaultDecimalType(BindLogicalTypeInput &input) {
-	if (input.context && Catalog::DefaultCompatibility(*input.context) == SqlCompatibility::POSTGRES) {
-		return DefaultTypeGenerator::PostgresNumericType();
-	}
-	return LogicalType::DECIMAL(18, 3);
+	return DefaultTypeGenerator::PostgresNumericType();
 }
 
 LogicalType BindDecimalType(BindLogicalTypeInput &input) {

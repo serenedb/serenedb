@@ -21,15 +21,10 @@
 
 namespace duckdb {
 
-static bool EntryIsCaseSensitive(optional_ptr<StandardEntry> entry) {
-	return entry && entry->type == CatalogType::TABLE_ENTRY &&
-	       entry->Cast<TableCatalogEntry>().GetColumns().IsCaseSensitive();
-}
-
 Binding::Binding(BindingType binding_type, BindingAlias alias_p, std::vector<LogicalType> coltypes,
-                 std::vector<Identifier> colnames, TableIndex index, bool case_sensitive)
+                 std::vector<Identifier> colnames, TableIndex index)
     : binding_type(binding_type), alias(std::move(alias_p)), index(index), types(std::move(coltypes)),
-      name_map(0, IdentifierHashFunction(case_sensitive), IdentifierEquality(case_sensitive)) {
+      name_map(0, IdentifierHashFunction(true), IdentifierEquality(true)) {
 	names.reserve(colnames.size());
 	for (auto &colname : colnames) {
 		names.emplace_back(std::move(colname));
@@ -198,8 +193,7 @@ optional_ptr<StandardEntry> EntryBinding::GetStandardEntry() {
 TableBinding::TableBinding(BindingAlias alias, std::vector<LogicalType> types_p, std::vector<Identifier> names_p,
                            std::vector<ColumnIndex> &bound_column_ids, optional_ptr<StandardEntry> entry, TableIndex index,
                            virtual_column_map_t virtual_columns_p, std::vector<column_t> row_id_columns_p)
-    : Binding(BindingType::TABLE, std::move(alias), std::move(types_p), std::move(names_p), index,
-              EntryIsCaseSensitive(entry)),
+    : Binding(BindingType::TABLE, std::move(alias), std::move(types_p), std::move(names_p), index),
       bound_column_ids(bound_column_ids), entry(entry), virtual_columns(std::move(virtual_columns_p)),
       row_id_columns(std::move(row_id_columns_p)) {
 	for (auto &ventry : virtual_columns) {

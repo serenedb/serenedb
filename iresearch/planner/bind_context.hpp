@@ -107,7 +107,7 @@ public:
 	                              const std::vector<LogicalType> &types, StandardEntry &entry);
 	//! Adds a base table with the given alias to the BindContext.
 	void AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
-	                       const std::vector<LogicalType> &types, bool case_sensitive = false);
+	                       const std::vector<LogicalType> &types);
 
 	//! Registers an alternative name for a column of the binding with the given index
 	//! The alias can be bound like a regular column, but is not emitted by *
@@ -183,7 +183,8 @@ private:
 	std::vector<idx_t> binding_from_item;
 	idx_t from_item_counter = 0;
 	//! The set of columns used in USING join conditions, in USING clause order
-	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns;
+	InsertionOrderPreservingMap<reference_set_t<UsingColumnSet>, Identifier> using_columns {
+	    IdentifierHashFunction(true), IdentifierEquality(true)};
 	//! The set of CTE bindings
 	std::vector<std::unique_ptr<CTEBinding>> cte_bindings;
 };

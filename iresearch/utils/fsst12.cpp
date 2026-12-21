@@ -109,11 +109,10 @@ struct Map {
     return true;
   }
 
-  bool Add(Symbol s) noexcept {
+  bool Add(uint64_t num, uint32_t length) noexcept {
     SDB_ASSERT(count < kCodeMax);
-    const uint32_t length = Length(s);
     SDB_ASSERT(length > 1);
-    s.gcl = Gcl(count, length);
+    const Symbol s{.num = num, .gcl = Gcl(count, length)};
     if (length == 2) {
       short_codes[s.num & 0xFFFF] = static_cast<uint16_t>(8192 + count);
     } else if (!HashInsert(s)) {

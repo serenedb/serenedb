@@ -57,9 +57,11 @@ IRS_FORCE_INLINE inline uint64_t LoadPartial64(const uint8_t* in,
 template<uint32_t kCodes>
 class Counters {
  public:
+  static constexpr uint32_t kSink = kCodes;
+
   struct Count1 {
-    uint8_t high[kCodes];
-    uint8_t low[kCodes];
+    uint8_t high[kCodes + 1];
+    uint8_t low[kCodes + 1];
   };
 
   void Save1(Count1& to) const noexcept { to = _count1; }
@@ -80,7 +82,7 @@ class Counters {
   void Count2Inc(uint32_t pos1, uint32_t pos2) noexcept {
     if (!_count2_low[pos1][pos2]++) {
       _count2_high[pos1][pos2 >> 1] += 1 << ((pos2 & 1) << 2);
-      _pairs[pos1][pos2 >> 6] |= uint64_t{3} << (pos2 & 62);
+      _pairs[pos1][pos2 >> 6] |= uint64_t{1} << (pos2 & 63);
       _rows[pos1 >> 6] |= uint64_t{1} << (pos1 & 63);
     }
   }
@@ -104,15 +106,10 @@ class Counters {
     for (uint32_t word = 0; word < kWords; ++word) {
       for (uint64_t bits = _pairs[pos1][word]; bits; bits &= bits - 1) {
         const uint32_t pos2 = word * 64 + std::countr_zero(bits);
-        uint32_t high =
-          (_count2_high[pos1][pos2 >> 1] >> ((pos2 & 1) << 2)) & 15;
-        if (!high) {
-          continue;
-        }
         const uint32_t low = _count2_low[pos1][pos2];
-        if (low) {
-          --high;
-        }
+        const uint32_t high =
+          ((_count2_high[pos1][pos2 >> 1] >> ((pos2 & 1) << 2)) & 15) -
+          (low != 0);
         visitor(pos2, (high << 8) + low);
       }
     }
@@ -141,10 +138,10 @@ class Counters {
   static constexpr uint32_t kWords = kCodes / 64;
 
   Count1 _count1;
-  uint8_t _count2_high[kCodes][kCodes / 2];
-  uint8_t _count2_low[kCodes][kCodes];
-  uint64_t _rows[kWords];
-  uint64_t _pairs[kCodes][kWords];
+  uint8_t _count2_high[kCodes + 1][kCodes / 2];
+  uint8_t _count2_low[kCodes + 1][kCodes];
+  uint64_t _rows[kWords + 1];
+  uint64_t _pairs[kCodes + 1][kWords];
 };
 
 template<typename Symbol>
@@ -159,23 +156,27 @@ class Candidates {
     _heap.clear();
     _heap.reserve(_gains.size());
     for (const auto& [symbol, gain] : _gains) {
-      _heap.push_back({.symbol = symbol, .gain = gain});
+      _heap.push_back(Priority{gain} << kGainShift |
+                      Priority{~symbol.num} << kNumShift | Length(symbol));
     }
     _gains.erase(_gains.begin(), _gains.end());
-    absl::c_make_heap(_heap, Lower);
+    absl::c_make_heap(_heap);
     table.Clear();
     while (table.count < limit && !_heap.empty()) {
-      absl::c_pop_heap(_heap, Lower);
-      table.Add(_heap.back().symbol);
+      absl::c_pop_heap(_heap);
+      const Priority top = _heap.back();
       _heap.pop_back();
+      table.Add(~static_cast<uint64_t>(top >> kNumShift),
+                static_cast<uint32_t>(top) & kLengthMask);
     }
   }
 
  private:
-  struct Candidate {
-    Symbol symbol;
-    uint32_t gain;
-  };
+  using Priority = unsigned __int128;
+
+  static constexpr uint32_t kNumShift = 4;
+  static constexpr uint32_t kGainShift = kNumShift + 64;
+  static constexpr uint32_t kLengthMask = (1 << kNumShift) - 1;
 
   struct SymbolHash {
     size_t operator()(const Symbol& s) const noexcept {
@@ -189,18 +190,8 @@ class Candidates {
     }
   };
 
-  static bool Lower(const Candidate& a, const Candidate& b) noexcept {
-    if (a.gain != b.gain) {
-      return a.gain < b.gain;
-    }
-    if (a.symbol.num != b.symbol.num) {
-      return a.symbol.num > b.symbol.num;
-    }
-    return Length(a.symbol) < Length(b.symbol);
-  }
-
   containers::FlatHashMap<Symbol, uint32_t, SymbolHash, SymbolEq> _gains;
-  std::vector<Candidate> _heap;
+  std::vector<Priority> _heap;
 };
 
 }  // namespace irs::fsst::detail

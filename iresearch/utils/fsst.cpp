@@ -45,6 +45,7 @@ constexpr uint32_t kCodeMax = 512;
 constexpr uint32_t kCodeMask = kCodeMax - 1;
 constexpr uint32_t kLenBits = 12;
 constexpr uint32_t kHashSize = 1024;
+constexpr uint32_t kNoPrefix = 1 << 16;
 constexpr uint64_t kIclFree =
   (uint64_t{15} << 28) | (uint64_t{kCodeMask} << 16);
 constexpr size_t kSampleTarget = size_t{1} << 14;
@@ -117,8 +118,12 @@ struct Table {
     for (uint32_t i = 0; i < 256; ++i) {
       byte_codes[i] = static_cast<uint16_t>((1 << kLenBits) | i);
     }
-    for (uint32_t i = 0; i < 65536; ++i) {
-      short_codes[i] = static_cast<uint16_t>((1 << kLenBits) | (i & 255));
+    FillShortCodes();
+  }
+
+  void FillShortCodes() noexcept {
+    for (uint32_t i = 0; i < 256; ++i) {
+      std::memcpy(short_codes + 256 * i, byte_codes, sizeof(byte_codes));
     }
   }
 
@@ -148,10 +153,9 @@ struct Table {
     return true;
   }
 
-  bool Add(Symbol s) noexcept {
+  bool Add(uint64_t num, uint32_t length) noexcept {
     SDB_ASSERT(kCodeBase + count < kCodeMax);
-    const uint32_t length = Length(s);
-    s.icl = Icl(kCodeBase + count, length);
+    const Symbol s{.num = num, .icl = Icl(kCodeBase + count, length)};
     if (length == 1) {
       byte_codes[First(s)] =
         static_cast<uint16_t>(kCodeBase + count + (1 << kLenBits));
@@ -191,20 +195,22 @@ struct Table {
       rsum[i + 1] = static_cast<uint8_t>(rsum[i] + len_histo[i]);
     }
     suffix_lim = rsum[1];
+    uint32_t prefixes[kMaxSymbols];
+    for (uint32_t k = 0; k < count; ++k) {
+      const Symbol& s = symbols[kCodeBase + k];
+      prefixes[k] = First2(s) | (Length(s) > 1 ? 0 : kNoPrefix);
+    }
     symbols[new_code[0] = 0] = symbols[kCodeBase];
     for (uint32_t i = 0, j = rsum[2]; i < count; ++i) {
       Symbol s1 = symbols[kCodeBase + i];
       const uint32_t length = Length(s1);
-      uint32_t opt = (length == 2) * count;
-      if (opt) {
-        const uint16_t first2 = First2(s1);
-        for (uint32_t k = 0; k < opt; ++k) {
-          const Symbol& s2 = symbols[kCodeBase + k];
-          if (k != i && Length(s2) > 1 && first2 == First2(s2)) {
-            opt = 0;
-          }
+      if (length == 2) {
+        const uint32_t first2 = First2(s1);
+        uint32_t sharing = 0;
+        for (uint32_t k = 0; k < count; ++k) {
+          sharing += prefixes[k] == first2;
         }
-        new_code[i] = static_cast<uint8_t>(opt ? suffix_lim++ : --j);
+        new_code[i] = static_cast<uint8_t>(sharing == 1 ? suffix_lim++ : --j);
       } else {
         new_code[i] = rsum[length - 1]++;
       }
@@ -219,13 +225,12 @@ struct Table {
         byte_codes[i] = static_cast<uint16_t>(511 + (1 << kLenBits));
       }
     }
-    for (uint32_t i = 0; i < 65536; ++i) {
-      if ((short_codes[i] & kCodeMask) >= kCodeBase) {
-        short_codes[i] =
-          static_cast<uint16_t>(new_code[static_cast<uint8_t>(short_codes[i])] +
-                                (short_codes[i] & (15 << kLenBits)));
-      } else {
-        short_codes[i] = byte_codes[i & 0xFF];
+    FillShortCodes();
+    for (uint32_t i = 0; i < count; ++i) {
+      const Symbol& s = symbols[kCodeBase + i];
+      if (Length(s) == 2) {
+        short_codes[First2(s)] =
+          static_cast<uint16_t>(new_code[i] + (2 << kLenBits));
       }
     }
     for (auto& slot : hash) {
@@ -257,7 +262,7 @@ Sample MakeSample(size_t n, const size_t* lengths,
                   const uint8_t* const* strings) {
   Sample sample;
   size_t total = 0;
-  for (size_t i = 0; i < n; ++i) {
+  for (size_t i = 0; i < n && total < kSampleTarget; ++i) {
     total += lengths[i];
   }
   if (total < kSampleTarget) {
@@ -316,9 +321,8 @@ struct Builder {
               (1 + static_cast<int>(code1 < kCodeBase));
       while (true) {
         counters.Count1Inc(code1);
-        if (Length(table.symbols[code1]) != 1) {
-          counters.Count1Inc(*start);
-        }
+        counters.Count1Inc(Length(table.symbols[code1]) != 1 ? *start
+                                                             : Counters::kSink);
         if (cur == end) {
           break;
         }
@@ -345,9 +349,7 @@ struct Builder {
                 (1 + static_cast<int>(code2 < kCodeBase));
         if (frac < 128) {
           counters.Count2Inc(code1, code2);
-          if (cur - start > 1) {
-            counters.Count2Inc(code1, *start);
-          }
+          counters.Count2Inc(cur - start > 1 ? code1 : Counters::kSink, *start);
         }
         code1 = code2;
       }
@@ -432,37 +434,39 @@ EncoderPtr Train(size_t n, const size_t* lengths,
   SDB_ASSERT(n > 0);
   const Sample sample = MakeSample(n, lengths, strings);
   auto counters = std::make_unique<Counters>();
-  auto work = std::make_unique<Table>();
-  work->terminator = Terminator(sample);
-  Builder builder{sample, *counters, *work};
+  EncoderPtr encoder{new Encoder};
+  Table& best = encoder->table;
+  best.terminator = Terminator(sample);
+  Builder builder{sample, *counters, best};
   int best_gain = -static_cast<int>(kSampleMax);
   Counters::Count1 best_counters;
   Symbol best_symbols[kCodeMax - kCodeBase];
   uint16_t best_count = 0;
+  bool best_is_last = false;
   for (builder.frac = 8;; builder.frac += 30) {
     counters->Clear1();
     const int gain = builder.CompressCount();
-    if (gain >= best_gain) {
+    best_is_last = gain >= best_gain;
+    if (best_is_last) {
       counters->Save1(best_counters);
-      best_count = work->count;
-      std::memcpy(best_symbols, work->symbols + kCodeBase,
+      best_count = best.count;
+      std::memcpy(best_symbols, best.symbols + kCodeBase,
                   best_count * sizeof(Symbol));
       best_gain = gain;
     }
     if (builder.frac >= 128) {
       break;
     }
-    builder.MakeTable(*work);
+    builder.MakeTable(best);
     counters->Clear2();
   }
-  EncoderPtr encoder{new Encoder};
-  Table& best = encoder->table;
-  best.terminator = work->terminator;
-  best.count = best_count;
-  std::memcpy(best.symbols + kCodeBase, best_symbols,
-              best_count * sizeof(Symbol));
-  work.reset();
-  counters->Restore1(best_counters);
+  if (!best_is_last) {
+    best.Clear();
+    best.count = best_count;
+    std::memcpy(best.symbols + kCodeBase, best_symbols,
+                best_count * sizeof(Symbol));
+    counters->Restore1(best_counters);
+  }
   builder.MakeTable(best);
   best.Finalize();
   encoder->byte_lim = static_cast<uint8_t>(best.count - best.len_histo[0]);

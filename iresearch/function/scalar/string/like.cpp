@@ -1,3 +1,4 @@
+#include "iresearch/analysis/text/case/case.hpp"
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/likely.hpp"
 #include "iresearch/common/string_util.hpp"
@@ -12,7 +13,7 @@
 
 #include "iresearch/execution/expression_executor.hpp"
 #include "re2/segment_plan.h"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/strings/ascii.h>
@@ -173,7 +174,7 @@ namespace {
 struct StandardCharacterReader {
 	static void NextCharacter(const char *sdata, idx_t slen, idx_t &sidx) {
 		sidx++;
-		while (sidx < slen && Utf8Proc::IsContinuation(sdata[sidx])) {
+		while (sidx < slen && irs::utf8_utils::IsContinuation(sdata[sidx])) {
 			sidx++;
 		}
 	}
@@ -305,7 +306,7 @@ static void CheckEscapeString(const string_t &escape, bool bytes) {
 	}
 	int length = 0;
 	if (!bytes) {
-		Utf8Proc::UTF8ToCodepoint(escape.GetData(), length, escape.GetSize());
+		irs::utf8_utils::Utf8ToCodepoint(escape.GetData(), length, escape.GetSize());
 	}
 	if (static_cast<idx_t>(length) != escape.GetSize()) {
 		auto extra_info = Exception::InitializeExtraInfo("INVALID_ESCAPE_SEQUENCE", optional_idx());
@@ -460,9 +461,9 @@ struct ILikeBuffer {
 	}
 
 	string_t Lower(string_t input) {
-		auto capacity = 2 * input.GetSize();
-		auto result = Reserve(capacity);
-		auto lower_size = LowerCase(input.GetData(), input.GetSize(), result, capacity);
+		auto result = Reserve(irs::analysis::casing::CaseConvertUtf8Bound(input.GetSize()));
+		auto lower_size =
+		    irs::analysis::casing::CaseConvertUtf8<true>(input.AsView(), reinterpret_cast<irs::byte_type *>(result));
 		return string_t(result, UnsafeNumericCast<uint32_t>(lower_size));
 	}
 
@@ -528,7 +529,7 @@ struct ILikeMatcher {
 	template <bool KNOWN_ASCII>
 	bool Match(string_t &str, ILikeBuffer &lowered_str) {
 		if (!KNOWN_ASCII) {
-			auto ascii_end = Utf8Proc::AsciiPrefix(str.GetData(), str.GetSize());
+			auto ascii_end = irs::utf8_utils::AsciiPrefix(str.GetData(), str.GetSize());
 			if (ascii_end != str.GetSize()) {
 				return MatchNonAscii(str, ascii_end, lowered_str);
 			}
@@ -576,7 +577,7 @@ struct ILikeLocalState : public FunctionLocalState {
 			escape_char = '\\';
 		}
 		auto lowered = pattern.Lower(input);
-		auto ascii = Utf8Proc::AsciiPrefix(lowered.GetData(), lowered.GetSize()) == lowered.GetSize();
+		auto ascii = irs::utf8_utils::IsAscii(lowered.GetData(), lowered.GetSize());
 		return {lowered, has_escape, escape_char, ascii};
 	}
 
@@ -598,7 +599,7 @@ template <bool KNOWN_ASCII>
 bool ILikeOperatorFunction(ILikeLocalState &lstate, string_t str, string_t pattern, string_t escape) {
 	auto pat_lcase = lstate.LowerPattern(pattern, escape);
 	if (!KNOWN_ASCII) {
-		auto ascii_end = Utf8Proc::AsciiPrefix(str.GetData(), str.GetSize());
+		auto ascii_end = irs::utf8_utils::AsciiPrefix(str.GetData(), str.GetSize());
 		if (ascii_end != str.GetSize() && pat_lcase.MustLower(str, ascii_end)) {
 			auto str_lcase = lstate.str.Lower(str);
 			return pat_lcase.Match(str_lcase);
@@ -930,7 +931,7 @@ static void AppendEscape(std::string &result, std::string_view pattern, idx_t &i
 	case 'c':
 		if (!rest.empty()) {
 			int length = 0;
-			const auto codepoint = Utf8Proc::UTF8ToCodepoint(rest.data(), length, rest.size());
+			const auto codepoint = irs::utf8_utils::Utf8ToCodepoint(rest.data(), length, rest.size());
 			AppendCodepoint(result, static_cast<uint32_t>(codepoint) & 0x1F);
 			i += static_cast<idx_t>(length);
 			return;

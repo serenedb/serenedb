@@ -19,26 +19,19 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <benchmark/benchmark.h>
-#include <stringzilla/utf8_norm/serial.h>
-#include <stringzilla/utf8_wordbreaks/serial.h>
 #include <util/utf.h>
-#if defined(__x86_64__)
-#include <stringzilla/utf8_norm/icelake.h>
-#include <stringzilla/utf8_norm/skylake.h>
-#include <stringzilla/utf8_wordbreaks/haswell.h>
-#include <stringzilla/utf8_wordbreaks/icelake.h>
-#elif defined(__aarch64__)
-#include <stringzilla/utf8_wordbreaks/neon.h>
-#endif
 
 #include <algorithm>
 #include <cstdint>
 #include <initializer_list>
 #include <iresearch/analysis/text/classify/block_masks.hpp>
-#include <iresearch/analysis/text/normalize/normalize.hpp>
-#include <iresearch/analysis/text/sz/stringzilla.hpp>
+#include <iresearch/analysis/text/segment/sentences.hpp>
 #include <iresearch/analysis/text/words/split_by_non_alpha.hpp>
 #include <iresearch/analysis/text/words/unicode.hpp>
+#include <iresearch/icu/text/text_casing.hpp>
+#include <iresearch/icu/text/text_normalizer.hpp>
+#include <iresearch/utils/cpu_features.hpp>
+#include <iresearch/utils/utf8_grapheme.hpp>
 #include <random>
 #include <span>
 #include <string>
@@ -52,7 +45,7 @@ using namespace irs::analysis;
 
 constexpr size_t kCorpusBytes = 1u << 20;
 constexpr size_t kDocumentBytes = 2048;
-constexpr sz_normal_form_t kForm = sz_normal_form_nfc_k;
+constexpr auto kForm = duckdb::text::NormalizationForm::NFC;
 
 using Values = std::vector<std::string>;
 
@@ -106,6 +99,10 @@ std::vector<Script> MakeScripts() {
         "\x91\xA7",
         "e\xCC\x81"}),
      {" ", " ", " ", ", ", ". ", "\n"}},
+    {"devanagari",
+     Letters({{0x900, 0x97F}}),
+     {" ", " ", " ", "\xE0\xA5\xA4 ", "\n"}},
+    {"hangul", Letters({{0xAC00, 0xD7A3}}), {" ", " ", " ", ". ", "\n"}},
   };
 }
 
@@ -179,9 +176,10 @@ Corpus MakeCorpus(const Script& script) {
     document += separator;
     if (document.size() >= kDocumentBytes) {
       total += document.size();
-      std::string normalized(normalize::Bound<kForm>(document.size()), '\0');
-      normalized.resize(sz_utf8_norm_serial(document.data(), document.size(),
-                                            kForm, normalized.data()));
+      std::string normalized(
+        duckdb::text::Normalizer::Utf8Bound(kForm, document.size()), '\0');
+      normalized.resize(duckdb::text::Normalizer::Normalize(kForm, document,
+                                                            normalized.data()));
       corpus.normalized.push_back(std::move(normalized));
       corpus.documents.push_back(std::move(document));
       document.clear();
@@ -218,47 +216,6 @@ void SetBytes(benchmark::State& state, const Values& values) {
                           static_cast<int64_t>(bytes));
 }
 
-using Segmenter = sz_size_t (*)(sz_cptr_t, sz_size_t, sz_size_t*, sz_size_t*,
-                                sz_size_t, sz_size_t*);
-using Folder = sz_size_t (*)(sz_cptr_t, sz_size_t, sz_ptr_t);
-using Normalizer = sz_size_t (*)(sz_cptr_t, sz_size_t, sz_normal_form_t,
-                                 sz_ptr_t);
-using QuickCheck = sz_cptr_t (*)(sz_cptr_t, sz_size_t, sz_normal_form_t);
-
-template<Segmenter Fn>
-size_t CountSegments(std::string_view v) {
-  constexpr size_t kBatch = 64;
-  sz_size_t starts[kBatch];
-  sz_size_t lengths[kBatch];
-  size_t count = 0;
-  size_t offset = 0;
-  while (offset < v.size()) {
-    sz_size_t consumed = 0;
-    const size_t found = Fn(v.data() + offset, v.size() - offset, starts,
-                            lengths, kBatch, &consumed);
-    for (size_t i = 0; i < found; ++i) {
-      count += starts[i] + lengths[i];
-    }
-    if (consumed == 0) {
-      break;
-    }
-    offset += consumed;
-  }
-  return count;
-}
-
-template<Segmenter Fn>
-void BmSegments(benchmark::State& state, const Values& values) {
-  size_t segments = 0;
-  for (auto _ : state) {
-    for (const auto& v : values) {
-      segments += CountSegments<Fn>(v);
-    }
-  }
-  benchmark::DoNotOptimize(segments);
-  SetBytes(state, values);
-}
-
 void BmNonSpaceRuns(benchmark::State& state, const Values& values) {
   size_t runs = 0;
   for (auto _ : state) {
@@ -288,9 +245,7 @@ void BmNonSpaceRuns512(benchmark::State& state, const Values& values) {
   benchmark::DoNotOptimize(runs);
   SetBytes(state, values);
 }
-#endif
 
-#if defined(__x86_64__)
 void BmAlnumRuns512(benchmark::State& state, const Values& values) {
   size_t runs = 0;
   auto on_run = [&](size_t begin, size_t end) { runs += begin + end; };
@@ -356,45 +311,77 @@ void BmAlnumRuns(benchmark::State& state, const Values& values) {
   SetBytes(state, values);
 }
 
-template<Folder Fn>
+template<typename Scan>
+void BmScan(benchmark::State& state, const Values& values, Scan scan) {
+  size_t segments = 0;
+  for (auto _ : state) {
+    for (const auto& v : values) {
+      scan(v.data(), v.size(),
+           [&](size_t begin, size_t end) { segments += begin + end; });
+    }
+  }
+  benchmark::DoNotOptimize(segments);
+  SetBytes(state, values);
+}
+
+void BmGraphemes(benchmark::State& state, const Values& values) {
+  BmScan(state, values, [](const char* data, size_t size, auto&& fn) {
+    irs::utf8_utils::ForEachGrapheme(data, size, fn);
+  });
+}
+
+void BmGraphemeCount(benchmark::State& state, const Values& values) {
+  size_t count = 0;
+  for (auto _ : state) {
+    for (const auto& v : values) {
+      count += irs::utf8_utils::CountGraphemes(v.data(), v.size());
+    }
+  }
+  benchmark::DoNotOptimize(count);
+  SetBytes(state, values);
+}
+
+void BmSentences(benchmark::State& state, const Values& values) {
+  BmScan(state, values, [](const char* data, size_t size, auto&& fn) {
+    segment::ForEachSentence(data, size, fn);
+  });
+}
+
+void BmNewlines(benchmark::State& state, const Values& values) {
+  BmScan(state, values, [](const char* data, size_t size, auto&& fn) {
+    segment::ForEachNewline(data, size, fn);
+  });
+}
+
 void BmFold(benchmark::State& state, const Values& values) {
-  std::string out(MaxSize(values) * sz::kFoldGrowth + 64, '\0');
+  std::string out(duckdb::text::CaseMap::FoldBound(MaxSize(values)), '\0');
+  bool expanded = false;
   for (auto _ : state) {
     for (const auto& v : values) {
-      benchmark::DoNotOptimize(Fn(v.data(), v.size(), out.data()));
+      benchmark::DoNotOptimize(
+        duckdb::text::CaseMap::Fold(v, out.data(), expanded));
     }
   }
   SetBytes(state, values);
 }
 
-template<Normalizer Fn>
 void BmNorm(benchmark::State& state, const Values& values) {
-  std::string out(normalize::Bound<kForm>(MaxSize(values)), '\0');
+  std::string out(duckdb::text::Normalizer::Utf8Bound(kForm, MaxSize(values)),
+                  '\0');
   for (auto _ : state) {
     for (const auto& v : values) {
-      benchmark::DoNotOptimize(Fn(v.data(), v.size(), kForm, out.data()));
+      benchmark::DoNotOptimize(
+        duckdb::text::Normalizer::Normalize(kForm, v, out.data()));
     }
   }
   SetBytes(state, values);
 }
 
-template<QuickCheck Fn>
 void BmQuickCheck(benchmark::State& state, const Values& values) {
   size_t hits = 0;
   for (auto _ : state) {
     for (const auto& v : values) {
-      hits += Fn(v.data(), v.size(), kForm) != nullptr;
-    }
-  }
-  benchmark::DoNotOptimize(hits);
-  SetBytes(state, values);
-}
-
-void BmQuickCheckOurs(benchmark::State& state, const Values& values) {
-  size_t hits = 0;
-  for (auto _ : state) {
-    for (const auto& v : values) {
-      hits += normalize::Denormalized<kForm>(v.data(), v.size());
+      hits += !duckdb::text::Normalizer::IsNormalized(kForm, v);
     }
   }
   benchmark::DoNotOptimize(hits);
@@ -403,17 +390,13 @@ void BmQuickCheckOurs(benchmark::State& state, const Values& values) {
 
 enum class Isa : uint8_t {
   Any,
-  Skylake,
-  Icelake,
+  Avx512,
 };
 
 bool Supported(Isa isa) noexcept {
 #if defined(__x86_64__)
-  if (isa == Isa::Icelake) {
-    return sz::UseIcelake();
-  }
-  if (isa == Isa::Skylake) {
-    return sz::UseSkylake();
+  if (isa == Isa::Avx512) {
+    return irs::HasAvx512();
   }
 #endif
   return isa == Isa::Any;
@@ -421,114 +404,40 @@ bool Supported(Isa isa) noexcept {
 
 using Bench = void (*)(benchmark::State&, const Values&);
 
-struct Candidate {
-  std::string_view kernel;
-  std::string_view backend;
+struct Kernel {
+  std::string_view name;
+  std::string_view variant;
   Bench bench;
   Isa isa;
   bool segmenter;
 };
 
-std::vector<Candidate> Candidates() {
+std::vector<Kernel> Kernels() {
   return {
+    {"graphemes", "ours", BmGraphemes, Isa::Any, true},
+    {"grapheme_count", "ours", BmGraphemeCount, Isa::Any, true},
+    {"sentences", "ours", BmSentences, Isa::Any, true},
+    {"newlines", "ours", BmNewlines, Isa::Any, true},
+    {"whitespace", "ours", BmNonSpaceRuns, Isa::Any, true},
+    {"alnum", "ours", BmAlnumRuns, Isa::Any, true},
+    {"words", "ours", BmWords, Isa::Any, true},
+    {"words", "ours_ascii", BmWordsAscii, Isa::Any, true},
 #if defined(__x86_64__)
-    {"graphemes", "serial", BmSegments<sz_utf8_graphemes_serial>, Isa::Any,
-     true},
-    {"graphemes", "haswell", BmSegments<sz_utf8_graphemes_haswell>, Isa::Any,
-     true},
-    {"graphemes", "icelake", BmSegments<sz_utf8_graphemes_icelake>,
-     Isa::Icelake, true},
-    {"sentences", "serial", BmSegments<sz_utf8_sentences_serial>, Isa::Any,
-     true},
-    {"sentences", "haswell", BmSegments<sz_utf8_sentences_haswell>, Isa::Any,
-     true},
-    {"sentences", "icelake", BmSegments<sz_utf8_sentences_icelake>,
-     Isa::Icelake, true},
-    {"newlines", "serial", BmSegments<sz_utf8_newlines_serial>, Isa::Any, true},
-    {"newlines", "haswell", BmSegments<sz_utf8_newlines_haswell>, Isa::Any,
-     true},
-    {"newlines", "icelake", BmSegments<sz_utf8_newlines_icelake>, Isa::Icelake,
-     true},
-    {"whitespace", "serial", BmSegments<sz_utf8_whitespaces_serial>, Isa::Any,
-     true},
-    {"whitespace", "haswell", BmSegments<sz_utf8_whitespaces_haswell>, Isa::Any,
-     true},
-    {"whitespace", "icelake", BmSegments<sz_utf8_whitespaces_icelake>,
-     Isa::Icelake, true},
-    {"whitespace", "ours", BmNonSpaceRuns, Isa::Any, true},
-    {"whitespace", "ours512", BmNonSpaceRuns512, Isa::Icelake, true},
-    {"alnum", "serial", BmSegments<sz_utf8_delimiters_serial>, Isa::Any, true},
-    {"alnum", "haswell", BmSegments<sz_utf8_delimiters_haswell>, Isa::Any,
-     true},
-    {"alnum", "icelake", BmSegments<sz_utf8_delimiters_icelake>, Isa::Icelake,
-     true},
-    {"alnum", "ours", BmAlnumRuns, Isa::Any, true},
-    {"alnum", "ours512", BmAlnumRuns512, Isa::Icelake, true},
-    {"words", "serial", BmSegments<sz_utf8_wordbreaks_serial>, Isa::Any, true},
-    {"words", "haswell", BmSegments<sz_utf8_wordbreaks_haswell>, Isa::Any,
-     true},
-    {"words", "icelake", BmSegments<sz_utf8_wordbreaks_icelake>, Isa::Icelake,
-     true},
-    {"words", "ours", BmWords, Isa::Any, true},
-    {"words", "ours_ascii", BmWordsAscii, Isa::Any, true},
-    {"fold", "serial", BmFold<sz_utf8_uncased_fold_serial>, Isa::Any, false},
-    {"fold", "haswell", BmFold<sz_utf8_uncased_fold_haswell>, Isa::Any, false},
-    {"fold", "icelake", BmFold<sz_utf8_uncased_fold_icelake>, Isa::Icelake,
-     false},
-    {"norm", "serial", BmNorm<sz_utf8_norm_serial>, Isa::Any, false},
-    {"norm", "haswell", BmNorm<sz_utf8_norm_haswell>, Isa::Any, false},
-    {"norm", "skylake", BmNorm<sz_utf8_norm_skylake>, Isa::Skylake, false},
-    {"norm", "icelake", BmNorm<sz_utf8_norm_icelake>, Isa::Icelake, false},
-    {"quick_check", "serial", BmQuickCheck<sz_utf8_find_denormalized_serial>,
-     Isa::Any, false},
-    {"quick_check", "haswell", BmQuickCheck<sz_utf8_find_denormalized_haswell>,
-     Isa::Any, false},
-    {"quick_check", "skylake", BmQuickCheck<sz_utf8_find_denormalized_skylake>,
-     Isa::Skylake, false},
-    {"quick_check", "icelake", BmQuickCheck<sz_utf8_find_denormalized_icelake>,
-     Isa::Icelake, false},
-    {"quick_check", "ours", BmQuickCheckOurs, Isa::Any, false},
-#elif defined(__aarch64__)
-    {"graphemes", "serial", BmSegments<sz_utf8_graphemes_serial>, Isa::Any,
-     true},
-    {"graphemes", "neon", BmSegments<sz_utf8_graphemes_neon>, Isa::Any, true},
-    {"sentences", "serial", BmSegments<sz_utf8_sentences_serial>, Isa::Any,
-     true},
-    {"sentences", "neon", BmSegments<sz_utf8_sentences_neon>, Isa::Any, true},
-    {"newlines", "serial", BmSegments<sz_utf8_newlines_serial>, Isa::Any, true},
-    {"newlines", "neon", BmSegments<sz_utf8_newlines_neon>, Isa::Any, true},
-    {"whitespace", "serial", BmSegments<sz_utf8_whitespaces_serial>, Isa::Any,
-     true},
-    {"whitespace", "neon", BmSegments<sz_utf8_whitespaces_neon>, Isa::Any,
-     true},
-    {"whitespace", "ours", BmNonSpaceRuns, Isa::Any, true},
-    {"alnum", "serial", BmSegments<sz_utf8_delimiters_serial>, Isa::Any, true},
-    {"alnum", "neon", BmSegments<sz_utf8_delimiters_neon>, Isa::Any, true},
-    {"alnum", "ours", BmAlnumRuns, Isa::Any, true},
-    {"words", "serial", BmSegments<sz_utf8_wordbreaks_serial>, Isa::Any, true},
-    {"words", "neon", BmSegments<sz_utf8_wordbreaks_neon>, Isa::Any, true},
-    {"words", "ours", BmWords, Isa::Any, true},
-    {"words", "ours_ascii", BmWordsAscii, Isa::Any, true},
-    {"fold", "serial", BmFold<sz_utf8_uncased_fold_serial>, Isa::Any, false},
-    {"fold", "neon", BmFold<sz_utf8_uncased_fold_neon>, Isa::Any, false},
-    {"norm", "serial", BmNorm<sz_utf8_norm_serial>, Isa::Any, false},
-    {"norm", "neon", BmNorm<sz_utf8_norm_neon>, Isa::Any, false},
-    {"quick_check", "serial", BmQuickCheck<sz_utf8_find_denormalized_serial>,
-     Isa::Any, false},
-    {"quick_check", "neon", BmQuickCheck<sz_utf8_find_denormalized_neon>,
-     Isa::Any, false},
-    {"quick_check", "ours", BmQuickCheckOurs, Isa::Any, false},
+    {"whitespace", "ours512", BmNonSpaceRuns512, Isa::Avx512, true},
+    {"alnum", "ours512", BmAlnumRuns512, Isa::Avx512, true},
 #endif
+    {"fold", "ours", BmFold, Isa::Any, false},
+    {"norm", "ours", BmNorm, Isa::Any, false},
+    {"quick_check", "ours", BmQuickCheck, Isa::Any, false},
   };
 }
 
-void BmCandidate(benchmark::State& state, Candidate candidate,
-                 const Values* values) {
-  if (!Supported(candidate.isa)) {
-    state.SkipWithError("CPU lacks the instruction set of this backend");
+void BmKernel(benchmark::State& state, Kernel kernel, const Values* values) {
+  if (!Supported(kernel.isa)) {
+    state.SkipWithError("CPU lacks the instruction set of this variant");
     return;
   }
-  candidate.bench(state, *values);
+  kernel.bench(state, *values);
 }
 
 void Register() {
@@ -536,16 +445,15 @@ void Register() {
   constexpr Shape kKernelShapes[] = {Shape::Tokens, Shape::Documents,
                                      Shape::Normalized};
   for (const auto& corpus : Corpora()) {
-    for (const auto& candidate : Candidates()) {
+    for (const auto& kernel : Kernels()) {
       const std::span<const Shape> shapes =
-        candidate.segmenter ? std::span<const Shape>{kSegmenterShapes}
-                            : std::span<const Shape>{kKernelShapes};
+        kernel.segmenter ? std::span<const Shape>{kSegmenterShapes}
+                         : std::span<const Shape>{kKernelShapes};
       for (const auto shape : shapes) {
         benchmark::RegisterBenchmark(
-          std::string{candidate.kernel} + "/" + std::string{candidate.backend} +
-            "/" + std::string{corpus.name} + "_" +
-            std::string{ShapeName(shape)},
-          BmCandidate, candidate, &corpus.Get(shape));
+          std::string{kernel.name} + "/" + std::string{kernel.variant} + "/" +
+            std::string{corpus.name} + "_" + std::string{ShapeName(shape)},
+          BmKernel, kernel, &corpus.Get(shape));
       }
     }
   }

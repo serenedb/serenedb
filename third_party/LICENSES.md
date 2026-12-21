@@ -15,7 +15,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [OpenSSL](https://www.openssl.org): `third_party/openssl/LICENSE.txt`
 * [S2 Geometry](https://s2geometry.io): `third_party/s2geometry/LICENSE`, `third_party/s2geometry/NOTICE`
 * [SereneDB](https://github.com/serenedb/serenedb): `LICENSE`, `NOTICE.md`
-* [StringZilla](https://github.com/ashvardanian/StringZilla): `third_party/stringzilla/LICENSE`
 * [t-digest](https://github.com/duckdb/duckdb/tree/main/third_party/tdigest): `third_party/tdigest/LICENSE`
 
 ### Apache-2.0 OR BSL-1.0 OR MIT
@@ -90,7 +89,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [fmt](https://fmt.dev): `third_party/fmt/LICENSE`
 * [FSST](https://github.com/cwida/fsst): `third_party/fsst/LICENSE`
 * [GeographicLib](https://geographiclib.sourceforge.io): `third_party/geographiclib-c/LICENSE.txt`
-* [Jaro-Winkler](https://github.com/maxbachmann/jarowinkler-cpp): `third_party/jaro_winkler/LICENSE`
 * [libxml2](https://gitlab.gnome.org/GNOME/libxml2): `third_party/libxml2/Copyright`
 * [llhttp](https://github.com/nodejs/llhttp): `third_party/llhttp/LICENSE`
 * [magic_enum](https://github.com/Neargye/magic_enum): `third_party/magic_enum/LICENSE`
@@ -98,10 +96,6 @@ SereneDB and the libraries below are built into serened. `SELECT * FROM sdb_lice
 * [shapelib](https://github.com/OSGeo/shapelib): `third_party/shapelib/LICENSE-MIT`
 * [vergesort](https://github.com/Morwenn/vergesort): `third_party/vergesort/LICENSE`
 * [YACLib](https://github.com/YACLib/YACLib): `third_party/yaclib/LICENSE`
-
-### MIT AND Unicode-DFS-2015
-
-* [utf8proc](https://github.com/JuliaStrings/utf8proc): `third_party/utf8proc/LICENSE`
 
 ### PostgreSQL
 

@@ -73,12 +73,13 @@
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception_macro.hpp>
 #include <iresearch/utils/static_strings.hpp>
+#include <iresearch/utils/utf8_character_utils.hpp>
+#include <iresearch/utils/utf8_utils.hpp>
 #include <iterator>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
-#include <utf8proc.hpp>
 #include <utility>
 #include <vector>
 
@@ -1149,24 +1150,16 @@ void ReferenceVersion(duckdb::Vector& result, duckdb::idx_t count,
 
 void UnicodeVersionFunction(duckdb::DataChunk& args, duckdb::ExpressionState&,
                             duckdb::Vector& result) {
-  ReferenceVersion(result, args.size(), duckdb::utf8proc_unicode_version());
-}
-
-void IcuUnicodeVersionFunction(duckdb::DataChunk& args,
-                               duckdb::ExpressionState&,
-                               duckdb::Vector& result) {
   ReferenceVersion(result, args.size(), duckdb::text::text_unicode_version);
 }
 
 bool UnicodeAssigned(std::string_view text) {
-  const auto* bytes = reinterpret_cast<const utf8proc_uint8_t*>(text.data());
-  const auto size = static_cast<utf8proc_ssize_t>(text.size());
-  for (utf8proc_ssize_t pos = 0; pos < size;) {
-    utf8proc_int32_t codepoint = 0;
-    const auto length =
-      duckdb::utf8proc_iterate(bytes + pos, size - pos, &codepoint);
-    if (length <= 0 ||
-        duckdb::utf8proc_category(codepoint) == duckdb::UTF8PROC_CATEGORY_CN) {
+  for (size_t pos = 0; pos < text.size();) {
+    uint32_t codepoint = 0;
+    const auto length = irs::utf8_utils::DecodeWellFormed(
+      text.data() + pos, text.size() - pos, codepoint);
+    if (length == 0 || irs::utf8_utils::CharGeneralCategory(codepoint) ==
+                         irs::utf8_utils::GeneralCategory('C', 'n')) {
       return false;
     }
     pos += length;
@@ -1966,7 +1959,7 @@ void RegisterMiscFunctions(duckdb::BuiltinFunctions& loader) {
   RegisterScalar(loader, pg_catalog, "unicode_version", CONSISTENT, nullptr,
                  {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});
   RegisterScalar(loader, pg_catalog, "icu_unicode_version", CONSISTENT, nullptr,
-                 {duckdb::ScalarFunction{{}, text, IcuUnicodeVersionFunction}});
+                 {duckdb::ScalarFunction{{}, text, UnicodeVersionFunction}});
   RegisterScalar(
     loader, pg_catalog, "unicode_assigned", CONSISTENT, nullptr,
     {duckdb::ScalarFunction{{text}, boolean, UnicodeAssignedFunction}});

@@ -64,7 +64,7 @@
 
 #include <span>
 
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/common/time_point.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/file_system.hpp"
@@ -505,7 +505,7 @@ idx_t ShellState::RenderLength(const char *str, idx_t str_len) {
 #else
 	idx_t n = 0;
 	for (idx_t i = 0; i < str_len; i++) {
-		if (!duckdb::Utf8Proc::IsContinuation(str[i])) {
+		if (!irs::utf8_utils::IsContinuation(str[i])) {
 			n++;
 		}
 	}

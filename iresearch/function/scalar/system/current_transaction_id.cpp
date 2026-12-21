@@ -5,7 +5,6 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/common/types/value.hpp"
 
-#include "utf8proc.hpp"
 #include "iresearch/main/client_context.hpp"
 
 namespace duckdb {

@@ -21,9 +21,9 @@
 #pragma once
 
 #include <cstdint>
-#include <utf8proc_wrapper.hpp>
 
 #include "iresearch/analysis/text/classify/block_masks.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace irs::analysis::words {
 namespace detail {
@@ -118,7 +118,7 @@ IRS_FORCE_INLINE inline bool IsWideLetterLead(byte_type lead) noexcept {
 
 IRS_FORCE_INLINE inline bool IsWideLetter(byte_type lead,
                                           byte_type next) noexcept {
-  return IsWideLetterLead(lead) && duckdb::Utf8Proc::IsContinuation(next) &&
+  return IsWideLetterLead(lead) && irs::utf8_utils::IsContinuation(next) &&
          !(lead == 0xC3 && (next == 0x97 || next == 0xB7));
 }
 

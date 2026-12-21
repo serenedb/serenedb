@@ -4,7 +4,7 @@
 
 #include "linenoise.hpp"
 #include "terminal.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include "iresearch/shell/shell_state.hpp"
 #include <sys/stat.h>
 
@@ -78,7 +78,7 @@ int History::Add(const char *line, idx_t len) {
 		return 0;
 	}
 
-	if (!Utf8Proc::IsValid(line, len)) {
+	if (!irs::utf8_utils::IsValid(line, len)) {
 		// don't add invalid UTF8 to history
 		return 0;
 	}
@@ -293,7 +293,7 @@ public:
 					// \r\n - skip the next byte as well
 					SkipNewline();
 				}
-				if (line_size == 0 || !Utf8Proc::IsValid(line_buffer, line_size)) {
+				if (line_size == 0 || !irs::utf8_utils::IsValid(line_buffer, line_size)) {
 					// line is empty OR not valid UTF8
 					// move on to next line and don't add to history
 					line_size = 0;

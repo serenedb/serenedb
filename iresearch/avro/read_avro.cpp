@@ -11,7 +11,7 @@
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
 #include "iresearch/parser/tableref/table_function_ref.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -88,7 +88,7 @@ std::unique_ptr<FunctionData> ReadSingleAvroFileBind(ClientContext &context, Tab
 	}
 	if (input.file_info) {
 		for (auto &entry : source->header.metadata) {
-			input.file_info->metadata.insert(entry.key, Utf8Proc::IsValid(entry.value.c_str(), entry.value.size())
+			input.file_info->metadata.insert(entry.key, irs::utf8_utils::IsValid(entry.value.c_str(), entry.value.size())
 			                                                ? Value(entry.value)
 			                                                : Value::BLOB_RAW(entry.value));
 		}

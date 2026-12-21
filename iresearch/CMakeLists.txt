@@ -37,13 +37,11 @@ target_include_directories(
     INTERFACE
         ${CMAKE_SOURCE_DIR}/third_party/concurrentqueue
         ${CMAKE_SOURCE_DIR}/third_party/fsst
-        ${CMAKE_SOURCE_DIR}/third_party/jaro_winkler
         ${CMAKE_SOURCE_DIR}/third_party/magic_enum
         ${CMAKE_SOURCE_DIR}/third_party/pcg
         ${CMAKE_SOURCE_DIR}/third_party/pdqsort
         ${CMAKE_SOURCE_DIR}/third_party/ska_sort
         ${CMAKE_SOURCE_DIR}/third_party/tdigest
-        ${CMAKE_SOURCE_DIR}/third_party/utf8proc/include
         ${CMAKE_SOURCE_DIR}/third_party/vergesort
 )
 target_compile_definitions(duckdb_deps INTERFACE MAGIC_ENUM_RANGE_MAX=255)
@@ -94,23 +92,6 @@ target_include_directories(
         ${CMAKE_BINARY_DIR}
         ${CMAKE_SOURCE_DIR}/third_party/postgres-cmake
 )
-target_include_directories(
-    iresearch
-    SYSTEM
-    PUBLIC ${CMAKE_SOURCE_DIR}/third_party/stringzilla/include
-)
-
-if(ARCH_AMD64)
-    target_compile_definitions(
-        iresearch
-        PUBLIC SZ_USE_HASWELL=1 SZ_USE_SKYLAKE=1 SZ_USE_ICELAKE=1
-    )
-elseif(ARCH_AARCH64)
-    target_compile_definitions(
-        iresearch
-        PUBLIC SZ_USE_NEON=1 SZ_USE_SVE=1 SZ_USE_SVE2=1
-    )
-endif()
 
 target_link_libraries(
     iresearch
@@ -165,7 +146,6 @@ add_library(
     STATIC
     ${ALL_OBJECT_FILES}
     $<TARGET_OBJECTS:duckdb_fsst>
-    $<TARGET_OBJECTS:duckdb_utf8proc>
 )
 target_link_libraries(duckdb_static PUBLIC duckdb_deps)
 unset(ALL_OBJECT_FILES)

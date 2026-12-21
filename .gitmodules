@@ -113,10 +113,6 @@
 	path = third_party/cmark-gfm
 	url = https://github.com/serenedb/cmark-gfm.git
 	shallow = true
-[submodule "third_party/stringzilla"]
-	path = third_party/stringzilla
-	url = https://github.com/serenedb/StringZilla.git
-	shallow = true
 [submodule "third_party/libstemmer_c"]
 	path = third_party/libstemmer_c
 	url = https://github.com/serenedb/libstemmer_c.git

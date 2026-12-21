@@ -14,7 +14,7 @@ static idx_t CharPosToByte(const char *data, idx_t input_size, int64_t char_pos)
 	}
 	int64_t current = 1;
 	for (idx_t i = 0; i < input_size; i++) {
-		if (!Utf8Proc::IsContinuation(data[i])) {
+		if (!irs::utf8_utils::IsContinuation(data[i])) {
 			if (current == char_pos) {
 				return i;
 			}
@@ -27,7 +27,7 @@ static idx_t CharPosToByte(const char *data, idx_t input_size, int64_t char_pos)
 static int64_t CharLength(const char *data, idx_t size) {
 	int64_t length = 0;
 	for (idx_t i = 0; i < size; i++) {
-		length += !Utf8Proc::IsContinuation(data[i]);
+		length += !irs::utf8_utils::IsContinuation(data[i]);
 	}
 	return length;
 }

@@ -9,7 +9,7 @@
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/json_document.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
@@ -794,7 +794,7 @@ public:
 		char_count = 0;
 		cut = str_len;
 		for (idx_t i = 0; i < str_len; i++) {
-			if (duckdb::Utf8Proc::IsContinuation(value[i])) {
+			if (irs::utf8_utils::IsContinuation(value[i])) {
 				continue; // UTF-8 continuation byte
 			}
 			if (char_count == max_cell_width) {

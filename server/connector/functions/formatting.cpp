@@ -58,10 +58,10 @@
 #include <string_view>
 #include <system_error>
 #include <type_traits>
-#include <utf8proc_wrapper.hpp>
 #include <vector>
 
 #include "connector/common.h"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace sdb::connector {
 namespace {
@@ -3651,7 +3651,7 @@ std::string UnitName(std::string_view text) {
   auto name = absl::AsciiStrToLower(text);
   if (name.size() > kUnitNameMaxBytes) {
     auto size = kUnitNameMaxBytes;
-    while (size > 0 && duckdb::Utf8Proc::IsContinuation(name[size])) {
+    while (size > 0 && irs::utf8_utils::IsContinuation(name[size])) {
       --size;
     }
     name.resize(size);

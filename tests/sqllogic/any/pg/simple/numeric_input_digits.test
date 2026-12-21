@@ -1,0 +1,74 @@
+statement error
+SELECT '- '::numeric;
+----
+db error: ERROR: invalid input syntax for type numeric: "- "
+
+
+statement error
+SELECT '+ '::numeric;
+----
+db error: ERROR: invalid input syntax for type numeric: "+ "
+
+
+statement error
+SELECT '1e '::numeric;
+----
+db error: ERROR: invalid input syntax for type numeric: "1e "
+
+
+statement error
+SELECT '1e+ '::numeric;
+----
+db error: ERROR: invalid input syntax for type numeric: "1e+ "
+
+
+statement error
+SELECT '1e- '::numeric;
+----
+db error: ERROR: invalid input syntax for type numeric: "1e- "
+
+
+statement error
+SELECT '2e3.'::numeric;
+----
+db error: ERROR: invalid input syntax for type numeric: "2e3."
+
+
+statement error
+SELECT '2e3. '::numeric;
+----
+db error: ERROR: invalid input syntax for type numeric: "2e3. "
+
+
+statement error
+SELECT '- '::numeric(10, 2);
+----
+db error: ERROR: invalid input syntax for type numeric: "- "
+
+
+statement ok
+CREATE TABLE nid_t (id INT, s TEXT);
+
+
+statement ok
+INSERT INTO nid_t VALUES (1, ' 1 '), (2, '-1 '), (3, '+1.5  '), (4, '.5 '), (5, '5. '), (6, '-.5e1 '), (7, '1e2 '), (8, '1e+2'), (9, '12.5e-1 '), (10, '0 '), (11, NULL);
+
+
+query
+SELECT id, s::numeric(10, 2) AS n FROM nid_t ORDER BY id;
+----
+id	n
+1	1.00
+2	-1.00
+3	1.50
+4	0.50
+5	5.00
+6	-5.00
+7	100.00
+8	100.00
+9	1.25
+10	0.00
+11	NULL
+
+statement ok
+DROP TABLE nid_t;

@@ -62,6 +62,8 @@ class IoThreadPool final {
     return _stopping.load(std::memory_order_acquire);
   }
 
+  void WaitForRunningHandlers();
+
   void Stop() noexcept;
 
  private:
@@ -71,12 +73,14 @@ class IoThreadPool final {
     std::jthread thread;
   };
 
+  using Delays =
+    containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>>;
+
   std::vector<std::unique_ptr<Worker>> _workers;
   std::atomic<std::uint32_t> _next{0};
   std::atomic_bool _stopping = false;
   absl::Mutex _mutex;
-  containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> _delays
-    ABSL_GUARDED_BY(_mutex);
+  Delays _delays ABSL_GUARDED_BY(_mutex);
   std::uint32_t _next_delay ABSL_GUARDED_BY(_mutex) = 0;
 };
 

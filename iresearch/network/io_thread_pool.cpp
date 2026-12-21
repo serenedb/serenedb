@@ -18,9 +18,11 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/synchronization/notification.h>
 #include <pthread.h>
 
 #include <iresearch/network/io_thread_pool.hpp>
+#include <iresearch/utils/assert.hpp>
 #include <yaclib/async/contract.hpp>
 
 namespace irs::network {
@@ -98,14 +100,27 @@ yaclib::Future<> IoThreadPool::Delay(
 }
 
 void IoThreadPool::RequestStop() noexcept {
-  containers::FlatHashSet<std::shared_ptr<asio_ns::steady_timer>> delays;
+  std::vector<std::shared_ptr<asio_ns::steady_timer>> delays;
   {
     absl::MutexLock lock{&_mutex};
     _stopping.store(true, std::memory_order_release);
-    delays.swap(_delays);
+    delays.assign(_delays.begin(), _delays.end());
   }
   for (const auto& timer : delays) {
     asio_ns::post(timer->get_executor(), [timer] { timer->cancel(); });
+  }
+}
+
+void IoThreadPool::WaitForRunningHandlers() {
+  SDB_ASSERT(IsStopping());
+  {
+    absl::MutexLock lock{&_mutex};
+    _mutex.Await(absl::Condition{&_delays, &Delays::empty});
+  }
+  for (auto& worker : _workers) {
+    absl::Notification reached;
+    asio_ns::post(worker->Context(), [&] { reached.Notify(); });
+    reached.WaitForNotification();
   }
 }
 

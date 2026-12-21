@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <absl/synchronization/notification.h>
+#include <absl/time/clock.h>
 #include <gtest/gtest.h>
 
 #include <atomic>
@@ -87,6 +89,43 @@ TEST(IoThreadPoolTest, DelaysRacingRequestStopAllComplete) {
   for (auto& loop : loops) {
     loop.join();
   }
+}
+
+TEST(IoThreadPoolTest, WaitsForTheHandlerEachThreadRuns) {
+  IoThreadPool pool{2};
+  pool.Start();
+  std::atomic_uint32_t finished = 0;
+  for (uint32_t i = 0; i < pool.Size(); ++i) {
+    absl::Notification entered;
+    asio_ns::post(pool.Next().Context(), [&] {
+      entered.Notify();
+      absl::SleepFor(absl::Milliseconds(100));
+      finished.fetch_add(1, std::memory_order_relaxed);
+    });
+    entered.WaitForNotification();
+  }
+  pool.RequestStop();
+  pool.WaitForRunningHandlers();
+  EXPECT_EQ(finished.load(std::memory_order_relaxed), pool.Size());
+}
+
+TEST(IoThreadPoolTest, WaitsForTheDelaysAStopCancels) {
+  IoThreadPool pool{1};
+  pool.Start();
+  std::atomic_bool finished = false;
+  pool.Delay(std::chrono::hours{1}).DetachInline([&] {
+    absl::SleepFor(absl::Milliseconds(100));
+    finished.store(true, std::memory_order_relaxed);
+  });
+  absl::Notification entered;
+  asio_ns::post(pool.Next().Context(), [&] {
+    entered.Notify();
+    absl::SleepFor(absl::Milliseconds(100));
+  });
+  entered.WaitForNotification();
+  pool.RequestStop();
+  pool.WaitForRunningHandlers();
+  EXPECT_TRUE(finished.load(std::memory_order_relaxed));
 }
 
 TEST(IoThreadPoolTest, ADelayOfNothingIsReadyAtOnce) {

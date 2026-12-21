@@ -251,6 +251,115 @@ IRESEARCH_SCAN (est=2) Index: jc_idx; Lookup: search; Projections: id
   Index Filter:
     Term {Field: (doc -> 'v')(bool); Value: true}
 
+# A TRY_CAST is NULL where it fails, so a negation and IS NULL are checked on the
+# rows; a comparison still matches the number leaves in the index.
+statement ok
+CREATE TABLE jct (id INTEGER PRIMARY KEY, doc JSON);
+
+statement ok
+CREATE INDEX jct_idx ON jct USING inverted (id, (doc->'v') jc_kw);
+
+statement ok
+INSERT INTO jct VALUES
+  (1, '{"v": "abc"}'), (2, '{"v": 5}'), (3, '{"v": 7}'), (4, '{"w": 1}'),
+  (5, NULL), (6, '{"v": null}'), (7, '{"v": "5"}'), (8, '{"v": true}');
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) <> 5 ORDER BY id;
+----
+id
+3
+8
+
+query
+SELECT id FROM jct_idx WHERE NOT (TRY_CAST(doc->'v' AS DOUBLE) = 5) ORDER BY id;
+----
+id
+3
+8
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) NOT IN (5, 6) ORDER BY id;
+----
+id
+3
+8
+
+query
+SELECT id FROM jct_idx WHERE NOT (TRY_CAST(doc->'v' AS DOUBLE) = 5 OR id IN (3, 4)) ORDER BY id;
+----
+id
+8
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) IS NULL ORDER BY id;
+----
+id
+1
+4
+5
+6
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) IS NOT NULL ORDER BY id;
+----
+id
+2
+3
+7
+8
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) = 5 ORDER BY id;
+----
+id
+2
+
+query
+SELECT id FROM jct_idx WHERE (doc->'v') @@ 'abc' OR TRY_CAST(doc->'v' AS DOUBLE) = 5 ORDER BY id;
+----
+id
+1
+2
+
+query
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) @@ ts_ge(6) ORDER BY id;
+----
+id
+3
+
+statement error
+SELECT id FROM jct_idx WHERE NOT (TRY_CAST(doc->'v' AS DOUBLE) @@ ts_ge(6));
+----
+db error: ERROR: negations are not supported in @@ conditions on a TRY_CAST, which is NULL where it fails
+HINT: Cast the value instead, as in (doc -> 'key')::DOUBLE: a value of another kind then matches the negation.
+
+
+query
+SELECT id FROM jct_idx WHERE NOT ((doc->'v')::DOUBLE @@ ts_ge(6)) ORDER BY id;
+----
+id
+1
+2
+7
+8
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) <> 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jct_idx; Lookup: search; Projections: id; Column Filter: (TRY_CAST(json_extract(doc, 'v') AS DOUBLE) != 5)
+
+query
+EXPLAIN (FORMAT compact)
+SELECT id FROM jct_idx WHERE TRY_CAST(doc->'v' AS DOUBLE) = 5;
+----
+QUERY PLAN
+IRESEARCH_SCAN (est=1) Index: jct_idx; Lookup: search; Projections: id
+  Index Filter:
+    Term {Field: (doc -> 'v')(numeric); Value: 5}
+
 # An index that also holds the cast expression answers that cast from it.
 
 statement ok

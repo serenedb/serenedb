@@ -53,6 +53,7 @@ using FieldSetGetter =
 struct SearchColumnInfo {
   irs::field_id field_id = irs::field_limits::invalid();
   irs::bstring path;
+  bool try_cast = false;
   // Set iff NULL rows can exist here: producers clear it when a table
   // constraint proves the column NOT NULL (or the surface has no NULLs, e.g.
   // term columns). Negation claims exclude the NULL rows so SQL three-valued
@@ -255,11 +256,15 @@ inline void EnsureIncludeSides(irs::Filter& filter) {
 }
 
 [[noreturn]] void ThrowNegatedJsonPath();
+[[noreturn]] void ThrowNegatedTryCast();
 
 inline BoolTarget NegateScoped(BoolTarget parent,
                                const SearchColumnInfo& info) {
   if (!info.path.empty()) {
     ThrowNegatedJsonPath();
+  }
+  if (info.try_cast) {
+    ThrowNegatedTryCast();
   }
   const auto target = Negate(parent);
   if (info.nullable) {

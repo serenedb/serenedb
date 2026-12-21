@@ -477,6 +477,15 @@ void ThrowNegatedJsonPath() {
              "USING inverted ((doc -> 'key') dict)."));
 }
 
+void ThrowNegatedTryCast() {
+  THROW_SQL_ERROR(
+    ERR_CODE(ERRCODE_FEATURE_NOT_SUPPORTED),
+    ERR_MSG("negations are not supported in @@ conditions on a TRY_CAST, "
+            "which is NULL where it fails"),
+    ERR_HINT("Cast the value instead, as in (doc -> 'key')::DOUBLE: a value of "
+             "another kind then matches the negation."));
+}
+
 void AddNegated(BoolTarget parent, const SearchColumnInfo& info,
                 irs::Filter::ptr target) {
   NegateScoped(parent, info).Add(std::move(target));
@@ -611,15 +620,24 @@ const SearchColumnInfo* FindKeyColumnInfo(const FilterContext& ctx,
 
 namespace {
 
-bool ReachesNullableKey(const FilterContext& ctx,
-                        const duckdb::Expression& expr) {
+absl::Status FailuresUnknown() {
+  return absl::UnimplementedError(
+    "a TRY_CAST is NULL where it fails, which the index doesn't keep");
+}
+
+bool ReachesUnknownNulls(const FilterContext& ctx,
+                         const duckdb::Expression& expr) {
   if (const auto* info = FindKeyColumnInfo(ctx, expr)) {
     return info->nullable;
+  }
+  if (const auto* info = FindIndexedExpressionInfo(ctx, expr);
+      info && info->try_cast) {
+    return true;
   }
   bool reaches = false;
   duckdb::ExpressionIterator::EnumerateChildren(
     expr, [&](const duckdb::Expression& child) {
-      reaches = reaches || ReachesNullableKey(ctx, child);
+      reaches = reaches || ReachesUnknownNulls(ctx, child);
     });
   return reaches;
 }
@@ -865,10 +883,11 @@ absl::Status MakeGroup(BoolTarget parent, const FilterContext& ctx,
         "path");
     }
     if (absl::c_any_of(conj.GetChildren(), [&](const auto& child) {
-          return ReachesNullableKey(ctx, *child);
+          return ReachesUnknownNulls(ctx, *child);
         })) {
       return absl::UnimplementedError(
-        "a negated key lookup would admit the column's NULL rows");
+        "a negated group would admit rows where a key lookup or a TRY_CAST is "
+        "NULL");
     }
     if (absl::c_any_of(conj.GetChildren(), [](const auto& child) {
           return ContainsNullConstant(*child);
@@ -974,6 +993,9 @@ absl::Status FromIsNull(BoolTarget filter, const FilterContext& ctx,
   if (!column_info) {
     return absl::InvalidArgumentError(
       "IS NULL input is not a reference to an indexed column");
+  }
+  if (column_info->try_cast) {
+    return FailuresUnknown();
   }
   if (!column_info->nullable) {
     return absl::InvalidArgumentError(
@@ -1096,6 +1118,9 @@ absl::Status FromBinaryEq(BoolTarget filter, const FilterContext& ctx,
   }
 
   const bool negated = ctx.negated != not_equal;
+  if (negated && column_info->try_cast) {
+    return FailuresUnknown();
+  }
   if (negated && !column_info->path.empty()) {
     return absl::UnimplementedError(
       "a negated condition on a JSON path would admit the rows without the "
@@ -1314,6 +1339,9 @@ absl::Status FromIn(BoolTarget filter, const FilterContext& ctx,
   }
   if (auto s = RequireLeafValues(*column_info); !s.ok()) {
     return s;
+  }
+  if (ctx.negated && column_info->try_cast) {
+    return FailuresUnknown();
   }
 
   if constexpr (GenericVersion) {
@@ -2711,6 +2739,12 @@ UnwrappedField UnwrapFieldCast(const duckdb::Expression& expr) {
 
 namespace {
 
+bool IsTryCast(const duckdb::Expression& expr) {
+  return duckdb::BoundCastExpression::IsCast(expr) &&
+         duckdb::BoundCastExpression::IsTryCast(
+           expr.Cast<duckdb::BoundFunctionExpression>());
+}
+
 struct IntegerKind {
   uint8_t bits;
   bool is_signed;
@@ -2963,6 +2997,7 @@ bool FoldJsonPath(const FilterContext& ctx, const duckdb::Expression& expr,
   info.layout =
     irs::HasArrayStep(path) ? irs::DictLayout::JsonList : irs::DictLayout::Json;
   info.path = std::move(path);
+  info.try_cast = elements && IsTryCast(expr);
   info.logical_type = expr.GetReturnType();
   info.nullable = false;
   info.text = irs::field_limits::invalid();
@@ -3040,6 +3075,8 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
   }
 
   if (matched_unwrapped && unwrapped.override_type) {
+    info->try_cast =
+      info->try_cast || (irs::IsJson(info->layout) && IsTryCast(expr));
     auto cast_type = *unwrapped.override_type;
     if (info->layout == irs::DictLayout::JsonList) {
       cast_type = irs::analysis::ElementType(cast_type);
@@ -3074,6 +3111,7 @@ const SearchColumnInfo* FindIndexedExpressionInfo(
   }
   ExprCacheKey key{.field = info->field_id,
                    .path = info->path,
+                   .try_cast = info->try_cast,
                    .type = info->logical_type.id()};
   return &ctx.expr_cache.try_emplace(std::move(key), std::move(*info))
             .first->second;

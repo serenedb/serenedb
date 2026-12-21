@@ -21,8 +21,6 @@ public:
 	explicit JoinOrderOptimizer(ClientContext &context);
 
 public:
-	static constexpr uint32_t kMaxRecursionDepth = 128;
-
 	JoinOrderOptimizer CreateChildOptimizer();
 	//! Perform join reordering inside a plan
 	std::unique_ptr<LogicalOperator> Optimize(std::unique_ptr<LogicalOperator> plan, optional_ptr<RelationStats> stats = nullptr);
@@ -60,7 +58,6 @@ private:
 
 	//! Stats of Delim Scans of the Delim Join that is currently being optimized
 	optional_ptr<RelationStats> delim_scan_stats;
-	uint32_t depth = 1;
 
 public:
 	irs::containers::NodeHashSet<TableIndex> &recursive_cte_indexes;

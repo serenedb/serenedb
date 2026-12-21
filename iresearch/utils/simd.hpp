@@ -34,6 +34,8 @@
 #include <arm_neon.h>
 #endif
 
+#include <absl/base/dynamic_annotations.h>
+
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/cpu_features.hpp"
 #include "iresearch/utils/shared.hpp"
@@ -743,6 +745,10 @@ IRS_TARGET_AVX512 IRS_FORCE_INLINE inline void Scatter64(void* base,
                                                          U64x8 value) noexcept {
   _mm512_i64scatter_epi64(base, __builtin_bit_cast(__m512i, index),
                           __builtin_bit_cast(__m512i, value), 1);
+  for (size_t i = 0; i < 8; ++i) {
+    ABSL_ANNOTATE_MEMORY_IS_INITIALIZED(static_cast<uint8_t*>(base) + index[i],
+                                        sizeof(uint64_t));
+  }
 }
 
 IRS_TARGET_AVX512 IRS_FORCE_INLINE inline U64x8 ExpandLoad64(

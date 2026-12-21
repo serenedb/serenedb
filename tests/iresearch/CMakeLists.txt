@@ -41,6 +41,7 @@ add_library(
     analysis/classification_tokenizer_test.cpp
     analysis/collation_tokenizer_test.cpp
     analysis/delimited_tokenizer_tests.cpp
+    analysis/fast_text_model_test.cpp
     analysis/filter_tokens_tokenizer_tests.cpp
     analysis/geo_tokenizer_tests.cpp
     analysis/html_strip_tokenizer_tests.cpp

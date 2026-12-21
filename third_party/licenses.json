@@ -304,13 +304,6 @@
       "paths": ["third_party/fast_float"]
     },
     {
-      "name": "fastText",
-      "url": "https://github.com/facebookresearch/fastText",
-      "license": "MIT",
-      "files": ["third_party/fastText/LICENSE"],
-      "paths": ["third_party/fastText"]
-    },
-    {
       "name": "fmt",
       "url": "https://fmt.dev",
       "license": "MIT",

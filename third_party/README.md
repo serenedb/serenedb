@@ -28,8 +28,8 @@ fork introduces, on our version branch.
 `openssl-cmake`. Three of them carry generated per-arch config headers:
 `jemalloc-cmake`, `libxml2-cmake`, `openssl-cmake`.
 
-3 directories in-tree rather than submodules -- historical, to be fixed:
-`fastText`, `llhttp`, `magic_enum`.
+2 directories in-tree rather than submodules -- historical, to be fixed:
+`llhttp`, `magic_enum`.
 
 11 libraries in-tree as DuckDB and its extensions bundled them: `concurrentqueue`,
 `fsst`, `jaro_winkler`, `parquet`, `pcg`, `pdqsort`, `shapelib`, `ska_sort`,

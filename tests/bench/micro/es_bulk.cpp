@@ -40,6 +40,7 @@ enum class Shape {
   Generated,
   Explicit,
   Spaced,
+  Alternating,
   Mixed,
 };
 
@@ -60,7 +61,8 @@ Bulk Documents(size_t bytes, Shape shape) {
   bulk.body.reserve(bytes + 128 + simdjson::SIMDJSON_PADDING);
   while (bulk.body.size() < bytes) {
     const auto id = bulk.rows++;
-    if (shape == Shape::Generated) {
+    if (shape == Shape::Generated ||
+        (shape == Shape::Alternating && id % 2 == 0)) {
       bulk.body += "{\"index\":{}}\n";
     } else if (shape == Shape::Spaced) {
       absl::StrAppend(&bulk.body, R"({ "index" : { "_id" : "v-)", id,
@@ -246,6 +248,7 @@ void ScanSizes(benchmark::Benchmark* bench) {
 
 BENCHMARK_CAPTURE(BulkScan, generated, Shape::Generated)->Apply(ScanSizes);
 BENCHMARK_CAPTURE(BulkScan, explicit_id, Shape::Explicit)->Apply(ScanSizes);
+BENCHMARK_CAPTURE(BulkScan, alternating, Shape::Alternating)->Apply(ScanSizes);
 BENCHMARK_CAPTURE(BulkSource, generated, Shape::Generated)->Apply(ScanSizes);
 BENCHMARK_CAPTURE(BulkSource, explicit_id, Shape::Explicit)->Apply(ScanSizes);
 BENCHMARK_CAPTURE(BulkSource, spaced, Shape::Spaced)->Apply(ScanSizes);

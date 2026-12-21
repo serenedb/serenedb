@@ -346,6 +346,7 @@ struct EsBulkLocalState final : duckdb::LocalTableFunctionState {
   utils::JsonParser doc_json;
   BulkIds generated;
   CachedBulkAction action;
+  CachedBulkAction alternate;
   EsFieldOrder fields{};
   bool active = false;
   bool joined = false;
@@ -581,23 +582,30 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
   }
   std::string_view id;
   std::string_view id_token;
-  if (!local.action.Match(action_line, id)) {
-    if (!ParseInPlace(local.action_json, action_line, state.limit)) {
-      ThrowMalformedAction(LineNumber(body, action_pos),
-                           "expected a JSON object");
+  auto* action = &local.action;
+  if (!action->Match(action_line, id)) {
+    if (local.alternate.Match(action_line, id)) {
+      action = &local.alternate;
+    } else {
+      if (!ParseInPlace(local.action_json, action_line, state.limit)) {
+        ThrowMalformedAction(LineNumber(body, action_pos),
+                             "expected a JSON object");
+      }
+      EsWriteItem item{.index = state.require_index
+                                  ? std::string_view{}
+                                  : std::string_view{data.index}};
+      id_token =
+        ParseAction(nullptr, item, local.action_json,
+                    body.substr(0, action_pos), state.items != nullptr);
+      if (state.items && (item.error || item.action == EsAction::Delete ||
+                          item.index != data.index)) {
+        THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
+                        ERR_MSG("bulk request requires multiple write groups"));
+      }
+      id = item.id;
+      local.alternate = *action;
+      action->Remember(action_line, item, id_token, state.limit);
     }
-    EsWriteItem item{.index = state.require_index
-                                ? std::string_view{}
-                                : std::string_view{data.index}};
-    id_token = ParseAction(nullptr, item, local.action_json,
-                           body.substr(0, action_pos), state.items != nullptr);
-    if (state.items && (item.error || item.action == EsAction::Delete ||
-                        item.index != data.index)) {
-      THROW_SQL_ERROR(ERR_CODE(ERRCODE_DATA_EXCEPTION),
-                      ERR_MSG("bulk request requires multiple write groups"));
-    }
-    id = item.id;
-    local.action.Remember(action_line, item, id_token, state.limit);
   }
 
   if (local.pos >= body.size()) {
@@ -626,7 +634,7 @@ bool WriteBulkPair(EsBulkLocalState& local, const EsWriteBindData& data,
       items->reserve(std::min<size_t>(rows, STANDARD_VECTOR_SIZE));
     }
     auto& item = items->emplace_back();
-    item.create = local.action.kind == EsAction::Create;
+    item.create = action->kind == EsAction::Create;
     if (generated) {
       std::memcpy(item.generated.data(), id.data(), item.generated.size());
     } else {

@@ -744,6 +744,30 @@ def test_bulk_ordered_ids_and_blank_lines(conn, index, bare):
 
 
 @pytest.mark.parametrize("bare", [False, True])
+def test_bulk_alternating_id_formats(conn, client, index, bare):
+    target = {"_index": index} if bare else {}
+    lines = []
+    for i in range(12):
+        action = {"create": {**target, "_id": f"k-{i}"}} if i % 2 else {"index": target}
+        lines.extend([json.dumps(action), json.dumps({"year": i})])
+    status, body = _bulk(conn, None if bare else index, "\n".join(lines) + "\n")
+    assert status == 200 and not body["errors"]
+    ids = []
+    for i, row in enumerate(body["items"]):
+        item = row["create" if i % 2 else "index"]
+        assert item["_index"] == index and item["status"] == 201
+        key = item["_id"]
+        if i % 2:
+            assert key == f"k-{i}"
+        else:
+            assert len(key) == 20
+        ids.append(key)
+    assert len(set(ids)) == 12
+    docs = client.mget(index=index, ids=ids)["docs"]
+    assert [doc["_source"]["year"] for doc in docs] == list(range(12))
+
+
+@pytest.mark.parametrize("bare", [False, True])
 @pytest.mark.parametrize("op", ["index", "create"])
 def test_bulk_action_whitespace(conn, client, index, bare, op):
     keys = ["a", "has spaces", "x" * 12, "y" * 13, 'a","_index":"b',

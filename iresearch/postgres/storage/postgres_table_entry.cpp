@@ -161,11 +161,12 @@ static irs::pg::RemoteType ToRemoteType(const PostgresType &pg_type) {
 	return result;
 }
 
-std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes() const {
+std::vector<irs::pg::RemoteType> PostgresTableEntry::GetRemoteTypes(std::span<const PhysicalIndex> target_columns) const {
 	std::vector<irs::pg::RemoteType> result;
-	result.reserve(postgres_types.size());
-	for (auto &pg_type : postgres_types) {
-		result.push_back(ToRemoteType(pg_type));
+	const auto count = target_columns.empty() ? postgres_types.size() : target_columns.size();
+	result.reserve(count);
+	for (idx_t i = 0; i < count; ++i) {
+		result.push_back(ToRemoteType(postgres_types[target_columns.empty() ? i : target_columns[i].index]));
 	}
 	return result;
 }

@@ -99,6 +99,8 @@ A `numeric` value with more digits after the point than its `DECIMAL` is rounded
 
 `CREATE SCHEMA`, `CREATE TABLE` and `DROP TABLE` work on an attached database too, and create or drop the objects on the PostgreSQL server.
 
+When an `INSERT` omits a column with a default reported by PostgreSQL, PostgreSQL evaluates the default for each row. An explicit `NULL` stays `NULL` in a nullable column.
+
 ## Read one table with `postgres_scan` {#scan-a-single-table}
 
 `postgres_scan` reads one table without attaching its database. It takes a connection string, a schema and a table name, and needs a superuser:

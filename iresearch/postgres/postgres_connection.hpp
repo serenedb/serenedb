@@ -56,7 +56,7 @@ public:
 	PostgresVersion GetPostgresVersion(ClientContext &context);
 
 	void BeginCopyTo(ClientContext &context, PostgresCopyState &state, PostgresCopyFormat format,
-	                 const std::string &schema_name, const std::string &table_name, const std::vector<std::string> &column_names);
+	                 std::string_view quoted_target);
 	void CopyChunk(ClientContext &context, PostgresCopyState &state, DataChunk &chunk);
 	void FinishCopyTo(PostgresCopyState &state);
 

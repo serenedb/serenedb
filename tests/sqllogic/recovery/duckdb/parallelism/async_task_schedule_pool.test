@@ -1,3 +1,7 @@
+# Local Parquet reads need the file cache to exercise prefetch. Read-ahead would schedule
+# extra work and obscure the scan's choice of pool. With async_threads set to zero,
+# the regular pool must receive the work. An empty log cannot establish either route.
+
 control substitution on
 
 statement ok

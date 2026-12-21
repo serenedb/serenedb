@@ -1,3 +1,7 @@
+# The unique-index race needs SereneDB fault points. Its companion with the same name
+# runs under recovery/duckdb/parallelism/interquery on a private server.
+# An uncommitted ALTER makes the primary-key conflict deterministic on both engines.
+
 control substitution on
 
 statement ok
@@ -52,6 +56,8 @@ SELECT COUNT(*) AS n, COUNT(*) FILTER (WHERE i = 999_999) AS original FROM prima
 n	original
 1020000	1
 
+# The original false result captured an index disagreeing with a scan. After the writers
+# retry, both lookups must find all six sampled keys.
 query
 SELECT (SELECT COUNT(*) FROM primary_keys WHERE i = 1_002_000)
      + (SELECT COUNT(*) FROM primary_keys WHERE i = 1_002_001)

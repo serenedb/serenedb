@@ -1,3 +1,6 @@
+# The shared constraint test cannot pause a SereneDB index build. This recovery case keeps
+# the build open across every insert so missing keys cannot hide behind writer timing.
+
 control substitution on
 
 statement ok
@@ -77,6 +80,8 @@ db error: ERROR: duplicate key value violates unique constraint "unique_index"
 DETAIL: Key (i)=(1020001) already exists.
 
 
+# The opposite ordering matters too. A primary key built while an insert is committing
+# must reject a duplicate of that row.
 statement ok
 CREATE TABLE primary_keys AS SELECT range AS i FROM range(10000)
 

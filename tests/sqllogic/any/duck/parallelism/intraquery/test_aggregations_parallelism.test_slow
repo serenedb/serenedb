@@ -1,3 +1,6 @@
+# Both engines can verify parallel execution and write a profile. Detailed profiling is
+# DuckDB-specific and adds no check on the aggregate results.
+
 control substitution on
 
 # description: Test parallel aggregations
@@ -23,6 +26,8 @@ create table bool (a bool);
 statement ok
 insert into bool select i from (values (True),(False)) tbl(i), range(5000);
 
+# Parallel workers merge partial sums in different orders. Round the unstable low digits
+# and order each group explicitly so the two engines can compare the same values.
 query
 select regr_avgx(a, b) as avg_x from t group by b % 2 order by b % 2;
 ----

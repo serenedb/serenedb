@@ -1,3 +1,6 @@
+# Sleeping could let the second connection miss the checkpoint after restart.
+# FORCE CHECKPOINT must wait for the first checkpoint and leave the table and index in agreement.
+
 control substitution on
 
 statement ok

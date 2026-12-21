@@ -1,3 +1,6 @@
+# SereneDB's default views replace DuckDB's catalog names and the removed SQLite aliases.
+# The four explicit table and view lookups cover persistent and temporary entries on each connection.
+
 control substitution on
 
 # description: Test initialization and scanning of default catalog
@@ -17,6 +20,7 @@ SELECT * FROM ${system_table}
 
 endloop
 
+# The server is shared. Other connections can append unrelated log records during this scan.
 statement ok
 SELECT * FROM sdb_logs WHERE connection_id = current_connection_id()
 

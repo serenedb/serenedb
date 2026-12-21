@@ -1,3 +1,6 @@
+# This case belongs to SereneDB because its row IDs are local to a storage segment.
+# A parallel table copy may reorder segments even with preserve_insertion_order enabled.
+
 control substitution on
 
 # description: Parallel scans of tables whose rows are (mostly) transaction-local
@@ -28,6 +31,8 @@ SELECT count(*) AS n, sum(i) AS total, max(i) AS largest FROM t
 n	total	largest
 1000000	499999500000	999999
 
+# The sample needs an explicit order. Check that positions within each segment are dense
+# and that each copied value still matches its source row in this transaction.
 statement ok
 CREATE TABLE t2 AS SELECT rowid AS source_rowid, i FROM t
 

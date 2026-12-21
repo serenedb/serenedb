@@ -1,3 +1,8 @@
+# A sleep can miss the checkpoint entirely. Three initial row counts make each overlap
+# repeatable while retaining 50 checkpoints and 500 insert batches per case.
+# DuckDB's index scan thresholds do not apply here. Duplicate writes and recovered
+# range counts exercise the primary key before and after the crash.
+
 control substitution on
 
 # description: Test concurrent appends to persistent while checkpointing with an index

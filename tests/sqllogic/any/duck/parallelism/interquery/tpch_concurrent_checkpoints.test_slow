@@ -6,6 +6,8 @@ skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
+# The old skip was for dbgen failing on the $user schema (serenedb/serenedb#2861).
+# The generator now populates the test database before the concurrent checkpoints.
 statement ok
 CALL dbgen(sf=0.1);
 

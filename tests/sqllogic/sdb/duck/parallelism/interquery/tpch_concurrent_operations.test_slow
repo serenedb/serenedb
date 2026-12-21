@@ -5,6 +5,7 @@ control substitution on
 
 # description: Run TPC-H queries while doing concurrent operations
 
+# The generator now resolves the target schema for this database (serenedb/serenedb#2861).
 statement ok
 CALL dbgen(sf=1);
 
@@ -36,6 +37,8 @@ endloop
 
 endloop
 
+# The end of the loop is exclusive. Include query 9 in the checks after concurrent writes
+# (serenedb/serenedb#4027).
 # verify that all TPC-H results are correct after this
 
 loop i 1 10

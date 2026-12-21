@@ -17,10 +17,20 @@ on:
         required: false
         default: "all"
       SCALE:
-        description: "Scales of the benchmark, separated by spaces: ci, large, or a scale factor of tpch and tpcds (tests/bench/README.md)"
+        description: "Scales of the benchmark, separated by spaces: ci, large, or a scale factor of tpch and tpcds (tests/bench/README.md); clickbench always runs all of its data"
         type: string
         required: false
         default: "ci"
+      STORAGE:
+        description: "clickbench: the SereneDB entries of serenedb/ClickBench, separated by spaces (serenedb by default)"
+        type: string
+        required: false
+        default: ""
+      CLICKBENCH_REF:
+        description: "clickbench: the branch of serenedb/ClickBench to run"
+        type: string
+        required: false
+        default: "main"
       PR_NUMBER:
         description: "PR number, recorded with the results"
         type: string
@@ -56,9 +66,10 @@ jobs:
           BENCHMARK: ${{ inputs.BENCHMARK }}
           MACHINES: ${{ inputs.MACHINES }}
           SCALE: ${{ inputs.SCALE }}
+          STORAGE: ${{ inputs.STORAGE }}
         run: |
           python3 scripts/ci/bench_cloud.py --target "$TARGET" --repo "$GITHUB_REPOSITORY" \
-            --benchmark "$BENCHMARK" --machines "$MACHINES" --scale "$SCALE" | tee -a "$GITHUB_OUTPUT"
+            --benchmark "$BENCHMARK" --machines "$MACHINES" --scale "$SCALE" --storage "$STORAGE" | tee -a "$GITHUB_OUTPUT"
 
   build:
     needs: plan
@@ -84,7 +95,7 @@ jobs:
     secrets: inherit
 
   bench:
-    name: ${{ inputs.BENCHMARK }} ${{ matrix.scale }} on ${{ matrix.machine }}
+    name: ${{ inputs.BENCHMARK }} ${{ matrix.storage || matrix.scale }} on ${{ matrix.machine }}
     needs: [plan, build, build-arm64]
     if: ${{ !cancelled() && (needs.build.result == 'success' || needs.build-arm64.result == 'success') }}
     strategy:
@@ -119,13 +130,13 @@ jobs:
           DIGEST: ${{ matrix.arch == 'arm64' && needs.build-arm64.outputs.digest || needs.build.outputs.digest }}
           BENCHMARK: ${{ inputs.BENCHMARK }}
           SCALE: ${{ matrix.scale }}
-          SDB_BENCH_PREFIX: bench/cloud/${{ inputs.BENCHMARK }}
-          SDB_RUN_ID: ${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.scale }}-${{ matrix.machine }}
+          STORAGE: ${{ matrix.storage }}
+          MACHINE: ${{ matrix.machine }}
+          SDB_CLICKBENCH_REF: ${{ inputs.CLICKBENCH_REF }}
         run: |
           echo "SDB_DOCKER_OWNER=ci-${RUNNER_NAME}" >> "$GITHUB_ENV"
           export SDB_DOCKER_OWNER="ci-${RUNNER_NAME}"
-          ./scripts/ci/bench.sh "$DIGEST" "" "" --test "bench:$BENCHMARK" --bench-scale "$BENCHMARK=$SCALE" \
-            --no-bench-pin --no-bench-tune --bench-loads 1
+          ./scripts/ci/bench_cloud.sh "$DIGEST" "$BENCHMARK" "$SCALE" "$STORAGE" "$MACHINE"
 
       - name: Summary
         if: always()
@@ -134,17 +145,30 @@ jobs:
         run: |
           echo "### ${MACHINE}" >> "$GITHUB_STEP_SUMMARY"
           cat out/test-*/bench/diff.md >> "$GITHUB_STEP_SUMMARY" 2>/dev/null || true
+          for f in out/bench-cloud/*.json; do
+            [[ -f "$f" ]] || continue
+            {
+              echo "<details><summary>$(basename "$f")</summary>"
+              echo
+              echo '```json'
+              head -c 200000 "$f"
+              echo
+              echo '```'
+              echo "</details>"
+            } >> "$GITHUB_STEP_SUMMARY"
+          done
 
       - name: Upload the results
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: results-${{ inputs.BENCHMARK }}-${{ matrix.scale }}-${{ matrix.machine }}
+          name: results-${{ inputs.BENCHMARK }}-${{ matrix.storage || matrix.scale }}-${{ matrix.machine }}
           path: |
             out/test-*/summary.txt
             out/test-*/meta.json
             out/test-*/bench/
             !out/test-*/bench/**/*.perf.data
+            out/bench-cloud/
           if-no-files-found: ignore
           overwrite: true
           retention-days: 90

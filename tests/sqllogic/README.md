@@ -220,7 +220,7 @@ Tests under `any/pg/` also run against real PostgreSQL (`test.py --suite postgre
 CI's `validate pg` job), so everything they use has to exist there too.
 `any/pg/geometry/` needs PostGIS, which the stock `postgres` images do not ship, so
 the suite runs `serenedb/serenedb-test-postgres`, built from `fixtures/postgres/Dockerfile`:
-`postgres:18.6` plus the PostGIS package from the PGDG apt repo the base image already
+`postgres:18.7` plus the PostGIS package from the PGDG apt repo the base image already
 configures, and PostgreSQL's `regress.so`, which its regression tests load
 ([tests/pg_regress/README.md](../pg_regress/README.md)). `fixtures/image_tag.sh` gives its
 tag, and a CI run builds it when the registry lacks that tag ([ci.md](../../.claude/rules/ci.md), "CI images").

@@ -228,6 +228,15 @@ FROM (VALUES ('duck'), ('db')) strings(other);
 NULL
 NULL
 
+# NULL rows and NULL cutoffs give NULL on the cached and the pair path
+query rowsort
+SELECT jaro_similarity('duck', s), jaro_similarity(s, 'duck'), jaro_similarity(s, s), jaro_similarity('duck', s, c)
+FROM (VALUES ('duck', 0.5), (NULL, 0.5), ('duck', NULL)) t(s, c);
+----
+1	1	1	1
+1	1	1	NULL
+NULL	NULL	NULL	NULL
+
 # The functions compare characters, not the bytes of their UTF-8 encoding
 query
 SELECT jaro_similarity('é', 'ü'), jaro_winkler_similarity('é', 'ü'),

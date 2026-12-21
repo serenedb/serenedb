@@ -1,6 +1,8 @@
 #include "iresearch/core_functions/scalar/string_functions.hpp"
 #include "iresearch/utils/jaro_winkler.hpp"
 
+#include <array>
+
 namespace duckdb {
 namespace {
 
@@ -10,51 +12,65 @@ double Similarity(const string_t &s1, const string_t &s2, double score_cutoff) {
 	               : irs::JaroSimilarity(s1.AsView(), s2.AsView(), score_cutoff);
 }
 
-template <bool WINKLER>
-void CachedFunction(Vector &constant, Vector &other, Vector &result, DataChunk &args) {
-	auto val = constant.GetValue(0);
-	if (val.IsNull()) {
-		auto &result_validity = FlatVector::ValidityMutable(result);
-		result_validity.SetAllInvalid(other.size());
-		return;
-	}
-
-	const irs::JaroPattern pattern(StringValue::Get(val));
-	const auto similarity = [&](const string_t &other_str, double score_cutoff) {
-		return WINKLER ? pattern.JaroWinkler(other_str.AsView(), score_cutoff)
-		               : pattern.Jaro(other_str.AsView(), score_cutoff);
-	};
-
+template <typename F>
+void ForEachRow(DataChunk &args, Vector &result, F &&similarity) {
 	D_ASSERT(args.ColumnCount() == 2 || args.ColumnCount() == 3);
-	if (args.ColumnCount() == 2) {
-		UnaryExecutor::Execute<string_t, double>(other, result,
-		                                         [&](const string_t &other_str) { return similarity(other_str, 0); });
-	} else {
-		BinaryExecutor::Execute<string_t, double_t, double>(other, args.data[2], result, similarity);
+	const auto count = args.size();
+	const bool with_cutoff = args.ColumnCount() == 3;
+	std::array<UnifiedVectorFormat, 3> formats;
+	for (idx_t i = 0; i < args.ColumnCount(); ++i) {
+		args.data[i].ToUnifiedFormat(formats[i]);
+	}
+	const auto *lefts = UnifiedVectorFormat::GetData<string_t>(formats[0]);
+	const auto *rights = UnifiedVectorFormat::GetData<string_t>(formats[1]);
+	const auto *cutoffs = with_cutoff ? UnifiedVectorFormat::GetData<double>(formats[2]) : nullptr;
+	result.SetVectorType(VectorType::FLAT_VECTOR);
+	if (result.size() != count) {
+		FlatVector::SetSize(result, count);
+	}
+	auto *out = FlatVector::GetDataMutable<double>(result);
+	auto &validity = FlatVector::ValidityMutable(result);
+	validity.Reset(count);
+	const bool nulls = formats[0].validity.CanHaveNull() || formats[1].validity.CanHaveNull() ||
+	                   (with_cutoff && formats[2].validity.CanHaveNull());
+	for (idx_t row = 0; row < count; ++row) {
+		const auto left = formats[0].sel->get_index(row);
+		const auto right = formats[1].sel->get_index(row);
+		const auto cutoff = with_cutoff ? formats[2].sel->get_index(row) : 0;
+		if (nulls && (!formats[0].validity.RowIsValid(left) || !formats[1].validity.RowIsValid(right) ||
+		              (with_cutoff && !formats[2].validity.RowIsValid(cutoff)))) {
+			validity.SetInvalid(row);
+			continue;
+		}
+		out[row] = similarity(lefts[left], rights[right], with_cutoff ? cutoffs[cutoff] : 0.0);
 	}
 }
 
 template <bool WINKLER>
 void TemplatedJaroWinklerFunction(DataChunk &args, ExpressionState &, Vector &result) {
-	bool arg0_constant = args.data[0].GetVectorType() == VectorType::CONSTANT_VECTOR;
-	bool arg1_constant = args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR;
-	if (!(arg0_constant ^ arg1_constant)) {
-		D_ASSERT(args.ColumnCount() == 2 || args.ColumnCount() == 3);
-		if (args.ColumnCount() == 2) {
-			BinaryExecutor::Execute<string_t, string_t, double>(
-			    args.data[0], args.data[1], result,
-			    [&](const string_t &s1, const string_t &s2) { return Similarity<WINKLER>(s1, s2, 0.0); });
-		} else {
-			TernaryExecutor::Execute<string_t, string_t, double_t, double>(args.data[0], args.data[1], args.data[2],
-			                                                               result, Similarity<WINKLER>);
-		}
+	const bool arg0_constant = args.data[0].GetVectorType() == VectorType::CONSTANT_VECTOR;
+	const bool arg1_constant = args.data[1].GetVectorType() == VectorType::CONSTANT_VECTOR;
+	if (arg0_constant == arg1_constant) {
+		ForEachRow(args, result, [](const string_t &s1, const string_t &s2, double score_cutoff) {
+			return Similarity<WINKLER>(s1, s2, score_cutoff);
+		});
 		return;
 	}
-
+	const auto val = args.data[arg0_constant ? 0 : 1].GetValue(0);
+	if (val.IsNull()) {
+		FlatVector::ValidityMutable(result).SetAllInvalid(args.size());
+		return;
+	}
+	const irs::JaroPattern pattern(StringValue::Get(val));
+	const auto match = [&](const string_t &text, double score_cutoff) {
+		return WINKLER ? pattern.JaroWinkler(text.AsView(), score_cutoff) : pattern.Jaro(text.AsView(), score_cutoff);
+	};
 	if (arg0_constant) {
-		CachedFunction<WINKLER>(args.data[0], args.data[1], result, args);
+		ForEachRow(args, result,
+		           [&](const string_t &, const string_t &text, double score_cutoff) { return match(text, score_cutoff); });
 	} else {
-		CachedFunction<WINKLER>(args.data[1], args.data[0], result, args);
+		ForEachRow(args, result,
+		           [&](const string_t &text, const string_t &, double score_cutoff) { return match(text, score_cutoff); });
 	}
 }
 

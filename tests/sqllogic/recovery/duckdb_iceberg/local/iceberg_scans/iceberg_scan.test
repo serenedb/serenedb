@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
 show-column-names false
 control comparemode duckdb
 
@@ -6,13 +5,17 @@ control substitution on
 
 # description: test iceberg extension
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
-# Before we load the extension, this will fail
-statement error
-SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/iceberg/lineitem_iceberg');
+# Iceberg is built in. Keep the missing-path error and check that the imported table is readable.
+statement error No version was provided and no version-hint could be found
+SELECT * FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/iceberg/lineitem_iceberg', allow_moved_paths=true);
+
+query
+SELECT count(*) FROM ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/iceberg/lineitem_iceberg', allow_moved_paths=true);
+----
+51793
 
 # Define the iceberg table
 
@@ -23,7 +26,7 @@ statement ok
 create schema my_datalake.default;
 
 statement ok
-create view my_datalake.default.pyspark_iceberg_table_v1 as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v1');
+create view my_datalake.default.pyspark_iceberg_table_v1 as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/pyspark_iceberg_table_v1', allow_moved_paths=true);
 
 query
 SELECT typeof(l_orderkey_bool) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
@@ -60,10 +63,11 @@ SELECT typeof(l_shipdate_date) FROM my_datalake.default.pyspark_iceberg_table_v1
 ----
 DATE
 
-# query I
-# SELECT typeof(l_partkey_time) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
-# ----
-# INTEGER
+# Spark writes l_partkey from TPC-H as a 64-bit integer.
+query
+SELECT typeof(l_partkey_time) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;
+----
+BIGINT
 
 query
 SELECT typeof(l_commitdate_timestamp) FROM my_datalake.default.pyspark_iceberg_table_v1 LIMIT 1;

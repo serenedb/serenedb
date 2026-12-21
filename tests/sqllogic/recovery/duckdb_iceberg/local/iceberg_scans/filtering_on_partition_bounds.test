@@ -1,9 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+# Resolve the relocated manifests locally so their paths match the partition pruning log.
 
 statement ok
 CREATE DATABASE my_datalake;
@@ -12,10 +12,10 @@ statement ok
 create schema my_datalake.default;
 
 statement ok
-create view my_datalake.default.filtering_on_partition_bounds as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds');
+create view my_datalake.default.filtering_on_partition_bounds as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds', allow_moved_paths=true);
 
 statement ok
-CALL enable_logging('Iceberg');
+CALL enable_logging('Iceberg', storage='memory');
 
 # 5 snapshots that each add 1000 rows (incremental)
 query
@@ -38,7 +38,7 @@ FROM (
 	SELECT message.split(': ')[2].split('''')[2] AS msg
 	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
 ) logs
-JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds') meta
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds', allow_moved_paths=true) meta
 ON logs.msg = meta.manifest_path;
 ----
 4000
@@ -57,7 +57,7 @@ FROM (
 	SELECT message.split(': ')[2].split('''')[2] AS msg
 	FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
 ) logs
-JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds') meta
+JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds', allow_moved_paths=true) meta
 ON logs.msg = meta.manifest_path;
 ----
 3000
@@ -77,7 +77,7 @@ WITH result as (
 		SELECT message.split(': ')[2].split('''')[2] AS msg
 		FROM sdb_logs() where type = 'Iceberg' and message.contains('manifest_file')
 	) logs
-	JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds') meta
+	JOIN ICEBERG_METADATA('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/filtering_on_partition_bounds', allow_moved_paths=true) meta
 	ON logs.msg = meta.manifest_path
 )
 select total_record_count from result;

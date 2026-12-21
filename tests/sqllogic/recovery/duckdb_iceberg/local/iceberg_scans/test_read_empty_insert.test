@@ -1,9 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+# The snapshot with the empty insert has moved into the local fixture.
 
 statement ok
 set enable_logging=true
@@ -12,5 +12,5 @@ statement ok
 set logging_level='debug'
 
 query
-select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/empty_insert')
+select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/generated/iceberg/spark-local/default/empty_insert', allow_moved_paths=true)
 ----

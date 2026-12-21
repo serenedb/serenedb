@@ -1,9 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3007
-
 show-column-names false
 control comparemode duckdb
 
 control substitution on
+
+# The snapshot and data files have moved together into the local fixture.
 
 statement ok
 CREATE DATABASE my_datalake;
@@ -12,7 +12,7 @@ statement ok
 create schema my_datalake.default;
 
 statement ok
-create view my_datalake.default.expression_filter as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/expression_filter');
+create view my_datalake.default.expression_filter as select * from ICEBERG_SCAN('${TEST_RESOURCES}/duckdb_iceberg/data/persistent/expression_filter', allow_moved_paths=true);
 
 # baseline: select all rows
 query

@@ -5,7 +5,6 @@ control substitution on
 
 # description: Test parallel CSV reader with union by name
 
-skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 
@@ -58,7 +57,6 @@ LIMIT 1;
 ----
 VARCHAR	BIGINT	BIGINT	VARCHAR	BIGINT
 
-mode skip flaky
 # projection pushdown
 query
 SELECT  c, k

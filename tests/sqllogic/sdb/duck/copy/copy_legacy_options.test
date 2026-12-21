@@ -12,11 +12,14 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 CREATE TABLE t (a INT, b INT, c INT);
 
+statement ok
+COPY (SELECT 1 AS a, 2 AS b, 3 AS c UNION ALL SELECT 1, 2, 3) TO '${__TEST_DIR__}/plus.csv' (DELIMITER '+', HEADER true);
+
 statement error syntax error at or near "USING"
-COPY t FROM '${TEST_RESOURCES}/duckdb/data/csv/unguessed_delimiters.csv' USING DELIMITERS '+';
+COPY t FROM '${__TEST_DIR__}/plus.csv' USING DELIMITERS '+';
 
 statement ok
-COPY t FROM '${TEST_RESOURCES}/duckdb/data/csv/unguessed_delimiters.csv' (DELIMITER '+');
+COPY t FROM '${__TEST_DIR__}/plus.csv' (DELIMITER '+', HEADER true);
 
 query rowsort
 SELECT * FROM t

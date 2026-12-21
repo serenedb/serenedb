@@ -86,12 +86,6 @@ void ConfigureDefaults(duckdb::DBConfig& config) {
   // DuckDB's writer defaults it on.
   config.SetOptionByName("copy_csv_header_default",
                          duckdb::Value::BOOLEAN(false));
-  // `/` between two integers truncates in PostgreSQL, where DuckDB produces a
-  // DOUBLE. A client that wants DuckDB's reading can still SET this back per
-  // session.
-  config.SetOptionByName("integer_division", duckdb::Value::BOOLEAN(true));
-  config.SetOptionByName("ieee_floating_point_ops",
-                         duckdb::Value::BOOLEAN(false));
   config.SetOptionByName("preserve_insertion_order",
                          duckdb::Value::BOOLEAN(false));
 }

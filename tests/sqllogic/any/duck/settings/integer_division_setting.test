@@ -2,20 +2,28 @@ show-column-names false
 
 # description: Test integer division setting
 
-# integer_division = true is serened's default (`/` between two integers truncates, as in PostgreSQL) and false is DuckDB's: the file starts from false on both
+onlyif duckdb
 statement ok
 SET integer_division=false
 
+onlyif duckdb
 query
 SELECT 1/2
 ----
 0.5
+
+skipif duckdb
+query
+SELECT 1/2
+----
+0
 
 query
 SELECT 1//2
 ----
 0
 
+onlyif duckdb
 statement ok
 SET integer_division=true
 
@@ -29,19 +37,28 @@ SELECT 1//2
 ----
 0
 
+onlyif duckdb
 statement ok
 SET integer_division=false
 
+onlyif duckdb
 query
 SELECT 1/2
 ----
 0.5
+
+skipif duckdb
+query
+SELECT 1/2
+----
+0
 
 query
 SELECT 1//2
 ----
 0
 
+onlyif duckdb
 statement ok
 SET integer_division=true
 

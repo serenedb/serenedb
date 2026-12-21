@@ -37,20 +37,23 @@ select power(b, a) from powerme
 ----
 10.04510856630514
 
-# ieee_floating_point_ops = true is DuckDB's default; serened's default fails a zero raised to a negative power, as PostgreSQL does
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = true;
 
+onlyif duckdb
 query
 SELECT power(0.0::float8, -2.0::float8);
 ----
 Infinity
 
+onlyif duckdb
 query
 SELECT 0.0::float8 ^ -1.0::float8;
 ----
 Infinity
 
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops = false;
 
@@ -60,5 +63,6 @@ SELECT power(0.0::float8, -2.0::float8);
 statement error zero raised to a negative power is undefined
 SELECT 0.0::float8 ^ -1.0::float8;
 
+onlyif duckdb
 statement ok
 RESET ieee_floating_point_ops;

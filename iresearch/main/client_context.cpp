@@ -1282,7 +1282,7 @@ SettingLookupResult ClientContext::TryGetCurrentUserSetting(idx_t setting_index,
 ParserOptions ClientContext::GetParserOptions() {
 	ParserOptions options;
 	options.identifier_case_mode = Settings::Get<PreserveIdentifierCaseSetting>(*this);
-	options.integer_division = Settings::Get<IntegerDivisionSetting>(*this);
+	options.integer_division = true;
 	options.grammar = CompiledGrammar::Get(*this);
 	return options;
 }

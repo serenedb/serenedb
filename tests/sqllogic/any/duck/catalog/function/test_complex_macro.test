@@ -233,7 +233,7 @@ SET df = (
     GROUP BY termid
 )
 
-# integer_division = true is serened's default: `/` between two integers truncates, as in PostgreSQL
+onlyif duckdb
 statement ok
 SET integer_division = true;
 

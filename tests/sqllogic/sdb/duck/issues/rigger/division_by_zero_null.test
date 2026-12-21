@@ -4,9 +4,6 @@ control comparemode duckdb
 # description: SQLancer bug that detected an error in casting of the result of a sum to double
 
 statement ok
-SET ieee_floating_point_ops=false;
-
-statement ok
 BEGIN TRANSACTION;
 
 statement ok

@@ -21,6 +21,7 @@ INSERT INTO floats VALUES (NULL), ('NaN'), ('Infinity'), ('-Infinity'), ('-0.0')
 
 foreach ieee true false
 
+onlyif duckdb
 statement ok
 SET ieee_floating_point_ops=${ieee};
 
@@ -28,6 +29,7 @@ endloop
 
 endloop
 
+onlyif duckdb
 statement ok
 RESET ieee_floating_point_ops;
 

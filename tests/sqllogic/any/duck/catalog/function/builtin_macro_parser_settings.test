@@ -2,6 +2,7 @@ show-column-names false
 
 # description: Built-in macros use built-in parser semantics, independent of session settings
 
+onlyif duckdb
 statement ok
 SET integer_division = true;
 

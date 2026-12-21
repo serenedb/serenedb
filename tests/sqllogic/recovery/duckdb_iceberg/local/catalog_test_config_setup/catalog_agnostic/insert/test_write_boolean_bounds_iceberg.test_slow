@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -37,10 +32,12 @@ insert into my_datalake.default_${__DATABASE__}.bounds_boolean values
 # before this they were skipped entirely (a leftover from before duckdb#20222,
 # when RETURN_STATS did not produce boolean min/max), so readers could not
 # prune on boolean columns at all.
+# Iceberg exposes min and max as text, so boolean bounds use the full words true and false.
 query
 select column_name, upper_bound, lower_bound from iceberg_column_stats('my_datalake.default_${__DATABASE__}.bounds_boolean') order by all;
 ----
-b_all_false	f	f
-b_all_true	t	t
-b_mixed	t	f
-b_with_nulls	t	t
+column_name	upper_bound	lower_bound
+b_all_false	false	false
+b_all_true	true	true
+b_mixed	true	false
+b_with_nulls	true	true

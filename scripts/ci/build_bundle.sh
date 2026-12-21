@@ -27,6 +27,7 @@ python3 scripts/ci/ci.py prune
 
 digest=$(python3 scripts/ci/ci.py digest --config "$CONFIG" --flags "$BUILD_FLAGS" --image "$BUILD_IMAGE")
 output digest "$digest"
+output build_dir "$BUILD_DIR"
 
 where=$(python3 scripts/ci/ci.py locate --config "$CONFIG" --arch "$ARCH" --digest "$digest") || exit 1
 if [[ "$where" != none ]]; then

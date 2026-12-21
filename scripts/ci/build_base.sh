@@ -5,7 +5,7 @@ set -uo pipefail
 main() {
 	local base_ref="$1"
 	shift
-	local head base scripts rc
+	local head base scripts rc build_dir
 	head=$(git rev-parse HEAD)
 	git fetch -q --no-tags --depth=1000 origin main "$head"
 	if [[ "$base_ref" == last-nightly ]]; then
@@ -33,6 +33,8 @@ main() {
 		commit -q --no-verify --allow-empty -a -m "$base with the build scripts of $head" || return 1
 	GITHUB_OUTPUT="$scripts/outputs" ./scripts/ci/build_bundle.sh "$@"
 	rc=$?
+	build_dir=$(sed -n 's/^build_dir=//p' "$scripts/outputs")
+	[[ -z "$build_dir" ]] || rm -rf "$build_dir"
 	sed -n 's/^digest=/base_digest=/p' "$scripts/outputs" >>"${GITHUB_OUTPUT:-/dev/null}"
 	rm -rf "$scripts"
 	git checkout -q --force "$head" && git submodule update -q --init --force --recursive || return 1

@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -58,11 +59,23 @@ struct SortedPiece {
   RowHeap heap;
   size_t size = 0;
   size_t width = 0;
+  uint32_t page_shift = 0;
   std::vector<KeyRange> ranges;
 
+  static uint32_t PageShift(const RowFormat& format, size_t rows,
+                            size_t row_bytes);
+
   uint64_t Row(size_t at) const {
-    return items ? items[at].row
-                 : reinterpret_cast<uintptr_t>(rows.front().get()) + at * width;
+    if (items) {
+      return items[at].row;
+    }
+    const size_t within = at & ((size_t{1} << page_shift) - 1);
+    return reinterpret_cast<uintptr_t>(rows[at >> page_shift].get()) +
+           within * width;
+  }
+
+  size_t PageEnd(size_t at) const {
+    return std::min(size, ((at >> page_shift) + 1) << page_shift);
   }
 
   template<typename Use>

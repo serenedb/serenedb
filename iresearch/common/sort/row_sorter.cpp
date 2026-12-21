@@ -141,7 +141,7 @@ void RowSorter::Finish(Local& local) {
 }
 
 void RowSorter::AddPiece(Local& local, SortedPiece piece) {
-  auto added = std::make_shared<const SortedPiece>(std::move(piece));
+  auto added = std::make_shared<SortedPiece>(std::move(piece));
   _sorted_rows.fetch_add(added->size, std::memory_order_relaxed);
   if (!added->items) {
     if (local.levels.empty()) {
@@ -177,8 +177,8 @@ void RowSorter::JoinLevels(Local& local) {
       if (pieces.empty()) {
         return;
       }
-      const RowMerge merge{_context, _format, std::move(pieces), {}, {}};
-      auto joined = std::make_shared<const SortedPiece>(merge.Join(local.copier));
+      RowMerge merge{_context, _format, std::move(pieces), {}, {}};
+      auto joined = std::make_shared<SortedPiece>(merge.Join(local.copier));
       if (local.levels.size() == level + 1) {
         local.levels.emplace_back();
       }
@@ -192,7 +192,7 @@ void RowSorter::JoinLevels(Local& local) {
 }
 
 SortedPieces RowSorter::TakeJoined(
-  std::vector<std::weak_ptr<const SortedPiece>>& level, size_t& bytes) {
+  std::vector<std::weak_ptr<SortedPiece>>& level, size_t& bytes) {
   SortedPieces pieces;
   const auto taken = level.begin() + tuning::kJoinedPieces;
   for (auto it = level.begin(); it != taken; ++it) {

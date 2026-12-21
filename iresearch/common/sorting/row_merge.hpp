@@ -42,7 +42,7 @@
 
 namespace irs {
 
-using SortedPieces = std::vector<std::shared_ptr<const SortedPiece>>;
+using SortedPieces = std::vector<std::shared_ptr<SortedPiece>>;
 using SpilledRuns = std::vector<std::shared_ptr<const SpilledRun>>;
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
@@ -64,7 +64,7 @@ class RowMerge {
 
   size_t Parts() const { return _parts; }
   bool HasRuns() const { return !_runs.empty(); }
-  SortedPiece Join(RowCopier& copier) const;
+  SortedPiece Join(RowCopier& copier);
   size_t Rows() const { return _rows; }
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
 
@@ -81,7 +81,7 @@ class RowMerge {
   struct Edge {
     Border border;
     RowCounts rows;
-    std::unique_ptr<duckdb::data_t[]> kept;
+    duckdb::AllocatedData kept;
   };
 
   struct SharedEdge {
@@ -133,8 +133,10 @@ class RowMerge {
     struct Input {
       size_t number;
       size_t size;
-      const SortedPiece* piece = nullptr;
+      SortedPiece* piece = nullptr;
       size_t begin = 0;
+      size_t kept = 0;
+      size_t released = 0;
       const SpilledRun* run = nullptr;
       size_t first_page = 0;
       size_t end_page = 0;
@@ -142,6 +144,7 @@ class RowMerge {
     };
 
     RunReader::Cut CutPage(const Input& from, size_t page, uint64_t rows) const;
+    static void Release(Input& from);
 
     const RowMerge& _merge;
     const Edge* _from;
@@ -189,8 +192,10 @@ class RowMerge {
   size_t _parts = 1;
   size_t _rank_error = 0;
   std::vector<Sample> _samples;
+  std::vector<duckdb::AllocatedData> _kept_samples;
   std::vector<Border> _borders;
   std::unique_ptr<SharedEdge[]> _edges;
+  bool _consumes = false;
 };
 
 class RowMerge::Scan {

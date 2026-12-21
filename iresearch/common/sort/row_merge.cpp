@@ -23,9 +23,9 @@
 #include <absl/algorithm/container.h>
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <iterator>
+#include <span>
 #include <utility>
 
 #include "iresearch/utils/assert.hpp"
@@ -36,20 +36,6 @@
 #include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs {
-namespace {
-
-std::unique_ptr<duckdb::data_t[]> KeepRow(const RowFormat& format,
-                                          ordering::WordRow& row) {
-  RowCopier copier{format};
-  auto kept = std::make_unique_for_overwrite<duckdb::data_t[]>(
-    format.Width() + copier.HeapBytes({&row, 1}));
-  auto* const heap = kept.get() + format.Width();
-  copier.Copy({&row, 1}, kept.get(), heap, reinterpret_cast<uintptr_t>(heap));
-  row.row = reinterpret_cast<uintptr_t>(kept.get());
-  return kept;
-}
-
-}  // namespace
 
 std::vector<KeyRange> RangesOf(size_t keys, const SortedPieces& pieces,
                                const SpilledRuns& runs) {
@@ -206,7 +192,7 @@ const RowMerge::Edge* RowMerge::EdgeBefore(size_t part) const {
     } else {
       const Border& border = _borders[part - 1];
       shared.edge =
-        Edge{border, RowsBefore(border, KnownRowsBefore(part - 1)), nullptr};
+        Edge{border, RowsBefore(border, KnownRowsBefore(part - 1)), {}};
     }
     shared.is_known.store(true, std::memory_order_release);
   }
@@ -252,12 +238,15 @@ RowMerge::Edge RowMerge::ExactEdge(size_t rank) const {
   const size_t nth = rank - first;
   ordering::Select(rows.data(), rows.size(), nth,
                    ordering::BorderOrder(_plan.SortKeys().LessFrom(0)));
-  Edge edge{rows[nth], std::move(low), nullptr};
+  Edge edge{rows[nth], std::move(low), {}};
   for (size_t i = 0; i < nth; ++i) {
     ++edge.rows[rows[i].input];
   }
   if (edge.border.input >= _pieces.size()) {
-    edge.kept = KeepRow(_format, edge.border.item);
+    edge.kept = RowCopier{_format}.Page(
+      _allocator, 1,
+      [&](size_t, std::span<Item> rows) { rows[0] = edge.border.item; });
+    edge.border.item.row = reinterpret_cast<uintptr_t>(edge.kept.get());
   }
   return edge;
 }
@@ -415,7 +404,7 @@ RowMerge::PartSource::PartSource(const RowMerge& merge, size_t part)
   SDB_ASSERT(part < merge.Parts());
   const size_t pieces = merge._pieces.size();
   for (size_t i = 0; i < pieces; ++i) {
-    const SortedPiece& piece = *merge._pieces[i];
+    SortedPiece& piece = *merge._pieces[i];
     const size_t begin = _from ? _from->rows[i] : 0;
     const size_t end = _until ? _until->rows[i] : piece.size;
     _first += begin;
@@ -498,10 +487,32 @@ void RowMerge::PartSource::Expect(size_t input, size_t begin,
 }
 
 void RowMerge::PartSource::Recycle() {
+  if (_merge._consumes) {
+    for (Input& input : _inputs) {
+      Release(input);
+    }
+    return;
+  }
   for (Input& input : _inputs) {
     if (input.reader) {
       input.reader->Recycle();
     }
+  }
+}
+
+void RowMerge::PartSource::Release(Input& from) {
+  SortedPiece& piece = *from.piece;
+  const size_t kept = from.begin + from.kept;
+  const size_t pages =
+    kept == piece.size ? piece.rows.size() : kept >> piece.page_shift;
+  if (from.released == pages) {
+    return;
+  }
+  for (; from.released < pages; ++from.released) {
+    piece.rows[from.released].Reset();
+  }
+  if (pages == piece.rows.size()) {
+    piece.heap = {};
   }
 }
 
@@ -518,12 +529,14 @@ size_t RowMerge::PartSource::RowsFrom(size_t input, size_t begin, size_t count,
     return size;
   }
   const SortedPiece& piece = *from.piece;
-  const size_t size = std::min(count, from.size - begin);
   const size_t first = from.begin + begin;
   if (piece.items) {
+    const size_t size = std::min(count, from.size - begin);
     std::copy_n(piece.items.get() + first, size, to);
     return size;
   }
+  const size_t size =
+    std::min({count, from.size - begin, piece.PageEnd(first) - first});
   const uint64_t rows = piece.Row(first);
   for (size_t i = 0; i < size; ++i) {
     to[i].row = rows + i * width;
@@ -538,8 +551,9 @@ ordering::WordRow RowMerge::PartSource::Least(size_t input) const {
 }
 
 ordering::WordRow RowMerge::PartSource::At(size_t input, size_t row) const {
-  Item item;
-  RowsFrom(input, row, 1, &item);
+  const Input& from = _inputs[input];
+  Item item{0, from.reader ? from.reader->RowsFrom(row).first
+                           : from.piece->Row(from.begin + row)};
   SortKeys().Load(&item, 1, 0);
   return item;
 }
@@ -561,6 +575,7 @@ RunReader::Cut RowMerge::PartSource::CutPage(const Input& from, size_t page,
 size_t RowMerge::PartSource::Load(size_t input, size_t kept, size_t begin,
                                   size_t count, Item* to) {
   Input& from = _inputs[input];
+  from.kept = kept;
   while (begin == Known(input) && !Ended(input)) {
     from.reader->ReadNext(kept, [&](size_t page, uint64_t rows) {
       const auto cut = CutPage(from, page, rows);
@@ -578,28 +593,45 @@ size_t RowMerge::PartSource::Load(size_t input, size_t kept, size_t begin,
   return size;
 }
 
-SortedPiece RowMerge::Join(RowCopier& copier) const {
+SortedPiece RowMerge::Join(RowCopier& copier) {
   SDB_ASSERT(_parts == 1);
+  _consumes = true;
   const size_t width = _format.Width();
-  size_t heap = 0;
+  for (size_t begin = 0; begin < _samples.size();
+       begin += STANDARD_VECTOR_SIZE) {
+    const size_t count =
+      std::min<size_t>(_samples.size() - begin, STANDARD_VECTOR_SIZE);
+    _kept_samples.push_back(
+      copier.Page(_allocator, count, [&](size_t at, std::span<Item> rows) {
+        const Sample* const from = _samples.data() + begin + at;
+        for (size_t i = 0; i < rows.size(); ++i) {
+          rows[i] = from[i].border.item;
+        }
+      }));
+    const auto first = reinterpret_cast<uintptr_t>(_kept_samples.back().get());
+    for (size_t i = 0; i < count; ++i) {
+      _samples[begin + i].border.item.row = first + i * width;
+    }
+  }
+  size_t bytes = 0;
   for (const auto& piece : _pieces) {
-    heap += piece->heap.Used();
+    bytes += piece->Bytes();
   }
   SortedPiece piece;
-  piece.rows.push_back(_allocator.Allocate(_rows * width));
-  duckdb::data_ptr_t to = piece.rows.front().get();
-  duckdb::data_ptr_t heap_at = piece.heap.Take(_allocator, heap);
+  piece.width = width;
+  piece.page_shift = SortedPiece::PageShift(_format, _rows, bytes / _rows);
+  const size_t page = size_t{1} << piece.page_shift;
   Scan scan{*this, 0};
-  std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
-  while (const size_t count = scan.Next(rows)) {
+  const auto fill = [&](size_t, std::span<Item> rows) {
     _context.InterruptCheck();
-    const auto copied = std::span{rows}.first(count);
-    heap_at +=
-      copier.Copy(copied, to, heap_at, reinterpret_cast<uintptr_t>(heap_at));
-    to += count * width;
+    [[maybe_unused]] const size_t count = scan.Next(rows);
+    SDB_ASSERT(count == rows.size());
+  };
+  for (size_t begin = 0; begin < _rows; begin += page) {
+    piece.rows.push_back(
+      copier.Page(_allocator, std::min(_rows - begin, page), fill));
   }
   piece.size = _rows;
-  piece.width = width;
   piece.ranges = _ranges;
   return piece;
 }

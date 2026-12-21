@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -27,6 +28,7 @@
 #include <span>
 #include <vector>
 
+#include "iresearch/common/allocator.hpp"
 #include "iresearch/common/sorting/key_columns.hpp"
 #include "iresearch/common/sorting/keyed_rows.hpp"
 #include "iresearch/common/sorting/ordered_words.hpp"
@@ -35,6 +37,7 @@
 #include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/row/tuple_data_layout.hpp"
 #include "iresearch/common/types/row/tuple_data_states.hpp"
+#include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/ordering/key_plan.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 
@@ -148,6 +151,30 @@ class RowCopier {
 
   size_t Copy(std::span<const ordering::WordRow> rows, duckdb::data_ptr_t to,
               duckdb::data_ptr_t heap, uint64_t heap_address);
+
+  template<typename Fill>
+  duckdb::AllocatedData Page(duckdb::Allocator& allocator, size_t count,
+                             Fill&& fill) {
+    std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
+    const size_t width = _format.Width();
+    if (_format.Layout().AllConstant()) {
+      auto page = allocator.Allocate(count * width);
+      for (size_t at = 0; at < count; at += rows.size()) {
+        const auto chunk =
+          std::span{rows}.first(std::min(count - at, rows.size()));
+        fill(at, chunk);
+        Copy(chunk, page.get() + at * width, nullptr, 0);
+      }
+      return page;
+    }
+    SDB_ASSERT(count <= rows.size());
+    const auto chunk = std::span{rows}.first(count);
+    fill(0, chunk);
+    auto page = allocator.Allocate(count * width + HeapBytes(chunk));
+    const duckdb::data_ptr_t heap = page.get() + count * width;
+    Copy(chunk, page.get(), heap, reinterpret_cast<uintptr_t>(heap));
+    return page;
+  }
 
  private:
   const RowFormat& _format;

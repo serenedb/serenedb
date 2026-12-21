@@ -51,7 +51,7 @@ class RowSorter {
 
     RowUnit unit;
     RowCopier copier;
-    std::vector<std::vector<std::weak_ptr<const SortedPiece>>> levels;
+    std::vector<std::vector<std::weak_ptr<SortedPiece>>> levels;
     std::shared_ptr<duckdb::TemporaryRunFile> file;
   };
 
@@ -101,7 +101,7 @@ class RowSorter {
 
   void AddPiece(Local& local, SortedPiece piece);
   void JoinLevels(Local& local);
-  SortedPieces TakeJoined(std::vector<std::weak_ptr<const SortedPiece>>& level,
+  SortedPieces TakeJoined(std::vector<std::weak_ptr<SortedPiece>>& level,
                           size_t& bytes);
   void AskForMemory() ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);
   size_t RoomForPieces() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_mutex);

@@ -21,7 +21,6 @@
 #include "iresearch/common/sorting/row_pieces.hpp"
 
 #include <algorithm>
-#include <array>
 #include <bit>
 #include <iterator>
 #include <span>
@@ -44,12 +43,22 @@ constexpr size_t kWideRows =
   ordering::tuning::kWideUnitRows - STANDARD_VECTOR_SIZE;
 static_assert(ordering::tuning::kUnitRows <= kWideRows);
 
-uint32_t BlockShift(size_t width) {
+uint32_t RowsShift(size_t bytes, size_t row_bytes) {
   return static_cast<uint32_t>(
-    std::bit_width(std::max<size_t>(ordering::tuning::kUnit / width, 1)) - 1);
+    std::bit_width(std::max<size_t>(bytes / row_bytes, 1)) - 1);
 }
 
 }  // namespace
+
+uint32_t SortedPiece::PageShift(const RowFormat& format, size_t rows,
+                                size_t row_bytes) {
+  constexpr auto kChunkShift =
+    static_cast<uint32_t>(std::countr_zero(size_t{STANDARD_VECTOR_SIZE}));
+  const uint32_t shift =
+    std::max(RowsShift(ordering::tuning::kPage, row_bytes),
+             RowsShift(rows, ordering::tuning::kJoinedPieces));
+  return format.Layout().AllConstant() ? shift : std::min(shift, kChunkShift);
+}
 
 data_ptr_t RowHeap::Take(duckdb::Allocator& allocator, size_t size) {
   constexpr size_t kLeastBlock = size_t{1} << 12;
@@ -102,7 +111,7 @@ size_t SortedPiece::Bytes() const {
 RowUnit::RowUnit(const RowFormat& format, duckdb::Allocator& allocator)
   : _format{format},
     _allocator{allocator},
-    _block_shift{BlockShift(format.Width())},
+    _block_shift{RowsShift(ordering::tuning::kUnit, format.Width())},
     _keys{format.Columns().KeyTypes(), format.Columns().KeyModifiers(), 0,
           KeyColumns::TextOwner::Caller},
     _copier{format} {
@@ -243,6 +252,7 @@ SortedPiece RowUnit::TakeRows() {
   piece.rows.push_back(std::move(_blocks.front()));
   _blocks.erase(_blocks.begin());
   piece.heap = std::exchange(_heap, {});
+  piece.page_shift = _block_shift;
   return piece;
 }
 
@@ -250,17 +260,20 @@ SortedPiece RowUnit::CopyRows(const uint32_t* order) {
   const size_t width = _format.Width();
   const uint64_t first = reinterpret_cast<uintptr_t>(_blocks.front().get());
   SortedPiece piece;
-  piece.rows.push_back(_allocator.Allocate(_size * width));
-  data_ptr_t heap = piece.heap.Take(_allocator, _heap.Used());
-  std::array<ordering::WordRow, STANDARD_VECTOR_SIZE> rows;
-  for (size_t begin = 0; begin < _size; begin += rows.size()) {
-    const size_t count = std::min(_size - begin, rows.size());
-    for (size_t i = 0; i < count; ++i) {
-      rows[i].row = first + order[begin + i] * width;
-    }
-    const std::span<const ordering::WordRow> copied = std::span{rows}.first(count);
-    heap += _copier.Copy(copied, piece.rows.front().get() + begin * width, heap,
-                         reinterpret_cast<uintptr_t>(heap));
+  piece.page_shift =
+    SortedPiece::PageShift(_format, _size, width + _heap.Used() / _size);
+  const size_t page = size_t{1} << piece.page_shift;
+  for (size_t begin = 0; begin < _size; begin += page) {
+    piece.rows.push_back(_copier.Page(
+      _allocator, std::min(_size - begin, page),
+      [&](size_t at, std::span<ordering::WordRow> rows) {
+        const uint32_t* const from = order + begin + at;
+        const uint64_t base = first;
+        const size_t step = width;
+        for (size_t i = 0; i < rows.size(); ++i) {
+          rows[i].row = base + from[i] * step;
+        }
+      }));
   }
   _heap.Restart();
   return piece;

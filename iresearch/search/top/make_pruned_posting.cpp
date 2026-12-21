@@ -39,7 +39,7 @@ Root::ptr MakePrunedPosting(
   std::span<const irs::detail::PostingClause> excludes,
   std::span<const QueryBuilder::ptr> exclude_filters,
   const SegmentView& segment, const Context& ctx) {
-  SDB_ASSERT(posting.state.reader != nullptr);
+  SDB_ASSERT(posting.state.reader);
   if (posting.stats.stats == nullptr) {
     return {};
   }
@@ -79,6 +79,57 @@ Root::ptr MakePrunedPosting(
 Root::ptr MakePrunedPosting(const irs::detail::PostingClause& posting,
                             const SegmentView& segment, const Context& ctx) {
   return MakePrunedPosting(posting, {}, {}, segment, ctx);
+}
+
+score_t MaxScoreOf(const irs::detail::PostingClause& posting,
+                   const SegmentView& segment, const Context& ctx) {
+  SDB_ASSERT(posting.state.reader);
+  SDB_ASSERT(HasScoreBounds(posting.stats.scorer));
+  const auto& meta = posting.state.cookie;
+  if (!posting.stats.stats || meta.best_freq == 0) {
+    return std::numeric_limits<score_t>::max();
+  }
+  const auto args = posting.Args(&ctx.fetcher);
+  auto source = args.scorer->PrepareScoreBoundSource();
+  SDB_ASSERT(source);
+  const auto bound = irs::detail::PrepareScore(
+    args, segment, posting.state.reader->meta(), *source);
+  source->Set(meta.best_freq, meta.best_norm);
+  return bound.Score();
+}
+
+bool SeedsFromBestBlocks(const irs::detail::PostingClause& posting,
+                         const Context& ctx, uint32_t most_blocks) noexcept {
+  const auto docs = posting.state.cookie.docs_count;
+  return posting.stats.stats && docs >= ctx.k &&
+         docs > doc_limits::kBlockSize &&
+         BlockIndex::Blocks(docs) <= most_blocks;
+}
+
+score_t KthOfBestBlocks(const irs::detail::PostingClause& posting,
+                        const SegmentView& segment, const Context& ctx,
+                        uint32_t need, score_t bar) {
+  SDB_ASSERT(posting.state.reader);
+  const auto& meta = posting.state.cookie;
+  const auto& own = *posting.state.reader;
+  SDB_ASSERT(irs::detail::BoundsOf(own) && irs::detail::FreqOf(own) &&
+             HasScoreBounds(posting.stats.scorer));
+  const auto* const doc = irs::detail::DocOf(own);
+  const auto args = posting.Args(&ctx.fetcher);
+  return Resolve(doc, [&]<typename Input> -> score_t {
+    return irs::detail::WithTable(ctx.table, [&](auto table) -> score_t {
+      PrunedPosting<Input, utils::Empty, decltype(table)> root{
+        table,
+        std::forward_as_tuple(),
+        meta,
+        doc,
+        irs::detail::LayoutOf(own),
+        segment,
+        own,
+        args};
+      return root.KthOfBestBlocks(ctx.k, need, bar);
+    });
+  });
 }
 
 }  // namespace irs::top

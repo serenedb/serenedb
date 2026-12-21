@@ -25,7 +25,6 @@
 #include <iresearch/main/client_data.hpp>
 #include <iresearch/main/prepared_statement.hpp>
 #include <iresearch/main/prepared_statement_data.hpp>
-#include <iresearch/parser/expression/function_expression.hpp>
 #include <iresearch/parser/parsed_data/alter_info.hpp>
 #include <iresearch/parser/parsed_data/alter_scalar_function_info.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
@@ -33,15 +32,13 @@
 #include <iresearch/parser/parsed_data/create_macro_info.hpp>
 #include <iresearch/parser/parsed_data/create_table_info.hpp>
 #include <iresearch/parser/parsed_data/drop_info.hpp>
-#include <iresearch/parser/parsed_data/extra_drop_info.hpp>
 #include <iresearch/parser/statement/alter_statement.hpp>
-#include <iresearch/parser/statement/call_statement.hpp>
 #include <iresearch/parser/statement/create_statement.hpp>
 #include <iresearch/parser/statement/delete_statement.hpp>
+#include <iresearch/parser/statement/discard_statement.hpp>
 #include <iresearch/parser/statement/drop_statement.hpp>
 #include <iresearch/parser/statement/execute_statement.hpp>
 #include <iresearch/parser/statement/multi_statement.hpp>
-#include <iresearch/parser/statement/pragma_statement.hpp>
 #include <iresearch/parser/statement/set_statement.hpp>
 #include <iresearch/parser/statement/transaction_statement.hpp>
 #include <iresearch/parser/statement/vacuum_statement.hpp>
@@ -164,6 +161,8 @@ std::string_view AlterTag(const duckdb::AlterInfo& info) {
       return info.Cast<duckdb::AlterOwnedInfo>().new_owner.empty()
                ? "DROP OWNED"
                : "REASSIGN OWNED";
+    case ALTER_DOMAIN:
+      return "ALTER DOMAIN";
     case ALTER_ROLE: {
       const auto& role = info.Cast<duckdb::AlterRoleInfo>();
       if ((role.grant_role.empty() && role.granted_roles.empty()) ||
@@ -262,23 +261,21 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
                     : "SET");
     case StatementType::VARIABLE_SET_STATEMENT:
       return make("SET");
-    case StatementType::CALL_STATEMENT: {
-      const auto& function = statement.Cast<duckdb::CallStatement>()
-                               .function->Cast<duckdb::FunctionExpression>();
-      const auto& name = function.FunctionName();
-      return make(function.IsBuiltin() &&
-                      (name == "checkpoint" || name == "force_checkpoint")
-                    ? "CHECKPOINT"
-                    : "CALL");
-    }
+    case StatementType::CALL_STATEMENT:
+      return make("CALL");
+    case StatementType::CHECKPOINT_STATEMENT:
+      return make("CHECKPOINT");
+    case StatementType::DISCARD_STATEMENT:
+      return make(
+        DiscardTag(statement.Cast<duckdb::DiscardStatement>().target));
+    case StatementType::EXECUTE_JOB_STATEMENT:
+      return make("EXECUTE JOB");
     case StatementType::PRAGMA_STATEMENT:
-      if (statement.Cast<duckdb::PragmaStatement>().info->name ==
-          "import_database") {
-        return make("IMPORT DATABASE");
-      }
       return make("PRAGMA");
     case StatementType::EXPORT_STATEMENT:
       return make("EXPORT DATABASE");
+    case StatementType::IMPORT_STATEMENT:
+      return make("IMPORT DATABASE");
     case StatementType::CREATE_STATEMENT:
     case StatementType::CREATE_FUNC_STATEMENT: {
       const auto& info = *statement.Cast<duckdb::CreateStatement>().info;
@@ -300,10 +297,6 @@ CommandTag BuildCommandTag(const duckdb::SQLStatement& statement,
     case StatementType::DROP_STATEMENT: {
       const auto& info = *statement.Cast<duckdb::DropStatement>().info;
       if (info.type == duckdb::CatalogType::PREPARED_STATEMENT) {
-        if (info.extra_drop_info) {
-          return make(DiscardTag(
-            info.extra_drop_info->Cast<duckdb::ExtraDropDiscardInfo>().target));
-        }
         return make(info.GetQualifiedName().Name().empty() ? "DEALLOCATE ALL"
                                                            : "DEALLOCATE");
       }

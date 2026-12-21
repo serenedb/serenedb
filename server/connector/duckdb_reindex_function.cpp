@@ -40,14 +40,16 @@
 #include <iresearch/common/multi_file/multi_file_states.hpp>
 #include <iresearch/common/string_util.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
+#include <iresearch/common/types/timestamp.hpp>
+#include <iresearch/function/built_in_functions.hpp>
 #include <iresearch/function/function_binder.hpp>
-#include <iresearch/function/pragma_function.hpp>
+#include <iresearch/function/table_function.hpp>
 #include <iresearch/main/attached_database.hpp>
 #include <iresearch/main/client_data.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/main/connection.hpp>
 #include <iresearch/main/database.hpp>
 #include <iresearch/main/database_manager.hpp>
-#include <iresearch/main/extension/extension_loader.hpp>
 #include <iresearch/parser/expression/columnref_expression.hpp>
 #include <iresearch/parser/expression/comparison_expression.hpp>
 #include <iresearch/parser/expression/conjunction_expression.hpp>
@@ -73,9 +75,11 @@
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/operator/logical_get.hpp>
 #include <iresearch/planner/operator/logical_projection.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/utils/assert.hpp>
+#include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/containers/flat_hash_set.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/log.hpp>
 #include <iresearch/utils/pg/errcodes.hpp>
 #include <iresearch/utils/pg/sql_exception.hpp>
@@ -97,8 +101,10 @@
 #include "iresearch/utils/down_cast.hpp"
 #include "pg/connection_context.h"
 #include "pg/progress_registry.h"
+#include "query/config.h"
 #include "search/store.h"
 #include "search/task.h"
+#include "utils/run_history.h"
 
 namespace sdb::connector {
 namespace {
@@ -134,6 +140,29 @@ struct ReindexOutcome {
   // changed - rescanned = files refreshed in place (masks / removes).
   int64_t files_rescanned = 0;
 };
+
+struct ReindexRun {
+  duckdb::idx_t database_oid = 0;
+  duckdb::idx_t index_oid = 0;
+  duckdb::Identifier catalog;
+  duckdb::Identifier schema;
+  duckdb::Identifier name;
+  bool manual = false;
+  duckdb::timestamp_t start;
+  duckdb::timestamp_t finish;
+  ReindexOutcome outcome;
+};
+
+utils::RunHistory<ReindexRun>& ReindexHistory() {
+  static auto& history = *new utils::RunHistory<ReindexRun>();
+  return history;
+}
+
+size_t ReindexHistorySize(duckdb::ClientContext& context) {
+  return GetGlobalSetting(duckdb::DBConfig::GetConfig(context),
+                          "sdb_reindex_history_size")
+    .GetValue<uint64_t>();
+}
 
 struct ReindexTarget {
   std::string name;
@@ -185,8 +214,8 @@ ReindexTarget ResolveTarget(duckdb::ClientContext& context,
     duckdb::EntryLookupInfo{duckdb::CatalogType::INDEX_ENTRY,
                             QualifiedIn(target, duckdb::Identifier{name})},
     duckdb::OnEntryNotFound::RETURN_NULL);
-  if (!index_entry ||
-      index_entry->Cast<duckdb::IndexCatalogEntry>().index_type != "inverted") {
+  if (!index_entry || !catalog::IsInvertedIndex(
+                        index_entry->Cast<duckdb::IndexCatalogEntry>())) {
     THROW_SQL_ERROR(ERR_CODE(ERRCODE_UNDEFINED_OBJECT),
                     ERR_MSG("index \"", name, "\" does not exist"));
   }
@@ -236,6 +265,10 @@ class PassConnection {
   void RunPass(const ReindexTarget& target,
                std::unique_ptr<SereneDBCreateIndexInfo> info) {
     info->index_type = "inverted";
+    irs::containers::ReserveMore(info->expressions,
+                                 target.index->parsed_expressions.size());
+    irs::containers::ReserveMore(info->parsed_expressions,
+                                 target.index->parsed_expressions.size());
     for (const auto& key : target.index->parsed_expressions) {
       info->expressions.emplace_back(key->Copy());
       info->parsed_expressions.emplace_back(key->Copy());
@@ -667,6 +700,8 @@ bool RunEqualityRemoves(duckdb::ClientContext& context,
 // the rescan supersedes them).
 void DemoteEqCoveredToRescan(const Source& src, FileDiff& files,
                              IcebergObserve& observe) {
+  irs::containers::ReserveMore(files.del_files, observe.eq_covered.size());
+  irs::containers::ReserveMore(files.scan, observe.eq_covered.size());
   for (auto& covered : observe.eq_covered) {
     std::erase_if(observe.del_masks, [&](const auto& mask) {
       return mask.file_id == covered.file_id;
@@ -880,10 +915,9 @@ std::optional<Source> ResolveSource(duckdb::ClientContext& context,
   return src;
 }
 
-ReindexOutcome RunClaimed(duckdb::ClientContext& context,
-                          ConnectionContext& conn_ctx,
-                          const ReindexTarget& target,
-                          const std::shared_ptr<search::Store>& storage) {
+ReindexOutcome RunPass(duckdb::ClientContext& context,
+                       ConnectionContext& conn_ctx, const ReindexTarget& target,
+                       const std::shared_ptr<search::Store>& storage) {
   SDB_WAIT_ON_FAILURE("pause_reindex_claimed");
   const auto state = storage->State();
   const auto& manifest = state->manifest;
@@ -925,6 +959,27 @@ ReindexOutcome RunClaimed(duckdb::ClientContext& context,
   return RunRefresh(context, conn_ctx, target, *src, *manifest, observe);
 }
 
+ReindexOutcome RunClaimed(duckdb::ClientContext& context,
+                          ConnectionContext& conn_ctx,
+                          const ReindexTarget& target,
+                          const std::shared_ptr<search::Store>& storage,
+                          bool manual) {
+  const auto start = duckdb::Timestamp::GetCurrentTimestamp();
+  const auto outcome = RunPass(context, conn_ctx, target, storage);
+  const auto& index = *target.index;
+  ReindexHistory().Add({.database_oid = index.catalog.GetOid(),
+                        .index_oid = index.oid,
+                        .catalog = index.catalog.GetName(),
+                        .schema = index.ParentSchemaName(),
+                        .name = index.name,
+                        .manual = manual,
+                        .start = start,
+                        .finish = duckdb::Timestamp::GetCurrentTimestamp(),
+                        .outcome = outcome},
+                       ReindexHistorySize(context));
+  return outcome;
+}
+
 class ReindexSession {
  public:
   ReindexSession(std::string_view user, duckdb::idx_t role_id,
@@ -945,10 +1000,10 @@ class ReindexSession {
   SystemConnection _system;
 };
 
-ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
-                                const std::string& name,
-                                std::vector<duckdb::Identifier> schema_path,
-                                const std::string& catalog_p) {
+ReindexOutcome RunReindex(duckdb::ClientContext& context,
+                          const std::string& name,
+                          std::vector<duckdb::Identifier> schema_path,
+                          const std::string& catalog_p) {
   auto& conn_ctx = ConnectionContext::Get(context);
   const auto target =
     ResolveTarget(context, name, std::move(schema_path), catalog_p);
@@ -981,7 +1036,8 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
                       ERR_MSG("index \"", name, "\" does not exist"));
     }
     try {
-      return RunClaimed(session.Context(), session.Conn(), current, storage);
+      return RunClaimed(session.Context(), session.Conn(), current, storage,
+                        conn_ctx.job_depth == 0);
     } catch (const irs::SqlException& ex) {
       if (ex.error().errcode != ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
         throw;
@@ -992,152 +1048,97 @@ ReindexOutcome RunManualReindex(duckdb::ClientContext& context,
   }
 }
 
-struct ReindexBindData final : public duckdb::FunctionData {
-  std::string name;
-  std::string schema;
-  std::string catalog;
-
-  std::unique_ptr<duckdb::FunctionData> Copy() const final {
-    return std::make_unique<ReindexBindData>(*this);
-  }
-  bool Equals(const duckdb::FunctionData& other) const final {
-    auto& o = other.Cast<ReindexBindData>();
-    return name == o.name && schema == o.schema && catalog == o.catalog;
-  }
+struct ReindexRunsState final : duckdb::GlobalTableFunctionState {
+  std::vector<ReindexRun> runs;
+  size_t offset = 0;
 };
 
-void FillReindexArgs(ReindexBindData& data,
-                     const std::vector<duckdb::Value>& args) {
-  const auto arg = [&](duckdb::idx_t i) {
-    return args.size() > i && !args[i].IsNull()
-             ? args[i].GetValue<std::string>()
-             : std::string{};
-  };
-  data.name = arg(0);
-  data.schema = arg(1);
-  data.catalog = arg(2);
-}
-
-std::unique_ptr<duckdb::FunctionData> ReindexBind(
-  duckdb::ClientContext&, duckdb::TableFunctionBindInput& input,
+std::unique_ptr<duckdb::FunctionData> ReindexRunsBind(
+  duckdb::ClientContext& context, duckdb::TableFunctionBindInput& input,
   std::vector<duckdb::LogicalType>& return_types,
   std::vector<duckdb::Identifier>& names) {
-  auto data = std::make_unique<ReindexBindData>();
-  FillReindexArgs(*data, input.inputs);
-  return_types = {duckdb::LogicalType::VARCHAR, duckdb::LogicalType::BIGINT,
-                  duckdb::LogicalType::BIGINT, duckdb::LogicalType::BIGINT,
-                  duckdb::LogicalType::BIGINT};
-  names = {"action", "files_added", "files_changed", "files_removed",
-           "files_rescanned"};
-  return data;
+  const auto add = [&](std::string_view name, duckdb::LogicalType type) {
+    names.emplace_back(name);
+    return_types.emplace_back(std::move(type));
+  };
+  add("database_name", duckdb::LogicalType::VARCHAR);
+  add("schema_name", duckdb::LogicalType::VARCHAR);
+  add("index_name", duckdb::LogicalType::VARCHAR);
+  add("trigger", duckdb::LogicalType::VARCHAR);
+  add("start_time", duckdb::LogicalType::TIMESTAMP_TZ);
+  add("finish_time", duckdb::LogicalType::TIMESTAMP_TZ);
+  add("action", duckdb::LogicalType::VARCHAR);
+  add("files_added", duckdb::LogicalType::BIGINT);
+  add("files_changed", duckdb::LogicalType::BIGINT);
+  add("files_removed", duckdb::LogicalType::BIGINT);
+  add("files_rescanned", duckdb::LogicalType::BIGINT);
+  return nullptr;
 }
 
-struct ReindexGlobalState final : public duckdb::GlobalTableFunctionState {
-  bool done = false;
-};
-
-std::unique_ptr<duckdb::GlobalTableFunctionState> ReindexInitGlobal(
-  duckdb::ClientContext&, duckdb::TableFunctionInitInput&) {
-  return std::make_unique<ReindexGlobalState>();
+std::unique_ptr<duckdb::GlobalTableFunctionState> ReindexRunsInit(
+  duckdb::ClientContext& context, duckdb::TableFunctionInitInput& input) {
+  auto result = std::make_unique<ReindexRunsState>();
+  irs::containers::FlatHashMap<duckdb::idx_t, catalog::SereneDBCatalog*>
+    databases;
+  const auto& role = duckdb::Role(context, input.bound_role);
+  const duckdb::CatalogEntryRetriever retriever{context, role};
+  for (auto& database :
+       duckdb::DatabaseManager::Get(context).GetDatabases(context)) {
+    if (catalog::IsSereneDB(database->GetCatalog()) &&
+        retriever.Shows(*database)) {
+      databases.emplace(
+        database->oid,
+        &database->GetCatalog().Cast<catalog::SereneDBCatalog>());
+    }
+  }
+  for (auto& run : ReindexHistory().Get(ReindexHistorySize(context))) {
+    const auto database = databases.find(run.database_oid);
+    if (database == databases.end()) {
+      continue;
+    }
+    if (!role.is_superuser) {
+      auto& catalog = *database->second;
+      auto index = catalog.FindIn<duckdb::IndexCatalogEntry>(
+        catalog.GetCatalogTransaction(context), run.index_oid);
+      if (!index || !retriever.Shows(*index)) {
+        continue;
+      }
+    }
+    result->runs.emplace_back(std::move(run));
+  }
+  return result;
 }
 
-void ReindexExecute(duckdb::ClientContext& context,
-                    duckdb::TableFunctionInput& input,
-                    duckdb::DataChunk& output) {
-  auto& gstate = input.global_state->Cast<ReindexGlobalState>();
-  if (gstate.done) {
-    return;
+void ReindexRunsExecute(duckdb::ClientContext& context,
+                        duckdb::TableFunctionInput& input,
+                        duckdb::DataChunk& output) {
+  auto& state = input.global_state->Cast<ReindexRunsState>();
+  duckdb::idx_t count = 0;
+  while (state.offset < state.runs.size() && count < STANDARD_VECTOR_SIZE) {
+    const auto& run = state.runs[state.offset++];
+    duckdb::idx_t col = 0;
+    output.data[col++].SetValue(count, duckdb::Value{run.catalog});
+    output.data[col++].SetValue(count, duckdb::Value{run.schema});
+    output.data[col++].SetValue(count, duckdb::Value{run.name});
+    output.data[col++].SetValue(count,
+                                duckdb::Value{run.manual ? "manual" : "job"});
+    output.data[col++].SetValue(
+      count, duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{run.start}));
+    output.data[col++].SetValue(
+      count, duckdb::Value::TIMESTAMPTZ(duckdb::timestamp_tz_t{run.finish}));
+    output.data[col++].SetValue(count,
+                                duckdb::Value{ActionName(run.outcome.action)});
+    output.data[col++].SetValue(count,
+                                duckdb::Value::BIGINT(run.outcome.files_added));
+    output.data[col++].SetValue(
+      count, duckdb::Value::BIGINT(run.outcome.files_changed));
+    output.data[col++].SetValue(
+      count, duckdb::Value::BIGINT(run.outcome.files_removed));
+    output.data[col++].SetValue(
+      count, duckdb::Value::BIGINT(run.outcome.files_rescanned));
+    ++count;
   }
-  auto& bind = input.bind_data->Cast<ReindexBindData>();
-  std::vector<duckdb::Identifier> schema_path;
-  if (!bind.schema.empty()) {
-    schema_path.emplace_back(bind.schema);
-  }
-  const auto outcome =
-    RunManualReindex(context, bind.name, std::move(schema_path), bind.catalog);
-  output.data[0].SetValue(0, duckdb::Value(ActionName(outcome.action)));
-  output.data[1].SetValue(0, duckdb::Value::BIGINT(outcome.files_added));
-  output.data[2].SetValue(0, duckdb::Value::BIGINT(outcome.files_changed));
-  output.data[3].SetValue(0, duckdb::Value::BIGINT(outcome.files_removed));
-  output.data[4].SetValue(0, duckdb::Value::BIGINT(outcome.files_rescanned));
-  output.SetCardinalityUnsafe(1);
-  gstate.done = true;
-}
-
-void ReindexPragma(duckdb::ClientContext& context,
-                   const duckdb::FunctionParameters& parameters) {
-  std::vector<duckdb::Identifier> path;
-  for (const auto& part : parameters.values) {
-    path.emplace_back(part.GetValue<std::string>());
-  }
-  duckdb::CatalogEntryRetriever retriever{context};
-  const auto name = duckdb::Binder::BindTableName(
-    retriever, duckdb::QualifiedName::FromPath(std::move(path)));
-  const auto& parts = name.Path();
-  const bool has_catalog = parts.size() >= 3;
-  std::vector<duckdb::Identifier> schema_path;
-  for (size_t i = has_catalog ? 1 : 0; i + 1 < parts.size(); ++i) {
-    if (!parts[i].empty()) {
-      schema_path.push_back(parts[i]);
-    }
-  }
-  // PRAGMA / REINDEX statement form: silent, PG-style.
-  RunManualReindex(
-    context, name.Name().GetIdentifierName(), std::move(schema_path),
-    has_catalog ? parts.front().GetIdentifierName() : std::string{});
-}
-
-void ReindexByIdPragma(duckdb::ClientContext& context,
-                       const duckdb::FunctionParameters& parameters) {
-  const auto index_id = parameters.values[0].GetValue<int64_t>();
-  auto database = catalog::DefaultSereneDBCatalog(context);
-  if (!database) {
-    return;
-  }
-  auto& catalog = *database;
-  const auto trx = catalog.GetCatalogTransaction(context);
-  auto index = catalog.FindIn<duckdb::IndexCatalogEntry>(
-    trx, static_cast<duckdb::idx_t>(index_id));
-  if (!index || !catalog::IsInvertedIndex(*index)) {
-    return;
-  }
-  const auto relation = index->GetRelation(trx);
-  if (!relation || relation->type != duckdb::CatalogType::VIEW_ENTRY) {
-    return;
-  }
-  const auto storage = index->Cast<catalog::InvertedIndexEntry>().Storage();
-  if (!storage) {
-    return;
-  }
-  const auto claim = storage->TryClaimReindex();
-  if (!claim) {
-    return;
-  }
-  auto& conn_ctx = ConnectionContext::Get(context);
-  const auto& index_name = index->name.GetIdentifierName();
-  const auto& database_name = catalog.GetName().GetIdentifierName();
-  try {
-    ReindexSession session{
-      conn_ctx.user(),          conn_ctx.GetRoleId(),     database_name,
-      conn_ctx.GetDatabaseId(), conn_ctx.GetBackendPid(), conn_ctx};
-    session.Begin();
-    const auto target =
-      ResolveTarget(session.Context(), index_name, index->ParentSchemaPath(trx),
-                    database_name);
-    if (target.index->Storage() != storage) {
-      return;
-    }
-    RunClaimed(session.Context(), session.Conn(), target, storage);
-  } catch (const irs::SqlException& ex) {
-    if (ex.error().errcode == ERRCODE_OBJECT_NOT_IN_PREREQUISITE_STATE) {
-      SDB_DEBUG(SEARCH, "periodic reindex of \"", index_name,
-                "\" retried: ", ex.message());
-      return;
-    }
-    if (ex.error().errcode != ERRCODE_UNDEFINED_OBJECT) {
-      throw;
-    }
-  }
+  output.SetCardinalityUnsafe(count);
 }
 
 }  // namespace
@@ -1168,6 +1169,7 @@ void NarrowScanToDelta(duckdb::LogicalGet& leaf,
   auto& in_children = in_expr->GetChildrenMutable();
   in_children.push_back(std::make_unique<duckdb::BoundReferenceExpression>(
     duckdb::LogicalType::UBIGINT, 0ULL));
+  irs::containers::ReserveMore(in_children, info.delta_files.size());
   for (const auto& path : info.delta_files) {
     const auto it = id_by_path.find(path);
     SDB_ASSERT(it != id_by_path.end() && it->second >= info.delta_file_base);
@@ -1202,23 +1204,26 @@ void AddDeltaFileBase(duckdb::Binder& binder, duckdb::LogicalProjection& proj,
   SDB_ASSERT(slot, error.Message());
 }
 
+void Reindex(duckdb::ClientContext& context, duckdb::Catalog& database,
+             const duckdb::QualifiedName& index) {
+  const auto& parts = index.Path();
+  std::vector<duckdb::Identifier> schema_path;
+  for (size_t i = 1; i + 1 < parts.size(); ++i) {
+    if (!parts[i].empty()) {
+      schema_path.push_back(parts[i]);
+    }
+  }
+  RunReindex(context, index.Name().GetIdentifierName(), std::move(schema_path),
+             database.GetName().GetIdentifierName());
+}
+
 void RegisterReindexFunction(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader(db, "serenedb");
-
-  duckdb::FunctionSignature signature;
-  signature.AddArgs("args", duckdb::LogicalType::VARCHAR);
-  duckdb::TableFunction func("sdb_reindex", std::move(signature),
-                             ReindexExecute, ReindexBind, ReindexInitGlobal);
-  loader.RegisterFunction(func);
-
-  auto pragma = duckdb::PragmaFunction::PragmaCall(
-    "sdb_reindex", ReindexPragma, {duckdb::LogicalType::VARCHAR},
-    duckdb::LogicalType::VARCHAR);
-  loader.RegisterFunction(pragma);
-
-  loader.RegisterFunction(duckdb::PragmaFunction::PragmaCall(
-    duckdb::Identifier{kReindexByIdPragma}, ReindexByIdPragma,
-    {duckdb::LogicalType::BIGINT}));
+  duckdb::BuiltinFunctions loader(db);
+  loader.AddFunction(duckdb::TableFunction{"sdb_reindex_runs",
+                                           {},
+                                           ReindexRunsExecute,
+                                           ReindexRunsBind,
+                                           ReindexRunsInit});
 }
 
 }  // namespace sdb::connector

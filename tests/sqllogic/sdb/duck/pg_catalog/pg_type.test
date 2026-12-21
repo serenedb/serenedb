@@ -108,11 +108,11 @@ SELECT count(*) FROM pg_type where typname = 'enum' AND oid is NOT NULL
 0
 
 query
-SELECT pg_catalog.format_pg_type('DECIMAL', 'test');
+SELECT pg_catalog.format_type('DECIMAL'::regtype, NULL);
 ----
 numeric
 
 query
-SELECT pg_catalog.format_pg_type('decimal', 'test');
+SELECT pg_catalog.format_type('decimal'::regtype, NULL);
 ----
 numeric

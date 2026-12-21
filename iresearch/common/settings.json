@@ -218,10 +218,7 @@
         "type": "BOOLEAN",
         "scope": "global",
         "custom_implementation": true,
-        "is_debug": true,
-        "aliases": [
-            "__delta_only_variant_encoding_enabled"
-        ]
+        "is_debug": true
     },
     {
         "name": "debug_disable_optimizer",
@@ -238,9 +235,6 @@
         "default_scope": "local",
         "default_value": "true",
         "is_debug": true,
-        "aliases": [
-            "enable_caching_operators"
-        ],
         "struct": "EnableCachingOperatorsSetting"
     },
     {
@@ -260,18 +254,6 @@
         "is_debug": true
     },
     {
-        "name": "debug_force_mbedtls_unsafe",
-        "description": "Enable mbedtls for encryption. Unsafe to use.",
-        "type": "BOOLEAN",
-        "scope": "global",
-        "custom_implementation": true,
-        "is_debug": true,
-        "aliases": [
-            "force_mbedtls_unsafe"
-        ],
-        "struct": "ForceMbedtlsUnsafeSetting"
-    },
-    {
         "name": "debug_force_no_cross_product",
         "description": "Force disable cross product generation when the hyper graph isn't connected.",
         "type": "BOOLEAN",
@@ -286,9 +268,6 @@
         "default_scope": "local",
         "default_value": "false",
         "is_debug": true,
-        "aliases": [
-            "force_update_to_del_and_insert"
-        ],
         "struct": "ForceUpdateToDelAndInsertSetting"
     },
     {
@@ -298,9 +277,6 @@
         "scope": "global",
         "custom_implementation": true,
         "is_debug": true,
-        "aliases": [
-            "force_variant_shredding"
-        ],
         "struct": "ForceVariantShredding"
     },
     {
@@ -445,9 +421,6 @@
         "custom_implementation": [
             "set"
         ],
-        "aliases": [
-            "null_order"
-        ],
         "rebind": true,
         "context": "user"
     },
@@ -552,17 +525,6 @@
         "scope": "global_local",
         "custom_implementation": true,
         "context": "user"
-    },
-    {
-        "name": "duckdb_api",
-        "description": "Specifies which client API/binding opened the database connection, e.g. cpp, cli. The value gets folded into the HTTP User-Agent string DuckDB sends on any HTTP request.",
-        "type": "VARCHAR",
-        "scope": "global",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "struct": "DuckDBAPISetting"
     },
     {
         "name": "dynamic_or_filter_threshold",
@@ -806,7 +768,7 @@
     },
     {
         "name": "http_client_pool_capacity",
-        "description": "HTTP client pool capacity derived from CPU and async thread counts unless explicitly set",
+        "description": "Maximum number of idle HTTP connections kept open for reuse, derived from CPU and async thread counts unless explicitly set",
         "type": "BIGINT",
         "scope": "global",
         "custom_implementation": true,
@@ -906,17 +868,6 @@
         "default_value": "false"
     },
     {
-        "name": "log_query_path",
-        "description": "Specifies the path to which queries should be logged. The default is NULL, meaning queries are not logged.",
-        "type": "VARCHAR",
-        "default_scope": "local",
-        "default_value": "",
-        "on_callbacks": [
-            "set"
-        ],
-        "superuser_read": true
-    },
-    {
         "name": "logging_level",
         "description": "Determines which 'severity' of log messages will be logged.",
         "type": "VARCHAR",
@@ -972,9 +923,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "streaming_buffer_size"
-        ],
         "context": "user"
     },
     {
@@ -1118,9 +1066,6 @@
         "type": "VARCHAR",
         "scope": "local",
         "custom_implementation": true,
-        "aliases": [
-            "profile_output"
-        ],
         "superuser_read": true
     },
     {
@@ -1212,9 +1157,6 @@
         "type": "BIGINT",
         "scope": "global_local",
         "custom_implementation": true,
-        "aliases": [
-            "worker_threads"
-        ],
         "context": "user"
     },
     {

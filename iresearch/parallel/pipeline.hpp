@@ -178,6 +178,11 @@ public:
 		return source;
 	}
 
+	bool HasSourceState() {
+		const absl::ReaderMutexLock guard(&source_state_lock);
+		return static_cast<bool>(source_state);
+	}
+
 	//! Returns whether any of the operators in the pipeline care about preserving order
 	bool IsOrderDependent() const;
 	//! Marks this pipeline as fed externally instead of by scheduled source tasks
@@ -204,6 +209,8 @@ public:
 
 	//! Updates the batch index of a pipeline (and returns the new minimum batch index)
 	idx_t UpdateBatchIndex(idx_t old_index, idx_t new_index);
+
+	void StopClaiming(idx_t last_batch = 0);
 
 private:
 	//! Tells the progress verifier (if any) that a new run of this pipeline starts

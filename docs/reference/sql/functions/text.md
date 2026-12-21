@@ -246,7 +246,7 @@ Converts `integer` to a human-readable representation using units based on power
 
 #### `format_bytes(integer)`
 
-Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.). Aliases: `formatReadableSize`, `pg_size_pretty`.
+Converts `integer` to a human-readable representation using units based on powers of 2 (KiB, MiB, GiB, etc.). Alias: `formatReadableSize`.
 
 <SqlLogicTest id="reference/sql/functions/text/format_bytes" />
 

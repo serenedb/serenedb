@@ -26,7 +26,7 @@ public:
 	HashedSort(ClientContext &context, const std::vector<std::unique_ptr<Expression>> &partition_bys,
 	           const std::vector<BoundOrderByNode> &order_bys, const Types &payload_types,
 	           const std::vector<std::unique_ptr<BaseStatistics>> &partitions_stats, idx_t estimated_cardinality,
-	           bool require_payload = false);
+	           bool require_payload = false, bool group_partitions = false);
 
 public:
 	//===--------------------------------------------------------------------===//
@@ -34,6 +34,7 @@ public:
 	//===--------------------------------------------------------------------===//
 	std::unique_ptr<LocalSinkState> GetLocalSinkState(ExecutionContext &context) const override;
 	std::unique_ptr<GlobalSinkState> GetGlobalSinkState(ClientContext &client) const override;
+	SinkNextBatchType NextBatch(ExecutionContext &context, OperatorSinkNextBatchInput &batch) const override;
 	SinkResultType Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const override;
 	SinkCombineResultType Combine(ExecutionContext &context, OperatorSinkCombineInput &input) const override;
 	SinkFinalizeType Finalize(ClientContext &client, OperatorSinkFinalizeInput &finalize) const override;
@@ -56,6 +57,7 @@ public:
 	SourceResultType MaterializeColumnData(ExecutionContext &context, idx_t hash_bin,
 	                                       OperatorSourceInput &source) const override;
 	HashGroupPtr GetColumnData(idx_t hash_bin, OperatorSourceInput &source) const override;
+	std::vector<idx_t> GetPartitionBegins(idx_t hash_bin, OperatorSourceInput &source) const override;
 
 	SourceResultType MaterializeSortedRun(ExecutionContext &context, idx_t hash_bin,
 	                                      OperatorSourceInput &source) const override;
@@ -68,6 +70,7 @@ public:
 public:
 	//! The host's estimated row count
 	const idx_t estimated_cardinality;
+	const bool group_partitions;
 
 	//! The PARTITION BY sorting
 	Orders partitions;

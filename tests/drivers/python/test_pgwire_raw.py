@@ -599,6 +599,20 @@ def test_untyped_parameters_compared_with_a_column_take_its_type(conn):
     conn.run_ok("DROP TABLE untyped_scale")
 
 
+def test_a_null_parameter_declared_numeric_is_a_bare_numeric(conn):
+    numeric_38_10 = ((38 << 16) | 10) + 4
+    for query, oid in (("SELECT $1", 1700), ("SELECT $1", 1231)):
+        conn.parse("", query, oids=(oid,))
+        conn.bind("", "", params=(None,))
+        conn.describe("P", "")
+        conn.execute("")
+        conn.sync()
+        msgs = conn.drain_to_ready()
+        assert not errors(msgs), errors(msgs)
+        assert row_description(msgs) == [("?column?", oid, numeric_38_10)]
+        assert all_fields(msgs) == [None]
+
+
 def test_an_untyped_token_list_parameter_is_text(conn):
     assert all_fields(_run_with(
         conn, "SELECT filter_tokens($1, lambda x: length(x) > 1)",
@@ -879,6 +893,33 @@ def test_set_local_revert_not_reported(conn):
         assert dict(param_status(m3)).get("search_path") == "sl_keep", param_status(m3)
     finally:
         conn.run_ok("reset search_path")
+
+
+def test_rowdescription_domain_sends_base_type(conn):
+    # A domain over a builtin type is sent as that type, so clients decode it without knowing the domain, a
+    # domain over a domain as the bottom base, an array of a domain as the base's array type, and a domain over a
+    # user type as the domain itself.
+    setup = [
+        "create type wire_dom_enum as enum ('x', 'y')",
+        "create domain wire_dom_int as int4",
+        "create domain wire_dom_over as wire_dom_int",
+        "create domain wire_dom_e as wire_dom_enum",
+    ]
+    try:
+        for sql in setup:
+            m = conn.run(sql)
+            assert "E" not in types(m), errors(m)
+        domain_oid = int(first_field(conn.run("select 'wire_dom_e'::regtype::oid")))
+        conn.send("Q", _cstr(
+            "select 1::wire_dom_int as a, 2::wire_dom_over as b, 'x'::wire_dom_e as c, array[1]::wire_dom_int[] as d"))
+        m = conn.drain_to_ready()
+        assert "E" not in types(m), errors(m)
+        cols = row_description(m)
+        assert cols == [("a", 23, -1), ("b", 23, -1), ("c", domain_oid, -1), ("d", 1007, -1)], cols
+    finally:
+        for name in ("wire_dom_e", "wire_dom_over", "wire_dom_int"):
+            conn.run(f"drop domain if exists {name}")
+        conn.run("drop type if exists wire_dom_enum")
 
 
 def test_rowdescription_numeric_typmod(conn):
@@ -3014,10 +3055,7 @@ def test_copy_stops_reading_while_its_rows_wait(conn):
         conn.run("drop table if exists t_copy_backlog")
 
 
-@pytest.mark.faults
-@pytest.mark.usefixtures("own_server")
-def test_copy_feeder_wake_outlives_the_session(conn):
-    conn.run_ok("set sdb_faults='copy_feeder_done_wake'")
+def test_copy_disconnect_ends_the_session(conn):
     c = WireConn()
     try:
         conn.run_ok("drop table if exists t_copy_done_wake")
@@ -3033,13 +3071,71 @@ def test_copy_feeder_wake_outlives_the_session(conn):
                 "where query like 'copy t_copy_done_wake%'")) != b"0":
             assert time.time() < deadline, "the COPY session never ended"
             time.sleep(0.1)
-        conn.run_ok("set sdb_faults='-copy_feeder_done_wake'")
-        time.sleep(3)
         assert first_field(conn.run("select count(*) from t_copy_done_wake")) == b"0"
     finally:
-        conn.run("set sdb_faults='-copy_feeder_done_wake'")
         c.sock.close()
         conn.run("drop table if exists t_copy_done_wake")
+
+
+def await_full_socket(sock):
+    unread = -1
+    while (now := len(sock.recv(1 << 24, socket.MSG_PEEK))) != unread:
+        unread = now
+        time.sleep(0.2)
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server_two_io_threads")
+def test_terminate_closes_a_session_that_waits_for_its_canceled_write():
+    ctl = WireConn()
+    victim = WireConn()
+    try:
+        pid = int(first_field(victim.run("select pg_backend_pid()")))
+        victim.send("Q", _cstr("select repeat('x', 1000) from range(40000)"))
+        await_full_socket(victim.sock)
+        ctl.run_ok("set sdb_faults='pause_write_completed'")
+        ctl.run_ok(f"select pg_terminate_backend({pid})")
+        deadline = time.time() + 10
+        while "E" in types(ctl.run("set sdb_faults='-pause_write_completed:parked'")):
+            assert time.time() < deadline, "the write was never canceled"
+            time.sleep(0.05)
+        time.sleep(0.5)
+        ctl.run_ok("set sdb_faults='pause_write_completed:release'")
+        victim.sock.settimeout(10)
+        while victim.sock.recv(1 << 20):
+            pass
+    finally:
+        ctl.run("reset sdb_faults")
+        ctl.close()
+        victim.sock.close()
+
+
+@pytest.mark.faults
+@pytest.mark.usefixtures("own_server_two_io_threads")
+def test_bytes_read_while_a_query_runs_keep_their_place():
+    ctl = WireConn()
+    c = WireConn()
+    try:
+        c.send("Q", _cstr("set sdb_faults='pause_recv_completed'; select pg_sleep(1)"))
+        time.sleep(0.3)
+        c.send("Q", _cstr("select 1"))
+        first = c.drain_to_ready()
+        assert not errors(first), errors(first)
+        deadline = time.time() + 10
+        while "E" in types(ctl.run("set sdb_faults='-pause_recv_completed:parked'")):
+            assert time.time() < deadline, "the read never completed"
+            time.sleep(0.05)
+        ctl.run_ok("set sdb_faults='pause_recv_completed:release'")
+        assert first_field(c.drain_to_ready()) == b"1"
+        for i in range(2, 6):
+            c.send("Q", _cstr(f"select {i}"))
+            msgs = c.drain_to_ready()
+            assert not errors(msgs), errors(msgs)
+            assert first_field(msgs) == str(i).encode()
+    finally:
+        ctl.run("reset sdb_faults")
+        ctl.close()
+        c.close()
 
 
 @pytest.mark.parametrize("options,row,rows,taken", [
@@ -5478,3 +5574,101 @@ def test_text_parameters_take_postgres_input_forms(conn):
         b"07:08:09",
         b"2026-10-10 09:55:01.123+00",
     ]
+
+
+def parameter_oids(msgs):
+    """ParameterDescription ('t') parameter type OIDs."""
+    for t, p in msgs:
+        if t == "t":
+            (n,) = struct.unpack("!H", p[:2])
+            return list(struct.unpack(f"!{n}I", p[2 : 2 + 4 * n]))
+    return None
+
+
+def run_params(conn, query, params, formats=()):
+    conn.parse("", query)
+    conn.describe("S", "")
+    conn.bind("", "", params=params, formats=formats)
+    conn.execute("")
+    conn.sync()
+    return conn.drain_to_ready()
+
+
+@pytest.fixture()
+def domain_table(conn):
+    conn.run_ok("drop table if exists pw_dom_t")
+    conn.run_ok("drop domain if exists pw_dom_nn")
+    conn.run_ok("drop domain if exists pw_dom_pos")
+    conn.run_ok("create domain pw_dom_pos as int4 check (value > 0)")
+    conn.run_ok("create domain pw_dom_nn as int4 not null")
+    conn.run_ok(
+        "create table pw_dom_t (id int4, v pw_dom_pos, n pw_dom_nn, a pw_dom_pos[])"
+    )
+    yield
+    conn.run("drop table if exists pw_dom_t")
+    conn.run("drop domain if exists pw_dom_nn")
+    conn.run("drop domain if exists pw_dom_pos")
+
+
+@pytest.mark.parametrize(
+    "query, params, formats, sqlstate",
+    [
+        ("insert into pw_dom_t (id, v, n) values ($1, $2, $3)",
+         (b"1", b"-1", b"5"), (), "23514"),
+        ("insert into pw_dom_t (id, v, n) values ($1, $2, $3)",
+         (b"1", b"3", None), (), "23502"),
+        ("insert into pw_dom_t (id, a, n) values ($1, $2, 1)",
+         (b"1", b"{1,-1}"), (), "23514"),
+        ("insert into pw_dom_t (id, v, n) values (1, $1, 1)",
+         (struct.pack("!i", -1),), (1,), "23514"),
+        ("update pw_dom_t set v = $1", (b"-7",), (), "23514"),
+    ],
+)
+def test_domain_parameter_is_checked(conn, domain_table, query, params, formats,
+                                     sqlstate):
+    # A parameter written to a domain column is checked against the domain,
+    # whatever the format: PG rejects it at Bind, serenedb when the table checks
+    # the row.
+    conn.run_ok("insert into pw_dom_t (id, v, n) values (0, 1, 1)")
+    m = run_params(conn, query, params, formats)
+    assert sqlstates(m) == [sqlstate], errors(m)
+    count = first_field(conn.run_ok("select count(*) from pw_dom_t where v > 0"))
+    assert count == b"1"
+
+
+def test_domain_parameter_accepts_valid_values(conn, domain_table):
+    m = run_params(
+        conn,
+        "insert into pw_dom_t (id, v, n, a) values ($1, $2, $3, $4)",
+        (b"1", b"4", b"5", b"{1,2}"),
+    )
+    assert not errors(m), errors(m)
+    fields = all_fields(conn.run_ok("select v, n, a from pw_dom_t"))
+    assert fields == [b"4", b"5", b"{1,2}"]
+
+
+def test_domain_parameter_and_column_oids(conn, domain_table):
+    # ParameterDescription and RowDescription send the base type of a domain and
+    # the base's array type for an array of it (PG names the domain in
+    # ParameterDescription and sends the domain's own array type).
+    m = run_params(
+        conn,
+        "insert into pw_dom_t (id, v, n, a) values ($1, $2, $3, $4)",
+        (b"1", b"4", b"5", b"{1}"),
+    )
+    assert parameter_oids(m) == [23, 23, 23, 1007]
+    m = run_params(conn, "select v, a from pw_dom_t", ())
+    assert [(name, oid) for name, oid, _ in row_description(m)] == [
+        ("v", 23),
+        ("a", 1007),
+    ]
+
+
+def test_domain_parameter_error_aborts_the_transaction(conn, domain_table):
+    conn.run_ok("begin")
+    m = run_params(conn, "insert into pw_dom_t (id, v, n) values (1, $1, 1)", (b"-1",))
+    assert sqlstates(m) == ["23514"]
+    assert statuses(m)[-1] == "E"
+    m = conn.run("select 1")
+    assert sqlstates(m) == ["25P02"]
+    conn.run_ok("rollback")

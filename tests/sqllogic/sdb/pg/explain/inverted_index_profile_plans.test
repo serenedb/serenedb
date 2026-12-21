@@ -342,8 +342,8 @@ RESULT_COLLECTOR (rows=0, time=0.000000s)
       Index Filter Execute: Total: 0µs; Rows: 31,428
         docs::BooleanWindow {Plans: 1; Calls: 49; Plan: 0µs; Total: 0µs; Time: 0µs; Rows: 31,428}
           fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 25; Time: 0µs; Rows: 31,428}
-          fill::Impl<fill::BooleanWindow> {Filter: Or; Plans: 1; Calls: 25; Total: 0µs; Time: 0µs; Rows: 58,422}
-            fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 25; Time: 0µs; Rows: 33,752}
+          fill::Impl<fill::BooleanWindow> {Filter: Or; Plans: 1; Calls: 25; Total: 0µs; Time: 0µs; Rows: 58,441}
+            fill::Impl<fill::WalkDocs> {Filter: Phrase; Plans: 1; Calls: 25; Time: 0µs; Rows: 33,767}
 
 
 statement ok

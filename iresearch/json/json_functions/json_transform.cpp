@@ -64,7 +64,9 @@ static LogicalType StructureStringToTypeArray(const JSONNode &arr, ClientContext
 
 static LogicalType StructureToTypeObject(const JSONNode &obj, ClientContext &context) {
 	irs::containers::FlatHashSet<std::string_view> names;
+	names.reserve(obj.size);
 	child_list_t<LogicalType> child_types;
+	child_types.reserve(obj.size);
 	for (auto &key : obj.Keys()) {
 		auto &val = *(&key + 1);
 		const auto key_str = key.GetString();
@@ -169,6 +171,7 @@ static bool FormatStringVector(const Vector &string_vector, Vector &result, cons
 	const auto &source_validity = FlatVector::Validity(string_vector);
 	auto &target_validity = FlatVector::ValidityMutable(result);
 	std::vector<bool> iso_dates;
+	iso_dates.reserve(formats.size());
 	for (auto &format : formats) {
 		iso_dates.push_back(result_type_id == LogicalTypeId::DATE && IsIsoDateFormat(format));
 	}
@@ -507,7 +510,7 @@ static BoundCastInfo JSONToAnyCastBind(BindCastInput &input, const LogicalType &
 	return BoundCastInfo(JSONToAnyCast, nullptr, JSONTransformLocalState::InitCast);
 }
 
-void JSONFunctions::RegisterJSONTransformCastFunctions(ExtensionLoader &loader) {
+void JSONFunctions::RegisterJSONTransformCastFunctions(BuiltinFunctions &loader) {
 	// JSON can be cast to anything
 	for (const auto &type : LogicalType::AllTypes()) {
 		if (type.id() == LogicalTypeId::VARCHAR) {
@@ -535,7 +538,7 @@ void JSONFunctions::RegisterJSONTransformCastFunctions(ExtensionLoader &loader) 
 		// Going from JSON to another type has the same cost as going from VARCHAR to that type
 		const auto json_to_target_cost =
 		    CastFunctionSet::ImplicitCastCost(loader.GetDatabaseInstance(), LogicalType::VARCHAR, target_type);
-		loader.RegisterCastFunction(LogicalType::JSON(), target_type, JSONToAnyCastBind, json_to_target_cost);
+		loader.AddCastFunction(LogicalType::JSON(), target_type, JSONToAnyCastBind, json_to_target_cost);
 	}
 }
 

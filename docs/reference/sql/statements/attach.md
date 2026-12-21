@@ -1,6 +1,8 @@
 ---
 redirect_from:
     - /docs/sql/statements/attach
+    - /docs/sql/statements/attach/duckdb
+    - /docs/cookbook/file_formats/read_duckdb
 title: ATTACH AND DETACH
 description: "Attach a PostgreSQL or ClickHouse database with ATTACH, query its tables as catalog.schema.table, and close it with DETACH."
 split: headings

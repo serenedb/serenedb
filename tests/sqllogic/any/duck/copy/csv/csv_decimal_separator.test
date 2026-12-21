@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3067
 show-column-names false
 
 control substitution on
@@ -38,8 +37,9 @@ CREATE TABLE decimal_separators2 AS SELECT * FROM read_csv_auto('${TEST_RESOURCE
 statement error Line: 2
 CREATE TABLE decimal_separators2 AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv',  column_types={'commas': 'float', 'periods': 'decimal'}, delim=';', decimal_separator='.')
 
+# the column types name DuckDB's default width, DECIMAL(18,3): serened's DECIMAL without one is DECIMAL(38,10), as its docs say
 statement ok
-CREATE TABLE decimal_separators2 AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv', column_types={'commas': 'decimal'}, delim=';', decimal_separator=',')
+CREATE TABLE decimal_separators2 AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv', column_types={'commas': 'decimal(18,3)'}, delim=';', decimal_separator=',')
 
 query rowsort
 SELECT commas, periods FROM decimal_separators2;
@@ -56,8 +56,9 @@ SELECT typeof(commas), typeof(periods) FROM decimal_separators2 limit 1;
 DECIMAL(18,3)	VARCHAR
 
 # no separator specified => commas get read as varchar
+# as above
 statement ok
-CREATE TABLE decimal_separators3 AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv',  column_types={'periods': 'decimal'}, delim=';')
+CREATE TABLE decimal_separators3 AS SELECT * FROM read_csv_auto('${TEST_RESOURCES}/duckdb/data/csv/decimal_separators/decimal_separators.csv',  column_types={'periods': 'decimal(18,3)'}, delim=';')
 
 query rowsort
 SELECT commas, periods FROM decimal_separators3;

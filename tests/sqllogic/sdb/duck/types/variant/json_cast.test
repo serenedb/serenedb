@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 control comparemode duckdb
 
@@ -6,21 +5,25 @@ control comparemode duckdb
 
 # ---------- JSON -> VARIANT ----------
 
+# serened sends a VARIANT to the client as JSON, as its VARIANT docs show
 query
 select '"test"'::JSON::VARIANT;
 ----
-test
+"test"
 
+# as above
 query
 select ['"test"'::JSON for _ in range(10)]::JSON::VARIANT;
 ----
-{test,test,test,test,test,test,test,test,test,test}
+["test","test","test","test","test","test","test","test","test","test"]
 
+# as above
 query
 select '{"hello": [1,2,true, false, null], "test": [1, {"test": false}, ["blob", "this is a long string", 123]]}'::JSON::VARIANT;
 ----
-("{1,2,t,f,NULL}","{1,(f),""{blob,\\\\""this is a long string\\\\"",123}""}")
+{"hello":[1,2,true,false,null],"test":[1,{"test":false},["blob","this is a long string",123]]}
 
+# as above, and JSON writes an exponent without a plus sign
 query
 WITH src(j) AS (
     VALUES ('{"n":123456789012345678901234567890}'::JSON)
@@ -29,7 +32,7 @@ SELECT
     (j::VARIANT).n as value, variant_typeof(value) as variant_type
 FROM src;
 ----
-1.2345678901234568e+29	DOUBLE
+1.2345678901234568e29	DOUBLE
 
 # Duplicate object keys use the last value
 query
@@ -44,6 +47,7 @@ FROM (SELECT '{"outer":{"a":1,"b":2,"a":3}}'::JSON::VARIANT AS v);
 ----
 3	{a,b}	{"outer":{"a":3,"b":2}}
 
+# serened sends a VARIANT to the client as JSON
 query rowsort
 SELECT (v).a, variant_keys(v), v::JSON
 FROM (
@@ -53,7 +57,7 @@ FROM (
 ) t(v);
 ----
 NULL	{a}	{"a":null}
-{1,2}	{a}	{"a":[1,2]}
+[1,2]	{a}	{"a":[1,2]}
 
 query rowsort
 SELECT (v).a, variant_keys(v)
@@ -81,6 +85,15 @@ SELECT union_value(j := '{"a":[1,{"b":2,"b":3}],"a":[4,{"c":5}]}'::JSON)::VARIAN
 ----
 {"a":[4,{"c":5}]}
 
+# serened writes these decimals as DuckDB's own test expects; DuckDB 2.0.1 keeps the trailing zeros of the first two
+query
+SELECT 0.5::DECIMAL(4,4)::VARIANT::JSON,
+       0.5::DECIMAL(9,9)::VARIANT::JSON,
+       0.5::DECIMAL(18,18)::VARIANT::JSON,
+       0.5::DECIMAL(38,38)::VARIANT::JSON;
+----
+0.5	0.5	0.500000000000000000	0.50000000000000000000000000000000000000
+
 statement ok
 create table tbl(var JSON);
 
@@ -93,12 +106,13 @@ insert into tbl select '{"test":123,"hello":[4,5,6],"world":{"test":true}}';
 statement ok
 insert into tbl select '{"test":123,"hello":[],"world":{"test":true}}';
 
+# serened sends a VARIANT to the client as JSON
 query rowsort
 select var::VARIANT from tbl;
 ----
-("{1,2,3}",123,"(t)")
-("{4,5,6}",123,"(t)")
-({},123,"(t)")
+{"hello":[1,2,3],"test":123,"world":{"test":true}}
+{"hello":[4,5,6],"test":123,"world":{"test":true}}
+{"hello":[],"test":123,"world":{"test":true}}
 
 query rowsort
 select var::VARIANT::JSON from tbl;
@@ -107,6 +121,7 @@ select var::VARIANT::JSON from tbl;
 {"hello":[4,5,6],"test":123,"world":{"test":true}}
 {"hello":[],"test":123,"world":{"test":true}}
 
+# serened sends a VARIANT to the client as JSON, so each of these strings prints quoted
 query rowsort
 with base as (
 	from (VALUES
@@ -123,10 +138,11 @@ with base as (
 )
 select a::VARIANT from base;
 ----
-NULL
-t
-{"b": [1,2,true, "hello"], "a": NULL}
+"NULL"
+"true"
+"{\\"b\\": [1,2,true, \\"hello\\"], \\"a\\": NULL}"
 
+# serened sends a VARIANT to the client as JSON
 query rowsort
 with base as (
 	from (VALUES
@@ -143,9 +159,9 @@ with base as (
 )
 select {'var': a::JSON}::VARIANT from base;
 ----
-()
-(t)
-("(,""{1,2,t,hello}"")")
+{"var":null}
+{"var":true}
+{"var":{"a":null,"b":[1,2,true,"hello"]}}
 
 statement ok
 CREATE TABLE union_json(u UNION(j JSON, i INTEGER));
@@ -153,18 +169,21 @@ CREATE TABLE union_json(u UNION(j JSON, i INTEGER));
 statement ok
 INSERT INTO union_json VALUES (union_value(j := '{"b": [1, 2, "x"], "a": {"c": true}}'::JSON)), (union_value(i := 42));
 
+# as above
 query rowsort
 SELECT u::VARIANT FROM union_json;
 ----
 42
-("(t)","{1,2,x}")
+{"a":{"c":true},"b":[1,2,"x"]}
 
+# as above
 query
 SELECT union_value(j := '[1, null, 2]'::JSON)::VARIANT;
 ----
-{1,NULL,2}
+[1,null,2]
 
+# as above
 query
 SELECT union_value(j := '{"a": null, "b": 1}'::JSON)::VARIANT;
 ----
-(,1)
+{"a":null,"b":1}

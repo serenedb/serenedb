@@ -89,12 +89,8 @@ static bool IsMarkdownFileName(const std::string &path) {
 // File Path Resolution
 //===--------------------------------------------------------------------===//
 
-static std::string ListedType(const OpenFileInfo &file) {
-	std::string type;
-	if (file.extended_info) {
-		file.extended_info->TryGetOption("type", type);
-	}
-	return type;
+static std::optional<bool> ListedDirectory(const OpenFileInfo &file) {
+	return file.extended_info ? file.extended_info->directory : std::nullopt;
 }
 
 std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const Value &path_value, bool ignore_errors) {
@@ -110,19 +106,19 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 		result.insert(result.end(), files.begin(), files.end());
 	};
 	auto processPath = [&](const std::string &markdown_path) {
-		// First: check if we're dealing with just a single file that exists
-		if (fs.FileExists(markdown_path)) {
-			OpenFileInfo file(markdown_path);
-			file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-			file.extended_info->options.emplace("type", Value("file"));
-			result.push_back(std::move(file));
+		// First: attempt to use the path as a glob
+		auto glob_files = GetGlobFiles(context, markdown_path);
+		if (!glob_files.empty()) {
+			result.insert(result.end(), glob_files.begin(), glob_files.end());
 			return;
 		}
 
-		// Second: attempt to use the path as a glob
-		auto glob_files = GetGlobFiles(context, markdown_path);
-		if (glob_files.size() > 0) {
-			result.insert(result.end(), glob_files.begin(), glob_files.end());
+		// Second: check if we're dealing with just a single file that exists
+		if (fs.FileExists(markdown_path)) {
+			OpenFileInfo file(markdown_path);
+			file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+			file.extended_info->directory = false;
+			result.push_back(std::move(file));
 			return;
 		}
 
@@ -165,14 +161,14 @@ std::vector<OpenFileInfo> MarkdownReader::GetFiles(ClientContext &context, const
 	for (auto &file : result) {
 		file.file_index = optional_idx();
 		// Check if the file names a markdown file (tolerating VFS decoration)
-		if (!IsMarkdownFileName(file.path)) {
+		if (!IsMarkdownFileName(file.path) && file.path != "/dev/stdin") {
 			if (!ignore_errors) {
 				throw InvalidInputException("File is not a markdown file: %s", file.path);
 			}
 			context.WarnUser(absl::StrCat("Skipped ", file.path, ", it is not a markdown file"));
 			continue;
 		}
-		if (!ListedType(file).empty()) {
+		if (ListedDirectory(file)) {
 			markdown_files.push_back(std::move(file));
 			continue;
 		}
@@ -213,15 +209,15 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, c
 	bool supports_directory_exists = true;
 	try {
 		for (auto &file : fs.Glob(pattern)) {
-			auto type = ListedType(file);
-			if (type.empty() && supports_directory_exists) {
+			auto directory = ListedDirectory(file);
+			if (!directory && supports_directory_exists) {
 				try {
-					type = fs.DirectoryExists(file.path) ? "directory" : "";
+					directory = fs.DirectoryExists(file.path);
 				} catch (const NotImplementedException &) {
 					supports_directory_exists = false;
 				}
 			}
-			if (type != "directory") {
+			if (!directory.value_or(false)) {
 				result.push_back(std::move(file));
 			}
 		}
@@ -236,16 +232,18 @@ std::vector<OpenFileInfo> MarkdownReader::GetGlobFiles(ClientContext &context, c
 // File Reading
 //===--------------------------------------------------------------------===//
 
-MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &context, const std::string &file_path,
+MarkdownReader::MarkdownText MarkdownReader::ReadMarkdownFile(ClientContext &context, const OpenFileInfo &file,
                                                               const MarkdownReadOptions &options) {
 	auto &fs = FileSystem::GetFileSystem(context);
 
-	auto file_handle = fs.OpenFile(file_path, FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT);
-	auto file = ReadWholeFile(context, *file_handle, file_path);
-	const idx_t size = file->End().GetIndex();
-	file->Want(0, size);
-	file->ReadInPlace(0, size);
-	auto memory = file->Memory();
+	FileOpenFlags flags = FileFlags::FILE_FLAGS_READ | FileCompressionType::AUTO_DETECT;
+	flags.SetCachingMode(CachingMode::CACHE_REMOTE_ONLY);
+	auto file_handle = fs.OpenFile(file, flags);
+	auto source = ReadWholeFile(context, *file_handle, file.path);
+	const idx_t size = source->End().GetIndex();
+	source->Want(0, size);
+	source->ReadInPlace(0, size);
+	auto memory = source->Memory();
 	const std::string_view content(memory.data, size);
 	if (!Value::StringIsValid(content.data(), content.size())) {
 		throw ErrorManager::InvalidUnicodeError(content, "markdown file");
@@ -279,9 +277,8 @@ MarkdownReader::ProcessSections(std::string_view content, const MarkdownReadOpti
 // Replacement Scan Support
 //===--------------------------------------------------------------------===//
 
-std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input,
-                                                             optional_ptr<ReplacementScanData> data) {
-	auto &table_name = input.table_name;
+std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext &context, ReplacementScanInput &input) {
+	const auto &table_name = input.name.Name().GetIdentifierName();
 	if (!IsMarkdownFileName(table_name)) {
 		return nullptr;
 	}
@@ -306,7 +303,7 @@ std::unique_ptr<TableRef> MarkdownReader::ReadMarkdownReplacement(ClientContext 
 // Copy Support
 //===--------------------------------------------------------------------===//
 
-void RegisterMarkdownCopyFunctions(ExtensionLoader &loader) {
+void RegisterMarkdownCopyFunctions(BuiltinFunctions &loader) {
 	MarkdownCopyFunction::Register(loader);
 }
 

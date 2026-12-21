@@ -21,17 +21,17 @@
 #include <algorithm>
 #include <cmath>
 #include <iresearch/common/fault_points.hpp>
+#include <memory>
 
 #include "iresearch/search/ann/family.hpp"
 #include "iresearch/search/ann/route.hpp"
 #include "iresearch/search/detail/bitset_build.hpp"
 #include "iresearch/search/detail/resolve.hpp"
+#include "iresearch/search/detail/score_filter.hpp"
 #include "iresearch/search/detail/vector_of.hpp"
 #include "iresearch/search/scorers/score_provider.hpp"
-#include "iresearch/utils/bit_utils.hpp"
 #include "iresearch/utils/dispatch.hpp"
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
-#include "iresearch/utils/simd.hpp"
 
 namespace irs::ann {
 namespace {
@@ -131,48 +131,16 @@ class VectorChain : public Root {
         if (!cluster.NextRun()) {
           break;
         }
-        auto n = Widen<Errors>(batch, floor, cluster.RunDocs(),
-                               cluster.RunScores(), cluster.RunErrors());
+        const auto docs = cluster.RunDocs();
+        auto n = irs::detail::FilterSpread<Errors>(
+          docs.data(), cluster.RunScores().data(), cluster.RunErrors().data(),
+          _width, floor, static_cast<uint32_t>(docs.size()), batch.docs, _block,
+          batch.spread);
         FetchAndScore(_fetcher, _score, batch.docs, batch.scores, n);
         n = Spread(batch, n);
         collector.Append(batch.docs, batch.scores, batch.spread, n);
       }
     }
-  }
-
-  template<bool Errors>
-  uint32_t Widen(Batch& batch, score_t floor, std::span<const doc_id_t> docs,
-                 std::span<const score_t> scores,
-                 std::span<const score_t> errors) {
-    const auto n = static_cast<uint32_t>(docs.size());
-    uint32_t kept = 0;
-    uint32_t i = 0;
-    for (; i + 8 <= n; i += 8) {
-      const auto score = simd::Load<simd::F32x8>(scores.data() + i);
-      simd::F32x8 spread{};
-      if constexpr (Errors) {
-        spread = simd::Load<simd::F32x8>(errors.data() + i) * _width;
-      }
-      const uint32_t mask = simd::MoveMask(~(score + spread < floor));
-      if (mask == 0) {
-        continue;
-      }
-      CompressStore(batch.docs + kept, simd::Load<simd::U32x8>(docs.data() + i),
-                    mask);
-      CompressStore(_block + kept, score, mask);
-      kept += CompressStore(batch.spread + kept, spread, mask);
-    }
-    for (; i < n; ++i) {
-      score_t spread = 0.f;
-      if constexpr (Errors) {
-        spread = _width * errors[i];
-      }
-      batch.docs[kept] = docs[i];
-      _block[kept] = scores[i];
-      batch.spread[kept] = spread;
-      kept += static_cast<uint32_t>(!(scores[i] + spread < floor));
-    }
-    return kept;
   }
 
   uint32_t Spread(Batch& batch, uint32_t n) {
@@ -221,7 +189,7 @@ ann::Root::ptr KnnVectorQuery::PlanAnn(const ann::Context& ctx) const {
     *this,
     [&]<typename Cluster>(size_t count,
                           const detail::ClusterFeed& feed) -> ann::Root::ptr {
-      return memory::make_managed<ann::VectorChain<Cluster>>(
+      return std::make_unique<ann::VectorChain<Cluster>>(
         routed.fetcher, Segment(), field, score, routed.table, count, State(),
         feed);
     });

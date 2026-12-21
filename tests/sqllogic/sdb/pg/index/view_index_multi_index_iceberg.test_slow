@@ -73,8 +73,12 @@ id
 statement count 1
 INSERT INTO srv_${__DATABASE__}.${__DATABASE__}.vmi_t VALUES (4, 'fourth title', 'after the restart too');
 
+statement ok
+REINDEX INDEX vmi_idx_body;
+
+
 query
-SELECT * FROM sdb_reindex('vmi_idx_body');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_body' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -84,8 +88,12 @@ SELECT id FROM vmi_idx_title WHERE title @@ ts_phrase('fourth');
 ----
 id
 
+statement ok
+REINDEX INDEX vmi_idx_title;
+
+
 query
-SELECT * FROM sdb_reindex('vmi_idx_title');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_title' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 delta	1	0	0	0
@@ -96,8 +104,12 @@ SELECT id FROM vmi_idx_title WHERE title @@ ts_phrase('fourth');
 id
 4
 
+statement ok
+REINDEX INDEX vmi_idx_u;
+
+
 query
-SELECT * FROM sdb_reindex('vmi_idx_u');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_u' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -116,8 +128,12 @@ id
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vmi_t WHERE id = 2;
 
+statement ok
+REINDEX INDEX vmi_idx_body;
+
+
 query
-SELECT action, files_changed FROM sdb_reindex('vmi_idx_body');
+SELECT action, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_body' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_changed
 delta	1
@@ -140,8 +156,12 @@ id	title
 3	third title
 4	fourth title
 
+statement ok
+REINDEX INDEX vmi_idx_title;
+
+
 query
-SELECT * FROM sdb_reindex('vmi_idx_title');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_title' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0
@@ -149,8 +169,12 @@ up_to_date	0	0	0	0
 statement count 1
 DELETE FROM srv_${__DATABASE__}.${__DATABASE__}.vmi_u WHERE id = 11;
 
+statement ok
+REINDEX INDEX vmi_idx_u;
+
+
 query
-SELECT action, files_changed FROM sdb_reindex('vmi_idx_u');
+SELECT action, files_changed FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_u' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_changed
 delta	1
@@ -161,8 +185,12 @@ SELECT id, body FROM vmi_idx_u ORDER BY id;
 id	body
 10	techies mines the jungle
 
+statement ok
+REINDEX INDEX vmi_idx_body;
+
+
 query
-SELECT * FROM sdb_reindex('vmi_idx_body');
+SELECT action, files_added, files_changed, files_removed, files_rescanned FROM sdb_reindex_runs() WHERE database_name = current_database() AND index_name = 'vmi_idx_body' ORDER BY finish_time DESC LIMIT 1;
 ----
 action	files_added	files_changed	files_removed	files_rescanned
 up_to_date	0	0	0	0

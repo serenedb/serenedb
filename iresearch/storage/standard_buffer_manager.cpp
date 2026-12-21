@@ -855,6 +855,7 @@ void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {
 }
 
 bool StandardBufferManager::HasTemporaryDirectory() const {
+	absl::MutexLock guard(temporary_directory.lock);
 	return !temporary_directory.path.empty();
 }
 

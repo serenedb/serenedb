@@ -12,7 +12,7 @@
 #include "iresearch/common/serializer/encoding_util.hpp"
 #include "iresearch/common/typedefs.hpp"
 
-#include <cstring>
+#include <absl/base/internal/endian.h>
 #include <string_view>
 
 namespace duckdb {
@@ -71,8 +71,7 @@ public:
 	template <class T>
 	[[gnu::always_inline]] T ReadFixed() {
 		Require(sizeof(T));
-		T value;
-		memcpy(&value, pos, sizeof(T));
+		const auto value = absl::little_endian::Load<T>(pos);
 		pos += sizeof(T);
 		return value;
 	}

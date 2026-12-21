@@ -1,0 +1,29 @@
+show-column-names false
+
+control substitution on
+
+# description: Test read_files function
+
+statement ok
+SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
+
+statement ok
+SET s3_use_ssl = false;
+
+statement ok
+SET s3_url_style = 'path';
+
+statement ok
+SET s3_region = 'eu-west-1';
+
+statement ok
+SET s3_access_key_id = '${MINIO_ACCESS_KEY}';
+
+statement ok
+SET s3_secret_access_key = '${MINIO_SECRET_KEY}';
+
+# Searching for non-existing remote file should return empty result set (like local files)
+# This is probably wrong behavior in our httpfs implementation, but at least its consistent in this case.
+query
+select filename from read_blob('s3://does-not-exist1144/date=2025-10-11/file.parquet');
+----

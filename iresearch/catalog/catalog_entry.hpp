@@ -32,6 +32,7 @@ class Value;
 struct AlterInfo;
 struct CatalogTransaction;
 struct CreateInfo;
+struct QualifiedName;
 
 //! Abstract base class of an entry in the catalog
 class CatalogEntry {
@@ -54,8 +55,6 @@ public:
 	bool temporary;
 	//! Whether or not the entry is an internal entry (cannot be deleted, not dumped, etc)
 	bool internal;
-	//! The name of the extension that registered this entry (empty for core entries)
-	Identifier extension_name;
 	//! Timestamp at which the catalog entry was created
 	std::atomic<transaction_t> timestamp;
 	std::atomic<CatalogEntry *> previous_version;
@@ -75,7 +74,7 @@ private:
 public:
 	virtual std::unique_ptr<CatalogEntry> AlterEntry(ClientContext &context, AlterInfo &info);
 	virtual std::unique_ptr<CatalogEntry> AlterEntry(CatalogTransaction transaction, AlterInfo &info);
-	virtual void UndoAlter(ClientContext &context, AlterInfo &info);
+	void UndoAlter(ClientContext &context, AlterInfo &info);
 	virtual void Rollback(CatalogEntry &prev_entry);
 	static bool CreatedObject(const CatalogEntry &prev_entry);
 	//! Called by the statement that drops this entry, before the drop is installed
@@ -149,6 +148,9 @@ public:
 	}
 
 	void Verify(Catalog &catalog) override;
+
+protected:
+	QualifiedName Qualify(std::vector<Identifier> schema_path, const Identifier &entry_name) const;
 };
 
 } // namespace duckdb

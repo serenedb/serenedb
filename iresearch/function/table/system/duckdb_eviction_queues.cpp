@@ -62,7 +62,7 @@ void DuckDBEvictionQueuesFunction(ClientContext &context, TableFunctionInput &da
 }
 
 void DuckDBEvictionQueuesFun::RegisterFunction(BuiltinFunctions &set) {
-	set.AddFunction(TableFunction(set.SystemObjectName("eviction_queues"), {}, DuckDBEvictionQueuesFunction,
+	set.AddFunction(TableFunction(Identifier("sdb_eviction_queues"), {}, DuckDBEvictionQueuesFunction,
 	                              DuckDBEvictionQueuesBind, DuckDBEvictionQueuesInit));
 }
 

@@ -50,7 +50,7 @@ def test_import_sum(shell, generated_file):
     result.check_stdout("126")
 
 
-def test_pragma(shell):
+def test_describe(shell):
     test = (
         ShellTest(shell)
         .statement(".mode csv")
@@ -58,11 +58,11 @@ def test_pragma(shell):
         .statement(".sep |")
         .statement('.nullvalue ""')
         .statement("CREATE TABLE t0(c0 INT);")
-        .statement("PRAGMA table_info('t0');")
+        .statement("DESCRIBE t0;")
     )
 
     result = test.run()
-    result.check_stdout("0|c0|INTEGER|false||false")
+    result.check_stdout("c0|INTEGER|YES|||")
 
 
 def test_system_functions(shell):
@@ -351,7 +351,8 @@ def test_pragma_display(shell):
     test = (
         ShellTest(shell)
         .statement("CREATE TABLE table1 (mylittlecolumn INTEGER);")
-        .statement("pragma table_info('table1');")
+        .statement("INSERT INTO table1 VALUES (1);")
+        .statement("pragma storage_info('table1');")
     )
     result = test.run()
     result.check_stdout("mylittlecolumn")
@@ -984,6 +985,25 @@ def test_echo_command(shell, command):
     )
     result = test.run()
     result.check_stdout('42')
+
+def test_edit_from_a_script(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".edit")
+    )
+    result = test.run()
+    result.check_stderr('Command "edit" is unsupported')
+
+def test_dot_command_with_the_wrong_argument_count(shell):
+    test = (
+        ShellTest(shell)
+        .statement(".bail")
+        .statement("SELECT 42;")
+    )
+    result = test.run()
+    result.check_stderr("Invalid usage of command '.bail'")
+    result.check_stderr("Usage: '.bail on|off'")
+    assert '42' in result.stdout
 
 @pytest.mark.skip(reason='expects a DuckDB checkout as the working directory')
 def test_system_pwd_command(shell):

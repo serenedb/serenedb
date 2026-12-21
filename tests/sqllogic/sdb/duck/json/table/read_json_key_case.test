@@ -1,0 +1,12 @@
+show-column-names false
+
+control substitution on
+
+# serened matches a key to a column or field name in any case (docs/data/formats/json.md), as DuckDB's own test expects
+query rowsort
+SELECT a, s.a FROM read_json('${TEST_RESOURCES}/duckdb/data/json/key_case.ndjson', columns={a: 'INT', s: 'STRUCT(a INT)'}, format='newline_delimited')
+----
+1	1
+2	2
+3	3
+4	4

@@ -1,7 +1,9 @@
 ExplainStatement <- 'EXPLAIN' AnalyzeKeyword? ExplainOptionList? ExplainableStatements
 ExplainOptionList <- Parens(List(ExplainOption))
-ExplainOption <- ExplainOptionName Expression?
+ExplainOption <- ExplainOptionName ExplainOptionValue?
 ExplainOptionName <- AnalyzeKeyword / ColId / FuncNameKeyword / TypeNameKeyword
+ExplainOptionValue <- ExplainBooleanKeyword / Expression
+ExplainBooleanKeyword <- 'ON'
 
 ExplainSelectStatement <- SelectStatementInternal
 

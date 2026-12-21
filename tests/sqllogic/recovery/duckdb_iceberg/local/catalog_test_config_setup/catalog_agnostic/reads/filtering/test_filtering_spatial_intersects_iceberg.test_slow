@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
 show-column-names false
 control comparemode duckdb
 
@@ -15,12 +14,11 @@ Create schema if not exists my_datalake.default_${__DATABASE__};
 
 # description: Bounding-box pushdown must preserve exact spatial intersection results
 
-onlyif duckdb
-statement ok
-LOAD spatial
+# SereneDB provides the spatial predicates without loading an extension.
 
+# Keep pruning events in memory so sdb_logs can read them. SereneDB logs to stdout by default.
 statement ok
-CALL enable_logging('Iceberg');
+CALL enable_logging('Iceberg', storage='memory');
 
 statement ok
 set logging_level='debug';
@@ -45,9 +43,10 @@ select id, wkt::GEOMETRY('${crs}') as geometry from (values
 ) t(id, wkt);
 
 # Verify the dataset distinguishes bbox filtering from exact intersection.
-query rowsort
+query
 select id from spatial_intersects_source
-where geometry && ST_Point(3.1296, 41.8476);
+where geometry && ST_Point(3.1296, 41.8476)
+order by id;
 ----
 1
 2
@@ -55,9 +54,10 @@ where geometry && ST_Point(3.1296, 41.8476);
 4
 8
 
-query rowsort
+query
 select id from spatial_intersects_source
-where ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
+where ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
+order by id;
 ----
 1
 3
@@ -133,10 +133,11 @@ where type = 'Iceberg' and message.contains('Iceberg Filter Pushdown, skipped ''
 ----
 1
 
-query rowsort
+query
 select id from my_datalake.default_${__DATABASE__}.spatial_intersects_pushdown
 where geometry && ST_Point(3.1296, 41.8476)
-  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
+  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
+order by id;
 ----
 1
 3
@@ -144,9 +145,10 @@ where geometry && ST_Point(3.1296, 41.8476)
 8
 
 # Compare with the exact predicate alone, without an explicit bbox predicate.
-query rowsort
+query
 select id from my_datalake.default_${__DATABASE__}.spatial_intersects_pushdown
-where ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
+where ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
+order by id;
 ----
 1
 3
@@ -163,10 +165,11 @@ where geometry && ST_Point(3.1296, 41.8476)
 ----
 4
 
-query rowsort
+query
 select id from my_datalake.default_${__DATABASE__}.spatial_intersects_pushdown
 where geometry && ST_Point(3.1296, 41.8476)
-  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476));
+  and ST_Intersects(geometry, ST_Point(3.1296, 41.8476))
+order by id;
 ----
 1
 3

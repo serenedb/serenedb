@@ -3,6 +3,7 @@
 #include "iresearch/iceberg/common/iceberg_math.hpp"
 
 #include "iresearch/common/exception.hpp"
+#include "iresearch/common/helper.hpp"
 #include "iresearch/common/types/hugeint.hpp"
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/uuid.hpp"
@@ -15,9 +16,8 @@ int32_t IcebergHash::Murmur3Hash32(const uint8_t *data, idx_t len, uint32_t seed
 	uint32_t h1 = seed;
 	const idx_t nblocks = len / 4;
 
-	const uint32_t *blocks = reinterpret_cast<const uint32_t *>(data);
 	for (idx_t i = 0; i < nblocks; i++) {
-		uint32_t k1 = blocks[i];
+		uint32_t k1 = LoadLE<uint32_t>(data + i * sizeof(uint32_t));
 
 		k1 *= C1;
 		k1 = RotateLeft(k1, 15);

@@ -10,7 +10,7 @@
 #include "iresearch/parallel/task_executor.hpp"
 #include "iresearch/storage/buffer/block_handle.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
-#include "mbedtls_wrapper.hpp"
+#include "iresearch/utils/crypto_hash.hpp"
 
 #include <absl/algorithm/container.h>
 #include <absl/cleanup/cleanup.h>
@@ -106,18 +106,18 @@ BlockCopyName CopyNameOf(const std::string &path, const CacheValidationInfo &val
 	if (validation.version_tag.empty()) {
 		return {};
 	}
-	duckdb_mbedtls::MbedTlsWrapper::SHA256State state;
+	irs::Sha256 hash;
 	const auto add = [&](uint64_t value) {
-		state.AddBytes(const_data_ptr_cast(&value), sizeof(value));
+		hash.Update(std::as_bytes(std::span {&value, 1}));
 	};
 	add(path.size());
-	state.AddString(path);
+	hash.Update(path);
 	add(validation.version_tag.size());
-	state.AddString(validation.version_tag);
+	hash.Update(validation.version_tag);
 	add(validation.file_size.GetIndex());
 	add(block_size);
 	add(block);
-	const auto digest = state.Finalize();
+	const auto digest = hash.Finish();
 	BlockCopyName name;
 	memcpy(&name.high, digest.data(), sizeof(name.high));
 	memcpy(&name.low, digest.data() + sizeof(name.high), sizeof(name.low));
@@ -657,6 +657,7 @@ void ExternalFileCache::DropBlocks(ExternalFileCacheBlocks &blocks) {
 		blocks.copies.clear();
 		blocks.copy_count.store(0, std::memory_order_relaxed);
 	}
+	TaskScheduler::InterruptScope held;
 	for (auto &entry : dropped) {
 		auto &memory = entry.get();
 		while (!memory.TryClaim()) {
@@ -936,7 +937,10 @@ void ExternalFileCache::WaitForLoad(BlockMemory &memory) {
 		}
 		task->Execute(TaskExecutionMode::PROCESS_ALL);
 	}
-	memory.WaitForLoad();
+	const auto account = TaskScheduler::CurrentAccount();
+	if (!memory.WaitForLoad(account ? &account->interrupts : nullptr)) {
+		throw InterruptException();
+	}
 }
 
 bool ExternalFileCache::IsCached(const InputFile &file, idx_t offset, idx_t size) const {
@@ -961,13 +965,9 @@ bool ExternalFileCache::HoldsCopy(const InputFile &file, idx_t offset, idx_t siz
 }
 
 void ExternalFileCache::TightenDeadline(const InputFile &file, timestamp_t deadline) {
-	auto &valid_until = file.blocks->valid_until;
-	auto current = valid_until.load(std::memory_order_relaxed);
-	do {
-		if (deadline.value >= current) {
-			return;
-		}
-	} while (!valid_until.compare_exchange_weak(current, deadline.value, std::memory_order_relaxed));
+	if (file.blocks->valid_until.fetch_min(deadline.value, std::memory_order_relaxed) <= deadline.value) {
+		return;
+	}
 	absl::MutexLock guard(file_lock);
 	const auto entry = files.find(file.path);
 	if (entry != files.end() && entry->second.blocks == file.blocks) {
@@ -1329,34 +1329,91 @@ FilePin ExternalFileCache::PinBytes(InputFile &file, idx_t offset, idx_t size) {
 	return result;
 }
 
+namespace {
+
+//! The pieces of a long read fetched at once, with what they fill: a reader that is cancelled leaves them to finish
+//! for the queries that wait on their blocks
+struct ConcurrentFetch {
+	ConcurrentFetch(TaskScheduler &scheduler, std::shared_ptr<InputFile> file_p, idx_t runs, idx_t blocks)
+	    : file(std::move(file_p)), pins(blocks), executor(scheduler, TaskSchedulerType::ASYNC) {
+		claimed.reserve(runs);
+	}
+
+	~ConcurrentFetch() {
+		executor.CancelAndDrain();
+		for (auto &run : claimed) {
+			ReleaseClaims(run);
+		}
+	}
+
+	std::shared_ptr<InputFile> file;
+	std::vector<std::vector<optional_ptr<BlockMemory>>> claimed;
+	std::vector<FilePin> pins;
+	TaskExecutor executor;
+};
+
+} // namespace
+
 void ExternalFileCache::FetchConcurrently(InputFile &file, std::vector<RunPlan> &plans, idx_t first, std::vector<FilePin> &pins) {
 	const auto piece_blocks = PieceBlocks(file);
-	const auto for_each_piece = [&](auto &&callback) {
-		for (auto &plan : plans) {
-			ForEachPiece(plan.claimed.size(), piece_blocks, [&](idx_t offset, idx_t count) {
-				const auto piece_first = plan.first_block + offset;
-				callback(piece_first, std::span(plan.claimed).subspan(offset, count),
-				         std::span(pins).subspan(piece_first - first, count));
-			});
-		}
-	};
 	idx_t pieces = 0;
-	for_each_piece([&](idx_t, std::span<optional_ptr<BlockMemory>>, std::span<FilePin>) { pieces++; });
+	for (auto &plan : plans) {
+		ForEachPiece(plan.claimed.size(), piece_blocks, [&](idx_t, idx_t) { pieces++; });
+	}
 	if (pieces == 0) {
 		return;
 	}
 	if (pieces == 1) {
-		for_each_piece([&](idx_t piece_first, std::span<optional_ptr<BlockMemory>> claimed, std::span<FilePin> out) {
-			Fetch(file, piece_first, claimed, out);
-		});
+		for (auto &plan : plans) {
+			ForEachPiece(plan.claimed.size(), piece_blocks, [&](idx_t offset, idx_t count) {
+				const auto piece_first = plan.first_block + offset;
+				Fetch(file, piece_first, std::span(plan.claimed).subspan(offset, count),
+				      std::span(pins).subspan(piece_first - first, count));
+			});
+		}
 		return;
 	}
-	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
-	for_each_piece([&](idx_t piece_first, std::span<optional_ptr<BlockMemory>> claimed, std::span<FilePin> out) {
-		executor.ScheduleTask([this, &file, piece_first, claimed, out]() { Fetch(file, piece_first, claimed, out); },
-		                      "ExternalFileCacheFetchTask");
-	});
-	executor.WorkOnTasks();
+	auto fetch = std::make_shared<ConcurrentFetch>(TaskScheduler::GetScheduler(db), file.shared_from_this(),
+	                                               plans.size(), pins.size());
+	for (auto &plan : plans) {
+		auto &claimed = fetch->claimed.emplace_back(std::move(plan.claimed));
+		plan.claimed.clear();
+		ForEachPiece(claimed.size(), piece_blocks, [&](idx_t offset, idx_t count) {
+			const auto piece_first = plan.first_block + offset;
+			fetch->executor.ScheduleTask(
+			    [this, state = fetch.get(), piece_first, part = std::span(claimed).subspan(offset, count),
+			     out = std::span(fetch->pins).subspan(piece_first - first, count)]() {
+				    try {
+					    Fetch(*state->file, piece_first, part, out);
+				    } catch (InterruptException &) { // NOLINT
+				    }
+			    },
+			    "ExternalFileCacheFetchTask");
+		});
+	}
+	const auto account = TaskScheduler::CurrentAccount();
+	if (!fetch->executor.WorkOnTasks(account ? &account->interrupts : nullptr)) {
+		{
+			absl::MutexLock guard(fetch_lock);
+			if (!stopped) {
+				if (!fetch_tasks) {
+					fetch_tasks = std::make_unique<TaskExecutor>(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+				}
+				fetch_tasks->ScheduleTask([fetch]() { fetch->executor.Join(); }, "ExternalFileCacheFetchTask");
+				fetch.reset();
+			}
+		}
+		if (fetch) {
+			TaskScheduler::InterruptScope held;
+			fetch->executor.Join();
+		}
+		throw InterruptException();
+	}
+	for (idx_t i = 0; i < pins.size(); i++) {
+		if (fetch->pins[i].IsValid()) {
+			pins[i] = std::move(fetch->pins[i]);
+		}
+	}
 }
 
 std::vector<FilePin> ExternalFileCache::TryPinRange(InputFile &file, idx_t offset, idx_t size) {
@@ -1534,7 +1591,7 @@ void ExternalFileCache::ReadInto(InputFile &file, idx_t offset, data_ptr_t targe
 		read_piece(offset, size);
 		return;
 	}
-	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskSchedulerType::ASYNC);
+	TaskExecutor executor(TaskScheduler::GetScheduler(db), TaskScheduler::CurrentAccount(), TaskSchedulerType::ASYNC);
 	for (idx_t done = 0; done < size; done += piece_bytes) {
 		executor.ScheduleTask(
 		    [&read_piece, piece_offset = offset + done, piece_size = MinValue(piece_bytes, size - done)]() {

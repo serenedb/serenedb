@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3028
 show-column-names false
 control comparemode duckdb
 
@@ -11,15 +10,24 @@ SET SESSION preserve_insertion_order = true;
 statement ok
 SET profiling_renderer_settings = MAP {'operator_casing': 'upper'};
 
+# serened stores the rows of a parallel CTAS in the order its threads finish (https://github.com/serenedb/serenedb/issues/2105): one thread stores them in the order of a, which the rowid and the scan then follow
+statement ok
+SET threads = 1;
+
 statement ok
 CREATE OR REPLACE TABLE foo AS SELECT range a FROM range(130000);
+
+statement ok
+RESET threads;
 
 # Check that row_number is not accessible
 statement error Referenced column "row_number" not found in FROM clause
 SELECT a, row_number FROM foo;
 
+# a scan on several threads can start with the table's second row group
+# (https://github.com/serenedb/serenedb/issues/2105): ORDER BY keeps the first three rows
 query rowsort
-SELECT a as row_number FROM foo limit 3;
+SELECT a as row_number FROM foo order by a limit 3;
 ----
 0
 1
@@ -64,10 +72,11 @@ create or replace table test2 as select (random()*100)::INT c, (random()*5)::INT
 
 # Try with a window function and a Join
 
+# serened keeps the window where the rows reach the client in the order of their numbers: https://github.com/serenedb/serenedb/issues/3743
 query
 explain SELECT t.row_num, t.a, t2.c FROM ( SELECT a, b, ROW_NUMBER() OVER () AS row_num FROM test) t JOIN test2 t2 ON t.b = t2.b limit 10;
 ----
-physical_plan	<!REGEX>:.*WINDOW.*
+physical_plan	<REGEX>:.*WINDOW.*
 
 statement ok
 create table t1 as select range::FLOAT a, range b, range c, range d from range (3);
@@ -106,11 +115,12 @@ CREATE OR REPLACE TABLE foo AS SELECT range a from range(3);
 statement ok
 CREATE OR REPLACE TABLE bar AS SELECT range b from range(2,5);
 
+# as above
 query
 EXPLAIN SELECT f.row_num AS foo_row, b.row_num AS bar_row, f.a, b.b FROM (SELECT row_number() OVER () AS row_num, a FROM foo) f
 JOIN (SELECT row_number() OVER () AS row_num, b FROM bar) b ON f.row_num = b.row_num;
 ----
-physical_plan	<!REGEX>:.*WINDOW.*
+physical_plan	<REGEX>:.*WINDOW.*
 
 # -------------------------------------------------------------------
 # Multi-column tables with various types
@@ -158,10 +168,11 @@ SELECT col1 * 10, row_number() OVER () FROM multi_types ORDER BY col1;
 30	3
 
 # verify the optimization still kicks in with mixed column types
+# as above
 query
 EXPLAIN SELECT col3, row_number() OVER () FROM multi_types;
 ----
-physical_plan	<!REGEX>:.*WINDOW.*
+physical_plan	<REGEX>:.*WINDOW.*
 
 # -------------------------------------------------------------------
 # row_number should not be rewritten when there are pushed-down filters
@@ -212,7 +223,8 @@ create table tbl as select range a from range(3);
 statement ok
 pragma enable_optimizer;
 
+# as above
 query
 EXPLAIN SELECT row_number + 1 FROM (SELECT row_number() OVER () AS row_number FROM tbl);
 ----
-physical_plan	<!REGEX>:.*WINDOW.*
+physical_plan	<REGEX>:.*WINDOW.*

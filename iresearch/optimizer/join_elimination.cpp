@@ -74,9 +74,14 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 					break;
 				}
 			}
+			if (!pipe_info.inner_referenced_above && !pipe_info.distinct_groups.empty()) {
+				auto outer_bindings = op.children[1 - inner_idx.GetIndex()]->GetColumnBindings();
+				pipe_info.outer_distinct_above = ContainDistinctGroup(outer_bindings);
+			}
 		}
-		left_child = CreateChildren(*op.children[0]);
-		right_child = CreateChildren(*op.children[1]);
+		VisitOperatorExpressions(op);
+		left_child = CreateChildren(op, 0);
+		right_child = CreateChildren(op, 1);
 		left_child->OptimizeInternal(std::move(op.children[0]));
 		right_child->OptimizeInternal(std::move(op.children[1]));
 		return;
@@ -175,21 +180,33 @@ void JoinElimination::OptimizeChildren(LogicalOperator &op, optional_ptr<Logical
 	}
 
 	if (op.children.size() == 1) {
-		// UNNEST emits multiple rows per input row, so a distinct group found below it does not hold above it
-		const auto invalidates_distinct = op.type == LogicalOperatorType::LOGICAL_UNNEST;
+		selections.Add({op, 0});
 		irs::containers::NodeHashMap<TableIndex, column_binding_set_t> distinct_groups_above;
-		if (invalidates_distinct) {
+		switch (op.type) {
+		case LogicalOperatorType::LOGICAL_UNNEST:
+			// UNNEST emits multiple rows per input row, so a distinct group found below it does not hold above it
 			distinct_groups_above = pipe_info.distinct_groups;
-		}
-		OptimizeChildren(*op.children[0], op, idx);
-		if (invalidates_distinct) {
+			OptimizeChildren(*op.children[0], op, idx);
 			pipe_info.distinct_groups = std::move(distinct_groups_above);
+			break;
+		case LogicalOperatorType::LOGICAL_LIMIT:
+		case LogicalOperatorType::LOGICAL_TOP_N:
+		case LogicalOperatorType::LOGICAL_SAMPLE:
+		case LogicalOperatorType::LOGICAL_WINDOW:
+			distinct_groups_above.swap(pipe_info.distinct_groups);
+			OptimizeChildren(*op.children[0], op, idx);
+			pipe_info.distinct_groups.merge(distinct_groups_above);
+			break;
+		default:
+			OptimizeChildren(*op.children[0], op, idx);
+			break;
 		}
 	} else {
 		children_root = op;
-		for (auto &child : op.children) {
-			auto child_optimizer = CreateChildren(*child);
-			child_optimizer->OptimizeInternal(std::move(child));
+		children.reserve(op.children.size());
+		for (idx_t child_idx = 0; child_idx < op.children.size(); child_idx++) {
+			auto child_optimizer = CreateChildren(op, child_idx);
+			child_optimizer->OptimizeInternal(std::move(op.children[child_idx]));
 			children.emplace_back(std::move(child_optimizer));
 		}
 		return;
@@ -264,85 +281,60 @@ std::unique_ptr<LogicalOperator> JoinElimination::TryEliminateJoin() {
 
 		for (idx_t idx = 0; idx < children.size(); idx++) {
 			children_root->children[idx] = children[idx]->TryEliminateJoin();
+			removed_join = removed_join || children[idx]->removed_join;
 		}
-		return std::move(pipe_info.root);
-	}
-	if (!pipe_info.join_parent) {
-		return std::move(pipe_info.root);
-	}
+	} else if (pipe_info.join_parent) {
+		auto &join_op = pipe_info.join_parent->children[pipe_info.join_index];
+		join_op->children[0] = left_child->TryEliminateJoin();
+		join_op->children[1] = right_child->TryEliminateJoin();
+		removed_join = left_child->removed_join || right_child->removed_join;
 
-	auto join_parent = pipe_info.join_parent;
-
-	auto &join_op = pipe_info.join_parent->children[pipe_info.join_index];
-	join_op->children[0] = left_child->TryEliminateJoin();
-	join_op->children[1] = right_child->TryEliminateJoin();
-
-	auto &join = join_op->Cast<LogicalComparisonJoin>();
-	auto inner_child_idx = InnerChildIndex(join.join_type);
-	if (!inner_child_idx.IsValid()) {
-		return std::move(pipe_info.root);
+		auto &join = join_op->Cast<LogicalComparisonJoin>();
+		auto inner_idx = InnerChildIndex(join.join_type);
+		if (inner_idx.IsValid() && CanEliminateJoin(join, inner_idx.GetIndex())) {
+			join_op = std::move(join_op->children[1 - inner_idx.GetIndex()]);
+			removed_join = true;
+		}
 	}
-	bool is_output_unique = join.join_type == JoinType::SINGLE;
-	const idx_t inner_idx = inner_child_idx.GetIndex();
-	const idx_t outer_idx = 1 - inner_idx;
-	auto &inner_child = inner_idx == 0 ? left_child : right_child;
-	if (inner_child->pipe_info.has_filter) {
-		return std::move(pipe_info.root);
+	if (removed_join) {
+		selections.Restore();
 	}
-	if (join.filter_pushdown) {
-		return std::move(pipe_info.root);
+	return std::move(pipe_info.root);
+}
+
+bool JoinElimination::CanEliminateJoin(LogicalComparisonJoin &join, idx_t inner_idx) {
+	auto &inner_child = inner_idx == 0 ? *left_child : *right_child;
+	if (inner_child.pipe_info.has_filter || join.filter_pushdown) {
+		return false;
 	}
 	// ensure join output columns only contains outer table columns
 	if (pipe_info.inner_referenced_above) {
-		return std::move(pipe_info.root);
+		return false;
 	}
-
-	if (inner_idx == 1) {
-		for (auto &distinct : right_child->pipe_info.distinct_groups) {
-			pipe_info.distinct_groups[distinct.first] = distinct.second;
-		}
-	} else {
-		for (auto &distinct : left_child->pipe_info.distinct_groups) {
-			pipe_info.distinct_groups[distinct.first] = distinct.second;
-		}
+	for (auto &distinct : inner_child.pipe_info.distinct_groups) {
+		pipe_info.distinct_groups[distinct.first] = distinct.second;
 	}
-
 	if (pipe_info.distinct_groups.empty()) {
-		return std::move(pipe_info.root);
+		return false;
 	}
 	// 1. TODO: guarantee by primary/foreign key
-
-	if (!is_output_unique) {
-		is_output_unique = true;
-		// 2. inner table join condition columns contains a whole distinct group
-		std::vector<ColumnBinding> col_bindings;
-		for (auto &condition : join.conditions) {
-			if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
-			    condition.GetLHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
-			    condition.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
-				is_output_unique = false;
-				break;
-			}
-			auto inner_binding = inner_idx == 0 ? condition.GetLHS().Cast<BoundColumnRefExpression>().Binding()
-			                                    : condition.GetRHS().Cast<BoundColumnRefExpression>().Binding();
-			col_bindings.push_back(inner_binding);
-		}
-		if (is_output_unique && !ContainDistinctGroup(col_bindings)) {
-			is_output_unique = false;
-		}
+	// 2. join result columns in join condition contains a whole distinct group
+	if (join.join_type == JoinType::SINGLE || pipe_info.outer_distinct_above) {
+		return true;
 	}
-	if (!is_output_unique) {
-		// 3. join result columns in join condition contains a whole distinct group
-		auto outer_bindings = join.children[outer_idx]->GetColumnBindings();
-		if (ContainDistinctGroup(outer_bindings)) {
-			is_output_unique = true;
+	// 3. inner table join condition columns contains a whole distinct group
+	std::vector<ColumnBinding> col_bindings;
+	col_bindings.reserve(join.conditions.size());
+	for (auto &condition : join.conditions) {
+		if (!condition.IsComparison() || condition.GetComparisonType() != ExpressionType::COMPARE_EQUAL ||
+		    condition.GetLHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF ||
+		    condition.GetRHS().GetExpressionType() != ExpressionType::BOUND_COLUMN_REF) {
+			return false;
 		}
+		auto &inner_key = inner_idx == 0 ? condition.GetLHS() : condition.GetRHS();
+		col_bindings.push_back(inner_key.Cast<BoundColumnRefExpression>().Binding());
 	}
-
-	if (is_output_unique) {
-		join_parent->children[pipe_info.join_index] = std::move(join_op->children[outer_idx]);
-	}
-	return std::move(pipe_info.root);
+	return ContainDistinctGroup(col_bindings);
 }
 
 bool JoinElimination::ContainDistinctGroup(std::vector<ColumnBinding> &column_bindings) {

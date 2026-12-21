@@ -20,6 +20,7 @@
 
 namespace duckdb {
 class PostgresCatalog;
+struct SettingCallbackInfo;
 struct PostgresLocalState;
 struct PostgresGlobalState;
 class PostgresTransaction;
@@ -64,6 +65,7 @@ public:
 	//! for the scan's lifetime and executed per input key chunk, key columns encoded as
 	//! binary array parameters straight from the vectors.
 	bool lookup = false;
+	bool plain_query = false;
 	std::vector<Oid> lookup_param_types;
 	idx_t max_threads = 1;
 	PostgresTypeConfig type_config;
@@ -112,7 +114,7 @@ class PostgresClearCacheFunction : public TableFunction {
 public:
 	PostgresClearCacheFunction();
 
-	static void ClearCacheOnSetting(ClientContext &context, SetScope scope, Value &parameter);
+	static void ClearCacheOnSetting(SettingCallbackInfo &info);
 	static void ClearPostgresCaches(ClientContext &context);
 };
 

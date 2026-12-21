@@ -9,7 +9,6 @@
 
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include <optional>
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/vector_operations/scalar_executor.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 
@@ -124,33 +123,16 @@ struct BinarySelectAdapter {
 struct BinaryExecutor {
 private:
 	struct ExecutePolicy {
-#if !DUCKDB_SMALLER_BINARY(binary_executor_flat)
 		static constexpr bool SPECIALIZE_FLAT = true;
-#else
-		static constexpr bool SPECIALIZE_FLAT = false;
-#endif
-#if !DUCKDB_SMALLER_BINARY(binary_executor_generic_nullable)
 		static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = true;
-#else
-		static constexpr bool SPECIALIZE_NULLABLE_GENERIC_SELECTIONS = false;
-#endif
 		static constexpr bool SPECIALIZE_NON_NULL_GENERIC_SELECTIONS = true;
 		static constexpr bool PRESERVE_RESULT_VALIDITY = false;
 	};
 
 	struct SelectPolicy {
-#if !DUCKDB_SMALLER_BINARY(binary_executor_select_flat)
 		static constexpr uint64_t SPECIALIZED_MASKS = 0x7;
 		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0x7;
-#else
-		static constexpr uint64_t SPECIALIZED_MASKS = 0;
-		static constexpr uint64_t DIRECT_TRUE_FLAT_MASKS = 0;
-#endif
-#if !DUCKDB_SMALLER_BINARY(binary_executor_select_flags)
 		static constexpr bool SPECIALIZE_OUTPUTS = true;
-#else
-		static constexpr bool SPECIALIZE_OUTPUTS = false;
-#endif
 	};
 
 	template <bool ADDS_NULLS, class LEFT_TYPE, class RIGHT_TYPE, class RESULT_TYPE, class OPWRAPPER, class OP,

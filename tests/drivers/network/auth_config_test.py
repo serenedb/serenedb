@@ -246,9 +246,8 @@ def run(binary):
             repaired = os.path.join(base, "r\N{REPLACEMENT CHARACTER}gles",
                                     "pg_hba.conf")
             check("latin-1 read error", notices, [
-                f"hba config file '{main}' could not be read: Cannot check "
-                f'whether "{repaired}" exists: Too many levels of symbolic '
-                "links"])
+                f"hba config file '{main}' could not be read: Cannot open "
+                f'file "{repaired}": Too many levels of symbolic links'])
     finally:
         srv.stop()
         shutil.rmtree(base)

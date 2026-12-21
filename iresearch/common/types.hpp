@@ -572,8 +572,6 @@ public:
 	DUCKDB_API static LogicalType VARIANT();                                            // NOLINT
 	//! Integer literal of the specified value
 	DUCKDB_API static LogicalType INTEGER_LITERAL(const Value &constant); // NOLINT
-	// DEPRECATED - provided for backwards compatibility
-	DUCKDB_API static LogicalType ENUM(const std::string &enum_name, const Vector &ordered_data, idx_t size); // NOLINT
 	DUCKDB_API static LogicalType UNBOUND(std::unique_ptr<ParsedExpression> expr);                            // NOLINT
 	DUCKDB_API static LogicalType TYPE();                                                                // NOLINT
 	//! A list of all NUMERIC types (integral and floating point types)
@@ -704,7 +702,6 @@ DUCKDB_API idx_t GetTypeIdSize(PhysicalType type);
 DUCKDB_API bool TypeIsConstantSize(PhysicalType type);
 DUCKDB_API bool TypeIsIntegral(PhysicalType type);
 DUCKDB_API bool TypeIsNumeric(PhysicalType type);
-DUCKDB_API bool TypeIsInteger(PhysicalType type);
 
 bool ApproxEqual(float l, float r);
 bool ApproxEqual(double l, double r);

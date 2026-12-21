@@ -1,4 +1,6 @@
 #include "iresearch/iceberg/execution/operator/iceberg_insert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
+#include "iresearch/main/settings.hpp"
 
 #include "iresearch/catalog/catalog_entry/copy_function_catalog_entry.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -224,6 +226,7 @@ void IcebergInsertGlobalState::AddFiles(DataChunk &chunk, const std::string &tab
                                         const IcebergTableMetadata &table_metadata) {
 	// grab lock for written files vector
 	absl::MutexLock guard(lock);
+	irs::containers::ReserveMore(written_files, chunk.size());
 	for (idx_t r = 0; r < chunk.size(); r++) {
 		IcebergManifestEntry manifest_entry;
 		manifest_entry.status = IcebergManifestEntryStatusType::ADDED;
@@ -272,6 +275,7 @@ void IcebergInsertGlobalState::AddFiles(DataChunk &chunk, const std::string &tab
 		if (!partition_values.IsNull()) {
 			// Populate partition_info from the partition values in the chunk
 			auto &partition_children = MapValue::GetChildren(partition_values);
+			irs::containers::ReserveMore(data_file.partition_info, partition_children.size());
 			for (auto &partition_val : partition_children) {
 				auto &struct_val = StructValue::GetChildren(partition_val);
 				auto &partition_name = StringValue::Get(struct_val[0]);
@@ -563,6 +567,7 @@ static void GenerateSortOrderExpressions(ClientContext &context, const IcebergCo
 	if (!sort_order.IsSorted()) {
 		return;
 	}
+	irs::containers::ReserveMore(result.order_columns, sort_order.fields.size());
 	for (auto &field : sort_order.fields) {
 		auto expr = GetTransformExpression(context, copy_input, field.source_id, field.transform, "sorting");
 		result.order_columns.emplace_back(GetDuckDBOrderType(field.direction), GetDuckDBNullOrder(field.null_order),
@@ -904,6 +909,8 @@ IcebergCopyOptions IcebergInsert::GetCopyOptions(ClientContext &context, const I
 
 	// The chunk that reaches the copy operator: written columns followed by any computed partition values.
 	const bool needs_projection = NeedsProjection(layout, copy_input);
+	irs::containers::ReserveMore(result.expected_types, layout.columns.size());
+	irs::containers::ReserveMore(result.names, layout.columns.size());
 	for (auto &column : layout.columns) {
 		result.names.emplace_back(column.name);
 		result.expected_types.push_back(column.type);
@@ -1026,7 +1033,7 @@ static std::unique_ptr<IcebergTableMetadata> BuildPlaceholderMetadata(ClientCont
 	metadata->SetCurrentSchemaId(0);
 
 	Value default_version;
-	if (context.TryGetCurrentSetting(DEFAULT_FORMAT_VERSION_CONFIG_VARIABLE, default_version)) {
+	if (context.TryGetCurrentSetting(IcebergDefaultFormatVersionSetting::Name, default_version)) {
 		metadata->iceberg_version = default_version.GetValue<uint64_t>();
 	}
 	auto &create_info = info.Base().Cast<CreateTableInfo>();

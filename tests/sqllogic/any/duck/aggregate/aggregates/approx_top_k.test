@@ -42,6 +42,12 @@ select approx_top_k(i, 0) from range(5) t(i)
 statement error k value must be > 0
 select approx_top_k(i, -1) from range(5) t(i)
 
+statement error k value must be > 0
+select approx_top_k(i, 0 order by i) from range(5) t(i)
+
+statement error k value must be > 0
+select g, approx_top_k(i, 0 order by i) from range(50) t(i), range(5) s(g) group by g
+
 statement error k value must be < 1000000
 select approx_top_k(i, 999999999999999) from range(5) t(i)
 
@@ -92,3 +98,17 @@ FROM (VALUES
   (5,  49, 2)
 ) AS t(id, x, k)
 ORDER BY id;
+
+# combining partial states that are not full adds nothing for the values a state lacks:
+# per group, 0 occurs 5 times and every other value once
+statement ok
+SET threads=4;
+
+query
+SELECT count(*) FROM (
+	SELECT g, approx_top_k(v, 1) a
+	FROM (SELECT i % 100000 g, CASE WHEN (i // 100000) < 5 THEN 0 ELSE i // 100000 END v FROM range(1600000) r(i))
+	GROUP BY g
+) WHERE a != [0];
+----
+0

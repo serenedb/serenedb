@@ -92,12 +92,13 @@ std::unique_ptr<LogicalOperator> PostgresCatalog::BindCreateIndex(Binder &binder
 
 	// Bind the index expressions.
 	std::vector<std::unique_ptr<Expression>> expressions;
+	expressions.reserve(create_index_info->expressions.size());
 	for (auto &expr : create_index_info->expressions) {
 		expressions.push_back(index_binder.Bind(expr));
 	}
 
 	auto &get = plan->Cast<LogicalGet>();
-	index_binder.InitCreateIndexInfo(get, *create_index_info, table_entry.ParentSchemaName());
+	index_binder.InitCreateIndexInfo(get, *create_index_info);
 
 	return std::make_unique<LogicalPostgresCreateIndex>(std::move(create_index_info), table_entry);
 }

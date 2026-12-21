@@ -20,13 +20,15 @@
 
 #pragma once
 
+#include <absl/synchronization/mutex.h>
+
 #include <atomic>
+#include <chrono>
 #include <iresearch/parallel/interrupt.hpp>
+#include <iresearch/parallel/task_scheduler.hpp>
 #include <span>
 #include <yaclib/algo/one_shot_event.hpp>
-#include <yaclib/exe/executor.hpp>
 
-#include "network/cpu_resumer.h"
 #include "replication/pgoutput.h"
 
 namespace sdb::replication {
@@ -47,7 +49,10 @@ class ReplStream {
     Wake();
     return true;
   }
-  auto Drained(yaclib::IExecutor& io) noexcept { return _consumed.AwaitOn(io); }
+  bool WaitDrained(std::chrono::steady_clock::time_point until) {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    return _consumed.WaitUntil(until);
+  }
   bool IsDrained() const noexcept {
     return _msg.load(std::memory_order_acquire) == nullptr;
   }
@@ -63,7 +68,12 @@ class ReplStream {
     return _aborted.load(std::memory_order_acquire);
   }
 
-  void SetTask(network::CpuResumer* task) noexcept { _task = task; }
+  void Wait() {
+    duckdb::TaskScheduler::BlockingScope blocking;
+    absl::MutexLock lock{&_wake_mutex};
+    _wake_mutex.Await(absl::Condition(this, &ReplStream::Woken));
+    _woken = false;
+  }
 
   bool Ready() const noexcept { return Current() != nullptr || Ended(); }
   bool Ended() const noexcept { return _eof.load(std::memory_order_acquire); }
@@ -106,14 +116,20 @@ class ReplStream {
       _msg.store(nullptr, std::memory_order_release);
       _consumed.Set();
     }
+    Wake();
   }
 
  private:
+  bool Woken() const ABSL_EXCLUSIVE_LOCKS_REQUIRED(_wake_mutex) {
+    return _woken || Ready() || Aborted();
+  }
+
   void Wake() noexcept {
     if (_scan_waiting.exchange(false, std::memory_order_seq_cst)) {
       _scan_waiter.Callback();
     }
-    _task->RequestRun();
+    absl::MutexLock lock{&_wake_mutex};
+    _woken = true;
   }
 
   std::atomic<const PgOutputMessage*> _msg{nullptr};
@@ -123,8 +139,9 @@ class ReplStream {
   std::atomic<bool> _aborted{false};
   std::atomic<bool> _scan_waiting{false};
   duckdb::InterruptState _scan_waiter;
-  network::CpuResumer* _task = nullptr;
   yaclib::OneShotEvent _consumed;
+  absl::Mutex _wake_mutex;
+  bool _woken ABSL_GUARDED_BY(_wake_mutex) = false;
 };
 
 }  // namespace sdb::replication

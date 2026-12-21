@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3084
 show-column-names false
 control comparemode duckdb
 
@@ -29,7 +28,7 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profile_attach.json';
 
 query
-SELECT query.total_time != 0, contains(query.sql, 'ATTACH') FROM metrics_output;
+SELECT query.total_time != 0, contains(query.sql, 'CREATE DATABASE') FROM metrics_output;
 ----
 t	t
 
@@ -129,6 +128,6 @@ statement ok
 CREATE OR REPLACE TABLE metrics_output AS SELECT * FROM '${__TEST_DIR__}/profile_attach.json';
 
 query
-SELECT query.total_time != 0, contains(query.sql, 'DETACH') FROM metrics_output;
+SELECT query.total_time != 0, contains(query.sql, 'DROP DATABASE') FROM metrics_output;
 ----
 t	t

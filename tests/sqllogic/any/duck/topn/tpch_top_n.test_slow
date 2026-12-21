@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3046
 show-column-names false
 
 # description: Test Top N NULLS FIRST/LAST with few rows

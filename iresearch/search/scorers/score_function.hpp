@@ -23,17 +23,17 @@
 #pragma once
 
 #include <limits>
+#include <memory>
 
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/dispatch.hpp"
-#include "iresearch/utils/memory.hpp"
 #include "iresearch/utils/noncopyable.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
 
-using scores_size_t = uint16_t;  // NOLINT
+using scores_size_t = uint32_t;  // NOLINT
 inline constexpr scores_size_t kScoreBlock = 32;
 static_assert(kScoreBlock < std::numeric_limits<scores_size_t>::max());
 using ScoreMask = uint32_t;
@@ -41,6 +41,12 @@ static_assert(kScoreBlock <= std::numeric_limits<ScoreMask>::digits);
 inline constexpr scores_size_t kPostingBlock = doc_limits::kBlockSize;
 static_assert(kPostingBlock < std::numeric_limits<scores_size_t>::max());
 static_assert(kPostingBlock % kScoreBlock == 0);
+
+struct PostingBits {
+  const byte_type* words = nullptr;
+  uint32_t count = 0;
+  doc_id_t origin = 0;
+};
 
 enum class ScoreMergeType {
   Noop = 0,
@@ -58,7 +64,9 @@ struct AxisFor<ScoreMergeType> {
   using Type = MergeAxis;
 };
 
-struct ScoreOperator : memory::Managed {
+struct ScoreOperator {
+  virtual ~ScoreOperator() = default;
+
   virtual score_t Score() const noexcept {
     score_t result;
     Score(&result, 1);
@@ -161,16 +169,12 @@ class ScoreFunction {
  public:
   template<typename T, typename... Args>
   static ScoreFunction Make(Args&&... args) {
-    return ScoreFunction{memory::make_managed<T>(std::forward<Args>(args)...)};
-  }
-  static ScoreFunction Wrap(ScoreOperator& impl) noexcept {
-    return ScoreFunction{memory::to_managed<ScoreOperator>(impl)};
+    return ScoreFunction{std::make_unique<T>(std::forward<Args>(args)...)};
   }
   static ScoreFunction Default() noexcept { return ScoreFunction{}; }
   static ScoreFunction Constant(score_t value) noexcept;
 
-  ScoreFunction() noexcept
-    : ScoreFunction{memory::to_managed<ScoreOperator>(gDefaultScore)} {}
+  ScoreFunction() noexcept = default;
   ScoreFunction(ScoreFunction&& other) noexcept : ScoreFunction{} {
     std::swap(_impl, other._impl);
   }
@@ -214,12 +218,22 @@ class ScoreFunction {
   bool operator==(const ScoreFunction& rhs) const noexcept = default;
 
  private:
-  explicit ScoreFunction(memory::managed_ptr<ScoreOperator> impl) noexcept
-    : _impl{std::move(impl)} {
+  // TODO(codeworse) Allocate the operators in the arena of the query: then
+  // `_impl` is a plain pointer, and this goes away.
+  struct Deleter {
+    void operator()(ScoreOperator* impl) const noexcept {
+      if (impl != &gDefaultScore) {
+        delete impl;
+      }
+    }
+  };
+
+  explicit ScoreFunction(std::unique_ptr<ScoreOperator> impl) noexcept
+    : _impl{impl.release()} {
     SDB_ASSERT(_impl);
   }
 
-  memory::managed_ptr<ScoreOperator> _impl;
+  std::unique_ptr<ScoreOperator, Deleter> _impl{&gDefaultScore};
 };
 
 }  // namespace irs

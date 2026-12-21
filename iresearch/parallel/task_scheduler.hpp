@@ -18,6 +18,7 @@
 #include "iresearch/parallel/task_scheduler_queue.hpp"
 #include "iresearch/parallel/task_scheduler_token.hpp"
 
+#include <optional>
 #include <span>
 
 namespace duckdb {
@@ -51,6 +52,24 @@ public:
 
 	private:
 		SchedulerWorker *worker;
+	};
+
+	//! Sets whose interrupt ends the waits that start on this thread while it is open
+	class InterruptScope {
+	public:
+		//! No one's: cleanup that has to finish after a cancel, and work other queries wait on as well
+		InterruptScope() : InterruptScope(nullptr) {
+		}
+		//! [account]'s: a query's work that runs on a thread of another account or of no task, as a shell's main thread
+		explicit InterruptScope(std::shared_ptr<SchedulerAccount> account);
+		~InterruptScope();
+		InterruptScope(const InterruptScope &) = delete;
+		InterruptScope &operator=(const InterruptScope &) = delete;
+
+	private:
+		friend class TaskScheduler;
+		std::shared_ptr<SchedulerAccount> account;
+		const InterruptScope *previous;
 	};
 
 	class DriverSlice {
@@ -102,10 +121,15 @@ public:
 	//! Run tasks forever until "marker" is set to false, "marker" must remain valid until the thread is joined
 	void ExecuteForever(std::atomic<bool> *marker);
 	void ExecuteSpare(std::atomic<bool> *marker);
+	void FlushThread();
+	static constexpr int64_t INITIAL_FLUSH_WAIT = 500000;
 	DUCKDB_API static bool ShouldYield();
 	static bool ShouldYield(TaskExecutionMode mode) {
 		return mode == TaskExecutionMode::PROCESS_PARTIAL && ShouldYield();
 	}
+	//! The account whose interrupt ends the waits of the running task: its own unless an InterruptScope sets another,
+	//! none outside a task
+	DUCKDB_API static std::shared_ptr<SchedulerAccount> CurrentAccount();
 
 	//! Sets the amount of background threads to be used for execution, based on the number of total threads
 	//! and the number of external threads. External threads, e.g. the main thread, will also be used for execution.

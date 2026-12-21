@@ -1,4 +1,5 @@
 #include "iresearch/markdown/markdown_extraction_functions.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/markdown/markdown_types.hpp"
 #include "iresearch/markdown/markdown_utils.hpp"
 #include "iresearch/markdown/markdown_vector_writer.hpp"
@@ -109,11 +110,13 @@ static void TableRowExtractionFunction(DataChunk &args, ExpressionState &state, 
 		    std::vector<TableCell> cells;
 		    for (idx_t table_idx = 0; table_idx < tables.size(); table_idx++) {
 			    const auto &table = tables[table_idx];
+			    irs::containers::ReserveMore(cells, table.headers.size());
 			    for (idx_t col_idx = 0; col_idx < table.headers.size(); col_idx++) {
 				    cells.push_back({table_idx, true, 0, col_idx, &table.headers[col_idx], &table});
 			    }
 			    for (idx_t row_idx = 0; row_idx < table.rows.size(); row_idx++) {
 				    const auto &row = table.rows[row_idx];
+				    irs::containers::ReserveMore(cells, row.size());
 				    for (idx_t col_idx = 0; col_idx < row.size(); col_idx++) {
 					    cells.push_back({table_idx, false, row_idx + 1, col_idx, &row[col_idx], &table});
 				    }
@@ -250,7 +253,7 @@ static void TableJSONExtractionFunction(DataChunk &args, ExpressionState &state,
 // Registration
 //===--------------------------------------------------------------------===//
 
-void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
+void MarkdownExtractionFunctions::Register(BuiltinFunctions &loader) {
 	// Define return types for scalar functions
 	auto code_block_struct_type = LogicalType::STRUCT({{"language", LogicalType(LogicalTypeId::VARCHAR)},
 	                                                   {"code", LogicalType(LogicalTypeId::VARCHAR)},
@@ -300,7 +303,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 		desc.examples = {"md_extract_code_blocks('```sql\nSELECT 1;\n```')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 
 	// Register md_extract_links scalar function
@@ -315,7 +318,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 		desc.examples = {"md_extract_links('[Example](https://example.com)')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 
 	// Register md_extract_images scalar function
@@ -330,7 +333,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 		desc.examples = {"md_extract_images('![Logo](logo.png)')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 
 	// Register md_extract_wikilinks scalar function (Obsidian / wiki-style links + embeds)
@@ -345,7 +348,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 		desc.examples = {"md_extract_wikilinks('[[Page Name]]')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 
 	// Register md_extract_tags scalar function (inline #tags)
@@ -360,7 +363,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 		desc.examples = {"md_extract_tags('Tag #important text')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 
 	// Register md_extract_table_rows scalar function (renamed from md_extract_tables)
@@ -393,7 +396,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 		desc.examples = {"md_extract_table_rows('| a | b |\n|---|---|\n| 1 | 2 |')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 	{
 		CreateScalarFunctionInfo info(std::move(tables_json_func));
@@ -404,7 +407,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 		desc.examples = {"md_extract_tables_json('| a | b |\n|---|---|\n| 1 | 2 |')"};
 		desc.categories = {"markdown"};
 		info.descriptions.push_back(desc);
-		loader.RegisterFunction(std::move(info));
+		loader.AddFunction(std::move(info));
 	}
 
 	// Register md_extract_sections scalar function
@@ -461,7 +464,7 @@ void MarkdownExtractionFunctions::Register(ExtensionLoader &loader) {
 	sec_desc3.categories = {"markdown"};
 	sec_info.descriptions.push_back(sec_desc3);
 
-	loader.RegisterFunction(std::move(sec_info));
+	loader.AddFunction(std::move(sec_info));
 }
 
 } // namespace duckdb

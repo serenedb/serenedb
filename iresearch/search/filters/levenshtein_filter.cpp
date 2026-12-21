@@ -64,8 +64,12 @@ IRS_FORCE_INLINE score_t Similarity(uint32_t distance, uint32_t size) noexcept {
 struct AggregatedStatsVisitor : util::Noncopyable {
   AggregatedStatsVisitor(MultiTermState& state,
                          BlendedTermsCollector* collector, uint32_t thread,
-                         const byte_type* stats) noexcept
-    : state{state}, collector{collector}, thread{thread}, stats{stats} {}
+                         const byte_type* stats, bool positions) noexcept
+    : state{state},
+      collector{collector},
+      thread{thread},
+      stats{stats},
+      positions{positions} {}
 
   void operator()(const SegmentView&, const TermReader& field, uint32_t) const {
     state.Prepare(&field);
@@ -75,13 +79,18 @@ struct AggregatedStatsVisitor : util::Noncopyable {
     if (collector) {
       collector->Collect(thread, term, cookie);
     }
-    state.Push(cookie, boost, stats);
+    if (positions) {
+      state.Push(cookie, state.Reader()->LookupRecord(term).pos, boost, stats);
+    } else {
+      state.Push(cookie, boost, stats);
+    }
   }
 
   MultiTermState& state;
   BlendedTermsCollector* collector;
   uint32_t thread;
   const byte_type* stats;
+  bool positions;
   bytes_view term;
   score_t boost{kNoBoost};
 };
@@ -274,10 +283,7 @@ class SelectedTermsIterator : public TermIterator {
   bytes_view value() const noexcept final { return _impl->value(); }
 
   const PostingMeta& cookie() const final { return _impl->cookie(); }
-
-  TermPostings::ptr postings(IndexFeatures features) const final {
-    return _impl->postings(features);
-  }
+  PostingPositions positions() const final { return _impl->positions(); }
 
   Attribute* GetMutable(TypeInfo::type_id id) noexcept final {
     if (irs::Type<TermBoost>::id() == id) {
@@ -319,8 +325,8 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
     return QueryBuilder::Empty();
   }
 
-  auto query = memory::make_tracked<MultiTermQuery>(
-    ctx.memory, segment, ctx.memory, ctx.boost * boost, options.merge);
+  auto query =
+    std::make_unique<MultiTermQuery>(segment, ctx.boost * boost, options.merge);
   auto* collector =
     ctx.collector ? &irs::utils::downCast<BlendedTermsCollector>(*ctx.collector)
                   : nullptr;
@@ -330,12 +336,12 @@ QueryBuilder::ptr PrepareLevenshteinSegment(
 
   const auto stats = ctx.Record().stats;
   if (!terms_limit) {
-    AllTermsVisitor term_collector{query->State(), collector, ctx.thread,
-                                   stats};
+    AllTermsVisitor term_collector{query->State(), collector, ctx.thread, stats,
+                                   ctx.needs_terms};
     VisitImpl(segment, *reader, options, term_collector);
   } else {
     AggregatedStatsVisitor aggregate_stats{query->State(), collector,
-                                           ctx.thread, stats};
+                                           ctx.thread, stats, ctx.needs_terms};
     if (options.with_ties) {
       SelectTopTerms<TiedTermsSelector<TopTermState<score_t>>>(
         segment, *reader, options, terms_limit, aggregate_stats);
@@ -488,15 +494,15 @@ TermIterator::ptr LevenshteinAutomatonFilter::CompileTermIterator(
   }
   const auto limit = options().max_terms;
   if (limit == 0) {
-    return memory::make_managed<LevenshteinIterator>(reader, options());
+    return std::make_unique<LevenshteinIterator>(reader, options());
   }
   auto selected = options().with_ties
                     ? SelectTerms<TiedTermsSelector<TopTerm<score_t>>>(
                         reader, options(), limit)
                     : SelectTerms<TopTermsSelector<TopTerm<score_t>>>(
                         reader, options(), limit);
-  return memory::make_managed<SelectedTermsIterator>(reader.iterator(),
-                                                     std::move(selected));
+  return std::make_unique<SelectedTermsIterator>(reader.iterator(),
+                                                 std::move(selected));
 }
 
 }  // namespace irs

@@ -505,6 +505,13 @@ class SqlBenchmark(Benchmark):
         return inst
 
     def _loaded(self, env, side, server, record):
+        try:
+            return self._load(env, side, server, record)
+        except BaseException:
+            server.stop()
+            raise
+
+    def _load(self, env, side, server, record):
         if record and record.is_file():
             env.log(f"{side.name}: reusing the data loaded in {record.parent}")
             setup = json.loads(record.read_text())

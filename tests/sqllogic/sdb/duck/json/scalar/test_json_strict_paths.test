@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3077
 show-column-names false
 control comparemode duckdb
 
@@ -63,20 +62,23 @@ SELECT json_extract('{"a":{"b":[1,tru]}}', '$..b')
 statement error Malformed JSON at byte 8 of input: invalid literal, expected 'true'
 SELECT json_array_length('{"a":[1,tru]}', ['$.a', '$.a'])
 
+# serened prints a list as PostgreSQL prints an array
 query
 SELECT json_extract('{"a":{"b":[1,2,],"c":{"d":3,}}}', ['$.a.b', '$.a.c'])
 ----
-[[1,2], {"d":3}]
+{"[1,2]","{\\"d\\":3}"}
 
+# as above
 query
 SELECT json_extract('{"a":{"b":[1, 2,],"c":{"d":3,}}}', '$..b')
 ----
-[[1,2]]
+{"[1,2]"}
 
+# as above, and json_keys is read as text: PostgreSQL's binary format, which the extended protocol sends, can't hold this ragged list
 query
-SELECT json_exists(s, '$.a[*]'), json_array_length(s, '$.a[*]'), json_type(s, '$.a[*]'), json_keys(s, '$.a[*]') FROM (SELECT '{"a":[[1,2],{"b":1},3]}' AS s)
+SELECT json_exists(s, '$.a[*]'), json_array_length(s, '$.a[*]'), json_type(s, '$.a[*]'), json_keys(s, '$.a[*]')::TEXT[] FROM (SELECT '{"a":[[1,2],{"b":1},3]}' AS s)
 ----
-{t,t,t}	{2,0,0}	{ARRAY,OBJECT,BIGINT}	{"{}","{b}","{}"}
+{t,t,t}	{2,0,0}	{ARRAY,OBJECT,BIGINT}	{[],[b],[]}
 
 # the functions that read the whole document still reject it
 query

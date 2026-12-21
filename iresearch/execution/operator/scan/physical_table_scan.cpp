@@ -111,6 +111,7 @@ private:
 		                             op.extra_info.sample_options, &op);
 		input.partition_info = &partition_info;
 		input.bound_role = op.bound_role;
+		input.row_limit = op.row_limit;
 		global_state = op.function.init_global(context, input);
 		max_threads = global_state ? global_state->MaxThreads() : 0;
 	}
@@ -234,6 +235,7 @@ SourceResultType PhysicalTableScan::GetDataInternal(ExecutionContext &context, D
 	if (function.function) {
 		data.async_result = AsyncResultType::IMPLICIT;
 		data.blockable = &g_state;
+		data.enough_rows = g_state.enough_rows;
 
 		const auto initial_async_result = data.async_result.GetResultType();
 		const auto execution_strategy = g_state.physical_table_scan_execution_strategy;
@@ -315,7 +317,7 @@ bool PhysicalTableScan::SupportsPartitioning(const OperatorPartitionInfo &partit
 		return false;
 	}
 	// FIXME: actually check if partition info is supported
-	return true;
+	return partition_info.any_batch_order || function.order_preservation_type != OrderPreservationType::NO_ORDER;
 }
 
 OperatorPartitionData PhysicalTableScan::GetPartitionData(ExecutionContext &context, DataChunk &chunk,

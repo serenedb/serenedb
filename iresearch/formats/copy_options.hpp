@@ -13,6 +13,7 @@
 #include "iresearch/common/identifier.hpp"
 #include <optional>
 #include "iresearch/common/optional_ptr.hpp"
+#include "iresearch/common/postgres_bool.hpp"
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/execution/operator/csv_scanner/csv_option.hpp"
 #include "iresearch/formats/block_codecs.hpp"
@@ -238,8 +239,6 @@ std::vector<bool> CopyColumnMask(const CopyColumns &columns, const std::vector<I
 std::string CopyEncodingName(const std::string &name, bool postgres);
 
 std::string CopyEncodingTitle(const std::string &name);
-
-bool ParsePostgresBool(const std::string &text, bool &result);
 
 class ClientContext;
 class Expression;

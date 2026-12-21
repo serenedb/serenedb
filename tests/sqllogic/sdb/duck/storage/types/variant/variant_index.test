@@ -1,0 +1,15 @@
+show-column-names false
+
+# serened enforces uniqueness on a VARIANT column, as docs/reference/sql/statements/create-index.md says
+statement ok
+CREATE TABLE tbl(col VARIANT UNIQUE, b INTEGER)
+
+# See FIXME in art.cpp:ART::ART to support nested types
+# serened has the table, so the records DuckDB skips here run on it
+statement ok
+INSERT into tbl select {'a': i, 'b': i % 5} col, i from range(1000) t(i)
+
+query
+select b from tbl where col == {'b': 2, 'a': 2}
+----
+2

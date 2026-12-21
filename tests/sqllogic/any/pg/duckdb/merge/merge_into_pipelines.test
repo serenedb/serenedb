@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3027
 # description: Test that MERGE INTO actions are expanded into the query plan
 
 statement ok
@@ -18,9 +17,10 @@ MERGE INTO stock USING buy ON stock.item_id = buy.item_id
 WHEN MATCHED THEN DO NOTHING
 
 # merge into with only actions that emit no rows and RETURNING
+# RETURNING stock.* gives both engines the target's columns: serened's RETURNING * leaves out the source's (https://github.com/serenedb/serenedb/issues/2594)
 query
 MERGE INTO stock USING buy ON stock.item_id = buy.item_id
 WHEN MATCHED THEN DO NOTHING
-RETURNING *
+RETURNING stock.*
 ----
-item_id	volume	item_id	balance
+item_id	balance

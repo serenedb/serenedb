@@ -22,6 +22,9 @@
 #include <iresearch/common/vector/vector_iterator.hpp>
 #include <iresearch/common/vector/vector_writer.hpp>
 #include <iresearch/function/table_function.hpp>
+#include <iresearch/pg/types/logical.hpp>
+#include <iresearch/pg/types/pg_lsn.hpp>
+#include <iresearch/utils/containers/reserve.hpp>
 #include <iresearch/utils/static_strings.hpp>
 #include <span>
 #include <string>
@@ -30,9 +33,9 @@
 #include "catalog/catalog.h"
 #include "pg/catalog/functions/functions.h"
 #include "pg/catalog/utils/lookup.h"
-#include "pg/types/logical.h"
-#include "pg/types/pg_lsn.h"
 #include "replication/subscription_engine.h"
+
+using irs::pg::OID;
 
 namespace sdb::pg {
 namespace {
@@ -50,7 +53,7 @@ struct SubscriptionStats {
 };
 
 void WriteLsn(duckdb::VectorWriter<duckdb::string_t>& writer, uint64_t lsn) {
-  const auto text = FormatLsn(lsn);
+  const auto text = irs::pg::FormatLsn(lsn);
   writer.WriteValue(duckdb::string_t::Unsafe(text));
 }
 
@@ -76,6 +79,7 @@ void LoadWorkers(duckdb::ClientContext& context, duckdb::DataChunk& input,
   for (duckdb::idx_t row = 0; row < input.size(); ++row) {
     const auto subid = subids[row];
     if (!subid.IsValid()) {
+      irs::containers::ReserveMore(rows, runtime.size());
       for (const auto& [id, worker] : runtime) {
         rows.emplace_back(Worker{.subid = id, .runtime = worker});
       }
@@ -273,7 +277,7 @@ void OriginStatusScan(duckdb::ClientContext&, duckdb::TableFunctionInput& input,
 
 }  // namespace
 
-void RegisterSubscriptionFunctions(duckdb::ExtensionLoader& loader) {
+void RegisterSubscriptionFunctions(duckdb::BuiltinFunctions& loader) {
   const std::string_view pg_catalog = irs::StaticStrings::kPgCatalogSchema;
   duckdb::TableFunction workers{"pg_stat_get_subscription",
                                 {OID()},

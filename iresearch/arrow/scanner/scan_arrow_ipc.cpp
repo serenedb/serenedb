@@ -12,7 +12,7 @@
 #include "iresearch/function/table/arrow/arrow_duck_schema.hpp"
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/main/config.hpp"
-#include "iresearch/main/extension/extension_loader.hpp"
+#include "iresearch/function/built_in_functions.hpp"
 
 namespace duckdb {
 
@@ -24,6 +24,7 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
 		// Create a vector with all the buffers and their sizes
 		std::vector<ArrowIPCBuffer> buffers;
 		const auto buffer_ptr_list = ListValue::GetChildren(input.inputs[0]);
+		buffers.reserve(buffer_ptr_list.size());
 		for (auto &buffer_ptr_struct : buffer_ptr_list) {
 			auto unpacked = StructValue::GetChildren(buffer_ptr_struct);
 			buffers.emplace_back(unpacked[0].GetPointer(), unpacked[1].GetValue<uint64_t>());
@@ -61,9 +62,9 @@ struct ScanArrowIPCFunction : ArrowTableFunction {
 	}
 };
 
-void ScanArrowIPC::RegisterReadArrowStream(ExtensionLoader &loader) {
+void ScanArrowIPC::RegisterReadArrowStream(BuiltinFunctions &loader) {
 	auto function = ScanArrowIPCFunction::Function();
-	loader.RegisterFunction(function);
+	loader.AddFunction(function);
 }
 
 } // namespace ext_arrow

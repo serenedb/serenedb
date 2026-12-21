@@ -10,18 +10,24 @@
 
 #include "iresearch/common/common.hpp"
 #include <memory>
+#include <optional>
 #include "iresearch/common/types/value.hpp"
 
 namespace duckdb {
 
 struct ExtendedOpenFileInfo {
 	irs::containers::NodeHashMap<std::string, Value> options;
+	optional_idx file_size;
+	std::optional<timestamp_t> last_modified;
+	std::optional<std::string> etag;
+	std::optional<bool> directory;
 
 public:
 	//! Read an option as a T - returns false when the option is not set, throws when it is set to a value
 	//! that cannot be read as a T. Only the types specialized below are supported
 	template <class T>
 	bool TryGetOption(const std::string &name, T &result) const;
+	void SetOption(const std::string &name, const Value &value);
 };
 
 //! A boolean option - anything that casts to BOOLEAN is accepted

@@ -1,4 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3048
 show-column-names false
 
 control substitution on
@@ -51,10 +50,11 @@ DROP TABLE structs
 statement ok
 CREATE TABLE structs AS SELECT {'i': interval (i+1) year} AS s FROM range(11) tbl(i)
 
+# read the field: over the extended protocol, the runner prints an interval inside a struct as 11 year (https://github.com/serenedb/serenedb/issues/3750)
 query
-SELECT MIN(s), MAX(s) FROM structs
+SELECT (MIN(s)).i, (MAX(s)).i FROM structs
 ----
-("1 year")	("11 years")
+1 year	11 years
 
 statement ok
 DROP TABLE structs

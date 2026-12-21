@@ -18,6 +18,8 @@
 /// Copyright holder is SereneDB GmbH, Berlin, Germany
 ////////////////////////////////////////////////////////////////////////////////
 
+#include <memory>
+
 #include "iresearch/index/segment_view.hpp"
 #include "iresearch/search/detail/resolve.hpp"
 #include "iresearch/search/lead/impl.hpp"
@@ -37,13 +39,6 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
   SDB_ASSERT(posting.state.reader != nullptr);
   const auto& own = *posting.state.reader;
   const auto args = posting.Args(&ctx.fetcher);
-  if (meta.docs_count == 1) {
-    return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
-      auto root = memory::make_managed<SinglePosting<decltype(table)>>(table);
-      root->Prepare(meta, segment, own, args);
-      return root;
-    });
-  }
   const auto* const doc = irs::detail::DocOf(own);
   if (const auto value = irs::detail::ConstantOf(segment, own, args)) {
     return lead::ResolvePostingDocs<Root::ptr>(
@@ -52,10 +47,16 @@ Root::ptr Family::MakePosting(const irs::detail::PostingClause& posting,
                               std::forward<decltype(rest)>(rest)...);
       });
   }
+  if (IsInline(meta)) {
+    return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
+      return std::make_unique<InlinePosting<decltype(table)>>(
+        table, meta, segment, own, args);
+    });
+  }
   return Resolve(doc, [&]<typename Input> -> Root::ptr {
     return irs::detail::WithTable(ctx.table, [&](auto table) -> Root::ptr {
       auto root =
-        memory::make_managed<Posting<Input, utils::Empty, decltype(table)>>(
+        std::make_unique<Posting<Input, utils::Empty, decltype(table)>>(
           table, std::piecewise_construct, std::forward_as_tuple());
       root->Prepare(meta, doc, segment, own, args, irs::detail::LayoutOf(own),
                     irs::detail::BoundsOf(own));

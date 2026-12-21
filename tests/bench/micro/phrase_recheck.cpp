@@ -45,13 +45,13 @@
 #include <iresearch/formats/column/column_writer.hpp>
 #include <iresearch/index/segment_session.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/runtime/runtime.hpp>
 #include <iresearch/search/count/make.hpp>
 #include <iresearch/search/detail/column_collector.hpp>
 #include <iresearch/search/detail/doc_collector.hpp>
 #include <iresearch/search/filters/filter_optimizer.hpp>
 #include <iresearch/search/filters/phrase_filter.hpp>
 #include <iresearch/search/scorers/bm25.hpp>
-#include <iresearch/utils/duckdb_engine.hpp>
 #include <iresearch/utils/string.hpp>
 #include <iresearch/utils/type_limits.hpp>
 #include <memory>
@@ -203,7 +203,7 @@ const Index& IndexOf(size_t dictionary) {
   std::filesystem::remove_all(path);
   std::filesystem::create_directories(path);
   index = std::make_unique<Index>();
-  auto* db = &irs::DuckDBEngine::Instance().instance();
+  auto* db = &irs::Runtime::Get().Db();
   auto& fs = duckdb::FileSystem::GetFileSystem(*db);
   const auto root = path.string();
   tests::IndexDir dir{*db, fs, root};
@@ -237,7 +237,7 @@ const Index& IndexOf(size_t dictionary) {
         doc.Columns()->OpenColumn(kStoreId, duckdb::LogicalType::VARCHAR);
       duckdb::FlatVector::GetDataMutable<duckdb::string_t>(one)[0] =
         duckdb::string_t{docs[i].data(), static_cast<uint32_t>(docs[i].size())};
-      column.Append(doc.DocId() - irs::doc_limits::min(), one, 1);
+      column.Append(doc.DocId(), one, 1);
     }
     dir.Commit(writer);
   }
@@ -336,7 +336,7 @@ uint64_t Count(const tests::Reader& reader, const irs::Filter& filter) {
       continue;
     }
     if (auto plan = irs::count::MakeRoot(*query)) {
-      hits += plan->Run(irs::doc_limits::min(), irs::doc_limits::eof());
+      hits += plan->Run(irs::doc_limits::kMin, irs::doc_limits::kEOF);
     }
   }
   return hits;

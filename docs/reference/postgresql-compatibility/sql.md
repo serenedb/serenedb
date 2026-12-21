@@ -15,11 +15,11 @@ SereneDB implements the SQL dialect of PostgreSQL. Not every PostgreSQL statemen
 
 - `SAVEPOINT`, `DECLARE ... CURSOR` and `FETCH`
 - `SELECT ... FOR UPDATE` and `FETCH FIRST ... WITH TIES`
-- `CREATE DOMAIN`, `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
+- `CREATE EXTENSION` and `CREATE MATERIALIZED VIEW`
 - `CREATE UNLOGGED TABLE`, `CREATE INDEX CONCURRENTLY` and identity columns
 - `DO`
 
-SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY` and `UNLISTEN` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
+SQL-language functions work. A function with `LANGUAGE plpgsql` fails with `language "plpgsql" is not supported`. `LISTEN`, `NOTIFY`, `UNLISTEN` and `CREATE PUBLICATION` parse and answer that they are not supported. Extensions are built in: there is no `INSTALL` or `LOAD`, and none of them needs loading.
 
 This page gives a non-exhaustive overview of supported core SQL functionality, followed by the [behavioral differences](#behavioral-differences-from-postgresql) where SereneDB intentionally diverges from PostgreSQL.
 

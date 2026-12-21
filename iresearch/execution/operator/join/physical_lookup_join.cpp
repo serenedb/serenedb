@@ -1,6 +1,6 @@
 #include "iresearch/execution/operator/join/physical_lookup_join.hpp"
 
-#include "iresearch/common/operator/comparison_operators.hpp"
+#include "iresearch/common/sorting/row_sort.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/main/profiler/profiling_node.hpp"
 #include "iresearch/parallel/base_pipeline_event.hpp"
@@ -14,13 +14,13 @@
 
 namespace duckdb {
 
-PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types, PhysicalOperator &ids,
-                                       PhysicalTableScan &source, TableFunction lookup_p,
+PhysicalLookupJoin::PhysicalLookupJoin(PhysicalPlan &physical_plan, std::vector<LogicalType> types,
+                                       PhysicalOperator &ids, PhysicalTableScan &source, TableFunction lookup_p,
                                        std::vector<idx_t> row_id_columns_p, std::vector<std::string> key_names_p,
-                                       idx_t estimated_cardinality)
+                                       bool ordered_p, idx_t estimated_cardinality)
     : PhysicalOperator(physical_plan, PhysicalOperatorType::LOOKUP_JOIN, std::move(types), estimated_cardinality),
       lookup(std::move(lookup_p)), row_id_columns(std::move(row_id_columns_p)), key_names(std::move(key_names_p)),
-      output_columns(this->types.size()) {
+      output_columns(this->types.size()), ordered(ordered_p) {
 	absl::c_iota(output_columns, 0);
 	children.push_back(ids);
 	children.push_back(source);
@@ -58,14 +58,34 @@ std::unique_ptr<GlobalSinkState> PhysicalLookupJoin::GetGlobalSinkState(ClientCo
 	return std::move(result);
 }
 
+class LookupJoinLocalSinkState : public LocalSinkState {
+public:
+	std::vector<std::unique_ptr<DataChunk>> input;
+	idx_t count = 0;
+};
+
+std::unique_ptr<LocalSinkState> PhysicalLookupJoin::GetLocalSinkState(ExecutionContext &) const {
+	return std::make_unique<LookupJoinLocalSinkState>();
+}
+
 SinkResultType PhysicalLookupJoin::Sink(ExecutionContext &context, DataChunk &chunk, OperatorSinkInput &input) const {
-	auto &sink = input.global_state.Cast<LookupJoinGlobalSinkState>();
+	auto &local = input.local_state.Cast<LookupJoinLocalSinkState>();
 	auto copy = std::make_unique<DataChunk>();
-	copy->Initialize(context.client, chunk.GetTypes(), chunk.size());
+	copy->Initialize(context.client, children[0].get().GetTypes(), chunk.size());
 	chunk.Copy(*copy);
-	sink.count += copy->size();
-	sink.input.push_back(std::move(copy));
+	local.count += copy->size();
+	local.input.push_back(std::move(copy));
 	return SinkResultType::NEED_MORE_INPUT;
+}
+
+SinkCombineResultType PhysicalLookupJoin::Combine(ExecutionContext &, OperatorSinkCombineInput &input) const {
+	auto &sink = input.global_state.Cast<LookupJoinGlobalSinkState>();
+	auto &local = input.local_state.Cast<LookupJoinLocalSinkState>();
+	absl::MutexLock guard(sink.lock);
+	sink.count += local.count;
+	sink.input.insert(sink.input.end(), std::make_move_iterator(local.input.begin()),
+	                  std::make_move_iterator(local.input.end()));
+	return SinkCombineResultType::FINISHED;
 }
 
 class LookupJoinFetchTask : public ExecutorTask {
@@ -134,20 +154,23 @@ SinkFinalizeType PhysicalLookupJoin::Finalize(Pipeline &pipeline, Event &event, 
 		modifiers.emplace_back(OrderType::ASCENDING, OrderByNullType::NULLS_LAST);
 	}
 	sink.ids.Initialize(context, id_types, sink.count);
+	RowSort sort(id_types, std::move(modifiers), sink.count);
+	DataChunk chunk_ids;
+	chunk_ids.InitializeEmpty(id_types);
 	idx_t offset = 0;
 	for (auto &chunk : sink.input) {
 		for (idx_t i = 0; i < row_id_columns.size(); i++) {
-			VectorOperations::Copy(chunk->data[row_id_columns[i]], sink.ids.data[i], chunk->size(), 0, offset);
+			auto &column = chunk->data[row_id_columns[i]];
+			VectorOperations::Copy(column, sink.ids.data[i], chunk->size(), 0, offset);
+			chunk_ids.data[i].Reference(column);
 		}
+		chunk_ids.CheckCardinality(chunk->size());
+		sort.Append(chunk_ids);
 		offset += chunk->size();
 	}
 	sink.ids.SetCardinalityUnsafe(sink.count);
-	Vector keys(LogicalType::BLOB, sink.count);
-	CreateSortKeyHelpers::CreateSortKey(sink.ids, modifiers, keys);
-	auto key_data = FlatVector::GetData<string_t>(keys);
 	sink.order.resize(sink.count);
-	absl::c_iota(sink.order, 0);
-	absl::c_sort(sink.order, [&](sel_t a, sel_t b) { return LessThan::Operation(key_data[a], key_data[b]); });
+	sort.Sort(sink.order);
 
 	sink.batch_count = (sink.count + STANDARD_VECTOR_SIZE - 1) / STANDARD_VECTOR_SIZE;
 	sink.batch_size = (sink.count + sink.batch_count - 1) / sink.batch_count;

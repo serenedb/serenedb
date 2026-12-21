@@ -97,14 +97,6 @@ public:
 	static constexpr idx_t MAGIC_BYTE_OFFSET = Storage::DEFAULT_BLOCK_HEADER_SIZE;
 	//! The magic bytes in front of the file should be "DUCK".
 	static constexpr char MAGIC_BYTES[] = "DUCK";
-
-	//! The canary is a known plaintext for detecting wrong keys early.
-	static constexpr idx_t CANARY_BYTE_SIZE = 8;
-	//! Nonce, IV (nonce + counter) and tag length
-	static constexpr uint64_t AES_NONCE_LEN = 12;
-	static constexpr uint64_t AES_NONCE_LEN_DEPRECATED = 16;
-	static constexpr uint64_t AES_IV_LEN = 16;
-	static constexpr uint64_t AES_TAG_LEN = 16;
 };
 
 //! Detect mismatching constant values when compiling

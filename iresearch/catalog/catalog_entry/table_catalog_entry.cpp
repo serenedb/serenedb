@@ -2,6 +2,7 @@
 
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
+#include "iresearch/catalog/catalog_entry/type_catalog_entry.hpp"
 #include "iresearch/common/algorithm.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
 #include "iresearch/common/error_data.hpp"
@@ -50,6 +51,11 @@ TableCatalogEntry::TableCatalogEntry(Catalog &catalog, SchemaCatalogEntry &schem
 	this->permissions = info.permissions;
 	for (auto &column : info.columns.Logical()) {
 		has_column_acls |= !column.Acl().empty();
+	}
+	for (auto &column : info.columns.Physical()) {
+		if (TypeCatalogEntry::ContainsDomain(column.Type())) {
+			domain_columns.push_back(column.Physical());
+		}
 	}
 }
 
@@ -308,7 +314,7 @@ static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEnt
 	physical_index_set_t bound_columns;
 	CheckBinder generated_check_binder(*binder, context, table.name, table.GetColumns(), bound_columns);
 	for (auto &col : table.GetColumns().Logical()) {
-		if (!col.Generated()) {
+		if (col.Category() != TableColumnType::GENERATED_VIRTUAL) {
 			continue;
 		}
 		D_ASSERT(col.Type().id() != LogicalTypeId::ANY);
@@ -319,10 +325,25 @@ static void VerifyGeneratedColumns(ClientContext &context, const TableCatalogEnt
 	}
 }
 
+static void VerifyDomainColumns(ClientContext &context, const TableCatalogEntry &table, DataChunk &chunk,
+                                optional_ptr<const std::vector<PhysicalIndex>> assigned) {
+	for (auto index : table.domain_columns) {
+		if (assigned && !absl::c_contains(*assigned, index)) {
+			continue;
+		}
+		auto &type = table.GetColumns().GetColumn(index).Type();
+		Vector base(TypeCatalogEntry::StripDomains(type), chunk.size());
+		VectorOperations::Cast(context, chunk.data[index.index], base, chunk.size());
+		Vector checked(type, chunk.size());
+		VectorOperations::Cast(context, base, checked, chunk.size());
+	}
+}
+
 void TableCatalogEntry::VerifyRowConstraints(ClientContext &context, const TableCatalogEntry &table,
                                              const std::vector<std::unique_ptr<BoundConstraint>> &bound_constraints,
-                                             DataChunk &chunk) {
+                                             DataChunk &chunk, optional_ptr<const std::vector<PhysicalIndex>> assigned) {
 	VerifyGeneratedColumns(context, table, chunk);
+	VerifyDomainColumns(context, table, chunk, assigned);
 	for (auto &constraint : bound_constraints) {
 		if (constraint->type == ConstraintType::NOT_NULL || constraint->type == ConstraintType::CHECK) {
 			VerifyRowConstraint(context, table, *constraint, chunk);

@@ -12,6 +12,7 @@
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
 #include "iresearch/common/types/value_map.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/common/uhugeint.hpp"
 #include "iresearch/common/vector_operations/vector_operations.hpp"
 #include "iresearch/main/database.hpp"
@@ -82,13 +83,11 @@ ColumnDataCollection::ColumnDataCollection(std::shared_ptr<ColumnDataAllocator> 
 ColumnDataCollection::ColumnDataCollection(ClientContext &context, std::vector<LogicalType> types_p,
                                            ColumnDataAllocatorType type, ColumnDataCollectionLifetime lifetime)
     : ColumnDataCollection(std::make_shared<ColumnDataAllocator>(context, type, lifetime), std::move(types_p)) {
-	D_ASSERT(!types.empty());
 }
 
 ColumnDataCollection::ColumnDataCollection(ColumnDataCollection &other)
     : ColumnDataCollection(other.allocator, other.types) {
 	other.finished_append = true;
-	D_ASSERT(!types.empty());
 }
 
 ColumnDataCollection::~ColumnDataCollection() {
@@ -98,7 +97,6 @@ void ColumnDataCollection::Initialize(std::vector<LogicalType> types_p) {
 	this->types = std::move(types_p);
 	this->count = 0;
 	this->finished_append = false;
-	D_ASSERT(!types.empty());
 	copy_functions.reserve(types.size());
 	for (auto &type : types) {
 		copy_functions.push_back(GetCopyFunction(type));
@@ -1072,7 +1070,6 @@ void ColumnDataCollection::InitializeScanChunk(Allocator &allocator, DataChunk &
 }
 
 void ColumnDataCollection::InitializeScanChunk(ColumnDataScanState &state, DataChunk &chunk) const {
-	D_ASSERT(!state.column_ids.empty());
 	std::vector<LogicalType> chunk_types;
 	chunk_types.reserve(state.column_ids.size());
 	for (idx_t i = 0; i < state.column_ids.size(); i++) {
@@ -1224,7 +1221,7 @@ void ColumnDataCollection::Combine(ColumnDataCollection &other) {
 		throw InternalException("Attempting to combine ColumnDataCollections with mismatching types");
 	}
 	this->count += other.count;
-	this->segments.reserve(segments.size() + other.segments.size());
+	irs::containers::ReserveMore(segments, other.segments.size());
 	for (auto &other_seg : other.segments) {
 		segments.push_back(std::move(other_seg));
 	}

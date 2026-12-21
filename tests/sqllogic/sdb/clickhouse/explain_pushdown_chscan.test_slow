@@ -206,7 +206,7 @@ EXPLAIN (FORMAT compact) SELECT name, count(*) FROM chexp.chtest.widgets GROUP B
 ----
 QUERY PLAN
 STREAMING_LIMIT (est=0) Limit: 2
-  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star(); Group Limit: 2
+  HASH_GROUP_BY (est=3) Groups: #0; Aggregates: count_star(); Top: 2; Order By: #0 ASC
     CLICKHOUSE_SCAN_PUSHDOWN (est=5) Function: CLICKHOUSE_SCAN_PUSHDOWN; Table: chtest.widgets; Projections: name; Column Filter: optional: Dynamic Filter (name <= ?)
 
 # 2 groups returned.

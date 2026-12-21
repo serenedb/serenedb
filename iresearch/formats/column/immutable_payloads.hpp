@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include <iresearch/common/types/vector.hpp>
 #include <iresearch/common/types/vector_buffer.hpp>
 
 namespace irs {
@@ -27,5 +28,7 @@ namespace irs {
 struct ImmutablePayloads final : duckdb::AuxiliaryDataHolder {
   bool CertifiesImmutablePayloads() const final { return true; }
 };
+
+void CertifyPayloads(duckdb::Vector& vector);
 
 }  // namespace irs

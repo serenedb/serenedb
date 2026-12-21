@@ -9,6 +9,9 @@ control substitution on
 # Require that these environment variables are also set
 
 statement ok
+SET GLOBAL s3_enable_deprecated_url_parameters=true;
+
+statement ok
 SET s3_endpoint = '${MINIO_HOST}:${MINIO_PORT}';
 
 statement ok

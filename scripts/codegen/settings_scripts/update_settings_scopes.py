@@ -6,10 +6,10 @@ def generate_scope_code():
     new_aliases = []
     for setting in SettingsList:
         if setting.is_generic_setting:
-            if setting.on_set:
-                new_entries.append([setting.name, f"DUCKDB_SETTING_CALLBACK({setting.struct_name})"])
-            else:
-                new_entries.append([setting.name, f"DUCKDB_SETTING({setting.struct_name})"])
+            macro = "DUCKDB_SETTING_CALLBACK" if setting.on_set else "DUCKDB_SETTING"
+            if setting.default_function:
+                macro += "_DEFAULT"
+            new_entries.append([setting.name, f"{macro}({setting.struct_name})"])
         elif setting.scope in VALID_SCOPE_VALUES:  # valid setting_scope values
             new_entries.append([setting.name, f"DUCKDB_{setting.scope}({setting.struct_name})"])
         else:

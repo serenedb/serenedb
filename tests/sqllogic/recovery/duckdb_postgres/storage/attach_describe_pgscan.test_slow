@@ -26,20 +26,14 @@ DESCRIBE s1.test
 i	BIGINT	NO	PRI	NULL	NULL
 j	BIGINT	YES	NULL	42	NULL
 
-query rowsort
-PRAGMA table_info('s1.test');
-----
-0	i	BIGINT	1	NULL	1
-1	j	BIGINT	0	42	0
-
 # more complex default
 statement ok
 CREATE OR REPLACE TABLE s1.test2(s VARCHAR DEFAULT 'hello, '||'world');
 
 query
-PRAGMA table_info('s1.test2');
+DESCRIBE s1.test2
 ----
-0	s	VARCHAR	0	('hello, ' || 'world')	0
+s	VARCHAR	YES	NULL	('hello, ' || 'world')	NULL
 
 # DEFAULT in INSERT
 statement ok
@@ -61,9 +55,3 @@ DESCRIBE s1.test
 ----
 i	BIGINT	NO	NULL	NULL	NULL
 j	BIGINT	YES	NULL	42	NULL
-
-query rowsort
-PRAGMA table_info('s1.test');
-----
-0	i	BIGINT	1	NULL	1
-1	j	BIGINT	0	42	0

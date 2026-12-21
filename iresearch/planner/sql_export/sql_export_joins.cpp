@@ -3,6 +3,7 @@
 #include "iresearch/planner/sql_export/logical_plan_sql_exporter_internal.hpp"
 #include "iresearch/parser/expression/columnref_expression.hpp"
 #include "iresearch/parser/expression/comparison_expression.hpp"
+#include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/joinref.hpp"
@@ -131,7 +132,7 @@ ExportJoinCondition(LogicalJoin &op, LogicalPlanSQLExportContext &context,
 				conjunct = std::make_unique<ComparisonExpression>(condition.GetComparisonType(), std::move(conjunct),
 				                                           std::move(rhs.GetValue()));
 			}
-			predicate = SQLExportHelpers::Conjoin(std::move(predicate), std::move(conjunct));
+			predicate = ConjunctionExpression::Conjoin(std::move(predicate), std::move(conjunct));
 		}
 		if (!predicate) {
 			predicate = ConstantExpression::FromValue(Value::BOOLEAN(true));

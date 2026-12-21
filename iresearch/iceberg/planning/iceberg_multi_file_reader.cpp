@@ -1,5 +1,6 @@
 #include "iresearch/iceberg/planning/iceberg_multi_file_reader.hpp"
 
+#include "iresearch/utils/containers/reserve.hpp"
 #include "iresearch/catalog/catalog_entry/table_function_catalog_entry.hpp"
 #include "iresearch/function/partition_stats.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -40,10 +41,10 @@ OpenFileInfo IcebergMultiFileReader::FileInfo(const std::string &path, const std
 	OpenFileInfo result(path);
 	result.extended_info = std::make_shared<ExtendedOpenFileInfo>();
 	auto &options = result.extended_info->options;
-	options["file_size"] = Value::UBIGINT(size);
+	result.extended_info->file_size = NumericCast<idx_t>(size);
 	options["validate_external_file_cache"] = Value::BOOLEAN(false);
-	options["etag"] = Value("");
-	options["last_modified"] = Value::TIMESTAMP(timestamp_t(0));
+	result.extended_info->etag = std::string();
+	result.extended_info->last_modified = timestamp_t(0);
 	if (first_row_id) {
 		options["first_row_id"] = Value::BIGINT(*first_row_id);
 	}
@@ -141,6 +142,7 @@ bool IcebergMultiFileReader::Bind(MultiFileOptions &options, MultiFileList &file
 	// FIXME: apply final transformation for 'file_row_number' ???
 	auto &schema = iceberg_multi_file_list.GetScanPlanner().GetSchema().columns;
 	auto &columns = bind_data.schema;
+	irs::containers::ReserveMore(columns, schema.size());
 	for (auto &item : schema) {
 		columns.push_back(item->GetMultiFileColumnDefinition());
 	}
@@ -246,6 +248,7 @@ std::vector<IcebergEqualityDeleteReadColumn> IcebergMultiFileReader::AddEquality
 	}
 
 	std::vector<IcebergEqualityDeleteReadColumn> result;
+	result.reserve(required_field_ids.size());
 	for (auto field_id : required_field_ids) {
 		result.push_back(
 		    AddEqualityDeleteColumn(schemas, field_id, scan_columns, scan_column_ids, reader_data, context));
@@ -439,6 +442,7 @@ std::unique_ptr<Expression> IcebergMultiFileReader::CreateEqualityDeleteExpressi
 			throw InvalidConfigurationException("Equality delete file contains an unexpected number of columns");
 		}
 		auto row_count = equality_values.size();
+		irs::containers::ReserveMore(rows, row_count);
 		for (idx_t row_index = 0; row_index < row_count; row_index++) {
 			std::vector<std::unique_ptr<Expression>> equalities;
 			for (idx_t column_index = 0; column_index < equality_ids.size(); column_index++) {

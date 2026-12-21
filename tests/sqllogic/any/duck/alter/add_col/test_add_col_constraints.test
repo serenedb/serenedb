@@ -14,7 +14,14 @@ ALTER TABLE t1 ADD COLUMN j INTEGER CHECK (j > 0)
 statement error Adding columns with FOREIGN KEY constraints is not supported yet
 ALTER TABLE t1 ADD COLUMN j INTEGER REFERENCES t2(i)
 
+onlyif duckdb
 query
 SELECT count(*) FROM pragma_table_info('t1')
+----
+1
+
+skipif duckdb
+query
+SELECT count(*) FROM information_schema.columns WHERE table_name = 't1'
 ----
 1

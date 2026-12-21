@@ -1,16 +1,14 @@
-#include "iresearch/common/assert.hpp"
 #include "iresearch/common/enums/join_type.hpp"
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
 #include "iresearch/common/types/value.hpp"
 #include <memory>
-#include "iresearch/utils/containers/node_hash_map.hpp"
+#include "iresearch/utils/containers/node_hash_set.hpp"
 #include <vector>
 #include "iresearch/execution/expression_executor.hpp"
 #include "iresearch/optimizer/filter_pushdown.hpp"
 #include "iresearch/optimizer/optimizer.hpp"
-#include "iresearch/planner/binder.hpp"
 #include "iresearch/planner/column_binding.hpp"
 #include "iresearch/planner/expression/bound_columnref_expression.hpp"
 #include "iresearch/planner/expression/bound_comparison_expression.hpp"
@@ -20,10 +18,8 @@
 #include "iresearch/planner/logical_operator.hpp"
 #include "iresearch/planner/operator/logical_any_join.hpp"
 #include "iresearch/planner/operator/logical_comparison_join.hpp"
-#include "iresearch/planner/operator/logical_cross_product.hpp"
-#include "iresearch/planner/operator/logical_dummy_scan.hpp"
+#include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/operator/logical_filter.hpp"
-#include "iresearch/planner/operator/logical_projection.hpp"
 #include <utility>
 
 namespace duckdb {
@@ -41,41 +37,6 @@ static std::unique_ptr<Expression> ReplaceColRefWithNull(std::unique_ptr<Express
 		    }
 	    });
 	return root_expr;
-}
-
-static std::unique_ptr<LogicalOperator> CreateDummyRHS(Optimizer &optimizer, std::unique_ptr<LogicalOperator> &rhs_op) {
-	irs::containers::NodeHashMap<TableIndex, std::vector<std::unique_ptr<Expression>>> projections_groups;
-	auto column_bindings = rhs_op->GetColumnBindings();
-	rhs_op->ResolveOperatorTypes();
-	auto &types = rhs_op->types;
-
-	for (idx_t i = 0; i < column_bindings.size(); i++) {
-		auto &group = projections_groups[column_bindings[i].table_index];
-		const auto column_index = column_bindings[i].column_index.GetIndex();
-		while (group.size() <= column_index) {
-			group.push_back(std::make_unique<BoundConstantExpression>(Value(LogicalType::UTINYINT)));
-		}
-		group[column_index] = std::make_unique<BoundConstantExpression>(Value(types[i]));
-	}
-
-	auto create_proj_dummy_scan = [&](TableIndex table_index) {
-		auto dummy_scan = std::make_unique<LogicalDummyScan>(optimizer.binder.GenerateTableIndex());
-		auto proj = std::make_unique<LogicalProjection>(table_index, std::move(projections_groups[table_index]));
-		proj->AddChild(std::move(dummy_scan));
-		return proj;
-	};
-
-	auto begin = projections_groups.begin();
-	D_ASSERT(begin != projections_groups.end());
-	std::unique_ptr<LogicalOperator> rhs = create_proj_dummy_scan(begin->first);
-	projections_groups.erase(begin);
-
-	for (auto &group : projections_groups) {
-		auto proj = create_proj_dummy_scan(group.first);
-		rhs = LogicalCrossProduct::Create(std::move(rhs), std::move(proj));
-	}
-
-	return rhs;
 }
 
 static bool FilterRemovesNull(ClientContext &context, ExpressionRewriter &rewriter, Expression *expr,
@@ -189,9 +150,8 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(std::unique_pt
 		}
 	});
 	right_pushdown.GenerateFilters();
-	op->children[0] = left_pushdown.Rewrite(std::move(op->children[0]));
+	left_pushdown.RewriteChild(*op, 0);
 
-	bool rewrite_right = true;
 	bool has_unsatisfiable_condition = false;
 
 	if (op->type == LogicalOperatorType::LOGICAL_COMPARISON_JOIN) {
@@ -211,15 +171,14 @@ std::unique_ptr<LogicalOperator> FilterPushdown::PushdownLeftJoin(std::unique_pt
 		}
 	}
 
-	// if unsatisfiable and LEFT JOIN - replace RHS with dummy scan
 	if (has_unsatisfiable_condition && join.join_type == JoinType::LEFT) {
-		auto dummy_rhs = CreateDummyRHS(optimizer, op->children[1]);
-		op = LogicalCrossProduct::Create(std::move(op->children[0]), std::move(dummy_rhs));
-		rewrite_right = false;
-	}
-
-	if (rewrite_right) {
-		op->children[1] = right_pushdown.Rewrite(std::move(op->children[1]));
+		// Keep the join so its NULL-extended rows retain the original column bindings.
+		auto &right = op->children[1];
+		if (right->type != LogicalOperatorType::LOGICAL_EMPTY_RESULT) {
+			right = std::make_unique<LogicalEmptyResult>(std::move(right));
+		}
+	} else {
+		right_pushdown.RewriteChild(*op, 1);
 	}
 
 	for (auto &filter : remaining_filters) {

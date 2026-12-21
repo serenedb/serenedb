@@ -28,7 +28,7 @@
 namespace sdb::pg {
 namespace {
 
-void Create(duckdb::ExtensionLoader& loader, std::string_view schema,
+void Create(duckdb::BuiltinFunctions& loader, std::string_view schema,
             duckdb::FunctionStability stability, duckdb::ScalarFunctionSet set,
             duckdb::OnCreateConflict on_conflict) {
   set.ApplyToFunctions([&](duckdb::ScalarFunction& function) {
@@ -37,7 +37,7 @@ void Create(duckdb::ExtensionLoader& loader, std::string_view schema,
   duckdb::CreateScalarFunctionInfo info{std::move(set)};
   info.SetSchema(duckdb::Identifier{schema});
   info.on_conflict = on_conflict;
-  loader.RegisterFunction(std::move(info));
+  loader.AddFunction(std::move(info));
 }
 
 duckdb::ScalarFunctionSet MakeSet(
@@ -55,21 +55,21 @@ duckdb::ScalarFunctionSet MakeSet(
 
 }  // namespace
 
-void Register(duckdb::ExtensionLoader& loader, std::string_view schema,
+void Register(duckdb::BuiltinFunctions& loader, std::string_view schema,
               duckdb::FunctionStability stability,
               duckdb::ScalarFunctionSet set) {
   Create(loader, schema, stability, std::move(set),
          duckdb::OnCreateConflict::REPLACE_ON_CONFLICT);
 }
 
-void RegisterScalar(duckdb::ExtensionLoader& loader, std::string_view schema,
+void RegisterScalar(duckdb::BuiltinFunctions& loader, std::string_view schema,
                     std::string_view name, duckdb::FunctionStability stability,
                     duckdb::init_local_state_t init,
                     std::span<const duckdb::ScalarFunction> functions) {
   Register(loader, schema, stability, MakeSet(name, init, functions));
 }
 
-void ExtendScalar(duckdb::ExtensionLoader& loader, std::string_view name,
+void ExtendScalar(duckdb::BuiltinFunctions& loader, std::string_view name,
                   duckdb::FunctionStability stability,
                   duckdb::init_local_state_t init,
                   std::span<const duckdb::ScalarFunction> functions) {
@@ -78,12 +78,12 @@ void ExtendScalar(duckdb::ExtensionLoader& loader, std::string_view name,
          duckdb::OnCreateConflict::ALTER_ON_CONFLICT);
 }
 
-void RegisterTable(duckdb::ExtensionLoader& loader, std::string_view schema,
+void RegisterTable(duckdb::BuiltinFunctions& loader, std::string_view schema,
                    duckdb::TableFunction function) {
   duckdb::CreateTableFunctionInfo info{std::move(function)};
   info.SetSchema(duckdb::Identifier{schema});
   info.on_conflict = duckdb::OnCreateConflict::REPLACE_ON_CONFLICT;
-  loader.RegisterFunction(std::move(info));
+  loader.AddFunction(std::move(info));
 }
 
 std::unique_ptr<duckdb::Expression> BindNull(
@@ -93,7 +93,7 @@ std::unique_ptr<duckdb::Expression> BindNull(
 }
 
 void RegisterFunctions(duckdb::DatabaseInstance& db) {
-  duckdb::ExtensionLoader loader{db, "serenedb"};
+  duckdb::BuiltinFunctions loader{db};
   RegisterMiscFunctions(loader);
   RegisterObjectAddressFunctions(loader);
   RegisterAclFunctions(loader);

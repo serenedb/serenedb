@@ -36,6 +36,7 @@
 #include <vector>
 
 #include "iresearch/utils/assert.hpp"
+#include "iresearch/utils/containers/reserve.hpp"
 #include "re2/regexp.h"
 
 namespace irs {
@@ -553,6 +554,8 @@ class Extractor {
         return;
       }
       AddExact(info);
+      irs::containers::ReserveMore(info.prefix, info.exact.size());
+      irs::containers::ReserveMore(info.suffix, info.exact.size());
       for (const auto& s : info.exact) {
         const auto len = std::min(s.size(), _n - 1);
         info.prefix.push_back(s.substr(0, len));
@@ -797,6 +800,7 @@ class LikeShape {
           _limits.max_class) {
         return false;
       }
+      irs::containers::ReserveMore(runes, range.hi - range.lo + 1);
       for (auto rune = range.lo; rune <= range.hi; ++rune) {
         runes.push_back(rune);
       }

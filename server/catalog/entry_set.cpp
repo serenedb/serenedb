@@ -519,9 +519,9 @@ void OidIndex::ForEachDependent(
   absl::FunctionRef<void(duckdb::CatalogEntry&)> callback) {
   for (const auto& dependent : _dependents->Of(
          subject, *this, _database.GetName().GetIdentifierName())) {
-    std::shared_ptr<duckdb::AttachedDatabase> pinned;
+    duckdb::DatabasePin pinned;
     if (dependent.index != this) {
-      pinned = duckdb::AttachedDatabase::TryGetReference(dependent.database);
+      pinned = duckdb::AttachedDatabase::TryPin(dependent.database);
       if (!pinned || Dropped(*pinned)) {
         continue;
       }
@@ -551,8 +551,7 @@ void OidIndex::ForEachForeignDependent(
       if (dependent.index == this) {
         continue;
       }
-      const auto pinned =
-        duckdb::AttachedDatabase::TryGetReference(dependent.database);
+      const auto pinned = duckdb::AttachedDatabase::TryPin(dependent.database);
       if (!pinned || Dropped(*pinned)) {
         continue;
       }
@@ -699,9 +698,9 @@ void OidIndex::CheckDropped(const duckdb::SnapshotView& view,
                             const DroppedSubject& dropped) {
   for (const auto& dependent : _dependents->Of(
          dropped.oid, *this, _database.GetName().GetIdentifierName())) {
-    std::shared_ptr<duckdb::AttachedDatabase> pinned;
+    duckdb::DatabasePin pinned;
     if (dependent.index != this) {
-      pinned = duckdb::AttachedDatabase::TryGetReference(dependent.database);
+      pinned = duckdb::AttachedDatabase::TryPin(dependent.database);
       if (!pinned) {
         continue;
       }

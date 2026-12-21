@@ -3,7 +3,6 @@
 #include "iresearch/catalog/catalog.hpp"
 #include "iresearch/catalog/catalog_entry/aggregate_function_catalog_entry.hpp"
 #include "iresearch/common/owning_string_map.hpp"
-#include "iresearch/common/smaller_binary.hpp"
 #include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/types/sql_value_map.hpp"
 #include "iresearch/common/types/vector.hpp"
@@ -200,7 +199,6 @@ AggregateFunction GetStringMapType(const LogicalType &type) {
 template <bool IS_ORDERED = true>
 AggregateFunction GetHistogramFunction(const LogicalType &type) {
 	switch (type.InternalType()) {
-#if !DUCKDB_SMALLER_BINARY(histogram_types)
 	case PhysicalType::BOOL:
 		return GetMapType<HistogramFunctor, bool, IS_ORDERED>(type);
 	case PhysicalType::UINT8:
@@ -225,7 +223,6 @@ AggregateFunction GetHistogramFunction(const LogicalType &type) {
 		return GetMapType<HistogramFunctor, double, IS_ORDERED>(type);
 	case PhysicalType::VARCHAR:
 		return GetStringMapType<HistogramStringFunctor, IS_ORDERED>(type);
-#endif
 	default:
 		return GetStringMapType<HistogramGenericFunctor, IS_ORDERED>(type);
 	}

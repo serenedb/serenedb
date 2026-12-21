@@ -4,11 +4,9 @@
 #include "iresearch/main/profiler/metrics_manager.hpp"
 
 #include "iresearch/catalog/catalog.hpp"
-#include "iresearch/main/http/http_util.hpp"
-#include "iresearch/main/http/http_transport_manager.hpp"
+#include "iresearch/http/client.hpp"
 #include "iresearch/common/virtual_file_system.hpp"
 #include "iresearch/common/local_file_system.hpp"
-#include "iresearch/execution/index/index_type_set.hpp"
 #include "iresearch/function/cast/cast_function_set.hpp"
 #include "iresearch/common/types/type_manager.hpp"
 #include "iresearch/logging/logger.hpp"
@@ -25,8 +23,6 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 #include "iresearch/parallel/task_scheduler.hpp"
 #include "iresearch/parser/parsed_data/attach_info.hpp"
-#include "iresearch/planner/collation_binding.hpp"
-#include "iresearch/planner/extension_callback.hpp"
 #include "iresearch/storage/block_allocator.hpp"
 #include "iresearch/storage/buffer/buffer_pool.hpp"
 #include "iresearch/common/fault_points.hpp"
@@ -40,7 +36,6 @@
 #include "iresearch/storage/standard_buffer_manager.hpp"
 #include "iresearch/storage/storage_extension.hpp"
 #include "iresearch/transaction/transaction_manager.hpp"
-#include "mbedtls_wrapper.hpp"
 
 #include <absl/cleanup/cleanup.h>
 #include <absl/strings/match.h>
@@ -48,27 +43,17 @@
 #include <absl/strings/str_join.h>
 #include <ranges>
 
-#ifndef DUCKDB_NO_THREADS
 #include "iresearch/common/thread.hpp"
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/main/connection.hpp"
 #include "iresearch/main/settings.hpp"
-#endif
 
 namespace duckdb {
 
 DBConfig::DBConfig() {
-	encoding_functions = std::make_unique<EncodingFunctionSet>();
-	encoding_functions->Initialize(*this);
-	arrow_extensions = std::make_unique<ArrowTypeExtensionSet>();
-	arrow_extensions->Initialize(*this);
 	type_manager = std::make_unique<TypeManager>();
-	collation_bindings = std::make_unique<CollationBinding>();
-	index_types = std::make_unique<IndexTypeSet>();
 	error_manager = std::make_unique<ErrorManager>();
 	secret_manager = std::make_unique<SecretManager>();
-	http_transport_manager = HTTPTransportManager::Create(std::make_shared<HTTPUtil>());
-	callback_manager = std::make_unique<ExtensionCallbackManager>();
 }
 
 DBConfig::~DBConfig() {
@@ -83,7 +68,6 @@ DatabaseInstance::~DatabaseInstance() {
 	if (db_manager) {
 		db_manager->ResetDatabases();
 	}
-	config.http_transport_manager->Close();
 	// destroy child elements
 	connection_manager.reset();
 	object_cache.reset();
@@ -191,7 +175,7 @@ std::shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(Clien
 	}
 	if (!options.db_type.empty()) {
 		// Find the storage extension for this database file.
-		auto storage_extension = StorageExtension::Find(config, options.db_type);
+		auto storage_extension = StorageExtension::Find(options.db_type);
 		if (!storage_extension) {
 			throw BinderException("Unrecognized storage type \"%s\"", options.db_type);
 		}
@@ -202,15 +186,6 @@ std::shared_ptr<AttachedDatabase> DatabaseInstance::CreateAttachedDatabase(Clien
 		}
 	}
 	RefuseDuckDBDatabase(info.path);
-}
-
-void DatabaseInstance::CheckUnrecognizedOptions() {
-	if (config.options.unrecognized_options.empty()) {
-		return;
-	}
-	throw InvalidInputException(absl::StrCat(
-	    "The following options were not recognized: ",
-	    absl::StrJoin(std::views::keys(config.options.unrecognized_options), ", ", IdentifierNameFormatter())));
 }
 
 void DatabaseInstance::InitializeEmpty(DBConfig *user_config) {
@@ -267,19 +242,16 @@ void DatabaseInstance::InitializeInstance(const char *database_path, DBConfig *u
 	// initialize the system catalog
 	db_manager->InitializeSystemCatalog();
 	if (config.create_internal_catalog) {
-		RegisterBuiltinExtensions();
+		RegisterBuiltins();
 	}
 
 	// resolve the type of the database we are opening
 	auto &fs = FileSystem::GetFileSystem(*this);
 	DBPathAndType::ResolveDatabaseType(fs, config.options.database_path, config.options.database_type);
 
-	if (!config.options.database_type.empty() && !absl::EqualsIgnoreCase(config.options.database_type, "duckdb") &&
-	    !StorageExtension::Find(config, config.options.database_type)) {
+	if (!config.options.database_type.empty() && !StorageExtension::Find(config.options.database_type)) {
 		throw BinderException("Unrecognized storage type \"%s\"", config.options.database_type);
 	}
-
-	CheckUnrecognizedOptions();
 }
 
 std::shared_ptr<DuckDB> DuckDB::CreateEmpty(DBConfig *config) {
@@ -352,23 +324,36 @@ void DatabaseFileSystem::ForgetRemoteFile(const std::string &path) {
 	}
 }
 
-std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path) {
+std::shared_ptr<InputFile> DatabaseFileSystem::OpenBlockFile(const std::string &path,
+                                                        optional_ptr<const WrittenFile> written) {
 	if (!IsRemote(path)) {
-		return OpenerFileSystem::OpenBlockFile(path);
+		return OpenerFileSystem::OpenBlockFile(path, written);
 	}
 	auto &cache = ExternalFileCache::Get(db);
 	const auto flags = FileFlags::FILE_FLAGS_READ | FileFlags::FILE_FLAGS_PARALLEL_ACCESS;
+	OpenFileInfo file(path);
+	file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
+	auto &options = file.extended_info->options;
+	options.emplace("validate_external_file_cache", Value::BOOLEAN(false));
 	ExternalFileCacheFileInfo known;
-	if (cache.TryGetFile(path, known) && !known.validation.version_tag.empty()) {
-		OpenFileInfo file(path);
-		file.extended_info = std::make_shared<ExtendedOpenFileInfo>();
-		auto &options = file.extended_info->options;
-		options.emplace("file_size", Value::UBIGINT(known.validation.file_size.GetIndex()));
-		options.emplace("etag", Value(known.validation.version_tag));
-		options.emplace("last_modified", Value::TIMESTAMP(known.validation.last_modified));
+	bool versioned = cache.TryGetFile(path, known) && !known.validation.version_tag.empty();
+	if (!versioned && written && !written->version_tag.empty()) {
+		known = ExternalFileCacheFileInfo();
+		known.validation.file_size = written->size;
+		known.validation.version_tag = written->version_tag;
+		known.recorded = written->recorded;
+		versioned = true;
+	}
+	if (versioned) {
+		if (known.recorded) {
+			options.emplace("recorded_version", Value::BOOLEAN(true));
+		}
+		file.extended_info->file_size = known.validation.file_size;
+		file.extended_info->etag = known.validation.version_tag;
+		file.extended_info->last_modified = known.validation.last_modified;
 		return cache.OpenFile(path, known, false, OpenFile(file, flags));
 	}
-	std::shared_ptr<FileHandle> handle = OpenFile(path, flags);
+	std::shared_ptr<FileHandle> handle = OpenFile(file, flags);
 	ExternalFileCacheFileInfo info;
 	info.validation = ExternalFileCacheUtil::GetValidationInfo(*handle);
 	info.can_seek = handle->CanSeek();
@@ -453,21 +438,23 @@ public:
 		return true;
 	}
 
-	void Close() override {
+	std::string Close() override {
 		if (!handle) {
-			return;
+			return {};
 		}
 		handle->Close();
+		auto &fs = handle->file_system;
+		auto version_tag = fs.GetVersionTag(*handle);
 		if (appender) {
-			auto &fs = handle->file_system;
 			try {
-				appender->Finish(fs.GetVersionTag(*handle), fs.GetLastModifiedTime(*handle));
+				appender->Finish(version_tag, fs.GetLastModifiedTime(*handle));
 			} catch (std::exception &) {
 				appender->Abandon();
 			}
 			appender.reset();
 		}
 		Finished();
+		return version_tag;
 	}
 
 	void Abort() noexcept override {
@@ -644,10 +631,6 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 	config.options = new_config.options;
 	config.user_settings = new_config.user_settings;
 
-	if (Settings::Get<DuckDBAPISetting>(*this).empty()) {
-		config.SetOptionByName("duckdb_api", "cpp");
-	}
-
 	if (database_path) {
 		config.options.database_path = database_path;
 	} else {
@@ -673,7 +656,7 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		memory_file_system = memory_fs.get();
 		config.file_system->RegisterSubSystem(std::move(memory_fs));
 	}
-	config.http_transport_manager->Initialize(config);
+	irs::http::SetPoolCapacity(config.GetHTTPPoolCapacity(Settings::Get<AsyncThreadsSetting>(config)));
 	if (database_path && !Settings::Get<EnableExternalAccessSetting>(*this)) {
 		config.AddAllowedDatabasePath(database_path);
 		if (!config.options.temporary_directory.empty()) {
@@ -701,13 +684,8 @@ void DatabaseInstance::Configure(DBConfig &new_config, const char *database_path
 		    *config.allocator, default_block_size, DBConfig::GetSystemAvailableMemory(*config.file_system) * 8 / 10,
 		    config.options.block_allocator_size);
 	}
-	config.replacement_scans = std::move(new_config.replacement_scans);
 	config.hidden_settings = std::move(new_config.hidden_settings);
 	config.credential_settings = std::move(new_config.credential_settings);
-	if (new_config.callback_manager) {
-		config.callback_manager = std::move(new_config.callback_manager);
-		new_config.callback_manager = std::make_unique<ExtensionCallbackManager>();
-	}
 
 	config.error_manager = std::move(new_config.error_manager);
 	if (!config.error_manager) {
@@ -742,38 +720,6 @@ SettingLookupResult DatabaseInstance::TryGetCurrentSetting(const Identifier &key
 	// check the session values
 	auto &db_config = DBConfig::GetConfig(*this);
 	return db_config.TryGetCurrentSetting(key, result);
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetMbedTLSUtil(bool force_mbedtls) const {
-	auto encryption_util = std::make_shared<duckdb_mbedtls::MbedTlsWrapper::AESStateMBEDTLSFactory>();
-
-	if (force_mbedtls) {
-		encryption_util->ForceMbedTLSUnsafe();
-	}
-
-	return encryption_util;
-}
-
-std::shared_ptr<EncryptionUtil> DatabaseInstance::GetEncryptionUtil(bool read_only) {
-	auto force_mbedtls = config.options.force_mbedtls;
-
-	if (force_mbedtls) {
-		// return mbedtls if setting is enabled
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	if (config.encryption_util) {
-		return config.encryption_util;
-	}
-
-	if (read_only) {
-		// return mbedtls if only reading and OpenSSL is not set
-		return GetMbedTLSUtil(force_mbedtls);
-	}
-
-	throw InvalidConfigurationException("SereneDB currently has a read-only crypto module loaded. To write an "
-	                                    "encrypted parquet file that is NOT securely encrypted, one can "
-	                                    "use SET force_mbedtls_unsafe = 'true'.");
 }
 
 ValidChecker &DatabaseInstance::GetValidChecker() {

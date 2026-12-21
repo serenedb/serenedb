@@ -42,6 +42,8 @@ public:
 	//! Splits up the predicates of the LogicalFilter into a set of predicates
 	//! separated by AND Returns whether or not any splits were made
 	static bool SplitPredicates(std::vector<std::unique_ptr<Expression>> &expressions);
+	static std::unique_ptr<LogicalOperator> SelectColumns(std::unique_ptr<LogicalOperator> op,
+	                                                      const std::vector<ColumnBinding> &columns);
 
 protected:
 	void ResolveTypes() override;

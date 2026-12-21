@@ -805,8 +805,8 @@ void BindContext::AddSubquery(TableIndex index, const Identifier &alias, TableFu
 }
 
 void BindContext::AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
-                                    const std::vector<LogicalType> &types, bool case_sensitive) {
-	AddBinding(std::make_unique<Binding>(BindingType::BASE, BindingAlias(alias), types, names, index, case_sensitive));
+                                    const std::vector<LogicalType> &types) {
+	AddBinding(std::make_unique<Binding>(BindingType::BASE, BindingAlias(alias), types, names, index));
 }
 
 optional_ptr<Binding> BindContext::GetBinding(TableIndex index) {

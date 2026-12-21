@@ -107,7 +107,7 @@ public:
 	                              const std::vector<LogicalType> &types, StandardEntry &entry);
 	//! Adds a base table with the given alias to the BindContext.
 	void AddGenericBinding(TableIndex index, const Identifier &alias, const std::vector<Identifier> &names,
-	                       const std::vector<LogicalType> &types, bool case_sensitive = false);
+	                       const std::vector<LogicalType> &types);
 
 	//! Registers an alternative name for a column of the binding with the given index
 	//! The alias can be bound like a regular column, but is not emitted by *

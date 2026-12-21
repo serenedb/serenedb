@@ -17,7 +17,7 @@ statement ok
 SET timezone='UTC'
 
 query rowsort
-select TimeRecStart from '${TEST_RESOURCES}/duckdb/data/parquet-testing/tz.parquet';
+select "TimeRecStart" from '${TEST_RESOURCES}/duckdb/data/parquet-testing/tz.parquet';
 ----
 2022-10-17 21:52:27+00
 2022-10-17 21:52:27+00

@@ -76,7 +76,6 @@ default_tablespace	(empty)	The tablespace tables and inverted indexes on views a
 default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	repeatable read	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
-dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
 disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
@@ -213,7 +212,6 @@ pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.
 prefer_range_joins	off	Force the use of range joins with mixed predicates.
-preserve_identifier_case	lowercase	How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.
 preserve_insertion_order	off	Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.
 profile_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_coverage	SELECT	The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).
@@ -398,7 +396,6 @@ default_tablespace	(empty)	The tablespace tables and inverted indexes on views a
 default_transaction_invalidation_policy	ALL_ERRORS_INVALIDATE_TRANSACTION	When to invalidate transactions when errors occur. SYNTACTIC_ERRORS_DO_NOT_INVALIDATE means that parser and binder exceptions do not invalidate. ALL_ERRORS_INVALIDATE_TRANSACTION means all errors invalidate a transaction.
 default_transaction_isolation	read committed	Sets the transaction isolation level of each new transaction.
 default_transaction_read_only	off	Sets the default read-only status of new transactions.
-dialect_compatibility_mode	NONE	Enable SQL dialect compatibility for a certain engine, e.g. `SET dialect_compatibility_mode='spark'`.
 disable_database_invalidation	on	Disables invalidating the database instance when encountering a fatal error. Should be used with great care, as correct behavior cannot be guaranteed after a fatal error.
 disable_parquet_prefetching	off	Disable the prefetching mechanism in Parquet
 disable_timestamptz_casts	off	Disable casting from timestamp to timestamptz.
@@ -535,7 +532,6 @@ pin_threads	auto	Whether to pin threads to cores. Linux only, and the default is
 pivot_filter_threshold	20	The threshold determining when a dedicated pivot operator switches from using filtered aggregates to LIST.
 pivot_limit	100000	The maximum number of pivot columns in a pivot statement.
 prefer_range_joins	off	Force the use of range joins with mixed predicates.
-preserve_identifier_case	lowercase	How to fold non-quoted identifiers. 'preserve_case' keeps the case as written, 'lowercase' lowercases them, 'uppercase' uppercases them.
 preserve_insertion_order	off	Whether or not to preserve insertion order. If set to false, then the system is allowed to re-order any results that do not contain ORDER BY clauses.
 profile_output	(empty)	The file to which profiler output is written. When empty, the output is printed to the terminal.
 profiling_coverage	SELECT	The profiling coverage, either SELECT (only SELECT queries) or ALL (all queries are profiled).

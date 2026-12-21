@@ -36,14 +36,13 @@ drop view if exists v_deferred;
 statement ok
 drop view if exists v_deferred_alias;
 
-# Iceberg requires a bound output schema, even when no column aliases are supplied.
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error unrecognized parameter "defer_binding"
 create view v_deferred with (defer_binding) as select 42 as answer;
 
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error unrecognized parameter "defer_binding"
 create view v_deferred_alias (answer) with (defer_binding) as select 42;
 
-statement error DEFER_BINDING is not supported for Iceberg views: an output schema is required
+statement error unrecognized parameter "defer_binding"
 create view if not exists v_deferred with (defer_binding) as select 42 as answer;
 
 query

@@ -32,10 +32,10 @@ SELECT COUNT(*) FROM tbl;
 
 query
 SELECT COUNT(*) FROM tbl
-WHERE Namevalidfrom <= '2017-03-01'
-AND Namevalidto >= '2017-03-01'
-AND Parentnamevalidfrom <= '2017-03-01'
-AND Parentnamevalidto >= '2017-03-01'
-AND CustomerCode = 'CODE';
+WHERE "NAMEVALIDFROM" <= '2017-03-01'
+AND "NAMEVALIDTO" >= '2017-03-01'
+AND "PARENTNAMEVALIDFROM" <= '2017-03-01'
+AND "PARENTNAMEVALIDTO" >= '2017-03-01'
+AND "CUSTOMERCODE" = 'CODE';
 ----
 8722

@@ -42,7 +42,7 @@ struct RelationChecks {
 //! A Binding represents a binding to a table, table-producing function or subquery with a specified table index.
 struct Binding {
 	Binding(BindingType binding_type, BindingAlias alias, std::vector<LogicalType> types, std::vector<Identifier> names,
-	        TableIndex index, bool case_sensitive = false);
+	        TableIndex index);
 	virtual ~Binding() = default;
 
 public:

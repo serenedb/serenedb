@@ -154,7 +154,7 @@ static bool OtherDatabase(ClientContext &context, const CatalogSearchEntry &entr
 
 bool Binder::OwnsSearchPath(const std::vector<std::string> &config, const Catalog &catalog, optional_idx owner) {
 	const bool anchored =
-	    (owner.IsValid() || catalog.Compatibility() == SqlCompatibility::POSTGRES) && !SessionCatalog(catalog);
+	    (owner.IsValid() || catalog.IsSereneDBCatalog()) && !SessionCatalog(catalog);
 	const bool other_user = owner.IsValid() && owner.GetIndex() != Role().role;
 	auto &database = catalog.GetName();
 	auto other = [&](const CatalogSearchEntry &entry) {
@@ -199,7 +199,7 @@ void Binder::UseFunctionSearchPath(const std::vector<std::string> &config, const
 }
 
 bool Binder::BindsBodiesAsOwner(const Catalog &catalog) {
-	return catalog.Compatibility() == SqlCompatibility::POSTGRES && !catalog.IsTemporaryCatalog();
+	return catalog.IsSereneDBCatalog() && !catalog.IsTemporaryCatalog();
 }
 
 void Binder::BindAsTriggerBody(const TriggerCatalogEntry &trigger) {

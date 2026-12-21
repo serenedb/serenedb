@@ -66,11 +66,20 @@ static void RequireRelationKind(CatalogEntryRetriever &retriever, CatalogType ty
 			                            OnEntryNotFound::RETURN_NULL);
 		}
 	}
-	if (!holder || holder->type == type) {
+	if (!holder) {
+		return;
+	}
+	const auto holder_type = [&] {
+		if (holder->type == CatalogType::TABLE_ENTRY && holder->Cast<TableCatalogEntry>().IsView()) {
+			return CatalogType::VIEW_ENTRY;
+		}
+		return holder->type;
+	}();
+	if (holder_type == type) {
 		return;
 	}
 	auto extra_info = Exception::InitializeExtraInfo("WRONG_OBJECT_TYPE", optional_idx());
-	const auto actual_kind = RelationKind(holder->type);
+	const auto actual_kind = RelationKind(holder_type);
 	extra_info["hint"] = absl::StrCat("Use DROP ", absl::AsciiStrToUpper(actual_kind), " to remove ",
 	                                  Article(actual_kind), actual_kind, ".");
 	const auto kind = RelationKind(type);
@@ -147,8 +156,7 @@ bool Binder::BindDrop(const DropInfo &info, ObjectReference &object, StatementPr
 		} else {
 			const EntryLookupInfo lookup(info.type, object.name);
 			entry = entry_retriever.Find(AclMode::Drop, lookup, OnEntryNotFound::RETURN_NULL).entry;
-			if (catalog && catalog->Compatibility() == SqlCompatibility::POSTGRES &&
-			    Catalog::InRelationNamespace(info.type)) {
+			if (catalog && Catalog::InRelationNamespace(info.type)) {
 				RequireRelationKind(entry_retriever, info.type, object.name, entry);
 			}
 			if (!entry && info.if_not_found == OnEntryNotFound::THROW_EXCEPTION) {

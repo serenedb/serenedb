@@ -298,8 +298,9 @@ void ListDocs(Data& data, std::mt19937_64& rng) {
   data.doc_count = doc;
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(Variant variant) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->variant == variant) {
     return *gData;
   }
@@ -670,6 +671,8 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gData.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

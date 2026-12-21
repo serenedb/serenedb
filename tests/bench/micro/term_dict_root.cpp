@@ -222,8 +222,9 @@ void Open(Data& data) {
   data.field = data.fields->Fields(1).front();
 }
 
+std::unique_ptr<Data> gData;
+
 const Data& Load(const std::string& base) {
-  static std::unique_ptr<Data> gData;
   if (gData && gData->base == base) {
     return *gData;
   }
@@ -843,6 +844,8 @@ int Main(int argc, char** argv) {
   }
   benchmark::RunSpecifiedBenchmarks();
   benchmark::Shutdown();
+  gData.reset();
+  sdb::bench::StopEngine();
   return 0;
 }
 

@@ -60,6 +60,13 @@ void MergePatches(std::vector<irs::FieldPatch>& patches,
 void SlicePatches(std::span<const irs::FieldPatch> patches, uint64_t first,
                   uint64_t end, std::vector<irs::FieldPatch>& out);
 
+struct LoggedSegment {
+  uint64_t Id() const noexcept { return entry.Id(); }
+
+  irs::SegmentEntry entry;
+  bool inherited = false;
+};
+
 using ChunkVisit = absl::FunctionRef<void(duckdb::DataChunk& chunk)>;
 
 struct LoggedRows {
@@ -84,11 +91,15 @@ struct SegmentDelta {
 struct StoreDelta {
   std::vector<uint64_t> drop;
   uint64_t drop_memory = 0;
-  std::vector<irs::SegmentEntry> add;
+  std::vector<LoggedSegment> add;
   std::vector<LoggedRows> rows;
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;
   std::shared_ptr<const FileManifest> manifest;
+  uint64_t fork_catalog = 0;
+  uint64_t fork_table = 0;
+  uint64_t fork_version = 0;
+  uint64_t version = 0;
 };
 
 bool Empty(const StoreDelta& delta) noexcept;
@@ -171,6 +182,7 @@ struct StoreCommit {
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
   std::vector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
+  std::shared_ptr<const StoreVersion> fork;
 };
 
 [[noreturn]] void ThrowConcurrentUpdate();
@@ -201,5 +213,19 @@ class LiveSegments {
   irs::containers::NodeHashMap<uint64_t, irs::DocumentMask> _removed;
   std::vector<Segment> _segments;
 };
+
+struct Replacement {
+  std::vector<uint64_t> replaced;
+  std::vector<std::shared_ptr<StoreEntry>> added;
+  std::vector<irs::DocMap> maps;
+  StoreDelta delta;
+};
+
+Replacement PrepareReplacement(
+  const StoreVersion& state, std::span<const uint64_t> replaced,
+  std::span<const std::span<const irs::FieldPatch>> folded,
+  std::vector<std::shared_ptr<StoreEntry>>&& added,
+  std::vector<irs::DocMap>&& maps, uint64_t memory_below, Tick oldest);
+void ApplyReplacement(StoreVersion& next, Tick tick, Replacement&& replacement);
 
 }  // namespace sdb::search

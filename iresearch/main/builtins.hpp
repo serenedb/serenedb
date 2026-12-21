@@ -63,11 +63,13 @@ void RunSearchScanFinish(OptimizerPassInput &input, std::unique_ptr<LogicalOpera
 void RunPostgresPushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RunSpatialJoin(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void RunSearchSharedCopy(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 bool RebindAfterPlanningError(ClientContext &context, const ErrorData &error);
 
 void FoldSearchConstants(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void RewriteSearchCalls(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 void FinishSearchScans(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
+void MarkSharedCopy(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan);
 
 void RunBuiltinPostBind(PlannerPassInput &input, BoundStatement &statement);
 GetSQLValueFunctionReturnType BindBuiltinSQLValue(PlannerPassInput &input, const std::string &column_name,

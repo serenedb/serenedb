@@ -1,0 +1,565 @@
+control substitution on
+
+# Copies that share their source's segments across crashes. A crash before the
+# copy commits leaves no copy and every file of the source. A copy keeps its
+# snapshot when the source changes before the copy commits. A copy replays
+# whole when its source is dropped later, dropped in the same transaction, or
+# replaced by the copy itself, and when the copy is altered after the fork or in
+# its own transaction. A
+# copy never tier-merges the segments it shares, after WAL replay or a
+# checkpoint. force_compression, or a source read through serenedb_fdw, copies.
+
+statement ok
+CREATE TABLE src (id INT, body TEXT, score DOUBLE) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i, i / 4 FROM range(0, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO src SELECT i, 'late ' || i, i / 4 FROM range(3000, 3100) t(i);
+
+
+# The source changes before the copy commits: the copy holds its statement's
+# snapshot.
+connection tx
+statement ok
+BEGIN;
+
+
+connection tx
+statement count 2800
+CREATE TABLE copy_moved WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+statement ok
+DELETE FROM src WHERE id < 100 OR id = 3001;
+
+
+connection tx
+query
+SELECT count(*) AS n FROM copy_moved;
+----
+n
+2800
+
+
+connection tx
+statement ok
+COMMIT;
+
+
+# A copy whose source is dropped in the same transaction.
+statement ok
+CREATE TABLE dsrc (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO dsrc SELECT i, 'd ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) dsrc;
+
+
+statement ok
+INSERT INTO dsrc SELECT i, 'd ' || i FROM range(100, 110) t(i);
+
+
+statement ok
+BEGIN;
+
+
+statement count 110
+CREATE TABLE copy_orphan WITH (compaction_interval = 0) AS SELECT * FROM dsrc;
+
+
+statement ok
+DROP TABLE dsrc;
+
+
+statement ok
+COMMIT;
+
+
+# A table replaced by its own copy.
+statement ok
+CREATE TABLE rsrc (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO rsrc SELECT i, 'r ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rsrc;
+
+
+statement ok
+INSERT INTO rsrc SELECT i, 'r ' || i FROM range(100, 120) t(i);
+
+
+statement ok
+DELETE FROM rsrc WHERE id = 7 OR id = 107;
+
+
+query
+EXPLAIN CREATE OR REPLACE TABLE rsrc WITH (compaction_interval = 0) AS SELECT * FROM rsrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: rsrc │
+╰──────────────────────────╯
+
+
+statement count 118
+CREATE OR REPLACE TABLE rsrc WITH (compaction_interval = 0) AS SELECT * FROM rsrc;
+
+
+# A copy whose source is dropped by a later transaction.
+statement ok
+CREATE TABLE lsrc (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO lsrc SELECT i, 'l ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) lsrc;
+
+
+statement ok
+INSERT INTO lsrc SELECT i, 'l ' || i FROM range(100, 130) t(i);
+
+
+statement count 130
+CREATE TABLE copy_late WITH (compaction_interval = 0) AS SELECT * FROM lsrc;
+
+
+statement ok
+DROP TABLE lsrc;
+
+
+# A copy altered after the fork, and a copy of the altered copy.
+statement ok
+CREATE TABLE copy_alt WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+statement ok
+ALTER TABLE copy_alt ADD COLUMN extra INT DEFAULT 7;
+
+
+statement ok
+ALTER TABLE copy_alt ALTER COLUMN id TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE copy_alt DROP COLUMN score;
+
+
+statement ok
+INSERT INTO copy_alt VALUES (-1, 'own row', 1);
+
+
+statement ok
+DELETE FROM copy_alt WHERE id = 3002;
+
+
+query
+EXPLAIN CREATE TABLE copy_alt2 WITH (compaction_interval = 0) AS SELECT * FROM copy_alt;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────────╮
+│ Shares Segments Of: copy_alt │
+╰──────────────────────────────╯
+
+
+statement ok
+CREATE TABLE copy_alt2 WITH (compaction_interval = 0) AS SELECT * FROM copy_alt;
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE copy_alt_tx WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+statement ok
+ALTER TABLE copy_alt_tx ADD COLUMN extra INT DEFAULT 7;
+
+
+statement ok
+ALTER TABLE copy_alt_tx ALTER COLUMN id TYPE BIGINT;
+
+
+statement ok
+ALTER TABLE copy_alt_tx DROP COLUMN score;
+
+
+statement ok
+INSERT INTO copy_alt_tx VALUES (-1, 'own row', 1);
+
+
+statement ok
+DELETE FROM copy_alt_tx WHERE id = 3002;
+
+
+statement ok
+COMMIT;
+
+
+# Copies with three shared segments and three of their own.
+statement ok
+CREATE TABLE msrc (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO msrc SELECT i, 'm ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) msrc;
+
+
+statement ok
+INSERT INTO msrc SELECT i, 'm ' || i FROM range(100, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) msrc;
+
+
+statement ok
+INSERT INTO msrc SELECT i, 'm ' || i FROM range(200, 300) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) msrc;
+
+
+statement ok
+CREATE TABLE mcopy WITH (compaction_interval = 0) AS SELECT * FROM msrc;
+
+
+statement ok
+CREATE TABLE mcopy2 WITH (compaction_interval = 0) AS SELECT * FROM msrc;
+
+
+statement ok
+INSERT INTO mcopy SELECT i, 'own ' || i FROM range(1000, 1100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mcopy;
+
+
+statement ok
+INSERT INTO mcopy SELECT i, 'own ' || i FROM range(1100, 1200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mcopy;
+
+
+statement ok
+INSERT INTO mcopy SELECT i, 'own ' || i FROM range(1200, 1300) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mcopy;
+
+
+statement ok
+INSERT INTO mcopy2 SELECT i, 'own ' || i FROM range(1000, 1100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mcopy2;
+
+
+statement ok
+INSERT INTO mcopy2 SELECT i, 'own ' || i FROM range(1100, 1200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mcopy2;
+
+
+statement ok
+INSERT INTO mcopy2 SELECT i, 'own ' || i FROM range(1200, 1300) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) mcopy2;
+
+
+query
+SELECT relation_id::regclass::text AS t, value AS segments FROM sdb_metrics
+WHERE relation_id IN ('msrc'::regclass, 'mcopy'::regclass, 'mcopy2'::regclass) AND metric = 'num_segments'
+ORDER BY t;
+----
+t	segments
+mcopy	6
+mcopy2	6
+msrc	3
+
+
+# force_compression writes the copy's own files.
+statement ok
+SET force_compression = 'uncompressed';
+
+
+query
+EXPLAIN CREATE TABLE c_forced AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement ok
+RESET force_compression;
+
+
+# A source read through serenedb_fdw belongs to another server's directory.
+connection holder
+query
+SELECT pg_backup_start('ctas_fdw') IS NOT NULL AS started;
+----
+started
+t
+
+
+system ok
+rm -rf $__TEST_DIR__/ctas_fdw && mkdir -p $__TEST_DIR__/ctas_fdw && cp -r ${SDB_DATADIR}/snapshot ${SDB_DATADIR}/wal ${SDB_DATADIR}/segments ${SDB_DATADIR}/PG_VERSION $__TEST_DIR__/ctas_fdw/
+
+
+connection holder
+statement ok
+SELECT * FROM pg_backup_stop();
+
+
+statement ok
+CREATE SERVER ctas_fdw FOREIGN DATA WRAPPER serenedb_fdw
+  OPTIONS (path '${__TEST_DIR__}/ctas_fdw', database '${__DATABASE__}');
+
+
+query
+EXPLAIN CREATE TABLE c_fdw AS SELECT * FROM ctas_fdw.public.msrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──╮
+╰──────────┬─────────╯
+╭─ IRESEARCH_SCAN ───╮
+│ Table: msrc        │
+│ Projections: id,   │
+│              body  │
+│ ~300 rows          │
+╰────────────────────╯
+
+
+statement count 300
+CREATE TABLE c_fdw AS SELECT * FROM ctas_fdw.public.msrc;
+
+
+statement ok
+DROP SERVER ctas_fdw;
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies FROM src
+UNION ALL SELECT 'copy_moved', count(*), sum(id), sum(length(body)) FROM copy_moved
+UNION ALL SELECT 'copy_orphan', count(*), sum(id), sum(length(body)) FROM copy_orphan
+UNION ALL SELECT 'rsrc', count(*), sum(id), sum(length(body)) FROM rsrc
+UNION ALL SELECT 'copy_late', count(*), sum(id), sum(length(body)) FROM copy_late
+UNION ALL SELECT 'copy_alt', count(*), sum(id) + sum(extra), sum(length(body)) FROM copy_alt
+UNION ALL SELECT 'copy_alt2', count(*), sum(id) + sum(extra), sum(length(body)) FROM copy_alt2
+UNION ALL SELECT 'copy_alt_tx', count(*), sum(id) + sum(extra), sum(length(body)) FROM copy_alt_tx
+UNION ALL SELECT 'msrc', count(*), sum(id), sum(length(body)) FROM msrc
+UNION ALL SELECT 'mcopy', count(*), sum(id), sum(length(body)) FROM mcopy
+UNION ALL SELECT 'mcopy2', count(*), sum(id), sum(length(body)) FROM mcopy2
+UNION ALL SELECT 'c_fdw', count(*), sum(id), sum(length(body)) FROM c_fdw;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c_fdw	300	44850	1390
+copy_alt	2709	4363403	22451
+copy_alt2	2709	4363403	22451
+copy_alt_tx	2709	4363403	22451
+copy_late	130	8385	540
+copy_moved	2800	4354950	23045
+copy_orphan	110	5995	440
+mcopy	600	389700	3790
+mcopy2	600	389700	3790
+msrc	300	44850	1390
+rsrc	118	7026	482
+src	2709	4347449	22453
+
+
+statement ok
+CREATE MACRO segment_files() AS (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+statement ok
+CREATE TABLE files_before (n BIGINT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO files_before SELECT segment_files();
+
+
+# A crash before a sharing copy commits.
+statement ok
+SET sdb_faults = 'crash_before_commit';
+
+
+statement error connection closed
+CREATE TABLE lost AS SELECT * FROM src;
+
+
+connection after_log
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_log
+query
+SELECT count(*) AS lost FROM pg_tables WHERE tablename = 'lost';
+----
+lost
+0
+
+
+connection after_log
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c_fdw	300	44850	1390
+copy_alt	2709	4363403	22451
+copy_alt2	2709	4363403	22451
+copy_alt_tx	2709	4363403	22451
+copy_late	130	8385	540
+copy_moved	2800	4354950	23045
+copy_orphan	110	5995	440
+mcopy	600	389700	3790
+mcopy2	600	389700	3790
+msrc	300	44850	1390
+rsrc	118	7026	482
+src	2709	4347449	22453
+
+
+connection after_log
+query
+SELECT segment_files() = (SELECT n FROM files_before) AS same_files;
+----
+same_files
+t
+
+
+connection after_log
+statement ok
+ALTER TABLE mcopy SET (compaction_interval = 10);
+
+
+connection after_log
+query retry 40 backoff 250ms
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = 'mcopy'::regclass AND metric = 'num_segments';
+----
+segments
+4
+
+
+connection after_log
+statement ok
+ALTER TABLE mcopy SET (compaction_interval = 0);
+
+
+connection after_log
+statement ok
+CHECKPOINT;
+
+
+connection after_log
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_log
+statement error connection closed
+SELECT 1;
+
+
+connection after_checkpoint
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_checkpoint
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c_fdw	300	44850	1390
+copy_alt	2709	4363403	22451
+copy_alt2	2709	4363403	22451
+copy_alt_tx	2709	4363403	22451
+copy_late	130	8385	540
+copy_moved	2800	4354950	23045
+copy_orphan	110	5995	440
+mcopy	600	389700	3790
+mcopy2	600	389700	3790
+msrc	300	44850	1390
+rsrc	118	7026	482
+src	2709	4347449	22453
+
+
+connection after_checkpoint
+statement ok
+ALTER TABLE mcopy2 SET (compaction_interval = 10);
+
+
+connection after_checkpoint
+query retry 40 backoff 250ms
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = 'mcopy2'::regclass AND metric = 'num_segments';
+----
+segments
+4
+
+
+connection after_checkpoint
+query
+SELECT value AS segments FROM sdb_metrics
+WHERE relation_id = 'msrc'::regclass AND metric = 'num_segments';
+----
+segments
+3

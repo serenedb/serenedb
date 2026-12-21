@@ -48,6 +48,13 @@ std::optional<RecordBuffer> WriteRecord(duckdb::ClientContext& context,
 RecordBuffer SequenceRecord(const BaseCatalog& catalog,
                             const duckdb::SequenceValue& value);
 
+struct SearchSection {
+  duckdb::idx_t catalog = 0;
+  duckdb::idx_t table = 0;
+  const search::StoreDelta* delta = nullptr;
+};
+
+RecordBuffer SearchRecord(std::span<const SearchSection> sections);
 RecordBuffer SearchRecord(duckdb::idx_t catalog, duckdb::idx_t table,
                           const search::StoreDelta& delta);
 

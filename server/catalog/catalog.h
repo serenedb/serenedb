@@ -90,6 +90,8 @@ class SereneDBCatalog final : public BaseCatalog {
   duckdb::optional_ptr<duckdb::CatalogEntry> PlacementTablespace(
     duckdb::ClientContext& context, const duckdb::CreateInfo& info,
     duckdb::optional_ptr<const duckdb::CatalogEntry> indexed) final;
+  std::string CreatedStoragePath(duckdb::ClientContext& context,
+                                 const duckdb::CreateInfo& info);
   CatalogSnapshots& Snapshots() noexcept { return _snapshots; }
   EntrySet& Servers() noexcept { return _servers; }
   EntrySet& Subscriptions() noexcept { return _subscriptions; }

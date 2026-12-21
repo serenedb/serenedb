@@ -548,3 +548,33 @@ DROP TABLE IF EXISTS logs;
 statement ok
 CREATE TABLE logs (service VARCHAR, ts TIMESTAMP, body VARCHAR)
     SORTED BY (service, ts DESC);
+
+# DOCS_TEST: example_032
+
+statement ok
+USE $__DATABASE__;
+
+statement ok
+DROP TABLE IF EXISTS events_copy;
+
+statement ok
+DROP TABLE IF EXISTS events;
+
+statement ok
+CREATE TABLE events (id INTEGER, body TEXT);
+
+statement ok
+INSERT INTO events SELECT i, 'event ' || i FROM range(0, 1000) t(i);
+
+# DOCS_TEST_BODY
+
+query
+EXPLAIN CREATE TABLE events_copy AS SELECT * FROM events;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──────────╮
+│ Shares Segments Of: events │
+╰────────────────────────────╯
+
+statement count 1000
+CREATE TABLE events_copy AS SELECT * FROM events;

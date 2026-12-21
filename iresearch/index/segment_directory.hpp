@@ -42,14 +42,17 @@ class SegmentDirectory {
  public:
   SegmentDirectory(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                    std::string root, std::shared_ptr<ReleasedSegments> released,
-                   std::shared_ptr<HnswBases> hnsw, bool pack)
+                   std::shared_ptr<HnswBases> hnsw, bool pack,
+                   std::shared_ptr<SegmentRegistry> registry = nullptr)
     : _db{db},
       _fs{fs},
       _root{std::move(root)},
       _released{std::move(released)},
+      _registry{std::move(registry)},
       _hnsw{std::move(hnsw)},
       _pack{pack} {
     SDB_ASSERT(_hnsw);
+    SDB_ASSERT(!_registry || _released);
   }
   SegmentDirectory(const SegmentDirectory&) = delete;
   SegmentDirectory& operator=(const SegmentDirectory&) = delete;
@@ -62,12 +65,16 @@ class SegmentDirectory {
   const std::shared_ptr<ReleasedSegments>& Released() const noexcept {
     return _released;
   }
+  const std::shared_ptr<SegmentRegistry>& Registry() const noexcept {
+    return _registry;
+  }
 
  private:
   duckdb::DatabaseInstance& _db;
   duckdb::FileSystem& _fs;
   std::string _root;
   std::shared_ptr<ReleasedSegments> _released;
+  std::shared_ptr<SegmentRegistry> _registry;
   std::shared_ptr<HnswBases> _hnsw;
   bool _pack;
 };
@@ -83,25 +90,40 @@ class SegmentPartRefs {
   SegmentPartRefs(const SegmentPartRefs&) = delete;
   SegmentPartRefs& operator=(const SegmentPartRefs&) = delete;
 
+  struct Released {
+    bool last = false;
+    std::shared_ptr<SharedSegment> shared;
+  };
+
+  void Share(size_t part, std::shared_ptr<SharedSegment> shared) noexcept {
+    _shared[part] = std::move(shared);
+  }
+
   void Hold(size_t part) noexcept {
     [[maybe_unused]] const auto refs =
       _refs[part].fetch_add(1, std::memory_order_relaxed);
     SDB_ASSERT(refs != 0);
   }
 
-  [[nodiscard]] bool Release(size_t part) noexcept {
+  [[nodiscard]] Released Release(size_t part) noexcept {
     if (_refs[part].fetch_sub(1, std::memory_order_acq_rel) != 1) {
-      return false;
+      return {};
     }
+    Released released{.last = true, .shared = std::move(_shared[part])};
     if (_parts.fetch_sub(1, std::memory_order_acq_rel) == 1) {
       delete this;
     }
-    return true;
+    return released;
+  }
+
+  uint64_t CacheId(size_t part, uint64_t opened) const noexcept {
+    return _shared[part] ? _shared[part]->CacheId(opened) : opened;
   }
 
  private:
   std::array<std::atomic<uint32_t>, kFileParts.size()> _refs{};
   std::atomic<uint32_t> _parts;
+  std::array<std::shared_ptr<SharedSegment>, kFileParts.size()> _shared;
 };
 
 }  // namespace irs

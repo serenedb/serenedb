@@ -119,6 +119,12 @@ void RunClickHousePushdown(OptimizerPassInput &input, std::unique_ptr<LogicalOpe
 #endif
 }
 
+void RunSearchSharedCopy(OptimizerPassInput &input, std::unique_ptr<LogicalOperator> &plan) {
+#ifndef IRESEARCH_BENCH
+	MarkSharedCopy(input, plan);
+#endif
+}
+
 bool RebindAfterPlanningError(ClientContext &context, const ErrorData &error) {
 #ifndef IRESEARCH_BENCH
 	if (error.Type() != ExceptionType::BINDER) {

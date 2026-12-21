@@ -64,6 +64,7 @@ static const DefaultOptimizerType internal_optimizer_types[] = {
     {"postgres_pushdown", OptimizerType::POSTGRES_PUSHDOWN},
     {"spatial_join", OptimizerType::SPATIAL_JOIN},
     {"clickhouse_pushdown", OptimizerType::CLICKHOUSE_PUSHDOWN},
+    {"search_shared_copy", OptimizerType::SEARCH_SHARED_COPY},
     {nullptr, OptimizerType::INVALID}};
 
 std::string_view OptimizerTypeToString(OptimizerType type) {

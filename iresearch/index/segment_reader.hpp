@@ -57,13 +57,17 @@ class HnswIndex;
 
 uint64_t NullRowBytes(const duckdb::LogicalType& type);
 
+uint64_t NewCacheId() noexcept;
+
 class SegmentReader final {
  public:
   SegmentReader(duckdb::DatabaseInstance& db, duckdb::FileSystem& fs,
                 std::string_view root, const SegmentFiles& files,
-                SegmentMeta&& meta, HnswBases& hnsw);
+                SegmentMeta&& meta, HnswBases& hnsw,
+                uint64_t cache_id = NewCacheId());
   SegmentReader(duckdb::DatabaseInstance& db,
-                std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta);
+                std::shared_ptr<duckdb::InputFile>&& file, SegmentMeta&& meta,
+                uint64_t cache_id = NewCacheId());
   SegmentReader(duckdb::DatabaseInstance& db,
                 std::vector<std::unique_ptr<ColumnReader>> columns);
   SegmentReader(const SegmentReader&) = delete;
@@ -117,7 +121,7 @@ class SegmentReader final {
   };
 
   void AddColumn(std::unique_ptr<const ColumnReader> column);
-  void MakeReaders();
+  void MakeReaders(uint64_t cache_id);
   void Adopt(IndexInputs inputs, HnswBases& hnsw, std::string_view name);
   void AddDict(field_id field, const TermReader& dict);
 

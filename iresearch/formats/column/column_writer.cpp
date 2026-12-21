@@ -95,12 +95,6 @@ void ZeroNullArrays(duckdb::Vector& arrays, duckdb::idx_t from,
   }
 }
 
-duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
-  const auto type =
-    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
-  return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
-}
-
 struct SharedBlock {
   uint64_t offset = 0;
   uint64_t size = 0;
@@ -245,6 +239,12 @@ void DropAllValidMask(WriteChunk& chunk) {
 }
 
 }  // namespace
+
+duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config) {
+  const auto type =
+    duckdb::Settings::Get<duckdb::ForceCompressionSetting>(config);
+  return codecs::IsCodec(type) ? type : COMPRESSION_AUTO;
+}
 
 WriteContext& ColumnWriter::WriteCtx() const noexcept {
   return _owner->WriteCtx();

@@ -1,0 +1,586 @@
+control substitution on
+
+# A table made by a sharing CREATE TABLE AS gets none of its source's
+# constraints or indexes and builds its own; VACUUM rewrites the segments it
+# shares into its own. IF NOT EXISTS and OR REPLACE, a table replaced by its own
+# copy, and a copy of a table the same transaction made.
+
+statement ok
+CREATE TABLE ksrc (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+CREATE INDEX ksrc_idx ON ksrc USING inverted (body);
+
+
+statement ok
+INSERT INTO ksrc SELECT i, 'word' || (i % 10) FROM range(0, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ksrc;
+
+
+statement ok
+INSERT INTO ksrc SELECT i, 'word' || (i % 10) FROM range(200, 300) t(i);
+
+
+query
+EXPLAIN CREATE TABLE kcopy WITH (compaction_interval = 0) AS SELECT * FROM ksrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: ksrc │
+╰──────────────────────────╯
+
+
+statement count 300
+CREATE TABLE kcopy WITH (compaction_interval = 0) AS SELECT * FROM ksrc;
+
+
+query
+SELECT (SELECT count(*) FROM pg_indexes WHERE tablename = 'kcopy') AS copy_indexes,
+       (SELECT count(*) FROM pg_indexes WHERE tablename = 'ksrc') AS src_indexes;
+----
+copy_indexes	src_indexes
+0	2
+
+
+statement ok
+INSERT INTO kcopy VALUES (5, 'again');
+
+
+statement error
+INSERT INTO ksrc VALUES (5, 'again');
+----
+db error: ERROR: duplicate key value violates unique constraint "ksrc_pkey"
+DETAIL: Key (id)=(5) already exists.
+
+
+statement ok
+CREATE INDEX kcopy_idx ON kcopy USING inverted (body);
+
+
+query
+SELECT (SELECT count(*) FROM kcopy WHERE body @@ 'word3') AS copy, (SELECT count(*) FROM ksrc WHERE body @@ 'word3') AS src,
+       (SELECT count(*) FROM kcopy WHERE body @@ 'again') AS copy_again, (SELECT count(*) FROM ksrc WHERE body @@ 'again') AS src_again;
+----
+copy	src	copy_again	src_again
+30	30	1	0
+
+
+statement count 0
+CREATE TABLE IF NOT EXISTS kcopy AS SELECT * FROM ksrc;
+
+
+query
+SELECT count(*) AS n FROM kcopy;
+----
+n
+301
+
+
+query
+EXPLAIN CREATE OR REPLACE TABLE kcopy WITH (compaction_interval = 0) AS SELECT * FROM ksrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: ksrc │
+╰──────────────────────────╯
+
+
+statement count 300
+CREATE OR REPLACE TABLE kcopy WITH (compaction_interval = 0) AS SELECT * FROM ksrc;
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE body = 'again') AS again,
+       (SELECT count(*) FROM pg_indexes WHERE tablename = 'kcopy') AS indexes
+FROM kcopy;
+----
+n	again	indexes
+300	0	0
+
+
+# A table replaced by its own copy, with updated rows in its segment and in
+# its unflushed rows, read before and after.
+statement ok
+CREATE TABLE rsrc (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO rsrc SELECT i, 'r ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) rsrc;
+
+
+statement ok
+INSERT INTO rsrc SELECT i, 'r ' || i FROM range(100, 120) t(i);
+
+
+statement ok
+UPDATE rsrc SET body = 'patched' WHERE id = 3 OR id = 103;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE body = 'patched') AS patched FROM rsrc;
+----
+n	ids	patched
+120	7140	2
+
+
+query
+EXPLAIN CREATE OR REPLACE TABLE rsrc WITH (compaction_interval = 0) AS SELECT * FROM rsrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: rsrc │
+╰──────────────────────────╯
+
+
+statement count 120
+CREATE OR REPLACE TABLE rsrc WITH (compaction_interval = 0) AS SELECT * FROM rsrc;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(*) FILTER (WHERE body = 'patched') AS patched FROM rsrc;
+----
+n	ids	patched
+120	7140	2
+
+
+# A table the transaction made is its own write: a copy of it copies.
+statement ok
+BEGIN;
+
+
+statement count 300
+CREATE TABLE tx_first AS SELECT * FROM ksrc;
+
+
+query
+EXPLAIN CREATE TABLE tx_second AS SELECT * FROM tx_first;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──╮
+╰──────────┬─────────╯
+╭─ IRESEARCH_SCAN ───╮
+│ Table: tx_first    │
+│ Projections: id,   │
+│              body  │
+│ ~300 rows          │
+╰────────────────────╯
+
+
+statement count 300
+CREATE TABLE tx_second AS SELECT * FROM tx_first;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT * FROM ksrc EXCEPT ALL SELECT * FROM tx_second)) AS missing,
+       (SELECT count(*) FROM tx_second) AS n;
+----
+missing	n
+0	300
+
+
+# VACUUM rewrites a copy's shared segments into its own.
+statement ok
+CREATE TABLE msrc (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO msrc SELECT i, 'm ' || i FROM range(0, 100) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) msrc;
+
+
+statement ok
+INSERT INTO msrc SELECT i, 'm ' || i FROM range(100, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) msrc;
+
+
+statement ok
+CREATE TABLE mcopy WITH (compaction_interval = 0) AS SELECT * FROM msrc;
+
+
+statement ok
+DELETE FROM mcopy WHERE id = 150;
+
+
+statement ok
+VACUUM (COMPACT_TABLE) mcopy;
+
+
+query
+SELECT relation_id::regclass::text AS t, value AS segments FROM sdb_metrics
+WHERE relation_id IN ('msrc'::regclass, 'mcopy'::regclass) AND metric = 'num_segments'
+ORDER BY t;
+----
+t	segments
+mcopy	1
+msrc	2
+
+
+query
+SELECT (SELECT count(*) FROM msrc) AS src, (SELECT count(*) FROM mcopy) AS copy,
+       (SELECT count(*) FROM (SELECT * FROM msrc EXCEPT ALL SELECT * FROM mcopy)) AS missing;
+----
+src	copy	missing
+200	199	1
+
+
+# IF NOT EXISTS against a create its snapshot can't see, uncommitted or
+# committed after it, sharing and copying.
+connection racer
+statement ok
+BEGIN;
+
+
+connection racer
+statement ok
+CREATE TABLE kraced (id INT);
+
+
+statement error
+CREATE TABLE IF NOT EXISTS kraced AS SELECT * FROM ksrc;
+----
+db error: ERROR: could not serialize access due to concurrent update of "kraced"
+
+
+statement error
+CREATE TABLE IF NOT EXISTS kraced AS SELECT * FROM ksrc WHERE id >= 0;
+----
+db error: ERROR: could not serialize access due to concurrent update of "kraced"
+
+
+connection racer
+statement ok
+COMMIT;
+
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+query
+SELECT count(*) AS n FROM ksrc;
+----
+n
+300
+
+
+connection racer
+statement ok
+CREATE TABLE kraced_after (id INT);
+
+
+statement error
+CREATE TABLE IF NOT EXISTS kraced_after AS SELECT * FROM ksrc;
+----
+db error: ERROR: could not serialize access due to concurrent update of "kraced_after"
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+query
+SELECT count(*) AS n FROM ksrc;
+----
+n
+300
+
+
+connection racer
+statement ok
+CREATE TABLE kraced_copy (id INT);
+
+
+statement error
+CREATE TABLE IF NOT EXISTS kraced_copy AS SELECT * FROM ksrc WHERE id >= 0;
+----
+db error: ERROR: could not serialize access due to concurrent update of "kraced_copy"
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT relname, (SELECT count(*) FROM pg_attribute WHERE attrelid = c.oid AND attnum > 0) AS columns
+FROM pg_class c WHERE relname LIKE 'kraced%' ORDER BY relname;
+----
+relname	columns
+kraced	1
+kraced_after	1
+kraced_copy	1
+
+
+# DDL that fills or indexes the rows of a copy made in its own transaction:
+# the copy's rows come from the source's segment, its unflushed rows, its
+# deletes and its updates.
+statement ok
+CREATE TABLE asrc (id INT, k INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO asrc SELECT i, i % 7, 'w' || (i % 10) FROM range(0, 200) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) asrc;
+
+
+statement ok
+INSERT INTO asrc SELECT i, i % 7, 'w' || (i % 10) FROM range(200, 300) t(i);
+
+
+statement ok
+DELETE FROM asrc WHERE id % 50 = 0;
+
+
+statement ok
+UPDATE asrc SET body = 'patched' WHERE id = 3 OR id = 203;
+
+
+statement ok
+CREATE TABLE aparent (k INT PRIMARY KEY);
+
+
+statement ok
+INSERT INTO aparent SELECT i FROM range(0, 6) t(i);
+
+
+statement ok
+BEGIN;
+
+
+query
+EXPLAIN CREATE TABLE adefault WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: asrc │
+╰──────────────────────────╯
+
+
+statement count 294
+CREATE TABLE adefault WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+UPDATE adefault SET k = 100 WHERE id < 10;
+
+
+statement ok
+DELETE FROM adefault WHERE id >= 290;
+
+
+statement ok
+INSERT INTO adefault VALUES (1000, 1, 'new');
+
+
+statement ok
+ALTER TABLE adefault ADD COLUMN extra INT DEFAULT 7;
+
+
+query
+SELECT count(*) AS n, sum(k) AS ks, sum(extra) AS extras, count(*) FILTER (WHERE body = 'patched') AS patched FROM adefault;
+----
+n	ks	extras	patched
+285	1726	1995	2
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, sum(k) AS ks, sum(extra) AS extras, count(*) FILTER (WHERE body = 'patched') AS patched FROM adefault;
+----
+n	ks	extras	patched
+285	1726	1995	2
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE atype WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+ALTER TABLE atype ALTER COLUMN id TYPE BIGINT;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(id) AS non_null FROM atype;
+----
+n	ids	non_null
+294	44100	294
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(id) AS non_null FROM atype;
+----
+n	ids	non_null
+294	44100	294
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE aindex WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+CREATE INDEX aindex_idx ON aindex USING inverted (body);
+
+
+query
+SELECT (SELECT count(*) FROM aindex WHERE body @@ 'w3') AS w3, (SELECT count(*) FROM aindex WHERE body @@ 'patched') AS patched;
+----
+w3	patched
+28	2
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT (SELECT count(*) FROM aindex WHERE body @@ 'w3') AS w3, (SELECT count(*) FROM aindex WHERE body @@ 'patched') AS patched;
+----
+w3	patched
+28	2
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE adup WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+INSERT INTO adup VALUES (7, 0, 'again');
+
+
+statement error
+ALTER TABLE adup ADD PRIMARY KEY (id);
+----
+db error: ERROR: could not create unique index "adup_pkey"
+DETAIL: Key (id)=(7) is duplicated.
+
+
+statement ok
+ROLLBACK;
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE apkey WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+ALTER TABLE apkey ADD PRIMARY KEY (id);
+
+
+statement ok
+COMMIT;
+
+
+statement error
+INSERT INTO apkey VALUES (7, 0, 'again');
+----
+db error: ERROR: duplicate key value violates unique constraint "apkey_pkey"
+DETAIL: Key (id)=(7) already exists.
+
+
+query
+SELECT count(*) AS n, (SELECT body FROM apkey WHERE id = 203) AS patched FROM apkey;
+----
+n	patched
+294	patched
+
+
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE afkey WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement error
+ALTER TABLE afkey ADD FOREIGN KEY (k) REFERENCES aparent (k);
+----
+db error: ERROR: insert or update on table "afkey" violates foreign key constraint "afkey_k_fkey"
+DETAIL: Key (k)=(6) is not present in table "aparent".
+
+
+statement ok
+ROLLBACK;
+
+
+# DDL that leaves the rows alone keeps them shared.
+statement ok
+BEGIN;
+
+
+statement count 294
+CREATE TABLE akeep WITH (compaction_interval = 0) AS SELECT * FROM asrc;
+
+
+statement ok
+DELETE FROM akeep WHERE id < 10;
+
+
+statement ok
+INSERT INTO akeep VALUES (1000, 1, 'new');
+
+
+statement ok
+ALTER TABLE akeep ADD COLUMN extra INT;
+
+
+statement ok
+ALTER TABLE akeep DROP COLUMN k;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, count(extra) AS extras, count(*) FILTER (WHERE body = 'patched') AS patched FROM akeep;
+----
+n	ids	extras	patched
+286	45055	0	1

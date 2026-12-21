@@ -113,8 +113,10 @@ statement ok
 SET force_compression='auto';
 
 
+# ORDER BY keeps this a real copy: a plain CREATE TABLE AS would share src's
+# segments, and with them the codec src was written with.
 statement ok
-CREATE TABLE dfm.m_auto AS SELECT * FROM dfm.src;
+CREATE TABLE dfm.m_auto AS SELECT * FROM dfm.src ORDER BY ord;
 
 
 statement ok

@@ -229,6 +229,7 @@ add_library(
     search/wildcard_ngram_filter_test.cpp
     store/directory_tests.cpp
     store/index_input_tests.cpp
+    store/segment_registry_tests.cpp
     store/simulated_object_store_tests.cpp
     store/store_utils_tests.cpp
     utils/bit_utils_tests.cpp

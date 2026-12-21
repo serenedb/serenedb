@@ -31,6 +31,7 @@
 #include <iresearch/common/types/vector_cache.hpp>
 #include <iresearch/common/vector/flat_vector.hpp>
 #include <iresearch/common/vector/unified_vector_format.hpp>
+#include <iresearch/main/config.hpp>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <iresearch/storage/statistics/distinct_statistics.hpp>
 #include <memory>
@@ -51,6 +52,8 @@
 namespace irs {
 
 class ColWriter;
+
+duckdb::CompressionType ForcedBySetting(const duckdb::DBConfig& config);
 
 void UpdateDistinct(duckdb::DistinctStatistics& distinct, DistinctStats mode,
                     const duckdb::Vector& values, duckdb::idx_t count,

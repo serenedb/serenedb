@@ -617,6 +617,12 @@
         "type": "uint8_t",
         "default": 0,
         "version": "sdb_v1"
+      },
+      {
+        "id": 16487,
+        "name": "storage_field_id",
+        "type": "idx_t",
+        "version": "sdb_v1"
       }
     ],
     "constructor": [

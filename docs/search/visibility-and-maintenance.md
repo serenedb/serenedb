@@ -48,6 +48,8 @@ The session settings of the same names hold the defaults a new table or index ta
 
 The same background task settles a table that stops receiving writes: once it finds nothing left to merge and no write arrived since, it writes the rows the table holds in memory to segments and merges them, so a table left alone ends up in a few large segments.
 
+A table created by a [CTAS that shares its source's files](../reference/sql/statements/create-table.md#sharing-files) leaves the shared segments out of its background compaction; `VACUUM (COMPACT_TABLE)` merges them into segments of its own.
+
 Background merges and every write of a table's in-memory rows to its segments, including the one `VACUUM (FLUSH_TABLE)` asks for, belong to no session: `statement_timeout` does not stop them, and while queries run they share the CPU with them as one more session would. Each of them, its vector index builds included, runs on at most [`compaction_threads`](../reference/settings.md#search-and-indexing) threads, half of `threads` by default; several tables merge at the same time. A `VACUUM` merge and its vector index builds run on the `threads` of its session.
 
 Every merge, in the background or asked for with `VACUUM`, and every write of a table's in-memory rows to its segments shares [`memory_limit`](../reference/settings.md#memory-limit) with queries. A merge runs as many of its parts at once as fit in the memory the database grants it. With little memory merges take turns and at least one always makes progress.

@@ -1,0 +1,896 @@
+control substitution on
+
+# CREATE TABLE AS over a plain scan of one search table shares the source's
+# segment files and unflushed rows instead of copying them. The result is the
+# table a copy would produce: only where its rows physically live differs.
+# The tablespace keeps this file's segment files apart from other files'.
+
+statement ok
+CREATE TABLESPACE ctas_share_${__DATABASE__} LOCATION '${__TEST_DIR__}/ctas_share';
+
+
+statement ok
+CREATE TABLE files_before (n BIGINT);
+
+
+statement ok
+CREATE TABLE names_before (file TEXT);
+
+
+statement ok
+CREATE TABLE bytes_before (n BIGINT);
+
+
+statement ok
+SET default_tablespace = 'ctas_share_${__DATABASE__}';
+
+
+statement ok
+CREATE MACRO share_files() AS (
+  SELECT count(*) FROM glob('${__TEST_DIR__}/ctas_share/segments/*'));
+
+
+statement ok
+CREATE TABLE src (id INT, body TEXT, score DOUBLE) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i, i / 4 FROM range(0, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+query
+SELECT share_files() > 0 AS written;
+----
+written
+t
+
+
+statement ok
+INSERT INTO files_before SELECT share_files();
+
+
+statement ok
+INSERT INTO bytes_before SELECT pg_tablespace_size('ctas_share_${__DATABASE__}');
+
+
+# Segments without deletes or updates, and no rows in memory: the copy holds
+# the source's files as they are, and nothing is ever rewritten for it.
+statement count 3000
+CREATE TABLE copy_clean WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+query
+SELECT share_files() = (SELECT n FROM files_before) AS no_new_files;
+----
+no_new_files
+t
+
+
+# Each table counts the files it uses; the tablespace counts them once.
+query
+SELECT pg_relation_size('copy_clean') = pg_relation_size('src') AS same_relation_size,
+       pg_total_relation_size('copy_clean') = pg_total_relation_size('src') AS same_total_size,
+       pg_tablespace_size('ctas_share_${__DATABASE__}') = (SELECT n FROM bytes_before) AS same_tablespace_size;
+----
+same_relation_size	same_total_size	same_tablespace_size
+t	t	t
+
+
+statement ok
+DROP TABLE copy_clean;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies, sum(score) AS scores FROM src;
+----
+n	ids	bodies	scores
+2700	4050000	22145	1011450
+
+
+# A plain scan of all columns: the plan shares the source's segments.
+query
+EXPLAIN CREATE TABLE copy1 WITH (compaction_interval = 0) AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───────╮
+│ Shares Segments Of: src │
+╰─────────────────────────╯
+
+
+statement count 2700
+CREATE TABLE copy1 WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+query
+SELECT count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies, sum(score) AS scores FROM copy1;
+----
+n	ids	bodies	scores
+2700	4050000	22145	1011450
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM copy1)) AS missing,
+       (SELECT count(*) FROM (SELECT * FROM copy1 EXCEPT ALL SELECT * FROM src)) AS extra;
+----
+missing	extra
+0	0
+
+
+# Writes on either side stay on that side.
+statement ok
+DELETE FROM copy1 WHERE id BETWEEN 0 AND 99;
+
+
+statement ok
+UPDATE copy1 SET score = -1 WHERE id = 501;
+
+
+statement ok
+INSERT INTO copy1 VALUES (-1, 'only in copy1', 0);
+
+
+statement ok
+DELETE FROM src WHERE id = 502;
+
+
+query
+SELECT (SELECT count(*) FROM src WHERE id BETWEEN 0 AND 99) AS src_low,
+       (SELECT score FROM src WHERE id = 501) AS src_501,
+       (SELECT count(*) FROM src WHERE id = -1) AS src_new,
+       (SELECT count(*) FROM copy1 WHERE id BETWEEN 0 AND 99) AS copy_low,
+       (SELECT score FROM copy1 WHERE id = 501) AS copy_501,
+       (SELECT count(*) FROM copy1 WHERE id = 502) AS copy_502,
+       (SELECT body FROM copy1 WHERE id = -1) AS copy_new;
+----
+src_low	src_501	src_new	copy_low	copy_501	copy_502	copy_new
+90	125	0	0	-1	1	only in copy1
+
+
+# Unflushed rows are shared as well.
+statement ok
+INSERT INTO src SELECT i, 'late ' || i, i / 4 FROM range(3000, 3100) t(i);
+
+
+statement ok
+DELETE FROM src WHERE id = 3050;
+
+
+statement count 2798
+CREATE TABLE from_src WITH (compaction_interval = 0) AS FROM src;
+
+
+query
+SELECT count(*) FILTER (WHERE id >= 3000) AS late, count(*) FILTER (WHERE id = 3050) AS gone,
+       (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM from_src)) AS missing
+FROM from_src;
+----
+late	gone	missing
+99	0	0
+
+
+# A copy of a copy, its columns reordered and renamed.
+query
+EXPLAIN CREATE TABLE copy2 WITH (compaction_interval = 0) AS SELECT score AS s, id, body FROM copy1;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─────────╮
+│ Shares Segments Of: copy1 │
+╰───────────────────────────╯
+
+
+statement ok
+CREATE TABLE copy2 WITH (compaction_interval = 0) AS SELECT score AS s, id, body FROM copy1;
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT id, body, s FROM copy2 EXCEPT ALL SELECT id, body, score FROM copy1)) AS extra,
+       (SELECT count(*) FROM copy2) AS n,
+       (SELECT s FROM copy2 WHERE id = 501) AS s_501;
+----
+extra	n	s_501
+0	2611	-1
+
+
+query
+SELECT column_name, data_type FROM information_schema.columns
+WHERE table_name = 'copy2' AND table_catalog = current_database() ORDER BY ordinal_position;
+----
+column_name	data_type
+s	double precision
+id	integer
+body	text
+
+
+# The transaction that made the copy: its later statements see and change the
+# copy, and a ROLLBACK takes the copy back without touching the source.
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE copy_tx WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+statement ok
+DELETE FROM copy_tx WHERE id BETWEEN 0 AND 49;
+
+
+statement ok
+INSERT INTO copy_tx VALUES (-2, 'in the same transaction', 0);
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE id = -2) AS added FROM copy_tx;
+----
+n	added
+2754	1
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE id = -2) AS added,
+       count(*) FILTER (WHERE id BETWEEN 0 AND 49) AS low
+FROM copy_tx;
+----
+n	added	low
+2754	1	0
+
+
+statement ok
+BEGIN;
+
+
+statement ok
+CREATE TABLE copy_rb AS SELECT * FROM src;
+
+
+statement ok
+DELETE FROM copy_rb;
+
+
+statement ok
+ROLLBACK;
+
+
+query
+SELECT (SELECT count(*) FROM pg_tables WHERE tablename = 'copy_rb') AS rolled_back,
+       (SELECT count(*) FROM src) AS src;
+----
+rolled_back	src
+0	2798
+
+
+# REPEATABLE READ copies its snapshot even after the source moved on.
+connection rr
+statement ok
+SET default_tablespace = 'ctas_share_${__DATABASE__}';
+
+
+connection rr
+statement ok
+BEGIN ISOLATION LEVEL REPEATABLE READ;
+
+
+connection rr
+query
+SELECT count(*) AS n FROM src;
+----
+n
+2798
+
+
+statement ok
+DELETE FROM src WHERE id BETWEEN 1000 AND 1099;
+
+
+connection rr
+statement count 2798
+CREATE TABLE copy_rr WITH (compaction_interval = 0) AS SELECT * FROM src;
+
+
+connection rr
+statement ok
+COMMIT;
+
+
+query
+SELECT (SELECT count(*) FROM copy_rr) AS copy_rr,
+       (SELECT count(*) FROM copy_rr WHERE id BETWEEN 1000 AND 1099) AS kept,
+       (SELECT count(*) FROM src) AS src;
+----
+copy_rr	kept	src
+2798	90	2708
+
+
+# A transaction's own writes to the source: the copy holds them.
+statement ok
+BEGIN;
+
+
+statement ok
+INSERT INTO src VALUES (-3, 'own write', 0);
+
+
+query
+EXPLAIN CREATE TABLE copy_own AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement ok
+CREATE TABLE copy_own AS SELECT * FROM src;
+
+
+statement ok
+COMMIT;
+
+
+query
+SELECT count(*) AS n, count(*) FILTER (WHERE id = -3) AS own FROM copy_own;
+----
+n	own
+2709	1
+
+
+# Anything but a plain scan of every column once copies.
+query
+EXPLAIN CREATE TABLE c_subset AS SELECT id, body FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──╮
+╰──────────┬─────────╯
+╭─ IRESEARCH_SCAN ───╮
+│ Table: src         │
+│ Projections: id,   │
+│              body  │
+│ ~2,709 rows        │
+╰────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_filter AS SELECT * FROM src WHERE id > 5;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─────╮
+╰───────────┬───────────╯
+╭─ IRESEARCH_SCAN ──────╮
+│ Table: src            │
+│ Projections: id,      │
+│              body,    │
+│              score    │
+│ Column Filter: id > 5 │
+│ ~541 rows             │
+╰───────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_expr AS SELECT id * 2 AS id, body, score FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ PROJECTION ────────╮
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_cast AS SELECT id::BIGINT AS id, body, score FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ PROJECTION ────────╮
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_twice AS SELECT *, id AS id2 FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score, │
+│              id     │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_limit AS SELECT * FROM src LIMIT 10;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ STREAMING_LIMIT ───╮
+│ Limit: 10           │
+│ ~0 rows             │
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_order AS SELECT * FROM src ORDER BY id;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──────────────────────────╮
+╰──────────────────────┬─────────────────────╯
+╭─ PROJECTION ─────────┴─────────────────────╮
+│ Projections:                               │
+│ CAST(#0 AS INTEGER),                       │
+│ __internal_decompress_string(#1), #2       │
+│ ~2,709 rows                                │
+╰──────────────────────┬─────────────────────╯
+╭─ ORDER_BY ───────────┴─────────────────────╮
+│ Order By: id ASC                           │
+│ ~2,709 rows                                │
+╰──────────────────────┬─────────────────────╯
+╭─ PROJECTION ─────────┴─────────────────────╮
+│ Projections:                               │
+│ CAST(id AS SMALLINT),                      │
+│ __internal_compress_string_uhugeint(body), │
+│ score                                      │
+│ ~2,709 rows                                │
+╰──────────────────────┬─────────────────────╯
+╭─ IRESEARCH_SCAN ─────┴─────────────────────╮
+│ Table: src                                 │
+│ Projections: id, body, score               │
+│ ~2,709 rows                                │
+╰────────────────────────────────────────────╯
+
+
+statement ok
+CREATE TABLE c_filter AS SELECT * FROM src WHERE id > 5;
+
+
+query
+SELECT count(*) AS n FROM c_filter;
+----
+n
+2703
+
+
+query
+EXPLAIN CREATE TABLE c_sample AS SELECT * FROM src USING SAMPLE 10%;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──────────╮
+╰──────────────┬─────────────╯
+╭─ IRESEARCH_SCAN ───────────╮
+│ Table: src                 │
+│ Projections: id, body,     │
+│              score         │
+│ Sample Method: System: 10% │
+│ ~0 rows                    │
+╰────────────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_swap AS SELECT id, id AS body, score FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              id,    │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement ok
+CREATE TABLE ksrc (id INT PRIMARY KEY, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ksrc SELECT i, 'key ' || i FROM range(0, 100) t(i);
+
+
+query
+EXPLAIN CREATE TABLE c_lookup AS SELECT * FROM ksrc WHERE id = 5;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──────╮
+╰────────────┬───────────╯
+╭─ IRESEARCH_SCAN ───────╮
+│ Table: ksrc            │
+│ Index Filter:          │
+│ ╭─ Term ─────────────╮ │
+│ │ Field: id(numeric) │ │
+│ │ Value: 5           │ │
+│ ╰────────────────────╯ │
+│ Projections: id, body  │
+│ ~1 row                 │
+╰────────────────────────╯
+
+
+statement count 1
+CREATE TABLE c_lookup AS SELECT * FROM ksrc WHERE id = 5;
+
+
+# A stored generated column is read like any other and shares; a virtual one is
+# computed by the query, so it copies. The copy's columns are plain columns.
+statement ok
+CREATE TABLE gsrc (id INT, g INT GENERATED ALWAYS AS (id * 2) STORED) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO gsrc (id) SELECT i FROM range(0, 10) t(i);
+
+
+query
+EXPLAIN CREATE TABLE c_stored AS SELECT * FROM gsrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ────────╮
+│ Shares Segments Of: gsrc │
+╰──────────────────────────╯
+
+
+statement count 10
+CREATE TABLE c_stored AS SELECT * FROM gsrc;
+
+
+statement ok
+INSERT INTO c_stored VALUES (100, 1);
+
+
+query
+SELECT count(*) AS n, sum(g) AS g,
+       (SELECT count(*) FROM information_schema.columns
+        WHERE table_name = 'c_stored' AND table_catalog = current_database() AND is_generated = 'ALWAYS') AS generated
+FROM c_stored;
+----
+n	g	generated
+11	91	0
+
+
+statement ok
+CREATE TABLE vsrc (id INT, v INT GENERATED ALWAYS AS (id + 1) VIRTUAL) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO vsrc (id) SELECT i FROM range(0, 10) t(i);
+
+
+query
+EXPLAIN CREATE TABLE c_virtual AS SELECT * FROM vsrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ─╮
+╰─────────┬─────────╯
+╭─ PROJECTION ──────╮
+│ Projections: id,  │
+│              v    │
+│ ~10 rows          │
+╰─────────┬─────────╯
+╭─ IRESEARCH_SCAN ──╮
+│ Table: vsrc       │
+│ Projections: id   │
+│ ~10 rows          │
+╰───────────────────╯
+
+
+statement count 10
+CREATE TABLE c_virtual AS SELECT * FROM vsrc;
+
+
+query
+SELECT count(*) AS n, sum(v) AS v FROM c_virtual;
+----
+n	v
+10	55
+
+
+# Other storage options or another tablespace copy. Rewrites for earlier copies
+# may still add or remove files, so new files are told apart by name.
+statement ok
+INSERT INTO names_before SELECT file FROM glob('${__TEST_DIR__}/ctas_share/segments/*');
+
+
+query
+EXPLAIN CREATE TABLE c_rowgroup WITH (row_group_size = 4096) AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement ok
+CREATE TABLE c_rowgroup WITH (row_group_size = 4096) AS SELECT * FROM src;
+
+
+statement ok
+VACUUM (FLUSH_TABLE) c_rowgroup;
+
+
+query
+SELECT EXISTS (SELECT file FROM glob('${__TEST_DIR__}/ctas_share/segments/*')
+               EXCEPT SELECT file FROM names_before) AS copied,
+       (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM c_rowgroup)) AS missing;
+----
+copied	missing
+t	0
+
+
+query
+EXPLAIN CREATE TABLE c_block WITH (block_size = 16384) AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_top_k WITH (optimize_top_k = 'bm25(1.2, 0.75)') AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement ok
+CREATE TABLE csrc (id INT, body TEXT USING COMPRESSION uncompressed) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO csrc SELECT i, 'plain ' || i FROM range(0, 10) t(i);
+
+
+query
+EXPLAIN CREATE TABLE c_codec AS SELECT * FROM csrc;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ──╮
+╰──────────┬─────────╯
+╭─ IRESEARCH_SCAN ───╮
+│ Table: csrc        │
+│ Projections: id,   │
+│              body  │
+│ ~10 rows           │
+╰────────────────────╯
+
+
+statement count 10
+CREATE TABLE c_codec AS SELECT * FROM csrc;
+
+
+query
+EXPLAIN CREATE TEMP TABLE c_temp AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement count 2709
+CREATE TEMP TABLE c_temp AS SELECT * FROM src;
+
+
+# Another database copies, even in the same tablespace.
+statement ok
+CREATE DATABASE ctas_share_other_${__DATABASE__};
+
+
+query
+EXPLAIN CREATE TABLE ctas_share_other_${__DATABASE__}.public.c_other AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement count 2709
+CREATE TABLE ctas_share_other_${__DATABASE__}.public.c_other AS SELECT * FROM src;
+
+
+query
+SELECT count(*) AS missing FROM (
+  SELECT * FROM src EXCEPT ALL SELECT * FROM ctas_share_other_${__DATABASE__}.public.c_other);
+----
+missing
+0
+
+
+statement ok
+DROP DATABASE ctas_share_other_${__DATABASE__};
+
+
+statement ok
+RESET default_tablespace;
+
+
+# A TABLESPACE clause places the copy like the setting does.
+query
+EXPLAIN CREATE TABLE c_named TABLESPACE ctas_share_${__DATABASE__} AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───────╮
+│ Shares Segments Of: src │
+╰─────────────────────────╯
+
+
+query
+EXPLAIN CREATE TABLE c_pg_default TABLESPACE pg_default AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement error
+CREATE TABLE c_global TABLESPACE pg_global AS SELECT * FROM src;
+----
+db error: ERROR: only shared relations can be placed in pg_global tablespace
+
+
+statement error
+CREATE TABLE c_missing TABLESPACE ctas_share_missing AS SELECT * FROM src;
+----
+db error: ERROR: tablespace "ctas_share_missing" does not exist
+
+
+query
+EXPLAIN CREATE TABLE c_default AS SELECT * FROM src;
+----
+QUERY PLAN
+╭─ CREATE_TABLE_AS ───╮
+╰──────────┬──────────╯
+╭─ IRESEARCH_SCAN ────╮
+│ Table: src          │
+│ Projections: id,    │
+│              body,  │
+│              score  │
+│ ~2,709 rows         │
+╰─────────────────────╯
+
+
+statement ok
+CREATE TABLE c_default AS SELECT * FROM src;
+
+
+query
+SELECT (SELECT count(*) FROM (SELECT * FROM src EXCEPT ALL SELECT * FROM c_default)) AS missing,
+       (SELECT count(*) FROM c_default) AS n;
+----
+missing	n
+0	2709
+
+
+statement ok
+SET default_tablespace = 'ctas_share_${__DATABASE__}';
+
+
+# Dropping the source leaves the copies whole, the columns it updated included.
+statement ok
+CREATE VIEW copy_digests AS
+SELECT 'copy1' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies, sum(score) AS scores FROM copy1
+UNION ALL SELECT 'copy2', count(*), sum(id), sum(length(body)), sum(s) FROM copy2
+UNION ALL SELECT 'from_src', count(*), sum(id), sum(length(body)), sum(score) FROM from_src
+UNION ALL SELECT 'copy_rr', count(*), sum(id), sum(length(body)), sum(score) FROM copy_rr;
+
+
+statement ok
+CREATE TABLE digests_before AS SELECT * FROM copy_digests;
+
+
+statement ok
+DROP TABLE src;
+
+
+query
+SELECT (SELECT count(*) FROM copy1) AS copy1, (SELECT count(*) FROM copy2) AS copy2,
+       (SELECT count(*) FROM from_src) AS from_src, (SELECT count(*) FROM copy_rr) AS copy_rr;
+----
+copy1	copy2	from_src	copy_rr
+2611	2611	2798	2798
+
+
+query
+SELECT count(*) AS changed FROM (SELECT * FROM copy_digests EXCEPT SELECT * FROM digests_before);
+----
+changed
+0
+
+
+statement ok
+RESET default_tablespace;

@@ -76,6 +76,7 @@
 #include "connector/duckdb_physical_search_insert.h"
 #include "connector/duckdb_physical_search_truncate.h"
 #include "connector/duckdb_physical_search_update.h"
+#include "connector/duckdb_physical_shared_copy.h"
 #include "connector/duckdb_reindex_function.h"
 #include "connector/duckdb_vacuum_function.h"
 #include "connector/inverted_index_bind.h"
@@ -337,6 +338,20 @@ duckdb::optional_ptr<duckdb::CatalogEntry> SereneDBCatalog::PlacementTablespace(
     return nullptr;
   }
   return tablespace;
+}
+
+std::string SereneDBCatalog::CreatedStoragePath(
+  duckdb::ClientContext& context, const duckdb::CreateInfo& info) {
+  if (InMemory() || _foreign) {
+    return {};
+  }
+  const auto tablespace = PlacementTablespace(context, info, nullptr);
+  if (!tablespace) {
+    return _directory->Path();
+  }
+  auto& cluster = ClusterOf(context);
+  return StoreDirOf(cluster.TablespaceDirectoryOf(
+    cluster.GetCatalogTransaction(context), tablespace->oid));
 }
 
 void SereneDBCatalog::LogSequenceValue(const duckdb::SequenceValue& value) {
@@ -875,8 +890,12 @@ duckdb::PhysicalOperator& SereneDBCatalog::PlanDelete(
 }
 
 duckdb::PhysicalOperator& SereneDBCatalog::PlanCreateTableAs(
-  duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner,
+  duckdb::ClientContext& context, duckdb::PhysicalPlanGenerator& planner,
   duckdb::LogicalCreateTable& op, duckdb::PhysicalOperator& plan) {
+  if (auto copy =
+        connector::PlanSharedCopy(context, planner, *this, op, plan)) {
+    return *copy;
+  }
   auto& insert = planner.Make<connector::SereneDBSearchInsert>(
     std::move(op.info), op.estimated_cardinality);
   insert.children.emplace_back(plan);

@@ -69,6 +69,7 @@ struct StoreEntry {
   uint64_t first = 0;
   uint64_t deleted_bytes = 0;
   bool piece = false;
+  bool inherited = false;
   irs::SortFootprint sort_footprint;
 };
 

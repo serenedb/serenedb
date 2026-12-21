@@ -89,7 +89,11 @@ void CompactFiles(duckdb::FileSystem& fs, std::string_view root,
   }
 }
 
-Segment::Parts MakeParts(const SegmentDirectory& directory, uint8_t kinds) {
+constexpr size_t kColumnsPart = 1;
+static_assert(kFileParts[kColumnsPart] == kColumnFiles);
+
+Segment::Parts MakeParts(const SegmentDirectory& directory,
+                         const SegmentFiles& files, uint8_t kinds) {
   uint8_t held = 0;
   for (size_t part = 0; part != kFileParts.size(); ++part) {
     if ((kinds & kFileParts[part]) != 0) {
@@ -102,18 +106,30 @@ Segment::Parts MakeParts(const SegmentDirectory& directory, uint8_t kinds) {
   }
   auto* refs = new SegmentPartRefs{held};
   ForEachSetBit(held, [&](uint32_t part) { parts[part] = refs; });
+  if (const auto& registry = directory.Registry()) {
+    ForEachSetBit(held, [&](uint32_t part) {
+      const auto part_kinds = static_cast<uint8_t>(kinds & kFileParts[part]);
+      refs->Share(
+        part, registry->Acquire(files.Id(LowestKind(part_kinds)), part_kinds));
+    });
+  }
   if (const auto& released = directory.Released()) {
     ForEachSetBit(held, [&](uint32_t) { released->Acquire(); });
   }
   return parts;
 }
 
+uint64_t ColumnsCacheId(const Segment::Parts& parts) {
+  const auto* refs = parts[kColumnsPart];
+  return refs ? refs->CacheId(kColumnsPart, NewCacheId()) : NewCacheId();
+}
+
 std::shared_ptr<const SegmentReader> OpenReader(
   const SegmentDirectory& directory, const SegmentFiles& files,
-  SegmentMeta&& meta) {
+  SegmentMeta&& meta, uint64_t cache_id) {
   return std::make_shared<const SegmentReader>(
     directory.Db(), directory.Fs(), directory.Root(), files, std::move(meta),
-    directory.Hnsw());
+    directory.Hnsw(), cache_id);
 }
 
 }  // namespace
@@ -149,6 +165,8 @@ std::shared_ptr<const Segment> OpenWritten(
       files.Add(kind, base.Id(kind), base.Size(kind), base.Tag(kind));
     });
   }
+  const auto cache_id =
+    keep_columns ? ColumnsCacheId(kept.from->_parts) : NewCacheId();
   std::shared_ptr<const SegmentReader> reader;
   if (directory->Pack() || kept.from) {
     columns.reset();
@@ -158,7 +176,8 @@ std::shared_ptr<const Segment> OpenWritten(
     }
     reader = OpenReader(
       *directory, files,
-      ParseSegmentBody(directory->Db(), files, format_utils::View(bytes)));
+      ParseSegmentBody(directory->Db(), files, format_utils::View(bytes)),
+      cache_id);
   } else {
     columns->OpenIndex(std::move(index), directory->Hnsw());
     reader = std::move(columns);
@@ -171,7 +190,7 @@ std::shared_ptr<const Segment> OpenWritten(
                                 .version = BuildVersions().written,
                               },
                               SegmentBytes(files.sizes));
-  segment->_parts = MakeParts(*directory, written);
+  segment->_parts = MakeParts(*directory, files, written);
   if (kept.from) {
     SDB_ASSERT(kept.from->Directory().Released() == directory->Released());
     const auto part = static_cast<size_t>(absl::c_find(kFileParts, kept_kinds) -
@@ -179,6 +198,10 @@ std::shared_ptr<const Segment> OpenWritten(
     auto* refs = kept.from->_parts[part];
     refs->Hold(part);
     segment->_parts[part] = refs;
+  }
+  if (const auto* refs = segment->_parts[kColumnsPart]; refs && !keep_columns) {
+    [[maybe_unused]] const auto adopted = refs->CacheId(kColumnsPart, cache_id);
+    SDB_ASSERT(adopted == cache_id);
   }
   segment->_reader.Get([&] { return std::move(reader); });
   tracker.Disown();
@@ -204,8 +227,9 @@ void SyncSegments(std::span<const WrittenSegment> segments) {
 
 Segment::Segment(const std::shared_ptr<const SegmentDirectory>& directory,
                  const SegmentEntry& entry)
-  : Segment{Private{}, directory, MakeParts(*directory, entry.files.kinds),
-            entry, SegmentBytes(entry.files.sizes)} {}
+  : Segment{Private{}, directory,
+            MakeParts(*directory, entry.files, entry.files.kinds), entry,
+            SegmentBytes(entry.files.sizes)} {}
 
 Segment::~Segment() {
   if (!_directory) {
@@ -214,11 +238,24 @@ Segment::~Segment() {
   _reader.Reset();
   const auto& released = _directory->Released();
   for (size_t part = 0; part != _parts.size(); ++part) {
-    if (_parts[part] && _parts[part]->Release(part) && released) {
-      const auto kinds =
-        static_cast<uint8_t>(_entry.files.kinds & kFileParts[part]);
-      released->Release(FileName(_entry.files.Id(LowestKind(kinds))), kinds);
+    if (!_parts[part]) {
+      continue;
     }
+    auto [last, shared] = _parts[part]->Release(part);
+    if (!last || !released) {
+      continue;
+    }
+    if (shared) {
+      if (released->Closed()) {
+        shared->Keep();
+      }
+      shared.reset();
+      released->Release({}, 0);
+      continue;
+    }
+    const auto kinds =
+      static_cast<uint8_t>(_entry.files.kinds & kFileParts[part]);
+    released->Release(FileName(_entry.files.Id(LowestKind(kinds))), kinds);
   }
 }
 
@@ -253,7 +290,8 @@ const SegmentReader& Segment::Reader() const {
     const auto& directory = Directory();
     return OpenReader(directory, _entry.files,
                       ReadSegment(directory.Db(), directory.Fs(),
-                                  directory.Root(), _entry.files));
+                                  directory.Root(), _entry.files),
+                      ColumnsCacheId(_parts));
   });
 }
 

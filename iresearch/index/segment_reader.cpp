@@ -44,10 +44,14 @@ constinit std::atomic<uint64_t> gNextCacheId{1};
 
 }  // namespace
 
+uint64_t NewCacheId() noexcept {
+  return gNextCacheId.fetch_add(1, std::memory_order_relaxed);
+}
+
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              duckdb::FileSystem& fs, std::string_view root,
                              const SegmentFiles& files, SegmentMeta&& meta,
-                             HnswBases& hnsw)
+                             HnswBases& hnsw, uint64_t cache_id)
   : SegmentReader{db,
                   format_utils::OpenInput(
                     fs, root, FileName(FileName(files.Id(kColFile)), kColFile),
@@ -56,7 +60,8 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                   SegmentMeta{
                     .columns = std::move(meta.columns),
                     .row_group_starts = std::move(meta.row_group_starts),
-                  }} {
+                  },
+                  cache_id} {
   const auto open = [&](uint8_t kind) {
     return format_utils::OpenInput(
       fs, root, FileName(FileName(files.Id(kind)), kind), files.Size(kind),
@@ -84,13 +89,13 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
                              std::shared_ptr<duckdb::InputFile>&& file,
-                             SegmentMeta&& meta)
+                             SegmentMeta&& meta, uint64_t cache_id)
   : _db{&db},
     _file{std::move(file)},
     _ctx{db, _file.get()},
     _row_group_starts{std::move(meta.row_group_starts)},
     _column_metas{std::move(meta.columns)} {
-  MakeReaders();
+  MakeReaders(cache_id);
 }
 
 SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
@@ -104,8 +109,7 @@ SegmentReader::SegmentReader(duckdb::DatabaseInstance& db,
 
 SegmentReader::~SegmentReader() = default;
 
-void SegmentReader::MakeReaders() {
-  const auto cache_id = gNextCacheId.fetch_add(1, std::memory_order_relaxed);
+void SegmentReader::MakeReaders(uint64_t cache_id) {
   _columns.reserve(_column_metas.size());
   for (const auto& column : _column_metas) {
     AddColumn(ColumnReader::Make(column, cache_id));

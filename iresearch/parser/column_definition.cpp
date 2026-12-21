@@ -22,6 +22,7 @@ ColumnDefinition ColumnDefinition::Copy() const {
 	copy.oid = oid;
 	copy.storage_oid = storage_oid;
 	copy.catalog_oid = catalog_oid;
+	copy.storage_field_id = storage_field_id;
 	copy.expression = expression ? expression->Copy() : nullptr;
 	copy.compression_type = compression_type;
 	copy.compression_level = compression_level;

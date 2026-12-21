@@ -1,0 +1,198 @@
+control substitution on
+
+# A crash while copies still share their source's in-memory rows and changed
+# segments: replay keeps those rows shared, and the rewrite after the restart
+# serves the source and every copy of that state. Forks defer their rewrite
+# here, so it is still pending at the crash.
+
+statement ok
+SET sdb_faults = 'search_materialize_deferred';
+
+
+statement ok
+CREATE MACRO segment_files() AS (SELECT count(*) FROM glob('${SDB_DATADIR}/segments/*'));
+
+
+statement ok
+CREATE VIEW table_metrics AS
+SELECT c.relname AS t, m.metric, m.value
+FROM sdb_metrics m JOIN pg_class c ON c.oid = m.relation_id;
+
+
+statement ok
+CREATE TABLE src (id INT, body TEXT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO src SELECT i, 'row ' || i FROM range(0, 1000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) src;
+
+
+statement ok
+DELETE FROM src WHERE id % 10 = 0;
+
+
+statement ok
+UPDATE src SET body = 'patched ' || id WHERE id % 7 = 0;
+
+
+statement ok
+INSERT INTO src SELECT i, 'late ' || i FROM range(1000, 1100) t(i);
+
+
+statement ok
+CREATE TABLE c1 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c2 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+CREATE TABLE c3 WITH (compaction_interval = 0) AS FROM src;
+
+
+statement ok
+DELETE FROM c1 WHERE id = 1 OR id = 1001;
+
+
+statement ok
+UPDATE c1 SET body = 'c1' WHERE id = 1002;
+
+
+statement ok
+INSERT INTO c2 SELECT i, 'own ' || i FROM range(2000, 2010) t(i);
+
+
+statement ok
+CREATE TABLE c4 WITH (compaction_interval = 0) AS FROM c1;
+
+
+statement ok
+CREATE VIEW digests AS
+SELECT 'src' AS t, count(*) AS n, sum(id) AS ids, sum(length(body)) AS bodies FROM src
+UNION ALL SELECT 'c1', count(*), sum(id), sum(length(body)) FROM c1
+UNION ALL SELECT 'c2', count(*), sum(id), sum(length(body)) FROM c2
+UNION ALL SELECT 'c3', count(*), sum(id), sum(length(body)) FROM c3
+UNION ALL SELECT 'c4', count(*), sum(id), sum(length(body)) FROM c4;
+
+
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	998	553948	7592
+c2	1010	574995	7693
+c3	1000	554950	7613
+c4	998	553948	7592
+src	1000	554950	7613
+
+
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+statement error connection closed
+SELECT 1;
+
+
+connection after_crash
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_crash
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	998	553948	7592
+c2	1010	574995	7693
+c3	1000	554950	7613
+c4	998	553948	7592
+src	1000	554950	7613
+
+
+# The restart rewrites each copied state once: the source and its copies adopt
+# one rewritten segment and one segment of the rows that were in memory, the
+# copy of a copy adopts the rewrite of its own copied state, and the segment
+# they all shared goes.
+connection after_crash
+query retry 40 backoff 250ms
+SELECT t, max(value) FILTER (WHERE metric = 'num_buffered_docs') AS buffered,
+       max(value) FILTER (WHERE metric = 'num_segments') AS segments
+FROM table_metrics WHERE t IN ('src', 'c1', 'c2', 'c3', 'c4') GROUP BY t ORDER BY t;
+----
+t	buffered	segments
+c1	0	2
+c2	10	2
+c3	0	2
+c4	0	2
+src	0	2
+
+
+connection after_crash
+query retry 40 backoff 250ms
+SELECT segment_files() = (SELECT value FROM table_metrics WHERE t = 'src' AND metric = 'num_files')
+                         + (SELECT value FROM table_metrics WHERE t = 'c4' AND metric = 'num_files') AS shared;
+----
+shared
+t
+
+
+connection after_crash
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	998	553948	7592
+c2	1010	574995	7693
+c3	1000	554950	7613
+c4	998	553948	7592
+src	1000	554950	7613
+
+
+connection after_crash
+query
+SELECT id, body FROM c1 WHERE id BETWEEN 0 AND 7 OR id BETWEEN 1000 AND 1003 ORDER BY id;
+----
+id	body
+2	row 2
+3	row 3
+4	row 4
+5	row 5
+6	row 6
+7	patched 7
+1000	late 1000
+1002	c1
+1003	late 1003
+
+
+connection after_crash
+statement ok
+SET sdb_faults = 'crash_on_packet';
+
+
+connection after_crash
+statement error connection closed
+SELECT 1;
+
+
+connection after_rewrite
+statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
+SELECT 1;
+
+
+connection after_rewrite
+query
+SELECT * FROM digests ORDER BY t;
+----
+t	n	ids	bodies
+c1	998	553948	7592
+c2	1010	574995	7693
+c3	1000	554950	7613
+c4	998	553948	7592
+src	1000	554950	7613

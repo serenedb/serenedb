@@ -80,6 +80,12 @@ public:
 	void SetCatalogOid(idx_t catalog_oid_p) {
 		catalog_oid = catalog_oid_p;
 	}
+	idx_t StorageFieldId() const {
+		return storage_field_id;
+	}
+	void SetStorageFieldId(idx_t storage_field_id_p) {
+		storage_field_id = storage_field_id_p;
+	}
 
 	//! category
 	const TableColumnType &Category() const;
@@ -122,6 +128,7 @@ private:
 	idx_t oid = DConstants::INVALID_INDEX;
 	//! The stable column id
 	idx_t catalog_oid = 0;
+	idx_t storage_field_id = 0;
 	//! The default value of the column (for non-generated columns)
 	//! The generated column expression (for generated columns)
 	std::unique_ptr<ParsedExpression> expression;

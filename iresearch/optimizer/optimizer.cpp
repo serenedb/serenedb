@@ -692,6 +692,7 @@ void Optimizer::RunBuiltInOptimizers() {
 	RunOptimizer(OptimizerType::POSTGRES_PUSHDOWN, [&]() { RunPostgresPushdown(input, plan); });
 	RunOptimizer(OptimizerType::SPATIAL_JOIN, [&]() { RunSpatialJoin(input, plan); });
 	RunOptimizer(OptimizerType::CLICKHOUSE_PUSHDOWN, [&]() { RunClickHousePushdown(input, plan); });
+	RunOptimizer(OptimizerType::SEARCH_SHARED_COPY, [&]() { RunSearchSharedCopy(input, plan); });
 }
 
 std::unique_ptr<LogicalOperator> Optimizer::LowerMandatoryAggregateRewrites(std::unique_ptr<LogicalOperator> plan_p) {

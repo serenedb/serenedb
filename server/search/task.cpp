@@ -271,9 +271,20 @@ void ClaimMerge(const std::shared_ptr<Target>& target,
   }
   auto& engine = GetSearchEngine();
   const auto workers = engine.BackgroundMerges();
+  auto policy = MakeTierPolicy(settings, quiet_claims);
+  if (auto inherited = store->InheritedSegments(); !inherited.empty()) {
+    policy = [tier = std::move(policy), inherited = std::move(inherited)](
+               irs::Compaction& candidates,
+               std::span<const irs::SegmentView> segments,
+               const irs::CompactingSegments& busy) {
+      auto unavailable = inherited;
+      unavailable.insert(busy.begin(), busy.end());
+      tier(candidates, segments, unavailable);
+    };
+  }
   auto merge = store->Claim(
-    MakeTierPolicy(settings, quiet_claims), [] { return true; },
-    std::move(options), engine.BackgroundWorkers(workers.threads));
+    std::move(policy), [] { return true; }, std::move(options),
+    engine.BackgroundWorkers(workers.threads));
   {
     absl::MutexLock lock{&GetTargets().mutex};
     if (merge->Empty()) {
@@ -297,6 +308,7 @@ struct ReleasedQueue {
   absl::Mutex mutex;
   std::deque<Released> pending ABSL_GUARDED_BY(mutex);
   std::atomic<Tick> next{kAllApplied};
+  std::atomic<Tick> last{0};
 };
 
 ReleasedQueue& GetReleased() {
@@ -465,11 +477,17 @@ void QueueReleaseCleanup(const std::shared_ptr<Store>& store, Tick released) {
     [](Tick tick, const Released& pending) { return tick < pending.tick; });
   queue.pending.insert(at, {.tick = released, .store = store});
   queue.next.store(queue.pending.front().tick, std::memory_order_release);
-  catalog::Transactions::Get().GarbageQueued();
+  if (released > queue.last.load(std::memory_order_relaxed)) {
+    queue.last.store(released, std::memory_order_release);
+  }
 }
 
 bool ReleasedPending() noexcept {
   return GetReleased().next.load(std::memory_order_acquire) != kAllApplied;
+}
+
+bool ReleasedSince(Tick commit) noexcept {
+  return GetReleased().last.load(std::memory_order_acquire) >= commit;
 }
 
 std::vector<std::shared_ptr<Store>> LiveStores() {

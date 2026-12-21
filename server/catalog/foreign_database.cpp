@@ -153,7 +153,9 @@ void ReplayForeignDatabase(duckdb::ClientContext& context,
                            const duckdb::CatalogEntry& entry) {
     OpenForeignStore(store, entry);
     duckdb::TaskExecutor executor{duckdb::TaskScheduler::GetScheduler(context)};
-    store.ScheduleRecovery(context, executor);
+    search::RecoveryShares shares;
+    store.ScheduleRecovery(context, executor, shares);
+    store.ScheduleInherited(context, executor, shares);
     executor.WorkOnTasks();
     store.FinishReplay();
   };

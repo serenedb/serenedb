@@ -1,0 +1,5 @@
+order,build,case,iterations,elapsed_ns,cycles,WriteDocRow_self_pct,WriteBulkPair_self_pct,SetString_self_pct,AddBlobToHeap_self_pct,stage1_self_pct,parse_string_self_pct
+1,worker,BulkSource/spaced/KiB:8192/real_time/threads:8,128,8542274.273,4696014088,12.27,14.9,3.66,17.01,12.8,2.22
+2,cursor,BulkSource/spaced/KiB:8192/real_time/threads:8,128,9460183.359,5293015879,14.63,16.4,4.51,15.95,12.17,3.49
+3,cursor,BulkSource/spaced/KiB:8192/real_time/threads:8,128,9480883.281,5316015948,15.3,16.64,5.19,15.52,12.08,4.27
+4,worker,BulkSource/spaced/KiB:8192/real_time/threads:8,128,8678118.094,4698014094,11.62,14.78,4.32,16.54,11.77,2.2

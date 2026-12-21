@@ -122,15 +122,44 @@ The `reservation` series isolates reply capacity on successful bulk inserts. It 
 
 Removing preallocation gained 3.13% at 96 MiB and 1.56% on spaced input. It cost 1.41% on the explicit feeder with no wins. It lost five of six pairs on each of 2.7 MiB, 8 MiB and mixed IDs. Lean's 64 KiB fixed scans on eight threads took 0.93% more time on explicit IDs and 0.25% more on spaced IDs than worker. The same cases in gallop took 2.05% and 1.00% more time respectively. Across both default-compaction comparisons with worker, gallop lost 2.79% with two wins in 12 pairs at 96 MiB.
 
+### Sorted segment keys
+
+The [next change](https://github.com/serenedb/serenedb/commit/247433661f8350a3fc3d80436c1bf82c01d2044b), `cursor`, addresses repeated checks of the same dictionary gaps when an insert creates segments. The new state is local to one sorted partition. The SQL differential probe against worker again agreed on all 216 cases.
+
+The full comparison with worker had 19 positive medians out of 23. At 96 MiB throughput rose 28.12% with six wins and p99 fell from 1.79 to 1.10 seconds. At 256k explicit IDs throughput rose 32.78% with six wins. The losses were 64-request half replacement (-3.53%), missing deletes (-1.38%) and repeated IDs (-1.27%), plus single writes (-0.28%). All four won two pairs. Each of the four losing replacement runs had 27-44 ms aggregate server scheduler wait versus less than 0.4 ms on worker. Pooled p99 rose from 3.76 to 5.53 ms.
+
+In `cursordirect` against gallop the 8, 19, 32 and 96 MiB medians were +5.36%, +8.82%, +16.30% and +30.87%. All pairs improved at all four sizes. At 96 MiB p99 fell from 1.74 to 1.12 seconds and median instructions per document from 42,093 to 26,815. The 256k explicit workload gained 24.04% and the 500 mixed workload gained 3.90%. Random 500 lost 4.22%, with two wins in six pairs and p99 down from 7.95 to 7.29 ms.
+
+In `cursorgeneratedprofile` against worker the estimated duplicate-check cycles per document fell at all four sizes in both captures. At 96 MiB these counts went from 6,248 and 5,285 to 1,468 and 1,429. At 32 MiB they went from 2,294 and 1,961 to 791 and 830. The ES scan at 96 MiB went from 1,068 and 1,009 to 1,089 and 1,115. Neither version used grouped fallback on these inputs. At 19 MiB the two scan estimates were higher while total cycles per document fell in both captures.
+
+`cursorcontrols`, `cursorgroups`, `cursorrandom`, `cursorvsworker` and `cursorlongprofile` use the original worker build as the baseline. The repeated-ID sequence improved 9.95% with five wins. The losing pair had 133 ms total scheduler wait in cursor compared with 0.52 ms in worker. It is included. A delete plus 499 automatic IDs improved 91.26% with six wins. Mixed IDs improved 40.90% at 500 and 19.02% at 16,000 in the longer runs.
+
+The `cursorrepeat1` and `cursorrepeat2` series include the spaced and random 500 inputs as well as the original three repeats. The four fixed comparisons in `cursor-review.csv` match `gallop-review.csv`. The last comparison with mark, `cursortuned`, uses the long cycle, grouped with generated IDs, explicit feeder, automatic and mixed 500-document workloads, then 16 requests each for 19 MiB, 96 MiB and 256k explicit IDs. Each workload gets six pairs in randomized case order.
+
+The verifier pools 18 pairs per repeated case against worker. Explicit IDs fell 0.56% (eight wins) and pooled p99 rose from 4.724 to 4.823 ms. Spaced explicit IDs gained 0.72% (12 wins), generated IDs gained 3.79% (17 wins), random explicit IDs gained 8.69% (16 wins) and missing deletes gained 0.68% (13 wins).
+
+Against mark in `cursortuned`, all eight medians rose and 43 of 48 pairs improved. At 96 MiB throughput was 8.61 times the original rate and p99 fell from 11.75 to 1.08 seconds. The explicit feeder gained 1.22%, with three wins and 3.27% more cycles per document.
+
+### Isolated scan cost
+
+The fixed 8 MiB spaced scan on eight threads took 12.30% longer with 12.74% more process cycles and 0.42% more instructions. The same test with gallop took 0.05% longer than worker. The storage change between gallop and cursor is outside this benchmark. The four compiled routines checked in both builds (`ParseAction`, `EsBulkExecute`, `WriteDocRow` and `WriteBulkPair`) moved by 512 bytes and had the same instructions after normalizing relocations. These measurements do not establish why elapsed time changed.
+
+The separate `cursor-samples.csv` records four process profiles, with 16 iterations per thread in each. The order was worker, cursor, cursor, worker. The cycle column is the estimated total from `perf report` for the whole process. Self percentages add the main and worker threads for each listed symbol, with a 0.3% display threshold. Of the extra 608 million cycles per process, about 233 million were in `WriteDocRow` and 179 million in `WriteBulkPair`. These estimates include startup and sampling overhead.
+
+`cursorscan` checks the same two fields on HTTP. It sends spaced action lines with CRLF, a keyword title and an integer year. It uses index `bench` and distinct IDs across requests so each run can check the final row count. The 64 KiB case uses 1,024 requests and the 8 MiB case uses 24. The usual spaced feeder uses five fields.
+
+All six pairs improved at both sizes. The 64 KiB median gain was 5.90%, with pooled p99 at 3.34 and 3.35 ms. The 8 MiB gain was 37.58%, with p99 falling from 116.41 to 98.53 ms. The time spent scanning is only one part of the end-to-end result.
+
 The separate SQL differential test checked integer, text and composite keys at nine batch sizes from 2 through 2,049. It compares success, duplicate key error details and row retention after rollback, with deleted keys before and after flushing. All 216 cases agreed. Run it outside any timing window.
 
 ```bash
 PYTHONPATH="$PWD/scripts/perf" ES_LOCAL_BASIC=$(printf 'postgres:' | base64) timeout 42 env/bin/python3 "$extra/check-sorted.py" worker gallop
+PYTHONPATH="$PWD/scripts/perf" ES_LOCAL_BASIC=$(printf 'postgres:' | base64) timeout 42 env/bin/python3 "$extra/check-sorted.py" worker cursor
 ```
 
 ### Repeating the SQL experiments
 
-Use the prepared directory from the previous section. Starting at `fe855fe1`, apply the first four patches in order with `git apply`. Build the server after each step with the worker settings and save it under each name, for example `actions-bin/serened`. The two independent experiments that follow both start from `slots`. Apply `near` followed by `chunk` on one copy and `seek`, `step` and `gallop` on the other. The intermediate builds omit the final tests. The near and seek patches also fix the example marker for embedded docs.
+Use the prepared directory from the previous section. Starting at `fe855fe1`, apply the first four patches in order with `git apply`. Build the server after each step with the worker settings and save it under each name, for example `actions-bin/serened`. The two independent experiments that follow both start from `slots`. Apply `near` followed by `chunk` on one copy and `seek`, `step` and `gallop` on the other. Start lean and cursor from separate copies of gallop. The intermediate builds omit the final tests. The near and seek patches also fix the example marker for embedded docs.
 
 | Build | Increment |
 |---|---|
@@ -144,12 +173,14 @@ Use the prepared directory from the previous section. Starting at `fe855fe1`, ap
 | [step](step.diff) | Check the next input key first |
 | [gallop](gallop.diff) | Narrow forward seeks from the previous dictionary entry |
 | [lean](lean.diff) | Remove reply preallocation from gallop |
+| [cursor](cursor.diff) | Starting from gallop, reuse term positions in sorted segment checks |
 
 The scripts use CPUs 8-15 for the scan benchmarks. Run them on a quiet host with CPUs 8-23 available and at least 24 GiB free in shared memory. The timer checks host load before and after each HTTP run. For our reserved CPU range the check also reads the active cpuset partition. Omitting `ES_PARTITION` uses the full-host check.
 
 ```bash
 cp "$extra"/{compare-actions,control-actions,fixed-actions,check-idle,export.py,results.py,target-groups,long-profile,random-keys,compare-tuned,generated,compare-reserve} .
-cp "$extra"/{actions,control,groupcontrol,target-groups,long-profile,verify-keys,interleaved,tuned,generated,reservation}.py harness/
+cp "$extra"/scan-review .
+cp "$extra"/{actions,control,groupcontrol,target-groups,long-profile,verify-keys,interleaved,tuned,generated,reservation,direct,scan-http}.py harness/
 git apply "$extra/sql-series.diff"
 taskset -c 8-23 bash compare-actions actions
 taskset -c 8-23 bash control-actions actions
@@ -172,7 +203,18 @@ taskset -c 8-23 bash fixed-actions gallop review
 taskset -c 8-23 bash generated gallop 8m 19m 96m
 taskset -c 8-23 bash compare-reserve
 taskset -c 8-23 bash fixed-actions lean review
+taskset -c 8-23 bash compare-reserve cursor
+taskset -c 8-23 bash generated cursor 8m 19m 32m 96m
+taskset -c 8-23 bash control-actions cursor
+taskset -c 8-23 bash long-profile cursor
+taskset -c 8-23 bash compare-actions cursor
+taskset -c 8-23 bash compare-tuned cursor
+taskset -c 8-23 bash compare-reserve scan-http
 env/bin/python3 export.py
 cp "$extra/verify.py" report/
 env/bin/python3 report/verify.py
 ```
+
+### Dictionary callback on newer main
+
+[6e5babea](https://github.com/serenedb/serenedb/commit/6e5babea3d94660bec7842040abd643e0d069c6e) includes a change to the posting record format. Its `LookupBatch` passes a third argument to obtain positions on demand. [piece-main.diff](piece-main.diff) applies the two piece dictionary files' changes to that revision, including the test callback and a check of the returned positions. Apply it to the clean files from that revision. The patch was checked with `git apply`. The builds and timings here use the earlier API on the pinned PR branch.

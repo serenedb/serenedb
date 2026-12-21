@@ -10,7 +10,7 @@ from summarize import bench
 root = Path(__file__).parent
 out = root / 'report'
 out.mkdir(exist_ok=True)
-candidates = ['actions', 'grouped', 'slots', 'near', 'chunk', 'seek', 'step', 'gallop', 'lean']
+candidates = ['actions', 'grouped', 'slots', 'near', 'chunk', 'seek', 'step', 'gallop', 'lean', 'cursor', 'fields']
 
 
 def save(name, rows):
@@ -38,6 +38,14 @@ def export_http():
     captures = [('wideprofile', '0-31'), ('markprofile', '8-23'), ('focus', '8-23')]
     if (root / 'boundsfocus.md').exists():
         series.append(('boundsfocus', ['worker', 'bounds'], ['cycle', 'present', 'missing', 'partial']))
+    if (results.out / 'cursorscan-pairs.csv').exists():
+        series.append(('cursorscan', ['worker', 'cursor'], ['tiny64k', 'tiny8m']))
+    if (results.out / 'fieldsshort-pairs.csv').exists():
+        series.append(('fieldsshort', ['worker','cursor','fields'], ['cycle','replace','missing']))
+    if (results.out / 'fieldshttp-pairs.csv').exists():
+        series.append(('fieldshttp', ['mark','worker','cursor','fields'],
+                       ['cycle', 'groupgen', 'replace', 'mix500', 'feeder', 'spaced', 'g500',
+                        'random500', '2.7m', '19m', '96m', 'e256', 'tiny64k', 'tiny8m', 'rotated']))
     if (results.out / 'reservation-pairs.csv').exists():
         series.append(('reservation', ['worker', 'gallop', 'lean'],
                        ['2.7m','8m','19m','32m','64m','96m','feeder','g500','spaced','mix500']))
@@ -45,7 +53,7 @@ def export_http():
         for suffix, shapes in [
             ('vsworker', results.large + results.small + results.pending +
              ['mix16k', 'groupgen', 'conflict', 'single', 'cycle']),
-            ('controls', ['s19m', 'feeder', 'spaced', 'g500'] + (['mix500'] if tag in ('chunk','seek','step','gallop') else [])),
+            ('controls', ['s19m', 'feeder', 'spaced', 'g500'] + (['mix500'] if tag in ('chunk','seek','step','gallop','cursor') else [])),
             ('interleaved', ['random500','uniform']),
             ('no_compaction', ['8m','19m','96m']),
             ('groups', results.pending + ['groupgen', 'conflict', 'cycle', 'mix16k']),
@@ -53,16 +61,23 @@ def export_http():
             if (root / (tag + suffix + '.md')).exists() or (
                     suffix == 'no_compaction' and (results.out / (tag + suffix + '-pairs.csv')).exists()):
                 series.append((tag + suffix, ['worker', tag], shapes))
+        if (results.out / (tag+'direct-pairs.csv')).exists():
+            series.append((tag+'direct', ['gallop', tag],
+                           ['96m','32m','8m','19m','random500','mix500','e256']))
         if (results.out / (tag+'tuned-pairs.csv')).exists():
-            series.append((tag+'tuned', ['mark', tag], results.pending +
-                           ['groupgen','conflict','cycle','mix16k','feeder','spaced','g500',
-                            'mix500','random500','19m','e256','96m']))
+            shapes = results.pending + ['groupgen','conflict','cycle','mix16k','feeder','spaced',
+                                        'g500','mix500','random500','19m','e256','96m']
+            if tag == 'cursor':
+                shapes = ['cycle','groupgen','feeder','g500','mix500','19m','96m','e256']
+            series.append((tag+'tuned', ['mark', tag], shapes))
         for suffix in ['vsworkerprofile', 'longprofile', 'interleavedprofile', 'generatedprofile']:
             folder = tag + suffix
             if (results.out / (folder + '.csv')).exists():
                 captures.append((folder, '8-23'))
-        for suffix, shapes in [('random', ['random500']), ('repeat1', ['g500','feeder','missing']),
-                               ('repeat2', ['g500','feeder','missing'])]:
+        repeat = ['g500','feeder','missing']
+        if tag == 'cursor':
+            repeat += ['spaced','random500']
+        for suffix, shapes in [('random', ['random500']), ('repeat1', repeat), ('repeat2', repeat)]:
             if (results.out / (tag+suffix+'-pairs.csv')).exists():
                 series.append((tag+suffix, ['worker', tag], shapes))
     for folder, versions, names in series:
@@ -82,7 +97,10 @@ def export_http():
                 idle_before=r['idle1'], idle_after=r['idle2'],
                 cycles=int(r['counters']['cycles:u']), instructions=int(r['counters']['instructions:u']),
                 latency_ns=times))
-        if folder in ('galloptuned', 'reservation'):
+        if folder == 'fieldshttp':
+            for block in range(6):
+                save(f'{folder}-{block}', [r for r in observations if r['block'] == block])
+        elif folder in ('galloptuned', 'reservation'):
             for block in (0, 2, 4):
                 save(f'{folder}-{block}', [r for r in observations if block <= r['block'] < block+2])
         else:
@@ -97,7 +115,7 @@ def export_http():
     save('profiles', profiles)
     symbols = []
     for folder, _ in captures:
-        if not folder.endswith(('longprofile', 'interleavedprofile')):
+        if not folder.endswith(('longprofile', 'interleavedprofile', 'generatedprofile')):
             continue
         for path in sorted((root / 'harness' / folder).glob('*.json')):
             r = json.loads(path.read_text())
@@ -189,7 +207,30 @@ def export_fixed(directory='fixed-stats'):
         save('fixed' if directory == 'fixed-stats' else directory, rows)
 
 
+def export_scan_samples(tag):
+    rows = []
+    for path in sorted((root / 'scan-review-data').glob(tag+'-*.report')):
+        assert path.with_suffix('.ok').stat().st_size
+        _, order, version = path.stem.split('-')
+        r, = json.loads(path.with_suffix('.json').read_text())['benchmarks']
+        assert r['iterations'] == 128 and r['time_unit'] == 'ns'
+        report = path.read_text().splitlines()
+        cycles, = [int(line.split()[-1]) for line in report if line.startswith('# Event count')]
+        samples = dict(order=order, build=version, case=r['name'], iterations=r['iterations'],
+                       elapsed_ns=round(r['real_time'], 3), cycles=cycles)
+        for symbol in ('WriteDocRow', 'WriteBulkPair', 'SetString', 'AddBlobToHeap', 'stage1', 'parse_string'):
+            hits = [line.split()[1] for line in report if '::' + symbol + '(' in line]
+            assert hits
+            samples[symbol + '_self_pct'] = round(sum(float(t.rstrip('%')) for t in hits), 2)
+        rows.append(samples)
+    if rows:
+        assert len(rows) == 4
+        save(tag+'-samples', rows)
+
+
 if __name__ == '__main__':
+    export_scan_samples('cursor')
+    export_scan_samples('fields')
     export_fixed()
     for tag in candidates:
         for suffix in ('-fixed','-review'):

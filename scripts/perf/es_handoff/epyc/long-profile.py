@@ -8,7 +8,7 @@ if tag != 'actions':
     names += ('g500','s19m','missing')
 if tag not in ('actions','grouped','slots'):
     names += ('mix16k',)
-if tag in ('chunk','seek','step','gallop'):
+if tag in ('chunk','seek','step','gallop','cursor'):
     names += ('mix500',)
 cases.compare.sizes.update({'g500':1024, 's19m':16, 'mix500':1024})
 for i in range(2):

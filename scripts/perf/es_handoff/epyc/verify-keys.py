@@ -42,8 +42,11 @@ def compare(tag, suffix, names, seed):
 
 if __name__ == '__main__':
     tag = sys.argv[1]
-    cases.compare.sizes.update({'g500':1024, 'feeder':1024, 'random500':512})
+    cases.compare.sizes.update({'g500':1024, 'feeder':1024, 'spaced':1024, 'random500':512})
     prepare_random()
     compare(tag, 'random', ['random500'], 3951)
-    compare(tag, 'repeat1', ['g500','feeder','missing'], 3952)
-    compare(tag, 'repeat2', ['g500','feeder','missing'], 3953)
+    repeat = ['g500','feeder','missing']
+    if tag == 'cursor':
+        repeat += ['spaced','random500']
+    compare(tag, 'repeat1', repeat, 3952)
+    compare(tag, 'repeat2', repeat, 3953)

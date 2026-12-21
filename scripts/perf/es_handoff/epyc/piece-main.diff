@@ -1,0 +1,132 @@
+diff --git base/iresearch/formats/piece_fields.cpp next/iresearch/formats/piece_fields.cpp
+index d1a8ee6..73736bd 100644
+--- base/iresearch/formats/piece_fields.cpp
++++ next/iresearch/formats/piece_fields.cpp
+@@ -42,6 +42,30 @@ enum class Position : uint8_t {
+   After,
+ };
+
++size_t LowerBoundFrom(const PieceTermReader& field, bytes_view term,
++                      size_t lo) noexcept {
++  size_t hi = field.size();
++  SDB_ASSERT(lo <= hi);
++  if (lo != 0) {
++    for (size_t step = 1; step < hi - lo; step *= 4) {
++      if (field.TermOf(lo + step) >= term) {
++        hi = lo + step;
++        break;
++      }
++      lo += step + 1;
++    }
++  }
++  while (lo < hi) {
++    const auto mid = lo + (hi - lo) / 2;
++    if (field.TermOf(mid) < term) {
++      lo = mid + 1;
++    } else {
++      hi = mid;
++    }
++  }
++  return lo;
++}
++
+ template<bool kHasPayload>
+ class PieceTermIterator : public SeekTermIterator {
+  public:
+@@ -94,7 +118,9 @@ class PieceTermIterator : public SeekTermIterator {
+                             }) -
+         _matches.begin());
+     } else {
+-      _at = _field->LowerBound(target);
++      const auto lo =
++        _position == Position::At && _term.value < target ? _at + 1 : 0;
++      _at = LowerBoundFrom(*_field, target, lo);
+     }
+     if (!Stand()) {
+       return SeekResult::End;
+@@ -186,17 +212,7 @@ void PieceTermReader::Seal(uint64_t docs, uint64_t total_freq) {
+ }
+
+ size_t PieceTermReader::LowerBound(bytes_view term) const noexcept {
+-  size_t lo = 0;
+-  size_t hi = _entries.size();
+-  while (lo < hi) {
+-    const auto mid = lo + (hi - lo) / 2;
+-    if (TermOf(mid) < term) {
+-      lo = mid + 1;
+-    } else {
+-      hi = mid;
+-    }
+-  }
+-  return lo;
++  return LowerBoundFrom(*this, term, 0);
+ }
+
+ size_t PieceTermReader::Find(bytes_view term) const noexcept {
+@@ -239,10 +255,25 @@ PostingMeta PieceTermReader::Lookup(bytes_view term) const {
+
+ void PieceTermReader::LookupBatch(size_t count, TermAt term,
+                                   FoundTerm found) const {
++  if (!count || _entries.empty()) {
++    return;
++  }
++  const auto first = min();
++  const auto last = max();
++  size_t next = 0;
+   for (size_t i = 0; i != count; ++i) {
+-    if (const auto at = Find(term(i)); at != _entries.size()) {
+-      found(i, MetaAt(at), [&] { return PositionsAt(at); });
++    const auto key = term(i);
++    if (key < first || last < key) {
++      continue;
++    }
++    if (next == _entries.size() || TermOf(next) != key) {
++      next = Find(key);
++      if (next == _entries.size()) {
++        continue;
++      }
+     }
++    found(i, MetaAt(next), [&] { return PositionsAt(next); });
++    ++next;
+   }
+ }
+
+diff --git base/tests/iresearch/index/piece_tests.cpp next/tests/iresearch/index/piece_tests.cpp
+index d7b9747..67518f0 100644
+--- base/tests/iresearch/index/piece_tests.cpp
++++ next/tests/iresearch/index/piece_tests.cpp
+@@ -765,6 +765,34 @@ TEST(PieceTest, SeeksAndRangesFollowTheSortedTerms) {
+       found.push_back(i);
+     });
+   EXPECT_EQ((std::vector<size_t>{0, 2}), found);
++
++  const std::vector<std::string> keys{
++    "",           terms.front(), terms.front(), terms[1], terms[2], between,
++    terms.back(), "zzz",         terms[3],      terms[4], terms[1]};
++  const auto key = [&](size_t i) {
++    return ViewCast<byte_type>(std::string_view{keys[i]});
++  };
++  const auto hit = [&](size_t i, const PostingMeta& meta,
++                       TermReader::PositionsOf positions) {
++    EXPECT_EQ(field.Lookup(key(i)), meta);
++    EXPECT_EQ(field.LookupRecord(key(i)).pos, positions());
++    found.push_back(i);
++  };
++  found.clear();
++  field.LookupBatch(0, key, hit);
++  EXPECT_TRUE(found.empty());
++  field.LookupBatch(keys.size(), key, hit);
++  EXPECT_EQ((std::vector<size_t>{1, 2, 3, 4, 6, 8, 9, 10}), found);
++
++  for (std::string_view start : terms) {
++    for (std::string_view end : terms) {
++      ASSERT_TRUE(it->seek(ViewCast<byte_type>(start)));
++      const auto target = ViewCast<byte_type>(end);
++      ASSERT_EQ(SeekResult::Found, it->seek_ge(target));
++      EXPECT_EQ(target, it->value());
++      EXPECT_EQ(field.Lookup(target), it->cookie());
++    }
++  }
+ }
+
+ struct SampledKey {

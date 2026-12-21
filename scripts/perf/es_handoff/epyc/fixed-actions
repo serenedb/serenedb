@@ -3,6 +3,7 @@ set -euo pipefail
 cd "$(dirname "$0")"
 export P="$PWD" PATH="$PWD/perf-tools:$PWD/env/bin:$PATH" LC_ALL=C
 tag=$1
+if [[ $tag == cursor ]]; then set -- "$tag" review; fi
 series="$tag-${2:-fixed}"
 mkdir -p "$series"
 specs=(spaced-19456-8-16 metadata-64-1-6000 metadata-8192-1-50 metadata-19456-1-20)

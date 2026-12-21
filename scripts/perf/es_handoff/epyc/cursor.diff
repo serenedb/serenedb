@@ -1,0 +1,111 @@
+--- a/server/search/table_keys.cpp
++++ b/server/search/table_keys.cpp
+@@ -514,6 +514,51 @@
+   return keys.size();
+ }
+
++KeyProbe::Sorted::Sorted(const KeyProbe& probe) : _probe{probe} {
++  if (!_probe._hots.empty()) {
++    return;
++  }
++  _cursors.reserve(probe._segments.size());
++  for (const auto& source : probe._segments) {
++    if (source.field->size()) {
++      _cursors.push_back({.next = source.field->min(),
++                          .last = source.field->max(),
++                          .source = &source,
++                          .terms = nullptr});
++    }
++  }
++}
++
++bool KeyProbe::Sorted::Exists(std::string_view key) {
++  if (!_probe._hots.empty()) {
++    return _probe.Exists(key);
++  }
++  const auto term = Bytes(key);
++  for (auto& cursor : _cursors) {
++    if (term < cursor.next || cursor.last < term) {
++      continue;
++    }
++    const auto& source = *cursor.source;
++    if (!cursor.terms) {
++      cursor.terms = source.field->iterator();
++    }
++    const auto result = cursor.terms->seek_ge(term);
++    cursor.next = cursor.terms->value();
++    if (result != irs::SeekResult::Found) {
++      continue;
++    }
++    bool found = false;
++    source.field->ReadDocs(cursor.terms->cookie(), [&](irs::doc_id_t doc) {
++      found = !source.masks.Contains(doc);
++      return !found;
++    });
++    if (found) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ bool KeyProbe::Exists(std::string_view key) const {
+   bool found = false;
+   ForEach(key, [&](const KeyHolder&) {
+--- a/server/search/table_keys.h
++++ b/server/search/table_keys.h
+@@ -105,6 +105,8 @@
+
+ class KeyProbe {
+  public:
++  class Sorted;
++
+   struct Segment {
+     uint64_t id = 0;
+     irs::SegmentView sub;
+@@ -150,6 +152,22 @@
+   std::vector<Hot> _hots;
+ };
+
++class KeyProbe::Sorted {
++ public:
++  explicit Sorted(const KeyProbe& probe);
++  bool Exists(std::string_view key);
++
++ private:
++  struct Cursor {
++    irs::bytes_view next;
++    irs::bytes_view last;
++    const Source* source;
++    irs::SeekTermIterator::ptr terms;
++  };
++  const KeyProbe& _probe;
++  std::vector<Cursor> _cursors;
++};
++
+ struct KeyRange {
+   std::string_view from;
+   std::string_view to;
+--- a/server/search/writes.cpp
++++ b/server/search/writes.cpp
+@@ -273,6 +273,8 @@
+ };
+
+ struct ArbitratedProbe {
++  using Sorted = ArbitratedProbe;
++
+   const KeyProbe& existing;
+   const KeyProbe& unseen;
+   const ProposedKeys& proposed;
+@@ -292,9 +294,10 @@
+   std::span<const duckdb::string_t> keys, const Probe& existing,
+   KeyRange range) {
+   std::optional<Duplicate> found;
++  typename Probe::Sorted sorted{existing};
+   size_t next = 0;
+   const auto settle = [&](std::string_view key, size_t rows) {
+-    if (rows > 1 || existing.Exists(key)) {
++    if (rows > 1 || sorted.Exists(key)) {
+       found.emplace(Duplicate{.key = std::string{key}, .repeated = rows > 1});
+       return false;
+     }

@@ -9,6 +9,8 @@ root = Path(__file__).parent
 
 
 def load(name):
+    if name == "fieldshttp":
+        return [r for block in range(6) for r in load(f"{name}-{block}")]
     if name in ("galloptuned", "reservation"):
         return [r for block in (0, 2, 4) for r in load(f"{name}-{block}")]
     with (root / f"{name}.csv").open() as stream:
@@ -62,10 +64,14 @@ def verify(series, comparisons):
 
 
 def repeat_summary(tag):
-    for size, first in (("g500", "controls"), ("feeder", "controls"), ("missing", "groups"),
-                        ("random500", "interleaved")):
+    series_by_case = [("g500", "controls"), ("feeder", "controls"), ("missing", "groups")]
+    if tag == "cursor":
+        series_by_case += [("spaced", "controls"), ("random500", "random")]
+    else:
+        series_by_case.append(("random500", "interleaved"))
+    for size, first in series_by_case:
         pairs = []
-        series = (first, "random") if size == "random500" else (first, "repeat1", "repeat2")
+        series = (first, "random") if first == "interleaved" else (first, "repeat1", "repeat2")
         for suffix in series:
             data = {(int(r["block"]), r["build"]): r for r in load(tag + suffix) if r["size"] == size}
             pairs.extend((data[i, "worker"], data[i, tag]) for i in range(6))
@@ -115,6 +121,19 @@ def verify_scans():
 
 
 def verify_profiles():
+    for tag in ("cursor", "fields"):
+        if not (root / (tag + "-samples.csv")).exists():
+            continue
+        scans = load(tag + "-samples")
+        assert [r["build"] for r in scans] == ["worker", tag, tag, "worker"]
+        assert all(r["case"] == "BulkSource/spaced/KiB:8192/real_time/threads:8" and
+                   int(r["iterations"]) == 128 and int(r["cycles"]) > 0 and
+                   float(r["elapsed_ns"]) > 0 for r in scans)
+        assert all(sum(float(x) for k, x in r.items() if k.endswith("_self_pct")) <= 100 for r in scans)
+        for column in ("WriteDocRow_self_pct", "WriteBulkPair_self_pct"):
+            totals = [int(r["cycles"]) * float(r[column]) / 100 for r in scans]
+            delta = (totals[1] + totals[2] - totals[0] - totals[3]) / 2
+            print(tag, column, round(delta / 1e6, 1), "extra million cycles per scan process")
     keys = set()
     for r in load("profiles"):
         key = (r["series"], r["size"], r["build"], r["block"])
@@ -138,7 +157,7 @@ if __name__ == "__main__":
     assert tables
     total = sum(verify(name, rows) for name, rows in tables.items())
     print(total, "HTTP runs verified")
-    for tag in ("seek", "gallop"):
+    for tag in ("seek", "gallop", "cursor"):
         if tag + "repeat2" in tables:
             repeat_summary(tag)
     verify_scans()

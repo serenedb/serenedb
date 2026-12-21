@@ -8,7 +8,7 @@ names = ['s19m', 'feeder', 'spaced', 'g500']
 
 
 def shapes(tag):
-    return names + (['mix500'] if tag in ('chunk','seek','step','gallop') else [])
+    return names + (['mix500'] if tag in ('chunk','seek','step','gallop','cursor') else [])
 
 
 def prepare_mixed():

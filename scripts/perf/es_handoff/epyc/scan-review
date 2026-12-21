@@ -1,0 +1,23 @@
+#!/bin/bash
+set -euo pipefail
+cd "$P"
+mkdir -p scan-review-data
+filter='BulkSource/spaced/KiB:8192/real_time/threads:8$'
+i=0
+for build in worker "$1" "$1" worker; do
+	i=$((i + 1))
+	p="scan-review-data/$1-$i-$build"
+	if [[ -s "$p.ok" ]]; then continue; fi
+	until bash check-idle "$p.before" && bash idle-server "$p" before; do sleep 5; done
+	timeout 50 perf record --no-buildid -c 1000003 -e cycles:u --call-graph fp -o "$p.data" -- \
+		taskset -c "$ES_CPUS" "$PWD/$build-bin/serenedb" bench-micro es_bulk \
+		--benchmark_filter="$filter" --benchmark_min_time=16x \
+		--benchmark_out="$p.json" --benchmark_out_format=json >"$p.log" 2>&1
+	jq -e '(.benchmarks|length==1) and .benchmarks[0].error_occurred!=true' "$p.json" >"$p.result"
+	bash idle-server "$p" after || exit 75
+	bash check-idle "$p.after" >"$p.tmp" || exit 75
+	mv "$p.tmp" "$p.ok"
+done
+for f in scan-review-data/"$1"-*.data; do
+	timeout 35 perf report --stdio --no-inline --children --call-graph none --sort comm,dso,symbol --percent-limit 0.3 --input "$f" >"${f%.data}.report" 2>>"${f%.data}.log"
+done

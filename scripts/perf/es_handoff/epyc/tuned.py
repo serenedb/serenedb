@@ -10,6 +10,8 @@ cases.compare.sizes.update({'feeder':1024, 'spaced':1024, 'g500':1024, 'mix500':
                             'random500':512, '19m':16, 'e256':16, '96m':16})
 names = groupcontrol.names + ['feeder','spaced','g500','mix500','random500','19m','e256','96m']
 tag = sys.argv[1]
+if tag == 'cursor':
+    names = ['cycle','groupgen','feeder','g500','mix500','19m','96m','e256']
 rng = random.Random(3951)
 for i in range(6):
     order = list(range(len(names)))

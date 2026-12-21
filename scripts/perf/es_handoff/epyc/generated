@@ -14,6 +14,7 @@ date -Is
 tag=$1
 shift
 for phase in profile off; do
+	if [[ $phase == off && $tag == cursor ]]; then break; fi
 	until bash check-idle "$tag-generated.check"; do sleep 5; done
 	while true; do
 		status=0

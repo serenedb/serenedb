@@ -13,7 +13,16 @@ export TMPDIR
 trap 'rmdir "$TMPDIR" || true' EXIT
 name="$1vs$BASE"
 date -Is
-if [[ $BASE == worker && ($1 == seek || $1 == gallop) ]]; then
+if [[ $1 == cursor && $BASE == worker ]]; then
+	while true; do
+		status=0
+		timeout 290 bash scan-review cursor >>quiet-scan-review.log 2>&1 || status=$?
+		if [[ $status == 0 ]]; then break; fi
+		if [[ $status != 75 ]]; then exit "$status"; fi
+		sleep 6
+	done
+fi
+if [[ $BASE == worker && ($1 == seek || $1 == gallop || $1 == cursor) ]]; then
 	until bash check-idle "$1-gap.check"; do sleep 5; done
 	while true; do
 		status=0

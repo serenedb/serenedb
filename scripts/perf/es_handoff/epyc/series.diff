@@ -1,0 +1,145 @@
+--- a/harness/cases.py
++++ b/harness/cases.py
+@@ -57,7 +57,7 @@
+     return dict(n=n,begin=start,end=stop,transfer_ms=float(total)*1e3,
+                 connect_ms=float(connect)*1e3,first_ms=float(first)*1e3,bytes=int(download))
+
+-def run(folder,build,size,compaction,mode,label,profile=False,extra=None,seed=None):
++def run(folder,build,size,compaction,mode,label,profile=False,extra=None,seed=None,wire='wire',url=None):
+     target=here/folder
+     target.mkdir(exist_ok=True)
+     name=f'{size}-{mode}-{compaction}-{label}-{build}'
+@@ -65,7 +65,7 @@
+     if Path(f'{path}.json').exists():return
+     count,bytecount=map(int,(data/f'{size}.stats').read_text().split())
+     requests=compare.sizes.get(size,64)
+-    route='/bench/_bulk' if size in ('2.7m','8m','19m','32m','64m','96m') else '/_bulk'
++    route=url or ('/bench/_bulk' if size in ('2.7m','8m','19m','32m','64m','96m') else '/_bulk')
+     idle1=check_idle()
+     sp.run(['bash', str(root/'idle-server'), str(path),'before'],check=True)
+     server=bench.Server(str(root / f'{build}-bin' / 'serened'))
+@@ -107,7 +107,10 @@
+                         futures=[pool.submit(curl,n,server.http_port,route,size) for n in range(requests)]
+                         rows=[f.result() for f in futures]
+                 else:
+-                    output=sp.check_output([str(here / 'wire'),str(server.http_port),str(data / size),route,str(requests),'1' if mode=='solo' else '8',str(int(mode!='fresh')),str(int(mode=='waves'))],timeout=48 if size in ('32m','64m','96m') else 10)
++                    limit=48 if size in ('32m','64m','96m') else 10
++                    if folder=='mergebasepairs':
++                        limit*=3
++                    output=sp.check_output([str(here / wire),str(server.http_port),str(data / size),route,str(requests),'1' if mode=='solo' else '8',str(int(mode!='fresh')),str(int(mode=='waves'))],timeout=limit)
+                     rows=[{k:int(v) for k,v in row.items()} for row in csv.DictReader(output.decode().splitlines())]
+                 t1=time.monotonic_ns()
+                 s1=sched(pid)
+--- a/harness/candidate.py
++++ b/harness/candidate.py
+@@ -1,9 +1,10 @@
+ import random
++import os
+ import sys
+ import cases
+
+ tag=sys.argv[1]
+-if tag not in ('worker','request','pending','combined'):
++if tag not in ('worker','request','pending','combined','mergebase'):
+     raise ValueError('unknown build')
+ if not (cases.root/f'{tag}-bin/serened').is_file():
+     raise ValueError('missing candidate server')
+@@ -23,5 +24,11 @@
+             cases.data=cases.here/'inputs'
+         else:
+             cases.data=cases.compare.data
+-        for b in ['mark',tag][::1 if (i+k)%2==0 else -1]:
++        builds=['mark',tag][::1 if (i+k)%2==0 else -1]
++        if tag=='worker':
++            builds.insert(((i+k)//2)%3,'before')
++            builds.insert((1,3,2,1,0,2)[(i+k)%6],'combined')
++        elif tag=='mergebase':
++            builds=['mergebase',os.environ['FINAL_BUILD']][::1 if (i+k)%2==0 else -1]
++        for b in builds:
+             cases.run(f'{tag}pairs',b,name,'default','keep',i)
+--- a/harness/pending.py
++++ b/harness/pending.py
+@@ -50,7 +50,10 @@
+         order=list(range(len(sizes)))
+         rng.shuffle(order)
+         for k in order:
+-            for b in ['mark',tag][::1 if (i+k)%2==0 else -1]:
++            builds=['mark',tag][::1 if (i+k)%2==0 else -1]
++            if tag=='worker':
++                builds.insert(((i+k)//2)%3,'combined')
++            for b in builds:
+                 cases.run(tag+'http',b,sizes[k],'default','keep',i,seed=seed)
+     cases.data=prev
+
+--- a/harness/wire-edge.cpp
++++ b/harness/wire-edge.cpp
+@@ -110,6 +110,8 @@
+   check(argc == 8, "args");
+   const int port = atoi(argv[1]);
+   const std::string source = argv[2], url = argv[3];
++  const bool single = url == "/bench/_doc";
++  const bool conflict = source.ends_with("/conflict");
+   const int count = atoi(argv[4]), clients = atoi(argv[5]);
+   const bool reuse = atoi(argv[6]);
+   const bool sync = atoi(argv[7]);
+@@ -175,8 +177,8 @@
+           if (end == view.npos || received < end + 4 + 48) {
+             continue;
+           }
+-          if (!view.starts_with("HTTP/1.1 200") ||
+-              view.find("\"errors\":false") == view.npos) {
++          if (!view.starts_with(single ? "HTTP/1.1 201" : "HTTP/1.1 200") ||
++              (!single && view.find(conflict ? "\"errors\":true" : "\"errors\":false") == view.npos)) {
+             fprintf(stderr, "unexpected %.350s\n", data.data());
+             std::abort();
+           }
+@@ -185,8 +187,8 @@
+             len = view.find("content-length:");
+           }
+           auto took = view.find("\"took\":");
+-          check(took < received, "missing took");
+-          row.took = atol(data.data() + took + 7);
++          check(single || took < received, "missing took");
++          row.took = single ? 0 : atol(data.data() + took + 7);
+           if (len < end) {
+             expected = end + 4 + atol(data.data() + len + 15);
+           } else {
+--- a/run-idle
++++ b/run-idle
+@@ -35,6 +34,20 @@
+ mode=$1
+ tag=$2
+ case "$mode" in
++  longer)
++    run_quiet longer-$tag timeout 370 python3 "$P/harness/longer.py";;
++  focus)
++    run_quiet focus-$tag timeout 370 python3 "$P/harness/focus.py";;
++  inserts)
++    run_quiet inserts-$tag timeout 460 python3 "$P/harness/inserts.py" "$tag";;
++  edge)
++    run_quiet edge-$tag timeout 560 python3 "$P/harness/edge.py" "$tag";;
++  deletes)
++    run_quiet deletes-$tag timeout 90 python3 "$P/parallel-deletes.py" mark "$tag";;
++  binding|micro)
++    run_quiet "$mode-$tag" timeout 500 bash "$P/scans" "$mode" "$tag";;
++  grouped)
++    run_quiet grouped-$tag timeout 320 python3 "$P/harness/pending.py" "$tag";;
+   cpu)
+     run_quiet cpu-$tag timeout 230 bash "$P/scancpu" "$tag";;
+   candidate)
+--- a/scans
++++ b/scans
+@@ -19,6 +18,13 @@
+   check_load "$p.after" |tee "$p.ok" || { mv "$p.ok" "$p.discard"; exit 75; }
+ }
+ case "$1" in
++  binding)
++    scan "$2" binding 'BulkDelete/.*' 0.4s;;
++  micro)
++    for i in 1 2 3 4; do
++      if (( i % 2 )); then order="mark $2"; else order="$2 mark"; fi
++      for b in $order; do scan "$b" "$2-micro$i" 'BulkSource/.*' 0.27s; done
++    done;;
+   returns)
+     scan returns statuses 'Returned.*' 0.18s;;
+   direct)

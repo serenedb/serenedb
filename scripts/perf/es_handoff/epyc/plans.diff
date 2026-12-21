@@ -1,0 +1,399 @@
+--- a/server/network/http/es/handlers.cpp
++++ b/server/network/http/es/handlers.cpp
+@@ -31,17 +31,6 @@
+ #include <chrono>
+ #include <iresearch/main/connection.hpp>
+ #include <iresearch/main/query_result.hpp>
+-#include <iresearch/parser/expression/columnref_expression.hpp>
+-#include <iresearch/parser/expression/constant_expression.hpp>
+-#include <iresearch/parser/expression/function_expression.hpp>
+-#include <iresearch/parser/expression/operator_expression.hpp>
+-#include <iresearch/parser/expression/parameter_expression.hpp>
+-#include <iresearch/parser/expression/star_expression.hpp>
+-#include <iresearch/parser/query_node/select_node.hpp>
+-#include <iresearch/parser/statement/delete_statement.hpp>
+-#include <iresearch/parser/statement/insert_statement.hpp>
+-#include <iresearch/parser/tableref/basetableref.hpp>
+-#include <iresearch/parser/tableref/table_function_ref.hpp>
+ #include <iresearch/pg/types/float.hpp>
+ #include <iresearch/utils/containers/flat_hash_set.hpp>
+ #include <iresearch/utils/pg/errcodes.hpp>
+@@ -103,71 +92,19 @@
+
+ using connector::EsAction;
+ using connector::EsBulkInput;
++using connector::EsInsertMode;
+ using connector::EsResult;
+ using connector::EsWriteItem;
+ using WriteGroup = std::span<EsWriteItem*>;
+
+-enum class InsertMode : uint8_t {
+-  Insert,
+-  Ignore,
+-  Replace,
+-};
+-
+-std::unique_ptr<duckdb::BaseTableRef> Target(std::string_view index) {
+-  auto table = std::make_unique<duckdb::BaseTableRef>();
+-  table->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
+-                          duckdb::Identifier{index});
+-  return table;
+-}
+-
+-auto IdColumn() {
+-  return std::make_unique<duckdb::ColumnRefExpression>(
+-    duckdb::Identifier{"_id"});
+-}
+-
+-std::unique_ptr<duckdb::InsertStatement> Insert(std::string_view index,
+-                                                InsertMode mode,
+-                                                bool parallel) {
+-  auto node = std::make_unique<duckdb::InsertQueryNode>();
+-  node->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
+-                         duckdb::Identifier{index});
+-  node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
+-  std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
+-  args.emplace_back(duckdb::ConstantExpression::String(std::string{index}));
+-  if (parallel) {
+-    args.emplace_back(duckdb::ConstantExpression::Boolean(true));
+-  }
+-  auto source = std::make_unique<duckdb::TableFunctionRef>();
+-  source->function = std::make_unique<duckdb::FunctionExpression>(
+-    duckdb::Identifier{"es_bulk_source"}, std::move(args));
+-  auto select = std::make_unique<duckdb::SelectNode>();
+-  select->select_list.emplace_back(std::make_unique<duckdb::StarExpression>());
+-  select->from_table = std::move(source);
+-  node->select_statement = std::make_unique<duckdb::SelectStatement>();
+-  node->select_statement->node = std::move(select);
+-  if (mode != InsertMode::Insert) {
+-    node->table_ref = Target(index);
+-    node->on_conflict_info = std::make_unique<duckdb::OnConflictInfo>();
+-    node->on_conflict_info->indexed_columns.emplace_back("_id");
+-    if (mode == InsertMode::Ignore) {
+-      node->on_conflict_info->action_type = duckdb::OnConflictAction::NOTHING;
+-      node->returning_list.emplace_back(IdColumn());
+-    } else {
+-      node->on_conflict_info->action_type = duckdb::OnConflictAction::REPLACE;
+-    }
+-  }
+-  auto stmt = std::make_unique<duckdb::InsertStatement>();
+-  stmt->node = std::move(node);
+-  return stmt;
+-}
+-
+ yaclib::Task<std::unique_ptr<duckdb::QueryResult>> RunInsert(
+   RequestContext& ctx, std::string_view index, const EsBulkInput& input,
+-  InsertMode mode) {
++  EsInsertMode mode) {
+   const bool parallel = connector::EsBulkIsParallel(input.bytes);
+   const auto key = absl::StrCat(std::to_underlying(mode), parallel, ":", index);
+-  auto prepared = PrepareCached(ctx, PreparedSlotId::EsBulk, key,
+-                                [&] { return Insert(index, mode, parallel); });
++  auto prepared = PrepareCached(ctx, PreparedSlotId::EsBulk, key, [&] {
++    return connector::MakeEsInsert(index, mode, parallel);
++  });
+   if (prepared.error) {
+     co_return std::make_unique<duckdb::QueryResult>(std::move(*prepared.error));
+   }
+@@ -192,7 +129,7 @@
+                             const char* limit, size_t bytes) {
+   auto result = co_await RunInsert(
+     ctx, items.front()->index, {.limit = limit, .group = items, .bytes = bytes},
+-    InsertMode::Insert);
++    EsInsertMode::Insert);
+   if (!result->HasError()) {
+     co_return {};
+   }
+@@ -204,7 +141,7 @@
+   if (items.size() > 1) {
+     auto inserted = co_await RunInsert(
+       ctx, items.front()->index,
+-      {.limit = limit, .group = items, .bytes = bytes}, InsertMode::Ignore);
++      {.limit = limit, .group = items, .bytes = bytes}, EsInsertMode::Ignore);
+     if (inserted->HasError()) {
+       FailGroup(items, inserted->GetErrorObject());
+       co_return {};
+@@ -234,7 +171,7 @@
+   }
+   auto replaced = co_await RunInsert(
+     ctx, items.front()->index, {.limit = limit, .group = items, .bytes = bytes},
+-    InsertMode::Replace);
++    EsInsertMode::Replace);
+   if (replaced->HasError()) {
+     FailGroup(items, replaced->GetErrorObject());
+     co_return {};
+@@ -246,41 +183,8 @@
+ }
+
+ yaclib::Task<> ApplyDeletes(RequestContext& ctx, WriteGroup items) {
+-  auto stmt = std::make_unique<duckdb::DeleteStatement>();
+-  auto node = std::make_unique<duckdb::DeleteQueryNode>();
+-  node->table = Target(items.front()->index);
+-  constexpr size_t kMinListSize = 32;
+   RequestContext::StatementArgs values;
+-  if (items.size() < kMinListSize) {
+-    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
+-    args.reserve(items.size() + 1);
+-    args.emplace_back(IdColumn());
+-    for (const auto* item : items) {
+-      args.emplace_back(
+-        duckdb::ConstantExpression::String(std::string{item->id}));
+-    }
+-    node->condition = std::make_unique<duckdb::OperatorExpression>(
+-      duckdb::ExpressionType::COMPARE_IN, std::move(args));
+-  } else {
+-    std::vector<duckdb::Value> keys;
+-    keys.reserve(items.size());
+-    for (const auto* item : items) {
+-      keys.emplace_back(item->id);
+-    }
+-    auto parameter = std::make_unique<duckdb::ParameterExpression>();
+-    const duckdb::Identifier name{"1"};
+-    parameter->IdentifierMutable() = name;
+-    stmt->named_param_map.emplace(name, 1);
+-    values.try_emplace(
+-      name, duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(keys)));
+-    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
+-    args.emplace_back(std::move(parameter));
+-    args.emplace_back(IdColumn());
+-    node->condition = duckdb::FunctionExpression::Builtin(
+-      duckdb::Identifier{"list_contains"}, std::move(args));
+-  }
+-  node->returning_list.emplace_back(IdColumn());
+-  stmt->node = std::move(node);
++  auto stmt = connector::MakeEsDelete(items, values);
+   auto result = co_await ctx.RunStatement(std::move(stmt),
+                                           values.empty() ? nullptr : &values);
+   if (result->HasError()) {
+@@ -438,33 +342,6 @@
+   return status;
+ }
+
+-std::string FirstActionIndex(std::string_view body, size_t capacity) {
+-  const auto line = body.substr(0, body.find('\n'));
+-  try {
+-    utils::JsonParser json;
+-    if (json.Parse(line, capacity) != simdjson::SUCCESS) {
+-      return {};
+-    }
+-    for (auto action : json.Document().get_object()) {
+-      for (auto param : action.value().get_object()) {
+-        std::string_view key;
+-        if (param.unescaped_key().get(key) != simdjson::SUCCESS) {
+-          return {};
+-        }
+-        if (key == "_index") {
+-          std::string_view index;
+-          if (param.value().get_string().get(index) == simdjson::SUCCESS) {
+-            return std::string{index};
+-          }
+-          return {};
+-        }
+-      }
+-    }
+-  } catch (const std::exception&) {
+-  }
+-  return {};
+-}
+-
+ constexpr size_t kBulkResponseFlushBytes = 64 << 10;
+ constexpr size_t kBulkItemReserve = 4 << 10;
+ constexpr std::string_view kBulkItemTail =
+@@ -556,7 +433,7 @@
+                                 padded.size() - simdjson::SIMDJSON_PADDING};
+     std::string index{request.Param("index")};
+     if (index.empty()) {
+-      index = FirstActionIndex(body, padded.size());
++      index = connector::FirstEsActionIndex(body, padded.size());
+     }
+     const auto start = std::chrono::steady_clock::now();
+     std::vector<std::vector<connector::EsBulkItem>> items;
+@@ -571,7 +448,7 @@
+                             .items = &items,
+                             .bytes = body.size(),
+                             .require_index = request.Param("index").empty()};
+-    auto result = co_await RunInsert(ctx, index, input, InsertMode::Insert);
++    auto result = co_await RunInsert(ctx, index, input, EsInsertMode::Insert);
+     if (result->HasError()) {
+       const auto& error = result->GetErrorObject();
+       switch (irs::pg::ToSqlError(error).errcode) {
+--- a/server/connector/functions/es.h
++++ b/server/connector/functions/es.h
+@@ -25,6 +25,8 @@
+ #include <cstdint>
+ #include <iresearch/common/error_data.hpp>
+ #include <iresearch/main/database.hpp>
++#include <iresearch/parser/sql_statement.hpp>
++#include <iresearch/planner/expression/bound_parameter_data.hpp>
+ #include <iresearch/storage/arena_allocator.hpp>
+ #include <memory>
+ #include <optional>
+@@ -111,6 +113,20 @@
+
+ bool EsBulkIsParallel(size_t body_size) noexcept;
+
++enum class EsInsertMode : uint8_t {
++  Insert,
++  Ignore,
++  Replace,
++};
++
++std::string FirstEsActionIndex(std::string_view body, size_t capacity);
++std::unique_ptr<duckdb::SQLStatement> MakeEsInsert(std::string_view index,
++                                                   EsInsertMode mode,
++                                                   bool parallel);
++std::unique_ptr<duckdb::SQLStatement> MakeEsDelete(
++  std::span<EsWriteItem* const> items,
++  duckdb::identifier_map_t<duckdb::BoundParameterData>& values);
++
+ // The inverted index on an ES index's text properties is the relation
+ // "<index>$text" ('$' cannot appear in a validated index name); _search
+ // queries with match clauses run against it.
+--- a/server/connector/functions/es.cpp
++++ b/server/connector/functions/es.cpp
+@@ -50,12 +50,21 @@
+ #include <iresearch/main/database_manager.hpp>
+ #include <iresearch/parser/constraints/unique_constraint.hpp>
+ #include <iresearch/parser/expression/columnref_expression.hpp>
++#include <iresearch/parser/expression/constant_expression.hpp>
++#include <iresearch/parser/expression/function_expression.hpp>
+ #include <iresearch/parser/expression/operator_expression.hpp>
++#include <iresearch/parser/expression/parameter_expression.hpp>
++#include <iresearch/parser/expression/star_expression.hpp>
+ #include <iresearch/parser/parsed_data/create_index_info.hpp>
+ #include <iresearch/parser/parsed_data/create_schema_info.hpp>
+ #include <iresearch/parser/parsed_data/create_table_info.hpp>
+ #include <iresearch/parser/parsed_data/create_tokenizer_info.hpp>
+ #include <iresearch/parser/parsed_data/drop_info.hpp>
++#include <iresearch/parser/query_node/select_node.hpp>
++#include <iresearch/parser/statement/delete_statement.hpp>
++#include <iresearch/parser/statement/insert_statement.hpp>
++#include <iresearch/parser/tableref/basetableref.hpp>
++#include <iresearch/parser/tableref/table_function_ref.hpp>
+ #include <iresearch/planner/binder.hpp>
+ #include <iresearch/planner/expression/bound_columnref_expression.hpp>
+ #include <iresearch/planner/parsed_data/bound_create_table_info.hpp>
+@@ -1682,8 +1691,123 @@
+   return data;
+ }
+
++std::unique_ptr<duckdb::BaseTableRef> Target(std::string_view index) {
++  auto table = std::make_unique<duckdb::BaseTableRef>();
++  table->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
++                          duckdb::Identifier{index});
++  return table;
++}
++
++auto IdColumn() {
++  return std::make_unique<duckdb::ColumnRefExpression>(
++    duckdb::Identifier{"_id"});
++}
++
+ }  // namespace
+
++std::string FirstEsActionIndex(std::string_view body, size_t capacity) {
++  const auto line = body.substr(0, body.find('\n'));
++  try {
++    utils::JsonParser json;
++    if (json.Parse(line, capacity) != simdjson::SUCCESS) {
++      return {};
++    }
++    for (auto action : json.Document().get_object()) {
++      for (auto param : action.value().get_object()) {
++        std::string_view key;
++        if (param.unescaped_key().get(key) != simdjson::SUCCESS) {
++          return {};
++        }
++        if (key == "_index") {
++          std::string_view index;
++          if (param.value().get_string().get(index) == simdjson::SUCCESS) {
++            return std::string{index};
++          }
++          return {};
++        }
++      }
++    }
++  } catch (const std::exception&) {
++  }
++  return {};
++}
++
++std::unique_ptr<duckdb::SQLStatement> MakeEsInsert(std::string_view index,
++                                                   EsInsertMode mode,
++                                                   bool parallel) {
++  auto node = std::make_unique<duckdb::InsertQueryNode>();
++  node->SetQualifiedName(duckdb::Identifier{}, duckdb::Identifier{"es"},
++                         duckdb::Identifier{index});
++  node->column_order = duckdb::InsertColumnOrder::INSERT_BY_POSITION;
++  std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
++  args.emplace_back(duckdb::ConstantExpression::String(std::string{index}));
++  if (parallel) {
++    args.emplace_back(duckdb::ConstantExpression::Boolean(true));
++  }
++  auto source = std::make_unique<duckdb::TableFunctionRef>();
++  source->function = std::make_unique<duckdb::FunctionExpression>(
++    duckdb::Identifier{"es_bulk_source"}, std::move(args));
++  auto select = std::make_unique<duckdb::SelectNode>();
++  select->select_list.emplace_back(std::make_unique<duckdb::StarExpression>());
++  select->from_table = std::move(source);
++  node->select_statement = std::make_unique<duckdb::SelectStatement>();
++  node->select_statement->node = std::move(select);
++  if (mode != EsInsertMode::Insert) {
++    node->table_ref = Target(index);
++    node->on_conflict_info = std::make_unique<duckdb::OnConflictInfo>();
++    node->on_conflict_info->indexed_columns.emplace_back("_id");
++    if (mode == EsInsertMode::Ignore) {
++      node->on_conflict_info->action_type = duckdb::OnConflictAction::NOTHING;
++      node->returning_list.emplace_back(IdColumn());
++    } else {
++      node->on_conflict_info->action_type = duckdb::OnConflictAction::REPLACE;
++    }
++  }
++  auto stmt = std::make_unique<duckdb::InsertStatement>();
++  stmt->node = std::move(node);
++  return stmt;
++}
++
++std::unique_ptr<duckdb::SQLStatement> MakeEsDelete(
++  std::span<EsWriteItem* const> items,
++  duckdb::identifier_map_t<duckdb::BoundParameterData>& values) {
++  auto stmt = std::make_unique<duckdb::DeleteStatement>();
++  auto node = std::make_unique<duckdb::DeleteQueryNode>();
++  node->table = Target(items.front()->index);
++  constexpr size_t kMinListSize = 32;
++  if (items.size() < kMinListSize) {
++    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
++    args.reserve(items.size() + 1);
++    args.emplace_back(IdColumn());
++    for (const auto* item : items) {
++      args.emplace_back(
++        duckdb::ConstantExpression::String(std::string{item->id}));
++    }
++    node->condition = std::make_unique<duckdb::OperatorExpression>(
++      duckdb::ExpressionType::COMPARE_IN, std::move(args));
++  } else {
++    std::vector<duckdb::Value> keys;
++    keys.reserve(items.size());
++    for (const auto* item : items) {
++      keys.emplace_back(item->id);
++    }
++    auto parameter = std::make_unique<duckdb::ParameterExpression>();
++    const duckdb::Identifier name{"1"};
++    parameter->IdentifierMutable() = name;
++    stmt->named_param_map.emplace(name, 1);
++    values.try_emplace(
++      name, duckdb::Value::LIST(duckdb::LogicalType::VARCHAR, std::move(keys)));
++    std::vector<std::unique_ptr<duckdb::ParsedExpression>> args;
++    args.emplace_back(std::move(parameter));
++    args.emplace_back(IdColumn());
++    node->condition = duckdb::FunctionExpression::Builtin(
++      duckdb::Identifier{"list_contains"}, std::move(args));
++  }
++  node->returning_list.emplace_back(IdColumn());
++  stmt->node = std::move(node);
++  return stmt;
++}
++
+ void EsBatch::Parse(duckdb::ClientContext& context, std::string_view index,
+                     std::string_view body, size_t capacity) {
+   if (!body.empty() && body.back() != '\n') {

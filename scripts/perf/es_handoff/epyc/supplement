@@ -1,0 +1,28 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export P="$PWD" R="$PWD" T="$PWD" OLD="$PWD" ES_SCRIPTS="$PWD/scripts/perf"
+export PATH="$P/perf-tools:$P/env/bin:$PATH" PYTHONPATH="$ES_SCRIPTS" LC_ALL=C ES_CPUS=8-15
+export ES_LOCAL_BASIC=$(printf 'postgres:' | base64)
+umask 077
+exec 8>.matrix-lock
+flock -n 8
+export TMPDIR="$PWD/temporary"
+mkdir -p "$TMPDIR" profiles
+if test -w /dev/shm && (($(df -Pk /dev/shm | awk 'END{print $4}') > 24576000)); then
+	TMPDIR=$(mktemp -d /dev/shm/serene-es-XXXXXX)
+	trap 'rmdir "$TMPDIR" || true' EXIT
+fi
+timeout 1900 bash run-idle "$1" "$2" >>"quiet-$1-$2.log" 2>&1
+if [[ $1 == edge ]]; then
+	python3 -c 'import results,sys; tag=sys.argv[1]; results.http(tag+"edge",["mark",tag]+(["combined"] if tag=="worker" else []),["mix16k","groupgen","conflict","single"])' "$2"
+elif [[ $1 == focus ]]; then
+	timeout 480 bash post focus >focus.tsv 2>focus.err
+	python3 -c 'import results; results.profiles("focus")'
+	bash run-idle longer "$2" >>"quiet-longer-$2.log" 2>&1
+	python3 -c 'import results; results.http("longruns",["mark","worker","combined"],["feeder","spaced","g500"])' >longruns.md
+elif [[ $1 == inserts ]]; then
+	python3 -c 'import results,sys; tag=sys.argv[1]; results.http(tag+"inserts",["mark",tag],["feeder","g500","explicit","8m"])' "$2"
+elif [[ $1 == candidate && $2 == mergebase ]]; then
+	python3 -c 'import os,results; results.http("mergebasepairs",["mergebase",os.environ["FINAL_BUILD"]],results.large+results.small)'
+fi

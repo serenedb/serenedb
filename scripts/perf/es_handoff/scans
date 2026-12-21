@@ -5,7 +5,7 @@ function check_load() {
   top -b -n 2 -d 1 -o %CPU > "$1"
   awk '/^%Cpu/{idle=$8; active=0} $1 ~ /^[0-9]+$/ && $9+0>45 {active++} END{print idle; exit !(idle>=97 && !active)}' "$1" || return 1
   if pgrep -x 'clang[+][+]|ninja|cc1plus|clang|ld.lld|ctest|pytest|serenedb|exe' >> "$1"; then return 1; fi
-  ps -C serened -o etimes= |awk '$1 < 60 {exit 1}'
+  ps -e -o comm=,etimes= |awk '$1=="serened" && $2 < 60 {bad=1} END{exit bad}'
 }
 function scan() {
   local build="$1" p="mb-$2-$1" pattern="$3" span="$4"

@@ -81,24 +81,23 @@ def run(folder,build,size,compaction,mode,label,profile=False,extra=None,seed=No
             config=cur.fetchone()
         expected=seed(server,size,count) if seed else count
         prefix=['perf','stat','-x',';','--no-big-num','-e','cycles:u,instructions:u,context-switches,cpu-migrations,task-clock','-o',f'{path}.stat']
-        fds=()
+        readctl,writectl=os.pipe()
+        readack,writeack=os.pipe()
+        fds=(readctl,writeack)
         if profile:
-            readctl,writectl=os.pipe()
-            readack,writeack=os.pipe()
-            fds=(readctl,writeack)
             period='1000003' if profile=='short' else '8000003'
-            prefix=['perf','record','-q','--clockid','mono','--switch-events','--sample-cpu','-c',period,'-e','cycles:u','--call-graph','fp','--no-buildid','-o',f'{path}.data','-D','-1',f'--control=fd:{readctl},{writeack}']
+            prefix=['perf','record','-q','--clockid','mono','--switch-events','--sample-cpu','-c',period,'-e','cycles:u','--call-graph','fp','--no-buildid','-o',f'{path}.data']
+        elif Path(f'{path}.stat').exists():
+            Path(f'{path}.stat').replace(f'{path}.prior')
+        prefix.extend(['-D','-1',f'--control=fd:{readctl},{writeack}'])
         with open(f'{path}.perf.log','w') as err:
             counter=sp.Popen([*prefix,'-p',str(pid)],stderr=err,pass_fds=fds)
             try:
-                if profile:
-                    os.close(readctl)
-                    os.close(writeack)
-                    os.write(writectl,b'enable\n')
-                    assert select.select([readack],[],[],5)[0]
-                    assert b'ack' in os.read(readack,16)
-                else:
-                    time.sleep(.08)
+                os.close(readctl)
+                os.close(writeack)
+                os.write(writectl,b'enable\n')
+                if not select.select([readack],[],[],5)[0] or b'ack' not in os.read(readack,16):
+                    raise RuntimeError(f'counter not ready {path}.perf.log')
                 if counter.poll() is not None: raise RuntimeError(f'counter failed {path}.perf.log')
                 overlap.extend(compare.busy(pid))
                 s0=sched(pid)
@@ -116,9 +115,8 @@ def run(folder,build,size,compaction,mode,label,profile=False,extra=None,seed=No
             finally:
                 counter.send_signal(signal.SIGINT)
                 counter.wait(timeout=10)
-                if profile:
-                    os.close(writectl)
-                    os.close(readack)
+                os.close(writectl)
+                os.close(readack)
             if counter.returncode not in (0,-signal.SIGINT,130): raise RuntimeError(f'counter failed {counter.returncode} {path}.perf.log')
             if profile and Path(f'{path}.data').stat().st_size<16384: raise RuntimeError('missing profile')
         assert len(rows)==requests
@@ -135,10 +133,12 @@ def run(folder,build,size,compaction,mode,label,profile=False,extra=None,seed=No
         if observed!=expected: raise RuntimeError(f'row count {observed}!={expected}')
         counters={}
         if not profile:
+            assert Path(f'{path}.stat').stat().st_mtime_ns >= Path(f'{path}.before.ticks').stat().st_mtime_ns
             for line in Path(f'{path}.stat').read_text().splitlines():
                 parts=line.split(';')
                 if len(parts)>2:
                     counters[parts[2]]=float(parts[0])
+            assert counters['instructions:u']>0 and counters['cycles:u']>0
         deltas=[(v[0],*[x-y for x,y in zip(v[1:],s0.get(k,('',0,0,0))[1:])]) for k,v in s1.items()]
         cpu=sum(v[1] for v in deltas)/1e6
         queued=sum(v[2] for v in deltas)/1e6

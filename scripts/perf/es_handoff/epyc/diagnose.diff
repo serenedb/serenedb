@@ -1,0 +1,74 @@
+diff --git a/server/search/table_keys.h b/server/search/table_keys.h
+--- a/server/search/table_keys.h
++++ b/server/search/table_keys.h
+@@ -138,2 +138,3 @@
+   bool Exists(std::string_view key) const;
++  void CountRanges(std::string_view key, size_t& sources, size_t& outside) const;
+   size_t FirstMatchSorted(std::span<const duckdb::string_t> keys) const;
+diff --git a/server/search/table_keys.cpp b/server/search/table_keys.cpp
+--- a/server/search/table_keys.cpp
++++ b/server/search/table_keys.cpp
+@@ -492,2 +492,10 @@
++void KeyProbe::CountRanges(std::string_view key, size_t& sources, size_t& outside) const {
++  const auto term = Bytes(key);
++  for (const auto& source : _segments) {
++    ++sources;
++    outside += term < source.field->min() || source.field->max() < term;
++  }
++}
++
+ bool KeyProbe::Exists(std::string_view key) const {
+   bool found = false;
+diff --git a/server/search/writes.cpp b/server/search/writes.cpp
+--- a/server/search/writes.cpp
++++ b/server/search/writes.cpp
+@@ -25,2 +25,3 @@
+ #include <absl/hash/hash.h>
++#include <absl/strings/str_format.h>
+
+@@ -295,3 +296,8 @@
+   size_t next = 0;
++  size_t probes = 0, sources = 0, outside = 0;
+   const auto settle = [&](std::string_view key, size_t rows) {
++    if constexpr (std::is_same_v<Probe, KeyProbe>) {
++      ++probes;
++      existing.CountRanges(key, sources, outside);
++    }
+     if (rows > 1 || existing.Exists(key)) {
+@@ -333,3 +339,6 @@
++  if (probes) {
++    absl::FPrintF(stderr, "SDB_PROBES %zu %zu %zu\n", probes, sources, outside);
++  }
+   return found;
+ }
+
+diff --git a/server/network/http/es/handlers.cpp b/server/network/http/es/handlers.cpp
+--- a/server/network/http/es/handlers.cpp
++++ b/server/network/http/es/handlers.cpp
+@@ -26,2 +26,4 @@
+ #include <absl/strings/str_cat.h>
++#include <absl/strings/str_format.h>
++#include <numeric>
+ #include <simdjson.h>
+@@ -319,2 +320,5 @@
+   yaclib::Task<> Flush(RequestContext& ctx, const char* limit) {
++    absl::FPrintF(stderr, "SDB_GROUP %zu %zu %zu %zu %zu %zu %zu %zu\n",
++      inserts.items.size(), inserts.items.capacity(), creates.items.size(), creates.items.capacity(),
++      deletes.size(), deletes.capacity(), ids.size(), ids.capacity());
+     for (auto* group : {&inserts, &creates}) {
+@@ -507,2 +511,3 @@
++  absl::FPrintF(stderr, "SDB_BATCH %zu %zu %zu\n", batch.items.size(), batch.items.capacity(), sizeof(EsWriteItem));
+   co_await ApplyBatch(ctx, batch.items, body.data() + capacity);
+   const bool errors = absl::c_any_of(
+@@ -585,2 +590,4 @@
+         case ERRCODE_INSUFFICIENT_PRIVILEGE:
++          absl::FPrintF(stderr, "SDB_RETRY %zu %zu\n", items.size(),
++            std::accumulate(items.begin(), items.end(), size_t{0}, [](size_t n, const auto& c) { return n + c.capacity() * sizeof(connector::EsBulkItem); }));
+           co_await ApplyGroupedBulk(ctx, writer, request.Param("index"), body,
+@@ -603,2 +610,6 @@
++    size_t slots = 0;
++    for (const auto& chunk : items) slots += chunk.capacity();
++    absl::FPrintF(stderr, "SDB_REPLY %zu %zu %zu %zu\n",
++                  items.size(), count, slots, sizeof(connector::EsBulkItem));
+     length += count == 0 ? 0 : count - 1;
+     writer.WriteHead(HttpStatus::Ok, kJsonContentType, length, kProductHeader);

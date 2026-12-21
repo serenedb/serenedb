@@ -6,5 +6,5 @@ for pid in $(pgrep -x serened); do
   awk '{print $1,$14+$15}' "/proc/$pid/stat" || exit 75
 done > "$name.$phase.ticks"
 if [[ "$phase" == after ]]; then
-  awk 'NR==FNR{start[$1]=$2;next} !($1 in start)||$2-start[$1]>20{exit 1}' "$name.before.ticks" "$name.after.ticks" || exit 75
+  awk 'FILENAME==ARGV[1]{start[$1]=$2;next} !($1 in start)||$2-start[$1]>20{exit 1}' "$name.before.ticks" "$name.after.ticks" || exit 75
 fi

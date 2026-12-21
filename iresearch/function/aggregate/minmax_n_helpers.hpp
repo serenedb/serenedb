@@ -213,8 +213,7 @@ private:
 	}
 
 	void Grow(ArenaAllocator &allocator) {
-		static constexpr uint32_t FIRST_SIZE = 16;
-		const auto grown = MinValue(capacity, MaxValue(2 * allocated, FIRST_SIZE));
+		const auto grown = HAS_VALUES ? MinValue(capacity, MaxValue(2 * allocated, uint32_t {1})) : capacity;
 		if (!IsFlat()) {
 			GrowArray(allocator, nodes, grown);
 		} else if constexpr (!OWNS_KEYS) {

@@ -19,7 +19,7 @@ SELECT count(*), count(*) FILTER (WHERE s < before), count(*) FILTER (WHERE s IS
 	sum(hash(s, i)) = (SELECT sum(hash(s, i)) FROM joined)
 FROM (SELECT s, i, lag(s) OVER () AS before, row_number() OVER () AS place FROM (SELECT s, i FROM joined ORDER BY s)) q;
 ----
-3000000	0	0	true
+3000000	0	0	t
 
 
 query
@@ -33,7 +33,7 @@ query
 SELECT count(*), count(*) FILTER (WHERE blocks != place - 1), sum(hash(s, blocks)) = (SELECT sum(hash(s, blocks)) FROM joined)
 FROM (SELECT blocks, s, row_number() OVER () AS place FROM (SELECT blocks, s FROM joined ORDER BY blocks)) q;
 ----
-3000000	0	true
+3000000	0	t
 
 
 statement ok

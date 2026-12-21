@@ -330,13 +330,14 @@ PEGTransformerFactory::FinalizeSimpleSelectTrampoline(PEGTransformer &transforme
 }
 
 FunctionArgument PEGTransformerFactory::TransformNamedFunctionArgument(PEGTransformer &transformer,
-                                                                       MacroParameter named_parameter) {
-	named_parameter.expression->SetAlias(named_parameter.name);
+                                                                       const Identifier &named_parameter_name,
+                                                                       std::unique_ptr<ParsedExpression> expression) {
+	expression->SetAlias(named_parameter_name);
 	// Distinguish "user wrote name := value" from "alias set for display"
 	// so the macro binder doesn't misclassify args whose alias is an
 	// auto-derived output label (e.g. ARRAY(subquery) sets alias="array").
-	named_parameter.expression->SetNamedParameter();
-	return FunctionArgument(named_parameter.name, std::move(named_parameter.expression));
+	expression->SetNamedParameter();
+	return FunctionArgument(named_parameter_name, std::move(expression));
 }
 
 FunctionArgument PEGTransformerFactory::TransformPositionalFunctionArgument(PEGTransformer &transformer,

@@ -24,8 +24,7 @@
 # the type entry takes precedence and their value IS extracted. Keep this list
 # for syntax-only rules and temporary manual exceptions; matcher-provided rules
 # belong in matcher_rule_overrides instead.
-# Note: some entries (e.g. SingleArrowPair,
-# IntervalNumber, Program) also appear in type categories because
+# Note: some entries (e.g. IntervalNumber, Program) also appear in type categories because
 # they are manually implemented and referenced as children by auto-generated
 # rules. The excluded status only suppresses Internal auto-generation.
 #
@@ -462,7 +461,6 @@ Expression:
     - ColumnDefaultExpr
     - SingleExpression
     - BaseExpression
-    - LambdaArrowExpression
     - LogicalOrExpression
     - LogicalOrExpressionTail
     - ColDefOrExpr
@@ -489,6 +487,8 @@ Expression:
     - IsNullOperator
     - IsDistinctFromExpression
     - ComparisonExpression
+    - ComparisonOperand
+    - NotComparisonOperand
     - BetweenInLikeExpression
     - BetweenLikeOpExpression
     - InClause
@@ -512,7 +512,9 @@ Expression:
     - CollateExpressionTail
     - AtTimeZoneExpression
     - AtTimeZoneExpressionTail
+    - UnaryExpression
     - PrefixExpression
+    - PrefixedCustomExpression
     - ConstantLiteral
     - ColumnReference
     - Parameter
@@ -545,10 +547,7 @@ Expression:
     - DotStarOperator
     - SliceExpression
     - EndSliceBound
-    - EndSliceValue
-    - EndSliceMinus
     - StepSliceBound
-    - SingleArrowPair
     - StarExpression
     - SpecialFunctionExpression
     - CoalesceExpression
@@ -748,6 +747,9 @@ ExpressionList:
     - IndirectionList
     - BoundedListExpression
     - SliceBound
+    - SliceUpperBound
+    - MinusStepSliceBound
+    - EndStepSliceBound
     - TargetList
     - PragmaParameters
     - ReturningClause
@@ -1263,6 +1265,7 @@ String:
     - SetDefaultKeyAction
     - SeqMinOrMax
     - OperatorLiteral
+    - CustomPrefixOperator
     - VacuumOption
     - OptAnalyze
     - OptFull
@@ -1905,6 +1908,9 @@ overrides:
   IsOtherOperatorTail:
     type: "IsExpressionTail"
     by_value: true
+  IsCastTail:
+    type: "IsExpressionTail"
+    by_value: true
   BetweenLikeOp:
     type: "BetweenInLikeOperator"
     by_value: true
@@ -1922,6 +1928,30 @@ overrides:
     by_value: true
   OtherOperatorTail:
     type: "OtherOperatorTail"
+    by_value: true
+  AnyAllSubqueryTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  OtherOperatorExpressionTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  SingleArrowTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  ArrowChainTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  DoubleArrowTail:
+    type: "OtherOperatorTail"
+    by_value: true
+  SingleArrowBody:
+    type: "ArrowBody"
+    by_value: true
+  ArrowChainBody:
+    type: "ArrowBody"
+    by_value: true
+  ArrowFullBody:
+    type: "ArrowBody"
     by_value: true
   AdditiveExpressionTail:
     type: "BinaryExpressionTail"
@@ -2101,7 +2131,6 @@ matcher_rule_overrides:
 collapsible_rules:
   - Expression
   - ColumnDefaultExpr
-  - LambdaArrowExpression
   - LogicalOrExpression
   - ColDefOrExpr
   - LogicalAndExpression

@@ -283,6 +283,7 @@ add_library(
     utils/remap_executable_test.cpp
     utils/serializer_tests.cpp
     utils/simd_test.cpp
+    utils/static_init_features.cpp
     utils/string_tests.cpp
     utils/utf8_grapheme_test.cpp
     utils/utf8_utils_test.cpp

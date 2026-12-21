@@ -68,7 +68,7 @@ struct CpuFeatures {
 
 CpuFeatures DetectCpuFeatures() noexcept;
 
-inline const CpuFeatures kCpuFeatures = DetectCpuFeatures();
+extern const CpuFeatures kCpuFeatures;
 
 inline bool HasAvx512() noexcept { return kCpuFeatures.avx512; }
 

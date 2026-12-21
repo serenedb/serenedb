@@ -1,7 +1,9 @@
-mode skip https://github.com/serenedb/serenedb/issues/3055
 show-column-names false
 
-# description: Test getting metadata stats
+# The dotted bucket uses path-style HTTPS because a wildcard certificate covers one label.
+# Keep the real public endpoint in the internet suite and force a fresh read for each setting.
+statement ok
+SET GLOBAL enable_external_file_cache = false;
 
 skipif postgres
 statement ok
@@ -21,8 +23,9 @@ SELECT generation_energy_source FROM 's3://pudl.catalyst.coop/nightly/core_eia93
 ----
 battery_storage
 
+# enable_server_cert_verification had no effect. This setting controls the HTTPS check.
 statement ok
-SET enable_server_cert_verification = true;
+SET enable_curl_server_cert_verification = true;
 
 query
 SELECT generation_energy_source FROM 's3://pudl.catalyst.coop/nightly/core_eia930__hourly_net_generation_by_energy_source.parquet' LIMIT 1;

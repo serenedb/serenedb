@@ -269,6 +269,22 @@ IRS_FORCE_INLINE inline NewlineMasks ClassifyNewlines(
   };
 }
 
+struct AsciiNewlineMasks {
+  uint32_t matches;
+  uint32_t cr;
+  uint32_t lf;
+};
+
+IRS_FORCE_INLINE inline AsciiNewlineMasks ClassifyAsciiNewlines(
+  classify::Block block) noexcept {
+  const auto cr = block == uint8_t{'\r'};
+  return {
+    classify::MoveMask(((block - uint8_t{'\n'}) <= uint8_t{'\f' - '\n'}) | cr),
+    classify::MoveMask(cr),
+    classify::MoveMask(block == uint8_t{'\n'}),
+  };
+}
+
 IRS_FORCE_INLINE inline classify::Block LoadTail(const byte_type* at,
                                                  size_t available) noexcept {
   return available >= classify::kClassifyBlock
@@ -293,11 +309,25 @@ void ForEachNewline(const char* data, size_t size, Fn&& fn) {
   size_t base = 0;
   for (; base + 2 * kBlock + 2 <= size; base += 2 * kBlock) {
     const auto* at = b + base;
-    const auto lo = sentence::ClassifyNewlines(
-      classify::Load(at), classify::Load(at + 1), classify::Load(at + 2));
-    const auto hi = sentence::ClassifyNewlines(classify::Load(at + kBlock),
-                                               classify::Load(at + kBlock + 1),
-                                               classify::Load(at + kBlock + 2));
+    const auto v0 = classify::Load(at);
+    const auto v1 = classify::Load(at + kBlock);
+    if (classify::MoveMask(std::bit_cast<classify::Cmp>(v0 | v1) < 0) == 0) {
+      const auto lo = sentence::ClassifyAsciiNewlines(v0);
+      const auto hi = sentence::ClassifyAsciiNewlines(v1);
+      const uint64_t lf = lo.lf | uint64_t{hi.lf} << kBlock;
+      const uint64_t cr = lo.cr | uint64_t{hi.cr} << kBlock;
+      const uint64_t joined =
+        cr & ((lf >> 1) | uint64_t{at[2 * kBlock] == '\n'} << (2 * kBlock - 1));
+      const uint64_t matches =
+        (lo.matches | uint64_t{hi.matches} << kBlock) & ~(joined << 1) & ~carry;
+      carry = joined >> (2 * kBlock - 1);
+      emit(base, matches, joined, 0);
+      continue;
+    }
+    const auto lo = sentence::ClassifyNewlines(v0, classify::Load(at + 1),
+                                               classify::Load(at + 2));
+    const auto hi = sentence::ClassifyNewlines(
+      v1, classify::Load(at + kBlock + 1), classify::Load(at + kBlock + 2));
     const uint64_t joined = lo.joined | uint64_t{hi.joined} << kBlock;
     const uint64_t matches =
       (lo.matches | uint64_t{hi.matches} << kBlock) & ~(joined << 1) & ~carry;

@@ -24,9 +24,10 @@ double MultiplyOperator::Operation(double left, double right) {
 
 template <>
 interval_t MultiplyOperator::Operation(interval_t left, int64_t right) {
-	const auto right32 = Cast::Operation<int64_t, int32_t>(right);
-	left.months = MultiplyOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.months, right32);
-	left.days = MultiplyOperatorOverflowCheck::Operation<int32_t, int32_t, int32_t>(left.days, right32);
+	left.months = Cast::Operation<int64_t, int32_t>(
+	    MultiplyOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(left.months, right));
+	left.days = Cast::Operation<int64_t, int32_t>(
+	    MultiplyOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(left.days, right));
 	left.micros = MultiplyOperatorOverflowCheck::Operation<int64_t, int64_t, int64_t>(left.micros, right);
 	return left;
 }

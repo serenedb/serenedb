@@ -1,0 +1,87 @@
+statement ok
+SET TIME ZONE 'UTC';
+
+
+# months, then days, then the time part, whatever the sign of each field
+query
+SELECT TIMESTAMPTZ '2024-03-31 01:00:00+00' - INTERVAL '1 month 2 hours' AS minus,
+       TIMESTAMPTZ '2024-03-31 01:00:00+00' + INTERVAL '-1 month -2 hours' AS plus_negative,
+       INTERVAL '-1 month -2 hours' + TIMESTAMPTZ '2024-03-31 01:00:00+00' AS interval_first,
+       TIMESTAMP '2024-03-31 01:00:00' - INTERVAL '1 month 2 hours' AS timestamp_minus;
+----
+minus	plus_negative	interval_first	timestamp_minus
+2024-02-28 23:00:00+00	2024-02-28 23:00:00+00	2024-02-28 23:00:00+00	2024-02-28 23:00:00
+
+
+# one second before the next month
+query
+SELECT TIMESTAMPTZ '2024-03-01 00:00:00+00' + INTERVAL '1 month -1 second' AS month_end,
+       TIMESTAMPTZ '2024-01-31 00:00:00+00' + INTERVAL '1 month -1 second' AS clamped,
+       TIMESTAMPTZ '2024-03-01 00:00:00+00' + INTERVAL '1 month -1 microsecond' AS micros;
+----
+month_end	clamped	micros
+2024-03-31 23:59:59+00	2024-02-28 23:59:59+00	2024-03-31 23:59:59.999999+00
+
+
+query
+SELECT TIMESTAMPTZ '2024-03-01 00:00:00+00' + INTERVAL '-1 month 1 second' AS back_month,
+       TIMESTAMPTZ '2024-03-01 00:00:00+00' + INTERVAL '-1 month -1 second' AS all_negative,
+       TIMESTAMPTZ '2024-03-01 00:00:00+00' - INTERVAL '-1 month 1 second' AS minus_mixed,
+       TIMESTAMPTZ '2024-03-01 00:00:00+00' - INTERVAL '1 month -1 second' AS minus_month;
+----
+back_month	all_negative	minus_mixed	minus_month
+2024-02-01 00:00:01+00	2024-01-31 23:59:59+00	2024-03-31 23:59:59+00	2024-02-01 00:00:01+00
+
+
+query
+SELECT TIMESTAMPTZ '2024-03-31 01:00:00+00' + INTERVAL '-1 month 1 day -2 hours' AS mixed_days,
+       TIMESTAMPTZ '2024-03-31 00:00:00.0005+00' - INTERVAL '1 month 0.000999 seconds' AS micros_borrow;
+----
+mixed_days	micros_borrow
+2024-02-29 23:00:00+00	2024-02-28 23:59:59.999501+00
+
+
+# more days than the zone table path takes
+query
+SELECT TIMESTAMPTZ '2024-03-31 01:00:00+00' - INTERVAL '1 month -1000001 days 2 hours' AS far,
+       TIMESTAMPTZ '2024-03-31 01:00:00+00' + INTERVAL '-1 month 1000001 days -2 hours' AS far_plus;
+----
+far	far_plus
+4762-01-26 23:00:00+00	4762-01-26 23:00:00+00
+
+
+statement ok
+CREATE TABLE timestamptz_interval_field_order (id INT, ts TIMESTAMPTZ, iv INTERVAL);
+
+
+statement ok
+INSERT INTO timestamptz_interval_field_order VALUES
+  (1, '2024-03-31 01:00:00+00', '1 month 2 hours'),
+  (2, '2024-03-31 01:00:00+00', '-1 month 26 hours'),
+  (3, '2024-05-31 12:00:00+00', '3 months 1 day 13 hours'),
+  (4, NULL, '1 month 2 hours'),
+  (5, '2024-03-31 01:00:00+00', NULL);
+
+
+query
+SELECT id, ts - iv AS minus, ts + iv AS plus FROM timestamptz_interval_field_order ORDER BY id;
+----
+id	minus	plus
+1	2024-02-28 23:00:00+00	2024-04-30 03:00:00+00
+2	2024-04-28 23:00:00+00	2024-03-01 03:00:00+00
+3	2024-02-27 23:00:00+00	2024-09-02 01:00:00+00
+4	NULL	NULL
+5	NULL	NULL
+
+
+statement ok
+SET TIME ZONE 'America/Los_Angeles';
+
+
+# the day is a wall-clock day across the DST gap, the hours are elapsed time
+query
+SELECT TIMESTAMPTZ '2024-03-09 12:00:00-08' + INTERVAL '1 day -13 hours' AS plus,
+       TIMESTAMPTZ '2024-03-10 12:00:00-07' - INTERVAL '1 day -13 hours' AS minus;
+----
+plus	minus
+2024-03-09 22:00:00-08	2024-03-10 01:00:00-08

@@ -37,6 +37,16 @@ SELECT pg_temp.m_pivot(5);
 m_pivot
 NULL
 
+# a value of the IN list written as a name
+statement ok
+CREATE TEMP MACRO m_pivot_name(x) AS (SELECT * FROM (PIVOT (SELECT 'a' AS k, 2 AS v) ON (k || x) IN (ab) USING sum(v)));
+
+query
+SELECT pg_temp.m_pivot_name('b') AS found, pg_temp.m_pivot_name('c') AS missing;
+----
+found	missing
+2	NULL
+
 # the input of a MATCH_RECOGNIZE
 statement ok
 CREATE TEMP MACRO m_mr(x) AS (SELECT max(c) FROM (SELECT unnest(range(x)) AS v) MATCH_RECOGNIZE(ORDER BY v MEASURES count(*) AS c PATTERN (A+) DEFINE A AS true));

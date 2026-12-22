@@ -94,8 +94,7 @@ TermIterator::ptr AutomatonFilter::CompileTermIterator(
 }
 
 uint64_t AutomatonFilter::TermsToRead(const TermReader& reader) const {
-  return options().source ? options().source->TermsToRead(reader)
-                          : reader.size();
+  return options().source->TermsToRead(reader);
 }
 
 void AutomatonFilter::AccountTerms(const SegmentView& segment,

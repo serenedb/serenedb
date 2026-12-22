@@ -66,8 +66,9 @@ class ColFilterVerify : public irs::detail::TableFilter {
                          uint32_t words) final;
 
   void ReadAhead(irs::RowsToCome rows) {
-    if (_ctx && _ctx->File()) {
-      _chain.ReadAhead(*_ctx->File(), std::move(rows));
+    SDB_ASSERT(!_chain.Empty());
+    if (const auto* file = _ctx->File()) {
+      _chain.ReadAhead(*file, std::move(rows));
     }
   }
 

@@ -2351,10 +2351,7 @@ class TsDictFilterClaim {
       for (size_t f = 0; f < EnumeratedFieldCount(); ++f) {
         const auto& req = _bind_data.ts_dict.requests[f];
         if (IsCompilableAcceptorOn(*one, req.field)) {
-          const bool index_only =
-            ContainsTSQueryExpr(*_filters[i]) ||
-            connector::ContainsIndexOnlyPredicate(*_filters[i]);
-          if (req.having_filter || (index_only && !req.field.path.empty()) ||
+          if (req.having_filter ||
               (_bind_data.search.filter && EnumeratedFieldCount() > 1 &&
                _row_origin[i] && !_multi_term[i])) {
             break;
@@ -2367,7 +2364,8 @@ class TsDictFilterClaim {
                                                 req.groups.empty());
           _routes[i] =
             exact ? TsDictRoute::HavingFast : TsDictRoute::PostFilter;
-          if (!exact && index_only) {
+          if (!exact && (ContainsTSQueryExpr(*_filters[i]) ||
+                         connector::ContainsIndexOnlyPredicate(*_filters[i]))) {
             _filters[i] = NotNullOf(std::move(_filters[i]));
           }
           break;

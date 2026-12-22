@@ -545,37 +545,33 @@ void TsDictLocalState::StartRows() {
 
 bool TsDictLocalState::NextRows() {
   auto& batcher = _rows->batcher;
-  for (;;) {
-    while (!batcher.Ready() && !irs::doc_limits::eof(_next_row)) {
-      const auto span = batcher.OpenWindow(_next_row);
-      if (span == 0) {
-        break;
-      }
-      const auto end = _next_row + static_cast<irs::doc_id_t>(span);
-      auto* const docs = batcher.WindowHead();
-      duckdb::idx_t n = 0;
-      for (; _next_row < end;
-           _next_row = _live->Probe(_next_row + 1, _range.end)) {
-        docs[n++] = _next_row;
-      }
-      batcher.CommitWindow(n);
+  while (!irs::doc_limits::eof(_next_row)) {
+    const auto span = batcher.OpenWindow(_next_row);
+    if (span == 0) {
+      break;
     }
+    const auto end = _next_row + static_cast<irs::doc_id_t>(span);
+    auto* const docs = batcher.WindowHead();
+    duckdb::idx_t n = 0;
+    for (; _next_row < end;
+         _next_row = _live->Probe(_next_row + 1, _range.end)) {
+      docs[n++] = _next_row;
+    }
+    batcher.CommitWindow(n);
+  }
+  if (!batcher.Ready()) {
+    if (batcher.Empty()) {
+      return false;
+    }
+    batcher.Finalize();
     if (!batcher.Ready()) {
-      if (batcher.Empty()) {
-        return false;
-      }
-      batcher.Finalize();
-      if (!batcher.Ready()) {
-        return false;
-      }
-    }
-    _rows->columns.Reset();
-    if (const auto n = batcher.Emit(_rows->columns).count; n != 0) {
-      _rows->columns.SetChildCardinality(n);
-      _rows_field = 0;
-      return true;
+      return false;
     }
   }
+  _rows->columns.Reset();
+  _rows->columns.SetChildCardinality(batcher.Emit(_rows->columns).count);
+  _rows_field = 0;
+  return true;
 }
 
 void TsDictLocalState::StartUnit(ScanGlobalState& g) {

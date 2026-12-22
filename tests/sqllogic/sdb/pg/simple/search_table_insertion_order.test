@@ -208,6 +208,24 @@ FROM (SELECT i, lag(i) OVER (ORDER BY rowid) AS prev FROM sio_union);
 n	misplaced
 1000001	0
 
+# One thread reads a small table, so an aggregate gets the rows of its inserts
+# one after the other, whichever of them brought more.
+
+statement ok
+CREATE TABLE sio_small AS SELECT 1 AS i;
+
+statement ok
+INSERT INTO sio_small VALUES (2), (3);
+
+statement ok
+INSERT INTO sio_small VALUES (4), (5), (6);
+
+query
+SELECT list(i) AS numbers FROM sio_small;
+----
+numbers
+{1,2,3,4,5,6}
+
 # COPY FROM keeps the order of the file in every format.
 
 statement ok
@@ -257,6 +275,9 @@ DROP TABLE sio_filtered;
 
 statement ok
 DROP TABLE sio_union;
+
+statement ok
+DROP TABLE sio_small;
 
 statement ok
 DROP TABLE sio_copied;

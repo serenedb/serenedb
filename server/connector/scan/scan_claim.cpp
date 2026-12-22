@@ -27,6 +27,7 @@
 #include <iresearch/index/segment_reader.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/index/table_filter_iterator.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/planner/filter/expression_filter.hpp>
 #include <iresearch/planner/table_filter_state.hpp>
@@ -566,10 +567,17 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
   std::erase_if(g.segment_order,
                 [&](uint32_t seg) { return live_count(seg) == 0; });
 
+  const auto& version = *g.view.version;
   if (!ordered && !g.in_order) {
-    const auto& reader = g.reader;
+    const bool one_reader_in_order =
+      version.insertion_order &&
+      (threads == 1 || version.LiveDocs() <= g.rg_size) &&
+      duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context);
     absl::c_sort(g.segment_order, [&](uint32_t l, uint32_t r) {
-      return reader[l].LiveDocs() > reader[r].LiveDocs();
+      return one_reader_in_order
+               ? version.entries[l]->runs->front().place <
+                   version.entries[r]->runs->front().place
+               : g.reader[l].LiveDocs() > g.reader[r].LiveDocs();
     });
   }
 
@@ -598,7 +606,6 @@ void BuildClaimPlan(ScanGlobalState& g, duckdb::ClientContext& context) {
       keys.push_back(SegmentKey(g, seg));
     }
   };
-  const auto& version = *g.view.version;
   const bool by_place =
     version.insertion_order && (g.in_order || g.NumbersRows());
   uint64_t parallel = 0;

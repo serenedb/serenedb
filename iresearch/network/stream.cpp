@@ -19,6 +19,7 @@
 ////////////////////////////////////////////////////////////////////////////////
 
 #include <absl/base/no_destructor.h>
+#include <absl/cleanup/cleanup.h>
 #include <absl/strings/str_cat.h>
 #include <absl/synchronization/mutex.h>
 #include <absl/synchronization/notification.h>
@@ -45,6 +46,8 @@
 #include <iresearch/utils/containers/flat_hash_map.hpp>
 #include <iresearch/utils/posix.hpp>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #include "iresearch/utils/containers/reserve.hpp"
@@ -127,6 +130,12 @@ int PeerIndex() {
   return index;
 }
 
+int CertificateRequestIndex() {
+  static const int index =
+    SSL_SESSION_get_ex_new_index(0, nullptr, nullptr, nullptr, nullptr);
+  return index;
+}
+
 struct Tls {
   absl::Mutex mutex;
   containers::FlatHashMap<std::string, SSL_CTX*> contexts
@@ -154,6 +163,14 @@ struct Tls {
     if (!inserted) {
       SSL_SESSION_free(it->second);
       it->second = session;
+    }
+  }
+
+  void ForgetSession(const std::string& peer) {
+    absl::MutexLock lock{&mutex};
+    if (auto it = sessions.find(peer); it != sessions.end()) {
+      SSL_SESSION_free(it->second);
+      sessions.erase(it);
     }
   }
 };
@@ -199,11 +216,9 @@ struct TlsGlue {
   }
 
   static int OnCertificateRequest(SSL* ssl, void*) {
-    if (auto* stream =
-          static_cast<Stream*>(SSL_get_ex_data(ssl, PeerIndex()))) {
-      stream->_certificate_requested = true;
-    }
-    return 1;
+    static bool requested = true;
+    return SSL_SESSION_set_ex_data(SSL_get_session(ssl),
+                                   CertificateRequestIndex(), &requested);
   }
 };
 
@@ -243,8 +258,7 @@ std::string LastSslError() {
 SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
                       std::string& error) {
   key = absl::StrCat(options.verify ? "1" : "0", options.min_version, ".",
-                     options.max_version, "|", options.crl_dir, "|",
-                     options.key_password);
+                     options.max_version, "|", options.key_password);
   if (!AppendFile(key, options.verify ? options.ca_file : std::string_view{})) {
     error =
       absl::StrCat("SSL: error setting certificate verify locations: CAfile: ",
@@ -252,6 +266,7 @@ SSL_CTX* Tls::Context(const TlsOptions& options, std::string& key,
     return nullptr;
   }
   const bool crl_found = AppendFile(key, options.crl_file);
+  std::ignore = AppendFile(key, options.crl_dir);
   if (!AppendFile(key, options.cert_file)) {
     error = absl::StrCat("could not open certificate file \"",
                          options.cert_file, "\"");
@@ -455,6 +470,11 @@ Stream::Stream(IoExecutor& io) : _io{io}, _socket{io.Context()} {}
 
 Stream::~Stream() { Close(); }
 
+bool Stream::CertificateRequested() const noexcept {
+  return SSL_SESSION_get_ex_data(SSL_get_session(_ssl),
+                                 CertificateRequestIndex()) != nullptr;
+}
+
 void Stream::Close() noexcept {
   if (_ssl != nullptr) {
     SSL_free(_ssl);
@@ -468,7 +488,6 @@ void Stream::Close() noexcept {
   _input_eof = false;
   _injected = false;
   _timed_out = false;
-  _certificate_requested = false;
   _io_errno = 0;
   _code.clear();
   _outgoing.clear();
@@ -695,7 +714,8 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
         static_cast<unsigned int>(options.alpn.size())) != 0) {
     return Fail("SSL: could not set ALPN");
   }
-  if (options.verify && options.verify_host) {
+  const bool verify_host = options.verify && options.verify_host;
+  if (verify_host) {
     if (not_ip) {
       SSL_set1_host(_ssl, name.c_str());
     } else {
@@ -703,9 +723,16 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
     }
   }
   if (auto* session = Tls::Get().FindSession(_peer)) {
-    SSL_set_session(_ssl, session);
+    auto* certificate = SSL_SESSION_get0_peer(session);
+    if (!verify_host ||
+        (not_ip
+           ? X509_check_host(certificate, name.data(), name.size(), 0, nullptr)
+           : X509_check_ip_asc(certificate, name.c_str(), 0)) == 1) {
+      SSL_set_session(_ssl, session);
+    }
     SSL_SESSION_free(session);
   }
+  absl::Cleanup forget = [&] { Tls::Get().ForgetSession(_peer); };
   SSL_set_connect_state(_ssl);
   while (true) {
     const auto status = TryHandshake();
@@ -713,6 +740,7 @@ bool Stream::StartTls(std::string_view host, uint16_t port,
       return false;
     }
     if (status == Status::Done) {
+      std::move(forget).Cancel();
       return true;
     }
     if (status != Status::Again) {

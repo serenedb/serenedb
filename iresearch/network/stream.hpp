@@ -106,7 +106,7 @@ class Stream final {
   bool ConnectUnix(std::string_view path);
   bool StartTls(std::string_view host, uint16_t port,
                 const TlsOptions& options);
-  bool CertificateRequested() const noexcept { return _certificate_requested; }
+  bool CertificateRequested() const noexcept;
   bool Alive();
   Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read);
   Status ReadUntil(std::span<char> into, Clock::time_point until, size_t& read,
@@ -344,7 +344,6 @@ class Stream final {
   bool _input_eof = false;
   bool _injected = false;
   bool _timed_out = false;
-  bool _certificate_requested = false;
   std::atomic<bool> _read_armed = false;
   std::atomic<bool> _write_armed = false;
   absl::Mutex _wake_mutex;

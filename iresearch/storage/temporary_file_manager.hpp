@@ -330,7 +330,7 @@ public:
 	idx_t GetTotalUsedSpaceInBytes() const;
 	//! Register temporary file size growth
 	void IncreaseSizeOnDisk(idx_t amount);
-	void ReserveSizeOnDisk(idx_t amount);
+	bool TryIncreaseSizeOnDisk(idx_t amount);
 	//! Register temporary file size decrease
 	void DecreaseSizeOnDisk(idx_t amount);
 	void SetCopies(optional_ptr<BlockCopyStore> copies);

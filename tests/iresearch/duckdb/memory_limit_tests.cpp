@@ -23,15 +23,21 @@
 #include <gtest/gtest.h>
 #include <unistd.h>
 
+#include <atomic>
 #include <chrono>
 #include <cstring>
 #include <future>
 #include <iresearch/common/allocator.hpp>
 #include <iresearch/common/exception.hpp>
 #include <iresearch/common/fault_points.hpp>
+#include <iresearch/common/file_buffer.hpp>
+#include <iresearch/common/file_system.hpp>
 #include <iresearch/duckdb.hpp>
+#include <iresearch/storage/block_allocator.hpp>
+#include <iresearch/storage/block_copy_store.hpp>
 #include <iresearch/storage/buffer_manager.hpp>
 #include <iresearch/storage/object_cache.hpp>
+#include <iresearch/storage/temporary_file_manager.hpp>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -129,5 +135,31 @@ TEST_F(MemoryLimitTest, AllocationWaitsForABlockBeingWritten) {
   EXPECT_NO_THROW(EXPECT_TRUE(waiting.get()));
 }
 #endif
+
+TEST_F(MemoryLimitTest, DiskSpaceOfCopiesServesAllThreads) {
+  constexpr size_t kBytes = size_t{1} << 12;
+  auto& fs = duckdb::FileSystem::GetFileSystem(*db.instance);
+  fs.CreateDirectory(directory);
+  std::atomic<duckdb::idx_t> used = 0;
+  duckdb::TemporaryFileManager files{*db.instance, directory, used, "copies_"};
+  duckdb::BlockCopyStore copies{*db.instance, directory, files, "copies_"};
+  files.SetMaxSwapSpace(4 * kThreads * kBytes);
+  files.SetCopies(&copies);
+  OnThreads([&](size_t thread) {
+    duckdb::FileBuffer buffer{duckdb::BlockAllocator::Get(*db.instance),
+                              duckdb::FileBufferType::MANAGED_BUFFER, kBytes,
+                              0};
+    std::memset(buffer.InternalBuffer(), 0, buffer.AllocSize());
+    for (size_t round = 0; round < 50000; ++round) {
+      const duckdb::BlockCopyName name{thread + 1, round % 8};
+      if (copies.TryWrite({}, name, buffer, 4 * kThreads * kBytes)) {
+        copies.Release(name);
+      }
+      ASSERT_NO_THROW(files.IncreaseSizeOnDisk(kBytes)) << "round " << round;
+      files.DecreaseSizeOnDisk(kBytes);
+    }
+  });
+  fs.RemoveDirectory(directory);
+}
 
 }  // namespace

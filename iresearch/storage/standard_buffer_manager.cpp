@@ -725,7 +725,11 @@ bool StandardBufferManager::TryWriteTemporaryCopy(QueryContext context, MemoryTa
 	    temporary_files.GetTotalUsedSpaceInBytes() + size > swap_limit) {
 		return false;
 	}
-	WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+	try {
+		WriteTemporaryBuffer(context, tag, block_id, buffer, optional_idx());
+	} catch (const OutOfMemoryException &) {
+		return false;
+	}
 	copy_bytes.fetch_add(size, std::memory_order_relaxed);
 	return true;
 }

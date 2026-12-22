@@ -2272,6 +2272,7 @@ excluded_rules:
   - ReturnsClause
   - ReturnsTable
   - ReturnsNull
+  - CalledOnNull
   - VolatilityKeyword
   - StrictClause
   - LanguageClause

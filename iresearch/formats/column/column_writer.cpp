@@ -50,7 +50,6 @@
 #include "iresearch/formats/column/codecs/registry.hpp"
 #include "iresearch/formats/column/col_writer.hpp"
 #include "iresearch/formats/column/geometry_column_reader.hpp"
-#include "iresearch/formats/column/hot_column_reader.hpp"
 #include "iresearch/formats/column/immutable_payloads.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/math_utils.hpp"
@@ -321,21 +320,12 @@ duckdb::BaseStatistics NumbersStatistics(const duckdb::LogicalType& type,
   return stats;
 }
 
-duckdb::GeometryShape ShreddedShape(const duckdb::LogicalType& type,
-                                    const WriteRows& rows, int64_t min_rows,
-                                    std::vector<RowGroupZone>& zones) {
-  if (min_rows < 0 || rows.count < static_cast<uint64_t>(min_rows)) {
-    return {};
-  }
-  zones.reserve(rows.count / kGeometryZoneRows + 1);
-  auto all = duckdb::BaseStatistics::CreateEmpty(type);
-  for (const auto& c : rows.chunks) {
-    auto chunk = c.shape ? NumbersStatistics(type, c)
-                         : ChunkStatistics(type, c.data, c.count);
-    all.Merge(chunk);
-    if (!duckdb::GeometryStats::GetTypes(all).IsEmpty() && !ShapeOf(all)) {
-      return {};
-    }
+std::vector<RowGroupZone> ShapeZones(const duckdb::LogicalType& type,
+                                     const WriteRows& numbers) {
+  std::vector<RowGroupZone> zones;
+  zones.reserve(numbers.count / kGeometryZoneRows + 1);
+  for (const auto& c : numbers.chunks) {
+    auto chunk = NumbersStatistics(type, c);
     if (zones.empty() || zones.back().row_count >= kGeometryZoneRows) {
       zones.push_back({std::move(chunk), c.count});
     } else {
@@ -343,22 +333,43 @@ duckdb::GeometryShape ShreddedShape(const duckdb::LogicalType& type,
       zones.back().row_count += c.count;
     }
   }
-  return ShapeOf(all);
+  return zones;
 }
 
-std::vector<WriteChunk> NumberChunks(const WriteRows& rows,
-                                     const duckdb::LogicalType& layout,
-                                     duckdb::GeometryShape shape) {
+duckdb::GeometryShape FirstShape(const WriteRows& rows) {
+  for (const auto& c : rows.chunks) {
+    if (c.shape) {
+      return c.shape;
+    }
+    for (const auto blob : c.data.Values<duckdb::string_t>()) {
+      if (blob.IsValid()) {
+        const auto [type, vertex] = duckdb::Geometry::GetType(blob.GetValue());
+        return {type, vertex};
+      }
+    }
+  }
+  return {};
+}
+
+std::vector<WriteChunk> NumberChunks(const WriteRows& rows) {
+  const auto shape = FirstShape(rows);
+  if (!shape || shape.type == duckdb::GeometryType::GEOMETRYCOLLECTION) {
+    return {};
+  }
+  const auto layout =
+    duckdb::Geometry::GetVectorizedType(shape.type, shape.vertex);
   std::vector<WriteChunk> chunks;
   chunks.reserve(rows.chunks.size());
   for (const auto& c : rows.chunks) {
-    if (c.shape) {
+    if (c.shape == shape) {
       chunks.push_back(RefChunk(c.data, c.count));
+      chunks.back().shape = shape;
       continue;
     }
-    auto& chunk = chunks.emplace_back(duckdb::Vector{layout, c.count}, c.count);
-    if (!duckdb::Geometry::TryToVectorizedFormat(c.data, chunk.data, c.count,
-                                                 shape.type, shape.vertex)) {
+    auto& chunk =
+      chunks.emplace_back(duckdb::Vector{layout, c.count}, c.count, shape);
+    if (c.shape || !duckdb::Geometry::TryToVectorizedFormat(
+                     c.data, chunk.data, c.count, shape.type, shape.vertex)) {
       return {};
     }
   }
@@ -737,13 +748,9 @@ void ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
   if (rows.count == 0 && !rgs.empty()) {
     return;
   }
-  std::vector<RowGroupZone> zones;
   std::vector<WriteChunk> numbers;
-  duckdb::LogicalType layout;
-  const auto shape = ShreddedShape(type, rows, _min_shred_size, zones);
-  if (shape) {
-    layout = duckdb::Geometry::GetVectorizedType(shape.type, shape.vertex);
-    numbers = NumberChunks(rows, layout, shape);
+  if (ShredsRows(type, rows.count, _min_shred_size)) {
+    numbers = NumberChunks(rows);
   }
   if (numbers.empty()) {
     std::vector<WriteChunk> blobs;
@@ -758,6 +765,8 @@ void ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
   }
   state.children.resize(2);
   MoveBlocksToRowGroup(meta);
+  const auto shape = numbers.front().shape;
+  const auto& layout = numbers.front().data.GetType();
   auto& shredded_state = state.children[1];
   if (!rgs.empty() && rgs.back().shape == shape) {
     RestartLists(shredded_state);
@@ -767,7 +776,7 @@ void ColumnWriter::SealGeometry(const duckdb::LogicalType& type,
   auto& shredded = rgs.emplace_back();
   shredded.row_count = rows.count;
   shredded.shape = shape;
-  shredded.zones = std::move(zones);
+  shredded.zones = ShapeZones(type, {numbers, rows.count});
   shredded.shredded = std::make_unique<ColumnMeta>();
   SealColumn(layout, {numbers, rows.count}, skip_validity, *shredded.shredded,
              shredded_state);

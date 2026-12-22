@@ -338,10 +338,6 @@ public:
 		return static_cast<idx_t>(pos - beg);
 	}
 
-	size_t Remaining() const {
-		return static_cast<size_t>(end - pos);
-	}
-
 	const char *GetDataPtr() const {
 		return pos;
 	}

@@ -219,6 +219,33 @@ TEST(GeometryVectorizedTests,
   }
 }
 
+TEST(GeometryVectorizedTests, EmptyShapesAndPartsStopShredding) {
+  struct Case {
+    GeometryType type;
+    std::string_view wkt;
+  };
+  constexpr std::array kCases = {
+    Case{GeometryType::POINT, "POINT EMPTY"},
+    Case{GeometryType::LINESTRING, "LINESTRING EMPTY"},
+    Case{GeometryType::POLYGON, "POLYGON EMPTY"},
+    Case{GeometryType::MULTIPOINT, "MULTIPOINT EMPTY"},
+    Case{GeometryType::MULTIPOINT, "MULTIPOINT ((1 2), EMPTY)"},
+    Case{GeometryType::MULTILINESTRING, "MULTILINESTRING EMPTY"},
+    Case{GeometryType::MULTILINESTRING, "MULTILINESTRING ((0 0, 1 1), EMPTY)"},
+    Case{GeometryType::MULTIPOLYGON, "MULTIPOLYGON EMPTY"},
+    Case{GeometryType::MULTIPOLYGON,
+         "MULTIPOLYGON (((0 0, 1 0, 1 1, 0 0)), EMPTY)"},
+  };
+  for (const auto& [type, wkt] : kCases) {
+    SCOPED_TRACE(wkt);
+    const auto good = Wkb(Wkt(type, VertexType::XY, 1));
+    EXPECT_FALSE(Shreds(type, VertexType::XY, {good, Wkb(wkt)}));
+    EXPECT_TRUE(Shreds(type, VertexType::XY, {std::nullopt, good}));
+  }
+  const std::string empty_ring{"\1\3\0\0\0\1\0\0\0\0\0\0\0", 13};
+  EXPECT_FALSE(Shreds(GeometryType::POLYGON, VertexType::XY, {empty_ring}));
+}
+
 TEST(GeometryVectorizedTests, CollectionsAndUnknownTypesAreRefused) {
   const Rows rows = {Wkb("POINT (1 2)")};
   const auto source = Blobs(rows);

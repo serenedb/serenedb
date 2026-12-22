@@ -226,7 +226,9 @@ void TryTransformStarLike(std::unique_ptr<ParsedExpression> &root) {
 	if (function.FunctionName() == "regexp_full_match" &&
 	    right.GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
 		auto &prefixed = right.GetExpressionMutable()->Cast<FunctionExpression>();
-		if (prefixed.FunctionName() == "||" && prefixed.GetArguments().size() == 2) {
+		if (prefixed.FunctionName() == "||" && prefixed.GetArguments().size() == 2 &&
+		    prefixed.GetArguments()[0].GetExpression().Equals(*ConstantExpression::String("(?s)")) &&
+		    prefixed.GetArguments()[1].GetExpression().GetExpressionClass() == ExpressionClass::FUNCTION) {
 			auto pattern = std::move(prefixed.GetArgumentsMutable()[1]);
 			right = std::move(pattern);
 		}

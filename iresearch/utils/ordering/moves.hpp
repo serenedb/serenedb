@@ -45,19 +45,4 @@ IRS_FORCE_INLINE T* Pick(bool first, T* a, T* b) {
   return __builtin_unpredictable(first) ? a : b;
 }
 
-template<typename T>
-inline void CopyItems(T* to, const T* from, size_t n) {
-  if (n != 0) {
-    std::memcpy(static_cast<void*>(to), static_cast<const void*>(from),
-                n * sizeof(T));
-  }
-}
-
-template<typename T>
-inline void CopyBackwards(T* to, const T* from, size_t n) {
-  for (size_t i = 0; i < n; ++i) {
-    CopyOne(to + i, from + n - 1 - i);
-  }
-}
-
 }  // namespace irs::ordering::detail

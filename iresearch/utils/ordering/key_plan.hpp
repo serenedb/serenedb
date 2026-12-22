@@ -21,7 +21,6 @@
 #pragma once
 
 #include <algorithm>
-#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -32,7 +31,6 @@
 #include "iresearch/utils/ordering/key_bits.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/text_words.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs::ordering {
 
@@ -84,8 +82,9 @@ class KeyPlan {
       _plan->LoadWords(items, n, depth);
     }
 
-    bool Prefetches(size_t depth) const {
-      return _plan->_steps[StepOf(depth)].is_text;
+    bool ReadsTextAfter(size_t depth) const {
+      const auto steps = std::span{_plan->_steps}.subspan(StepOf(depth));
+      return steps[0].is_text || (steps.size() > 1 && steps[1].is_text);
     }
 
     void Prefetch(const WordRow* items, size_t n, size_t depth) const {
@@ -124,18 +123,6 @@ class KeyPlan {
         shared = SharedBytes(first, text, known, std::min(shared, text.size()));
       }
       return shared > known ? depth + shared - known : depth;
-    }
-
-    size_t CloserDepth(const WordRow& item, uint64_t varying, size_t n,
-                       size_t depth) const {
-      if (std::bit_width(varying) >=
-            tuning::kTextBitsPerRowBit * std::bit_width(n) ||
-          !_plan->GoesOn(item.word, depth)) {
-        return depth;
-      }
-      const size_t shared = static_cast<size_t>(std::countl_zero(varying)) / 8;
-      const uint64_t word = item.word ^ _plan->_steps[StepOf(depth)].flip;
-      return depth + std::min(shared, BytesBeforeZero(word));
     }
 
     std::string_view Text(uint64_t row, size_t depth) const {
@@ -219,12 +206,10 @@ class KeyPlan {
     if (!step.is_text) {
       return;
     }
-    constexpr size_t kLine = 64;
     const size_t at = step.BytesAt(depth);
     for (size_t i = 0; i < n; ++i) {
       const std::string_view text = TextOf(step, items[i].row);
       __builtin_prefetch(text.data() + std::min(at, text.size()));
-      __builtin_prefetch(text.data() + std::min(at + kLine, text.size()));
     }
   }
 

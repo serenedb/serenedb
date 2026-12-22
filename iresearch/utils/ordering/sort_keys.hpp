@@ -50,7 +50,6 @@ struct InlineWords {
 };
 
 struct InlineKeys {
-  static constexpr bool kReadsRows = false;
   static constexpr bool kOrdersTiedWords = false;
 
   template<typename T>
@@ -62,18 +61,8 @@ struct InlineKeys {
   }
 
   template<typename T>
-  size_t SharedDepth(const T*, size_t, size_t depth) const {
-    return depth;
-  }
-
-  template<typename T>
   size_t SkipShared(T*, size_t, size_t depth) const {
     return depth + 1;
-  }
-
-  template<typename T, typename Word>
-  size_t GoCloser(T*, const Word&, size_t, size_t depth) const {
-    return depth;
   }
 };
 
@@ -81,14 +70,6 @@ template<typename Keys>
 bool TiedWordsAreEqual(const Keys& keys, size_t depth) {
   return keys.LastForAll(depth) && !Keys::kOrdersTiedWords;
 }
-
-struct SteppedRows {
-  size_t Next(const WordRow&, size_t depth) const { return depth + 1; }
-
-  size_t SharedDepth(const WordRow*, size_t, size_t depth) const {
-    return depth;
-  }
-};
 
 struct OneWordKeys : InlineKeys {
   template<typename T>
@@ -149,7 +130,6 @@ struct TwoWords : InlineKeys {
 template<typename Rows>
 class CachedWord {
  public:
-  static constexpr bool kReadsRows = true;
   static constexpr bool kOrdersTiedWords = false;
 
   explicit CachedWord(Rows rows) : _rows{rows} {}
@@ -166,10 +146,10 @@ class CachedWord {
     }
   }
 
-  bool Prefetches(size_t depth) const
-    requires requires(const Rows& rows) { rows.Prefetches(depth); }
+  bool ReadsTextAfter(size_t depth) const
+    requires requires(const Rows& rows) { rows.ReadsTextAfter(depth); }
   {
-    return _rows.Prefetches(depth);
+    return _rows.ReadsTextAfter(depth);
   }
 
   void Prefetch(const WordRow* items, size_t n, size_t depth) const
@@ -190,19 +170,6 @@ class CachedWord {
     const size_t next = SharedDepth(items, n, Next(items[0], depth));
     Load(items, n, next);
     return next;
-  }
-
-  size_t GoCloser(WordRow* items, uint64_t varying, size_t n,
-                  size_t depth) const {
-    if constexpr (requires { _rows.CloserDepth(*items, varying, n, depth); }) {
-      const size_t closer = _rows.CloserDepth(*items, varying, n, depth);
-      if (closer != depth) {
-        Load(items, n, closer);
-      }
-      return closer;
-    } else {
-      return depth;
-    }
   }
 
   bool Last(const WordRow& item, size_t depth) const {

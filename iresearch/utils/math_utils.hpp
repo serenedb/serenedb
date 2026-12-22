@@ -46,10 +46,6 @@ constexpr uint64_t DivCeil64(uint64_t num, uint64_t den) noexcept {
   return (num + den - 1) / den;
 }
 
-constexpr uint64_t SpreadPosition(uint64_t i, uint64_t n) noexcept {
-  return (i * 0x9E3779B97F4A7C15ULL >> 32) * n >> 32;
-}
-
 constexpr uint64_t Proportion(uint64_t total, uint64_t part,
                               uint64_t whole) noexcept {
   if (whole == 0) {

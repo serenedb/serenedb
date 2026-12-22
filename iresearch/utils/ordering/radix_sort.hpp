@@ -20,46 +20,28 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <memory>
 #include <span>
 
 #include "iresearch/utils/default_init_allocator.hpp"
-#include "iresearch/utils/ordering/merge_ranges.hpp"
-#include "iresearch/utils/ordering/merge_two.hpp"
-#include "iresearch/utils/ordering/moves.hpp"
 #include "iresearch/utils/ordering/natural_order.hpp"
 #include "iresearch/utils/ordering/quick_sort.hpp"
 #include "iresearch/utils/ordering/radix_sorter.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs::ordering {
 
 template<typename T, typename Keys>
-T* RadixSort(T* items, T* spare, size_t n, Keys keys, size_t depth = 0) {
-  auto less = keys.LessFrom(depth);
-  if (n <= tuning::kComparedItems<T>) {
-    detail::SmallSort(items, n, less);
+T* RadixSort(T* items, T* spare, size_t n, Keys keys) {
+  if (n <= detail::kSmallSort) {
+    detail::SmallSort(items, n, keys.LessFrom(0));
     return items;
   }
-  OrderFinder order{
-    n, [&](size_t lhs, size_t rhs) { return less(items[lhs], items[rhs]); },
-    !keys.LastForAll(depth)         ? tuning::kRadixWideOrder
-    : sizeof(T) <= sizeof(uint64_t) ? tuning::kPositionOrder
-                                    : tuning::kRadixOrder};
-  if (!order.Find()) {
-    return RadixSorter<T, Keys>{keys}.Sort(items, spare, n, depth);
+  if (T* const joined = JoinOrderedPieces(items, spare, n, keys)) {
+    return joined;
   }
-  return SortFoundOrder(
-    order, items, spare, n, less,
-    [&](T* rest, T* scratch, size_t size) {
-      RadixSorter<T, Keys>{keys}.SortInPlace(rest, scratch, size, depth);
-      keys.Load(rest, size, depth);
-    },
-    [&](std::span<const SortedRange<T>> ranges, T* to) {
-      MergeRanges(ranges, to, keys, depth);
-    });
+  return RadixSorter<T, Keys>{keys}.Sort(items, spare, n);
 }
 
 template<typename T>
@@ -71,7 +53,6 @@ class SortBuffer {
   template<typename Keys>
   std::span<T> Sort(size_t n, Keys keys) {
     T* const items = _items.data();
-    keys.Load(items, n, 0);
     return {RadixSort(items, items + n, n, keys), n};
   }
 
@@ -80,17 +61,16 @@ class SortBuffer {
 };
 
 template<typename T, typename Keys>
-void RadixSortInPlace(std::span<T> items, Keys keys, size_t depth = 0) {
+void RadixSortInPlace(std::span<T> items, Keys keys) {
   const size_t n = items.size();
-  if (n <= tuning::kComparedItems<T>) {
-    auto less = keys.LessFrom(depth);
-    detail::SmallSort(items.data(), n, less);
+  if (n <= detail::kSmallSort) {
+    detail::SmallSort(items.data(), n, keys.LessFrom(0));
     return;
   }
   const auto spare = std::make_unique_for_overwrite<T[]>(n);
-  const T* const sorted = RadixSort(items.data(), spare.get(), n, keys, depth);
+  const T* const sorted = RadixSort(items.data(), spare.get(), n, keys);
   if (sorted != items.data()) {
-    detail::CopyItems(items.data(), sorted, n);
+    std::copy_n(sorted, n, items.data());
   }
 }
 

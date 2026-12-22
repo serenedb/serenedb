@@ -37,6 +37,7 @@
 #include "iresearch/main/client_context.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/select.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
 namespace irs {
@@ -54,7 +55,7 @@ class RankSelection {
                         std::span<const size_t> ranks,
                         const ValueOf& value_of = {}) const {
     std::vector<size_t> ascending{ranks.begin(), ranks.end()};
-    absl::c_sort(ascending);
+    ordering::UnstableSort(std::span{ascending});
     ascending.erase(std::unique(ascending.begin(), ascending.end()),
                     ascending.end());
     const std::vector<T> values = SelectAscending(lists, ascending, value_of);
@@ -68,6 +69,9 @@ class RankSelection {
   }
 
  private:
+  static constexpr auto kLess = [](const T& lhs, const T& rhs) {
+    return duckdb::LessThan::Operation(lhs, rhs);
+  };
   static constexpr size_t kAlone = size_t{1} << 16;
   static constexpr size_t kSamples = size_t{1} << 12;
   static constexpr double kDeviations = 3;
@@ -124,10 +128,10 @@ class RankSelection {
           _cuts.push_back(sample[end]);
         }
       }
-      absl::c_sort(_cuts, Less);
+      ordering::UnstableSort(std::span{_cuts}, kLess);
       _cuts.erase(std::unique(_cuts.begin(), _cuts.end(),
                               [](const T& lhs, const T& rhs) {
-                                return !Less(lhs, rhs);
+                                return !kLess(lhs, rhs);
                               }),
                   _cuts.end());
       _is_kept.resize(Size(), 0);
@@ -144,8 +148,8 @@ class RankSelection {
 
     size_t PartOf(const T& value) const {
       const size_t cut = PartitionIndex(
-        0, _cuts.size(), [&](size_t i) { return Less(_cuts[i], value); });
-      return 2 * cut + (cut != _cuts.size() && !Less(value, _cuts[cut]));
+        0, _cuts.size(), [&](size_t i) { return kLess(_cuts[i], value); });
+      return 2 * cut + (cut != _cuts.size() && !kLess(value, _cuts[cut]));
     }
 
     bool IsValue(size_t part) const { return part % 2 != 0; }
@@ -164,10 +168,6 @@ class RankSelection {
     std::vector<T> _cuts;
     std::vector<uint8_t> _is_kept;
   };
-
-  static bool Less(const T& lhs, const T& rhs) {
-    return duckdb::LessThan::Operation(lhs, rhs);
-  }
 
   template<typename From, typename ValueOf>
   std::vector<T> SelectAscending(std::span<const std::span<const From>> lists,
@@ -213,7 +213,8 @@ class RankSelection {
     selected.reserve(ranks.size());
     size_t begin = 0;
     for (const size_t rank : ranks) {
-      ordering::Select(values.data() + begin, size - begin, rank - begin, Less);
+      ordering::Select(values.data() + begin, size - begin, rank - begin,
+                       kLess);
       selected.push_back(values[rank]);
       begin = rank;
     }
@@ -236,7 +237,7 @@ class RankSelection {
       }
       sample.push_back(value_of(lists.front()[at - before]));
     }
-    absl::c_sort(sample, Less);
+    ordering::UnstableSort(std::span{sample}, kLess);
     return sample;
   }
 

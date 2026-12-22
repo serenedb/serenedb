@@ -31,22 +31,18 @@
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/default_init_allocator.hpp"
 #include "iresearch/utils/lower_bound.hpp"
-#include "iresearch/utils/math_utils.hpp"
 #include "iresearch/utils/ordering/border.hpp"
 #include "iresearch/utils/ordering/loser_tree.hpp"
-#include "iresearch/utils/ordering/merge_two.hpp"
-#include "iresearch/utils/ordering/quick_sort.hpp"
 #include "iresearch/utils/ordering/radix_sorter.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
+#include "iresearch/utils/ordering/unstable_sort.hpp"
 
 namespace irs::ordering {
 
-inline size_t RoundRows(size_t inputs, size_t row_bytes = 0) {
-  const size_t cached = tuning::kRoundBytes / (row_bytes + 2 * sizeof(WordRow));
-  return std::max({tuning::kRoundRows,
-                   std::min(inputs * tuning::kRoundRowsPerInput, cached),
-                   inputs * tuning::kLeastRoundRowsPerInput});
+inline size_t RoundRows(size_t inputs, size_t row_bytes) {
+  constexpr size_t kCachedBytes = size_t{1} << 20;
+  constexpr size_t kLeastPerInput = 16;
+  return std::max(kCachedBytes / row_bytes, inputs * kLeastPerInput);
 }
 
 template<typename Item>
@@ -68,35 +64,28 @@ class SortedMerge {
   explicit SortedMerge(Source& source)
     : _source{source},
       _keys{source.SortKeys()},
-      _depth{source.Depth()},
       _round_rows{RoundSize()},
-      _less{_keys.LessFrom(_depth)},
-      _tied_words_are_equal{TiedWordsAreEqual(_keys, _depth)} {
+      _less{_keys.LessFrom(0)},
+      _tied_words_are_equal{TiedWordsAreEqual(_keys, 0)} {
     const size_t inputs = source.Inputs();
     size_t rows = 0;
     for (size_t input = 0; input < inputs; ++input) {
       rows += SizeOf(input);
     }
     const size_t rounds = std::max<size_t>(rows / _round_rows, 1);
-    _row_cost = 1 + tuning::kRoundInputCost * static_cast<double>(inputs) /
-                      static_cast<double>(_round_rows);
     if constexpr (requires { source.Borders(); }) {
       _borders = source.Borders();
       _has_borders = true;
-    } else {
-      _has_borders = rounds == 1;
+      _in_rounds = true;
     }
-    _in_rounds = _has_borders;
     _cursors.reserve(inputs);
     for (size_t input = 0; input < inputs; ++input) {
       const double mean =
         static_cast<double>(SizeOf(input)) / static_cast<double>(rounds);
-      const double most = mean + 2 * std::sqrt(mean) + tuning::kRoundSlack;
       _cursors.push_back({
         .head = {},
         .input = input,
-        .expected = std::clamp(static_cast<size_t>(most), size_t{1},
-                               tuning::kRoundExpected),
+        .expected = static_cast<size_t>(mean + 2 * std::sqrt(mean)) + 1,
       });
       Expect(_cursors.back());
     }
@@ -117,7 +106,7 @@ class SortedMerge {
       LoadHead(cursor);
       _tree.Replay(_run, Head(_run));
     }
-    if (!_in_rounds && _watch.stretches >= tuning::kStretchesWatched) {
+    if (!_in_rounds && _watch.stretches >= kStretchesWatched) {
       if (StretchesAreCheaper(_watch.rows, _watch.stretches)) {
         _watch = {};
       } else {
@@ -130,18 +119,13 @@ class SortedMerge {
     return NextStretches();
   }
 
-  template<typename OnStretch, typename OnItems>
-  void Run(OnStretch&& on_stretch, OnItems&& on_items) {
-    for (MergedRows<Item> rows = Next(); !rows.Empty(); rows = Next()) {
-      if (rows.count != 0) {
-        on_stretch(rows.input, rows.begin, rows.count);
-      } else {
-        on_items(rows.items);
-      }
-    }
-  }
-
  private:
+  static constexpr size_t kSamplesPerRound = 4;
+  static constexpr size_t kInputsAhead = 4;
+  static constexpr size_t kLongStretch = 8;
+  static constexpr size_t kStretchesWatched = size_t{1} << 6;
+  static constexpr size_t kStretchesTogether = size_t{1} << 11;
+
   struct Cursor {
     Item head;
     size_t input;
@@ -205,7 +189,7 @@ class SortedMerge {
     if constexpr (requires { _source.RoundRows(); }) {
       return _source.RoundRows();
     } else {
-      return RoundRows(_source.Inputs());
+      return RoundRows(_source.Inputs(), 2 * sizeof(Item));
     }
   }
 
@@ -303,11 +287,11 @@ class SortedMerge {
     if (!limit.item) {
       return count;
     }
-    const auto most = _keys.Word(*limit.item, _depth);
+    const auto most = _keys.Word(*limit.item, 0);
     size_t below = 0;
     size_t not_above = 0;
     for (size_t i = 0; i < count; ++i) {
-      const auto word = _keys.Word(items[i], _depth);
+      const auto word = _keys.Word(items[i], 0);
       below += word < most;
       not_above += word <= most;
     }
@@ -335,10 +319,10 @@ class SortedMerge {
       }
       return inputs;
     }
-    const auto most = _keys.Word(*limit.item, _depth);
+    const auto most = _keys.Word(*limit.item, 0);
     for (size_t i = 0; i < _cursors.size(); ++i) {
       const Cursor& cursor = _cursors[i];
-      const auto word = _keys.Word(cursor.head, _depth);
+      const auto word = _keys.Word(cursor.head, 0);
       round[inputs].cursor = static_cast<uint32_t>(i);
       inputs += word == most
                   ? GoesBefore(cursor, cursor.head, cursor.row, limit)
@@ -350,8 +334,8 @@ class SortedMerge {
   void LoadRound(std::span<Share> round) {
     size_t placed = 0;
     for (size_t i = 0; i < round.size(); ++i) {
-      if (i + tuning::kRoundAhead < round.size()) {
-        Expect(_cursors[round[i + tuning::kRoundAhead].cursor]);
+      if (i + kInputsAhead < round.size()) {
+        Expect(_cursors[round[i + kInputsAhead].cursor]);
       }
       Cursor& cursor = _cursors[round[i].cursor];
       const size_t rows = Load(cursor, 0, cursor.expected,
@@ -362,11 +346,9 @@ class SortedMerge {
   }
 
   size_t TakeMore(Cursor& cursor, size_t at, size_t taken, const Limit& limit) {
-    SDB_ASSERT(cursor.expected != 0);
     const size_t before_more = taken;
-    size_t wanted = cursor.expected;
     while (true) {
-      wanted = std::min(2 * wanted, tuning::kRoundLoaded);
+      const size_t wanted = std::max(taken, cursor.expected);
       Item* const items = RoomAt(_taken, at, wanted);
       const size_t loaded = Load(cursor, taken, wanted, items);
       if (loaded == 0) {
@@ -387,7 +369,6 @@ class SortedMerge {
   size_t TakeRound(const Limit& limit) {
     const std::span round{RoomFor(_round, _cursors.size()), FindInputs(limit)};
     LoadRound(round);
-    _ends.clear();
     _largest_share = 0;
     size_t size = 0;
     size_t finished = 0;
@@ -396,7 +377,7 @@ class SortedMerge {
       Cursor& cursor = _cursors[share.cursor];
       const Item* const items = _spare.data() + from;
       size_t taken = CountBefore(cursor, items, share.rows, 0, limit);
-      detail::CopyItems(RoomAt(_taken, size, taken), items, taken);
+      std::copy_n(items, taken, RoomAt(_taken, size, taken));
       if (taken == share.rows) {
         taken += TakeMore(cursor, size + taken, taken, limit);
       } else {
@@ -410,34 +391,12 @@ class SortedMerge {
         Prefetch(cursor, _taken.data() + size, taken);
         size += taken;
         _largest_share = std::max(_largest_share, taken);
-        _ends.push_back(size);
       }
     }
     if (finished != 0) {
       DropFinished();
     }
     return size;
-  }
-
-  size_t MergedInputs() const {
-    if (_keys.LastForAll(_depth)) {
-      return 1;
-    }
-    return Keys::kReadsRows ? 2 : tuning::kMergedWideInputs;
-  }
-
-  std::span<const Item> SortTaken(size_t size) {
-    Item* const items = _taken.data();
-    Item* const spare = RoomFor(_spare, size);
-    if constexpr (requires { Keys::kOnlyCompared; }) {
-      return {MergePairwise(items, spare, std::span{_ends}, _less), size};
-    } else {
-      if (_ends.size() <= MergedInputs()) {
-        return {MergePairwise(items, spare, std::span{_ends}, _less), size};
-      }
-      return {RadixSorter<Item, Keys>{_keys}.Sort(items, spare, size, _depth),
-              size};
-    }
   }
 
   std::span<const Item> NextRound() {
@@ -447,27 +406,20 @@ class SortedMerge {
         TakeRound(has_border ? LimitAt(_borders[_next_border]) : Limit{});
       _next_border += has_border;
       if (size != 0) {
-        const std::span<const Item> sorted = SortTaken(size);
-        _in_rounds = !StretchesAreCheaper(size, StretchesOf(sorted));
+        const size_t most_stretches = 2 * (size - _largest_share) + 1;
+        _in_rounds = !StretchesAreCheaper(size, most_stretches);
         _has_tree = false;
         _watch = {};
-        return sorted;
+        return {RadixSorter<Item, Keys>{_keys}.Sort(
+                  _taken.data(), RoomFor(_spare, size), size),
+                size};
       }
     }
     return {};
   }
 
-  size_t StretchesOf(std::span<const Item> sorted) const {
-    size_t stretches = 1;
-    for (size_t i = 1; i < sorted.size(); ++i) {
-      stretches += !_source.Continues(sorted[i - 1], sorted[i]);
-    }
-    return std::min(stretches, 2 * (sorted.size() - _largest_share) + 1);
-  }
-
-  bool StretchesAreCheaper(size_t rows, size_t stretches) const {
-    return static_cast<double>(stretches) * tuning::kStretchCost <
-           static_cast<double>(rows) * _row_cost;
+  static bool StretchesAreCheaper(size_t rows, size_t stretches) {
+    return stretches * kLongStretch < rows;
   }
 
   void EnterRounds() {
@@ -487,21 +439,20 @@ class SortedMerge {
   }
 
   void SampleBorders() {
-    const size_t step = _round_rows / tuning::kRoundSamples;
+    const size_t step = _round_rows / kSamplesPerRound;
     std::vector<Border<Item>> samples;
     for (const Cursor& cursor : _cursors) {
       const size_t size = SizeOf(cursor.input);
-      for (size_t row = cursor.row + math::SpreadPosition(cursor.input, step);
+      for (size_t row = cursor.row + ScatteredRow(cursor.input, step);
            row < size; row += step) {
         samples.push_back({ItemToKeep(cursor.input, row), Number(cursor.input),
                            Place(cursor.input, row)});
       }
     }
-    auto before = BorderOrder(_less);
-    detail::SortByComparing(samples.data(), samples.size(), before);
-    _borders.reserve(samples.size() / tuning::kRoundSamples);
-    for (size_t i = tuning::kRoundSamples; i < samples.size();
-         i += tuning::kRoundSamples) {
+    UnstableSort(std::span{samples}, BorderOrder(_less));
+    _borders.reserve(samples.size() / kSamplesPerRound);
+    for (size_t i = kSamplesPerRound; i < samples.size();
+         i += kSamplesPerRound) {
       _borders.push_back(samples[i]);
     }
   }
@@ -518,7 +469,7 @@ class SortedMerge {
     if (run >= _cursors.size() || _cursors[run].is_finished) {
       return RunHead::Finished(run);
     }
-    return {_keys.Word(_cursors[run].head, _depth), run};
+    return {_keys.Word(_cursors[run].head, 0), run};
   }
 
   MergedRows<Item> NextStretches() {
@@ -527,8 +478,8 @@ class SortedMerge {
       _tree.Build(_cursors.size(), [&](size_t run) { return Head(run); });
     }
     size_t size = 0;
-    while (size < tuning::kStretchRoom &&
-           (size == 0 || _watch.stretches < tuning::kStretchesWatched)) {
+    while (size < kStretchesTogether &&
+           (size == 0 || _watch.stretches < kStretchesWatched)) {
       const RunHead winner = _tree.Winner();
       if (winner.Done()) {
         break;
@@ -568,8 +519,8 @@ class SortedMerge {
   }
 
   size_t TakeStretch(Cursor& cursor, size_t at, const Limit& limit) {
-    Item* const items = RoomAt(_taken, at, tuning::kStretchLoaded);
-    const size_t loaded = Load(cursor, 0, tuning::kStretchLoaded, items);
+    Item* const items = RoomAt(_taken, at, 2 * kLongStretch);
+    const size_t loaded = Load(cursor, 0, 2 * kLongStretch, items);
     const size_t before = CountBefore(cursor, items, loaded, 0, limit);
     if (before != loaded) {
       cursor.row += before;
@@ -594,7 +545,6 @@ class SortedMerge {
 
   Source& _source;
   [[no_unique_address]] Keys _keys;
-  size_t _depth;
   size_t _round_rows;
   [[no_unique_address]] decltype(std::declval<const Keys&>().LessFrom(
     size_t{0})) _less;
@@ -602,14 +552,12 @@ class SortedMerge {
   bool _has_borders = false;
   bool _in_rounds = false;
   bool _has_tree = false;
-  double _row_cost = 1;
   std::vector<Cursor> _cursors;
   std::vector<Border<Item>> _borders;
   size_t _next_border = 0;
   ScratchVector<Share> _round;
   ScratchVector<Item> _taken;
   ScratchVector<Item> _spare;
-  std::vector<size_t> _ends;
   size_t _largest_share = 0;
   LoserTree<RunHead, HeadOrder> _tree{HeadOrder{*this}};
   StretchWatch _watch;

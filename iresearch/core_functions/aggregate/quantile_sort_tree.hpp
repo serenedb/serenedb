@@ -199,7 +199,6 @@ struct QuantileInterpolator<true> {
 	const idx_t CRN;
 };
 
-//! Moves the values at the ranks of the interpolator to their places, when those before "begin" are in theirs already
 template <class INTERPOLATOR, class INPUT_TYPE, class ACCESSOR = QuantileDirect<INPUT_TYPE>>
 const INPUT_TYPE *SelectInPlace(INPUT_TYPE *values, const idx_t begin, const idx_t count, const INTERPOLATOR &interp,
                                 const bool desc, const ACCESSOR &accessor = ACCESSOR()) {

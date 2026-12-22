@@ -29,31 +29,36 @@
 
 #include "iresearch/utils/ordering/quick_sort.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs::ordering {
 namespace detail {
 
-struct SampleRank {
+inline constexpr size_t kSampledItems = 1000;
+
+struct PivotSample {
   size_t size;
-  double rank;
-  double spread;
+  size_t pivot;
 };
 
-inline SampleRank SampleFor(size_t n, size_t nth) {
+template<typename T>
+PivotSample GatherSample(T* items, size_t n, size_t nth) {
   const auto bits = static_cast<uint32_t>(std::bit_width(n));
   const size_t size = size_t{1} << (2 * bits / 3 - 1);
-  return {size,
-          static_cast<double>(nth) * static_cast<double>(size) /
-            static_cast<double>(n),
-          std::sqrt(static_cast<double>(bits * size / 6))};
+  const size_t step = n / size;
+  for (size_t i = 0; i < size; ++i) {
+    std::swap(items[i], items[i * step + step / 2]);
+  }
+  const double share = static_cast<double>(nth) / static_cast<double>(n);
+  const double spread = std::sqrt(static_cast<double>(bits * size / 6));
+  const double wanted =
+    share * static_cast<double>(size) + (nth < n / 2 ? spread : -spread);
+  return {size, static_cast<size_t>(
+                  std::clamp(wanted, 0.0, static_cast<double>(size - 1)))};
 }
 
 template<typename T, typename Less>
-size_t SampledPivot(T* items, size_t n, size_t nth, uint32_t limit, Less& less);
-
-template<typename T, typename Less>
-void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit, Less& less) {
+void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit,
+                const Less& less) {
   const T* ancestor = nullptr;
   while (n > kSmallSort) {
     if (limit == 0) {
@@ -61,13 +66,16 @@ void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit, Less& less) {
       std::sort_heap(items, items + n, less);
       return;
     }
-    const bool central = nth > n / 4 && nth < n - n / 4;
-    const size_t sampled =
-      central ? tuning::kSampledCentral : tuning::kSampledSelect;
-    const size_t pivot = n > sampled ? SampledPivot(items, n, nth, limit, less)
-                                     : ChoosePivot(items, n, less);
+    size_t pivot;
+    if (n > kSampledItems) {
+      const PivotSample sample = GatherSample(items, n, nth);
+      SelectLoop(items, sample.size, sample.pivot, limit, less);
+      pivot = sample.pivot;
+    } else {
+      pivot = ChoosePivot(items, n, less);
+    }
     if (ancestor && !less(*ancestor, items[pivot])) {
-      auto not_above = [&](const T& lhs, const T& rhs) {
+      const auto not_above = [&](const T& lhs, const T& rhs) {
         return !less(rhs, lhs);
       };
       const size_t equal = SplitAt(items, n, pivot, not_above) + 1;
@@ -98,22 +106,6 @@ void SelectLoop(T* items, size_t n, size_t nth, uint32_t limit, Less& less) {
   SmallSort(items, n, less);
 }
 
-template<typename T, typename Less>
-size_t SampledPivot(T* items, size_t n, size_t nth, uint32_t limit,
-                    Less& less) {
-  const SampleRank sample = SampleFor(n, nth);
-  const size_t step = n / sample.size;
-  for (size_t i = 0; i < sample.size; ++i) {
-    std::swap(items[i], items[i * step + step / 2]);
-  }
-  const double wanted =
-    sample.rank + (nth < n / 2 ? sample.spread : -sample.spread);
-  const auto pivot = static_cast<size_t>(
-    std::clamp(wanted, 0.0, static_cast<double>(sample.size - 1)));
-  SelectLoop(items, sample.size, pivot, limit, less);
-  return pivot;
-}
-
 }  // namespace detail
 
 template<typename T, typename Less>
@@ -125,9 +117,11 @@ void Select(T* items, size_t n, size_t nth, Less less) {
   detail::SelectLoop(items, n, nth, kBadSplits, less);
 }
 
+namespace detail {
+
 template<typename Keys>
-void SelectRows(WordRow* items, size_t n, size_t nth, const Keys& keys,
-                size_t depth = 0, uint32_t levels = 32) {
+void SelectRowsFrom(size_t depth, WordRow* items, size_t n, size_t nth,
+                    const Keys& keys, uint32_t levels) {
   if (levels == 0) {
     Select(items, n, nth, keys.LessFrom(depth));
     return;
@@ -149,10 +143,18 @@ void SelectRows(WordRow* items, size_t n, size_t nth, const Keys& keys,
     return;
   }
   const size_t next = keys.SkipShared(begin, size, depth);
-  SelectRows(begin, size, items + nth - begin, keys, next, levels - 1);
+  SelectRowsFrom(next, begin, size, items + nth - begin, keys, levels - 1);
   for (size_t i = 0; i < size; ++i) {
     begin[i].word = word;
   }
+}
+
+}  // namespace detail
+
+template<typename Keys>
+void SelectRows(WordRow* items, size_t n, size_t nth, const Keys& keys) {
+  constexpr uint32_t kMostLevels = 32;
+  detail::SelectRowsFrom(0, items, n, nth, keys, kMostLevels);
 }
 
 }  // namespace irs::ordering

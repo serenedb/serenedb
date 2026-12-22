@@ -30,20 +30,18 @@
 #include <utility>
 
 #include "iresearch/utils/ordering/moves.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 #include "iresearch/utils/shared.hpp"
 #include "iresearch/utils/simd.hpp"
 
 namespace irs::ordering {
 namespace detail {
 
-inline constexpr size_t kInsertionOnly = 20;
 inline constexpr size_t kSmallSort = 32;
 inline constexpr size_t kPivotRecursion = 64;
 inline constexpr size_t kBlock = 64;
 
 template<typename T, typename Less>
-void InsertTail(T* begin, T* tail, Less& less) {
+void InsertTail(T* begin, T* tail, const Less& less) {
   if (!less(*tail, *(tail - 1))) {
     return;
   }
@@ -57,14 +55,15 @@ void InsertTail(T* begin, T* tail, Less& less) {
 }
 
 template<typename T, typename Less>
-void InsertionSort(T* items, size_t n, size_t sorted, Less& less) {
+void InsertionSort(T* items, size_t n, size_t sorted, const Less& less) {
   for (size_t i = sorted; i < n; ++i) {
     InsertTail(items, items + i, less);
   }
 }
 
 template<typename T, typename Less>
-IRS_FORCE_INLINE void OrderPair(T* items, size_t a, size_t b, Less& less) {
+IRS_FORCE_INLINE void OrderPair(T* items, size_t a, size_t b,
+                                const Less& less) {
   T* const left = items + a;
   T* const right = items + b;
   const bool swap = less(*right, *left);
@@ -79,7 +78,7 @@ IRS_FORCE_INLINE void OrderPair(T* items, size_t a, size_t b, Less& less) {
 
 template<typename T, typename Less, size_t N>
 IRS_FORCE_INLINE void RunNetwork(T* items, const uint8_t (&pairs)[N][2],
-                                 Less& less) {
+                                 const Less& less) {
   [&]<size_t... I>(std::index_sequence<I...>) {
     (OrderPair(items, pairs[I][0], pairs[I][1], less), ...);
   }(std::make_index_sequence<N>{});
@@ -101,7 +100,7 @@ inline constexpr uint8_t kNetwork13[45][2] = {
 };
 
 template<typename T, typename Less>
-IRS_FORCE_INLINE void Sort4Into(const T* from, T* to, Less& less) {
+IRS_FORCE_INLINE void Sort4Into(const T* from, T* to, const Less& less) {
   const bool c1 = less(from[1], from[0]);
   const bool c2 = less(from[3], from[2]);
   const T* const a = from + c1;
@@ -122,7 +121,7 @@ IRS_FORCE_INLINE void Sort4Into(const T* from, T* to, Less& less) {
 }
 
 template<typename T, typename Less>
-void MergeHalves(const T* from, size_t n, T* to, Less& less) {
+void MergeHalves(const T* from, size_t n, T* to, const Less& less) {
   const size_t half = n / 2;
   const T* left = from;
   const T* right = from + half;
@@ -149,7 +148,7 @@ template<typename T>
 inline constexpr bool kNetworked = sizeof(T) <= sizeof(uint64_t);
 
 template<typename T, typename Less>
-void SmallSort(T* items, size_t n, Less& less) {
+void SmallSort(T* items, size_t n, const Less& less) {
   if (n < 2) {
     return;
   }
@@ -207,7 +206,7 @@ void SmallSort(T* items, size_t n, Less& less) {
 }
 
 template<typename T, typename Less>
-const T* Median(const T* a, const T* b, const T* c, Less& less) {
+const T* Median(const T* a, const T* b, const T* c, const Less& less) {
   const bool x = less(*a, *b);
   const bool y = less(*a, *c);
   if (x != y) {
@@ -218,7 +217,7 @@ const T* Median(const T* a, const T* b, const T* c, Less& less) {
 
 template<typename T, typename Less>
 const T* MedianOfSamples(const T* a, const T* b, const T* c, size_t n,
-                         Less& less) {
+                         const Less& less) {
   if (n * 8 >= kPivotRecursion) {
     const size_t step = n / 8;
     a = MedianOfSamples(a, a + step * 4, a + step * 7, step, less);
@@ -229,7 +228,7 @@ const T* MedianOfSamples(const T* a, const T* b, const T* c, size_t n,
 }
 
 template<typename T, typename Less>
-size_t ChoosePivot(const T* items, size_t n, Less& less) {
+size_t ChoosePivot(const T* items, size_t n, const Less& less) {
   const size_t step = n / 8;
   const T* const a = items;
   const T* const b = items + step * 4;
@@ -241,7 +240,7 @@ size_t ChoosePivot(const T* items, size_t n, Less& less) {
 }
 
 template<typename T, typename Less>
-size_t PartitionByMoving(T* items, size_t n, const T& pivot, Less& less) {
+size_t PartitionByMoving(T* items, size_t n, const T& pivot, const Less& less) {
   if (n == 0) {
     return 0;
   }
@@ -283,33 +282,30 @@ IRS_FORCE_INLINE uint64_t MaskOf(Wanted&& wanted) {
 }
 
 template<typename T, typename Less>
-size_t Partition(T* items, size_t n, const T& pivot, Less& less) {
+size_t Partition(T* items, size_t n, const T& pivot, const Less& less) {
   T* left = items;
   T* right = items + n;
-  if (n >= tuning::kMaskedPartition) {
-    uint64_t left_misplaced = 0;
-    uint64_t right_misplaced = 0;
-    while (static_cast<size_t>(right - left) >= 2 * kBlock) {
-      T* const right_block = right - kBlock;
-      if (left_misplaced == 0) {
-        left_misplaced =
-          MaskOf([&](size_t i) { return !less(left[i], pivot); });
-      }
-      if (right_misplaced == 0) {
-        right_misplaced =
-          MaskOf([&](size_t i) { return less(right_block[i], pivot); });
-      }
-      const int pairs =
-        std::min(std::popcount(left_misplaced), std::popcount(right_misplaced));
-      for (int pair = 0; pair < pairs; ++pair) {
-        std::swap(left[std::countr_zero(left_misplaced)],
-                  right_block[std::countr_zero(right_misplaced)]);
-        left_misplaced &= left_misplaced - 1;
-        right_misplaced &= right_misplaced - 1;
-      }
-      left += left_misplaced == 0 ? kBlock : 0;
-      right -= right_misplaced == 0 ? kBlock : 0;
+  uint64_t left_misplaced = 0;
+  uint64_t right_misplaced = 0;
+  while (static_cast<size_t>(right - left) >= 2 * kBlock) {
+    T* const right_block = right - kBlock;
+    if (left_misplaced == 0) {
+      left_misplaced = MaskOf([&](size_t i) { return !less(left[i], pivot); });
     }
+    if (right_misplaced == 0) {
+      right_misplaced =
+        MaskOf([&](size_t i) { return less(right_block[i], pivot); });
+    }
+    const int pairs =
+      std::min(std::popcount(left_misplaced), std::popcount(right_misplaced));
+    for (int pair = 0; pair < pairs; ++pair) {
+      std::swap(left[std::countr_zero(left_misplaced)],
+                right_block[std::countr_zero(right_misplaced)]);
+      left_misplaced &= left_misplaced - 1;
+      right_misplaced &= right_misplaced - 1;
+    }
+    left += left_misplaced == 0 ? kBlock : 0;
+    right -= right_misplaced == 0 ? kBlock : 0;
   }
   return static_cast<size_t>(left - items) +
          PartitionByMoving(left, static_cast<size_t>(right - left), pivot,
@@ -317,7 +313,7 @@ size_t Partition(T* items, size_t n, const T& pivot, Less& less) {
 }
 
 template<typename T, typename Less>
-size_t SplitAt(T* items, size_t n, size_t pivot, Less& less) {
+size_t SplitAt(T* items, size_t n, size_t pivot, const Less& less) {
   std::swap(items[0], items[pivot]);
   const T kept = items[0];
   const size_t below = Partition(items + 1, n - 1, kept, less);
@@ -327,7 +323,7 @@ size_t SplitAt(T* items, size_t n, size_t pivot, Less& less) {
 
 template<typename T, typename Less>
 void QuickSort(T* items, size_t n, const T* ancestor, uint32_t limit,
-               Less& less) {
+               const Less& less) {
   while (n > kSmallSort) {
     if (limit-- == 0) {
       std::make_heap(items, items + n, less);
@@ -336,7 +332,7 @@ void QuickSort(T* items, size_t n, const T* ancestor, uint32_t limit,
     }
     const size_t pivot = ChoosePivot(items, n, less);
     if (ancestor && !less(*ancestor, items[pivot])) {
-      auto not_above = [&](const T& lhs, const T& rhs) {
+      const auto not_above = [&](const T& lhs, const T& rhs) {
         return !less(rhs, lhs);
       };
       const size_t equal = SplitAt(items, n, pivot, not_above) + 1;
@@ -355,26 +351,21 @@ void QuickSort(T* items, size_t n, const T* ancestor, uint32_t limit,
 }
 
 template<typename T, typename Less>
-bool FinishIfOrdered(T* items, size_t n, Less& less) {
-  const auto run_from = [&](size_t end, auto goes_on) {
-    while (end < n && goes_on(items[end - 1], items[end])) {
-      ++end;
-    }
-    return end;
-  };
-  const size_t forwards =
-    run_from(1, [&](const T& lhs, const T& rhs) { return !less(rhs, lhs); });
-  if (forwards == n) {
+bool FinishIfOrdered(T* items, size_t n, const Less& less) {
+  size_t end = 1;
+  while (end < n && !less(items[end], items[end - 1])) {
+    ++end;
+  }
+  if (end >= n) {
     return true;
   }
-  const bool keeps_ties = n < tuning::kOrderTied;
-  if (forwards != 1 && (keeps_ties || less(items[0], items[forwards - 1]))) {
+  if (end != 1) {
     return false;
   }
-  const size_t backwards = run_from(forwards, [&](const T& lhs, const T& rhs) {
-    return keeps_ties ? less(rhs, lhs) : !less(lhs, rhs);
-  });
-  if (backwards != n) {
+  while (end < n && less(items[end], items[end - 1])) {
+    ++end;
+  }
+  if (end != n) {
     return false;
   }
   std::reverse(items, items + n);
@@ -382,11 +373,7 @@ bool FinishIfOrdered(T* items, size_t n, Less& less) {
 }
 
 template<typename T, typename Less>
-void SortByComparing(T* items, size_t n, Less& less) {
-  if (n <= kInsertionOnly) {
-    InsertionSort(items, n, 1, less);
-    return;
-  }
+void SortByComparing(T* items, size_t n, const Less& less) {
   const auto limit = 2 * static_cast<uint32_t>(std::bit_width(n));
   QuickSort<T>(items, n, nullptr, limit, less);
 }

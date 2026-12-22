@@ -80,7 +80,6 @@ class SortedRuns {
       : _plan{plan}, _ends{ends} {}
 
     Keys SortKeys() const { return _plan.SortKeys(); }
-    size_t Depth() const { return 0; }
     size_t Inputs() const { return _ends.size(); }
     size_t Begin(size_t input) const {
       return input == 0 ? 0 : _ends[input - 1];
@@ -90,10 +89,6 @@ class SortedRuns {
     Item At(size_t input, size_t row) const;
     size_t Load(size_t input, size_t kept, size_t begin, size_t count,
                 Item* to) const;
-
-    bool Continues(const Item& before, const Item& after) const {
-      return after.row == before.row + 1;
-    }
 
    private:
     const Plan& _plan;

@@ -36,7 +36,6 @@
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 #include "iresearch/utils/ordering/sort_keys.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 #include "iresearch/utils/ordering/unstable_sort.hpp"
 #include "iresearch/utils/shared.hpp"
 
@@ -169,8 +168,7 @@ class TopRows {
       return Tells(rows.size());
     }
     LeaveOrder();
-    if (_full && shares &&
-        rows.size() * std::bit_width(_k) <= tuning::kReplayedShare * _k) {
+    if (_full && shares && rows.size() * std::bit_width(_k) <= 3 * _k) {
       return Replay(rows, dropped);
     }
     TakeRows();
@@ -225,12 +223,9 @@ class TopRows {
 
   std::vector<WordRow> TakeSorted() {
     TakeRows();
-    RadixSortInPlace(std::span{_rows}, _keys, Depth());
-    if (!_shared.empty()) {
-      Ascend();
-    } else if (_rows.size() > 1 && !_keys.LastForAll(0)) {
-      _keys.Load(_rows.data(), _rows.size(), 0);
-    }
+    Ascend();
+    RadixSortInPlace(std::span{_rows}, _keys);
+    _keys.Load(_rows.data(), _rows.size(), 0);
     auto sorted = std::exchange(_rows, {});
     Clear();
     return sorted;
@@ -271,7 +266,7 @@ class TopRows {
 
   bool Tells(size_t entered) {
     _entered += entered;
-    if (!_full || _entered * tuning::kToldShare < _k) {
+    if (!_full || _entered * 8 < _k) {
       return false;
     }
     _entered = 0;
@@ -325,7 +320,8 @@ class TopRows {
 
   template<typename Dropped>
   void KeepBest(Dropped dropped) {
-    SelectRows(_rows.data(), _rows.size(), _k - 1, _keys, Depth());
+    detail::SelectRowsFrom(Depth(), _rows.data(), _rows.size(), _k - 1, _keys,
+                           32);
     for (size_t i = _k; i < _rows.size(); ++i) {
       dropped(_rows[i].row);
     }

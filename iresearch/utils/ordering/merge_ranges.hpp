@@ -22,33 +22,11 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <cstdint>
 #include <span>
 
-#include "iresearch/utils/ordering/merge_two.hpp"
-#include "iresearch/utils/ordering/moves.hpp"
-#include "iresearch/utils/ordering/sort_keys.hpp"
 #include "iresearch/utils/ordering/sorted_merge.hpp"
 
 namespace irs::ordering {
-
-template<typename Less>
-struct ComparedKeys : OneWordKeys {
-  static constexpr bool kOnlyCompared = true;
-
-  [[no_unique_address]] Less less;
-
-  explicit ComparedKeys(Less compare) : less{compare} {}
-
-  template<typename T>
-  uint64_t Word(const T&, size_t) const {
-    return 0;
-  }
-
-  bool LastForAll(size_t) const { return false; }
-
-  Less LessFrom(size_t) const { return less; }
-};
 
 template<typename T, typename KeysOfItems>
 class RangeSource {
@@ -56,44 +34,33 @@ class RangeSource {
   using Item = T;
   using Keys = KeysOfItems;
 
-  RangeSource(std::span<const SortedRange<T>> ranges, Keys keys, size_t depth)
-    : _ranges{ranges}, _keys{keys}, _depth{depth} {}
+  RangeSource(std::span<const std::span<T>> ranges, Keys keys)
+    : _ranges{ranges}, _keys{keys} {}
 
   Keys SortKeys() const { return _keys; }
-  size_t Depth() const { return _depth; }
   size_t Inputs() const { return _ranges.size(); }
-  size_t Known(size_t range) const { return _ranges[range].Size(); }
-  const T* Row(size_t range, size_t row) const {
-    return _ranges[range].next + row;
-  }
-  const T& At(size_t range, size_t row) const { return *Row(range, row); }
+  size_t Known(size_t range) const { return _ranges[range].size(); }
+  const T& At(size_t range, size_t row) const { return _ranges[range][row]; }
   size_t Load(size_t range, size_t, size_t begin, size_t count, T* to) const {
     const size_t size = std::min(count, Known(range) - begin);
-    detail::CopyItems(to, Row(range, begin), size);
+    std::copy_n(_ranges[range].data() + begin, size, to);
     return size;
   }
-  bool Continues(const T&, const T&) const { return false; }
 
  private:
-  std::span<const SortedRange<T>> _ranges;
+  std::span<const std::span<T>> _ranges;
   [[no_unique_address]] Keys _keys;
-  size_t _depth;
 };
 
 template<typename T, typename Keys>
-void MergeRanges(std::span<const SortedRange<T>> ranges, T* to, Keys keys,
-                 size_t depth) {
-  RangeSource<T, Keys> source{ranges, keys, depth};
+void MergeRanges(std::span<const std::span<T>> ranges, T* to, Keys keys) {
+  RangeSource<T, Keys> source{ranges, keys};
   SortedMerge<RangeSource<T, Keys>> merge{source};
-  merge.Run(
-    [&](size_t range, size_t begin, size_t count) {
-      detail::CopyItems(to, source.Row(range, begin), count);
-      to += count;
-    },
-    [&](std::span<const T> items) {
-      detail::CopyItems(to, items.data(), items.size());
-      to += items.size();
-    });
+  for (auto rows = merge.Next(); !rows.Empty(); rows = merge.Next()) {
+    to = rows.count != 0
+           ? std::copy_n(ranges[rows.input].data() + rows.begin, rows.count, to)
+           : std::copy_n(rows.items.data(), rows.items.size(), to);
+  }
 }
 
 }  // namespace irs::ordering

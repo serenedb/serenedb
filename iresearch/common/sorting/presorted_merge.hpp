@@ -117,7 +117,6 @@ class PresortedMergeState {
     const Cursor& CursorOf(size_t input) const { return _cursors[input]; }
 
     Keys SortKeys() const { return _layout.SortKeys(); }
-    size_t Depth() const { return 0; }
     size_t Inputs() const { return _cursors.size(); }
     size_t Known(size_t input) const {
       return _cursors[input].end - _cursors[input].begin;
@@ -127,10 +126,6 @@ class PresortedMergeState {
     Item Keep(size_t input, size_t row);
     size_t Load(size_t input, size_t kept, size_t begin, size_t count,
                 Item* to);
-
-    bool Continues(const Item& before, const Item& after) const {
-      return after.row == before.row + 1;
-    }
 
    private:
     static const KeyChunk* Held(const Cursor& cursor, uint64_t row);

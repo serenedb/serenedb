@@ -21,6 +21,7 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 
 namespace irs::ordering {
 
@@ -30,6 +31,10 @@ struct Border {
   size_t input;
   size_t row;
 };
+
+constexpr size_t ScatteredRow(size_t input, size_t rows) {
+  return (input * uint64_t{0x9E3779B97F4A7C15} >> 32) * rows >> 32;
+}
 
 template<typename Less>
 auto BorderOrder(Less less) {

@@ -20,50 +20,19 @@
 
 #pragma once
 
-#include <cstddef>
 #include <functional>
-#include <memory>
 #include <span>
 #include <type_traits>
 
-#include "iresearch/utils/ordering/merge_ranges.hpp"
-#include "iresearch/utils/ordering/moves.hpp"
-#include "iresearch/utils/ordering/natural_order.hpp"
 #include "iresearch/utils/ordering/quick_sort.hpp"
-#include "iresearch/utils/ordering/tuning.hpp"
 
 namespace irs::ordering {
 
 template<typename T, typename Less = std::less<>>
-void UnstableSort(std::span<T> sorted, Less less = {}) {
+void UnstableSort(std::span<T> items, Less less = {}) {
   static_assert(std::is_trivially_copyable_v<T>);
-  T* const items = sorted.data();
-  const size_t n = sorted.size();
-  if (n < 2) {
-    return;
-  }
-  OrderFinder order{
-    n, [&](size_t lhs, size_t rhs) { return less(items[lhs], items[rhs]); },
-    tuning::kComparedOrder};
-  if (n <= detail::kInsertionOnly || !order.Find()) {
-    detail::SortByComparing(items, n, less);
-    return;
-  }
-  if (order.InPlace()) {
-    detail::TurnForwards(items, order.Pieces());
-    return;
-  }
-  const auto spare = std::make_unique_for_overwrite<T[]>(n);
-  T* const placed = SortFoundOrder(
-    order, items, spare.get(), n, less,
-    [&](T* rest, T*, size_t size) {
-      detail::SortByComparing(rest, size, less);
-    },
-    [&](std::span<const SortedRange<T>> ranges, T* to) {
-      MergeRanges(ranges, to, ComparedKeys<Less>{less}, 0);
-    });
-  if (placed != items) {
-    detail::CopyItems(items, placed, n);
+  if (!detail::FinishIfOrdered(items.data(), items.size(), less)) {
+    detail::SortByComparing(items.data(), items.size(), less);
   }
 }
 

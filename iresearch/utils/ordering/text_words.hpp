@@ -54,12 +54,6 @@ IRS_FORCE_INLINE inline uint64_t TextWord(std::string_view text, size_t at) {
          (std::min(left, kTextStep + 1) + 1);
 }
 
-inline size_t BytesBeforeZero(uint64_t word) {
-  constexpr uint64_t kLow = 0x7F7F7F7F7F7F7F7F;
-  const uint64_t zeros = ~(((word & kLow) + kLow) | word | kLow);
-  return static_cast<size_t>(std::countl_zero(zeros)) / 8;
-}
-
 IRS_FORCE_INLINE inline std::string_view TextAt(const void* string) {
   using duckdb::string_t;
   const auto* const bytes = static_cast<const char*>(string);

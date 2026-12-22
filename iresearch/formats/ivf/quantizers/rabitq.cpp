@@ -22,6 +22,7 @@
 
 #include <bit>
 #include <cmath>
+#include <functional>
 #include <limits>
 #include <span>
 #include <vector>
@@ -154,8 +155,8 @@ float OptimalScaling(const float* o_abs, size_t d, size_t nb_bits) {
       steps.push_back(uint64_t{std::bit_cast<uint32_t>(t)} << 32 | i);
     } while (code < max_code);
   }
-  ordering::RadixSortInPlace(
-    std::span{steps}, ordering::OneWord{[](uint64_t step) { return step; }});
+  ordering::RadixSortInPlace(std::span{steps},
+                             ordering::OneWord{std::identity{}});
   float max_ip = 0.0f;
   float t = 0.0f;
   for (const uint64_t step : steps) {

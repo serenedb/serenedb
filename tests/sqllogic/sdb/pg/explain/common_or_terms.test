@@ -34,7 +34,7 @@ EXPLAIN (FORMAT compact) SELECT (y = 1 AND x = 1 AND z = 4) OR (x = 1 AND y = 1)
 ----
 QUERY PLAN
 PROJECTION (est=100) Projections: ((x = 1) AND (y = 1))
-  IRESEARCH_SCAN (est=100) Table: terms; Projections: x, y
+  IRESEARCH_SCAN (est=100) Table: terms; Projections: y, x
 
 
 query

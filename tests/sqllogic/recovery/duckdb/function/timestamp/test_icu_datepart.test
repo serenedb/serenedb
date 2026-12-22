@@ -30,9 +30,11 @@ CREATE TABLE timestamps AS SELECT * FROM (VALUES
 	(NULL::TIMESTAMPTZ, 'century'),
 ) tbl(ts, part);
 
+# serened counts the years before 1 AD as for a DATE and a TIMESTAMP: 44 BC is the year -43
 query rowsort
 SELECT year(ts), year(ts::TIMESTAMP) FROM timestamps;
 ----
+-43	-43
 1962	1962
 2020	2020
 2021	2021
@@ -40,7 +42,6 @@ SELECT year(ts), year(ts::TIMESTAMP) FROM timestamps;
 2021	2021
 2021	2021
 2021	2021
-44	-43
 NULL	NULL
 NULL	NULL
 NULL	NULL
@@ -75,9 +76,11 @@ NULL	NULL
 NULL	NULL
 NULL	NULL
 
+# as above
 query rowsort
 SELECT decade(ts), decade(ts::TIMESTAMP) FROM timestamps;
 ----
+-4	-4
 196	196
 202	202
 202	202
@@ -85,7 +88,6 @@ SELECT decade(ts), decade(ts::TIMESTAMP) FROM timestamps;
 202	202
 202	202
 202	202
-4	-4
 NULL	NULL
 NULL	NULL
 NULL	NULL
@@ -569,7 +571,7 @@ WHERE pc IS DISTINCT FROM st['${partcode}'];
 endloop
 
 # Date parts
-# serened prints the seconds of the local mean time offset, as PostgreSQL does
+# serened prints the seconds of the local mean time offset, as PostgreSQL does, and counts the years before 1 AD as for a TIMESTAMP
 query
 SELECT DATE_PART(['era', 'year', 'month', 'day', 'julian'], ts), ts
 FROM timestamps
@@ -577,7 +579,7 @@ ORDER BY 2
 ----
 NULL	NULL
 (,,,,)	-infinity
-(0,44,3,13,1705426.0699535608)	0044-03-13 (BC) 01:40:43.987654-07:52:58
+(0,-43,3,13,1705426.0699535608)	0044-03-13 (BC) 01:40:43.987654-07:52:58
 (1,1962,7,31,2437877.2227792065)	1962-07-31 05:20:48.123456-07
 (1,2020,12,31,2459215.6666666665)	2020-12-31 16:00:00-08
 (1,2021,2,1,2459247.6666666665)	2021-02-01 16:00:00-08
@@ -615,7 +617,7 @@ ORDER BY 2
 ----
 NULL	NULL
 (,,,)	-infinity
-(-1,-1,4,1)	0044-03-13 (BC) 01:40:43.987654-07:52:58
+(-1,-1,-4,1)	0044-03-13 (BC) 01:40:43.987654-07:52:58
 (2,20,196,3)	1962-07-31 05:20:48.123456-07
 (3,21,202,4)	2020-12-31 16:00:00-08
 (3,21,202,1)	2021-02-01 16:00:00-08

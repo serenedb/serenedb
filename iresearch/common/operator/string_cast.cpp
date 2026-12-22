@@ -196,7 +196,7 @@ static idx_t WriteTimestamp(const T &input, char *data) {
 		if (T::PRECISION == timestamp_ns_t::PRECISION) {
 			int64_t days;
 			int64_t time;
-			SplitCivilDays<CIVIL_NANOS_PER_DAY>(Cast::Operation<T, timestamp_ns_t>(input).value, 0, days, time);
+			SplitCivilDays<CIVIL_NANOS_PER_DAY>(Cast::Operation<T, timestamp_ns_t>(input).value, days, time);
 			if (const auto size = FormatCivilTimestamp<9>(data, days, static_cast<uint64_t>(time))) {
 				return size;
 			}

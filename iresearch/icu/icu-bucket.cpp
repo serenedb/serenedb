@@ -25,6 +25,8 @@
 #include "iresearch/common/operator/multiply.hpp"
 #include <optional>
 #include "iresearch/common/vector_operations/unary_executor.hpp"
+#include "iresearch/core_functions/scalar/zoned_date_functions.hpp"
+#include "iresearch/core_functions/scalar/zoned_timestamp.hpp"
 #include "iresearch/function/scalar/date_bucket_rewrite.hpp"
 #include "iresearch/function/scalar/date_functions.hpp"
 #include "iresearch/main/client_context.hpp"
@@ -35,7 +37,6 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/icu/icu-constant-args.hpp"
 #include "iresearch/icu/icu-datefunc.hpp"
-#include "iresearch/icu/icu-datepart-lut.hpp"
 #include "iresearch/icu/icu-datetrunc-lut.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
 #include "iresearch/icu/icu-origin-day.hpp"
@@ -474,29 +475,8 @@ struct ICUBucket : public ICUDateFunc {
 		ClientContext &context;
 	};
 
-	template <class LOCAL, class ZONED>
-	static void ExecuteLocal(Vector &input, Vector &result, idx_t count, const BindData &info, LOCAL &&local_row,
-	                         ZONED &&zoned_row) {
-		const auto &lut = *info.lut;
-		CalendarPtr calendar;
-		UnaryExecutor::Execute<timestamp_tz_t, int64_t>(input, result, count,
-		                                                [&](timestamp_tz_t input) -> std::optional<int64_t> {
-			                                                if (!input.IsFinite()) {
-				                                                return std::nullopt;
-			                                                }
-			                                                ICUDatePartLUT::LocalTime local;
-			                                                if (ICUDatePartLUT::TryLocalTime(lut, input, local)) {
-				                                                return local_row(local);
-			                                                }
-			                                                if (!calendar) {
-				                                                calendar = info.calendar->Copy();
-			                                                }
-			                                                return zoned_row(calendar.get(), input);
-		                                                });
-	}
-
 	static void CyclicFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-		const auto &info = GetBucketBindData(state);
+		GetBucketBindData(state);
 		std::string_view part;
 		if (!ICUConstantArgs::TryGetView(args.data[0], part)) {
 			throw InvalidInputException("Time zone cyclic buckets need a constant part");
@@ -505,16 +485,7 @@ struct ICUBucket : public ICUDateFunc {
 		if (!month && part != "dow") {
 			throw InvalidInputException("Time zone cyclic buckets support month and dow");
 		}
-		ExecuteLocal(
-		    args.data[1], result, args.size(), info,
-		    [&](const ICUDatePartLUT::LocalTime &local) {
-			    return month ? ICUDatePartLUT::LocalMonth(local) : ICUDatePartLUT::LocalDayOfWeek(local);
-		    },
-		    [&](Calendar *calendar, timestamp_tz_t input) {
-			    SetTime(calendar, input);
-			    return month ? int64_t(ExtractField(calendar, CAL_MONTH)) + 1
-			                 : int64_t(ExtractField(calendar, CAL_DAY_OF_WEEK)) - 1;
-		    });
+		ZonedDatePart::Function(month ? DatePartSpecifier::MONTH : DatePartSpecifier::DOW)(args, state, result);
 	}
 
 	static void TimeOfDayFunction(DataChunk &args, ExpressionState &state, Vector &result) {
@@ -523,13 +494,13 @@ struct ICUBucket : public ICUDateFunc {
 		if (width <= 0) {
 			throw InvalidInputException("Time of day bucket width must be positive");
 		}
-		ExecuteLocal(
-		    args.data[0], result, args.size(), info,
-		    [&](const ICUDatePartLUT::LocalTime &local) { return local.time_of_day / width; },
-		    [&](Calendar *calendar, timestamp_tz_t input) {
-			    const auto micros = SetTime(calendar, input);
-			    const int64_t millis = ExtractField(calendar, CAL_MILLISECONDS_IN_DAY);
-			    return (millis * Interval::MICROS_PER_MSEC + int64_t(micros)) / width;
+		UnaryExecutor::Execute<timestamp_tz_t, int64_t>(
+		    args.data[0], result, args.size(),
+		    [width, zone = info.zone.get()](timestamp_tz_t input) -> std::optional<int64_t> {
+			    if (!input.IsFinite()) {
+				    return std::nullopt;
+			    }
+			    return ZonedTimestamp(input, zone).time.value / width;
 		    });
 	}
 

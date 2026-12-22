@@ -44,6 +44,10 @@ void ICUDateFunc::BindData::InitCalendar() {
 	zone = TimestampTzZone::ForCalendar(*calendar);
 }
 
+bool ICUDateFunc::BindData::IsGregorian() const {
+	return !zone || zone->Gregorian();
+}
+
 bool ICUDateFunc::BindData::Equals(const FunctionData &other_p) const {
 	auto &other = other_p.Cast<const BindData>();
 	return calendar->Equals(*other.calendar);

@@ -748,7 +748,7 @@ int32_t TimestampTzZone::LocalFields(timestamp_tz_t instant, TimestampComponents
 int64_t TimestampTzZone::OffsetMicros(int64_t instant) const {
 	int32_t raw = 0;
 	int32_t dst = 0;
-	time_zone->GetOffset(instant / Interval::MICROS_PER_MSEC, raw, dst);
+	time_zone->GetOffset(DateTrunc::FloorDiv(instant, Interval::MICROS_PER_MSEC), raw, dst);
 	return int64_t(raw + dst) * Interval::MICROS_PER_MSEC;
 }
 

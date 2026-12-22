@@ -69,21 +69,21 @@ inline idx_t FormatCivilDate(char *out, int32_t days) {
 }
 
 template <int64_t PER_DAY>
-constexpr void SplitCivilDays(int64_t value, int64_t offset, int64_t &days, int64_t &time) {
-	days = value / PER_DAY;
-	time = value % PER_DAY;
-	if (time < 0) {
-		time += PER_DAY;
-		--days;
+[[gnu::always_inline]] constexpr void SplitCivilDays(int64_t value, int64_t &days, int64_t &time) {
+	days = value / PER_DAY - (value % PER_DAY < 0);
+	time = static_cast<int64_t>(static_cast<uint64_t>(value) - static_cast<uint64_t>(days) * PER_DAY);
+}
+
+template <int64_t PER_DAY>
+[[gnu::always_inline]] constexpr void SplitCivilDays(int64_t value, int64_t offset, int64_t &days, int64_t &time) {
+	int64_t local = 0;
+	if (__builtin_add_overflow(value, offset, &local)) [[unlikely]] {
+		const int64_t day = value < 0 ? -1 : 1;
+		SplitCivilDays<PER_DAY>(value - day * PER_DAY + offset, days, time);
+		days += day;
+		return;
 	}
-	time += offset;
-	if (time >= PER_DAY) {
-		time -= PER_DAY;
-		++days;
-	} else if (time < 0) {
-		time += PER_DAY;
-		--days;
-	}
+	SplitCivilDays<PER_DAY>(local, days, time);
 }
 
 //! A timestamp of a four-digit year as text, its fraction without trailing zeros; 0 outside those years
@@ -126,7 +126,7 @@ idx_t FormatCivilTimestamp(char *out, int64_t days, uint64_t time) {
 inline idx_t FormatCivilMicros(char *out, int64_t micros) {
 	int64_t days;
 	int64_t time;
-	SplitCivilDays<CIVIL_MICROS_PER_DAY>(micros, 0, days, time);
+	SplitCivilDays<CIVIL_MICROS_PER_DAY>(micros, days, time);
 	return FormatCivilTimestamp<6>(out, days, static_cast<uint64_t>(time));
 }
 

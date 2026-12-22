@@ -28,6 +28,7 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
 #include "iresearch/execution/expression_executor.hpp"
+#include "iresearch/icu/icu-datefunc.hpp"
 #include "iresearch/optimizer/bucket_composition.hpp"
 #include "iresearch/optimizer/expression_rewriter.hpp"
 #include "iresearch/planner/expression/bound_between_expression.hpp"
@@ -135,6 +136,7 @@ struct MonotoneFunction {
 	idx_t min_arguments;
 	idx_t max_arguments;
 	InfinityRule infinity;
+	bool counts_years = false;
 };
 
 constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
@@ -147,14 +149,19 @@ constexpr MonotoneFunction MONOTONE_FUNCTIONS[] = {
     {"epoch_ms", 0, 1, 1, InfinityRule::NULLED},
     {"epoch_us", 0, 1, 1, InfinityRule::NULLED},
     {"epoch_ns", 0, 1, 1, InfinityRule::NULLED},
-    {"year", 0, 1, 1, InfinityRule::NULLED},
-    {"isoyear", 0, 1, 1, InfinityRule::NULLED},
-    {"decade", 0, 1, 1, InfinityRule::NULLED},
-    {"century", 0, 1, 1, InfinityRule::NULLED},
-    {"millennium", 0, 1, 1, InfinityRule::NULLED},
+    {"year", 0, 1, 1, InfinityRule::NULLED, true},
+    {"isoyear", 0, 1, 1, InfinityRule::NULLED, true},
+    {"decade", 0, 1, 1, InfinityRule::NULLED, true},
+    {"century", 0, 1, 1, InfinityRule::NULLED, true},
+    {"millennium", 0, 1, 1, InfinityRule::NULLED, true},
 };
 
-bool MonotoneDatePart(const Expression &part) {
+bool IsGregorian(const BoundFunctionExpression &func, const Expression &input) {
+	return input.GetReturnType().id() != LogicalTypeId::TIMESTAMP_TZ ||
+	       func.BindInfo()->Cast<ICUDateFunc::BindData>().IsGregorian();
+}
+
+bool MonotoneDatePart(const Expression &part, bool gregorian) {
 	if (part.GetExpressionClass() != ExpressionClass::BOUND_CONSTANT) {
 		return false;
 	}
@@ -172,6 +179,7 @@ bool MonotoneDatePart(const Expression &part) {
 	case DatePartSpecifier::DECADE:
 	case DatePartSpecifier::CENTURY:
 	case DatePartSpecifier::MILLENNIUM:
+		return gregorian;
 	case DatePartSpecifier::EPOCH:
 		return true;
 	default:
@@ -269,11 +277,14 @@ optional_idx StepInput(const Expression &expr, InfinityRule &infinity, bool &fol
 		    !OthersFoldable(children, monotone->input_index)) {
 			return optional_idx();
 		}
+		if (monotone->counts_years && !IsGregorian(func, *children[monotone->input_index])) {
+			return optional_idx();
+		}
 		infinity = monotone->infinity;
 		return function_step(optional_idx(monotone->input_index));
 	}
 	if (NameIn(name, {"date_part", "datepart"})) {
-		if (children.size() != 2 || !MonotoneDatePart(*children[0])) {
+		if (children.size() != 2 || !MonotoneDatePart(*children[0], IsGregorian(func, *children[1]))) {
 			return optional_idx();
 		}
 		infinity = InfinityRule::NULLED;

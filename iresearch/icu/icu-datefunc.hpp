@@ -38,6 +38,7 @@ struct ICUDateFunc {
 		std::unique_ptr<FunctionData> Copy() const override;
 
 		void InitCalendar();
+		bool IsGregorian() const;
 	};
 
 	struct CastData : public BoundCastData {

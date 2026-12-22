@@ -67,6 +67,11 @@ class SereneDBSearchInsert : public duckdb::PhysicalOperator {
   bool SinkOrderDependent() const final {
     return _order == InsertOrder::OneThread;
   }
+  duckdb::PipelineExternalInputSupport GetExternalInputSupport() const final {
+    return _order == InsertOrder::Batches
+             ? duckdb::PipelineExternalInputSupport::SUPPORTED
+             : duckdb::PipelineExternalInputSupport::UNSUPPORTED;
+  }
   duckdb::OperatorPartitionInfo RequiredPartitionInfo() const final;
   std::unique_ptr<duckdb::GlobalSinkState> GetGlobalSinkState(
     duckdb::ClientContext& context) const override;

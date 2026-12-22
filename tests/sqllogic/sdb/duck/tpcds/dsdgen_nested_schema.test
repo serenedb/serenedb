@@ -1,0 +1,132 @@
+show-column-names false
+control comparemode duckdb
+control substitution on
+
+# description: dsdgen's schema argument names a nested schema path, or the literal schema name when quoted
+
+statement ok
+CREATE SCHEMA dsdgen_ns
+
+statement ok
+CREATE SCHEMA dsdgen_ns.inner_s
+
+statement ok
+CREATE SCHEMA "dsdgen_ns.inner_s"
+
+statement ok
+CALL dsdgen(sf=0, schema='dsdgen_ns.inner_s')
+
+query
+SELECT count(*) FROM dsdgen_ns.inner_s.call_center
+----
+0
+
+statement error
+SELECT count(*) FROM "dsdgen_ns.inner_s".call_center
+----
+db error: ERROR: Table with name call_center does not exist!
+Did you mean "inner_s.call_center"?
+
+
+statement ok
+CALL dsdgen(sf=0, schema='"dsdgen_ns.inner_s"', suffix='_q')
+
+query
+SELECT count(*) FROM "dsdgen_ns.inner_s".call_center_q
+----
+0
+
+statement ok
+CREATE SCHEMA "dsdgen_lit.only"
+
+statement ok
+CALL dsdgen(sf=0, schema='dsdgen_lit.only')
+
+query
+SELECT count(*) FROM "dsdgen_lit.only".call_center
+----
+0
+
+statement error
+CALL dsdgen(sf=0, schema='dsdgen_ns..inner_s')
+----
+db error: ERROR: invalid schema path "dsdgen_ns..inner_s"
+HINT: A schema path has no empty components. Double-quote a schema name that contains a period or a double quote, as in '"my.schema"'.
+
+
+statement ok
+CALL dsdgen(sf=0.01, schema='dsdgen_ns.inner_s', suffix='_data')
+
+query
+SELECT count(*) > 0 FROM dsdgen_ns.inner_s.store_sales_data
+----
+t
+
+# overwriting the tables of a nested schema, sequentially and in parallel, leaves a schema named after the path's
+# last component alone
+statement ok
+CREATE SCHEMA inner_s
+
+statement ok
+CREATE TABLE inner_s.customer_address AS SELECT 42 AS sentinel
+
+foreach threads 1 4
+
+statement ok
+SET threads = ${threads}
+
+statement ok
+CALL dsdgen(sf=0.01, schema='dsdgen_ns.inner_s', overwrite=true)
+
+query
+SELECT count(*) > 0 FROM dsdgen_ns.inner_s.customer_address
+----
+t
+
+query
+SELECT sentinel FROM inner_s.customer_address
+----
+42
+
+endloop
+
+statement ok
+RESET threads
+
+# a quoted component of a path keeps its period
+statement ok
+CREATE SCHEMA dsdgen_ns."b.c"
+
+statement ok
+CALL dsdgen(sf=0, schema='dsdgen_ns."b.c"', suffix='_quoted')
+
+query
+SELECT count(*) FROM dsdgen_ns."b.c".call_center_quoted
+----
+0
+
+# schema= resolves in the database catalog= names, whatever the order of the two
+statement ok
+CREATE DATABASE dsdgen_nested_schema_other
+
+statement ok
+CREATE SCHEMA dsdgen_nested_schema_other."dsdgen_ns.inner_s"
+
+statement ok
+CALL dsdgen(sf=0, schema='dsdgen_ns.inner_s', catalog='dsdgen_nested_schema_other')
+
+query
+SELECT count(*) FROM dsdgen_nested_schema_other."dsdgen_ns.inner_s".call_center
+----
+0
+
+statement ok
+CALL dsdgen(sf=0, catalog='dsdgen_nested_schema_other', schema='dsdgen_ns.inner_s', suffix='_reverse')
+
+query
+SELECT count(*) FROM dsdgen_nested_schema_other."dsdgen_ns.inner_s".call_center_reverse
+----
+0
+
+statement ok
+DROP DATABASE dsdgen_nested_schema_other

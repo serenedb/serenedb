@@ -115,7 +115,7 @@ class ShellTest:
         return self
 
     def run(self) -> TestResult:
-        script = "\n".join(s if s.startswith(".") else s + ";" for s in self.statements)
+        script = "\n".join(s if s.startswith((".", "!")) else s + ";" for s in self.statements)
         if self.input is None:
             return self.run_raw(script)
         self.arguments.append(script)
@@ -128,9 +128,13 @@ class ShellTest:
         with open(path, "rb") as stdin:
             return self._run(stdin=stdin)
 
-    def _run(self, **stdin) -> TestResult:
+    def get_environment(self) -> dict[str, str]:
         env = {k: v for k, v in os.environ.items() if k not in _AGENT_ENVIRONMENT}
         env.update({"NO_COLOR": "1", "TERM": "dumb"}, **self.environment)
+        return env
+
+    def _run(self, **stdin) -> TestResult:
+        env = self.get_environment()
         if self.output is None:
             res = subprocess.run(self.arguments, capture_output=True, env=env, timeout=60, **stdin)
             return TestResult(res.stdout.decode("utf8").strip(), res.stderr.decode("utf8").strip(),

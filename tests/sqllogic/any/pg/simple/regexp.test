@@ -344,6 +344,15 @@ NULL	NULL	NULL	NULL
 
 
 query
+SELECT regexp_instr(txt, '(', 0) AS instr, regexp_count(txt, '(') AS matches, regexp_substr(txt, '(', 1, 0) AS part
+FROM (VALUES (1, NULL::text), (2, NULL)) AS t(id, txt)
+----
+instr	matches	part
+NULL	NULL	NULL
+NULL	NULL	NULL
+
+
+query
 SELECT i, CASE WHEN i > 0 THEN regexp_instr('abcabc', 'b', i, i) END AS guarded
 FROM generate_series(-1, 3) AS g(i)
 ORDER BY i
@@ -400,6 +409,61 @@ FROM (VALUES (''), ('abcabc'), ('aaab'), ('абв абв'), ('a long text with a
 ----
 searches	other_match	other_count	other_text
 1512	0	0	0
+
+
+# a pattern of plain text, alone and between anchors
+query
+SELECT id, regexp_count(txt, 'ab') AS matches, regexp_instr(txt, 'ab', 2) AS from_second, regexp_instr(txt, 'ab', 1, 2) AS second_match,
+       regexp_substr(txt, '^ab') AS at_start, regexp_instr(txt, 'ab$') AS at_end, regexp_instr(txt, 'ab$', 4) AS at_end_from_fourth,
+       regexp_count(txt, '^ab$') AS whole, regexp_count(txt, '(?i)aB') AS any_case
+FROM (VALUES (1, ''), (2, 'a'), (3, 'ab'), (4, 'abab'), (5, 'ABab'), (6, 'xaby'), (7, 'дом ab дом ab'), (8, NULL)) AS t(id, txt)
+ORDER BY id
+----
+id	matches	from_second	second_match	at_start	at_end	at_end_from_fourth	whole	any_case
+1	0	0	0	NULL	0	0	0	0
+2	0	0	0	NULL	0	0	0	0
+3	1	0	0	ab	1	0	1	1
+4	2	3	3	ab	3	0	0	2
+5	1	3	0	NULL	3	0	0	2
+6	1	2	0	NULL	0	0	0	1
+7	2	5	12	NULL	12	12	0	2
+8	NULL	NULL	NULL	NULL	NULL	NULL	NULL	NULL
+
+
+query
+SELECT regexp_count('aaaaa', 'aa') AS pairs, regexp_count('a.b.c', '\.') AS dots, regexp_instr('ééa', 'é', 2) AS second_e,
+       regexp_count('ab', 'abc') AS longer, regexp_substr('100%_', '%_') AS like_signs, regexp_count('a+b', 'a\+b') AS plus
+----
+pairs	dots	second_e	longer	like_signs	plus
+2	2	2	0	%_	1
+
+
+statement ok
+CREATE TABLE regexp_plain (k INT, pat VARCHAR)
+
+
+statement count 7
+INSERT INTO regexp_plain VALUES (1, 'ab'), (2, '^ab'), (3, 'ab$'), (4, '^ab$'), (5, '\.'), (6, 'é'), (7, 'aa')
+
+
+query
+WITH searches AS (SELECT txt, start, n
+                  FROM (VALUES (''), ('ab'), ('abab'), ('xaby'), ('aaaaa'), ('a.b.ab'), ('é aé ab é'), (repeat('filler ', 20) || 'ab')) AS t(txt),
+                       generate_series(1, 7) AS s(start), generate_series(1, 3) AS m(n)),
+     found AS (SELECT 1 AS k, txt, start, n, regexp_count(txt, 'ab', start) AS c, regexp_instr(txt, 'ab', start, n) AS i, regexp_substr(txt, 'ab', start, n) AS s FROM searches
+                UNION ALL SELECT 2, txt, start, n, regexp_count(txt, '^ab', start), regexp_instr(txt, '^ab', start, n), regexp_substr(txt, '^ab', start, n) FROM searches
+                UNION ALL SELECT 3, txt, start, n, regexp_count(txt, 'ab$', start), regexp_instr(txt, 'ab$', start, n), regexp_substr(txt, 'ab$', start, n) FROM searches
+                UNION ALL SELECT 4, txt, start, n, regexp_count(txt, '^ab$', start), regexp_instr(txt, '^ab$', start, n), regexp_substr(txt, '^ab$', start, n) FROM searches
+                UNION ALL SELECT 5, txt, start, n, regexp_count(txt, '\.', start), regexp_instr(txt, '\.', start, n), regexp_substr(txt, '\.', start, n) FROM searches
+                UNION ALL SELECT 6, txt, start, n, regexp_count(txt, 'é', start), regexp_instr(txt, 'é', start, n), regexp_substr(txt, 'é', start, n) FROM searches
+                UNION ALL SELECT 7, txt, start, n, regexp_count(txt, 'aa', start), regexp_instr(txt, 'aa', start, n), regexp_substr(txt, 'aa', start, n) FROM searches)
+SELECT count(*) AS searches, count(*) FILTER (WHERE c <> regexp_count(txt, pat, start)) AS other_count,
+       count(*) FILTER (WHERE i <> regexp_instr(txt, pat, start, n)) AS other_position,
+       count(*) FILTER (WHERE s IS DISTINCT FROM regexp_substr(txt, pat, start, n)) AS other_text
+FROM found JOIN regexp_plain USING (k)
+----
+searches	other_count	other_position	other_text
+1176	0	0	0
 
 
 query

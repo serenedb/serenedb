@@ -81,8 +81,21 @@ string_t WriteBoundedString(StringHeap &heap, size_t size, size_t bound, Write &
 }
 idx_t FindStrInStr(const string_t &haystack_s, const string_t &needle_s);
 idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
-idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,
-                   const duckdb_re2::LiteralFinder &finder);
+inline bool UseFinder(idx_t haystack_size, idx_t needle_size) {
+	return needle_size > 1 && haystack_size >= needle_size + 31;
+}
+idx_t FindWithFinder(const duckdb_re2::LiteralFinder &finder, absl::string_view literal, const unsigned char *haystack,
+                     idx_t haystack_size);
+idx_t FindShort(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size);
+inline idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle,
+                          idx_t needle_size, const duckdb_re2::LiteralFinder &finder) {
+	D_ASSERT(needle_size > 0);
+	if (UseFinder(haystack_size, needle_size)) {
+		const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
+		return FindWithFinder(finder, literal, haystack, haystack_size);
+	}
+	return FindShort(haystack, haystack_size, needle, needle_size);
+}
 string_t SubstringASCII(Vector &result, const string_t &input, int64_t offset, int64_t length);
 string_t SubstringUnicode(Vector &result, const string_t &input, int64_t offset, int64_t length);
 string_t SubstringGrapheme(Vector &result, const string_t &input, int64_t offset, int64_t length);

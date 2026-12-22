@@ -75,9 +75,7 @@ struct ContainsOperator {
 	}
 };
 
-bool UseFinder(idx_t haystack_size, idx_t needle_size) {
-	return needle_size > 1 && haystack_size >= needle_size + 31;
-}
+} // namespace
 
 idx_t FindWithFinder(const duckdb_re2::LiteralFinder &finder, absl::string_view literal, const unsigned char *haystack,
                      idx_t haystack_size) {
@@ -118,6 +116,8 @@ idx_t FindShort(const unsigned char *haystack, idx_t haystack_size, const unsign
 	}
 }
 
+namespace {
+
 void ContainsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 	auto &needle_vec = args.data[1];
 	if (needle_vec.GetVectorType() == VectorType::CONSTANT_VECTOR && !ConstantVector::IsNull(needle_vec)) {
@@ -125,15 +125,11 @@ void ContainsFunction(DataChunk &args, ExpressionState &state, Vector &result) {
 		const auto needle = const_uchar_ptr_cast(needle_s.GetData());
 		const auto needle_size = needle_s.GetSize();
 		if (needle_size > 1) {
-			const absl::string_view literal(needle_s.GetData(), needle_size);
-			const duckdb_re2::LiteralFinder finder(literal);
+			const duckdb_re2::LiteralFinder finder(absl::string_view(needle_s.GetData(), needle_size));
 			UnaryExecutor::Execute<string_t, bool>(args.data[0], result, args.size(), [&](const string_t &haystack_s) {
 				const auto haystack = const_uchar_ptr_cast(haystack_s.GetData());
 				const auto haystack_size = haystack_s.GetSize();
-				const auto found = UseFinder(haystack_size, needle_size)
-				                       ? FindWithFinder(finder, literal, haystack, haystack_size)
-				                       : FindShort(haystack, haystack_size, needle, needle_size);
-				return found != DConstants::INVALID_INDEX;
+				return FindStrInStr(haystack, haystack_size, needle, needle_size, finder) != DConstants::INVALID_INDEX;
 			});
 			return;
 		}
@@ -149,16 +145,6 @@ idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const uns
 	if (UseFinder(haystack_size, needle_size)) {
 		const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
 		return FindWithFinder(duckdb_re2::LiteralFinder(literal), literal, haystack, haystack_size);
-	}
-	return FindShort(haystack, haystack_size, needle, needle_size);
-}
-
-idx_t FindStrInStr(const unsigned char *haystack, idx_t haystack_size, const unsigned char *needle, idx_t needle_size,
-                   const duckdb_re2::LiteralFinder &finder) {
-	D_ASSERT(needle_size > 0);
-	if (UseFinder(haystack_size, needle_size)) {
-		const absl::string_view literal(const_char_ptr_cast(needle), needle_size);
-		return FindWithFinder(finder, literal, haystack, haystack_size);
 	}
 	return FindShort(haystack, haystack_size, needle, needle_size);
 }

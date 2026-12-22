@@ -8,7 +8,7 @@ from typing import List
 from shell_harness import ShellTest, shell  # noqa: F401
 
 
-@pytest.mark.parametrize("command", [".sh ls", ".cd ..", ".log file", ".import file.csv tbl", ".output out", ".once out", ".excel out", ".read myfile.sql", ".pager more", ".edit"])
+@pytest.mark.parametrize("command", [".sh ls", "!ls", "! ls", ".cd ..", ".log file", ".import file.csv tbl", ".output out", ".once out", ".excel out", ".read myfile.sql", ".pager more", ".edit"])
 def test_safe_mode_command(shell, command):
     test = (
         ShellTest(shell, ['-safe'])

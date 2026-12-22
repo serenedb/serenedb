@@ -278,6 +278,9 @@ SuccessState ShellState::RenderPreparedResult(ShellRenderer &renderer, Rendering
 }
 
 SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) {
+	if (result.FailedBeforeFirstRow()) {
+		return SuccessState::FAILURE;
+	}
 	RenderHeader(out, result.metadata);
 	for (auto &row_data : result) {
 		if (state.seenInterrupt) {
@@ -296,6 +299,13 @@ SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &stat
 
 bool RenderingQueryResult::HasError() const {
 	return stream && stream->HasError();
+}
+
+bool RenderingQueryResult::FailedBeforeFirstRow() {
+	if (loaded_row_count == 0) {
+		TryConvertChunk();
+	}
+	return loaded_row_count == 0 && HasError();
 }
 
 //===--------------------------------------------------------------------===//
@@ -628,6 +638,9 @@ public:
 	SuccessState RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) override {
 		if (!compact) {
 			return ColumnRenderer::RenderQueryResult(out, state, result);
+		}
+		if (result.FailedBeforeFirstRow()) {
+			return SuccessState::FAILURE;
 		}
 		RenderHeader(out, result.metadata);
 		// the rows are buffered up to the cap (at most max_rows / max_bytes, which is small) so that a result that

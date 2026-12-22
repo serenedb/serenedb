@@ -6,7 +6,7 @@
 
 namespace duckdb {
 
-static bool IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end, TokenType type) {
+bool ParserTokenizerBehavior::IsEmptyQuotedIdentifier(std::string_view sql, idx_t start, idx_t end, TokenType type) {
 	return type == TokenType::IDENTIFIER && end == start + 2 && sql.substr(start, 2) == "\"\"";
 }
 

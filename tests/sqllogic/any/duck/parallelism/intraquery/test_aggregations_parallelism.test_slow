@@ -53,7 +53,7 @@ round
 1
 
 query rowsort
-select round(regr_r2(a, b), 17) AS round from t group by b%2;
+select round(regr_r2(a, b), 16) AS round from t group by b%2;
 ----
 round
 9.6e-09

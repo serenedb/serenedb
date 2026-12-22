@@ -45,6 +45,7 @@ struct CreateTableInfo : public CreateInfo {
 	case_insensitive_map_t<std::unique_ptr<ParsedExpression>> options;
 	std::vector<Identifier> serial_columns;
 	idx_t row_type_oid = 0;
+	bool with_no_data = false;
 
 public:
 	DUCKDB_API std::unique_ptr<CreateInfo> Copy() const override;

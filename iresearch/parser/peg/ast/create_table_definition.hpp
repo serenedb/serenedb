@@ -20,5 +20,6 @@ struct CreateTableDefinition {
 	std::vector<std::string> duplicate_default_columns;
 	std::vector<Identifier> serial_columns;
 	std::optional<Identifier> tablespace;
+	bool with_no_data = false;
 };
 } // namespace duckdb

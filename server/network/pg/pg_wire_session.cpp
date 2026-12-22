@@ -888,6 +888,10 @@ void PgWireSession::WriteCommandTag(const sdb::pg::CommandTag& tag,
     auto chunk = result.FetchRaw();
     if (chunk && chunk->size() > 0) {
       rows = static_cast<uint64_t>(chunk->GetValue(0, 0).GetValue<int64_t>());
+    } else if (!tag.without_query.empty()) {
+      WriteCommandComplete(this->_send, {tag.without_query, tag.effective_type},
+                           0);
+      return;
     }
   }
   WriteCommandComplete(this->_send, tag, rows);

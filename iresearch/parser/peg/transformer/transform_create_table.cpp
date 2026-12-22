@@ -95,6 +95,7 @@ std::unique_ptr<CreateStatement> PEGTransformerFactory::TransformCreateTableStmt
 		                      create_table_definition.duplicate_default_columns.front(), qualified_name.Name());
 	}
 	info->query = std::move(create_table_definition.select_statement);
+	info->with_no_data = create_table_definition.with_no_data;
 	info->columns = std::move(create_table_definition.columns);
 	info->constraints = std::move(create_table_definition.constraints);
 	info->partition_keys = std::move(create_table_definition.partition_keys);
@@ -128,7 +129,8 @@ PEGTransformerFactory::TransformCreateTableAs(PEGTransformer &transformer, std::
 		throw ParserException("CREATE TABLE AS requires a SELECT clause");
 	}
 	result.select_statement = irs::utils::downCast<SelectStatement>(std::move(statement));
-	if (with_data && *with_data) {
+	result.with_no_data = with_data && *with_data;
+	if (result.with_no_data) {
 		auto limit_modifier = std::make_unique<LimitModifier>();
 		limit_modifier->limit = ConstantExpression::Integer(0);
 		result.select_statement->node->modifiers.push_back(std::move(limit_modifier));

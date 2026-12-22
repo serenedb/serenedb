@@ -182,6 +182,31 @@ def test_create_table_as_pivot_command_tag():
         c.close()
 
 
+def test_create_table_as_without_query_command_tag():
+    name = f"cmdtag_ctas_{os.getpid()}"
+    c = psycopg.connect(**conn_kwargs(), autocommit=True)
+    try:
+        with c.cursor() as cur:
+            for prepare in (False, True):
+                for statement, tag, rowcount in (
+                    (f"CREATE TABLE {name} AS SELECT 1 AS a WITH NO DATA", "CREATE TABLE AS", -1),
+                    (f"CREATE TABLE IF NOT EXISTS {name} AS SELECT 2 AS a", "CREATE TABLE AS", -1),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                    (f"CREATE TABLE IF NOT EXISTS {name} AS SELECT 2 AS a", "SELECT 1", 1),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                    (f"CREATE TABLE {name} AS SELECT 1 AS a LIMIT 0", "SELECT 0", 0),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                    (f"CREATE TABLE {name} AS SELECT 1 AS a WITH DATA", "SELECT 1", 1),
+                    (f"DROP TABLE {name}", "DROP TABLE", -1),
+                ):
+                    cur.execute(statement, prepare=prepare)
+                    assert (cur.statusmessage, cur.rowcount) == (tag, rowcount), (prepare, statement)
+    finally:
+        with c.cursor() as cur:
+            cur.execute(f"DROP TABLE IF EXISTS {name}")
+        c.close()
+
+
 def test_permission_command_tags():
     prefix = f"cmdtag_priv_{os.getpid()}"
     c = psycopg.connect(**conn_kwargs(), autocommit=True)

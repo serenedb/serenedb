@@ -22,7 +22,6 @@
 
 #include <cublas_v2.h>
 #include <cuda_runtime_api.h>
-#include <faiss/gpu/GpuResources.h>
 
 #include <cstddef>
 #include <memory>
@@ -36,31 +35,71 @@ void CheckCuda(cudaError_t status, std::string_view operation);
 
 void CheckBlas(cublasStatus_t status, std::string_view operation);
 
-std::shared_ptr<faiss::gpu::GpuResources> MakeResources(size_t temporary,
-                                                        size_t pinned);
-
-struct CudaFree {
-  void operator()(float* data) const noexcept;
+struct DeviceFree {
+  void operator()(void* data) const noexcept { cudaFree(data); }
 };
 
-using DeviceRows = std::unique_ptr<float, CudaFree>;
+template<typename T>
+using DeviceBuffer = std::unique_ptr<T[], DeviceFree>;
+
+void* DeviceAllocate(size_t bytes, std::string_view operation);
+
+void* TryDeviceAllocate(size_t bytes, std::string_view operation);
+
+template<typename T>
+DeviceBuffer<T> AllocateDevice(size_t count, std::string_view operation) {
+  return DeviceBuffer<T>{
+    static_cast<T*>(DeviceAllocate(count * sizeof(T), operation))};
+}
+
+template<typename T>
+DeviceBuffer<T> TryAllocateDevice(size_t count, std::string_view operation) {
+  return DeviceBuffer<T>{
+    static_cast<T*>(TryDeviceAllocate(count * sizeof(T), operation))};
+}
+
+template<typename T>
+class GrowingBuffer {
+ public:
+  T* Reserve(size_t count, std::string_view operation) {
+    if (count > _capacity) {
+      _data.reset();
+      _data = AllocateDevice<T>(count, operation);
+      _capacity = count;
+    }
+    return _data.get();
+  }
+
+  T* get() const noexcept { return _data.get(); }
+
+ private:
+  DeviceBuffer<T> _data;
+  size_t _capacity = 0;
+};
 
 class Context {
  public:
-  Context();
+  explicit Context(cublasMath_t math);
 
-  cudaStream_t Stream() const noexcept { return _stream; }
+  cudaStream_t Stream() const noexcept { return _stream.get(); }
 
-  cublasHandle_t Blas() const noexcept { return _blas; }
-
-  faiss::gpu::GpuMemoryReservation Allocate(size_t bytes);
+  cublasHandle_t Blas() const noexcept { return _blas.get(); }
 
   void Synchronize(std::string_view operation);
 
  private:
-  std::shared_ptr<faiss::gpu::GpuResources> _resources;
-  cudaStream_t _stream = nullptr;
-  cublasHandle_t _blas = nullptr;
+  struct StreamDestroy {
+    void operator()(cudaStream_t stream) const noexcept {
+      cudaStreamDestroy(stream);
+    }
+  };
+
+  struct BlasDestroy {
+    void operator()(cublasHandle_t blas) const noexcept { cublasDestroy(blas); }
+  };
+
+  std::unique_ptr<CUstream_st, StreamDestroy> _stream;
+  std::unique_ptr<cublasContext, BlasDestroy> _blas;
 };
 
 }  // namespace irs::cuda

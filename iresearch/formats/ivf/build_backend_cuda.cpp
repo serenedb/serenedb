@@ -20,10 +20,9 @@
 
 #include "iresearch/formats/ivf/build_backend_cuda.hpp"
 
+#include <absl/cleanup/cleanup.h>
 #include <cuda_runtime_api.h>
-#include <faiss/gpu/utils/DeviceUtils.h>
 
-#include "iresearch/formats/ivf/cuda/runtime.hpp"
 #include "iresearch/utils/assert.hpp"
 
 namespace irs {
@@ -49,19 +48,11 @@ cuda::FlatSearch& CudaIvfBuildBackend::Search() {
 
 std::vector<float> CudaIvfBuildBackend::TrainKMeans(
   const float* rows, size_t n, size_t d, size_t k, const KMeansParams& params) {
-  SDB_ASSERT(params.spherical);
+  SDB_ASSERT(params.inner_product);
   SDB_ASSERT(d == _d);
-  faiss::ClusteringParameters cp;
-  cp.niter = static_cast<int>(params.niter);
-  cp.nredo = static_cast<int>(params.nredo);
-  cp.seed = params.seed;
-  cp.spherical = params.spherical;
-  cp.min_points_per_centroid = 1;
-  cp.max_points_per_centroid = static_cast<int>(params.max_points_per_centroid);
-  cp.check_input_data_for_NaNs = false;
-  faiss::Clustering clustering{static_cast<int>(d), static_cast<int>(k), cp};
-  Search().Train(clustering, n, rows);
-  return std::move(clustering.centroids);
+  auto& search = Search();
+  absl::Cleanup unload = [&] noexcept { search.Unload(); };
+  return TrainLloyd(rows, n, d, k, params, &search);
 }
 
 void CudaIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
@@ -73,11 +64,11 @@ void CudaIvfBuildBackend::FindNearestCentroids(VectorMetric metric,
   SDB_ASSERT(d == _d);
   const auto n = rows.size() / d;
   const auto k = centroids.size() / d;
-  out.assign(n, 0);
   if (k <= 1) {
+    out.assign(n, 0);
     return;
   }
-  Search().Assign(k, centroids.data(), n, rows.data(), out);
+  Search().AssignRows(k, centroids.data(), n, rows.data(), out);
 }
 
 void CudaIvfBuildBackend::EncodePayload(QuantizerWriter& qw,
@@ -89,7 +80,6 @@ void CudaIvfBuildBackend::EncodePayload(QuantizerWriter& qw,
     return;
   }
   if (!_rotation) {
-    faiss::gpu::DeviceScope scope{cuda::kDevice};
     _rotation = std::make_unique<cuda::HostRotation>(_d, matrix);
   }
   qw.EncodeRotated(out, _rotation->Apply(n, rows), n);

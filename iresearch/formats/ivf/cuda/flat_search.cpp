@@ -20,109 +20,123 @@
 
 #include "iresearch/formats/ivf/cuda/flat_search.hpp"
 
-#include <absl/cleanup/cleanup.h>
-#include <faiss/gpu/utils/DeviceUtils.h>
+#include <algorithm>
+
+#include "iresearch/formats/ivf/cuda/kernels/select_best.hpp"
 
 namespace irs::cuda {
 namespace {
 
-constexpr size_t kMiB = size_t{1} << 20;
-constexpr size_t kSearchTempMemory = 64 * kMiB;
-constexpr size_t kSearchPinnedMemory = 16 * kMiB;
+constexpr size_t kMaxTileCols = 4096;
+constexpr size_t kScoreFloats = size_t{16} << 20;
+constexpr size_t kStagingFloats = size_t{16} << 20;
 constexpr size_t kSampleFreeMemoryShare = 2;
 
-DeviceRows AllocateLargeSample(size_t bytes) {
+}  // namespace
+
+FlatSearch::FlatSearch(uint32_t d) : _d{d}, _context{CUBLAS_DEFAULT_MATH} {}
+
+void FlatSearch::Load(const float* x, size_t n) {
+  Unload();
+  _rows = x;
+  _n = n;
+  const size_t bytes = n * _d * sizeof(float);
   size_t free = 0;
   size_t total = 0;
   CheckCuda(cudaMemGetInfo(&free, &total), "reading free device memory");
   if (bytes > free / kSampleFreeMemoryShare) {
-    return {};
+    return;
   }
-  void* data = nullptr;
-  const auto status = cudaMalloc(&data, bytes);
-  if (status == cudaErrorMemoryAllocation) {
-    cudaGetLastError();
-    return {};
+  _sample = TryAllocateDevice<float>(n * _d, "allocating the training sample");
+  if (!_sample) {
+    return;
   }
-  CheckCuda(status, "allocating the training sample");
-  return DeviceRows{static_cast<float*>(data)};
-}
-
-}  // namespace
-
-FlatSearch::FlatSearch(uint32_t d)
-  : FlatSearch{d, MakeResources(kSearchTempMemory, kSearchPinnedMemory)} {}
-
-FlatSearch::FlatSearch(uint32_t d,
-                       std::shared_ptr<faiss::gpu::GpuResources> resources)
-  : GpuIndexFlatIP{resources, static_cast<int>(d)},
-    _resources{std::move(resources)} {}
-
-void FlatSearch::Train(faiss::Clustering& clustering, size_t n,
-                       const float* rows) {
-  reset();
-  _training = rows;
-  _training_rows = static_cast<faiss::idx_t>(n);
-  absl::Cleanup end = [&] noexcept {
-    _small_sample.release();
-    _large_sample.reset();
-    _sample = nullptr;
-    _paged = false;
-    _training = nullptr;
-    _training_rows = 0;
-  };
-  clustering.train(static_cast<faiss::idx_t>(n), rows, *this);
-}
-
-void FlatSearch::Assign(size_t k, const float* centroids, size_t n,
-                        const float* rows, std::vector<uint32_t>& out) {
-  reset();
-  add(static_cast<faiss::idx_t>(k), centroids);
-  _labels.resize(n);
-  _distances.resize(n);
-  search(static_cast<faiss::idx_t>(n), rows, 1, _distances.data(),
-         _labels.data(), nullptr);
-  for (size_t i = 0; i < n; ++i) {
-    out[i] = _labels[i] < 0 ? 0 : static_cast<uint32_t>(_labels[i]);
-  }
-}
-
-void FlatSearch::search(faiss::idx_t n, const float* x, faiss::idx_t k,
-                        float* distances, faiss::idx_t* labels,
-                        const faiss::SearchParameters* params) const {
-  GpuIndexFlatIP::search(n, Vectors(n, x), k, distances, labels, params);
-}
-
-const float* FlatSearch::Vectors(faiss::idx_t n, const float* x) const {
-  if (x != _training || n != _training_rows || n <= 0) {
-    return x;
-  }
-  if (_sample) {
-    return _sample;
-  }
-  if (_paged) {
-    return x;
-  }
-  const auto bytes = static_cast<size_t>(n) * d * sizeof(float);
-  const auto device = getDevice();
-  faiss::gpu::DeviceScope scope{device};
-  const auto stream = _resources->getDefaultStream(device);
-  if (bytes >= getMinPagingSize()) {
-    _large_sample = AllocateLargeSample(bytes);
-    _sample = _large_sample.get();
-    if (!_sample) {
-      _paged = true;
-      return x;
-    }
-  } else {
-    _small_sample = _resources->allocMemoryHandle(
-      {faiss::gpu::AllocType::Other, device, faiss::gpu::MemorySpace::Temporary,
-       stream, bytes});
-    _sample = static_cast<float*>(_small_sample.get());
-  }
-  CheckCuda(cudaMemcpyAsync(_sample, x, bytes, cudaMemcpyHostToDevice, stream),
+  CheckCuda(cudaMemcpyAsync(_sample.get(), x, bytes, cudaMemcpyHostToDevice,
+                            _context.Stream()),
             "uploading the training sample");
-  return _sample;
+}
+
+void FlatSearch::Unload() noexcept {
+  _sample.reset();
+  _rows = nullptr;
+  _n = 0;
+}
+
+void FlatSearch::Assign(const float* centroids, size_t k, float* dis,
+                        int64_t* ids) {
+  UploadCentroids(centroids, k);
+  Search(_rows, _sample.get(), _n, k);
+  _ids.resize(_n);
+  const auto stream = _context.Stream();
+  CheckCuda(cudaMemcpyAsync(dis, _best.get(), _n * sizeof(float),
+                            cudaMemcpyDeviceToHost, stream),
+            "downloading distances");
+  CheckCuda(cudaMemcpyAsync(_ids.data(), _best_id.get(), _n * sizeof(uint32_t),
+                            cudaMemcpyDeviceToHost, stream),
+            "downloading assignments");
+  _context.Synchronize("assigning the training sample");
+  std::copy_n(_ids.data(), _n, ids);
+}
+
+void FlatSearch::AssignRows(size_t k, const float* centroids, size_t n,
+                            const float* rows, std::vector<uint32_t>& out) {
+  UploadCentroids(centroids, k);
+  Search(rows, nullptr, n, k);
+  out.resize(n);
+  CheckCuda(cudaMemcpyAsync(out.data(), _best_id.get(), n * sizeof(uint32_t),
+                            cudaMemcpyDeviceToHost, _context.Stream()),
+            "downloading assignments");
+  _context.Synchronize("assigning vectors");
+}
+
+void FlatSearch::UploadCentroids(const float* centroids, size_t k) {
+  const size_t count = k * _d;
+  CheckCuda(cudaMemcpyAsync(_centroids.Reserve(count, "allocating centroids"),
+                            centroids, count * sizeof(float),
+                            cudaMemcpyHostToDevice, _context.Stream()),
+            "uploading centroids");
+}
+
+void FlatSearch::Search(const float* host_rows, const float* device_rows,
+                        size_t n, size_t k) {
+  constexpr float kOne = 1.f;
+  constexpr float kZero = 0.f;
+  const size_t cols = std::min(k, kMaxTileCols);
+  const size_t rows = std::max<size_t>(
+    1, std::min({n, kScoreFloats / cols, kStagingFloats / _d}));
+  const auto d = static_cast<int>(_d);
+  const auto stream = _context.Stream();
+  float* scores = _scores.Reserve(rows * cols, "allocating scores");
+  float* staging =
+    device_rows ? nullptr : _staging.Reserve(rows * _d, "allocating vectors");
+  float* best = _best.Reserve(n, "allocating best scores");
+  uint32_t* best_id = _best_id.Reserve(n, "allocating assignments");
+  const float* centroids = _centroids.get();
+  for (size_t r0 = 0; r0 < n; r0 += rows) {
+    const size_t tile_rows = std::min(rows, n - r0);
+    const float* tile = staging;
+    if (device_rows) {
+      tile = device_rows + r0 * _d;
+    } else {
+      CheckCuda(cudaMemcpyAsync(staging, host_rows + r0 * _d,
+                                tile_rows * _d * sizeof(float),
+                                cudaMemcpyHostToDevice, stream),
+                "uploading vectors");
+    }
+    for (size_t c0 = 0; c0 < k; c0 += cols) {
+      const size_t tile_cols = std::min(cols, k - c0);
+      CheckBlas(
+        cublasSgemm(_context.Blas(), CUBLAS_OP_T, CUBLAS_OP_N,
+                    static_cast<int>(tile_cols), static_cast<int>(tile_rows), d,
+                    &kOne, centroids + c0 * _d, d, tile, d, &kZero, scores,
+                    static_cast<int>(tile_cols)),
+        "scoring centroids");
+      SelectBest(scores, static_cast<uint32_t>(tile_rows),
+                 static_cast<uint32_t>(tile_cols), static_cast<uint32_t>(c0),
+                 best + r0, best_id + r0, stream);
+      CheckCuda(cudaGetLastError(), "selecting the nearest centroids");
+    }
+  }
 }
 
 }  // namespace irs::cuda

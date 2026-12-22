@@ -174,6 +174,7 @@ if(SDB_IVF_BUILD_CUDA)
             ivf/cuda/flat_search.cpp
             ivf/cuda/rotation.cpp
             ivf/cuda/runtime.cpp
+            ivf/cuda/kernels/select_best.cu
     )
     target_compile_definitions(iresearch PRIVATE SDB_IVF_BUILD_CUDA)
     target_link_libraries(

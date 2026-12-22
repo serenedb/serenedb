@@ -20,9 +20,6 @@
 
 #include "iresearch/formats/ivf/cuda/runtime.hpp"
 
-#include <faiss/gpu/StandardGpuResources.h>
-#include <faiss/gpu/utils/DeviceUtils.h>
-
 #include "iresearch/utils/pg/sql_exception_macro.hpp"
 
 namespace irs::cuda {
@@ -41,36 +38,38 @@ void CheckBlas(cublasStatus_t status, std::string_view operation) {
   }
 }
 
-std::shared_ptr<faiss::gpu::GpuResources> MakeResources(size_t temporary,
-                                                        size_t pinned) {
-  faiss::gpu::StandardGpuResources resources;
-  resources.setTempMemory(temporary);
-  resources.setPinnedMemory(pinned);
-  return resources.getResources();
+void* DeviceAllocate(size_t bytes, std::string_view operation) {
+  void* data = nullptr;
+  CheckCuda(cudaMalloc(&data, bytes), operation);
+  return data;
 }
 
-void CudaFree::operator()(float* data) const noexcept {
-  faiss::gpu::DeviceScope scope{kDevice};
-  cudaFree(data);
+void* TryDeviceAllocate(size_t bytes, std::string_view operation) {
+  void* data = nullptr;
+  const auto status = cudaMalloc(&data, bytes);
+  if (status == cudaErrorMemoryAllocation) {
+    cudaGetLastError();
+    return nullptr;
+  }
+  CheckCuda(status, operation);
+  return data;
 }
 
-Context::Context() : _resources{MakeResources(0, 0)} {
-  faiss::gpu::DeviceScope scope{kDevice};
-  _stream = _resources->getDefaultStream(kDevice);
-  _blas = _resources->getBlasHandle(kDevice);
-  CheckBlas(cublasSetStream(_blas, _stream), "setting the cuBLAS stream");
-  CheckBlas(cublasSetMathMode(_blas, CUBLAS_PEDANTIC_MATH),
-            "setting the cuBLAS math mode");
-}
-
-faiss::gpu::GpuMemoryReservation Context::Allocate(size_t bytes) {
-  return _resources->allocMemoryHandle({faiss::gpu::AllocType::Other, kDevice,
-                                        faiss::gpu::MemorySpace::Device,
-                                        _stream, bytes});
+Context::Context(cublasMath_t math) {
+  CheckCuda(cudaSetDevice(kDevice), "selecting the device");
+  cudaStream_t stream = nullptr;
+  CheckCuda(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking),
+            "creating a stream");
+  _stream.reset(stream);
+  cublasHandle_t blas = nullptr;
+  CheckBlas(cublasCreate(&blas), "creating the cuBLAS handle");
+  _blas.reset(blas);
+  CheckBlas(cublasSetStream(blas, stream), "setting the cuBLAS stream");
+  CheckBlas(cublasSetMathMode(blas, math), "setting the cuBLAS math mode");
 }
 
 void Context::Synchronize(std::string_view operation) {
-  CheckCuda(cudaStreamSynchronize(_stream), operation);
+  CheckCuda(cudaStreamSynchronize(Stream()), operation);
 }
 
 }  // namespace irs::cuda

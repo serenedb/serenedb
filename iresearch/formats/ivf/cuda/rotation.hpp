@@ -37,7 +37,7 @@ class Rotation {
  private:
   Context& _context;
   uint32_t _d;
-  faiss::gpu::GpuMemoryReservation _matrix;
+  DeviceBuffer<float> _matrix;
 };
 
 class HostRotation {
@@ -54,8 +54,8 @@ class HostRotation {
   uint32_t _d;
   Context _context;
   Rotation _rotation;
-  faiss::gpu::GpuMemoryReservation _input;
-  faiss::gpu::GpuMemoryReservation _output;
+  DeviceBuffer<float> _input;
+  DeviceBuffer<float> _output;
   std::vector<float> _rotated;
 };
 

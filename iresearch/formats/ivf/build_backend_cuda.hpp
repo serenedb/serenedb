@@ -34,8 +34,8 @@ class CudaIvfBuildBackend final : public IvfBuildBackend {
 
   static bool Available();
 
-  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d, size_t k,
-                                 const KMeansParams& params) final;
+  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
+                                 size_t k, const KMeansParams& params) final;
 
   void FindNearestCentroids(VectorMetric metric,
                             std::span<const float> centroids, size_t d,

@@ -26,8 +26,8 @@ namespace irs {
 
 class CpuIvfBuildBackend final : public IvfBuildBackend {
  public:
-  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d, size_t k,
-                                 const KMeansParams& params) final {
+  std::vector<float> TrainKMeans(const float* rows, size_t n, size_t d,
+                                 size_t k, const KMeansParams& params) final {
     return TrainLloyd(rows, n, d, k, params);
   }
 

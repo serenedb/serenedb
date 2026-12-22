@@ -144,7 +144,7 @@ A `DOUBLE` or a `FLOAT` cast to an integer type is the exception: a value halfwa
 
 `NaN` and infinity fail to cast to an integer type.
 
-A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`:
+A number casts to `BOOLEAN` as `false` when it is zero and as `true` otherwise. In the other direction, `true` casts to `1` and `false` to `0`, so `true` fails to cast to a `DECIMAL` without integer digits, such as `DECIMAL(4,4)`:
 
 <SqlLogicTest id="reference/sql/expressions/casting/numbers_and_booleans" />
 

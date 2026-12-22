@@ -505,7 +505,7 @@ ArrowIpcMessage ArrowIpcMessage::Parse(const_data_ptr_t metadata, idx_t size) {
 		if (!header.Exists()) {
 			ThrowIpc("a dictionary batch has no data");
 		}
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case ArrowIpcMessageType::RECORD_BATCH: {
 		result.length = header.Scalar<int64_t>(BATCH_LENGTH, 0);
 		if (result.length < 0) {

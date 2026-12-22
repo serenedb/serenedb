@@ -11,6 +11,8 @@
 #include <absl/algorithm/container.h>
 #include <absl/base/optimization.h>
 
+#include <cstdlib>
+
 namespace duckdb {
 
 static constexpr idx_t REMOTE_FILE_QUEUE_TYPE = 1;
@@ -460,7 +462,7 @@ BufferPool::MemoryUsage::MemoryUsage() {
 
 void BufferPool::MemoryUsage::UpdateUsedMemory(MemoryTag tag, int64_t size) {
 	auto tag_idx = (idx_t)tag;
-	if ((idx_t)AbsValue(size) < MEMORY_USAGE_CACHE_THRESHOLD) {
+	if ((idx_t)std::abs(size) < MEMORY_USAGE_CACHE_THRESHOLD) {
 		// update cache and update global counter when cache exceeds threshold
 		// Get corresponding cache slot based on current CPU core index
 		// Two threads may access the same cache simultaneously,
@@ -468,13 +470,13 @@ void BufferPool::MemoryUsage::UpdateUsedMemory(MemoryTag tag, int64_t size) {
 		auto cache_idx = (idx_t)TaskScheduler::GetEstimatedCPUId() % MEMORY_USAGE_CACHE_COUNT;
 		auto &cache = memory_usage_caches[cache_idx];
 		auto new_tag_size = cache[tag_idx].fetch_add(size, std::memory_order_relaxed) + size;
-		if ((idx_t)AbsValue(new_tag_size) >= MEMORY_USAGE_CACHE_THRESHOLD) {
+		if ((idx_t)std::abs(new_tag_size) >= MEMORY_USAGE_CACHE_THRESHOLD) {
 			// cached tag memory usage exceeds threshold
 			auto tag_size = cache[tag_idx].exchange(0, std::memory_order_relaxed);
 			memory_usage[tag_idx].fetch_add(tag_size, std::memory_order_relaxed);
 		}
 		auto new_total_size = cache[TOTAL_MEMORY_USAGE_INDEX].fetch_add(size, std::memory_order_relaxed) + size;
-		if ((idx_t)AbsValue(new_total_size) >= MEMORY_USAGE_CACHE_THRESHOLD) {
+		if ((idx_t)std::abs(new_total_size) >= MEMORY_USAGE_CACHE_THRESHOLD) {
 			// cached total memory usage exceeds threshold
 			auto total_size = cache[TOTAL_MEMORY_USAGE_INDEX].exchange(0, std::memory_order_relaxed);
 			memory_usage[TOTAL_MEMORY_USAGE_INDEX].fetch_add(total_size, std::memory_order_relaxed);

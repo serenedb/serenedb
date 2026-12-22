@@ -1199,7 +1199,7 @@ void FieldCalendar::PrepareGetActual(CalendarField field, bool is_minimum) {
 		break;
 	case CAL_YEAR_WOY:
 		Set(CAL_WEEK_OF_YEAR, GetLimit(CAL_WEEK_OF_YEAR, LimitType::GREATEST_MINIMUM));
-		DUCKDB_EXPLICIT_FALLTHROUGH;
+		[[fallthrough]];
 	case CAL_MONTH:
 		Set(CAL_DATE, GetLimit(CAL_DATE, LimitType::GREATEST_MINIMUM));
 		break;

@@ -1,6 +1,7 @@
 #include "iresearch/planner/expression/bound_constant_expression.hpp"
 #include "iresearch/core_functions/scalar/list_functions.hpp"
 #include "iresearch/common/string_util.hpp"
+#include <cstdlib>
 #include <utility>
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
@@ -40,7 +41,7 @@ namespace {
 template <typename INDEX_TYPE>
 idx_t CalculateSliceLength(idx_t begin, idx_t end, INDEX_TYPE step, bool svalid) {
 	if (step < 0) {
-		step = AbsValue(step);
+		step = std::abs(step);
 	}
 	if (step == 0 && svalid) {
 		throw InvalidInputException("Slice step cannot be zero");

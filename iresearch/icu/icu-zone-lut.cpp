@@ -22,6 +22,7 @@
 
 #include "iresearch/common/helper.hpp"
 #include <absl/synchronization/mutex.h>
+#include <cstdlib>
 #include <string>
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/icu/icu-helpers.hpp"
@@ -144,7 +145,7 @@ ZoneLUT::ZoneLUT(const TimeZone &tz) {
 			minute_bucket_first_day = day + 1;
 		}
 		if (multiple || (wall.transition != NO_TRANSITION &&
-		                 AbsValue(int64_t(wall.before) - int64_t(wall.after)) >= Interval::SECS_PER_DAY)) {
+		                 std::abs(int64_t(wall.before) - int64_t(wall.after)) >= Interval::SECS_PER_DAY)) {
 			jump_days.push_back(day);
 		} else if (MidnightRepeats(wall, day + DateTruncTable::FIRST_DAY)) {
 			repeated_midnights.emplace_back(day, wall.after);

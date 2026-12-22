@@ -50,7 +50,7 @@ PhysicalAsOfJoin::PhysicalAsOfJoin(PhysicalPlan &physical_plan, LogicalCompariso
 			break;
 		case ExpressionType::COMPARE_EQUAL:
 			null_sensitive.emplace_back(join_key_idx);
-			DUCKDB_EXPLICIT_FALLTHROUGH;
+			[[fallthrough]];
 		case ExpressionType::COMPARE_NOT_DISTINCT_FROM:
 			lhs_partitions.emplace_back(std::move(left_cond));
 			rhs_partitions.emplace_back(std::move(right_cond));

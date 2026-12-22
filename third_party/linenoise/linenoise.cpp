@@ -330,7 +330,7 @@ bool Linenoise::CompleteLine(KeyPress &next_key) {
 						}
 						break;
 					}
-					DUCKDB_EXPLICIT_FALLTHROUGH;
+					[[fallthrough]];
 				default:
 					next_key = key_press;
 					accept_completion = true;

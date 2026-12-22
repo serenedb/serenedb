@@ -28,8 +28,8 @@ struct NumericRangeInfo {
 		if (start_value < end_value && increment_value < 0) {
 			return 0;
 		}
-		hugeint_t total_diff = AbsValue(hugeint_t(end_value) - hugeint_t(start_value));
-		hugeint_t increment = AbsValue(hugeint_t(increment_value));
+		hugeint_t total_diff = Hugeint::Abs(hugeint_t(end_value) - hugeint_t(start_value));
+		hugeint_t increment = Hugeint::Abs(hugeint_t(increment_value));
 		hugeint_t total_values = total_diff / increment;
 		if (total_diff % increment == 0) {
 			if (inclusive_bound) {

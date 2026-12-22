@@ -6,23 +6,16 @@
 
 namespace duckdb {
 
-idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrupt, SortedTable &table,
-                             ExpressionExecutor &executor, SortedTable &marked, int64_t increment, int64_t rid,
-                             const ChunkRange &chunk_range) {
-	const auto chunk_begin = chunk_range.first;
-	const auto chunk_end = chunk_range.second;
-
-	if (chunk_begin == chunk_end) {
-		return 0;
-	}
-
+void IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrupt, SortedTable &table,
+                            ExpressionExecutor &executor, SortedTable &marked, const ChunkRange &range,
+                            WriteIds write_ids) {
 	// Reading
 	// NULLs are at the end, so stop when we reach them
 	const idx_t valid = table.count - table.has_null;
-	auto row = table.BlockStart(chunk_begin);
-	const auto row_end = MinValue(table.BlockStart(chunk_end), valid);
+	auto row = table.BlockStart(range.first);
+	const auto row_end = MinValue(table.BlockStart(range.second), valid);
 	if (row >= row_end) {
-		return 0;
+		return;
 	}
 	PhysicalRangeJoin::SortedTableReader reader(table);
 	DataChunk scanned;
@@ -49,7 +42,6 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 		const auto scan_count = MinValue<idx_t>(row_end - row, STANDARD_VECTOR_SIZE);
 		reader.rows.Forget();
 		reader.Scan(row, scan_count, scanned);
-		row += scan_count;
 
 		// Compute the input columns from the payload
 		keys.Reset();
@@ -57,9 +49,9 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 		executor.Execute(scanned, keys);
 
 		// Mark the rid column
-		payload.data[0].Sequence(rid, increment, scan_count);
+		write_ids(row, scanned, payload.data[0]);
 		keys.Fuse(payload);
-		rid += increment * UnsafeNumericCast<int64_t>(scan_count);
+		row += scan_count;
 
 		// Sort on the sort columns (which will no longer be needed)
 		sort.Sink(context, keys, sink);
@@ -67,33 +59,22 @@ idx_t IEJoinUnion::AppendKey(ExecutionContext &context, InterruptState &interrup
 	OperatorSinkCombineInput combine {*marked.global_sink, *local_sort_state, interrupt};
 	sort.Combine(context, combine);
 	marked.count += inserted;
-
-	return inserted;
 }
 
-std::unique_ptr<ColumnDataCollection> IEJoinUnion::ExtractColumn(SortedTable &table, idx_t col_idx,
-                                                                 BufferManager &buffer_manager) {
+void IEJoinUnion::ExtractColumn(const SortedTable &table, const idx_t col_idx, const ChunkRange &range,
+                                IEJoinColumn &column) {
+	const auto offset = table.sorted->Format().Layout().GetOffsets()[table.sort->OutputColumns()[col_idx]];
 	irs::SortedRows::Reader rows(*table.sorted);
-	irs::RowGatherer gatherer(table.sorted->Format(), {table.sort->OutputColumns()[col_idx]});
-	DataChunk payload;
-	payload.Initialize(Allocator::DefaultAllocator(), {table.payload_types[col_idx]});
-
-	auto result = std::make_unique<ColumnDataCollection>(buffer_manager, payload.GetTypes());
-	ColumnDataAppendState append_state;
-	result->InitializeAppend(append_state);
-	for (idx_t row = 0; row < table.Count(); row += payload.size()) {
-		rows.Forget();
-		payload.Reset();
-		const auto count = MinValue<idx_t>(table.Count() - row, STANDARD_VECTOR_SIZE);
-		rows.Locate(row, count, gatherer.Rows());
-		gatherer.Gather(count, payload);
-		result->Append(append_state, payload);
+	const auto end = table.BlockStart(range.second);
+	for (auto row = table.BlockStart(range.first); row < end; ++row) {
+		if (row % STANDARD_VECTOR_SIZE == 0) {
+			rows.Forget();
+		}
+		column.Set(row, Load<int64_t>(rows.Row(row) + offset));
 	}
-
-	return result;
 }
 
-IEJoinUnion::IEJoinUnion(SortedTable &l2, ColumnDataCollection &li, ColumnDataCollection &p,
+IEJoinUnion::IEJoinUnion(SortedTable &l2, const IEJoinColumn &li, const IEJoinColumn &p,
                          const std::vector<JoinCondition> &conditions, const ChunkRange &chunks)
     : n(0), i(0), keys(l2.sorted->KeyRows()), strict(IsStrictComparison(conditions[1].GetComparisonType())), op2(l2),
       off2(l2), li(li), p(p) {
@@ -120,11 +101,11 @@ bool IEJoinUnion::NextRow() {
 	const auto less = keys.LessFrom(0);
 	for (; i < n; ++i) {
 		// 12. pos ← P[i]
-		auto pos = p[i];
-		lrid = li[pos];
-		if (lrid < 0) {
+		if (p[i] < 0) {
 			continue;
 		}
+		const auto pos = UnsafeNumericCast<idx_t>(p[i]);
+		lrid = li[pos];
 
 		// 16. B[pos] ← 1
 		op2.index = i;
@@ -136,11 +117,11 @@ bool IEJoinUnion::NextRow() {
 			if (strict ? !less(*off2, op2_row) : less(op2_row, *off2)) {
 				break;
 			}
-			const auto p2 = p[off2.index];
-			if (li[p2] < 0) {
+			if (const auto p2 = p[off2.index]; p2 < 0) {
 				// Only mark rhs matches.
-				bit_mask.SetValidUnsafe(p2);
-				bloom_filter.SetValidUnsafe(p2 / BLOOM_CHUNK_BITS);
+				const auto marked = UnsafeNumericCast<idx_t>(~p2);
+				bit_mask.SetValidUnsafe(marked);
+				bloom_filter.SetValidUnsafe(marked / BLOOM_CHUNK_BITS);
 			}
 		}
 

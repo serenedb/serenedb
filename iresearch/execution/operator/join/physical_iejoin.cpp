@@ -14,8 +14,6 @@
 #include "iresearch/planner/expression/bound_reference_expression.hpp"
 
 #include <utility>
-#include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 
 #include <absl/algorithm/container.h>
@@ -312,9 +310,6 @@ public:
 	//! Runs under the lock so that a caller can decide to block on failure without missing an unblock.
 	bool TryNextTaskLocked(TaskPtr &task, Task &task_local) ABSL_EXCLUSIVE_LOCKS_REQUIRED(lock);
 
-	void ExecuteLiTask(ClientContext &client);
-	void ExecutePermutationTask(ClientContext &client);
-
 public:
 	idx_t MaxThreads() override;
 
@@ -349,9 +344,9 @@ public:
 	//! L2
 	std::unique_ptr<SortedTable> l2;
 	//! Li
-	std::unique_ptr<ColumnDataCollection> li;
+	IEJoinColumn li;
 	//! P
-	std::unique_ptr<ColumnDataCollection> p;
+	IEJoinColumn p;
 
 	// Join queue state
 	idx_t l2_blocks = 0;
@@ -396,15 +391,6 @@ IEJoinGlobalSourceState::IEJoinGlobalSourceState(const PhysicalIEJoin &op, Clien
 	per_thread = BinValue<idx_t>(l2_blocks, threads);
 
 	Initialize();
-}
-
-void IEJoinGlobalSourceState::ExecuteLiTask(ClientContext &client) {
-	li = IEJoinUnion::ExtractColumn(*l1, 1, BufferManager::GetBufferManager(client));
-}
-
-void IEJoinGlobalSourceState::ExecutePermutationTask(ClientContext &client) {
-	// 6. compute the permutation array P of L2 w.r.t. L1
-	p = IEJoinUnion::ExtractColumn(*l2, 0, BufferManager::GetBufferManager(client));
 }
 
 class IEJoinLocalSourceState : public LocalSourceState {
@@ -638,7 +624,7 @@ void IEJoinLocalSourceState::InitializeTask() {
 		left_base = 0;
 		right_base = 0;
 
-		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, *gsource.li, *gsource.p, gsource.op.conditions, task->range);
+		joiner = std::make_unique<IEJoinUnion>(*gsource.l2, gsource.li, gsource.p, gsource.op.conditions, task->range);
 		inner_begin = joiner->i;
 		break;
 	case IEJoinSourceStage::OUTER:
@@ -695,8 +681,10 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 		auto left_const = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(true));
 		l_executor.AddExpression(*left_const);
 		l_executor.AddExpression(*order2.expression);
-		const auto rid = UnsafeNumericCast<int64_t>(left_table.BlockStart(range.first)) + 1;
-		IEJoinUnion::AppendKey(context, interrupt, left_table, l_executor, *l1, 1, rid, range);
+		IEJoinUnion::AppendKey(context, interrupt, left_table, l_executor, *l1, range,
+		                       [](const idx_t row, const DataChunk &rows, Vector &ids) {
+			                       ids.Sequence(UnsafeNumericCast<int64_t>(row) + 1, 1, rows.size());
+		                       });
 	}
 
 	//	Process the RHS sub-range
@@ -712,13 +700,17 @@ void IEJoinLocalSourceState::ExecuteSinkL1Task(ExecutionContext &context, Interr
 		auto right_const = std::make_unique<BoundConstantExpression>(Value::BOOLEAN(false));
 		r_executor.AddExpression(*right_const);
 		r_executor.AddExpression(*op.rhs_orders[1].expression);
-		const auto rid = UnsafeNumericCast<int64_t>(right_table.BlockStart(range.first)) + 1;
-		IEJoinUnion::AppendKey(context, interrupt, right_table, r_executor, *l1, -1, -rid, range);
+		IEJoinUnion::AppendKey(context, interrupt, right_table, r_executor, *l1, range,
+		                       [](const idx_t row, const DataChunk &rows, Vector &ids) {
+			                       ids.Sequence(-UnsafeNumericCast<int64_t>(row) - 1, -1, rows.size());
+		                       });
 	}
 }
 
 void IEJoinLocalSourceState::ExecuteFinalizeL1Task(ExecutionContext &context, InterruptState &interrupt) {
+	const auto count = gsource.l1->Count();
 	gsource.l1->Finalize(context.client);
+	gsource.li.Initialize(BufferAllocator::Get(context.client), count, count);
 }
 
 void IEJoinLocalSourceState::ExecuteMaterializeL1Task(ExecutionContext &context, InterruptState &interrupt) {
@@ -735,12 +727,22 @@ void IEJoinLocalSourceState::ExecuteSinkL2Task(ExecutionContext &context, Interr
 
 	ExpressionExecutor executor(context.client);
 	executor.AddExpression(*ref);
-	const auto rid = UnsafeNumericCast<int64_t>(l1.BlockStart(task->range.first));
-	IEJoinUnion::AppendKey(context, interrupt, l1, executor, l2, 1, rid, task->range);
+	// 6. compute the permutation array P of L2 w.r.t. L1
+	IEJoinUnion::AppendKey(context, interrupt, l1, executor, l2, task->range,
+	                       [&](const idx_t first, const DataChunk &rows, Vector &ids) {
+		                       auto *const positions = FlatVector::GetDataMutable<int64_t>(ids);
+		                       for (idx_t i = 0; i < rows.size(); ++i) {
+			                       const auto position = UnsafeNumericCast<int64_t>(first + i);
+			                       positions[i] = gsource.li[first + i] < 0 ? ~position : position;
+		                       }
+		                       FlatVector::SetSize(ids, count_t(rows.size()));
+	                       });
 }
 
 void IEJoinLocalSourceState::ExecuteFinalizeL2Task(ExecutionContext &context, InterruptState &interrupt) {
+	const auto count = gsource.l2->Count();
 	gsource.l2->Finalize(context.client);
+	gsource.p.Initialize(BufferAllocator::Get(context.client), count, count);
 }
 
 void IEJoinLocalSourceState::ExecuteMaterializeL2Task(ExecutionContext &context, InterruptState &interrupt) {
@@ -762,8 +764,7 @@ void IEJoinLocalSourceState::ExecuteTask(ExecutionContext &context, DataChunk &r
 		ExecuteMaterializeL1Task(context, interrupt);
 		break;
 	case IEJoinSourceStage::EXTRACT_LI:
-		gsource.ExecuteLiTask(context.client);
-		break;
+		IEJoinUnion::ExtractColumn(*gsource.l1, 1, task->range, gsource.li);
 		break;
 	case IEJoinSourceStage::SINK_L2:
 		ExecuteSinkL2Task(context, interrupt);
@@ -775,7 +776,7 @@ void IEJoinLocalSourceState::ExecuteTask(ExecutionContext &context, DataChunk &r
 		ExecuteMaterializeL2Task(context, interrupt);
 		break;
 	case IEJoinSourceStage::EXTRACT_P:
-		gsource.ExecutePermutationTask(context.client);
+		IEJoinUnion::ExtractColumn(*gsource.l2, 0, task->range, gsource.p);
 		break;
 	case IEJoinSourceStage::INNER:
 		ResolveInnerJoin(context, result);
@@ -1051,12 +1052,11 @@ idx_t IEJoinLocalSourceState::FindSimpleMatches(ExecutionContext &context, bool 
 	//	and i will be at the end of the range
 	while (anti_i < i) {
 		//	Get the next lrid
-		auto pos = p[anti_i++];
-		auto rid = li[pos];
-		if (rid <= 0) {
+		const auto pos = p[anti_i++];
+		if (pos < 0) {
 			continue;
 		}
-		const auto lrid = UnsafeNumericCast<idx_t>(rid - 1);
+		const auto lrid = UnsafeNumericCast<idx_t>(li[UnsafeNumericCast<idx_t>(pos)] - 1);
 
 		//	If the lrid is in the SEMI JOIN, then merge it and mark the row as matched.
 		if (anti_lsel < lsel.size() && lsel[anti_lsel] == lrid) {
@@ -1230,7 +1230,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L1)] = MaxValue<idx_t>(l1_tasks, 1);
 
 	//	EXTRACT_LI
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_LI)] = 1;
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_LI)] = MaxValue<idx_t>(l1_tasks, 1);
 
 	//	SINK_L2
 	idx_t l2_tasks = 0;
@@ -1246,7 +1246,7 @@ void IEJoinGlobalSourceState::Initialize() {
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::MATERIALIZE_L2)] = MaxValue<idx_t>(l2_tasks, 1);
 
 	//	EXTRACT_P
-	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_P)] = 1;
+	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::EXTRACT_P)] = MaxValue<idx_t>(l2_tasks, 1);
 
 	//	INNER
 	stage_tasks[static_cast<uint8_t>(IEJoinSourceStage::INNER)] = l2_tasks;
@@ -1367,21 +1367,19 @@ bool IEJoinGlobalSourceState::TryNextTask(Task &task) {
 		break;
 	case IEJoinSourceStage::FINALIZE_L1:
 	case IEJoinSourceStage::MATERIALIZE_L1:
-	case IEJoinSourceStage::EXTRACT_LI:
+	case IEJoinSourceStage::FINALIZE_L2:
+	case IEJoinSourceStage::MATERIALIZE_L2:
 		break;
+	case IEJoinSourceStage::EXTRACT_LI:
 	case IEJoinSourceStage::SINK_L2:
 		task.range.first = MinValue(task.thread_idx * per_thread, l1->BlockCount());
 		task.range.second = MinValue(task.range.first + per_thread, l1->BlockCount());
 		break;
-	case IEJoinSourceStage::FINALIZE_L2:
-	case IEJoinSourceStage::MATERIALIZE_L2:
 	case IEJoinSourceStage::EXTRACT_P:
+	case IEJoinSourceStage::INNER:
+		task.range.first = MinValue(task.thread_idx * per_thread, l2->BlockCount());
+		task.range.second = MinValue(task.range.first + per_thread, l2->BlockCount());
 		break;
-	case IEJoinSourceStage::INNER: {
-		task.range.first = task.thread_idx * per_thread;
-		task.range.second = MinValue(task.range.first + per_thread, l2_blocks);
-		break;
-	}
 	case IEJoinSourceStage::OUTER:
 		if (task.thread_idx < left_outers) {
 			// Left outer blocks

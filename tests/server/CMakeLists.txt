@@ -17,6 +17,7 @@ add_library(
     duckdb_threads_test.cpp
     frame_stream_test.cpp
     group_limits_test.cpp
+    ie_join_test.cpp
     loser_tree_test.cpp
     merge_sort_tree_test.cpp
     presorted_merge_test.cpp

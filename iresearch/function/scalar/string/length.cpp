@@ -6,6 +6,7 @@
 #include "iresearch/storage/statistics/numeric_stats.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
+#include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
 #include "iresearch/function/scalar/string_functions.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
@@ -266,21 +267,28 @@ struct ArrayLengthBinaryFunctionData : public FunctionData {
 };
 
 void ArrayLengthBinaryFunction(DataChunk &args, ExpressionState &state, Vector &result) {
-	auto type = args.data[0].GetType();
-	const auto &dimension = args.data[1];
+	const auto arrays = args.data[0].Validity();
+	const VectorIterator<int64_t> requested(args.data[1]);
 
 	auto &expr = state.expr.Cast<BoundFunctionExpression>();
 	auto &data = expr.BindInfo()->Cast<ArrayLengthBinaryFunctionData>();
 	auto &dimensions = data.dimensions;
 	auto max_dimension = static_cast<int64_t>(dimensions.size());
 
-	UnaryExecutor::Execute<int64_t, int64_t>(dimension, result, [&](int64_t dimension) {
+	const auto count = args.size();
+	auto lengths = FlatVector::Writer<int64_t>(result, count);
+	for (idx_t row = 0; row < count; row++) {
+		if (!arrays.IsValid(row) || !requested[row].IsValid()) {
+			lengths.WriteNull();
+			continue;
+		}
+		const auto dimension = requested[row].GetValue();
 		if (dimension < 1 || dimension > max_dimension) {
 			throw OutOfRangeException(absl::StrCat("array_length dimension '", dimension,
 			                                       "' out of range (min: '1', max: '", max_dimension, "')"));
 		}
-		return dimensions[UnsafeNumericCast<idx_t>(dimension - 1)];
-	});
+		lengths.WriteValue(dimensions[UnsafeNumericCast<idx_t>(dimension - 1)]);
+	}
 }
 
 std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInput &input) {
@@ -310,7 +318,7 @@ std::unique_ptr<FunctionData> ArrayOrListLengthBinaryBind(BindScalarFunctionInpu
 
 	} else if (type.id() == LogicalTypeId::LIST) {
 		bound_function.SetFunctionCallback(ListLengthBinaryFunction);
-		bound_function.GetArguments()[0] = type;
+		bound_function.GetArguments()[0] = ArrayType::ConvertToList(type);
 		return nullptr;
 	} else {
 		// Unreachable

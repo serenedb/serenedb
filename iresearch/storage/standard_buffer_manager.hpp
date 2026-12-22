@@ -10,7 +10,6 @@
 
 #include "iresearch/common/allocator.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/common/checked_integer.hpp"
 #include <map>
 #include <absl/synchronization/mutex.h>
 #include "iresearch/storage/buffer/block_handle.hpp"
@@ -170,6 +169,13 @@ protected:
 	std::string GetTemporaryPath(block_id_t id);
 
 	void DeleteTemporaryFile(BlockMemory &memory) final;
+	void SubtractEvictedData(MemoryTag tag, idx_t size) {
+		const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(size, std::memory_order_relaxed);
+		if (evicted < size) [[unlikely]] {
+			ThrowEvictedDataUnderflow(size, evicted);
+		}
+	}
+	[[noreturn, gnu::noinline]] static void ThrowEvictedDataUnderflow(idx_t size, idx_t evicted);
 
 	void RequireTemporaryDirectory();
 
@@ -224,7 +230,7 @@ protected:
 	//! Block manager for temp data
 	std::unique_ptr<BlockManager> temp_block_manager;
 	//! Temporary evicted memory data per tag
-	std::atomic<CheckedInteger<idx_t, InternalException>> evicted_data_per_tag[MEMORY_TAG_COUNT];
+	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> evicted_data_per_tag {};
 	//! Buffers written to and read back from temporary files per tag, since start
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_writes_per_tag {};
 	std::array<std::atomic<idx_t>, MEMORY_TAG_COUNT> temporary_reads_per_tag {};

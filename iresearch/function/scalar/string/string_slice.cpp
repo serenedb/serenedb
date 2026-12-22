@@ -4,7 +4,7 @@
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/storage/statistics/base_statistics.hpp"
 #include "iresearch/storage/statistics/string_stats.hpp"
-#include "utf8proc.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 #include <absl/strings/match.h>
 
@@ -14,19 +14,18 @@ namespace {
 
 // Find the byte length of the first character_count UTF-8 code points.
 bool GetPrefixByteLength(std::string_view value, idx_t character_count, idx_t &byte_count) {
-	auto data = reinterpret_cast<const utf8proc_uint8_t *>(value.data());
 	byte_count = 0;
 	for (idx_t character_idx = 0; character_idx < character_count; character_idx++) {
 		if (byte_count >= value.size()) {
 			return false;
 		}
-		utf8proc_int32_t codepoint;
-		auto codepoint_size =
-		    utf8proc_iterate(data + byte_count, NumericCast<utf8proc_ssize_t>(value.size() - byte_count), &codepoint);
-		if (codepoint_size <= 0) {
+		uint32_t codepoint;
+		const auto codepoint_size =
+		    irs::utf8_utils::DecodeWellFormed(value.data() + byte_count, value.size() - byte_count, codepoint);
+		if (codepoint_size == 0) {
 			return false;
 		}
-		byte_count += NumericCast<idx_t>(codepoint_size);
+		byte_count += codepoint_size;
 	}
 	return true;
 }

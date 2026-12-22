@@ -1,0 +1,41 @@
+query
+SELECT array_ndims(a) AS ndims, array_dims(a) AS dims, array_length(a, 1) AS len1, array_length(a, 2) AS len2
+FROM (SELECT ARRAY['{[1,3),[5,7)}'::int4multirange, '{[10,20)}'::int4multirange] AS a) t;
+----
+ndims	dims	len1	len2
+1	[1:2]	2	NULL
+
+query
+SELECT array_upper(a, 1) AS upper1, array_upper(a, 2) AS upper2, array_lower(a, 1) AS lower1, array_lower(a, 2) AS lower2
+FROM (SELECT ARRAY['{[1,3),[5,7)}'::int4multirange, '{[10,20)}'::int4multirange] AS a) t;
+----
+upper1	upper2	lower1	lower2
+2	NULL	1	NULL
+
+query
+SELECT array_ndims(a) AS ndims, array_dims(a) AS dims, array_length(a, 2) AS len2
+FROM (SELECT ARRAY['{}'::int4multirange, '{[10,20)}'::int4multirange] AS a) t;
+----
+ndims	dims	len2
+1	[1:2]	NULL
+
+query
+SELECT array_ndims(a) AS ndims, array_dims(a) AS dims, array_length(a, 2) AS len2
+FROM (SELECT ARRAY['1 2'::int2vector, '3'::int2vector] AS a) t;
+----
+ndims	dims	len2
+1	[1:2]	NULL
+
+query
+SELECT array_ndims(a) AS ndims, array_dims(a) AS dims, array_length(a, 2) AS len2
+FROM (SELECT ARRAY[[1, 2, 3], [4, 5, 6]] AS a) t;
+----
+ndims	dims	len2
+2	[1:2][1:3]	3
+
+query
+SELECT array_ndims(a) AS ndims, array_dims(a) AS dims
+FROM (SELECT ARRAY[]::int4multirange[] AS a) t;
+----
+ndims	dims
+NULL	NULL

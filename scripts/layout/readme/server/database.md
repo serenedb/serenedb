@@ -4,4 +4,5 @@ The running instance: `database` itself, the databases attached to it, its conne
 
 | Directory | What is in it |
 |---|---|
+| `files` | the file systems of the instance: which one a path means, compressed files, and what a statement may open |
 | `logging` | the log a user queries with SQL; the process log is in `iresearch/utils/log` |

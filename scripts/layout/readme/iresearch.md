@@ -1,17 +1,16 @@
 ## Directories
 
-This directory is SereneDB's own format as a library: what it takes to write, read, merge and search its segments without a database around them, the way Parquet or Vortex are used. What only the database needs (SQL, the catalog, the log, other formats, the network) is in `server/`. `server/` builds on this directory, never the other way round: an include from here into `server/` is one that is left to remove.
+This directory is SereneDB's own format as a library: what it takes to write, read, merge and search its segments without a database around them, the way Parquet or Vortex are used. What only the database needs (SQL, the catalog, the log, other formats, the network) is in `server/`. Nothing here includes `server/`, so a change there needs none of the tests of this directory. Code here takes what it uses (the buffer manager, the scheduler, a file system) and never the database or the session they come from.
 
 | Directory | What is in it |
 |---|---|
 | `analysis` | tokenizers: from a value to the terms that are indexed and searched |
-| `expression` | bound expressions, what evaluates them, and the filters on columns made of them |
 | `formats` | the files of a segment: their layout, writing and reading |
 | `index` | segments: writing them from rows, reading, deleting rows, merging |
 | `io` | files, the cache of files and the buffer pool |
 | `parallel` | tasks and the threads that run them |
 | `search` | from a filter to its documents, their number or the best of them |
-| `types` | SQL types and their values: text, casts, arithmetic, statistics |
+| `types` | SQL types and their values: text, arithmetic, statistics |
 | `utils` | general code that knows nothing about the rest |
 | `vector` | batches of values in memory, and operations on them |
 

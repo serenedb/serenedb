@@ -8,7 +8,7 @@ A format only does what is different about it. Everything else exists once, for 
 |---|---|
 | `copy` | COPY FROM and TO: options, encodings, input from a client, output to files |
 | `multi_file` | many files read as one table: file lists, patterns, Hive partitions, columns that differ |
-| `rows` | text formats: cutting a file into ranges, and ranges into rows |
+| `rows` | text formats: cutting a file into ranges and ranges into rows, and writing rows |
 | `values` | a field's text or bytes to a value and back, as PostgreSQL writes it |
 
 The formats:
@@ -22,7 +22,7 @@ The formats:
 | `arrow/writer` | writing them |
 | `avro` | Avro |
 | `binary` | PostgreSQL's binary COPY |
-| `csv` | CSV |
+| `csv` | CSV, and PostgreSQL's text format, which is the same with another dialect |
 | `csv/reader` | reading a file in buffers, and detecting its dialect and the types of its columns |
 | `json` | JSON, as an array or a value per line |
 | `markdown` | Markdown, cut into its blocks |
@@ -33,4 +33,3 @@ The formats:
 | `parquet/reader` | reading a column, by type |
 | `parquet/thrift` | Thrift, which Parquet's metadata is written in |
 | `parquet/writer` | writing a column, by type |
-| `text` | PostgreSQL's text COPY |

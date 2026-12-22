@@ -14,6 +14,8 @@ The files outside the directories are what a kind of function is (scalar, aggreg
 | `aggregate/regression` | regr_* |
 | `aggregate/variant` | over VARIANT |
 | `ai` | calls to language and embedding models |
+| `cast` | casts, one file per source type |
+| `cast/variant` | casts from and to VARIANT |
 | `pragma` | PRAGMA |
 | `search` | the functions of full-text search: ts_*, tokenizers, minhash |
 | `search/highlight` | highlighting a match in a text |

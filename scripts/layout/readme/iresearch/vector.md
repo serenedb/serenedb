@@ -5,4 +5,4 @@ Batches of values in memory, the form in which data moves through a query. A `ve
 | Directory | What is in it |
 |---|---|
 | `executor` | applies a function of single values to whole vectors, one file per number of arguments |
-| `operations` | operations on vectors of any type: compare, copy, hash, cast, make keys that sort like the values |
+| `operations` | operations on vectors of any type: compare, copy, hash, make keys that sort like the values |

@@ -28,6 +28,7 @@ What they are built from:
 | Directory | What is in it |
 |---|---|
 | `collection` | rows of an operator kept in memory or in temporary files, by column or by row |
+| `expression` | evaluates a bound expression over a batch of rows, one file per kind |
 | `index_scan` | reading and searching our tables and their indexes |
 | `index_scan/source` | where the columns of a match come from: the index itself, or the file its view reads |
 | `pipeline` | cutting a plan into pipelines and running them as tasks |

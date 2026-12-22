@@ -155,7 +155,17 @@ inline JSONNodeRange::Iterator &JSONNodeRange::Iterator::operator++() {
 	return *this;
 }
 
+struct JSONNodePair {
+	bool Within(const JSONNode &left_root, const JSONNode &right_root) const {
+		return left >= &left_root && left < left_root.Next() && right >= &right_root && right < right_root.Next();
+	}
+
+	const JSONNode *left = nullptr;
+	const JSONNode *right = nullptr;
+};
+
 bool JSONEquals(const JSONNode &left, const JSONNode &right);
+bool JSONEquals(const JSONNode &left, const JSONNode &right, JSONNodePair &unequal);
 const char *JSONTypeName(JSONValueType type);
 const char *JSONTypeDescription(const JSONNode &node);
 

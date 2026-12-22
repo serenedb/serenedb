@@ -3,10 +3,13 @@
 
 namespace duckdb {
 
-static bool JSONFuzzyEquals(const JSONNode &haystack, const JSONNode &needle) {
+static bool JSONFuzzyEquals(const JSONNode &haystack, const JSONNode &needle, JSONNodePair unequal = {}) {
 	// Strict equality
-	if (JSONEquals(haystack, needle)) {
-		return true;
+	if (!unequal.Within(haystack, needle)) {
+		unequal = {};
+		if (JSONEquals(haystack, needle, unequal)) {
+			return true;
+		}
 	}
 
 	if (needle.type != haystack.type) {
@@ -20,7 +23,7 @@ static bool JSONFuzzyEquals(const JSONNode &haystack, const JSONNode &needle) {
 		for (auto &needle_child : needle.Elements()) {
 			bool found = false;
 			for (auto &haystack_child : haystack.Elements()) {
-				if (JSONFuzzyEquals(haystack_child, needle_child)) {
+				if (JSONFuzzyEquals(haystack_child, needle_child, unequal)) {
 					found = true;
 					break;
 				}
@@ -34,7 +37,7 @@ static bool JSONFuzzyEquals(const JSONNode &haystack, const JSONNode &needle) {
 		StackDepth::Check();
 		for (auto &key : needle.Keys()) {
 			auto haystack_child = haystack.Get(key.GetString());
-			if (!haystack_child || !JSONFuzzyEquals(*haystack_child, *(&key + 1))) {
+			if (!haystack_child || !JSONFuzzyEquals(*haystack_child, *(&key + 1), unequal)) {
 				return false;
 			}
 		}

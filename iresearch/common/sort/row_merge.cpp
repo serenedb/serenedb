@@ -76,19 +76,35 @@ RowMerge::RowMerge(duckdb::ClientContext& context, const RowFormat& format,
     _runs{std::move(runs)},
     _ranges{RangesOf(format.Columns().Keys().size(), _pieces, _runs)},
     _plan{format.PlanFor(_ranges)},
-    _exact_rows{parts.exact_rows} {
+    _exact_rows{parts.exact_rows},
+    _range{parts.range} {
   for (const SortedPiece& piece : _pieces) {
     _rows += piece.size;
   }
   for (const SpilledRun& run : _runs) {
     _rows += run.size;
   }
+  _range.end = std::min(_range.end, _rows);
+  SDB_ASSERT(_range.begin < _range.end);
+  Slices read = AllRows();
+  if (_range.begin != 0) {
+    _first = ExactEdge(_range.begin);
+    for (Slice& slice : read) {
+      slice.begin = _first->rows[slice.input];
+    }
+  }
+  if (_range.end != _rows) {
+    _last = ExactEdge(_range.end);
+    for (Slice& slice : read) {
+      slice.end = _last->rows[slice.input];
+    }
+  }
   if (_exact_rows != 0) {
-    _parts = math::DivCeil64(_rows, _exact_rows);
+    _parts = math::DivCeil64(Rows(), _exact_rows);
   } else if (parts.count > 1) {
     constexpr size_t kSamplesPerPart = 16;
-    const size_t step = _rows / (parts.count * kSamplesPerPart);
-    auto samples = SampleRows(AllRows(), std::max<size_t>(step, 1));
+    const size_t step = Rows() / (parts.count * kSamplesPerPart);
+    auto samples = SampleRows(read, std::max<size_t>(step, 1));
     _borders = ordering::ChooseBorders(std::span{samples}, parts.count,
                                        _plan.SortKeys().LessFrom(0));
     _parts = _borders.size() + 1;
@@ -192,14 +208,17 @@ std::vector<RowMerge::Sample> RowMerge::SampleRows(const Slices& slices,
 }
 
 const RowMerge::Edge* RowMerge::EdgeBefore(size_t part) const {
-  if (part == 0 || part == _parts) {
-    return nullptr;
+  if (part == 0) {
+    return _first ? &*_first : nullptr;
+  }
+  if (part == _parts) {
+    return _last ? &*_last : nullptr;
   }
   SharedEdge& shared = _edges[part - 1];
   const absl::MutexLock lock{&shared.mutex};
   if (!shared.edge) {
     if (_exact_rows != 0) {
-      shared.edge = ExactEdge(part * _exact_rows);
+      shared.edge = ExactEdge(_range.begin + part * _exact_rows);
     } else {
       const Border& border = _borders[part - 1];
       shared.edge = Edge{border, RowsBefore(border), {}};

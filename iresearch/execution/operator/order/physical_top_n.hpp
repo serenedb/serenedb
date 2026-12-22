@@ -35,8 +35,6 @@ public:
 
 public:
 	// Source interface
-	std::unique_ptr<LocalSourceState> GetLocalSourceState(ExecutionContext &context,
-	                                                 GlobalSourceState &gstate) const override;
 	std::unique_ptr<GlobalSourceState> GetGlobalSourceState(ClientContext &context) const override;
 	ProgressData GetProgress(ClientContext &context, GlobalSourceState &gstate) const override;
 	SourceResultType GetDataInternal(ExecutionContext &context, DataChunk &chunk,
@@ -87,6 +85,8 @@ public:
 	InsertionOrderPreservingMap<std::string> ParamsToString() const override;
 	static void TopNParamsToString(InsertionOrderPreservingMap<std::string> &result, idx_t limit, idx_t offset,
 	                               const std::vector<OrderParam> &order_params);
+	static void TopNParamsToString(InsertionOrderPreservingMap<std::string> &result, idx_t limit, idx_t offset,
+	                               const std::vector<BoundOrderByNode> &orders);
 };
 
 } // namespace duckdb

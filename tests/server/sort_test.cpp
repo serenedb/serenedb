@@ -59,6 +59,7 @@
 #include <limits>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <random>
 #include <span>
 #include <string>
@@ -479,13 +480,14 @@ class SortTest : public ::testing::Test {
 
   Sorted SortTable(const Table& table, const std::vector<Order>& orders,
                    const std::vector<duckdb::idx_t>& projection, size_t threads,
-                   duckdb::optional_idx batch_size = {}) {
+                   duckdb::optional_idx batch_size = {},
+                   std::optional<duckdb::SortTop> top = {}) {
     auto& context = *_connection.context;
     const auto nodes = NodesOf(table, orders);
     Sorted sorted;
     context.RunFunctionInTransaction([&] {
-      sorted.sort =
-        std::make_unique<duckdb::Sort>(context, nodes, table.types, projection);
+      sorted.sort = std::make_unique<duckdb::Sort>(context, nodes, table.types,
+                                                   projection, top);
     });
     const auto& sort = *sorted.sort;
     sorted.sink = sort.GetGlobalSinkState(context);
@@ -538,12 +540,24 @@ class SortTest : public ::testing::Test {
     return sizes;
   }
 
+  void CheckTop(const Table& table, const std::vector<Order>& orders,
+                size_t threads, duckdb::idx_t offset, duckdb::idx_t limit) {
+    SCOPED_TRACE(absl::StrCat("threads ", threads, ", offset ", offset,
+                              ", limit ", limit));
+    std::vector<duckdb::idx_t> all(table.types.size());
+    absl::c_iota(all, duckdb::idx_t{0});
+    const duckdb::SortTop top{offset, limit, nullptr};
+    CheckOnce(table, orders, all, threads, {}, top);
+    CheckOnce(table, orders, {0}, threads, STANDARD_VECTOR_SIZE, top);
+  }
+
   void CheckOnce(const Table& table, const std::vector<Order>& orders,
                  const std::vector<duckdb::idx_t>& projection, size_t threads,
-                 duckdb::optional_idx batch_size = {}) {
+                 duckdb::optional_idx batch_size = {},
+                 const std::optional<duckdb::SortTop>& top = {}) {
     auto& context = *_connection.context;
     const auto sorted =
-      SortTable(table, orders, projection, threads, batch_size);
+      SortTable(table, orders, projection, threads, batch_size, top);
     const auto& sort = *sorted.sort;
     OnThreads(threads, [&](size_t, duckdb::ExecutionContext& execution) {
       duckdb::InterruptState interrupt;
@@ -557,24 +571,29 @@ class SortTest : public ::testing::Test {
     auto local = sort.GetLocalSourceState(execution, *sorted.source);
     duckdb::OperatorSourceInput input{*sorted.source, *local, interrupt};
     ExpectSorted(table, KeysOf(table, orders), projection,
-                 *sort.GetColumnData(input));
+                 *sort.GetColumnData(input), top ? top->offset : 0,
+                 top ? top->limit : table.rows);
   }
 
   static void ExpectSorted(const Table& table,
                            const std::vector<std::string>& keys,
                            const std::vector<duckdb::idx_t>& projection,
-                           const duckdb::ColumnDataCollection& sorted) {
-    ASSERT_EQ(table.rows, sorted.Count());
+                           const duckdb::ColumnDataCollection& sorted,
+                           size_t offset, size_t limit) {
+    auto wanted = keys;
+    absl::c_sort(wanted);
+    offset = std::min(offset, table.rows);
+    ASSERT_EQ(std::min(limit, table.rows - offset), sorted.Count());
     std::vector<bool> seen(table.rows);
-    const std::string* previous = nullptr;
+    size_t place = offset;
     for (auto& chunk : sorted.Chunks()) {
       for (size_t at = 0; at != chunk.size(); ++at) {
         const auto row = chunk.GetValue(0, at).GetValue<uint64_t>();
         ASSERT_LT(row, table.rows);
         ASSERT_FALSE(seen[row]) << row;
         seen[row] = true;
-        ASSERT_TRUE(!previous || *previous <= keys[row]) << row;
-        previous = &keys[row];
+        ASSERT_EQ(wanted[place], keys[row]) << place;
+        ++place;
         for (size_t i = 1; i != projection.size(); ++i) {
           ASSERT_EQ(table.At(row, projection[i]).ToString(),
                     chunk.GetValue(i, at).ToString());
@@ -1028,6 +1047,112 @@ TEST_F(SortTest, SmallPartsOfEveryKindOfInput) {
     SCOPED_TRACE(period);
     CheckParts(RepeatingTable(150000, period), STANDARD_VECTOR_SIZE);
   }
+}
+
+TEST_F(SortTest, TheTopOfRowsInAnyOrder) {
+  std::mt19937_64 rng{15};
+  constexpr size_t kRows = 60000;
+  const std::vector<LogicalType> types{
+    LogicalType::BIGINT, LogicalType::VARCHAR, LogicalType::DOUBLE,
+    LogicalType::LIST(LogicalType::INTEGER)};
+  for (const auto& type : types) {
+    SCOPED_TRACE(type.ToString());
+    for (const uint64_t distinct : {5, 1000000}) {
+      SCOPED_TRACE(distinct);
+      const auto table =
+        TableOf({LogicalType::UBIGINT, type, LogicalType::BIGINT}, kRows,
+                [&](size_t, size_t i) {
+                  return RandomValue(i == 1 ? type : LogicalType::BIGINT, rng,
+                                     distinct);
+                });
+      const std::vector<std::vector<Order>> orders{
+        {{1, duckdb::OrderType::ASCENDING,
+          duckdb::OrderByNullType::NULLS_LAST}},
+        {{1, duckdb::OrderType::DESCENDING,
+          duckdb::OrderByNullType::NULLS_FIRST},
+         {2, duckdb::OrderType::ASCENDING,
+          duckdb::OrderByNullType::NULLS_LAST}}};
+      InMemoryAndThroughFiles([&] {
+        for (const auto& order : orders) {
+          CheckTop(table, order, 1, 0, 2049);
+          CheckTop(table, order, 5, 0, 9000);
+          CheckTop(table, order, 5, 5000, 7000);
+          CheckTop(table, order, 3, 11, 1);
+        }
+      });
+    }
+  }
+}
+
+TEST_F(SortTest, TheTopOfRowsThatGetBetterOrWorse) {
+  for (const auto direction :
+       {duckdb::OrderType::ASCENDING, duckdb::OrderType::DESCENDING}) {
+    const std::vector<Order> orders{
+      {1, direction, duckdb::OrderByNullType::NULLS_LAST}};
+    for (const size_t period : {3, 1000, 1 << 30}) {
+      SCOPED_TRACE(period);
+      const auto table = RepeatingTable(150000, period);
+      InMemoryAndThroughFiles([&] {
+        CheckTop(table, orders, 1, 0, 10000);
+        CheckTop(table, orders, 4, 3000, 20000);
+      });
+    }
+  }
+}
+
+TEST_F(SortTest, TheTopThatHasMoreRowsThanThereAre) {
+  const auto table = RepeatingTable(10000, 77);
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::ASCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  constexpr auto kMost =
+    static_cast<duckdb::idx_t>(std::numeric_limits<int64_t>::max());
+  InMemoryAndThroughFiles([&] {
+    CheckTop(table, orders, 2, 0, kMost);
+    CheckTop(table, orders, 2, 9999, kMost);
+    CheckTop(table, orders, 2, 10000, 5000);
+    CheckTop(table, orders, 2, kMost, kMost);
+    CheckTop(RepeatingTable(0, 77), orders, 2, 0, 5000);
+  });
+}
+
+TEST_F(SortTest, TheTopOfTextsWithABoundOfTheirLength) {
+  _has_statistics = true;
+  std::mt19937_64 rng{16};
+  for (const size_t longest : {5, 7, 8, 15, 31, 40}) {
+    SCOPED_TRACE(longest);
+    const auto table =
+      TableOf({LogicalType::UBIGINT, LogicalType::VARCHAR, LogicalType::BLOB},
+              30000, [&](size_t, size_t i) {
+                return BoundedText(
+                  i == 1 ? LogicalType::VARCHAR : LogicalType::BLOB,
+                  i == 1 ? longest : longest / 2, longest % 2 == 0, rng);
+              });
+    InMemoryAndThroughFiles([&] {
+      for (const auto direction :
+           {duckdb::OrderType::ASCENDING, duckdb::OrderType::DESCENDING}) {
+        CheckTop(table,
+                 {{2, direction, duckdb::OrderByNullType::NULLS_LAST},
+                  {1, direction, duckdb::OrderByNullType::NULLS_FIRST}},
+                 3, 100, 6000);
+      }
+    });
+  }
+}
+
+TEST_F(SortTest, ATopThatDoesntFitIntoTheMemoryOfAThread) {
+  Run("SET memory_limit = '100MB'");
+  std::mt19937_64 rng{17};
+  std::vector<LogicalType> types{LogicalType::UBIGINT, LogicalType::BIGINT};
+  types.insert(types.end(), 6, LogicalType::HUGEINT);
+  const auto table =
+    TableOf(types, 110 * STANDARD_VECTOR_SIZE, [&](size_t row, size_t i) {
+      return i == 1 ? Value::BIGINT(static_cast<int64_t>(rng() % 200000))
+                    : Value::HUGEINT(static_cast<int64_t>(row + i));
+    });
+  const std::vector<Order> orders{
+    {1, duckdb::OrderType::DESCENDING, duckdb::OrderByNullType::NULLS_LAST}};
+  CheckTop(table, orders, 1, 1000, 150000);
+  CheckTop(table, orders, 4, 100000, 60000);
 }
 
 TEST_F(SortTest, ReadersThatComeLateFindNothing) {

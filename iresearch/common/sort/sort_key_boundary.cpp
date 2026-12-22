@@ -8,7 +8,6 @@
 #include "iresearch/utils/string.hpp"
 
 #include <absl/algorithm/container.h>
-#include <span>
 
 namespace duckdb {
 
@@ -55,54 +54,32 @@ bool SortKeyBoundary::Update(string_t new_key) {
 	return true;
 }
 
-void SortKeyBoundary::Contribute(idx_t producer, std::vector<Quantile> quantiles, idx_t limit) {
+void SortKeyBoundary::Contribute(std::span<const Quantile> quantiles, idx_t limit) {
 	std::string bound;
 	{
 		const absl::MutexLock guard {lock};
-		if (producer >= reports.size()) {
-			reports.resize(producer + 1);
-		}
-		reports[producer] = std::move(quantiles);
-		points.clear();
-		idx_t total = 0;
-		for (auto &report : reports) {
-			idx_t counted = 0;
-			for (auto &quantile : report) {
-				if (!is_set || quantile.key < key) {
-					points.push_back({&quantile.key, quantile.rows - counted});
-					total += quantile.rows - counted;
-				}
-				counted = quantile.rows;
+		idx_t counted = 0;
+		for (const auto &quantile : quantiles) {
+			if (is_set && !(quantile.key < key)) {
+				break;
 			}
+			const auto rows = quantile.row + 1 - counted;
+			points.push_back({quantile.key, rows});
+			known_rows += rows;
+			counted += rows;
 		}
-		if (total < limit) {
+		if (known_rows < (is_set ? limit + limit / 4 : limit)) {
 			return;
 		}
-		const auto by_key = [](const Point &l, const Point &r) {
-			return *l.key < *r.key;
-		};
-		auto first = points.begin();
-		auto last = points.end();
-		auto need = limit;
-		while (last - first > 1) {
-			const auto mid = first + (last - first) / 2;
-			const std::span<Point> range(first, last);
-			absl::c_nth_element(range, range.begin() + (mid - first), by_key);
-			idx_t left = 0;
-			for (auto it = first; it != mid; ++it) {
-				left += it->rows;
-			}
-			if (left >= need) {
-				last = mid;
-			} else if (left + mid->rows >= need) {
-				first = mid;
-				break;
-			} else {
-				need -= left + mid->rows;
-				first = mid + 1;
-			}
-		}
-		bound = *first->key;
+		absl::c_sort(points, [](const Point &l, const Point &r) { return l.key < r.key; });
+		idx_t rows = 0;
+		const auto last = absl::c_find_if(points, [&](const Point &point) {
+			rows += point.rows;
+			return rows >= limit;
+		});
+		bound = last->key;
+		points.erase(last + 1, points.end());
+		known_rows = rows;
 	}
 	Update(string_t(bound));
 }
@@ -112,7 +89,8 @@ void SortKeyBoundary::Reset() {
 	key.clear();
 	is_set = false;
 	key_prefix.store(~uint64_t(0), std::memory_order_relaxed);
-	reports.clear();
+	points.clear();
+	known_rows = 0;
 	dynamic_value = Value();
 	version.store(version.load(std::memory_order_relaxed) + 1, std::memory_order_release);
 	if (dynamic_filter) {
@@ -267,6 +245,16 @@ idx_t SortKeyBoundaryFilter::Select(const SortKeyBoundary &boundary, DataChunk &
 		all_tied = false;
 	}
 	return inclusive ? take_ties() : selected;
+}
+
+bool SortKeyBoundaryFilter::Slice(const SortKeyBoundary &boundary, DataChunk &keys, DataChunk &rows,
+                                  SelectionVector &sel) {
+	const auto kept = Select(boundary, keys, false, sel);
+	if (kept != 0 && kept != rows.size()) {
+		keys.Slice(sel, kept);
+		rows.Slice(sel, kept);
+	}
+	return kept != 0;
 }
 
 } // namespace duckdb

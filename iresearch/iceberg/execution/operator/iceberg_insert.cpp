@@ -950,7 +950,7 @@ static void GeneratePhysicalOrder(ClientContext &context, PhysicalPlanGenerator 
 		projections.push_back(i);
 	}
 	auto &order = planner.Make<PhysicalOrder>(context, plan->GetTypes(), plan->GetTypes(), std::move(orders),
-	                                          std::move(projections), plan->estimated_cardinality);
+	                                          std::move(projections), std::nullopt, plan->estimated_cardinality);
 	order.children.push_back(*plan);
 	plan = order;
 }

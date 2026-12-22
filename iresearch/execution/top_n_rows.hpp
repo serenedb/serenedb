@@ -25,9 +25,7 @@
 
 #include <cstddef>
 #include <memory>
-#include <optional>
 #include <span>
-#include <string>
 #include <utility>
 #include <vector>
 
@@ -51,7 +49,6 @@ class TopNRows {
   TopNRows& operator=(const TopNRows&) = delete;
 
   void Add(const duckdb::DataChunk& input, const duckdb::DataChunk& orders);
-  void ShareQuantiles();
   void Cut();
   bool IsBetterBaseThan(const TopNRows& other) const;
   void Merge(const TopNRows& other);
@@ -76,7 +73,6 @@ class TopNRows {
   void DropCutRows();
   bool IsBefore(const WordRow& row, const TopNRows& other,
                 const WordRow& other_row) const;
-  std::string KeyOf(const WordRow& row) const;
 
   duckdb::Allocator& _allocator;
   const KeyedRows& _columns;
@@ -92,9 +88,6 @@ class TopNRows {
   KeyVectors _keys;
   std::vector<WordRow> _best;
   size_t _next_cut;
-
-  std::optional<size_t> _producer;
-  size_t _next_report;
 };
 
 template<typename Run>

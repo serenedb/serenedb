@@ -74,7 +74,7 @@ class ParallelSort {
 
   template<typename Use>
   void Read(size_t batch_rows, const Use& use) {
-    const auto merging = _sorter.StartMerge(batch_rows);
+    const auto merging = _sorter.StartMerge(batch_rows, {});
     Workers workers = QueryWorkers(_context);
     workers.width = std::min(workers.width, merging.threads);
     ParallelFor(workers, merging.merge->Parts(), [&](size_t part) {

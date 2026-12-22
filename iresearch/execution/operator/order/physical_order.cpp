@@ -1,6 +1,7 @@
 #include "iresearch/execution/operator/order/physical_order.hpp"
 
 #include "iresearch/common/sorting/sort.hpp"
+#include "iresearch/execution/operator/order/physical_top_n.hpp"
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
@@ -10,10 +11,11 @@ namespace duckdb {
 PhysicalOrder::PhysicalOrder(PhysicalPlan &physical_plan, ClientContext &context,
                              const std::vector<LogicalType> &input_types, std::vector<LogicalType> types,
                              std::vector<BoundOrderByNode> orders, std::vector<idx_t> projections,
-                             idx_t estimated_cardinality)
-    : PhysicalOperator(physical_plan, PhysicalOperatorType::ORDER_BY, std::move(types), estimated_cardinality),
+                             std::optional<SortTop> top, idx_t estimated_cardinality)
+    : PhysicalOperator(physical_plan, top ? PhysicalOperatorType::TOP_N : PhysicalOperatorType::ORDER_BY,
+                       std::move(types), estimated_cardinality),
       orders(std::move(orders)), projections(std::move(projections)),
-      sort(context, this->orders, input_types, this->projections) {
+      sort(context, this->orders, input_types, this->projections, std::move(top)) {
 }
 
 //===--------------------------------------------------------------------===//
@@ -86,9 +88,14 @@ ProgressData PhysicalOrder::GetProgress(ClientContext &context, GlobalSourceStat
 
 InsertionOrderPreservingMap<std::string> PhysicalOrder::ParamsToString() const {
 	InsertionOrderPreservingMap<std::string> result;
-	result["__order_by__"] = absl::StrJoin(orders, "\n", [](std::string *out, const BoundOrderByNode &order) {
-		absl::StrAppend(out, order.expression->ToString(), " ", order.type == OrderType::DESCENDING ? "DESC" : "ASC");
-	});
+	if (const auto &top = sort.Top()) {
+		PhysicalTopN::TopNParamsToString(result, top->limit, top->offset, orders);
+	} else {
+		result["__order_by__"] = absl::StrJoin(orders, "\n", [](std::string *out, const BoundOrderByNode &order) {
+			absl::StrAppend(out, order.expression->ToString(), " ",
+			                order.type == OrderType::DESCENDING ? "DESC" : "ASC");
+		});
+	}
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

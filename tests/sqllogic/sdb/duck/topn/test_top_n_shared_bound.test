@@ -51,3 +51,23 @@ query
 SELECT count(*), count(z), max(z), sum(z) FROM (SELECT z FROM t ORDER BY z NULLS FIRST LIMIT 20000)
 ----
 20000	14053	14066	98841392
+
+query
+EXPLAIN SELECT x FROM t ORDER BY x LIMIT 1000000 OFFSET 400000
+----
+physical_plan	<REGEX>:(?s).*TOP_N.*Top: 1000000.*Offset: 400000.*
+
+query
+SELECT count(*), min(x), max(x), sum(x) FROM (SELECT x FROM t ORDER BY x LIMIT 1000000 OFFSET 400000)
+----
+1000000	400000	1399999	899999500000
+
+query
+EXPLAIN SELECT x FROM t ORDER BY x LIMIT 1600000
+----
+physical_plan	<REGEX>:(?s).*ORDER_BY.*
+
+query
+SELECT count(*), min(x), max(x), sum(x) FROM (SELECT x FROM t ORDER BY x LIMIT 1600000)
+----
+1600000	0	1599999	1279999200000

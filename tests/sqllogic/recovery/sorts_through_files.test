@@ -28,6 +28,20 @@ rows	misplaced
 150000	0
 
 query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> 500009 - 20000 - place) AS misplaced, count(DISTINCT t) AS texts
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v DESC LIMIT 100000 OFFSET 20000) q) q;
+----
+rows	misplaced	texts
+100000	0	100000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE k <> place - 1 OR size <> 2) AS misplaced
+FROM (SELECT k, size, row_number() OVER () AS place FROM (SELECT v // 2 AS k, count(*) AS size, max(t) AS last FROM numbers GROUP BY k ORDER BY k LIMIT 50000) q) q;
+----
+groups	misplaced
+50000	0
+
+query
 SELECT list_sort(list(v)) = range(500009) AS numbers, list_sort(list(lpad(v::VARCHAR, 6, '0')), 'DESC') = (SELECT list(lpad(v::VARCHAR, 6, '0') ORDER BY v DESC) FROM numbers) AS texts FROM numbers;
 ----
 numbers	texts
@@ -53,6 +67,29 @@ SELECT max(CASE WHEN place = 400000 THEN t::INTEGER ELSE v END) FROM (SELECT v, 
 ----
 <REGEX>:.*(invalid input syntax|Could not convert string).*
 
+
+statement ok
+RESET debug_force_external;
+
+statement ok
+SET memory_limit = '100MB';
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE v <> place - 1) AS misplaced, count(DISTINCT t) AS texts
+FROM (SELECT v, t, row_number() OVER () AS place FROM (SELECT v, t FROM numbers ORDER BY v LIMIT 120000) q) q;
+----
+rows	misplaced	texts
+120000	0	120000
+
+query
+SELECT count(*) AS groups, count(*) FILTER (WHERE k <> place - 1 OR size <> 2) AS misplaced
+FROM (SELECT k, size, row_number() OVER () AS place FROM (SELECT v // 2 AS k, count(*) AS size, max(t) AS last FROM numbers GROUP BY k ORDER BY k LIMIT 60000) q) q;
+----
+groups	misplaced
+60000	0
+
+statement ok
+RESET memory_limit;
 
 query
 SELECT count(*) AS files FROM sdb_temporary_files() WHERE path LIKE '%sort_%';

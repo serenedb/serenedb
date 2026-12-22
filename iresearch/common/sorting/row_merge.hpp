@@ -24,6 +24,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -50,9 +51,15 @@ bool ReadsInPlace(const SortedPieces& pieces);
 size_t RoundRowsOf(const RowFormat& format, const SortedPieces& pieces,
                    size_t inputs);
 
+struct RowRange {
+  size_t begin = 0;
+  size_t end = std::numeric_limits<size_t>::max();
+};
+
 struct MergeParts {
   size_t count = 1;
   size_t exact_rows = 0;
+  RowRange range;
 };
 
 class RowMerge {
@@ -64,6 +71,7 @@ class RowMerge {
   RowMerge& operator=(const RowMerge&) = delete;
 
   size_t Parts() const { return _parts; }
+  size_t Rows() const { return _range.end - _range.begin; }
   bool HasRuns() const { return !_runs.empty(); }
   const std::vector<KeyRange>& Ranges() const { return _ranges; }
 
@@ -186,8 +194,11 @@ class RowMerge {
   std::vector<KeyRange> _ranges;
   RowFormat::Plan _plan;
   size_t _exact_rows;
+  RowRange _range;
   size_t _rows = 0;
   size_t _parts = 1;
+  std::optional<Edge> _first;
+  std::optional<Edge> _last;
   std::vector<Border> _borders;
   std::unique_ptr<SharedEdge[]> _edges;
 };

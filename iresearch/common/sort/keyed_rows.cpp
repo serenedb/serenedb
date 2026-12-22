@@ -21,6 +21,7 @@
 #include "iresearch/common/sorting/keyed_rows.hpp"
 
 #include <absl/algorithm/container.h>
+#include <absl/base/internal/endian.h>
 
 #include <algorithm>
 #include <array>
@@ -109,6 +110,18 @@ void PackTexts(const duckdb::Vector& texts, size_t count, size_t words,
       "A sort key has a text of %d bytes, more than its statistics allow",
       longest);
   }
+}
+
+constexpr size_t kMostPacked = TextWordsAxis::kKeys.back() * sizeof(uint64_t);
+
+duckdb::string_t UnpackText(const duckdb::Vector* columns, size_t words,
+                            size_t row, std::array<char, kMostPacked>& text) {
+  uint64_t word = 0;
+  for (size_t i = 0; i < words; ++i) {
+    word = FlatVector::GetData<uint64_t>(columns[i])[row];
+    absl::big_endian::Store64(text.data() + i * sizeof(word), word);
+  }
+  return {text.data(), static_cast<uint32_t>(word & 0xFF)};
 }
 
 }  // namespace
@@ -239,6 +252,38 @@ void KeyedRows::Reference(const duckdb::DataChunk& input,
     throw duckdb::InternalException(
       "A sort key has a NULL that its statistics rule out");
   }
+}
+
+std::string KeyedRows::SortKeyOf(const duckdb::DataChunk& rows,
+                                 size_t row) const {
+  std::string bytes;
+  std::array<char, kMostPacked> text;
+  size_t key = 0;
+  for (size_t order = 0; order < _order_types.size(); ++order) {
+    const Key& first = _keys[key];
+    const auto& values = rows.data[first.column];
+    const size_t words = _text_words[first.column];
+    key += std::max<size_t>(words, 1);
+    if (first.is_encoded) {
+      bytes += FlatVector::GetData<duckdb::string_t>(values)[row].AsView();
+      continue;
+    }
+    const auto& type = _order_types[order];
+    duckdb::string_t unpacked;
+    duckdb::const_data_ptr_t value = nullptr;
+    if (FlatVector::Validity(values).RowIsValid(row)) {
+      if (words != 0) {
+        unpacked = UnpackText(&values, words, row, text);
+        value = duckdb::const_data_ptr_cast(&unpacked);
+      } else {
+        value = FlatVector::GetData(values) +
+                row * duckdb::GetTypeIdSize(type.InternalType());
+      }
+    }
+    duckdb::CreateSortKeyHelpers::AppendSortKey(
+      type, value, _order_modifiers[order], bytes);
+  }
+  return bytes;
 }
 
 }  // namespace irs

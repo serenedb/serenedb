@@ -39,7 +39,7 @@ SortedRows::SortedRows(duckdb::ClientContext& context, const RowFormat& format,
     _plan{format.PlanFor(ranges)},
     _size{sorter.Rows()},
     _merging{_size == 0 ? RowSorter::Merging{}
-                        : sorter.StartMerge(0)},
+                        : sorter.StartMerge(0, {})},
     _parts{_merging.merge ? _merging.merge->Parts() : 0},
     _parts_left{_parts},
     _on_disk{_merging.merge &&

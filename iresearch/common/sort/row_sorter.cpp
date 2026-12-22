@@ -137,6 +137,16 @@ void RowSorter::AskForMemory() {
   }
 }
 
+bool RowSorter::HasRoomFor(size_t thread_bytes) {
+  constexpr size_t kPartOfShare = 4;
+  if (thread_bytes <= ThreadShare() / kPartOfShare) {
+    return true;
+  }
+  const absl::MutexLock lock{&_mutex};
+  AskFor(_context, *_memory, 2 * kPartOfShare * thread_bytes * _threads);
+  return thread_bytes <= ThreadShare() / kPartOfShare;
+}
+
 void RowSorter::Append(Local& local, duckdb::DataChunk& rows) {
   local.unit->Append(rows);
   _rows.fetch_add(rows.size(), std::memory_order_relaxed);
@@ -314,15 +324,17 @@ void RowSorter::FinishJob(const std::shared_ptr<SpillJob>& job) {
   }
 }
 
-RowSorter::Merging RowSorter::StartMerge(size_t batch_rows) {
+RowSorter::Merging RowSorter::StartMerge(size_t batch_rows, RowRange range) {
   const absl::MutexLock lock{&_mutex};
   SDB_ASSERT(_jobs.empty());
   const size_t part_rows = PartRows(_pieces.size(), _runs.size());
-  const MergeParts parts =
-    batch_rows == 0
-      ? MergeParts{.count = CountParts(SortedRows(), part_rows)}
-      : MergeParts{.exact_rows =
-                     math::DivCeil64(part_rows, batch_rows) * batch_rows};
+  MergeParts parts{.range = range};
+  if (batch_rows == 0) {
+    const size_t rows = std::min(range.end, SortedRows()) - range.begin;
+    parts.count = CountParts(rows, part_rows);
+  } else {
+    parts.exact_rows = math::DivCeil64(part_rows, batch_rows) * batch_rows;
+  }
   const size_t page_bytes = PageBytes();
   const size_t merging_bytes = MergingBytes(_runs.size());
   AskFor(_context, *_memory, _used + _threads * merging_bytes);
@@ -332,7 +344,7 @@ RowSorter::Merging RowSorter::StartMerge(size_t batch_rows) {
   auto merge =
     std::make_unique<RowMerge>(_context, _format, std::exchange(_pieces, {}),
                                std::exchange(_runs, {}), parts);
-  const size_t part_bytes = SortedRows() / merge->Parts() * RowBytes();
+  const size_t part_bytes = merge->Rows() / merge->Parts() * RowBytes();
   return {
     .merge = std::move(merge),
     .memory = std::move(_memory),

@@ -7,9 +7,7 @@
 
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_join.h>
-#include <absl/synchronization/mutex.h>
 
-#include <atomic>
 #include <memory>
 
 namespace duckdb {
@@ -49,6 +47,7 @@ public:
 		}
 		orders.Initialize(allocator, gstate.columns.OrderTypes());
 		if (op.limit != 0) {
+			D_ASSERT(op.limit + op.offset <= STANDARD_VECTOR_SIZE);
 			top = std::make_unique<irs::TopNRows>(allocator, gstate.columns, op.limit + op.offset, gstate.boundary);
 		}
 	}
@@ -84,16 +83,9 @@ SinkResultType PhysicalTopN::Sink(ExecutionContext &, DataChunk &chunk, Operator
 	auto &orders = lstate.orders;
 	orders.Reset();
 	lstate.executor.Execute(chunk, orders);
-	const auto passed = lstate.filter.Select(gstate.boundary, orders, false, lstate.sel);
-	if (passed == 0) {
-		return SinkResultType::NEED_MORE_INPUT;
+	if (lstate.filter.Slice(gstate.boundary, orders, chunk, lstate.sel)) {
+		lstate.top->Add(chunk, orders);
 	}
-	if (passed != chunk.size()) {
-		orders.Slice(lstate.sel, passed);
-		chunk.Slice(lstate.sel, passed);
-	}
-	lstate.top->Add(chunk, orders);
-	lstate.top->ShareQuantiles();
 	return SinkResultType::NEED_MORE_INPUT;
 }
 
@@ -124,78 +116,43 @@ SinkFinalizeType PhysicalTopN::Finalize(Pipeline &, Event &, ClientContext &, Op
 //===--------------------------------------------------------------------===//
 // Source
 //===--------------------------------------------------------------------===//
-class TopNLocalSourceState : public LocalSourceState {
-public:
-	idx_t begin = 0;
-	idx_t end = 0;
-	idx_t batch_index = DConstants::INVALID_INDEX;
-};
-
 class TopNGlobalSourceState : public GlobalSourceState {
 public:
-	explicit TopNGlobalSourceState(idx_t rows) : rows(rows) {
-	}
-
-	idx_t MaxThreads() override {
-		return MaxValue<idx_t>(rows / ROWS_PER_BATCH, 1);
-	}
-
-	static constexpr idx_t ROWS_PER_BATCH = 60 * STANDARD_VECTOR_SIZE;
-
-	const idx_t rows;
-	std::atomic<idx_t> next_batch {0};
-	std::atomic<idx_t> rows_scanned {0};
+	bool finished = false;
 };
 
 std::unique_ptr<GlobalSourceState> PhysicalTopN::GetGlobalSourceState(ClientContext &) const {
-	const auto rows = sink_state->Cast<TopNGlobalSinkState>().order.size();
-	return std::make_unique<TopNGlobalSourceState>(rows - MinValue<idx_t>(offset, rows));
+	return std::make_unique<TopNGlobalSourceState>();
 }
 
-ProgressData PhysicalTopN::GetProgress(ClientContext &, GlobalSourceState &gstate_p) const {
-	auto &gstate = gstate_p.Cast<TopNGlobalSourceState>();
-	if (gstate.rows == 0) {
-		return ProgressData {1.0, 1.0, false};
-	}
-	return ProgressData {double(gstate.rows_scanned.load(std::memory_order_relaxed)), double(gstate.rows), false};
-}
-
-std::unique_ptr<LocalSourceState> PhysicalTopN::GetLocalSourceState(ExecutionContext &, GlobalSourceState &) const {
-	return std::make_unique<TopNLocalSourceState>();
+ProgressData PhysicalTopN::GetProgress(ClientContext &, GlobalSourceState &) const {
+	return ProgressData {1.0, 1.0, false};
 }
 
 SourceResultType PhysicalTopN::GetDataInternal(ExecutionContext &, DataChunk &chunk, OperatorSourceInput &input) const {
 	auto &sink = sink_state->Cast<TopNGlobalSinkState>();
 	auto &gstate = input.global_state.Cast<TopNGlobalSourceState>();
-	auto &lstate = input.local_state.Cast<TopNLocalSourceState>();
-	if (lstate.begin == lstate.end) {
-		lstate.batch_index = gstate.next_batch.fetch_add(1, std::memory_order_relaxed);
-		lstate.begin = lstate.batch_index * TopNGlobalSourceState::ROWS_PER_BATCH;
-		if (lstate.begin >= gstate.rows) {
-			lstate.begin = lstate.end;
-			return SourceResultType::FINISHED;
-		}
-		lstate.end = MinValue(lstate.begin + TopNGlobalSourceState::ROWS_PER_BATCH, gstate.rows);
+	if (gstate.finished || sink.order.size() <= offset) {
+		return SourceResultType::FINISHED;
 	}
-	const auto count = MinValue<idx_t>(STANDARD_VECTOR_SIZE, lstate.end - lstate.begin);
-	const SelectionVector sel(sink.order.data() + offset + lstate.begin, count);
+	const auto count = sink.order.size() - offset;
+	const SelectionVector sel(sink.order.data() + offset, count);
 	const auto &output = sink.columns.Output();
 	for (idx_t i = 0; i < output.size(); i++) {
 		chunk.data[i].Slice(sink.top->Rows().data[output[i]], sel, count);
 	}
 	chunk.SetCardinalityUnsafe(count);
-	lstate.begin += count;
-	gstate.rows_scanned.fetch_add(count, std::memory_order_relaxed);
+	gstate.finished = true;
 	return SourceResultType::HAVE_MORE_OUTPUT;
 }
 
 OperatorPartitionData PhysicalTopN::GetPartitionData(ExecutionContext &, DataChunk &, GlobalSourceState &,
-                                                     LocalSourceState &lstate,
+                                                     LocalSourceState &,
                                                      const OperatorPartitionInfo &partition_info) const {
 	if (partition_info.RequiresPartitionColumns()) {
 		throw InternalException("PhysicalTopN::GetPartitionData: partition columns not supported");
 	}
-	return OperatorPartitionData(lstate.Cast<TopNLocalSourceState>().batch_index);
+	return OperatorPartitionData(0);
 }
 
 void PhysicalTopN::TopNParamsToString(InsertionOrderPreservingMap<std::string> &result, idx_t limit, idx_t offset,
@@ -209,13 +166,19 @@ void PhysicalTopN::TopNParamsToString(InsertionOrderPreservingMap<std::string> &
 	});
 }
 
-InsertionOrderPreservingMap<std::string> PhysicalTopN::ParamsToString() const {
-	InsertionOrderPreservingMap<std::string> result;
+void PhysicalTopN::TopNParamsToString(InsertionOrderPreservingMap<std::string> &result, idx_t limit, idx_t offset,
+                                      const std::vector<BoundOrderByNode> &orders) {
 	std::vector<OrderParam> order_params;
+	order_params.reserve(orders.size());
 	for (auto &order : orders) {
 		order_params.push_back({order.expression->ToString(), order.type});
 	}
 	TopNParamsToString(result, limit, offset, order_params);
+}
+
+InsertionOrderPreservingMap<std::string> PhysicalTopN::ParamsToString() const {
+	InsertionOrderPreservingMap<std::string> result;
+	TopNParamsToString(result, limit, offset, orders);
 	SetEstimatedCardinality(result, estimated_cardinality);
 	return result;
 }

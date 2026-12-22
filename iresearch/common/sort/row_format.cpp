@@ -154,18 +154,20 @@ void RowFormat::StoreTextWords(const duckdb::DataChunk& rows, size_t begin,
     if (!key.is_text_word) {
       continue;
     }
-    const auto& column = rows.data[key.column];
-    const uint64_t* const words = FlatVector::GetData<uint64_t>(column) + begin;
+    duckdb::UnifiedVectorFormat column;
+    rows.data[key.column].ToUnifiedFormat(column);
+    const auto* const words =
+      duckdb::UnifiedVectorFormat::GetData<uint64_t>(column);
     const size_t offset = Layout().GetOffsets()[key.column];
     for (size_t i = 0; i < count; ++i) {
-      absl::big_endian::Store64(to[i] + offset, words[i]);
+      absl::big_endian::Store64(to[i] + offset,
+                                words[column.sel->get_index(begin + i)]);
     }
-    const auto& validity = FlatVector::Validity(column);
-    if (validity.CannotHaveNull()) {
+    if (column.validity.CannotHaveNull()) {
       continue;
     }
     for (size_t i = 0; i < count; ++i) {
-      if (!validity.RowIsValid(begin + i)) {
+      if (!column.validity.RowIsValid(column.sel->get_index(begin + i))) {
         RowValues::SetInvalid(to[i], key.column);
       }
     }

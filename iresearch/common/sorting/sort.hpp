@@ -15,16 +15,28 @@
 #include "iresearch/execution/physical_operator_states.hpp"
 #include "iresearch/execution/progress_data.hpp"
 #include "iresearch/planner/bound_result_modifier.hpp"
+#include "iresearch/planner/filter/table_filter_functions.hpp"
+
+#include <optional>
 
 namespace duckdb {
 
 class ColumnDataCollection;
+
+struct SortTop {
+	idx_t offset;
+	idx_t limit;
+	std::shared_ptr<DynamicFilterData> filter;
+};
 
 //! Class that sorts the data, follows the PhysicalOperator interface
 class Sort {
 public:
 	Sort(ClientContext &context, const std::vector<BoundOrderByNode> &orders,
 	     const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map);
+	Sort(ClientContext &context, const std::vector<BoundOrderByNode> &orders,
+	     const std::vector<LogicalType> &input_types, const std::vector<idx_t> &projection_map,
+	     std::optional<SortTop> top);
 
 	Sort(const Sort &) = delete;
 	Sort &operator=(const Sort &) = delete;
@@ -75,11 +87,15 @@ public:
 	const std::vector<column_t> &OutputColumns() const {
 		return rows.Output();
 	}
+	const std::optional<SortTop> &Top() const {
+		return top;
+	}
 
 private:
 	std::vector<std::unique_ptr<Expression>> order_expressions;
 	const irs::KeyedRows rows;
 	const irs::RowFormat format;
+	const std::optional<SortTop> top;
 };
 
 } // namespace duckdb

@@ -23,6 +23,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
+#include <string>
 #include <vector>
 
 #include "iresearch/common/allocator.hpp"
@@ -80,6 +81,7 @@ class KeyedRows {
   void Reference(const duckdb::DataChunk& input,
                  const duckdb::DataChunk& orders,
                  duckdb::DataChunk& rows) const;
+  std::string SortKeyOf(const duckdb::DataChunk& rows, size_t row) const;
 
  private:
   struct Column {

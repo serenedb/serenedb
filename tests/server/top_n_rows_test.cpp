@@ -132,16 +132,9 @@ class TopN {
       rows.InitializeEmpty(kTypes);
       rows.Reference(*table.chunks[i]);
       auto keys = OrdersOf(rows);
-      const auto passed = filter.Select(_boundary, *keys, false, sel);
-      if (passed == 0) {
-        continue;
+      if (filter.Slice(_boundary, *keys, rows, sel)) {
+        top->Add(rows, *keys);
       }
-      if (passed != rows.size()) {
-        keys->Slice(sel, passed);
-        rows.Slice(sel, passed);
-      }
-      top->Add(rows, *keys);
-      top->ShareQuantiles();
     }
     _merge.Add(std::move(top));
   }

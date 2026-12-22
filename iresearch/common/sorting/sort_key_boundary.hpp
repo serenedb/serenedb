@@ -9,6 +9,7 @@
 #pragma once
 
 #include <absl/synchronization/mutex.h>
+#include <span>
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/common/types/vector_cache.hpp"
@@ -25,30 +26,27 @@ public:
 	idx_t Version() const {
 		return version.load(std::memory_order_acquire);
 	}
-	bool Get(std::string &result) const;
-	bool Update(string_t key);
 	struct Quantile {
 		std::string key;
-		idx_t rows;
+		idx_t row;
 	};
-	void Contribute(idx_t producer, std::vector<Quantile> quantiles, idx_t limit);
-	idx_t NewProducer() {
-		return producers.fetch_add(1, std::memory_order_relaxed);
-	}
+
+	bool Get(std::string &result) const;
+	bool Update(string_t key);
+	void Contribute(std::span<const Quantile> quantiles, idx_t limit);
 	void Reset();
 
 private:
 	struct Point {
-		const std::string *key;
+		std::string key;
 		idx_t rows;
 	};
 
 	mutable absl::Mutex lock;
 	std::string key ABSL_GUARDED_BY(lock);
 	bool is_set ABSL_GUARDED_BY(lock) = false;
-	std::vector<std::vector<Quantile>> reports ABSL_GUARDED_BY(lock);
 	std::vector<Point> points ABSL_GUARDED_BY(lock);
-	std::atomic<idx_t> producers {0};
+	idx_t known_rows ABSL_GUARDED_BY(lock) = 0;
 	std::atomic<idx_t> version {0};
 	std::atomic<uint64_t> key_prefix {~uint64_t(0)};
 	const std::shared_ptr<DynamicFilterData> dynamic_filter;
@@ -62,6 +60,7 @@ public:
 	SortKeyBoundaryFilter(Allocator &allocator, const std::vector<LogicalType> &types, std::vector<OrderModifiers> modifiers);
 
 	idx_t Select(const SortKeyBoundary &boundary, DataChunk &keys, bool inclusive, SelectionVector &sel);
+	bool Slice(const SortKeyBoundary &boundary, DataChunk &keys, DataChunk &rows, SelectionVector &sel);
 
 private:
 	bool Refresh(const SortKeyBoundary &boundary);

@@ -55,6 +55,7 @@ class RowSorter {
     std::shared_ptr<duckdb::TemporaryRunFile> file;
   };
 
+  bool HasRoomFor(size_t thread_bytes);
   void Append(Local& local, duckdb::DataChunk& rows);
   void Finish(Local& local);
 
@@ -76,7 +77,7 @@ class RowSorter {
     size_t RoomFor(duckdb::ClientContext& context, size_t bytes) const;
   };
 
-  Merging StartMerge(size_t batch_rows);
+  Merging StartMerge(size_t batch_rows, RowRange range);
   bool CanSpill() const { return _can_spill; }
 
  private:

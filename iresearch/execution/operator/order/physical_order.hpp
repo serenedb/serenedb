@@ -23,7 +23,7 @@ public:
 public:
 	PhysicalOrder(PhysicalPlan &physical_plan, ClientContext &context, const std::vector<LogicalType> &input_types,
 	              std::vector<LogicalType> types, std::vector<BoundOrderByNode> orders, std::vector<idx_t> projections,
-	              idx_t estimated_cardinality);
+	              std::optional<SortTop> top, idx_t estimated_cardinality);
 
 	std::vector<BoundOrderByNode> orders;
 	std::vector<idx_t> projections;

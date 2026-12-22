@@ -21,17 +21,14 @@
 #include "iresearch/execution/top_n_rows.hpp"
 
 #include <algorithm>
+#include <string>
 
-#include "iresearch/common/vector/flat_vector.hpp"
-#include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/lower_bound.hpp"
 #include "iresearch/utils/ordering/radix_sort.hpp"
 #include "iresearch/utils/ordering/select.hpp"
 
 namespace irs {
-
-using duckdb::FlatVector;
 
 TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
                    size_t limit, duckdb::SortKeyBoundary& boundary)
@@ -42,10 +39,8 @@ TopNRows::TopNRows(duckdb::Allocator& allocator, const KeyedRows& columns,
     _input_keys{columns.KeyTypes(), columns.KeyModifiers(),
                 columns.KeyRanges()},
     _keys{columns.KeyTypes(), columns.KeyModifiers(), columns.KeyRanges()},
-    _next_cut{limit},
-    _next_report{std::max<size_t>(limit / 16, 1)} {
+    _next_cut{limit} {
   SDB_ASSERT(limit != 0);
-  SDB_ASSERT(columns.Keys().size() == columns.OrderTypes().size());
   columns.Initialize(allocator, _input);
 }
 
@@ -99,7 +94,7 @@ void TopNRows::Cut() {
                        _keys.SortKeys());
   _best.resize(_limit);
   _next_cut = _limit + _limit / 8 + 1;
-  const std::string last = KeyOf(_best.back());
+  const std::string last = _columns.SortKeyOf(_rows, _best.back().row);
   _boundary.Update(duckdb::string_t{last});
   if (_rows.size() >= 2 * _limit + STANDARD_VECTOR_SIZE) {
     DropCutRows();
@@ -118,29 +113,6 @@ void TopNRows::DropCutRows() {
   rows.Append(_rows, kept, _best.size());
   _rows.Move(rows);
   SetKeys(_keys, _rows);
-}
-
-void TopNRows::ShareQuantiles() {
-  constexpr size_t kQuantiles = 8;
-  if (_limit <= kQuantiles * STANDARD_VECTOR_SIZE || _best.size() >= _limit ||
-      _best.size() < _next_report) {
-    return;
-  }
-  if (!_producer) {
-    _producer = _boundary.NewProducer();
-  }
-  std::vector<duckdb::SortKeyBoundary::Quantile> quantiles;
-  quantiles.reserve(kQuantiles);
-  size_t begin = 0;
-  for (size_t quantile = 1; quantile <= kQuantiles; ++quantile) {
-    const size_t end = (_best.size() * quantile + kQuantiles - 1) / kQuantiles;
-    ordering::SelectRows(_best.data() + begin, _best.size() - begin,
-                         end - begin - 1, _keys.SortKeys());
-    quantiles.push_back({KeyOf(_best[end - 1]), end});
-    begin = end;
-  }
-  _boundary.Contribute(*_producer, std::move(quantiles), _limit);
-  _next_report = 2 * _best.size();
 }
 
 bool TopNRows::IsBefore(const WordRow& row, const TopNRows& other,
@@ -177,8 +149,9 @@ std::vector<duckdb::sel_t> TopNRows::Sort() {
   ordering::RadixSortInPlace(std::span{_best}, _keys.SortKeys());
   size_t size = _best.size();
   if (std::string last; _boundary.Get(last)) {
-    size = PartitionIndex(0, size,
-                          [&](size_t i) { return KeyOf(_best[i]) <= last; });
+    size = PartitionIndex(0, size, [&](size_t i) {
+      return _columns.SortKeyOf(_rows, _best[i].row) <= last;
+    });
   }
   std::vector<duckdb::sel_t> order;
   order.reserve(size);
@@ -192,27 +165,6 @@ void TopNRows::Clear() {
   _best.clear();
   _rows.Destroy();
   _next_cut = _limit;
-}
-
-std::string TopNRows::KeyOf(const WordRow& row) const {
-  std::string bytes;
-  const auto keys = _columns.Keys();
-  for (size_t i = 0; i < keys.size(); ++i) {
-    const auto& column = _rows.data[keys[i].column];
-    if (keys[i].is_encoded) {
-      bytes += FlatVector::GetData<duckdb::string_t>(column)[row.row].AsView();
-      continue;
-    }
-    const auto& type = column.GetType();
-    const auto* const value =
-      FlatVector::Validity(column).RowIsValid(row.row)
-        ? FlatVector::GetData(column) +
-            row.row * duckdb::GetTypeIdSize(type.InternalType())
-        : nullptr;
-    duckdb::CreateSortKeyHelpers::AppendSortKey(
-      type, value, _columns.OrderModifiers()[i], bytes);
-  }
-  return bytes;
 }
 
 }  // namespace irs

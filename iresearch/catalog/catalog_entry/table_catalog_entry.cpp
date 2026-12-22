@@ -651,6 +651,9 @@ void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::uniqu
 		}
 		renamed.AddColumn(std::move(copy));
 	}
+	const auto rename = [&](std::vector<Identifier> &names) {
+		absl::c_replace_if(names, [&](const Identifier &name) { return same(name, info.old_name); }, info.new_name);
+	};
 	for (auto &constraint : constraints) {
 		switch (constraint->type) {
 		case ConstraintType::NOT_NULL:
@@ -659,28 +662,15 @@ void TableCatalogEntry::RenameColumn(ColumnList &columns, std::vector<std::uniqu
 			RenameExpression(*constraint->Cast<CheckConstraint>().expression, info, same);
 			break;
 		case ConstraintType::UNIQUE:
-			for (auto &column_name : constraint->Cast<UniqueConstraint>().GetColumnNamesMutable()) {
-				if (same(column_name, info.old_name)) {
-					column_name = info.new_name;
-				}
-			}
+			rename(constraint->Cast<UniqueConstraint>().GetColumnNamesMutable());
 			break;
 		case ConstraintType::FOREIGN_KEY: {
 			auto &fk = constraint->Cast<ForeignKeyConstraint>();
-			std::vector<Identifier> fk_columns = fk.pk_columns;
-			if (fk.info.type == ForeignKeyType::FK_TYPE_FOREIGN_KEY_TABLE) {
-				fk_columns = fk.fk_columns;
-			} else if (fk.info.type == ForeignKeyType::FK_TYPE_SELF_REFERENCE_TABLE) {
-				for (idx_t i = 0; i < fk.fk_columns.size(); i++) {
-					fk_columns.push_back(fk.fk_columns[i]);
-				}
+			if (fk.info.IsAppendConstraint()) {
+				rename(fk.fk_columns);
 			}
-			for (idx_t i = 0; i < fk_columns.size(); i++) {
-				if (same(fk_columns[i], info.old_name)) {
-					throw CatalogException(
-					    "Cannot rename column %s because this is involved in the foreign key constraint",
-					    info.old_name);
-				}
+			if (fk.info.IsDeleteConstraint()) {
+				rename(fk.pk_columns);
 			}
 			break;
 		}

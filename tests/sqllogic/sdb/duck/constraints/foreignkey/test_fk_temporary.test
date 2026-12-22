@@ -137,12 +137,11 @@ SELECT * FROM song;
 13	3	C	C_song_new
 
 # Cannot rename the columns that are involved in the foreign key constraint
-# serened renames a column that a foreign key references, and the key follows it, as PostgreSQL does
+# serened renames the columns on both sides of a foreign key, and the key follows them, as PostgreSQL does
 statement ok
 ALTER TABLE album RENAME COLUMN albumname TO albumname_new;
 
-# serened refuses this rename, though a renamed column's constraints should follow it: https://github.com/serenedb/serenedb/issues/2451
-statement error
+statement ok
 ALTER TABLE song RENAME COLUMN songalbum TO songalbum_new;
 
 statement ok

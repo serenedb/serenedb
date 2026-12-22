@@ -20,8 +20,6 @@
 
 #pragma once
 
-#include <fsst.h>
-
 #include <cstdint>
 #include <iresearch/storage/external_file_cache/external_file_cache.hpp>
 #include <limits>
@@ -36,6 +34,7 @@
 #include "iresearch/formats/index/term_dict_store.hpp"
 #include "iresearch/formats/term_reader.hpp"
 #include "iresearch/index/field_meta.hpp"
+#include "iresearch/utils/fsst.hpp"
 #include "iresearch/utils/type_limits.hpp"
 
 namespace irs {
@@ -94,7 +93,7 @@ class TermReaderImpl final : public TermReader {
   uint32_t Blocks() const noexcept { return _index.Blocks(); }
   bool OneBlock() const noexcept { return _index.OneBlock(); }
   bytes_view KeyPrefix() const noexcept { return _index.KeyPrefix(); }
-  const duckdb_fsst_decoder_t* Fsst() const noexcept { return _fsst.get(); }
+  const fsst::Decoder* Fsst() const noexcept { return _fsst.get(); }
   uint32_t FirstEntry() const noexcept { return _first_entry; }
   uint32_t FirstRecord() const noexcept { return _first_record; }
   uint32_t LastEntry() const noexcept { return _last_entry; }
@@ -121,7 +120,7 @@ class TermReaderImpl final : public TermReader {
   uint64_t _total_term_freq;
   bool _has_score_bounds;
   std::span<const TermReaderImpl> _range_levels;
-  std::unique_ptr<duckdb_fsst_decoder_t> _fsst;
+  std::unique_ptr<fsst::Decoder> _fsst;
 };
 
 }  // namespace irs::term_dict

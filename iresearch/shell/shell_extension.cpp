@@ -13,7 +13,7 @@
 #include "iresearch/parser/tableref/column_data_ref.hpp"
 #include "iresearch/shell/shell_renderer.hpp"
 #ifdef HAVE_LINENOISE
-#include "iresearch/shell/linenoise/history.hpp"
+#include "linenoise/history.hpp"
 #endif
 #include <stdio.h>
 #include <stdlib.h>

@@ -23,7 +23,7 @@
 #include "iresearch/main/database.hpp"
 #include "iresearch/storage/buffer_manager.hpp"
 #include "iresearch/storage/external_file_cache/caching_file_system.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 
@@ -101,7 +101,7 @@ inline idx_t ReadBranch(const AvroNode &node, const char *&pos, const char *end)
 }
 
 [[gnu::always_inline]] inline void CheckUtf8(const char *pos, idx_t length) {
-	if (!Utf8Proc::IsValid(pos, length)) {
+	if (!irs::utf8_utils::IsValid(pos, length)) {
 		ThrowData("a string is not valid UTF-8");
 	}
 }
@@ -1114,7 +1114,7 @@ void AvroReader::InstallBlock(const char *data, idx_t size, std::shared_ptr<RowB
 	}
 	cursor = data;
 	block_end = data + size;
-	block_ascii = global.ascii_blocks && Utf8Proc::IsAscii(data, size);
+	block_ascii = global.ascii_blocks && irs::utf8_utils::IsAscii(data, size);
 	block_bytes = std::move(source);
 	Pin(block_bytes);
 }

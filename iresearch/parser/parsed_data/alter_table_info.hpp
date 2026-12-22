@@ -60,6 +60,7 @@ struct SetCommentInfo : public AlterInfo, public RoutineReference {
 	               Identifier entry_name, Value new_comment_value_p, OnEntryNotFound if_not_found);
 
 	CatalogType entry_catalog_type;
+	bool is_domain = false;
 	Value comment_value;
 
 public:

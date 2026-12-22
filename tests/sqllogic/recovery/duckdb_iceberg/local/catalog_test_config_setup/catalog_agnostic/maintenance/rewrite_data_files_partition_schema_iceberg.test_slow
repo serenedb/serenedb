@@ -1,8 +1,3 @@
-mode skip https://github.com/serenedb/serenedb/issues/3056
-
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 statement ok
@@ -37,6 +32,7 @@ ALTER TABLE my_datalake.default_${__DATABASE__}.rewrite_partition_schema ALTER C
 query
 CALL iceberg_rewrite_data_files('my_datalake.default_${__DATABASE__}.rewrite_partition_schema', min_input_files => 2);
 ----
+rewritten_data_files	added_data_files	rewritten_bytes
 2	1	<REGEX>:[1-9][0-9]*
 
 statement ok
@@ -57,17 +53,20 @@ SET VARIABLE rewrite_partition_manifest = (
 
 # The data rewrite path currently emits data under the current table schema. Pin that behavior
 # separately from manifest-only compaction, which preserves each existing manifest group's schema.
+# PostgreSQL JSON operators expect one field name or array index at each step.
 query
 SELECT
     (SELECT decode(value)::INTEGER FROM avro_metadata(getvariable('rewrite_partition_manifest')) WHERE key = 'schema-id'),
-    (SELECT (decode(value)::JSON)->>'$.fields[0].type' FROM avro_metadata(getvariable('rewrite_partition_manifest')) WHERE key = 'schema');
+    (SELECT (decode(value)::JSON)->'fields'->0->>'type' FROM avro_metadata(getvariable('rewrite_partition_manifest')) WHERE key = 'schema');
 ----
+decode	?column?
 1	long
 
 query
 SELECT typeof(data_file.partition.identity_p_1), data_file.partition.identity_p_1, data_file.record_count
 FROM read_avro(getvariable('rewrite_partition_manifest')) WHERE status = 1;
 ----
+typeof	identity_p_1	record_count
 BIGINT	7	2
 
 query
@@ -75,12 +74,14 @@ SELECT hex(partitions[1].lower_bound), hex(partitions[1].upper_bound)
 FROM read_avro(getvariable('rewrite_partition_list'))
 WHERE manifest_path = getvariable('rewrite_partition_manifest');
 ----
+hex	hex
 0700000000000000	0700000000000000
 
 query
-SELECT ((decode(value)::JSON)->>'$[0].field-id')::INTEGER
+SELECT ((decode(value)::JSON)->0->>'field-id')::INTEGER
 FROM avro_metadata(getvariable('rewrite_partition_manifest')) WHERE key = 'partition-spec';
 ----
+int4
 1000
 
 statement ok
@@ -89,12 +90,14 @@ COMMIT;
 query
 SELECT p, payload FROM my_datalake.default_${__DATABASE__}.rewrite_partition_schema WHERE p = 7 ORDER BY payload;
 ----
+p	payload
 7	10
 7	20
 
 query
 SELECT count(*) FROM my_datalake.default_${__DATABASE__}.rewrite_partition_schema WHERE p = 2147483648;
 ----
+count
 0
 
 statement ok

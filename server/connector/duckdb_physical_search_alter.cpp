@@ -56,31 +56,27 @@ const SearchTableEntry& TableToAlter(duckdb::ClientContext& context,
 
 class AlterGlobalState final : public duckdb::GlobalSinkState {
  public:
-  AlterGlobalState(duckdb::ClientContext& context,
-                   const SearchTableEntry& table,
+  AlterGlobalState(const SearchTableEntry& table,
                    const duckdb::AlterTableInfo& info,
-                   const duckdb::Constraint& added)
-    : _info{info},
-      _added_constraint{
-        table,
-        duckdb::Binder::CreateTableBinder(context, table.ParentSchema(context))
-          ->BindConstraint(added, table.name, table.GetColumns())} {}
+                   std::unique_ptr<duckdb::Constraint> added)
+    : _table{table}, _info{info}, _added_constraint{std::move(added)} {}
 
   [[noreturn]] void ThrowViolation() const {
-    _added_constraint.ThrowViolation();
+    search::ThrowRowConstraintViolation(_table, *_added_constraint);
   }
 
   void AddPendingCheck(duckdb::ClientContext& context) const {
     const auto& altered = TableToAlter(context, _info);
     const auto& added = *altered.GetConstraints().back();
-    SDB_ASSERT(added.type == _added_constraint.Bound().type);
+    SDB_ASSERT(added.type == _added_constraint->type);
     ConnectionContext::Get(context).Transaction().SearchTxn().AddPendingCheck(
       altered, added.oid);
   }
 
  private:
+  const SearchTableEntry& _table;
   const duckdb::AlterTableInfo& _info;
-  search::RowConstraint _added_constraint;
+  std::unique_ptr<duckdb::Constraint> _added_constraint;
 };
 
 }  // namespace
@@ -120,10 +116,10 @@ SereneDBSearchAlter::GetGlobalSinkState(duckdb::ClientContext& context) const {
   const auto& table = TableToAlter(context, alter);
   table.Storage()->ClaimLayout(context, table.name.GetIdentifierName(),
                                search::TableChange::Layout);
-  const auto added = search::RowConstraintAddedBy(table, alter);
+  auto added = search::RowConstraintAddedBy(table, alter);
   SDB_ENSURE(added, "table ", table.name.GetIdentifierName(),
              ": the ALTER checks rows for a constraint it does not add");
-  return std::make_unique<AlterGlobalState>(context, table, alter, *added);
+  return std::make_unique<AlterGlobalState>(table, alter, std::move(added));
 }
 
 duckdb::SinkResultType SereneDBSearchAlter::Sink(

@@ -157,20 +157,21 @@ std::vector<AddedConstraint> AddedConstraints(duckdb::ClientContext& context,
 class SereneDBCommitChecks final : public duckdb::PhysicalOperator {
  public:
   SereneDBCommitChecks(duckdb::PhysicalPlan& plan,
-                       std::vector<search::RowConstraint> constraints_to_check,
+                       std::vector<AddedConstraint> added_constraints,
                        duckdb::idx_t estimated_cardinality)
     : duckdb::PhysicalOperator(plan, duckdb::PhysicalOperatorType::EXTENSION,
                                {duckdb::LogicalType::BOOLEAN},
                                estimated_cardinality),
-      _constraints_to_check{std::move(constraints_to_check)} {}
+      _added_constraints{std::move(added_constraints)} {}
 
   std::string GetName() const final { return "COMMIT CHECKS"; }
 
   duckdb::SinkResultType Sink(duckdb::ExecutionContext&,
                               duckdb::DataChunk& violation,
                               duckdb::OperatorSinkInput&) const final {
-    _constraints_to_check[violation.GetValue(0, 0).GetValue<int32_t>()]
-      .ThrowViolation();
+    const auto& [table, constraint] =
+      _added_constraints[violation.GetValue(0, 0).GetValue<int32_t>()];
+    search::ThrowRowConstraintViolation(table, constraint);
   }
 
   duckdb::SourceResultType GetDataInternal(
@@ -183,20 +184,19 @@ class SereneDBCommitChecks final : public duckdb::PhysicalOperator {
   bool IsSource() const final { return true; }
 
  private:
-  std::vector<search::RowConstraint> _constraints_to_check;
+  std::vector<AddedConstraint> _added_constraints;
 };
 
 class LogicalCommitChecks final : public duckdb::LogicalExtensionOperator {
  public:
-  explicit LogicalCommitChecks(
-    std::vector<search::RowConstraint> constraints_to_check)
-    : _constraints_to_check{std::move(constraints_to_check)} {}
+  explicit LogicalCommitChecks(std::vector<AddedConstraint> added_constraints)
+    : _added_constraints{std::move(added_constraints)} {}
 
   duckdb::PhysicalOperator& CreatePlan(
     duckdb::ClientContext&, duckdb::PhysicalPlanGenerator& planner) final {
     auto& child = planner.CreatePlan(*children[0]);
     auto& checks = planner.Make<SereneDBCommitChecks>(
-      std::move(_constraints_to_check), estimated_cardinality);
+      std::move(_added_constraints), estimated_cardinality);
     checks.children.emplace_back(child);
     return checks;
   }
@@ -205,7 +205,7 @@ class LogicalCommitChecks final : public duckdb::LogicalExtensionOperator {
   void ResolveTypes() final { types = {duckdb::LogicalType::BOOLEAN}; }
 
  private:
-  std::vector<search::RowConstraint> _constraints_to_check;
+  std::vector<AddedConstraint> _added_constraints;
 };
 
 }  // namespace
@@ -238,8 +238,7 @@ void AttachCommitChecks(duckdb::Binder& binder,
   context.transaction.SetAutoRollback(true);
   SDB_PARK_ONCE_ON_FAILURE("pause_before_commit_checks");
   auto& transaction = ConnectionContext::Get(context).Transaction();
-  const auto added_constraints =
-    AddedConstraints(context, transaction.SearchTxn());
+  auto added_constraints = AddedConstraints(context, transaction.SearchTxn());
   if (added_constraints.empty()) {
     return;
   }
@@ -249,19 +248,14 @@ void AttachCommitChecks(duckdb::Binder& binder,
   }
   // Before the scans are bound: they read the rows it takes.
   transaction.AcquireTableGatesForChecks(context, stores_to_check);
-  std::vector<search::RowConstraint> constraints_to_check;
   std::vector<std::unique_ptr<duckdb::LogicalOperator>> violations;
   for (const auto& [table, constraint] : added_constraints) {
     violations.push_back(
       ProjectConstant(binder, PlanViolation(binder, table, constraint),
-                      static_cast<int32_t>(constraints_to_check.size())));
-    constraints_to_check.emplace_back(
-      table,
-      duckdb::Binder::CreateTableBinder(context, table.ParentSchema(context))
-        ->BindConstraint(constraint, table.name, table.GetColumns()));
+                      static_cast<int32_t>(violations.size())));
   }
   auto checks =
-    std::make_unique<LogicalCommitChecks>(std::move(constraints_to_check));
+    std::make_unique<LogicalCommitChecks>(std::move(added_constraints));
   checks->AddChild(FirstViolation(binder, std::move(violations)));
   commit.AddChild(std::move(checks));
 }

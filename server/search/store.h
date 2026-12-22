@@ -95,14 +95,6 @@ struct ReadView {
   const FileManifest* manifest = nullptr;
 };
 
-inline ReadView ReadViewOf(const StoreRead& read) noexcept {
-  return {
-    .version = &read.Version(),
-    .state = read.state.get(),
-    .manifest = read.state->manifest.get(),
-  };
-}
-
 struct StoreSnapshots {
   duckdb::idx_t store = 0;
   std::vector<Tick> running;

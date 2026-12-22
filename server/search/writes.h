@@ -115,12 +115,6 @@ struct StoreWrites {
     const catalog::SearchTableEntry* table = nullptr;
   };
   std::vector<VerifiedKey> verified_keys;
-  struct PendingConstraintCheck {
-    duckdb::idx_t constraint_oid = 0;
-    const catalog::SearchTableEntry* table = nullptr;
-    std::shared_ptr<const StoreVersion> checked_version;
-  };
-  std::vector<PendingConstraintCheck> pending_constraint_checks;
   const catalog::SearchTableEntry* checked_constraints_entry = nullptr;
   // The unique keys of the rows this transaction removed, for every unique
   // key a foreign key references, and how many of them were checked; a key
@@ -343,13 +337,22 @@ class Writes {
                        const catalog::SearchTableEntry& table,
                        const KeySpec& spec);
 
+  // A row constraint this transaction added: its COMMIT checks the rows
+  // `checked_version` does not hold.
+  struct PendingConstraintCheck {
+    duckdb::idx_t constraint_oid = 0;
+    const catalog::SearchTableEntry* table = nullptr;
+    std::shared_ptr<const StoreVersion> checked_version;
+  };
+
   void AddPendingCheck(const catalog::SearchTableEntry& table,
                        duckdb::idx_t constraint_oid);
 
-  bool HasPendingChecks() const;
-  std::vector<StoreWrites::PendingConstraintCheck> PendingChecks() const;
-  // The segments of `read`, the latest version of `store`, that some pending
-  // check of the table has not checked yet.
+  std::span<const PendingConstraintCheck> PendingChecks() const noexcept {
+    return _pending_checks;
+  }
+  // The segments of `read`, the latest version of `store`, that the pending
+  // checks of the table have not checked yet.
   std::unique_ptr<const StoreVersion> UncheckedPart(
     const Store& store, const StoreRead& read) const;
 
@@ -409,6 +412,7 @@ class Writes {
                         bool commit);
   void CatchUpKeys(duckdb::ClientContext& context, StoreWrites& w);
   void CatchUpRows(duckdb::ClientContext& context, StoreWrites& w);
+  bool PassedRowConstraint(const StoreWrites& w, duckdb::idx_t oid) const;
   const catalog::SearchTableEntry* UncheckedConstraintsEntry(
     const StoreWrites& w) const;
   std::shared_ptr<const StoreVersion> VerifyAllReferences(
@@ -429,6 +433,7 @@ class Writes {
   std::atomic<StoreWrites*> _listed{nullptr};
   std::atomic<bool> _statement_checks{false};
   std::vector<ReferenceCheck> _reference_checks;
+  std::vector<PendingConstraintCheck> _pending_checks;
   Tick _conflict = 0;
   // Node-based: the entry is well past FlatHashMap's size cut-off, and the
   // buffer is held by reference across a statement, so the nodes must not

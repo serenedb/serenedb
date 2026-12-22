@@ -982,7 +982,12 @@ search::ReadView SessionTransaction::ResolveReadVersion(
   duckdb::ClientContext& context, search::Store& store) {
   if (const auto read = _commit_check_reads.find(store.GetId());
       read != _commit_check_reads.end()) {
-    return search::ReadViewOf(read->second);
+    const auto& state = read->second.state;
+    return {
+      .version = &read->second.Version(),
+      .state = state.get(),
+      .manifest = state->manifest.get(),
+    };
   }
   return _search.Read(context, store);
 }

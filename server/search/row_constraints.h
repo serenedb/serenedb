@@ -22,30 +22,14 @@
 
 #include <absl/functional/function_ref.h>
 
-#include <cstdint>
 #include <iresearch/catalog/catalog_entry/table_catalog_entry.hpp>
-#include <iresearch/catalog/catalog_transaction.hpp>
-#include <iresearch/common/identifier.hpp>
-#include <iresearch/common/types.hpp>
 #include <iresearch/common/types/data_chunk.hpp>
-#include <iresearch/index/column_extract.hpp>
-#include <iresearch/index/document_mask.hpp>
 #include <iresearch/index/segment_view.hpp>
 #include <iresearch/main/client_context.hpp>
 #include <iresearch/parser/constraint.hpp>
 #include <iresearch/parser/parsed_data/alter_table_info.hpp>
 #include <iresearch/planner/bound_constraint.hpp>
-#include <iresearch/planner/expression.hpp>
-#include <iresearch/types.hpp>
 #include <memory>
-#include <span>
-#include <string>
-#include <string_view>
-#include <vector>
-
-#include "catalog/entry/inverted_index.h"
-#include "catalog/entry/search_table.h"
-#include "search/key_spec.h"
 
 namespace sdb::search {
 
@@ -54,42 +38,16 @@ bool IsRowConstraint(const duckdb::Constraint& constraint) noexcept;
 std::unique_ptr<duckdb::Constraint> RowConstraintAddedBy(
   const duckdb::TableCatalogEntry& table, const duckdb::AlterTableInfo& info);
 
-class RowConstraint {
- public:
-  RowConstraint(const duckdb::TableCatalogEntry& table,
-                std::unique_ptr<duckdb::BoundConstraint> bound,
-                duckdb::idx_t oid = 0);
+// Fails with the error of a stored row of `table` that violates `constraint`.
+[[noreturn]] void ThrowRowConstraintViolation(
+  const duckdb::TableCatalogEntry& table, const duckdb::Constraint& constraint);
 
-  const duckdb::TableCatalogEntry& Table() const noexcept { return _table; }
-  const duckdb::BoundConstraint& Bound() const noexcept { return *_bound; }
-  duckdb::idx_t Oid() const noexcept { return _oid; }
-  std::span<const irs::ColumnstoreProjection> Projections() const noexcept {
-    return _projections;
-  }
-  const std::vector<duckdb::LogicalType>& Types() const noexcept {
-    return _types;
-  }
-  [[noreturn]] void ThrowViolation() const;
-
- private:
-  const duckdb::TableCatalogEntry& _table;
-  std::unique_ptr<duckdb::BoundConstraint> _bound;
-  duckdb::ConstraintType _type;
-  duckdb::idx_t _oid;
-  std::vector<irs::ColumnstoreProjection> _projections;
-  std::vector<duckdb::LogicalType> _types;
-  std::string _name;
-};
-
-// Reads the live rows of `segment` in the columns the constraint reads, only
-// those in `selected` when given, and hands them to `check` chunk by chunk.
+// Reads the live rows of `segment` in the columns the constraint reads and
+// hands them to `check` chunk by chunk.
 void ScanConstrainedRows(duckdb::ClientContext& context,
-                         const RowConstraint& constraint,
+                         const duckdb::TableCatalogEntry& table,
+                         const duckdb::BoundConstraint& constraint,
                          const irs::SegmentView& segment,
-                         const irs::DocumentMask* selected,
                          absl::FunctionRef<void(duckdb::DataChunk&)> check);
-
-std::vector<RowConstraint> BindRowConstraints(
-  duckdb::ClientContext& context, const catalog::SearchTableEntry& table);
 
 }  // namespace sdb::search

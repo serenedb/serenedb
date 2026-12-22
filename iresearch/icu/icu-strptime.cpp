@@ -551,9 +551,8 @@ struct ICUStrftime : public ICUDateFunc {
 		data[7] /= Interval::MSECS_PER_SEC;
 
 		const auto date = Date::FromDate(data[0], data[1], data[2]);
-		const auto time = Time::FromTime(data[3], data[4], data[5], data[6]);
 
-		const auto len = format.GetLength(date, time, data[7], tz_name);
+		const auto len = format.GetLength(date, data, tz_name);
 		string_t target = StringVector::EmptyString(result, len);
 		format.FormatString(date, data, tz_name, target.GetDataWriteable());
 		target.Finalize();

@@ -161,7 +161,7 @@ void ParsedExpressionIterator::EnumerateTableRefChildren(
 	}
 	case TableReferenceType::BASE_TABLE: {
 		auto &base_ref = ref.Cast<BaseTableRef>();
-		if (base_ref.at_clause && base_ref.at_clause->ExpressionMutable()) {
+		if (base_ref.at_clause) {
 			expr_callback(base_ref.at_clause->ExpressionMutable());
 		}
 		break;

@@ -2253,7 +2253,7 @@ ProgressData RadixPartitionedHashTable::GetProgress(ClientContext &, GlobalSinkS
 		    static_cast<double>(std::min(scanned_rows, started_rows)) / static_cast<double>(started_rows);
 	}
 	auto scan_progress =
-	    gstate.scan_progress.Update(ProgressData {scanned_partitions, std::max(partition_count, 1.0), false});
+	    gstate.scan_progress.Update(ProgressData {scanned_partitions, std::max(1.0, partition_count), false});
 	progress.done += 1.0 * scan_progress.done;
 
 	// Divide by 3x for the weights, and the number of partitions to get a value between 0 and 1 again

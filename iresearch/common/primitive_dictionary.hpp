@@ -60,11 +60,11 @@ public:
 	PrimitiveDictionary(Allocator &allocator_p, idx_t maximum_size_p, idx_t maximum_target_capacity_p)
 	    : allocator(allocator_p), maximum_size(maximum_size_p), size(0),
 	      maximum_capacity(NextPowerOfTwo(maximum_size * LOAD_FACTOR)),
-	      capacity(MinValue(maximum_capacity, INITIAL_CAPACITY)), capacity_mask(capacity - 1),
+	      capacity(std::min(maximum_capacity, INITIAL_CAPACITY)), capacity_mask(capacity - 1),
 	      maximum_target_capacity(maximum_target_capacity_p),
 	      allocated_dictionary(allocator.Allocate(capacity * sizeof(primitive_dictionary_entry_t))),
 	      allocated_target(allocator.Allocate(std::is_same<TGT, string_t>::value
-	                                              ? MinValue(INITIAL_TARGET_CAPACITY, maximum_target_capacity)
+	                                              ? std::min(INITIAL_TARGET_CAPACITY, maximum_target_capacity)
 	                                              : maximum_capacity * sizeof(TGT))),
 	      target_stream(allocated_target.get(), allocated_target.GetSize()),
 	      dictionary(reinterpret_cast<primitive_dictionary_entry_t *>(allocated_dictionary.get())), full(false) {
@@ -224,9 +224,9 @@ private:
 					return false; // Maximum capacity isn't enough
 				}
 				// Double the size, or add the maximum increment
-				new_target_capacity += MinValue(new_target_capacity, MAXIMUM_TARGET_CAPACITY_INCREMENT);
+				new_target_capacity += std::min(new_target_capacity, MAXIMUM_TARGET_CAPACITY_INCREMENT);
 				// Bound by maximum capacity
-				new_target_capacity = MinValue(new_target_capacity, maximum_target_capacity);
+				new_target_capacity = std::min(new_target_capacity, maximum_target_capacity);
 			}
 			auto new_allocated_target = allocator.Allocate(new_target_capacity);
 

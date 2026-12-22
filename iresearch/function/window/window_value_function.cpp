@@ -1294,7 +1294,7 @@ static double FillSlopeFunc(WindowCursor &cursor, idx_t row_idx, idx_t prev_vali
 	}
 	auto num = x - x0;
 	if (!std::isfinite(den)) {
-		const auto scale = std::max(std::abs(x0), std::abs(x1));
+		const auto scale = std::max(std::abs(x1), std::abs(x0));
 		num = x / scale - x0 / scale;
 		den = x1 / scale - x0 / scale;
 	}

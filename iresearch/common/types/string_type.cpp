@@ -4,7 +4,7 @@
 #include "iresearch/common/exception.hpp"
 #include "iresearch/common/types/bit.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 
 namespace duckdb {
 constexpr idx_t string_t::MAX_STRING_SIZE;
@@ -13,6 +13,12 @@ constexpr idx_t string_t::INLINE_LENGTH;
 void string_t::ThrowTooLarge(idx_t size) {
 	throw ObjectSizeException("Cannot create a string of size: '%d', the maximum supported string size is: '%d'", size,
 	                          MAX_STRING_SIZE);
+}
+
+string_t string_t::CopyInlined(const char *data, uint32_t len) {
+	string_t result(len);
+	memcpy(result.value.inlined.inlined, data, len);
+	return result;
 }
 
 void string_t::Verify() const {
@@ -32,7 +38,7 @@ void string_t::VerifyUTF8() const {
 	(void)dataptr;
 	D_ASSERT(dataptr);
 
-	if (!Utf8Proc::IsValid(dataptr, GetSize())) {
+	if (!irs::utf8_utils::IsValid(dataptr, GetSize())) {
 		throw InternalException("Invalid UTF8 found in string - %s", AsView());
 	}
 }

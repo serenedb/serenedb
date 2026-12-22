@@ -1737,7 +1737,7 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
   if (body.empty()) {
     return true;
   }
-  const auto plain = duckdb::MatchAny('"', ',');
+  const auto plain = duckdb::MatchAny('"', ',', '\\');
   const auto quoted = duckdb::MatchAny('"', '\\');
   size_t i = 0;
   const size_t n = body.size();
@@ -1747,6 +1747,10 @@ bool ScanRecordFields(std::string_view body, Emit&& emit) {
       i = duckdb::FindSpecial(body, i, plain);
       if (i >= n || body[i] == ',') {
         break;
+      }
+      if (body[i] == '\\') {
+        i += i + 1 < n ? 2 : 1;
+        continue;
       }
       ++i;
       while (true) {

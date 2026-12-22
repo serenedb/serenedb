@@ -1,0 +1,25 @@
+statement ok
+CREATE TABLE bit_pairs (sub VARCHAR, s VARCHAR);
+
+statement ok
+INSERT INTO bit_pairs VALUES
+    ('10', '110'), ('0011', '00011'), ('0011', '000011'), ('011', '0011'), ('1101', '11101'), ('111', '11011'),
+    ('010', '1101110101011101'), ('1', '0001'), ('01', '1011'), ('10', '0000000011'), ('11', '1'),
+    (repeat('0', 63) || '1', repeat('0', 70) || '1'),
+    (repeat('0', 64) || '1', repeat('0', 70) || '1'),
+    (repeat('0', 64) || '1', repeat('0', 70)),
+    (repeat('0', 70) || '11', repeat('0', 75) || '10' || repeat('0', 75) || '11'),
+    (repeat('01', 40), '1' || repeat('01', 40)),
+    (repeat('01', 40) || '1', repeat('01', 45));
+
+query
+SELECT count(*) AS total, count(*) FILTER (WHERE bit_position(sub::BIT, s::BIT) <> strpos(s, sub)) AS mismatches FROM bit_pairs;
+----
+total	mismatches
+17	0
+
+query
+SELECT bit_position('10'::BIT, '110'::BIT) AS a, bit_position('0011'::BIT, '000011'::BIT) AS b, bit_position('111'::BIT, '11011'::BIT) AS c;
+----
+a	b	c
+2	3	0

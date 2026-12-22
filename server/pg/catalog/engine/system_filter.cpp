@@ -33,8 +33,8 @@
 #include <iresearch/utils/assert.hpp>
 #include <iterator>
 #include <ranges>
-#include <utf8proc_wrapper.hpp>
 
+#include "iresearch/utils/utf8_utils.hpp"
 #include "pg/catalog/engine/system_table.h"
 
 namespace sdb::pg {
@@ -107,7 +107,7 @@ std::optional<SystemRange> RangeOf(const duckdb::Expression& expr) {
     return std::nullopt;
   }
   SystemRange range{.lower = *text, .upper = std::move(*text)};
-  if (!duckdb::Utf8Proc::FindNextLegalUTF8(range.upper)) {
+  if (!irs::utf8_utils::FindNextLegalUtf8(range.upper)) {
     return std::nullopt;
   }
   return range;

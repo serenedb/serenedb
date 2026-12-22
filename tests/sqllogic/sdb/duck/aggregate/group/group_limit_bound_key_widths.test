@@ -1,7 +1,7 @@
 show-column-names false
 control comparemode duckdb
 
-# description: the groups a GROUP BY keeps under a plain LIMIT stay right at every sort key width (one integer key of 4, 8 or 16 bytes, two keys, and strings), when there are fewer keys than the limit, and when a thread's table holds more groups than the limit
+# description: the groups a GROUP BY keeps under a plain LIMIT stay right at every sort key width (one integer key of 4, 8 or 16 bytes, two keys, and strings), when the aggregate returns them itself and when it only leaves out what is behind a bound, when there are fewer keys than the limit, and when a thread's table holds more groups than the limit
 
 skipif postgres
 statement ok
@@ -17,70 +17,120 @@ SELECT ((i % 30000) * 65537)::INTEGER AS i4, (i % 30000) * 1000003 AS i8, (i % 3
 FROM range(90000) t(i)
 
 statement ok
-CREATE TABLE few AS SELECT (i % 24000) * 1000003 AS k FROM range(72000) t(i)
+CREATE TABLE few AS SELECT (i % 1500) * 1000003 AS k FROM range(72000) t(i)
 
 statement ok
 SET explain_output_format = 'CLI'
 
 query
-EXPLAIN SELECT i4, count(*) FROM kw GROUP BY i4 LIMIT 25000
+EXPLAIN SELECT i4, count(*) FROM kw GROUP BY i4 LIMIT 2000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 25000.*Dynamic Filter.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2000.*Dynamic Filter.*
 
 query
-SELECT count(*), bool_and(c = 3) FROM (SELECT i4, count(*) AS c FROM kw GROUP BY i4 LIMIT 25000)
+EXPLAIN SELECT i4, count(*) FROM kw GROUP BY i4 LIMIT 10000
 ----
-25000	true
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10000.*Dynamic Filter.*
 
 query
-EXPLAIN SELECT i8, count(*) FROM kw GROUP BY i8 LIMIT 25000
+SELECT count(*), bool_and(c = 3) FROM (SELECT i4, count(*) AS c FROM kw GROUP BY i4 LIMIT 2000)
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 25000.*Dynamic Filter.*
+2000	true
 
 query
-SELECT count(*), bool_and(c = 3) FROM (SELECT i8, count(*) AS c FROM kw GROUP BY i8 LIMIT 25000)
+SELECT count(*), bool_and(c = 3) FROM (SELECT i4, count(*) AS c FROM kw GROUP BY i4 LIMIT 10000)
 ----
-25000	true
+10000	true
 
 query
-EXPLAIN SELECT i8, b, count(*) FROM kw GROUP BY i8, b LIMIT 25000
+EXPLAIN SELECT i8, count(*) FROM kw GROUP BY i8 LIMIT 2000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 25000.*Dynamic Filter.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2000.*Dynamic Filter.*
 
 query
-SELECT count(*), bool_and(c = 3) FROM (SELECT i8, b, count(*) AS c FROM kw GROUP BY i8, b LIMIT 25000)
+EXPLAIN SELECT i8, count(*) FROM kw GROUP BY i8 LIMIT 10000
 ----
-25000	true
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10000.*Dynamic Filter.*
 
 query
-EXPLAIN SELECT i16, b, count(*) FROM kw GROUP BY i16, b LIMIT 25000
+SELECT count(*), bool_and(c = 3) FROM (SELECT i8, count(*) AS c FROM kw GROUP BY i8 LIMIT 2000)
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 25000.*Dynamic Filter.*
+2000	true
 
 query
-SELECT count(*), bool_and(c = 3) FROM (SELECT i16, b, count(*) AS c FROM kw GROUP BY i16, b LIMIT 25000)
+SELECT count(*), bool_and(c = 3) FROM (SELECT i8, count(*) AS c FROM kw GROUP BY i8 LIMIT 10000)
 ----
-25000	true
+10000	true
 
 query
-EXPLAIN SELECT s, count(*) FROM kw GROUP BY s LIMIT 25000
+EXPLAIN SELECT i8, b, count(*) FROM kw GROUP BY i8, b LIMIT 2000
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 25000.*Dynamic Filter.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2000.*Dynamic Filter.*
 
 query
-SELECT count(*), bool_and(c = 3) FROM (SELECT s, count(*) AS c FROM kw GROUP BY s LIMIT 25000)
+EXPLAIN SELECT i8, b, count(*) FROM kw GROUP BY i8, b LIMIT 10000
 ----
-25000	true
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10000.*Dynamic Filter.*
 
 query
-EXPLAIN SELECT k, count(*) FROM few GROUP BY k LIMIT 25000
+SELECT count(*), bool_and(c = 3) FROM (SELECT i8, b, count(*) AS c FROM kw GROUP BY i8, b LIMIT 2000)
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 25000.*Dynamic Filter.*
+2000	true
 
 query
-SELECT count(*), bool_and(c = 3) FROM (SELECT k, count(*) AS c FROM few GROUP BY k LIMIT 25000)
+SELECT count(*), bool_and(c = 3) FROM (SELECT i8, b, count(*) AS c FROM kw GROUP BY i8, b LIMIT 10000)
 ----
-24000	true
+10000	true
+
+query
+EXPLAIN SELECT i16, b, count(*) FROM kw GROUP BY i16, b LIMIT 2000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2000.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT i16, b, count(*) FROM kw GROUP BY i16, b LIMIT 10000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT i16, b, count(*) AS c FROM kw GROUP BY i16, b LIMIT 2000)
+----
+2000	true
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT i16, b, count(*) AS c FROM kw GROUP BY i16, b LIMIT 10000)
+----
+10000	true
+
+query
+EXPLAIN SELECT s, count(*) FROM kw GROUP BY s LIMIT 2000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2000.*Dynamic Filter.*
+
+query
+EXPLAIN SELECT s, count(*) FROM kw GROUP BY s LIMIT 10000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 10000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT s, count(*) AS c FROM kw GROUP BY s LIMIT 2000)
+----
+2000	true
+
+query
+SELECT count(*), bool_and(c = 3) FROM (SELECT s, count(*) AS c FROM kw GROUP BY s LIMIT 10000)
+----
+10000	true
+
+query
+EXPLAIN SELECT k, count(*) FROM few GROUP BY k LIMIT 2000
+----
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 2000.*Dynamic Filter.*
+
+query
+SELECT count(*), bool_and(c = 48) FROM (SELECT k, count(*) AS c FROM few GROUP BY k LIMIT 2000)
+----
+1500	true
 
 statement ok
 SET threads = 8
@@ -93,7 +143,7 @@ FROM range(500000) r(i)
 query
 EXPLAIN SELECT k, count(*) FROM frozen GROUP BY k LIMIT 16000 OFFSET 385
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*Dynamic Filter.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*Dynamic Filter.*
 
 query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM frozen f2 WHERE f2.k = r.k))
@@ -104,7 +154,7 @@ FROM (SELECT k, count(*) AS c FROM frozen GROUP BY k LIMIT 16000 OFFSET 385) r
 query
 EXPLAIN SELECT s, count(*) FROM frozen GROUP BY s LIMIT 16000 OFFSET 385
 ----
-physical_plan	<REGEX>:.*HASH_GROUP_BY.*Top: 16385.*Dynamic Filter.*
+physical_plan	<REGEX>:.*HASH_GROUP_BY.*Group Limit: 16385.*Dynamic Filter.*
 
 query
 SELECT count(*), bool_and(c = (SELECT count(*) FROM frozen f2 WHERE f2.s = r.s))

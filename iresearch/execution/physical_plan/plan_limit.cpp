@@ -98,12 +98,16 @@ static void TrySetGroupLimit(ClientContext &context, PhysicalOperator &plan, idx
 		return;
 	}
 	auto &data = aggregate->grouped_aggregate_data;
-	if (!data.group_limit.limit.IsValid() &&
-	    !GroupedAggregateData::LimitCutsGroups(context, limit, aggregate->estimated_cardinality)) {
+	auto &group_limit = data.group_limit;
+	if (!group_limit.limit.IsValid() && !aggregate->LimitCutsGroups(context, limit)) {
 		return;
 	}
-	data.group_limit.limit = limit;
-	if (limit != 0 && (data.group_limit.filter || !GroupedAggregateData::HasNestedKeys(data.groups))) {
+	group_limit.limit = limit;
+	if (limit > STANDARD_VECTOR_SIZE) {
+		if (group_limit.filter) {
+			group_limit.columns.push_back(group_limit.filter_column);
+		}
+	} else if (limit != 0 && (group_limit.filter || !GroupedAggregateData::HasNestedKeys(data.groups))) {
 		aggregate->FuseTopN(0);
 	}
 }

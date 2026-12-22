@@ -163,6 +163,7 @@ public:
 		bool decompressed = false;
 	};
 	static AggregateColumnSource AggregateColumn(PhysicalOperator &plan, idx_t column);
+	bool LimitCutsGroups(ClientContext &context, idx_t limit) const;
 	void FuseTopN(idx_t offset);
 
 private:

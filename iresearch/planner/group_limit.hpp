@@ -29,6 +29,9 @@ struct GroupLimit {
 			order.emplace_back(order_type, null_type);
 		}
 	}
+	bool LeadsByGroup(idx_t group_count) const {
+		return !columns.empty() && columns[0] < group_count;
+	}
 	bool RanksByAggregate(idx_t group_count) const {
 		return absl::c_any_of(columns, [&](idx_t column) { return column >= group_count; });
 	}

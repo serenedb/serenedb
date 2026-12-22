@@ -89,12 +89,26 @@ GroupBoundFilter::GroupBoundFilter(duckdb::Allocator& allocator,
   : _bound{bound},
     _filter{allocator, bound.keys.OrderTypes(), bound.keys.OrderModifiers()} {
   _keys.InitializeEmpty(bound.keys.OrderTypes());
+  _gathered.Initialize(allocator, bound.keys.OrderTypes());
 }
 
 size_t GroupBoundFilter::Select(duckdb::DataChunk& groups,
                                 duckdb::SelectionVector& sel) {
   _keys.ReferenceColumns(groups, _bound.columns);
   return _filter.Select(_bound.boundary, _keys, true, sel);
+}
+
+size_t GroupBoundFilter::Select(const duckdb::TupleDataCollection& groups,
+                                duckdb::Vector& rows, size_t count,
+                                duckdb::SelectionVector& sel) {
+  const auto& all = *FlatVector::IncrementalSelectionVector();
+  _gathered.Reset();
+  for (size_t i = 0; i < _bound.columns.size(); ++i) {
+    groups.Gather(rows, all, count, _bound.columns[i], _gathered.data[i], all,
+                  nullptr);
+  }
+  _gathered.SetChildCardinality(count);
+  return _filter.Select(_bound.boundary, _gathered, true, sel);
 }
 
 void SelectedGroups::Slice(const duckdb::DataChunk& groups,

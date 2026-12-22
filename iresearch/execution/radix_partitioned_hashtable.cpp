@@ -164,6 +164,8 @@ public:
 	static constexpr idx_t AGGREGATE_STATE_PRESSURE_DIVISOR = 2;
 	//! Estimated memory amplification when importing exported states
 	static constexpr idx_t EXPORTED_STATE_MEMORY_MULTIPLIER = 5;
+	//! Part of a thread's memory that a table sized for a group limit may take
+	static constexpr idx_t SINK_CAPACITY_DIVISOR = 8;
 };
 
 struct GroupRank {
@@ -364,7 +366,7 @@ RadixHTGlobalSinkState::RadixHTGlobalSinkState(ClientContext &context_p, const R
 			first_groups = std::make_unique<irs::FirstGroups>(group_limit.limit.GetIndex());
 		}
 		rank = GroupRank::TryCreate(radix_ht);
-		if (rank && !rank->columns[0].aggregate) {
+		if (group_limit.LeadsByGroup(radix_ht.op.GroupCount())) {
 			group_bound = std::make_unique<irs::GroupBound>(radix_ht.group_types, group_limit);
 		}
 		pruning = TryCreatePruning(radix_ht, rank.get());
@@ -563,7 +565,16 @@ idx_t RadixHTConfig::SinkCapacity() const {
 		return 262144;
 	}
 	// Start off tiny, we can adapt with DecideAdaptation later
-	return 32768;
+	static constexpr idx_t CAPACITY = 32768;
+	const auto &op = sink.radix_ht.op;
+	if (!op.group_limit.LeadsByGroup(op.GroupCount())) {
+		return CAPACITY;
+	}
+	const auto groups = op.group_limit.limit.GetIndex() + 2 * STANDARD_VECTOR_SIZE;
+	const auto capacity = GroupedAggregateHashTable::GetCapacityForCount(groups);
+	const auto thread_memory = sink.memory_limit / sink.number_of_threads;
+	return capacity * sizeof(ht_entry_t) <= thread_memory / SINK_CAPACITY_DIVISOR ? MaxValue(CAPACITY, capacity)
+	                                                                              : CAPACITY;
 }
 
 class RadixHTLocalSinkState : public LocalSinkState {
@@ -715,6 +726,9 @@ static bool MostlyUnique(const RadixHTGlobalSinkState &gstate, const GroupedAggr
 	//! If the number of unique values is greater than this percentage, we skip lookups altogether
 	static constexpr double SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.95;
 	static constexpr double SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD = 0.75;
+	if (gstate.group_bound) {
+		return false;
+	}
 	const auto keys = gstate.pruning ? ht.GetLookupCount() : ht.GetSinkCount();
 	return static_cast<double>(unique_count) / static_cast<double>(keys) >
 	       (gstate.pruning ? SKIP_PRUNED_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD : SKIP_LOOKUP_UNIQUE_PERCENTAGE_THRESHOLD);
@@ -1435,6 +1449,9 @@ public:
 private:
 	//! Execute the finalize or scan task
 	void Finalize(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate);
+	irs::GroupBoundFilter &BoundFilter(RadixHTGlobalSinkState &sink);
+	idx_t DropBeyondBound(RadixHTGlobalSinkState &sink, GroupedAggregateHashTable::PartitionChunks &chunks,
+	                      ValidityMask &alive);
 	void CombinePruned(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, AggregatePartition &partition,
 	                   idx_t radix_bits, idx_t max_slice_bits);
 	void Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate, DataChunk &chunk);
@@ -1767,6 +1784,37 @@ void RadixHTLocalSourceState::CombinePruned(RadixHTGlobalSinkState &sink, RadixH
 	}
 }
 
+irs::GroupBoundFilter &RadixHTLocalSourceState::BoundFilter(RadixHTGlobalSinkState &sink) {
+	if (!bound) {
+		bound = std::make_unique<irs::GroupBoundFilter>(BufferAllocator::Get(sink.context), *sink.group_bound);
+	}
+	return *bound;
+}
+
+idx_t RadixHTLocalSourceState::DropBeyondBound(RadixHTGlobalSinkState &sink,
+                                               GroupedAggregateHashTable::PartitionChunks &chunks,
+                                               ValidityMask &alive) {
+	static constexpr idx_t BITS = ValidityMask::BITS_PER_VALUE;
+	const auto count = chunks.Count();
+	if (!sink.group_bound) {
+		return count;
+	}
+	const auto kept = BoundFilter(sink).Select(chunks.Collection(), chunks.RowLocations(), count, bound_sel);
+	if (kept == count) {
+		return count;
+	}
+	validity_t dropped[ValidityMask::STANDARD_ENTRY_COUNT] = {};
+	for (idx_t row = 0; row < count; row++) {
+		dropped[row / BITS] |= validity_t(1) << (row % BITS);
+	}
+	for (idx_t i = 0; i < kept; i++) {
+		const auto row = bound_sel.get_index(i);
+		dropped[row / BITS] &= ~(validity_t(1) << (row % BITS));
+	}
+	ht->DropRows(chunks.Rows(), dropped, count, alive, chunks.Offset());
+	return kept;
+}
+
 void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlobalSourceState &gstate) {
 	D_ASSERT(task == RadixHTSourceTaskType::FINALIZE);
 	D_ASSERT(scan_status != RadixHTScanStatus::IN_PROGRESS);
@@ -1812,8 +1860,12 @@ void RadixHTLocalSourceState::Finalize(RadixHTGlobalSinkState &sink, RadixHTGlob
 			}
 			while (chunks.Next()) {
 				chunks.LocateRows();
-				ht->CombineRows(chunks.Collection(), chunks.RowLocations(), *FlatVector::IncrementalSelectionVector(),
-				                chunks.Count(), partition.alive, chunks.Offset());
+				const auto kept = DropBeyondBound(sink, chunks, partition.alive);
+				if (kept != 0) {
+					ht->CombineRows(chunks.Collection(), chunks.RowLocations(),
+					                kept == chunks.Count() ? *FlatVector::IncrementalSelectionVector() : bound_sel, kept,
+					                partition.alive, chunks.Offset());
+				}
 				partition.combined_chunks.fetch_add(1, std::memory_order_relaxed);
 			}
 			partition.group_count = chunks.Finish();
@@ -1942,13 +1994,10 @@ void RadixHTLocalSourceState::Scan(RadixHTGlobalSinkState &sink, RadixHTGlobalSo
 	}
 
 	sink.radix_ht.PopulateOutput(scan_chunk, chunk);
-	if (!sink.group_bound) {
+	if (!sink.group_bound || partition.combined_in_place) {
 		return;
 	}
-	if (!bound) {
-		bound = std::make_unique<irs::GroupBoundFilter>(BufferAllocator::Get(gstate.context), *sink.group_bound);
-	}
-	const auto kept = bound->Select(scan_chunk, bound_sel);
+	const auto kept = BoundFilter(sink).Select(scan_chunk, bound_sel);
 	if (kept == 0) {
 		chunk.Reset();
 	} else if (kept != chunk.size()) {

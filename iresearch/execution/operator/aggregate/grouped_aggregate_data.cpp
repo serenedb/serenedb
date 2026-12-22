@@ -31,8 +31,14 @@ bool GroupedAggregateData::CanLimitGroups(const std::vector<std::unique_ptr<Expr
 	return true;
 }
 
-bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t group_count) {
-	return limit <= MAXIMUM_UNPARTITIONED_GROUPS || limit <= group_count / TaskScheduler::QueryThreads(context);
+bool GroupedAggregateData::LimitCutsGroups(ClientContext &context, const idx_t limit, const idx_t row_count,
+                                           const idx_t group_count) {
+	if (limit <= STANDARD_VECTOR_SIZE) {
+		return true;
+	}
+	const auto thread_rows = MaxValue<idx_t>(row_count / TaskScheduler::QueryThreads(context), DEFAULT_ROW_GROUP_SIZE);
+	const auto thread_groups = MinValue(MinValue(row_count, thread_rows), group_count);
+	return limit <= MinValue(thread_groups / 2, MAXIMUM_BOUNDED_GROUPS);
 }
 
 bool GroupedAggregateData::HasNestedKeys(const std::vector<std::unique_ptr<Expression>> &groups) {

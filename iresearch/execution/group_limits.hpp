@@ -34,6 +34,7 @@
 #include "iresearch/common/sorting/sort_key_boundary.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/common/types/hash.hpp"
+#include "iresearch/common/types/row/tuple_data_collection.hpp"
 #include "iresearch/common/types/selection_vector.hpp"
 #include "iresearch/execution/aggregate_hashtable.hpp"
 #include "iresearch/execution/top_n_rows.hpp"
@@ -59,11 +60,14 @@ class GroupBoundFilter {
   GroupBoundFilter(duckdb::Allocator& allocator, const GroupBound& bound);
 
   size_t Select(duckdb::DataChunk& groups, duckdb::SelectionVector& sel);
+  size_t Select(const duckdb::TupleDataCollection& groups, duckdb::Vector& rows,
+                size_t count, duckdb::SelectionVector& sel);
 
  private:
   const GroupBound& _bound;
   duckdb::SortKeyBoundaryFilter _filter;
   duckdb::DataChunk _keys;
+  duckdb::DataChunk _gathered;
 };
 
 class SelectedGroups {

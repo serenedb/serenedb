@@ -1,0 +1,149 @@
+statement ok
+CREATE SCHEMA cpr_schema;
+
+
+statement ok
+CREATE TABLE cpr_schema.t (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE VIEW cpr_view AS SELECT x FROM cpr_schema.t;
+
+
+connection b
+statement ok
+ALTER SCHEMA cpr_schema RENAME TO cpr_schema_renamed;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+ALTER TABLE cpr_schema_renamed.t RENAME TO t_renamed;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit creation of dependency, a subject was renamed to "cpr_schema_renamed" by another transaction
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+statement ok
+CREATE TABLE cpr_table (x INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cpr_snapshot (x INT);
+
+
+connection b
+statement ok
+CREATE VIEW cpr_table_view AS SELECT x FROM cpr_table;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+ALTER VIEW cpr_table_view RENAME TO cpr_table_view_renamed;
+
+
+connection a
+statement ok
+DROP TABLE cpr_table;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit DROP of "cpr_table" because a dependency was created after the transaction started
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) FROM cpr_table_view;
+----
+count
+0
+
+
+statement ok
+CREATE TABLE cpr_columns (x INT, y INT);
+
+
+connection a
+statement ok
+BEGIN;
+
+
+connection a
+statement ok
+CREATE TABLE cpr_snapshot (x INT);
+
+
+connection b
+statement ok
+CREATE VIEW cpr_columns_view AS SELECT y FROM cpr_columns;
+
+
+connection c
+statement ok
+BEGIN;
+
+
+connection c
+statement ok
+ALTER VIEW cpr_columns_view RENAME TO cpr_columns_view_renamed;
+
+
+connection a
+statement ok
+ALTER TABLE cpr_columns DROP COLUMN y;
+
+
+connection a
+statement error
+COMMIT;
+----
+db error: ERROR: Failed to commit: Could not commit ALTER of "cpr_columns" because a dependency was created after the transaction started
+
+
+connection c
+statement ok
+ROLLBACK;
+
+
+query
+SELECT count(*) FROM cpr_columns_view;
+----
+count
+0

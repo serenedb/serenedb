@@ -620,12 +620,12 @@ void OidIndex::CheckCreated(const duckdb::SnapshotView& view,
       return;
     }
     duckdb::idx_t schema = 0;
-    index->VisitNewest(subject,
-                       [&](EntrySet& set, const duckdb::Identifier& name) {
-                         if (const auto entry = set.GetCommitted(name)) {
-                           schema = entry->ParentSchemaOid();
-                         }
-                       });
+    index->VisitSettled(view.transaction_id, subject,
+                        [&](EntrySet& set, const duckdb::Identifier& name) {
+                          if (const auto entry = set.GetCommitted(name)) {
+                            schema = entry->ParentSchemaOid();
+                          }
+                        });
     if (schema && schema != subject) {
       index->CheckLive(view, schema, false);
     }
@@ -706,8 +706,9 @@ void OidIndex::CheckDropped(const duckdb::SnapshotView& view,
       }
     }
     const bool local = dependent.index == this;
-    dependent.index->VisitNewest(
-      dependent.oid, [&](EntrySet& set, const duckdb::Identifier& name) {
+    dependent.index->VisitSettled(
+      view.transaction_id, dependent.oid,
+      [&](EntrySet& set, const duckdb::Identifier& name) {
         set.CheckNoLaterDependent(view, name, dependent.oid, dropped,
                                   _database.GetName(), local);
       });

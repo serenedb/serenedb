@@ -226,7 +226,7 @@ void ListLengthBinaryFunction(DataChunk &args, ExpressionState &, Vector &result
 			}
 			// Descend into the first element of this list
 			auto &child = ListVector::GetChildMutable(*current_vec);
-			if (child.GetType().id() != LogicalTypeId::LIST) {
+			if (child.GetType().id() != LogicalTypeId::LIST || child.GetType().HasAlias()) {
 				valid = false;
 				break;
 			}

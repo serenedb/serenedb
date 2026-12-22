@@ -27,3 +27,33 @@ INSERT INTO uesf SELECT 1, {'f': 2, 'g': {'h': 4}}, 0, 0, 0 ON CONFLICT (k)
 DO UPDATE SET a = excluded.s.missing;
 ----
 db error: ERROR: Could not find key "missing" in struct<slt:ignore>
+
+
+statement ok
+CREATE TABLE uesf_case (k INT PRIMARY KEY, "S" STRUCT(f INT), "Val" INT, a INT, b INT, c INT);
+
+
+statement ok
+INSERT INTO uesf_case VALUES (1, {'f': 0}, 0, 0, 0, 0);
+
+
+query
+INSERT INTO uesf_case SELECT 1, {'f': 2.6}, 2.6, 0, 0, 0 ON CONFLICT (k)
+DO UPDATE SET a = excluded."S".f * 10, b = excluded.s.f * 10, c = excluded.val * 10 WHERE excluded.val = 3 RETURNING a, b, c;
+----
+a	b	c
+30	30	30
+
+
+query
+INSERT INTO uesf_case (k, "Val") SELECT 1, 2.6 ON CONFLICT (k) DO UPDATE SET a = #3 * 100 WHERE #3 = 3 RETURNING a;
+----
+a
+300
+
+
+query
+INSERT INTO uesf_case SELECT 1, {'f': 2.6}, 2.6, 0, 0, 0 ON CONFLICT (k) DO UPDATE SET b = #3 * 100 RETURNING b;
+----
+b
+300

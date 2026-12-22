@@ -25,7 +25,8 @@ public:
 	bool report_errors = true;
 
 	//! Returns the STRUCT_EXTRACT operator expression
-	std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> base, const Identifier &field_name);
+	static std::unique_ptr<ParsedExpression> CreateStructExtract(std::unique_ptr<ParsedExpression> base,
+	                                                             const Identifier &field_name);
 	//! Returns a STRUCT_PACK function expression
 	std::unique_ptr<ParsedExpression> CreateStructPack(ColumnRefExpression &col_ref);
 

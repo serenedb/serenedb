@@ -6,7 +6,7 @@
 #include "iresearch/parser/expression/conjunction_expression.hpp"
 #include "iresearch/parser/expression/constant_expression.hpp"
 #include "iresearch/parser/expression/function_expression.hpp"
-#include "iresearch/parser/expression/operator_expression.hpp"
+#include "iresearch/parser/expression/positional_reference_expression.hpp"
 #include "iresearch/parser/statement/insert_statement.hpp"
 #include "iresearch/parser/query_node/insert_query_node.hpp"
 #include "iresearch/parser/statement/merge_into_statement.hpp"
@@ -14,6 +14,7 @@
 #include "iresearch/parser/query_node/select_node.hpp"
 #include "iresearch/parser/tableref/expressionlistref.hpp"
 #include "iresearch/planner/binder.hpp"
+#include "iresearch/planner/column_qualifier.hpp"
 #include "iresearch/planner/expression_binder/insert_binder.hpp"
 #include "iresearch/planner/operator/logical_insert.hpp"
 #include "iresearch/planner/operator/logical_get.hpp"
@@ -548,25 +549,44 @@ static std::unique_ptr<ParsedExpression> ProposedValue(const ColumnDefinition &c
 	return std::make_unique<CollateExpression>(std::string(key && collation.empty() ? "binary" : collation), std::move(value));
 }
 
-static void CastProposedValues(std::unique_ptr<ParsedExpression> &expr, const ColumnList &columns) {
+static optional_ptr<const ColumnDefinition> ProposedColumn(const Identifier &name, const ColumnList &columns) {
+	if (columns.ColumnExists(name)) {
+		return columns.GetColumn(name);
+	}
+	for (auto &column : columns.Physical()) {
+		if (column.Name() == name) {
+			return column;
+		}
+	}
+	return nullptr;
+}
+
+static void CastProposedValues(std::unique_ptr<ParsedExpression> &expr, const ColumnList &columns, bool by_position) {
 	if (expr->GetExpressionClass() == ExpressionClass::COLUMN_REF) {
 		auto &names = expr->Cast<ColumnRefExpression>().ColumnNames();
-		if (names.size() < 2 || names[0] != "excluded" || !columns.ColumnExists(names[1])) {
+		if (names.size() < 2 || names[0] != "excluded") {
 			return;
 		}
-		auto value = ProposedValue(columns.GetColumn(names[1]), false);
+		const auto column = ProposedColumn(names[1], columns);
+		if (!column) {
+			return;
+		}
+		auto value = ProposedValue(*column, false);
 		for (auto &field : names | std::views::drop(2)) {
-			std::vector<std::unique_ptr<ParsedExpression>> children;
-			children.reserve(2);
-			children.push_back(std::move(value));
-			children.push_back(ConstantExpression::String(field.GetIdentifierName()));
-			value = std::make_unique<OperatorExpression>(ExpressionType::STRUCT_EXTRACT, std::move(children));
+			value = ColumnQualifier::CreateStructExtract(std::move(value), field);
 		}
 		expr = std::move(value);
 		return;
 	}
+	if (expr->GetExpressionClass() == ExpressionClass::POSITIONAL_REFERENCE) {
+		const auto index = expr->Cast<PositionalReferenceExpression>().Index();
+		if (by_position && index > 0 && index <= columns.PhysicalColumnCount()) {
+			expr = ProposedValue(columns.GetColumn(PhysicalIndex(index - 1)), false);
+		}
+		return;
+	}
 	ParsedExpressionIterator::EnumerateChildren(
-	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { CastProposedValues(child, columns); });
+	    *expr, [&](std::unique_ptr<ParsedExpression> &child) { CastProposedValues(child, columns, by_position); });
 }
 
 std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &node, TableCatalogEntry &table,
@@ -727,18 +747,19 @@ std::unique_ptr<MergeIntoStatement> Binder::GenerateMergeInto(InsertQueryNode &n
 		update_action->column_order = node.column_order;
 		update_action->on_conflict_update = per_row;
 		if (on_conflict_info.set_info) {
+			const bool by_position = node.column_order == InsertColumnOrder::INSERT_BY_POSITION;
 			idx_t set_index = 0;
 			for (auto &col : on_conflict_info.set_info->expressions) {
 				std::vector<identifier_set_t> lambda_params;
 				DoUpdateSetQualify(col, table_name, lambda_params);
 				if (!col->Equals(ColumnRefExpression(on_conflict_info.set_info->columns[set_index++], "excluded"))) {
-					CastProposedValues(col, columns);
+					CastProposedValues(col, columns, by_position);
 				}
 			}
 			if (on_conflict_info.set_info->condition) {
 				std::vector<identifier_set_t> lambda_params;
 				DoUpdateSetQualify(on_conflict_info.set_info->condition, table_name, lambda_params);
-				CastProposedValues(on_conflict_info.set_info->condition, columns);
+				CastProposedValues(on_conflict_info.set_info->condition, columns, by_position);
 				update_action->condition = std::move(on_conflict_info.set_info->condition);
 			}
 			update_action->update_info = std::move(on_conflict_info.set_info);

@@ -49,7 +49,8 @@ static bool PartitionedExecutionGetColumns(LogicalOperator &op, std::vector<Part
 	switch (op.type) {
 	case LogicalOperatorType::LOGICAL_AGGREGATE_AND_GROUP_BY: {
 		const auto &agg = op.Cast<LogicalAggregate>();
-		if (agg.grouping_sets.size() > 1 || !agg.grouping_functions.empty() || agg.groups.empty()) {
+		if (agg.grouping_sets.size() > 1 || !agg.grouping_functions.empty() || agg.groups.empty() ||
+		    agg.group_limit.limit.IsValid() || agg.group_limit.filter) {
 			return false; // Only regular grouped aggregations
 		}
 		for (auto &group : agg.groups) {

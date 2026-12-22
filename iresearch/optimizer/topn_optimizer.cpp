@@ -187,7 +187,14 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 		return;
 	}
 	auto aggregate = GroupLimitAggregate(limit);
-	if (total == 0 || !aggregate || aggregate->expressions.empty()) {
+	if (total == 0 || !aggregate) {
+		return;
+	}
+	auto &group_limit = aggregate->group_limit;
+	if (aggregate->expressions.empty()) {
+		if (total <= GroupedAggregateData::MAXIMUM_UNPARTITIONED_GROUPS) {
+			group_limit.limit = total;
+		}
 		return;
 	}
 	const auto groups = aggregate->EstimateCardinality(context);
@@ -205,7 +212,6 @@ void TopN::PushdownGroupLimitFilter(LogicalLimit &limit) {
 	if (!filter) {
 		return;
 	}
-	auto &group_limit = aggregate->group_limit;
 	group_limit.limit = total;
 	group_limit.order = {OrderModifiers(end, OrderByNullType::NULLS_LAST)};
 	group_limit.filter = std::move(filter);
@@ -264,7 +270,9 @@ bool TopN::PushdownGroupOrderBound(LogicalTopN &op) {
 		}
 	}
 	const auto group = leading.GetIndex();
-	if (group < aggregate->groups.size()) {
+	if (group < aggregate->groups.size() &&
+	    GroupedAggregateData::LimitCutsGroups(context, op.limit + op.offset, aggregate->EstimateCardinality(context),
+	                                          false)) {
 		auto &first = op.orders[0];
 		auto &group_limit = aggregate->group_limit;
 		group_limit.filter_column = group;

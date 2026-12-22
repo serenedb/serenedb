@@ -23,6 +23,7 @@
 #include <absl/strings/ascii.h>
 #include <util/utf.h>
 
+#include <algorithm>
 #include <array>
 #include <bit>
 #include <cstddef>
@@ -295,20 +296,28 @@ size_t CaseConvertUtf8(std::string_view in, byte_type* dst) {
         continue;
       }
     }
-    const auto* cp_start = it;
-    uint32_t cp = utf8_utils::ToChar32(it, end);
-    if (cp > re2::Runemax) [[unlikely]] {
-      const auto size = static_cast<size_t>(it - cp_start);
-      std::memcpy(out, cp_start, size);
+    const auto* chars = reinterpret_cast<const char*>(it);
+    const auto left = std::min<ptrdiff_t>(end - it, re2::UTFmax);
+    re2::Rune rune = 0;
+    const int size = re2::fullrune(chars, static_cast<int>(left))
+                       ? re2::chartorune(&rune, chars)
+                       : 1;
+    if (size == 1) [[unlikely]] {
+      *out++ = *it++;
+      continue;
+    }
+    if (rune > re2::Runemax) [[unlikely]] {
+      std::memcpy(out, it, size);
+      it += size;
       out += size;
       continue;
     }
+    it += size;
     if constexpr (ToLower) {
-      cp = utf8_utils::CharToLowerSimple(cp);
+      rune = utf8_utils::CharToLowerSimple(rune);
     } else {
-      cp = utf8_utils::CharToUpperSimple(cp);
+      rune = utf8_utils::CharToUpperSimple(rune);
     }
-    const re2::Rune rune = cp;
     out += re2::runetochar(reinterpret_cast<char*>(out), &rune);
   }
   return out - dst;

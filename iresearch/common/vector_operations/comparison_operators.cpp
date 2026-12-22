@@ -931,10 +931,24 @@ static void DistinctExecuteConstantRightLoop(const T *__restrict ldata, const T 
 	}
 }
 
+template <class T>
+static void CompareFlatWithConstant(const T *__restrict ldata, const T rvalue, int8_t *__restrict result_data,
+                                    const idx_t count) {
+	for (idx_t i = 0; i < count; i++) {
+		result_data[i] = static_cast<int8_t>((ldata[i] >= rvalue) + (ldata[i] > rvalue) - 1);
+	}
+}
+
 template <class T, class OP, bool LEFT_FLAT>
 static void DistinctExecuteConstantRight(const UnifiedVectorFormat &ldata, const T &rvalue, int8_t *result_data,
                                          idx_t count) {
 	const auto lvalues = UnifiedVectorFormat::GetData<T>(ldata);
+	if constexpr (LEFT_FLAT && std::is_integral_v<T> && sizeof(T) >= sizeof(int32_t)) {
+		if (ldata.validity.CannotHaveNull()) {
+			CompareFlatWithConstant<T>(lvalues, rvalue, result_data, count);
+			return;
+		}
+	}
 	if (ldata.validity.CanHaveNull()) {
 		DistinctExecuteConstantRightLoop<T, OP, LEFT_FLAT, true>(lvalues, rvalue, result_data, *ldata.sel, count,
 		                                                         ldata.validity);

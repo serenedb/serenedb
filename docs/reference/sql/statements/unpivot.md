@@ -14,14 +14,40 @@ import RailroadSource from './unpivot.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
+`UNPIVOT` turns columns into rows: each listed column becomes a row that holds the column's name in one column and its value in another, so the `q1` and `q2` columns of `quarterly_sales` below become one row per product and quarter.
+
+<SqlLogicTest id="reference/sql/statements/unpivot/example_014" />
+
+<SqlLogicTest id="reference/sql/statements/unpivot/example_015" />
+
+The empty `q2` of `gadget` gives no row: `UNPIVOT` skips `NULL` values, and the SQL Standard syntax keeps them with [`INCLUDE NULLS`](#coming-from-sql-server-or-snowflake).
+
 The `UNPIVOT` statement allows multiple columns to be stacked into fewer columns.
 In the basic case, multiple columns are stacked into two columns: a `NAME` column (which contains the name of the source column) and a `VALUE` column (which contains the value from the source column).
 
 SereneDB implements both the SQL Standard `UNPIVOT` syntax and a simplified `UNPIVOT` syntax. Both can utilize a [`COLUMNS` expression](../expressions/star.md#columns-expression) to automatically detect the columns to unpivot. `PIVOT_LONGER` may also be used in place of the `UNPIVOT` keyword.
 
 <DocCallout type="tip">
-The [`PIVOT` statement](./pivot.md) is the inverse of the `UNPIVOT` statement.
+**PIVOT vs UNPIVOT:** `UNPIVOT` turns columns into rows, and the [`PIVOT` statement](./pivot.md), the inverse of the `UNPIVOT` statement, turns rows into columns.
 </DocCallout>
+
+## Coming from SQL Server or Snowflake
+
+The `UNPIVOT (... FOR ... IN (...))` clause of SQL Server and Snowflake is the [SQL Standard `UNPIVOT` syntax](#sql-standard-unpivot-syntax) here, and it runs as written once the column names in the `IN` list lose their brackets. The alias after the parentheses is optional.
+
+<SqlLogicTest id="reference/sql/statements/unpivot/example_016" />
+
+| In SQL Server or Snowflake | In SereneDB |
+|---|---|
+| `IN ([q1], [q2])` | `IN (q1, q2)`, or `IN ("Q1", "Q2")` for names with capitals: brackets make a list, and the query returns lists instead of values |
+| Rows whose value is `NULL` are skipped | The same |
+| Snowflake's `INCLUDE NULLS` | The same, in the SQL Standard syntax only |
+| Snowflake's labels, `IN (q1 AS 'first', q2 AS 'second')` | The same |
+| Every column to unpivot listed by hand | A [`COLUMNS` expression](../expressions/star.md#columns-expression) picks them: `IN (COLUMNS(* EXCLUDE (product)))` |
+
+With `INCLUDE NULLS`, the empty `q2` of `gadget` gets its row:
+
+<SqlLogicTest id="reference/sql/statements/unpivot/example_017" />
 
 ## Simplified `UNPIVOT` Syntax
 

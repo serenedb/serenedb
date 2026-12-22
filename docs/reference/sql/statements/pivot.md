@@ -14,14 +14,37 @@ import RailroadSource from './pivot.diagram.js';
 import SqlLogicTest from "@site/src/components/SqlLogicTest";
 import DocCallout from "@site/src/components/DocCallout";
 
+`PIVOT` turns rows into columns: each distinct value of the `ON` column becomes a column of its own, filled by the `USING` aggregate, so the three rows of `sales` below become one row per product.
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_020" />
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_021" />
+
 The `PIVOT` statement allows distinct values within a column to be separated into their own columns. The values within those new columns are calculated using an aggregate function on the subset of rows that match each distinct value. [Analytical SQL](../../../analytics/analytical-sql.md#pivot-and-unpivot) shows `PIVOT` and `UNPIVOT` on a table of sales.
 
 SereneDB implements both the SQL Standard `PIVOT` syntax and a simplified `PIVOT` syntax that automatically detects the columns to create while pivoting.
 `PIVOT_WIDER` may also be used in place of the `PIVOT` keyword.
 
 <DocCallout type="tip">
-The [`UNPIVOT` statement](./unpivot.md) is the inverse of the `PIVOT` statement.
+**PIVOT vs UNPIVOT:** `PIVOT` turns rows into columns, and the [`UNPIVOT` statement](./unpivot.md), the inverse of the `PIVOT` statement, turns columns into rows.
 </DocCallout>
+
+## Coming from SQL Server or Snowflake
+
+The `PIVOT (... FOR ... IN (...))` clause of SQL Server and Snowflake is the [SQL Standard `PIVOT` syntax](#sql-standard-pivot-syntax) here, and the `IN` list takes values as literals (`'q1'`), not names in brackets (`[q1]`). The alias after the parentheses is optional.
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_022" />
+
+| In SQL Server or Snowflake | In SereneDB |
+|---|---|
+| `FOR quarter IN ([q1], [q2])` | `FOR quarter IN ('q1', 'q2')`: brackets make a list, and an `IN` list of column names is an error |
+| Dynamic SQL that builds the `IN` list, Snowflake's `IN (ANY)` or `IN (SELECT ...)` | The simplified syntax without `IN`, `PIVOT sales ON quarter USING sum(amount)`, finds the values itself |
+| Snowflake's `DEFAULT ON NULL (0)` | An expression in `USING`: `USING coalesce(sum(amount), 0)` |
+| The columns the aggregate and `FOR` don't name group the rows | The same, or name the groups with `GROUP BY` inside the parentheses |
+
+`IN (ANY)`, `IN (SELECT ...)` and `DEFAULT ON NULL` are not supported. The `coalesce` in `USING` fills the gaps instead:
+
+<SqlLogicTest id="reference/sql/statements/pivot/example_023" />
 
 ## Simplified `PIVOT` Syntax
 

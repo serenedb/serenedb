@@ -161,7 +161,7 @@ void SereneDBSearchInsert::InitSinkState(
   auto& transaction = catalog::SessionOf(context, table->catalog);
   // Before any sink reads the shard's index config, so a rebuild can tell
   // that this transaction predates a config it publishes.
-  transaction.SearchTxn().RegisterWriter(target.store, *table);
+  transaction.SearchTxn().RegisterWriter(context, target.store, *table);
   table->RequireCurrentSchema();
 
   const auto& columns = table->GetColumns();

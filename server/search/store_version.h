@@ -72,6 +72,11 @@ struct StoreEntry {
   irs::SortFootprint sort_footprint;
 };
 
+inline constexpr auto kByFirstRow = [](const auto& lhs,
+                                       const auto& rhs) noexcept {
+  return lhs->first < rhs->first;
+};
+
 struct MovedSegment {
   Tick tick = 0;
   std::vector<irs::DocMap> maps;
@@ -109,12 +114,14 @@ class StoreVersion {
   const FieldTermRange* TermRange(irs::field_id field, irs::DictRef dict) const;
 
   std::vector<std::shared_ptr<const StoreEntry>> entries;
+  std::vector<size_t> gaps;
   std::shared_ptr<const MovedSegments> moved;
   std::shared_ptr<const catalog::InvertedIndexConfig> config;
   std::shared_ptr<const FileManifest> manifest;
   Tick tick = 0;
   Tick layout = 0;
   uint64_t memory_end = 0;
+  bool insertion_order = false;
 
  private:
   struct ColumnStatsEntry {

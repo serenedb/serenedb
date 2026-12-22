@@ -97,6 +97,7 @@ struct CompactionTier {
   double min_singleton_deletes = 1.;
   double max_largest_share = 1.;
   double large_segment_share = 0.5;
+  bool neighbours = false;
 };
 
 CompactionPolicy MakePolicy(const CompactionTier& options);

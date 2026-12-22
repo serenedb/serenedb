@@ -59,11 +59,32 @@ void StoreReplay::Drop(std::span<const uint64_t> segments,
              ", inside the chunk of rows from ", _chunks.front().first);
 }
 
-void StoreReplay::Add(const irs::SegmentEntry& segment) {
+void StoreReplay::KeepInsertionOrder(uint64_t first) {
+  _replayed = true;
+  _insertion_order = true;
+  for (auto& [_, segment] : _segments) {
+    segment.first = first;
+    first += segment.logged.rows;
+  }
+}
+
+uint64_t StoreReplay::MemoryEnd() const noexcept {
+  auto end = _memory_end;
+  if (_insertion_order) {
+    for (const auto& [_, segment] : _segments) {
+      end = std::max(end, segment.first + segment.logged.rows);
+    }
+  }
+  return end;
+}
+
+void StoreReplay::Add(const irs::SegmentEntry& segment, uint64_t first) {
   _replayed = true;
   const auto id = segment.Id();
   _top = std::max(_top, id);
-  _segments[id].logged = segment;
+  auto& added = _segments[id];
+  added.logged = segment;
+  added.first = first;
 }
 
 void StoreReplay::Append(
@@ -185,6 +206,7 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     SDB_ENSURE(segment.opened.segment, "segment ", id,
                " of the WAL was never opened");
     auto entry = store.SegmentEntry(std::move(segment.opened));
+    entry->first = segment.first;
     SDB_ENSURE(entry->Id() == id && entry->Docs() == segment.logged.rows,
                "the WAL gives segment ", id, " ", segment.logged.rows,
                " rows, its files segment ", entry->Id(), " ", entry->Docs());
@@ -204,6 +226,9 @@ std::vector<std::shared_ptr<StoreEntry>> StoreReplay::Entries(
     SlicePatches(_memory_patches, entry->first, entry->first + entry->Docs(),
                  patches);
     finish(std::move(entry), deleted, patches);
+  }
+  if (_insertion_order) {
+    absl::c_stable_sort(entries, kByFirstRow);
   }
   return entries;
 }

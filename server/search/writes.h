@@ -98,6 +98,7 @@ struct StoreWrites {
   StoreCommit commit;
   bool prepared = false;
   bool dropping = false;
+  bool insertion_order = false;
   // The keys the table enforces, and what this transaction's rows were
   // checked against: the keys of the rows it still buffers, how many of those
   // rows and of its own segments were checked, and the committed rows all of
@@ -248,7 +249,8 @@ class Writes {
     : _session{session}, _snapshot{snapshot}, _walks{walks} {}
   ~Writes() { Abort(); }
 
-  void RegisterWriter(const std::shared_ptr<Store>& store,
+  void RegisterWriter(duckdb::ClientContext& context,
+                      const std::shared_ptr<Store>& store,
                       const catalog::SearchTableEntry& table);
 
   void FollowVersion(const Store& store, uint64_t before);
@@ -271,7 +273,8 @@ class Writes {
   void Rebuilt(const std::shared_ptr<Store>& store,
                std::shared_ptr<const StoreVersion> state, bool newer);
 
-  void AddOwnSegments(const std::shared_ptr<Store>& store,
+  void AddOwnSegments(duckdb::ClientContext& context,
+                      const std::shared_ptr<Store>& store,
                       std::unique_ptr<irs::SegmentSession> trx,
                       std::span<const irs::WrittenSegment> flushed,
                       uint64_t version);

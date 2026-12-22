@@ -201,6 +201,50 @@ std::vector<std::span<const irs::FieldPatch>> Folded(
   return folded;
 }
 
+irs::CompactionPolicy AmongNeighbours(const irs::CompactionPolicy& policy,
+                                      const StoreVersion& cold) {
+  return [&](irs::Compaction& candidates,
+             std::span<const irs::SegmentView> segments,
+             const irs::CompactingSegments& busy) {
+    SDB_ASSERT(segments.size() == cold.entries.size());
+    size_t begin = 0;
+    for (size_t g = 0; g <= cold.gaps.size() && candidates.empty(); ++g) {
+      const auto end = g < cold.gaps.size() ? cold.gaps[g] : segments.size();
+      if (begin == end) {
+        continue;
+      }
+      policy(candidates, segments.subspan(begin, end - begin), busy);
+      const auto apart = absl::c_adjacent_find(
+        candidates,
+        [](const auto* lhs, const auto* rhs) { return lhs + 1 != rhs; });
+      if (apart != candidates.end()) {
+        candidates.erase(apart + 1, candidates.end());
+      }
+      begin = end;
+    }
+  };
+}
+
+std::vector<std::vector<uint64_t>> MergeBuckets(const StoreVersion& state,
+                                                size_t target) {
+  const auto segments = state.Segments();
+  std::vector<std::vector<uint64_t>> buckets(target);
+  uint64_t live = 0;
+  size_t bucket = 0;
+  for (size_t i = 0; i != segments.size(); ++i) {
+    if (!state.insertion_order) {
+      bucket = i % target;
+    } else if (i != 0) {
+      const auto left = std::min(target, segments.size() - i);
+      bucket = std::min(
+        bucket + 1, std::max(live * target / state.LiveDocs(), target - left));
+    }
+    live += segments[i].LiveDocs();
+    buckets[bucket].push_back(segments[i].Id());
+  }
+  return buckets;
+}
+
 size_t SortedMergeInputsMax() {
   SDB_IF_FAILURE("sorted_merge_4_inputs_max") { return 4; }
   return irs::kSortedMergeInputsMax;
@@ -665,7 +709,7 @@ bool Store::WriteOutLocked() {
   uint64_t docs = 0;
   for (size_t i = 0; i < pieces.size(); ++i) {
     docs += pieces[i]->Docs();
-    if (docs > irs::doc_limits::kMaxDocs ||
+    if (docs > irs::doc_limits::kMaxDocs || i == memory.neighbours ||
         (!_sort.empty() && i == irs::kSortedMergeInputsMax)) {
       SDB_ASSERT(i != 0);
       memory.end = pieces[i]->first;
@@ -713,11 +757,17 @@ catalog::RecordBuffer Store::SnapshotRecord(const StoreVersion& state,
                                             irs::Parallel parallel) const {
   const auto stored = TableColumnIds();
   StoreDelta delta;
+  if (state.insertion_order) {
+    delta.insertion_order = 0;
+  }
   for (const auto& entry : state.entries) {
     const auto deleted =
       entry->deleted && !entry->deleted->Empty() ? entry->deleted : nullptr;
     if (!entry->piece) {
       delta.add.push_back(entry->segment->Entry());
+      if (state.insertion_order) {
+        delta.positions.push_back(entry->first);
+      }
       if (deleted || entry->patches) {
         auto& changes = delta.segments.emplace_back(
           SegmentDelta{.segment = entry->Id(), .deleted = deleted});
@@ -889,10 +939,14 @@ Store::Merge::Merge(std::shared_ptr<Store> owner,
   }
   try {
     _cold = store.ColdView();
-    _claim = store._claims.Select(policy, _cold->Segments(),
+    const auto select = [&](const irs::CompactionPolicy& chosen) {
+      return store._claims.Select(chosen, _cold->Segments(),
                                   store._sort.empty()
                                     ? std::numeric_limits<size_t>::max()
                                     : SortedMergeInputsMax());
+    };
+    _claim = _cold->insertion_order ? select(AmongNeighbours(policy, *_cold))
+                                    : select(policy);
     if (_claim.Empty()) {
       return;
     }
@@ -1033,11 +1087,7 @@ absl::Status Store::VacuumCompact(duckdb::ClientContext& context,
       if (segments.size() <= target) {
         break;
       }
-      std::vector<std::vector<uint64_t>> buckets(target);
-      for (size_t i = 0; i < segments.size(); ++i) {
-        buckets[i % target].push_back(segments[i].Id());
-      }
-      for (auto& bucket : buckets) {
+      for (auto& bucket : MergeBuckets(*snapshot, target)) {
         const auto parts = 1 + (bucket.size() - 1) / inputs_max;
         if (parts == 1) {
           groups.push_back(std::move(bucket));
@@ -1232,8 +1282,10 @@ bool Store::FinishReplay() {
   }
   const bool replayed = _replay.Replayed();
   const auto memory_end = _replay.MemoryEnd();
+  const bool insertion_order = _replay.InsertionOrder();
   auto manifest = _replay.Manifest();
-  Recover(std::move(_replay).Entries(*this), memory_end, std::move(manifest));
+  Recover(std::move(_replay).Entries(*this), memory_end, insertion_order,
+          std::move(manifest));
   _replay = StoreReplay{};
   return replayed;
 }

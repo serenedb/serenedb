@@ -45,6 +45,7 @@ class StoreReplay {
  public:
   struct Segment {
     irs::SegmentEntry logged;
+    uint64_t first = 0;
     irs::DocumentMaskBuilder deleted;
     std::vector<irs::FieldPatch> patches;
     irs::WrittenSegment opened;
@@ -63,8 +64,9 @@ class StoreReplay {
     irs::WrittenSegment written;
   };
 
+  void KeepInsertionOrder(uint64_t first);
   void Drop(std::span<const uint64_t> segments, uint64_t memory_below);
-  void Add(const irs::SegmentEntry& segment);
+  void Add(const irs::SegmentEntry& segment, uint64_t first);
   void Append(duckdb::Catalog& catalog, uint64_t first,
               std::shared_ptr<const std::vector<connector::ColumnId>> columns,
               std::unique_ptr<duckdb::DataChunk> rows);
@@ -78,8 +80,9 @@ class StoreReplay {
   }
 
   bool Replayed() const noexcept { return _replayed; }
+  bool InsertionOrder() const noexcept { return _insertion_order; }
   uint64_t Top() const noexcept { return _top; }
-  uint64_t MemoryEnd() const noexcept { return _memory_end; }
+  uint64_t MemoryEnd() const noexcept;
   const std::shared_ptr<const FileManifest>& Manifest() const noexcept {
     return _manifest;
   }
@@ -103,6 +106,7 @@ class StoreReplay {
   uint64_t _memory_end = 0;
   uint64_t _top = 0;
   bool _replayed = false;
+  bool _insertion_order = false;
 };
 
 }  // namespace sdb::search

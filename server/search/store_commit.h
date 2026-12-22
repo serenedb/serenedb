@@ -36,6 +36,7 @@
 #include <iresearch/utils/parallel_for.hpp>
 #include <limits>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -82,9 +83,11 @@ struct SegmentDelta {
 };
 
 struct StoreDelta {
+  std::optional<uint64_t> insertion_order;
   std::vector<uint64_t> drop;
   uint64_t drop_memory = 0;
   std::vector<irs::SegmentEntry> add;
+  std::vector<uint64_t> positions;
   std::vector<LoggedRows> rows;
   std::vector<SegmentDelta> segments;
   std::vector<SegmentDelta> pieces;
@@ -171,6 +174,7 @@ struct StoreCommit {
   std::vector<std::shared_ptr<const irs::DocRemoval>> removals;
   std::vector<SegmentPatch> patches;
   std::shared_ptr<const FileManifest> manifest;
+  bool insertion_order = false;
 };
 
 [[noreturn]] void ThrowConcurrentUpdate();

@@ -139,6 +139,7 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool Absent() const;
   bool Opened() const noexcept { return !_root.empty(); }
   bool Remote() const noexcept { return _remote; }
+  bool Sorted() const noexcept { return !_sort.empty(); }
 
   void Open();
 
@@ -161,6 +162,9 @@ class Store final : public std::enable_shared_from_this<Store>,
   bool HasVersions() const noexcept { return static_cast<bool>(_versions); }
 
   std::shared_ptr<const StoreVersion> State() const;
+  bool InsertionOrder() const {
+    return HasVersions() && State()->insertion_order;
+  }
   const search::Version<StoreVersion>& VersionAt(
     Tick snapshot, catalog::WalkCounters& walks) const {
     return _versions->At(snapshot, walks);
@@ -182,6 +186,7 @@ class Store final : public std::enable_shared_from_this<Store>,
 
   struct Memory {
     std::vector<std::shared_ptr<const StoreEntry>> pieces;
+    size_t neighbours = 0;
     uint64_t end = 0;
   };
   Memory InMemory() const;
@@ -245,7 +250,7 @@ class Store final : public std::enable_shared_from_this<Store>,
     ABSL_LOCKS_EXCLUDED(_state_mutex);
 
   void Recover(std::vector<std::shared_ptr<StoreEntry>> entries,
-               uint64_t memory_end,
+               uint64_t memory_end, bool insertion_order,
                std::shared_ptr<const FileManifest> manifest);
 
   struct Piece {

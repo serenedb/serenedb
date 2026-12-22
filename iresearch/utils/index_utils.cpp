@@ -106,6 +106,7 @@ struct CompactionCandidate {
   size_t count = 0;
   size_t size = 0;  // estimated size of the level
   size_t floored = 0;
+  size_t largest = 0;
   double score = DBL_MIN;  // how good this permutation is
 };
 
@@ -354,12 +355,14 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
   const auto min_singleton_removals = options.min_singleton_removals;
   const auto min_singleton_deletes = options.min_singleton_deletes;
   const auto max_largest_share = options.max_largest_share;
+  const auto neighbours = options.neighbours;
   const auto too_big_segments_threshold = static_cast<size_t>(
     options.large_segment_share * static_cast<double>(max_segments_bytes));
 
   return [max_segments_per_tier, min_segments_per_tier, floor_segment_bytes,
           max_segments_bytes, min_score, min_singleton_removals,
-          min_singleton_deletes, max_largest_share, too_big_segments_threshold](
+          min_singleton_deletes, max_largest_share, neighbours,
+          too_big_segments_threshold](
            Compaction& candidates, std::span<const SegmentView> reader,
            const CompactingSegments& compacting_segments) {
     // total number of documents in index
@@ -367,10 +370,10 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
     // total number of live documents in index
     size_t total_live_docs_count = 0;
 
-    /// Stage 1: get sorted list of segments and calculate overall stats
+    /// Stage 1: get list of segments and calculate overall stats
 
-    std::vector<tier::SegmentStats> sorted_segments;
-    sorted_segments.reserve(reader.size());
+    std::vector<tier::SegmentStats> eligible;
+    eligible.reserve(reader.size());
 
     // get segments from index meta
     for (auto& sub_reader : reader) {
@@ -387,10 +390,10 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
         continue;
       }
       total_docs_count += meta.docs_count;
-      sorted_segments.emplace_back(sub_reader);
+      eligible.emplace_back(sub_reader);
     }
 
-    if (sorted_segments.size() < min_segments_per_tier) {
+    if (eligible.size() < min_segments_per_tier) {
       return;
     }
 
@@ -402,30 +405,35 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
 
     const auto total_fill_factor = static_cast<double>(total_live_docs_count) /
                                    static_cast<double>(total_docs_count);
-    std::erase_if(sorted_segments, [&](const auto& segment) {
+    std::erase_if(eligible, [&](const auto& segment) {
       return segment.size > too_big_segments_threshold &&
              segment.fill_factor >= total_fill_factor;
     });
 
-    if (sorted_segments.size() < min_segments_per_tier) {
+    if (eligible.size() < min_segments_per_tier) {
       return;
     }
 
     /// Stage 3: sort candidates
 
-    absl::c_sort(sorted_segments);
+    if (!neighbours) {
+      absl::c_sort(eligible);
+    }
 
     /// Stage 4: find proper candidates
 
-    tier::CompactionCandidate best(sorted_segments.begin());
+    tier::CompactionCandidate best(eligible.begin());
 
-    for (auto i = sorted_segments.begin(), end = sorted_segments.end();
+    for (auto i = eligible.begin(), end = eligible.end();
          i != end; ++i) {
       tier::CompactionCandidate candidate(i);
 
       while (candidate.segments.second != end &&
-             candidate.count < max_segments_per_tier) {
-        const auto largest =
+             candidate.count < max_segments_per_tier &&
+             (!neighbours || candidate.count == 0 ||
+              candidate.segments.second->reader ==
+                std::prev(candidate.segments.second)->reader + 1)) {
+        const auto floored =
           std::max(candidate.segments.second->size, floor_segment_bytes);
         candidate.size += candidate.segments.second->size;
 
@@ -434,7 +442,8 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
           break;
         }
 
-        candidate.floored += largest;
+        candidate.floored += floored;
+        candidate.largest = std::max(candidate.largest, floored);
         ++candidate.count;
         ++candidate.segments.second;
 
@@ -444,7 +453,7 @@ CompactionPolicy MakePolicy(const CompactionTier& options) {
         }
 
         if (candidate.count > 1 &&
-            static_cast<double>(largest) >
+            static_cast<double>(candidate.largest) >
               max_largest_share * static_cast<double>(candidate.floored)) {
           continue;
         }

@@ -686,19 +686,26 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
   FeedSliceTask(duckdb::TaskExecutor& executor_in,
                 duckdb::ClientContext& context_in,
                 const SearchBackfillTarget& target_in, Slice& slice_in,
-                irs::SegmentPart kept_in, pg::ProgressMetrics* progress_in)
+                irs::SegmentPart kept_in, bool insertion_order_in,
+                pg::ProgressMetrics* progress_in)
     : BaseExecutorTask{executor_in},
       context{context_in},
       target{target_in},
       slice{slice_in},
       kept{kept_in},
+      insertion_order{insertion_order_in},
       progress{progress_in} {}
 
   duckdb::TaskExecutionResult ExecuteTaskStep() final {
     const auto& work = slice.work;
     uint64_t fed = 0;
     if (next < work.pieces.size()) {
-      const auto& piece = work.pieces[next++];
+      const auto& piece = work.pieces[next];
+      if (insertion_order && next != 0 &&
+          piece.segment > work.pieces[next - 1].segment + 1) {
+        slice.trx.Flush(false);
+      }
+      ++next;
       fed = FeedSegment(context, *piece.segment, piece.begin, piece.end,
                         slice.source, *slice.sink, target, &slice.trx, true,
                         piece.hidden);
@@ -746,6 +753,7 @@ struct FeedSliceTask final : duckdb::BaseExecutorTask {
   const SearchBackfillTarget& target;
   Slice& slice;
   irs::SegmentPart kept;
+  bool insertion_order;
   pg::ProgressMetrics* progress;
   size_t next = 0;
 };
@@ -833,12 +841,14 @@ std::shared_ptr<const search::StoreVersion> RebuildGroup(
       scheduler, parallel_unsafe
                    ? scheduler.CreateAccount(duckdb::SchedulerClass::DRIVER)
                    : context.GetSchedulerAccount()};
+    const bool insertion_order = shard.InsertionOrder();
     for (auto& slice : slices) {
       if (slice->work.pieces.empty() && slice->work.kept.empty()) {
         continue;
       }
       executor.ScheduleTask(std::make_unique<FeedSliceTask>(
-        executor, context, target, *slice, keep.part, progress));
+        executor, context, target, *slice, keep.part, insertion_order,
+        progress));
     }
     executor.WorkOnTasks();
   }
@@ -1011,6 +1021,7 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
       reader->Open();
     }
     std::vector<Member> group;
+    bool full = false;
     uint64_t live = 0;
     uint64_t bytes = 0;
     const auto segments = reader->Segments();
@@ -1020,7 +1031,11 @@ void RunSearchTableBackfill(duckdb::ClientContext& context,
         continue;
       }
       live += sub.LiveDocs();
-      if (unlimited || bytes < target.group_bytes) {
+      const bool apart = reader->insertion_order && !group.empty() &&
+                         (group.back().segment + 1 != &sub ||
+                          absl::c_binary_search(reader->gaps, i));
+      full = full || apart || (!unlimited && bytes >= target.group_bytes);
+      if (!full) {
         const auto masked = hidden.find(sub.Id());
         group.push_back({
           .segment = &sub,

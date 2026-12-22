@@ -36,6 +36,7 @@
 #include <iresearch/common/types/selection_vector.hpp>
 #include <iresearch/index/doc_removal.hpp>
 #include <iresearch/index/segment_view.hpp>
+#include <iresearch/main/settings.hpp>
 #include <iresearch/parallel/task_scheduler.hpp>
 #include <iresearch/utils/assert.hpp>
 #include <iresearch/utils/containers/reserve.hpp>
@@ -600,13 +601,18 @@ void Writes::AdoptTable(const std::shared_ptr<Store>& store,
   }
 }
 
-void Writes::RegisterWriter(const std::shared_ptr<Store>& store,
+void Writes::RegisterWriter(duckdb::ClientContext& context,
+                            const std::shared_ptr<Store>& store,
                             const catalog::SearchTableEntry& table) {
   auto& w = EnsureStoreWrites(store);
   absl::MutexLock lock{&w.mutex};
   if (w.table != &table) {
     Adopt(w, table);
   }
+  w.insertion_order =
+    w.insertion_order ||
+    (!store->Sorted() &&
+     duckdb::Settings::Get<duckdb::PreserveInsertionOrderSetting>(context));
   const auto refuse = [&](std::string_view activity) {
     THROW_SQL_ERROR(
       ERR_CODE(ERRCODE_T_R_SERIALIZATION_FAILURE),
@@ -621,12 +627,16 @@ void Writes::RegisterWriter(const std::shared_ptr<Store>& store,
   }
 }
 
-void Writes::AddOwnSegments(const std::shared_ptr<Store>& store,
+void Writes::AddOwnSegments(duckdb::ClientContext& context,
+                            const std::shared_ptr<Store>& store,
                             std::unique_ptr<irs::SegmentSession> trx,
                             std::span<const irs::WrittenSegment> flushed,
                             uint64_t version) {
   auto& w = EnsureStoreWrites(store);
   absl::MutexLock lock{&w.mutex};
+  if (w.insertion_order && w.changes.HasBufferedRows()) {
+    FlushRows(context, w);
+  }
   if (!w.version || version < *w.version) {
     w.version = version;
   }
@@ -2191,6 +2201,7 @@ std::vector<LogSection> Writes::TakeLog(duckdb::ClientContext& context) {
       .removals = std::move(w.changes.removals),
       .patches = std::move(w.changes.patches),
       .manifest = std::move(w.manifest),
+      .insertion_order = w.insertion_order,
     };
     if (Logged(w)) {
       sections.push_back({

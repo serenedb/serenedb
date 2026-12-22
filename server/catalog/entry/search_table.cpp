@@ -616,7 +616,7 @@ std::vector<duckdb::column_t> SearchTableEntry::GetRowIdColumns() const {
 std::unique_ptr<duckdb::RowIdSet> SearchTableEntry::GetMatchedRowSet(
   duckdb::ClientContext& context, std::vector<duckdb::LogicalType>) const {
   auto& writes = SessionOf(context, catalog).SearchTxn();
-  writes.RegisterWriter(_storage, *this);
+  writes.RegisterWriter(context, _storage, *this);
   return std::make_unique<connector::RowPositionSet>(
     writes.PinnedVersion(context, *_storage).Segments());
 }
@@ -886,7 +886,7 @@ void SearchAppendSink::Append(duckdb::DataChunk& chunk) {
 std::unique_ptr<duckdb::TableAppend> SearchTableEntry::BeginAppend(
   duckdb::ClientContext& context) {
   auto& transaction = SessionOf(context, catalog);
-  transaction.SearchTxn().RegisterWriter(_storage, *this);
+  transaction.SearchTxn().RegisterWriter(context, _storage, *this);
   RequireCurrentSchema();
   return std::make_unique<SearchAppend>(context, *this, _storage,
                                         transaction.SearchTxn());

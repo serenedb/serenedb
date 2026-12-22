@@ -58,25 +58,21 @@ query rowsort star_unfiltered
 SELECT count(*), sum(v) FROM dim1, dim2, dim3, fact_regular f
 WHERE f.d1 = dim1.k AND f.d2 = dim2.k AND f.d3 = dim3.k AND dim1.a = 1 AND dim2.b = 2 AND dim3.c = 0
 ----
-count	sum
 
 query rowsort star_unfiltered
 SELECT count(*), sum(v) FROM dim1, dim2, dim3, fact_secure f
 WHERE f.d1 = dim1.k AND f.d2 = dim2.k AND f.d3 = dim3.k AND dim1.a = 1 AND dim2.b = 2 AND dim3.c = 0
 ----
-count	sum
 
 query rowsort star_filtered
 SELECT count(*), sum(v) FROM dim1, dim2, dim3, fact_regular_filtered f
 WHERE f.d1 = dim1.k AND f.d2 = dim2.k AND f.d3 = dim3.k AND dim1.a = 1 AND dim2.b = 2 AND dim3.c = 0
 ----
-count	sum
 
 query rowsort star_filtered
 SELECT count(*), sum(v) FROM dim1, dim2, dim3, fact_secure_filtered f
 WHERE f.d1 = dim1.k AND f.d2 = dim2.k AND f.d3 = dim3.k AND dim1.a = 1 AND dim2.b = 2 AND dim3.c = 0
 ----
-count	sum
 
 # a predicate pushed into the view does not change the estimate the view reports (a regular view reports ~40,000)
 # serened's EXPLAIN shows no estimate for a secure view that keeps its statistics

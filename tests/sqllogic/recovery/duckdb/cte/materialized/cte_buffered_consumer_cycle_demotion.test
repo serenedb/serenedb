@@ -30,7 +30,7 @@ query
 SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%reason=CYCLE%';
 ----
 ?column?
-true
+t
 
 # A buffered consumer whose execute is scheduled after its own producer's completion is demoted to CTE storage.
 query
@@ -43,7 +43,7 @@ query
 SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%reason=GATED%';
 ----
 ?column?
-true
+t
 
 statement ok
 CALL truncate_sdb_logs();
@@ -63,7 +63,7 @@ query
 SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%reason=GATED%';
 ----
 ?column?
-true
+t
 
 statement ok
 CALL truncate_sdb_logs();
@@ -130,7 +130,7 @@ query
 SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%mode=BUFFERED%';
 ----
 ?column?
-true
+t
 
 statement ok
 CREATE TEMP TABLE gated_with_filters AS
@@ -169,14 +169,14 @@ query
 SELECT count(*) > 0 FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%mode=BUFFERED%';
 ----
 ?column?
-true
+t
 
 query
 SELECT demotions >= (SELECT count(*) FROM sdb_logs WHERE type = 'PhysicalOperator' AND message LIKE '%reason=GATED%')
 FROM gated_with_filters;
 ----
 ?column?
-true
+t
 
 statement ok
 DROP TABLE gated_with_filters;

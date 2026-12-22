@@ -74,7 +74,8 @@ std::string PostgresUtils::TypeToString(const LogicalType &input) {
 		}
 	}
 	if (input.HasAlias()) {
-		return input.GetAlias();
+		return IsBuiltinType(input) ? BuiltinTypeName(*irs::pg::FindBaseType(irs::pg::CatalogTypeOid(input)))
+		                            : input.GetAlias();
 	}
 	switch (input.id()) {
 	case LogicalTypeId::GEOMETRY:
@@ -85,6 +86,8 @@ std::string PostgresUtils::TypeToString(const LogicalType &input) {
 		return "FLOAT";
 	case LogicalTypeId::BLOB:
 		return "BYTEA";
+	case LogicalTypeId::BIT:
+		return "VARBIT";
 	case LogicalTypeId::LIST:
 		return absl::StrCat(PostgresUtils::TypeToString(ListType::GetChildType(input)), "[]");
 	case LogicalTypeId::ENUM:
@@ -429,52 +432,26 @@ LogicalType PostgresUtils::ToPostgresType(const LogicalType &input) {
 
 PostgresType PostgresUtils::CreateEmptyPostgresType(const LogicalType &type) {
 	PostgresType result;
+	if (type == LogicalType::VARCHAR) {
+		result.oid = irs::pg::kVarchar;
+	} else if (type.id() == LogicalTypeId::DECIMAL || IsBuiltinType(type)) {
+		result.oid = irs::pg::CatalogTypeOid(type);
+	}
 	switch (type.id()) {
 	case LogicalTypeId::STRUCT:
 		irs::containers::ReserveMore(result.children, StructType::GetChildTypes(type).size());
 		for (auto &child_type : StructType::GetChildTypes(type)) {
 			result.children.push_back(CreateEmptyPostgresType(child_type.second));
+			result.children.back().oid = 0;
 		}
 		break;
-	case LogicalTypeId::LIST: {
-		auto child_pg_type = CreateEmptyPostgresType(ListType::GetChildType(type));
-		auto &child_type = ListType::GetChildType(type);
-		if (child_type.id() != LogicalTypeId::LIST && SupportedPostgresOid(child_type)) {
-			child_pg_type.oid = ToPostgresOid(child_type);
-		} else if (child_type.id() != LogicalTypeId::LIST && IsBuiltinType(child_type)) {
-			child_pg_type.oid = irs::pg::CatalogTypeOid(child_type);
-		}
-		result.children.push_back(std::move(child_pg_type));
+	case LogicalTypeId::LIST:
+		result.children.push_back(CreateEmptyPostgresType(ListType::GetChildType(type)));
 		break;
-	}
 	default:
 		break;
 	}
 	return result;
-}
-
-bool PostgresUtils::SupportedPostgresOid(const LogicalType &input) {
-	switch (input.id()) {
-	case LogicalTypeId::BOOLEAN:
-	case LogicalTypeId::SMALLINT:
-	case LogicalTypeId::INTEGER:
-	case LogicalTypeId::BIGINT:
-	case LogicalTypeId::FLOAT:
-	case LogicalTypeId::DOUBLE:
-	case LogicalTypeId::VARCHAR:
-	case LogicalTypeId::BLOB:
-	case LogicalTypeId::DATE:
-	case LogicalTypeId::TIME:
-	case LogicalTypeId::TIMESTAMP:
-	case LogicalTypeId::INTERVAL:
-	case LogicalTypeId::TIME_TZ:
-	case LogicalTypeId::TIMESTAMP_TZ:
-	case LogicalTypeId::BIT:
-	case LogicalTypeId::UUID:
-		return true;
-	default:
-		return false;
-	}
 }
 
 static bool ContainsCastToVarchar(const PostgresType &type) {
@@ -514,47 +491,6 @@ std::string_view PostgresUtils::VarcharCast(const LogicalType &type, const Postg
 		                              table, column, type.ToString());
 	}
 	return {};
-}
-
-uint32_t PostgresUtils::ToPostgresOid(const LogicalType &input) {
-	switch (input.id()) {
-	case LogicalTypeId::BOOLEAN:
-		return irs::pg::kBool;
-	case LogicalTypeId::SMALLINT:
-		return irs::pg::kInt2;
-	case LogicalTypeId::INTEGER:
-		return irs::pg::kInt4;
-	case LogicalTypeId::BIGINT:
-		return irs::pg::kInt8;
-	case LogicalTypeId::FLOAT:
-		return irs::pg::kFloat4;
-	case LogicalTypeId::DOUBLE:
-		return irs::pg::kFloat8;
-	case LogicalTypeId::VARCHAR:
-		return irs::pg::kVarchar;
-	case LogicalTypeId::BLOB:
-		return irs::pg::kBytea;
-	case LogicalTypeId::DATE:
-		return irs::pg::kDate;
-	case LogicalTypeId::TIME:
-		return irs::pg::kTime;
-	case LogicalTypeId::TIMESTAMP:
-		return irs::pg::kTimestamp;
-	case LogicalTypeId::INTERVAL:
-		return irs::pg::kInterval;
-	case LogicalTypeId::TIME_TZ:
-		return irs::pg::kTimetz;
-	case LogicalTypeId::TIMESTAMP_TZ:
-		return irs::pg::kTimestamptz;
-	case LogicalTypeId::BIT:
-		return irs::pg::kBit;
-	case LogicalTypeId::UUID:
-		return irs::pg::kUuid;
-	case LogicalTypeId::LIST:
-		return PostgresUtils::ToPostgresOid(ListType::GetChildType(input));
-	default:
-		throw NotImplementedException("Unsupported type for Postgres array copy: %s", input.ToString());
-	}
 }
 
 PostgresVersion PostgresUtils::ExtractPostgresVersion(const std::string &version_str) {

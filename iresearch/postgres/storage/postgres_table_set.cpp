@@ -21,6 +21,7 @@
 #include "iresearch/parser/constraints/list.hpp"
 #include "iresearch/parser/parser.hpp"
 
+#include "iresearch/postgres/postgres_parameters.hpp"
 #include "iresearch/postgres/postgres_utils.hpp"
 #include "iresearch/postgres/storage/postgres_transaction.hpp"
 #include "iresearch/postgres/storage/postgres_schema_entry.hpp"
@@ -310,6 +311,12 @@ optional_ptr<CatalogEntry> PostgresTableSet::ReloadEntry(PostgresTransaction &tr
 	return result;
 }
 
+static std::string DefaultToSQL(const ParsedExpression &expression) {
+	return expression.GetExpressionType() == ExpressionType::VALUE_CONSTANT
+	           ? WritePostgresConstant(expression.Cast<ConstantExpression>().GetLiteral().ToValue())
+	           : expression.ToString();
+}
+
 // FIXME - this is almost entirely copied from TableCatalogEntry::ColumnsToSQL - should be unified
 std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<std::unique_ptr<Constraint>> &constraints) {
 	// find all columns that have NOT NULL specified, but are NOT primary key
@@ -375,7 +382,7 @@ std::string PostgresColumnsToSQL(const ColumnList &columns, const std::vector<st
 		    if (column.Generated()) {
 			    absl::StrAppend(out, " GENERATED ALWAYS AS(", column.GeneratedExpression().ToString(), ")");
 		    } else if (column.HasDefaultValue()) {
-			    absl::StrAppend(out, " DEFAULT(", column.DefaultValue().ToString(), ")");
+			    absl::StrAppend(out, " DEFAULT(", DefaultToSQL(column.DefaultValue()), ")");
 		    }
 	    });
 	// print any extra constraints that still need to be printed
@@ -450,21 +457,16 @@ void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &t
 	const auto prefix =
 	    GetAlterTablePrefix(context, transaction, info.GetQualifiedName().Name().GetIdentifierName());
 	const bool has_default = info.new_column.HasDefaultValue();
-	std::string default_value;
-	if (has_default) {
-		const ParsedExpression &default_expr = info.new_column.DefaultValue();
-		if (default_expr.GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
-			throw BinderException("Unsupported ALTER TABLE DEFAULT expression type - "
-			                      "only constant DEFAULT expressions are supported");
-		}
-		const ConstantExpression &default_const_expr = default_expr.Cast<ConstantExpression>();
-		default_value = default_const_expr.GetLiteral().ToValue().ToSQLString();
+	if (has_default && info.new_column.DefaultValue().GetExpressionType() != ExpressionType::VALUE_CONSTANT) {
+		throw BinderException("Unsupported ALTER TABLE DEFAULT expression type - "
+		                      "only constant DEFAULT expressions are supported");
 	}
 
-	transaction.Query(absl::StrCat(prefix, " ADD COLUMN  ", info.if_column_not_exists ? "IF NOT EXISTS " : "",
-	                               PostgresUtils::WriteIdentifier(info.new_column.Name().GetIdentifierName()), " ",
-	                               info.new_column.Type().ToString(), has_default ? " DEFAULT " : "",
-	                               default_value));
+	transaction.Query(absl::StrCat(
+	    prefix, " ADD COLUMN  ", info.if_column_not_exists ? "IF NOT EXISTS " : "",
+	    PostgresUtils::WriteIdentifier(info.new_column.Name().GetIdentifierName()), " ",
+	    PostgresUtils::TypeToString(PostgresUtils::ToPostgresType(info.new_column.Type())), has_default ? " DEFAULT " : "",
+	    has_default ? DefaultToSQL(info.new_column.DefaultValue()) : std::string()));
 }
 
 void PostgresTableSet::AlterTable(ClientContext &context, PostgresTransaction &transaction, RemoveColumnInfo &info) {

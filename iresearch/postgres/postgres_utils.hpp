@@ -94,8 +94,6 @@ public:
 	                                     PostgresType &postgres_type);
 	static std::string BuiltinTypeName(const irs::pg::BuiltinType &type);
 	static std::string TypeToString(const LogicalType &input);
-	static uint32_t ToPostgresOid(const LogicalType &input);
-	static bool SupportedPostgresOid(const LogicalType &input);
 	static std::string_view VarcharCast(const LogicalType &type, const PostgresType &postgres_type,
 	                                    const std::string &table, const std::string &column);
 	static LogicalType RemoveAlias(const LogicalType &type);
@@ -110,10 +108,6 @@ public:
 	static std::string WriteLiteral(std::string_view identifier);
 	static std::string WriteLiteralsCommaSeparated(const std::vector<std::string> &literals);
 	static std::string WriteIdentifier(std::string_view identifier);
-
-private:
-	static std::string EscapeQuotes(const std::string &text, char quote);
-	static std::string WriteQuoted(const std::string &text, char quote);
 };
 
 } // namespace duckdb

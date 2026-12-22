@@ -1,0 +1,128 @@
+control substitution on
+
+statement ok
+ATTACH 'host=${PGHOST} port=${PGPORT} dbname=postgres user=${PGUSER}' AS pgddl_${__DATABASE__} (TYPE postgres);
+
+
+statement ok
+CREATE SCHEMA pgddl_${__DATABASE__}.s${__DATABASE__}_ddl;
+
+
+statement ok
+CALL postgres_execute('pgddl_${__DATABASE__}', 'CREATE TYPE pair_${__DATABASE__} AS (a int, b text, c numeric(6,2))');
+
+
+statement ok
+CREATE TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added (id INTEGER);
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN f8 DOUBLE PRECISION DEFAULT 1.5;
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN f4 REAL DEFAULT 1.1;
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN b BYTEA DEFAULT '\x00ff';
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN vb BIT VARYING DEFAULT b'101';
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN c "char" DEFAULT 'x';
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN m MACADDR DEFAULT '08:00:2b:01:02:03';
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN ok BOOLEAN DEFAULT true;
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN t TEXT DEFAULT 'it''s';
+
+
+statement ok
+ALTER TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.added ADD COLUMN n INTEGER DEFAULT NULL;
+
+
+statement ok
+CREATE TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.created (id INTEGER, vb BIT VARYING DEFAULT b'101', c "char", js JSON[], ns NAME[], ts TEXT[], bs BIT VARYING[], ds DATE[], j JSON, a DECIMAL(6,2)[]);
+
+
+query
+SELECT * FROM postgres_query('pgddl_${__DATABASE__}', 'SELECT attrelid::regclass::text LIKE ''%added'' AS added, attname, format_type(atttypid, atttypmod) AS type, pg_get_expr(adbin, adrelid) AS default_value FROM pg_attribute LEFT JOIN pg_attrdef ON adrelid = attrelid AND adnum = attnum WHERE attrelid IN (''s${__DATABASE__}_ddl.added''::regclass, ''s${__DATABASE__}_ddl.created''::regclass) AND attnum > 0 ORDER BY 1 DESC, attnum');
+----
+added	attname	type	default_value
+t	id	integer	NULL
+t	f8	double precision	1.5
+t	f4	real	1.1
+t	b	bytea	'\\x00ff'::bytea
+t	vb	bit varying	'101'::bit varying
+t	c	"char"	'x'::"char"
+t	m	macaddr	'08:00:2b:01:02:03'::macaddr
+t	ok	boolean	true
+t	t	character varying	'it''s'::character varying
+t	n	integer	NULL
+f	id	integer	NULL
+f	vb	bit varying	'101'::bit varying
+f	c	"char"	NULL
+f	js	json[]	NULL
+f	ns	name[]	NULL
+f	ts	character varying[]	NULL
+f	bs	bit varying[]	NULL
+f	ds	date[]	NULL
+f	j	json	NULL
+f	a	numeric(6,2)[]	NULL
+
+
+statement ok
+INSERT INTO pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.created VALUES (1, b'10110', 'y', ['{"a": 1}'::json], ['relname'::name], ['a', NULL], [b'1', b'0110'], ['2024-02-29'::date], '{"b": 2}', [1.5, -20.25]);
+
+
+query
+SELECT id, vb, c, js, ns, ts, bs, ds, j, a FROM pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.created;
+----
+id	vb	c	js	ns	ts	bs	ds	j	a
+1	10110	y	{"{\\"a\\": 1}"}	{relname}	{a,NULL}	{1,0110}	{2024-02-29}	{"b": 2}	{1.50,-20.25}
+
+
+query
+SELECT id FROM pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.created WHERE j = '{"b": 2}'::json;
+----
+id
+1
+
+
+# A composite type made in PostgreSQL has a text field, which no type of SereneDB maps to.
+statement ok
+CREATE TABLE pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.pairs (id INTEGER, p pgddl_${__DATABASE__}.public.pair_${__DATABASE__});
+
+
+statement ok
+INSERT INTO pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.pairs VALUES (1, ROW(2, 'x', 1.25)::pgddl_${__DATABASE__}.public.pair_${__DATABASE__});
+
+
+query
+SELECT id, p FROM pgddl_${__DATABASE__}.s${__DATABASE__}_ddl.pairs;
+----
+id	p
+1	(2,x,1.2500000000)
+
+
+statement ok
+DROP SCHEMA pgddl_${__DATABASE__}.s${__DATABASE__}_ddl CASCADE;
+
+
+statement ok
+CALL postgres_execute('pgddl_${__DATABASE__}', 'DROP TYPE pair_${__DATABASE__}');
+
+
+statement ok
+DETACH pgddl_${__DATABASE__};

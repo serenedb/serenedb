@@ -6293,8 +6293,8 @@ struct ST_MakeLine {
 			    const auto offset = entry.offset;
 			    const auto length = entry.length;
 
+			    const auto line_data = lstate.GetArena().AllocateAligned(length * 2 * sizeof(double));
 			    uint32_t line_length = 0;
-			    // First pass, filter types, count non-null entries
 
 			    for (idx_t i = offset; i < offset + length; i++) {
 				    const auto mapped_idx = format.sel->get_index(i);
@@ -6304,59 +6304,30 @@ struct ST_MakeLine {
 				    auto &blob = UnifiedVectorFormat::GetData<string_t>(format)[mapped_idx];
 
 				    // TODO: Peek without deserializing
-				    sgl::geometry geom;
-				    lstate.Deserialize(blob, geom);
+				    sgl::geometry point;
+				    lstate.Deserialize(blob, point);
 
-				    if (geom.get_type() != sgl::geometry_type::POINT) {
+				    if (point.get_type() != sgl::geometry_type::POINT) {
 					    throw InvalidInputException("ST_MakeLine only accepts POINT geometries");
 				    }
 
 				    // TODO: Support Z and M
-				    if (geom.has_z() || geom.has_m()) {
+				    if (point.has_z() || point.has_m()) {
 					    throw InvalidInputException(
 					        "ST_MakeLine from list does not accept POINT geometries with Z or M values");
 				    }
 
-				    if (geom.is_empty()) {
+				    if (point.is_empty()) {
 					    continue;
 				    }
 
+				    memcpy(line_data + line_length * 2 * sizeof(double), point.get_vertex_array(), 2 * sizeof(double));
 				    line_length++;
-			    }
-
-			    if (line_length == 0) {
-				    // Empty line
-				    sgl::geometry empty(sgl::geometry_type::LINESTRING, false, false);
-				    return lstate.Serialize(result, empty);
 			    }
 
 			    if (line_length == 1) {
 				    throw InvalidInputException("ST_MakeLine requires zero or two or more POINT geometries");
 			    }
-
-			    const auto line_data = lstate.GetArena().AllocateAligned(line_length * 2 * sizeof(double));
-
-			    // Second pass, copy over the vertex data
-			    uint32_t vertex_idx = 0;
-			    for (idx_t i = offset; i < offset + length; i++) {
-				    D_ASSERT(vertex_idx < line_length);
-
-				    const auto mapped_idx = format.sel->get_index(i);
-				    if (!format.validity.RowIsValid(mapped_idx)) {
-					    continue;
-				    }
-				    auto &blob = UnifiedVectorFormat::GetData<string_t>(format)[mapped_idx];
-
-				    sgl::geometry point;
-				    lstate.Deserialize(blob, point);
-
-				    const auto point_data = point.get_vertex_array();
-
-				    memcpy(line_data + vertex_idx * 2 * sizeof(double), point_data, 2 * sizeof(double));
-				    vertex_idx++;
-			    }
-
-			    D_ASSERT(vertex_idx == line_length);
 
 			    sgl::geometry line(sgl::geometry_type::LINESTRING, false, false);
 			    line.set_vertex_array(line_data, line_length);

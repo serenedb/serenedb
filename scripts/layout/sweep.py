@@ -268,8 +268,11 @@ class Plan:
             write(target, json.dumps(entries, indent=4, ensure_ascii=False) + "\n")
         for file in README.rglob("*.md"):
             target = ROOT / file.relative_to(README).with_suffix("") / "README.md"
-            before = read(target).rstrip("\n") + "\n\n" if target.exists() else ""
-            write(target, before + read(file))
+            text = read(file)
+            if target.exists():
+                before, heading, after = read(target).partition("## Performance\n")
+                text = f"{before}{text}\n{heading}{after}"
+            write(target, text)
 
     def include(self, source, match):
         header = self.resolve(source, match[2] or match[3])

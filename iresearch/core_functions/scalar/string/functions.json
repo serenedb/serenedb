@@ -556,6 +556,138 @@
         "type": "scalar_function"
     },
     {
+        "name": "rapidfuzz_lcs_seq_similarity",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The length of the longest common subsequence of two strings: the number of characters they have in common in the same order. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "rapidfuzz_lcs_seq_similarity('kitten', 'sitting')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "score_cutoff", "type": "BIGINT"}
+                ],
+                "description": "The length of the longest common subsequence of two strings: the number of characters they have in common in the same order. For similarity < `score_cutoff`, 0 is returned instead.",
+                "example": "rapidfuzz_lcs_seq_similarity('kitten', 'sitting', 5)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The length of the longest common subsequence of two blobs: the number of bytes they have in common in the same order.",
+                "example": "rapidfuzz_lcs_seq_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "score_cutoff", "type": "BIGINT"}
+                ],
+                "description": "The length of the longest common subsequence of two blobs: the number of bytes they have in common in the same order. For similarity < `score_cutoff`, 0 is returned instead.",
+                "example": "rapidfuzz_lcs_seq_similarity('\\xAABB'::BLOB, '\\xAA'::BLOB, 2)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "rapidfuzz_osa_distance",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The optimal string alignment distance between two strings: the minimum number of insertions, deletions, substitutions and swaps of adjacent characters required to change one string to the other, where swapped characters are not edited again. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "rapidfuzz_osa_distance('ca', 'abc')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "score_cutoff", "type": "BIGINT"}
+                ],
+                "description": "The optimal string alignment distance between two strings if it is at most `score_cutoff`, and `score_cutoff + 1` otherwise. A negative `score_cutoff` sets no limit.",
+                "example": "rapidfuzz_osa_distance('ca', 'abc', 1)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The optimal string alignment distance between two blobs, where every edit changes one byte or swaps two adjacent ones.",
+                "example": "rapidfuzz_osa_distance('\\xAABB'::BLOB, '\\xBBAA'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "score_cutoff", "type": "BIGINT"}
+                ],
+                "description": "The optimal string alignment distance between two blobs if it is at most `score_cutoff`, and `score_cutoff + 1` otherwise. A negative `score_cutoff` sets no limit.",
+                "example": "rapidfuzz_osa_distance('\\xAABB'::BLOB, '\\xCCDD'::BLOB, 1)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
+        "name": "rapidfuzz_ratio",
+        "variants": [
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"}
+                ],
+                "description": "The share of characters two strings have in common in the same order, from 0 to 100: 200 * length of their longest common subsequence / sum of their lengths. Two empty strings give 100. Characters of different cases (e.g., `a` and `A`) are considered different.",
+                "example": "rapidfuzz_ratio('this is a test', 'this is a test!')",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "VARCHAR"},
+                    {"name": "s2", "type": "VARCHAR"},
+                    {"name": "score_cutoff", "type": "DOUBLE"}
+                ],
+                "description": "The share of characters two strings have in common in the same order, from 0 to 100. For a score < `score_cutoff`, 0 is returned instead.",
+                "example": "rapidfuzz_ratio('this is a test', 'this is a test!', 97)",
+                "categories": ["text_similarity"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"}
+                ],
+                "description": "The share of bytes two blobs have in common in the same order, from 0 to 100. Two empty blobs give 100.",
+                "example": "rapidfuzz_ratio('\\xAABB'::BLOB, '\\xAA'::BLOB)",
+                "categories": ["text_similarity", "blob"]
+            },
+            {
+                "parameters": [
+                    {"name": "s1", "type": "BLOB"},
+                    {"name": "s2", "type": "BLOB"},
+                    {"name": "score_cutoff", "type": "DOUBLE"}
+                ],
+                "description": "The share of bytes two blobs have in common in the same order, from 0 to 100. For a score < `score_cutoff`, 0 is returned instead.",
+                "example": "rapidfuzz_ratio('\\xAABB'::BLOB, '\\xAA'::BLOB, 70)",
+                "categories": ["text_similarity", "blob"]
+            }
+        ],
+        "type": "scalar_function_set"
+    },
+    {
         "name": "repeat",
         "variants": [
             {

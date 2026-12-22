@@ -170,23 +170,75 @@ class Lengths {
   size_t _constant;
 };
 
-template<irs::EditMetric kMetric>
-void EditRatio(DataChunk& args, ExpressionState& state, Vector& result) {
+template<irs::EditMetric kEditMetric, int kScale>
+struct Ratio {
+  using Value = double;
+
+  static constexpr auto kMetric = kEditMetric;
+
+  static uint64_t Largest(size_t a, size_t b) {
+    return kMetric == irs::EditMetric::Indel ? a + b : std::max(a, b);
+  }
+
+  static uint64_t Limit(uint64_t largest, double cutoff) {
+    const auto most = static_cast<double>(largest);
+    const double allowed = most * (1 - cutoff / kScale);
+    if (allowed < 0) {
+      return 0;
+    }
+    return allowed < most ? static_cast<uint64_t>(allowed) + 1 : largest;
+  }
+
+  static double Of(uint64_t largest, int64_t distance) {
+    return largest == 0 ? kScale
+                        : kScale * (1 - static_cast<double>(distance) /
+                                          static_cast<double>(largest));
+  }
+};
+
+struct CommonCharacters {
+  using Value = int64_t;
+
+  static constexpr auto kMetric = irs::EditMetric::Indel;
+
+  static uint64_t Largest(size_t a, size_t b) { return a + b; }
+
+  static uint64_t Limit(uint64_t largest, int64_t cutoff) {
+    const auto wanted = static_cast<uint64_t>(std::max<int64_t>(cutoff, 0));
+    return largest - 2 * std::min(wanted, largest / 2);
+  }
+
+  static int64_t Of(uint64_t largest, int64_t distance) {
+    return (static_cast<int64_t>(largest) - distance) / 2;
+  }
+};
+
+template<typename Score>
+void EditScore(DataChunk& args, ExpressionState& state, Vector& result) {
+  using Value = typename Score::Value;
   WithBatch(
     args, state, result,
-    [&](const irs::DistanceBatch& batch, const Arguments&) {
-      std::array<int64_t, STANDARD_VECTOR_SIZE> distances;
-      irs::EditDistances(kMetric, batch, nullptr, distances.data());
+    [&](const irs::DistanceBatch& batch, const Arguments& arguments) {
       const Lengths a{batch.unit, batch.a};
       const Lengths b{batch.unit, batch.b};
-      auto* ratios = FlatVector::GetDataMutable<double>(result);
+      const bool limited = args.ColumnCount() == 3;
+      std::array<uint64_t, STANDARD_VECTOR_SIZE> largest;
+      std::array<uint64_t, STANDARD_VECTOR_SIZE> limits;
       ForEachRow(batch, [&](idx_t row) {
-        const size_t largest = kMetric == irs::EditMetric::Indel
-                                 ? a[row] + b[row]
-                                 : std::max(a[row], b[row]);
-        ratios[row] = largest == 0 ? 1
-                                   : 1 - static_cast<double>(distances[row]) /
-                                           static_cast<double>(largest);
+        largest[row] = Score::Largest(a[row], b[row]);
+        if (limited) {
+          limits[row] =
+            Score::Limit(largest[row], ValueAt<Value>(arguments[2], row));
+        }
+      });
+      std::array<int64_t, STANDARD_VECTOR_SIZE> distances;
+      irs::EditDistances(Score::kMetric, batch,
+                         limited ? limits.data() : nullptr, distances.data());
+      auto* scores = FlatVector::GetDataMutable<Value>(result);
+      ForEachRow(batch, [&](idx_t row) {
+        const Value score = Score::Of(largest[row], distances[row]);
+        scores[row] =
+          limited && score < ValueAt<Value>(arguments[2], row) ? 0 : score;
       });
     });
 }
@@ -345,13 +397,14 @@ void AddCosts(ScalarFunction& distance) {
   distance.SetFallible();
 }
 
-ScalarFunctionSet JaroSimilarities(const scalar_function_t& function) {
+ScalarFunctionSet WithCutoffs(const LogicalType& result,
+                              const scalar_function_t& function) {
   ScalarFunctionSet set;
   for (const auto& type : {LogicalType::VARCHAR, LogicalType::BLOB}) {
-    auto similarity = DistanceOf(type, LogicalType::DOUBLE, function);
-    set.AddFunction(similarity);
-    similarity.GetSignature().AddParameter("score_cutoff", LogicalType::DOUBLE);
-    set.AddFunction(std::move(similarity));
+    auto score = DistanceOf(type, result, function);
+    set.AddFunction(score);
+    score.GetSignature().AddParameter("score_cutoff", result);
+    set.AddFunction(std::move(score));
   }
   return set;
 }
@@ -405,19 +458,34 @@ ScalarFunctionSet DamerauLevenshteinFun::GetFunctions() {
 
 ScalarFunctionSet EditdistanceratioFun::GetFunctions() {
   return TextDistances(LogicalType::DOUBLE,
-                       EditRatio<irs::EditMetric::Levenshtein>);
+                       EditScore<Ratio<irs::EditMetric::Levenshtein, 1>>);
 }
 
 ScalarFunctionSet StringsimilarityratioFun::GetFunctions() {
-  return TextDistances(LogicalType::DOUBLE, EditRatio<irs::EditMetric::Indel>);
+  return TextDistances(LogicalType::DOUBLE,
+                       EditScore<Ratio<irs::EditMetric::Indel, 1>>);
+}
+
+ScalarFunctionSet RapidfuzzRatioFun::GetFunctions() {
+  return WithCutoffs(LogicalType::DOUBLE,
+                     EditScore<Ratio<irs::EditMetric::Indel, 100>>);
+}
+
+ScalarFunctionSet RapidfuzzOsaDistanceFun::GetFunctions() {
+  return WithCutoffs(LogicalType::BIGINT,
+                     EditDistance<irs::EditMetric::OptimalAlignment>);
+}
+
+ScalarFunctionSet RapidfuzzLcsSeqSimilarityFun::GetFunctions() {
+  return WithCutoffs(LogicalType::BIGINT, EditScore<CommonCharacters>);
 }
 
 ScalarFunctionSet JaroSimilarityFun::GetFunctions() {
-  return JaroSimilarities(Jaro<irs::JaroMetric::Jaro>);
+  return WithCutoffs(LogicalType::DOUBLE, Jaro<irs::JaroMetric::Jaro>);
 }
 
 ScalarFunctionSet JaroWinklerSimilarityFun::GetFunctions() {
-  return JaroSimilarities(Jaro<irs::JaroMetric::JaroWinkler>);
+  return WithCutoffs(LogicalType::DOUBLE, Jaro<irs::JaroMetric::JaroWinkler>);
 }
 
 ScalarFunctionSet HammingFun::GetFunctions() {

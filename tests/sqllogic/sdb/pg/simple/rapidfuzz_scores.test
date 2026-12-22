@@ -1,0 +1,40 @@
+# The rapidfuzz_* functions return what DuckDB's rapidfuzz extension does; a NULL cutoff gives NULL, as for jaro_similarity
+
+query
+SELECT rapidfuzz_ratio('this is a test', 'this is a test!') AS ratio, rapidfuzz_ratio('kitten', 'sitting') AS kitten, rapidfuzz_ratio('', '') AS empty, rapidfuzz_ratio('kitten', '') AS one_empty, rapidfuzz_ratio(NULL, 'a') AS none
+----
+ratio	kitten	empty	one_empty	none
+96.55172413793103	61.53846153846154	100	0	NULL
+
+query
+SELECT rapidfuzz_osa_distance('ca', 'abc') AS swapped, rapidfuzz_osa_distance('postfix', 'pretext') AS words, rapidfuzz_lcs_seq_similarity('postfix', 'pretext') AS common, rapidfuzz_lcs_seq_similarity('', 'abc') AS none
+----
+swapped	words	common	none
+3	5	3	0
+
+query
+SELECT rapidfuzz_ratio('this is a test', 'this is a test!', score_cutoff := 97) AS below, rapidfuzz_ratio('this is a test', 'this is a test!', score_cutoff := 96) AS above, rapidfuzz_ratio('this is a test', 'this is a test!', 96.55172413793103) AS equal, rapidfuzz_ratio('', '', 100) AS empty, rapidfuzz_ratio('a', 'a', 101) AS unreachable, rapidfuzz_ratio('kitten', 'sitting', NULL) AS none
+----
+below	above	equal	empty	unreachable	none
+0	96.55172413793103	96.55172413793103	100	0	NULL
+
+query
+SELECT rapidfuzz_osa_distance('ca', 'abc', score_cutoff := 1) AS above, rapidfuzz_osa_distance('ca', 'abc', 3) AS within, rapidfuzz_osa_distance('ca', 'abc', -1) AS no_limit, rapidfuzz_lcs_seq_similarity('postfix', 'pretext', score_cutoff := 4) AS below, rapidfuzz_lcs_seq_similarity('postfix', 'pretext', 3) AS reached, rapidfuzz_lcs_seq_similarity('postfix', 'pretext', -7) AS negative
+----
+above	within	no_limit	below	reached	negative
+2	3	3	0	3	3
+
+query
+SELECT rapidfuzz_ratio('дом', 'дым') AS characters, rapidfuzz_ratio(encode('дом'), encode('дым')) AS bytes, rapidfuzz_osa_distance('éa', 'aé') AS swapped, rapidfuzz_osa_distance(encode('éa'), encode('aé')) AS swapped_bytes, rapidfuzz_lcs_seq_similarity('é', 'è') AS common, rapidfuzz_lcs_seq_similarity(encode('é'), encode('è')) AS common_bytes, rapidfuzz_lcs_seq_similarity(encode('é'), encode('è'), 2) AS cut_bytes
+----
+characters	bytes	swapped	swapped_bytes	common	common_bytes	cut_bytes
+66.66666666666667	66.66666666666667	1	2	0	1	0
+
+statement ok
+CREATE TABLE scores AS SELECT i, s, CASE WHEN i % 5 = 0 THEN 'Bahnhofstrasse 1000' WHEN i % 5 = 1 THEN s WHEN i % 5 = 2 THEN replace(s, '1', 'ü') WHEN i % 5 = 3 THEN reverse(s) ELSE left(s, i % 90) || 'x' || substr(s, i % 90) END AS t FROM (SELECT i, CASE i % 5 WHEN 0 THEN 'Bahnhofstrasse ' || i WHEN 1 THEN repeat('Zürich ', i % 170) || i WHEN 2 THEN '' WHEN 3 THEN repeat('0123456789 ', i % 130) || i ELSE md5(i::VARCHAR) || md5((i + 1)::VARCHAR) || md5((i + 2)::VARCHAR) END AS s FROM range(3000) r(i))
+
+query
+SELECT count(*) AS rows, count(*) FILTER (WHERE rapidfuzz_ratio(s, t, cutoff) <> CASE WHEN rapidfuzz_ratio(s, t) < cutoff THEN 0 ELSE rapidfuzz_ratio(s, t) END) AS ratio, count(*) FILTER (WHERE rapidfuzz_lcs_seq_similarity(s, t, cutoff) <> CASE WHEN rapidfuzz_lcs_seq_similarity(s, t) < cutoff THEN 0 ELSE rapidfuzz_lcs_seq_similarity(s, t) END) AS common, count(*) FILTER (WHERE rapidfuzz_osa_distance(s, t, cutoff) <> least(rapidfuzz_osa_distance(s, t), cutoff + 1)) AS osa, count(*) FILTER (WHERE 2 * rapidfuzz_lcs_seq_similarity(s, t) + levenshtein(s, t, 1, 1, 2) <> length(s) + length(t)) AS edits, count(*) FILTER (WHERE rapidfuzz_ratio(s, t, rapidfuzz_ratio(s, t)) <> rapidfuzz_ratio(s, t)) AS own_score, count(*) FILTER (WHERE rapidfuzz_osa_distance(s, t) NOT BETWEEN damerau_levenshtein(s, t) AND levenshtein(s, t)) AS bounds FROM (SELECT s, t, i % 101 AS cutoff FROM scores) q
+----
+rows	ratio	common	osa	edits	own_score	bounds
+3000	0	0	0	0	0	0

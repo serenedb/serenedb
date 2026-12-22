@@ -719,6 +719,9 @@ On text they compare characters (Unicode code points), so `é` and `e` are one s
 | [`levenshteinRatio(s1, s2)`](#editdistanceratios1-s2)                                           | Alias for `editDistanceRatio`.                                                                                                                                                                                                                                                                                                                            |
 | [`levenshteinRatioUTF8(s1, s2)`](#editdistanceratios1-s2)                                       | Alias for `editDistanceRatio`.                                                                                                                                                                                                                                                                                                                            |
 | [`mismatches(s1, s2)`](#hammings1-s2)                                                           | Alias for `hamming`.                                                                                                                                                                                                                                                                                                                                      |
+| [`rapidfuzz_lcs_seq_similarity(s1, s2[, score_cutoff])`](#rapidfuzz_lcs_seq_similaritys1-s2-score_cutoff) | The length of the longest common subsequence: the number of characters that both strings contain in the same order.                                                                                                                                                                                                                             |
+| [`rapidfuzz_osa_distance(s1, s2[, score_cutoff])`](#rapidfuzz_osa_distances1-s2-score_cutoff)   | The optimal string alignment distance: like `levenshtein`, but two swapped adjacent characters count as one edit.                                                                                                                                                                                                                                         |
+| [`rapidfuzz_ratio(s1, s2[, score_cutoff])`](#rapidfuzz_ratios1-s2-score_cutoff)                 | The share of characters that both strings contain in the same order. Returns a number between 0 and 100.                                                                                                                                                                                                                                                  |
 | [`stringSimilarityRatio(s1, s2)`](#stringsimilarityratios1-s2)                                  | The share of characters that both strings contain in the same order: twice the length of their longest common subsequence, divided by the sum of their lengths. Returns a number between 0 and 1.                                                                                                                                                         |
 | [`stringSimilarityRatioUTF8(s1, s2)`](#stringsimilarityratios1-s2)                              | Alias for `stringSimilarityRatio`.                                                                                                                                                                                                                                                                                                                        |
 
@@ -787,6 +790,24 @@ With costs it is the lowest total cost of turning `s1` into `s2`, where a charac
 `levenshtein` for when only small distances matter: the distance if it is at most `max_d`, and `max_d + 1` if it is larger. Without costs it is faster than `levenshtein`, the more so the longer the strings and the smaller `max_d`. A negative `max_d` sets no limit.
 
 <SqlLogicTest id="reference/sql/functions/text/levenshtein_less_equal" />
+
+#### `rapidfuzz_lcs_seq_similarity(s1, s2[, score_cutoff])`
+
+The length of the longest common subsequence: how many characters both strings contain in the same order, not necessarily next to each other. For similarity < `score_cutoff`, 0 is returned instead. `score_cutoff` defaults to 0.
+
+<SqlLogicTest id="reference/sql/functions/text/rapidfuzz_lcs_seq_similarity" />
+
+#### `rapidfuzz_osa_distance(s1, s2[, score_cutoff])`
+
+The optimal string alignment distance: like `levenshtein`, but two swapped adjacent characters count as one edit. In `damerau_levenshtein` swapped characters can be edited again, here they can't, so the distance can be larger. A distance above `score_cutoff` is returned as `score_cutoff + 1`. A negative `score_cutoff` sets no limit.
+
+<SqlLogicTest id="reference/sql/functions/text/rapidfuzz_osa_distance" />
+
+#### `rapidfuzz_ratio(s1, s2[, score_cutoff])`
+
+The share of characters that both strings contain in the same order, as a score from 0 to 100 (equal strings): twice the length of their longest common subsequence, divided by the sum of their lengths, times 100. For a score < `score_cutoff`, 0 is returned instead, and a high `score_cutoff` makes long strings faster to compare. Two empty strings give 100.
+
+<SqlLogicTest id="reference/sql/functions/text/rapidfuzz_ratio" />
 
 #### `stringSimilarityRatio(s1, s2)`
 

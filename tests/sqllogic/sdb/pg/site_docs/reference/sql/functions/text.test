@@ -1031,6 +1031,35 @@ Johnathan	1
 Jonathon	1
 Nathaniel	3
 
+# DOCS_TEST: rapidfuzz_lcs_seq_similarity
+# DOCS_TEST_BODY
+query
+SELECT rapidfuzz_lcs_seq_similarity('serene', 'serenedb') AS result;
+----
+result
+6
+
+# DOCS_TEST: rapidfuzz_osa_distance
+# DOCS_TEST_BODY
+query
+SELECT rapidfuzz_osa_distance('ca', 'abc') AS osa,
+       damerau_levenshtein('ca', 'abc') AS damerau;
+----
+osa	damerau
+3	2
+
+# DOCS_TEST: rapidfuzz_ratio
+# DOCS_TEST_BODY
+query
+SELECT name, round(rapidfuzz_ratio(name, 'Jonathan Smith', score_cutoff := 80), 1) AS score
+FROM (VALUES ('Jonathan Smyth'), ('John Smith'), ('Nathaniel Jones')) t(name)
+ORDER BY score DESC;
+----
+name	score
+Jonathan Smyth	92.9
+John Smith	83.3
+Nathaniel Jones	0
+
 # DOCS_TEST: string_similarity_ratio
 # DOCS_TEST_BODY
 query

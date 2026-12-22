@@ -617,7 +617,7 @@ std::vector<MemoryInformation> StandardBufferManager::GetMemoryUsageInfo() const
 		MemoryInformation info;
 		info.tag = MemoryTag(k);
 		info.size = buffer_pool.memory_usage.GetUsedMemory(MemoryTag(k), BufferPool::MemoryUsageCaches::FLUSH);
-		info.evicted_data = evicted_data_per_tag[k].load();
+		info.evicted_data = evicted_data_per_tag[k].load(std::memory_order_relaxed);
 		if (info.tag == MemoryTag::EXTERNAL_FILE_CACHE) {
 			info.evicted_data += named_copies;
 		}
@@ -659,7 +659,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 	if (TemporaryFileManager::FitsGroupedFiles(buffer)) {
 		idx_t eviction_size =
 		    temporary_directory.handle->GetTempFile().WriteTemporaryBuffer(context, block_id, buffer, used_size);
-		evicted_data_per_tag[uint8_t(tag)] += eviction_size;
+		evicted_data_per_tag[uint8_t(tag)].fetch_add(eviction_size, std::memory_order_relaxed);
 		temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 		if (context.GetClientContext()) {
 			QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(eviction_size);
@@ -695,7 +695,7 @@ void StandardBufferManager::WriteTemporaryBuffer(QueryContext context, MemoryTag
 		fs.RemoveFile(path);
 		throw;
 	}
-	evicted_data_per_tag[uint8_t(tag)] += buffer.AllocSize();
+	evicted_data_per_tag[uint8_t(tag)].fetch_add(buffer.AllocSize(), std::memory_order_relaxed);
 	temporary_writes_per_tag[uint8_t(tag)].fetch_add(1, std::memory_order_relaxed);
 	if (context.GetClientContext()) {
 		QueryProfiler::Get(*context.GetClientContext()).TrackBytesSpilled(buffer.AllocSize() + header_size);
@@ -808,11 +808,8 @@ std::unique_ptr<FileBuffer> StandardBufferManager::ReadTemporaryBuffer(QueryCont
 	return buffer;
 }
 
-void StandardBufferManager::SubtractEvictedData(MemoryTag tag, idx_t size) {
-	const auto evicted = evicted_data_per_tag[uint8_t(tag)].fetch_sub(size);
-	if (evicted < size) {
-		throw InternalException("Released %llu evicted bytes, but only %llu were evicted", size, evicted);
-	}
+void StandardBufferManager::ThrowEvictedDataUnderflow(idx_t size, idx_t evicted) {
+	throw InternalException("Released %llu evicted bytes, but only %llu were evicted", size, evicted);
 }
 
 void StandardBufferManager::DeleteTemporaryFile(BlockMemory &memory) {

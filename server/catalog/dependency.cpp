@@ -681,6 +681,13 @@ class ColumnRewriter {
     for (auto* condition : scope.conditions) {
       Rewrite(*condition);
     }
+    const auto names_output = [&](const duckdb::Identifier& name) {
+      return absl::c_any_of(select.select_list, [&](const auto& item) {
+        return item->HasAlias() && _equals(item->GetAlias(), name);
+      });
+    };
+    const bool old_is_output = names_output(_old_column);
+    const bool new_is_output = names_output(_new_column);
     for (auto& item : select.select_list) {
       if (item->GetExpressionClass() == duckdb::ExpressionClass::STAR) {
         const auto& relation =
@@ -707,7 +714,18 @@ class ColumnRewriter {
     }
     duckdb::ParsedExpressionIterator::EnumerateQueryNodeModifiers(
       select, [&](std::unique_ptr<duckdb::ParsedExpression>& child) {
-        Rewrite(*child);
+        const bool bare =
+          child->GetExpressionClass() == duckdb::ExpressionClass::COLUMN_REF &&
+          !child->Cast<duckdb::ColumnRefExpression>().IsQualified();
+        if (bare && old_is_output) {
+          return;
+        }
+        if (Rewrite(*child) && bare && new_is_output &&
+            !scope.qualifiers.empty()) {
+          auto& names =
+            child->Cast<duckdb::ColumnRefExpression>().ColumnNamesMutable();
+          names.insert(names.begin(), scope.qualifiers.front());
+        }
       });
   }
 

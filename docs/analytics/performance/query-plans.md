@@ -67,6 +67,8 @@ The `explain_output` setting chooses which plans `EXPLAIN` prints.
 
 <SqlLogicTest id="analytics/performance/query-plans/example_005" />
 
+`EXPLAIN (SQL)` returns the optimized logical plan as a SQL query you can run. When a view calls the built-in table function `range`, the exported query calls `pg_catalog."range"` so a macro earlier on the search path cannot replace it.
+
 <a id="the-explain-analyze-statement"></a>
 
 ## `EXPLAIN ANALYZE`

@@ -1,8 +1,3 @@
-# An expression that a select list or an aggregate computes for every row is
-# computed once and also read where only some rows need it, such as a branch of
-# a CASE, whichever of the two stands first. An expression that only branches
-# compute stays in them: it can fail for the rows they leave out.
-
 statement ok
 CREATE TABLE cse (x INTEGER, y INTEGER);
 

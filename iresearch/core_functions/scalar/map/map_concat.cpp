@@ -1,7 +1,6 @@
 #include "iresearch/common/vector/list_vector.hpp"
 #include "iresearch/common/vector/map_vector.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
-#include "iresearch/common/string_map_set.hpp"
 #include "iresearch/planner/expression/bound_function_expression.hpp"
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
@@ -101,7 +100,7 @@ void MapConcatFunction(DataChunk &args, ExpressionState &state, Vector &result) 
 	}
 	std::vector<MapConcatSource> key_sources;
 	std::vector<MapConcatSource> value_sources;
-	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> positions;
+	absl::flat_hash_map<string_t, idx_t> positions;
 	auto result_data = FlatVector::Writer<list_entry_t>(result, count);
 	for (idx_t row = 0; row < count; row++) {
 		const auto row_start = key_sources.size();

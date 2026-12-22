@@ -20,6 +20,8 @@
 
 #pragma once
 
+#include <absl/hash/hash.h>
+
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -27,11 +29,9 @@
 #include <iresearch/common/types.hpp>
 #include <iresearch/common/types/string_type.hpp>
 #include <span>
-#include <string_view>
 #include <utility>
 
 #include "iresearch/formats/column/list_ingest.hpp"
-#include "iresearch/utils/containers/table_hash.hpp"
 #include "iresearch/utils/shared.hpp"
 
 namespace irs {
@@ -55,11 +55,9 @@ H ListKeys::Node::Hash(H h, uint64_t e) const {
   }
   switch (kind) {
     case Kind::Fixed:
-      return H::combine(std::move(h),
-                        containers::TableHash(std::string_view{
-                          reinterpret_cast<const char*>(At(e)), width}));
+      return H::combine_contiguous(std::move(h), At(e), width);
     case Kind::String:
-      return H::combine(std::move(h), containers::TableHash(Text(e)));
+      return H::combine(std::move(h), Text(e));
     case Kind::Struct:
       for (const auto& child : children) {
         h = child.Hash(std::move(h), e);
@@ -112,7 +110,7 @@ H ListKeys::Node::HashRange(H h, uint64_t e, uint64_t length) const {
     const std::span texts{
       reinterpret_cast<const duckdb::string_t*>(format.data) + e, length};
     for (const auto& text : texts) {
-      h = H::combine(std::move(h), containers::TableHash(text));
+      h = H::combine(std::move(h), text);
     }
     return h;
   }
@@ -200,7 +198,7 @@ struct ListKeys::Range {
 
 IRS_FORCE_INLINE uint64_t ListKeys::Hash(uint64_t offset,
                                          uint64_t length) const {
-  return containers::TableHash(Range{_chunks[kSource], offset, length});
+  return absl::TableHash(Range{_chunks[kSource], offset, length});
 }
 
 IRS_FORCE_INLINE bool ListKeys::Equal(size_t chunk, uint64_t offset,

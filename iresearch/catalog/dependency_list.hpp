@@ -44,22 +44,20 @@ public:
 	LogicalDependency(optional_ptr<Catalog> catalog, CatalogEntryInfo entry, Identifier catalog_str);
 
 public:
+	bool operator==(const LogicalDependency &other) const;
+	template <typename H>
+	friend H AbslHashValue(H state, const LogicalDependency &dependency) {
+		return H::combine(std::move(state), dependency.entry.type, dependency.entry.name, dependency.entry.schema_path,
+		                  dependency.catalog);
+	}
+
 	void Serialize(Serializer &serializer) const;
 	static LogicalDependency Deserialize(Deserializer &deserializer);
 };
 
-struct LogicalDependencyHashFunction {
-	uint64_t operator()(const LogicalDependency &a) const;
-};
-
-struct LogicalDependencyEquality {
-	bool operator()(const LogicalDependency &a, const LogicalDependency &b) const;
-};
-
 //! The LogicalDependencyList containing LogicalDependency objects, not looked up in the catalog yet
 class LogicalDependencyList {
-	using create_info_set_t =
-	    irs::containers::NodeHashSet<LogicalDependency, LogicalDependencyHashFunction, LogicalDependencyEquality>;
+	using create_info_set_t = irs::containers::NodeHashSet<LogicalDependency>;
 
 public:
 	DUCKDB_API void AddDependency(CatalogEntry &entry);
@@ -70,7 +68,7 @@ public:
 public:
 	void Serialize(Serializer &serializer) const;
 	static LogicalDependencyList Deserialize(Deserializer &deserializer);
-	bool operator==(const LogicalDependencyList &other) const;
+	bool operator==(const LogicalDependencyList &other) const = default;
 	const create_info_set_t &Set() const;
 
 private:

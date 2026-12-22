@@ -1,7 +1,3 @@
-# Conditions that every branch of an OR contains, in whatever order, are checked
-# once in front of it, in the order of the smallest branch. A volatile condition
-# is merged only where a whole filter decides about a row.
-
 statement ok
 CREATE TABLE terms (x INTEGER, y INTEGER, z INTEGER);
 
@@ -25,7 +21,6 @@ count
 3
 
 
-# The common condition is larger than the others.
 query
 EXPLAIN (FORMAT compact) SELECT (x + y = 3 AND y = 1) OR (z = 2 AND x + y = 3) OR (x + y = 3 AND z = 4) FROM terms;
 ----
@@ -34,7 +29,6 @@ PROJECTION (est=100) Projections: (((x + y) = 3) AND ((y = 1) OR (z = 2) OR (z =
   IRESEARCH_SCAN (est=100) Table: terms; Projections: x, y, z
 
 
-# The smallest branch is not the first one and holds nothing else.
 query
 EXPLAIN (FORMAT compact) SELECT (y = 1 AND x = 1 AND z = 4) OR (x = 1 AND y = 1) FROM terms;
 ----

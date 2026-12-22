@@ -13,7 +13,8 @@
 #include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/containers/table_hash.hpp"
+
+#include <absl/hash/hash.h>
 
 namespace duckdb {
 
@@ -22,9 +23,9 @@ template <class T>
 struct SQLValueHashFunction {
 	size_t operator()(const T &value) const {
 		if constexpr (std::is_floating_point_v<T>) {
-			return irs::containers::TableHash(WordOf(value));
+			return absl::TableHash(WordOf(value));
 		} else {
-			return irs::containers::TableHash(value);
+			return absl::TableHash(value);
 		}
 	}
 };

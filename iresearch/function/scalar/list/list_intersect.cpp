@@ -3,7 +3,6 @@
 #include "iresearch/function/scalar/nested_functions.hpp"
 #include "iresearch/planner/expression/bound_cast_expression.hpp"
 #include "iresearch/function/create_sort_key.hpp"
-#include "iresearch/common/string_map_set.hpp"
 #include "iresearch/common/helper.hpp"
 
 #include <absl/container/flat_hash_map.h>
@@ -46,7 +45,7 @@ static void ListIntersectFunction(DataChunk &args, ExpressionState &state, Vecto
 	auto l_validity = l_child.Validity();
 	auto r_validity = r_child.Validity();
 
-	absl::flat_hash_map<string_t, idx_t, StringHash, StringEquality> hashed;
+	absl::flat_hash_map<string_t, idx_t> hashed;
 	idx_t unchecked = 0;
 	auto check = [&] {
 		if (++unchecked == LIST_INTERSECT_CHECK_ELEMENTS) {

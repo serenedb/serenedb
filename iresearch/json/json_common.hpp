@@ -22,37 +22,6 @@
 
 namespace duckdb {
 
-//! JSONKey / json_key_map_t speeds up mapping from JSON key to column ID
-struct JSONKey {
-	const char *ptr;
-	size_t len;
-};
-
-struct JSONKeyHash {
-	inline std::size_t operator()(const JSONKey &k) const {
-		size_t result;
-		if (k.len >= sizeof(size_t)) {
-			memcpy(&result, k.ptr + k.len - sizeof(size_t), sizeof(size_t));
-		} else {
-			result = 0;
-			memcpy(&result, k.ptr, k.len);
-		}
-		return result;
-	}
-};
-
-struct JSONKeyEquality {
-	inline bool operator()(const JSONKey &a, const JSONKey &b) const {
-		if (a.len != b.len) {
-			return false;
-		}
-		return memcmp(a.ptr, b.ptr, a.len) == 0;
-	}
-};
-
-template <typename T>
-using json_key_map_t = irs::containers::NodeHashMap<JSONKey, T, JSONKeyHash, JSONKeyEquality>;
-
 //! The type of a single element of a JSON path
 enum class JSONPathElementType : uint8_t {
 	//! Object key ($.key)

@@ -21,6 +21,7 @@
 #pragma once
 
 #include <absl/algorithm/container.h>
+#include <absl/hash/hash.h>
 #include <absl/random/internal/pcg_engine.h>
 
 #include <algorithm>
@@ -41,7 +42,6 @@
 #include "iresearch/types.hpp"
 #include "iresearch/utils/assert.hpp"
 #include "iresearch/utils/containers/reserve.hpp"
-#include "iresearch/utils/containers/table_hash.hpp"
 #include "iresearch/utils/huge_page_allocator.hpp"
 #include "iresearch/utils/parallel_for.hpp"
 
@@ -145,7 +145,7 @@ class HnswVisited {
   size_t Words() const noexcept { return (_n + 63) / 64; }
 
   size_t Slot(uint32_t id) const noexcept {
-    return containers::TableHash(id) >> _shift;
+    return absl::TableHash(id) >> _shift;
   }
 
   void Clear() noexcept {

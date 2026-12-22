@@ -514,13 +514,11 @@ JSONStructureNode &JSONStructureDescription::GetOrCreateChild(const char *key_pt
 }
 
 optional_idx JSONStructureDescription::FindChild(const char *key_ptr, const size_t key_size, const idx_t hint) const {
-	if (hint < children.size()) {
-		const auto &key = *children[hint].key;
-		if (key.size() == key_size && memcmp(key.data(), key_ptr, key_size) == 0) {
-			return hint;
-		}
+	const std::string_view key(key_ptr, key_size);
+	if (hint < children.size() && *children[hint].key == key) {
+		return hint;
 	}
-	const auto it = key_map.find(JSONKey {key_ptr, key_size});
+	const auto it = key_map.find(key);
 	if (it == key_map.end()) {
 		return optional_idx();
 	}
@@ -533,8 +531,7 @@ idx_t JSONStructureDescription::GetOrCreateChildIndex(const char *key_ptr, const
 		return found.GetIndex();
 	}
 	children.emplace_back(key_ptr, key_size);
-	const auto &persistent_key_string = *children.back().key;
-	key_map.emplace(JSONKey {persistent_key_string.c_str(), persistent_key_string.length()}, children.size() - 1);
+	key_map.emplace(*children.back().key, children.size() - 1);
 	return children.size() - 1;
 }
 

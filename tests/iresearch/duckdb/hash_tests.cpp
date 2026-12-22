@@ -23,7 +23,6 @@
 
 #include <array>
 #include <cstdint>
-#include <iresearch/common/string_map_set.hpp>
 #include <iresearch/common/types/hash.hpp>
 #include <iresearch/common/types/interval.hpp>
 #include <iresearch/common/types/selection_vector.hpp>
@@ -377,10 +376,7 @@ TEST(Hash, TableHashersFollowTheirEquality) {
        {"", "short", "twelve bytes", "a string longer than twelve bytes"}) {
     const std::string first{text};
     const std::string second{text};
-    const duckdb::string_t a{first};
-    const duckdb::string_t b{second};
-    alike(a, b);
-    EXPECT_EQ(duckdb::StringHash{}(a), duckdb::StringHash{}(b)) << text;
+    alike(duckdb::string_t{first}, duckdb::string_t{second});
   }
 }
 

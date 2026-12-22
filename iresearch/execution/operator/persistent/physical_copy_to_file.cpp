@@ -7,6 +7,7 @@
 #include "iresearch/common/string_util.hpp"
 #include "iresearch/common/sorting/sort_strategy.hpp"
 #include "iresearch/common/types/column/column_data_collection_segment.hpp"
+#include "iresearch/common/types/value_map.hpp"
 #include "iresearch/common/value_operations/value_operations.hpp"
 #include "iresearch/common/vector/vector_iterator.hpp"
 #include "iresearch/execution/expression_executor.hpp"
@@ -48,41 +49,6 @@ namespace duckdb {
 //===--------------------------------------------------------------------===//
 // Declarations
 //===--------------------------------------------------------------------===//
-
-//===--------------------------------------------------------------------===//
-// Utility Declarations
-//===--------------------------------------------------------------------===//
-struct VectorOfValuesEquality {
-	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
-		if (a.size() != b.size()) {
-			return false;
-		}
-		for (idx_t i = 0; i < a.size(); i++) {
-			if (ValueOperations::DistinctFrom(a[i], b[i])) {
-				return false;
-			}
-		}
-		return true;
-	}
-};
-
-struct VectorOfValuesLess {
-	bool operator()(const std::vector<Value> &a, const std::vector<Value> &b) const {
-		const auto count = MinValue(a.size(), b.size());
-		for (idx_t i = 0; i < count; i++) {
-			if (ValueOperations::DistinctLessThan(a[i], b[i])) {
-				return true;
-			}
-			if (ValueOperations::DistinctLessThan(b[i], a[i])) {
-				return false;
-			}
-		}
-		return a.size() < b.size();
-	}
-};
-
-template <class T>
-using vector_of_value_map_t = irs::containers::NodeHashMap<std::vector<Value>, T, absl::Hash<std::vector<Value>>, VectorOfValuesEquality>;
 
 //===--------------------------------------------------------------------===//
 // Copy File State Types
@@ -1122,7 +1088,8 @@ public:
 				if (!state.HasBufferedData() || state.InFlight()) {
 					continue;
 				}
-				if (next == partitions.end() || VectorOfValuesLess()(entry->first, next->first)) {
+				if (next == partitions.end() ||
+				    std::ranges::lexicographical_compare(entry->first, next->first, ValueOperations::DistinctLessThan)) {
 					next = entry;
 				}
 			}

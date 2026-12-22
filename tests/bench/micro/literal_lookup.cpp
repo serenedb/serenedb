@@ -4860,10 +4860,19 @@ SetT MakeStringTSet(const std::string_view (&a)[N]) {
   }
   return s;
 }
-using StringTCsSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringHash,
-                                         duckdb::StringEquality>;
-using StringTCiSet = absl::flat_hash_set<duckdb::string_t, duckdb::StringCIHash,
-                                         duckdb::StringCIEquality>;
+struct StringTCiHash {
+  std::size_t operator()(const duckdb::string_t& s) const {
+    return StringUtil::CIHash(s.AsView());
+  }
+};
+struct StringTCiEquality {
+  bool operator()(const duckdb::string_t& a, const duckdb::string_t& b) const {
+    return absl::EqualsIgnoreCase(a.AsView(), b.AsView());
+  }
+};
+using StringTCsSet = absl::flat_hash_set<duckdb::string_t>;
+using StringTCiSet =
+  absl::flat_hash_set<duckdb::string_t, StringTCiHash, StringTCiEquality>;
 template<std::size_t N>
 const StringTCsSet& GetAbslFlatStringTCs(const std::string_view (&a)[N]) {
   static const StringTCsSet s = MakeStringTSet<StringTCsSet>(a);

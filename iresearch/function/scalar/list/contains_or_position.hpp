@@ -2,7 +2,6 @@
 #include "iresearch/common/vector/constant_vector.hpp"
 #include "iresearch/common/vector/flat_vector.hpp"
 #include "iresearch/common/vector/list_vector.hpp"
-#include "iresearch/common/string_map_set.hpp"
 #include "iresearch/execution/expression_executor_state.hpp"
 #include "iresearch/function/create_sort_key.hpp"
 #include "iresearch/function/function.hpp"
@@ -75,7 +74,7 @@ struct ListSearchState : public FunctionLocalState {
 	bool built = false;
 	idx_t scanned_rows = 0;
 	std::unique_ptr<Vector> keys;
-	absl::flat_hash_map<string_t, int32_t, StringHash, StringEquality> positions;
+	absl::flat_hash_map<string_t, int32_t> positions;
 	int32_t null_position = 0;
 };
 

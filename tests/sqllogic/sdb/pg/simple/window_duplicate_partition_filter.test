@@ -1,7 +1,3 @@
-# A filter reaches the rows below several windows only when every one of them
-# partitions by its expression. A PARTITION BY that repeats the expression
-# counts once.
-
 statement ok
 CREATE TABLE visits (day DATE, room INTEGER);
 

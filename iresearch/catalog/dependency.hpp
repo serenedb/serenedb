@@ -15,11 +15,9 @@
 #include "iresearch/common/string_util.hpp"
 
 #include <absl/algorithm/container.h>
-#include <absl/hash/hash.h>
 #include <absl/strings/str_cat.h>
 
 namespace duckdb {
-class CatalogEntry;
 
 struct DependencyFlags {
 public:
@@ -214,30 +212,5 @@ public:
 	void Serialize(Serializer &serializer) const;
 	static CatalogEntryInfo Deserialize(Deserializer &deserializer);
 };
-
-struct Dependency {
-	Dependency(CatalogEntry &entry, // NOLINT: Allow implicit conversion from `CatalogEntry`
-	           DependencyDependentFlags flags = DependencyDependentFlags().SetBlocking())
-	    : entry(entry), flags(std::move(flags)) {
-	}
-
-	//! The catalog entry this depends on
-	std::reference_wrapper<CatalogEntry> entry;
-	//! The type of dependency
-	DependencyDependentFlags flags;
-};
-
-struct DependencyHashFunction {
-	uint64_t operator()(const Dependency &a) const {
-		return absl::HashOf(&a.entry.get());
-	}
-};
-
-struct DependencyEquality {
-	bool operator()(const Dependency &a, const Dependency &b) const {
-		return RefersToSameObject(a.entry, b.entry);
-	}
-};
-using dependency_set_t = irs::containers::NodeHashSet<Dependency, DependencyHashFunction, DependencyEquality>;
 
 } // namespace duckdb

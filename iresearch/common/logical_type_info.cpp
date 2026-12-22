@@ -2,6 +2,7 @@
 #include "iresearch/common/logical_type_info/enum_type_info.hpp"
 #include "iresearch/common/serializer/deserializer.hpp"
 #include "iresearch/common/numeric_utils.hpp"
+#include "iresearch/common/operator/comparison_operators.hpp"
 #include "iresearch/common/serializer/serializer.hpp"
 #include "iresearch/catalog/catalog_entry/schema_catalog_entry.hpp"
 #include "iresearch/common/string_map_set.hpp"

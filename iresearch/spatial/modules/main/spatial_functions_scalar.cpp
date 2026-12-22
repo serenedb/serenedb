@@ -1517,124 +1517,21 @@ struct ST_Contains {
 	//------------------------------------------------------------------------------------------------------------------
 	// POLYGON_2D -> POINT_2D
 	//------------------------------------------------------------------------------------------------------------------
-	// TODO: This should probably be revised. Im not sure if the current implementation is entirely accurate
-
-	static void Operation(Vector &in_polygon, Vector &in_point, Vector &result, idx_t count) {
-		enum class Side { LEFT, RIGHT, ON };
-
-		in_polygon.Flatten();
-		in_point.Flatten();
-
-		// Setup point vectors
-		auto &p_children = StructVector::GetEntries(in_point);
-		auto p_x_data = FlatVector::GetDataMutable<double>(p_children[0]);
-		auto p_y_data = FlatVector::GetDataMutable<double>(p_children[1]);
-
-		// Setup polygon vectors
-		auto polygon_entries = FlatVector::GetData<list_entry_t>(in_polygon);
-		auto &ring_vec = ListVector::GetChildMutable(in_polygon);
-		auto ring_entries = FlatVector::GetData<list_entry_t>(ring_vec);
-		auto &coord_vec = ListVector::GetChildMutable(ring_vec);
-		auto &coord_children = StructVector::GetEntries(coord_vec);
-		auto x_data = FlatVector::GetDataMutable<double>(coord_children[0]);
-		auto y_data = FlatVector::GetDataMutable<double>(coord_children[1]);
-
-		auto result_data = FlatVector::GetDataMutable<bool>(result);
-		for (idx_t polygon_idx = 0; polygon_idx < count; polygon_idx++) {
-			auto polygon = polygon_entries[polygon_idx];
-			auto polygon_offset = polygon.offset;
-			auto polygon_length = polygon.length;
-			bool first = true;
-
-			// does the point lie inside the polygon?
-			bool contains = false;
-
-			auto x = p_x_data[polygon_idx];
-			auto y = p_y_data[polygon_idx];
-
-			for (idx_t ring_idx = polygon_offset; ring_idx < polygon_offset + polygon_length; ring_idx++) {
-				auto ring = ring_entries[ring_idx];
-				auto ring_offset = ring.offset;
-				auto ring_length = ring.length;
-
-				auto x1 = x_data[ring_offset];
-				auto y1 = y_data[ring_offset];
-				int winding_number = 0;
-
-				for (idx_t coord_idx = ring_offset + 1; coord_idx < ring_offset + ring_length; coord_idx++) {
-					// foo foo foo
-					auto x2 = x_data[coord_idx];
-					auto y2 = y_data[coord_idx];
-
-					if (x1 == x2 && y1 == y2) {
-						x1 = x2;
-						y1 = y2;
-						continue;
-					}
-
-					auto y_min = std::min(y1, y2);
-					auto y_max = std::max(y1, y2);
-
-					if (y > y_max || y < y_min) {
-						x1 = x2;
-						y1 = y2;
-						continue;
-					}
-
-					auto side = Side::ON;
-					double side_v = ((x - x1) * (y2 - y1) - (x2 - x1) * (y - y1));
-					if (side_v == 0) {
-						side = Side::ON;
-					} else if (side_v < 0) {
-						side = Side::LEFT;
-					} else {
-						side = Side::RIGHT;
-					}
-
-					if (side == Side::ON && (((x1 <= x && x < x2) || (x1 >= x && x > x2)) ||
-					                         ((y1 <= y && y < y2) || (y1 >= y && y > y2)))) {
-
-						// return Contains::ON_EDGE;
-						contains = false;
-						break;
-					} else if (side == Side::LEFT && (y1 <= y && y < y2)) {
-						winding_number++;
-					} else if (side == Side::RIGHT && (y2 <= y && y < y1)) {
-						winding_number--;
-					}
-
-					x1 = x2;
-					y1 = y2;
-				}
-				bool in_ring = winding_number != 0;
-				if (first) {
-					if (!in_ring) {
-						// if the first ring is not inside, then the point is not inside the polygon
-						contains = false;
-						break;
-					} else {
-						// if the first ring is inside, then the point is inside the polygon
-						// but might be inside a hole, so we continue
-						contains = true;
-					}
-				} else {
-					if (in_ring) {
-						// if the hole is inside, then the point is not inside the polygon
-						contains = false;
-						break;
-					} // else continue
-				}
-				first = false;
+	static bool Contains(const PolygonType<2> &polygon, const PointType &point) {
+		for (size_t ring = 0; ring < polygon.size(); ring++) {
+			const auto expected =
+			    ring == 0 ? sgl::point_in_polygon_result::INTERIOR : sgl::point_in_polygon_result::EXTERIOR;
+			if (sgl::locate_in_ring(point, polygon[ring]) != expected) {
+				return false;
 			}
-			result_data[polygon_idx] = contains;
 		}
-		if (count == 1) {
-			result.SetVectorType(VectorType::CONSTANT_VECTOR);
-		}
+		return polygon.size() != 0;
 	}
 
 	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
-		Operation(args.data[0], args.data[1], result, args.size());
+		GenericExecutor::ExecuteBinary<PolygonType<2>, PointType, PrimitiveType<bool>>(
+		    args.data[0], args.data[1], result, args.size(),
+		    [](const PolygonType<2> &polygon, const PointType &point) { return Contains(polygon, point); });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------
@@ -7227,11 +7124,10 @@ struct ST_Within {
 	// POINT_2D -> POLYGON_2D
 	//------------------------------------------------------------------------------------------------------------------
 	static void Execute(DataChunk &args, ExpressionState &state, Vector &result) {
-		auto &point_in = args.data[0];
-		auto &polygon_in = args.data[1];
-
-		// Just execute ST_Contains, but reversed
-		ST_Contains::Operation(polygon_in, point_in, result, args.size());
+		GenericExecutor::ExecuteBinary<PointType, PolygonType<2>, PrimitiveType<bool>>(
+		    args.data[0], args.data[1], result, args.size(), [](const PointType &point, const PolygonType<2> &polygon) {
+			    return ST_Contains::Contains(polygon, point);
+		    });
 	}
 
 	//------------------------------------------------------------------------------------------------------------------

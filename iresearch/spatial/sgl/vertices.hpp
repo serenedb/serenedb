@@ -170,6 +170,63 @@ inline double vertex_segment_distance_sq(const vertex_xy &point, const vertex_xy
 	return (point - (beg + segment * position)).norm_sq();
 }
 
+enum class raycast_result { NONE, UP, DOWN, BOUNDARY };
+
+inline raycast_result raycast(const vertex_xy &prev, const vertex_xy &next, const vertex_xy &vertex) {
+	if (prev.x < vertex.x && next.x < vertex.x) {
+		return raycast_result::NONE;
+	}
+	if (next.x == vertex.x && next.y == vertex.y) {
+		return raycast_result::BOUNDARY;
+	}
+	if (prev.y == vertex.y && next.y == vertex.y) {
+		const auto [min_x, max_x] = std::minmax(prev.x, next.x);
+		return min_x <= vertex.x && vertex.x <= max_x ? raycast_result::BOUNDARY : raycast_result::NONE;
+	}
+	const auto is_up = prev.y <= vertex.y && next.y > vertex.y;
+	const auto is_down = prev.y > vertex.y && next.y <= vertex.y;
+	if (!is_up && !is_down) {
+		return raycast_result::NONE;
+	}
+	const auto to_prev = prev - vertex;
+	const auto to_next = next - vertex;
+	const auto side_l = to_prev.x * to_next.y;
+	const auto side_r = to_prev.y * to_next.x;
+	if (side_l == side_r) {
+		return raycast_result::BOUNDARY;
+	}
+	if ((side_l > side_r) != is_up) {
+		return raycast_result::NONE;
+	}
+	return is_up ? raycast_result::UP : raycast_result::DOWN;
+}
+
+template <typename VERTICES>
+point_in_polygon_result locate_in_ring(const vertex_xy &vertex, const VERTICES &ring) {
+	if (ring.size() == 0) {
+		return point_in_polygon_result::EXTERIOR;
+	}
+	int64_t winding = 0;
+	auto prev = ring[0];
+	for (size_t i = 1; i < ring.size(); i++) {
+		const auto next = ring[i];
+		switch (raycast(prev, next, vertex)) {
+		case raycast_result::NONE:
+			break;
+		case raycast_result::UP:
+			winding++;
+			break;
+		case raycast_result::DOWN:
+			winding--;
+			break;
+		case raycast_result::BOUNDARY:
+			return point_in_polygon_result::BOUNDARY;
+		}
+		prev = next;
+	}
+	return winding == 0 ? point_in_polygon_result::EXTERIOR : point_in_polygon_result::INTERIOR;
+}
+
 template <typename VERTICES>
 double get_line_length(const VERTICES &line) {
 	double length = 0;

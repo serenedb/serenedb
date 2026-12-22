@@ -28,7 +28,8 @@
 #if defined(__x86_64__)
 #include <cpuid.h>
 #elif defined(__linux__) && defined(__aarch64__)
-#include <elf.h>
+#include <sys/auxv.h>
+#include <sys/prctl.h>
 #endif
 
 #if defined(__GLIBC__) && SDB_STATIC
@@ -76,6 +77,18 @@ void Append(Message& message, const char* part) {
   __builtin_unreachable();
 }
 
+const char* const* Environment(const long* stack) {
+  return reinterpret_cast<const char* const*>(stack + 1 + stack[0] + 1);
+}
+
+bool Equal(const char* lhs, const char* rhs) {
+  while (*lhs != '\0' && *lhs == *rhs) {
+    ++lhs;
+    ++rhs;
+  }
+  return *lhs == *rhs;
+}
+
 #if defined(__x86_64__)
 bool Supported(const RequiredCpuFeature& feature, const long*) {
   uint32_t registers[4] = {};
@@ -103,21 +116,69 @@ bool Supported(const RequiredCpuFeature& feature, const long*) {
   return (enabled & needed) == needed;
 }
 #else
-bool Supported(const RequiredCpuFeature& feature, const long* stack) {
-  const long* entry = stack + 1 + stack[0] + 1;
-  while (*entry != 0) {
-    ++entry;
+uint64_t Auxiliary(const long* stack, long type) {
+  auto variable = Environment(stack);
+  while (*variable) {
+    ++variable;
   }
-  for (++entry; entry[0] != AT_NULL; entry += 2) {
-    if (entry[0] == AT_HWCAP) {
-      return (static_cast<uint64_t>(entry[1]) & feature.mask) == feature.mask;
+  for (const auto* entry = reinterpret_cast<const long*>(variable + 1);
+       entry[0] != AT_NULL; entry += 2) {
+    if (entry[0] == type) {
+      return static_cast<uint64_t>(entry[1]);
     }
   }
-  return false;
+  return 0;
+}
+
+bool Supported(const RequiredCpuFeature& feature, const long* stack) {
+  return (Auxiliary(stack, AT_HWCAP) & feature.mask) == feature.mask;
 }
 #endif
 
 }  // namespace
+
+CpuFeatures DetectCpuFeatures(const long* startup_stack) noexcept {
+  CpuFeatures features;
+  for (auto variable = Environment(startup_stack); *variable; ++variable) {
+    if (Equal(*variable, "IRS_SIMD_LEVEL=baseline")) {
+      return features;
+    }
+  }
+#if defined(__x86_64__)
+  const auto has = [&](uint32_t leaf, CpuidRegister reg, uint32_t mask,
+                       CpuState state = CpuState::kNone) {
+    return Supported({.leaf = leaf, .reg = reg, .mask = mask, .state = state},
+                     startup_stack);
+  };
+  features.avx512 = has(7, CpuidRegister::kEbx,
+                        bit_BMI | bit_BMI2 | bit_AVX512F | bit_AVX512CD |
+                          bit_AVX512VL | bit_AVX512BW | bit_AVX512DQ,
+                        CpuState::kAvx512) &&
+                    has(1, CpuidRegister::kEcx, bit_POPCNT) &&
+                    has(0x80000001, CpuidRegister::kEcx, bit_LZCNT);
+  const auto extends = [&](uint32_t mask) {
+    return features.avx512 && has(7, CpuidRegister::kEcx, mask);
+  };
+  features.avx512_vbmi2 = extends(bit_AVX512VBMI | bit_AVX512VBMI2);
+  features.avx512_vpopcntdq = extends(bit_AVX512VPOPCNTDQ);
+  features.avx512_bitalg = extends(bit_AVX512BITALG);
+  features.avx512_vnni = extends(bit_AVX512VNNI);
+#else
+  const auto hwcap = Auxiliary(startup_stack, AT_HWCAP);
+  const auto hwcap2 = Auxiliary(startup_stack, AT_HWCAP2);
+  features.dotprod = (hwcap & HWCAP_ASIMDDP) != 0;
+  features.i8mm = (hwcap2 & HWCAP2_I8MM) != 0;
+  features.sve = (hwcap & HWCAP_SVE) != 0;
+  features.sve2 = features.sve && (hwcap2 & HWCAP2_SVE2) != 0;
+  if (features.sve) {
+    const long length = Syscall(SYS_prctl, PR_SVE_GET_VL, 0, 0);
+    features.sve_bytes =
+      length > 0 ? static_cast<uint32_t>(length & PR_SVE_VL_LEN_MASK) : 0;
+  }
+#endif
+  return features;
+}
+
 }  // namespace irs
 
 extern "C" {
@@ -131,6 +192,7 @@ void SdbCheckCpu(const long* stack) {
     supported = supported && irs::Supported(*feature, stack);
   }
   if (supported) {
+    irs::gCpuFeatures = irs::DetectCpuFeatures(stack);
     return;
   }
   const char* program =

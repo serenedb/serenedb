@@ -19,21 +19,29 @@ idx_t DecodeCodepoint(const char *input, idx_t size, int32_t &codepoint) {
 
 namespace {
 
+IRS_NO_INLINE string_t StripAccents(const string_t &input, StringHeap &heap) {
+	const auto view = input.AsView();
+	if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
+		return input;
+	}
+	bool unchanged = false;
+	auto stripped =
+	    WriteBoundedString(heap, view.size(), text::Normalizer::StripMarksBound(view.size()), [&](char *output) {
+		    const auto length = text::Normalizer::StripMarks(view, output);
+		    unchanged = std::string_view {output, length} == view;
+		    return unchanged ? 0 : length;
+	    });
+	return unchanged ? input : stripped;
+}
+
 struct StripAccentsOperator {
 	template <typename INPUT_TYPE, typename RESULT_TYPE>
-	static RESULT_TYPE Operation(INPUT_TYPE input, StringHeap &heap) {
-		const auto view = input.AsView();
-		if (irs::utf8_utils::IsAscii(view.data(), view.size())) {
+	static RESULT_TYPE Operation(const INPUT_TYPE &input, StringHeap &heap) {
+		const auto &leads = text::UNSAFE_LEAD_CLASSES[text::STRIP_MODE];
+		if (input.IsInlined() && !irs::analysis::classify::HasLead(input, leads)) {
 			return input;
 		}
-		bool unchanged = false;
-		auto stripped =
-		    WriteBoundedString(heap, view.size(), text::Normalizer::StripMarksBound(view.size()), [&](char *output) {
-			    const auto length = text::Normalizer::StripMarks(view, output);
-			    unchanged = std::string_view {output, length} == view;
-			    return unchanged ? 0 : length;
-		    });
-		return unchanged ? input : stripped;
+		return StripAccents(input, heap);
 	}
 };
 

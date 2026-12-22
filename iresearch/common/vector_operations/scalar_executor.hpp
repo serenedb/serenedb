@@ -561,7 +561,7 @@ private:
 	};
 
 	template <bool NO_NULL, class ADAPTER, class... ARGS>
-	static inline bool SelectOperation(ADAPTER &adapter, ARGS... args) {
+	static inline bool SelectOperation(ADAPTER &adapter, const ARGS &...args) {
 		if constexpr (NO_NULL) {
 			return adapter.OperationNoNull(args...);
 		}

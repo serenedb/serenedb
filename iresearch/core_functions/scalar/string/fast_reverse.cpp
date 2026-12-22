@@ -22,31 +22,41 @@
 
 #include "iresearch/common/helper.hpp"
 #include "iresearch/function/scalar/string_common.hpp"
+#include "iresearch/utils/simd.hpp"
 #include "iresearch/utils/utf8_grapheme.hpp"
 
 #include <cstring>
+#include <utility>
 
 namespace duckdb {
 namespace {
 
-void ReverseBytes(const char *input, idx_t size, char *output) {
-	idx_t i = 0;
-	for (; i + 8 <= size; i += 8) {
-		uint64_t word;
-		memcpy(&word, input + i, 8);
-		word = __builtin_bswap64(word);
-		memcpy(output + size - i - 8, &word, 8);
+template <typename Lane>
+void ReverseLanes(const char *input, idx_t size, char *output) {
+	D_ASSERT(size >= sizeof(Lane));
+	const auto reverse = [&](idx_t at) {
+		const auto lane = irs::simd::Load<Lane>(input + at);
+		irs::simd::Store(output + size - at - sizeof(Lane), [&]<size_t... I>(std::index_sequence<I...>) {
+			return __builtin_shufflevector(lane, lane, (sizeof(Lane) - 1 - I)...);
+		}(std::make_index_sequence<sizeof(Lane)> {}));
+	};
+	for (idx_t at = 0; at + sizeof(Lane) < size; at += sizeof(Lane)) {
+		reverse(at);
 	}
-	for (; i < size; i++) {
-		output[size - i - 1] = input[i];
-	}
+	reverse(size - sizeof(Lane));
 }
 
 } // namespace
 
 void FastReverse::Reverse(const char *input, idx_t size, char *output) {
 	if (irs::utf8_utils::IsAscii(input, size)) {
-		ReverseBytes(input, size, output);
+		if (size >= sizeof(irs::simd::U8x32)) {
+			ReverseLanes<irs::simd::U8x32>(input, size, output);
+		} else if (size >= sizeof(irs::simd::U8x16)) {
+			ReverseLanes<irs::simd::U8x16>(input, size, output);
+		} else {
+			ReverseLanes<irs::simd::U8x8>(input, size, output);
+		}
 		return;
 	}
 	irs::utf8_utils::ForEachGrapheme(input, size, [&](size_t begin, size_t end) {

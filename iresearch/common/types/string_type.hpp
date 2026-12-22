@@ -21,10 +21,9 @@
 #include <absl/base/internal/endian.h>
 
 #include <array>
+#include <bit>
 #include <cstring>
 #include <algorithm>
-#include <array>
-#include <bit>
 #include <string_view>
 #include <utility>
 

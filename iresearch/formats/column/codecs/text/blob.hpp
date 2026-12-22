@@ -233,8 +233,8 @@ class CompressionState {
     });
   }
 
-  IRS_FORCE_INLINE void Compress(
-    uint32_t code, std::span<const duckdb::string_t* const> values) {
+  IRS_FORCE_INLINE void Compress(uint32_t code,
+                                 std::span<const duckdb::string_t> values) {
     if constexpr (kShape == Shape::Dictionary) {
       _rows.AddCode(code, values, [](const duckdb::string_t&, uint32_t) {});
     } else {
@@ -685,7 +685,7 @@ class TrialSizes final : public State {
     const auto& distinct = _values.distinct;
     p.values = distinct;
     const auto add = [&](uint32_t code) {
-      const auto size = static_cast<uint32_t>(distinct[code - 1]->GetSize());
+      const auto size = static_cast<uint32_t>(distinct[code - 1].GetSize());
       p.raw += size;
       p.max_len = std::max(p.max_len, size);
     };
@@ -728,7 +728,7 @@ class TrialSizes final : public State {
     std::vector<duckdb::string_t> entries;
     entries.reserve(arrival.codes.size());
     for (const auto code : arrival.codes) {
-      entries.emplace_back(*_values.distinct[code - 1]);
+      entries.emplace_back(_values.distinct[code - 1]);
     }
     SortScratch scratch;
     SortEntries(entries, scratch);

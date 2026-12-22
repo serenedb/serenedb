@@ -101,13 +101,13 @@ struct Profile {
   uint64_t rows = 0;
   uint64_t raw = 0;
   uint32_t max_len = 0;
-  std::span<const duckdb::string_t* const> values;
+  std::span<const duckdb::string_t> values;
   std::span<const uint32_t> codes;
 };
 
 inline duckdb::string_t EntryOf(const Profile& p, size_t i) noexcept {
   const auto code = p.codes[i];
-  return code == 0 ? duckdb::string_t{} : *p.values[code - 1];
+  return code == 0 ? duckdb::string_t{} : p.values[code - 1];
 }
 
 void CompressCodes(
@@ -230,9 +230,9 @@ class PlainRows final : public SegmentRows {
 
   template<typename Append>
   IRS_FORCE_INLINE void AddCode(uint32_t code,
-                                std::span<const duckdb::string_t* const> values,
+                                std::span<const duckdb::string_t> values,
                                 Append&& append) {
-    AddValue(code == 0 ? nullptr : values[code - 1], append);
+    AddValue(code == 0 ? nullptr : &values[code - 1], append);
   }
 
   uint64_t Estimate() const noexcept;
@@ -255,7 +255,7 @@ class DictionaryRows final : public SegmentRows {
 
   template<typename Append>
   IRS_FORCE_INLINE void AddCode(uint32_t code,
-                                std::span<const duckdb::string_t* const> values,
+                                std::span<const duckdb::string_t> values,
                                 Append&& append) {
     ++_next;
     if (code == 0) {
@@ -265,7 +265,7 @@ class DictionaryRows final : public SegmentRows {
       ++_rows;
       return;
     }
-    const auto& value = *values[code - 1];
+    const auto& value = values[code - 1];
     _input += value.GetSize();
     const auto [local, fresh] =
       _dedup.Local(code, static_cast<uint32_t>(_entries.size()) + 1);
@@ -325,8 +325,8 @@ class SortedCompressionState {
     _rows.AddValue(value, [](const duckdb::string_t&, uint32_t) {});
   }
 
-  IRS_FORCE_INLINE void Compress(
-    uint32_t code, std::span<const duckdb::string_t* const> values) {
+  IRS_FORCE_INLINE void Compress(uint32_t code,
+                                 std::span<const duckdb::string_t> values) {
     _rows.AddCode(code, values, [](const duckdb::string_t&, uint32_t) {});
   }
 

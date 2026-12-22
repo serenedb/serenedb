@@ -54,29 +54,36 @@ void Values::Add(const duckdb::Vector& input) {
   const auto base = codes.size();
   codes.resize(base + input.size());
   auto* out = codes.data() + base;
+  const auto* last = _last;
+  auto last_code = _last_code;
+  uint64_t nulls = 0;
   uint64_t bytes = 0;
   for (const auto entry : input.Values<string_t>()) {
     auto& code = out[entry.GetIndex()];
     if (!entry.IsValid()) {
       code = 0;
-      ++null_count;
+      ++nulls;
       continue;
     }
     const auto& value = entry.GetValueUnsafe();
     bytes += value.GetSize();
-    if (_last && value == *_last) {
-      code = _last_code;
+    if (last && value == *last) {
+      code = last_code;
       continue;
     }
-    code = *_codes.lazy_emplace(value, [&](const auto& construct) noexcept {
-      construct(static_cast<uint32_t>(distinct.size() + 1));
-    });
-    if (code > distinct.size()) {
-      distinct.push_back(&value);
+    last = &value;
+    last_code =
+      *_codes.lazy_emplace(value, [&](const auto& construct) noexcept {
+        construct(static_cast<uint32_t>(distinct.size() + 1));
+      });
+    if (last_code > distinct.size()) {
+      distinct.push_back(value);
     }
-    _last = &value;
-    _last_code = code;
+    code = last_code;
   }
+  _last = last;
+  _last_code = last_code;
+  null_count += nulls;
   raw += bytes;
 }
 

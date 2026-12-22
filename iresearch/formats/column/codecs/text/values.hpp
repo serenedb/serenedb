@@ -69,13 +69,13 @@ class Values final : public State {
 
   uint64_t null_count = 0;
   uint64_t raw = 0;
-  std::vector<const duckdb::string_t*> distinct;
+  std::vector<duckdb::string_t> distinct;
   ScratchVector<uint32_t> codes;
 
  private:
   static constexpr uint64_t kMinRepeat = 2;
 
-  using Distinct = std::vector<const duckdb::string_t*>;
+  using Distinct = std::vector<duckdb::string_t>;
 
   void Add(const duckdb::Vector& input);
 
@@ -87,7 +87,7 @@ class Values final : public State {
     }
 
     size_t operator()(uint32_t code) const noexcept {
-      return (*this)(*(*distinct)[code - 1]);
+      return (*this)((*distinct)[code - 1]);
     }
 
     const Distinct* distinct;
@@ -100,7 +100,7 @@ class Values final : public State {
 
     bool operator()(uint32_t code,
                     const duckdb::string_t& value) const noexcept {
-      return *(*distinct)[code - 1] == value;
+      return (*distinct)[code - 1] == value;
     }
 
     const Distinct* distinct;

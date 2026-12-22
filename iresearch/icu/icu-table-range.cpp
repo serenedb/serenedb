@@ -189,7 +189,7 @@ struct ICUTableRange {
 			return 0;
 		}
 		auto fraction = (static_cast<double>(state.current.load(std::memory_order_relaxed)) - start) / range;
-		return 100.0 * MaxValue<double>(MinValue<double>(fraction, 1.0), 0.0);
+		return 100.0 * std::max<double>(0.0, std::min<double>(1.0, fraction));
 	}
 
 	static std::unique_ptr<NodeStatistics> Cardinality(ClientContext &context, const FunctionData *bind_data_p) {

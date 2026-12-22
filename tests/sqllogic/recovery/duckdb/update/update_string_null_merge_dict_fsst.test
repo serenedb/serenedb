@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
 # description: Merging a string update over a NULL base row read from DICT_FSST storage
@@ -44,6 +41,7 @@ COMMIT
 query
 select s from t where rowid < 3 order by rowid
 ----
+s
 merge_value
 seedseedseed
 NULL
@@ -51,4 +49,5 @@ NULL
 query
 select count(*), count(s) from t
 ----
+count	count
 5000	4999

@@ -309,7 +309,7 @@ bool Matcher::CanFollowWord(MatchState &state) const {
 	    after_word_set.HasLiteral(tokens.LiteralInfoAt(next, *first_set_table).LiteralId())) {
 		return true;
 	}
-	state.context.max_token_index = MaxValue(state.context.max_token_index, next);
+	state.context.max_token_index = std::max(state.context.max_token_index, next);
 	return false;
 }
 

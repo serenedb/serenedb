@@ -1,5 +1,3 @@
-show-column-names false
-
 # description: Test correct behavior of parallel limit in the presence of transaction-local data
 
 skipif postgres
@@ -21,9 +19,26 @@ BEGIN TRANSACTION
 statement ok
 INSERT INTO integers SELECT * FROM range(5000000, 10000000) tbl(i);
 
+query
+SELECT count(*) FILTER (WHERE i < 5000000) AS count, count(*) FILTER (WHERE i >= 5000000) AS count FROM integers
+----
+count	count
+5000000	5000000
+
+query rowsort
+SELECT * FROM integers WHERE i>9999995 OR i=334 LIMIT 5
+----
+i
+334
+9999996
+9999997
+9999998
+9999999
+
 query rowsort
 SELECT * FROM integers LIMIT 5
 ----
+i
 0
 1
 2
@@ -33,6 +48,7 @@ SELECT * FROM integers LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>5978321 OR i=334 LIMIT 5
 ----
+i
 334
 5978322
 5978323
@@ -42,6 +58,7 @@ SELECT * FROM integers WHERE i>5978321 OR i=334 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>5978321 LIMIT 5
 ----
+i
 5978322
 5978323
 5978324
@@ -51,6 +68,7 @@ SELECT * FROM integers WHERE i>5978321 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i>8978321 LIMIT 5
 ----
+i
 8978322
 8978323
 8978324
@@ -61,6 +79,7 @@ SELECT * FROM integers WHERE i>8978321 LIMIT 5
 query rowsort
 SELECT * FROM integers WHERE i IN (SELECT * FROM other_table)
 ----
+i
 1779793
 337
 8779793
@@ -69,6 +88,7 @@ SELECT * FROM integers WHERE i IN (SELECT * FROM other_table)
 query rowsort
 (SELECT * FROM integers WHERE i>1978321 LIMIT 5) UNION ALL (SELECT * FROM integers WHERE i>8978321 LIMIT 5)
 ----
+i
 1978322
 1978323
 1978324
@@ -85,3 +105,9 @@ DROP TABLE integers
 
 statement ok
 ROLLBACK
+
+query
+SELECT count(*) FILTER (WHERE i < 5000000) AS count, count(*) FILTER (WHERE i >= 5000000) AS count FROM integers
+----
+count	count
+5000000	0

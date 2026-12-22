@@ -156,6 +156,8 @@ Runtime::Runtime(void (*configure)(duckdb::DBConfig&))
 Runtime::~Runtime() {
   RequestStop();
   _background.Drain();
+  _db->Stop();
+  _io.Stop();
   log::SetLogger(nullptr);
   gInstance = nullptr;
 }

@@ -1,6 +1,3 @@
-show-column-names false
-control comparemode duckdb
-
 # description: Test parallel buffered CTE scans with batch indexes
 
 skipif postgres
@@ -29,11 +26,11 @@ WITH t AS MATERIALIZED (
 )
 SELECT i FROM t;
 ----
+explain_key	explain_value
 analyzed_plan	<REGEX>:.*Fanout Mode: BUFFERED.*Scan Mode: BATCH.*
 
 loop run 0 5
 
-# serened gives the row count of CREATE TABLE AS in the command tag, as PostgreSQL does
 statement count 1200000
 CREATE OR REPLACE TABLE cte_parallel_copy AS
 WITH t AS MATERIALIZED (
@@ -46,6 +43,7 @@ SELECT i, i % 97 AS bucket FROM t;
 query
 SELECT count(*), min(i), max(i) FROM cte_parallel_copy;
 ----
+count	min	max
 1200000	0	1199999
 
 query
@@ -53,6 +51,7 @@ SELECT count(*)
 FROM cte_parallel_copy
 WHERE i != rowid;
 ----
+count
 0
 
 endloop

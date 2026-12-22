@@ -33,7 +33,7 @@ void StructPackFunction(DataChunk &args, ExpressionState &state, Vector &result)
 		}
 		// same holds for this
 		child_entries[i].Reference(args.data[i]);
-		children_size = MaxValue<idx_t>(children_size, child_entries[i].size());
+		children_size = std::max<idx_t>(children_size, child_entries[i].size());
 	}
 	// set only the struct buffer's type/size - do not propagate to children
 	// since children reference external vectors (args) that may have incompatible buffer types.

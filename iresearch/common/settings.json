@@ -275,7 +275,10 @@
         "description": "Forces the VARIANT shredding that happens during checkpointing to use the provided schema for the shredding.",
         "type": "VARCHAR",
         "scope": "global",
-        "custom_implementation": true,
+        "default_value": "",
+        "on_callbacks": [
+            "set"
+        ],
         "is_debug": true,
         "struct": "ForceVariantShredding"
     },

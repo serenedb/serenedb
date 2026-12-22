@@ -322,12 +322,12 @@ SinkFinalizeType Sort::Finalize(ClientContext &context, OperatorSinkFinalizeInpu
 	idx_t maximum_run_count = 0;
 	for (const auto &sorted_run : gstate.sorted_runs) {
 		gstate.total_count += sorted_run->Count();
-		maximum_run_count = MaxValue(maximum_run_count, sorted_run->Count());
+		maximum_run_count = std::max(maximum_run_count, sorted_run->Count());
 	}
 	if (context.config.verify_parallelism) {
 		gstate.partition_size = STANDARD_VECTOR_SIZE;
 	} else {
-		gstate.partition_size = MinValue<idx_t>(gstate.total_count, DEFAULT_ROW_GROUP_SIZE);
+		gstate.partition_size = std::min<idx_t>(gstate.total_count, DEFAULT_ROW_GROUP_SIZE);
 	}
 
 	return SinkFinalizeType::READY;
@@ -351,14 +351,14 @@ ProgressData Sort::GetSinkProgress(const ProgressData &source_progress, idx_t so
 	if (source_progress.total <= 0) {
 		return res;
 	}
-	const auto source_fraction = MinValue<double>(source_progress.done / source_progress.total, 1.0);
+	const auto source_fraction = std::min<double>(1.0, source_progress.done / source_progress.total);
 	// the total number of tuples is unknown - relate the sorted tuples to the tuples sunk so far
 	double sorted_fraction;
 	if (sunk_count == 0) {
 		// there is nothing to sort if the source finished without producing any tuples
 		sorted_fraction = source_fraction >= 1.0 ? 1.0 : 0.0;
 	} else {
-		sorted_fraction = MinValue<double>(static_cast<double>(sorted_count) / static_cast<double>(sunk_count), 1.0);
+		sorted_fraction = std::min<double>(1.0, static_cast<double>(sorted_count) / static_cast<double>(sunk_count));
 	}
 	res.done = source_progress.total * source_fraction * (1.0 + sorted_fraction) / 2;
 	// the sorted fraction drops when tuples are sunk faster than they are sorted

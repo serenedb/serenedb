@@ -73,7 +73,7 @@ void QueryGraphManager::BuildPredicateModel() {
 		auto left_root = find_root(get_component(predicate.GetEqualityBinding(true)));
 		auto right_root = find_root(get_component(predicate.GetEqualityBinding(false)));
 		if (left_root != right_root) {
-			parents[MaxValue(left_root, right_root)] = MinValue(left_root, right_root);
+			parents[std::max(left_root, right_root)] = std::min(left_root, right_root);
 		}
 	}
 
@@ -151,8 +151,8 @@ void QueryGraphManager::BuildInnerCompanionSets() {
 		for (idx_t set_idx = 1; set_idx < set.count; set_idx++) {
 			auto next_root = find_root(set.relations[set_idx].index);
 			if (first_root != next_root) {
-				inner_companion_roots[MaxValue(first_root, next_root)] = MinValue(first_root, next_root);
-				first_root = MinValue(first_root, next_root);
+				inner_companion_roots[std::max(first_root, next_root)] = std::min(first_root, next_root);
+				first_root = std::min(first_root, next_root);
 			}
 		}
 	};
@@ -878,8 +878,8 @@ void QueryGraphManager::ConnectGraphComponents(const JoinRelationSet &left, cons
 			if (root == next_root) {
 				continue;
 			}
-			graph_component_roots[MaxValue(root, next_root)] = MinValue(root, next_root);
-			root = MinValue(root, next_root);
+			graph_component_roots[std::max(root, next_root)] = std::min(root, next_root);
+			root = std::min(root, next_root);
 		}
 	};
 	connect(left);

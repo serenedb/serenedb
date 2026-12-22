@@ -305,7 +305,7 @@ static void WriteDataToVarcharSegment(const ListSegmentFunctions &functions, Are
 			auto child_segment = GetSegment(functions.child_functions.back(), allocator, child_segments);
 			auto data = GetStringData(child_segment);
 			idx_t copy_count =
-			    MinValue<idx_t>(str_size - current_offset, child_segment->capacity - child_segment->count);
+			    std::min<idx_t>(str_size - current_offset, child_segment->capacity - child_segment->count);
 			memcpy(data + child_segment->count, str_data + current_offset, copy_count);
 			current_offset += copy_count;
 			child_segment->count += copy_count;
@@ -407,7 +407,7 @@ void ListSegmentFunctions::AppendRows(ArenaAllocator &allocator, LinkedList &lin
 	while (appended < count) {
 		// write into the last segment, filling it up to its capacity before moving to a new one
 		auto segment = GetSegment(write_data_to_segment, allocator, linked_list);
-		auto append_count = MinValue<idx_t>(count - appended, segment->capacity - segment->count);
+		auto append_count = std::min<idx_t>(count - appended, segment->capacity - segment->count);
 		write_data_to_segment.write_data(write_data_to_segment, allocator, segment, input_data, offset + appended,
 		                                 append_count);
 
@@ -443,7 +443,7 @@ static idx_t ScanPrimitiveData(const ListSegmentFunctions &, ListSegmentScanStat
 	idx_t total_read = 0;
 	while (total_read < count && state.segment) {
 		auto segment = state.segment;
-		auto read_count = MinValue<idx_t>(count - total_read, segment->count - state.offset);
+		auto read_count = std::min<idx_t>(count - total_read, segment->count - state.offset);
 		auto null_mask = GetNullMask(segment);
 		auto data = GetPrimitiveData<T>(segment);
 		for (idx_t i = 0; i < read_count; i++) {
@@ -479,7 +479,7 @@ static idx_t ScanVarcharData(const ListSegmentFunctions &, ListSegmentScanState 
 			state.children.back().segment = linked_child_list.first_segment;
 		}
 		auto &child_state = state.children.back();
-		auto read_count = MinValue<idx_t>(count - total_read, segment->count - state.offset);
+		auto read_count = std::min<idx_t>(count - total_read, segment->count - state.offset);
 		auto null_mask = GetNullMask(segment);
 		auto str_length_data = GetListLengthData(segment);
 		for (idx_t i = 0; i < read_count; i++) {
@@ -514,7 +514,7 @@ static idx_t ScanVarcharData(const ListSegmentFunctions &, ListSegmentScanState 
 				}
 				auto child_data = GetStringData(child_state.segment);
 				idx_t max_copy =
-				    MinValue<idx_t>(str_length - current_offset, child_state.segment->capacity - child_state.offset);
+				    std::min<idx_t>(str_length - current_offset, child_state.segment->capacity - child_state.offset);
 				memcpy(result_data + current_offset, child_data + child_state.offset, max_copy);
 				current_offset += max_copy;
 				child_state.offset += max_copy;
@@ -555,7 +555,7 @@ static idx_t ScanListData(const ListSegmentFunctions &functions, ListSegmentScan
 			state.children.back().segment = linked_child_list.first_segment;
 		}
 		auto &child_state = state.children.back();
-		auto read_count = MinValue<idx_t>(count - total_read, segment->count - state.offset);
+		auto read_count = std::min<idx_t>(count - total_read, segment->count - state.offset);
 		auto null_mask = GetNullMask(segment);
 		auto list_length_data = GetListLengthData(segment);
 
@@ -619,7 +619,7 @@ static idx_t ScanStructData(const ListSegmentFunctions &functions, ListSegmentSc
 				    Load<ListSegment *>(const_data_ptr_cast(struct_children + child_idx));
 			}
 		}
-		auto read_count = MinValue<idx_t>(count - total_read, segment->count - state.offset);
+		auto read_count = std::min<idx_t>(count - total_read, segment->count - state.offset);
 		auto null_mask = GetNullMask(segment);
 		for (idx_t i = 0; i < read_count; i++) {
 			if (null_mask[state.offset + i]) {
@@ -663,7 +663,7 @@ static idx_t ScanArrayData(const ListSegmentFunctions &functions, ListSegmentSca
 			state.children.back().segment = linked_child_list.first_segment;
 		}
 		auto &child_state = state.children.back();
-		auto read_count = MinValue<idx_t>(count - total_read, segment->count - state.offset);
+		auto read_count = std::min<idx_t>(count - total_read, segment->count - state.offset);
 		auto null_mask = GetNullMask(segment);
 		for (idx_t i = 0; i < read_count; i++) {
 			if (null_mask[state.offset + i]) {

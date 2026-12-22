@@ -92,6 +92,26 @@ FROM (VALUES (TIME '01:02:03.004005', TIME '03:04:05.006007')) times(s, e);
 ----
 7322002002	7322002	7322	122	2	7322002002	7322002	7322	122	2
 
+onlyif duckdb
+statement error
+SELECT date_sub('isoyear', TIME '10:00:00', TIME '11:00:00');
+----
+Not implemented Error: "time" units "year" not recognized
+
+
+skipif duckdb
+statement error
+SELECT date_sub('isoyear', TIME '10:00:00', TIME '11:00:00');
+----
+db error: ERROR: "time" units "isoyear" not recognized
+
+
+statement error
+SELECT date_diff('isoyear', TIME '10:00:00', TIME '11:00:00');
+----
+<REGEX>:.*"time" units "isoyear" not recognized.*
+
+
 # Ragged months, reverse order, and infinite inputs
 query
 SELECT

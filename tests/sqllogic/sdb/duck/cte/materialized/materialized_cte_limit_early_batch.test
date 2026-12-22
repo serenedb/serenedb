@@ -1,5 +1,6 @@
 # description: A buffered LIMIT consumer keeps its earliest batch when another of its threads fills the limit first
 
+skipif postgres
 statement ok
 SET SESSION preserve_insertion_order = true;
 

@@ -306,8 +306,14 @@ AREAS = [
     ("index/art/scan/test_art_null_bytes.test", "sdb", "serened reads a BLOB literal as PostgreSQL reads a bytea"),
     ("index/*", "pg duck", "our inverted index in place of DuckDB's ART"),
     ("keywords/keywords_in_expressions.test", "sdb", "serened matches a quoted type name exactly, as PostgreSQL does"),
+    ("parallelism/interquery/concurrent_writes_during_constraint_index_creation.test_slow", "sdb",
+     "its index is serened's inverted index, and DuckDB 2.0.1 fails its second half now and then"),
+    ("parallelism/interquery/scan_default_system_tables.test_slow", "sdb",
+     "parallel scans of serened's system views"),
     ("parallelism/interquery/*", "pg duck", "concurrent transactions on our tables"),
+    ("geometry/st_affine.test", "sdb", "serened's ST_Affine keeps M and moves Z, as PostGIS's does"),
     ("explain/*", "sdb", "query plans are serened's own"),
+    ("filter/test_zonemap.test_slow", "sdb", "its plans show serened's scan filters"),
     ("pragma/profiling/*", "sdb", "profiler output is serened's own"),
     ("detailed_profiler/*", "sdb", "profiler output is serened's own"),
     ("profiling/*", "sdb", "profiler output is serened's own"),
@@ -441,6 +447,7 @@ AREAS = [
      "serened's secure views hide the statistics of the rows they filter, as DuckDB's own test expects"),
     ("optimizer/test_rowid_pruning.test", "sdb",
      "serened's `rowid` numbers the rows of each storage segment, so the file merges each table into one segment first"),
+    ("optimizer/pushdown/parquet_or_pushdown.test", "sdb", "its plans show serened's scan filters"),
     ("optimizer/*", "duck", "DuckDB's optimizer: its results, plans are serened's own"),
     ("copy/csv/comment_quoting.test", "sdb",
      "serened's COPY TO writes the CSV of PostgreSQL, which has no comment character to quote"),
@@ -883,7 +890,7 @@ KEEP_SETTINGS_AREAS = ("settings/*", "pragma/*")
 TEST_CONFIGS = re.compile(
     r"^\s*(?:PRAGMA|SET|RESET)\s+(?:GLOBAL\s+|SESSION\s+)?(external_threads|verify_parallelism|verify_external|verify_serializer|verify_fetch_row|enable_verification|"
     r"disable_verification|disable_verify_external|disable_verify_serializer|disable_verify_parallelism|"
-    r"debug_verify_statement|debug_verify_serializer|debug_force_external|debug_force_fetch_row|"
+    r"debug_verify_statement|debug_verify_serializer|debug_force_fetch_row|"
     r"debug_force_no_cross_product|debug_verification_mode|debug_checkpoint_abort|debug_checkpoint_sleep_ms|"
     r"debug_skip_checkpoint_on_commit|force_compression|force_bitpacking_mode|disable_checkpoint_on_shutdown|"
     r"enable_checkpoint_on_shutdown|wal_autocheckpoint|checkpoint_threshold|storage_compatibility_version|"
@@ -894,6 +901,7 @@ SERENED_DUCKDB = ROOT / "iresearch"
 DUCKDB_CORE = None
 CORE_DATA = ROOT / "tests" / "resources" / "duckdb"
 SETTING = re.compile(r"^\s*(?:SET|RESET|PRAGMA)\s+(?:(GLOBAL|SESSION|LOCAL)\s+)?\"?(\w+)", re.I)
+SESSION_STATE = re.compile(r"^\s*(SET|RESET)\s+(?:(?:GLOBAL|SESSION)\s+)?(VARIABLE\s+)?\"?(\w+)", re.I)
 EXTENSION_STATEMENT = re.compile(r"^\s*(?:EXPLAIN\s*(?:\([^)]*\))?\s*(?:ANALY[SZ]E\s+)?)?"
                                  r"(LOAD|INSTALL|FORCE\s+INSTALL|UPDATE\s+EXTENSIONS)\b", re.I)
 EXTENSION_SETTINGS = frozenset((
@@ -1018,6 +1026,8 @@ S3_SETTINGS = (("s3_endpoint", "'${MINIO_HOST}:${MINIO_PORT}'"), ("s3_use_ssl", 
 FOREIGN_ATTACH = re.compile(r"^\s*ATTACH\b[^;]*\bTYPE\s+'?(?!DUCKDB\b)\w+", re.I | re.S)
 CREATE_SECRET = re.compile(r"^\s*CREATE\s+(?:OR\s+REPLACE\s+)?(?:(?:PERSISTENT|TEMPORARY)\s+)?SECRET\b", re.I)
 LOGGING_CONTROL = re.compile(r"\b(?:enable_logging|disable_logging|truncate_\w+_logs)\s*\(", re.I)
+ENABLE_LOGGING = re.compile(r"\benable_logging\s*\(([^()]*)\)", re.I)
+LOG_READS = re.compile(r"\bduckdb_(?:logs|logs_parsed|log_contexts)\b", re.I)
 CATALOG_LISTING = re.compile(r"\b(?:(?:duckdb|sdb)_(?:tables|columns|views|indexes|constraints|schemas|databases|"
                              r"sequences|types|functions|dependencies|triggers|approx_database_count)\b|"
                              r"sql_auto_complete\s*\(|"
@@ -1401,6 +1411,12 @@ def name_arguments(sql):
     return "".join(pieces) + sql[pos:]
 
 
+def log_in_memory(m):
+    if re.search(r"\bstorage\w*\s*:?=", m.group(1), re.I):
+        return m.group(0)
+    return m.group(0)[:-1] + (", " if m.group(1).strip() else "") + "storage='memory')"
+
+
 @functools.cache
 def server_wide(duckdb):
     path = duckdb / "common" / "settings.json"
@@ -1528,6 +1544,7 @@ class Converter:
         self.out = Converted(rel=rel)
         self.out.area, self.out.rule, self.out.reason = area_rule(rel)
         self.keep_settings = any(fnmatch.fnmatch(rel, p) for p in KEEP_SETTINGS_AREAS)
+        self.reads_log = False
         self.env = {}
         self.loops = []
         self.data = {}
@@ -1659,6 +1676,7 @@ class Converter:
         statements = [r for r in records if r.kind in RUNNABLE]
         if statements and all(TEST_CONFIGS.match(r.sql) for r in statements):
             self.keep_settings = True
+        self.reads_log = any(LOG_READS.search(r.sql) for r in statements)
         stack = [[]]
         heads = []
         pending = []
@@ -1778,7 +1796,7 @@ class Converter:
         order = self.order_dependence()
         if order:
             self.change(*order)
-        if not first and not session and not order:
+        if not first and not session and not order and not self.restarted:
             return
 
         def statements(sqls, conn=None):
@@ -1789,9 +1807,9 @@ class Converter:
                                 conditions=["skipif postgres"], tags={"setup", "inserted"}))
             return outs
 
-        records, seen = self.out.records, set()
+        records, seen, state, depth = self.out.records, set(), {}, 0
         outs = statements(first + session)
-        if records:
+        if outs and records:
             own = records[0].comments
             cut = max((i + 1 for i, c in enumerate(own) if c == ""), default=0)
             while cut < len(own) and own[cut].startswith("# description:"):
@@ -1802,8 +1820,24 @@ class Converter:
                 seen.add(o.connection)
                 outs += statements(session, o.connection)
             outs.append(o)
-            if (session or order) and "restart" in o.tags and o.header.startswith("statement ok retry"):
-                outs += statements(session)
+            depth += ("loop" in o.tags) - ("endloop" in o.tags)
+            state = {k: v for k, v in state.items() if v[1] <= depth}
+            m = SESSION_STATE.match(o.sql) if o.header == "statement ok" and not o.connection and not (
+                o.tags & {"restart", "duck-only"} or "onlyif duckdb" in o.conditions) else None
+            if m:
+                key = (bool(m.group(2)), m.group(3).lower())
+                state.pop(key, None)
+                if m.group(1).upper() == "SET":
+                    state[key] = (o, depth)
+            if "restart" in o.tags and o.header.startswith("statement ok retry"):
+                seen.clear()
+                state = {} if "reconnect" in o.tags else state
+                kept = [Out(kind="statement", header="statement ok", sql=s.sql, conditions=list(s.conditions),
+                            tags={"setup", "sdb-only"}) for s, _ in state.values()]
+                if kept:
+                    self.change(o.src, "the settings and variables the file set before the restart are set again: "
+                                       "DuckDB's runner keeps them across a restart")
+                outs += statements(session) + kept
         self.out.records = outs
 
     def order_dependence(self):
@@ -1989,7 +2023,7 @@ class Converter:
         second.comments = []
         return [first, second]
 
-    def restart_records(self, line):
+    def restart_records(self, line, *tags):
         self.restarted = True
         outs = [
             Out(kind="statement", header="statement ok", sql="SET sdb_faults = 'shutdown_on_packet';"),
@@ -1998,7 +2032,7 @@ class Converter:
                 sql="SELECT 1;"),
         ]
         for o in outs:
-            o.tags.add("restart")
+            o.tags |= {"restart", *tags}
             o.src = line
         return outs
 
@@ -2118,6 +2152,11 @@ class Converter:
         if text != default:
             self.change(line, "an unbound identifier as a table function's argument is the string DuckDB made of it: "
                               "serened turns that deprecated conversion off")
+        logged = ENABLE_LOGGING.sub(log_in_memory, text) if self.reads_log else text
+        if logged != text:
+            self.change(line, "the log the file reads stays in memory, DuckDB's default storage: serened logs to stdout "
+                              "by default")
+        text = logged
         renamed = SYSTEM_FUNCTIONS.sub(r"\1sdb_\2", text)
         if renamed != text:
             self.change(line, "DuckDB's duckdb_* system functions are serened's sdb_*")
@@ -2453,7 +2492,7 @@ class Converter:
 
     def on_reconnect(self, r):
         self.change(r.line, "`reconnect` restarts serened: every session is new afterwards, and our tables stay")
-        return self.restart_records(0)
+        return self.restart_records(0, "reconnect")
 
     def on_unzip(self, r):
         source = self.keywords(r.params[0], r.line)

@@ -1,16 +1,13 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
+
+
+statement ok
+SET preserve_insertion_order = true;
 
 # description: Test parallel CREATE TABLE AS with ORDER BY
 
 statement ok
 create table integers as select range i from range(100000) order by random()
-
-# a restart resets preserve_insertion_order to serened's default, off
-statement ok
-SET preserve_insertion_order = true;
 
 loop i 0 20
 
@@ -23,13 +20,21 @@ SET sdb_faults = 'shutdown_on_packet';
 statement error connection closed
 SELECT 1;
 
+# a restart resets preserve_insertion_order to serened's default, off
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SET preserve_insertion_order = true;
+
+query
+SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
+----
+count	count	min	max
+100000	100000	0	99999
 
 # empty result if sorted
 query
 select * FROM sorted_integers QUALIFY NOT (i>lag(i) over () OR lag(i) OVER () IS NULL)
 ----
+i
 
 statement ok
 drop table sorted_integers
@@ -58,10 +63,17 @@ SELECT 1;
 statement ok retry $RETRY_ATTEMPTS backoff $BACKOFF_DURATION
 SET preserve_insertion_order = true;
 
+query
+SELECT count(*), count(DISTINCT i), min(i), max(i) FROM sorted_integers
+----
+count	count	min	max
+200000	200000	0	199999
+
 # empty result if sorted
 query
 select * FROM sorted_integers QUALIFY NOT (i>lag(i) over () OR lag(i) OVER () IS NULL)
 ----
+i
 
 statement ok
 drop table sorted_integers

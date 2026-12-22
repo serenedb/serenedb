@@ -18,18 +18,39 @@
 #include "iresearch/function/function.hpp"
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/enums/filter_propagate_result.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class BaseStatistics;
 class FunctionBinder;
-struct ScalarFunctionInfo : public irs::utils::Castable {
+struct ScalarFunctionInfo {
 	DUCKDB_API virtual ~ScalarFunctionInfo();
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 //! Optional context passed to lambda bind callbacks
-struct BindLambdaContext : public irs::utils::Castable {
+struct BindLambdaContext {
 	virtual ~BindLambdaContext() = default;
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 class Binder;

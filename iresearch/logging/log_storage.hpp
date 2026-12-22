@@ -19,7 +19,6 @@
 
 #include "iresearch/common/types/column/column_data_scan_states.hpp"
 #include "iresearch/parallel/thread_context.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 struct TableFunctionBindInput;
@@ -41,11 +40,22 @@ enum class LoggingTargetTable : uint8_t {
 	LOG_CONTEXTS, // Normalized: contains only the log contexts
 };
 
-class LogStorageScanState : public irs::utils::Castable {
+class LogStorageScanState {
 public:
 	explicit LogStorageScanState(LoggingTargetTable table_p) : table(table_p) {
 	}
 	virtual ~LogStorageScanState() = default;
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 
 	LoggingTargetTable table;
 };

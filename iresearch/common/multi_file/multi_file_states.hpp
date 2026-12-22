@@ -20,7 +20,6 @@
 #include "iresearch/function/table_function.hpp"
 #include "iresearch/parallel/scan_read_ahead.hpp"
 #include "iresearch/storage/table/row_group_order_options.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 struct MultiFileReader;
@@ -44,7 +43,7 @@ struct MultiFileReaderBindData {
 };
 
 //! Global state for MultiFileReads
-struct MultiFileReaderGlobalState : public irs::utils::Castable {
+struct MultiFileReaderGlobalState {
 	MultiFileReaderGlobalState(std::vector<LogicalType> extra_columns_p, optional_ptr<const MultiFileList> file_list_p,
 	                           bool supports_local_extra_columns_p = false)
 	    : extra_columns(std::move(extra_columns_p)), file_list(file_list_p),
@@ -61,6 +60,17 @@ struct MultiFileReaderGlobalState : public irs::utils::Castable {
 	//! Indicates that the MultiFileReader has added columns to be scanned that are not in the projection
 	bool RequiresExtraColumns() const {
 		return !extra_columns.empty() || supports_local_extra_columns;
+	}
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
 	}
 };
 

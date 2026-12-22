@@ -18,7 +18,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/exception/catalog_exception.hpp"
 #include "iresearch/common/types/value.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include <memory>
 
 namespace duckdb {
@@ -36,7 +35,7 @@ struct CreateInfo;
 struct QualifiedName;
 
 //! Abstract base class of an entry in the catalog
-class CatalogEntry : public irs::utils::Castable {
+class CatalogEntry {
 public:
 	CatalogEntry(CatalogType type, Catalog &catalog, Identifier name, idx_t oid = 0);
 	CatalogEntry(CatalogType type, Identifier name, idx_t oid);
@@ -116,6 +115,18 @@ public:
 	bool HasChild() const;
 	bool HasParent() const;
 	CatalogEntry &Child();
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 class InCatalogEntry : public CatalogEntry {

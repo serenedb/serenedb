@@ -24,7 +24,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include "iresearch/common/typedefs.hpp"
 #include "iresearch/common/types.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include <memory>
 
 namespace duckdb_parquet {
@@ -48,7 +47,7 @@ class Expression;
 class Vector;
 struct ValidityMask;
 
-class ColumnWriterState : public irs::utils::Castable {
+class ColumnWriterState {
 public:
 	virtual ~ColumnWriterState();
 
@@ -57,23 +56,59 @@ public:
 	std::vector<uint8_t> is_empty;
 	idx_t parent_null_count = 0;
 	idx_t null_count = 0;
-};
 
-class ColumnWriterPageState : public irs::utils::Castable {
 public:
-	virtual ~ColumnWriterPageState() {
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		D_ASSERT(dynamic_cast<const TARGET *>(this));
+		return reinterpret_cast<const TARGET &>(*this);
 	}
 };
 
-struct ParquetAnalyzeSchemaState : public irs::utils::Castable {
+class ColumnWriterPageState {
+public:
+	virtual ~ColumnWriterPageState() {
+	}
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		D_ASSERT(dynamic_cast<const TARGET *>(this));
+		return reinterpret_cast<const TARGET &>(*this);
+	}
+};
+
+struct ParquetAnalyzeSchemaState {
 public:
 	ParquetAnalyzeSchemaState() {
 	}
 	virtual ~ParquetAnalyzeSchemaState() {
 	}
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		D_ASSERT(dynamic_cast<const TARGET *>(this));
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
-class ColumnWriter : public irs::utils::Castable {
+class ColumnWriter {
 protected:
 	static constexpr uint16_t PARQUET_DEFINE_VALID = UINT16_C(65535);
 
@@ -173,6 +208,18 @@ public:
 	virtual void Write(ColumnWriterState &state, Vector &vector, idx_t count) = 0;
 	virtual void PrepareWrite(ColumnWriterState &state) = 0;
 	virtual void FinalizeWrite(ColumnWriterState &state) = 0;
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		D_ASSERT(dynamic_cast<const TARGET *>(this));
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 
 protected:
 	void HandleDefineLevels(ColumnWriterState &state, ColumnWriterState *parent, const ValidityMask &validity,

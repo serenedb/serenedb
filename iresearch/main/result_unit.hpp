@@ -14,16 +14,28 @@
 #include <memory>
 #include <vector>
 #include "iresearch/common/winapi.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
 //! A piece of query output: what the buffer holds and what the consumer pops. Its concrete type is
 //! fixed by the format that produced it, which the consumer checks by name before casting
-class ResultUnit : public irs::utils::Castable {
+class ResultUnit {
 public:
 	DUCKDB_API ResultUnit(idx_t row_count, idx_t byte_size);
 	DUCKDB_API virtual ~ResultUnit();
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 
 public:
 	//! The rows in this unit

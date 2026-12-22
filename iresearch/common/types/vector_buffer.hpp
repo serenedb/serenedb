@@ -15,7 +15,6 @@
 #include "iresearch/storage/buffer/buffer_handle.hpp"
 #include "iresearch/common/enums/vector_type.hpp"
 #include "iresearch/common/types/size.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -97,7 +96,7 @@ private:
 };
 
 //! The VectorBuffer is a class used by the vector to hold its data
-class VectorBuffer : public std::enable_shared_from_this<VectorBuffer>, public irs::utils::Castable {
+class VectorBuffer : public std::enable_shared_from_this<VectorBuffer> {
 public:
 	explicit VectorBuffer(VectorType vector_type, VectorBufferType type, count_t count_p)
 	    : vector_type(vector_type), buffer_type(type), v_size(count_p) {
@@ -237,6 +236,18 @@ protected:
 	VectorBufferType buffer_type;
 	buffer_ptr<AuxiliaryDataSet> auxiliary_data;
 	idx_t v_size;
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 } // namespace duckdb

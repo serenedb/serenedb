@@ -11,7 +11,6 @@
 #include "iresearch/planner/table_filter.hpp"
 #include "iresearch/common/enums/filter_reorder.hpp"
 #include "iresearch/execution/expression_executor.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include <memory>
 
 namespace duckdb {
@@ -71,7 +70,7 @@ struct ExpressionFilterExecutor {
 };
 
 //! Thread-local state for executing a table filter
-struct TableFilterState : public irs::utils::Castable {
+struct TableFilterState {
 public:
 	TableFilterState() = default;
 	TableFilterState(const TableFilterState &) = delete;
@@ -89,6 +88,18 @@ public:
 	//! Whether a pure cache plan is available for this filter.
 	bool can_cache = false;
 	std::shared_ptr<TableFilterCacheIdentity> cache_identity;
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 struct ExpressionFilterState : public TableFilterState {

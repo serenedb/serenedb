@@ -22,7 +22,6 @@
 #include "iresearch/common/exception/binder_exception.hpp"
 #include "iresearch/common/enums/order_preservation_type.hpp"
 #include "iresearch/common/enums/statement_type.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include <span>
 
@@ -64,11 +63,22 @@ class LogicalOperator;
 class Binder;
 class QueryNode;
 
-struct TableFunctionInfo : public irs::utils::Castable {
+struct TableFunctionInfo {
 	DUCKDB_API virtual ~TableFunctionInfo();
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
-struct GlobalTableFunctionState : public irs::utils::Castable {
+struct GlobalTableFunctionState {
 public:
 	// value returned from MaxThreads when as many threads as possible should be used
 	constexpr static const int64_t MAX_THREADS = 999999999;
@@ -87,10 +97,32 @@ public:
 	bool ResetLocalStateForReuse(ExecutionContext &context, LocalTableFunctionState &local_state) {
 		return false;
 	}
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
-struct LocalTableFunctionState : public irs::utils::Castable {
+struct LocalTableFunctionState {
 	DUCKDB_API virtual ~LocalTableFunctionState();
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 struct TableFunctionBindInput {

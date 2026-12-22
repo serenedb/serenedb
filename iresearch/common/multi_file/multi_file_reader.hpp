@@ -18,7 +18,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/multi_file/base_file_reader.hpp"
 #include "iresearch/common/multi_file/multi_file_states.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class TableFunction;
@@ -86,7 +85,7 @@ public:
 };
 
 //! The MultiFileReader class provides a set of helper methods to handle scanning from multiple files
-struct MultiFileReader : public irs::utils::Castable {
+struct MultiFileReader {
 public:
 	static constexpr column_t COLUMN_IDENTIFIER_FILENAME = UINT64_C(9223372036854775808);
 	static constexpr column_t COLUMN_IDENTIFIER_FILE_ROW_NUMBER = UINT64_C(9223372036854775809);
@@ -287,6 +286,18 @@ public:
 protected:
 	//! Used in errors to report which function is using this MultiFileReader
 	Identifier function_name;
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 } // namespace duckdb

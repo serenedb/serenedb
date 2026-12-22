@@ -13,7 +13,6 @@
 #include "iresearch/common/optional_ptr.hpp"
 #include <memory>
 #include "iresearch/common/optional_idx.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class Allocator;
@@ -27,13 +26,24 @@ struct AllocatorDebugInfo;
 
 enum class AllocatorFreeType { REQUIRES_FREE, DOES_NOT_REQUIRE_FREE };
 
-struct PrivateAllocatorData : public irs::utils::Castable {
+struct PrivateAllocatorData {
 	PrivateAllocatorData();
 	virtual ~PrivateAllocatorData();
 
 	AllocatorFreeType free_type = AllocatorFreeType::REQUIRES_FREE;
 	//! Debug info for tracking allocations. Only initialized when the Allocator is constructed in a DEBUG build.
 	std::unique_ptr<AllocatorDebugInfo> debug_info;
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 typedef data_ptr_t (*allocate_function_ptr_t)(PrivateAllocatorData *private_data, idx_t size);

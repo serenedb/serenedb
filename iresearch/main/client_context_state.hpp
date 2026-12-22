@@ -31,7 +31,7 @@ struct BindPreparedStatementCallbackInfo {
 
 //! ClientContextState is virtual base class for ClientContext-local (or Query-Local, using QueryEnd callback) state
 //! e.g. caches that need to live as long as a ClientContext or Query.
-class ClientContextState : public irs::utils::Castable {
+class ClientContextState {
 public:
 	virtual ~ClientContextState() = default;
 	virtual void QueryBegin(ClientContext &context) {
@@ -59,6 +59,18 @@ public:
 		return RebindQueryInfo::DO_NOT_REBIND;
 	}
 	virtual void WriteProfilingInformation(std::string *out) {
+	}
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
 	}
 };
 

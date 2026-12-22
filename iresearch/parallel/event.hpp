@@ -11,14 +11,13 @@
 #include "iresearch/execution/executor.hpp"
 #include "iresearch/common/atomic.hpp"
 #include "iresearch/common/common.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include <vector>
 
 namespace duckdb {
 class Executor;
 class Task;
 
-class Event : public std::enable_shared_from_this<Event>, public irs::utils::Castable {
+class Event : public std::enable_shared_from_this<Event> {
 public:
 	explicit Event(Executor &executor);
 	virtual ~Event() = default;
@@ -62,6 +61,17 @@ public:
 	}
 
 	ClientContext &GetClientContext();
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 
 protected:
 	Executor &executor;

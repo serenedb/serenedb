@@ -25,7 +25,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/common/path.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
-#include "iresearch/utils/down_cast.hpp"
 #include <vector>
 
 #include <functional>
@@ -260,7 +259,7 @@ struct NetworkThroughputEstimate {
 	double bandwidth_bytes_per_s = 0;
 };
 
-struct FileHandle : public irs::utils::Castable {
+struct FileHandle {
 public:
 	DUCKDB_API FileHandle(FileSystem &file_system, std::string path, FileOpenFlags flags);
 	FileHandle(const FileHandle &) = delete;
@@ -317,6 +316,17 @@ public:
 		return flags;
 	}
 
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
+
 public:
 	FileSystem &file_system;
 	std::string path;
@@ -329,7 +339,7 @@ public:
 	bool track_io = true;
 };
 
-class FileSystem : public irs::utils::Castable {
+class FileSystem {
 public:
 	DUCKDB_API virtual ~FileSystem();
 
@@ -598,6 +608,19 @@ protected:
 	DUCKDB_API virtual std::unique_ptr<MultiFileList> GlobFilesExtended(const std::string &path, const FileGlobInput &input,
 	                                                               optional_ptr<FileOpener> opener = nullptr);
 	DUCKDB_API virtual bool SupportsGlobExtended() const;
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 } // namespace duckdb

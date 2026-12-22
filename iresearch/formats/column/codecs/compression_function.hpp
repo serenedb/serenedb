@@ -63,8 +63,13 @@ enum class CompressionValidity : uint8_t {
   NoValidityRequired,
 };
 
-struct SegmentScanState : utils::Castable {
+struct SegmentScanState {
   virtual ~SegmentScanState() = default;
+
+  template<typename T>
+  T& Cast() noexcept {
+    return utils::downCast<T>(*this);
+  }
 };
 
 struct SharedScanState {

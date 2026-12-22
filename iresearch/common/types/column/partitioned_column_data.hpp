@@ -13,7 +13,6 @@
 #include "iresearch/common/perfect_map_set.hpp"
 #include "iresearch/common/types/column/column_data_allocator.hpp"
 #include "iresearch/common/types/column/column_data_collection.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -81,7 +80,7 @@ struct PartitionColumnDataAllocators {
 
 //! PartitionedColumnData represents partitioned columnar data, which serves as an interface for different types of
 //! partitioning, e.g., radix, hive
-class PartitionedColumnData : public irs::utils::Castable {
+class PartitionedColumnData {
 public:
 	std::unique_ptr<PartitionedColumnData> CreateShared();
 	virtual ~PartitionedColumnData();
@@ -159,6 +158,18 @@ protected:
 	absl::Mutex lock;
 	std::shared_ptr<PartitionColumnDataAllocators> allocators;
 	std::vector<std::unique_ptr<ColumnDataCollection>> partitions;
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 } // namespace duckdb

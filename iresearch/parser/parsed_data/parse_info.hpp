@@ -15,7 +15,6 @@
 #include "iresearch/common/types/value.hpp"
 #include "iresearch/utils/containers/node_hash_map.hpp"
 #include "iresearch/parser/qualified_name.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 class ParsedExpression;
@@ -68,7 +67,7 @@ struct ObjectReference : public RoutineReference {
 	static ObjectReference Deserialize(Deserializer &deserializer);
 };
 
-struct ParseInfo : public irs::utils::Castable {
+struct ParseInfo {
 	explicit ParseInfo(ParseInfoType info_type) : info_type(info_type) {
 	}
 	virtual ~ParseInfo() {
@@ -77,6 +76,18 @@ struct ParseInfo : public irs::utils::Castable {
 	ParseInfoType info_type;
 
 public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
+
 	virtual void Serialize(Serializer &serializer) const;
 	static std::unique_ptr<ParseInfo> Deserialize(Deserializer &deserializer);
 	static std::string_view TypeToString(CatalogType type);

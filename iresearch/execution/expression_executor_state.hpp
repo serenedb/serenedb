@@ -11,7 +11,6 @@
 #include "iresearch/common/common.hpp"
 #include "iresearch/common/types/data_chunk.hpp"
 #include "iresearch/function/function.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -21,7 +20,7 @@ class ExpressionExecutor;
 struct ExpressionExecutorState;
 struct FunctionLocalState;
 
-struct ExpressionState : public irs::utils::Castable {
+struct ExpressionState {
 	ExpressionState(const Expression &expr, ExpressionExecutorState &root);
 	virtual ~ExpressionState() {
 	}
@@ -45,6 +44,18 @@ public:
 
 	//! Reset any cached dictionary expression states in this expression state and its children
 	virtual void ResetDictionaryStates();
+
+public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 };
 
 struct ExecuteFunctionState : public ExpressionState {

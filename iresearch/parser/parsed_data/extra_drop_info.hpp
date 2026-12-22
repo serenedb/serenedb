@@ -12,7 +12,6 @@
 #include "iresearch/common/enums/catalog_type.hpp"
 #include "iresearch/parser/parsed_data/parse_info.hpp"
 #include "iresearch/parser/tableref.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 namespace duckdb {
 
@@ -23,7 +22,7 @@ enum class ExtraDropInfoType : uint8_t {
 	TRIGGER_INFO = 2
 };
 
-struct ExtraDropInfo : public irs::utils::Castable {
+struct ExtraDropInfo {
 	explicit ExtraDropInfo(ExtraDropInfoType info_type) : info_type(info_type) {
 	}
 	virtual ~ExtraDropInfo() {
@@ -32,6 +31,17 @@ struct ExtraDropInfo : public irs::utils::Castable {
 	ExtraDropInfoType info_type;
 
 public:
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 	virtual std::unique_ptr<ExtraDropInfo> Copy() const = 0;
 
 	virtual void Serialize(Serializer &serializer) const;

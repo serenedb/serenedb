@@ -14,7 +14,6 @@
 #include <vector>
 #include "iresearch/common/helper.hpp"
 #include "iresearch/common/atomic.hpp"
-#include "iresearch/utils/down_cast.hpp"
 
 #include <absl/base/attributes.h>
 #include <limits>
@@ -283,7 +282,7 @@ enum class LogicalTypeInfoType : uint8_t {
 
 //! The intrusively ref-counted data behind a LogicalType. Types without parameters use an INVALID_TYPE_INFO.
 //! Once adopted by a LogicalType the info is shared and only ever accessed as const.
-struct LogicalTypeInfo : public irs::utils::Castable {
+struct LogicalTypeInfo {
 	explicit LogicalTypeInfo(LogicalTypeInfoType type) noexcept;
 	explicit LogicalTypeInfo(LogicalTypeInfoType type, std::string alias);
 	virtual ~LogicalTypeInfo();
@@ -340,6 +339,17 @@ public:
 	//! Copy the base fields (alias, extension info) into "target" - used by Copy implementations that
 	//! reconstruct the type info instead of copy-constructing it
 	void CopyBaseInfo(LogicalTypeInfo &target) const;
+
+	template <class TARGET>
+	TARGET &Cast() {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<TARGET &>(*this);
+	}
+	template <class TARGET>
+	const TARGET &Cast() const {
+		DynamicCastCheck<TARGET>(this);
+		return reinterpret_cast<const TARGET &>(*this);
+	}
 
 protected:
 	virtual bool EqualsInternal(const LogicalTypeInfo *other_p) const;

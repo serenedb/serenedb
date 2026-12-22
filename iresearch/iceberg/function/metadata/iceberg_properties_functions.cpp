@@ -184,16 +184,24 @@ std::unique_ptr<IcebergPropertiesBindData<Target>> BindChange(ClientContext &con
 	return result;
 }
 
+const Value &RequireNotNull(const Value &value, const TableFunctionBindInput &input) {
+	if (value.IsNull()) {
+		throw InvalidInputException("%s does not accept NULL properties",
+		                            input.table_function.GetName().GetIdentifierName());
+	}
+	return value;
+}
+
 template <typename Target>
 std::unique_ptr<FunctionData> BindSet(ClientContext &context, TableFunctionBindInput &input,
                                       std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto result = BindChange<Target>(context, input, return_types, names);
 	const auto map = input.inputs[1].DefaultCastAs(LogicalType::MAP(LogicalType::VARCHAR, LogicalType::VARCHAR));
-	for (auto &property : MapValue::GetChildren(map)) {
+	for (auto &property : MapValue::GetChildren(RequireNotNull(map, input))) {
 		auto &name_and_value = StructValue::GetChildren(property);
 		auto &name = StringValue::Get(name_and_value[0]);
 		Target::VerifyName(name, input.table_function.GetName().GetIdentifierName());
-		result->properties.emplace(name, StringValue::Get(name_and_value[1]));
+		result->properties.emplace(name, StringValue::Get(RequireNotNull(name_and_value[1], input)));
 	}
 	return result;
 }
@@ -202,8 +210,8 @@ template <typename Target>
 std::unique_ptr<FunctionData> BindRemove(ClientContext &context, TableFunctionBindInput &input,
                                          std::vector<LogicalType> &return_types, std::vector<Identifier> &names) {
 	auto result = BindChange<Target>(context, input, return_types, names);
-	for (auto &property : ListValue::GetChildren(input.inputs[1])) {
-		auto &name = StringValue::Get(property);
+	for (auto &property : ListValue::GetChildren(RequireNotNull(input.inputs[1], input))) {
+		auto &name = StringValue::Get(RequireNotNull(property, input));
 		Target::VerifyName(name, input.table_function.GetName().GetIdentifierName());
 		result->removed.push_back(name);
 	}

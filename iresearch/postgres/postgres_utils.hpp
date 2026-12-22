@@ -15,6 +15,7 @@
 #include "iresearch/main/secret/secret_manager.hpp"
 
 namespace irs::pg {
+struct BuiltinType;
 struct RemoteType;
 struct SerializationContext;
 class ChunkSerializer;
@@ -91,6 +92,7 @@ public:
 	static LogicalType TypeToLogicalType(optional_ptr<PostgresTransaction> transaction,
 	                                     optional_ptr<PostgresSchemaEntry> schema, const PostgresTypeData &input,
 	                                     PostgresType &postgres_type);
+	static std::string BuiltinTypeName(const irs::pg::BuiltinType &type);
 	static std::string TypeToString(const LogicalType &input);
 	static uint32_t ToPostgresOid(const LogicalType &input);
 	static bool SupportedPostgresOid(const LogicalType &input);

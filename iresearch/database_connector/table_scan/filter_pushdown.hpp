@@ -21,6 +21,8 @@ using write_distinct_from_t = std::string (*)(duckdb::ExpressionType distict_typ
 
 using get_constant_range_t = FilterConstantRange (*)(const duckdb::Value &constant);
 
+using write_constant_t = std::string (*)(const duckdb::Value &constant);
+
 class FilterPushdown {
 public:
 	struct Config {
@@ -29,6 +31,8 @@ public:
 		std::string varchar_comparison_collation;
 		write_distinct_from_t write_distinct_from = nullptr;
 		get_constant_range_t get_constant_range = nullptr;
+		write_constant_t write_constant = nullptr;
+		bool column_compares = true;
 	};
 
 	static Config CreateConfig(char identifier_quote, char constant_quote, query::QuoteEscapeStyle escape_style,
@@ -36,7 +40,8 @@ public:
 	                           std::string_view blob_literal_suffix = {},
 	                           std::string_view varchar_comparison_collation = {},
 	                           write_distinct_from_t write_distinct_from = nullptr,
-	                           get_constant_range_t get_constant_range = nullptr);
+	                           get_constant_range_t get_constant_range = nullptr,
+	                           write_constant_t write_constant = nullptr);
 
 	//! All-or-nothing: returns SQL equivalent to the filter, or an empty string
 	//! when any required piece cannot be rendered (the filter must then be

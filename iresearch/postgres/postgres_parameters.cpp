@@ -1,6 +1,7 @@
 #include "iresearch/postgres/postgres_parameters.hpp"
 
 #include <absl/base/internal/endian.h>
+#include <absl/strings/str_cat.h>
 
 #include <array>
 #include <span>
@@ -65,6 +66,36 @@ Value ParameterValue(Value value, Oid oid) {
 	return value.type().id() == LogicalTypeId::BOOLEAN ? value.DefaultCastAs(LogicalType::VARCHAR) : value;
 }
 
+std::string_view WriteRow(std::span<const Value> values, std::span<const irs::pg::VarFormat> formats,
+                          irs::pg::SerializationContext &serialization, std::string &bytes) {
+	std::vector<LogicalType> types;
+	types.reserve(values.size());
+	for (const auto &value : values) {
+		types.push_back(value.type());
+	}
+	DataChunk row;
+	row.InitializeEmpty(types);
+	for (idx_t i = 0; i < values.size(); i++) {
+		row.data[i].Reference(values[i], count_t(1));
+	}
+	row.SetCardinalityUnsafe(1);
+	message::Buffer out {MIN_GROWTH, MAX_GROWTH};
+	irs::pg::ChunkSerializer serializer {types, formats, serialization};
+	serializer.Write(out, serialization, row, 0, 1, {});
+	return out.Written().Copy(bytes);
+}
+
+std::string_view TakeField(std::string_view &row) {
+	const auto length = absl::big_endian::Load<int32_t>(row.data());
+	row.remove_prefix(sizeof(length));
+	if (length < 0) {
+		return {};
+	}
+	const auto field = row.substr(0, static_cast<size_t>(length));
+	row.remove_prefix(field.size());
+	return field;
+}
+
 void WriteArrayHeader(message::Buffer &out, Oid element, const Vector &keys, idx_t count) {
 	UnifiedVectorFormat format;
 	keys.ToUnifiedFormat(format);
@@ -79,7 +110,37 @@ void WriteArrayHeader(message::Buffer &out, Oid element, const Vector &keys, idx
 	writer.Commit(false);
 }
 
+bool IsBareConstant(const LogicalType &type) {
+	switch (type.id()) {
+	case LogicalTypeId::BOOLEAN:
+		return true;
+	case LogicalTypeId::FLOAT:
+	case LogicalTypeId::DOUBLE:
+		return false;
+	default:
+		return type.IsNumeric() && (!type.HasAlias() || irs::pg::IsRegLike(type));
+	}
+}
+
 } // namespace
+
+std::string WritePostgresConstant(const Value &value) {
+	const auto &type = value.type();
+	if (value.IsNull() || IsBareConstant(type)) {
+		return value.ToSQLString();
+	}
+	if (type.id() == LogicalTypeId::VARCHAR || type.id() == LogicalTypeId::DATE) {
+		return PostgresUtils::WriteLiteral(value.ToString());
+	}
+	irs::pg::SerializationContext serialization;
+	serialization.extra_float_digits = 1;
+	serialization.bytea_output = irs::pg::ByteaOutput::Hex;
+	const auto format = irs::pg::VarFormat::Text;
+	std::string bytes;
+	auto row = WriteRow({&value, 1}, {&format, 1}, serialization, bytes);
+	return absl::StrCat(PostgresUtils::WriteLiteral(TakeField(row)), "::",
+	                    PostgresUtils::BuiltinTypeName(*irs::pg::FindBaseType(irs::pg::Type2Oid(type))));
+}
 
 PostgresParameters::PostgresParameters(ClientContext &context, std::vector<Oid> types, std::vector<Value> values) {
 	const auto count = types.size();
@@ -90,41 +151,22 @@ PostgresParameters::PostgresParameters(ClientContext &context, std::vector<Oid> 
 		return;
 	}
 	auto result = std::make_shared<Encoded>();
-	std::vector<LogicalType> value_types;
 	std::vector<irs::pg::VarFormat> formats;
-	value_types.reserve(count);
 	formats.reserve(count);
 	result->formats.reserve(count);
 	for (idx_t i = 0; i < count; i++) {
 		values[i] = ParameterValue(std::move(values[i]), types[i]);
-		const auto &type = value_types.emplace_back(values[i].type());
+		const auto &type = values[i].type();
 		const bool binary = type.id() != LogicalTypeId::VARCHAR && IsServerType(type, types[i]);
 		formats.push_back(binary ? irs::pg::VarFormat::Binary : irs::pg::VarFormat::Text);
 		result->formats.push_back(binary ? 1 : 0);
 	}
-	DataChunk row;
-	row.InitializeEmpty(value_types);
-	for (idx_t i = 0; i < count; i++) {
-		row.data[i].Reference(values[i], count_t(1));
-	}
-	row.SetCardinalityUnsafe(1);
-
 	irs::pg::SerializationContext serialization;
 	PostgresUtils::FillContext(context, serialization);
-	message::Buffer out {MIN_GROWTH, MAX_GROWTH};
-	irs::pg::ChunkSerializer serializer {value_types, formats, serialization};
-	serializer.Write(out, serialization, row, 0, 1, {});
-	std::string_view rest = out.Written().Copy(result->bytes);
+	auto row = WriteRow(values, formats, serialization, result->bytes);
 	result->values.reserve(count);
 	for (idx_t i = 0; i < count; i++) {
-		const auto length = absl::big_endian::Load<int32_t>(rest.data());
-		rest.remove_prefix(sizeof(length));
-		if (length < 0) {
-			result->values.emplace_back();
-			continue;
-		}
-		result->values.push_back(rest.substr(0, static_cast<size_t>(length)));
-		rest.remove_prefix(static_cast<size_t>(length));
+		result->values.push_back(TakeField(row));
 	}
 	result->types = std::move(types);
 	encoded = std::move(result);

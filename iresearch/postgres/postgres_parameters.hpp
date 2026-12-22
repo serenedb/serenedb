@@ -16,6 +16,8 @@
 
 namespace duckdb {
 
+std::string WritePostgresConstant(const Value &value);
+
 class PostgresParameters {
 public:
 	PostgresParameters() = default;

@@ -243,8 +243,7 @@ static void PostgresInitInternal(ClientContext &context, const PostgresBindData 
 		}
 	});
 
-	std::string filter_string =
-	    PostgresFilterPushdown::TransformFilters(lstate.column_ids, lstate.filters, bind_data->names);
+	std::string filter_string = PostgresFilterPushdown::TransformFilters(*bind_data, lstate.column_ids, lstate.filters);
 
 	std::string filter;
 

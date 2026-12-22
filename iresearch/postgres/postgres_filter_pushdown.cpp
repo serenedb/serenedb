@@ -1,8 +1,11 @@
 #include "iresearch/postgres/postgres_filter_pushdown.hpp"
+#include "iresearch/postgres/postgres_parameters.hpp"
 #include "iresearch/postgres/postgres_scanner.hpp"
 
+#include <absl/algorithm/container.h>
 #include <absl/strings/str_cat.h>
 #include <magic_enum/magic_enum.hpp>
+#include "iresearch/pg/catalog/builtin_types.hpp"
 #include "iresearch/pg/types/tid.hpp"
 #include "iresearch/planner/expression/bound_operator_expression.hpp"
 #include "iresearch/planner/filter/table_filter_functions.hpp"
@@ -28,8 +31,31 @@ static dbconnector::table_scan::FilterPushdown::Config CreatePostgresConfig() {
 	using namespace dbconnector;
 
 	return table_scan::FilterPushdown::CreateConfig('"', '\'', query::QuoteEscapeStyle::DOUBLE_QUOTE,
-	                                                query::Dialect::Postgres, "'\\x", "'::BYTEA", "C",
-	                                                WriteDistinctFrom);
+	                                                query::Dialect::Postgres, {}, {}, "C", WriteDistinctFrom, nullptr,
+	                                                WritePostgresConstant);
+}
+
+static bool HasEqualityOperator(const PostgresType &type) {
+	switch (type.oid) {
+	case irs::pg::kJson:
+	case irs::pg::kJsonpath:
+	case irs::pg::kPgSnapshot:
+	case irs::pg::kRefcursor:
+	case irs::pg::kTxidSnapshot:
+	case irs::pg::kXml:
+		return false;
+	default:
+		return absl::c_all_of(type.children, HasEqualityOperator);
+	}
+}
+
+static std::string TransformColumnFilter(const PostgresBindData &bind_data, column_t column_id,
+                                         const TableFilter &filter) {
+	using dbconnector::table_scan::FilterPushdown;
+
+	auto config = CreatePostgresConfig();
+	config.column_compares = HasEqualityOperator(bind_data.postgres_types[column_id]);
+	return FilterPushdown::TransformFilter(config, bind_data.names[column_id], filter, column_id);
 }
 
 bool PostgresFilterPushdown::CanPushExpressionDown(ClientContext &, const LogicalGet &, Expression &expr) {
@@ -46,9 +72,7 @@ TableFilterPushdown PostgresFilterPushdown::SupportsPushdownFilter(FunctionData 
 	if (IsVirtualColumn(column_id) || table_scan::FilterUtil::IsInternalFilter(filter)) {
 		return TableFilterPushdown::BeforeLimit;
 	}
-	auto config = CreatePostgresConfig();
-	auto &names = bind_data.Cast<PostgresBindData>().names;
-	if (table_scan::FilterPushdown::TransformFilter(config, names[column_id], filter, column_id).empty()) {
+	if (TransformColumnFilter(bind_data.Cast<PostgresBindData>(), column_id, filter).empty()) {
 		return TableFilterPushdown::Reject;
 	}
 	return TableFilterPushdown::BeforeLimit;
@@ -218,14 +242,14 @@ std::string RenderCtidFilter(const Expression &expr) {
 
 } // namespace
 
-std::string PostgresFilterPushdown::TransformFilters(const std::vector<column_t> &column_ids,
-                                                optional_ptr<TableFilterSet> filters, const std::vector<std::string> &names) {
+std::string PostgresFilterPushdown::TransformFilters(const PostgresBindData &bind_data,
+                                                     const std::vector<column_t> &column_ids,
+                                                     optional_ptr<TableFilterSet> filters) {
 	using namespace dbconnector;
 	if (!filters || !filters->HasFilters()) {
 		// no filters
 		return {};
 	}
-	const auto config = CreatePostgresConfig();
 	std::string result;
 	for (auto &entry : *filters) {
 		auto column_id = column_ids[entry.GetIndex()];
@@ -237,7 +261,7 @@ std::string PostgresFilterPushdown::TransformFilters(const std::vector<column_t>
 			filter_text =
 			    RenderCtidFilter(table_scan::FilterUtil::GetExpression(filter, "PostgresFilterPushdown ctid"));
 		} else {
-			filter_text = table_scan::FilterPushdown::TransformFilter(config, names[column_id], filter, column_id);
+			filter_text = TransformColumnFilter(bind_data, column_id, filter);
 		}
 
 		if (filter_text.empty()) {

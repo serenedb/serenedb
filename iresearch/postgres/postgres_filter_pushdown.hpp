@@ -14,18 +14,16 @@
 
 namespace duckdb {
 
+struct PostgresBindData;
+
 class PostgresFilterPushdown {
 public:
 	static bool CanPushExpressionDown(ClientContext &, const LogicalGet &, Expression &expr);
 
 	static TableFilterPushdown SupportsPushdownFilter(FunctionData &bind_data, idx_t column_id, TableFilter &filter);
 
-	static std::string TransformFilters(const std::vector<column_t> &column_ids, optional_ptr<TableFilterSet> filters,
-	                               const std::vector<std::string> &names);
-
-private:
-	// TODO
-	// static string TransformCTIDLiteral(const Value &val);
+	static std::string TransformFilters(const PostgresBindData &bind_data, const std::vector<column_t> &column_ids,
+	                                    optional_ptr<TableFilterSet> filters);
 };
 
 } // namespace duckdb

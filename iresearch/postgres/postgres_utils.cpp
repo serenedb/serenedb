@@ -49,6 +49,11 @@ void PostgresUtils::FillContext(ClientContext &context, irs::pg::SerializationCo
 	                      .bytea_output = irs::pg::ByteaOutput::Hex});
 }
 
+std::string PostgresUtils::BuiltinTypeName(const irs::pg::BuiltinType &type) {
+	const auto name = irs::pg::SqlTypeName(type.oid);
+	return name.empty() ? QuotePostgresIdentifier(type.name) : std::string(name);
+}
+
 std::string PostgresUtils::TypeToString(const LogicalType &input) {
 	// Handle GEOMETRY('EPSG:N') first: the CRS-bearing GEOMETRY type can have
 	// an alias of "GEOMETRY", which would otherwise short-circuit the alias

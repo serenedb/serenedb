@@ -25,7 +25,8 @@ FilterPushdown::Config
 FilterPushdown::CreateConfig(char identifier_quote, char constant_quote, query::QuoteEscapeStyle escape_style,
                              query::Dialect dialect, std::string_view blob_literal_prefix,
                              std::string_view blob_literal_suffix, std::string_view varchar_comparison_collation,
-                             write_distinct_from_t write_distinct_from, get_constant_range_t get_constant_range) {
+                             write_distinct_from_t write_distinct_from, get_constant_range_t get_constant_range,
+                             write_constant_t write_constant) {
 	Config res;
 	res.identifier_config = query::QueryWriter::CreateConfig(identifier_quote, escape_style, {}, {}, dialect);
 	res.constant_config = query::QueryWriter::CreateConfig(constant_quote, escape_style, blob_literal_prefix,
@@ -33,6 +34,7 @@ FilterPushdown::CreateConfig(char identifier_quote, char constant_quote, query::
 	res.varchar_comparison_collation = varchar_comparison_collation;
 	res.write_distinct_from = write_distinct_from;
 	res.get_constant_range = get_constant_range;
+	res.write_constant = write_constant;
 	return res;
 }
 
@@ -154,6 +156,11 @@ static std::string WriteNonFiniteComparison(std::string_view column_name, Expres
 	return always_true ? absl::StrCat(column_name, " IS NOT NULL") : "FALSE";
 }
 
+static std::string WriteConstant(const FilterPushdown::Config &config, const Value &constant) {
+	return config.write_constant ? config.write_constant(constant)
+	                             : query::QueryWriter::WriteConstant(config.constant_config, constant);
+}
+
 static bool Collates(const FilterPushdown::Config &config, const Value &constant) {
 	return constant.type().id() == LogicalTypeId::VARCHAR && !config.varchar_comparison_collation.empty();
 }
@@ -166,13 +173,16 @@ static std::string WriteCollated(const FilterPushdown::Config &config, std::stri
 
 static std::string WriteComparison(const FilterPushdown::Config &config, std::string_view column_name,
                               ExpressionType comparison_type, const Value &constant) {
+	if (!config.column_compares) {
+		return {};
+	}
 	if (config.get_constant_range) {
 		auto range = config.get_constant_range(constant);
 		if (range != FilterConstantRange::FINITE) {
 			return WriteNonFiniteComparison(column_name, comparison_type, range);
 		}
 	}
-	const auto constant_string = query::QueryWriter::WriteConstant(config.constant_config, constant);
+	const auto constant_string = WriteConstant(config, constant);
 	const bool collates = Collates(config, constant);
 	const auto collated = collates ? WriteCollated(config, constant_string) : std::string();
 	const auto &compared = collates ? collated : constant_string;
@@ -224,7 +234,7 @@ static std::string WriteConjunction(const FilterPushdown::Config &config, std::s
 
 static std::string WriteCompareIn(const FilterPushdown::Config &config, std::string_view column_name,
                              const BoundOperatorExpression &op) {
-	if (op.GetChildren().empty() || !IsDirectReference(*op.GetChildren()[0])) {
+	if (!config.column_compares || op.GetChildren().empty() || !IsDirectReference(*op.GetChildren()[0])) {
 		return {};
 	}
 	const auto quoted_collation =
@@ -247,7 +257,7 @@ static std::string WriteCompareIn(const FilterPushdown::Config &config, std::str
 			continue;
 		}
 		const std::string_view separator = in_list.empty() ? "" : ", ";
-		const auto constant_string = query::QueryWriter::WriteConstant(config.constant_config, constant);
+		const auto constant_string = WriteConstant(config, constant);
 		collates = Collates(config, constant);
 		absl::StrAppend(&in_list, separator, constant_string);
 		if (collates) {

@@ -18,7 +18,7 @@ For an array column, join the table with `unnest` in `FROM`. Many examples on th
 
 <SqlLogicTest id="reference/sql/select/unnest/orders" />
 
-`CROSS JOIN unnest(products)` joins each order with the elements of its own array:
+`CROSS JOIN unnest(products)` joins each order with the elements of its own array. A comma, `JOIN ... ON true` and the [other spellings](#unnest-a-column-in-from) return the same rows:
 
 <SqlLogicTest id="reference/sql/select/unnest/from_table" />
 
@@ -28,7 +28,7 @@ The argument can be an array, a [list](../types/arrays-and-lists.md) or a [fixed
 
 <a id="lateral-unnest-join-a-table-with-its-arrays"></a>
 
-## Unnest a column with CROSS JOIN UNNEST
+## Unnest a column in FROM
 
 In `FROM`, `unnest` can read the columns of the tables before it. This is a [lateral join](./joins.md#lateral-joins):
 
@@ -36,11 +36,17 @@ In `FROM`, `unnest` can read the columns of the tables before it. This is a [lat
 
 `AS p(product, quantity)` names the result `p` and its columns `product` and `quantity`. For a single array, `AS product` is enough to name the column.
 
-The keyword `LATERAL` is optional, and a comma can replace `CROSS JOIN`. These forms return the same rows:
+Every join that can read the table before it works with `unnest`, and the keyword `LATERAL` is optional in each of them. These are all the spellings, and what each does with Cleo's empty array:
 
-- `FROM orders CROSS JOIN LATERAL unnest(products) AS product`
-- `FROM orders CROSS JOIN unnest(products) AS product`
-- `FROM orders, unnest(products) AS product`
+| Spelling | A row with an empty or `NULL` array |
+| --- | --- |
+| `FROM orders CROSS JOIN [LATERAL] unnest(products) AS product` | left out |
+| `FROM orders, [LATERAL] unnest(products) AS product` | left out |
+| `FROM orders [INNER] JOIN [LATERAL] unnest(products) AS product ON true` | left out |
+| `FROM orders LEFT [OUTER] JOIN [LATERAL] unnest(products) AS product ON true` | kept, with `NULL` for `product` |
+| `SELECT id, unnest(products) AS product FROM orders`, in the [select list](#unnest-in-the-select-list) | left out |
+
+`JOIN` and `LEFT JOIN` need an `ON` clause. A condition other than `true` keeps only the elements that meet it, such as `ON product <> 'pen'`. `RIGHT JOIN` and `FULL JOIN` with `unnest` are an error, because `unnest` reads a column of the table on the left.
 
 ### Keep rows with an empty array
 

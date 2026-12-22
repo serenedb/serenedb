@@ -147,7 +147,7 @@ Returns the text of the query that calls it.
 
 #### `current_schema()`
 
-Returns the name of the schema in use. The default is `public`.
+Returns the name of the schema in use. The default is `public`. With an empty `search_path` no schema is in use, and the result is `NULL`.
 
 <SqlLogicTest id="reference/sql/functions/utility/current_schema" />
 

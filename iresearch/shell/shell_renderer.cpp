@@ -8,8 +8,9 @@
 #include "iresearch/common/types/timestamp.hpp"
 #include "iresearch/common/types/hash.hpp"
 #include "iresearch/common/json_document.hpp"
+#include "iresearch/formats/byte_escaper.hpp"
 #include "iresearch/formats/csv_encoder.hpp"
-#include "utf8proc_wrapper.hpp"
+#include "iresearch/utils/utf8_utils.hpp"
 #include <absl/strings/str_cat.h>
 #include <absl/strings/str_format.h>
 #include <absl/strings/str_replace.h>
@@ -278,6 +279,9 @@ SuccessState ShellState::RenderPreparedResult(ShellRenderer &renderer, Rendering
 }
 
 SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &state, RenderingQueryResult &result) {
+	if (result.FailedBeforeFirstRow()) {
+		return SuccessState::FAILURE;
+	}
 	RenderHeader(out, result.metadata);
 	for (auto &row_data : result) {
 		if (state.seenInterrupt) {
@@ -296,6 +300,13 @@ SuccessState ShellRenderer::RenderQueryResult(PrintStream &out, ShellState &stat
 
 bool RenderingQueryResult::HasError() const {
 	return stream && stream->HasError();
+}
+
+bool RenderingQueryResult::FailedBeforeFirstRow() {
+	if (loaded_row_count == 0) {
+		TryConvertChunk();
+	}
+	return loaded_row_count == 0 && HasError();
 }
 
 //===--------------------------------------------------------------------===//
@@ -629,6 +640,9 @@ public:
 		if (!compact) {
 			return ColumnRenderer::RenderQueryResult(out, state, result);
 		}
+		if (result.FailedBeforeFirstRow()) {
+			return SuccessState::FAILURE;
+		}
 		RenderHeader(out, result.metadata);
 		// the rows are buffered up to the cap (at most max_rows / max_bytes, which is small) so that a result that
 		// fits is rendered whole, and one that does not is rendered as a sample of its first and last rows
@@ -794,7 +808,7 @@ public:
 		char_count = 0;
 		cut = str_len;
 		for (idx_t i = 0; i < str_len; i++) {
-			if (duckdb::Utf8Proc::IsContinuation(value[i])) {
+			if (irs::utf8_utils::IsContinuation(value[i])) {
 				continue; // UTF-8 continuation byte
 			}
 			if (char_count == max_cell_width) {
@@ -1283,6 +1297,8 @@ public:
 	}
 };
 
+static const duckdb::EntityEscaper HTML_ESCAPER("&<>\"'", "&#39;");
+
 class ModeHtmlRenderer : public RowRenderer {
 public:
 	explicit ModeHtmlRenderer(ShellState &state) : RowRenderer(state) {
@@ -1296,7 +1312,7 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < col_names.size(); i++) {
 			out.Print("<th>");
-			OutputHTMLString(out, col_names[i]);
+			out.Print(HTML_ESCAPER.Escaped(col_names[i]));
 			out.Print("</th>\n");
 		}
 		out.Print("</tr>\n");
@@ -1307,40 +1323,10 @@ public:
 		out.Print("<tr>");
 		for (idx_t i = 0; i < data.size(); i++) {
 			out.Print("<td>");
-			OutputHTMLString(out, data[i].AsView());
+			out.Print(HTML_ESCAPER.Escaped(data[i].AsView()));
 			out.Print("</td>\n");
 		}
 		out.Print("</tr>\n");
-	}
-
-	/*
-	** Output the given string with characters that are special to
-	** HTML escaped.
-	*/
-	void OutputHTMLString(PrintStream &out, std::string_view z) {
-		std::string escaped;
-		for (auto c : z) {
-			switch (c) {
-			case '<':
-				escaped += "&lt;";
-				break;
-			case '&':
-				escaped += "&amp;";
-				break;
-			case '>':
-				escaped += "&gt;";
-				break;
-			case '\"':
-				escaped += "&quot;";
-				break;
-			case '\'':
-				escaped += "&#39;";
-				break;
-			default:
-				escaped += c;
-			}
-		}
-		out.Print(escaped);
 	}
 
 	bool ShouldUsePager(RenderingQueryResult &result, PagerMode global_mode) override {

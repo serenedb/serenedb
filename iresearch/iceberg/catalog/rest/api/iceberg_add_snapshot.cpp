@@ -38,7 +38,10 @@ static rest_api_objects::TableUpdate CreateAddSnapshotUpdate(const IcebergTable 
 	table_update.add_snapshot_update = rest_api_objects::AddSnapshotUpdate();
 	auto &update = *table_update.add_snapshot_update;
 	update.base_update.action = "add-snapshot";
-	update.snapshot = snapshot.ToRESTObject(table_info.table_metadata);
+	if (table_info.table_metadata.iceberg_version >= 3 && !snapshot.first_row_id) {
+		throw InvalidConfigurationException("first-row-id required for V3 tables!");
+	}
+	update.snapshot = snapshot.ToRESTObject();
 	return table_update;
 }
 

@@ -42,6 +42,10 @@ Give the path of a `.metadata.json` file. A path to the table's folder fails whe
 ERROR:  Failed to read iceberg table. No version was provided and no version-hint could be found, globbing the filesystem to locate the latest version is disabled by default as this is considered unsafe and could result in reading uncommitted data. To enable this use 'SET unsafe_enable_version_guessing = true;'
 ```
 
+### Save a scan plan for a copied table
+
+When you call `iceberg_scan_plan` with `allow_moved_paths = true`, the plan includes an extra `original_file_path` column. Keep it when passing tasks to `iceberg_scan_tasks`. The data and delete files open at their new locations, but position deletes still identify rows by the original data path. A plan can include snapshots from before an upgrade to Iceberg v3, when row IDs were absent.
+
 ## Attach an Iceberg REST catalog
 
 A REST catalog needs two sets of credentials:

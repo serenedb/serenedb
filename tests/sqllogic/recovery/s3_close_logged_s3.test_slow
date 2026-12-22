@@ -33,6 +33,9 @@ COPY (SELECT repeat('x', 1000) AS v FROM range(40000)) TO 's3://no-such-bucket/$
 statement error HTTP 404
 SELECT * FROM read_csv('s3://${MINIO_BUCKET}/${__DATABASE__}_close/missing.csv');
 
+statement error HTTP 404
+SELECT * FROM read_csv('http://${MINIO_HOST}:${MINIO_PORT}/test-bucket-public/${__DATABASE__}_close/missing_http.csv');
+
 statement ok
 COPY (SELECT 1 AS i) TO 's3://${MINIO_BUCKET}/${__DATABASE__}_close/written.csv' (FORMAT csv);
 

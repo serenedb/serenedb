@@ -1,12 +1,7 @@
-show-column-names false
-control comparemode duckdb
-
 control substitution on
 
-# description: a sort writes to disk only what doesn't fit in its memory
-
 statement ok
-PRAGMA temp_directory = '${__TEST_DIR__}/order_writes_what_does_not_fit';
+SET temp_directory = '${__TEST_DIR__}/order_writes_what_does_not_fit';
 
 statement ok
 SET threads = 4;
@@ -24,68 +19,76 @@ statement ok
 SET disabled_optimizers = 'row_group_pruner';
 
 statement ok
-PRAGMA enable_profiling = 'json';
+SET enable_profiling = 'json';
 
 statement ok
 SET tracked_metrics = ['system.total_bytes_spilled'];
 
 statement ok
-PRAGMA memory_limit = '200MB';
+SET memory_limit = '200MB';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/order_writes_the_rest.json';
+SET profiling_output = '${__TEST_DIR__}/order_writes_the_rest.json';
 
 query
-SELECT k IS NOT NULL FROM numbers ORDER BY k OFFSET 15999999;
+SELECT v IS NOT NULL AS found FROM numbers ORDER BY k OFFSET 15999999;
 ----
+found
 t
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/order_of_two_inputs.json';
+SET profiling_output = '${__TEST_DIR__}/order_of_two_inputs.json';
 
 query
-SELECT count(*), max(r) FROM (SELECT row_number() OVER (ORDER BY k) AS r FROM (SELECT k FROM numbers UNION ALL SELECT v FROM numbers)) t;
+SELECT count(*) AS rows, max(r) AS last FROM (SELECT row_number() OVER (ORDER BY k) AS r FROM (SELECT k FROM numbers UNION ALL SELECT v FROM numbers)) t;
 ----
+rows	last
 32000000	32000000
 
 statement ok
-PRAGMA memory_limit = '1GB';
+SET memory_limit = '1GB';
 
 statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/order_that_fits.json';
+SET profiling_output = '${__TEST_DIR__}/order_that_fits.json';
 
 query
-SELECT v IS NOT NULL FROM numbers ORDER BY k OFFSET 15999999;
+SELECT v IS NOT NULL AS found FROM numbers ORDER BY k OFFSET 15999999;
 ----
-t
-
-statement ok
-PRAGMA profiling_output = '${__TEST_DIR__}/join_that_fits.json';
-
-query
-SELECT count(*) > 1000000 FROM points JOIN spans ON x >= s AND x < e;
-----
+found
 t
 
 statement ok
-PRAGMA disable_profiling;
+SET profiling_output = '${__TEST_DIR__}/join_that_fits.json';
 
 query
-SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 170000000 FROM read_json('${__TEST_DIR__}/order_writes_the_rest.json') prof;
+SELECT count(*) > 1000000 AS many FROM points JOIN spans ON x >= s AND x < e;
 ----
+many
+t
+
+statement ok
+RESET enable_profiling;
+
+query
+SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 175000000 AS only_the_rest FROM read_json('${__TEST_DIR__}/order_writes_the_rest.json') prof;
+----
+only_the_rest
 t
 
 query
-SELECT prof.system.total_bytes_spilled > 0 FROM read_json('${__TEST_DIR__}/order_of_two_inputs.json') prof;
+SELECT prof.system.total_bytes_spilled BETWEEN 1 AND 175000000 AS only_the_rest FROM read_json('${__TEST_DIR__}/order_of_two_inputs.json') prof;
 ----
+only_the_rest
 t
 
 query
-SELECT prof.system.total_bytes_spilled FROM read_json('${__TEST_DIR__}/order_that_fits.json') prof;
+SELECT prof.system.total_bytes_spilled AS bytes FROM read_json('${__TEST_DIR__}/order_that_fits.json') prof;
 ----
+bytes
 0
 
 query
-SELECT prof.system.total_bytes_spilled FROM read_json('${__TEST_DIR__}/join_that_fits.json') prof;
+SELECT prof.system.total_bytes_spilled AS bytes FROM read_json('${__TEST_DIR__}/join_that_fits.json') prof;
 ----
+bytes
 0

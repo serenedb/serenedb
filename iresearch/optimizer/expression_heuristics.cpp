@@ -318,6 +318,9 @@ idx_t ExpressionHeuristics::Cost(const TableFilter &filter) {
 		// a barrier filter is always evaluated last, so that it never runs on rows another filter removes
 		return NumericLimits<idx_t>::Maximum();
 	}
+	if (expr.CanThrow()) {
+		return NumericLimits<idx_t>::Maximum() - 1;
+	}
 	if (ExpressionFilter::ContainsInternalFunction(expr, DynamicFilterScalarFun::NAME)) {
 		return 0;
 	}

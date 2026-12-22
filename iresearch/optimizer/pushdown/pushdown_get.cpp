@@ -7,6 +7,7 @@
 #include "iresearch/planner/operator/logical_get.hpp"
 #include "iresearch/planner/operator/logical_empty_result.hpp"
 #include "iresearch/planner/expression/expression_barrier.hpp"
+#include "iresearch/planner/filter/expression_filter.hpp"
 #include "iresearch/catalog/catalog_entry/table_catalog_entry.hpp"
 
 namespace duckdb {
@@ -73,6 +74,11 @@ void FilterPushdown::PushdownBarrierFilters(LogicalGet &get, std::vector<std::un
 			}
 		}
 		if (!single_column) {
+			continue;
+		}
+		const auto pushed = get.table_filters.TryGetFilterByColumnIndex(bindings[0].column_index);
+		if (pushed && !ExpressionBarrier::Contains(
+		                  *ExpressionFilter::GetExpressionFilter(*pushed, "PushdownBarrierFilters").expr)) {
 			continue;
 		}
 		if (combiner.TryPushdownGenericExpression(get, expr) != FilterPushdownResult::PUSHED_DOWN_FULLY) {

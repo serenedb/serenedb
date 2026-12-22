@@ -1,0 +1,57 @@
+control substitution on
+
+statement ok
+CREATE TABLE ffo_kv (kind TEXT, val TEXT, a INT) WITH (compaction_interval = 0);
+
+
+statement ok
+INSERT INTO ffo_kv
+SELECT CASE WHEN i % 3 = 2 THEN 'name' ELSE 'int' END, CASE WHEN i % 3 = 2 THEN 'abc' ELSE '10' END, i
+FROM generate_series(1, 3000) t(i);
+
+
+statement ok
+VACUUM (FLUSH_TABLE) ffo_kv;
+
+
+query
+SELECT count(*) FROM ffo_kv WHERE val IS NOT NULL AND upper(kind) || 'x' = 'INTx' AND a > 0 AND val::INT > 5;
+----
+count
+2000
+
+
+query
+SELECT count(*) FROM ffo_kv WHERE length(reverse(val) || 'x') < 4 AND reverse(val) <> 'cba' AND val::INT > 5;
+----
+count
+2000
+
+
+query
+SELECT count(*) FROM ffo_kv WHERE __internal_barrier(val::INT > 5) AND val IS NOT NULL AND kind = 'int';
+----
+count
+2000
+
+
+statement ok
+COPY ffo_kv TO '${__TEST_DIR__}/ffo_kv.parquet' (FORMAT parquet);
+
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/ffo_kv.parquet' WHERE lower(kind) = 'int' AND val::INT > 5;
+----
+count
+2000
+
+
+query
+SELECT count(*) FROM '${__TEST_DIR__}/ffo_kv.parquet' WHERE __internal_barrier(val::INT > 5) AND lower(kind) = 'int';
+----
+count
+2000
+
+
+statement ok
+DROP TABLE ffo_kv;

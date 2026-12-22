@@ -57,18 +57,6 @@ EXPLAIN SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND id = 2
 ----
 physical_plan	<REGEX>:[\s\S]*IRESEARCH_SCAN[\s\S]*__internal_barrier[\s\S]*
 
-# serened's scan evaluates the barrier before the filter on id, so the cast fails on the other row (https://github.com/serenedb/serenedb/issues/3740)
-statement error
-SELECT * FROM secrets WHERE __internal_barrier(s::INT = 42) AND id = 2
-----
-db error: ERROR: Could not convert string 'top_secret' to INT32 when casting from source column s
-
-
-query
-SELECT * FROM secrets WHERE id = 2 AND __internal_barrier(s::INT = 42)
-----
-2	42
-
 # a barrier is never pushed below an operator that removes rows
 statement ok
 CREATE TABLE t AS SELECT i FROM range(10) t(i)
